@@ -18,7 +18,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import abordagens, auth, central, custos, db, estilo, gestao, jornada, logic, sala, seed, wiki
+from . import abordagens, auth, central, custos, db, estilo, gestao, jornada, logic, sala, seed, transcricao, wiki
 from .auth import own_patient, paciente
 from .db import iso, log
 
@@ -98,7 +98,7 @@ app.middleware("http")(auth.gate)
 async def _tamanho(request: Request, call_next):
     """Refuse a body larger than the screens ever send before it is read: the photo of the consultório is
     under 400 KB and only the posts sent to the phone (up to ten images) are larger. The machine has 256 MB."""
-    limite = 24 * 1024 * 1024 if request.url.path == "/api/posts/celular" else 2 * 1024 * 1024
+    limite = 24 * 1024 * 1024 if request.url.path == "/api/posts/celular" else 2 * 1024 * 1024  # a stretch of audio is ~100 KB
     try:
         n = int(request.headers.get("content-length") or 0)
     except ValueError:
@@ -410,6 +410,156 @@ def remover_despesa(did: int):
     return {"ok": True}
 
 
+# ------------------------------------------------------------------ session transcripts
+def _transcricao(tid: int) -> dict:
+    t = db.row("SELECT * FROM transcricoes WHERE id = ?", tid)
+    if not t:
+        raise HTTPException(404, "Transcrição não encontrada.")
+    return t
+
+
+def _nome(pid: int) -> str:
+    return db.value("SELECT nome FROM patients WHERE id = ?", pid) or "paciente"
+
+
+@app.get("/api/transcricao")
+def config_transcricao():
+    return {**transcricao.config(), "versao_atual": transcricao.VERSAO, "termo": transcricao.TERMO_PSI, "termo_paciente": transcricao.TERMO_PACIENTE,
+            "retencoes": [{"dias": k, "nome": v} for k, v in transcricao.RETENCOES.items()], "servidor": transcricao.motor_servidor()}
+
+
+@app.put("/api/transcricao")
+def salvar_transcricao(body: dict = Body(...)):
+    antes = transcricao.config()
+    cfg = transcricao.salvar_config(body)
+    if cfg["ativa"] != antes["ativa"] or cfg["aceite_em"] != antes["aceite_em"]:
+        with db.tx() as c:
+            log(c, "psi", _me(), "Ligou a transcrição das sessões e aceitou o termo." if cfg["ativa"] else "Desligou a transcrição das sessões.")
+    return config_transcricao()
+
+
+@app.post("/api/patients/{pid}/transcricao/consentimento")
+def consentir_transcricao(pid: int, body: dict = Body(...)):
+    """The patient authorizes (or takes it back) in their app; the psychologist records a signed paper term, or
+    takes the authorization back for them. Taking it back stops a transcript running now."""
+    own_patient(pid)
+    _patient(pid)
+    aceito = bool(body.get("aceito"))
+    pelo_paciente = paciente() is not None
+    if aceito and not transcricao.config()["ativa"]:
+        raise HTTPException(409, "A transcrição não está ligada neste consultório.")
+    nome = _nome(pid)
+    with db.tx() as c:
+        transcricao.consentir(c, pid, aceito, "app" if pelo_paciente else "termo assinado", nome if pelo_paciente else _me())
+        if not aceito:
+            c.execute("UPDATE transcricoes SET ativa = 0, encerrada_em = COALESCE(encerrada_em, ?) WHERE patient_id = ? AND ativa = 1", (iso(db.now()), pid))
+        if pelo_paciente:
+            log(c, "pac", nome, "Autorizou a transcrição das sessões." if aceito else "Retirou a autorização para transcrever as sessões.")
+            if not aceito:
+                logic.alertar(c, "transcricao", f"{nome} retirou a autorização de transcrição",
+                              "Nenhuma sessão nova será transcrita. As transcrições já feitas continuam até o prazo, e você pode apagá-las no prontuário.",
+                              pid, f"/pacientes/{pid}?aba=prontuario")
+        else:
+            log(c, "psi", _me(), f"Registrou o termo de transcrição assinado por {nome}." if aceito else f"Retirou a autorização de transcrição de {nome}.")
+    return _transcricao_do_paciente(pid)
+
+
+@app.post("/api/appointments/{aid}/transcricao")
+def transcrever_sessao(aid: int, body: dict = Body(default={})):
+    """Start (or resume) the transcript of a session, or pause it (`parar`)."""
+    a = _appt(aid)
+    t = db.row("SELECT * FROM transcricoes WHERE appointment_id = ?", aid)
+    agora = iso(db.now())
+    if body.get("parar"):
+        if t:
+            with db.tx() as c:
+                c.execute("UPDATE transcricoes SET ativa = 0, encerrada_em = ? WHERE id = ?", (agora, t["id"]))
+        return {"ativa": False, "id": t["id"] if t else None}
+    if a["status"] in ("cancelada", "faltou"):
+        raise HTTPException(409, "Essa sessão não aconteceu.")
+    motivo = transcricao.pode_transcrever(a["patient_id"])
+    if motivo:
+        raise HTTPException(409, motivo)
+    cfg = transcricao.config()
+    with db.tx() as c:
+        if t:
+            c.execute("UPDATE transcricoes SET ativa = 1, encerrada_em = NULL WHERE id = ?", (t["id"],))
+            tid = t["id"]
+        else:
+            tid = c.execute("INSERT INTO transcricoes (appointment_id, patient_id, motor, iniciada_em, apagar_em, criado_em) VALUES (?, ?, ?, ?, ?, ?)",
+                            (aid, a["patient_id"], cfg["motor"], agora, transcricao.apagar_em(cfg["retencao_dias"]), agora)).lastrowid
+            log(c, "psi", _me(), f"Começou a transcrever a sessão de {_nome(a['patient_id'])}.")
+    t = _transcricao(tid)
+    return {"ativa": True, "id": tid, "motor": t["motor"], "iniciada_em": t["iniciada_em"]}
+
+
+def _aberta(tid: int) -> dict:
+    """A transcript taking new text: running (or paused less than a minute and a half ago: the last stretch is still on
+    its way), and the patient's authorization still in force."""
+    t = _transcricao(tid)
+    if not t["ativa"] and not (t["encerrada_em"] and t["encerrada_em"] >= iso(db.now() - timedelta(seconds=90))):
+        raise HTTPException(409, "A transcrição foi pausada.")
+    if not transcricao.consentimento(t["patient_id"]) or not transcricao.config()["ativa"]:
+        with db.tx() as c:
+            c.execute("UPDATE transcricoes SET ativa = 0, encerrada_em = ? WHERE id = ?", (iso(db.now()), tid))
+        raise HTTPException(409, "A autorização para transcrever não está mais valendo.")
+    return t
+
+
+def _quem(q) -> str:
+    if q not in transcricao.QUEM:
+        raise HTTPException(422, "Quem falou: psi, pac ou sala.")
+    return q
+
+
+@app.post("/api/transcricoes/{tid}/trechos")
+def trecho_transcrito(tid: int, body: dict = Body(...)):
+    """Text the browser already transcribed (the `navegador` way)."""
+    t = _aberta(tid)
+    transcricao.guardar(t, _quem(body.get("quem")), int(body.get("t_ms") or 0), str(body.get("texto") or ""))
+    return {"ok": True}
+
+
+@app.post("/api/transcricoes/{tid}/audio")
+async def audio_para_transcrever(tid: int, request: Request, quem: str = "psi", t_ms: int = 0):
+    """A short stretch of one side's sound (the `servidor` way). It is turned into text here and not kept."""
+    t = _aberta(tid)
+    q = _quem(quem)
+    audio = await request.body()
+    if not audio:
+        raise HTTPException(422, "Sem áudio.")
+    try:
+        texto = await asyncio.to_thread(transcricao.transcrever, audio, request.headers.get("content-type", ""))
+    except ValueError:
+        raise
+    except Exception as e:
+        print("transcrição:", e)
+        raise HTTPException(502, "O serviço de transcrição não respondeu. O trecho foi perdido; os próximos continuam.")
+    finally:
+        del audio
+    transcricao.guardar(t, q, t_ms, texto)
+    return {"ok": True, "texto": texto}
+
+
+@app.get("/api/transcricoes/{tid}")
+def ler_transcricao(tid: int):
+    """The text, for the psychologist only. Each opening goes to the activity log."""
+    t = _transcricao(tid)
+    trechos = transcricao.ler(t)
+    with db.tx() as c:
+        log(c, "psi", _me(), f"Abriu a transcrição da sessão de {_nome(t['patient_id'])}.")
+    return {**transcricao.resumo(t), "nome": _nome(t["patient_id"]), "trechos": trechos, "quem": transcricao.QUEM}
+
+
+@app.delete("/api/transcricoes/{tid}")
+def apagar_transcricao(tid: int):
+    t = _transcricao(tid)
+    with db.tx() as c:
+        c.execute("DELETE FROM transcricoes WHERE id = ?", (tid,))
+        log(c, "psi", _me(), f"Apagou a transcrição da sessão de {_nome(t['patient_id'])}.")
+    return {"ok": True}
+
+
 # ------------------------------------------------------------------ the consultório's address
 @app.get("/api/endereco/disponivel")
 def endereco_disponivel(slug: str = ""):
@@ -566,6 +716,7 @@ def get_patient(pid: int):
     serie = [(e["data"], e["pontos"]) for e in p["escalas"] if e["tipo"] == p["escala"]]
     p["trajetoria"] = logic.trajetoria(serie) if p["config"]["recursos"]["questionarios"] else None
     p["cpf_ok"] = jornada.cpf_valido(p["cpf"]) or jornada.cpf_valido(p["responsavel_cpf"])
+    p["transcricao"] = _transcricao_do_paciente(pid)
     if paciente() is not None:
         # the patient's own space: never the psychologist's notes, case formulation, alerts, emergency contact or readings of progress
         p["notas"], p["alertas"], p["mensagens"] = [], [], []
@@ -575,6 +726,19 @@ def get_patient(pid: int):
         p["trajetoria"] = None
         p["alta_followup_em"] = None
     return p
+
+
+def _transcricao_do_paciente(pid: int) -> dict:
+    """Whether the consultório transcribes, what this patient authorized, and the sessions being transcribed now
+    (the patient's screen shows it). The patient never gets the transcripts themselves."""
+    cfg = transcricao.config()
+    ok = transcricao.consentimento(pid)
+    out = {"disponivel": cfg["ativa"], "autorizada": bool(ok), "autorizada_em": ok["aceito_em"] if ok else None, "via": ok["via"] if ok else None,
+           "termo": transcricao.TERMO_PACIENTE, "agora": [r["appointment_id"] for r in db.rows(
+               "SELECT appointment_id FROM transcricoes WHERE patient_id = ? AND ativa = 1", pid)]}
+    if paciente() is None:
+        out["lista"] = [transcricao.resumo(t) for t in db.rows("SELECT * FROM transcricoes WHERE patient_id = ? ORDER BY iniciada_em DESC", pid)]
+    return out
 
 
 @app.get("/api/patients/{pid}/espaco")
@@ -811,6 +975,7 @@ def finish_appointment(aid: int, body: dict = Body(default={})):
         if texto:
             c.execute("INSERT INTO notes (patient_id, appointment_id, data, texto, criada_em) VALUES (?, ?, ?, ?, ?)",
                       (a["patient_id"], aid, a["inicio"][:10], texto, iso(db.now())))
+        c.execute("UPDATE transcricoes SET ativa = 0, encerrada_em = ? WHERE appointment_id = ? AND ativa = 1", (iso(db.now()), aid))
         log(c, "psi", _me(), f"Encerrou a sessão com {a['nome']}." + (" Evolução salva no prontuário." if texto else ""))
     return {"ok": True, "nota": bool(texto)}
 
@@ -831,6 +996,9 @@ def get_appointment(aid: int):
                                  "WHERE r.patient_id = ? ORDER BY a.inicio DESC LIMIT 1", a["patient_id"])
     a["medidas"] = [m for m in jornada.medidas_do_paciente(a["patient_id"], 14) if m["ativa"]]
     a["tem_plano"] = bool(db.value("SELECT 1 FROM planos WHERE patient_id = ?", a["patient_id"]))
+    t = db.row("SELECT id, ativa, motor FROM transcricoes WHERE appointment_id = ?", aid)
+    a["transcricao"] = {"motivo": transcricao.pode_transcrever(a["patient_id"]), "motor": t["motor"] if t else transcricao.config()["motor"],
+                        "id": t["id"] if t else None, "ativa": bool(t and t["ativa"]), "servidor": transcricao.motor_servidor()}
     return a
 
 

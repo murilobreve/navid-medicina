@@ -4,9 +4,10 @@ import { api } from "../lib/api";
 import { dm, faixa, first, hm, initials, parse } from "../lib/format";
 import { navigate, onLink } from "../lib/router";
 import { useChamada, useMidia } from "../lib/chamada";
+import { useTranscritor } from "../lib/transcrever";
 import { ErrorBox, Loading, useAction, useData, useToast } from "../components/ui";
 import { Tela } from "../components/Tela";
-import type { Room as RoomT } from "../lib/types";
+import type { QuemFala, Room as RoomT } from "../lib/types";
 
 export default function Room({ id }: { id: number }) {
   const { data: a, error, reload } = useData<RoomT>(`/appointments/${id}`, 15000);
@@ -19,6 +20,32 @@ export default function Room({ id }: { id: number }) {
   const [naChamada, setNaChamada] = useState(false);
   const midia = useMidia();
   const ch = useChamada(id, "psi", naChamada && !!a && a.status !== "realizada", midia.stream);
+  // the transcript: on only with the psychologist's and the patient's acceptance (the server checks both)
+  const [tr, setTr] = useState<{ id: number; inicio: number } | null>(null);
+  const [micSala, setMicSala] = useState<MediaStream | null>(null);  // in-person, with no call: just the microphone
+  const conectadoAgora = !!ch.remoto && (ch.estado === "conectada" || ch.estado === "instavel");
+  const fontes: { quem: QuemFala; stream: MediaStream }[] = conectadoAgora && midia.stream
+    ? [{ quem: "psi", stream: midia.stream }, { quem: "pac", stream: ch.remoto! }]
+    : midia.stream ? [{ quem: naChamada ? "psi" : "sala", stream: midia.stream }] : micSala ? [{ quem: "sala", stream: micSala }] : [];
+  const pararTranscricao = async (aviso?: string) => {
+    if (!tr) return;
+    setTr(null);
+    ch.avisarTranscricao(false);
+    micSala?.getTracks().forEach((t) => t.stop());
+    setMicSala(null);
+    await api.post(`/appointments/${id}/transcricao`, { parar: true }).catch(() => {});
+    if (aviso) toast(aviso, true);
+    reload();
+  };
+  const transcritor = useTranscritor(tr?.id ?? null, tr?.inicio ?? 0, a?.transcricao.motor ?? "navegador", fontes, (m) => { void pararTranscricao(`Transcrição parada: ${m}`); });
+  // the patient (re)entering the room learns at once that the session is being transcribed
+  useEffect(() => { if (tr && (ch.estado === "conectada" || ch.estado === "ligando")) ch.avisarTranscricao(true); }, [ch.estado, tr]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { micSala?.getTracks().forEach((t) => t.stop()); }, [micSala]);
+  // a transcript left running by a closed tab hears nothing: it is paused, so the patient's screen does not say otherwise
+  const sobrou = useRef(false);
+  useEffect(() => {
+    if (a?.transcricao.ativa && !tr && !sobrou.current) { sobrou.current = true; void api.post(`/appointments/${id}/transcricao`, { parar: true }).then(reload, () => {}); }
+  }, [a?.transcricao.ativa]);  // eslint-disable-line react-hooks/exhaustive-deps
   const saveT = useRef(0);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; window.clearTimeout(saveT.current); }; }, []);
@@ -56,11 +83,22 @@ export default function Room({ id }: { id: number }) {
     }, 900);
   };
   const entrar = async () => { await midia.ligar(); setNaChamada(true); };
+  const transcrever = async () => {
+    if (a.transcricao.motor === "servidor" && !midia.stream) {
+      try { setMicSala(await navigator.mediaDevices.getUserMedia({ audio: true })); }
+      catch { toast("O navegador não deixou usar o microfone.", true); return; }
+    }
+    const r = await act(() => api.post<{ id: number; iniciada_em: string }>(`/appointments/${a.id}/transcricao`, {}), "Transcrição ligada. O paciente vê o aviso na tela.");
+    if (!r) return;
+    setTr({ id: r.id, inicio: Date.now() });
+    ch.avisarTranscricao(true);
+  };
   const comecar = async () => {
     if (await act(() => api.post(`/appointments/${a.id}/iniciar`), `Sessão com ${nome} começou.`)) await entrar();
   };
   const end = async () => {
     window.clearTimeout(saveT.current);
+    if (tr) { setTr(null); ch.avisarTranscricao(false); }  // the last stretch still goes; the server closes the transcript
     const r = await act(() => api.post<{ nota: boolean }>(`/appointments/${a.id}/encerrar`, { nota: txt }), txt.trim() ? `Sessão encerrada. Evolução de ${nome} salva no prontuário.` : "Sessão encerrada.");
     if (r) { ch.encerrar(); midia.desligar(); navigate(`/pacientes/${a.patient_id}?aba=prontuario`); }
   };
@@ -104,6 +142,7 @@ export default function Room({ id }: { id: number }) {
             {conectado && !ch.midiaOutro.mic && <span className="aviso-midia" style={{ top: 64 }}>Microfone de {nome} desligado</span>}
             {conectado && ch.estado === "instavel" && <span className="aviso-midia">Conexão instável, reconectando</span>}
           </div>
+          {tr && <div className="transcrevendo" role="status"><i />Transcrevendo</div>}
           {started && a.status !== "realizada" && <div className={`timer ${late ? "late" : ""}`} aria-live="off">{String(mm).padStart(2, "0")}:{String(ss).padStart(2, "0")}{avisa ? ` de ${a.duracao}:00` : ""}{late && mm < a.duracao ? ", hora de começar a fechar" : avisa && mm >= a.duracao ? ", tempo esgotado" : ""}</div>}
           <div className="self">{midia.stream && midia.cam ? <Tela stream={midia.stream} muted rotulo="Sua câmera" /> : <span>{midia.erro ? "Câmera bloqueada" : "Câmera desligada"}</span>}</div>
           {a.status !== "realizada" && (
@@ -135,6 +174,29 @@ export default function Room({ id }: { id: number }) {
             <span className="tiny muted" aria-live="polite">{saved ? `Rascunho guardado às ${saved}` : "O rascunho é guardado sozinho."}</span>
           </div>
           {midia.erro && <p className="small" style={{ color: "#EF8A80" }}>{midia.erro}</p>}
+          {a.status !== "realizada" && a.transcricao.motivo !== "A transcrição está desligada nas configurações." && (
+            <div className="prev col transcricao-p" style={{ gap: 6 }}>
+              <b>Transcrição</b>
+              {a.transcricao.motivo ? <span className="small">{a.transcricao.motivo}</span> : tr ? (
+                <>
+                  <span className="small">{a.transcricao.motor === "servidor" ? "Os trechos chegam a cada 15 segundos, com quem falou." : "O navegador transcreve o que o seu microfone ouve."} Só o texto fica guardado, cifrado.</span>
+                  {transcritor.linhas.length > 0 && (
+                    <div className="ao-vivo" aria-live="polite">
+                      {transcritor.linhas.map((l, i) => <p key={i} className={l.provisoria ? "prov" : ""}><b>{l.quem === "pac" ? nome : l.quem === "psi" ? "Você" : "Sala"}:</b> {l.texto}</p>)}
+                    </div>
+                  )}
+                  {transcritor.erro && <span className="small" style={{ color: "#EF8A80" }}>{transcritor.erro}</span>}
+                  <button type="button" className="btn sm" onClick={() => pararTranscricao()}>Pausar a transcrição</button>
+                </>
+              ) : (
+                <>
+                  <span className="small">{nome} autorizou. Avise antes de começar: a tela de {nome} mostra o aviso durante toda a transcrição.</span>
+                  <button type="button" className="btn sm" disabled={!started} onClick={transcrever}>{a.transcricao.ativa || a.transcricao.id ? "Continuar a transcrição" : "Transcrever esta sessão"}</button>
+                  {!started && <span className="tiny muted">Comece a sessão para transcrever.</span>}
+                </>
+              )}
+            </div>
+          )}
           {a.abordagem.roteiro.length > 0 && a.status !== "realizada" && (
             <div className="prev">
               <b>Roteiro, {a.abordagem.curto}</b>

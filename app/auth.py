@@ -47,6 +47,7 @@ PACIENTE = [
     ("POST", r"/api/patients/\d+/medidas/respostas"),
     ("PUT", r"/api/patients/\d+/plano"),
     ("GET", r"/api/documentos/\d+"),
+    ("POST", r"/api/patients/\d+/transcricao/consentimento"),
 ]
 PUBLICO = [r"/api/health", r"/api/auth/.*", r"/api/abordagens", r"/api/c/[a-z0-9-]+", r"/api/c/[a-z0-9-]+/(foto|interesse|livres)",
            r"/api/c/[a-z0-9-]+/convites/[A-Za-z0-9_-]+", r"/api/p/[A-Za-z0-9_-]+(/\d+\.png)?"]
@@ -200,8 +201,10 @@ async def gate(request: Request, call_next):
     path = request.url.path
     if not path.startswith("/api/") or any(re.fullmatch(p, path) for p in PUBLICO):
         return await call_next(request)
-    if request.method in ("POST", "PUT", "PATCH") and "application/json" not in request.headers.get("content-type", ""):
-        # a form on another site cannot send JSON without the browser asking first
+    tipo = request.headers.get("content-type", "")
+    som = tipo.startswith("audio/") and re.fullmatch(r"/api/transcricoes/\d+/audio", path)
+    if request.method in ("POST", "PUT", "PATCH") and "application/json" not in tipo and not som:
+        # a form on another site cannot send JSON (nor audio) without the browser asking first
         return JSONResponse({"detail": "Envie os dados como JSON."}, status_code=415)
     ck = _cookie(request.cookies.get(COOKIE))
     if not ck:

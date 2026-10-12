@@ -8,6 +8,7 @@ import { AbordagensPicker, MUDA } from "../components/Abordagens";
 import { aplicarMarca, enderecoPublico, ESTILO_PADRAO, PADRAO, PALETAS, prepararFoto, sobre, type Estilo, type FotoTipo } from "../lib/marca";
 import { BoasVindas, Retrato, tema } from "../components/Marca";
 import type { AbordagemResumo, MensagemPadrao, PatientRow, Profile } from "../lib/types";
+import { ConfigTranscricao } from "../components/Transcricao";
 
 const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 
@@ -29,7 +30,7 @@ export default function Settings() {
   if (!f) return <Loading />;
   const set = <K extends keyof Profile>(k: K, v: Profile[K]) => setF((x) => (x ? { ...x, [k]: v } : x));
   const save = (msg = "Configurações salvas.") => act(() => api.put("/profile", f), msg);
-  const tabs: [string, string][] = [["consultorio", "Consultório"], ["aparencia", "Aparência"], ["layout", "Layout"], ["endereco", "Endereço"], ["mensagens", "Mensagens"], ["abordagens", "Abordagens"], ["atendimento", "Atendimento"], ["pagamentos", "Pagamentos"], ["dados", "Dados"]];
+  const tabs: [string, string][] = [["consultorio", "Consultório"], ["aparencia", "Aparência"], ["layout", "Layout"], ["endereco", "Endereço"], ["mensagens", "Mensagens"], ["abordagens", "Abordagens"], ["atendimento", "Atendimento"], ["transcricao", "Transcrição"], ["pagamentos", "Pagamentos"], ["dados", "Dados"]];
   const intervalo = f.horarios.intervalo.length === 2;
 
   return (
@@ -137,6 +138,8 @@ export default function Settings() {
           </div>
         </section>
       )}
+
+      {aba === "transcricao" && <ConfigTranscricao />}
 
       {aba === "pagamentos" && (
         <section className="card" style={{ maxWidth: 720 }}>

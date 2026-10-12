@@ -291,6 +291,46 @@ CREATE TABLE IF NOT EXISTS despesas (
   criado_em TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS despesas_custo_mes ON despesas(custo_id, mes);
+-- the consultório's own keys, each encrypted by the master key that lives outside this file
+CREATE TABLE IF NOT EXISTS chaves (
+  nome TEXT PRIMARY KEY,
+  valor TEXT NOT NULL,
+  criado_em TEXT NOT NULL
+);
+-- what the patient authorized (and when they took it back): the latest one not revoked is in force
+CREATE TABLE IF NOT EXISTS consentimentos (
+  id INTEGER PRIMARY KEY,
+  patient_id INTEGER NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+  tipo TEXT NOT NULL,
+  versao TEXT NOT NULL,
+  via TEXT NOT NULL,
+  registrado_por TEXT NOT NULL,
+  aceito_em TEXT NOT NULL,
+  revogado_em TEXT
+);
+CREATE INDEX IF NOT EXISTS consentimentos_patient ON consentimentos(patient_id, tipo);
+-- a session's transcript: text only, each stretch encrypted; it goes away on apagar_em
+CREATE TABLE IF NOT EXISTS transcricoes (
+  id INTEGER PRIMARY KEY,
+  appointment_id INTEGER NOT NULL UNIQUE REFERENCES appointments(id) ON DELETE CASCADE,
+  patient_id INTEGER NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+  motor TEXT NOT NULL,
+  ativa INTEGER NOT NULL DEFAULT 1,
+  iniciada_em TEXT NOT NULL,
+  encerrada_em TEXT,
+  apagar_em TEXT,
+  criado_em TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS transcricoes_patient ON transcricoes(patient_id);
+CREATE TABLE IF NOT EXISTS transcricao_trechos (
+  id INTEGER PRIMARY KEY,
+  transcricao_id INTEGER NOT NULL REFERENCES transcricoes(id) ON DELETE CASCADE,
+  quem TEXT NOT NULL,
+  t_ms INTEGER NOT NULL,
+  texto BLOB NOT NULL,
+  criado_em TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS trechos_transcricao ON transcricao_trechos(transcricao_id, t_ms);
 CREATE INDEX IF NOT EXISTS despesas_data ON despesas(data);
 -- each patient's records are read by patient: these keep the screens fast as the years pile up
 CREATE INDEX IF NOT EXISTS appointments_patient ON appointments(patient_id, inicio);
@@ -391,6 +431,7 @@ COLUNAS_NOVAS = [
     ("profile", "foto_psi", "TEXT NOT NULL DEFAULT ''"),       # the psychologist's own photo, beside the consultório's image
     ("profile", "estilo", "TEXT NOT NULL DEFAULT '{}'"),        # type, corners, density, menu, public page, patient theme
     ("profile", "metas", "TEXT NOT NULL DEFAULT '{}'"),         # the practice's goals: monthly revenue, sessions a week
+    ("profile", "transcricao", "TEXT NOT NULL DEFAULT '{}'"),   # transcripts on or off, the psychologist's acceptance, how long they stay
     ("profile", "apresentacao", "TEXT NOT NULL DEFAULT ''"),
     ("profile", "boas_vindas", "TEXT NOT NULL DEFAULT ''"),
     ("profile", "mensagens", "TEXT NOT NULL DEFAULT '{}'"),

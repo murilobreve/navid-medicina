@@ -7,6 +7,7 @@ dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.30",
     "tzdata>=2024.1",  # time zones on Windows and slim servers
+    "cryptography>=42",  # session transcripts are kept encrypted (AES-GCM)
 ]
 
 [dependency-groups]

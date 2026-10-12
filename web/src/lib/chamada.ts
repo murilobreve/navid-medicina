@@ -23,6 +23,7 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
   const [estado, setEstado] = useState<EstadoChamada>("desligada");
   const [remoto, setRemoto] = useState<MediaStream | null>(null);
   const [midiaOutro, setMidiaOutro] = useState({ cam: true, mic: true });
+  const [transcrevendo, setTranscrevendo] = useState<boolean | null>(null);  // null: no word from the psychologist's room yet  // the patient's screen: the psychologist is transcribing
   const ws = useRef<WebSocket | null>(null);
   const pc = useRef<RTCPeerConnection | null>(null);
   const ice = useRef<RTCIceServer[]>([]);
@@ -175,6 +176,8 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
           if (pc.current?.signalingState !== "have-local-offer") void oferecer();
         } else if (m.tipo === "midia") {
           setMidiaOutro({ cam: m.cam !== false, mic: m.mic !== false });
+        } else if (m.tipo === "transcricao" && papel === "pac") {
+          setTranscrevendo(m.ativo === true);
         } else if (m.tipo === "encerrar" && papel === "pac") {
           vivo = false;
           fechar();
@@ -210,7 +213,9 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
   /** Tell the other side that the camera or the microphone changed (they see "câmera desligada"). */
   const avisarMidia = useCallback((cam: boolean, mic: boolean) => enviar({ tipo: "midia", cam, mic }), [enviar]);
   const encerrar = useCallback(() => enviar({ tipo: "encerrar" }), [enviar]);
-  return { estado, remoto, midiaOutro, avisarMidia, encerrar };
+  /** Tell the patient's screen that the session is (or is no longer) being transcribed. */
+  const avisarTranscricao = useCallback((ativo: boolean) => enviar({ tipo: "transcricao", ativo }), [enviar]);
+  return { estado, remoto, midiaOutro, avisarMidia, encerrar, transcrevendo, avisarTranscricao };
 }
 
 /** Camera and microphone, asked once. Turning them off keeps the tracks (only disabled), so the call goes on. */

@@ -87,6 +87,7 @@ export interface Patient extends Omit<PatientRow, "proxima" | "ultima" | "sessoe
   alta_em: string | null; alta_mensagem: string; alta_followup_em: string | null;
   checkins: Checkin[]; retornos: Retorno[]; medidas: Medida[]; plano: Plano | null; documentos: DocResumo[];
   contrato_texto: string; contrato_pendente: boolean; trajetoria: Trajetoria | null;
+  transcricao: TranscricaoPaciente;
 }
 
 /* ---------------------------------------------------------------- before, during and after each session */
@@ -112,6 +113,7 @@ export interface Room extends Appointment {
   checkin: { chegada: number | null; trazer: string; criado_em: string } | null;
   ultimo_retorno: { ouvido: number; importante: number; comentario: string; inicio: string } | null;
   medidas: Medida[]; tem_plano: boolean;
+  transcricao: { motivo: string | null; motor: MotorTranscricao; id: number | null; ativa: boolean; servidor: string | null };
 }
 
 export interface Automation { chave: string; titulo: string; descricao: string; ligada: boolean; envios_30d: number }
@@ -158,3 +160,14 @@ export interface Custos {
   mes: string; atual: string; lancadas: ContaMes[]; calculados: CustoCalculado[]; total: number; dedutivel: number; a_pagar: number; vencido: number;
   recebido: number; realizadas: number; total_anterior: number; regras: RegraCusto[]; catalogo: CategoriaCusto[]; tipos: { chave: TipoCusto; nome: string }[];
 }
+
+export type MotorTranscricao = "navegador" | "servidor";
+export type QuemFala = "psi" | "pac" | "sala";
+export interface TranscricaoResumo { id: number; appointment_id: number; patient_id: number; motor: MotorTranscricao; iniciada_em: string;
+  encerrada_em: string | null; apagar_em: string | null; trechos: number; inicio_sessao: string }
+export interface TranscricaoPaciente { disponivel: boolean; autorizada: boolean; autorizada_em: string | null; via: string | null; termo: string[];
+  agora: number[]; lista?: TranscricaoResumo[] }
+export interface TranscricaoConfig { ativa: boolean; aceite_em: string | null; versao: string | null; versao_atual: string; retencao_dias: number;
+  motor: MotorTranscricao; termo: string[]; termo_paciente: string[]; retencoes: { dias: number; nome: string }[]; servidor: "api" | "local" | null }
+export interface Trecho { id: number; quem: QuemFala; t_ms: number; texto: string }
+export interface Transcricao extends Omit<TranscricaoResumo, "trechos"> { nome: string; quem: Record<QuemFala, string>; trechos: Trecho[] }

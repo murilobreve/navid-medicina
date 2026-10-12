@@ -5,7 +5,7 @@ import json
 
 from . import db, logic
 
-TABLES = ["checkins", "retornos", "medida_respostas", "medidas", "planos", "documentos",
+TABLES = ["transcricao_trechos", "transcricoes", "consentimentos", "checkins", "retornos", "medida_respostas", "medidas", "planos", "documentos",
           "registros", "activity", "outbox", "automation_runs", "alerts", "moods", "scales", "charges", "tasks", "notes",
           "blocks", "appointments", "waitlist", "patients", "automations", "profile", "meta"]
 

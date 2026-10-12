@@ -9,3 +9,4 @@ web/dist/
 .fly-token
 *.tsbuildinfo
 .DS_Store
+*.key

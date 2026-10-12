@@ -10,6 +10,7 @@ import { NewSession } from "./Agenda";
 import { useAbordagens } from "../components/Abordagens";
 import { AltaForm, TabDocumentos, TabMedidas, TabPlano } from "./Acompanhamento";
 import type { Patient, Registro, Scale } from "../lib/types";
+import { TranscricoesDoPaciente } from "../components/Transcricao";
 
 const TABS = [["resumo", "Resumo"], ["prontuario", "Prontuário"], ["formulacao", "Formulação do caso"], ["registros", "Registros"], ["medidas", "Medidas"], ["tarefas", "Tarefas"],
   ["plano", "Plano de segurança"], ["documentos", "Documentos"], ["financeiro", "Financeiro"], ["cadastro", "Cadastro"]] as const;
@@ -211,6 +212,7 @@ function Prontuario({ p, now }: { p: Patient; now: string }) {
   const add = (m: string) => setTxt((t) => (t && !t.endsWith("\n") ? t + "\n" : t) + m);
   return (
     <div className="grid g-wide" style={{ alignItems: "start" }}>
+      <div className="col" style={{ gap: 14, minWidth: 0 }}>
       <section className="card">
         <div className="card-h"><h2 className="h3">Evolução</h2><span className="small muted">{plural(p.notas.length, "registro", "registros")}</span></div>
         {p.notas.length === 0 ? <p className="muted">Nenhum registro ainda. As anotações da sala viram evolução quando a sessão é encerrada.</p> : (
@@ -224,6 +226,8 @@ function Prontuario({ p, now }: { p: Patient; now: string }) {
           </div>
         )}
       </section>
+      <TranscricoesDoPaciente p={p} />
+      </div>
       <section className="card col" style={{ gap: 10, position: "sticky", top: 90 }}>
         <h2 className="h3">Nova anotação</h2>
         <div className="templates">{p.config.notas.map((m) => <button key={m} type="button" onClick={() => add(m)}>{m.replace(": ", "")}</button>)}</div>

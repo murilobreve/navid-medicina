@@ -22,7 +22,8 @@ router = APIRouter()
 # who is in each room right now: "slug:appointment" -> {"psi": socket, "pac": socket}. One machine, kept in memory.
 _salas: dict[str, dict[str, WebSocket]] = {}
 _lock = asyncio.Lock()
-RELAY = {"oferta", "resposta", "ice", "encerrar", "midia", "reiniciar"}  # reiniciar: the patient asks for a fresh offer
+RELAY = {"oferta", "resposta", "ice", "encerrar", "midia", "reiniciar", "transcricao"}  # reiniciar: the patient asks for a fresh offer;
+# transcricao: the patient's screen shows, the whole time, that the session is being transcribed
 MAX_MSG = 64 * 1024  # an offer is a few KB; anything much larger is not a call
 
 

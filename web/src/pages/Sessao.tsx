@@ -74,7 +74,7 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
         {previa && <p className="note small">Esta é a prévia do que o paciente vê. A chamada acontece pela sala de atendimento, na agenda.</p>}
         <span className="small muted">{cedo ? `A sala abre às ${hm(isoMin(new Date(abre)))}, 10 minutos antes.` : "Use fone de ouvido, num lugar reservado, onde ninguém escute."}</span>
         {ck.aberta && ck.feito && !mudarCk && <CheckinFeito c={ck.feito} psi={psi} onMudar={() => setMudarCk(true)} claro />}
-        <p className="tiny muted">A chamada vai direto do seu aparelho para o de {first(psi)}, criptografada. Nada é gravado.</p>
+        <p className="tiny muted">A chamada vai direto do seu aparelho para o de {first(psi)}, criptografada. Nada é gravado{p.transcricao.autorizada ? " em áudio. Você autorizou a transcrição em texto e vê na tela quando ela estiver ligada" : ""}.</p>
       </section>
       <div className="col" style={{ gap: 14 }}>
         {ck.aberta && (!ck.feito || mudarCk) && <CheckinForm a={a} now={now} psi={psi} inicial={ck.feito} onFeito={() => setMudarCk(false)} onVoltar={ck.feito ? () => setMudarCk(false) : undefined} />}
@@ -87,6 +87,11 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
   );
 
   const conectado = ch.remoto && (ch.estado === "conectada" || ch.estado === "instavel");
+  const transcrevendo = p.transcricao.autorizada && (ch.transcrevendo ?? p.transcricao.agora.includes(aid));
+  const retirar = async () => {
+    if (!window.confirm(`Parar a transcrição e retirar a autorização? ${first(psi)} recebe o aviso, e nenhuma sessão nova é transcrita.`)) return;
+    await act(() => api.post(`/patients/${pid}/transcricao/consentimento`, { aceito: false }), "Autorização retirada. A transcrição parou.");
+  };
   const aviso = ch.estado === "outra_aba" ? "A sala foi aberta em outra aba ou aparelho. Feche a outra ou recarregue esta página."
     : ch.estado === "negada" ? "Esta sala não está aberta para a sua conta agora."
     : ch.estado === "conectando" ? "Abrindo a sala"
@@ -105,6 +110,12 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
           )}
           {conectado && !ch.midiaOutro.cam && <span className="aviso-midia">Câmera de {first(psi)} desligada</span>}
           {conectado && ch.estado === "instavel" && <span className="aviso-midia">Conexão instável, reconectando</span>}
+          {transcrevendo && (
+            <div className="transcrevendo pac" role="status">
+              <i />Esta sessão está sendo transcrita em texto
+              <button type="button" onClick={retirar}>Parar</button>
+            </div>
+          )}
         </div>
         <div className="self">{midia.stream && midia.cam ? <Tela stream={midia.stream} muted rotulo="Sua câmera" /> : <span>{midia.stream ? "Câmera desligada" : "Sem câmera"}</span>}</div>
         <div className="bar">

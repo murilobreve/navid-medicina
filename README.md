@@ -40,6 +40,18 @@ Em **Financeiro, aba Custos**, qualquer gasto do consultório, em 45 categorias:
 - **Dedutível no livro-caixa:** cada categoria já vem com a sugestão comum para quem declara como pessoa física (carnê-leão). É só um ponto de partida: confirme com o seu contador.
 - Os custos não são apagados por "Apagar todos os pacientes".
 
+## Transcrição das sessões
+
+Desligada até o psicólogo ligar. Em **Configurações, aba Transcrição**, ele lê e aceita o termo (o aceite fica registrado com data e versão), escolhe por quanto tempo guardar (30 dias a 5 anos, ou até apagar) e como transcrever. Cada paciente também precisa autorizar: pelo app (um cartão no início, com o que vai acontecer) ou por termo assinado em papel, que o psicólogo registra no prontuário. O paciente retira a autorização quando quiser, e o psicólogo recebe um aviso.
+
+- **Na sessão:** o botão "Transcrever esta sessão" aparece na sala só quando os dois aceitaram. A tela do paciente mostra "Esta sessão está sendo transcrita" o tempo todo, com um botão para parar. Encerrar a sessão encerra a transcrição.
+- **Como vira texto:**
+  - *No navegador* (padrão, sem instalar nada): o Chrome ou o Edge transcrevem o que o microfone do psicólogo ouve. O som vai ao serviço de voz do Google ou da Microsoft. Serve melhor para sessão presencial.
+  - *No servidor*: a sala grava trechos de 15 segundos da fala do psicólogo e da do paciente, separados, e o servidor transcreve cada um dizendo quem falou. Com `pip install faster-whisper` (ou `uv add faster-whisper`) roda no próprio computador e o som não sai dele (`NAVID_WHISPER_MODELO`, padrão `small`). Ou um serviço compatível com o Whisper: `NAVID_TRANSCRICAO_URL` (padrão o da OpenAI), `NAVID_TRANSCRICAO_CHAVE` e `NAVID_TRANSCRICAO_MODELO` (padrão `whisper-1`; serve Groq ou um servidor whisper seu).
+- **Como fica guardado:** nunca o áudio. O som de cada trecho só existe enquanto vira texto. O texto é cifrado com AES-256-GCM antes de entrar no banco, com uma chave própria de cada consultório. Essa chave fica no banco, cifrada por uma chave mestra que fica fora dele: `NAVID_CHAVE_MESTRA` (32 bytes em base64) ou o arquivo `dados/chave-mestra.key`, criado na primeira transcrição. Sem a chave mestra, uma cópia do banco não abre nenhuma transcrição. **Guarde a chave mestra separada das cópias do banco e não a perca:** sem ela, as transcrições não abrem mais. No Fly, use `fly secrets set NAVID_CHAVE_MESTRA=...`.
+- **Ler e apagar:** no prontuário do paciente, em Transcrições, só o psicólogo lê, com busca e botão de copiar (para levar à evolução só o necessário). Cada leitura entra na atividade. A transcrição se apaga sozinha no prazo, ou na hora pelo botão Apagar. "Apagar todos os pacientes" também apaga as transcrições.
+- A transcrição apoia o registro, mas não substitui a evolução no prontuário. Dados de saúde são dado sensível na LGPD (art. 11), e o sigilo segue o Código de Ética (art. 9º).
+
 ## Personalização
 
 - **Aparência:** nome do consultório, ícone ou logo, a sua foto, as cores, a apresentação e a mensagem de boas-vindas.
@@ -165,7 +177,7 @@ Rodando no seu computador, nada sai dele:
 
 ## Onde ficam os dados
 
-Tudo na pasta `dados` (SQLite): `navid.db` com o índice das contas e um arquivo por consultório em `dados/consultorios`. Para uma cópia de segurança, copie a pasta com o Navid fechado. O CFP pede que o prontuário seja guardado por pelo menos 5 anos.
+Tudo na pasta `dados` (SQLite): `navid.db` com o índice das contas e um arquivo por consultório em `dados/consultorios`. As transcrições ficam cifradas dentro do arquivo do consultório, e a chave mestra que as abre fica em `dados/chave-mestra.key` (ou em `NAVID_CHAVE_MESTRA`). Para uma cópia de segurança, copie a pasta com o Navid fechado. O CFP pede que o prontuário seja guardado por pelo menos 5 anos.
 
 ## Desenvolvimento
 

@@ -11,6 +11,7 @@ import { RegistroItem } from "./Patient";
 import { CartaAlta, CheckinFeito, CheckinForm, Escala10, janelaCheckin, NovoContrato, Remarcar, RetornoCard, SeuDia } from "./Jornada";
 import { FileText, ShieldCheck } from "lucide-react";
 import type { Campo, Patient, ScaleDef } from "../lib/types";
+import { ConsentimentoPaciente } from "../components/Transcricao";
 
 function usePatient(pid: number) {
   return useData<Patient>(`/patients/${pid}`, 20000);
@@ -103,6 +104,7 @@ export function PortalHome({ pid }: { pid: number }) {
         </section>}
       </div>
       {!alta && <SeuDia p={p} now={now} />}
+      {!alta && <ConsentimentoPaciente pid={pid} t={p.transcricao} psi={first(psi)} />}
       {(p.plano || p.documentos.length > 0) && (
         <div className="grid g2">
           {p.plano && (

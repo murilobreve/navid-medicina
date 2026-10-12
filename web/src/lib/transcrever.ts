@@ -1,0 +1,121 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { MotorTranscricao, QuemFala } from "./types";
+
+/** Turning the session's speech into text, on the psychologist's device, while the transcript is on.
+ *  - `navegador`: the browser's own speech recognition (Chrome, Edge, Safari) listens to this device's microphone.
+ *  - `servidor`: each side's sound (this microphone, and the patient's voice arriving through the call) is recorded
+ *    in stretches of 15 seconds and sent to the server, which turns it into text and drops the sound.
+ *  Only text is ever kept, by the server, encrypted. */
+
+type Fonte = { quem: QuemFala; stream: MediaStream };
+type Linha = { quem: QuemFala; texto: string; provisoria?: boolean };
+
+interface Reconhecimento extends EventTarget {
+  lang: string; continuous: boolean; interimResults: boolean;
+  start(): void; stop(): void; abort(): void;
+  onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
+  onend: (() => void) | null;
+}
+type Construtor = new () => Reconhecimento;
+const RECONHECIMENTO = (window as unknown as { SpeechRecognition?: Construtor; webkitSpeechRecognition?: Construtor }).SpeechRecognition
+  ?? (window as unknown as { webkitSpeechRecognition?: Construtor }).webkitSpeechRecognition;
+export const navegadorTranscreve = !!RECONHECIMENTO;
+export const servidorGrava = typeof MediaRecorder !== "undefined";
+
+const TRECHO_MS = 15000;
+
+async function enviarTexto(tid: number, quem: QuemFala, t_ms: number, texto: string) {
+  const r = await fetch(`/api/transcricoes/${tid}/trechos`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ quem, t_ms, texto }) });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail ?? `Erro ${r.status}`);
+}
+
+async function enviarSom(tid: number, quem: QuemFala, t_ms: number, som: Blob): Promise<string> {
+  const r = await fetch(`/api/transcricoes/${tid}/audio?quem=${quem}&t_ms=${t_ms}`, { method: "POST", headers: { "Content-Type": som.type || "audio/webm" }, body: som });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(j.detail ?? `Erro ${r.status}`), { status: r.status });
+  return j.texto ?? "";
+}
+
+/** `tid` and `inicio` (the transcript's start, in this browser's clock) while it runs; null stops everything. */
+export function useTranscritor(tid: number | null, inicio: number, motor: MotorTranscricao, fontes: Fonte[], onParou: (motivo: string) => void) {
+  const [linhas, setLinhas] = useState<Linha[]>([]);
+  const [erro, setErro] = useState<string | null>(null);
+  const parou = useRef(onParou);
+  useEffect(() => { parou.current = onParou; });
+  const juntar = useCallback((l: Linha) => setLinhas((xs) => [...xs.filter((x) => !(x.provisoria && x.quem === l.quem)), l].slice(-6)), []);
+  // the sources change as the patient's sound arrives or the microphone is turned on: one key per set of tracks
+  const chave = fontes.map((f) => `${f.quem}:${f.stream.getAudioTracks().map((t) => t.id).join(",")}`).join("|");
+  const fontesRef = useRef(fontes);
+  fontesRef.current = fontes;
+
+  useEffect(() => {
+    if (!tid) { setLinhas([]); return; }
+    let vivo = true;
+    const ms = () => Math.max(0, Date.now() - inicio);
+    const falhou = (e: Error & { status?: number }) => {
+      if (!vivo) return;
+      if (e.status === 409 || /autoriza|pausada/.test(e.message)) { vivo = false; parou.current(e.message); }
+      else setErro(e.message);
+    };
+
+    if (motor === "navegador") {
+      if (!RECONHECIMENTO) { parou.current("Este navegador não transcreve. Use o Chrome ou o Edge, ou o modo servidor."); return; }
+      const quem = fontesRef.current[0]?.quem ?? "sala";
+      const rec = new RECONHECIMENTO();
+      rec.lang = "pt-BR"; rec.continuous = true; rec.interimResults = true;
+      rec.onresult = (e) => {
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          const r = e.results[i], texto = r[0].transcript.trim();
+          if (!texto) continue;
+          if (r.isFinal) { juntar({ quem, texto }); enviarTexto(tid, quem, ms(), texto).then(() => setErro(null), falhou); }
+          else juntar({ quem, texto, provisoria: true });
+        }
+      };
+      rec.onerror = (e) => {
+        if (e.error === "not-allowed" || e.error === "service-not-allowed") { vivo = false; parou.current("O navegador não deixou usar o microfone para transcrever."); }
+        else if (e.error !== "no-speech" && e.error !== "aborted") setErro(`Reconhecimento de voz: ${e.error}`);
+      };
+      rec.onend = () => { if (vivo) { try { rec.start(); } catch { /* already starting */ } } };  // it stops by itself after silence
+      try { rec.start(); } catch { /* already started */ }
+      return () => { vivo = false; rec.onend = null; rec.abort(); };
+    }
+
+    // servidor: one recorder per side; each 15-second stretch is a whole file of its own
+    if (!servidorGrava) { parou.current("Este navegador não grava áudio para transcrever."); return; }
+    const gravadores: MediaRecorder[] = [];
+    const tipo = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported?.(t)) ?? "";
+    for (const f of fontesRef.current) {
+      const faixas = f.stream.getAudioTracks();
+      if (!faixas.length) continue;
+      const so = new MediaStream(faixas);
+      const gravar = () => {
+        if (!vivo) return;
+        const g = new MediaRecorder(so, tipo ? { mimeType: tipo, audioBitsPerSecond: 32000 } : undefined);
+        const partes: Blob[] = [];
+        const t0 = ms();
+        g.ondataavailable = (e) => { if (e.data.size) partes.push(e.data); };
+        g.onstop = () => {
+          const som = new Blob(partes, { type: g.mimeType || tipo });
+          if (som.size > 2000) {
+            enviarSom(tid, f.quem, t0, som).then((texto) => { setErro(null); if (texto.trim()) juntar({ quem: f.quem, texto: texto.trim() }); }, falhou);
+          }
+          const i = gravadores.indexOf(g);
+          if (i >= 0) gravadores.splice(i, 1);
+          gravar();
+        };
+        g.start();
+        gravadores.push(g);
+        window.setTimeout(() => { if (g.state === "recording") g.stop(); }, TRECHO_MS);
+      };
+      gravar();
+    }
+    return () => {
+      vivo = false;
+      // the last stretch still goes: stopping sends what was said up to now
+      for (const g of [...gravadores]) if (g.state === "recording") g.stop();
+    };
+  }, [tid, inicio, motor, chave, juntar]);
+
+  return { linhas, erro };
+}

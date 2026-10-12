@@ -170,6 +170,20 @@ def test_invite_gives_the_patient_only_their_own_space(api):
         assert pac.get("/api/patients").status_code == 403
         assert pac.post(f"/api/patients/{other['id']}/moods", json={"valor": 5}).status_code == 403
         assert pac.post(f"/api/patients/{marina['id']}/moods", json={"valor": 7}).status_code == 200
+        # transcripts: the patient agrees (and takes it back) only for themselves, and never reads them
+        api.put("/api/transcricao", json={"ativa": True, "aceito": True})
+        assert pac.post(f"/api/patients/{other['id']}/transcricao/consentimento", json={"aceito": True}).status_code == 403
+        t = pac.post(f"/api/patients/{marina['id']}/transcricao/consentimento", json={"aceito": True}).json()
+        assert t["autorizada"] and t["via"] == "app" and "lista" not in t
+        aid = next(s["id"] for s in mine["sessoes"])
+        tid = api.post(f"/api/appointments/{aid}/transcricao", json={}).json()["id"]
+        assert pac.get(f"/api/patients/{marina['id']}").json()["transcricao"]["agora"] == [aid]   # their screen shows it
+        assert pac.get(f"/api/transcricoes/{tid}").status_code == 403
+        assert pac.post(f"/api/appointments/{aid}/transcricao", json={}).status_code == 403
+        pac.post(f"/api/patients/{marina['id']}/transcricao/consentimento", json={"aceito": False})
+        assert any("retirou a autorização" in a["titulo"] for a in api.get(f"/api/patients/{marina['id']}").json()["alertas"])
+        api.delete(f"/api/transcricoes/{tid}")
+        api.put("/api/transcricao", json={"ativa": False})
         # the invite works once
         assert pac.post(f"/api/c/{SLUG['rafael']}/convites/{token}", json={"email": "b@teste.com", "senha": "12345678"}).status_code == 404
         pac.post("/api/auth/sair", json={})
@@ -973,6 +987,64 @@ def test_every_kind_of_cost_adds_up_month_by_month(api):
         assert novo(**ruim).status_code == 422, ruim
     assert api.get("/api/custos?mes=2026-13").status_code == 422
     assert api.put("/api/custos/9999", json={"valor": 1}).status_code == 404
+
+
+def test_transcripts_need_both_acceptances_and_are_kept_encrypted(api, monkeypatch):
+    from app import transcricao
+    with consultorio():
+        aid, pid = db.row("SELECT id, patient_id FROM appointments WHERE status = 'realizada' ORDER BY inicio DESC LIMIT 1").values()
+        with db.tx() as c:
+            c.execute("UPDATE profile SET transcricao = '{}' WHERE id = 1")   # never accepted
+    assert api.post(f"/api/appointments/{aid}/transcricao", json={}).status_code == 409          # off in the consultório
+    assert api.put("/api/transcricao", json={"ativa": True}).status_code == 422                 # not without the terms
+    cfg = api.put("/api/transcricao", json={"ativa": True, "aceito": True, "retencao_dias": 90}).json()
+    assert cfg["ativa"] and cfg["versao"] == cfg["versao_atual"] and cfg["aceite_em"] and len(cfg["termo"]) >= 4
+    r = api.post(f"/api/appointments/{aid}/transcricao", json={})
+    assert r.status_code == 409 and "autorizou" in r.json()["detail"]                            # the patient has not agreed
+    assert api.get(f"/api/appointments/{aid}").json()["transcricao"]["motivo"]
+    api.post(f"/api/patients/{pid}/transcricao/consentimento", json={"aceito": True})            # a signed paper term
+    info = api.get(f"/api/patients/{pid}").json()["transcricao"]
+    assert info["autorizada"] and info["via"] == "termo assinado"
+
+    t = api.post(f"/api/appointments/{aid}/transcricao", json={}).json()
+    assert t["ativa"] and t["motor"] == "navegador"
+    tid = t["id"]
+    api.post(f"/api/transcricoes/{tid}/trechos", json={"quem": "psi", "t_ms": 1000, "texto": "Como foi a sua semana?"})
+    monkeypatch.setattr(transcricao, "transcrever", lambda audio, tipo: "Foi difícil, briguei com a minha mãe." if audio == b"som" else "")
+    r = api.post(f"/api/transcricoes/{tid}/audio?quem=pac&t_ms=4000", content=b"som", headers={"Content-Type": "audio/webm;codecs=opus"})
+    assert r.status_code == 200
+    assert api.post(f"/api/transcricoes/{tid}/audio?quem=pac", content=b"som", headers={"Content-Type": "text/plain"}).status_code == 415
+    assert api.post(f"/api/transcricoes/{tid}/trechos", json={"quem": "outro", "texto": "x"}).status_code == 422
+    lida = api.get(f"/api/transcricoes/{tid}").json()
+    assert [(x["quem"], x["texto"]) for x in lida["trechos"]] == [("psi", "Como foi a sua semana?"), ("pac", "Foi difícil, briguei com a minha mãe.")]
+    assert lida["apagar_em"][:10] == "2027-01-03"                                                   # 90 days
+    with consultorio():
+        guardado = b"".join(r["texto"] for r in db.rows("SELECT texto FROM transcricao_trechos WHERE transcricao_id = ?", tid))
+        assert b"semana" not in guardado and b"briguei" not in guardado                          # only ciphertext in the file
+        assert db.value("SELECT COUNT(*) FROM chaves WHERE nome = 'transcricao'") == 1
+        assert "Abriu a transcrição" in db.value("SELECT texto FROM activity ORDER BY id DESC LIMIT 1")
+    assert (db.pasta() / "chave-mestra.key").exists()
+
+    # the patient takes it back: the transcript stops and takes no more text
+    api.post(f"/api/patients/{pid}/transcricao/consentimento", json={"aceito": False})
+    assert api.post(f"/api/transcricoes/{tid}/trechos", json={"quem": "psi", "texto": "mais"}).status_code == 409
+    assert api.post(f"/api/appointments/{aid}/transcricao", json={}).status_code == 409
+    assert not api.get(f"/api/patients/{pid}").json()["transcricao"]["agora"]
+    assert len(api.get(f"/api/transcricoes/{tid}").json()["trechos"]) == 2                       # what was done stays until its date
+
+    # the period ends: the daily cleanup takes it
+    with consultorio():
+        with db.tx() as c:
+            c.execute("UPDATE transcricoes SET apagar_em = '2026-10-01T00:00' WHERE id = ?", (tid,))
+            c.execute("DELETE FROM meta WHERE chave = 'limpeza'")
+        logic.limpeza()
+        assert db.value("SELECT COUNT(*) FROM transcricoes") == 0 and db.value("SELECT COUNT(*) FROM transcricao_trechos") == 0
+    assert api.get(f"/api/transcricoes/{tid}").status_code == 404
+    api.post(f"/api/patients/{pid}/transcricao/consentimento", json={"aceito": True})
+    tid = api.post(f"/api/appointments/{aid}/transcricao", json={}).json()["id"]
+    assert api.delete(f"/api/transcricoes/{tid}").status_code == 200 and api.get(f"/api/transcricoes/{tid}").status_code == 404
+    api.put("/api/transcricao", json={"ativa": False})
+    assert api.post(f"/api/patients/{pid}/transcricao/consentimento", json={"aceito": True}).status_code == 409
 
 
 def test_old_single_consultorio_joins_the_index(api):
