@@ -1,7 +1,7 @@
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import {
   BookOpen, CalendarDays, ClipboardCheck, CreditCard, Home as HomeIcon, ListChecks, Menu, Moon, PanelLeftClose, PanelLeftOpen,
-  Settings as SettingsIcon, Sun, Users, Wallet, Workflow, MoreHorizontal, LogOut, NotebookPen, Megaphone, ShieldCheck, FileText,
+  Settings as SettingsIcon, Sun, Users, Wallet, Workflow, MoreHorizontal, LogOut, NotebookPen, Megaphone, ShieldCheck, FileText, BarChart3,
 } from "lucide-react";
 import { navigate, onLink, useLocation } from "./lib/router";
 import { useData, Loading, Seal, ToastHost } from "./components/ui";
@@ -9,7 +9,7 @@ import { dateLong, first, plural } from "./lib/format";
 import { api } from "./lib/api";
 import type { AuthState, Espaco, Overview, PatientRow, Pub, User } from "./lib/types";
 import { ConsultorioPage, Invite, Login, Setup } from "./pages/Auth";
-import { aplicarMarca, type Marca } from "./lib/marca";
+import { aplicarMarca, aplicarTemaPaciente, type Marca } from "./lib/marca";
 import { FeitoCom, Lockup } from "./components/Marca";
 const Landing = lazy(() => import("./pages/Landing"));
 const Divulgacao = lazy(() => import("./pages/Divulgacao"));
@@ -23,6 +23,7 @@ import Finance from "./pages/Finance";
 import Automations from "./pages/Automations";
 import Settings from "./pages/Settings";
 const Wiki = lazy(() => import("./pages/Wiki"));
+const Gestao = lazy(() => import("./pages/Gestao"));
 import { PortalDocumentos, PortalPlano } from "./pages/Jornada";  // shared with the patient page, so already in the main bundle
 // the patient's space (with the QR code library) loads only when someone opens it
 const PortalHome = lazy(() => import("./pages/Portal").then((m) => ({ default: m.PortalHome })));
@@ -79,6 +80,8 @@ export default function App() {
   if (invite) return <Invite slug={invite[1]} token={invite[2]} onDone={load} />;
   // the consultório's page opens for everyone: the psychologist previews it logged in
   if (pagina) return <ConsultorioPage slug={pagina[1]} onDone={load} logado={st.user} />;
+  // gustavodaniel.navid.com.br (or gustavodaniel.localhost): the consultório's own address opens its page
+  if (!st.user && st.host_slug && loc.path === "/") return <ConsultorioPage slug={st.host_slug} onDone={load} logado={null} />;
   if (!st.user) {
     if (loc.path === "/criar") return <Setup onDone={load} codigo={st.codigo} />;
     if (loc.path === "/entrar") return <Login onDone={load} />;
@@ -100,7 +103,10 @@ function Shell({ user, logout, inicial }: { user: User; logout: () => void; inic
   // the consultório's own name, photo and colours, kept fresh as the psychologist edits them
   const marca: Marca | null = isPac ? mine?.marca ?? inicial : ov ? { ...(inicial ?? {} as Marca), ...ov.perfil,
     nome_consultorio: ov.perfil.nome_consultorio?.trim() || ov.perfil.nome || "Consultório", abordagens: inicial?.abordagens ?? [] } : inicial;
-  useEffect(() => { aplicarMarca(marca); }, [marca?.cor, marca?.cor_escura]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const estiloKey = JSON.stringify(marca?.estilo ?? null);
+  useEffect(() => { aplicarMarca(marca); }, [marca?.cor, marca?.cor_escura, estiloKey]);  // eslint-disable-line react-hooks/exhaustive-deps
+  // the patient sees the theme their psychologist chose, unless they picked one themselves
+  useEffect(() => { if (isPac) aplicarTemaPaciente(marca?.estilo); }, [isPac, estiloKey]);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => aplicarMarca(null), []);
   const [patientId, setPid] = useState<number | null>(() => Number(store.get("diva:paciente")) || null);
   const [open, setOpen] = useState(false);
@@ -121,7 +127,7 @@ function Shell({ user, logout, inicial }: { user: User; logout: () => void; inic
   useEffect(() => { setOpen(false); }, [loc.path, loc.search]);
   useEffect(() => {
     const titles: [string, string][] = [["/agenda", "Agenda"], ["/pacientes", "Pacientes"], ["/sala", "Sala de atendimento"], ["/tarefas", "Tarefas e questionários"],
-      ["/financeiro", "Financeiro"], ["/automacoes", "Automações"], ["/configuracoes", "Configurações"], ["/abordagens", "Wiki das abordagens"], ["/divulgacao", "Divulgação"], ["/documento", "Documento"],
+      ["/financeiro", "Financeiro"], ["/gestao", "Gestão"], ["/automacoes", "Automações"], ["/configuracoes", "Configurações"], ["/abordagens", "Wiki das abordagens"], ["/divulgacao", "Divulgação"], ["/documento", "Documento"],
       ["/paciente/registros", "Registros"], ["/paciente/sessao", "Sessão"], ["/paciente/plano", "Plano de segurança"], ["/paciente/documentos", "Documentos"], ["/paciente", "Acesso do paciente"]];
     const t = titles.find(([p]) => loc.path.startsWith(p))?.[1] ?? "Visão geral";
     document.title = `${t} | ${marca?.nome_consultorio ?? "Navid"}`;
@@ -150,6 +156,7 @@ function Shell({ user, logout, inicial }: { user: User; logout: () => void; inic
   else if (seg[0] === "sala" && seg[1]) page = <Room key={seg[1]} id={Number(seg[1])} />;
   else if (seg[0] === "tarefas") page = <Tasks />;
   else if (seg[0] === "financeiro") page = <Finance />;
+  else if (seg[0] === "gestao") page = <Gestao />;
   else if (seg[0] === "automacoes") page = <Automations />;
   else if (seg[0] === "configuracoes") page = <Settings />;
   else if (seg[0] === "abordagens" && seg[1]) page = <Wiki key={seg[1]} chave={seg[1]} />;
@@ -212,6 +219,7 @@ function Shell({ user, logout, inicial }: { user: User; logout: () => void; inic
                   </nav>)}
                 {nav("/tarefas", "Tarefas e questionários", <ClipboardCheck size={18} />, seg[0] === "tarefas")}
                 {nav("/financeiro", "Financeiro", <Wallet size={18} />, seg[0] === "financeiro", ov && ov.kpis.atrasado > 0 ? <span className="dot" style={{ background: "#EF8A80" }} aria-label="Pagamento atrasado" /> : null)}
+                {nav("/gestao", "Gestão", <BarChart3 size={18} />, seg[0] === "gestao")}
                 <div className="group">Consultório</div>
                 {nav("/automacoes", "Automações", <Workflow size={18} />, seg[0] === "automacoes", null,
                   <nav className="subnav" aria-label="Automações">

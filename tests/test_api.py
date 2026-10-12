@@ -847,6 +847,64 @@ def test_humanist_approach_has_its_wiki(api):
         assert anon.get("/api/abordagens/humanista/wiki").status_code == 401  # not public
 
 
+def test_management_panel_adds_up(api):
+    g = api.get("/api/gestao?periodo=3").json()
+    assert g["periodo"] == "3" and len(g["serie"]) == 3
+    with consultorio():
+        pago = db.value("SELECT COALESCE(SUM(valor), 0) FROM charges WHERE pago_em >= ?", g["de"])
+        realizadas = db.value("SELECT COUNT(*) FROM appointments WHERE status = 'realizada' AND inicio >= ? AND inicio <= ?", g["de"], db.iso(db.now()))
+    assert g["dinheiro"]["recebido"] == pago and g["sessoes"]["realizadas"] == realizadas
+    assert sum(m["recebido"] for m in g["serie"]) == pago                       # the months add up to the period
+    assert 0 <= g["sessoes"]["ocupacao"] <= 1 and g["sessoes"]["horas_disponiveis"] > 0
+    assert sum(c["n"] for c in g["mapa"]["celulas"]) >= realizadas
+    assert api.get("/api/gestao?periodo=qualquer").json()["periodo"] == "6"
+    p = api.put("/api/profile", json={"metas": {"receita_mensal": 15000, "sessoes_semana": 22}}).json()
+    assert p["metas"] == {"receita_mensal": 15000.0, "sessoes_semana": 22}
+    g = api.get("/api/gestao").json()
+    assert g["dinheiro"]["meta_mes"] == 15000.0 and g["sessoes"]["limite_semana"] == 22
+    assert api.put("/api/profile", json={"metas": {"sessoes_semana": 99}}).status_code == 422
+    assert api.put("/api/profile", json={"metas": {"lucro": 1}}).status_code == 422
+    api.put("/api/profile", json={"metas": {}})
+
+
+def test_layout_choices_are_closed_lists_and_reach_the_patient(api):
+    p = api.get("/api/profile").json()
+    assert p["estilo"] == {"fonte": "editorial", "cantos": "suaves", "densidade": "confortavel", "menu": "escuro", "pagina": "capa", "tema_paciente": "aparelho"}
+    p = api.put("/api/profile", json={"estilo": {"fonte": "moderna", "pagina": "simples"}}).json()
+    assert p["estilo"]["fonte"] == "moderna" and p["estilo"]["pagina"] == "simples" and p["estilo"]["menu"] == "escuro"  # the rest is kept
+    assert api.put("/api/profile", json={"estilo": {"fonte": "comic-sans"}}).status_code == 422
+    assert api.put("/api/profile", json={"estilo": {"cor_do_ceu": "azul"}}).status_code == 422
+    assert api.get(f"/api/c/{SLUG['rafael']}").json()["estilo"]["pagina"] == "simples"  # the public page and the patient's phone see it
+    api.put("/api/profile", json={"estilo": {"fonte": "editorial", "pagina": "capa"}})
+
+
+def test_the_consultorio_changes_its_address_and_the_old_one_still_leads_to_it(api):
+    antigo = SLUG["rafael"]
+    assert api.get("/api/endereco/disponivel?slug=www").json()["livre"] is False             # reserved
+    assert api.get("/api/endereco/disponivel?slug=-x-").json()["livre"] is False             # format
+    assert api.get("/api/endereco/disponivel?slug=espaco-lucia-prado").json()["motivo"].startswith("Esse endereço já é de outro")
+    assert api.get(f"/api/endereco/disponivel?slug={antigo}").json()["livre"] is True        # its own
+    assert api.post("/api/endereco", json={"slug": "espaco-lucia-prado"}).status_code == 422
+    p = api.post("/api/endereco", json={"slug": "rafaelmonteiro"}).json()
+    assert p["slug"] == "rafaelmonteiro"
+    assert api.get("/api/patients").status_code == 200                                      # still logged in (cookie renewed)
+    assert api.get(f"/api/c/{antigo}").json()["slug"] == "rafaelmonteiro"                    # old links lead to the new address
+    with TestClient(main.app) as c:
+        assert c.post("/api/auth/entrar", json={"email": "rafael@exemplo.com.br", "senha": "senha-forte-1", "slug": antigo}).status_code == 200
+        assert c.get("/api/auth/estado").json()["user"]["slug"] == "rafaelmonteiro"
+        c.cookies.set("navid_sessao", c.cookies.get("navid_sessao").replace("rafaelmonteiro.", antigo + "."))
+        assert c.get("/api/patients").status_code == 200                                     # a cookie from before the change still works
+    with TestClient(main.app) as anon:                                                        # the subdomain names the consultório
+        assert anon.get("/api/auth/estado", headers={"host": "rafaelmonteiro.localhost:8000"}).json()["host_slug"] == "rafaelmonteiro"
+        assert anon.get("/api/auth/estado", headers={"host": f"{antigo}.localhost"}).json()["host_slug"] == "rafaelmonteiro"
+        assert anon.get("/api/auth/estado", headers={"host": "ninguem.localhost"}).json()["host_slug"] is None
+    with TestClient(main.app) as outro:                                                       # nobody else can take the old address
+        r = outro.post("/api/auth/criar-consultorio", json={"nome": "Rafael Monteiro", "email": "outro@x.com", "senha": "12345678"})
+        assert r.json()["slug"] not in (antigo, "rafaelmonteiro")
+    p = api.post("/api/endereco", json={"slug": antigo}).json()                              # and it can go back
+    assert p["slug"] == antigo and api.get("/api/c/rafaelmonteiro").json()["slug"] == antigo
+
+
 def test_old_single_consultorio_joins_the_index(api):
     """A computer that ran the first version: its diva.db becomes the first consultório, nothing lost."""
     import sqlite3

@@ -40,6 +40,8 @@ CREATE TABLE IF NOT EXISTS profile (
   foto TEXT NOT NULL DEFAULT '',
   foto_tipo TEXT NOT NULL DEFAULT 'foto',
   foto_psi TEXT NOT NULL DEFAULT '',
+  estilo TEXT NOT NULL DEFAULT '{}',
+  metas TEXT NOT NULL DEFAULT '{}',
   apresentacao TEXT NOT NULL DEFAULT '',
   boas_vindas TEXT NOT NULL DEFAULT '',
   mensagens TEXT NOT NULL DEFAULT '{}',
@@ -358,6 +360,8 @@ COLUNAS_NOVAS = [
     ("profile", "foto", "TEXT NOT NULL DEFAULT ''"),
     ("profile", "foto_tipo", "TEXT NOT NULL DEFAULT 'foto'"),  # 'logo': shown whole, not cut into a circle
     ("profile", "foto_psi", "TEXT NOT NULL DEFAULT ''"),       # the psychologist's own photo, beside the consultório's image
+    ("profile", "estilo", "TEXT NOT NULL DEFAULT '{}'"),        # type, corners, density, menu, public page, patient theme
+    ("profile", "metas", "TEXT NOT NULL DEFAULT '{}'"),         # the practice's goals: monthly revenue, sessions a week
     ("profile", "apresentacao", "TEXT NOT NULL DEFAULT ''"),
     ("profile", "boas_vindas", "TEXT NOT NULL DEFAULT ''"),
     ("profile", "mensagens", "TEXT NOT NULL DEFAULT '{}'"),

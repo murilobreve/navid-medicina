@@ -1,4 +1,4 @@
-import type { FotoTipo, Marca } from "./marca";
+import type { Estilo, FotoTipo, Marca } from "./marca";
 
 /* ---------------------------------------------------------------- approaches */
 export type Recursos = { questionarios: boolean; humor: boolean; tarefas: boolean; followup: boolean; aviso_tempo: boolean; checkin: boolean; retorno: boolean };
@@ -36,7 +36,7 @@ export interface Profile {
   valor_sessao: number; duracao: number; chave_pix: string; cidade: string; antecedencia_cancelamento: number;
   horarios: { dias: number[]; inicio: string; fim: string; intervalo: [string, string] | [] };
   abordagens: string[];
-  nome_consultorio: string; cor: string; cor_escura: string; foto: string; foto_tipo: FotoTipo; foto_psi: string; apresentacao: string; boas_vindas: string;
+  nome_consultorio: string; cor: string; cor_escura: string; foto: string; foto_tipo: FotoTipo; foto_psi: string; estilo: Estilo; metas: Metas; dominio: string; apresentacao: string; boas_vindas: string;
   mensagens: Record<string, string>; slug: string;
   instagram: string; aceitando: boolean | number; mostrar_whatsapp: boolean | number; titulo_prof: "" | "Psicóloga" | "Psicólogo";
   contrato_texto: string; contrato_em: string | null; contrato_padrao: string; mostrar_horarios: boolean | number; antecedencia_agendamento: number;
@@ -130,5 +130,16 @@ export interface ScaleDef { nome: string; sobre: string; pergunta: string; itens
 export interface User { id: number; email: string; nome: string; papel: "psi" | "pac"; patient_id: number | null; slug: string }
 export interface PublicProfile { nome: string; crp: string; chave_pix: string; cidade: string; antecedencia_cancelamento: number; duracao: number }
 export interface Pub { agora: string; perfil: PublicProfile; marca?: Marca }
-export interface AuthState { user: User | null; agora: string; perfil: PublicProfile | null; marca: Marca | null; codigo?: boolean }
+export interface AuthState { user: User | null; agora: string; perfil: PublicProfile | null; marca: Marca | null; codigo?: boolean; host_slug?: string | null; dominio?: string }
+export interface Metas { receita_mensal?: number; sessoes_semana?: number }
+export interface Gestao {
+  periodo: "3" | "6" | "12"; de: string; ate: string;
+  dinheiro: { recebido: number; previsto: number; atrasado: number; ticket_medio: number; recebido_mes: number; a_receber_mes: number; meta_mes: number | null };
+  sessoes: { realizadas: number; faltas: number; canceladas: number; futuras: number; taxa_faltas: number; horas_atendidas: number; horas_disponiveis: number;
+    ocupacao: number; semana: number; proxima_semana: number; limite_semana: number };
+  mapa: { dias: number[]; horas: number[]; celulas: { dia: number; hora: number; n: number }[] };
+  serie: { mes: string; recebido: number; previsto: number; realizadas: number; faltas: number; novos: number; altas: number }[];
+  pacientes: { ativos: number; novos: number; altas: number; media_sessoes: number;
+    sumidos: { id: number; nome: string; ultima: string | null }[]; faltosos: { id: number; nome: string; faltas: number }[] };
+}
 export interface MensagemPadrao { chave: string; assunto: string; quando: string; padrao: string }

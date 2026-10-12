@@ -1,0 +1,193 @@
+"""The practice as a business: money, sessions, no-shows, how full the week is and who is drifting away, for a period
+of whole months. Everything comes from the consultório's own sessions, charges and patients; nothing is estimated
+from outside data."""
+
+import json
+from datetime import date, datetime, time, timedelta
+
+from . import db
+from .db import iso
+
+PERIODOS = {"3": 3, "6": 6, "12": 12}
+LIMITE_SEMANA = 25  # sessions a week that most practices sustain without wearing the psychologist out
+OCUPA = ("realizada", "faltou", "agendada", "confirmada")  # a no-show still took the hour
+
+
+def _mes_inicio(d: date, atras: int) -> date:
+    y, m = d.year, d.month - atras
+    while m <= 0:
+        m += 12
+        y -= 1
+    return date(y, m, 1)
+
+
+def _mes_fim(d: date) -> date:
+    prox = date(d.year + (d.month == 12), d.month % 12 + 1, 1)
+    return prox - timedelta(days=1)
+
+
+def _hm(s: str, padrao: str) -> time:
+    try:
+        h, m = (s or padrao).split(":")
+        return time(int(h), int(m))
+    except (ValueError, AttributeError):
+        h, m = padrao.split(":")
+        return time(int(h), int(m))
+
+
+def _sobreposicao(a0: datetime, a1: datetime, b0: datetime, b1: datetime) -> float:
+    return max(0.0, (min(a1, b1) - max(a0, b0)).total_seconds() / 3600)
+
+
+def _capacidade(horarios: dict, de: date, ate: date, blocos: list[dict]) -> float:
+    """Working hours in the agenda between two days, minus lunch and blocked time."""
+    dias = set(horarios.get("dias") or [])
+    ini, fim = _hm(horarios.get("inicio"), "08:00"), _hm(horarios.get("fim"), "18:00")
+    pausa = horarios.get("intervalo") or []
+    total = 0.0
+    d = de
+    while d <= ate:
+        if d.weekday() in dias:
+            j0, j1 = datetime.combine(d, ini), datetime.combine(d, fim)
+            horas = max(0.0, (j1 - j0).total_seconds() / 3600)
+            if len(pausa) == 2:
+                horas -= _sobreposicao(j0, j1, datetime.combine(d, _hm(pausa[0], "12:00")), datetime.combine(d, _hm(pausa[1], "13:00")))
+            for b in blocos:
+                horas -= _sobreposicao(j0, j1, datetime.fromisoformat(b["inicio"]), datetime.fromisoformat(b["fim"]))
+            total += max(0.0, horas)
+        d += timedelta(days=1)
+    return total
+
+
+def painel(periodo: str = "6") -> dict:
+    meses = PERIODOS.get(periodo, 6)
+    agora = db.now()
+    hoje = agora.date()
+    de = _mes_inicio(hoje, meses - 1)
+    ate = _mes_fim(hoje)
+    de_s, ate_s, agora_s = de.isoformat(), ate.isoformat() + "T23:59", iso(agora)
+
+    perfil = db.row("SELECT horarios, metas, valor_sessao FROM profile WHERE id = 1") or {}
+    horarios = db.loads(perfil.get("horarios"), {})
+    metas = db.loads(perfil.get("metas"), {})
+    limite = int(metas.get("sessoes_semana") or LIMITE_SEMANA)
+
+    # ---------------------------------------------------------------- money
+    recebido = db.value("SELECT COALESCE(SUM(valor), 0) FROM charges WHERE pago_em >= ? AND pago_em <= ?", de_s, agora_s)
+    pagas = db.value("SELECT COUNT(*) FROM charges WHERE pago_em >= ? AND pago_em <= ?", de_s, agora_s)
+    previsto = db.value("SELECT COALESCE(SUM(valor), 0) FROM charges WHERE vencimento >= ? AND vencimento <= ? AND cancelada_em IS NULL",
+                        de_s, ate.isoformat())
+    atrasado = db.value("SELECT COALESCE(SUM(valor), 0) FROM charges WHERE pago_em IS NULL AND cancelada_em IS NULL AND vencimento < ?",
+                        hoje.isoformat())
+    mes0 = hoje.replace(day=1).isoformat()
+    recebido_mes = db.value("SELECT COALESCE(SUM(valor), 0) FROM charges WHERE pago_em >= ?", mes0)
+    a_receber_mes = db.value("SELECT COALESCE(SUM(valor), 0) FROM charges WHERE pago_em IS NULL AND cancelada_em IS NULL "
+                             "AND vencimento >= ? AND vencimento <= ?", mes0, ate.isoformat())
+
+    # ---------------------------------------------------------------- sessions
+    st = {r["status"]: r["n"] for r in db.rows(
+        "SELECT status, COUNT(*) n FROM appointments WHERE inicio >= ? AND inicio <= ? GROUP BY status", de_s, agora_s)}
+    futuras = db.value("SELECT COUNT(*) FROM appointments WHERE status IN ('agendada', 'confirmada') AND inicio > ? AND inicio <= ?",
+                       agora_s, ate_s)
+    realizadas, faltas = st.get("realizada", 0), st.get("faltou", 0)
+
+    # how full the agenda was, from the first day of the period until today
+    blocos = db.rows("SELECT inicio, fim FROM blocks WHERE fim >= ? AND inicio <= ?", de_s, agora_s)
+    capacidade = _capacidade(horarios, de, hoje, blocos)
+    ocupadas = (db.value(f"SELECT COALESCE(SUM(duracao), 0) FROM appointments WHERE status IN ({','.join('?' * len(OCUPA))}) "
+                         "AND inicio >= ? AND inicio <= ?", *OCUPA, de_s, agora_s) or 0) / 60
+
+    # this week and the next, against the limit the psychologist set
+    seg = hoje - timedelta(days=hoje.weekday())
+    def na_semana(ini: date) -> int:
+        return db.value(f"SELECT COUNT(*) FROM appointments WHERE status IN ({','.join('?' * len(OCUPA))}) AND inicio >= ? AND inicio < ?",
+                        *OCUPA, ini.isoformat(), (ini + timedelta(days=7)).isoformat())
+
+    # when in the week the sessions happen: weekday x hour
+    mapa: dict[tuple[int, int], int] = {}
+    for r in db.rows(f"SELECT inicio FROM appointments WHERE status IN ({','.join('?' * len(OCUPA))}) AND inicio >= ? AND inicio <= ?",
+                     *OCUPA, de_s, ate_s):
+        t = datetime.fromisoformat(r["inicio"])
+        mapa[(t.weekday(), t.hour)] = mapa.get((t.weekday(), t.hour), 0) + 1
+    h0, h1 = _hm(horarios.get("inicio"), "08:00").hour, _hm(horarios.get("fim"), "18:00").hour
+    horas = sorted({h for _, h in mapa} | set(range(h0, max(h0 + 1, h1))))
+    dias = sorted(set(horarios.get("dias") or []) | {d for d, _ in mapa})
+
+    # ---------------------------------------------------------------- month by month
+    serie = []
+    for i in range(meses - 1, -1, -1):
+        m0 = _mes_inicio(hoje, i)
+        m1 = _mes_fim(m0)
+        k0, k1 = m0.isoformat(), m1.isoformat() + "T23:59"
+        s = {r["status"]: r["n"] for r in db.rows(
+            "SELECT status, COUNT(*) n FROM appointments WHERE inicio >= ? AND inicio <= ? GROUP BY status", k0, min(k1, agora_s))}
+        serie.append({
+            "mes": k0[:7],
+            "recebido": db.value("SELECT COALESCE(SUM(valor), 0) FROM charges WHERE pago_em >= ? AND pago_em <= ?", k0, k1),
+            "previsto": db.value("SELECT COALESCE(SUM(valor), 0) FROM charges WHERE vencimento >= ? AND vencimento <= ? AND cancelada_em IS NULL",
+                                 k0, m1.isoformat()),
+            "realizadas": s.get("realizada", 0), "faltas": s.get("faltou", 0),
+            "novos": db.value("SELECT COUNT(*) FROM patients WHERE desde >= ? AND desde <= ?", k0, k1),
+            "altas": db.value("SELECT COUNT(*) FROM patients WHERE alta_em >= ? AND alta_em <= ?", k0, k1),
+        })
+
+    # ---------------------------------------------------------------- patients
+    ativos = db.value("SELECT COUNT(*) FROM patients WHERE status = 'ativo'")
+    novos = db.value("SELECT COUNT(*) FROM patients WHERE desde >= ? AND desde <= ?", de_s, agora_s)
+    altas = db.value("SELECT COUNT(*) FROM patients WHERE alta_em >= ? AND alta_em <= ?", de_s, agora_s)
+    corte = iso(agora - timedelta(days=30))
+    # active, nothing in the last 30 days and nothing booked: the ones to call before they are lost
+    sumidos = db.rows(
+        "SELECT p.id, p.nome, (SELECT MAX(inicio) FROM appointments a WHERE a.patient_id = p.id AND a.status = 'realizada') ultima "
+        "FROM patients p WHERE p.status = 'ativo' "
+        "AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND a.status = 'realizada' AND a.inicio >= ?) "
+        "AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND a.status IN ('agendada', 'confirmada') AND a.inicio > ?) "
+        "ORDER BY ultima LIMIT 12", corte, agora_s)
+    faltosos = db.rows(
+        "SELECT p.id, p.nome, COUNT(*) faltas FROM appointments a JOIN patients p ON p.id = a.patient_id "
+        "WHERE a.status = 'faltou' AND a.inicio >= ? AND a.inicio <= ? GROUP BY p.id HAVING COUNT(*) >= 2 ORDER BY faltas DESC, p.nome LIMIT 12",
+        de_s, agora_s)
+    media_sessoes = db.value(
+        "SELECT AVG(n) FROM (SELECT COUNT(*) n FROM appointments WHERE status = 'realizada' GROUP BY patient_id)") or 0
+
+    return {
+        "periodo": periodo if periodo in PERIODOS else "6", "de": de_s, "ate": ate.isoformat(),
+        "dinheiro": {
+            "recebido": recebido, "previsto": previsto, "atrasado": atrasado,
+            "ticket_medio": round(recebido / pagas, 2) if pagas else 0,
+            "recebido_mes": recebido_mes, "a_receber_mes": a_receber_mes,
+            "meta_mes": metas.get("receita_mensal") or None,
+        },
+        "sessoes": {
+            "realizadas": realizadas, "faltas": faltas, "canceladas": st.get("cancelada", 0), "futuras": futuras,
+            "taxa_faltas": round(faltas / (realizadas + faltas), 3) if realizadas + faltas else 0,
+            "horas_atendidas": round(ocupadas, 1), "horas_disponiveis": round(capacidade, 1),
+            "ocupacao": round(min(ocupadas / capacidade, 1.0), 3) if capacidade else 0,
+            "semana": na_semana(seg), "proxima_semana": na_semana(seg + timedelta(days=7)), "limite_semana": limite,
+        },
+        "mapa": {"dias": dias, "horas": horas, "celulas": [{"dia": d, "hora": h, "n": n} for (d, h), n in sorted(mapa.items())]},
+        "serie": serie,
+        "pacientes": {
+            "ativos": ativos, "novos": novos, "altas": altas, "media_sessoes": round(media_sessoes, 1),
+            "sumidos": [{"id": r["id"], "nome": r["nome"], "ultima": r["ultima"]} for r in sumidos],
+            "faltosos": [{"id": r["id"], "nome": r["nome"], "faltas": r["faltas"]} for r in faltosos],
+        },
+    }
+
+
+def valida_metas(metas) -> str:
+    """The goals the psychologist sets for the practice, checked and stored as JSON."""
+    if not isinstance(metas, dict) or set(metas) - {"receita_mensal", "sessoes_semana"}:
+        raise ValueError("Meta desconhecida.")
+    out = {}
+    if metas.get("receita_mensal") not in (None, ""):
+        v = float(metas["receita_mensal"])
+        if not 0 < v <= 10_000_000:
+            raise ValueError("A meta de receita precisa estar entre R$ 1 e R$ 10 milhões.")
+        out["receita_mensal"] = round(v, 2)
+    if metas.get("sessoes_semana") not in (None, ""):
+        n = int(metas["sessoes_semana"])
+        if not 1 <= n <= 60:
+            raise ValueError("O limite de sessões por semana precisa estar entre 1 e 60.")
+        out["sessoes_semana"] = n
+    return json.dumps(out)

@@ -2,10 +2,39 @@
 /** A photo is cut into a circle; a logo is shown whole, on a rounded square. */
 export type FotoTipo = "foto" | "logo";
 
+/** How the consultório looks beyond its colours. The first value of each option is the default. */
+export interface Estilo {
+  fonte: "editorial" | "moderna" | "classica" | "sistema";
+  cantos: "suaves" | "retos" | "redondos";
+  densidade: "confortavel" | "compacta";
+  menu: "escuro" | "claro";
+  pagina: "capa" | "simples";
+  tema_paciente: "aparelho" | "claro" | "escuro";
+}
+export const ESTILO_PADRAO: Estilo = { fonte: "editorial", cantos: "suaves", densidade: "confortavel", menu: "escuro", pagina: "capa", tema_paciente: "aparelho" };
+
+/** Type, corners, density and menu as attributes on <html>; the stylesheet does the rest. */
+export function aplicarEstilo(e: Partial<Estilo> | null | undefined) {
+  const r = document.documentElement.dataset;
+  const v = { ...ESTILO_PADRAO, ...(e ?? {}) };
+  r.fonte = v.fonte; r.cantos = v.cantos; r.densidade = v.densidade; r.menu = v.menu;
+}
+
+/** What the patient sees by default (their own choice in the app, when they made one, still wins). */
+export function aplicarTemaPaciente(e: Partial<Estilo> | null | undefined) {
+  let escolhido: string | null = null;
+  try { escolhido = localStorage.getItem("diva:tema"); } catch { /* private mode */ }
+  if (escolhido) return;
+  const t = e?.tema_paciente;
+  if (t === "claro") document.documentElement.dataset.theme = "light";
+  else if (t === "escuro") document.documentElement.dataset.theme = "dark";
+}
+
 export interface Marca {
   slug: string; nome: string; nome_consultorio: string; crp: string; cidade: string;
   cor: string; cor_escura: string; foto: string; foto_tipo?: FotoTipo; foto_psi?: string; apresentacao: string; boas_vindas: string; abordagens: string[];
   instagram?: string; aceitando?: boolean | number; whatsapp?: string; titulo_prof?: string; mostrar_horarios?: boolean | number;
+  estilo?: Estilo;
 }
 
 export const PADRAO = { cor: "#FFD21A", cor_escura: "#1C1E21" };
@@ -46,7 +75,8 @@ export function variaveis(cor?: string, escura?: string) {
 }
 
 /** Paint the whole app in the consultório's colours (null: back to Navid's). */
-export function aplicarMarca(m: Pick<Marca, "cor" | "cor_escura"> | null) {
+export function aplicarMarca(m: (Pick<Marca, "cor" | "cor_escura"> & { estilo?: Partial<Estilo> }) | null) {
+  aplicarEstilo(m?.estilo);
   let el = document.getElementById("marca-tema") as HTMLStyleElement | null;
   if (!m || (!m.cor && !m.cor_escura)) { el?.remove(); return; }
   if (!el) { el = document.createElement("style"); el.id = "marca-tema"; document.head.appendChild(el); }
@@ -97,4 +127,9 @@ export function guardarPrevia(p: Previa) {
 }
 export function limparPrevia() {
   try { sessionStorage.removeItem(PREVIA); } catch { /* nothing kept */ }
+}
+
+/** The consultório's public address: its own subdomain when Navid runs on a domain, otherwise /c/slug here. */
+export function enderecoPublico(slug: string, dominio?: string | null, caminho = ""): string {
+  return dominio ? `https://${slug}.${dominio}${caminho}` : `${location.origin}${caminho || `/c/${slug}`}`;
 }

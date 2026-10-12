@@ -8,7 +8,7 @@ import { navigate, useLocation } from "../lib/router";
 import { assinatura, FORMATOS, MODELOS, preencher, proximas, type Formato, type Fundo, type Modelo, type Quem, type Slide } from "../lib/posts";
 import { baixar, desenhar, type Assina } from "../lib/desenho";
 import { verificar } from "../lib/etica";
-import { PADRAO } from "../lib/marca";
+import { enderecoPublico, PADRAO } from "../lib/marca";
 import { Field, Loading, PageHead, useAction, useData, useToast } from "../components/ui";
 import type { Livres, Profile } from "../lib/types";
 
@@ -218,7 +218,7 @@ function LinkNaBio({ perfil }: { perfil: Profile }) {
     mostrar_horarios: !!perfil.mostrar_horarios });
   const [versao, setVersao] = useState(0);
   const qr = useRef<HTMLCanvasElement>(null);
-  const link = `${location.origin}/c/${perfil.slug}`;
+  const link = enderecoPublico(perfil.slug, perfil.dominio);
   useEffect(() => {
     if (qr.current) QRCode.toCanvas(qr.current, link, { width: 520, margin: 2, color: { dark: perfil.cor_escura || PADRAO.cor_escura, light: "#FFFFFF" } }).catch(() => {});
   }, [link, perfil.cor_escura]);

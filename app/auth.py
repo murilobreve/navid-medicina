@@ -22,7 +22,7 @@ from datetime import timedelta
 from fastapi import APIRouter, Body, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
-from . import abordagens, central, db, logic, seed
+from . import abordagens, central, db, estilo, logic, seed
 from .db import iso
 
 COOKIE = "navid_sessao"
@@ -113,8 +113,33 @@ def _cookie(valor: str | None) -> tuple[str, str, object] | None:
     if not valor or "." not in valor:
         return None
     slug, token = valor.split(".", 1)
+    slug = central.canonico(slug)  # a cookie from before the consultório changed its address still opens it
     arq = central.caminho(slug)
     return (slug, token, arq) if arq else None
+
+
+def renovar_cookie(response: Response, request: Request, slug: str) -> None:
+    """The same session under the consultório's new address."""
+    valor = request.cookies.get(COOKIE) or ""
+    if "." in valor:
+        response.set_cookie(COOKIE, f"{slug}.{valor.split('.', 1)[1]}", max_age=SESSAO_DIAS * 86400, httponly=True, samesite="lax",
+                            secure=_https(request), path="/")
+
+
+def dominio() -> str:
+    """Navid's own domain (NAVID_DOMINIO, for example navid.com.br): each consultório answers at slug.domain."""
+    return (os.environ.get("NAVID_DOMINIO") or "").strip().lower().lstrip(".")
+
+
+def slug_do_endereco(request: Request) -> str | None:
+    """The consultório a subdomain names: gustavodaniel.navid.com.br, or gustavodaniel.localhost on one's own computer."""
+    host = (request.headers.get("host") or "").split(":")[0].lower()
+    for base in [d for d in (dominio(), "localhost") if d]:
+        if host.endswith("." + base):
+            sub = host[: -len(base) - 1]
+            if "." not in sub:
+                return central.canonico(sub)
+    return None
 
 
 def user_da_sessao(token: str | None) -> dict | None:
@@ -227,7 +252,7 @@ def slug_atual() -> str:
 def marca() -> dict:
     """What makes the consultório the psychologist's own: name, photo, colours and words.
     Public: the invite page and the consultório's page show it before anyone logs in."""
-    p = db.row("SELECT nome, crp, cidade, nome_consultorio, cor, cor_escura, foto, foto_tipo, foto_psi, apresentacao, boas_vindas, instagram, aceitando, "
+    p = db.row("SELECT nome, crp, cidade, nome_consultorio, cor, cor_escura, foto, foto_tipo, foto_psi, estilo, apresentacao, boas_vindas, instagram, aceitando, "
                "mostrar_whatsapp, telefone, titulo_prof, mostrar_horarios FROM profile WHERE id = 1") or {}
     fone = re.sub(r"\D", "", p.get("telefone") or "")
     return {
@@ -237,6 +262,7 @@ def marca() -> dict:
         "crp": p.get("crp") or "", "cidade": p.get("cidade") or "",
         "cor": p.get("cor") or "", "cor_escura": p.get("cor_escura") or "", "foto": p.get("foto") or "",
         "foto_tipo": p.get("foto_tipo") or "foto", "foto_psi": p.get("foto_psi") or "",
+        "estilo": estilo.com_padrao(p.get("estilo")),
         "apresentacao": p.get("apresentacao") or "", "boas_vindas": p.get("boas_vindas") or "",
         "abordagens": [abordagens.ABORDAGENS[k]["curto"] for k in logic.abordagens_do_consultorio()],
         "instagram": p.get("instagram") or "", "aceitando": bool(p.get("aceitando", 1)), "titulo_prof": p.get("titulo_prof") or "",
@@ -264,9 +290,10 @@ def estado(request: Request):
         with db.usar(arq):
             user = user_da_sessao(token)
             if user:
-                return {"user": {**user, "slug": slug}, "agora": iso(db.now()), "perfil": _perfil_publico(), "marca": marca()}
+                return {"user": {**user, "slug": slug}, "agora": iso(db.now()), "perfil": _perfil_publico(), "marca": marca(),
+                        "dominio": dominio()}
     return {"user": None, "agora": iso(db.now()), "perfil": None, "marca": None,
-            "codigo": bool(os.environ.get("NAVID_CODIGO_CADASTRO"))}
+            "codigo": bool(os.environ.get("NAVID_CODIGO_CADASTRO")), "host_slug": slug_do_endereco(request), "dominio": dominio()}
 
 
 @router.post("/auth/criar-consultorio")
@@ -307,7 +334,8 @@ def entrar(request: Request, response: Response, body: dict = Body(...)):
     _limite(chave)
     slugs = central.consultorios_do_email(email)
     if body.get("slug"):
-        slugs = [s for s in slugs if s == body["slug"]]
+        alvo = central.canonico(str(body["slug"]))  # the login on a consultório's page, also under its old address
+        slugs = [s for s in slugs if s == alvo]
     for slug in slugs:
         with _no_consultorio(slug):
             u = db.row("SELECT * FROM users WHERE email = ?", email)

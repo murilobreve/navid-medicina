@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api } from "../lib/api";
 import { DIAS, DIAS_CURTOS, dm, first, hm, parse } from "../lib/format";
 import { navigate, onLink } from "../lib/router";
-import { aplicarMarca, lerPrevia, limparPrevia, PALETAS, type Marca } from "../lib/marca";
+import { aplicarMarca, aplicarTemaPaciente, lerPrevia, limparPrevia, PALETAS, type Marca } from "../lib/marca";
 import { Field, Seal } from "../components/ui";
 import { AbordagensPicker } from "../components/Abordagens";
 import { BoasVindas, FeitoCom, Retrato } from "../components/Marca";
@@ -121,13 +121,20 @@ export function ConsultorioPage({ slug, onDone, logado }: { slug: string; onDone
   const [quem, setQuem] = useState("");
   const [pedido, setPedido] = useState<string | null>(null);
   useEffect(() => { api.get<Marca>(`/c/${slug}`).then(setM, (e: Error) => setBad(e.message)); }, [slug]);
-  useEffect(() => { if (m) { aplicarMarca(m); document.title = m.nome_consultorio; } }, [m]);
+  useEffect(() => {
+    if (!m) return;
+    aplicarMarca(m);
+    aplicarTemaPaciente(m.estilo);
+    document.title = m.nome_consultorio;
+    // an old address (the consultório changed it): show the new one in the address bar
+    if (m.slug && m.slug !== slug && location.pathname.startsWith(`/c/${slug}`)) navigate(`/c/${m.slug}`, true);
+  }, [m, slug]);
   if (bad) return <Frame title="Consultório não encontrado" sub={bad}><a className="btn" href="/" onClick={onLink("/")}>Ir para o Navid</a></Frame>;
   if (!m) return <div className="auth-wrap"><p className="muted">Um instante.</p></div>;
   const psi = first(m.nome) || "o consultório";
   const zap = m.whatsapp ? `https://wa.me/${m.whatsapp.length <= 11 ? "55" : ""}${m.whatsapp}?text=${encodeURIComponent(`Oi, ${psi}. Vi a sua página e queria saber sobre o atendimento.`)}` : "";
   return (
-    <div className="bio">
+    <div className={`bio ${m.estilo?.pagina === "simples" ? "simples" : ""}`}>
       <div className="bio-capa" aria-hidden />
       <main className="bio-corpo" id="conteudo">
         <header className="bio-topo">
@@ -244,7 +251,7 @@ export function Invite({ slug, token, onDone }: { slug: string; token: string; o
   const [f, setF] = useState({ email: "", senha: "" });
   useEffect(() => {
     api.get<{ nome: string; email: string; psicologo: string; marca: Marca }>(`/c/${slug}/convites/${token}`).then(
-      (d) => { setInv(d); setF((x) => ({ ...x, email: d.email && !d.email.endsWith("@exemplo.com.br") ? d.email : "" })); },
+      (d) => { setInv(d); aplicarTemaPaciente(d.marca.estilo); setF((x) => ({ ...x, email: d.email && !d.email.endsWith("@exemplo.com.br") ? d.email : "" })); },
       (e: Error) => setBad(e.message));
   }, [slug, token]);
   const s = useSubmit(() => api.post(`/c/${slug}/convites/${token}`, f), () => { navigate("/paciente", true); onDone(); });

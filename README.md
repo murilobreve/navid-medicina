@@ -20,6 +20,22 @@ Para testar tudo no seu computador:
 
 Para apagar os pacientes e começar de novo: Configurações, aba Dados, "Apagar todos os pacientes". O seu nome, CRP, foto, cores e mensagens ficam. Um consultório criado por uma versão antiga com pacientes de exemplo fica vazio sozinho na próxima vez que o Navid abre.
 
+## Gestão
+
+No menu, **Gestão**: o consultório como negócio, com os números do próprio consultório.
+
+- **Este mês:** recebido, previsão até o fim do mês e a meta de receita; as sessões da semana contra o limite que você definir (padrão 25), com aviso quando passa; o valor em atraso.
+- **Período (3, 6 ou 12 meses):** recebido e previsto, valor médio por sessão, sessões realizadas, taxa de faltas, quanto da agenda foi ocupada e pacientes ativos, novos e altas.
+- **Gráficos:** receita por mês, sessões e faltas por mês (com os números também em tabela) e o mapa de dias e horários em que você atende.
+- **Pacientes para olhar:** quem está ativo sem sessão há 30 dias e nada marcado, e quem faltou duas vezes ou mais.
+
+## Personalização
+
+- **Aparência:** nome do consultório, ícone ou logo, a sua foto, as cores, a apresentação e a mensagem de boas-vindas.
+- **Layout:** letra dos títulos (editorial, moderna, clássica ou a do aparelho), cantos (suaves, retos ou redondos), espaçamento (confortável ou compacto), menu (escuro na sua cor ou claro), página do consultório (com capa ou simples) e o tema que o paciente vê (do aparelho, sempre claro ou sempre escuro). Muda na hora, para você ver, e vale para o painel, o celular do paciente, o convite e a página.
+- **Endereço:** o nome do link do consultório (`/c/gustavodaniel`), de 3 a 40 letras minúsculas, números e hífen. Ao trocar, o endereço antigo continua funcionando e leva ao novo, e ninguém mais pode pegá-lo. Alguns nomes são reservados (`www`, `app`, `api`, `admin`...).
+- **Subdomínio:** com `NAVID_DOMINIO=navid.com.br` (e o DNS `*.navid.com.br` apontando para o Navid), cada consultório abre em `gustavodaniel.navid.com.br`, e os links de convite e da bio saem nesse endereço. No seu computador, `gustavodaniel.localhost:8000` já funciona sem configurar nada.
+
 ## Abordagens
 
 Na criação do consultório o psicólogo escolhe uma ou mais abordagens: TCC, Psicanálise, Humanista, Sistêmica, Gestalt, ACT e DBT, Junguiana, Análise do Comportamento. A primeira é a principal, que os pacientes novos recebem. Cada paciente fica numa delas (Cadastro do paciente), e a dele decide:

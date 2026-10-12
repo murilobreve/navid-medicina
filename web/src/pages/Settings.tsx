@@ -5,7 +5,7 @@ import { navigate, onLink, useLocation } from "../lib/router";
 import { pixCode } from "../lib/pix";
 import { Field, Loading, PageHead, useAction, useData } from "../components/ui";
 import { AbordagensPicker, MUDA } from "../components/Abordagens";
-import { aplicarMarca, PADRAO, PALETAS, prepararFoto, sobre, type FotoTipo } from "../lib/marca";
+import { aplicarMarca, enderecoPublico, ESTILO_PADRAO, PADRAO, PALETAS, prepararFoto, sobre, type Estilo, type FotoTipo } from "../lib/marca";
 import { BoasVindas, Retrato, tema } from "../components/Marca";
 import type { AbordagemResumo, MensagemPadrao, PatientRow, Profile } from "../lib/types";
 
@@ -22,14 +22,14 @@ export default function Settings() {
   const { data: pts } = useData<PatientRow[]>(aba === "abordagens" ? "/patients" : null);
   useEffect(() => { if (data) setF(data); }, [data]);
   // colours repaint the whole app while they are being picked; leaving without saving puts the saved ones back
-  useEffect(() => { if (f) aplicarMarca(f); }, [f?.cor, f?.cor_escura]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (f) aplicarMarca(f); }, [f?.cor, f?.cor_escura, JSON.stringify(f?.estilo ?? null)]);  // eslint-disable-line react-hooks/exhaustive-deps
   const salvo = useRef(data);
   salvo.current = data;
   useEffect(() => () => { if (salvo.current) aplicarMarca(salvo.current); }, []);
   if (!f) return <Loading />;
   const set = <K extends keyof Profile>(k: K, v: Profile[K]) => setF((x) => (x ? { ...x, [k]: v } : x));
   const save = (msg = "Configurações salvas.") => act(() => api.put("/profile", f), msg);
-  const tabs: [string, string][] = [["consultorio", "Consultório"], ["aparencia", "Aparência"], ["mensagens", "Mensagens"], ["abordagens", "Abordagens"], ["atendimento", "Atendimento"], ["pagamentos", "Pagamentos"], ["dados", "Dados"]];
+  const tabs: [string, string][] = [["consultorio", "Consultório"], ["aparencia", "Aparência"], ["layout", "Layout"], ["endereco", "Endereço"], ["mensagens", "Mensagens"], ["abordagens", "Abordagens"], ["atendimento", "Atendimento"], ["pagamentos", "Pagamentos"], ["dados", "Dados"]];
   const intervalo = f.horarios.intervalo.length === 2;
 
   return (
@@ -60,6 +60,8 @@ export default function Settings() {
       )}
 
       {aba === "aparencia" && <Aparencia f={f} set={set} save={save} />}
+      {aba === "layout" && <Layout f={f} set={set} save={save} />}
+      {aba === "endereco" && <Endereco f={f} onTrocado={(p) => setF(p)} />}
       {aba === "mensagens" && <Mensagens f={f} set={set} save={save} />}
 
       {aba === "abordagens" && (() => {
@@ -190,7 +192,7 @@ function Aparencia({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
   const tipo = useRef<FotoTipo>("foto");
   const [erro, setErro] = useState<string | null>(null);
   const [copiado, setCopiado] = useState(false);
-  const link = `${location.origin}/c/${f.slug}`;
+  const link = enderecoPublico(f.slug, f.dominio);
   const nomeC = f.nome_consultorio.trim() || f.nome || "Seu consultório";
   const cor = f.cor || PADRAO.cor, escura = f.cor_escura || PADRAO.cor_escura;
   const foto = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -300,6 +302,141 @@ function Aparencia({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
 }
 
 /** The words of every message the consultório sends, each with a preview for an example patient. */
+/** One choice among a few, each shown as a small sample of what it does. */
+function Escolha<K extends keyof Estilo>({ f, set, chave, titulo, dica, opcoes }: {
+  f: Profile; set: SetF; chave: K; titulo: string; dica: string; opcoes: { v: Estilo[K]; nome: string; desc: string; amostra?: React.ReactNode }[];
+}) {
+  const atual = (f.estilo ?? ESTILO_PADRAO)[chave];
+  return (
+    <fieldset className="lay-grupo">
+      <legend>{titulo}</legend>
+      <span className="hint">{dica}</span>
+      <div className="lay-opcoes" role="radiogroup" aria-label={titulo}>
+        {opcoes.map((o) => (
+          <button key={o.v} type="button" role="radio" aria-checked={atual === o.v} className={`lay-op ${atual === o.v ? "on" : ""}`}
+            onClick={() => set("estilo", { ...ESTILO_PADRAO, ...f.estilo, [chave]: o.v })}>
+            {o.amostra}
+            <b>{o.nome}</b>
+            <span className="tiny muted">{o.desc}</span>
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+const FONTES: Record<Estilo["fonte"], string> = {
+  editorial: '"Newsreader", Georgia, serif',
+  moderna: '"IBM Plex Sans", system-ui, sans-serif',
+  classica: 'Georgia, "Iowan Old Style", "Palatino Linotype", serif',
+  sistema: "system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+};
+
+/** Everything about the look besides colours and pictures: type, corners, density, menu, public page, patient theme. */
+function Layout({ f, set, save }: { f: Profile; set: SetF; save: (msg?: string) => void }) {
+  const amostraFonte = (k: Estilo["fonte"]) => <span className="lay-amostra" style={{ fontFamily: FONTES[k] }}>Aa Consultório</span>;
+  const amostraCanto = (r: string) => <span className="lay-canto" style={{ borderRadius: r }} aria-hidden />;
+  return (
+    <section className="card col" style={{ gap: 22, maxWidth: 860 }}>
+      <div className="col" style={{ gap: 4 }}>
+        <h2 className="h3">Layout do consultório</h2>
+        <p className="small muted">Muda na hora, para você ver. Vale para o seu painel, o celular do paciente, o convite e a página do consultório. Salve para guardar.</p>
+      </div>
+      <Escolha f={f} set={set} chave="fonte" titulo="Letra dos títulos" dica="O texto corrido continua na letra de leitura do app."
+        opcoes={[
+          { v: "editorial", nome: "Editorial", desc: "Serifada e elegante. A padrão.", amostra: amostraFonte("editorial") },
+          { v: "moderna", nome: "Moderna", desc: "Sem serifa, direta.", amostra: amostraFonte("moderna") },
+          { v: "classica", nome: "Clássica", desc: "Serifada tradicional.", amostra: amostraFonte("classica") },
+          { v: "sistema", nome: "Do aparelho", desc: "A letra do celular ou do computador, em tudo.", amostra: amostraFonte("sistema") },
+        ]} />
+      <Escolha f={f} set={set} chave="cantos" titulo="Cantos" dica="Botões, cartões e campos."
+        opcoes={[
+          { v: "suaves", nome: "Suaves", desc: "Levemente arredondados.", amostra: amostraCanto("10px") },
+          { v: "retos", nome: "Retos", desc: "Sóbrio, quase quadrado.", amostra: amostraCanto("3px") },
+          { v: "redondos", nome: "Redondos", desc: "Botões em pílula, mais acolhedor.", amostra: amostraCanto("18px") },
+        ]} />
+      <Escolha f={f} set={set} chave="densidade" titulo="Espaçamento" dica="Compacto mostra mais coisas por tela."
+        opcoes={[
+          { v: "confortavel", nome: "Confortável", desc: "Mais respiro entre os blocos." },
+          { v: "compacta", nome: "Compacto", desc: "Mais informação de uma vez." },
+        ]} />
+      <Escolha f={f} set={set} chave="menu" titulo="Menu lateral" dica="O escuro usa a cor do menu escolhida em Aparência."
+        opcoes={[
+          { v: "escuro", nome: "Escuro", desc: "Na sua cor escura.", amostra: <span className="lay-menu" style={{ background: f.cor_escura || PADRAO.cor_escura }} aria-hidden /> },
+          { v: "claro", nome: "Claro", desc: "Da cor da página, com o destaque na sua cor.", amostra: <span className="lay-menu claro" aria-hidden /> },
+        ]} />
+      <Escolha f={f} set={set} chave="pagina" titulo="Página do consultório" dica="A página do link na bio, onde os pacientes chegam."
+        opcoes={[
+          { v: "capa", nome: "Com capa", desc: "Uma faixa na sua cor escura no topo." },
+          { v: "simples", nome: "Simples", desc: "Sem faixa, só a foto, o nome e o texto." },
+        ]} />
+      <Escolha f={f} set={set} chave="tema_paciente" titulo="Tema para o paciente" dica="O paciente ainda pode trocar no próprio celular."
+        opcoes={[
+          { v: "aparelho", nome: "Do aparelho", desc: "Claro ou escuro, como o celular dele." },
+          { v: "claro", nome: "Sempre claro", desc: "Fundo claro." },
+          { v: "escuro", nome: "Sempre escuro", desc: "Fundo escuro, mais discreto à noite." },
+        ]} />
+      <div className="row wrap" style={{ gap: 10 }}>
+        <button type="button" className="btn primary" onClick={() => save("Layout salvo.")}>Salvar layout</button>
+        <button type="button" className="btn ghost" onClick={() => set("estilo", { ...ESTILO_PADRAO })}>Voltar ao padrão</button>
+        <a className="btn ghost" href={enderecoPublico(f.slug, f.dominio)} target="_blank" rel="noreferrer">Ver a página do consultório</a>
+      </div>
+    </section>
+  );
+}
+
+/** The consultório's address: the link in the bio, in the invites and, on Navid's own domain, its subdomain. */
+function Endereco({ f, onTrocado }: { f: Profile; onTrocado: (p: Profile) => void }) {
+  const act = useAction();
+  const [novo, setNovo] = useState(f.slug);
+  useEffect(() => { setNovo(f.slug); }, [f.slug]);  // after a change, the field shows the address as it was saved
+  const [check, setCheck] = useState<{ slug: string; livre: boolean; motivo: string } | null>(null);
+  const [copiado, setCopiado] = useState(false);
+  const limpo = novo.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9-]+/g, "-").replace(/^-+/, "");
+  useEffect(() => {
+    if (limpo === f.slug) { setCheck(null); return; }
+    const t = window.setTimeout(() => { api.get<{ slug: string; livre: boolean; motivo: string }>(`/endereco/disponivel?slug=${encodeURIComponent(limpo)}`).then(setCheck, () => setCheck(null)); }, 350);
+    return () => window.clearTimeout(t);
+  }, [limpo, f.slug]);
+  const atual = enderecoPublico(f.slug, f.dominio);
+  const prefixo = f.dominio ? "" : `${location.host}/c/`;
+  const sufixo = f.dominio ? `.${f.dominio}` : "";
+  const trocar = async () => {
+    const r = await act(() => api.post<Profile>("/endereco", { slug: limpo }), "Endereço trocado. O antigo continua levando para o novo.");
+    if (r) onTrocado(r);
+  };
+  const copiar = async () => {
+    try { await navigator.clipboard.writeText(atual); setCopiado(true); window.setTimeout(() => setCopiado(false), 2000); } catch { /* the address stays selectable on screen */ }
+  };
+  return (
+    <section className="card col" style={{ gap: 18, maxWidth: 720 }}>
+      <div className="col" style={{ gap: 4 }}>
+        <h2 className="h3">O endereço do seu consultório</h2>
+        <p className="small muted">É o link da bio do Instagram, do cartão e de cada convite. Os pacientes entram por ele.</p>
+      </div>
+      <div className="row wrap" style={{ gap: 10 }}>
+        <code className="end-atual">{atual}</code>
+        <button type="button" className="btn sm" onClick={copiar}>{copiado ? "Copiado" : "Copiar"}</button>
+        <a className="btn sm ghost" href={atual} target="_blank" rel="noreferrer">Abrir</a>
+      </div>
+      <label className="field">
+        <span>Novo endereço</span>
+        <div className="end-campo">
+          {prefixo && <span className="end-fixo">{prefixo}</span>}
+          <input id="novo-endereco" className="input" value={novo} maxLength={40} spellCheck={false} autoCapitalize="none" onChange={(e) => setNovo(e.target.value)} aria-describedby="end-status" />
+          {sufixo && <span className="end-fixo">{sufixo}</span>}
+        </div>
+        <span id="end-status" className={`hint ${check && !check.livre ? "end-erro" : ""}`} role="status">
+          {limpo === f.slug ? "Esse é o endereço atual." : !check ? "Conferindo..." : check.livre ? `Disponível: ${enderecoPublico(limpo, f.dominio)}` : check.motivo}
+        </span>
+      </label>
+      <p className="small muted">De 3 a 40 letras minúsculas, números e hífen. Use o seu nome ou o do consultório, por exemplo gustavodaniel ou espaco-ipe. Quando você troca, o endereço antigo continua funcionando e leva para o novo, então convites e posts já enviados não quebram.</p>
+      {!f.dominio && <p className="note brand small">Quando o Navid estiver no domínio próprio (por exemplo navid.com.br), este mesmo nome vira o seu subdomínio: <b>{limpo || f.slug}.navid.com.br</b>.</p>}
+      <div><button type="button" className="btn primary" disabled={limpo === f.slug || !check?.livre} onClick={trocar}>Trocar endereço</button></div>
+    </section>
+  );
+}
+
 function Mensagens({ f, set, save }: { f: Profile; set: SetF; save: (msg?: string) => void }) {
   const { data } = useData<{ mensagens: MensagemPadrao[]; campos: Record<string, string> }>("/mensagens");
   const refs = useRef<Record<string, HTMLTextAreaElement | null>>({});
@@ -308,7 +445,7 @@ function Mensagens({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
   const exemplo: Record<string, string> = {
     nome: "Marina", psicologo: psi, Psicologo: psi, consultorio: f.nome_consultorio.trim() || `consultório online de ${psi}`,
     quando: "amanhã às 14:00", hora: "14:00", titulo: "Registro de pensamentos", descricao: "sessão de 05/10",
-    pix: `Pix de ${money(f.valor_sessao)}${f.chave_pix ? ` para a chave ${f.chave_pix}` : ""}.`, link: `${location.origin}/c/${f.slug}/convite/...`,
+    pix: `Pix de ${money(f.valor_sessao)}${f.chave_pix ? ` para a chave ${f.chave_pix}` : ""}.`, link: enderecoPublico(f.slug, f.dominio, `/c/${f.slug}/convite/...`),
   };
   const preencher = (t: string) => t.replace(/\{(\w+)\}/g, (m, k: string) => exemplo[k] ?? m);
   const mudar = (k: string, v: string) => set("mensagens", { ...f.mensagens, [k]: v });

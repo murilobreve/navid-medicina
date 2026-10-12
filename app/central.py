@@ -22,7 +22,17 @@ CREATE TABLE IF NOT EXISTS contas (
   papel TEXT NOT NULL,
   PRIMARY KEY (email, slug)
 );
+CREATE TABLE IF NOT EXISTS apelidos (
+  antigo TEXT PRIMARY KEY,
+  slug TEXT NOT NULL REFERENCES consultorios(slug) ON DELETE CASCADE
+);
 """
+
+# addresses no consultório can take: Navid's own pages and the subdomains a site needs
+RESERVADOS = {"www", "app", "api", "admin", "administrador", "mail", "email", "smtp", "ftp", "suporte", "ajuda", "blog", "status",
+              "entrar", "criar", "sobre", "navid", "paciente", "pacientes", "static", "assets", "cdn", "dev", "teste", "root",
+              "psicologo", "psicologa", "consultorio", "clinica", "login", "conta", "pagamento", "pix"}
+FORMATO = re.compile(r"[a-z0-9](?:[a-z0-9-]{1,38})[a-z0-9]")
 
 _conn: sqlite3.Connection | None = None
 
@@ -57,8 +67,49 @@ def _w(sql: str, *args) -> None:
 def caminho(slug: str | None) -> Path | None:
     if not slug or not re.fullmatch(r"[a-z0-9-]{1,60}", slug):
         return None
-    r = _q("SELECT caminho FROM consultorios WHERE slug = ?", slug)
+    r = _q("SELECT caminho FROM consultorios WHERE slug = ?", slug) or _q(
+        "SELECT c.caminho FROM apelidos a JOIN consultorios c ON c.slug = a.slug WHERE a.antigo = ?", slug)
     return Path(r[0][0]) if r else None
+
+
+def canonico(slug: str | None) -> str | None:
+    """The consultório's current address, also from one it had before (old links and old cookies keep working)."""
+    if not slug or not re.fullmatch(r"[a-z0-9-]{1,60}", slug):
+        return None
+    r = _q("SELECT slug FROM consultorios WHERE slug = ?", slug) or _q("SELECT slug FROM apelidos WHERE antigo = ?", slug)
+    return r[0][0] if r else None
+
+
+def disponivel(slug: str, de: str | None = None) -> str | None:
+    """None when the address can be taken (by `de`, the consultório changing its own); otherwise why not."""
+    if not FORMATO.fullmatch(slug or ""):
+        return "Use de 3 a 40 letras minúsculas, números e hífen, sem hífen no começo ou no fim."
+    if "--" in slug:
+        return "Não use dois hífens seguidos."
+    if slug in RESERVADOS:
+        return "Esse endereço é reservado. Escolha outro."
+    dono = canonico(slug)
+    if dono and dono != de:
+        return "Esse endereço já é de outro consultório."
+    return None
+
+
+def renomear(antigo: str, novo: str) -> None:
+    """The consultório moves to a new address; the old one becomes an alias that leads to it."""
+    with db._lock:
+        c = _c()
+        c.execute("BEGIN")
+        try:
+            c.execute("PRAGMA defer_foreign_keys = ON")  # parent and children change together; checked at COMMIT
+            c.execute("DELETE FROM apelidos WHERE antigo = ?", (novo,))  # taking back an address it had before
+            c.execute("UPDATE consultorios SET slug = ? WHERE slug = ?", (novo, antigo))
+            c.execute("UPDATE contas SET slug = ? WHERE slug = ?", (novo, antigo))
+            c.execute("UPDATE apelidos SET slug = ? WHERE slug = ?", (novo, antigo))
+            c.execute("INSERT OR REPLACE INTO apelidos (antigo, slug) VALUES (?, ?)", (antigo, novo))
+            c.execute("COMMIT")
+        except Exception:
+            c.execute("ROLLBACK")
+            raise
 
 
 def todos() -> list[tuple[str, Path]]:
@@ -91,6 +142,6 @@ def novo_slug(nome: str) -> str:
     base = re.sub(r"\b(consultorio|psicologia|psicologa|psicologo|dra?|clinica)\b", " ", base)
     base = re.sub(r"[^a-z0-9]+", "-", base).strip("-")[:40] or "consultorio"
     slug, n = base, 2
-    while _q("SELECT 1 FROM consultorios WHERE slug = ?", slug):
+    while slug in RESERVADOS or canonico(slug):
         slug, n = f"{base}-{n}", n + 1
     return slug

@@ -13,12 +13,12 @@ from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi import Body, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import abordagens, auth, central, db, jornada, logic, sala, seed, wiki
+from . import abordagens, auth, central, db, estilo, gestao, jornada, logic, sala, seed, wiki
 from .auth import own_patient, paciente
 from .db import iso, log
 
@@ -253,7 +253,10 @@ def _profile() -> dict:
     p["horarios"] = db.loads(p.get("horarios"), seed.HORARIOS)
     p["abordagens"] = abordagens.do_consultorio(p.get("abordagens"))
     p["mensagens"] = db.loads(p.get("mensagens"), {})
+    p["estilo"] = estilo.com_padrao(p.get("estilo"))
+    p["metas"] = db.loads(p.get("metas"), {})
     p["slug"] = auth.slug_atual()
+    p["dominio"] = auth.dominio()
     p["modo"] = db.value("SELECT valor FROM meta WHERE chave = 'modo'") or "vazio"
     p["contrato_padrao"] = logic.CONTRATO_PADRAO
     return p
@@ -298,6 +301,18 @@ def put_profile(body: dict = Body(...)):
     for k in ("foto", "foto_psi"):
         if sets.get(k) and (not re.fullmatch(r"data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+", sets[k]) or len(sets[k]) > 400_000):
             raise HTTPException(422, "A imagem precisa ser JPG, PNG ou WebP de até 300 KB.")
+    if "estilo" in body:
+        try:
+            sets["estilo"] = estilo.valida({**estilo.com_padrao(db.value("SELECT estilo FROM profile WHERE id = 1")), **(body["estilo"] or {})})
+        except (ValueError, TypeError) as e:
+            raise HTTPException(422, str(e) or "Opção de aparência desconhecida.")
+    if "metas" in body:
+        try:
+            sets["metas"] = gestao.valida_metas(body["metas"])
+        except ValueError as e:
+            raise HTTPException(422, str(e) if str(e)[:1].isupper() else "Meta inválida.")
+        except TypeError:
+            raise HTTPException(422, "Meta inválida.")
     if "mensagens" in body:
         if not isinstance(body["mensagens"], dict) or set(body["mensagens"]) - set(logic.MENSAGENS):
             raise HTTPException(422, "Mensagem desconhecida.")
@@ -324,6 +339,38 @@ def put_profile(body: dict = Body(...)):
                 logic.definir_abordagens(c, novas)
                 log(c, "psi", _me(), "Mudou as abordagens do consultório: " + ", ".join(abordagens.ABORDAGENS[k]["curto"] for k in novas) + ".")
             log(c, "psi", _me() if "nome" not in sets else (sets["nome"] or "Psicólogo"), "Atualizou as configurações do consultório.")
+    return _profile()
+
+
+@app.get("/api/gestao")
+def painel_gestao(periodo: str = "6"):
+    """The practice as a business: money, sessions, no-shows, how full the week is, who is drifting away."""
+    return gestao.painel(periodo)
+
+
+# ------------------------------------------------------------------ the consultório's address
+@app.get("/api/endereco/disponivel")
+def endereco_disponivel(slug: str = ""):
+    slug = slug.strip().lower()
+    motivo = central.disponivel(slug, de=auth.slug_atual())
+    return {"slug": slug, "livre": motivo is None, "motivo": motivo or ""}
+
+
+@app.post("/api/endereco")
+def trocar_endereco(request: Request, response: Response, body: dict = Body(...)):
+    """A new address for the consultório. The old one keeps working and leads to the new one."""
+    novo = str(body.get("slug") or "").strip().lower()
+    atual = auth.slug_atual()
+    if novo == atual:
+        return _profile()
+    motivo = central.disponivel(novo, de=atual)
+    if motivo:
+        raise HTTPException(422, motivo)
+    central.renomear(atual, novo)
+    with db.tx() as c:
+        c.execute("UPDATE meta SET valor = ? WHERE chave = 'slug'", (novo,))
+        log(c, "psi", _me(), f"Mudou o endereço do consultório de {atual} para {novo}.")
+    auth.renovar_cookie(response, request, novo)
     return _profile()
 
 

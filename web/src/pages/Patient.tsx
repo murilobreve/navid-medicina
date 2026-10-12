@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { CalendarPlus, ClipboardList, KeyRound, Phone, Send } from "lucide-react";
 import { useApp } from "../App";
+import { enderecoPublico } from "../lib/marca";
 import { api } from "../lib/api";
 import { ago, dm, faixa, first, hm, isoMin, minus, money, parse, plural, scaleMax, when } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
@@ -428,14 +429,15 @@ function Cadastro({ p }: { p: Patient }) {
 /** The patient's own access: an invite link while there is no account, then who signed up and when. */
 function AccessDrawer({ p, now, onClose }: { p: Patient; now: string; onClose: () => void }) {
   const act = useAction();
+  const { ov } = useApp();
   const [link, setLink] = useState<string | null>(null);
   const [modelo, setModelo] = useState("");
   const [copied, setCopied] = useState(false);
   const [remover, setRemover] = useState(false);
   const a = p.acesso;
   const gerar = async () => {
-    const r = await act(() => api.post<{ caminho: string; mensagem: string }>(`/patients/${p.id}/convite`), "Link de convite criado.");
-    if (r) { setLink(`${location.origin}${r.caminho}`); setModelo(r.mensagem); }
+    const r = await act(() => api.post<{ caminho: string; mensagem: string; slug: string }>(`/patients/${p.id}/convite`), "Link de convite criado.");
+    if (r) { setLink(enderecoPublico(r.slug, ov?.perfil.dominio, r.caminho)); setModelo(r.mensagem); }
   };
   // the consultório's own invite text (Configurações, Mensagens), with the link in place of {link}
   const msg = link ? (modelo.includes("{link}") ? modelo.replace("{link}", link) : `${modelo} ${link}`) : "";
