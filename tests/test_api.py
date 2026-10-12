@@ -905,6 +905,76 @@ def test_the_consultorio_changes_its_address_and_the_old_one_still_leads_to_it(a
     assert p["slug"] == antigo and api.get("/api/c/rafaelmonteiro").json()["slug"] == antigo
 
 
+def test_every_kind_of_cost_adds_up_month_by_month(api):
+    with consultorio(), db.tx() as c:
+        c.execute("DELETE FROM despesas")
+        c.execute("DELETE FROM custos")
+    novo = lambda **b: api.post("/api/custos", json=b)
+    aluguel = novo(descricao="Aluguel da sala", categoria="aluguel", tipo="mensal", valor=2000, dia=10, inicio="2026-08",
+                   passados_pagos=True).json()["custo_id"]
+    novo(descricao="Anuidade CRP", categoria="crp", tipo="anual", valor="612,50", inicio="2026-03")
+    note = novo(descricao="Notebook", categoria="equipamentos", tipo="parcelada", valor=500, parcelas=10, inicio="2026-09").json()["custo_id"]
+    novo(descricao="Sala por hora (sábados)", categoria="sublocacao", tipo="por_sessao", valor=50)
+    novo(descricao="Maquininha", categoria="taxas_pagamento", tipo="percentual", valor=3)
+    assert novo(descricao="Papelaria", categoria="material", tipo="avulsa", valor=300, data="2026-10-02").status_code == 200
+
+    out = api.get("/api/custos").json()
+    assert out["mes"] == "2026-10" and {t["chave"] for t in out["tipos"]} >= {"mensal", "anual", "parcelada", "avulsa", "por_sessao", "percentual"}
+    contas = {d["descricao"]: d for d in out["lancadas"]}
+    assert set(contas) == {"Aluguel da sala", "Notebook", "Papelaria"}           # the CRP fee was in March
+    assert contas["Aluguel da sala"]["data"] == "2026-10-10" and not contas["Aluguel da sala"]["paga"]
+    assert contas["Notebook"]["parcela"] == "2 de 10" and contas["Papelaria"]["paga"]
+    assert contas["Aluguel da sala"]["dedutivel"] and not contas["Notebook"]["dedutivel"]   # the category's suggestion
+    calc = {c["tipo"]: c for c in out["calculados"]}
+    assert calc["por_sessao"]["valor"] == 50 * out["realizadas"] and out["realizadas"] > 0
+    assert calc["percentual"]["valor"] == round(0.03 * out["recebido"], 2) and calc["percentual"]["base"].startswith("3% de R$ ")
+    assert out["total"] == round(2000 + 500 + 300 + calc["por_sessao"]["valor"] + calc["percentual"]["valor"], 2)
+    assert api.get("/api/custos?mes=2026-03").json()["lancadas"][0]["valor"] == 612.5
+    setembro = api.get("/api/custos?mes=2026-09").json()["lancadas"]
+    assert {d["descricao"]: d["paga"] for d in setembro} == {"Aluguel da sala": True, "Notebook": False}  # paid before the app
+    junho = {d["descricao"]: d for d in api.get("/api/custos?mes=2027-06").json()["lancadas"]}
+    assert junho["Notebook"]["parcela"] == "10 de 10"
+    assert "Notebook" not in {d["descricao"] for d in api.get("/api/custos?mes=2027-07").json()["lancadas"]}
+
+    # the rent goes up: this month's bill follows, the paid ones stay; a bill adjusted by hand keeps its value
+    assert api.put(f"/api/custos/{aluguel}", json={"valor": 2200}).status_code == 200
+    por_mes = lambda m: {d["descricao"]: d for d in api.get(f"/api/custos?mes={m}").json()["lancadas"]}
+    assert por_mes("2026-10")["Aluguel da sala"]["valor"] == 2200 and por_mes("2026-09")["Aluguel da sala"]["valor"] == 2000
+    conta = por_mes("2026-10")["Aluguel da sala"]["id"]
+    api.put(f"/api/despesas/{conta}", json={"valor": 2150, "paga": True})
+    api.put(f"/api/custos/{aluguel}", json={"valor": 2300, "dia": 5})
+    assert por_mes("2026-10")["Aluguel da sala"]["valor"] == 2150 and por_mes("2026-11")["Aluguel da sala"]["valor"] == 2300
+    assert por_mes("2026-11")["Aluguel da sala"]["data"] == "2026-11-05"
+    # a month waived is skipped and not created again; the rule ends in November
+    api.delete(f"/api/despesas/{por_mes('2026-11')['Aluguel da sala']['id']}")
+    assert "Aluguel da sala" not in por_mes("2026-11")
+    api.post(f"/api/custos/{aluguel}/encerrar", json={"ultimo_mes": "2026-11"})
+    assert "Aluguel da sala" not in por_mes("2026-12") and "Aluguel da sala" in por_mes("2026-10")
+    regra = next(r for r in api.get("/api/custos").json()["regras"] if r["id"] == aluguel)
+    assert regra["fim"] == "2026-11" and regra["ativa"]
+    api.delete(f"/api/custos/{note}")                                           # written by mistake: gone with its bills
+    assert "Notebook" not in por_mes("2026-10")
+
+    # the management panel takes the costs out of what came in
+    g = api.get("/api/gestao?periodo=3").json()
+    d = g["dinheiro"]
+    assert d["tem_custos"] and d["custos"] == round(sum(m["custos"] for m in g["serie"]), 2) > 0
+    assert d["lucro"] == round(d["recebido"] - d["custos"], 2)
+    assert d["custos_mes"] == api.get("/api/custos").json()["total"]
+    assert {c["categoria"] for c in g["categorias"]} >= {"aluguel", "sublocacao", "material"}
+    assert d["equilibrio"]["sessoes"] is None or d["equilibrio"]["sessoes"] > 0
+
+    for ruim in ({"descricao": "x", "categoria": "nada", "tipo": "mensal", "valor": 1},
+                 {"descricao": "x", "categoria": "aluguel", "tipo": "semanal", "valor": 1},
+                 {"descricao": "x", "categoria": "simples", "tipo": "percentual", "valor": 150},
+                 {"descricao": "", "categoria": "aluguel", "tipo": "mensal", "valor": 1},
+                 {"descricao": "x", "categoria": "aluguel", "tipo": "mensal", "valor": 1, "inicio": "1990-01"},
+                 {"descricao": "x", "categoria": "cursos", "tipo": "parcelada", "valor": 1, "parcelas": 1}):
+        assert novo(**ruim).status_code == 422, ruim
+    assert api.get("/api/custos?mes=2026-13").status_code == 422
+    assert api.put("/api/custos/9999", json={"valor": 1}).status_code == 404
+
+
 def test_old_single_consultorio_joins_the_index(api):
     """A computer that ran the first version: its diva.db becomes the first consultório, nothing lost."""
     import sqlite3

@@ -24,10 +24,21 @@ Para apagar os pacientes e começar de novo: Configurações, aba Dados, "Apagar
 
 No menu, **Gestão**: o consultório como negócio, com os números do próprio consultório.
 
-- **Este mês:** recebido, previsão até o fim do mês e a meta de receita; as sessões da semana contra o limite que você definir (padrão 25), com aviso quando passa; o valor em atraso.
-- **Período (3, 6 ou 12 meses):** recebido e previsto, valor médio por sessão, sessões realizadas, taxa de faltas, quanto da agenda foi ocupada e pacientes ativos, novos e altas.
-- **Gráficos:** receita por mês, sessões e faltas por mês (com os números também em tabela) e o mapa de dias e horários em que você atende.
+- **Este mês:** recebido, previsão até o fim do mês e a meta de receita; as sessões da semana contra o limite que você definir (padrão 25), com aviso quando passa; quanto sobrou depois dos custos e quantas sessões pagam os custos do mês; o valor em atraso.
+- **Período (3, 6 ou 12 meses):** recebido e previsto, custos, quanto sobrou, valor médio e custo por sessão, sessões realizadas, taxa de faltas, quanto da agenda foi ocupada e pacientes ativos, novos e altas.
+- **Gráficos:** recebido e custos por mês, para onde vai o dinheiro (custos por categoria), sessões e faltas por mês (com os números também em tabela) e o mapa de dias e horários em que você atende.
 - **Pacientes para olhar:** quem está ativo sem sessão há 30 dias e nada marcado, e quem faltou duas vezes ou mais.
+
+## Custos
+
+Em **Financeiro, aba Custos**, qualquer gasto do consultório, em 45 categorias: espaço (aluguel, sala por hora, condomínio, IPTU, luz, água, internet, limpeza...), profissão (anuidade do CRP, supervisão, terapia pessoal, cursos, testes, material lúdico, seguro), tecnologia, pessoas (secretária, encargos, contador), impostos e taxas (carnê-leão, INSS, ISS, Simples, maquininha e Pix, banco, alvará), divulgação, deslocamento e outros.
+
+- **Como se repete:** todo mês, uma vez por ano, em parcelas (o notebook em 10x), só uma vez, por sessão atendida (a sala alugada por hora) ou uma porcentagem do que você recebe (a maquininha, o Simples).
+- O que se repete vira uma conta por mês sozinho. Cada conta pode ter o valor do mês ajustado (a conta de luz), ser marcada como paga ou tirada daquele mês. Mudar um custo vale deste mês em diante e não mexe nas contas já pagas.
+- Ao cadastrar um custo que começou antes, as contas que já venceram entram como pagas.
+- Para parar, "outubro foi o último mês"; para algo cadastrado errado, "apagar de vez".
+- **Dedutível no livro-caixa:** cada categoria já vem com a sugestão comum para quem declara como pessoa física (carnê-leão). É só um ponto de partida: confirme com o seu contador.
+- Os custos não são apagados por "Apagar todos os pacientes".
 
 ## Personalização
 

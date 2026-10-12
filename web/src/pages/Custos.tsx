@@ -1,0 +1,286 @@
+import { useState } from "react";
+import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { api } from "../lib/api";
+import { dm, money, monthName, plural } from "../lib/format";
+import { Chip, Drawer, Field, Hint, Kpi, Loading, PageHead, useAction, useData } from "../components/ui";
+import type { CategoriaCusto, ContaMes, Custos as CustosT, RegraCusto, TipoCusto } from "../lib/types";
+
+const COMO: Record<TipoCusto, string> = {
+  mensal: "todo mês", anual: "uma vez por ano", parcelada: "em parcelas", avulsa: "só uma vez", por_sessao: "por sessão", percentual: "% do recebido",
+};
+/** The costs nearly every psychologist has: one tap fills the form. */
+const RAPIDOS = ["aluguel", "condominio", "crp", "supervisao", "internet", "contador", "sublocacao", "taxas_pagamento", "inss", "terapia_pessoal"];
+const DEDUTIVEL = "Sugestão comum para quem declara como pessoa física pelo carnê-leão (livro-caixa). Confirme com o seu contador.";
+
+const somaMes = (m: string, n: number) => {
+  const k = Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7)) - 1 + n;
+  return `${Math.floor(k / 12)}-${String((k % 12) + 1).padStart(2, "0")}`;
+};
+const nomeMes = (m: string, ano = true) => `${monthName(Number(m.slice(5, 7)) - 1)}${ano ? ` de ${m.slice(0, 4)}` : ""}`;
+/** "1.234,56", "1234.56" and "150" all read as numbers. */
+const numero = (s: string) => Number((s.includes(",") ? s.replace(/\./g, "").replace(",", ".") : s).trim());
+const valorTxt = (tipo: TipoCusto, v: number) => (tipo === "percentual" ? `${v.toLocaleString("pt-BR")}%` : money(v, v % 1 !== 0));
+
+export default function Custos({ abas }: { abas: React.ReactNode }) {
+  const [escolhido, setMes] = useState<string | null>(null);
+  const { data } = useData<CustosT>(escolhido ? `/custos?mes=${escolhido}` : "/custos", 0, true);
+  const act = useAction();
+  const [novo, setNovo] = useState<string | null>(null);         // the category picked to start with ("" = none)
+  const [regra, setRegra] = useState<RegraCusto | null>(null);
+  const [conta, setConta] = useState<ContaMes | null>(null);
+  const [encerrados, setEncerrados] = useState(false);
+  if (!data) return <Loading />;
+  const mes = data.mes, atual = data.atual;
+  const sobra = data.recebido - data.total;
+  const ativas = data.regras.filter((r) => r.ativa), paradas = data.regras.filter((r) => !r.ativa);
+  const vazio = data.regras.length === 0 && data.lancadas.length === 0;
+  const diff = data.total - data.total_anterior;
+
+  return (
+    <>
+      <PageHead eyebrow="Financeiro" title={`Custos de ${nomeMes(mes, mes.slice(0, 4) !== atual.slice(0, 4))}`}
+        sub="Tudo o que o consultório gasta. O que se repete entra sozinho todo mês: você só ajusta quando o valor muda.">
+        <button type="button" className="btn primary" onClick={() => setNovo("")}><Plus size={15} />Novo custo</button>
+      </PageHead>
+      {abas}
+      <div className="row wrap" style={{ justifyContent: "space-between" }}>
+        <div className="row" style={{ gap: 6 }} role="group" aria-label="Mês">
+          <button type="button" className="icon-btn" aria-label="Mês anterior" onClick={() => setMes(somaMes(mes, -1))}><ChevronLeft size={18} /></button>
+          <b style={{ minWidth: 150, textAlign: "center" }}>{nomeMes(mes)}</b>
+          <button type="button" className="icon-btn" aria-label="Próximo mês" disabled={mes >= somaMes(atual, 12)} onClick={() => setMes(somaMes(mes, 1))}><ChevronRight size={18} /></button>
+          {mes !== atual && <button type="button" className="btn sm ghost" onClick={() => setMes(atual)}>Voltar para este mês</button>}
+        </div>
+        {data.a_pagar > 0 && <span className="small muted">{money(data.a_pagar)} ainda a pagar{data.vencido > 0 && <>, <b style={{ color: "var(--bad)" }}>{money(data.vencido)} vencido</b></>}.</span>}
+      </div>
+
+      <div className="kstrip">
+        <Kpi lead label={mes > atual ? "Custos previstos" : "Custos do mês"} value={money(data.total)}
+          sub={data.total_anterior ? `${diff === 0 ? "igual a" : `${money(Math.abs(diff))} ${diff > 0 ? "a mais que" : "a menos que"}`} ${nomeMes(somaMes(mes, -1), false)}` : "tudo o que o mês custou"} />
+        <Kpi label="Recebido no mês" value={money(data.recebido)} sub={plural(data.realizadas, "sessão feita", "sessões feitas")} />
+        <Kpi label={sobra >= 0 ? "Sobrou" : "Faltou"} value={money(Math.abs(sobra))} bad={sobra < 0} sub="recebido menos os custos" />
+        <Kpi label="Dedutível no livro-caixa" value={money(data.dedutivel)} hint={DEDUTIVEL} sub="o que costuma abater do carnê-leão" />
+      </div>
+
+      {vazio ? (
+        <section className="card col" style={{ gap: 12 }}>
+          <h2 className="h3">Comece pelos custos que se repetem</h2>
+          <p className="small muted">Cadastre uma vez e eles entram sozinhos todo mês. Toque em um para começar:</p>
+          <div className="row wrap" style={{ gap: 8 }}>
+            {RAPIDOS.map((k) => { const c = data.catalogo.find((x) => x.chave === k)!; return <button key={k} type="button" className="btn sm" onClick={() => setNovo(k)}><Plus size={13} />{c.nome}</button>; })}
+          </div>
+        </section>
+      ) : (
+        <section className="card flush">
+          <div className="row wrap" style={{ padding: "14px 16px", justifyContent: "space-between" }}>
+            <h2 className="h3">Contas de {nomeMes(mes, false)}</h2>
+            <span className="small muted">Clique numa conta para ajustar o valor do mês, como a conta de luz.</span>
+          </div>
+          {data.lancadas.length + data.calculados.length === 0 ? <div className="empty"><b>Nenhum custo neste mês.</b></div> : (
+            <div className="table-scroll">
+              <table className="t custos-t">
+                <thead><tr><th>Dia</th><th>O quê</th><th>Como</th><th className="r">Valor</th><th>Paga</th></tr></thead>
+                <tbody>
+                  {data.lancadas.map((d) => (
+                    <tr key={d.id} className="clicavel" onClick={() => setConta(d)}>
+                      <td className="num">{dm(d.data)}</td>
+                      <td><b className="strong">{d.descricao}</b>{d.parcela && <Chip tone="outline">{d.parcela}</Chip>}<span className="tiny muted c-sub">{d.nome_categoria}{d.dedutivel ? " · dedutível" : ""}</span></td>
+                      <td className="small muted">{COMO[d.tipo]}</td>
+                      <td className="r num">{money(d.valor, true)}</td>
+                      <td onClick={(e) => e.stopPropagation()}>
+                        <label className="row small" style={{ gap: 6 }}>
+                          <input type="checkbox" checked={d.paga} aria-label={`${d.descricao} paga`} onChange={(e) => act(() => api.put(`/despesas/${d.id}`, { paga: e.target.checked }))} />
+                          {d.paga ? <Chip tone="ok">Paga</Chip> : d.vencida ? <Chip tone="bad">Vencida</Chip> : <span className="muted">A pagar</span>}
+                        </label>
+                      </td>
+                    </tr>
+                  ))}
+                  {data.calculados.map((c) => (
+                    <tr key={`c${c.custo_id}`} className="clicavel" onClick={() => setRegra(data.regras.find((r) => r.id === c.custo_id) ?? null)}>
+                      <td className="muted">mês</td>
+                      <td><b className="strong">{c.descricao}</b><span className="tiny muted c-sub">{c.nome_categoria} · {c.base}</span></td>
+                      <td className="small muted">{COMO[c.tipo]}</td>
+                      <td className="r num">{money(c.valor, true)}</td>
+                      <td className="tiny muted">calculado</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot><tr><td /><td><b>Total</b></td><td /><td className="r num"><b>{money(data.total, true)}</b></td><td /></tr></tfoot>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      {data.regras.length > 0 && (
+        <section className="card col" style={{ gap: 10 }}>
+          <div className="row wrap" style={{ justifyContent: "space-between" }}>
+            <h2 className="h3">Custos que se repetem</h2>
+            <span className="small muted">{plural(ativas.length, "ativo", "ativos")}</span>
+          </div>
+          <ul className="regras">
+            {[...ativas, ...(encerrados ? paradas : [])].map((r) => (
+              <li key={r.id}>
+                <button type="button" className="regra" onClick={() => setRegra(r)}>
+                  <span className="col" style={{ gap: 2, minWidth: 0 }}>
+                    <b>{r.descricao}</b>
+                    <span className="tiny muted">{r.nome_categoria} · {r.tipo === "parcelada" ? `${r.parcelas} parcelas, de ${nomeMes(r.inicio)} a ${nomeMes(r.fim!)}` : r.fim ? `até ${nomeMes(r.fim)}` : `desde ${nomeMes(r.inicio)}`}</span>
+                  </span>
+                  <span className="r col" style={{ gap: 2 }}>
+                    <b className="num">{valorTxt(r.tipo, r.valor)}</b>
+                    <span className="tiny muted">{r.ativa ? COMO[r.tipo] : "encerrado"}{["mensal", "parcelada"].includes(r.tipo) && r.ativa ? `, dia ${r.dia}` : ""}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {paradas.length > 0 && <button type="button" className="btn sm ghost" style={{ alignSelf: "flex-start" }} onClick={() => setEncerrados(!encerrados)}>{encerrados ? "Esconder os encerrados" : `Ver os encerrados (${paradas.length})`}</button>}
+        </section>
+      )}
+      <p className="small muted">“Dedutível” é só uma sugestão por categoria, para quem declara como pessoa física pelo carnê-leão. Você pode mudar em cada custo. Confirme com o seu contador.</p>
+
+      {novo !== null && <FormCusto data={data} inicial={novo} onClose={() => setNovo(null)} />}
+      {regra && <FormCusto data={data} regra={regra} onClose={() => setRegra(null)} />}
+      {conta && <FormConta conta={conta} catalogo={data.catalogo} onClose={() => setConta(null)} />}
+    </>
+  );
+}
+
+function Categorias({ catalogo, value, onChange }: { catalogo: CategoriaCusto[]; value: string; onChange: (v: string) => void }) {
+  const grupos = [...new Set(catalogo.map((c) => c.grupo))];
+  return (
+    <select className="input" value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="" disabled>Escolha</option>
+      {grupos.map((g) => <optgroup key={g} label={g}>{catalogo.filter((c) => c.grupo === g).map((c) => <option key={c.chave} value={c.chave}>{c.nome}</option>)}</optgroup>)}
+    </select>
+  );
+}
+
+/** A new cost (a one-off or a rule), or a rule's changes, ending and deleting. */
+function FormCusto({ data, inicial, regra, onClose }: { data: CustosT; inicial?: string; regra?: RegraCusto; onClose: () => void }) {
+  const act = useAction();
+  const cat = (k: string) => data.catalogo.find((c) => c.chave === k);
+  const comeco = cat(inicial ?? "");
+  const [f, setF] = useState(() => regra
+    ? { categoria: regra.categoria, descricao: regra.descricao, tipo: regra.tipo, valor: String(regra.valor).replace(".", ","), dia: String(regra.dia),
+        inicio: regra.inicio, parcelas: String(regra.parcelas ?? 10), data: "", paga: true, passados: true, dedutivel: regra.dedutivel }
+    : { categoria: comeco?.chave ?? "", descricao: comeco?.nome ?? "", tipo: (comeco?.tipo ?? "mensal") as TipoCusto, valor: "", dia: "10",
+        inicio: data.atual, parcelas: "10", data: new Date().toISOString().slice(0, 10), paga: true, passados: true, dedutivel: comeco?.dedutivel ?? false });
+  const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
+  const escolher = (k: string) => {
+    const c = cat(k)!;
+    setF((x) => ({ ...x, categoria: k, dedutivel: c.dedutivel, tipo: regra ? x.tipo : c.tipo,
+      descricao: !x.descricao || data.catalogo.some((o) => o.nome === x.descricao) ? c.nome : x.descricao }));
+  };
+  const pct = f.tipo === "percentual";
+  const repete = ["mensal", "anual", "parcelada"].includes(f.tipo);
+  const valor = numero(f.valor);
+  const ok = f.categoria && f.descricao.trim() && valor > 0 && (!pct || valor <= 100);
+
+  const salvar = async () => {
+    const corpo: Record<string, unknown> = { descricao: f.descricao, categoria: f.categoria, valor, dedutivel: f.dedutivel };
+    if (repete) corpo.dia = Number(f.dia) || 10;
+    if (f.tipo === "parcelada") corpo.parcelas = Number(f.parcelas);
+    if (f.tipo !== "avulsa") corpo.inicio = f.inicio;
+    if (regra) {
+      if (await act(() => api.put(`/custos/${regra.id}`, corpo), "Custo atualizado.") !== null) onClose();
+      return;
+    }
+    Object.assign(corpo, { tipo: f.tipo }, f.tipo === "avulsa" ? { data: f.data, paga: f.paga } : { passados_pagos: repete && f.inicio < data.atual && f.passados });
+    if (await act(() => api.post("/custos", corpo), "Custo registrado.") !== null) onClose();
+  };
+  const encerrar = async (ultimo: string) => {
+    if (await act(() => api.post(`/custos/${regra!.id}/encerrar`, { ultimo_mes: ultimo }), "Custo encerrado.") !== null) onClose();
+  };
+  const apagar = async () => {
+    if (!window.confirm(`Apagar “${regra!.descricao}” e todas as contas dele, inclusive as pagas?`)) return;
+    if (await act(() => api.del(`/custos/${regra!.id}`), "Custo apagado.") !== null) onClose();
+  };
+
+  return (
+    <Drawer title={regra ? regra.descricao : "Novo custo"} onClose={onClose}
+      sub={regra ? `${COMO[regra.tipo]}, desde ${nomeMes(regra.inicio)}. As mudanças valem para este mês e os próximos que ainda não foram pagos.` : "Qualquer gasto do consultório: fixo, anual, parcelado, por sessão ou uma porcentagem do que entra."}
+      footer={<><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={!ok} onClick={salvar}>{regra ? "Salvar" : "Registrar custo"}</button></>}>
+      <div className="form">
+        {!regra && !inicial && (
+          <div className="row wrap" style={{ gap: 6 }} aria-label="Atalhos">
+            {RAPIDOS.slice(0, 8).map((k) => <button key={k} type="button" className={`btn sm ${f.categoria === k ? "primary" : ""}`} onClick={() => escolher(k)}>{cat(k)!.nome}</button>)}
+          </div>
+        )}
+        <Field label="Categoria"><Categorias catalogo={data.catalogo} value={f.categoria} onChange={escolher} /></Field>
+        <Field label="Descrição" hint="Como aparece na lista. Ex.: Aluguel da sala 3, Supervisão com a Ana."><input className="input" value={f.descricao} maxLength={120} onChange={(e) => set("descricao", e.target.value)} /></Field>
+        {!regra && (
+          <Field label="Como se repete">
+            <div className="toggle-row wrap" role="radiogroup">
+              {data.tipos.map((t) => <button key={t.chave} type="button" role="radio" aria-checked={f.tipo === t.chave} className={`opt ${f.tipo === t.chave ? "on" : ""}`} onClick={() => set("tipo", t.chave)}>{t.nome}</button>)}
+            </div>
+          </Field>
+        )}
+        <div className="two">
+          <Field label={pct ? "Porcentagem (%)" : f.tipo === "parcelada" ? "Valor de cada parcela (R$)" : f.tipo === "por_sessao" ? "Valor por sessão (R$)" : "Valor (R$)"}
+            hint={f.tipo === "mensal" ? "Muda todo mês? Use uma média e ajuste quando a conta chegar." : pct ? "Calculado sobre o que você recebe no mês." : f.tipo === "por_sessao" ? "Multiplicado pelas sessões feitas no mês." : undefined}>
+            <input className="input" inputMode="decimal" value={f.valor} onChange={(e) => set("valor", e.target.value)} placeholder={pct ? "6" : "0,00"} />
+          </Field>
+          {repete && <Field label="Dia do vencimento"><input className="input" inputMode="numeric" value={f.dia} onChange={(e) => set("dia", e.target.value.replace(/\D/g, "").slice(0, 2))} /></Field>}
+          {f.tipo === "avulsa" && <Field label="Data"><input className="input" type="date" value={f.data} onChange={(e) => set("data", e.target.value)} /></Field>}
+        </div>
+        {f.tipo !== "avulsa" && (
+          <div className="two">
+            <Field label={f.tipo === "anual" ? "Mês em que vence" : f.tipo === "parcelada" ? "Primeira parcela" : "A partir de"}>
+              <input className="input" type="month" value={f.inicio} onChange={(e) => set("inicio", e.target.value)} placeholder="AAAA-MM" />
+            </Field>
+            {f.tipo === "parcelada" && <Field label="Número de parcelas"><input className="input" inputMode="numeric" value={f.parcelas} onChange={(e) => set("parcelas", e.target.value.replace(/\D/g, "").slice(0, 3))} /></Field>}
+          </div>
+        )}
+        {!regra && repete && f.inicio < data.atual && (
+          <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.passados} onChange={(e) => set("passados", e.target.checked)} />As contas que já venceram foram pagas</label>
+        )}
+        {!regra && f.tipo === "avulsa" && (
+          <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.paga} onChange={(e) => set("paga", e.target.checked)} />Já paguei</label>
+        )}
+        <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.dedutivel} onChange={(e) => set("dedutivel", e.target.checked)} />Dedutível no livro-caixa<Hint text={DEDUTIVEL} /></label>
+        {regra && regra.ativa && (
+          <div className="col callout small" style={{ gap: 8 }}>
+            <b>Parou de pagar?</b>
+            <span>As contas depois do último mês somem; as já pagas ficam no histórico.</span>
+            <div className="row wrap" style={{ gap: 6 }}>
+              <button type="button" className="btn sm" onClick={() => encerrar(data.atual)}>{nomeMes(data.atual, false)} foi o último mês</button>
+              <button type="button" className="btn sm" onClick={() => encerrar(somaMes(data.atual, -1))}>{nomeMes(somaMes(data.atual, -1), false)} foi o último</button>
+            </div>
+          </div>
+        )}
+        {regra && <button type="button" className="btn sm ghost danger" style={{ alignSelf: "flex-start" }} onClick={apagar}>Cadastrei errado: apagar de vez</button>}
+      </div>
+    </Drawer>
+  );
+}
+
+/** One month's bill: its real value (the electricity bill), the day, paid or not; skipped for the month. */
+function FormConta({ conta, catalogo, onClose }: { conta: ContaMes; catalogo: CategoriaCusto[]; onClose: () => void }) {
+  const act = useAction();
+  const [f, setF] = useState({ descricao: conta.descricao, categoria: conta.categoria, valor: String(conta.valor).replace(".", ","), data: conta.data,
+    paga: conta.paga, dedutivel: conta.dedutivel });
+  const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
+  const valor = numero(f.valor);
+  const salvar = async () => {
+    if (await act(() => api.put(`/despesas/${conta.id}`, { ...f, valor }), "Conta atualizada.") !== null) onClose();
+  };
+  const remover = async () => {
+    if (await act(() => api.del(`/despesas/${conta.id}`), conta.custo_id ? "Conta tirada deste mês." : "Conta apagada.") !== null) onClose();
+  };
+  return (
+    <Drawer title={conta.descricao} sub={conta.custo_id ? `Conta de ${nomeMes(conta.data.slice(0, 7))}. Mudar aqui não muda os outros meses.` : "Gasto de uma vez só."} onClose={onClose}
+      footer={<><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={!(valor > 0) || !f.descricao.trim()} onClick={salvar}>Salvar</button></>}>
+      <div className="form">
+        <Field label="Descrição"><input className="input" value={f.descricao} maxLength={120} onChange={(e) => set("descricao", e.target.value)} /></Field>
+        {!conta.custo_id && <Field label="Categoria"><Categorias catalogo={catalogo} value={f.categoria} onChange={(v) => set("categoria", v)} /></Field>}
+        <div className="two">
+          <Field label="Valor (R$)"><input className="input" inputMode="decimal" value={f.valor} onChange={(e) => set("valor", e.target.value)} autoFocus /></Field>
+          <Field label="Data"><input className="input" type="date" value={f.data} onChange={(e) => set("data", e.target.value)} /></Field>
+        </div>
+        <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.paga} onChange={(e) => set("paga", e.target.checked)} />Paga</label>
+        <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.dedutivel} onChange={(e) => set("dedutivel", e.target.checked)} />Dedutível no livro-caixa<Hint text={DEDUTIVEL} /></label>
+        <button type="button" className="btn sm ghost danger" style={{ alignSelf: "flex-start" }} onClick={remover}>{conta.custo_id ? "Não houve neste mês" : "Apagar este gasto"}</button>
+      </div>
+    </Drawer>
+  );
+}

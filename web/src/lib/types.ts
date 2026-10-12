@@ -134,12 +134,27 @@ export interface AuthState { user: User | null; agora: string; perfil: PublicPro
 export interface Metas { receita_mensal?: number; sessoes_semana?: number }
 export interface Gestao {
   periodo: "3" | "6" | "12"; de: string; ate: string;
-  dinheiro: { recebido: number; previsto: number; atrasado: number; ticket_medio: number; recebido_mes: number; a_receber_mes: number; meta_mes: number | null };
+  dinheiro: { recebido: number; previsto: number; atrasado: number; ticket_medio: number; recebido_mes: number; a_receber_mes: number; meta_mes: number | null;
+    custos: number; lucro: number; margem: number | null; custo_por_sessao: number | null; custos_mes: number; lucro_mes: number; realizadas_mes: number;
+    equilibrio: { fixos: number; sobra_por_sessao: number; sessoes: number | null }; tem_custos: boolean };
+  categorias: { categoria: string; nome: string; grupo: string; valor: number }[];
   sessoes: { realizadas: number; faltas: number; canceladas: number; futuras: number; taxa_faltas: number; horas_atendidas: number; horas_disponiveis: number;
     ocupacao: number; semana: number; proxima_semana: number; limite_semana: number };
   mapa: { dias: number[]; horas: number[]; celulas: { dia: number; hora: number; n: number }[] };
-  serie: { mes: string; recebido: number; previsto: number; realizadas: number; faltas: number; novos: number; altas: number }[];
+  serie: { mes: string; recebido: number; previsto: number; custos: number; realizadas: number; faltas: number; novos: number; altas: number }[];
   pacientes: { ativos: number; novos: number; altas: number; media_sessoes: number;
     sumidos: { id: number; nome: string; ultima: string | null }[]; faltosos: { id: number; nome: string; faltas: number }[] };
 }
 export interface MensagemPadrao { chave: string; assunto: string; quando: string; padrao: string }
+
+export type TipoCusto = "mensal" | "anual" | "parcelada" | "avulsa" | "por_sessao" | "percentual";
+export interface CategoriaCusto { grupo: string; chave: string; nome: string; dedutivel: boolean; tipo: TipoCusto }
+export interface RegraCusto { id: number; descricao: string; categoria: string; nome_categoria: string; grupo: string; tipo: TipoCusto; valor: number;
+  dia: number; inicio: string; fim: string | null; dedutivel: boolean; ativa: boolean; parcelas: number | null }
+export interface ContaMes { id: number; descricao: string; categoria: string; nome_categoria: string; valor: number; data: string; custo_id: number | null;
+  tipo: TipoCusto; paga: boolean; vencida: boolean; parcela: string; dedutivel: boolean }
+export interface CustoCalculado { custo_id: number; descricao: string; categoria: string; nome_categoria: string; tipo: TipoCusto; valor: number; base: string; dedutivel: boolean }
+export interface Custos {
+  mes: string; atual: string; lancadas: ContaMes[]; calculados: CustoCalculado[]; total: number; dedutivel: number; a_pagar: number; vencido: number;
+  recebido: number; realizadas: number; total_anterior: number; regras: RegraCusto[]; catalogo: CategoriaCusto[]; tipos: { chave: TipoCusto; nome: string }[];
+}

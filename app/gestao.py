@@ -5,7 +5,7 @@ from outside data."""
 import json
 from datetime import date, datetime, time, timedelta
 
-from . import db
+from . import custos, db
 from .db import iso
 
 PERIODOS = {"3": 3, "6": 6, "12": 12}
@@ -68,6 +68,7 @@ def painel(periodo: str = "6") -> dict:
     de_s, ate_s, agora_s = de.isoformat(), ate.isoformat() + "T23:59", iso(agora)
 
     perfil = db.row("SELECT horarios, metas, valor_sessao FROM profile WHERE id = 1") or {}
+    custos.gerar()
     horarios = db.loads(perfil.get("horarios"), {})
     metas = db.loads(perfil.get("metas"), {})
     limite = int(metas.get("sessoes_semana") or LIMITE_SEMANA)
@@ -127,6 +128,7 @@ def painel(periodo: str = "6") -> dict:
             "previsto": db.value("SELECT COALESCE(SUM(valor), 0) FROM charges WHERE vencimento >= ? AND vencimento <= ? AND cancelada_em IS NULL",
                                  k0, m1.isoformat()),
             "realizadas": s.get("realizada", 0), "faltas": s.get("faltou", 0),
+            "custos": custos.total_mes(k0[:7]),
             "novos": db.value("SELECT COUNT(*) FROM patients WHERE desde >= ? AND desde <= ?", k0, k1),
             "altas": db.value("SELECT COUNT(*) FROM patients WHERE alta_em >= ? AND alta_em <= ?", k0, k1),
         })
@@ -150,14 +152,28 @@ def painel(periodo: str = "6") -> dict:
     media_sessoes = db.value(
         "SELECT AVG(n) FROM (SELECT COUNT(*) n FROM appointments WHERE status = 'realizada' GROUP BY patient_id)") or 0
 
+    # ---------------------------------------------------------------- costs and what is left
+    gasto = round(sum(m["custos"] for m in serie), 2)
+    ticket = round(recebido / pagas, 2) if pagas else 0
+    mes_atual = custos.atual()
+    custos_mes = serie[-1]["custos"] if serie else 0
+    realizadas_mes = db.value("SELECT COUNT(*) FROM appointments WHERE status = 'realizada' AND inicio >= ? AND inicio <= ?", mes0, agora_s)
+
     return {
         "periodo": periodo if periodo in PERIODOS else "6", "de": de_s, "ate": ate.isoformat(),
         "dinheiro": {
             "recebido": recebido, "previsto": previsto, "atrasado": atrasado,
-            "ticket_medio": round(recebido / pagas, 2) if pagas else 0,
+            "ticket_medio": ticket,
             "recebido_mes": recebido_mes, "a_receber_mes": a_receber_mes,
             "meta_mes": metas.get("receita_mensal") or None,
+            "custos": gasto, "lucro": round(recebido - gasto, 2),
+            "margem": round((recebido - gasto) / recebido, 3) if recebido else None,
+            "custo_por_sessao": round(gasto / realizadas, 2) if realizadas else None,
+            "custos_mes": custos_mes, "lucro_mes": round(recebido_mes - custos_mes, 2), "realizadas_mes": realizadas_mes,
+            "equilibrio": custos.equilibrio(mes_atual, ticket or float(perfil.get("valor_sessao") or 0)),
+            "tem_custos": bool(db.value("SELECT EXISTS (SELECT 1 FROM custos) OR EXISTS (SELECT 1 FROM despesas)")),
         },
+        "categorias": custos.por_categoria(de_s[:7], mes_atual),
         "sessoes": {
             "realizadas": realizadas, "faltas": faltas, "canceladas": st.get("cancelada", 0), "futuras": futuras,
             "taxa_faltas": round(faltas / (realizadas + faltas), 3) if realizadas + faltas else 0,

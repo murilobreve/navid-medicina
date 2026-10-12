@@ -763,7 +763,8 @@ body.salvando, body.salvando button { cursor: progress; }
 :root[data-theme="dark"] { --viz-1: #3987e5; --viz-2: #d95926; }
 
 /* ---------------------------------------------------------------- Gestão */
-.g-agora { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.g-agora { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 1280px) { .g-agora { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .g-heroi { font: 600 30px/1.1 var(--font-body); letter-spacing: -0.01em; }
 .g-heroi small { font-size: 15px; font-weight: 500; color: var(--muted); }
 .g-heroi.bad { color: var(--bad); }
@@ -804,7 +805,10 @@ span.g-eixo.r { text-align: right; padding-right: 6px; align-self: center; }
 .g-lista li { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line-soft); font-size: 14px; }
 .g-lista li:first-child { border-top: 0; }
 @media (max-width: 900px) {
-  .g-agora, .g-two { grid-template-columns: minmax(0, 1fr); }
+  .g-two { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .g-agora { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 520px) {
   .kstrip.k6 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -880,3 +884,21 @@ span.g-eixo.r { text-align: right; padding-right: 6px; align-self: center; }
 .end-campo .input:has(+ .end-fixo) { border-radius: 8px 0 0 8px; }
 .hint.end-erro { color: var(--bad); }
 @media (max-width: 520px) { .end-fixo { font-size: 11.5px; padding: 0 6px; } }
+
+/* ---------------------------------------------------------------- costs */
+.custos-t .c-sub { display: block; margin-top: 2px; }
+.custos-t .chip { margin-left: 6px; vertical-align: 1px; }
+.custos-t tr.clicavel { cursor: pointer; }
+.custos-t tr.clicavel:hover td { background: color-mix(in srgb, var(--ink) 3%, transparent); }
+.custos-t tfoot td { border-top: 1px solid var(--line); padding-top: 10px; padding-bottom: 10px; }
+.regras { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+.regra { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left; font: inherit; color: inherit;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; cursor: pointer; }
+.regra:hover { border-color: var(--ink); }
+.regra .r { text-align: right; flex: none; }
+.g-barras { display: flex; flex-direction: column; gap: 10px; }
+.g-barra { display: grid; grid-template-columns: minmax(110px, 200px) 1fr auto; gap: 10px; align-items: center; font-size: 13px; }
+.g-barra .trilho { height: 14px; border-radius: 0 4px 4px 0; background: transparent; position: relative; }
+.g-barra .trilho i { position: absolute; inset: 0 auto 0 0; background: var(--viz-2); border-radius: 0 4px 4px 0; min-width: 2px; }
+.g-barra .nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 560px) { .g-barra { grid-template-columns: 1fr auto; } .g-barra .trilho { grid-column: 1 / -1; grid-row: 2; } }

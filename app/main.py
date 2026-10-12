@@ -18,7 +18,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import abordagens, auth, central, db, estilo, gestao, jornada, logic, sala, seed, wiki
+from . import abordagens, auth, central, custos, db, estilo, gestao, jornada, logic, sala, seed, wiki
 from .auth import own_patient, paciente
 from .db import iso, log
 
@@ -346,6 +346,68 @@ def put_profile(body: dict = Body(...)):
 def painel_gestao(periodo: str = "6"):
     """The practice as a business: money, sessions, no-shows, how full the week is, who is drifting away."""
     return gestao.painel(periodo)
+
+
+# ------------------------------------------------------------------ what the practice costs
+def _custo(cid: int) -> dict:
+    r = db.row("SELECT * FROM custos WHERE id = ?", cid)
+    if not r:
+        raise HTTPException(404, "Custo não encontrado.")
+    return r
+
+
+def _despesa(did: int) -> dict:
+    d = db.row("SELECT * FROM despesas WHERE id = ?", did)
+    if not d:
+        raise HTTPException(404, "Conta não encontrada.")
+    return d
+
+
+@app.get("/api/custos")
+def listar_custos(mes: str = ""):
+    """A month's costs: the bills (from rules and one-offs), what was worked out from sessions and payments, and
+    every rule, with the catalog of categories for the form."""
+    m = custos.valida_mes(mes) if mes else custos.atual()
+    return {**custos.do_mes(m), "atual": custos.atual(), "regras": custos.regras(), "catalogo": custos.catalogo(),
+            "tipos": [{"chave": k, "nome": v} for k, v in custos.TIPOS.items()]}
+
+
+@app.post("/api/custos")
+def criar_custo(body: dict = Body(...)):
+    out = custos.criar(body)
+    with db.tx() as c:
+        log(c, "psi", _me(), f"Registrou um custo: {body.get('descricao', '').strip()[:60]}.")
+    return out
+
+
+@app.put("/api/custos/{cid}")
+def editar_custo(cid: int, body: dict = Body(...)):
+    custos.editar(_custo(cid), body)
+    return {"ok": True}
+
+
+@app.post("/api/custos/{cid}/encerrar")
+def encerrar_custo(cid: int, body: dict = Body(...)):
+    custos.encerrar(_custo(cid), str(body.get("ultimo_mes") or ""))
+    return {"ok": True}
+
+
+@app.delete("/api/custos/{cid}")
+def apagar_custo(cid: int):
+    custos.apagar(_custo(cid))
+    return {"ok": True}
+
+
+@app.put("/api/despesas/{did}")
+def editar_despesa(did: int, body: dict = Body(...)):
+    custos.editar_despesa(_despesa(did), body)
+    return {"ok": True}
+
+
+@app.delete("/api/despesas/{did}")
+def remover_despesa(did: int):
+    custos.remover_despesa(_despesa(did))
+    return {"ok": True}
 
 
 # ------------------------------------------------------------------ the consultório's address

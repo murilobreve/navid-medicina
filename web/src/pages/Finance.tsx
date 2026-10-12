@@ -5,19 +5,21 @@ import { api } from "../lib/api";
 import { dm, money, monthName, monthShort, parse, plural } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
 import { CHARGE, Chip, Kpi, Loading, PageHead, useAction, useData, useToast } from "../components/ui";
+import Custos from "./Custos";
 import type { Finance as FinanceT, Receita, ReceitaLinha } from "../lib/types";
 
 export default function Finance() {
   const loc = useLocation();
-  const aba = loc.params.get("aba") === "receita" ? "receita" : "geral";
+  const pedida = loc.params.get("aba");
+  const aba = pedida === "receita" || pedida === "custos" ? pedida : "geral";
   const abas = (
     <div className="toggle-row" role="tablist">
-      {([["geral", "Visão geral"], ["receita", "Receita Saúde"]] as const).map(([k, l]) => (
-        <button key={k} type="button" role="tab" aria-selected={aba === k} className={`opt ${aba === k ? "on" : ""}`} onClick={() => navigate(`/financeiro${k === "geral" ? "" : "?aba=receita"}`, true)}>{l}</button>
+      {([["geral", "Visão geral"], ["custos", "Custos"], ["receita", "Receita Saúde"]] as const).map(([k, l]) => (
+        <button key={k} type="button" role="tab" aria-selected={aba === k} className={`opt ${aba === k ? "on" : ""}`} onClick={() => navigate(`/financeiro${k === "geral" ? "" : `?aba=${k}`}`, true)}>{l}</button>
       ))}
     </div>
   );
-  return aba === "receita" ? <ReceitaSaude abas={abas} /> : <Geral abas={abas} />;
+  return aba === "receita" ? <ReceitaSaude abas={abas} /> : aba === "custos" ? <Custos abas={abas} /> : <Geral abas={abas} />;
 }
 
 function Geral({ abas }: { abas: React.ReactNode }) {

@@ -263,6 +263,35 @@ CREATE TABLE IF NOT EXISTS meta (
   chave TEXT PRIMARY KEY,
   valor TEXT NOT NULL
 );
+-- what running the practice costs: rules that repeat (rent, the CRP fee, a share of what comes in) ...
+CREATE TABLE IF NOT EXISTS custos (
+  id INTEGER PRIMARY KEY,
+  descricao TEXT NOT NULL,
+  categoria TEXT NOT NULL,
+  tipo TEXT NOT NULL,
+  valor REAL NOT NULL,
+  dia INTEGER NOT NULL DEFAULT 10,
+  inicio TEXT NOT NULL,
+  fim TEXT,
+  dedutivel INTEGER NOT NULL DEFAULT 0,
+  criado_em TEXT NOT NULL
+);
+-- ... and each month's bill, from a rule or a one-off
+CREATE TABLE IF NOT EXISTS despesas (
+  id INTEGER PRIMARY KEY,
+  descricao TEXT NOT NULL,
+  categoria TEXT NOT NULL,
+  valor REAL NOT NULL,
+  data TEXT NOT NULL,
+  custo_id INTEGER REFERENCES custos(id) ON DELETE SET NULL,
+  mes TEXT,
+  paga_em TEXT,
+  dedutivel INTEGER NOT NULL DEFAULT 0,
+  pulada INTEGER NOT NULL DEFAULT 0,
+  criado_em TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS despesas_custo_mes ON despesas(custo_id, mes);
+CREATE INDEX IF NOT EXISTS despesas_data ON despesas(data);
 -- each patient's records are read by patient: these keep the screens fast as the years pile up
 CREATE INDEX IF NOT EXISTS appointments_patient ON appointments(patient_id, inicio);
 CREATE INDEX IF NOT EXISTS notes_patient ON notes(patient_id, data);
