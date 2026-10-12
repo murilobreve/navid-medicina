@@ -84,18 +84,22 @@ No menu, Divulgação:
 - "Mandar para o celular" mostra um QR code: no celular abrem as imagens e a legenda, prontas para salvar ou compartilhar direto no Instagram. O link vale 30 minutos e não pede login.
 - O Navid não publica sozinho no Instagram: a API do Instagram exige conta comercial e aprovação da Meta. O caminho é baixar ou mandar para o celular, abrir o Instagram e colar a legenda.
 
-## Testar com pacientes de fora (Cloudflare)
+## Na internet de graça (Cloudflare)
 
-1. Rode o Navid (`rodar-local.bat`).
-2. Em outra janela: `cloudflared tunnel --url http://localhost:8000`. Ele mostra um endereço `https://….trycloudflare.com`.
-3. Abra o Navid por esse endereço, entre com a sua conta e gere os convites a partir dele, para que os links saiam com o endereço do Cloudflare. Outros psicólogos podem criar os consultórios deles pelo mesmo endereço.
-4. Deixe as duas janelas abertas enquanto os pacientes usam. O endereço muda toda vez que o túnel reinicia: aí é preciso gerar convites novos (as contas já criadas continuam valendo).
+Dois cliques em `rodar-na-internet.bat`. Ele instala o `cloudflared` (o programa gratuito do túnel do Cloudflare) se faltar, monta as telas, liga o Navid no seu PC e abre um túnel: o Cloudflare dá um endereço `https://….trycloudflare.com` que qualquer pessoa abre, com câmera e microfone funcionando. O endereço aparece na janela, já vai copiado e o navegador abre nele.
+
+- Não precisa de conta no Cloudflare nem de cartão. O Navid continua rodando no seu PC: ele precisa ficar ligado, com a janela aberta. Fechar a janela desliga o servidor e o túnel juntos.
+- Com o endereço aberto na internet, só cria consultório quem souber o **código de cadastro**. Ele é gerado na primeira vez, aparece na janela e fica em `dados/codigo-cadastro.txt`. Os pacientes não precisam dele: entram pelo link de convite.
+- O endereço muda cada vez que você abre o arquivo. Abra o Navid pelo endereço novo e gere os convites a partir dele (as contas já criadas continuam valendo).
+- Para um endereço fixo (por exemplo `app.seudominio.com.br`), o túnel continua grátis, mas precisa de uma conta gratuita no Cloudflare e de um domínio seu apontado para ele.
+- O Navid não roda dentro do Cloudflare (Workers ou Pages): o servidor em Python, os arquivos SQLite e as automações de cada minuto precisariam ser reescritos para isso.
 
 ## Arquivos para dois cliques (Windows)
 
 | Arquivo | Para que serve | Quem usa |
 |---|---|---|
 | `rodar-local.bat` | Roda o Navid no seu computador, em http://localhost:8000 | qualquer um, para testar antes de publicar |
+| `rodar-na-internet.bat` | Roda o Navid no seu PC e abre um endereço `https` público e gratuito pelo Cloudflare, para pacientes e outros psicólogos | quem quer testar com pessoas de fora sem pagar hospedagem |
 | `baixar-e-rodar.bat` | Funciona sozinho em qualquer PC: instala Git, uv e Node.js se faltarem, baixa a `main` do GitHub para `%USERPROFILE%\Navid` (ou traz a versão mais nova) e roda o `rodar-local.bat`. Os `dados` ficam entre as atualizações; mudanças à mão no código dessa pasta são descartadas | quem quer usar a versão mais nova sem mexer no código (precisa de acesso ao repositório no GitHub) |
 | `configurar-fly.bat` | Primeira vez no Fly: instala o `fly`, entra na conta, cria o app e o disco em São Paulo e publica | só quem cria o app, uma vez |
 | `publicar.bat` | Traz as mudanças do GitHub, roda os testes e publica no Fly. Se um teste falhar, não publica nada | os dois, toda vez que mudar algo |
