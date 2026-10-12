@@ -89,6 +89,7 @@ No menu, Divulgação:
 | Arquivo | Para que serve | Quem usa |
 |---|---|---|
 | `rodar-local.bat` | Roda o Navid no seu computador, em http://localhost:8000 | qualquer um, para testar antes de publicar |
+| `baixar-e-rodar.bat` | Funciona sozinho em qualquer PC: instala Git, uv e Node.js se faltarem, baixa a `main` do GitHub para `%USERPROFILE%\Navid` (ou traz a versão mais nova) e roda o `rodar-local.bat`. Os `dados` ficam entre as atualizações; mudanças à mão no código dessa pasta são descartadas | quem quer usar a versão mais nova sem mexer no código (precisa de acesso ao repositório no GitHub) |
 | `configurar-fly.bat` | Primeira vez no Fly: instala o `fly`, entra na conta, cria o app e o disco em São Paulo e publica | só quem cria o app, uma vez |
 | `publicar.bat` | Traz as mudanças do GitHub, roda os testes e publica no Fly. Se um teste falhar, não publica nada | os dois, toda vez que mudar algo |
 | `ver-logs.bat` | Mostra o que está acontecendo no servidor do Fly | quando algo der errado |
