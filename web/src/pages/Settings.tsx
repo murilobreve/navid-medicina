@@ -1,0 +1,321 @@
+import { useEffect, useRef, useState } from "react";
+import { api } from "../lib/api";
+import { money } from "../lib/format";
+import { navigate, useLocation } from "../lib/router";
+import { pixCode } from "../lib/pix";
+import { Field, Loading, PageHead, useAction, useData } from "../components/ui";
+import { AbordagensPicker, MUDA } from "../components/Abordagens";
+import { aplicarMarca, PADRAO, PALETAS, prepararFoto, sobre } from "../lib/marca";
+import { Retrato, tema } from "../components/Marca";
+import type { AbordagemResumo, MensagemPadrao, PatientRow, Profile } from "../lib/types";
+
+const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
+
+export default function Settings() {
+  const loc = useLocation();
+  const aba = loc.params.get("aba") ?? "consultorio";
+  const { data } = useData<Profile>("/profile");
+  const act = useAction();
+  const [f, setF] = useState<Profile | null>(null);
+  const [reset, setReset] = useState<"exemplo" | "vazio" | null>(null);
+  const { data: cat } = useData<AbordagemResumo[]>(aba === "abordagens" ? "/abordagens" : null);
+  const { data: pts } = useData<PatientRow[]>(aba === "abordagens" ? "/patients" : null);
+  useEffect(() => { if (data) setF(data); }, [data]);
+  // colours repaint the whole app while they are being picked; leaving without saving puts the saved ones back
+  useEffect(() => { if (f) aplicarMarca(f); }, [f?.cor, f?.cor_escura]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const salvo = useRef(data);
+  salvo.current = data;
+  useEffect(() => () => { if (salvo.current) aplicarMarca(salvo.current); }, []);
+  if (!f) return <Loading />;
+  const set = <K extends keyof Profile>(k: K, v: Profile[K]) => setF((x) => (x ? { ...x, [k]: v } : x));
+  const save = (msg = "Configurações salvas.") => act(() => api.put("/profile", f), msg);
+  const tabs: [string, string][] = [["consultorio", "Consultório"], ["aparencia", "Aparência"], ["mensagens", "Mensagens"], ["abordagens", "Abordagens"], ["atendimento", "Atendimento"], ["pagamentos", "Pagamentos"], ["dados", "Dados"]];
+  const intervalo = f.horarios.intervalo.length === 2;
+
+  return (
+    <>
+      <PageHead eyebrow="Consultório" title="Configurações" sub="Seus dados profissionais, a aparência e as mensagens do consultório, horários, valores e Pix." />
+      <div className="toggle-row" role="tablist">
+        {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={aba === k} className={`opt ${aba === k ? "on" : ""}`} onClick={() => navigate(`/configuracoes${k === "consultorio" ? "" : `?aba=${k}`}`, true)}>{l}</button>)}
+      </div>
+
+      {aba === "consultorio" && (
+        <section className="card" style={{ maxWidth: 720 }}>
+          <div className="form">
+            <Field label="Nome profissional" hint="Como aparece nas mensagens, nos recibos e para o paciente."><input className="input" value={f.nome} onChange={(e) => set("nome", e.target.value)} placeholder="Seu nome" autoFocus={!f.nome} /></Field>
+            <div className="two">
+              <Field label="CRP" hint="Região e número, por exemplo 06/123456."><input className="input" value={f.crp} onChange={(e) => set("crp", e.target.value)} /></Field>
+              <Field label="Abordagens" hint="Aparece para o paciente. Para mudar, use a aba Abordagens.">
+                <button type="button" className="input" style={{ textAlign: "left", cursor: "pointer" }} onClick={() => navigate("/configuracoes?aba=abordagens", true)}>{f.abordagem || "Escolher"}</button>
+              </Field>
+            </div>
+            <div className="two">
+              <Field label="E-mail profissional"><input className="input" type="email" value={f.email} onChange={(e) => set("email", e.target.value)} /></Field>
+              <Field label="WhatsApp do consultório"><input className="input" value={f.telefone} inputMode="tel" onChange={(e) => set("telefone", e.target.value)} /></Field>
+            </div>
+            <div><button type="button" className="btn primary" onClick={() => save()}>Salvar</button></div>
+          </div>
+          <p className="small muted" style={{ marginTop: 14 }}>O atendimento online segue a Resolução CFP 09/2024, que não exige mais o cadastro no e-Psi. O CRP precisa estar ativo.</p>
+        </section>
+      )}
+
+      {aba === "aparencia" && <Aparencia f={f} set={set} save={save} />}
+      {aba === "mensagens" && <Mensagens f={f} set={set} save={save} />}
+
+      {aba === "abordagens" && (() => {
+        const saem = (pts ?? []).filter((p) => !f.abordagens.includes(p.abordagem));
+        const principal = cat?.find((a) => a.chave === f.abordagens[0]);
+        return (
+          <section className="card col" style={{ gap: 14 }}>
+            <div className="col" style={{ gap: 4 }}>
+              <h2 className="h3">As abordagens do consultório</h2>
+              <p className="small muted">Cada paciente é atendido numa delas, escolhida no cadastro dele. A principal é a que os pacientes novos recebem.</p>
+            </div>
+            {cat ? <AbordagensPicker catalogo={cat} value={f.abordagens} onChange={(v) => set("abordagens", v)} /> : <Loading />}
+            <ul className="small" style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 4 }}>
+              {MUDA.map(([t, d]) => <li key={t}><b>{t}:</b> {d}.</li>)}
+            </ul>
+            {saem.length > 0 && f.abordagens.length > 0 && (
+              <div className="note small">{saem.length === 1 ? `${saem[0].nome} está` : `${saem.length} pacientes estão`} numa abordagem que você tirou e {saem.length === 1 ? "passa" : "passam"} para {principal?.curto} ao salvar. O prontuário e os registros continuam como estão.</div>
+            )}
+            <div><button type="button" className="btn primary" disabled={f.abordagens.length === 0} onClick={() => save("Abordagens salvas.")}>Salvar abordagens</button></div>
+          </section>
+        );
+      })()}
+
+      {aba === "atendimento" && (
+        <section className="card" style={{ maxWidth: 720 }}>
+          <div className="form">
+            <div className="two">
+              <Field label="Valor padrão da sessão (R$)" hint="Cada paciente pode ter o seu."><input className="input" type="number" min={0} step={5} value={f.valor_sessao} onChange={(e) => set("valor_sessao", Number(e.target.value))} /></Field>
+              <Field label="Duração da sessão (minutos)"><input className="input" type="number" min={20} step={5} value={f.duracao} onChange={(e) => set("duracao", Number(e.target.value))} /></Field>
+            </div>
+            <Field label="Cancelamento sem cobrança até" hint="Quando o paciente desmarca com menos tempo, a sessão continua cobrada.">
+              <select className="input" value={f.antecedencia_cancelamento} onChange={(e) => set("antecedencia_cancelamento", Number(e.target.value))}>
+                {[0, 12, 24, 48].map((h) => <option key={h} value={h}>{h === 0 ? "Sem regra" : `${h} horas antes`}</option>)}
+              </select>
+            </Field>
+            <Field label="Antecedência para marcar e remarcar" hint="O paciente remarca sozinho pelo celular, e quem chega pela sua página escolhe um horário livre, sempre com pelo menos este tempo.">
+              <select className="input" value={f.antecedencia_agendamento} onChange={(e) => set("antecedencia_agendamento", Number(e.target.value))}>
+                {[2, 12, 24, 48, 72].map((h) => <option key={h} value={h}>{h} horas</option>)}
+              </select>
+            </Field>
+            <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
+              <span style={{ color: "var(--muted)" }}>Dias de atendimento</span>
+              <div className="toggle-row">
+                {DIAS.map((d, i) => {
+                  const on = f.horarios.dias.includes(i);
+                  return <button key={d} type="button" aria-pressed={on} className={`opt ${on ? "on" : ""}`}
+                    onClick={() => set("horarios", { ...f.horarios, dias: on ? f.horarios.dias.filter((x) => x !== i) : [...f.horarios.dias, i].sort() })}>{d}</button>;
+                })}
+              </div>
+            </fieldset>
+            <div className="two">
+              <Field label="Primeira sessão às"><input className="input" type="time" value={f.horarios.inicio} onChange={(e) => set("horarios", { ...f.horarios, inicio: e.target.value })} /></Field>
+              <Field label="Última termina às"><input className="input" type="time" value={f.horarios.fim} onChange={(e) => set("horarios", { ...f.horarios, fim: e.target.value })} /></Field>
+            </div>
+            <label className="row" style={{ gap: 10, fontSize: 14 }}>
+              <input type="checkbox" className="switch" checked={intervalo} onChange={(e) => set("horarios", { ...f.horarios, intervalo: e.target.checked ? ["12:00", "13:00"] : [] })} />
+              Intervalo para almoço
+            </label>
+            {intervalo && (
+              <div className="two">
+                <Field label="Das"><input className="input" type="time" value={f.horarios.intervalo[0]} onChange={(e) => set("horarios", { ...f.horarios, intervalo: [e.target.value, f.horarios.intervalo[1] as string] })} /></Field>
+                <Field label="Até"><input className="input" type="time" value={f.horarios.intervalo[1]} onChange={(e) => set("horarios", { ...f.horarios, intervalo: [f.horarios.intervalo[0] as string, e.target.value] })} /></Field>
+              </div>
+            )}
+            <Field label="Contrato de atendimento online" hint="O paciente aceita antes da primeira sessão. Se você mudar o texto, quem já aceitou recebe a versão nova para aceitar de novo. {duracao}, {antecedencia} e {psicologo} são preenchidos sozinhos.">
+              <textarea className="input" rows={7} value={f.contrato_texto ?? ""} onChange={(e) => set("contrato_texto", e.target.value)} placeholder={f.contrato_padrao} />
+            </Field>
+            {!f.contrato_texto?.trim() && <p className="tiny muted" style={{ marginTop: -6 }}>Vazio, vale o texto padrão que aparece acima, em cinza.</p>}
+            <div><button type="button" className="btn primary" onClick={() => save()}>Salvar</button></div>
+          </div>
+        </section>
+      )}
+
+      {aba === "pagamentos" && (
+        <section className="card" style={{ maxWidth: 720 }}>
+          <div className="form">
+            <Field label="Chave Pix" hint="CPF, CNPJ, e-mail, celular com +55 ou chave aleatória. Use uma chave só para o consultório."><input className="input" value={f.chave_pix} onChange={(e) => set("chave_pix", e.target.value)} /></Field>
+            <Field label="Cidade" hint="Vai no código Pix, junto com o seu nome."><input className="input" value={f.cidade} onChange={(e) => set("cidade", e.target.value)} placeholder="São Paulo" /></Field>
+            {f.chave_pix && (
+              <Field label={`Código de teste, ${money(f.valor_sessao)}`} hint="Cole no app do banco para conferir o nome e a chave antes de mandar para pacientes.">
+                <div className="code">{pixCode({ chave: f.chave_pix, nome: f.nome, cidade: f.cidade, valor: f.valor_sessao })}</div>
+              </Field>
+            )}
+            <div><button type="button" className="btn primary" onClick={() => save("Chave Pix salva.")}>Salvar</button></div>
+          </div>
+        </section>
+      )}
+
+      {aba === "dados" && (
+        <section className="card col" style={{ maxWidth: 720, gap: 14 }}>
+          <div>
+            <h2 className="h3" style={{ marginBottom: 6 }}>Onde ficam os dados</h2>
+            <p className="small">Os pacientes, prontuários e pagamentos deste consultório ficam num arquivo só dele, separado dos outros consultórios do Navid: <code>dados/consultorios/{f.slug}.db</code> no computador, ou no disco criptografado do Fly quando está publicado (o Fly guarda uma cópia por dia). No computador, para uma cópia de segurança, copie a pasta <code>dados</code> com o Navid fechado.</p>
+          </div>
+          <div>
+            <h2 className="h3" style={{ marginBottom: 6 }}>{f.modo === "exemplo" ? "Você está vendo dados de exemplo" : "Consultório real"}</h2>
+            <p className="small muted">{f.modo === "exemplo" ? "Os pacientes, sessões e pagamentos foram inventados para mostrar a plataforma funcionando. Quando for atender de verdade, comece vazio: o seu nome, CRP e configurações ficam." : "Os dados de exemplo foram apagados."}</p>
+          </div>
+          {!reset ? (
+            <div className="row wrap">
+              <button type="button" className="btn" onClick={() => setReset("vazio")}>Começar vazio</button>
+              <button type="button" className="btn" onClick={() => setReset("exemplo")}>Recarregar os dados de exemplo</button>
+            </div>
+          ) : (
+            <div className="confirm">
+              <span className="small">{reset === "vazio" ? "Apagar todos os pacientes, sessões, prontuários e pagamentos deste computador? Isso não tem volta." : "Trocar tudo o que está aqui pelos dados de exemplo? Pacientes, prontuários e pagamentos atuais serão apagados."}</span>
+              <div className="row">
+                <button type="button" className="btn sm danger" onClick={async () => { if (await act(() => api.post("/reset", { modo: reset }), reset === "vazio" ? "Pronto. O consultório está vazio." : "Dados de exemplo recarregados.")) { setReset(null); navigate("/"); } }}>
+                  {reset === "vazio" ? "Apagar tudo e começar vazio" : "Recarregar exemplo"}</button>
+                <button type="button" className="btn sm ghost" onClick={() => setReset(null)}>Cancelar</button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+    </>
+  );
+}
+
+type SetF = <K extends keyof Profile>(k: K, v: Profile[K]) => void;
+
+/** Name, photo, colours and words: what turns the platform into this psychologist's consultório. */
+function Aparencia({ f, set, save }: { f: Profile; set: SetF; save: (msg?: string) => void }) {
+  const arquivo = useRef<HTMLInputElement>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [copiado, setCopiado] = useState(false);
+  const link = `${location.origin}/c/${f.slug}`;
+  const nomeC = f.nome_consultorio.trim() || f.nome || "Seu consultório";
+  const cor = f.cor || PADRAO.cor, escura = f.cor_escura || PADRAO.cor_escura;
+  const foto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const a = e.target.files?.[0];
+    e.target.value = "";
+    if (!a) return;
+    try { set("foto", await prepararFoto(a)); setErro(null); } catch (x) { setErro((x as Error).message); }
+  };
+  return (
+    <div className="grid g-wide" style={{ alignItems: "start" }}>
+      <section className="card col" style={{ gap: 18 }}>
+        <div className="form">
+          <Field label="Nome do consultório" hint="Aparece no menu, no convite, no celular do paciente e nas mensagens. Vazio: aparece o seu nome.">
+            <input className="input" value={f.nome_consultorio} maxLength={80} onChange={(e) => set("nome_consultorio", e.target.value)} placeholder={`Consultório ${f.nome}`} />
+          </Field>
+          <div className="field">
+            <span>Foto ou logo</span>
+            <div className="row wrap" style={{ gap: 14 }}>
+              <Retrato m={{ foto: f.foto, nome_consultorio: nomeC }} size={72} />
+              <div className="col" style={{ gap: 6 }}>
+                <div className="row wrap">
+                  <button type="button" className="btn" onClick={() => arquivo.current?.click()}>{f.foto ? "Trocar foto" : "Escolher foto"}</button>
+                  {f.foto && <button type="button" className="btn ghost" onClick={() => set("foto", "")}>Tirar foto</button>}
+                </div>
+                <span className="hint">O centro da imagem vira um quadrado de 320 pixels. Sem foto, aparecem as iniciais.</span>
+              </div>
+              <input ref={arquivo} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={foto} />
+            </div>
+            {erro && <span className="small" style={{ color: "var(--bad)" }}>{erro}</span>}
+          </div>
+          <div className="field">
+            <span>Cores</span>
+            <div className="lp-swatches" role="radiogroup" aria-label="Combinações prontas">
+              {PALETAS.map((x) => {
+                const on = x.cor.toLowerCase() === cor.toLowerCase() && x.cor_escura.toLowerCase() === escura.toLowerCase();
+                return <button key={x.nome} type="button" role="radio" aria-checked={on} title={x.nome}
+                  onClick={() => { set("cor", x.cor); set("cor_escura", x.cor_escura); }}
+                  style={{ background: `linear-gradient(135deg, ${x.cor} 0 55%, ${x.cor_escura} 55% 100%)` }}><span className="sr-only">{x.nome}</span></button>;
+              })}
+            </div>
+            <div className="two" style={{ marginTop: 8 }}>
+              <label className="cor-campo"><input type="color" value={cor} onChange={(e) => set("cor", e.target.value)} /><span><b>Cor de destaque</b><span className="hint">{cor.toUpperCase()}, botões da sala, avisos, marcadores</span></span></label>
+              <label className="cor-campo"><input type="color" value={escura} onChange={(e) => set("cor_escura", e.target.value)} /><span><b>Cor do menu</b><span className="hint">{escura.toUpperCase()}, menu lateral e cartões escuros</span></span></label>
+            </div>
+            {sobre(escura) === "#17191C" && <span className="small" style={{ color: "var(--warn)" }}>A cor do menu está clara: o texto do menu é claro e pode ficar difícil de ler. Escolha um tom mais escuro.</span>}
+          </div>
+          <Field label="Apresentação" hint="Na página do consultório e no convite. Quem você atende, como, em que horários.">
+            <textarea className="input" rows={4} maxLength={1200} value={f.apresentacao} onChange={(e) => set("apresentacao", e.target.value)}
+              placeholder="Atendo adolescentes e adultos, online, de segunda a sexta. Trabalho com..." />
+          </Field>
+          <Field label="Mensagem de boas-vindas" hint="O paciente lê ao abrir o convite e no início do espaço dele.">
+            <textarea className="input" rows={3} maxLength={600} value={f.boas_vindas} onChange={(e) => set("boas_vindas", e.target.value)}
+              placeholder="Que bom que você chegou. Aqui ficam nossas sessões e o que combinarmos entre elas." />
+          </Field>
+          <div className="row wrap">
+            <button type="button" className="btn primary" onClick={() => save("Aparência salva.")}>Salvar aparência</button>
+            {(f.cor || f.cor_escura) && <button type="button" className="btn ghost" onClick={() => { set("cor", ""); set("cor_escura", ""); }}>Voltar ao amarelo e grafite</button>}
+          </div>
+        </div>
+      </section>
+      <section className="col" style={{ gap: 14, position: "sticky", top: 90 }}>
+        <div className="card col" style={{ gap: 8 }}>
+          <h2 className="h3">Página do seu consultório</h2>
+          <p className="small muted">Os pacientes entram por aqui. Dá para pôr na bio do Instagram ou no cartão.</p>
+          <div className="invite-link"><div className="code">{link}</div></div>
+          <div className="row wrap">
+            <button type="button" className="btn sm" onClick={async () => { try { await navigator.clipboard.writeText(link); setCopiado(true); window.setTimeout(() => setCopiado(false), 2000); } catch { /* the link is on screen to select */ } }}>{copiado ? "Copiado" : "Copiar link"}</button>
+            <a className="btn sm ghost" href={`/c/${f.slug}`} target="_blank" rel="noreferrer">Abrir numa aba</a>
+          </div>
+        </div>
+        <div className="lp-phone-mock" style={{ ...tema({ cor, cor_escura: escura }), maxWidth: 340 }} aria-label="Prévia do convite no celular do paciente">
+          <div className="lp-pm-head"><Retrato m={{ foto: f.foto, nome_consultorio: nomeC }} size={40} /><b>{nomeC}</b></div>
+          <div className="lp-pm-card">
+            <b style={{ fontFamily: "var(--font-display)", fontSize: 21, fontWeight: 500 }}>Olá, Marina</b>
+            <p className="small">{f.nome || "Você"} convidou você para o consultório online.</p>
+            {f.boas_vindas && <blockquote className="boas-vindas" style={{ fontSize: 14 }}>{f.boas_vindas}<span>{f.nome}</span></blockquote>}
+            {f.apresentacao && <p className="small muted" style={{ whiteSpace: "pre-wrap" }}>{f.apresentacao.slice(0, 220)}{f.apresentacao.length > 220 ? " (continua)" : ""}</p>}
+            <span className="lp-pm-btn" style={{ background: escura, color: sobre(escura) }}>Criar conta e entrar</span>
+          </div>
+          <span className="lp-pm-foot">Consultório online pelo Navid</span>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/** The words of every message the consultório sends, each with a preview for an example patient. */
+function Mensagens({ f, set, save }: { f: Profile; set: SetF; save: (msg?: string) => void }) {
+  const { data } = useData<{ mensagens: MensagemPadrao[]; campos: Record<string, string> }>("/mensagens");
+  const refs = useRef<Record<string, HTMLTextAreaElement | null>>({});
+  if (!data) return <Loading />;
+  const psi = f.nome || "seu psicólogo";
+  const exemplo: Record<string, string> = {
+    nome: "Marina", psicologo: psi, Psicologo: psi, consultorio: f.nome_consultorio.trim() || `consultório online de ${psi}`,
+    quando: "amanhã às 14:00", hora: "14:00", titulo: "Registro de pensamentos", descricao: "sessão de 05/10",
+    pix: `Pix de ${money(f.valor_sessao)}${f.chave_pix ? ` para a chave ${f.chave_pix}` : ""}.`, link: `${location.origin}/c/${f.slug}/convite/...`,
+  };
+  const preencher = (t: string) => t.replace(/\{(\w+)\}/g, (m, k: string) => exemplo[k] ?? m);
+  const mudar = (k: string, v: string) => set("mensagens", { ...f.mensagens, [k]: v });
+  const inserir = (k: string, campo: string, atual: string) => {
+    const el = refs.current[k];
+    const pos = el?.selectionStart ?? atual.length;
+    mudar(k, atual.slice(0, pos) + `{${campo}}` + atual.slice(pos));
+  };
+  return (
+    <section className="card col" style={{ gap: 6 }}>
+      <div className="col" style={{ gap: 4, marginBottom: 6 }}>
+        <h2 className="h3">As mensagens do consultório</h2>
+        <p className="small muted">Escreva do seu jeito. As palavras entre chaves são trocadas para cada paciente: clique numa delas para pôr no texto. Em branco, vale o texto padrão.</p>
+      </div>
+      {data.mensagens.map((m) => {
+        const atual = f.mensagens[m.chave] ?? "";
+        const usados = Object.keys(data.campos).filter((c) => m.padrao.includes(`{${c}}`));
+        return (
+          <div key={m.chave} className="msg-ed">
+            <div className="row wrap" style={{ justifyContent: "space-between", gap: 8 }}>
+              <span><b>{m.assunto}</b> <span className="small muted">{m.quando}</span></span>
+              {atual && <button type="button" className="btn sm ghost" onClick={() => mudar(m.chave, "")}>Usar o texto padrão</button>}
+            </div>
+            <label className="sr-only" htmlFor={`msg-${m.chave}`}>{m.assunto}</label>
+            <textarea id={`msg-${m.chave}`} ref={(el) => { refs.current[m.chave] = el; }} className="input" rows={3} value={atual} placeholder={m.padrao} onChange={(e) => mudar(m.chave, e.target.value)} />
+            <div className="row wrap" style={{ gap: 6 }}>
+              {usados.map((c) => <button key={c} type="button" className="chip outline" style={{ cursor: "pointer" }} title={data.campos[c]} onClick={() => inserir(m.chave, c, atual || m.padrao)}>{`{${c}}`}</button>)}
+            </div>
+            <p className="msg-prev"><span className="tiny muted">Marina recebe:</span> {preencher(atual || m.padrao)}</p>
+          </div>
+        );
+      })}
+      <div style={{ marginTop: 8 }}><button type="button" className="btn primary" onClick={() => save("Mensagens salvas.")}>Salvar mensagens</button></div>
+    </section>
+  );
+}

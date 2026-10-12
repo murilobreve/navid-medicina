@@ -1,0 +1,123 @@
+import type { Marca } from "./marca";
+
+/* ---------------------------------------------------------------- approaches */
+export type Recursos = { questionarios: boolean; humor: boolean; tarefas: boolean; followup: boolean; aviso_tempo: boolean; checkin: boolean; retorno: boolean };
+export interface AbordagemResumo {
+  chave: string; nome: string; curto: string; resumo: string; recursos: Recursos;
+  exemplos: { tarefas: string[]; registros: string[]; formulacao: string[] };
+}
+export interface Campo { chave: string; rotulo: string; tipo: "texto" | "linha" | "0a10" }
+export interface FormRegistro { chave: string; nome: string; intro: string; campos: Campo[] }
+export interface AbordagemConfig {
+  chave: string; nome: string; curto: string; resumo: string; notas: string[];
+  formulacao: { chave: string; rotulo: string; dica: string }[];
+  tarefas: { titulo: string; descricao: string; registro: string | null }[];
+  registros: FormRegistro[]; roteiro: string[]; anamnese: { chave: string; rotulo: string }[]; recursos: Recursos;
+  medidas: { pergunta: string; rotulo_min: string; rotulo_max: string }[];
+}
+export interface Registro { id: number; patient_id: number; tipo: string; nome: string; campos: { rotulo: string; valor: string }[]; criado_em: string; lido_em: string | null }
+export interface Espaco { abordagem: string; recursos: Recursos; registros: string[]; tarefas: number; questionarios: number; tem_tarefas: boolean; tem_plano: boolean; documentos: number }
+
+export type Status = "agendada" | "confirmada" | "andamento" | "realizada" | "cancelada" | "faltou";
+
+export interface Profile {
+  nome: string; crp: string; abordagem: string; email: string; telefone: string;
+  valor_sessao: number; duracao: number; chave_pix: string; cidade: string; antecedencia_cancelamento: number;
+  horarios: { dias: number[]; inicio: string; fim: string; intervalo: [string, string] | [] };
+  modo: "exemplo" | "vazio"; abordagens: string[];
+  nome_consultorio: string; cor: string; cor_escura: string; foto: string; apresentacao: string; boas_vindas: string;
+  mensagens: Record<string, string>; slug: string;
+  instagram: string; aceitando: boolean | number; mostrar_whatsapp: boolean | number; titulo_prof: "" | "Psicóloga" | "Psicólogo";
+  contrato_texto: string; contrato_em: string | null; contrato_padrao: string; mostrar_horarios: boolean | number; antecedencia_agendamento: number;
+}
+
+export interface Appointment {
+  id: number; patient_id: number; nome: string; inicio: string; duracao: number; status: Status;
+  primeira: number; confirmada_em: string | null; sala_espera_em: string | null; iniciada_em: string | null;
+  encerrada_em: string | null; rascunho: string; demanda?: string;
+}
+
+export interface Block { id: number; inicio: string; fim: string; motivo: string }
+
+export interface Alert { id: number; tipo: "risco" | "aviso" | "ok"; titulo: string; texto: string; patient_id: number | null; link: string; criado_em: string }
+
+export interface Activity { id: number; quando: string; tipo: "auto" | "psi" | "pac"; autor: string; texto: string }
+
+export interface Overview {
+  agora: string; perfil: Profile; sessoes: Appointment[]; proxima: Appointment | null;
+  kpis: { sessoes_hoje: number; feitas_hoje: number; recebido_mes: number; recebido_mes_anterior: number; a_receber: number; atrasado: number; ativos: number; proximos_7_dias: number };
+  alertas: Alert[]; tarefas: { pendentes: number; feitas_7_dias: number }; espera: number; atividade: Activity[]; sala_espera: Appointment[];
+  pendencias: Pendencia[];
+}
+export interface Pendencia { chave: "evolucoes" | "receita" | "pedidos" | "registros"; n: number; titulo: string; texto: string; link: string; itens?: { nome: string; inicio: string; link: string }[] }
+
+export interface PatientRow {
+  id: number; nome: string; nascimento: string | null; idade: number | null; telefone: string; email: string; demanda: string;
+  frequencia: string; valor: number; escala: "PHQ-9" | "GAD-7"; status: "ativo" | "alta"; desde: string;
+  proxima: string | null; ultima: string | null; sessoes: number; pontos: number[]; alerta: string | null; em_aberto: number;
+  acesso: "sem" | "convidado" | "ativo"; abordagem: string; registros_novos: number; fora_trajetoria: boolean;
+}
+
+export interface Note { id: number; patient_id: number; appointment_id: number | null; data: string; texto: string; criada_em: string }
+export interface Task { id: number; patient_id: number; nome?: string; titulo: string; descricao: string; enviada_em: string; prazo: string | null; feita_em: string | null; resposta: string }
+export interface Charge { id: number; patient_id: number; nome?: string; appointment_id: number | null; descricao: string; valor: number; vencimento: string; pago_em: string | null; cancelada_em: string | null; cobrado_em: string | null; recibo_em: string | null; status: "pendente" | "pago" | "atrasado" | "cancelada" }
+export interface Scale { id: number; tipo: "PHQ-9" | "GAD-7"; pontos: number; respostas: number[]; data: string; faixa: string }
+export interface Mood { id: number; valor: number; texto: string; criado_em: string }
+export interface Message { id: number; patient_id: number | null; nome?: string | null; canal: string; assunto: string; texto: string; origem: string; quando: string; para?: string }
+
+export interface Access { estado: "sem" | "convidado" | "ativo"; email?: string; criado_em?: string; ultimo_acesso?: string | null; expira_em?: string }
+
+export interface Patient extends Omit<PatientRow, "proxima" | "ultima" | "sessoes" | "pontos" | "alerta" | "em_aberto" | "acesso" | "registros_novos" | "fora_trajetoria"> {
+  acesso: Access; config: AbordagemConfig; formulacao: Record<string, string>; registros: Registro[];
+  contato_emergencia: string; contrato_aceito_em: string | null;
+  anamnese: Record<string, string>;
+  sessoes: Appointment[]; notas: Note[]; tarefas: Task[]; cobrancas: Charge[]; escalas: Scale[]; humor: Mood[]; alertas: Alert[]; mensagens: Message[];
+  cpf: string; responsavel_nome: string; responsavel_cpf: string; cpf_ok: boolean;
+  alta_em: string | null; alta_mensagem: string; alta_followup_em: string | null;
+  checkins: Checkin[]; retornos: Retorno[]; medidas: Medida[]; plano: Plano | null; documentos: DocResumo[];
+  contrato_texto: string; contrato_pendente: boolean; trajetoria: Trajetoria | null;
+}
+
+/* ---------------------------------------------------------------- before, during and after each session */
+export interface Checkin { appointment_id: number; patient_id: number; chegada: number | null; trazer: string; criado_em: string }
+export interface Retorno { appointment_id: number; patient_id: number; ouvido: number; importante: number; comentario: string; criado_em: string; inicio: string }
+export interface Medida { id: number; patient_id: number; pergunta: string; rotulo_min: string; rotulo_max: string; ativa: number; criada_em: string; respostas: { data: string; valor: number }[] }
+export interface Contato { nome: string; telefone: string }
+export interface PlanoCampos { sinais: string; estrategias: string; distracoes: string; contatos: Contato[]; profissionais: string; ambiente: string; razoes: string }
+export interface Plano { campos: PlanoCampos; atualizado_em: string; atualizado_por: "psi" | "pac"; versao: number }
+export interface Trajetoria { inicio: number; atual: number; semanas: number }
+export type TipoDoc = "declaracao" | "comprovante" | "carta";
+export interface DocResumo { id: number; tipo: TipoDoc; titulo: string; visivel: number; criado_em: string }
+export interface Documento extends DocResumo {
+  patient_id: number; texto: string; paciente: string; marca: Marca;
+  assinatura: { nome: string; crp: string; titulo_prof: string; email: string; telefone: string; cidade: string };
+}
+export interface ReceitaLinha { id: number; valor: number; descricao: string; pago_em: string; receita_em: string | null; patient_id: number; nome: string; cpf: string; responsavel_nome: string; responsavel_cpf: string }
+export interface Receita { mes: string; linhas: ReceitaLinha[]; faltam: number; sem_cpf: number }
+
+export interface Room extends Appointment {
+  abordagem: Pick<AbordagemConfig, "chave" | "curto" | "notas" | "roteiro" | "recursos">; agora: string; contato_emergencia: string; escala: "PHQ-9" | "GAD-7";
+  notas: Note[]; tarefas: Task[]; escala_pontos: number[]; humor: Mood[];
+  checkin: { chegada: number | null; trazer: string; criado_em: string } | null;
+  ultimo_retorno: { ouvido: number; importante: number; comentario: string; inicio: string } | null;
+  medidas: Medida[]; tem_plano: boolean;
+}
+
+export interface Automation { chave: string; titulo: string; descricao: string; ligada: boolean; envios_30d: number }
+
+export interface Finance {
+  meses: { mes: string; recebido: number; previsto: number }[];
+  recebido_mes: number; previsto_mes: number; a_receber: number; atrasado: number; agendado: number;
+  faltas_mes: number; sessoes_mes: number; cobrancas: Charge[]; chave_pix: string;
+}
+
+export interface Waiting { id: number; nome: string; telefone: string; preferencia: string; criado_em: string; origem: string; mensagem: string; horario: string | null; contatado_em: string | null }
+export interface Livres { livres: string[]; duracao: number }
+
+export interface ScaleDef { nome: string; sobre: string; pergunta: string; itens: string[]; max: number }
+
+export interface User { id: number; email: string; nome: string; papel: "psi" | "pac"; patient_id: number | null; slug: string }
+export interface PublicProfile { nome: string; crp: string; chave_pix: string; cidade: string; antecedencia_cancelamento: number; duracao: number }
+export interface Pub { agora: string; perfil: PublicProfile; marca?: Marca }
+export interface AuthState { user: User | null; agora: string; perfil: PublicProfile | null; marca: Marca | null; codigo?: boolean }
+export interface MensagemPadrao { chave: string; assunto: string; quando: string; padrao: string }

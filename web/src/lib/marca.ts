@@ -1,0 +1,72 @@
+/** Each consultório's own colours, photo and name. The app's yellow and graphite are only the default. */
+export interface Marca {
+  slug: string; nome: string; nome_consultorio: string; crp: string; cidade: string;
+  cor: string; cor_escura: string; foto: string; apresentacao: string; boas_vindas: string; abordagens: string[];
+  instagram?: string; aceitando?: boolean | number; whatsapp?: string; titulo_prof?: string; mostrar_horarios?: boolean | number;
+}
+
+export const PADRAO = { cor: "#FFD21A", cor_escura: "#1C1E21" };
+
+/** Ready pairs for the settings page: a light colour that marks things, and the dark of the menu. */
+export const PALETAS: { nome: string; cor: string; cor_escura: string }[] = [
+  { nome: "Amarelo e grafite", cor: "#FFD21A", cor_escura: "#1C1E21" },
+  { nome: "Sálvia", cor: "#9CC5A1", cor_escura: "#1E2B24" },
+  { nome: "Lavanda", cor: "#BFAEF0", cor_escura: "#231F33" },
+  { nome: "Céu", cor: "#8EC8EA", cor_escura: "#14222D" },
+  { nome: "Pêssego", cor: "#F4AE8C", cor_escura: "#2A1E1A" },
+  { nome: "Oliva", cor: "#CFC56A", cor_escura: "#23251A" },
+  { nome: "Rosa antigo", cor: "#E7A6B8", cor_escura: "#2B1C22" },
+  { nome: "Azul profundo", cor: "#5B8DEF", cor_escura: "#111A2E" },
+];
+
+function lum(hex: string): number {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+}
+
+/** Dark text on a light brand colour, light text on a dark one: whichever reads better. */
+export function sobre(hex: string): string {
+  const l = lum(hex);
+  return (l + 0.05) / 0.05 >= 1.05 / (l + 0.05) ? "#17191C" : "#FFFFFF";
+}
+
+const valida = (c: string | undefined, d: string) => (c && /^#[0-9a-fA-F]{6}$/.test(c) ? c : d);
+
+/** The CSS variables a consultório's colours turn into, light and dark. */
+export function variaveis(cor?: string, escura?: string) {
+  const b = valida(cor, PADRAO.cor), g = valida(escura, PADRAO.cor_escura);
+  return {
+    claro: `--brand:${b};--on-brand:${sobre(b)};--graphite:${g};--brand-line:color-mix(in oklab, ${b} 82%, #000);--brand-soft:color-mix(in oklab, ${b} 24%, #fff);--brand-ink:color-mix(in oklab, ${b} 40%, #000);--accent-soft:color-mix(in oklab, ${b} 24%, #fff);`,
+    escuro: `--brand:${b};--on-brand:${sobre(b)};--graphite:${g};--brand-line:${b};--brand-soft:color-mix(in oklab, ${b} 20%, #141517);--brand-ink:${b};--accent-soft:color-mix(in oklab, ${b} 20%, #141517);`,
+  };
+}
+
+/** Paint the whole app in the consultório's colours (null: back to Navid's). */
+export function aplicarMarca(m: Pick<Marca, "cor" | "cor_escura"> | null) {
+  let el = document.getElementById("marca-tema") as HTMLStyleElement | null;
+  if (!m || (!m.cor && !m.cor_escura)) { el?.remove(); return; }
+  if (!el) { el = document.createElement("style"); el.id = "marca-tema"; document.head.appendChild(el); }
+  const v = variaveis(m.cor, m.cor_escura);
+  el.textContent = `:root{${v.claro}}@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){${v.escuro}}}:root[data-theme="dark"]{${v.escuro}}`;
+}
+
+/** The photo sent to the server: a square, at most 320 px, as JPEG. A phone photo of 4 MB becomes about 30 KB. */
+export function prepararFoto(arquivo: File): Promise<string> {
+  return new Promise((ok, erro) => {
+    const img = new Image();
+    const url = URL.createObjectURL(arquivo);
+    img.onload = () => {
+      const lado = Math.min(img.width, img.height), alvo = Math.min(320, lado);
+      const cv = document.createElement("canvas");
+      cv.width = cv.height = alvo;
+      cv.getContext("2d")!.drawImage(img, (img.width - lado) / 2, (img.height - lado) / 2, lado, lado, 0, 0, alvo, alvo);
+      URL.revokeObjectURL(url);
+      ok(cv.toDataURL("image/jpeg", 0.86));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); erro(new Error("Não deu para abrir essa imagem. Use JPG ou PNG.")); };
+    img.src = url;
+  });
+}
+
+export const iniciais = (s: string) => s.replace(/^(dra?\.?|consult[óo]rio|espa[çc]o)\s+/i, "").split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0]).join("").toUpperCase();

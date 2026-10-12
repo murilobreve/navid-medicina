@@ -1,0 +1,13 @@
+.venv
+dados
+web/node_modules
+web/dist
+tests
+__pycache__
+.pytest_cache
+*.db
+*.db-*
+.fly-token
+*.bat
+*.sh
+.github
