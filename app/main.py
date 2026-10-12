@@ -1,0 +1,1107 @@
+"""Navid's server: the API under /api and the built screens (web/dist) for everything else.
+
+Run with `uv run uvicorn app.main:app --port 8000` (or the rodar-local script)."""
+
+import asyncio
+import html
+import json
+import sqlite3
+import os
+import re
+from contextlib import asynccontextmanager
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import abordagens, auth, central, db, jornada, logic, sala, seed
+from .auth import own_patient, paciente
+from .db import iso, log
+
+DIST = Path(__file__).resolve().parent.parent / "web" / "dist"
+
+
+def _minuto() -> None:
+    """Every consultório's reminders, charges and follow-ups; one that fails doesn't stop the others."""
+    for slug, arq in central.todos():
+        try:
+            with db.usar(arq):
+                logic.run_automations()
+                if logic.limpeza():          # once a day
+                    auth.limpar()
+        except Exception as e:
+            print(f"automações de {slug}:", e)
+
+
+def _preparar() -> None:
+    # the single consultório of the first versions becomes the first one in the index, where it is
+    if not central.todos() and db.legado().exists():
+        with db.usar(db.legado()):
+            if db.value("SELECT 1 FROM users WHERE papel = 'psi'"):
+                p = db.row("SELECT nome, nome_consultorio FROM profile WHERE id = 1") or {}
+                slug = db.value("SELECT valor FROM meta WHERE chave = 'slug'") or central.novo_slug(p.get("nome_consultorio") or p.get("nome") or "consultorio")
+                with db.tx() as c:
+                    c.execute("INSERT OR REPLACE INTO meta (chave, valor) VALUES ('slug', ?)", (slug,))
+                central.registrar(slug, db.legado())
+                for u in db.rows("SELECT email, papel FROM users"):
+                    central.conta(u["email"], slug, u["papel"])
+    for _, arq in central.todos():
+        with db.usar(arq):
+            seed.ensure()
+
+
+async def _every_minute():
+    while True:
+        try:
+            await asyncio.to_thread(_minuto)
+        except Exception as e:  # a bad minute never stops the next one
+            print("automações:", e)
+        await asyncio.sleep(60)
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    _preparar()
+    task = asyncio.create_task(_every_minute())
+    yield
+    task.cancel()
+    db.close()
+    central.close()
+
+
+app = FastAPI(title="Navid", lifespan=lifespan)
+app.middleware("http")(auth.gate)
+
+
+@app.middleware("http")
+async def _tamanho(request: Request, call_next):
+    """Refuse a body larger than the screens ever send before it is read: the photo of the consultório is
+    under 400 KB and only the posts sent to the phone (up to ten images) are larger. The machine has 256 MB."""
+    limite = 24 * 1024 * 1024 if request.url.path == "/api/posts/celular" else 2 * 1024 * 1024
+    try:
+        n = int(request.headers.get("content-length") or 0)
+    except ValueError:
+        n = 0
+    if n > limite:
+        return JSONResponse({"detail": "Arquivo grande demais."}, status_code=413)
+    return await call_next(request)
+
+app.add_middleware(GZipMiddleware, minimum_size=1000)  # the screens' script goes out at a third of its size
+app.include_router(auth.router)
+app.include_router(jornada.router)
+app.include_router(sala.router)
+
+
+@app.exception_handler(ValueError)
+@app.exception_handler(KeyError)
+@app.exception_handler(TypeError)
+@app.exception_handler(AttributeError)
+async def _dados_invalidos(req: Request, e: Exception):
+    """A missing field or a date that doesn't parse is the form's fault, not a server crash."""
+    print(f"dados inválidos em {req.method} {req.url.path}: {e!r}")
+    return JSONResponse({"detail": "Confira os campos: algum ficou vazio ou num formato que não deu para ler."}, status_code=422)
+
+
+@app.exception_handler(sqlite3.IntegrityError)
+async def _repetido(req: Request, e: Exception):
+    """Two clicks that both got through (an answer already saved): the first one counts."""
+    print(f"repetido em {req.method} {req.url.path}: {e!r}")
+    return JSONResponse({"detail": "Isso já foi registrado."}, status_code=409)
+
+
+def _dia(d: str) -> tuple[str, str]:
+    """A day as a range the inicio index can use: d <= inicio < the next day."""
+    return d, (date.fromisoformat(d) + timedelta(days=1)).isoformat()
+
+
+def _numero(v, nome: str, minimo: float, maximo: float) -> float:
+    try:
+        n = float(str(v).replace(",", "."))
+    except ValueError:
+        raise HTTPException(422, f"{nome}: escreva um número.") from None
+    if not minimo <= n <= maximo:
+        raise HTTPException(422, f"{nome} precisa ficar entre {minimo:g} e {maximo:g}.")
+    return n
+
+
+# ------------------------------------------------------------------ helpers
+def _patient(pid: int) -> dict:
+    p = db.row("SELECT * FROM patients WHERE id = ?", pid)
+    if not p:
+        raise HTTPException(404, "Paciente não encontrado.")
+    return p
+
+
+def _appt(aid: int) -> dict:
+    a = db.row("SELECT a.*, p.nome, p.contato_emergencia, p.demanda, p.escala FROM appointments a JOIN patients p ON p.id = a.patient_id WHERE a.id = ?", aid)
+    if not a:
+        raise HTTPException(404, "Sessão não encontrada.")
+    return a
+
+
+def _me() -> str:
+    return (db.value("SELECT nome FROM profile WHERE id = 1") or "").strip() or "Psicólogo"
+
+
+def _charge(ch: dict) -> dict:
+    ch["status"] = logic.charge_status(ch)
+    return ch
+
+
+def _idade(nasc: str | None) -> int | None:
+    try:
+        n = date.fromisoformat(nasc) if nasc else None
+    except ValueError:
+        n = None
+    if not n:
+        return None
+    h = db.now().date()
+    return h.year - n.year - ((h.month, h.day) < (n.month, n.day))
+
+
+def _para_paciente(a: dict) -> dict:
+    """An appointment as the patient may see it: without the notes the psychologist is typing in the room."""
+    return {k: v for k, v in a.items() if k not in ("rascunho", "contato_emergencia", "demanda")}
+
+
+def _status_vivo(a: dict) -> dict:
+    """An appointment as the screens show it: in progress while its room is open."""
+    if a["status"] in ("agendada", "confirmada") and a.get("iniciada_em") and not a.get("encerrada_em"):
+        a["status"] = "andamento"
+    return a
+
+
+# ------------------------------------------------------------------ overview
+@app.get("/api/overview")
+def overview():
+    logic.em_dia()
+    agora = db.now()
+    hoje = agora.date().isoformat()
+    sessoes = [_status_vivo(a) for a in db.rows(
+        "SELECT a.*, p.nome, p.demanda, p.status pstatus FROM appointments a JOIN patients p ON p.id = a.patient_id "
+        "WHERE a.inicio >= ? AND a.inicio < ? ORDER BY a.inicio", *_dia(hoje))]
+    vivas = [a for a in sessoes if a["status"] in ("agendada", "confirmada", "andamento")
+             and datetime.fromisoformat(a["inicio"]) + timedelta(minutes=a["duracao"]) > agora]
+    proxima = vivas[0] if vivas else None
+    mes = hoje[:7]
+    # summed by SQLite: no need to bring every charge of every year into memory
+    din = db.row(
+        "SELECT COALESCE(SUM(CASE WHEN substr(pago_em, 1, 7) = ? THEN valor END), 0) recebido, "
+        "COALESCE(SUM(CASE WHEN substr(pago_em, 1, 7) = ? AND substr(pago_em, 9, 2) <= ? THEN valor END), 0) recebido_ant, "
+        "COALESCE(SUM(CASE WHEN pago_em IS NULL AND cancelada_em IS NULL AND vencimento <= ? THEN valor END), 0) a_receber, "
+        "COALESCE(SUM(CASE WHEN pago_em IS NULL AND cancelada_em IS NULL AND vencimento < ? THEN valor END), 0) atrasado "
+        "FROM charges", mes, _mes_anterior(mes), hoje[8:10], hoje, hoje)
+    recebido, recebido_ant, a_receber, atrasado = din["recebido"], din["recebido_ant"], din["a_receber"], din["atrasado"]
+    ativos = db.value("SELECT COUNT(*) FROM patients WHERE status = 'ativo'")
+    semana_fim = (agora.date() + timedelta(days=7)).isoformat()
+    semana = db.value("SELECT COUNT(*) FROM appointments WHERE status IN ('agendada', 'confirmada') AND inicio > ? AND substr(inicio, 1, 10) < ?",
+                      iso(agora), semana_fim)
+    alertas = db.rows("SELECT * FROM alerts WHERE resolvido_em IS NULL ORDER BY CASE tipo WHEN 'risco' THEN 0 WHEN 'aviso' THEN 1 ELSE 2 END, criado_em DESC")
+    tarefas_pend = db.value("SELECT COUNT(*) FROM tasks WHERE feita_em IS NULL")
+    tarefas_feitas = db.value("SELECT COUNT(*) FROM tasks WHERE feita_em >= ?", iso(agora - timedelta(days=7)))
+    espera = db.value("SELECT COUNT(*) FROM waitlist")
+    return {
+        "agora": iso(agora),
+        "perfil": _profile(),
+        "sessoes": sessoes,
+        "proxima": proxima,
+        "kpis": {
+            "sessoes_hoje": len([a for a in sessoes if a["status"] != "cancelada"]),
+            "feitas_hoje": len([a for a in sessoes if a["status"] == "realizada"]),
+            "recebido_mes": recebido, "recebido_mes_anterior": recebido_ant,
+            "a_receber": a_receber, "atrasado": atrasado,
+            "ativos": ativos, "proximos_7_dias": semana,
+        },
+        "alertas": alertas,
+        "tarefas": {"pendentes": tarefas_pend, "feitas_7_dias": tarefas_feitas},
+        "espera": espera,
+        "atividade": db.rows("SELECT * FROM activity WHERE quando >= ? AND quando < ? ORDER BY quando DESC, id DESC LIMIT 200", *_dia(hoje)),
+        "sala_espera": [a for a in sessoes if a.get("sala_espera_em") and a["status"] in ("agendada", "confirmada")],
+        "pendencias": jornada.pendencias(),
+    }
+
+
+def _mes_anterior(m: str) -> str:
+    y, mm = int(m[:4]), int(m[5:7])
+    return f"{y - 1}-12" if mm == 1 else f"{y}-{mm - 1:02d}"
+
+
+# ------------------------------------------------------------------ profile
+def _profile() -> dict:
+    p = db.row("SELECT * FROM profile WHERE id = 1") or {}
+    p["horarios"] = db.loads(p.get("horarios"), seed.HORARIOS)
+    p["abordagens"] = abordagens.do_consultorio(p.get("abordagens"))
+    p["mensagens"] = db.loads(p.get("mensagens"), {})
+    p["slug"] = auth.slug_atual()
+    p["modo"] = db.value("SELECT valor FROM meta WHERE chave = 'modo'") or "exemplo"
+    p["contrato_padrao"] = logic.CONTRATO_PADRAO
+    return p
+
+
+@app.get("/api/profile")
+def get_profile():
+    return _profile()
+
+
+@app.put("/api/profile")
+def put_profile(body: dict = Body(...)):
+    campos = ["nome", "crp", "abordagem", "email", "telefone", "valor_sessao", "duracao", "chave_pix", "cidade", "antecedencia_cancelamento",
+              "nome_consultorio", "apresentacao", "boas_vindas", "cor", "cor_escura", "foto", "instagram", "aceitando", "mostrar_whatsapp", "titulo_prof",
+              "contrato_texto", "mostrar_horarios", "antecedencia_agendamento"]
+    sets = {k: body[k] for k in campos if k in body}
+    for k, limite in (("nome_consultorio", 80), ("apresentacao", 1200), ("boas_vindas", 600)):
+        if k in sets:
+            sets[k] = str(sets[k] or "").strip()[:limite]
+    if "instagram" in sets:
+        sets["instagram"] = str(sets["instagram"] or "").strip().lstrip("@").split("/")[-1][:30]
+        if sets["instagram"] and not re.fullmatch(r"[A-Za-z0-9._]{1,30}", sets["instagram"]):
+            raise HTTPException(422, "O Instagram tem só letras, números, ponto e sublinhado.")
+    if "contrato_texto" in sets:
+        sets["contrato_texto"] = str(sets["contrato_texto"] or "").strip()[:6000]
+        if sets["contrato_texto"] == ((db.value("SELECT contrato_texto FROM profile WHERE id = 1") or "").strip()):
+            del sets["contrato_texto"]  # unchanged: patients don't need to accept it again
+        else:
+            sets["contrato_em"] = iso(db.now())
+    if "antecedencia_agendamento" in sets:
+        sets["antecedencia_agendamento"] = int(_numero(sets["antecedencia_agendamento"], "A antecedência para agendar", 2, 168))
+    for k in ("aceitando", "mostrar_whatsapp", "mostrar_horarios"):
+        if k in sets:
+            sets[k] = int(bool(sets[k]))
+    if "titulo_prof" in sets and sets["titulo_prof"] not in ("", "Psicóloga", "Psicólogo"):
+        raise HTTPException(422, "Assinatura desconhecida.")
+    for k in ("cor", "cor_escura"):
+        if k in sets and sets[k] and not re.fullmatch(r"#[0-9a-fA-F]{6}", str(sets[k])):
+            raise HTTPException(422, "A cor precisa estar no formato #RRGGBB.")
+    if sets.get("foto") and (not re.fullmatch(r"data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+", sets["foto"]) or len(sets["foto"]) > 400_000):
+        raise HTTPException(422, "A foto precisa ser JPG, PNG ou WebP de até 300 KB.")
+    if "mensagens" in body:
+        if not isinstance(body["mensagens"], dict) or set(body["mensagens"]) - set(logic.MENSAGENS):
+            raise HTTPException(422, "Mensagem desconhecida.")
+        sets["mensagens"] = json.dumps({k: str(v).strip()[:1500] for k, v in body["mensagens"].items() if str(v).strip()})
+    if "valor_sessao" in sets:
+        sets["valor_sessao"] = _numero(sets["valor_sessao"], "O valor da sessão", 1, 100000)
+    if "duracao" in sets:
+        sets["duracao"] = int(_numero(sets["duracao"], "A duração da sessão", 15, 240))
+    if "antecedencia_cancelamento" in sets:
+        sets["antecedencia_cancelamento"] = int(_numero(sets["antecedencia_cancelamento"], "A antecedência para desmarcar", 0, 168))
+    if "horarios" in body:
+        sets["horarios"] = json.dumps(body["horarios"])
+    novas = None
+    if "abordagens" in body:
+        novas = abordagens.valida(body["abordagens"])
+        if not novas:
+            raise HTTPException(422, "Escolha pelo menos uma abordagem.")
+        sets.pop("abordagem", None)  # the text follows the list
+    if sets or novas:
+        with db.tx() as c:
+            if sets:
+                c.execute(f"UPDATE profile SET {', '.join(k + ' = ?' for k in sets)} WHERE id = 1", tuple(sets.values()))
+            if novas and novas != logic.abordagens_do_consultorio():
+                logic.definir_abordagens(c, novas)
+                log(c, "psi", _me(), "Mudou as abordagens do consultório: " + ", ".join(abordagens.ABORDAGENS[k]["curto"] for k in novas) + ".")
+            log(c, "psi", _me() if "nome" not in sets else (sets["nome"] or "Psicólogo"), "Atualizou as configurações do consultório.")
+    return _profile()
+
+
+@app.get("/api/mensagens")
+def mensagens_padrao():
+    """Each message the consultório sends: when it goes out, the default text and the words that fill it."""
+    return {"mensagens": [{"chave": k, "assunto": a, "quando": q, "padrao": t} for k, (a, q, t) in logic.MENSAGENS.items()],
+            "campos": logic.CAMPOS_MSG}
+
+
+# ------------------------------------------------------------------ approaches
+@app.get("/api/abordagens")
+def catalogo_abordagens():
+    """Public: the account-creation screen shows them before anyone is logged in."""
+    return abordagens.catalogo()
+
+
+@app.get("/api/abordagens/consultorio")
+def abordagens_consultorio():
+    """The full setup of each approach this consultório works with, the main one first."""
+    return [abordagens.config(k) for k in logic.abordagens_do_consultorio()]
+
+
+def _abordagem(valor, padrao: str | None = None) -> str:
+    lista = logic.abordagens_do_consultorio()
+    if valor in lista:
+        return valor
+    if valor:
+        raise HTTPException(422, "Essa abordagem não está entre as do consultório. Inclua em Configurações, Abordagens.")
+    return padrao if padrao in lista else lista[0]
+
+
+def _registro(r: dict) -> dict:
+    """A patient's entry with its form's labels, so any screen can show it."""
+    f = abordagens.REGISTROS.get(r["tipo"], abordagens.REGISTROS["livre"])
+    campos = db.loads(r["campos"], {})
+    r["nome"] = f["nome"]
+    r["campos"] = [{"rotulo": l, "valor": campos.get(c, "")} for c, l, _ in f["campos"] if campos.get(c)]
+    return r
+
+
+# ------------------------------------------------------------------ patients
+@app.get("/api/patients")
+def list_patients():
+    """The list in a handful of queries, whatever the number of patients (it was 8 per patient)."""
+    agora = db.now()
+    hoje = agora.date().isoformat()
+    pacs = db.rows(
+        "SELECT p.id, p.nome, p.nascimento, p.telefone, p.email, p.demanda, p.frequencia, p.valor, p.escala, p.status, p.desde, p.abordagem, "
+        "(SELECT COUNT(*) FROM registros r WHERE r.patient_id = p.id AND r.lido_em IS NULL) registros_novos, "
+        "(SELECT MIN(inicio) FROM appointments a WHERE a.patient_id = p.id AND a.status IN ('agendada', 'confirmada') AND a.inicio > ?) proxima, "
+        "(SELECT MAX(inicio) FROM appointments a WHERE a.patient_id = p.id AND a.status = 'realizada') ultima, "
+        "(SELECT COUNT(*) FROM appointments a WHERE a.patient_id = p.id AND a.status = 'realizada') sessoes, "
+        "(SELECT tipo FROM alerts al WHERE al.patient_id = p.id AND al.resolvido_em IS NULL ORDER BY al.tipo = 'risco' DESC LIMIT 1) alerta, "
+        "(SELECT COALESCE(SUM(valor), 0) FROM charges ch WHERE ch.patient_id = p.id AND ch.pago_em IS NULL AND ch.cancelada_em IS NULL AND ch.vencimento < ?) em_aberto, "
+        "CASE WHEN EXISTS (SELECT 1 FROM users u WHERE u.patient_id = p.id) THEN 'ativo' "
+        "     WHEN EXISTS (SELECT 1 FROM invites i WHERE i.patient_id = p.id AND i.usado_em IS NULL AND i.expira_em > ?) THEN 'convidado' "
+        "     ELSE 'sem' END acesso "
+        "FROM patients p ORDER BY p.status = 'ativo' DESC, p.nome", iso(agora), hoje, iso(agora))
+    pontos: dict[int, list] = {}
+    for e in db.rows("SELECT s.patient_id, s.pontos, s.data FROM scales s JOIN patients p ON p.id = s.patient_id AND p.escala = s.tipo ORDER BY s.data, s.id"):
+        pontos.setdefault(e["patient_id"], []).append((e["data"], e["pontos"]))
+    mede = set(abordagens.com_recurso("questionarios"))
+    for p in pacs:
+        p["idade"] = _idade(p["nascimento"])
+        serie = pontos.get(p["id"], [])
+        p["pontos"] = [x for _, x in serie]
+        p["fora_trajetoria"] = bool(p["status"] == "ativo" and p["abordagem"] in mede and logic.trajetoria(serie))
+    return pacs
+
+
+@app.post("/api/patients")
+def create_patient(body: dict = Body(...)):
+    nome = (body.get("nome") or "").strip()
+    if not nome:
+        raise HTTPException(422, "Escreva o nome do paciente.")
+    perfil = _profile()
+    abord = _abordagem(body.get("abordagem"))
+    with db.tx() as c:
+        cur = c.execute(
+            "INSERT INTO patients (nome, nascimento, telefone, email, contato_emergencia, demanda, frequencia, valor, escala, status, desde, abordagem) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ativo', ?, ?)",
+            (nome, body.get("nascimento") or None, body.get("telefone", ""), body.get("email", ""), body.get("contato_emergencia", ""),
+             body.get("demanda", ""), body.get("frequencia", "semanal"), _numero(body.get("valor") or perfil["valor_sessao"], "O valor da sessão", 1, 100000),
+             body.get("escala") if body.get("escala") in logic.ESCALAS else "PHQ-9", db.now().date().isoformat(), abord))
+        pid = cur.lastrowid
+        log(c, "psi", _me(), f"Cadastrou {nome}.")
+        logic.enviar(c, pid, "WhatsApp", logic.assunto("cadastro"), logic.texto("cadastro", nome), "cadastro")
+    return {"id": pid}
+
+
+@app.get("/api/patients/{pid}")
+def get_patient(pid: int):
+    own_patient(pid)
+    p = _patient(pid)
+    p["idade"] = _idade(p["nascimento"])
+    p["anamnese"] = db.loads(p["anamnese"], {})
+    p["sessoes"] = [_status_vivo(a) for a in db.rows("SELECT * FROM appointments WHERE patient_id = ? ORDER BY inicio DESC", pid)]
+    p["notas"] = db.rows("SELECT * FROM notes WHERE patient_id = ? ORDER BY data DESC, id DESC", pid)
+    p["tarefas"] = db.rows("SELECT * FROM tasks WHERE patient_id = ? ORDER BY feita_em IS NOT NULL, enviada_em DESC", pid)
+    p["cobrancas"] = [_charge(c) for c in db.rows("SELECT * FROM charges WHERE patient_id = ? ORDER BY vencimento DESC", pid)]
+    p["escalas"] = db.rows("SELECT id, tipo, pontos, respostas, data FROM scales WHERE patient_id = ? ORDER BY data, id", pid)
+    for e in p["escalas"]:
+        e["respostas"] = db.loads(e["respostas"], [])
+        e["faixa"] = logic.faixa(e["tipo"], e["pontos"])
+    p["humor"] = db.rows("SELECT * FROM moods WHERE patient_id = ? ORDER BY criado_em DESC LIMIT 30", pid)
+    p["alertas"] = db.rows("SELECT * FROM alerts WHERE patient_id = ? AND resolvido_em IS NULL", pid)
+    p["mensagens"] = db.rows("SELECT * FROM outbox WHERE patient_id = ? ORDER BY quando DESC, id DESC LIMIT 20", pid)
+    p["acesso"] = auth.acesso(pid)
+    lista = logic.abordagens_do_consultorio()
+    p["abordagem"] = p["abordagem"] if p["abordagem"] in lista else lista[0]
+    p["config"] = abordagens.config(p["abordagem"])
+    p["formulacao"] = db.loads(p["formulacao"], {})
+    p["registros"] = [_registro(r) for r in db.rows("SELECT * FROM registros WHERE patient_id = ? ORDER BY criado_em DESC, id DESC LIMIT 100", pid)]
+    p["checkins"] = db.rows("SELECT * FROM checkins WHERE patient_id = ? ORDER BY criado_em DESC LIMIT 30", pid)
+    p["retornos"] = db.rows("SELECT r.*, a.inicio FROM retornos r JOIN appointments a ON a.id = r.appointment_id WHERE r.patient_id = ? ORDER BY a.inicio", pid)
+    p["medidas"] = jornada.medidas_do_paciente(pid)
+    p["plano"] = jornada.plano_do_paciente(pid)
+    p["documentos"] = jornada.documentos_do_paciente(pid)
+    p["contrato_texto"], contrato_em = logic.contrato()
+    p["contrato_pendente"] = bool(not p["contrato_aceito_em"] or (contrato_em and p["contrato_aceito_em"] < contrato_em))
+    serie = [(e["data"], e["pontos"]) for e in p["escalas"] if e["tipo"] == p["escala"]]
+    p["trajetoria"] = logic.trajetoria(serie) if p["config"]["recursos"]["questionarios"] else None
+    p["cpf_ok"] = jornada.cpf_valido(p["cpf"]) or jornada.cpf_valido(p["responsavel_cpf"])
+    if paciente() is not None:
+        # the patient's own space: never the psychologist's notes, case formulation, alerts, emergency contact or readings of progress
+        p["notas"], p["alertas"], p["mensagens"] = [], [], []
+        p["sessoes"] = [_para_paciente(a) for a in p["sessoes"]]
+        p["contato_emergencia"] = ""
+        p["formulacao"] = {}
+        p["trajetoria"] = None
+        p["alta_followup_em"] = None
+    return p
+
+
+@app.get("/api/patients/{pid}/espaco")
+def patient_space(pid: int):
+    """What the patient's menu needs: their approach's switches and what is waiting for them."""
+    own_patient(pid)
+    p = _patient(pid)
+    cfg = abordagens.config(p["abordagem"])
+    pend = db.rows("SELECT titulo FROM tasks WHERE patient_id = ? AND feita_em IS NULL", pid)
+    return {
+        "abordagem": cfg["chave"], "recursos": cfg["recursos"], "registros": [r["nome"] for r in cfg["registros"]],
+        "tarefas": len([t for t in pend if not t["titulo"].startswith("Responder ")]),
+        "questionarios": len([t for t in pend if t["titulo"].startswith("Responder ")]),
+        "tem_tarefas": bool(db.value("SELECT 1 FROM tasks WHERE patient_id = ?", pid)),
+        "tem_plano": bool(db.value("SELECT 1 FROM planos WHERE patient_id = ?", pid)),
+        "documentos": db.value("SELECT COUNT(*) FROM documentos WHERE patient_id = ? AND visivel = 1", pid) or 0,
+    }
+
+
+@app.patch("/api/patients/{pid}")
+def patch_patient(pid: int, body: dict = Body(...)):
+    own_patient(pid)
+    if paciente() is not None:
+        body = {k: v for k, v in body.items() if k in ("anamnese", "contrato", "cpf", "responsavel_nome", "responsavel_cpf")}
+    p = _patient(pid)
+    campos = ["nome", "nascimento", "telefone", "email", "contato_emergencia", "demanda", "frequencia", "valor", "escala", "status",
+              "cpf", "responsavel_nome", "responsavel_cpf"]
+    sets = {k: body[k] for k in campos if k in body}
+    for k in ("cpf", "responsavel_cpf"):
+        if k in sets:
+            sets[k] = re.sub(r"\D", "", str(sets[k] or ""))
+            if sets[k] and not jornada.cpf_valido(sets[k]):
+                raise HTTPException(422, "Esse CPF não confere. Confira os números.")
+    if "responsavel_nome" in sets:
+        sets["responsavel_nome"] = str(sets["responsavel_nome"] or "").strip()[:120]
+    desmarcar: list[int] = []
+    if sets.get("status") == "alta" and p["status"] != "alta":
+        sets["alta_em"] = iso(db.now())
+        sets["alta_mensagem"] = str(body.get("alta_mensagem") or "").strip()[:3000]
+        sets["alta_followup_em"] = (db.now().date() + timedelta(days=90)).isoformat() if body.get("alta_followup") else None
+        if body.get("alta_desmarcar"):  # the sessions still on the agenda go away with the discharge
+            desmarcar = [a["id"] for a in db.rows("SELECT id FROM appointments WHERE patient_id = ? AND status IN ('agendada', 'confirmada') AND inicio > ?",
+                                                  pid, iso(db.now()))]
+    elif sets.get("status") == "ativo" and p["status"] == "alta":
+        sets["alta_followup_em"] = None
+    if sets.get("nascimento"):
+        date.fromisoformat(sets["nascimento"])  # a date that doesn't parse answers 422
+    if "nome" in sets and not (sets["nome"] or "").strip():
+        raise HTTPException(422, "O nome não pode ficar vazio.")
+    if "valor" in sets:
+        sets["valor"] = _numero(sets["valor"], "O valor da sessão", 1, 100000)
+    if "escala" in sets and sets["escala"] not in logic.ESCALAS:
+        raise HTTPException(422, "Questionário desconhecido.")
+    if "abordagem" in body:
+        sets["abordagem"] = _abordagem(body["abordagem"], p["abordagem"])
+    if "formulacao" in body:
+        if not isinstance(body["formulacao"], dict):
+            raise HTTPException(422, "A formulação do caso veio num formato inesperado.")
+        sets["formulacao"] = json.dumps({str(k): str(v)[:8000] for k, v in body["formulacao"].items()})
+    if "anamnese" in body:
+        sets["anamnese"] = json.dumps(body["anamnese"])
+    if "contrato" in body and body["contrato"]:
+        sets["contrato_aceito_em"] = db.now(seconds=True).isoformat(timespec="seconds")  # later than an edit made the same minute
+    if sets:
+        with db.tx() as c:
+            c.execute(f"UPDATE patients SET {', '.join(k + ' = ?' for k in sets)} WHERE id = ?", (*sets.values(), pid))
+            if sets.get("status") == "alta":
+                for aid in desmarcar:
+                    c.execute("UPDATE appointments SET status = 'cancelada' WHERE id = ?", (aid,))
+                    c.execute("UPDATE charges SET cancelada_em = ? WHERE appointment_id = ? AND pago_em IS NULL", (iso(db.now()), aid))
+                log(c, "psi", _me(), f"Deu alta para {p['nome']}." + (f" {len(desmarcar)} {'sessão futura desmarcada' if len(desmarcar) == 1 else 'sessões futuras desmarcadas'}." if desmarcar else ""))
+            elif "formulacao" in sets:
+                log(c, "psi", _me(), f"Atualizou a formulação do caso de {p['nome']}.")
+            elif "abordagem" in sets and sets["abordagem"] != p["abordagem"]:
+                log(c, "psi", _me(), f"Passou {p['nome']} para {abordagens.ABORDAGENS[sets['abordagem']]['curto']}.")
+            elif "anamnese" in sets:
+                log(c, "pac", logic.primeiro_nome(p["nome"]), "Preencheu a anamnese.")
+            elif "contrato_aceito_em" in sets:
+                log(c, "pac", logic.primeiro_nome(p["nome"]), "Aceitou o contrato de atendimento online.")
+            elif paciente() is not None:
+                log(c, "pac", logic.primeiro_nome(p["nome"]), "Atualizou os dados para o recibo.")
+            else:
+                log(c, "psi", _me(), f"Atualizou o cadastro de {p['nome']}.")
+    return get_patient(pid)
+
+
+# ------------------------------------------------------------------ appointments
+@app.get("/api/appointments")
+def list_appointments(inicio: str, fim: str):
+    return {
+        "sessoes": [_status_vivo(a) for a in db.rows(
+            "SELECT a.*, p.nome, p.status pstatus FROM appointments a JOIN patients p ON p.id = a.patient_id "
+            "WHERE a.inicio >= ? AND a.inicio < ? ORDER BY a.inicio", inicio[:10], _dia(fim[:10])[1])],
+        "bloqueios": db.rows("SELECT * FROM blocks WHERE substr(inicio, 1, 10) <= ? AND substr(fim, 1, 10) >= ? ORDER BY inicio", fim, inicio),
+    }
+
+
+def _conflito(c, inicio: datetime, dur: int, ignorar: int | None = None) -> str | None:
+    fim = inicio + timedelta(minutes=dur)
+    for a in c.execute("SELECT a.id, a.inicio, a.duracao, p.nome FROM appointments a JOIN patients p ON p.id = a.patient_id "
+                       "WHERE a.status IN ('agendada', 'confirmada', 'realizada') AND a.inicio >= ? AND a.inicio < ?",
+                       _dia(inicio.date().isoformat())).fetchall():
+        if a["id"] == ignorar:
+            continue
+        ai = datetime.fromisoformat(a["inicio"])
+        if ai < fim and inicio < ai + timedelta(minutes=a["duracao"]):
+            return f"Já existe sessão com {a['nome']} às {ai.strftime('%H:%M')}."
+    for b in c.execute("SELECT * FROM blocks WHERE substr(inicio, 1, 10) <= ? AND substr(fim, 1, 10) >= ?",
+                       (inicio.date().isoformat(), inicio.date().isoformat())).fetchall():
+        if datetime.fromisoformat(b["inicio"]) < fim and inicio < datetime.fromisoformat(b["fim"]):
+            return f"O horário está bloqueado ({b['motivo'] or 'bloqueio'})."
+    return None
+
+
+@app.post("/api/appointments")
+def create_appointment(body: dict = Body(...)):
+    pid = int(body["patient_id"])
+    p = _patient(pid)
+    inicio = datetime.fromisoformat(body["inicio"])
+    dur = int(body.get("duracao") or _profile()["duracao"])
+    repetir = max(1, min(int(body.get("repetir") or 1), 26))
+    passo = 14 if p["frequencia"] == "quinzenal" else 7
+    criadas = []
+    with db.tx() as c:
+        for i in range(repetir):
+            ini = inicio + timedelta(days=passo * i)
+            conflito = _conflito(c, ini, dur)
+            if conflito:
+                if i == 0:
+                    raise HTTPException(409, conflito)
+                continue
+            primeira = not c.execute("SELECT 1 FROM appointments WHERE patient_id = ? AND status = 'realizada'", (pid,)).fetchone() and i == 0
+            cur = c.execute("INSERT INTO appointments (patient_id, inicio, duracao, status, primeira) VALUES (?, ?, ?, 'agendada', ?)",
+                            (pid, iso(ini), dur, int(primeira)))
+            c.execute("INSERT INTO charges (patient_id, appointment_id, descricao, valor, vencimento) VALUES (?, ?, ?, ?, ?)",
+                      (pid, cur.lastrowid, f"Sessão de {ini.strftime('%d/%m')}", p["valor"], ini.date().isoformat()))
+            criadas.append(cur.lastrowid)
+        if body.get("waitlist_id"):
+            c.execute("DELETE FROM waitlist WHERE id = ?", (int(body["waitlist_id"]),))
+        quando = logic.quando_txt(iso(inicio))
+        log(c, "psi", _me(), f"Marcou {p['nome']} {quando}" + (f" e mais {len(criadas) - 1} semanas." if len(criadas) > 1 else "."))
+        logic.enviar(c, pid, "WhatsApp", logic.assunto("marcada"), logic.texto("marcada", p["nome"], quando=quando, hora=inicio.strftime("%H:%M")), "agenda")
+    return {"ids": criadas}
+
+
+@app.patch("/api/appointments/{aid}")
+def patch_appointment(aid: int, body: dict = Body(...)):
+    a = _appt(aid)
+    if paciente() is not None:
+        own_patient(a["patient_id"])
+        if "inicio" in body:
+            jornada.remarcar_pelo_paciente(a, str(body["inicio"]))
+            body = {"inicio": body["inicio"], "por": "pac"}
+        elif body.get("status") in ("confirmada", "sala_espera", "cancelada"):
+            # only a session still to happen: one that is over, missed or cancelled stays as it is
+            fim = datetime.fromisoformat(a["inicio"]) + timedelta(minutes=a["duracao"])
+            if a["status"] not in ("agendada", "confirmada") or a.get("encerrada_em") or fim <= db.now():
+                raise HTTPException(409, "Essa sessão não pode mais ser mudada pelo seu acesso.")
+            if body["status"] == "cancelada" and a.get("iniciada_em"):
+                raise HTTPException(409, "A sessão já começou.")
+            if body["status"] == "sala_espera" and a["inicio"][:10] != db.now().date().isoformat():
+                raise HTTPException(409, "A sala de espera abre no dia da sessão.")
+            body = {"status": body["status"], "por": "pac"}
+        else:
+            raise HTTPException(403, "Pelo seu acesso dá para confirmar, remarcar, entrar na sala de espera ou desmarcar.")
+    agora = db.now()
+    with db.tx() as c:
+        if "rascunho" in body:
+            c.execute("UPDATE appointments SET rascunho = ? WHERE id = ?", (body["rascunho"], aid))
+        if "inicio" in body:
+            novo = datetime.fromisoformat(body["inicio"])
+            conflito = _conflito(c, novo, a["duracao"], ignorar=aid)
+            if conflito:
+                raise HTTPException(409, conflito)
+            c.execute("UPDATE appointments SET inicio = ?, status = 'agendada', confirmada_em = NULL WHERE id = ?", (iso(novo), aid))
+            # the reminders go out again for the new time
+            c.execute("DELETE FROM automation_runs WHERE chave IN (?, ?)", (f"lembrete24:{aid}", f"lembrete1h:{aid}"))
+            c.execute("UPDATE charges SET vencimento = ?, descricao = ? WHERE appointment_id = ? AND pago_em IS NULL",
+                      (novo.date().isoformat(), f"Sessão de {novo.strftime('%d/%m')}", aid))
+            quem = body.get("por", "psi")
+            log(c, quem, _me() if quem == "psi" else logic.primeiro_nome(a["nome"]),
+                f"Remarcou a sessão de {a['nome']} de {logic.quando_txt(a['inicio'])} para {logic.quando_txt(iso(novo))}.")
+            if quem == "psi":
+                logic.enviar(c, a["patient_id"], "WhatsApp", "Sessão remarcada",
+                             f"Oi, {logic.primeiro_nome(a['nome'])}. Sua sessão foi remarcada para {logic.quando_txt(iso(novo))}.", "agenda")
+            else:
+                logic.alertar(c, "ok", f"{logic.primeiro_nome(a['nome'])} remarcou a sessão",
+                              f"De {logic.quando_txt(a['inicio'])} para {logic.quando_txt(iso(novo))}, pelo celular, dentro da regra de antecedência.",
+                              a["patient_id"], "/agenda")
+        st = body.get("status")
+        if st == "confirmada":
+            c.execute("UPDATE appointments SET status = 'confirmada', confirmada_em = ? WHERE id = ?", (iso(agora), aid))
+            log(c, "pac", logic.primeiro_nome(a["nome"]), f"Confirmou a sessão de {logic.quando_txt(a['inicio'])}.")
+        elif st == "sala_espera":
+            c.execute("UPDATE appointments SET sala_espera_em = ? WHERE id = ?", (iso(agora), aid))
+            log(c, "pac", logic.primeiro_nome(a["nome"]), "Entrou na sala de espera.")
+        elif st == "cancelada":
+            quem = body.get("por", "psi")
+            antecedencia = (datetime.fromisoformat(a["inicio"]) - agora).total_seconds() / 3600
+            limite = _profile()["antecedencia_cancelamento"]
+            c.execute("UPDATE appointments SET status = 'cancelada' WHERE id = ?", (aid,))
+            cobra = quem == "pac" and antecedencia < limite
+            if not cobra:
+                c.execute("UPDATE charges SET cancelada_em = ? WHERE appointment_id = ? AND pago_em IS NULL", (iso(agora), aid))
+            autor = _me() if quem == "psi" else logic.primeiro_nome(a["nome"])
+            log(c, quem, autor, f"Desmarcou a sessão de {a['nome']} de {logic.quando_txt(a['inicio'])}."
+                + (f" Menos de {limite} horas antes: a sessão continua cobrada." if cobra else ""))
+            if datetime.fromisoformat(a["inicio"]) > agora:
+                logic.depois_do_cancelamento(c, a)
+        elif st == "faltou":
+            c.execute("UPDATE appointments SET status = 'faltou' WHERE id = ?", (aid,))
+            log(c, "psi", _me(), f"Registrou falta de {a['nome']} na sessão de {logic.quando_txt(a['inicio'])}.")
+    out = _status_vivo(_appt(aid))
+    return _para_paciente(out) if paciente() is not None else out
+
+
+@app.post("/api/appointments/{aid}/iniciar")
+def start_appointment(aid: int):
+    a = _appt(aid)
+    with db.tx() as c:
+        c.execute("UPDATE appointments SET iniciada_em = COALESCE(iniciada_em, ?) WHERE id = ?", (iso(db.now()), aid))
+        log(c, "psi", _me(), f"Entrou na sala com {a['nome']}.")
+    return _status_vivo(_appt(aid))
+
+
+@app.post("/api/appointments/{aid}/encerrar")
+def finish_appointment(aid: int, body: dict = Body(default={})):
+    a = _appt(aid)
+    # what the screen sends is final, even empty (the notes were cleared); no body: the saved draft
+    texto = ((body["nota"] if "nota" in body else a["rascunho"]) or "").strip()
+    with db.tx() as c:
+        c.execute("UPDATE appointments SET status = 'realizada', encerrada_em = ?, iniciada_em = COALESCE(iniciada_em, ?), rascunho = '' WHERE id = ?",
+                  (iso(db.now()), iso(db.now()), aid))
+        if texto:
+            c.execute("INSERT INTO notes (patient_id, appointment_id, data, texto, criada_em) VALUES (?, ?, ?, ?, ?)",
+                      (a["patient_id"], aid, a["inicio"][:10], texto, iso(db.now())))
+        log(c, "psi", _me(), f"Encerrou a sessão com {a['nome']}." + (" Evolução salva no prontuário." if texto else ""))
+    return {"ok": True, "nota": bool(texto)}
+
+
+@app.get("/api/appointments/{aid}")
+def get_appointment(aid: int):
+    a = _status_vivo(_appt(aid))
+    a["notas"] = db.rows("SELECT * FROM notes WHERE patient_id = ? ORDER BY data DESC, id DESC LIMIT 3", a["patient_id"])
+    a["tarefas"] = db.rows("SELECT * FROM tasks WHERE patient_id = ? AND (feita_em IS NULL OR feita_em > ?) ORDER BY enviada_em DESC",
+                           a["patient_id"], iso(db.now() - timedelta(days=14)))
+    a["escala_pontos"] = [e["pontos"] for e in db.rows("SELECT pontos FROM scales WHERE patient_id = ? AND tipo = ? ORDER BY data, id", a["patient_id"], a["escala"])]
+    a["humor"] = db.rows("SELECT * FROM moods WHERE patient_id = ? ORDER BY criado_em DESC LIMIT 3", a["patient_id"])
+    a["agora"] = db.now(seconds=True).isoformat(timespec="seconds")
+    cfg = abordagens.config(db.value("SELECT abordagem FROM patients WHERE id = ?", a["patient_id"]))
+    a["abordagem"] = {k: cfg[k] for k in ("chave", "curto", "notas", "roteiro", "recursos")}
+    a["checkin"] = db.row("SELECT chegada, trazer, criado_em FROM checkins WHERE appointment_id = ?", aid)
+    a["ultimo_retorno"] = db.row("SELECT r.ouvido, r.importante, r.comentario, a.inicio FROM retornos r JOIN appointments a ON a.id = r.appointment_id "
+                                 "WHERE r.patient_id = ? ORDER BY a.inicio DESC LIMIT 1", a["patient_id"])
+    a["medidas"] = [m for m in jornada.medidas_do_paciente(a["patient_id"], 14) if m["ativa"]]
+    a["tem_plano"] = bool(db.value("SELECT 1 FROM planos WHERE patient_id = ?", a["patient_id"]))
+    return a
+
+
+# ------------------------------------------------------------------ blocks
+@app.post("/api/blocks")
+def create_block(body: dict = Body(...)):
+    ini, fim = datetime.fromisoformat(body["inicio"]), datetime.fromisoformat(body["fim"])
+    if fim <= ini:
+        raise HTTPException(422, "O fim precisa ser depois do início.")
+    with db.tx() as c:
+        cur = c.execute("INSERT INTO blocks (inicio, fim, motivo) VALUES (?, ?, ?)", (iso(ini), iso(fim), body.get("motivo", "")))
+        log(c, "psi", _me(), f"Bloqueou {logic.quando_txt(iso(ini))} até {fim.strftime('%H:%M')}.")
+    return {"id": cur.lastrowid}
+
+
+@app.delete("/api/blocks/{bid}")
+def delete_block(bid: int):
+    b = db.row("SELECT * FROM blocks WHERE id = ?", bid)
+    if not b:
+        raise HTTPException(404, "Bloqueio não encontrado.")
+    with db.tx() as c:
+        c.execute("DELETE FROM blocks WHERE id = ?", (bid,))
+        log(c, "psi", _me(), f"Liberou {logic.quando_txt(b['inicio'])}.")
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ notes, tasks, scales, moods
+@app.post("/api/patients/{pid}/notes")
+def create_note(pid: int, body: dict = Body(...)):
+    p = _patient(pid)
+    texto = (body.get("texto") or "").strip()
+    if not texto:
+        raise HTTPException(422, "Escreva a nota antes de salvar.")
+    with db.tx() as c:
+        cur = c.execute("INSERT INTO notes (patient_id, appointment_id, data, texto, criada_em) VALUES (?, ?, ?, ?, ?)",
+                        (pid, body.get("appointment_id"), body.get("data") or db.now().date().isoformat(), texto, iso(db.now())))
+        log(c, "psi", _me(), f"Salvou evolução no prontuário de {p['nome']}.")
+    return {"id": cur.lastrowid}
+
+
+@app.get("/api/tasks")
+def list_tasks():
+    return db.rows("SELECT t.*, p.nome FROM tasks t JOIN patients p ON p.id = t.patient_id ORDER BY t.feita_em IS NOT NULL, t.enviada_em DESC")
+
+
+@app.post("/api/tasks")
+def create_task(body: dict = Body(...)):
+    p = _patient(int(body["patient_id"]))
+    titulo = (body.get("titulo") or "").strip()
+    if not titulo:
+        raise HTTPException(422, "Dê um nome para a tarefa.")
+    with db.tx() as c:
+        cur = c.execute("INSERT INTO tasks (patient_id, titulo, descricao, enviada_em, prazo) VALUES (?, ?, ?, ?, ?)",
+                        (p["id"], titulo, body.get("descricao", ""), iso(db.now()), body.get("prazo")))
+        log(c, "psi", _me(), f"Enviou \"{titulo}\" para {p['nome']}.")
+        logic.enviar(c, p["id"], "WhatsApp", logic.assunto("tarefa"), logic.texto("tarefa", p["nome"], titulo=titulo), "tarefa")
+    return {"id": cur.lastrowid}
+
+
+@app.patch("/api/tasks/{tid}")
+def patch_task(tid: int, body: dict = Body(...)):
+    t = db.row("SELECT t.*, p.nome FROM tasks t JOIN patients p ON p.id = t.patient_id WHERE t.id = ?", tid)
+    if not t:
+        raise HTTPException(404, "Tarefa não encontrada.")
+    if paciente() is not None:
+        own_patient(t["patient_id"])
+        body = {k: v for k, v in body.items() if k in ("feita", "resposta")}
+    with db.tx() as c:
+        if "feita" in body:
+            c.execute("UPDATE tasks SET feita_em = ?, resposta = ? WHERE id = ?",
+                      (iso(db.now()) if body["feita"] else None, body.get("resposta", t["resposta"]), tid))
+            if body["feita"]:
+                log(c, "pac", logic.primeiro_nome(t["nome"]), f"Concluiu a tarefa \"{t['titulo']}\".")
+        if body.get("apagar"):
+            c.execute("DELETE FROM tasks WHERE id = ?", (tid,))
+    return {"ok": True}
+
+
+@app.get("/api/scales")
+def scales_catalog():
+    return logic.ESCALAS | {"opcoes": logic.OPCOES}
+
+
+@app.post("/api/patients/{pid}/scales")
+def answer_scale(pid: int, body: dict = Body(...)):
+    own_patient(pid)
+    p = _patient(pid)
+    tipo = body.get("tipo", p["escala"])
+    if tipo not in logic.ESCALAS:
+        raise HTTPException(422, "Questionário desconhecido.")
+    resp = [int(x) for x in body.get("respostas", [])]
+    if len(resp) != len(logic.ESCALAS[tipo]["itens"]) or any(r not in (0, 1, 2, 3) for r in resp):
+        raise HTTPException(422, "Responda todas as perguntas.")
+    pontos = sum(resp)
+    with db.tx() as c:
+        c.execute("INSERT INTO scales (patient_id, tipo, pontos, respostas, data) VALUES (?, ?, ?, ?, ?)",
+                  (pid, tipo, pontos, json.dumps(resp), db.now().date().isoformat()))
+        c.execute("UPDATE tasks SET feita_em = ? WHERE patient_id = ? AND feita_em IS NULL AND titulo = ?", (iso(db.now()), pid, f"Responder {tipo}"))
+        log(c, "pac", logic.primeiro_nome(p["nome"]), f"Respondeu o {tipo}: {pontos} pontos.")
+        logic.depois_da_escala(c, pid, p["nome"], tipo, pontos, resp)
+    return {"pontos": pontos, "faixa": logic.faixa(tipo, pontos), "item9": tipo == "PHQ-9" and resp[8] > 0}
+
+
+@app.post("/api/patients/{pid}/moods")
+def add_mood(pid: int, body: dict = Body(...)):
+    own_patient(pid)
+    p = _patient(pid)
+    v = int(body.get("valor", -1))
+    if not 0 <= v <= 10:
+        raise HTTPException(422, "Escolha um valor de 0 a 10.")
+    with db.tx() as c:
+        c.execute("INSERT INTO moods (patient_id, valor, texto, criado_em) VALUES (?, ?, ?, ?)", (pid, v, body.get("texto", ""), iso(db.now())))
+        c.execute("UPDATE tasks SET feita_em = ? WHERE patient_id = ? AND feita_em IS NULL AND titulo = 'Diário de humor' AND enviada_em < ?",
+                  (iso(db.now()), pid, iso(db.now() - timedelta(days=6))))
+        log(c, "pac", logic.primeiro_nome(p["nome"]), f"Registrou humor {v} de 10.")
+        logic.depois_do_humor(c, pid, p["nome"], v)
+    return {"ok": True}
+
+
+@app.post("/api/patients/{pid}/registros")
+def add_registro(pid: int, body: dict = Body(...)):
+    """A form the patient fills in on the phone: thought record, dream diary, ABC..."""
+    own_patient(pid)
+    p = _patient(pid)
+    tipo = body.get("tipo", "")
+    try:
+        campos = abordagens.registro_valido(p["abordagem"], tipo, body.get("campos") or {})
+    except ValueError:
+        raise HTTPException(422, "Preencha pelo menos um campo do registro.") from None
+    nome = abordagens.REGISTROS[tipo]["nome"]
+    ligadas = [t for t, _, r in abordagens.ABORDAGENS[p["abordagem"]]["tarefas"] if r == tipo]
+    with db.tx() as c:
+        cur = c.execute("INSERT INTO registros (patient_id, tipo, campos, criado_em) VALUES (?, ?, ?, ?)",
+                        (pid, tipo, json.dumps(campos), iso(db.now())))
+        if ligadas:  # the task that asked for this form counts as done
+            c.execute(f"UPDATE tasks SET feita_em = ? WHERE patient_id = ? AND feita_em IS NULL AND titulo IN ({', '.join('?' * len(ligadas))})",
+                      (iso(db.now()), pid, *ligadas))
+        log(c, "pac", logic.primeiro_nome(p["nome"]), f"Enviou um registro: {nome[0].lower() + nome[1:]}.")
+    return {"id": cur.lastrowid}
+
+
+@app.post("/api/patients/{pid}/registros/lidos")
+def read_registros(pid: int):
+    _patient(pid)
+    with db.tx() as c:
+        c.execute("UPDATE registros SET lido_em = ? WHERE patient_id = ? AND lido_em IS NULL", (iso(db.now()), pid))
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ money
+@app.get("/api/charges")
+def list_charges(limit: int = 500):
+    return [_charge(c) for c in db.rows("SELECT ch.*, p.nome FROM charges ch JOIN patients p ON p.id = ch.patient_id ORDER BY ch.vencimento DESC, ch.id DESC LIMIT ?", min(limit, 2000))]
+
+
+@app.get("/api/finance")
+def finance():
+    agora = db.now()
+    hoje = agora.date().isoformat()
+    semana = (agora.date() + timedelta(days=7)).isoformat()
+    chaves = []
+    y, m = agora.year, agora.month
+    for i in range(5, -1, -1):
+        mm, yy = m - i, y
+        while mm <= 0:
+            mm += 12
+            yy -= 1
+        chaves.append(f"{yy}-{mm:02d}")
+    # six months summed by SQLite instead of every charge ever made loaded into Python
+    rec = {r["m"]: r["v"] for r in db.rows("SELECT substr(pago_em, 1, 7) m, SUM(valor) v FROM charges WHERE pago_em >= ? GROUP BY m", chaves[0])}
+    prev = {r["m"]: r["v"] for r in db.rows("SELECT substr(vencimento, 1, 7) m, SUM(valor) v FROM charges WHERE vencimento >= ? AND cancelada_em IS NULL GROUP BY m", chaves[0])}
+    meses = [{"mes": k, "recebido": rec.get(k, 0), "previsto": prev.get(k, 0)} for k in chaves]
+    t = db.row(
+        "SELECT COALESCE(SUM(CASE WHEN vencimento <= ? THEN valor END), 0) a_receber, "
+        "COALESCE(SUM(CASE WHEN vencimento < ? THEN valor END), 0) atrasado, "
+        "COALESCE(SUM(CASE WHEN vencimento > ? AND vencimento <= ? THEN valor END), 0) agendado "
+        "FROM charges WHERE pago_em IS NULL AND cancelada_em IS NULL", hoje, hoje, hoje, semana)
+    st = {r["status"]: r["n"] for r in db.rows(
+        "SELECT status, COUNT(*) n FROM appointments WHERE inicio >= ? AND inicio <= ? GROUP BY status", hoje[:7] + "-01", iso(agora))}
+    # every open charge (oldest first), then the most recent paid or cancelled ones
+    abertas = db.rows("SELECT ch.*, p.nome FROM charges ch JOIN patients p ON p.id = ch.patient_id "
+                      "WHERE ch.pago_em IS NULL AND ch.cancelada_em IS NULL AND ch.vencimento <= ? ORDER BY ch.vencimento, ch.id LIMIT 400", semana)
+    outras = db.rows("SELECT ch.*, p.nome FROM charges ch JOIN patients p ON p.id = ch.patient_id "
+                     "WHERE (ch.pago_em IS NOT NULL OR ch.cancelada_em IS NOT NULL) AND ch.vencimento <= ? ORDER BY ch.vencimento DESC, ch.id DESC LIMIT 300", semana)
+    return {
+        "meses": meses,
+        "recebido_mes": meses[-1]["recebido"],
+        "previsto_mes": meses[-1]["previsto"],
+        **t,
+        "faltas_mes": st.get("faltou", 0),
+        "sessoes_mes": st.get("realizada", 0),
+        "cobrancas": [_charge(c) for c in abertas + outras],
+        "chave_pix": _profile()["chave_pix"],
+    }
+
+
+@app.post("/api/charges/{cid}/{acao}")
+def charge_action(cid: int, acao: str, body: dict = Body(default={})):
+    ch = db.row("SELECT ch.*, p.nome FROM charges ch JOIN patients p ON p.id = ch.patient_id WHERE ch.id = ?", cid)
+    if not ch:
+        raise HTTPException(404, "Cobrança não encontrada.")
+    if paciente() is not None:
+        own_patient(ch["patient_id"])
+        body = {"por": "pac"}
+    with db.tx() as c:
+        if acao == "pagar":
+            if ch["pago_em"]:
+                return _charge(ch)
+            c.execute("UPDATE charges SET pago_em = ? WHERE id = ?", (iso(db.now()), cid))
+            quem = body.get("por", "psi")
+            log(c, quem, logic.primeiro_nome(ch["nome"]) if quem == "pac" else _me(),
+                f"{'Pagou' if quem == 'pac' else 'Registrou o pagamento de'} {logic.reais(ch['valor'])} via {body.get('metodo', 'Pix')}"
+                + (f" de {ch['nome']}." if quem == "psi" else "."))
+            logic.depois_do_pagamento(c, cid)
+        elif acao == "cobrar":
+            c.execute("UPDATE charges SET cobrado_em = ? WHERE id = ?", (iso(db.now()), cid))
+            logic.enviar(c, ch["patient_id"], "WhatsApp", logic.assunto("cobranca"),
+                         logic.texto("cobranca", ch["nome"], descricao=ch["descricao"].lower(), pix=logic.pix_texto(ch["valor"])), "cobranca")
+            log(c, "psi", _me(), f"Enviou cobrança Pix para {ch['nome']} ({logic.reais(ch['valor'])}).")
+        elif acao == "recibo":
+            logic.emitir_recibo(c, ch, "psi")
+        elif acao == "cancelar":
+            c.execute("UPDATE charges SET cancelada_em = ? WHERE id = ?", (iso(db.now()), cid))
+            log(c, "psi", _me(), f"Cancelou a cobrança de {ch['nome']} ({ch['descricao']}).")
+        else:
+            raise HTTPException(404, "Ação desconhecida.")
+    return _charge(db.row("SELECT ch.*, p.nome FROM charges ch JOIN patients p ON p.id = ch.patient_id WHERE ch.id = ?", cid))
+
+
+# ------------------------------------------------------------------ alerts, automations, log
+@app.get("/api/alerts")
+def list_alerts():
+    return db.rows("SELECT * FROM alerts WHERE resolvido_em IS NULL ORDER BY criado_em DESC")
+
+
+@app.post("/api/alerts/{aid}/resolver")
+def resolve_alert(aid: int):
+    a = db.row("SELECT * FROM alerts WHERE id = ?", aid)
+    if not a:
+        raise HTTPException(404, "Alerta não encontrado.")
+    with db.tx() as c:
+        c.execute("UPDATE alerts SET resolvido_em = ? WHERE id = ?", (iso(db.now()), aid))
+        log(c, "psi", _me(), f"Marcou como resolvido: {a['titulo']}.")
+    return {"ok": True}
+
+
+@app.get("/api/automations")
+def list_automations():
+    lig = {r["chave"]: bool(r["ligada"]) for r in db.rows("SELECT * FROM automations")}
+    contagem = {r["origem"]: r["n"] for r in db.rows("SELECT origem, COUNT(*) n FROM outbox WHERE quando >= ? GROUP BY origem",
+                                                       iso(db.now() - timedelta(days=30)))}
+    return [{"chave": k, "titulo": t, "descricao": d, "ligada": lig.get(k, True), "envios_30d": contagem.get(k, 0)}
+            for k, t, d in logic.AUTOMACOES]
+
+
+@app.patch("/api/automations/{chave}")
+def toggle_automation(chave: str, body: dict = Body(...)):
+    nomes = {k: t for k, t, _ in logic.AUTOMACOES}
+    if chave not in nomes:
+        raise HTTPException(404, "Automação desconhecida.")
+    with db.tx() as c:
+        c.execute("INSERT INTO automations (chave, ligada) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET ligada = excluded.ligada",
+                  (chave, int(bool(body.get("ligada")))))
+        log(c, "psi", _me(), f"{'Ligou' if body.get('ligada') else 'Desligou'} a automação \"{nomes[chave]}\".")
+    return list_automations()
+
+
+@app.get("/api/outbox")
+def outbox(limit: int = 200):
+    return db.rows("SELECT o.*, COALESCE(p.nome, NULLIF(o.para, '')) AS nome FROM outbox o LEFT JOIN patients p ON p.id = o.patient_id "
+                   "ORDER BY o.quando DESC, o.id DESC LIMIT ?", min(limit, 1000))
+
+
+@app.get("/api/activity")
+def activity(limit: int = 200):
+    return db.rows("SELECT * FROM activity ORDER BY quando DESC, id DESC LIMIT ?", min(limit, 1000))
+
+
+# ------------------------------------------------------------------ waiting list
+@app.get("/api/waitlist")
+def waitlist():
+    return db.rows("SELECT * FROM waitlist ORDER BY criado_em, id")
+
+
+@app.post("/api/waitlist")
+def add_waitlist(body: dict = Body(...)):
+    nome = (body.get("nome") or "").strip()
+    if not nome:
+        raise HTTPException(422, "Escreva o nome.")
+    with db.tx() as c:
+        c.execute("INSERT INTO waitlist (nome, telefone, preferencia, criado_em) VALUES (?, ?, ?, ?)",
+                  (nome, body.get("telefone", ""), body.get("preferencia", ""), iso(db.now())))
+        log(c, "psi", _me(), f"Pôs {nome} na lista de espera.")
+    return waitlist()
+
+
+@app.post("/api/waitlist/{wid}/contatado")
+def waitlist_contacted(wid: int):
+    with db.tx() as c:
+        c.execute("UPDATE waitlist SET contatado_em = COALESCE(contatado_em, ?) WHERE id = ?", (iso(db.now()), wid))
+    return waitlist()
+
+
+@app.delete("/api/waitlist/{wid}")
+def remove_waitlist(wid: int):
+    with db.tx() as c:
+        c.execute("DELETE FROM waitlist WHERE id = ?", (wid,))
+    return waitlist()
+
+
+@app.post("/api/waitlist/{wid}/agendar")
+def book_waitlist(wid: int, body: dict = Body(...)):
+    w = db.row("SELECT * FROM waitlist WHERE id = ?", wid)
+    if not w:
+        raise HTTPException(404, "Essa pessoa não está mais na lista.")
+    body = {**body, "inicio": body.get("inicio") or w.get("horario")}  # the slot they asked for on the page
+    if not body["inicio"]:
+        raise HTTPException(422, "Escolha o dia e a hora da sessão.")
+    inicio = datetime.fromisoformat(str(body["inicio"]))
+    repetir = int(body.get("repetir", 1))
+    # the slot first: a taken slot must not leave a new patient behind (and one more on every retry)
+    with db.tx() as c:
+        conflito = _conflito(c, inicio, int(_profile()["duracao"]))
+    if conflito:
+        raise HTTPException(409, conflito)
+    novo = create_patient({"nome": w["nome"], "telefone": w["telefone"], "demanda": "A definir na triagem"})
+    try:
+        create_appointment({"patient_id": novo["id"], "inicio": body["inicio"], "waitlist_id": wid, "repetir": repetir})
+    except Exception:
+        with db.tx() as c:  # the slot was taken meanwhile: the patient just created goes away with its welcome message
+            c.execute("DELETE FROM outbox WHERE patient_id = ?", (novo["id"],))
+            c.execute("DELETE FROM patients WHERE id = ?", (novo["id"],))
+        raise
+    with db.tx() as c:
+        c.execute("UPDATE alerts SET resolvido_em = ? WHERE resolvido_em IS NULL AND titulo = ?", (iso(db.now()), f"Horário oferecido para {w['nome']}"))
+    return {"patient_id": novo["id"]}
+
+
+# ------------------------------------------------------------------ data
+@app.post("/api/reset")
+def reset(body: dict = Body(default={})):
+    modo = body.get("modo", "exemplo")
+    if modo not in ("exemplo", "vazio"):
+        raise HTTPException(422, "Modo desconhecido.")
+    antes = db.row("SELECT * FROM profile WHERE id = 1") or {}
+    seed.reset(modo)
+    logic.esquecer_ultima()  # the new data's reminders and follow-ups run on the next overview
+    manter = {k: v for k, v in antes.items() if k not in ("id", "horarios") or (k == "horarios" and modo == "vazio")}
+    if manter:
+        with db.tx() as c:  # the psychologist's own settings survive a reset
+            c.execute(f"UPDATE profile SET {', '.join(k + ' = ?' for k in manter)} WHERE id = 1", tuple(manter.values()))
+            logic.definir_abordagens(c, abordagens.do_consultorio(manter.get("abordagens")))  # example patients fit the approaches
+    return _profile()
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True, "agora": iso(db.now())}
+
+
+# ------------------------------------------------------------------ the screens
+class _Assets(StaticFiles):
+    """Built files have the content's hash in their name: the browser may keep them for a year."""
+    async def get_response(self, path, scope):
+        r = await super().get_response(path, scope)
+        if r.status_code == 200:
+            r.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return r
+
+
+if (DIST / "assets").exists():
+    app.mount("/assets", _Assets(directory=DIST / "assets"), name="assets")
+
+
+def _com_previa(index: Path, slug: str, request: Request) -> HTMLResponse | None:
+    """The consultório's page with its own title, text and photo in the link preview (Instagram, WhatsApp)."""
+    arq = central.caminho(slug)
+    if not arq:
+        return None
+    with db.usar(arq):
+        m = auth.marca()
+    esc = lambda s: html.escape(s, quote=True)
+    base = str(request.base_url).rstrip("/")
+    titulo = m["nome_consultorio"]
+    quem = f"{m['titulo_prof'] or 'Psicologia'}, {m['nome']}" + (f", CRP {m['crp']}" if m["crp"] else "")
+    desc = (m["apresentacao"] or "").replace("\n", " ").strip()[:180] or f"{quem}. Atendimento online."
+    meta = [f'<meta property="og:title" content="{esc(titulo)}" />', f'<meta property="og:description" content="{esc(desc)}" />',
+            '<meta property="og:type" content="website" />', f'<meta property="og:url" content="{esc(base + "/c/" + slug)}" />',
+            '<meta name="twitter:card" content="summary" />']
+    if m["foto"]:
+        meta.append(f'<meta property="og:image" content="{esc(base + "/api/c/" + slug + "/foto")}" />')
+    pagina = index.read_text(encoding="utf-8")
+    pagina = re.sub(r"<title>.*?</title>", f"<title>{esc(titulo)}</title>", pagina, count=1)
+    pagina = re.sub(r'<meta name="description" content="[^"]*" />', f'<meta name="description" content="{esc(desc)}" />', pagina, count=1)
+    return HTMLResponse(pagina.replace("</head>", "    " + "\n    ".join(meta) + "\n  </head>", 1), headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/{path:path}", include_in_schema=False)
+def spa(path: str, request: Request):
+    if path.startswith("api/"):
+        raise HTTPException(404, "Rota desconhecida.")
+    f = DIST / path
+    if path and f.is_file() and DIST in f.resolve().parents:
+        return FileResponse(f)
+    index = DIST / "index.html"
+    if index.exists():
+        c = re.fullmatch(r"c/([a-z0-9-]+)/?", path)
+        if c and (r := _com_previa(index, c.group(1), request)):
+            return r
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
+    return HTMLResponse("<p style='font:16px system-ui;padding:40px'>As telas ainda não foram montadas. "
+                        "Rode <code>npm --prefix web install</code> e <code>npm --prefix web run build</code>, "
+                        "ou use o arquivo rodar-local.</p>", status_code=503)

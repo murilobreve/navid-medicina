@@ -1,0 +1,50 @@
+import { Check } from "lucide-react";
+import { useData } from "./ui";
+import { minus } from "../lib/format";
+import type { AbordagemConfig, AbordagemResumo } from "../lib/types";
+
+/** Pick the consultório's approaches. The first one picked is the main one: new patients start in it. */
+export function AbordagensPicker({ catalogo, value, onChange }: { catalogo: AbordagemResumo[]; value: string[]; onChange: (v: string[]) => void }) {
+  const toggle = (k: string) => onChange(value.includes(k) ? value.filter((x) => x !== k) : [...value, k]);
+  const principal = (k: string) => onChange([k, ...value.filter((x) => x !== k)]);
+  return (
+    <div className="ab-grid" role="group" aria-label="Abordagens">
+      {catalogo.map((a) => {
+        const on = value.includes(a.chave);
+        const main = value[0] === a.chave;
+        return (
+          <div key={a.chave} className={`ab-card ${on ? "on" : ""}`}>
+            <button type="button" className="ab-pick" aria-pressed={on} onClick={() => toggle(a.chave)}>
+              <span className="ab-top">
+                <b>{a.curto}</b>
+                <span className="ab-box" aria-hidden>{on && <Check size={13} strokeWidth={3} />}</span>
+              </span>
+              {a.curto !== a.nome && <span className="tiny muted">{a.nome}</span>}
+              <span className="small">{a.resumo}</span>
+              <span className="tiny muted">Paciente preenche: {a.exemplos.registros.map(minus).join(", ")}</span>
+            </button>
+            {on && (main
+              ? <span className="chip brand ab-main">Principal</span>
+              : <button type="button" className="btn sm ghost ab-main" onClick={() => principal(a.chave)}>Tornar principal</button>)}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** What changes with the approach, in one line per item, for the settings page. */
+export const MUDA = [
+  ["Prontuário", "os modelos para começar cada evolução e os campos da formulação do caso"],
+  ["Sala", "o roteiro ao lado da sessão e o aviso de tempo"],
+  ["Tarefas", "as tarefas prontas para enviar entre as sessões"],
+  ["Celular do paciente", "os registros que ele preenche (pensamentos, sonhos, ABC...), a anamnese, e se aparecem humor, tarefas e questionários"],
+  ["Automações", "o questionário a cada 4 semanas e o follow-up de quem sumiu valem só onde a abordagem usa"],
+] as const;
+
+/** The consultório's approaches, fully spelled out, the main one first. */
+export function useAbordagens() {
+  const { data } = useData<AbordagemConfig[]>("/abordagens/consultorio");
+  const nome = (k: string) => data?.find((a) => a.chave === k)?.curto ?? "";
+  return { lista: data, nome, varias: (data?.length ?? 0) > 1 };
+}

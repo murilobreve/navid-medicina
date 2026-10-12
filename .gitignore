@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+.pytest_cache/
+dados/
+web/node_modules/
+web/dist/
+*.db
+*.db-*
+.fly-token
+*.tsbuildinfo
+.DS_Store

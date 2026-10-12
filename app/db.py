@@ -1,0 +1,456 @@
+"""SQLite storage. One file (dados/diva.db by default, DIVA_DB to change it), one connection
+guarded by a lock: a consultório is one person, so writes never compete for long."""
+
+import contextvars
+import json
+import os
+import sqlite3
+import threading
+from collections import OrderedDict
+from contextlib import contextmanager
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+ROOT = Path(__file__).resolve().parent.parent
+_lock = threading.RLock()
+# one SQLite file per consultório; the request (or the automation loop) says which one it is working on
+_atual: contextvars.ContextVar[Path | None] = contextvars.ContextVar("navid_consultorio", default=None)
+_conns: "OrderedDict[str, sqlite3.Connection]" = OrderedDict()
+MAX_ABERTAS = 32  # least recently used files are closed beyond this, so memory doesn't grow with the number of consultórios
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS profile (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  nome TEXT NOT NULL DEFAULT '',
+  crp TEXT NOT NULL DEFAULT '',
+  abordagem TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  telefone TEXT NOT NULL DEFAULT '',
+  valor_sessao REAL NOT NULL DEFAULT 160,
+  duracao INTEGER NOT NULL DEFAULT 50,
+  chave_pix TEXT NOT NULL DEFAULT '',
+  cidade TEXT NOT NULL DEFAULT '',
+  antecedencia_cancelamento INTEGER NOT NULL DEFAULT 24,
+  horarios TEXT NOT NULL DEFAULT '{}',
+  abordagens TEXT NOT NULL DEFAULT '[]',
+  nome_consultorio TEXT NOT NULL DEFAULT '',
+  cor TEXT NOT NULL DEFAULT '',
+  cor_escura TEXT NOT NULL DEFAULT '',
+  foto TEXT NOT NULL DEFAULT '',
+  apresentacao TEXT NOT NULL DEFAULT '',
+  boas_vindas TEXT NOT NULL DEFAULT '',
+  mensagens TEXT NOT NULL DEFAULT '{}',
+  instagram TEXT NOT NULL DEFAULT '',
+  aceitando INTEGER NOT NULL DEFAULT 1,
+  mostrar_whatsapp INTEGER NOT NULL DEFAULT 0,
+  titulo_prof TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS patients (
+  id INTEGER PRIMARY KEY,
+  nome TEXT NOT NULL,
+  nascimento TEXT,
+  telefone TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  contato_emergencia TEXT NOT NULL DEFAULT '',
+  demanda TEXT NOT NULL DEFAULT '',
+  frequencia TEXT NOT NULL DEFAULT 'semanal',
+  valor REAL NOT NULL DEFAULT 160,
+  escala TEXT NOT NULL DEFAULT 'PHQ-9',
+  status TEXT NOT NULL DEFAULT 'ativo',
+  desde TEXT NOT NULL,
+  anamnese TEXT NOT NULL DEFAULT '',
+  contrato_aceito_em TEXT,
+  abordagem TEXT NOT NULL DEFAULT '',
+  formulacao TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS appointments (
+  id INTEGER PRIMARY KEY,
+  patient_id INTEGER NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+  inicio TEXT NOT NULL,
+  duracao INTEGER NOT NULL DEFAULT 50,
+  status TEXT NOT NULL DEFAULT 'agendada',
+  primeira INTEGER NOT NULL DEFAULT 0,
+  confirmada_em TEXT,
+  sala_espera_em TEXT,
+  iniciada_em TEXT,
+  encerrada_em TEXT,
+  rascunho TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS appointments_inicio ON appointments(inicio);
+CREATE TABLE IF NOT EXISTS blocks (
+  id INTEGER PRIMARY KEY,
+  inicio TEXT NOT NULL,
+  fim TEXT NOT NULL,
+  motivo TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS notes (
+  id INTEGER PRIMARY KEY,
+  patient_id INTEGER NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+  appointment_id INTEGER REFERENCES appointments(id) ON DELETE SET NULL,
+  data TEXT NOT NULL,
+  texto TEXT NOT NULL,
+  criada_em TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tasks (
+  id INTEGER PRIMARY KEY,
+  patient_id INTEGER NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+  titulo TEXT NOT NULL,
+  descricao TEXT NOT NULL DEFAULT '',
+  enviada_em TEXT NOT NULL,
+  prazo TEXT,
+  feita_em TEXT,
+  resposta TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS charges (
+  id INTEGER PRIMARY KEY,
+  patient_id INTEGER NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+  appointment_id INTEGER REFERENCES appointments(id) ON DELETE SET NULL,
+  descricao TEXT NOT NULL,
+  valor REAL NOT NULL,
+  vencimento TEXT NOT NULL,
+  pago_em TEXT,
+  cancelada_em TEXT,
+  cobrado_em TEXT,
+  recibo_em TEXT
+);
+CREATE TABLE IF NOT EXISTS scales (
+  id INTEGER PRIMARY KEY,
+  patient_id INTEGER NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+  tipo TEXT NOT NULL,
+  pontos INTEGER NOT NULL,
+  respostas TEXT NOT NULL DEFAULT '[]',
+  data TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS moods (
+  id INTEGER PRIMARY KEY,
+  patient_id INTEGER NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+  valor INTEGER NOT NULL,
+  texto TEXT NOT NULL DEFAULT '',
+  criado_em TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS alerts (
+  id INTEGER PRIMARY KEY,
+  tipo TEXT NOT NULL,
+  titulo TEXT NOT NULL,
+  texto TEXT NOT NULL,
+  patient_id INTEGER REFERENCES patients(id) ON DELETE CASCADE,
+  link TEXT NOT NULL DEFAULT '',
+  criado_em TEXT NOT NULL,
+  resolvido_em TEXT
+);
+CREATE TABLE IF NOT EXISTS automations (
+  chave TEXT PRIMARY KEY,
+  ligada INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS automation_runs (
+  chave TEXT PRIMARY KEY,
+  quando TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS outbox (
+  id INTEGER PRIMARY KEY,
+  patient_id INTEGER REFERENCES patients(id) ON DELETE CASCADE,
+  canal TEXT NOT NULL,
+  assunto TEXT NOT NULL,
+  texto TEXT NOT NULL,
+  origem TEXT NOT NULL,
+  quando TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS activity (
+  id INTEGER PRIMARY KEY,
+  quando TEXT NOT NULL,
+  tipo TEXT NOT NULL,
+  autor TEXT NOT NULL,
+  texto TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS waitlist (
+  id INTEGER PRIMARY KEY,
+  nome TEXT NOT NULL,
+  telefone TEXT NOT NULL DEFAULT '',
+  preferencia TEXT NOT NULL DEFAULT '',
+  criado_em TEXT NOT NULL,
+  origem TEXT NOT NULL DEFAULT '',
+  mensagem TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  nome TEXT NOT NULL,
+  senha TEXT NOT NULL,
+  papel TEXT NOT NULL CHECK (papel IN ('psi', 'pac')),
+  patient_id INTEGER UNIQUE REFERENCES patients(id) ON DELETE CASCADE,
+  criado_em TEXT NOT NULL,
+  ultimo_acesso TEXT
+);
+CREATE TABLE IF NOT EXISTS auth_sessions (
+  token TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  criado_em TEXT NOT NULL,
+  expira_em TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS invites (
+  token TEXT PRIMARY KEY,
+  patient_id INTEGER NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+  criado_em TEXT NOT NULL,
+  expira_em TEXT NOT NULL,
+  usado_em TEXT
+);
+CREATE TABLE IF NOT EXISTS registros (
+  id INTEGER PRIMARY KEY,
+  patient_id INTEGER NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+  tipo TEXT NOT NULL,
+  campos TEXT NOT NULL,
+  criado_em TEXT NOT NULL,
+  lido_em TEXT
+);
+CREATE INDEX IF NOT EXISTS registros_patient ON registros(patient_id, criado_em);
+-- the patient's side of each session: how they arrive, and how it went for them
+CREATE TABLE IF NOT EXISTS checkins (
+  appointment_id INTEGER PRIMARY KEY REFERENCES appointments(id) ON DELETE CASCADE,
+  patient_id INTEGER NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+  chegada INTEGER,
+  trazer TEXT NOT NULL DEFAULT '',
+  criado_em TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS retornos (
+  appointment_id INTEGER PRIMARY KEY REFERENCES appointments(id) ON DELETE CASCADE,
+  patient_id INTEGER NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+  ouvido INTEGER NOT NULL,
+  importante INTEGER NOT NULL,
+  comentario TEXT NOT NULL DEFAULT '',
+  criado_em TEXT NOT NULL
+);
+-- questions of this patient only, answered on the phone, 0 to 10, once a day
+CREATE TABLE IF NOT EXISTS medidas (
+  id INTEGER PRIMARY KEY,
+  patient_id INTEGER NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+  pergunta TEXT NOT NULL,
+  rotulo_min TEXT NOT NULL DEFAULT '',
+  rotulo_max TEXT NOT NULL DEFAULT '',
+  ativa INTEGER NOT NULL DEFAULT 1,
+  criada_em TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS medida_respostas (
+  medida_id INTEGER NOT NULL REFERENCES medidas(id) ON DELETE CASCADE,
+  data TEXT NOT NULL,
+  valor INTEGER NOT NULL,
+  criado_em TEXT NOT NULL,
+  PRIMARY KEY (medida_id, data)
+);
+CREATE TABLE IF NOT EXISTS planos (
+  patient_id INTEGER PRIMARY KEY REFERENCES patients(id) ON DELETE CASCADE,
+  campos TEXT NOT NULL,
+  atualizado_em TEXT NOT NULL,
+  atualizado_por TEXT NOT NULL DEFAULT 'psi'
+);
+CREATE TABLE IF NOT EXISTS documentos (
+  id INTEGER PRIMARY KEY,
+  patient_id INTEGER NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+  tipo TEXT NOT NULL,
+  titulo TEXT NOT NULL,
+  texto TEXT NOT NULL,
+  visivel INTEGER NOT NULL DEFAULT 1,
+  criado_em TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS medidas_patient ON medidas(patient_id);
+CREATE INDEX IF NOT EXISTS documentos_patient ON documentos(patient_id);
+CREATE INDEX IF NOT EXISTS retornos_patient ON retornos(patient_id);
+CREATE TABLE IF NOT EXISTS meta (
+  chave TEXT PRIMARY KEY,
+  valor TEXT NOT NULL
+);
+-- each patient's records are read by patient: these keep the screens fast as the years pile up
+CREATE INDEX IF NOT EXISTS appointments_patient ON appointments(patient_id, inicio);
+CREATE INDEX IF NOT EXISTS notes_patient ON notes(patient_id, data);
+CREATE INDEX IF NOT EXISTS tasks_patient ON tasks(patient_id);
+CREATE INDEX IF NOT EXISTS charges_patient ON charges(patient_id);
+CREATE INDEX IF NOT EXISTS charges_appointment ON charges(appointment_id);
+CREATE INDEX IF NOT EXISTS charges_vencimento ON charges(vencimento);
+CREATE INDEX IF NOT EXISTS scales_patient ON scales(patient_id, tipo, data);
+CREATE INDEX IF NOT EXISTS moods_patient ON moods(patient_id, criado_em);
+CREATE INDEX IF NOT EXISTS alerts_patient ON alerts(patient_id);
+CREATE INDEX IF NOT EXISTS outbox_quando ON outbox(quando);
+CREATE INDEX IF NOT EXISTS outbox_patient ON outbox(patient_id);
+CREATE INDEX IF NOT EXISTS activity_quando ON activity(quando);
+CREATE INDEX IF NOT EXISTS auth_sessions_user ON auth_sessions(user_id);
+CREATE INDEX IF NOT EXISTS invites_patient ON invites(patient_id);
+"""
+
+
+def legado() -> Path:
+    """The single-consultório file of the first versions (DIVA_DB). Its folder holds everything else."""
+    p = Path(os.environ.get("DIVA_DB", ROOT / "dados" / "diva.db"))
+    p.parent.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def pasta() -> Path:
+    return legado().parent
+
+
+def caminho_novo(slug: str) -> Path:
+    p = pasta() / "consultorios" / f"{slug}.db"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def db_path() -> Path:
+    return _atual.get() or legado()
+
+
+@contextmanager
+def usar(caminho):
+    """Work on one consultório's file inside this block (and in the threads it starts)."""
+    tok = _atual.set(Path(caminho))
+    try:
+        yield
+    finally:
+        _atual.reset(tok)
+
+
+def entrar(caminho) -> contextvars.Token:
+    return _atual.set(Path(caminho))
+
+
+def sair(tok: contextvars.Token) -> None:
+    _atual.reset(tok)
+
+
+def abrir(caminho: Path) -> sqlite3.Connection:
+    c = sqlite3.connect(caminho, check_same_thread=False, isolation_level=None)
+    c.row_factory = sqlite3.Row
+    c.execute("PRAGMA foreign_keys = ON")
+    c.execute("PRAGMA journal_mode = WAL")
+    c.execute("PRAGMA synchronous = NORMAL")  # safe with WAL, far fewer disk flushes
+    c.execute("PRAGMA busy_timeout = 5000")   # a backup copy or the CLI holding the file: wait, don't fail
+    c.execute("PRAGMA cache_size = -2000")    # 2 MB of page cache per open consultório
+    return c
+
+
+def connect() -> sqlite3.Connection:
+    with _lock:
+        chave = str(db_path())
+        c = _conns.get(chave)
+        if c is not None:
+            _conns.move_to_end(chave)
+            return c
+        c = abrir(Path(chave))
+        _migrar(c)               # an older file: its tables get the newer columns first
+        c.executescript(SCHEMA)
+        _migrar(c)               # a new file: the tables just created get them too
+        _conns[chave] = c
+        while len(_conns) > MAX_ABERTAS:
+            _, velha = _conns.popitem(last=False)
+            velha.close()
+        return c
+
+
+# columns added after the first version: a consultório created before them gets them on the next start
+COLUNAS_NOVAS = [
+    ("profile", "abordagens", "TEXT NOT NULL DEFAULT '[]'"),
+    ("patients", "abordagem", "TEXT NOT NULL DEFAULT ''"),
+    ("patients", "formulacao", "TEXT NOT NULL DEFAULT ''"),
+    ("profile", "nome_consultorio", "TEXT NOT NULL DEFAULT ''"),
+    ("profile", "cor", "TEXT NOT NULL DEFAULT ''"),
+    ("profile", "cor_escura", "TEXT NOT NULL DEFAULT ''"),
+    ("profile", "foto", "TEXT NOT NULL DEFAULT ''"),
+    ("profile", "apresentacao", "TEXT NOT NULL DEFAULT ''"),
+    ("profile", "boas_vindas", "TEXT NOT NULL DEFAULT ''"),
+    ("profile", "mensagens", "TEXT NOT NULL DEFAULT '{}'"),
+    ("profile", "instagram", "TEXT NOT NULL DEFAULT ''"),
+    ("profile", "aceitando", "INTEGER NOT NULL DEFAULT 1"),
+    ("profile", "mostrar_whatsapp", "INTEGER NOT NULL DEFAULT 0"),
+    ("profile", "titulo_prof", "TEXT NOT NULL DEFAULT ''"),
+    ("waitlist", "origem", "TEXT NOT NULL DEFAULT ''"),
+    ("waitlist", "mensagem", "TEXT NOT NULL DEFAULT ''"),
+    ("waitlist", "horario", "TEXT"),
+    ("outbox", "para", "TEXT NOT NULL DEFAULT ''"),
+    ("planos", "versao", "INTEGER NOT NULL DEFAULT 0"),
+    ("waitlist", "contatado_em", "TEXT"),
+    ("patients", "cpf", "TEXT NOT NULL DEFAULT ''"),
+    ("patients", "responsavel_nome", "TEXT NOT NULL DEFAULT ''"),
+    ("patients", "responsavel_cpf", "TEXT NOT NULL DEFAULT ''"),
+    ("patients", "alta_em", "TEXT"),
+    ("patients", "alta_mensagem", "TEXT NOT NULL DEFAULT ''"),
+    ("patients", "alta_followup_em", "TEXT"),
+    ("charges", "receita_em", "TEXT"),
+    ("profile", "contrato_texto", "TEXT NOT NULL DEFAULT ''"),
+    ("profile", "contrato_em", "TEXT"),
+    ("profile", "mostrar_horarios", "INTEGER NOT NULL DEFAULT 0"),
+    ("profile", "antecedencia_agendamento", "INTEGER NOT NULL DEFAULT 24"),
+]
+
+
+def _migrar(c: sqlite3.Connection) -> None:
+    for tabela, coluna, tipo in COLUNAS_NOVAS:
+        cols = [r[1] for r in c.execute(f"PRAGMA table_info({tabela})")]
+        if cols and coluna not in cols:
+            c.execute(f"ALTER TABLE {tabela} ADD COLUMN {coluna} {tipo}")
+
+
+def close() -> None:
+    with _lock:
+        while _conns:
+            _conns.popitem()[1].close()
+
+
+@contextmanager
+def tx():
+    """A write transaction: everything inside commits together or not at all."""
+    with _lock:
+        c = connect()
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            yield c
+        except BaseException:
+            c.execute("ROLLBACK")
+            raise
+        else:
+            c.execute("COMMIT")
+
+
+def rows(sql: str, *args) -> list[dict]:
+    with _lock:
+        return [dict(r) for r in connect().execute(sql, args).fetchall()]
+
+
+def row(sql: str, *args) -> dict | None:
+    with _lock:
+        r = connect().execute(sql, args).fetchone()
+        return dict(r) if r else None
+
+
+def value(sql: str, *args):
+    with _lock:
+        r = connect().execute(sql, args).fetchone()
+        return r[0] if r else None
+
+
+# the consultório's time zone, whatever the server's own: Brasília unless DIVA_TZ says otherwise
+TZ = ZoneInfo(os.environ.get("DIVA_TZ", "America/Sao_Paulo"))
+
+
+def now(seconds: bool = False) -> datetime:
+    """The consultório's clock, in its own time zone, to the minute. DIVA_NOW fixes it (tests)."""
+    fixed = os.environ.get("DIVA_NOW")
+    if fixed:
+        return datetime.fromisoformat(fixed)
+    t = datetime.now(TZ).replace(tzinfo=None, microsecond=0)
+    return t if seconds else t.replace(second=0)
+
+
+def iso(d: datetime) -> str:
+    return d.replace(microsecond=0).isoformat(timespec="minutes")
+
+
+def log(c: sqlite3.Connection, tipo: str, autor: str, texto: str, quando: datetime | None = None) -> None:
+    """The day's record: tipo is auto (the platform), psi (the psychologist) or pac (a patient)."""
+    c.execute("INSERT INTO activity (quando, tipo, autor, texto) VALUES (?, ?, ?, ?)",
+              (iso(quando or now()), tipo, autor, texto))
+
+
+def loads(s: str | None, default):
+    try:
+        return json.loads(s) if s else default
+    except ValueError:
+        return default

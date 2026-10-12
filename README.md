@@ -1,0 +1,138 @@
+# Navid
+
+Consultório online para psicólogos: agenda, sala de vídeo, prontuário, o que acontece antes, durante e depois de cada sessão, tarefas e questionários para o paciente, lembretes, follow-up, cobrança por Pix e os dados do recibo do Receita Saúde. As telas seguem o layout do Veraxo (menu escuro, "Ver como", barra de cima, números do dia em faixa, cartões), com o amarelo e preto do Navid.
+
+## Rodar no seu computador
+
+Precisa do `uv` e do Node.js, os mesmos do Veraxo.
+
+- Windows: dois cliques em `rodar-local.bat`.
+- Mac ou Linux: `./rodar-local.sh` no terminal.
+
+O script instala o que falta, monta as telas e abre http://localhost:8000. Na primeira vez a plataforma vem com um consultório de exemplo (15 pacientes inventados, um deles já com alta, dois meses de sessões, notas, questionários, check-ins, perguntas do dia, um plano de segurança e pagamentos), datado a partir do dia em que você abrir.
+
+Para atender de verdade: Configurações, aba Dados, "Começar vazio". O seu nome, CRP e configurações ficam.
+
+## Abordagens
+
+Na criação do consultório o psicólogo escolhe uma ou mais abordagens: TCC, Psicanálise, Humanista, Sistêmica, Gestalt, ACT e DBT, Junguiana, Análise do Comportamento. A primeira é a principal, que os pacientes novos recebem. Cada paciente fica numa delas (Cadastro do paciente), e a dele decide:
+
+| Onde | O que muda |
+|---|---|
+| Prontuário | os modelos para começar cada evolução (TCC: revisão da tarefa, agenda; Psicanálise: material trazido, transferência) |
+| Formulação do caso | os campos (crenças centrais na TCC, hipótese diagnóstica na Psicanálise, genograma na Sistêmica, análise funcional na Comportamental) |
+| Sala | o roteiro ao lado da sessão e o aviso de tempo (Psicanálise e Junguiana sem aviso) |
+| Tarefas | os modelos prontos; alguns abrem um formulário no celular e contam como feitos quando o paciente envia |
+| Celular do paciente | os registros que ele preenche (pensamentos, ABC, sonhos, awareness, valores, padrão em família, diário), as perguntas da anamnese, e se aparecem humor, tarefas e questionários |
+| Automações | o questionário a cada 4 semanas e o follow-up de quem sumiu valem só onde a abordagem usa |
+
+Tudo é ponto de partida: qualquer modelo pode ser reescrito, e um questionário pode ser enviado a qualquer paciente. As abordagens mudam em Configurações, Abordagens; quem estava numa abordagem retirada passa para a principal, e o que já foi escrito continua.
+
+## Em volta de cada sessão
+
+| Quando | Paciente, no celular | Psicólogo |
+|---|---|---|
+| 24 horas antes | Check-in: como está chegando (0 a 10) e o que quer trazer. Substitui o "como você está agora?" naquele dia | Lê o check-in na sala, ao lado das anotações |
+| Na hora | Página da sessão: testa câmera e microfone, respira um minuto com o círculo (4 tempos para inspirar, 6 para soltar) e entra na sala de espera | Começa a sessão e a chamada liga sozinha |
+| Na sessão | Vídeo direto entre os dois aparelhos, criptografado, sem gravação. Pode desligar a câmera ou o microfone | Vê o vídeo, o check-in, o plano de crise, o roteiro da abordagem e as perguntas do dia |
+| Depois | Duas perguntas: se se sentiu ouvido e se trabalharam no que importa | Uma nota até 6 vira aviso na visão geral |
+| Entre as sessões | Até três perguntas do dia escritas pelos dois; plano de segurança com botões para ligar (188, 192, as pessoas da lista); documentos; remarcar sozinho nos horários livres, dentro da regra de antecedência | Aba Medidas com as curvas, o aviso de "fora da trajetória" (6 semanas ou mais, começo em 10 ou mais e queda menor que 20% no questionário) e os retornos de cada sessão |
+| No fim | Carta de alta no acesso | Alta com carta, sessões futuras desmarcadas e uma mensagem três meses depois |
+
+Na visão geral, "Para fechar o dia" junta o que ficou: evoluções sem registro na última semana, recibos do Receita Saúde por emitir, pessoas da página esperando resposta e registros novos.
+
+Documentos (aba Documentos do paciente): declaração de acompanhamento no texto que a Resolução CFP 06/2019 permite (sem sintomas, diagnóstico ou CID), comprovante de pagamento do mês e carta. Saem no papel timbrado do consultório, com data, assinatura e CRP; o paciente abre no celular e salva em PDF.
+
+Receita Saúde (Financeiro, aba Receita Saúde): desde janeiro de 2025 o recibo de quem atende como pessoa física sai pelo Receita Saúde, no aplicativo Receita Federal ou no Carnê-Leão Web. Não há como emitir por fora, então o Navid lista os pagamentos do mês com quem pagou, CPF, valor e data prontos para copiar, marca o que foi emitido e avisa no começo do mês o que faltou.
+
+## Vídeo
+
+A chamada é WebRTC: o servidor só apresenta os dois navegadores (por um WebSocket em `/api/sala/<sessão>/ws`) e o vídeo vai criptografado de um aparelho para o outro, sem passar pelo servidor. Um paciente só entra na sala da própria sessão, no dia dela.
+
+- A câmera só funciona em `https` (ou em `localhost`). No Fly e no túnel do Cloudflare isso já vem pronto.
+- Em redes muito fechadas (algumas empresas, alguns planos de celular) os dois aparelhos não se encontram direto e é preciso um servidor TURN para repassar o vídeo. Configure `NAVID_TURN_URL` (por exemplo `turn:turn.seudominio.com:3478`) e, de preferência, `NAVID_TURN_SECRET`, o mesmo `static-auth-secret` do coturn: cada pessoa recebe uma senha que vale 6 horas. Sem o segredo, `NAVID_TURN_USER` e `NAVID_TURN_PASS` dão uma senha fixa.
+- `NAVID_STUN` troca os servidores STUN (o padrão usa os do Google e da Cloudflare).
+
+## Vários consultórios, cada um com a sua cara
+
+- A primeira página (`/`) apresenta o Navid. Dali o psicólogo cria o consultório dele em `/criar` (nome, nome do consultório, CRP, e-mail, senha e abordagens) e qualquer pessoa entra em `/entrar` só com e-mail e senha: o e-mail diz de qual consultório ela é.
+- Cada consultório é um arquivo separado em `dados/consultorios/` (no Fly, `/data/consultorios/`). Um psicólogo nunca alcança os pacientes de outro, e o índice `dados/navid.db` guarda só quem é de qual consultório.
+- Configurações, aba Aparência: nome do consultório, foto ou logo, as duas cores (destaque e menu), a apresentação e a mensagem de boas-vindas. O app inteiro, o convite e o celular do paciente mudam para essas cores. O Navid aparece só numa linha pequena no rodapé.
+- Configurações, aba Mensagens: o texto de cada mensagem que sai no WhatsApp ou e-mail (convite, boas-vindas, sessão marcada, lembretes de 24 h e 1 h, tarefa, cobrança, follow-up), com as palavras entre chaves trocadas para cada paciente e a prévia ao lado.
+- Cada consultório tem uma página própria, `/c/nome-do-consultorio`, para pôr na bio ou no cartão: os pacientes entram por ela.
+- Para dar acesso a um paciente: abra o paciente e clique em "Convidar para o consultório". O link vale 7 dias e funciona uma vez. Ao abrir, o paciente vê o consultório (foto, nome, cores, boas-vindas, apresentação e abordagens) e cria a conta ali. Ele não vê as anotações do prontuário, a formulação do caso, os alertas nem os outros pacientes.
+- Paciente esqueceu a senha: "Acesso ativo", "Remover acesso" e um convite novo. Psicólogo esqueceu a senha: com o Navid fechado, `uv run python -m app.trocar_senha seu@email.com`.
+- Servidor de teste aberto na internet: defina um código (`fly secrets set NAVID_CODIGO_CADASTRO=uma-palavra`) e só cria consultório quem souber. Sem o código, o cadastro fica aberto.
+- Quem já usava a versão de um consultório só: o `diva.db` antigo vira o primeiro consultório do índice na primeira vez que o Navid abre, com tudo dentro.
+
+## Divulgação (Instagram)
+
+No menu, Divulgação:
+
+- Posts: modelos prontos para o feed (1080 x 1350), quadrado e stories (1080 x 1920), em fundo claro, na cor do consultório ou escuro, com a foto, o nome, "Psicóloga" ou "Psicólogo", o CRP e o @ em cada imagem. Há modelos para se apresentar, explicar a terapia online e a primeira sessão, informação geral, agenda aberta, caixinha de perguntas, um por abordagem do consultório e um para cada data de saúde mental. Edite o texto, baixe o PNG (o carrossel baixa todas as imagens na ordem) e copie a legenda, que já vem assinada com o CRP.
+- Ao editar, um aviso lê o texto pelas regras de publicidade do CFP (Código de Ética, art. 20; Resoluções 03/2007 e 07/2023): preço ou sessão grátis, promessa de resultado, depoimento ou caso de paciente, comparação com colegas, tom sensacionalista, práticas fora da psicologia, Dr. sem doutorado, referência religiosa e falta do CRP. É uma leitura de palavras, não substitui o julgamento de quem publica.
+- Link na bio: a página `/c/nome-do-consultorio` vira a página do Instagram. Quem toca vê o consultório, deixa nome e WhatsApp e, se você ligar "Mostrar os horários livres", escolhe um horário das próximas duas semanas. A pessoa entra na lista de espera com o horário pedido, recebe a mensagem "Recebi o seu contato", aparece um aviso na visão geral, e você confirma com um clique (ela vira paciente com a sessão marcada). Dá para mostrar um botão do WhatsApp e o @ do Instagram, dizer se há horários para novos pacientes, e baixar o QR code da página. O link mostra a foto, o nome e a apresentação na prévia do Instagram e do WhatsApp.
+- Calendário: Janeiro Branco, autismo (2/4), Luta Antimanicomial (18/5), Dia da Psicóloga e do Psicólogo (27/8), Setembro Amarelo, Saúde Mental (10/10), Outubro Rosa e Novembro Azul, as próximas primeiro, cada uma com o seu post.
+- Nos posts de agenda aberta, "Usar os horários livres da agenda" escreve os dias e horas livres de verdade, já com a antecedência mínima.
+- "Mandar para o celular" mostra um QR code: no celular abrem as imagens e a legenda, prontas para salvar ou compartilhar direto no Instagram. O link vale 30 minutos e não pede login.
+- O Navid não publica sozinho no Instagram: a API do Instagram exige conta comercial e aprovação da Meta. O caminho é baixar ou mandar para o celular, abrir o Instagram e colar a legenda.
+
+## Testar com pacientes de fora (Cloudflare)
+
+1. Rode o Navid (`rodar-local.bat`).
+2. Em outra janela: `cloudflared tunnel --url http://localhost:8000`. Ele mostra um endereço `https://….trycloudflare.com`.
+3. Abra o Navid por esse endereço, entre com a sua conta e gere os convites a partir dele, para que os links saiam com o endereço do Cloudflare. Outros psicólogos podem criar os consultórios deles pelo mesmo endereço.
+4. Deixe as duas janelas abertas enquanto os pacientes usam. O endereço muda toda vez que o túnel reinicia: aí é preciso gerar convites novos (as contas já criadas continuam valendo).
+
+## Arquivos para dois cliques (Windows)
+
+| Arquivo | Para que serve | Quem usa |
+|---|---|---|
+| `rodar-local.bat` | Roda o Navid no seu computador, em http://localhost:8000 | qualquer um, para testar antes de publicar |
+| `configurar-fly.bat` | Primeira vez no Fly: instala o `fly`, entra na conta, cria o app e o disco em São Paulo e publica | só quem cria o app, uma vez |
+| `publicar.bat` | Traz as mudanças do GitHub, roda os testes e publica no Fly. Se um teste falhar, não publica nada | os dois, toda vez que mudar algo |
+| `ver-logs.bat` | Mostra o que está acontecendo no servidor do Fly | quando algo der errado |
+
+No Mac ou Linux: `./rodar-local.sh` e `./publicar.sh`.
+
+**O amigo publicando no mesmo app:** quem criou o app roda `fly tokens create deploy -x 999999h` e manda a chave para o amigo por um canal privado. O amigo salva a chave num arquivo `.fly-token` na pasta do Navid. O `publicar.bat` usa esse arquivo, sem precisar de login no Fly. A chave só publica este app, e o `.gitignore` impede que ela vá para o GitHub. O `fly.toml` com o nome do app precisa estar igual nos dois computadores (vai junto pelo GitHub).
+
+Uma máquina só (o banco é um arquivo no disco `dados`, criptografado pelo Fly), sempre ligada para os lembretes rodarem, no horário de Brasília. O Fly tira uma cópia do disco por dia e guarda 5 dias.
+
+## O que tem
+
+| Tela | O que faz |
+|---|---|
+| Visão geral | Sessões do dia, recebido no mês, a receber, pacientes ativos; o que pede atenção (escala que subiu, item 9 do PHQ-9, quem sumiu, fora da trajetória, retorno baixo, pedido pela página); a próxima sessão; a lista para fechar o dia; o registro do dia |
+| Agenda | Semana com horário de atendimento e almoço, marcar (uma vez ou recorrente), bloquear, remarcar e avisar, desmarcar com a regra de antecedência, registrar falta |
+| Sala | Começar a sessão e a chamada de vídeo com o paciente, cronômetro com aviso aos 40 minutos, check-in do paciente, anotações que se guardam sozinhas e viram evolução ao encerrar, plano de crise, o retorno e a nota da última sessão, as perguntas do dia |
+| Pacientes | Busca, questionário com a curva, próxima sessão, atraso, fora da trajetória; prontuário com modelos de texto; Medidas (perguntas do dia, retornos das sessões, questionários com a resposta de cada item); tarefas; plano de segurança; documentos; cobranças; cadastro com CPF e responsável, anamnese, contrato e alta com carta; lista de espera com o horário pedido |
+| Tarefas e questionários | Envio para o celular do paciente e quem já fez |
+| Financeiro | Recebido por mês contra o previsto, totais para o carnê-leão, cobrar via Pix, registrar pagamento, comprovante; aba Receita Saúde com os dados de cada recibo |
+| Automações | Lembrete 24 h e 1 h antes, aviso de piora, questionário a cada 4 semanas, cobrança de atraso, recibo, lista de espera, follow-up; as mensagens enviadas e o registro de tudo |
+| Ver como paciente | O acesso do paciente: próxima sessão, a página da sessão, confirmar, remarcar ou desmarcar, check-in, retorno, humor e perguntas do dia, anamnese, CPF e contrato (de novo quando ele muda), tarefas, PHQ-9 e GAD-7, plano de segurança, documentos, carta de alta, Pix com QR code e copia e cola |
+
+## O que ainda não é real
+
+Rodando no seu computador, nada sai dele:
+
+- As mensagens de WhatsApp e e-mail ficam em Automações, Mensagens enviadas, com o texto exato. Para enviar de verdade, falta conectar um número de WhatsApp Business (API oficial ou um serviço como Z-API) e um e-mail.
+- A chamada de vídeo funciona direto entre os navegadores (veja Vídeo). Para pacientes em redes muito fechadas, falta subir um servidor TURN (coturn numa máquina pequena, ou um serviço pago) e configurar as variáveis.
+- O recibo do Receita Saúde é emitido pelo psicólogo no aplicativo da Receita: não existe API para emitir por fora. O Navid prepara os dados e lembra.
+- O Pix copia e cola e o QR code são válidos para a chave cadastrada, mas o pagamento é marcado à mão ("Recebi" ou "Já paguei"). A baixa sozinha precisa da API Pix de um banco ou de um intermediário (Asaas, Mercado Pago).
+- O login é com e-mail e senha (guardada com scrypt, sessão em cookie protegido). Antes de pacientes reais pela internet, faltam o código de dois fatores para o psicólogo, a criptografia do prontuário no banco, hospedagem própria e os cuidados da LGPD para dados de saúde.
+
+## Onde ficam os dados
+
+Tudo na pasta `dados` (SQLite): `navid.db` com o índice das contas e um arquivo por consultório em `dados/consultorios`. Para uma cópia de segurança, copie a pasta com o Navid fechado. O CFP pede que o prontuário seja guardado por pelo menos 5 anos.
+
+## Desenvolvimento
+
+```bash
+uv sync && uv run uvicorn app.main:app --reload       # servidor em :8000
+npm --prefix web install && npm --prefix web run dev  # telas em :5173, com a API do :8000
+uv run pytest -q                                      # regras do consultório, de ponta a ponta
+DIVA_NOW=2026-10-05T13:20 uv run uvicorn app.main:app # relógio fixo, para demonstrar sempre o mesmo dia
+```
+
+FastAPI e SQLite no servidor (`app/`), React com Vite e TypeScript nas telas (`web/`), as fontes do Veraxo (Newsreader e IBM Plex) em `web/public/fonts`.

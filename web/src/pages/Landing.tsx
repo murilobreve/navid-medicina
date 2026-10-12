@@ -1,0 +1,131 @@
+import { useEffect, useState } from "react";
+import { api } from "../lib/api";
+import { onLink } from "../lib/router";
+import { aplicarMarca, iniciais, PALETAS, sobre } from "../lib/marca";
+import { Seal } from "../components/ui";
+import { tema } from "../components/Marca";
+import type { AbordagemResumo } from "../lib/types";
+
+/** Navid's public page: what a psychologist gets, a consultório repainted live, and the patient's door. */
+export default function Landing() {
+  useEffect(() => { aplicarMarca(null); document.title = "Navid | Consultório online para psicólogos"; }, []);
+  const [cat, setCat] = useState<AbordagemResumo[]>([]);
+  useEffect(() => { api.get<AbordagemResumo[]>("/abordagens").then(setCat, () => {}); }, []);
+
+  return (
+    <div className="lp">
+      <header className="lp-top">
+        <a className="lp-logo" href="/" onClick={onLink("/")}><Seal /><span className="wordmark">Navid</span></a>
+        <nav className="row" style={{ gap: 6 }}>
+          <a className="btn ghost lp-largo" href="#paciente">Sou paciente</a>
+          <a className="btn ghost" href="/entrar" onClick={onLink("/entrar")}>Entrar</a>
+          <a className="btn primary" href="/criar" onClick={onLink("/criar")}>Criar meu consultório</a>
+        </nav>
+      </header>
+
+      <section className="lp-hero">
+        <div className="lp-hero-t">
+          <h1>O consultório online de cada psicólogo, com o nome, as cores e as palavras dele.</h1>
+          <p className="lp-lead">Agenda, sala de vídeo, prontuário, o que acontece entre as sessões e a cobrança por Pix num lugar só. Seus pacientes recebem um convite no WhatsApp e entram no seu consultório pelo celular.</p>
+          <div className="row wrap" style={{ gap: 10 }}>
+            <a className="btn primary lg" href="/criar" onClick={onLink("/criar")}>Criar meu consultório</a>
+            <a className="btn lg" href="#seu">Ver como fica o seu</a>
+          </div>
+          <p className="small muted">O consultório começa com pacientes de exemplo, para você conhecer. Quando for atender, apaga e começa vazio.</p>
+        </div>
+        <figure className="lp-shots" aria-label="O Navid no computador do psicólogo e no celular do paciente">
+          <img className="lp-desk" src="/landing/painel.webp" alt="Visão geral do consultório: sessões do dia, o que pede atenção e a próxima sessão" width={1440} height={900} />
+          <img className="lp-phone" src="/landing/celular.webp" alt="O celular do paciente: próxima sessão, sala de espera e diário" width={390} height={760} />
+        </figure>
+      </section>
+
+      <Demo />
+
+      <section className="lp-sec lp-semana">
+        <h2>O que acontece em volta de cada sessão</h2>
+        <dl>
+          <div><dt>Antes</dt><dd>Lembrete no WhatsApp com o botão de confirmar. No dia anterior, o paciente faz o check-in pelo celular: como está chegando e o que quer trazer. Na hora, testa a câmera e respira um minuto antes de entrar.</dd></div>
+          <div><dt>Na sessão</dt><dd>Vídeo direto do seu computador para o celular do paciente, criptografado e sem gravação. Ao lado, o check-in, o plano de crise, o roteiro da sua abordagem e as anotações que viram evolução quando você encerra.</dd></div>
+          <div><dt>Depois</dt><dd>Duas perguntas no celular: se a pessoa se sentiu ouvida e se vocês trabalharam no que importa. Uma nota baixa vira aviso para você puxar o assunto na próxima vez.</dd></div>
+          <div><dt>Entre as sessões</dt><dd>Tarefas, registros e até três perguntas do dia escritas por vocês. PHQ-9 e GAD-7 com a curva e um aviso quando alguém está melhorando menos que o esperado. O plano de segurança fica no celular, com o CVV e as pessoas da lista a um toque. E o paciente remarca sozinho, nos seus horários livres, dentro da sua regra.</dd></div>
+          <div><dt>Na divulgação</dt><dd>Posts com as suas cores, foto e CRP, um aviso quando o texto vai contra as regras de publicidade do CFP, e a sua página para o link na bio, onde quem chega escolhe um dos seus horários livres. Você confirma com um clique.</dd></div>
+          <div><dt>No fim do dia e do mês</dt><dd>Uma lista do que ficou para fazer, Pix em cada sessão, os dados de cada recibo do Receita Saúde prontos para copiar, declarações no seu papel timbrado e a carta de alta, com uma mensagem três meses depois.</dd></div>
+        </dl>
+      </section>
+
+      {cat.length > 0 && (
+        <section className="lp-sec lp-abs">
+          <div className="lp-abs-t">
+            <h2>Feito para a sua abordagem</h2>
+            <p className="muted">Na criação você marca como atende. Os modelos do prontuário, a formulação do caso, o roteiro da sala e o que o paciente preenche no celular mudam com isso.</p>
+          </div>
+          <ul>
+            {cat.map((a) => (
+              <li key={a.chave}><b>{a.curto}</b><span>{a.resumo}</span></li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section className="lp-sec lp-pac" id="paciente">
+        <div>
+          <h2>Sou paciente</h2>
+          <p>Seu psicólogo manda um link de convite pelo WhatsApp. Ao abrir, você vê o consultório dele e cria a sua conta com e-mail e senha. Pelo celular você entra na sessão por vídeo, remarca quando precisa, faz as tarefas, guarda o seu plano de segurança e paga pelo Pix.</p>
+          <p className="small" style={{ opacity: 0.75 }}>As anotações que ele faz sobre as sessões ficam só com ele.</p>
+        </div>
+        <div className="lp-pac-a">
+          <a className="btn primary lg" href="/entrar" onClick={onLink("/entrar")}>Já tenho conta, entrar</a>
+          <span className="small" style={{ opacity: 0.75 }}>Ainda sem convite? Peça o link ao seu psicólogo.</span>
+        </div>
+      </section>
+
+      <footer className="lp-foot">
+        <span className="row" style={{ gap: 8 }}><Seal /><span>Navid, consultório online para psicólogos</span></span>
+        <span className="row" style={{ gap: 14 }}>
+          <a href="/entrar" onClick={onLink("/entrar")}>Entrar</a>
+          <a href="/criar" onClick={onLink("/criar")}>Criar consultório</a>
+        </span>
+      </footer>
+    </div>
+  );
+}
+
+/** The one interactive moment: pick a name and colours, the patient's invite repaints. */
+function Demo() {
+  const [nome, setNome] = useState("Espaço Ipê, Helena Duarte");
+  const [p, setP] = useState(1);
+  const cor = PALETAS[p];
+  return (
+    <section className="lp-sec lp-demo" id="seu">
+      <div className="lp-demo-t">
+        <h2>Cada consultório com a cara do seu psicólogo</h2>
+        <p className="muted">Nome, foto, cores, uma apresentação e o texto de cada mensagem que sai no WhatsApp. O Navid aparece só numa linha pequena no rodapé.</p>
+        <label className="field" style={{ marginTop: 6 }}>
+          <span>Nome do consultório</span>
+          <input className="input" value={nome} maxLength={60} onChange={(e) => setNome(e.target.value)} />
+        </label>
+        <div className="lp-swatches" role="radiogroup" aria-label="Cores">
+          {PALETAS.map((x, i) => (
+            <button key={x.nome} type="button" role="radio" aria-checked={i === p} title={x.nome} onClick={() => setP(i)}
+              style={{ background: `linear-gradient(135deg, ${x.cor} 0 55%, ${x.cor_escura} 55% 100%)` }}><span className="sr-only">{x.nome}</span></button>
+          ))}
+        </div>
+        <span className="small muted">{cor.nome}</span>
+      </div>
+      <div className="lp-phone-mock" style={tema(cor)} aria-label="Como o paciente vê o convite">
+        <div className="lp-pm-head">
+          <span className="retrato ini" style={{ width: 40, height: 40, fontSize: 15 }}>{iniciais(nome) || "C"}</span>
+          <b>{nome || "Seu consultório"}</b>
+        </div>
+        <div className="lp-pm-card">
+          <b style={{ fontFamily: "var(--font-display)", fontSize: 22, fontWeight: 500 }}>Olá, Marina</b>
+          <p className="small">Helena convidou você para o consultório online.</p>
+          <blockquote className="boas-vindas" style={{ fontSize: 14 }}>Que bom que você chegou. Aqui ficam nossas sessões e o que combinarmos entre elas.<span>Helena Duarte</span></blockquote>
+          <span className="lp-pm-input">marina@email.com</span>
+          <span className="lp-pm-btn" style={{ background: cor.cor_escura, color: sobre(cor.cor_escura) }}>Criar conta e entrar</span>
+        </div>
+        <span className="lp-pm-foot">Consultório online pelo Navid</span>
+      </div>
+    </section>
+  );
+}

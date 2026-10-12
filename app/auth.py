@@ -1,0 +1,480 @@
+"""Accounts: many consultórios, one psychologist in each, and patients who join through an invite link.
+
+- Any psychologist creates a consultório from the landing page (NAVID_CODIGO_CADASTRO, when set, is
+  asked for, so a test server doesn't take sign-ups from strangers). Each consultório is its own file.
+- The psychologist creates an invite for a patient; whoever opens the link sees the consultório and
+  creates the patient's account in it.
+- A login is "<consultório>.<random token>" in an HttpOnly cookie (30 days). Passwords are scrypt hashes.
+- A patient's session reaches only their own records: the routes they may call are listed in PACIENTE,
+  and each of those routes checks the ids it touches (main.py: own_*)."""
+
+import base64
+import contextvars
+import hashlib
+import os
+import hmac
+import re
+import secrets
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+
+from fastapi import APIRouter, Body, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
+
+from . import abordagens, central, db, logic, seed
+from .db import iso
+
+COOKIE = "navid_sessao"
+SESSAO_DIAS = 30
+CONVITE_DIAS = 7
+
+current: contextvars.ContextVar[dict | None] = contextvars.ContextVar("diva_user", default=None)
+
+# what a patient's session may call; anything else under /api answers 403
+PACIENTE = [
+    ("GET", r"/api/me"),
+    ("GET", r"/api/scales"),
+    ("GET", r"/api/patients/\d+"),
+    ("PATCH", r"/api/patients/\d+"),
+    ("POST", r"/api/patients/\d+/(moods|scales|registros)"),
+    ("GET", r"/api/patients/\d+/espaco"),
+    ("PATCH", r"/api/appointments/\d+"),
+    ("PATCH", r"/api/tasks/\d+"),
+    ("POST", r"/api/charges/\d+/pagar"),
+    ("GET", r"/api/livres"),
+    ("POST", r"/api/appointments/\d+/(checkin|retorno)"),
+    ("POST", r"/api/patients/\d+/medidas/respostas"),
+    ("PUT", r"/api/patients/\d+/plano"),
+    ("GET", r"/api/documentos/\d+"),
+]
+PUBLICO = [r"/api/health", r"/api/auth/.*", r"/api/abordagens", r"/api/c/[a-z0-9-]+", r"/api/c/[a-z0-9-]+/(foto|interesse|livres)",
+           r"/api/c/[a-z0-9-]+/convites/[A-Za-z0-9_-]+", r"/api/p/[A-Za-z0-9_-]+(/\d+\.png)?"]
+
+router = APIRouter(prefix="/api")
+
+
+# ------------------------------------------------------------------ passwords and sessions
+# each scrypt takes 16 MB while it runs. Always the same two threads do it: at most two at a time,
+# and the memory they free is reused by them instead of piling up in every request thread
+# (a burst of 40 logins kept 213 MB before this; the Fly machine has 256 MB)
+_scrypt = ThreadPoolExecutor(max_workers=2, thread_name_prefix="senha")
+
+
+def _kdf(senha: str, sal: bytes) -> bytes:
+    return _scrypt.submit(hashlib.scrypt, senha.encode(), salt=sal, n=2**14, r=8, p=1, dklen=32).result()
+
+
+def hash_senha(senha: str) -> str:
+    sal = secrets.token_bytes(16)
+    return f"scrypt${sal.hex()}${_kdf(senha, sal).hex()}"
+
+
+def confere_senha(senha: str, guardada: str) -> bool:
+    try:
+        _, sal, h = guardada.split("$")
+        return hmac.compare_digest(_kdf(senha, bytes.fromhex(sal)).hex(), h)
+    except ValueError:
+        return False
+
+
+def _valida(email: str, senha: str, nome: str | None = None) -> str:
+    email = (email or "").strip().lower()
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise HTTPException(422, "Escreva um e-mail válido.")
+    if len(senha or "") < 8:
+        raise HTTPException(422, "A senha precisa ter pelo menos 8 caracteres.")
+    if len(senha) > 200:
+        raise HTTPException(422, "A senha pode ter no máximo 200 caracteres.")
+    if nome is not None and not nome.strip():
+        raise HTTPException(422, "Escreva o seu nome.")
+    return email
+
+
+def _https(request: Request) -> bool:
+    return (request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+            or '"https"' in request.headers.get("cf-visitor", ""))
+
+
+def _entrar(response: Response, request: Request, user_id: int, slug: str) -> None:
+    """Called inside the consultório's file: the session lives there, the cookie says which file."""
+    token = secrets.token_urlsafe(32)
+    agora = db.now()
+    with db.tx() as c:
+        c.execute("INSERT INTO auth_sessions (token, user_id, criado_em, expira_em) VALUES (?, ?, ?, ?)",
+                  (hashlib.sha256(token.encode()).hexdigest(), user_id, iso(agora), iso(agora + timedelta(days=SESSAO_DIAS))))
+        c.execute("UPDATE users SET ultimo_acesso = ? WHERE id = ?", (iso(agora), user_id))
+    response.set_cookie(COOKIE, f"{slug}.{token}", max_age=SESSAO_DIAS * 86400, httponly=True, samesite="lax",
+                        secure=_https(request), path="/")
+
+
+def _cookie(valor: str | None) -> tuple[str, str, object] | None:
+    """(slug, token, file) from the cookie, or None when it doesn't point at a consultório."""
+    if not valor or "." not in valor:
+        return None
+    slug, token = valor.split(".", 1)
+    arq = central.caminho(slug)
+    return (slug, token, arq) if arq else None
+
+
+def user_da_sessao(token: str | None) -> dict | None:
+    """Inside the consultório's file already chosen."""
+    if not token:
+        return None
+    return db.row(
+        "SELECT u.id, u.email, u.nome, u.papel, u.patient_id FROM auth_sessions s JOIN users u ON u.id = s.user_id "
+        "WHERE s.token = ? AND s.expira_em > ?", hashlib.sha256(token.encode()).hexdigest(), iso(db.now()))
+
+
+# a few wrong passwords in a row slow that e-mail and address down.
+# Kept in memory, pruned on every login so a stream of made-up e-mails cannot grow it without end.
+_tentativas: dict[str, list[float]] = {}
+JANELA = 600
+MAX_CHAVES = 5000
+
+
+def _poda(agora: float) -> None:
+    for k in [k for k, v in _tentativas.items() if not v or agora - v[-1] >= JANELA]:
+        del _tentativas[k]
+    while len(_tentativas) > MAX_CHAVES:  # still too many: drop the oldest
+        del _tentativas[next(iter(_tentativas))]
+
+
+def _ip(request: Request) -> str:
+    """Who is asking, for the attempt limits. On Fly the proxy writes Fly-Client-IP itself; X-Forwarded-For
+    (which uvicorn trusts with --forwarded-allow-ips) can be made up by the client, so it is not used there."""
+    if os.environ.get("FLY_APP_NAME"):
+        return request.headers.get("fly-client-ip") or ""
+    return request.client.host if request.client else ""
+
+
+def _limite(chave: str) -> None:
+    agora = time.time()
+    _poda(agora)
+    lista = [t for t in _tentativas.get(chave, []) if agora - t < JANELA]
+    if lista:
+        _tentativas[chave] = lista
+    if len(lista) >= 10:
+        raise HTTPException(429, "Muitas tentativas. Espere 10 minutos e tente de novo.")
+
+
+def _falhou(chave: str) -> None:
+    _tentativas.setdefault(chave, []).append(time.time())
+
+
+def limpar() -> None:
+    """Expired logins and invites that can no longer be used. Run with the automations."""
+    agora = iso(db.now())
+    with db.tx() as c:
+        c.execute("DELETE FROM auth_sessions WHERE expira_em <= ?", (agora,))
+        c.execute("DELETE FROM invites WHERE usado_em IS NULL AND expira_em <= ?", (agora,))
+
+
+# ------------------------------------------------------------------ the gate
+async def gate(request: Request, call_next):
+    path = request.url.path
+    if not path.startswith("/api/") or any(re.fullmatch(p, path) for p in PUBLICO):
+        return await call_next(request)
+    if request.method in ("POST", "PUT", "PATCH") and "application/json" not in request.headers.get("content-type", ""):
+        # a form on another site cannot send JSON without the browser asking first
+        return JSONResponse({"detail": "Envie os dados como JSON."}, status_code=415)
+    ck = _cookie(request.cookies.get(COOKIE))
+    if not ck:
+        return JSONResponse({"detail": "Entre com o seu e-mail e senha."}, status_code=401)
+    slug, token, arq = ck
+    tok_db = db.entrar(arq)  # from here on, every query of this request reads this consultório's file only
+    try:
+        user = user_da_sessao(token)
+        if not user:
+            return JSONResponse({"detail": "Entre com o seu e-mail e senha."}, status_code=401)
+        if user["papel"] == "pac" and not any(m == request.method and re.fullmatch(p, path) for m, p in PACIENTE):
+            return JSONResponse({"detail": "Essa área é só do psicólogo."}, status_code=403)
+        tok = current.set({**user, "slug": slug})
+        try:
+            return await call_next(request)
+        finally:
+            current.reset(tok)
+    finally:
+        db.sair(tok_db)
+
+
+def eu() -> dict | None:
+    return current.get()
+
+
+def paciente() -> int | None:
+    """The patient id when a patient is calling, else None (the psychologist sees everything)."""
+    u = current.get()
+    return u["patient_id"] if u and u["papel"] == "pac" else None
+
+
+def own_patient(pid: int) -> None:
+    mine = paciente()
+    if mine is not None and mine != pid:
+        raise HTTPException(403, "Você só pode ver o seu próprio consultório.")
+
+
+# ------------------------------------------------------------------ the consultório as others see it
+def _perfil_publico() -> dict:
+    p = db.row("SELECT nome, crp, chave_pix, cidade, antecedencia_cancelamento, duracao FROM profile WHERE id = 1") or {}
+    return p
+
+
+def slug_atual() -> str:
+    return db.value("SELECT valor FROM meta WHERE chave = 'slug'") or ""
+
+
+def marca() -> dict:
+    """What makes the consultório the psychologist's own: name, photo, colours and words.
+    Public: the invite page and the consultório's page show it before anyone logs in."""
+    p = db.row("SELECT nome, crp, cidade, nome_consultorio, cor, cor_escura, foto, apresentacao, boas_vindas, instagram, aceitando, "
+               "mostrar_whatsapp, telefone, titulo_prof, mostrar_horarios FROM profile WHERE id = 1") or {}
+    fone = re.sub(r"\D", "", p.get("telefone") or "")
+    return {
+        "slug": slug_atual(),
+        "nome": p.get("nome") or "",
+        "nome_consultorio": (p.get("nome_consultorio") or "").strip() or (p.get("nome") or "Consultório"),
+        "crp": p.get("crp") or "", "cidade": p.get("cidade") or "",
+        "cor": p.get("cor") or "", "cor_escura": p.get("cor_escura") or "", "foto": p.get("foto") or "",
+        "apresentacao": p.get("apresentacao") or "", "boas_vindas": p.get("boas_vindas") or "",
+        "abordagens": [abordagens.ABORDAGENS[k]["curto"] for k in logic.abordagens_do_consultorio()],
+        "instagram": p.get("instagram") or "", "aceitando": bool(p.get("aceitando", 1)), "titulo_prof": p.get("titulo_prof") or "",
+        # the consultório's WhatsApp only when the psychologist chose to show it on the public page
+        "whatsapp": fone if p.get("mostrar_whatsapp") and len(fone) >= 10 else "",
+        # the free slots on the public page, so whoever arrives asks for a time instead of "any time"
+        "mostrar_horarios": bool(p.get("mostrar_horarios")) and bool(p.get("aceitando", 1)),
+    }
+
+
+def _no_consultorio(slug: str):
+    arq = central.caminho(slug)
+    if not arq:
+        raise HTTPException(404, "Este consultório não existe. Confira o link com o seu psicólogo.")
+    return db.usar(arq)
+
+
+# ------------------------------------------------------------------ routes
+@router.get("/auth/estado")
+def estado(request: Request):
+    """Who is here: nobody (the landing page), a psychologist or a patient, and their consultório."""
+    ck = _cookie(request.cookies.get(COOKIE))
+    if ck:
+        slug, token, arq = ck
+        with db.usar(arq):
+            user = user_da_sessao(token)
+            if user:
+                return {"user": {**user, "slug": slug}, "agora": iso(db.now()), "perfil": _perfil_publico(), "marca": marca()}
+    return {"user": None, "agora": iso(db.now()), "perfil": None, "marca": None,
+            "codigo": bool(os.environ.get("NAVID_CODIGO_CADASTRO"))}
+
+
+@router.post("/auth/criar-consultorio")
+def criar_consultorio(request: Request, response: Response, body: dict = Body(...)):
+    codigo = os.environ.get("NAVID_CODIGO_CADASTRO")
+    if codigo and (body.get("codigo") or "").strip() != codigo:
+        raise HTTPException(403, "Código de cadastro inválido. Peça o código a quem administra este Navid.")
+    nome = (body.get("nome") or "").strip()
+    email = _valida(body.get("email", ""), body.get("senha", ""), nome)
+    if body.get("abordagens") is not None and not abordagens.valida(body["abordagens"]):
+        raise HTTPException(422, "Escolha pelo menos uma abordagem.")
+    if central.psi_existe(email):
+        raise HTTPException(409, "Já existe um consultório com esse e-mail. Entre com ele.")
+    nome_c = (body.get("nome_consultorio") or "").strip()[:80]
+    slug = central.novo_slug(nome_c or nome)
+    arq = db.caminho_novo(slug)
+    with db.usar(arq):
+        # a new file: the example patients to look around, or nothing
+        seed.reset("exemplo" if body.get("exemplo", True) else "vazio", slug=slug)
+        with db.tx() as c:
+            cur = c.execute("INSERT INTO users (email, nome, senha, papel, criado_em) VALUES (?, ?, ?, 'psi', ?)",
+                            (email, nome, hash_senha(body["senha"]), iso(db.now())))
+            c.execute("UPDATE profile SET nome = ?, crp = ?, email = ?, nome_consultorio = ? WHERE id = 1",
+                      (nome, (body.get("crp") or "").strip(), email, nome_c))
+            if body.get("abordagens") is not None:
+                logic.definir_abordagens(c, body["abordagens"])
+            db.log(c, "psi", nome, "Criou a conta do consultório.")
+        central.registrar(slug, arq)
+        central.conta(email, slug, "psi")
+        _entrar(response, request, cur.lastrowid, slug)
+    return {"ok": True, "slug": slug}
+
+
+@router.post("/auth/entrar")
+def entrar(request: Request, response: Response, body: dict = Body(...)):
+    """E-mail and password; the e-mail says which consultório (or consultórios: a patient of two)."""
+    email = (body.get("email") or "").strip().lower()
+    chave = f"{email}|{_ip(request)}"
+    _limite(chave)
+    slugs = central.consultorios_do_email(email)
+    if body.get("slug"):
+        slugs = [s for s in slugs if s == body["slug"]]
+    for slug in slugs:
+        with _no_consultorio(slug):
+            u = db.row("SELECT * FROM users WHERE email = ?", email)
+            if u and confere_senha(body.get("senha", ""), u["senha"]):
+                _entrar(response, request, u["id"], slug)
+                return {"ok": True, "papel": u["papel"], "slug": slug}
+    if not slugs:
+        confere_senha(body.get("senha", ""), hash_senha("x" * 12))  # same time whether the e-mail exists or not
+    _falhou(chave)
+    raise HTTPException(401, "E-mail ou senha não conferem.")
+
+
+@router.post("/auth/sair")
+def sair(request: Request, response: Response):
+    ck = _cookie(request.cookies.get(COOKIE))
+    if ck:  # the old login stops working on the server too, not only in this browser
+        slug, token, arq = ck
+        with db.usar(arq), db.tx() as c:
+            c.execute("DELETE FROM auth_sessions WHERE token = ?", (hashlib.sha256(token.encode()).hexdigest(),))
+    response.delete_cookie(COOKIE, path="/")
+    return {"ok": True}
+
+
+@router.get("/me")
+def me():
+    return {"user": eu(), "agora": iso(db.now()), "perfil": _perfil_publico(), "marca": marca()}
+
+
+@router.get("/c/{slug}")
+def consultorio_publico(slug: str):
+    with _no_consultorio(slug):
+        return marca()
+
+
+@router.get("/c/{slug}/foto")
+def foto_publica(slug: str):
+    """The consultório's photo as an image file: the preview Instagram and WhatsApp show for the link."""
+    with _no_consultorio(slug):
+        foto = db.value("SELECT foto FROM profile WHERE id = 1") or ""
+    m = re.fullmatch(r"data:(image/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)", foto)
+    if not m:
+        raise HTTPException(404, "Sem foto.")
+    return Response(base64.b64decode(m.group(2)), media_type=m.group(1), headers={"Cache-Control": "public, max-age=3600"})
+
+
+def _livres_publicos() -> list[str]:
+    p = db.row("SELECT mostrar_horarios, aceitando, antecedencia_agendamento FROM profile WHERE id = 1") or {}
+    if not p.get("mostrar_horarios") or not p.get("aceitando", 1):
+        return []
+    return logic.horarios_livres(14, max(2, p.get("antecedencia_agendamento") or 24))
+
+
+@router.get("/c/{slug}/livres")
+def livres_publicos(slug: str):
+    """The free starts of the next two weeks, when the psychologist chose to show them. Only the times:
+    nothing says who has the other ones."""
+    with _no_consultorio(slug):
+        duracao = db.value("SELECT duracao FROM profile WHERE id = 1") or 50
+        return {"livres": _livres_publicos(), "duracao": duracao}
+
+
+@router.post("/c/{slug}/interesse")
+def interesse(slug: str, request: Request, body: dict = Body(...)):
+    """Someone coming from Instagram leaves a name and a WhatsApp, and maybe one of the free times:
+    they go into the waiting list, and the psychologist confirms the time with one click."""
+    chave = f"interesse|{slug}|{_ip(request)}"
+    _limite(chave)
+    if (body.get("site") or "").strip():  # a field people never see: only robots fill it
+        return {"ok": True}
+    nome = (body.get("nome") or "").strip()[:80]
+    fone = (body.get("telefone") or "").strip()[:30]
+    if not nome:
+        raise HTTPException(422, "Escreva o seu nome.")
+    if len(re.sub(r"\D", "", fone)) < 10:
+        raise HTTPException(422, "Escreva o seu WhatsApp com DDD.")
+    if not body.get("aceite"):
+        raise HTTPException(422, "Marque que concorda com o contato pelo WhatsApp.")
+    horario = (body.get("horario") or "").strip() or None
+    with _no_consultorio(slug):
+        if horario and horario not in _livres_publicos():
+            raise HTTPException(409, "Esse horário acabou de ser ocupado. Escolha outro ou deixe sem horário.")
+        with db.tx() as c:
+            c.execute("INSERT INTO waitlist (nome, telefone, preferencia, criado_em, origem, mensagem, horario) VALUES (?, ?, ?, ?, 'pagina', ?, ?)",
+                      (nome, fone, (body.get("preferencia") or "").strip()[:200], iso(db.now()), (body.get("mensagem") or "").strip()[:600], horario))
+            db.log(c, "pac", logic.primeiro_nome(nome), "Deixou o contato pela página do consultório"
+                   + (f" e pediu {logic.dia_hora(horario)}." if horario else "."))
+            pedido = f" Pediu {logic.dia_hora(horario)}: confirme na lista de espera e a sessão fica marcada." if horario else ""
+            logic.alertar(c, "ok", f"{nome} quer marcar uma conversa" + (f" ({logic.dia_hora(horario)})" if horario else ""),
+                          "Chegou pela página do consultório (link na bio). Está na lista de espera com o WhatsApp." + pedido,
+                          None, "/pacientes?aba=espera")
+            if logic.ligada("pedido"):
+                logic.enviar(c, None, "WhatsApp", logic.assunto("pedido"), logic.texto("pedido", nome), "pedido", para=nome)
+    _falhou(chave)  # counts towards the limit: 10 in 10 minutes from one address
+    return {"ok": True}
+
+
+@router.post("/patients/{pid}/convite")
+def criar_convite(pid: int):
+    p = db.row("SELECT * FROM patients WHERE id = ?", pid)
+    if not p:
+        raise HTTPException(404, "Paciente não encontrado.")
+    if db.value("SELECT 1 FROM users WHERE patient_id = ?", pid):
+        raise HTTPException(409, f"{p['nome']} já tem acesso. Para trocar, remova o acesso primeiro.")
+    token = secrets.token_urlsafe(18)
+    agora = db.now()
+    with db.tx() as c:
+        c.execute("DELETE FROM invites WHERE patient_id = ? AND usado_em IS NULL", (pid,))  # only the newest link works
+        c.execute("INSERT INTO invites (token, patient_id, criado_em, expira_em) VALUES (?, ?, ?, ?)",
+                  (token, pid, iso(agora), iso(agora + timedelta(days=CONVITE_DIAS))))
+        db.log(c, "psi", logic.psicologo(), f"Convidou {p['nome']} para o consultório online.")
+    return {"token": token, "slug": slug_atual(), "caminho": f"/c/{slug_atual()}/convite/{token}",
+            "expira_em": iso(agora + timedelta(days=CONVITE_DIAS)),
+            "mensagem": logic.texto("convite", p["nome"], link="{link}")}
+
+
+@router.delete("/patients/{pid}/acesso")
+def remover_acesso(pid: int):
+    p = db.row("SELECT nome FROM patients WHERE id = ?", pid)
+    if not p:
+        raise HTTPException(404, "Paciente não encontrado.")
+    u = db.row("SELECT email FROM users WHERE patient_id = ? AND papel = 'pac'", pid)
+    with db.tx() as c:
+        c.execute("DELETE FROM users WHERE patient_id = ? AND papel = 'pac'", (pid,))
+        c.execute("DELETE FROM invites WHERE patient_id = ?", (pid,))
+        db.log(c, "psi", logic.psicologo(), f"Removeu o acesso de {p['nome']}.")
+    if u:
+        central.tirar_conta(u["email"], slug_atual())
+    return {"ok": True}
+
+
+def acesso(pid: int) -> dict:
+    u = db.row("SELECT email, criado_em, ultimo_acesso FROM users WHERE patient_id = ?", pid)
+    if u:
+        return {"estado": "ativo", **u}
+    inv = db.row("SELECT criado_em, expira_em FROM invites WHERE patient_id = ? AND usado_em IS NULL AND expira_em > ? ORDER BY criado_em DESC LIMIT 1",
+                 pid, iso(db.now()))
+    return {"estado": "convidado", **inv} if inv else {"estado": "sem"}
+
+
+def _convite(token: str) -> dict:
+    inv = db.row("SELECT i.*, p.nome, p.email FROM invites i JOIN patients p ON p.id = i.patient_id WHERE i.token = ?", token)
+    if not inv or inv["usado_em"] or inv["expira_em"] <= iso(db.now()):
+        raise HTTPException(404, "Este convite não vale mais. Peça um link novo ao seu psicólogo.")
+    return inv
+
+
+@router.get("/c/{slug}/convites/{token}")
+def ver_convite(slug: str, token: str):
+    with _no_consultorio(slug):
+        inv = _convite(token)
+        return {"nome": inv["nome"], "email": inv["email"], "psicologo": logic.psicologo(), "expira_em": inv["expira_em"],
+                "marca": marca()}
+
+
+@router.post("/c/{slug}/convites/{token}")
+def aceitar_convite(slug: str, token: str, request: Request, response: Response, body: dict = Body(...)):
+    with _no_consultorio(slug):
+        inv = _convite(token)
+        email = _valida(body.get("email", ""), body.get("senha", ""))
+        if db.value("SELECT 1 FROM users WHERE email = ?", email):
+            raise HTTPException(409, "Já existe uma conta com esse e-mail neste consultório. Entre com ela ou use outro e-mail.")
+        with db.tx() as c:
+            cur = c.execute("INSERT INTO users (email, nome, senha, papel, patient_id, criado_em) VALUES (?, ?, ?, 'pac', ?, ?)",
+                            (email, inv["nome"], hash_senha(body["senha"]), inv["patient_id"], iso(db.now())))
+            c.execute("UPDATE invites SET usado_em = ? WHERE token = ?", (iso(db.now()), token))
+            c.execute("UPDATE patients SET email = COALESCE(NULLIF(email, ''), ?) WHERE id = ?", (email, inv["patient_id"]))
+            db.log(c, "pac", logic.primeiro_nome(inv["nome"]), "Criou a conta e entrou no consultório online.")
+        central.conta(email, slug, "pac")
+        _entrar(response, request, cur.lastrowid, slug)
+    return {"ok": True}

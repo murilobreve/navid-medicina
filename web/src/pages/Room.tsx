@@ -1,0 +1,182 @@
+import { useEffect, useRef, useState } from "react";
+import { Mic, MicOff, PhoneOff, Video, VideoOff } from "lucide-react";
+import { api } from "../lib/api";
+import { dm, faixa, first, hm, initials, parse } from "../lib/format";
+import { navigate, onLink } from "../lib/router";
+import { useChamada, useMidia } from "../lib/chamada";
+import { ErrorBox, Loading, useAction, useData, useToast } from "../components/ui";
+import { Tela } from "../components/Tela";
+import type { Room as RoomT } from "../lib/types";
+
+export default function Room({ id }: { id: number }) {
+  const { data: a, error, reload } = useData<RoomT>(`/appointments/${id}`, 15000);
+  const act = useAction();
+  const toast = useToast();
+  const [txt, setTxt] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  const [tick, setTick] = useState(Date.now());
+  const [feito, setFeito] = useState<number[]>([]);
+  const [naChamada, setNaChamada] = useState(false);
+  const midia = useMidia();
+  const ch = useChamada(id, "psi", naChamada && !!a && a.status !== "realizada", midia.stream);
+  const saveT = useRef(0);
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; window.clearTimeout(saveT.current); }; }, []);
+
+  useEffect(() => { if (a && txt === null) setTxt(a.rascunho); }, [a, txt]);
+  // the timer runs on the server's clock: the difference to this browser's clock is taken once per load
+  const [skew, setSkew] = useState(0);
+  useEffect(() => { if (a) setSkew(parse(a.agora).getTime() - Date.now()); }, [a]);
+  useEffect(() => { const t = window.setInterval(() => setTick(Date.now()), 1000); return () => window.clearInterval(t); }, []);
+  // a patient who arrives while the psychologist is on this screen shows up without waiting for the next refresh
+  useEffect(() => { if (ch.estado === "ligando" || ch.estado === "conectada") reload(); }, [ch.estado, reload]);
+  // the room went to another tab, or was refused: this one lets go of the camera
+  useEffect(() => { if (ch.estado === "outra_aba" || ch.estado === "negada") midia.desligar(); }, [ch.estado]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (error) return <ErrorBox msg={error} retry={reload} />;
+  if (!a || txt === null) return <Loading />;
+
+  const started = a.status === "andamento" || a.status === "realizada";
+  const secs = a.iniciada_em ? Math.max(0, Math.floor((tick + skew - parse(a.iniciada_em).getTime()) / 1000)) : 0;
+  const mm = Math.floor(secs / 60), ss = secs % 60;
+  // psicanálise and junguiana: no "time to close" warning, the session ends when it ends
+  const avisa = a.abordagem.recursos.aviso_tempo;
+  const late = avisa && mm >= a.duracao - 10;
+  const lastNote = a.notas.find((n) => n.appointment_id !== a.id);
+  const pend = a.tarefas.filter((t) => !t.feita_em);
+  const recentDone = a.tarefas.filter((t) => t.feita_em);
+  const nome = first(a.nome);
+
+  const onText = (v: string) => {
+    setTxt(v);
+    window.clearTimeout(saveT.current);
+    saveT.current = window.setTimeout(async () => {
+      try { await api.patch(`/appointments/${a.id}`, { rascunho: v }); if (alive.current) setSaved(new Date().toTimeString().slice(0, 5)); }
+      catch (e) { toast((e as Error).message, true); }
+    }, 900);
+  };
+  const entrar = async () => { await midia.ligar(); setNaChamada(true); };
+  const comecar = async () => {
+    if (await act(() => api.post(`/appointments/${a.id}/iniciar`), `Sessão com ${nome} começou.`)) await entrar();
+  };
+  const end = async () => {
+    window.clearTimeout(saveT.current);
+    const r = await act(() => api.post<{ nota: boolean }>(`/appointments/${a.id}/encerrar`, { nota: txt }), txt.trim() ? `Sessão encerrada. Evolução de ${nome} salva no prontuário.` : "Sessão encerrada.");
+    if (r) { ch.encerrar(); midia.desligar(); navigate(`/pacientes/${a.patient_id}?aba=prontuario`); }
+  };
+  const conectado = !!ch.remoto && (ch.estado === "conectada" || ch.estado === "instavel");
+  const situacao = ch.estado === "outra_aba" ? "Esta sala foi aberta em outra aba. Continue por lá, ou recarregue esta página para trazer a chamada para cá."
+    : ch.estado === "negada" ? "A sala não abriu para esta conta."
+    : ch.estado === "ligando" ? `Conectando o vídeo com ${nome}.`
+    : ch.estado === "conectando" ? "Abrindo a sala."
+    : a.sala_espera_em ? `${nome} entrou na sala de espera às ${hm(a.sala_espera_em)}. Assim que abrir a página da sessão, o vídeo conecta.`
+    : `${nome} ainda não entrou. O link vai no lembrete de 1 hora antes, e a sala de espera abre 10 minutos antes.`;
+
+  return (
+    <>
+      <div className="row wrap" style={{ justifyContent: "space-between" }}>
+        <div className="col" style={{ gap: 2 }}>
+          <span className="contexto"><a href="/agenda" onClick={onLink("/agenda")} style={{ color: "inherit" }}>Agenda</a>, sala de atendimento</span>
+          <h1 style={{ fontSize: "clamp(24px, 3vw, 32px)" }}>{a.nome}, {hm(a.inicio)}</h1>
+        </div>
+        <a className="btn" href={`/pacientes/${a.patient_id}`} onClick={onLink(`/pacientes/${a.patient_id}`)}>Abrir prontuário</a>
+      </div>
+      <section className="room" aria-label="Sala de atendimento">
+        <div className="stage">
+          <div className="remote">
+            {conectado ? <Tela stream={ch.remoto} className="remoto" rotulo={`Vídeo de ${a.nome}`} /> : (
+              <div>
+                <div className="ini">{initials(a.nome)}</div>
+                <b style={{ fontSize: 17, color: "#F1F1EE" }}>{a.nome}</b>
+                {a.status === "realizada" ? <p>Sessão encerrada às {a.encerrada_em ? hm(a.encerrada_em) : ""}.</p>
+                  : naChamada ? <>
+                    <p aria-live="polite">{ch.estado === "sozinho" ? `Você está na sala. ${situacao}` : situacao}</p>
+                    {ch.estado === "outra_aba" && <button type="button" className="btn primary" style={{ marginTop: 12 }} onClick={() => location.reload()}>Trazer a chamada para cá</button>}
+                  </>
+                  : started ? <p>A sessão está em andamento. Entre na chamada para ver e ouvir {nome}.</p>
+                  : a.sala_espera_em ? <p style={{ color: "var(--brand)" }}>Na sala de espera desde {hm(a.sala_espera_em)}.</p>
+                  : <p>Ainda não entrou na sala de espera. O link vai no lembrete de 1 hora antes.</p>}
+                {!started && <button type="button" className="btn primary lg" style={{ marginTop: 16 }} onClick={comecar}>Começar a sessão</button>}
+                {started && a.status !== "realizada" && !naChamada && <button type="button" className="btn primary lg" style={{ marginTop: 16 }} onClick={entrar}>Entrar na chamada</button>}
+              </div>
+            )}
+            {conectado && !ch.midiaOutro.cam && <span className="aviso-midia">Câmera de {nome} desligada</span>}
+            {conectado && !ch.midiaOutro.mic && <span className="aviso-midia" style={{ top: 64 }}>Microfone de {nome} desligado</span>}
+            {conectado && ch.estado === "instavel" && <span className="aviso-midia">Conexão instável, reconectando</span>}
+          </div>
+          {started && a.status !== "realizada" && <div className={`timer ${late ? "late" : ""}`} aria-live="off">{String(mm).padStart(2, "0")}:{String(ss).padStart(2, "0")}{avisa ? ` de ${a.duracao}:00` : ""}{late && mm < a.duracao ? ", hora de começar a fechar" : avisa && mm >= a.duracao ? ", tempo esgotado" : ""}</div>}
+          <div className="self">{midia.stream && midia.cam ? <Tela stream={midia.stream} muted rotulo="Sua câmera" /> : <span>{midia.erro ? "Câmera bloqueada" : "Câmera desligada"}</span>}</div>
+          {a.status !== "realizada" && (
+            <div className="bar">
+              <button type="button" aria-pressed={!!midia.stream && midia.cam} onClick={() => (midia.stream ? ch.avisarMidia(midia.alternarCam(), midia.mic) : midia.ligar())}>{midia.stream && midia.cam ? <Video size={17} /> : <VideoOff size={17} />}{midia.stream && midia.cam ? "Desligar câmera" : "Ligar câmera"}</button>
+              <button type="button" aria-pressed={!midia.mic} onClick={() => ch.avisarMidia(midia.cam, midia.alternarMic())} disabled={!midia.stream}>{midia.mic ? <Mic size={17} /> : <MicOff size={17} />}{midia.mic ? "Silenciar" : "Microfone silenciado"}</button>
+              {started && <button type="button" className="end" onClick={end}><PhoneOff size={17} />Encerrar sessão</button>}
+            </div>
+          )}
+        </div>
+        <div className="side-p">
+          {a.checkin && (
+            <div className="checkin-p">
+              <b>Check-in de {nome}</b>
+              {a.checkin.chegada !== null && <span>Chega <b className="num">{a.checkin.chegada}</b> de 10</span>}
+              {a.checkin.trazer && <span>Quer trazer: "{a.checkin.trazer}"</span>}
+            </div>
+          )}
+          <div className="col" style={{ gap: 6 }}>
+            <h3>Anotações da sessão</h3>
+            <span className="small muted">Só você vê. Ao encerrar, viram a evolução no prontuário.</span>
+            {a.status !== "realizada" && (
+              <div className="templates">{a.abordagem.notas.map((m) => (
+                <button key={m} type="button" onClick={() => onText((txt && !txt.endsWith("\n") ? txt + "\n" : txt) + m)}>{m.replace(": ", "")}</button>
+              ))}</div>
+            )}
+            <label className="sr-only" htmlFor="sala-nota">Anotações da sessão</label>
+            <textarea id="sala-nota" value={txt} onChange={(e) => onText(e.target.value)} placeholder="Escreva enquanto conversa" disabled={a.status === "realizada"} />
+            <span className="tiny muted" aria-live="polite">{saved ? `Rascunho guardado às ${saved}` : "O rascunho é guardado sozinho."}</span>
+          </div>
+          {midia.erro && <p className="small" style={{ color: "#EF8A80" }}>{midia.erro}</p>}
+          {a.abordagem.roteiro.length > 0 && a.status !== "realizada" && (
+            <div className="prev">
+              <b>Roteiro, {a.abordagem.curto}</b>
+              <ul className="roteiro" style={{ marginTop: 6 }}>
+                {a.abordagem.roteiro.map((r, i) => (
+                  <li key={r}><label><input type="checkbox" checked={feito.includes(i)} onChange={() => setFeito(feito.includes(i) ? feito.filter((x) => x !== i) : [...feito, i])} /><span>{r}</span></label></li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <div className="crisis">
+            <b style={{ color: "#F1F1EE" }}>Plano de crise</b>
+            <span>{a.contato_emergencia || "Contato de emergência não cadastrado"}</span>
+            {a.tem_plano && <a className="small" style={{ color: "var(--brand)" }} href={`/pacientes/${a.patient_id}?aba=plano`} onClick={onLink(`/pacientes/${a.patient_id}?aba=plano`)}>Plano de segurança de {nome}</a>}
+            <span className="muted small">CVV 188, 24 horas. SAMU 192.</span>
+          </div>
+          {a.ultimo_retorno && (
+            <div className="prev"><b>Retorno da sessão de {dm(a.ultimo_retorno.inicio)}</b>
+              <p style={{ marginTop: 4 }}>Se sentiu ouvido(a): <b className="num">{a.ultimo_retorno.ouvido}</b>. Trabalharam no que importa: <b className="num">{a.ultimo_retorno.importante}</b>.{a.ultimo_retorno.comentario ? ` "${a.ultimo_retorno.comentario}"` : ""}</p>
+            </div>
+          )}
+          {lastNote && <div className="prev"><b>Da última sessão, {dm(lastNote.data)}</b><p style={{ marginTop: 4 }}>{lastNote.texto}</p></div>}
+          {a.medidas.length > 0 && (
+            <div className="prev"><b>Perguntas do dia, últimos 14 dias</b>
+              {a.medidas.map((m) => <p key={m.id} style={{ marginTop: 4 }}>{m.pergunta} <span className="num" style={{ color: "#F1F1EE" }}>{m.respostas.slice(-7).map((r) => r.valor).join(" ") || "sem respostas"}</span></p>)}
+            </div>
+          )}
+          <div className="prev">
+            <b>{a.escala}</b>{" "}
+            {a.escala_pontos.length ? <>{a.escala_pontos.slice(-4).join(", ")} ({faixa(a.escala, a.escala_pontos[a.escala_pontos.length - 1])})</> : "sem respostas"}
+            {a.humor[0] && <p style={{ marginTop: 4 }}>Humor {a.humor[0].valor} de 10 em {dm(a.humor[0].criado_em)}{a.humor[0].texto ? `: "${a.humor[0].texto}"` : ""}</p>}
+          </div>
+          {(pend.length > 0 || recentDone.length > 0) && (
+            <div className="prev"><b>Tarefas</b>
+              <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+                {recentDone.map((t) => <li key={t.id}>{t.titulo}: feita</li>)}
+                {pend.map((t) => <li key={t.id}>{t.titulo}: pendente</li>)}
+              </ul>
+            </div>
+          )}
+        </div>
+      </section>
+    </>
+  );
+}
