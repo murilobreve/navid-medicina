@@ -2,7 +2,8 @@ import type { CSSProperties } from "react";
 import { iniciais, variaveis, type Marca } from "../lib/marca";
 
 /** The consultório's photo, or its initials on its own colour. */
-export function Retrato({ m, size = 32 }: { m: Pick<Marca, "foto" | "nome_consultorio">; size?: number }) {
+export function Retrato({ m, size = 32 }: { m: Pick<Marca, "foto" | "foto_tipo" | "nome_consultorio">; size?: number }) {
+  if (m.foto && m.foto_tipo === "logo") return <img className="retrato logo" src={m.foto} alt="" width={size} height={size} style={{ padding: Math.round(size * 0.08) }} />;
   if (m.foto) return <img className="retrato" src={m.foto} alt="" width={size} height={size} />;
   return <span className="retrato ini" style={{ width: size, height: size, fontSize: Math.round(size * 0.38) }} aria-hidden>{iniciais(m.nome_consultorio) || "C"}</span>;
 }

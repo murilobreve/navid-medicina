@@ -1,4 +1,4 @@
-"""The consultório's rules, end to end through the API, on a fresh example database."""
+"""The consultório's rules, end to end through the API, on an invented consultório (tests/exemplo.py)."""
 import os
 import tempfile
 
@@ -9,7 +9,9 @@ os.environ["DIVA_NOW"] = "2026-10-05T13:00"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import central, db, main  # noqa: E402
+from app import abordagens, central, db, logic, main  # noqa: E402
+
+from . import exemplo  # noqa: E402
 
 SLUG = {}
 
@@ -17,6 +19,20 @@ SLUG = {}
 def consultorio():
     """Direct database work in the test consultório's own file."""
     return db.usar(central.caminho(SLUG["rafael"]))
+
+
+def recarregar_exemplo(manter: tuple[str, ...] | None = None):
+    """The invented patients back in the test consultório. The profile stays as it was (only the fields in `manter`,
+    when given), and the patients move into the consultório's approaches."""
+    with consultorio():
+        antes = db.row("SELECT * FROM profile WHERE id = 1") or {}
+        exemplo.preencher()
+        fica = {k: v for k, v in antes.items() if k not in ("id", "horarios") and (manter is None or k in manter)}
+        with db.tx() as c:
+            c.execute(f"UPDATE profile SET {', '.join(k + ' = ?' for k in fica)} WHERE id = 1", tuple(fica.values()))
+            if manter is None:
+                logic.definir_abordagens(c, abordagens.do_consultorio(fica.get("abordagens")))
+        logic.esquecer_ultima()
 
 
 @pytest.fixture(scope="module")
@@ -29,6 +45,8 @@ def api():
         assert r.status_code == 200
         SLUG["rafael"] = r.json()["slug"]
         assert SLUG["rafael"] == "rafael-monteiro"
+        assert c.get("/api/patients").json() == [] and c.get("/api/profile").json()["modo"] == "vazio"  # a new one starts empty
+        recarregar_exemplo(manter=("nome", "crp", "email", "nome_consultorio"))
         yield c
 
 
@@ -99,12 +117,12 @@ def test_automation_off_stops_it(api):
 
 def test_reset_empty_keeps_name(api):
     api.put("/api/profile", json={"nome": "Dr. Teste", "crp": "06/12345", "chave_pix": "teste@exemplo.com.br", "valor_sessao": 180})
-    api.post("/api/reset", json={"modo": "vazio"})
+    api.post("/api/reset", json={})
     p = api.get("/api/profile").json()
     assert p["nome"] == "Dr. Teste" and p["modo"] == "vazio"
     assert p["chave_pix"] == "teste@exemplo.com.br" and p["valor_sessao"] == 180
     assert api.get("/api/patients").json() == []
-    api.post("/api/reset", json={"modo": "exemplo"})
+    recarregar_exemplo()
     assert len(api.get("/api/patients").json()) == 15  # fourteen in care and Sofia, on discharge
     assert api.get("/api/me").json()["user"]["papel"] == "psi"
 
@@ -351,7 +369,7 @@ def test_choosing_approaches_moves_patients_and_survives_reset(api):
     assert api.post("/api/patients", json={"nome": "Teste TCC", "abordagem": "tcc"}).status_code == 422
     novo = api.post("/api/patients", json={"nome": "Teste Jung", "abordagem": "junguiana"}).json()["id"]
     assert api.get(f"/api/patients/{novo}").json()["config"]["registros"][0]["nome"] == "Diário de sonhos"
-    api.post("/api/reset", json={"modo": "exemplo"})
+    recarregar_exemplo()
     assert api.get("/api/profile").json()["abordagens"] == ["psicanalise", "junguiana"]
     assert {x["abordagem"] for x in api.get("/api/patients").json()} == {"psicanalise"}
     api.put("/api/profile", json={"abordagens": ["tcc", "psicanalise", "humanista", "sistemica", "contextuais"]})
@@ -363,9 +381,9 @@ def test_account_creation_takes_the_approaches(api):
         assert c.post("/api/auth/criar-consultorio", json={**base, "abordagens": []}).status_code == 422
         assert c.post("/api/auth/criar-consultorio", json={**base, "abordagens": ["gestalt", "humanista"]}).status_code == 200
         assert c.get("/api/profile").json()["abordagens"] == ["gestalt", "humanista"]
-        assert {x["abordagem"] for x in c.get("/api/patients").json()} == {"gestalt", "humanista"}
-        room = c.get(f"/api/appointments/{c.get('/api/overview').json()['sessoes'][0]['id']}").json()
-        assert room["abordagem"]["chave"] in {"gestalt", "humanista"} and room["abordagem"]["roteiro"]
+        assert c.get("/api/patients").json() == []                  # a real consultório: nobody invented
+        pid = c.post("/api/patients", json={"nome": "Primeira Pessoa"}).json()["id"]
+        assert c.get(f"/api/patients/{pid}").json()["abordagem"] == "gestalt"  # the first approach is the main one
 
 
 def test_branding_and_own_messages(api):
@@ -444,7 +462,7 @@ def _sessoes(api, pid: int) -> list[dict]:
 
 def test_public_page_offers_free_times_and_books_the_one_asked(api):
     from app import auth
-    api.post("/api/reset", json={"modo": "exemplo"})
+    recarregar_exemplo()
     auth._tentativas.clear()
     with TestClient(main.app) as anon:
         assert anon.get(f"/api/c/{SLUG['rafael']}").json()["mostrar_horarios"] is True
@@ -619,7 +637,7 @@ def test_receita_saude_list_and_cpf(api):
 
 
 def test_overview_lists_what_is_left_to_do(api):
-    api.post("/api/reset", json={"modo": "exemplo"})
+    recarregar_exemplo()
     pend = {p["chave"]: p for p in api.get("/api/overview").json()["pendencias"]}
     assert pend["evolucoes"]["n"] == 2 and {i["nome"] for i in pend["evolucoes"]["itens"]} == {"Gustavo Ribeiro", "Iara Teixeira"}
     assert pend["receita"]["n"] >= 1 and pend["pedidos"]["n"] == 1 and pend["registros"]["n"] >= 1
@@ -739,7 +757,7 @@ def test_video_room_introduces_the_two_and_passes_messages(api):
 
 def test_review_fixes_hold(api):
     """What a review found: the draft notes, sessions that are over, bad types, a booking that fails half-way."""
-    api.post("/api/reset", json={"modo": "exemplo"})
+    recarregar_exemplo()
     pac, pid = _paciente_entra(api, "João Pedro Siqueira", "joao-rev@teste.com")
     try:
         hoje = next(a for a in _sessoes(api, pid) if a["inicio"] == "2026-10-05T14:00")
@@ -776,6 +794,38 @@ def test_review_fixes_hold(api):
     assert len(api.get("/api/patients").json()) == antes                             # nobody left behind
     from app import auth
     auth._tentativas.clear()
+
+
+def test_example_data_from_earlier_versions_is_cleared_on_start(api):
+    """A consultório created when new ones came with invented patients: on the next start they go, the settings stay."""
+    with TestClient(main.app) as c:
+        slug = c.post("/api/auth/criar-consultorio", json={"nome": "Bruno Lima", "email": "bruno@x.com", "senha": "12345678"}).json()["slug"]
+        c.put("/api/profile", json={"crp": "06/55555", "cor": "#7FB59A"})
+        with db.usar(central.caminho(slug)):
+            antes = db.row("SELECT * FROM profile WHERE id = 1")
+            exemplo.preencher()
+            with db.tx() as tx:
+                tx.execute("UPDATE profile SET nome = ?, crp = ?, cor = ?, email = ? WHERE id = 1", (antes["nome"], antes["crp"], antes["cor"], antes["email"]))
+                tx.execute("UPDATE meta SET valor = 'exemplo' WHERE chave = 'modo'")
+        assert len(c.get("/api/patients").json()) == 15
+    with TestClient(main.app) as c:                                 # the server starts again
+        assert c.post("/api/auth/entrar", json={"email": "bruno@x.com", "senha": "12345678"}).status_code == 200
+        assert c.get("/api/patients").json() == [] and c.get("/api/overview").json()["kpis"]["recebido_mes"] == 0
+        p = c.get("/api/profile").json()
+        assert (p["nome"], p["crp"], p["cor"], p["modo"]) == ("Bruno Lima", "06/55555", "#7FB59A", "vazio")
+    assert len(api.get("/api/patients").json()) > 0                # the test consultório (not marked as example) keeps its patients
+
+
+def test_logo_is_kept_whole_and_shown_as_a_logo(api):
+    logo = "data:image/png;base64," + "A" * 200
+    r = api.put("/api/profile", json={"foto": logo, "foto_tipo": "logo"})
+    assert r.status_code == 200, r.text
+    p = r.json()
+    assert p["foto"] == logo and p["foto_tipo"] == "logo"
+    assert api.get("/api/me").json()["marca"]["foto_tipo"] == "logo"           # the menu, the invite and the phone show it whole
+    assert api.get(f"/api/c/{SLUG['rafael']}").json()["foto_tipo"] == "logo"
+    assert api.put("/api/profile", json={"foto_tipo": "banner"}).status_code == 422
+    assert api.put("/api/profile", json={"foto_tipo": "foto"}).json()["foto_tipo"] == "foto"
 
 
 def test_old_single_consultorio_joins_the_index(api):

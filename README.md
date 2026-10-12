@@ -9,9 +9,16 @@ Precisa do `uv` e do Node.js, os mesmos do Veraxo.
 - Windows: dois cliques em `rodar-local.bat`.
 - Mac ou Linux: `./rodar-local.sh` no terminal.
 
-O script instala o que falta, monta as telas e abre http://localhost:8000. Na primeira vez a plataforma vem com um consultório de exemplo (15 pacientes inventados, um deles já com alta, dois meses de sessões, notas, questionários, check-ins, perguntas do dia, um plano de segurança e pagamentos), datado a partir do dia em que você abrir.
+O script instala o que falta, monta as telas e abre http://localhost:8000.
 
-Para atender de verdade: Configurações, aba Dados, "Começar vazio". O seu nome, CRP e configurações ficam.
+Para testar tudo no seu computador:
+
+1. Em http://localhost:8000, "Criar meu consultório": nome, e-mail, senha e abordagens. O consultório começa vazio.
+2. Configurações, aba Aparência: "Enviar foto" (o centro vira um círculo) ou "Enviar logo" (a imagem inteira, com o fundo transparente do PNG). Salve.
+3. Pacientes, "Novo paciente". Abra o paciente, "Convidar para o consultório" e "Gerar link de convite".
+4. Abra o link numa janela anônima ou em outro navegador (o login do psicólogo e o do paciente não cabem no mesmo navegador) e crie a conta do paciente.
+
+Para apagar os pacientes e começar de novo: Configurações, aba Dados, "Apagar todos os pacientes". O seu nome, CRP, foto, cores e mensagens ficam. Um consultório criado por uma versão antiga com pacientes de exemplo fica vazio sozinho na próxima vez que o Navid abre.
 
 ## Abordagens
 
@@ -132,7 +139,7 @@ Tudo na pasta `dados` (SQLite): `navid.db` com o índice das contas e um arquivo
 ```bash
 uv sync && uv run uvicorn app.main:app --reload       # servidor em :8000
 npm --prefix web install && npm --prefix web run dev  # telas em :5173, com a API do :8000
-uv run pytest -q                                      # regras do consultório, de ponta a ponta
+uv run pytest -q                                      # regras do consultório, de ponta a ponta, num consultório inventado (tests/exemplo.py)
 DIVA_NOW=2026-10-05T13:20 uv run uvicorn app.main:app # relógio fixo, para demonstrar sempre o mesmo dia
 ```
 

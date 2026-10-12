@@ -236,7 +236,7 @@ def _profile() -> dict:
     p["abordagens"] = abordagens.do_consultorio(p.get("abordagens"))
     p["mensagens"] = db.loads(p.get("mensagens"), {})
     p["slug"] = auth.slug_atual()
-    p["modo"] = db.value("SELECT valor FROM meta WHERE chave = 'modo'") or "exemplo"
+    p["modo"] = db.value("SELECT valor FROM meta WHERE chave = 'modo'") or "vazio"
     p["contrato_padrao"] = logic.CONTRATO_PADRAO
     return p
 
@@ -249,7 +249,7 @@ def get_profile():
 @app.put("/api/profile")
 def put_profile(body: dict = Body(...)):
     campos = ["nome", "crp", "abordagem", "email", "telefone", "valor_sessao", "duracao", "chave_pix", "cidade", "antecedencia_cancelamento",
-              "nome_consultorio", "apresentacao", "boas_vindas", "cor", "cor_escura", "foto", "instagram", "aceitando", "mostrar_whatsapp", "titulo_prof",
+              "nome_consultorio", "apresentacao", "boas_vindas", "cor", "cor_escura", "foto", "foto_tipo", "instagram", "aceitando", "mostrar_whatsapp", "titulo_prof",
               "contrato_texto", "mostrar_horarios", "antecedencia_agendamento"]
     sets = {k: body[k] for k in campos if k in body}
     for k, limite in (("nome_consultorio", 80), ("apresentacao", 1200), ("boas_vindas", 600)):
@@ -275,6 +275,8 @@ def put_profile(body: dict = Body(...)):
     for k in ("cor", "cor_escura"):
         if k in sets and sets[k] and not re.fullmatch(r"#[0-9a-fA-F]{6}", str(sets[k])):
             raise HTTPException(422, "A cor precisa estar no formato #RRGGBB.")
+    if "foto_tipo" in sets and sets["foto_tipo"] not in ("foto", "logo"):
+        raise HTTPException(422, "A imagem é uma foto ou um logo.")
     if sets.get("foto") and (not re.fullmatch(r"data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+", sets["foto"]) or len(sets["foto"]) > 400_000):
         raise HTTPException(422, "A foto precisa ser JPG, PNG ou WebP de até 300 KB.")
     if "mensagens" in body:
@@ -1032,18 +1034,10 @@ def book_waitlist(wid: int, body: dict = Body(...)):
 
 # ------------------------------------------------------------------ data
 @app.post("/api/reset")
-def reset(body: dict = Body(default={})):
-    modo = body.get("modo", "exemplo")
-    if modo not in ("exemplo", "vazio"):
-        raise HTTPException(422, "Modo desconhecido.")
-    antes = db.row("SELECT * FROM profile WHERE id = 1") or {}
-    seed.reset(modo)
-    logic.esquecer_ultima()  # the new data's reminders and follow-ups run on the next overview
-    manter = {k: v for k, v in antes.items() if k not in ("id", "horarios") or (k == "horarios" and modo == "vazio")}
-    if manter:
-        with db.tx() as c:  # the psychologist's own settings survive a reset
-            c.execute(f"UPDATE profile SET {', '.join(k + ' = ?' for k in manter)} WHERE id = 1", tuple(manter.values()))
-            logic.definir_abordagens(c, abordagens.do_consultorio(manter.get("abordagens")))  # example patients fit the approaches
+def reset():
+    """Erase every patient, session, note and payment; the psychologist's own settings stay."""
+    seed.apagar_dados()
+    logic.esquecer_ultima()
     return _profile()
 
 

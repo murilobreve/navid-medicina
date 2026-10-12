@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS profile (
   cor TEXT NOT NULL DEFAULT '',
   cor_escura TEXT NOT NULL DEFAULT '',
   foto TEXT NOT NULL DEFAULT '',
+  foto_tipo TEXT NOT NULL DEFAULT 'foto',
   apresentacao TEXT NOT NULL DEFAULT '',
   boas_vindas TEXT NOT NULL DEFAULT '',
   mensagens TEXT NOT NULL DEFAULT '{}',
@@ -354,6 +355,7 @@ COLUNAS_NOVAS = [
     ("profile", "cor", "TEXT NOT NULL DEFAULT ''"),
     ("profile", "cor_escura", "TEXT NOT NULL DEFAULT ''"),
     ("profile", "foto", "TEXT NOT NULL DEFAULT ''"),
+    ("profile", "foto_tipo", "TEXT NOT NULL DEFAULT 'foto'"),  # 'logo': shown whole, not cut into a circle
     ("profile", "apresentacao", "TEXT NOT NULL DEFAULT ''"),
     ("profile", "boas_vindas", "TEXT NOT NULL DEFAULT ''"),
     ("profile", "mensagens", "TEXT NOT NULL DEFAULT '{}'"),

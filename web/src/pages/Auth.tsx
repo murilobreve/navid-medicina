@@ -46,21 +46,16 @@ const Err = ({ msg }: { msg: string | null }) => msg ? <p className="note" role=
 /** A psychologist's own consultório: the account, then the approaches. */
 export function Setup({ onDone, codigo }: { onDone: () => void; codigo?: boolean }) {
   const [f, setF] = useState({ nome: "", nome_consultorio: "", crp: "", email: "", senha: "", codigo: "" });
-  const [exemplo, setExemplo] = useState(true);
   const [abs, setAbs] = useState<string[]>([]);
   const [cat, setCat] = useState<AbordagemResumo[] | null>(null);
   const [passo, setPasso] = useState<1 | 2>(1);
   useEffect(() => { api.get<AbordagemResumo[]>("/abordagens").then(setCat, () => setCat([])); }, []);
-  const s = useSubmit(() => api.post("/auth/criar-consultorio", { ...f, abordagens: abs, exemplo }), () => { navigate("/", true); onDone(); });
+  const s = useSubmit(() => api.post("/auth/criar-consultorio", { ...f, abordagens: abs }), () => { navigate("/", true); onDone(); });
   if (passo === 2) return (
     <Frame wide title="Como você atende?" sub="Escolha uma ou mais abordagens. O consultório se ajusta a cada uma: modelos do prontuário, formulação do caso, roteiro da sessão, tarefas e o que o paciente preenche no celular. Cada paciente fica numa delas, e dá para mudar depois.">
       <form className="form" onSubmit={s.submit}>
         {cat ? <AbordagensPicker catalogo={cat} value={abs} onChange={setAbs} /> : <p className="muted">Carregando as abordagens.</p>}
         <p className="small muted">{abs.length === 0 ? "Escolha pelo menos uma." : abs.length === 1 ? "Todos os pacientes ficam nessa abordagem." : "A principal é a que os pacientes novos recebem. Em cada paciente você escolhe a dele."}</p>
-        <label className="row" style={{ gap: 10, fontSize: 14 }}>
-          <input type="checkbox" className="switch" checked={exemplo} onChange={(e) => setExemplo(e.target.checked)} />
-          Começar com pacientes de exemplo para conhecer (você apaga quando for atender)
-        </label>
         <Err msg={s.err} />
         <div className="row wrap">
           <button type="button" className="btn lg" onClick={() => setPasso(1)}>Voltar</button>

@@ -227,7 +227,7 @@ def slug_atual() -> str:
 def marca() -> dict:
     """What makes the consultório the psychologist's own: name, photo, colours and words.
     Public: the invite page and the consultório's page show it before anyone logs in."""
-    p = db.row("SELECT nome, crp, cidade, nome_consultorio, cor, cor_escura, foto, apresentacao, boas_vindas, instagram, aceitando, "
+    p = db.row("SELECT nome, crp, cidade, nome_consultorio, cor, cor_escura, foto, foto_tipo, apresentacao, boas_vindas, instagram, aceitando, "
                "mostrar_whatsapp, telefone, titulo_prof, mostrar_horarios FROM profile WHERE id = 1") or {}
     fone = re.sub(r"\D", "", p.get("telefone") or "")
     return {
@@ -236,6 +236,7 @@ def marca() -> dict:
         "nome_consultorio": (p.get("nome_consultorio") or "").strip() or (p.get("nome") or "Consultório"),
         "crp": p.get("crp") or "", "cidade": p.get("cidade") or "",
         "cor": p.get("cor") or "", "cor_escura": p.get("cor_escura") or "", "foto": p.get("foto") or "",
+        "foto_tipo": p.get("foto_tipo") or "foto",
         "apresentacao": p.get("apresentacao") or "", "boas_vindas": p.get("boas_vindas") or "",
         "abordagens": [abordagens.ABORDAGENS[k]["curto"] for k in logic.abordagens_do_consultorio()],
         "instagram": p.get("instagram") or "", "aceitando": bool(p.get("aceitando", 1)), "titulo_prof": p.get("titulo_prof") or "",
@@ -283,8 +284,7 @@ def criar_consultorio(request: Request, response: Response, body: dict = Body(..
     slug = central.novo_slug(nome_c or nome)
     arq = db.caminho_novo(slug)
     with db.usar(arq):
-        # a new file: the example patients to look around, or nothing
-        seed.reset("exemplo" if body.get("exemplo", True) else "vazio", slug=slug)
+        seed.reset(slug=slug)  # a new file, empty: the psychologist adds their own patients
         with db.tx() as c:
             cur = c.execute("INSERT INTO users (email, nome, senha, papel, criado_em) VALUES (?, ?, ?, 'psi', ?)",
                             (email, nome, hash_senha(body["senha"]), iso(db.now())))

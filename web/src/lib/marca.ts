@@ -1,7 +1,10 @@
 /** Each consultório's own colours, photo and name. The app's yellow and graphite are only the default. */
+/** A photo is cut into a circle; a logo is shown whole, on a rounded square. */
+export type FotoTipo = "foto" | "logo";
+
 export interface Marca {
   slug: string; nome: string; nome_consultorio: string; crp: string; cidade: string;
-  cor: string; cor_escura: string; foto: string; apresentacao: string; boas_vindas: string; abordagens: string[];
+  cor: string; cor_escura: string; foto: string; foto_tipo?: FotoTipo; apresentacao: string; boas_vindas: string; abordagens: string[];
   instagram?: string; aceitando?: boolean | number; whatsapp?: string; titulo_prof?: string; mostrar_horarios?: boolean | number;
 }
 
@@ -51,17 +54,28 @@ export function aplicarMarca(m: Pick<Marca, "cor" | "cor_escura"> | null) {
   el.textContent = `:root{${v.claro}}@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){${v.escuro}}}:root[data-theme="dark"]{${v.escuro}}`;
 }
 
-/** The photo sent to the server: a square, at most 320 px, as JPEG. A phone photo of 4 MB becomes about 30 KB. */
-export function prepararFoto(arquivo: File): Promise<string> {
+/** The image sent to the server, a square of at most 320 px. A photo: its centre, as JPEG (a phone photo of 4 MB
+ * becomes about 30 KB). A logo: the whole image fitted inside, keeping a transparent background (PNG, or WebP when
+ * the PNG would pass the server's limit). */
+export function prepararFoto(arquivo: File, tipo: FotoTipo = "foto"): Promise<string> {
   return new Promise((ok, erro) => {
     const img = new Image();
     const url = URL.createObjectURL(arquivo);
     img.onload = () => {
-      const lado = Math.min(img.width, img.height), alvo = Math.min(320, lado);
-      const cv = document.createElement("canvas");
-      cv.width = cv.height = alvo;
-      cv.getContext("2d")!.drawImage(img, (img.width - lado) / 2, (img.height - lado) / 2, lado, lado, 0, 0, alvo, alvo);
       URL.revokeObjectURL(url);
+      const cv = document.createElement("canvas");
+      const ctx = cv.getContext("2d")!;
+      if (tipo === "logo") {
+        const maior = Math.max(img.width, img.height), alvo = Math.min(320, maior), k = alvo / maior;
+        const w = Math.round(img.width * k), h = Math.round(img.height * k);
+        cv.width = cv.height = alvo;
+        ctx.drawImage(img, (alvo - w) / 2, (alvo - h) / 2, w, h);
+        const png = cv.toDataURL("image/png");
+        return ok(png.length < 390_000 ? png : cv.toDataURL("image/webp", 0.9));
+      }
+      const lado = Math.min(img.width, img.height), alvo = Math.min(320, lado);
+      cv.width = cv.height = alvo;
+      ctx.drawImage(img, (img.width - lado) / 2, (img.height - lado) / 2, lado, lado, 0, 0, alvo, alvo);
       ok(cv.toDataURL("image/jpeg", 0.86));
     };
     img.onerror = () => { URL.revokeObjectURL(url); erro(new Error("Não deu para abrir essa imagem. Use JPG ou PNG.")); };

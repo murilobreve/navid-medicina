@@ -1,4 +1,4 @@
-import type { Marca } from "./marca";
+import type { FotoTipo, Marca } from "./marca";
 
 /* ---------------------------------------------------------------- approaches */
 export type Recursos = { questionarios: boolean; humor: boolean; tarefas: boolean; followup: boolean; aviso_tempo: boolean; checkin: boolean; retorno: boolean };
@@ -24,8 +24,8 @@ export interface Profile {
   nome: string; crp: string; abordagem: string; email: string; telefone: string;
   valor_sessao: number; duracao: number; chave_pix: string; cidade: string; antecedencia_cancelamento: number;
   horarios: { dias: number[]; inicio: string; fim: string; intervalo: [string, string] | [] };
-  modo: "exemplo" | "vazio"; abordagens: string[];
-  nome_consultorio: string; cor: string; cor_escura: string; foto: string; apresentacao: string; boas_vindas: string;
+  abordagens: string[];
+  nome_consultorio: string; cor: string; cor_escura: string; foto: string; foto_tipo: FotoTipo; apresentacao: string; boas_vindas: string;
   mensagens: Record<string, string>; slug: string;
   instagram: string; aceitando: boolean | number; mostrar_whatsapp: boolean | number; titulo_prof: "" | "Psicóloga" | "Psicólogo";
   contrato_texto: string; contrato_em: string | null; contrato_padrao: string; mostrar_horarios: boolean | number; antecedencia_agendamento: number;

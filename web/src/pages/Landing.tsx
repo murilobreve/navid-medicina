@@ -31,7 +31,7 @@ export default function Landing() {
             <a className="btn primary lg" href="/criar" onClick={onLink("/criar")}>Criar meu consultório</a>
             <a className="btn lg" href="#seu">Ver como fica o seu</a>
           </div>
-          <p className="small muted">O consultório começa com pacientes de exemplo, para você conhecer. Quando for atender, apaga e começa vazio.</p>
+          <p className="small muted">O consultório começa vazio: você cadastra os seus pacientes e convida cada um pelo link.</p>
         </div>
         <figure className="lp-shots" aria-label="O Navid no computador do psicólogo e no celular do paciente">
           <img className="lp-desk" src="/landing/painel.webp" alt="Visão geral do consultório: sessões do dia, o que pede atenção e a próxima sessão" width={1440} height={900} />

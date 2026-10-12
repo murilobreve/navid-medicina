@@ -5,7 +5,7 @@ import { navigate, useLocation } from "../lib/router";
 import { pixCode } from "../lib/pix";
 import { Field, Loading, PageHead, useAction, useData } from "../components/ui";
 import { AbordagensPicker, MUDA } from "../components/Abordagens";
-import { aplicarMarca, PADRAO, PALETAS, prepararFoto, sobre } from "../lib/marca";
+import { aplicarMarca, PADRAO, PALETAS, prepararFoto, sobre, type FotoTipo } from "../lib/marca";
 import { Retrato, tema } from "../components/Marca";
 import type { AbordagemResumo, MensagemPadrao, PatientRow, Profile } from "../lib/types";
 
@@ -17,7 +17,7 @@ export default function Settings() {
   const { data } = useData<Profile>("/profile");
   const act = useAction();
   const [f, setF] = useState<Profile | null>(null);
-  const [reset, setReset] = useState<"exemplo" | "vazio" | null>(null);
+  const [apagar, setApagar] = useState(false);
   const { data: cat } = useData<AbordagemResumo[]>(aba === "abordagens" ? "/abordagens" : null);
   const { data: pts } = useData<PatientRow[]>(aba === "abordagens" ? "/patients" : null);
   useEffect(() => { if (data) setF(data); }, [data]);
@@ -155,21 +155,20 @@ export default function Settings() {
             <p className="small">Os pacientes, prontuários e pagamentos deste consultório ficam num arquivo só dele, separado dos outros consultórios do Navid: <code>dados/consultorios/{f.slug}.db</code> no computador, ou no disco criptografado do Fly quando está publicado (o Fly guarda uma cópia por dia). No computador, para uma cópia de segurança, copie a pasta <code>dados</code> com o Navid fechado.</p>
           </div>
           <div>
-            <h2 className="h3" style={{ marginBottom: 6 }}>{f.modo === "exemplo" ? "Você está vendo dados de exemplo" : "Consultório real"}</h2>
-            <p className="small muted">{f.modo === "exemplo" ? "Os pacientes, sessões e pagamentos foram inventados para mostrar a plataforma funcionando. Quando for atender de verdade, comece vazio: o seu nome, CRP e configurações ficam." : "Os dados de exemplo foram apagados."}</p>
+            <h2 className="h3" style={{ marginBottom: 6 }}>Começar de novo</h2>
+            <p className="small muted">Apaga os pacientes, sessões, prontuários, tarefas e pagamentos, e os acessos dos pacientes. O seu nome, CRP, foto, cores, mensagens e horários ficam.</p>
           </div>
-          {!reset ? (
+          {!apagar ? (
             <div className="row wrap">
-              <button type="button" className="btn" onClick={() => setReset("vazio")}>Começar vazio</button>
-              <button type="button" className="btn" onClick={() => setReset("exemplo")}>Recarregar os dados de exemplo</button>
+              <button type="button" className="btn" onClick={() => setApagar(true)}>Apagar todos os pacientes</button>
             </div>
           ) : (
             <div className="confirm">
-              <span className="small">{reset === "vazio" ? "Apagar todos os pacientes, sessões, prontuários e pagamentos deste computador? Isso não tem volta." : "Trocar tudo o que está aqui pelos dados de exemplo? Pacientes, prontuários e pagamentos atuais serão apagados."}</span>
+              <span className="small">Apagar todos os pacientes, sessões, prontuários e pagamentos deste consultório? Isso não tem volta.</span>
               <div className="row">
-                <button type="button" className="btn sm danger" onClick={async () => { if (await act(() => api.post("/reset", { modo: reset }), reset === "vazio" ? "Pronto. O consultório está vazio." : "Dados de exemplo recarregados.")) { setReset(null); navigate("/"); } }}>
-                  {reset === "vazio" ? "Apagar tudo e começar vazio" : "Recarregar exemplo"}</button>
-                <button type="button" className="btn sm ghost" onClick={() => setReset(null)}>Cancelar</button>
+                <button type="button" className="btn sm danger" onClick={async () => { if (await act(() => api.post("/reset", {}), "Pronto. O consultório está vazio.")) { setApagar(false); navigate("/"); } }}>
+                  Apagar tudo</button>
+                <button type="button" className="btn sm ghost" onClick={() => setApagar(false)}>Cancelar</button>
               </div>
             </div>
           )}
@@ -184,6 +183,7 @@ type SetF = <K extends keyof Profile>(k: K, v: Profile[K]) => void;
 /** Name, photo, colours and words: what turns the platform into this psychologist's consultório. */
 function Aparencia({ f, set, save }: { f: Profile; set: SetF; save: (msg?: string) => void }) {
   const arquivo = useRef<HTMLInputElement>(null);
+  const tipo = useRef<FotoTipo>("foto");
   const [erro, setErro] = useState<string | null>(null);
   const [copiado, setCopiado] = useState(false);
   const link = `${location.origin}/c/${f.slug}`;
@@ -193,8 +193,9 @@ function Aparencia({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
     const a = e.target.files?.[0];
     e.target.value = "";
     if (!a) return;
-    try { set("foto", await prepararFoto(a)); setErro(null); } catch (x) { setErro((x as Error).message); }
+    try { set("foto", await prepararFoto(a, tipo.current)); set("foto_tipo", tipo.current); setErro(null); } catch (x) { setErro((x as Error).message); }
   };
+  const escolher = (t: FotoTipo) => { tipo.current = t; arquivo.current?.click(); };
   return (
     <div className="grid g-wide" style={{ alignItems: "start" }}>
       <section className="card col" style={{ gap: 18 }}>
@@ -205,13 +206,14 @@ function Aparencia({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
           <div className="field">
             <span>Foto ou logo</span>
             <div className="row wrap" style={{ gap: 14 }}>
-              <Retrato m={{ foto: f.foto, nome_consultorio: nomeC }} size={72} />
+              <Retrato m={{ foto: f.foto, foto_tipo: f.foto_tipo, nome_consultorio: nomeC }} size={72} />
               <div className="col" style={{ gap: 6 }}>
                 <div className="row wrap">
-                  <button type="button" className="btn" onClick={() => arquivo.current?.click()}>{f.foto ? "Trocar foto" : "Escolher foto"}</button>
-                  {f.foto && <button type="button" className="btn ghost" onClick={() => set("foto", "")}>Tirar foto</button>}
+                  <button type="button" className="btn" onClick={() => escolher("foto")}>{f.foto && f.foto_tipo !== "logo" ? "Trocar foto" : "Enviar foto"}</button>
+                  <button type="button" className="btn" onClick={() => escolher("logo")}>{f.foto && f.foto_tipo === "logo" ? "Trocar logo" : "Enviar logo"}</button>
+                  {f.foto && <button type="button" className="btn ghost" onClick={() => set("foto", "")}>Tirar</button>}
                 </div>
-                <span className="hint">O centro da imagem vira um quadrado de 320 pixels. Sem foto, aparecem as iniciais.</span>
+                <span className="hint">Foto: o centro vira um círculo. Logo: a imagem inteira num quadrado de cantos arredondados, com o fundo transparente do PNG. Sem imagem, aparecem as iniciais. Salve para aplicar.</span>
               </div>
               <input ref={arquivo} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={foto} />
             </div>
@@ -258,7 +260,7 @@ function Aparencia({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
           </div>
         </div>
         <div className="lp-phone-mock" style={{ ...tema({ cor, cor_escura: escura }), maxWidth: 340 }} aria-label="Prévia do convite no celular do paciente">
-          <div className="lp-pm-head"><Retrato m={{ foto: f.foto, nome_consultorio: nomeC }} size={40} /><b>{nomeC}</b></div>
+          <div className="lp-pm-head"><Retrato m={{ foto: f.foto, foto_tipo: f.foto_tipo, nome_consultorio: nomeC }} size={40} /><b>{nomeC}</b></div>
           <div className="lp-pm-card">
             <b style={{ fontFamily: "var(--font-display)", fontSize: 21, fontWeight: 500 }}>Olá, Marina</b>
             <p className="small">{f.nome || "Você"} convidou você para o consultório online.</p>
