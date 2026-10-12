@@ -33,6 +33,8 @@ Na criação do consultório o psicólogo escolhe uma ou mais abordagens: TCC, P
 | Celular do paciente | os registros que ele preenche (pensamentos, ABC, sonhos, awareness, valores, padrão em família, diário), as perguntas da anamnese, e se aparecem humor, tarefas e questionários |
 | Automações | o questionário a cada 4 semanas e o follow-up de quem sumiu valem só onde a abordagem usa |
 
+A Humanista tem uma **wiki** dentro do app (Configurações, aba Abordagens, ou "Wiki da abordagem" na formulação do caso do paciente): o que é, a história no mundo e no Brasil, os conceitos centrais, a família humanista-experiencial, como fica no Navid, o que a pesquisa mostra e os estudos recentes, com as fontes. Só o psicólogo vê. O conteúdo fica em `app/wiki.py`, pronto para receber as outras abordagens.
+
 Tudo é ponto de partida: qualquer modelo pode ser reescrito, e um questionário pode ser enviado a qualquer paciente. As abordagens mudam em Configurações, Abordagens; quem estava numa abordagem retirada passa para a principal, e o que já foi escrito continua.
 
 ## Em volta de cada sessão

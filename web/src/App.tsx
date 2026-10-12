@@ -22,6 +22,7 @@ import Tasks from "./pages/Tasks";
 import Finance from "./pages/Finance";
 import Automations from "./pages/Automations";
 import Settings from "./pages/Settings";
+const Wiki = lazy(() => import("./pages/Wiki"));
 import { PortalDocumentos, PortalPlano } from "./pages/Jornada";  // shared with the patient page, so already in the main bundle
 // the patient's space (with the QR code library) loads only when someone opens it
 const PortalHome = lazy(() => import("./pages/Portal").then((m) => ({ default: m.PortalHome })));
@@ -120,7 +121,7 @@ function Shell({ user, logout, inicial }: { user: User; logout: () => void; inic
   useEffect(() => { setOpen(false); }, [loc.path, loc.search]);
   useEffect(() => {
     const titles: [string, string][] = [["/agenda", "Agenda"], ["/pacientes", "Pacientes"], ["/sala", "Sala de atendimento"], ["/tarefas", "Tarefas e questionários"],
-      ["/financeiro", "Financeiro"], ["/automacoes", "Automações"], ["/configuracoes", "Configurações"], ["/divulgacao", "Divulgação"], ["/documento", "Documento"],
+      ["/financeiro", "Financeiro"], ["/automacoes", "Automações"], ["/configuracoes", "Configurações"], ["/abordagens", "Wiki das abordagens"], ["/divulgacao", "Divulgação"], ["/documento", "Documento"],
       ["/paciente/registros", "Registros"], ["/paciente/sessao", "Sessão"], ["/paciente/plano", "Plano de segurança"], ["/paciente/documentos", "Documentos"], ["/paciente", "Acesso do paciente"]];
     const t = titles.find(([p]) => loc.path.startsWith(p))?.[1] ?? "Visão geral";
     document.title = `${t} | ${marca?.nome_consultorio ?? "Navid"}`;
@@ -151,6 +152,7 @@ function Shell({ user, logout, inicial }: { user: User; logout: () => void; inic
   else if (seg[0] === "financeiro") page = <Finance />;
   else if (seg[0] === "automacoes") page = <Automations />;
   else if (seg[0] === "configuracoes") page = <Settings />;
+  else if (seg[0] === "abordagens" && seg[1]) page = <Wiki key={seg[1]} chave={seg[1]} />;
   else if (seg[0] === "divulgacao") page = <Divulgacao />;
   else if (seg[0] === "documento" && seg[1]) page = <Documento key={seg[1]} id={Number(seg[1])} voltar={() => history.back()} />;
   else page = <Home />;

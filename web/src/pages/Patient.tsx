@@ -489,7 +489,8 @@ function Formulacao({ p }: { p: Patient }) {
   return (
     <div className="grid g-wide" style={{ alignItems: "start" }}>
       <section className="card">
-        <div className="card-h"><h2 className="h3">Formulação do caso</h2><span className="small muted">{p.config.nome}</span></div>
+        <div className="card-h"><h2 className="h3">Formulação do caso</h2><span className="small muted">{p.config.nome}</span>
+          {p.config.wiki && <a className="small" href={`/abordagens/${p.config.chave}`} onClick={onLink(`/abordagens/${p.config.chave}`)}>Wiki da abordagem</a>}</div>
         <div className="form">
           {p.config.formulacao.map((c) => (
             <Field key={c.chave} label={c.rotulo} hint={c.dica || undefined}>

@@ -18,7 +18,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import abordagens, auth, central, db, jornada, logic, sala, seed
+from . import abordagens, auth, central, db, jornada, logic, sala, seed, wiki
 from .auth import own_patient, paciente
 from .db import iso, log
 
@@ -339,6 +339,15 @@ def mensagens_padrao():
 def catalogo_abordagens():
     """Public: the account-creation screen shows them before anyone is logged in."""
     return abordagens.catalogo()
+
+
+@app.get("/api/abordagens/{chave}/wiki")
+def wiki_abordagem(chave: str):
+    """The approach's wiki page, for the psychologist (patients don't reach it)."""
+    w = wiki.pagina(chave)
+    if not w:
+        raise HTTPException(404, "Esta abordagem ainda não tem wiki.")
+    return w
 
 
 @app.get("/api/abordagens/consultorio")

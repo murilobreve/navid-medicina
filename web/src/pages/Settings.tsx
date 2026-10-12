@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { money } from "../lib/format";
-import { navigate, useLocation } from "../lib/router";
+import { navigate, onLink, useLocation } from "../lib/router";
 import { pixCode } from "../lib/pix";
 import { Field, Loading, PageHead, useAction, useData } from "../components/ui";
 import { AbordagensPicker, MUDA } from "../components/Abordagens";
@@ -72,6 +72,9 @@ export default function Settings() {
               <p className="small muted">Cada paciente é atendido numa delas, escolhida no cadastro dele. A principal é a que os pacientes novos recebem.</p>
             </div>
             {cat ? <AbordagensPicker catalogo={cat} value={f.abordagens} onChange={(v) => set("abordagens", v)} /> : <Loading />}
+            {cat?.some((a) => a.wiki) && (
+              <p className="small">Wiki: {cat.filter((a) => a.wiki).map((a, i) => <span key={a.chave}>{i > 0 && ", "}<a href={`/abordagens/${a.chave}`} onClick={onLink(`/abordagens/${a.chave}`)}>{a.curto}</a></span>)}. A história, os conceitos e o que a pesquisa mostra.</p>
+            )}
             <ul className="small" style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 4 }}>
               {MUDA.map(([t, d]) => <li key={t}><b>{t}:</b> {d}.</li>)}
             </ul>

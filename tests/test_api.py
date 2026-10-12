@@ -166,6 +166,7 @@ def test_invite_gives_the_patient_only_their_own_space(api):
         assert mine["notas"] == [] and mine["contato_emergencia"] == ""
         assert pac.get(f"/api/patients/{other['id']}").status_code == 403
         assert pac.get("/api/overview").status_code == 403
+        assert pac.get("/api/abordagens/humanista/wiki").status_code == 403   # the wiki is for the psychologist
         assert pac.get("/api/patients").status_code == 403
         assert pac.post(f"/api/patients/{other['id']}/moods", json={"valor": 5}).status_code == 403
         assert pac.post(f"/api/patients/{marina['id']}/moods", json={"valor": 7}).status_code == 200
@@ -831,6 +832,19 @@ def test_logo_is_kept_whole_and_shown_as_a_logo(api):
     assert p["foto_psi"] == rosto and p["foto"] == logo
     assert api.get(f"/api/c/{SLUG['rafael']}").json()["foto_psi"] == rosto
     assert api.put("/api/profile", json={"foto_psi": "javascript:alert(1)"}).status_code == 422
+
+
+def test_humanist_approach_has_its_wiki(api):
+    w = api.get("/api/abordagens/humanista/wiki").json()
+    assert w["titulo"].startswith("Abordagem Humanista") and len(w["secoes"]) >= 6 and w["fontes"]
+    assert all(f[1].startswith("https://") for f in w["fontes"])
+    tipos = {b["tipo"] for s in w["secoes"] for b in s["blocos"]}
+    assert tipos <= {"p", "nota", "lista", "linha", "dados"}                  # only blocks the screen knows how to draw
+    cat = {a["chave"]: a for a in api.get("/api/abordagens").json()}
+    assert cat["humanista"]["wiki"] and not cat["tcc"]["wiki"]
+    assert api.get("/api/abordagens/tcc/wiki").status_code == 404
+    with TestClient(main.app) as anon:
+        assert anon.get("/api/abordagens/humanista/wiki").status_code == 401  # not public
 
 
 def test_old_single_consultorio_joins_the_index(api):

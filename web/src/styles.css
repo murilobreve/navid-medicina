@@ -729,3 +729,30 @@ body.salvando, body.salvando button { cursor: progress; }
 .posts-cel-grade img { width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--line); }
 .celular-qr { width: 100%; max-width: 300px; }
 .celular-qr img { border-radius: 8px; }
+
+/* ---------------------------------------------------------------- the approaches' wiki */
+.wiki { display: flex; flex-direction: column; gap: 16px; }
+.wiki-voltar { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+.wiki-resumo { font: 400 19px/1.55 var(--font-display); max-width: 68ch; }
+.wiki-corpo { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 28px; align-items: start; }
+.wiki-indice { position: sticky; top: 88px; display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; }
+.wiki-indice a { color: var(--muted); text-decoration: none; }
+.wiki-indice a:hover { color: var(--ink); }
+.wiki-texto { display: flex; flex-direction: column; gap: 34px; min-width: 0; max-width: 72ch; }
+.wiki-texto section { display: flex; flex-direction: column; gap: 12px; scroll-margin-top: 88px; }
+.wiki-texto h2 { font-size: 26px; }
+.wiki-texto p { margin: 0; line-height: 1.65; }
+.wiki-lista { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; line-height: 1.6; }
+.wiki-linha { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-left: 2px solid var(--line); }
+.wiki-linha li { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; padding: 8px 0 8px 16px; position: relative; line-height: 1.55; }
+.wiki-linha li::before { content: ""; position: absolute; left: -6px; top: 15px; width: 10px; height: 10px; border-radius: 50%; background: var(--brand); border: 2px solid var(--bg); }
+.wiki-linha .ano { font: 500 14px/1.55 var(--font-mono, ui-monospace, monospace); font-variant-numeric: tabular-nums; }
+.wiki-dados { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.wiki-dados div { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+.wiki-dados b { font: 500 22px/1.15 var(--font-display); font-variant-numeric: tabular-nums; }
+.wiki-dados span { font-size: 13px; color: var(--muted); line-height: 1.45; }
+.wiki-fontes { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; overflow-wrap: anywhere; }
+@media (max-width: 860px) {
+  .wiki-corpo { grid-template-columns: minmax(0, 1fr); }
+  .wiki-indice { position: static; }
+}

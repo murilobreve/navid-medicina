@@ -17,6 +17,8 @@ Configurações). Every patient is seen in one of them; that patient's approach 
 Everything here is a starting point: the psychologist writes over any template, sends any task,
 and can still send a questionnaire to anyone. Nothing here is a clinical rule."""
 
+from . import wiki
+
 REGISTROS = {
     "rpd": {
         "nome": "Registro de pensamentos",
@@ -346,11 +348,12 @@ def config(chave: str | None) -> dict:
         "anamnese": [{"chave": c, "rotulo": r} for c, r in a["anamnese"]],
         "recursos": a["recursos"],
         "medidas": [{"pergunta": q, "rotulo_min": lo, "rotulo_max": hi} for q, lo, hi in a["medidas"]],
+        "wiki": wiki.tem(k),
     }
 
 
 def catalogo() -> list[dict]:
-    return [{"chave": k, "nome": a["nome"], "curto": a["curto"], "resumo": a["resumo"], "recursos": a["recursos"],
+    return [{"chave": k, "nome": a["nome"], "curto": a["curto"], "resumo": a["resumo"], "recursos": a["recursos"], "wiki": wiki.tem(k),
              "exemplos": {"tarefas": [t for t, _, _ in a["tarefas"]][:3], "registros": [REGISTROS[r]["nome"] for r in a["registros"]],
                           "formulacao": [r for _, r, _ in a["formulacao"]][:3]}}
             for k, a in ABORDAGENS.items()]

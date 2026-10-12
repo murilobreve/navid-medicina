@@ -3,7 +3,7 @@ import type { FotoTipo, Marca } from "./marca";
 /* ---------------------------------------------------------------- approaches */
 export type Recursos = { questionarios: boolean; humor: boolean; tarefas: boolean; followup: boolean; aviso_tempo: boolean; checkin: boolean; retorno: boolean };
 export interface AbordagemResumo {
-  chave: string; nome: string; curto: string; resumo: string; recursos: Recursos;
+  chave: string; nome: string; curto: string; resumo: string; recursos: Recursos; wiki: boolean;
   exemplos: { tarefas: string[]; registros: string[]; formulacao: string[] };
 }
 export interface Campo { chave: string; rotulo: string; tipo: "texto" | "linha" | "0a10" }
@@ -14,6 +14,17 @@ export interface AbordagemConfig {
   tarefas: { titulo: string; descricao: string; registro: string | null }[];
   registros: FormRegistro[]; roteiro: string[]; anamnese: { chave: string; rotulo: string }[]; recursos: Recursos;
   medidas: { pergunta: string; rotulo_min: string; rotulo_max: string }[];
+  wiki: boolean;
+}
+export type WikiBloco =
+  | { tipo: "p"; texto: string }
+  | { tipo: "nota"; texto: string }
+  | { tipo: "lista"; itens: string[] }
+  | { tipo: "linha"; itens: [string, string][] }
+  | { tipo: "dados"; itens: [string, string][] };
+export interface WikiPagina {
+  chave: string; titulo: string; resumo: string; atualizado: string; aviso: string;
+  secoes: { id: string; titulo: string; blocos: WikiBloco[] }[]; fontes: [string, string][];
 }
 export interface Registro { id: number; patient_id: number; tipo: string; nome: string; campos: { rotulo: string; valor: string }[]; criado_em: string; lido_em: string | null }
 export interface Espaco { abordagem: string; recursos: Recursos; registros: string[]; tarefas: number; questionarios: number; tem_tarefas: boolean; tem_plano: boolean; documentos: number }
