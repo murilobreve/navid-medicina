@@ -13,8 +13,8 @@ O script instala o que falta, monta as telas e abre http://localhost:8000.
 
 Para testar tudo no seu computador:
 
-1. Em http://localhost:8000, "Criar meu consultório": nome, e-mail, senha e abordagens. O consultório começa vazio.
-2. Configurações, aba Aparência: "Enviar foto" (o centro vira um círculo) ou "Enviar logo" (a imagem inteira, com o fundo transparente do PNG). Salve.
+1. Em http://localhost:8000, "Ver como fica o seu": o nome, as cores, o ícone ou logo do consultório e a sua foto. Depois, "Criar meu consultório com esta cara" (nome, e-mail, senha e abordagens). O consultório começa vazio, já com o que você montou na prévia.
+2. Para trocar depois: Configurações, aba Aparência. "Ícone do consultório" (logo inteiro, com o fundo transparente do PNG, ou foto recortada em círculo) e "Sua foto", que aparece ao lado do seu nome no convite, nas boas-vindas e na página do consultório. Salve.
 3. Pacientes, "Novo paciente". Abra o paciente, "Convidar para o consultório" e "Gerar link de convite".
 4. Abra o link numa janela anônima ou em outro navegador (o login do psicólogo e o do paciente não cabem no mesmo navegador) e crie a conta do paciente.
 

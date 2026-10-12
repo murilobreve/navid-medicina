@@ -6,6 +6,7 @@ import { dm, first, hm, money, parse, until, when } from "../lib/format";
 import { onLink, useLocation } from "../lib/router";
 import { pixCode } from "../lib/pix";
 import { CHARGE, Chip, Field, Loading, PageHead, useAction, useData } from "../components/ui";
+import { BoasVindas } from "../components/Marca";
 import { RegistroItem } from "./Patient";
 import { CartaAlta, CheckinFeito, CheckinForm, Escala10, janelaCheckin, NovoContrato, Remarcar, RetornoCard, SeuDia } from "./Jornada";
 import { FileText, ShieldCheck } from "lucide-react";
@@ -48,7 +49,7 @@ export function PortalHome({ pid }: { pid: number }) {
         <span className="contexto">Seu espaço com {psi}</span>
         <h1>Olá, {first(p.nome)}</h1>
       </div>
-      {marca?.boas_vindas && p.status !== "alta" && <blockquote className="boas-vindas" style={{ maxWidth: 720 }}>{marca.boas_vindas}<span>{marca.nome}</span></blockquote>}
+      {marca && p.status !== "alta" && <BoasVindas m={marca} style={{ maxWidth: 720 }} />}
       <CartaAlta p={p} psi={psi} />
       {novo && <Intake p={p} psi={psi} />}
       <NovoContrato p={p} />

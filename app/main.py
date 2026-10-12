@@ -8,6 +8,7 @@ import json
 import sqlite3
 import os
 import re
+import threading
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -22,6 +23,11 @@ from .auth import own_patient, paciente
 from .db import iso, log
 
 DIST = Path(__file__).resolve().parent.parent / "web" / "dist"
+
+# A minute of automations runs in a worker thread. Shutdown sets _parar and takes _rodando, so the minute that is
+# running finishes before the database files close (closing them under it crashes the process) and none starts after.
+_rodando = threading.Lock()
+_parar = threading.Event()
 
 
 def _minuto() -> None:
@@ -53,10 +59,16 @@ def _preparar() -> None:
             seed.ensure()
 
 
+def _minuto_seguro() -> None:
+    with _rodando:
+        if not _parar.is_set():
+            _minuto()
+
+
 async def _every_minute():
     while True:
         try:
-            await asyncio.to_thread(_minuto)
+            await asyncio.to_thread(_minuto_seguro)
         except Exception as e:  # a bad minute never stops the next one
             print("automações:", e)
         await asyncio.sleep(60)
@@ -64,12 +76,18 @@ async def _every_minute():
 
 @asynccontextmanager
 async def lifespan(_app):
+    _parar.clear()
     _preparar()
     task = asyncio.create_task(_every_minute())
     yield
     task.cancel()
-    db.close()
-    central.close()
+    _parar.set()
+    await asyncio.to_thread(_rodando.acquire)  # the minute that is running, if any, finishes first
+    try:
+        db.close()
+        central.close()
+    finally:
+        _rodando.release()
 
 
 app = FastAPI(title="Navid", lifespan=lifespan)
@@ -249,7 +267,7 @@ def get_profile():
 @app.put("/api/profile")
 def put_profile(body: dict = Body(...)):
     campos = ["nome", "crp", "abordagem", "email", "telefone", "valor_sessao", "duracao", "chave_pix", "cidade", "antecedencia_cancelamento",
-              "nome_consultorio", "apresentacao", "boas_vindas", "cor", "cor_escura", "foto", "foto_tipo", "instagram", "aceitando", "mostrar_whatsapp", "titulo_prof",
+              "nome_consultorio", "apresentacao", "boas_vindas", "cor", "cor_escura", "foto", "foto_tipo", "foto_psi", "instagram", "aceitando", "mostrar_whatsapp", "titulo_prof",
               "contrato_texto", "mostrar_horarios", "antecedencia_agendamento"]
     sets = {k: body[k] for k in campos if k in body}
     for k, limite in (("nome_consultorio", 80), ("apresentacao", 1200), ("boas_vindas", 600)):
@@ -277,8 +295,9 @@ def put_profile(body: dict = Body(...)):
             raise HTTPException(422, "A cor precisa estar no formato #RRGGBB.")
     if "foto_tipo" in sets and sets["foto_tipo"] not in ("foto", "logo"):
         raise HTTPException(422, "A imagem é uma foto ou um logo.")
-    if sets.get("foto") and (not re.fullmatch(r"data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+", sets["foto"]) or len(sets["foto"]) > 400_000):
-        raise HTTPException(422, "A foto precisa ser JPG, PNG ou WebP de até 300 KB.")
+    for k in ("foto", "foto_psi"):
+        if sets.get(k) and (not re.fullmatch(r"data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+", sets[k]) or len(sets[k]) > 400_000):
+            raise HTTPException(422, "A imagem precisa ser JPG, PNG ou WebP de até 300 KB.")
     if "mensagens" in body:
         if not isinstance(body["mensagens"], dict) or set(body["mensagens"]) - set(logic.MENSAGENS):
             raise HTTPException(422, "Mensagem desconhecida.")

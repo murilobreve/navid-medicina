@@ -826,6 +826,11 @@ def test_logo_is_kept_whole_and_shown_as_a_logo(api):
     assert api.get(f"/api/c/{SLUG['rafael']}").json()["foto_tipo"] == "logo"
     assert api.put("/api/profile", json={"foto_tipo": "banner"}).status_code == 422
     assert api.put("/api/profile", json={"foto_tipo": "foto"}).json()["foto_tipo"] == "foto"
+    rosto = "data:image/jpeg;base64," + "B" * 200                              # the psychologist's own photo, apart from the icon
+    p = api.put("/api/profile", json={"foto_psi": rosto}).json()
+    assert p["foto_psi"] == rosto and p["foto"] == logo
+    assert api.get(f"/api/c/{SLUG['rafael']}").json()["foto_psi"] == rosto
+    assert api.put("/api/profile", json={"foto_psi": "javascript:alert(1)"}).status_code == 422
 
 
 def test_old_single_consultorio_joins_the_index(api):

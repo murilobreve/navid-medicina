@@ -2,10 +2,10 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api } from "../lib/api";
 import { DIAS, DIAS_CURTOS, dm, first, hm, parse } from "../lib/format";
 import { navigate, onLink } from "../lib/router";
-import { aplicarMarca, type Marca } from "../lib/marca";
+import { aplicarMarca, lerPrevia, limparPrevia, PALETAS, type Marca } from "../lib/marca";
 import { Field, Seal } from "../components/ui";
 import { AbordagensPicker } from "../components/Abordagens";
-import { FeitoCom, Retrato } from "../components/Marca";
+import { BoasVindas, FeitoCom, Retrato } from "../components/Marca";
 import type { AbordagemResumo, Livres, User } from "../lib/types";
 
 /** One card under a lockup: Navid's on its own pages, the consultório's on the patient's. */
@@ -45,12 +45,21 @@ const Err = ({ msg }: { msg: string | null }) => msg ? <p className="note" role=
 
 /** A psychologist's own consultório: the account, then the approaches. */
 export function Setup({ onDone, codigo }: { onDone: () => void; codigo?: boolean }) {
-  const [f, setF] = useState({ nome: "", nome_consultorio: "", crp: "", email: "", senha: "", codigo: "" });
+  const previa = useState(lerPrevia)[0];  // what was tried in "Ver como fica o seu", if anything
+  const [f, setF] = useState({ nome: "", nome_consultorio: previa?.nome ?? "", crp: "", email: "", senha: "", codigo: "" });
   const [abs, setAbs] = useState<string[]>([]);
   const [cat, setCat] = useState<AbordagemResumo[] | null>(null);
   const [passo, setPasso] = useState<1 | 2>(1);
   useEffect(() => { api.get<AbordagemResumo[]>("/abordagens").then(setCat, () => setCat([])); }, []);
-  const s = useSubmit(() => api.post("/auth/criar-consultorio", { ...f, abordagens: abs }), () => { navigate("/", true); onDone(); });
+  const s = useSubmit(async () => {
+    await api.post("/auth/criar-consultorio", { ...f, abordagens: abs });
+    const cor = previa && PALETAS[previa.paleta];
+    if (previa) {
+      await api.put("/profile", { ...(cor ? { cor: cor.cor, cor_escura: cor.cor_escura } : {}),
+        ...(previa.logo ? { foto: previa.logo, foto_tipo: "logo" } : {}), ...(previa.foto_psi ? { foto_psi: previa.foto_psi } : {}) });
+      limparPrevia();
+    }
+  }, () => { navigate("/", true); onDone(); });
   if (passo === 2) return (
     <Frame wide title="Como você atende?" sub="Escolha uma ou mais abordagens. O consultório se ajusta a cada uma: modelos do prontuário, formulação do caso, roteiro da sessão, tarefas e o que o paciente preenche no celular. Cada paciente fica numa delas, e dá para mudar depois.">
       <form className="form" onSubmit={s.submit}>
@@ -67,6 +76,7 @@ export function Setup({ onDone, codigo }: { onDone: () => void; codigo?: boolean
   return (
     <Frame title="Criar o seu consultório" sub="Cada psicólogo tem o seu, com os próprios pacientes, cores e mensagens. Só entra quem você convidar.">
       <form className="form" onSubmit={(e) => { e.preventDefault(); setPasso(2); }}>
+        {previa && <p className="note small">O consultório vai nascer com o nome, as cores{previa.logo ? ", o ícone" : ""}{previa.foto_psi ? " e a sua foto" : ""} que você montou na prévia. Dá para mudar depois em Configurações, Aparência.</p>}
         <Field label="Seu nome profissional"><input className="input" required value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} autoComplete="name" autoFocus /></Field>
         <Field label="Nome do consultório (opcional)" hint="Como os pacientes vão ver. Sem nome, aparece o seu."><input className="input" value={f.nome_consultorio} onChange={(e) => setF({ ...f, nome_consultorio: e.target.value })} placeholder={f.nome ? `Consultório ${f.nome}` : "Espaço Terapêutico Ipê"} /></Field>
         <Field label="CRP (opcional)" hint="Região e número, por exemplo 06/123456."><input className="input" value={f.crp} onChange={(e) => setF({ ...f, crp: e.target.value })} /></Field>
@@ -123,7 +133,10 @@ export function ConsultorioPage({ slug, onDone, logado }: { slug: string; onDone
         <header className="bio-topo">
           <Retrato m={m} size={104} />
           <h1>{m.nome_consultorio}</h1>
-          <span className="muted">{m.nome_consultorio === m.nome ? (m.titulo_prof || "Psicologia") : m.titulo_prof ? `${m.titulo_prof} ${m.nome}` : m.nome}{m.crp ? `, CRP ${m.crp}` : ""}</span>
+          <span className="muted row" style={{ gap: 8, justifyContent: "center" }}>
+            {m.foto_psi && <img className="retrato" src={m.foto_psi} alt="" width={28} height={28} />}
+            {m.nome_consultorio === m.nome ? (m.titulo_prof || "Psicologia") : m.titulo_prof ? `${m.titulo_prof} ${m.nome}` : m.nome}{m.crp ? `, CRP ${m.crp}` : ""}
+          </span>
           <span className="small muted">Atendimento online{m.cidade ? `, de ${m.cidade}` : ""}</span>
         </header>
         {m.apresentacao && <p className="bio-texto">{m.apresentacao}</p>}
@@ -242,7 +255,7 @@ export function Invite({ slug, token, onDone }: { slug: string; token: string; o
     <Frame marca={m} title={`Olá, ${first(inv.nome)}`} sub={
       <div className="col" style={{ gap: 10 }}>
         <p>{inv.psicologo[0].toUpperCase() + inv.psicologo.slice(1)} convidou você para o {m.nome_consultorio === m.nome ? "consultório online" : m.nome_consultorio}. Com a sua conta você vê as sessões, entra na sala de espera, faz as tarefas e paga pelo Pix.</p>
-        {m.boas_vindas && <blockquote className="boas-vindas">{m.boas_vindas}<span>{m.nome}</span></blockquote>}
+        <BoasVindas m={m} />
         <Apresentacao m={m} />
       </div>
     }>

@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { onLink } from "../lib/router";
-import { aplicarMarca, iniciais, PALETAS, sobre } from "../lib/marca";
+import { aplicarMarca, guardarPrevia, lerPrevia, PALETAS, prepararFoto, sobre } from "../lib/marca";
 import { Seal } from "../components/ui";
-import { tema } from "../components/Marca";
+import { BoasVindas, Retrato, tema } from "../components/Marca";
 import type { AbordagemResumo } from "../lib/types";
 
 /** Navid's public page: what a psychologist gets, a consultório repainted live, and the patient's door. */
@@ -90,11 +90,25 @@ export default function Landing() {
   );
 }
 
-/** The one interactive moment: pick a name and colours, the patient's invite repaints. */
+/** The one interactive moment: pick a name, colours, an icon and a photo, the patient's invite repaints. What was
+ * tried here goes into the consultório created next. */
 function Demo() {
-  const [nome, setNome] = useState("Espaço Ipê, Helena Duarte");
-  const [p, setP] = useState(1);
+  const salva = useRef(lerPrevia()).current;
+  const [nome, setNome] = useState(salva?.nome ?? "Espaço Ipê, Helena Duarte");
+  const [p, setP] = useState(salva && PALETAS[salva.paleta] ? salva.paleta : 1);
+  const [logo, setLogo] = useState(salva?.logo ?? "");
+  const [fotoPsi, setFotoPsi] = useState(salva?.foto_psi ?? "");
+  const [mexeu, setMexeu] = useState(!!salva);
+  const [erro, setErro] = useState<string | null>(null);
+  const arqLogo = useRef<HTMLInputElement>(null), arqFoto = useRef<HTMLInputElement>(null);
   const cor = PALETAS[p];
+  useEffect(() => { if (mexeu) guardarPrevia({ nome, paleta: p, logo, foto_psi: fotoPsi }); }, [mexeu, nome, p, logo, fotoPsi]);
+  const enviar = (tipo: "logo" | "foto", guardar: (v: string) => void) => async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const a = e.target.files?.[0];
+    e.target.value = "";
+    if (!a) return;
+    try { guardar(await prepararFoto(a, tipo)); setMexeu(true); setErro(null); } catch (x) { setErro((x as Error).message); }
+  };
   return (
     <section className="lp-sec lp-demo" id="seu">
       <div className="lp-demo-t">
@@ -102,25 +116,34 @@ function Demo() {
         <p className="muted">Nome, foto, cores, uma apresentação e o texto de cada mensagem que sai no WhatsApp. O Navid aparece só numa linha pequena no rodapé.</p>
         <label className="field" style={{ marginTop: 6 }}>
           <span>Nome do consultório</span>
-          <input className="input" value={nome} maxLength={60} onChange={(e) => setNome(e.target.value)} />
+          <input className="input" value={nome} maxLength={60} onChange={(e) => { setNome(e.target.value); setMexeu(true); }} />
         </label>
         <div className="lp-swatches" role="radiogroup" aria-label="Cores">
           {PALETAS.map((x, i) => (
-            <button key={x.nome} type="button" role="radio" aria-checked={i === p} title={x.nome} onClick={() => setP(i)}
+            <button key={x.nome} type="button" role="radio" aria-checked={i === p} title={x.nome} onClick={() => { setP(i); setMexeu(true); }}
               style={{ background: `linear-gradient(135deg, ${x.cor} 0 55%, ${x.cor_escura} 55% 100%)` }}><span className="sr-only">{x.nome}</span></button>
           ))}
         </div>
         <span className="small muted">{cor.nome}</span>
+        <div className="row wrap" style={{ gap: 8 }}>
+          <button type="button" className="btn" onClick={() => arqLogo.current?.click()}>{logo ? "Trocar o ícone" : "Enviar ícone ou logo"}</button>
+          <button type="button" className="btn" onClick={() => arqFoto.current?.click()}>{fotoPsi ? "Trocar a sua foto" : "Enviar a sua foto"}</button>
+          <input ref={arqLogo} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={enviar("logo", setLogo)} />
+          <input ref={arqFoto} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={enviar("foto", setFotoPsi)} />
+        </div>
+        {erro && <span className="small" style={{ color: "var(--bad)" }}>{erro}</span>}
+        <span className="small muted">As imagens ficam só neste navegador até você criar o consultório.</span>
+        {mexeu && <a className="btn primary" style={{ alignSelf: "flex-start" }} href="/criar" onClick={onLink("/criar")}>Criar meu consultório com esta cara</a>}
       </div>
       <div className="lp-phone-mock" style={tema(cor)} aria-label="Como o paciente vê o convite">
         <div className="lp-pm-head">
-          <span className="retrato ini" style={{ width: 40, height: 40, fontSize: 15 }}>{iniciais(nome) || "C"}</span>
+          <Retrato m={{ foto: logo, foto_tipo: "logo", nome_consultorio: nome }} size={40} />
           <b>{nome || "Seu consultório"}</b>
         </div>
         <div className="lp-pm-card">
           <b style={{ fontFamily: "var(--font-display)", fontSize: 22, fontWeight: 500 }}>Olá, Marina</b>
           <p className="small">Helena convidou você para o consultório online.</p>
-          <blockquote className="boas-vindas" style={{ fontSize: 14 }}>Que bom que você chegou. Aqui ficam nossas sessões e o que combinarmos entre elas.<span>Helena Duarte</span></blockquote>
+          <BoasVindas m={{ boas_vindas: "Que bom que você chegou. Aqui ficam nossas sessões e o que combinarmos entre elas.", nome: "Helena Duarte", foto_psi: fotoPsi }} style={{ fontSize: 14 }} />
           <span className="lp-pm-input">marina@email.com</span>
           <span className="lp-pm-btn" style={{ background: cor.cor_escura, color: sobre(cor.cor_escura) }}>Criar conta e entrar</span>
         </div>

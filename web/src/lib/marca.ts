@@ -4,7 +4,7 @@ export type FotoTipo = "foto" | "logo";
 
 export interface Marca {
   slug: string; nome: string; nome_consultorio: string; crp: string; cidade: string;
-  cor: string; cor_escura: string; foto: string; foto_tipo?: FotoTipo; apresentacao: string; boas_vindas: string; abordagens: string[];
+  cor: string; cor_escura: string; foto: string; foto_tipo?: FotoTipo; foto_psi?: string; apresentacao: string; boas_vindas: string; abordagens: string[];
   instagram?: string; aceitando?: boolean | number; whatsapp?: string; titulo_prof?: string; mostrar_horarios?: boolean | number;
 }
 
@@ -84,3 +84,17 @@ export function prepararFoto(arquivo: File, tipo: FotoTipo = "foto"): Promise<st
 }
 
 export const iniciais = (s: string) => s.replace(/^(dra?\.?|consult[óo]rio|espa[çc]o)\s+/i, "").split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0]).join("").toUpperCase();
+
+/** What someone tried in "Ver como fica o seu" on Navid's page: carried into the consultório they create next.
+ * Kept in this tab only; a browser that refuses storage simply starts the consultório without it. */
+export interface Previa { nome: string; paleta: number; logo: string; foto_psi: string }
+const PREVIA = "navid-previa";
+export function lerPrevia(): Previa | null {
+  try { const v = sessionStorage.getItem(PREVIA); return v ? (JSON.parse(v) as Previa) : null; } catch { return null; }
+}
+export function guardarPrevia(p: Previa) {
+  try { sessionStorage.setItem(PREVIA, JSON.stringify(p)); } catch { /* storage full or blocked: the preview still works */ }
+}
+export function limparPrevia() {
+  try { sessionStorage.removeItem(PREVIA); } catch { /* nothing kept */ }
+}

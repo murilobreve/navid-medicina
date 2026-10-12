@@ -25,7 +25,7 @@ export interface Profile {
   valor_sessao: number; duracao: number; chave_pix: string; cidade: string; antecedencia_cancelamento: number;
   horarios: { dias: number[]; inicio: string; fim: string; intervalo: [string, string] | [] };
   abordagens: string[];
-  nome_consultorio: string; cor: string; cor_escura: string; foto: string; foto_tipo: FotoTipo; apresentacao: string; boas_vindas: string;
+  nome_consultorio: string; cor: string; cor_escura: string; foto: string; foto_tipo: FotoTipo; foto_psi: string; apresentacao: string; boas_vindas: string;
   mensagens: Record<string, string>; slug: string;
   instagram: string; aceitando: boolean | number; mostrar_whatsapp: boolean | number; titulo_prof: "" | "Psicóloga" | "Psicólogo";
   contrato_texto: string; contrato_em: string | null; contrato_padrao: string; mostrar_horarios: boolean | number; antecedencia_agendamento: number;

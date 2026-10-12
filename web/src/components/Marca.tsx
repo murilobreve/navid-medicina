@@ -8,6 +8,15 @@ export function Retrato({ m, size = 32 }: { m: Pick<Marca, "foto" | "foto_tipo" 
   return <span className="retrato ini" style={{ width: size, height: size, fontSize: Math.round(size * 0.38) }} aria-hidden>{iniciais(m.nome_consultorio) || "C"}</span>;
 }
 
+/** The psychologist's welcome, signed with their name and, when there is one, their own photo. Without a welcome
+ * text, the photo and name alone, so the patient still sees who invited them. */
+export function BoasVindas({ m, style }: { m: Pick<Marca, "boas_vindas" | "nome" | "foto_psi">; style?: CSSProperties }) {
+  const foto = m.foto_psi ? <img className="retrato" src={m.foto_psi} alt="" width={28} height={28} /> : null;
+  if (m.boas_vindas) return <blockquote className="boas-vindas" style={style}>{m.boas_vindas}<span className="assinatura">{foto}{m.nome}</span></blockquote>;
+  if (foto) return <span className="assinatura-psi">{foto}{m.nome}</span>;
+  return null;
+}
+
 /** The consultório's name with its photo, where Navid's wordmark used to be. */
 export function Lockup({ m }: { m: Marca }) {
   return (

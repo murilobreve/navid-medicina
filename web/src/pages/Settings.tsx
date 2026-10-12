@@ -6,7 +6,7 @@ import { pixCode } from "../lib/pix";
 import { Field, Loading, PageHead, useAction, useData } from "../components/ui";
 import { AbordagensPicker, MUDA } from "../components/Abordagens";
 import { aplicarMarca, PADRAO, PALETAS, prepararFoto, sobre, type FotoTipo } from "../lib/marca";
-import { Retrato, tema } from "../components/Marca";
+import { BoasVindas, Retrato, tema } from "../components/Marca";
 import type { AbordagemResumo, MensagemPadrao, PatientRow, Profile } from "../lib/types";
 
 const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
@@ -183,6 +183,7 @@ type SetF = <K extends keyof Profile>(k: K, v: Profile[K]) => void;
 /** Name, photo, colours and words: what turns the platform into this psychologist's consultório. */
 function Aparencia({ f, set, save }: { f: Profile; set: SetF; save: (msg?: string) => void }) {
   const arquivo = useRef<HTMLInputElement>(null);
+  const arquivoPsi = useRef<HTMLInputElement>(null);
   const tipo = useRef<FotoTipo>("foto");
   const [erro, setErro] = useState<string | null>(null);
   const [copiado, setCopiado] = useState(false);
@@ -196,6 +197,12 @@ function Aparencia({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
     try { set("foto", await prepararFoto(a, tipo.current)); set("foto_tipo", tipo.current); setErro(null); } catch (x) { setErro((x as Error).message); }
   };
   const escolher = (t: FotoTipo) => { tipo.current = t; arquivo.current?.click(); };
+  const fotoPsi = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const a = e.target.files?.[0];
+    e.target.value = "";
+    if (!a) return;
+    try { set("foto_psi", await prepararFoto(a)); setErro(null); } catch (x) { setErro((x as Error).message); }
+  };
   return (
     <div className="grid g-wide" style={{ alignItems: "start" }}>
       <section className="card col" style={{ gap: 18 }}>
@@ -204,7 +211,7 @@ function Aparencia({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
             <input className="input" value={f.nome_consultorio} maxLength={80} onChange={(e) => set("nome_consultorio", e.target.value)} placeholder={`Consultório ${f.nome}`} />
           </Field>
           <div className="field">
-            <span>Foto ou logo</span>
+            <span>Ícone do consultório</span>
             <div className="row wrap" style={{ gap: 14 }}>
               <Retrato m={{ foto: f.foto, foto_tipo: f.foto_tipo, nome_consultorio: nomeC }} size={72} />
               <div className="col" style={{ gap: 6 }}>
@@ -213,9 +220,23 @@ function Aparencia({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
                   <button type="button" className="btn" onClick={() => escolher("logo")}>{f.foto && f.foto_tipo === "logo" ? "Trocar logo" : "Enviar logo"}</button>
                   {f.foto && <button type="button" className="btn ghost" onClick={() => set("foto", "")}>Tirar</button>}
                 </div>
-                <span className="hint">Foto: o centro vira um círculo. Logo: a imagem inteira num quadrado de cantos arredondados, com o fundo transparente do PNG. Sem imagem, aparecem as iniciais. Salve para aplicar.</span>
+                <span className="hint">Aparece no menu, no convite e na página do consultório. Logo: a imagem inteira num quadrado de cantos arredondados, com o fundo transparente do PNG. Foto: o centro vira um círculo. Sem imagem, aparecem as iniciais.</span>
               </div>
               <input ref={arquivo} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={foto} />
+            </div>
+          </div>
+          <div className="field">
+            <span>Sua foto</span>
+            <div className="row wrap" style={{ gap: 14 }}>
+              {f.foto_psi ? <img className="retrato" src={f.foto_psi} alt="" width={72} height={72} /> : <span className="retrato ini" style={{ width: 72, height: 72, fontSize: 27 }} aria-hidden>{(f.nome || "?")[0].toUpperCase()}</span>}
+              <div className="col" style={{ gap: 6 }}>
+                <div className="row wrap">
+                  <button type="button" className="btn" onClick={() => arquivoPsi.current?.click()}>{f.foto_psi ? "Trocar a sua foto" : "Enviar a sua foto"}</button>
+                  {f.foto_psi && <button type="button" className="btn ghost" onClick={() => set("foto_psi", "")}>Tirar</button>}
+                </div>
+                <span className="hint">O paciente vê o seu rosto ao lado do seu nome: no convite, na mensagem de boas-vindas e na página do consultório. Salve para aplicar.</span>
+              </div>
+              <input ref={arquivoPsi} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={fotoPsi} />
             </div>
             {erro && <span className="small" style={{ color: "var(--bad)" }}>{erro}</span>}
           </div>
@@ -264,7 +285,7 @@ function Aparencia({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
           <div className="lp-pm-card">
             <b style={{ fontFamily: "var(--font-display)", fontSize: 21, fontWeight: 500 }}>Olá, Marina</b>
             <p className="small">{f.nome || "Você"} convidou você para o consultório online.</p>
-            {f.boas_vindas && <blockquote className="boas-vindas" style={{ fontSize: 14 }}>{f.boas_vindas}<span>{f.nome}</span></blockquote>}
+            <BoasVindas m={f} style={{ fontSize: 14 }} />
             {f.apresentacao && <p className="small muted" style={{ whiteSpace: "pre-wrap" }}>{f.apresentacao.slice(0, 220)}{f.apresentacao.length > 220 ? " (continua)" : ""}</p>}
             <span className="lp-pm-btn" style={{ background: escura, color: sobre(escura) }}>Criar conta e entrar</span>
           </div>
