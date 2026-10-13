@@ -102,7 +102,7 @@ export function Seal({ className, size }: { className?: string; size?: number })
   return (
     <svg viewBox="38 33 240 240" className={className} width={size} height={size} role="img" aria-label="Navid">
       <path d={COUCH} fill="currentColor" />
-      <circle cx={CUSHION.cx} cy={CUSHION.cy} r={CUSHION.r} fill="var(--mark-dot, #FFD21A)" />
+      <circle cx={CUSHION.cx} cy={CUSHION.cy} r={CUSHION.r} fill="var(--mark-dot, #2962FF)" />
     </svg>
   );
 }

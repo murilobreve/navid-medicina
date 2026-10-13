@@ -95,7 +95,7 @@ export default function Landing() {
 function Demo() {
   const salva = useRef(lerPrevia()).current;
   const [nome, setNome] = useState(salva?.nome ?? "Espaço Ipê, Helena Duarte");
-  const [p, setP] = useState(salva && PALETAS[salva.paleta] ? salva.paleta : 1);
+  const [p, setP] = useState(salva && PALETAS[salva.paleta] ? salva.paleta : 2);
   const [logo, setLogo] = useState(salva?.logo ?? "");
   const [fotoPsi, setFotoPsi] = useState(salva?.foto_psi ?? "");
   const [mexeu, setMexeu] = useState(!!salva);

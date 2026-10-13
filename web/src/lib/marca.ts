@@ -1,4 +1,4 @@
-/** Each consultório's own colours, photo and name. The app's yellow and graphite are only the default. */
+/** Each consultório's own colours, photo and name. The app's blue and black are only the default. */
 /** A photo is cut into a circle; a logo is shown whole, on a rounded square. */
 export type FotoTipo = "foto" | "logo";
 
@@ -37,10 +37,11 @@ export interface Marca {
   estilo?: Estilo;
 }
 
-export const PADRAO = { cor: "#FFD21A", cor_escura: "#1C1E21" };
+export const PADRAO = { cor: "#2962FF", cor_escura: "#000000" };
 
 /** Ready pairs for the settings page: a light colour that marks things, and the dark of the menu. */
 export const PALETAS: { nome: string; cor: string; cor_escura: string }[] = [
+  { nome: "Azul e preto", cor: "#2962FF", cor_escura: "#000000" },
   { nome: "Amarelo e grafite", cor: "#FFD21A", cor_escura: "#1C1E21" },
   { nome: "Sálvia", cor: "#9CC5A1", cor_escura: "#1E2B24" },
   { nome: "Lavanda", cor: "#BFAEF0", cor_escura: "#231F33" },
@@ -70,7 +71,7 @@ export function variaveis(cor?: string, escura?: string) {
   const b = valida(cor, PADRAO.cor), g = valida(escura, PADRAO.cor_escura);
   return {
     claro: `--brand:${b};--on-brand:${sobre(b)};--graphite:${g};--brand-line:color-mix(in oklab, ${b} 82%, #000);--brand-soft:color-mix(in oklab, ${b} 24%, #fff);--brand-ink:color-mix(in oklab, ${b} 40%, #000);--accent-soft:color-mix(in oklab, ${b} 24%, #fff);`,
-    escuro: `--brand:${b};--on-brand:${sobre(b)};--graphite:${g};--brand-line:${b};--brand-soft:color-mix(in oklab, ${b} 20%, #141517);--brand-ink:${b};--accent-soft:color-mix(in oklab, ${b} 20%, #141517);`,
+    escuro: `--brand:${b};--on-brand:${sobre(b)};--graphite:${g};--brand-line:${b};--brand-soft:color-mix(in oklab, ${b} 22%, #000);--brand-ink:color-mix(in oklab, ${b} 70%, #fff);--accent-soft:color-mix(in oklab, ${b} 22%, #000);`,
   };
 }
 

@@ -1,6 +1,6 @@
 # Navid
 
-Consultório online para psicólogos: agenda, sala de vídeo, prontuário, o que acontece antes, durante e depois de cada sessão, tarefas e questionários para o paciente, lembretes, follow-up, cobrança por Pix e os dados do recibo do Receita Saúde. As telas seguem o layout do Veraxo (menu escuro, "Ver como", barra de cima, números do dia em faixa, cartões), com o amarelo e preto do Navid.
+Consultório online para psicólogos: agenda, sala de vídeo, prontuário, o que acontece antes, durante e depois de cada sessão, tarefas e questionários para o paciente, lembretes, follow-up, cobrança por Pix e os dados do recibo do Receita Saúde. As telas seguem o layout do Veraxo (menu escuro, "Ver como", barra de cima, números do dia em faixa, cartões), com o azul e preto do Navid.
 
 ## Rodar no seu computador
 
