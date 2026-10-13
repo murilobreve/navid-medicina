@@ -47,8 +47,12 @@ goto :rodar
 echo.
 echo Trazendo a versao mais nova da main para %PASTA%...
 echo (mudancas feitas a mao no codigo dessa pasta sao descartadas; a pasta "dados" fica)
+rem uma pasta baixada de outro jeito pode nao ter o "origin", ou nao guardar os ramos dele (sem origin/main):
+rem o endereco e a regra de busca sao postos de novo, e a main vem do que acabou de chegar (FETCH_HEAD)
+git -C "%PASTA%" remote get-url origin >nul 2>nul || git -C "%PASTA%" remote add origin "%REPO%"
+git -C "%PASTA%" config remote.origin.fetch "+refs/heads/*:refs/remotes/origin/*"
 git -C "%PASTA%" fetch origin main || goto :erro
-git -C "%PASTA%" checkout -f -B main origin/main || goto :erro
+git -C "%PASTA%" checkout -f -B main FETCH_HEAD || goto :erro
 
 :rodar
 echo.
