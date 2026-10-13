@@ -24,7 +24,7 @@ def reset(slug: str | None = None) -> None:
         for chave, _, _ in logic.AUTOMACOES:
             c.execute("INSERT INTO automations (chave, ligada) VALUES (?, 1)", (chave,))
         c.execute("INSERT INTO meta (chave, valor) VALUES ('modo', 'vazio')")
-        c.execute("INSERT INTO meta (chave, valor) VALUES ('cores_v2', '1')")
+        c.execute("INSERT INTO meta (chave, valor) VALUES ('cores_v3', '1')")
         if slug:
             c.execute("INSERT INTO meta (chave, valor) VALUES ('slug', ?)", (slug,))
 
@@ -41,12 +41,19 @@ def apagar_dados() -> None:
 
 
 def ensure() -> None:
-    if db.value("SELECT COUNT(*) FROM profile") and not db.value("SELECT 1 FROM meta WHERE chave = 'cores_v2'"):
-        # Navid's own colours went from yellow and graphite to blue and black: a consultório still on the old
-        # default follows the new one (once; picking "Amarelo e grafite" again later is kept)
+    if db.value("SELECT COUNT(*) FROM profile") and not db.value("SELECT 1 FROM meta WHERE chave = 'cores_v3'"):
+        # Navid's own look became "Noite azul" (soft blues, Inter Tight titles): a consultório still on an earlier
+        # default (yellow and graphite, then blue and black, the serif titles) follows the new one, once; a choice
+        # made after this is kept
         with db.tx() as c:
-            c.execute("UPDATE profile SET cor = '', cor_escura = '' WHERE upper(cor) IN ('', '#FFD21A') AND upper(cor_escura) IN ('', '#1C1E21')")
-            c.execute("INSERT INTO meta (chave, valor) VALUES ('cores_v2', '1')")
+            c.execute("UPDATE profile SET cor = '', cor_escura = '' WHERE (upper(cor) IN ('', '#FFD21A') AND upper(cor_escura) IN ('', '#1C1E21')) "
+                      "OR (upper(cor) = '#2962FF' AND upper(cor_escura) = '#000000')")
+            for pid, est in c.execute("SELECT id, estilo FROM profile").fetchall():
+                e = db.loads(est, {})
+                if e.get("fonte") == "editorial":
+                    e.pop("fonte")
+                    c.execute("UPDATE profile SET estilo = ? WHERE id = ?", (json.dumps(e), pid))
+            c.execute("INSERT OR IGNORE INTO meta (chave, valor) VALUES ('cores_v3', '1')")
     if db.value("SELECT COUNT(*) FROM profile") == 0:
         reset()
     elif db.value("SELECT valor FROM meta WHERE chave = 'modo'") == "exemplo":

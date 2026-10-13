@@ -80,9 +80,9 @@ export function CheckinForm({ a, now, psi, inicial, onFeito, onVoltar }: { a: Ap
 /** The line that says the check-in went, with the way to change it. */
 export function CheckinFeito({ c, psi, onMudar, claro }: { c: Checkin; psi: string; onMudar: () => void; claro?: boolean }) {
   return (
-    <span className="small row wrap" style={{ gap: 8, color: claro ? undefined : "#ECECE8" }}>
+    <span className="small row wrap" style={{ gap: 8, color: claro ? undefined : "#DDE4EE" }}>
       <span>Check-in feito{c.chegada !== null ? `: você chega ${c.chegada} de 10` : ""}. {first(psi)} lê antes da sessão.</span>
-      <button type="button" className="btn sm ghost" style={claro ? undefined : { color: "#ECECE8" }} onClick={onMudar}>Mudar</button>
+      <button type="button" className="btn sm ghost" style={claro ? undefined : { color: "#DDE4EE" }} onClick={onMudar}>Mudar</button>
     </span>
   );
 }
@@ -234,7 +234,7 @@ export function PortalPlano({ pid }: { pid: number }) {
     <>
       <PageHead title="Seu plano de segurança" sub={`Feito com ${psi}, para os momentos difíceis. Fica aqui no seu acesso, para abrir quando precisar.`} />
       <section className="card dark col sos" style={{ gap: 10 }}>
-        <b style={{ color: "#F1F1EE" }}>Se estiver em perigo agora</b>
+        <b style={{ color: "#EEF2F8" }}>Se estiver em perigo agora</b>
         <div className="row wrap" style={{ gap: 8 }}>
           <a className="btn primary lg" href="tel:188"><Phone size={16} />CVV 188</a>
           <a className="btn lg" href="tel:192"><Phone size={16} />SAMU 192</a>

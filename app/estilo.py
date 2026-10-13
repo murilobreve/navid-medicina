@@ -4,7 +4,7 @@ theme the patient sees. Every option is a closed list; the screens turn each cho
 import json
 
 OPCOES: dict[str, list[str]] = {
-    "fonte": ["editorial", "moderna", "classica", "sistema"],   # the first of each list is the default
+    "fonte": ["atual", "editorial", "moderna", "classica", "sistema"],   # the first of each list is the default
     "cantos": ["suaves", "retos", "redondos"],
     "densidade": ["confortavel", "compacta"],
     "menu": ["escuro", "claro"],

@@ -275,7 +275,7 @@ export default function GestaoPage() {
           <span className="small muted">{d.atrasado > 0 ? "Cobranças vencidas e não pagas. Abra o Financeiro para cobrar." : "Nada vencido."}</span>
         </a>
       </section>
-      <div className="row wrap" style={{ gap: 10 }}>
+      <div className="row wrap" style={{ gap: 10, justifyContent: "center" }}>
         <button type="button" className="btn sm ghost" onClick={() => setEditarMetas((x) => !x)}>{editarMetas ? "Fechar metas" : "Definir metas"}</button>
       </div>
       {editarMetas && <div className="card"><Metas perfil={perfil} onSalvo={() => { reload(); reloadPerfil(); setEditarMetas(false); }} /></div>}

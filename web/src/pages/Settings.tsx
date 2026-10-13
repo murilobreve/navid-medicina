@@ -262,7 +262,7 @@ function Aparencia({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
               <label className="cor-campo"><input type="color" value={cor} onChange={(e) => set("cor", e.target.value)} /><span><b>Cor de destaque</b><span className="hint">{cor.toUpperCase()}, botões da sala, avisos, marcadores</span></span></label>
               <label className="cor-campo"><input type="color" value={escura} onChange={(e) => set("cor_escura", e.target.value)} /><span><b>Cor do menu</b><span className="hint">{escura.toUpperCase()}, menu lateral e cartões escuros</span></span></label>
             </div>
-            {sobre(escura) === "#17191C" && <span className="small" style={{ color: "var(--warn)" }}>A cor do menu está clara: o texto do menu é claro e pode ficar difícil de ler. Escolha um tom mais escuro.</span>}
+            {sobre(escura) === "#0A101B" && <span className="small" style={{ color: "var(--warn)" }}>A cor do menu está clara: o texto do menu é claro e pode ficar difícil de ler. Escolha um tom mais escuro.</span>}
           </div>
           <Field label="Apresentação" hint="Na página do consultório e no convite. Quem você atende, como, em que horários.">
             <textarea className="input" rows={4} maxLength={1200} value={f.apresentacao} onChange={(e) => set("apresentacao", e.target.value)}
@@ -329,6 +329,7 @@ function Escolha<K extends keyof Estilo>({ f, set, chave, titulo, dica, opcoes }
 }
 
 const FONTES: Record<Estilo["fonte"], string> = {
+  atual: '"Inter Tight", system-ui, sans-serif',
   editorial: '"Newsreader", Georgia, serif',
   moderna: '"IBM Plex Sans", system-ui, sans-serif',
   classica: 'Georgia, "Iowan Old Style", "Palatino Linotype", serif',
@@ -347,7 +348,8 @@ function Layout({ f, set, save }: { f: Profile; set: SetF; save: (msg?: string) 
       </div>
       <Escolha f={f} set={set} chave="fonte" titulo="Letra dos títulos" dica="O texto corrido continua na letra de leitura do app."
         opcoes={[
-          { v: "editorial", nome: "Editorial", desc: "Serifada e elegante. A padrão.", amostra: amostraFonte("editorial") },
+          { v: "atual", nome: "Atual", desc: "Sem serifa, firme e leve. A padrão.", amostra: amostraFonte("atual") },
+          { v: "editorial", nome: "Editorial", desc: "Serifada e elegante.", amostra: amostraFonte("editorial") },
           { v: "moderna", nome: "Moderna", desc: "Sem serifa, direta.", amostra: amostraFonte("moderna") },
           { v: "classica", nome: "Clássica", desc: "Serifada tradicional.", amostra: amostraFonte("classica") },
           { v: "sistema", nome: "Do aparelho", desc: "A letra do celular ou do computador, em tudo.", amostra: amostraFonte("sistema") },

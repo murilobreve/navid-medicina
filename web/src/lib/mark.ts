@@ -7,7 +7,7 @@ export const COUCH =
 export const CUSHION = { cx: 166, cy: 138, r: 16 };
 
 export function markSvg(): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><rect width="300" height="300" rx="64" fill="#000000"/><g transform="translate(-8 4)"><path d="${COUCH}" fill="#F1F1EE"/><circle cx="${CUSHION.cx}" cy="${CUSHION.cy}" r="${CUSHION.r + 2}" fill="#2962FF"/></g></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><rect width="300" height="300" rx="64" fill="#152035"/><g transform="translate(-8 4)"><path d="${COUCH}" fill="#EEF2F8"/><circle cx="${CUSHION.cx}" cy="${CUSHION.cy}" r="${CUSHION.r + 2}" fill="#6F9CFF"/></g></svg>`;
 }
 
 export function markIcon(): string {

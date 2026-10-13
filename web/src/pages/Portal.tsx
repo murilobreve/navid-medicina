@@ -57,7 +57,7 @@ export function PortalHome({ pid }: { pid: number }) {
       <RetornoCard p={p} now={now} psi={psi} />
       <div className={`grid ${formCk || (p.config.recursos.humor && !alta) ? "g2" : ""}`} style={{ alignItems: "start" }}>
         <section className="card dark next">
-          <h2 className="h3" style={{ color: "#F1F1EE" }}>{prox ? "Sua próxima sessão" : "Sessões"}</h2>
+          <h2 className="h3" style={{ color: "#EEF2F8" }}>{prox ? "Sua próxima sessão" : "Sessões"}</h2>
           {prox ? (
             <>
               <span className="when">{hm(prox.inicio)}</span>
@@ -73,9 +73,9 @@ export function PortalHome({ pid }: { pid: number }) {
                 {podeRemarcar && !alta && !remarcar && !desmarcar && <button type="button" className="btn" onClick={() => setRemarcar(true)}>Remarcar</button>}
                 {prox.status !== "andamento" && !desmarcar && !remarcar && <button type="button" className="btn" onClick={() => setDesmarcar(true)}>Desmarcar</button>}
               </div>
-              {remarcar && <div style={{ borderTop: "1px solid #33373C", paddingTop: 10 }}><Remarcar a={prox} now={now} onFim={() => setRemarcar(false)} /></div>}
+              {remarcar && <div style={{ borderTop: "1px solid #2A3650", paddingTop: 10 }}><Remarcar a={prox} now={now} onFim={() => setRemarcar(false)} /></div>}
               {desmarcar && (
-                <div className="col" style={{ gap: 8, borderTop: "1px solid #33373C", paddingTop: 10 }}>
+                <div className="col" style={{ gap: 8, borderTop: "1px solid #2A3650", paddingTop: 10 }}>
                   <span className="small">{hoursLeft < limite && limite > 0 ? `Faltam menos de ${limite} horas: pela regra combinada, a sessão continua cobrada.` : "Sem custo: faltam mais de " + limite + " horas."}</span>
                   <div className="row"><button type="button" className="btn sm primary" onClick={async () => { if (await act(() => api.patch(`/appointments/${prox.id}`, { status: "cancelada", por: "pac" }), "Sessão desmarcada. Seu psicólogo foi avisado.")) setDesmarcar(false); }}>Desmarcar sessão</button>
                     <button type="button" className="btn sm" onClick={() => setDesmarcar(false)}>Voltar</button></div>
@@ -296,7 +296,7 @@ export function PortalPay({ pid }: { pid: number }) {
   const code = chave && total > 0 ? pixCode({ chave, nome: ov!.perfil.nome, cidade: ov!.perfil.cidade, valor: total, txid: `DIVA${pid}` }) : "";
   useEffect(() => {
     if (!code) { setQr(""); return; }
-    QRCode.toDataURL(code, { margin: 1, width: 360, color: { dark: "#17191C", light: "#FFFFFF" } }).then(setQr, () => setQr(""));
+    QRCode.toDataURL(code, { margin: 1, width: 360, color: { dark: "#0A101B", light: "#FFFFFF" } }).then(setQr, () => setQr(""));
   }, [code]);
   if (!p || !ov) return <Loading />;
   const pagos = p.cobrancas.filter((c) => c.status === "pago").slice(0, 8);

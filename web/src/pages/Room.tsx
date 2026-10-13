@@ -125,7 +125,7 @@ export default function Room({ id }: { id: number }) {
             {conectado ? <Tela stream={ch.remoto} className="remoto" rotulo={`Vídeo de ${a.nome}`} /> : (
               <div>
                 <div className="ini">{initials(a.nome)}</div>
-                <b style={{ fontSize: 17, color: "#F1F1EE" }}>{a.nome}</b>
+                <b style={{ fontSize: 17, color: "#EEF2F8" }}>{a.nome}</b>
                 {a.status === "realizada" ? <p>Sessão encerrada às {a.encerrada_em ? hm(a.encerrada_em) : ""}.</p>
                   : naChamada ? <>
                     <p aria-live="polite">{ch.estado === "sozinho" ? `Você está na sala. ${situacao}` : situacao}</p>
@@ -208,7 +208,7 @@ export default function Room({ id }: { id: number }) {
             </div>
           )}
           <div className="crisis">
-            <b style={{ color: "#F1F1EE" }}>Plano de crise</b>
+            <b style={{ color: "#EEF2F8" }}>Plano de crise</b>
             <span>{a.contato_emergencia || "Contato de emergência não cadastrado"}</span>
             {a.tem_plano && <a className="small" style={{ color: "var(--brand)" }} href={`/pacientes/${a.patient_id}?aba=plano`} onClick={onLink(`/pacientes/${a.patient_id}?aba=plano`)}>Plano de segurança de {nome}</a>}
             <span className="muted small">CVV 188, 24 horas. SAMU 192.</span>
@@ -221,7 +221,7 @@ export default function Room({ id }: { id: number }) {
           {lastNote && <div className="prev"><b>Da última sessão, {dm(lastNote.data)}</b><p style={{ marginTop: 4 }}>{lastNote.texto}</p></div>}
           {a.medidas.length > 0 && (
             <div className="prev"><b>Perguntas do dia, últimos 14 dias</b>
-              {a.medidas.map((m) => <p key={m.id} style={{ marginTop: 4 }}>{m.pergunta} <span className="num" style={{ color: "#F1F1EE" }}>{m.respostas.slice(-7).map((r) => r.valor).join(" ") || "sem respostas"}</span></p>)}
+              {a.medidas.map((m) => <p key={m.id} style={{ marginTop: 4 }}>{m.pergunta} <span className="num" style={{ color: "#EEF2F8" }}>{m.respostas.slice(-7).map((r) => r.valor).join(" ") || "sem respostas"}</span></p>)}
             </div>
           )}
           <div className="prev">

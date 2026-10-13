@@ -243,7 +243,7 @@ function Shell({ user, logout, inicial }: { user: User; logout: () => void; inic
                 : <><b>{ov?.perfil.nome || user.nome}</b>{ov?.perfil.crp ? `CRP ${ov.perfil.crp}` : user.email}</>}
             </div>
             <button type="button" className="nav" onClick={logout} title={collapsed ? "Sair" : undefined}><LogOut size={18} /><span className="label">Sair</span></button>
-            {!collapsed && <div style={{ padding: "4px 10px 2px", color: "#ECECE8" }}><FeitoCom /></div>}
+            {!collapsed && <div style={{ padding: "4px 10px 2px", color: "#DDE4EE" }}><FeitoCom /></div>}
             <button type="button" className="nav collapse-btn" onClick={() => { const c = !collapsed; setCollapsed(c); store.set("diva:menu", c ? "recolhido" : null); }}>
               {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}<span className="label">{collapsed ? "Abrir o menu" : "Recolher o menu"}</span>
             </button>

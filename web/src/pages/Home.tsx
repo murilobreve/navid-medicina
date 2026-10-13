@@ -62,7 +62,7 @@ export default function Home() {
 
         <section className="card dark next" aria-labelledby="next-h">
           <div className="row" style={{ justifyContent: "space-between" }}>
-            <h2 id="next-h" className="h3" style={{ color: "#F1F1EE" }}>{p?.status === "andamento" ? "Sessão em andamento" : "Próxima sessão"}</h2>
+            <h2 id="next-h" className="h3" style={{ color: "#EEF2F8" }}>{p?.status === "andamento" ? "Sessão em andamento" : "Próxima sessão"}</h2>
             {p && <span className="small muted">{until(p.inicio, ov.agora)}</span>}
           </div>
           {p ? (

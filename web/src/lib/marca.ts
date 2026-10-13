@@ -1,17 +1,17 @@
-/** Each consultório's own colours, photo and name. The app's blue and black are only the default. */
+/** Each consultório's own colours, photo and name. The app's "Noite azul" is only the default. */
 /** A photo is cut into a circle; a logo is shown whole, on a rounded square. */
 export type FotoTipo = "foto" | "logo";
 
 /** How the consultório looks beyond its colours. The first value of each option is the default. */
 export interface Estilo {
-  fonte: "editorial" | "moderna" | "classica" | "sistema";
+  fonte: "atual" | "editorial" | "moderna" | "classica" | "sistema";
   cantos: "suaves" | "retos" | "redondos";
   densidade: "confortavel" | "compacta";
   menu: "escuro" | "claro";
   pagina: "capa" | "simples";
   tema_paciente: "aparelho" | "claro" | "escuro";
 }
-export const ESTILO_PADRAO: Estilo = { fonte: "editorial", cantos: "suaves", densidade: "confortavel", menu: "escuro", pagina: "capa", tema_paciente: "aparelho" };
+export const ESTILO_PADRAO: Estilo = { fonte: "atual", cantos: "suaves", densidade: "confortavel", menu: "escuro", pagina: "capa", tema_paciente: "aparelho" };
 
 /** Type, corners, density and menu as attributes on <html>; the stylesheet does the rest. */
 export function aplicarEstilo(e: Partial<Estilo> | null | undefined) {
@@ -37,11 +37,11 @@ export interface Marca {
   estilo?: Estilo;
 }
 
-export const PADRAO = { cor: "#2962FF", cor_escura: "#000000" };
+export const PADRAO = { cor: "#3D6FE6", cor_escura: "#152035" };
 
 /** Ready pairs for the settings page: a light colour that marks things, and the dark of the menu. */
 export const PALETAS: { nome: string; cor: string; cor_escura: string }[] = [
-  { nome: "Azul e preto", cor: "#2962FF", cor_escura: "#000000" },
+  { nome: "Noite azul", cor: "#3D6FE6", cor_escura: "#152035" },
   { nome: "Amarelo e grafite", cor: "#FFD21A", cor_escura: "#1C1E21" },
   { nome: "Sálvia", cor: "#9CC5A1", cor_escura: "#1E2B24" },
   { nome: "Lavanda", cor: "#BFAEF0", cor_escura: "#231F33" },
@@ -79,7 +79,9 @@ export function variaveis(cor?: string, escura?: string) {
 export function aplicarMarca(m: (Pick<Marca, "cor" | "cor_escura"> & { estilo?: Partial<Estilo> }) | null) {
   aplicarEstilo(m?.estilo);
   let el = document.getElementById("marca-tema") as HTMLStyleElement | null;
-  if (!m || (!m.cor && !m.cor_escura)) { el?.remove(); return; }
+  // no colours of its own, or Navid's own pair: the stylesheet's light and dark versions of it apply
+  const padrao = (m?.cor || PADRAO.cor).toUpperCase() === PADRAO.cor && (m?.cor_escura || PADRAO.cor_escura).toUpperCase() === PADRAO.cor_escura;
+  if (!m || padrao) { el?.remove(); return; }
   if (!el) { el = document.createElement("style"); el.id = "marca-tema"; document.head.appendChild(el); }
   const v = variaveis(m.cor, m.cor_escura);
   el.textContent = `:root{${v.claro}}@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){${v.escuro}}}:root[data-theme="dark"]{${v.escuro}}`;

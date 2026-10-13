@@ -81,7 +81,7 @@ function Estudio({ perfil, abordagens, inicial }: { perfil: Profile; abordagens:
       const cvs = await renderizar();
       const r = await api.post<{ caminho: string }>("/posts/celular", { imagens: cvs.map((c) => c.toDataURL("image/png")), legenda });
       const link = `${location.origin}${r.caminho}`;
-      setCelular({ link, qr: await QRCode.toDataURL(link, { width: 360, margin: 1, color: { dark: "#17191C", light: "#FFFFFF" } }) });
+      setCelular({ link, qr: await QRCode.toDataURL(link, { width: 360, margin: 1, color: { dark: "#0A101B", light: "#FFFFFF" } }) });
     } catch (e) { toast((e as Error).message, true); } finally { setEnviando(false); }
   };
   // on a phone: straight to the share sheet (Instagram is one of the options)

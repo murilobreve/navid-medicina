@@ -883,13 +883,13 @@ def test_management_panel_adds_up(api):
 
 def test_layout_choices_are_closed_lists_and_reach_the_patient(api):
     p = api.get("/api/profile").json()
-    assert p["estilo"] == {"fonte": "editorial", "cantos": "suaves", "densidade": "confortavel", "menu": "escuro", "pagina": "capa", "tema_paciente": "aparelho"}
+    assert p["estilo"] == {"fonte": "atual", "cantos": "suaves", "densidade": "confortavel", "menu": "escuro", "pagina": "capa", "tema_paciente": "aparelho"}
     p = api.put("/api/profile", json={"estilo": {"fonte": "moderna", "pagina": "simples"}}).json()
     assert p["estilo"]["fonte"] == "moderna" and p["estilo"]["pagina"] == "simples" and p["estilo"]["menu"] == "escuro"  # the rest is kept
     assert api.put("/api/profile", json={"estilo": {"fonte": "comic-sans"}}).status_code == 422
     assert api.put("/api/profile", json={"estilo": {"cor_do_ceu": "azul"}}).status_code == 422
     assert api.get(f"/api/c/{SLUG['rafael']}").json()["estilo"]["pagina"] == "simples"  # the public page and the patient's phone see it
-    api.put("/api/profile", json={"estilo": {"fonte": "editorial", "pagina": "capa"}})
+    api.put("/api/profile", json={"estilo": {"fonte": "atual", "pagina": "capa"}})
 
 
 def test_the_consultorio_changes_its_address_and_the_old_one_still_leads_to_it(api):
