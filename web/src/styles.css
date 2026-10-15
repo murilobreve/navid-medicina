@@ -997,3 +997,5 @@ ol.transcricao li.pac b { color: var(--brand-ink, var(--ink)); }
 .drawer.centro .dh .t { align-items: center; text-align: center; }
 .drawer.centro .dh h2 { text-transform: uppercase; letter-spacing: .06em; font-size: 17px; }
 .drawer.centro .dh .icon-btn { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); }
+.emerg-grade { display: grid; gap: 12px; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1.4fr); align-items: start; }
+@media (max-width: 560px) { .emerg-grade { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .emerg-grade > :first-child { grid-column: 1 / -1; } }

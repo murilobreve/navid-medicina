@@ -365,9 +365,9 @@ const fmtCpf = (c: string | null | undefined) => (c && c.length === 11 ? c.repla
 /** The emergency contact as name and phone. An older record has it in one line ("Mãe, Sônia, (11) 98422-1077"):
  *  the phone at the end is split off; a line without one starts as the name. */
 function emergencia(p: Patient) {
-  if (p.emergencia_nome || p.emergencia_telefone) return { emergencia_nome: p.emergencia_nome ?? "", emergencia_telefone: p.emergencia_telefone ?? "" };
+  if (p.emergencia_nome || p.emergencia_telefone) return { emergencia_nome: p.emergencia_nome ?? "", emergencia_vinculo: p.emergencia_vinculo ?? "", emergencia_telefone: p.emergencia_telefone ?? "" };
   const m = (p.contato_emergencia || "").match(/^(.*?)[,\s-]*((?:\+?55\s?)?\(?\d{2}\)?\s?9?\d{4}[-\s]?\d{4})\s*$/);
-  return m ? { emergencia_nome: m[1].trim(), emergencia_telefone: m[2].trim() } : { emergencia_nome: p.contato_emergencia || "", emergencia_telefone: "" };
+  return m ? { emergencia_nome: m[1].trim(), emergencia_vinculo: "", emergencia_telefone: m[2].trim() } : { emergencia_nome: p.contato_emergencia || "", emergencia_vinculo: "", emergencia_telefone: "" };
 }
 
 function Cadastro({ p }: { p: Patient }) {

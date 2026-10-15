@@ -446,6 +446,7 @@ COLUNAS_NOVAS = [
     ("patients", "contato_preferido", "TEXT NOT NULL DEFAULT 'whatsapp'"),  # whatsapp, ligacao or email
     ("patients", "emergencia_nome", "TEXT NOT NULL DEFAULT ''"),
     ("patients", "emergencia_telefone", "TEXT NOT NULL DEFAULT ''"),
+    ("patients", "emergencia_vinculo", "TEXT NOT NULL DEFAULT ''"),  # Pai, Mãe, Filho, Amigo or Outros
     ("patients", "tipo", "TEXT NOT NULL DEFAULT 'particular'"),           # particular or convenio
     ("patients", "convenio", "TEXT NOT NULL DEFAULT ''"),                 # the health plan, once they are registered
     ("patients", "cep", "TEXT NOT NULL DEFAULT ''"),

@@ -6,11 +6,11 @@ import { Field } from "./ui";
 export interface Contato {
   cep: string; rua: string; numero: string; complemento: string; bairro: string; cidade: string; uf: string; pais: string;
   contato_preferido: "whatsapp" | "ligacao" | "email";
-  emergencia_nome: string; emergencia_telefone: string; tipo: "particular" | "convenio"; convenio: string;
+  emergencia_nome: string; emergencia_vinculo: string; emergencia_telefone: string; tipo: "particular" | "convenio"; convenio: string;
 }
 export const CONTATO_VAZIO: Contato = {
   cep: "", rua: "", numero: "", complemento: "", bairro: "", cidade: "", uf: "", pais: "Brasil",
-  contato_preferido: "whatsapp", emergencia_nome: "", emergencia_telefone: "", tipo: "particular", convenio: "",
+  contato_preferido: "whatsapp", emergencia_nome: "", emergencia_vinculo: "", emergencia_telefone: "", tipo: "particular", convenio: "",
 };
 export const FREQUENCIAS: [string, string][] = [["semanal", "Semanal"], ["quinzenal", "Quinzenal"], ["mensal", "Mensal"]];
 export const nomeFrequencia = (f: string) => FREQUENCIAS.find(([k]) => k === f)?.[1] ?? "Semanal";
@@ -147,9 +147,15 @@ export function Emergencia({ f, set }: { f: Contato; set: SetC }) {
   return (
     <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
       <span style={{ color: "var(--muted)" }}>Contato de emergência</span>
-      <div className="two">
-        <Field label="Nome" hint="E a relação: mãe, marido, amiga...">
+      <div className="emerg-grade">
+        <Field label="Nome">
           <input className="input" value={f.emergencia_nome} onChange={(e) => set("emergencia_nome", e.target.value)} />
+        </Field>
+        <Field label="Vínculo">
+          <select className="input" value={f.emergencia_vinculo} onChange={(e) => set("emergencia_vinculo", e.target.value)}>
+            <option value="">Escolha</option>
+            {["Pai", "Mãe", "Filho", "Amigo", "Outros"].map((v) => <option key={v} value={v}>{v}</option>)}
+          </select>
         </Field>
         <Celular label="Celular" obrigatorio={false} value={f.emergencia_telefone} onChange={(v) => set("emergencia_telefone", v)} />
       </div>

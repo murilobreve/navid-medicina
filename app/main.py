@@ -699,7 +699,8 @@ def _novo_paciente(body: dict, conferir: bool) -> dict:
 FREQUENCIAS = {"semanal": 7, "quinzenal": 14, "mensal": 28}  # monthly: every 4 weeks, on the same weekday
 CONTATOS = ("whatsapp", "ligacao", "email")
 ENDERECO = ("cep", "rua", "numero", "complemento", "bairro", "cidade", "uf", "pais")
-CADASTRO = ("contato_preferido", "emergencia_nome", "emergencia_telefone", "tipo", "convenio", "cpf", "disponibilidade", "modalidade", *ENDERECO)
+VINCULOS = ("Pai", "Mãe", "Filho", "Amigo", "Outros")
+CADASTRO = ("contato_preferido", "emergencia_nome", "emergencia_vinculo", "emergencia_telefone", "tipo", "convenio", "cpf", "disponibilidade", "modalidade", *ENDERECO)
 MODALIDADES = ("online", "presencial", "tanto_faz")
 
 
@@ -785,8 +786,15 @@ def _cadastro(body: dict) -> dict:
         out["tipo"] = body["tipo"]
         if body["tipo"] == "particular":
             out["convenio"] = ""
-    if "emergencia_nome" in out or "emergencia_telefone" in out:
-        out["contato_emergencia"] = ", ".join(x for x in (out.get("emergencia_nome", ""), out.get("emergencia_telefone", "")) if x)
+    if "emergencia_vinculo" in body:
+        if body["emergencia_vinculo"] not in ("", *VINCULOS):
+            raise HTTPException(422, "Vínculo: pai, mãe, filho, amigo ou outros.")
+        out["emergencia_vinculo"] = body["emergencia_vinculo"]
+    if "emergencia_nome" in out or "emergencia_telefone" in out or "emergencia_vinculo" in out:
+        nome = out.get("emergencia_nome", body.get("emergencia_nome") or "")
+        vinc = out.get("emergencia_vinculo", "")
+        quem = f"{nome} ({vinc})" if nome and vinc and vinc != "Outros" else nome
+        out["contato_emergencia"] = ", ".join(x for x in (quem, out.get("emergencia_telefone", "")) if x)
     return out
 
 
