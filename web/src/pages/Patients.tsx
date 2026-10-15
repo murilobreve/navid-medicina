@@ -109,7 +109,7 @@ function PatientList({ data, st, onNovo }: { data: PatientRow[]; st: Exclude<Aba
 function NewPatient({ inicial, onClose, valor }: { inicial: "agora" | "espera"; onClose: () => void; valor: number }) {
   const act = useAction();
   const ab = useAbordagens();
-  const [modo, setModo] = useState(inicial);
+  const modo = inicial;  // where it was opened from: Pacientes (a patient) or Em espera (the waiting list)
   const [f, setF] = useState({ nome: "", telefone: "", cpf: "", email: "", nascimento: "", demanda: "", frequencia: "semanal", valor: String(valor), escala: "PHQ-9", abordagem: "", preferencia: "", modalidade: "" as Modalidade, disponibilidade: {} as Disponibilidade, ...CONTATO_VAZIO });
   const setC = <K extends keyof Contato>(k: K, v: Contato[K]) => setF((x) => ({ ...x, [k]: v }));
   const cfg = ab.lista?.find((a) => a.chave === f.abordagem) ?? ab.lista?.[0];
@@ -119,7 +119,8 @@ function NewPatient({ inicial, onClose, valor }: { inicial: "agora" | "espera"; 
   const save = async () => {
     if (falta) return;
     if (espera) {
-      const { nome, telefone, preferencia, ...dados } = f;
+      const { nome, telefone, preferencia: _p, ...dados } = f;
+      const preferencia = resumoDisponibilidade(f.disponibilidade).join(", ");
       if (await act(() => api.post("/waitlist", { nome, telefone, preferencia, dados: { ...dados, valor: String(dados.valor).trim() } }), `${nome} está na lista de espera.`) !== null) {
         onClose(); navigate("/pacientes?aba=espera", true);
       }
@@ -134,16 +135,11 @@ function NewPatient({ inicial, onClose, valor }: { inicial: "agora" | "espera"; 
       sub={espera ? "Para quando a agenda está cheia. O cadastro fica guardado e vira paciente quando abrir um horário." : "O paciente recebe o acesso para preencher a anamnese e aceitar o contrato."}
       footer={<>{falta && <span className="small muted" style={{ marginRight: "auto", alignSelf: "center" }}>{falta}</span>}<button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={!!falta} onClick={save}>{espera ? "Pôr na lista de espera" : "Cadastrar paciente"}</button></>}>
       <div className="form">
-        <div className="toggle-row" role="radiogroup" aria-label="Quando começa">
-          <button type="button" role="radio" aria-checked={!espera} className={`opt ${!espera ? "on" : ""}`} onClick={() => setModo("agora")}>Começa agora</button>
-          <button type="button" role="radio" aria-checked={espera} className={`opt ${espera ? "on" : ""}`} onClick={() => setModo("espera")}>Agenda cheia: lista de espera</button>
-        </div>
         <Field label="Nome completo"><input className="input" value={f.nome} onChange={set("nome")} autoFocus /></Field>
         <div className="two">
           <Celular label="WhatsApp" value={f.telefone} onChange={(v) => setF((x) => ({ ...x, telefone: v }))} />
           <Field label="Nascimento"><input className="input" type="date" value={f.nascimento} onChange={set("nascimento")} /></Field>
         </div>
-        {espera && <Field label="Horários que servem" hint="Ajuda a escolher quem chamar quando um horário abrir."><input className="input" value={f.preferencia} placeholder="Terça ou quinta à tarde" onChange={set("preferencia")} /></Field>}
         <div className="two">
           <Field label="E-mail" hint="Para os recibos."><input className="input" type="email" value={f.email} onChange={set("email")} /></Field>
           <Cpf value={f.cpf} onChange={(v) => setF((x) => ({ ...x, cpf: v }))} />

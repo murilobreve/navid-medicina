@@ -35,12 +35,14 @@ export function cpfOk(s: string): boolean {
 const fmtCep = (s: string) => { const n = digitos(s).slice(0, 8); return n.length > 5 ? `${n.slice(0, 5)}-${n.slice(5)}` : n; };
 
 /* ---------------------------------------------------------------- the places list, kept in the app (no internet needed) */
+/** The 27 states, by their abbreviation: always here, even before the cities' list arrives. */
+export const ESTADOS: [string, string][] = [["AC", "Acre"], ["AL", "Alagoas"], ["AM", "Amazonas"], ["AP", "Amapá"], ["BA", "Bahia"], ["CE", "Ceará"], ["DF", "Distrito Federal"], ["ES", "Espírito Santo"], ["GO", "Goiás"], ["MA", "Maranhão"], ["MG", "Minas Gerais"], ["MS", "Mato Grosso do Sul"], ["MT", "Mato Grosso"], ["PA", "Pará"], ["PB", "Paraíba"], ["PE", "Pernambuco"], ["PI", "Piauí"], ["PR", "Paraná"], ["RJ", "Rio de Janeiro"], ["RN", "Rio Grande do Norte"], ["RO", "Rondônia"], ["RR", "Roraima"], ["RS", "Rio Grande do Sul"], ["SC", "Santa Catarina"], ["SE", "Sergipe"], ["SP", "São Paulo"], ["TO", "Tocantins"]];
 interface Localidades { estados: { uf: string; nome: string }[]; municipios: Record<string, string[]>; paises: string[] }
 let carregando: Promise<Localidades> | null = null;
 function useLocalidades() {
   const [d, setD] = useState<Localidades | null>(null);
   useEffect(() => {
-    carregando ??= fetch("/dados/localidades.json").then((r) => r.json());
+    carregando ??= fetch("/lugares/localidades.json").then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); });
     carregando.then(setD, () => { carregando = null; });
   }, []);
   return d;
@@ -112,7 +114,7 @@ export function Endereco({ f, set }: { f: Contato; set: SetC }) {
         <label className="field e-uf"><span>Estado</span>
           <select className="input" value={f.uf} onChange={(e) => { set("uf", e.target.value); set("cidade", ""); }} disabled={!brasil}>
             <option value="">{brasil ? "Escolha" : "Fora do Brasil"}</option>
-            {loc?.estados.map((e) => <option key={e.uf} value={e.uf}>{e.nome}</option>)}
+            {ESTADOS.map(([uf, nome]) => <option key={uf} value={uf}>{uf} - {nome}</option>)}
           </select>
         </label>
         <label className="field e-cidade"><span>Cidade</span>
