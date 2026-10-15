@@ -136,7 +136,7 @@ def test_each_psychologist_gets_a_separate_consultorio(api):
                                                             "abordagens": ["humanista"]})
         assert r.json()["slug"] == "espaco-lucia-prado"
         assert outra.get("/api/patients").json() == []              # nothing of Rafael's
-        outra.post("/api/patients", json={"nome": "Só da Lúcia"})
+        outra.post("/api/patients", json={"nome": "Só da Lúcia", "telefone": "43999828206"})
         marca = outra.get("/api/me").json()["marca"]
         assert marca["nome_consultorio"] == "Espaço Lúcia Prado" and marca["abordagens"] == ["Humanista"]
         lucia_pid = outra.get("/api/patients").json()[0]["id"]
@@ -255,7 +255,7 @@ def test_bad_input_answers_422_not_500(api):
 
 def test_waitlist_booking_on_a_taken_slot_leaves_no_patient_behind(api):
     antes = len(api.get("/api/patients").json())
-    w = api.post("/api/waitlist", json={"nome": "Pessoa Teste"}).json()[-1]
+    w = api.post("/api/waitlist", json={"nome": "Pessoa Teste", "telefone": "43999828206"}).json()[-1]
     taken = next(a for a in api.get("/api/overview").json()["sessoes"] if a["status"] != "cancelada")
     for _ in range(2):
         assert api.post(f"/api/waitlist/{w['id']}/agendar", json={"inicio": taken["inicio"]}).status_code == 409
@@ -381,8 +381,8 @@ def test_choosing_approaches_moves_patients_and_survives_reset(api):
     p = api.put("/api/profile", json={"abordagens": ["psicanalise", "junguiana"]}).json()
     assert p["abordagens"] == ["psicanalise", "junguiana"] and p["abordagem"] == "Psicanálise, Junguiana"
     assert {x["abordagem"] for x in api.get("/api/patients").json()} == {"psicanalise"}
-    assert api.post("/api/patients", json={"nome": "Teste TCC", "abordagem": "tcc"}).status_code == 422
-    novo = api.post("/api/patients", json={"nome": "Teste Jung", "abordagem": "junguiana"}).json()["id"]
+    assert api.post("/api/patients", json={"nome": "Teste TCC", "abordagem": "tcc", "telefone": "43999828206"}).status_code == 422
+    novo = api.post("/api/patients", json={"nome": "Teste Jung", "abordagem": "junguiana", "telefone": "43999828206"}).json()["id"]
     assert api.get(f"/api/patients/{novo}").json()["config"]["registros"][0]["nome"] == "Diário de sonhos"
     recarregar_exemplo()
     assert api.get("/api/profile").json()["abordagens"] == ["psicanalise", "junguiana"]
@@ -397,7 +397,7 @@ def test_account_creation_takes_the_approaches(api):
         assert c.post("/api/auth/criar-consultorio", json={**base, "abordagens": ["gestalt", "humanista"]}).status_code == 200
         assert c.get("/api/profile").json()["abordagens"] == ["gestalt", "humanista"]
         assert c.get("/api/patients").json() == []                  # a real consultório: nobody invented
-        pid = c.post("/api/patients", json={"nome": "Primeira Pessoa"}).json()["id"]
+        pid = c.post("/api/patients", json={"nome": "Primeira Pessoa", "telefone": "43999828206"}).json()["id"]
         assert c.get(f"/api/patients/{pid}").json()["abordagem"] == "gestalt"  # the first approach is the main one
 
 
@@ -510,7 +510,7 @@ def test_public_page_offers_free_times_and_books_the_one_asked(api):
         assert anon.post(url, json={**base, "nome": "Outra Pessoa", "horario": livres[1]}).status_code == 409
         assert anon.get(f"/api/c/{SLUG['rafael']}").json()["mostrar_horarios"] is False
     api.put("/api/profile", json={"mostrar_horarios": True})
-    w2 = api.post("/api/waitlist", json={"nome": "Sem Horário"}).json()[-1]
+    w2 = api.post("/api/waitlist", json={"nome": "Sem Horário", "telefone": "43999828206"}).json()[-1]
     assert api.post(f"/api/waitlist/{w2['id']}/agendar", json={}).status_code == 422
     auth._tentativas.clear()
 
@@ -803,7 +803,7 @@ def test_review_fixes_hold(api):
         assert anon.post(url, json={"nome": "Ana", "telefone": "(11) 97777-0000", "aceite": True, "horario": 5}).status_code in (409, 422)
         assert anon.post(url, content=b'{"nome": "' + b"x" * (3 * 1024 * 1024) + b'"}', headers={"Content-Type": "application/json"}).status_code == 413
     antes = len(api.get("/api/patients").json())
-    w = api.post("/api/waitlist", json={"nome": "Pessoa Repetir"}).json()[-1]
+    w = api.post("/api/waitlist", json={"nome": "Pessoa Repetir", "telefone": "43999828206"}).json()[-1]
     livre = api.get("/api/livres").json()["livres"][5]
     assert api.post(f"/api/waitlist/{w['id']}/agendar", json={"inicio": livre, "repetir": "abc"}).status_code == 422
     assert len(api.get("/api/patients").json()) == antes                             # nobody left behind
@@ -1060,18 +1060,24 @@ def test_full_agenda_keeps_the_whole_sign_up_on_the_waiting_list(api):
 
 
 def test_sign_up_has_address_contact_emergency_and_plan_type(api):
-    pid = api.post("/api/patients", json={"nome": "Caio Lima", "telefone": "(11) 95555-0000", "endereco": "Rua A, 10, Pinheiros, São Paulo",
-                                          "contato_preferido": "email", "emergencia_nome": "Ana (irmã)", "emergencia_telefone": "(11) 94444-0000",
-                                          "tipo": "convenio", "frequencia": "mensal"}).json()["id"]
+    base = {"nome": "Caio Lima", "telefone": "(43) 99982-8206", "cpf": "529.982.247-25", "cep": "86010-000", "rua": "Rua Professor João Cândido",
+            "numero": "100", "complemento": "sala 2", "bairro": "Centro", "cidade": "Londrina", "uf": "pr", "pais": "Brasil",
+            "contato_preferido": "email", "emergencia_nome": "Ana (irmã)", "emergencia_telefone": "43988887777", "tipo": "convenio", "frequencia": "mensal"}
+    for k, v in (("telefone", "999828206"), ("telefone", "43899828206"), ("telefone", ""), ("emergencia_telefone", "4398888777"), ("cpf", "111.111.111-12"), ("cep", "8601")):
+        assert api.post("/api/patients", json={**base, k: v}).status_code == 422, (k, v)   # without the area code, the 9, or a valid CPF: not saved
+    pid = api.post("/api/patients", json=base).json()["id"]
     p = api.get(f"/api/patients/{pid}").json()
-    assert (p["endereco"], p["contato_preferido"], p["tipo"], p["frequencia"]) == ("Rua A, 10, Pinheiros, São Paulo", "email", "convenio", "mensal")
-    assert p["contato_emergencia"] == "Ana (irmã), (11) 94444-0000"          # the line the room and the safety plan show
-    api.patch(f"/api/patients/{pid}", json={"tipo": "particular", "emergencia_telefone": "(11) 93333-0000", "emergencia_nome": "Ana (irmã)"})
+    assert (p["telefone"], p["cpf"], p["cep"], p["uf"], p["numero"]) == ("43999828206", "52998224725", "86010000", "PR", "100")
+    assert p["endereco"] == "Rua Professor João Cândido, 100, sala 2 - Centro - Londrina/PR - CEP 86010-000"
+    assert (p["contato_preferido"], p["tipo"], p["frequencia"]) == ("email", "convenio", "mensal")
+    assert p["contato_emergencia"] == "Ana (irmã), 43988887777"          # the line the room and the safety plan show
+    api.patch(f"/api/patients/{pid}", json={"tipo": "particular", "emergencia_telefone": "43977776666", "emergencia_nome": "Ana (irmã)", "numero": "200"})
     p = api.get(f"/api/patients/{pid}").json()
-    assert p["tipo"] == "particular" and p["convenio"] == "" and p["contato_emergencia"] == "Ana (irmã), (11) 93333-0000"
-    for ruim in ({"frequencia": "diaria"}, {"contato_preferido": "pombo"}, {"tipo": "outro"}):
+    assert p["tipo"] == "particular" and p["convenio"] == "" and p["contato_emergencia"] == "Ana (irmã), 43977776666"
+    assert p["endereco"].startswith("Rua Professor João Cândido, 200,")
+    for ruim in ({"frequencia": "diaria"}, {"contato_preferido": "pombo"}, {"tipo": "outro"}, {"telefone": "4399982820"}, {"uf": "XX"}):
         assert api.patch(f"/api/patients/{pid}", json=ruim).status_code == 422, ruim
-    assert api.post("/api/patients", json={"nome": "X", "frequencia": "anual"}).status_code == 422
+    assert api.post("/api/patients", json={"nome": "X", "frequencia": "anual", "telefone": "43999828206"}).status_code == 422
     assert not any(x["nome"] == "X" for x in api.get("/api/patients").json())
 
 

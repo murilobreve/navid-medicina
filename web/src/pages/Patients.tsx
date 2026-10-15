@@ -6,7 +6,7 @@ import { ago, faixa, money, when } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
 import { Avatar, changed, Chip, Drawer, Field, Loading, PageHead, Spark, useAction, useData } from "../components/ui";
 import { useAbordagens } from "../components/Abordagens";
-import { CONTATO_VAZIO, Emergencia, Endereco, FREQUENCIAS, TipoPaciente, type Contato } from "../components/CadastroCampos";
+import { Celular, CONTATO_VAZIO, Cpf, Emergencia, Endereco, FREQUENCIAS, pendencias, PreferenciaContato, TipoPaciente, type Contato } from "../components/CadastroCampos";
 import type { PatientRow, Waiting } from "../lib/types";
 
 type Aba = "ativo" | "espera" | "alta" | "todos";
@@ -110,12 +110,14 @@ function NewPatient({ inicial, onClose, valor }: { inicial: "agora" | "espera"; 
   const act = useAction();
   const ab = useAbordagens();
   const [modo, setModo] = useState(inicial);
-  const [f, setF] = useState({ nome: "", telefone: "", email: "", nascimento: "", demanda: "", frequencia: "semanal", valor: String(valor), escala: "PHQ-9", abordagem: "", preferencia: "", ...CONTATO_VAZIO });
+  const [f, setF] = useState({ nome: "", telefone: "", cpf: "", email: "", nascimento: "", demanda: "", frequencia: "semanal", valor: String(valor), escala: "PHQ-9", abordagem: "", preferencia: "", ...CONTATO_VAZIO });
   const setC = <K extends keyof Contato>(k: K, v: Contato[K]) => setF((x) => ({ ...x, [k]: v }));
   const cfg = ab.lista?.find((a) => a.chave === f.abordagem) ?? ab.lista?.[0];
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
   const espera = modo === "espera";
+  const falta = pendencias(f);
   const save = async () => {
+    if (falta) return;
     if (espera) {
       const { nome, telefone, preferencia, ...dados } = f;
       if (await act(() => api.post("/waitlist", { nome, telefone, preferencia, dados: { ...dados, valor: String(dados.valor).trim() } }), `${nome} está na lista de espera.`) !== null) {
@@ -130,7 +132,7 @@ function NewPatient({ inicial, onClose, valor }: { inicial: "agora" | "espera"; 
   return (
     <Drawer title={espera ? "Pôr na lista de espera" : "Novo paciente"} onClose={onClose}
       sub={espera ? "Para quando a agenda está cheia. O cadastro fica guardado e vira paciente quando abrir um horário." : "O paciente recebe o acesso para preencher a anamnese e aceitar o contrato."}
-      footer={<><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={!f.nome.trim()} onClick={save}>{espera ? "Pôr na lista de espera" : "Cadastrar paciente"}</button></>}>
+      footer={<><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>{falta && <span className="small muted" style={{ marginRight: "auto" }}>{falta}</span>}<button type="button" className="btn primary" disabled={!!falta} onClick={save}>{espera ? "Pôr na lista de espera" : "Cadastrar paciente"}</button></>}>
       <div className="form">
         <div className="toggle-row" role="radiogroup" aria-label="Quando começa">
           <button type="button" role="radio" aria-checked={!espera} className={`opt ${!espera ? "on" : ""}`} onClick={() => setModo("agora")}>Começa agora</button>
@@ -138,11 +140,15 @@ function NewPatient({ inicial, onClose, valor }: { inicial: "agora" | "espera"; 
         </div>
         <Field label="Nome completo"><input className="input" value={f.nome} onChange={set("nome")} autoFocus /></Field>
         <div className="two">
-          <Field label="WhatsApp"><input className="input" value={f.telefone} onChange={set("telefone")} placeholder="(11) 99999-0000" inputMode="tel" /></Field>
+          <Celular label="WhatsApp" value={f.telefone} onChange={(v) => setF((x) => ({ ...x, telefone: v }))} />
           <Field label="Nascimento"><input className="input" type="date" value={f.nascimento} onChange={set("nascimento")} /></Field>
         </div>
         {espera && <Field label="Horários que servem" hint="Ajuda a escolher quem chamar quando um horário abrir."><input className="input" value={f.preferencia} placeholder="Terça ou quinta à tarde" onChange={set("preferencia")} /></Field>}
-        <Field label="E-mail" hint="Para os recibos."><input className="input" type="email" value={f.email} onChange={set("email")} /></Field>
+        <div className="two">
+          <Field label="E-mail" hint="Para os recibos."><input className="input" type="email" value={f.email} onChange={set("email")} /></Field>
+          <Cpf value={f.cpf} onChange={(v) => setF((x) => ({ ...x, cpf: v }))} />
+        </div>
+        <PreferenciaContato f={f} set={setC} />
         <Endereco f={f} set={setC} />
         <Field label="Demanda inicial"><textarea className="input" rows={2} value={f.demanda} onChange={set("demanda")} /></Field>
         <Emergencia f={f} set={setC} />

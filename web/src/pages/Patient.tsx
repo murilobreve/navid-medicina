@@ -11,7 +11,7 @@ import { useAbordagens } from "../components/Abordagens";
 import { AltaForm, TabDocumentos, TabMedidas, TabPlano } from "./Acompanhamento";
 import type { Patient, Registro, Scale } from "../lib/types";
 import { TranscricoesDoPaciente } from "../components/Transcricao";
-import { Emergencia, Endereco, FREQUENCIAS, nomeFrequencia, TipoPaciente, type Contato } from "../components/CadastroCampos";
+import { Celular, Cpf, digitos, Emergencia, Endereco, FREQUENCIAS, nomeFrequencia, pendencias, PreferenciaContato, TipoPaciente, type Contato } from "../components/CadastroCampos";
 
 const TABS = [["resumo", "Resumo"], ["prontuario", "Prontuário"], ["formulacao", "Formulação do caso"], ["registros", "Registros"], ["medidas", "Medidas"], ["tarefas", "Tarefas"],
   ["plano", "Plano de segurança"], ["documentos", "Documentos"], ["financeiro", "Financeiro"], ["cadastro", "Cadastro"]] as const;
@@ -374,9 +374,10 @@ function Cadastro({ p }: { p: Patient }) {
   const act = useAction();
   const ab = useAbordagens();
   const { ov } = useApp();
-  const [f, setF] = useState({ nome: p.nome, telefone: p.telefone, email: p.email, nascimento: p.nascimento ?? "", demanda: p.demanda, frequencia: p.frequencia, valor: String(p.valor), escala: p.escala, abordagem: p.abordagem,
-    cpf: fmtCpf(p.cpf), responsavel_nome: p.responsavel_nome ?? "", responsavel_cpf: fmtCpf(p.responsavel_cpf),
-    endereco: p.endereco ?? "", contato_preferido: p.contato_preferido ?? "whatsapp", tipo: p.tipo ?? "particular", convenio: p.convenio ?? "",
+  const [f, setF] = useState({ nome: p.nome, telefone: digitos(p.telefone), email: p.email, nascimento: p.nascimento ?? "", demanda: p.demanda, frequencia: p.frequencia, valor: String(p.valor), escala: p.escala, abordagem: p.abordagem,
+    cpf: p.cpf ?? "", responsavel_nome: p.responsavel_nome ?? "", responsavel_cpf: fmtCpf(p.responsavel_cpf),
+    cep: p.cep ?? "", rua: p.rua ?? "", numero: p.numero ?? "", complemento: p.complemento ?? "", bairro: p.bairro ?? "", cidade: p.cidade ?? "", uf: p.uf ?? "", pais: p.pais || "Brasil",
+    contato_preferido: p.contato_preferido ?? "whatsapp", tipo: p.tipo ?? "particular", convenio: p.convenio ?? "",
     ...emergencia(p) });
   const setC = <K extends keyof Contato>(k: K, v: Contato[K]) => setF((x) => ({ ...x, [k]: v }));
   const [alta, setAlta] = useState(false);
@@ -389,12 +390,13 @@ function Cadastro({ p }: { p: Patient }) {
         <div className="form">
           <Field label="Nome completo"><input className="input" value={f.nome} onChange={set("nome")} /></Field>
           <div className="two">
-            <Field label="WhatsApp"><input className="input" value={f.telefone} onChange={set("telefone")} /></Field>
+            <Celular label="WhatsApp" value={f.telefone} onChange={(v) => setF((x) => ({ ...x, telefone: v }))} />
             <Field label="Nascimento"><input className="input" type="date" value={f.nascimento} onChange={set("nascimento")} /></Field>
           </div>
           <Field label="E-mail"><input className="input" type="email" value={f.email} onChange={set("email")} /></Field>
+          <Cpf value={f.cpf} onChange={(v) => setF((x) => ({ ...x, cpf: v }))} hint="Para o recibo do Receita Saúde. O paciente também pode preencher no acesso dele." />
+          <PreferenciaContato f={f} set={setC} />
           <Endereco f={f} set={setC} />
-          <Field label="CPF" hint="Para o recibo do Receita Saúde. O paciente também pode preencher no acesso dele."><input className="input" inputMode="numeric" maxLength={14} value={f.cpf} onChange={set("cpf")} placeholder="000.000.000-00" /></Field>
           <div className="two">
             <Field label="Quem paga, se não for o paciente" hint="Responsável de menor de idade, por exemplo."><input className="input" value={f.responsavel_nome} onChange={set("responsavel_nome")} /></Field>
             <Field label="CPF de quem paga"><input className="input" inputMode="numeric" maxLength={14} value={f.responsavel_cpf} onChange={set("responsavel_cpf")} /></Field>
@@ -412,7 +414,10 @@ function Cadastro({ p }: { p: Patient }) {
             </Field>
           )}
           <Field label="Questionário"><select className="input" value={f.escala} onChange={set("escala")}><option value="PHQ-9">PHQ-9 (depressão)</option><option value="GAD-7">GAD-7 (ansiedade)</option></select></Field>
-          <div><button type="button" className="btn primary" onClick={() => act(() => api.patch(`/patients/${p.id}`, { ...f, nascimento: f.nascimento || null }), "Cadastro salvo.")}>Salvar cadastro</button></div>
+          <div className="row wrap" style={{ gap: 10 }}>
+            <button type="button" className="btn primary" disabled={!!pendencias(f)} onClick={() => act(() => api.patch(`/patients/${p.id}`, { ...f, nascimento: f.nascimento || null }), "Cadastro salvo.")}>Salvar cadastro</button>
+            {pendencias(f) && <span className="small muted">{pendencias(f)}</span>}
+          </div>
         </div>
       </section>
       <section className="card col" style={{ gap: 14 }}>

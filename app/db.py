@@ -448,6 +448,14 @@ COLUNAS_NOVAS = [
     ("patients", "emergencia_telefone", "TEXT NOT NULL DEFAULT ''"),
     ("patients", "tipo", "TEXT NOT NULL DEFAULT 'particular'"),           # particular or convenio
     ("patients", "convenio", "TEXT NOT NULL DEFAULT ''"),                 # the health plan, once they are registered
+    ("patients", "cep", "TEXT NOT NULL DEFAULT ''"),
+    ("patients", "rua", "TEXT NOT NULL DEFAULT ''"),
+    ("patients", "numero", "TEXT NOT NULL DEFAULT ''"),
+    ("patients", "complemento", "TEXT NOT NULL DEFAULT ''"),
+    ("patients", "bairro", "TEXT NOT NULL DEFAULT ''"),
+    ("patients", "cidade", "TEXT NOT NULL DEFAULT ''"),
+    ("patients", "uf", "TEXT NOT NULL DEFAULT ''"),
+    ("patients", "pais", "TEXT NOT NULL DEFAULT 'Brasil'"),
     ("waitlist", "dados", "TEXT NOT NULL DEFAULT '{}'"),  # the full sign-up made while the agenda is full, used when a slot opens
     ("outbox", "para", "TEXT NOT NULL DEFAULT ''"),
     ("planos", "versao", "INTEGER NOT NULL DEFAULT 0"),

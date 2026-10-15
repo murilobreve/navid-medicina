@@ -665,9 +665,17 @@ def list_patients():
 
 @app.post("/api/patients")
 def create_patient(body: dict = Body(...)):
+    return _novo_paciente(body, conferir=True)
+
+
+def _novo_paciente(body: dict, conferir: bool) -> dict:
+    """`conferir`: the psychologist's own sign-up, where the mobile number is required; someone coming from the waiting
+    list keeps the number they left, to be fixed in their record."""
     nome = (body.get("nome") or "").strip()
     if not nome:
         raise HTTPException(422, "Escreva o nome do paciente.")
+    if conferir:
+        body = {**body, "telefone": celular(body.get("telefone"))}
     perfil = _profile()
     abord = _abordagem(body.get("abordagem"))
     with db.tx() as c:
@@ -679,6 +687,8 @@ def create_patient(body: dict = Body(...)):
              body.get("escala") if body.get("escala") in logic.ESCALAS else "PHQ-9", db.now().date().isoformat(), abord))
         pid = cur.lastrowid
         extra = _cadastro(body)
+        if "endereco" in extra:
+            extra["endereco"] = _endereco_linha(extra)
         if extra:
             c.execute(f"UPDATE patients SET {', '.join(k + ' = ?' for k in extra)} WHERE id = ?", (*extra.values(), pid))
         log(c, "psi", _me(), f"Cadastrou {nome}.")
@@ -688,7 +698,29 @@ def create_patient(body: dict = Body(...)):
 
 FREQUENCIAS = {"semanal": 7, "quinzenal": 14, "mensal": 28}  # monthly: every 4 weeks, on the same weekday
 CONTATOS = ("whatsapp", "ligacao", "email")
-CADASTRO = ("endereco", "contato_preferido", "emergencia_nome", "emergencia_telefone", "tipo", "convenio")
+ENDERECO = ("cep", "rua", "numero", "complemento", "bairro", "cidade", "uf", "pais")
+CADASTRO = ("contato_preferido", "emergencia_nome", "emergencia_telefone", "tipo", "convenio", "cpf", *ENDERECO)
+DDDS = {11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 24, 27, 28, 31, 32, 33, 34, 35, 37, 38, 41, 42, 43, 44, 45, 46, 47, 48, 49,
+        51, 53, 54, 55, 61, 62, 63, 64, 65, 66, 67, 68, 69, 71, 73, 74, 75, 77, 79, 81, 82, 83, 84, 85, 86, 87, 88, 89,
+        91, 92, 93, 94, 95, 96, 97, 98, 99}
+UFS = {"AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN",
+       "RS", "RO", "RR", "SC", "SP", "SE", "TO"}
+
+
+def celular(v, nome: str = "O WhatsApp") -> str:
+    """A Brazilian mobile number with its area code: 11 digits, like 43999828206 (the WhatsApp button will use it)."""
+    n = re.sub(r"\D", "", str(v or ""))
+    if len(n) == 13 and n.startswith("55"):
+        n = n[2:]
+    if len(n) != 11 or int(n[:2]) not in DDDS or n[2] != "9":
+        raise HTTPException(422, f"{nome} precisa ter DDD e os 9 números do celular, só números: por exemplo 43999828206.")
+    return n
+
+
+def _endereco_linha(d: dict) -> str:
+    rua = ", ".join(x for x in (d.get("rua"), d.get("numero"), d.get("complemento")) if x)
+    cidade = "/".join(x for x in (d.get("cidade"), d.get("uf")) if x)
+    return " - ".join(x for x in (rua, d.get("bairro"), cidade, d.get("cep") and f"CEP {d['cep'][:5]}-{d['cep'][5:]}") if x)
 
 
 def _cadastro(body: dict) -> dict:
@@ -699,9 +731,27 @@ def _cadastro(body: dict) -> dict:
         if body["frequencia"] not in FREQUENCIAS:
             raise HTTPException(422, "Frequência: semanal, quinzenal ou mensal.")
         out["frequencia"] = body["frequencia"]
-    for k in ("endereco", "emergencia_nome", "emergencia_telefone", "convenio"):
+    for k in ("emergencia_nome", "convenio", "rua", "numero", "complemento", "bairro", "cidade", "pais"):
         if k in body:
-            out[k] = str(body[k] or "").strip()[:300]
+            out[k] = str(body[k] or "").strip()[:200]
+    if body.get("emergencia_telefone"):
+        out["emergencia_telefone"] = celular(body["emergencia_telefone"], "O celular do contato de emergência")
+    elif "emergencia_telefone" in body:
+        out["emergencia_telefone"] = ""
+    if "cep" in body:
+        out["cep"] = re.sub(r"\D", "", str(body["cep"] or ""))
+        if out["cep"] and len(out["cep"]) != 8:
+            raise HTTPException(422, "O CEP tem 8 números.")
+    if "uf" in body:
+        out["uf"] = str(body["uf"] or "").upper()
+        if out["uf"] and out["uf"] not in UFS:
+            raise HTTPException(422, "Estado desconhecido.")
+    if "cpf" in body:
+        out["cpf"] = re.sub(r"\D", "", str(body["cpf"] or ""))
+        if out["cpf"] and not jornada.cpf_valido(out["cpf"]):
+            raise HTTPException(422, "Esse CPF não confere. Confira os números.")
+    if any(k in out for k in ENDERECO):
+        out["endereco"] = None  # filled in below, from the whole address
     if "contato_preferido" in body:
         if body["contato_preferido"] not in CONTATOS:
             raise HTTPException(422, "Forma de contato: WhatsApp, ligação ou e-mail.")
@@ -715,6 +765,40 @@ def _cadastro(body: dict) -> dict:
     if "emergencia_nome" in out or "emergencia_telefone" in out:
         out["contato_emergencia"] = ", ".join(x for x in (out.get("emergencia_nome", ""), out.get("emergencia_telefone", "")) if x)
     return out
+
+
+_ceps: dict[str, dict] = {}
+
+
+def _buscar_cep(cep: str) -> dict | None:
+    """BrasilAPI first, ViaCEP if it fails; only the CEP leaves, no patient data. Answers are kept in memory."""
+    import urllib.request
+    fontes = [(f"https://brasilapi.com.br/api/cep/v1/{cep}", lambda j: {"rua": j.get("street"), "bairro": j.get("neighborhood"), "cidade": j.get("city"), "uf": j.get("state")}),
+              (f"https://viacep.com.br/ws/{cep}/json/", lambda j: None if j.get("erro") else {"rua": j.get("logradouro"), "bairro": j.get("bairro"), "cidade": j.get("localidade"), "uf": j.get("uf")})]
+    for url, ler in fontes:
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Navid"}), timeout=4) as r:
+                d = ler(json.loads(r.read()))
+            if d:
+                return {k: (v or "") for k, v in d.items()}
+        except Exception:
+            continue
+    return None
+
+
+@app.get("/api/cep/{cep}")
+def consultar_cep(cep: str):
+    cep = re.sub(r"\D", "", cep)
+    if len(cep) != 8:
+        raise HTTPException(422, "O CEP tem 8 números.")
+    if cep not in _ceps:
+        d = _buscar_cep(cep)
+        if d is None:
+            raise HTTPException(404, "Não achei esse CEP. Preencha o endereço à mão.")
+        if len(_ceps) > 5000:
+            _ceps.clear()
+        _ceps[cep] = d
+    return {"cep": cep, **_ceps[cep], "pais": "Brasil"}
 
 
 @app.get("/api/patients/{pid}")
@@ -803,6 +887,10 @@ def patch_patient(pid: int, body: dict = Body(...)):
     sets = {k: body[k] for k in campos if k in body}
     if paciente() is None:
         sets.update(_cadastro(body))
+        if "endereco" in sets:
+            sets["endereco"] = _endereco_linha({**p, **sets})
+        if "telefone" in sets:
+            sets["telefone"] = celular(sets["telefone"])
     for k in ("cpf", "responsavel_cpf"):
         if k in sets:
             sets[k] = re.sub(r"\D", "", str(sets[k] or ""))
@@ -1334,11 +1422,12 @@ def add_waitlist(body: dict = Body(...)):
     nome = (body.get("nome") or "").strip()
     if not nome:
         raise HTTPException(422, "Escreva o nome.")
+    telefone = celular(body.get("telefone"))
     dados = body.get("dados") if isinstance(body.get("dados"), dict) else {}
     dados = {k: str(dados[k])[:500] for k in CAMPOS_ESPERA if dados.get(k) not in (None, "")}
     with db.tx() as c:
         c.execute("INSERT INTO waitlist (nome, telefone, preferencia, criado_em, dados) VALUES (?, ?, ?, ?, ?)",
-                  (nome, body.get("telefone", ""), body.get("preferencia", ""), iso(db.now()), json.dumps(dados)))
+                  (nome, telefone, body.get("preferencia", ""), iso(db.now()), json.dumps(dados)))
         log(c, "psi", _me(), f"Pôs {nome} na lista de espera.")
     return waitlist()
 
@@ -1372,7 +1461,7 @@ def book_waitlist(wid: int, body: dict = Body(...)):
         conflito = _conflito(c, inicio, int(_profile()["duracao"]))
     if conflito:
         raise HTTPException(409, conflito)
-    novo = create_patient(_ficha(w))
+    novo = _novo_paciente(_ficha(w), conferir=False)
     try:
         create_appointment({"patient_id": novo["id"], "inicio": body["inicio"], "waitlist_id": wid, "repetir": repetir})
     except Exception:
@@ -1391,7 +1480,7 @@ def start_waitlist(wid: int):
     w = db.row("SELECT * FROM waitlist WHERE id = ?", wid)
     if not w:
         raise HTTPException(404, "Essa pessoa não está mais na lista.")
-    novo = create_patient(_ficha(w))
+    novo = _novo_paciente(_ficha(w), conferir=False)
     with db.tx() as c:
         c.execute("DELETE FROM waitlist WHERE id = ?", (wid,))
     return {"patient_id": novo["id"]}
