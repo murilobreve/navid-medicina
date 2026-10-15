@@ -112,7 +112,9 @@ function Shell({ user, logout, inicial }: { user: User; logout: () => void; inic
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => store.get("diva:menu") === "recolhido");
   const theme = useTheme();
-  const portal = isPac || loc.path === "/paciente" || loc.path.startsWith("/paciente/");
+  // the patient's screens are the patient's: the psychologist works only in their own area
+  const portal = isPac;
+  useEffect(() => { if (!isPac && (loc.path === "/paciente" || loc.path.startsWith("/paciente/"))) navigate("/", true); }, [isPac, loc.path]);
   useEffect(() => { if (isPac && !loc.path.startsWith("/paciente")) navigate("/paciente", true); }, [isPac, loc.path]);
 
   const active = patients?.filter((p) => p.status === "ativo") ?? [];
@@ -133,7 +135,6 @@ function Shell({ user, logout, inicial }: { user: User; logout: () => void; inic
     document.title = `${t} | ${marca?.nome_consultorio ?? "Navid"}`;
   }, [loc.path, marca?.nome_consultorio]);
 
-  const setRole = (r: "psi" | "pac") => navigate(r === "pac" ? "/paciente" : "/");
 
   let page: ReactNode;
   const seg = loc.path.split("/").filter(Boolean);
@@ -186,18 +187,6 @@ function Shell({ user, logout, inicial }: { user: User; logout: () => void; inic
         <div className={`shell ${collapsed ? "collapsed" : ""}`}>
           <aside className={`side ${open ? "open" : ""}`} aria-label="Menu">
             <a className="lockup" href="/" onClick={onLink(portal ? "/paciente" : "/")}>{marca ? <Lockup m={marca} /> : <><Seal /><span className="wordmark">Navid</span></>}</a>
-            {!isPac && <div className="role-switch">
-              <span className="role-l">Ver como</span>
-              <div className="role-seg" role="group" aria-label="Ver como">
-                <button type="button" aria-pressed={!portal} onClick={() => setRole("psi")}>Psicólogo</button>
-                <button type="button" aria-pressed={portal} onClick={() => setRole("pac")}>Paciente</button>
-              </div>
-              {portal && active.length > 0 && (
-                <select className="role-pick" aria-label="Paciente" value={pid ?? ""} onChange={(e) => setPatientId(Number(e.target.value))}>
-                  {active.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
-                </select>
-              )}
-            </div>}
             {portal ? (
               <>
                 {nav("/paciente", "Início", <HomeIcon size={18} />, seg.length === 1)}

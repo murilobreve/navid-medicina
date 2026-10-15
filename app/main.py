@@ -678,9 +678,43 @@ def create_patient(body: dict = Body(...)):
              body.get("demanda", ""), body.get("frequencia", "semanal"), _numero(body.get("valor") or perfil["valor_sessao"], "O valor da sessão", 1, 100000),
              body.get("escala") if body.get("escala") in logic.ESCALAS else "PHQ-9", db.now().date().isoformat(), abord))
         pid = cur.lastrowid
+        extra = _cadastro(body)
+        if extra:
+            c.execute(f"UPDATE patients SET {', '.join(k + ' = ?' for k in extra)} WHERE id = ?", (*extra.values(), pid))
         log(c, "psi", _me(), f"Cadastrou {nome}.")
         logic.enviar(c, pid, "WhatsApp", logic.assunto("cadastro"), logic.texto("cadastro", nome), "cadastro")
     return {"id": pid}
+
+
+FREQUENCIAS = {"semanal": 7, "quinzenal": 14, "mensal": 28}  # monthly: every 4 weeks, on the same weekday
+CONTATOS = ("whatsapp", "ligacao", "email")
+CADASTRO = ("endereco", "contato_preferido", "emergencia_nome", "emergencia_telefone", "tipo", "convenio")
+
+
+def _cadastro(body: dict) -> dict:
+    """The sign-up fields beyond the first ones, checked. The emergency contact is kept as name and phone, and as
+    the one line the session room and the safety plan show."""
+    out: dict = {}
+    if "frequencia" in body:
+        if body["frequencia"] not in FREQUENCIAS:
+            raise HTTPException(422, "Frequência: semanal, quinzenal ou mensal.")
+        out["frequencia"] = body["frequencia"]
+    for k in ("endereco", "emergencia_nome", "emergencia_telefone", "convenio"):
+        if k in body:
+            out[k] = str(body[k] or "").strip()[:300]
+    if "contato_preferido" in body:
+        if body["contato_preferido"] not in CONTATOS:
+            raise HTTPException(422, "Forma de contato: WhatsApp, ligação ou e-mail.")
+        out["contato_preferido"] = body["contato_preferido"]
+    if "tipo" in body:
+        if body["tipo"] not in ("particular", "convenio"):
+            raise HTTPException(422, "O paciente é particular ou de convênio.")
+        out["tipo"] = body["tipo"]
+        if body["tipo"] == "particular":
+            out["convenio"] = ""
+    if "emergencia_nome" in out or "emergencia_telefone" in out:
+        out["contato_emergencia"] = ", ".join(x for x in (out.get("emergencia_nome", ""), out.get("emergencia_telefone", "")) if x)
+    return out
 
 
 @app.get("/api/patients/{pid}")
@@ -767,6 +801,8 @@ def patch_patient(pid: int, body: dict = Body(...)):
     campos = ["nome", "nascimento", "telefone", "email", "contato_emergencia", "demanda", "frequencia", "valor", "escala", "status",
               "cpf", "responsavel_nome", "responsavel_cpf"]
     sets = {k: body[k] for k in campos if k in body}
+    if paciente() is None:
+        sets.update(_cadastro(body))
     for k in ("cpf", "responsavel_cpf"):
         if k in sets:
             sets[k] = re.sub(r"\D", "", str(sets[k] or ""))
@@ -860,7 +896,7 @@ def create_appointment(body: dict = Body(...)):
     inicio = datetime.fromisoformat(body["inicio"])
     dur = int(body.get("duracao") or _profile()["duracao"])
     repetir = max(1, min(int(body.get("repetir") or 1), 26))
-    passo = 14 if p["frequencia"] == "quinzenal" else 7
+    passo = FREQUENCIAS.get(p["frequencia"], 7)
     criadas = []
     with db.tx() as c:
         for i in range(repetir):
@@ -1278,7 +1314,7 @@ def activity(limit: int = 200):
 
 
 # ------------------------------------------------------------------ waiting list
-CAMPOS_ESPERA = ("email", "nascimento", "demanda", "contato_emergencia", "frequencia", "valor", "escala", "abordagem")
+CAMPOS_ESPERA = ("email", "nascimento", "demanda", "contato_emergencia", "frequencia", "valor", "escala", "abordagem", *CADASTRO)
 
 
 @app.get("/api/waitlist")

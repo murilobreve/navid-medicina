@@ -112,7 +112,6 @@ function Geral({ abas }: { abas: React.ReactNode }) {
           </div>
         )}
       </section>
-      <p className="small muted">Para ver como o paciente paga, use <button type="button" className="btn sm ghost" onClick={() => navigate("/paciente/pagamentos")}>Ver como paciente</button>.</p>
     </>
   );
 }

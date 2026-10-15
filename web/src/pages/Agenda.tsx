@@ -202,7 +202,7 @@ export function NewSession({ inicio, bloquear, patientId, onClose }: { inicio: s
           <Field label={mode === "sessao" ? "Horário" : "Das"}><input className="input" type="time" step={900} value={hora} onChange={(e) => setHora(e.target.value)} /></Field>
         </div>
         {mode === "sessao" ? (
-          <Field label="Repetir" hint={p ? `${p.frequencia === "quinzenal" ? "A cada 2 semanas" : "Toda semana"}, no mesmo horário. Uma cobrança de ${p.valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} por sessão.` : undefined}>
+          <Field label="Repetir" hint={p ? `${p.frequencia === "quinzenal" ? "A cada 2 semanas" : p.frequencia === "mensal" ? "A cada 4 semanas" : "Toda semana"}, no mesmo horário. Uma cobrança de ${p.valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} por sessão.` : undefined}>
             <select className="input" value={rep} onChange={(e) => setRep(Number(e.target.value))}>
               <option value={1}>Só esta sessão</option>
               <option value={4}>4 sessões</option>

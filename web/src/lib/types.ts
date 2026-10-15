@@ -81,6 +81,8 @@ export interface Access { estado: "sem" | "convidado" | "ativo"; email?: string;
 export interface Patient extends Omit<PatientRow, "proxima" | "ultima" | "sessoes" | "pontos" | "alerta" | "em_aberto" | "acesso" | "registros_novos" | "fora_trajetoria"> {
   acesso: Access; config: AbordagemConfig; formulacao: Record<string, string>; registros: Registro[];
   contato_emergencia: string; contrato_aceito_em: string | null;
+  endereco?: string; contato_preferido?: "whatsapp" | "ligacao" | "email"; emergencia_nome?: string; emergencia_telefone?: string;
+  tipo?: "particular" | "convenio"; convenio?: string;
   anamnese: Record<string, string>;
   sessoes: Appointment[]; notas: Note[]; tarefas: Task[]; cobrancas: Charge[]; escalas: Scale[]; humor: Mood[]; alertas: Alert[]; mensagens: Message[];
   cpf: string; responsavel_nome: string; responsavel_cpf: string; cpf_ok: boolean;

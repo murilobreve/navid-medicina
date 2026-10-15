@@ -442,6 +442,12 @@ COLUNAS_NOVAS = [
     ("waitlist", "origem", "TEXT NOT NULL DEFAULT ''"),
     ("waitlist", "mensagem", "TEXT NOT NULL DEFAULT ''"),
     ("waitlist", "horario", "TEXT"),
+    ("patients", "endereco", "TEXT NOT NULL DEFAULT ''"),
+    ("patients", "contato_preferido", "TEXT NOT NULL DEFAULT 'whatsapp'"),  # whatsapp, ligacao or email
+    ("patients", "emergencia_nome", "TEXT NOT NULL DEFAULT ''"),
+    ("patients", "emergencia_telefone", "TEXT NOT NULL DEFAULT ''"),
+    ("patients", "tipo", "TEXT NOT NULL DEFAULT 'particular'"),           # particular or convenio
+    ("patients", "convenio", "TEXT NOT NULL DEFAULT ''"),                 # the health plan, once they are registered
     ("waitlist", "dados", "TEXT NOT NULL DEFAULT '{}'"),  # the full sign-up made while the agenda is full, used when a slot opens
     ("outbox", "para", "TEXT NOT NULL DEFAULT ''"),
     ("planos", "versao", "INTEGER NOT NULL DEFAULT 0"),

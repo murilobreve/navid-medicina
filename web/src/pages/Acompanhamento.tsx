@@ -166,7 +166,7 @@ export function TabDocumentos({ p }: { p: Patient }) {
   const [visivel, setVisivel] = useState(true);
   const cpf = p.cpf ? `, CPF ${p.cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4")}` : "";
   const modelo = (t: TipoDoc): string => {
-    if (t === "declaracao") return `Declaro, para os devidos fins, que ${p.nome}${cpf ? `${cpf},` : ""} está em acompanhamento psicológico comigo desde ${dm(p.desde)}/${p.desde.slice(0, 4)}, com sessões ${p.frequencia === "quinzenal" ? "quinzenais" : "semanais"} de ${perfil?.duracao ?? 50} minutos, em atendimento online.\n\nEsta declaração foi emitida a pedido do(a) interessado(a)${finalidade.trim() ? `, para ${finalidade.trim()}` : ""}.`;
+    if (t === "declaracao") return `Declaro, para os devidos fins, que ${p.nome}${cpf ? `${cpf},` : ""} está em acompanhamento psicológico comigo desde ${dm(p.desde)}/${p.desde.slice(0, 4)}, com sessões ${p.frequencia === "quinzenal" ? "quinzenais" : p.frequencia === "mensal" ? "mensais" : "semanais"} de ${perfil?.duracao ?? 50} minutos, em atendimento online.\n\nEsta declaração foi emitida a pedido do(a) interessado(a)${finalidade.trim() ? `, para ${finalidade.trim()}` : ""}.`;
     if (t === "comprovante") {
       const doMes = pagos.filter((c) => c.pago_em!.startsWith(mes)).sort((a, b) => a.vencimento.localeCompare(b.vencimento));
       const total = doMes.reduce((a, c) => a + c.valor, 0);

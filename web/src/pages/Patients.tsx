@@ -6,6 +6,7 @@ import { ago, faixa, money, when } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
 import { Avatar, changed, Chip, Drawer, Field, Loading, PageHead, Spark, useAction, useData } from "../components/ui";
 import { useAbordagens } from "../components/Abordagens";
+import { CONTATO_VAZIO, Emergencia, Endereco, FREQUENCIAS, TipoPaciente, type Contato } from "../components/CadastroCampos";
 import type { PatientRow, Waiting } from "../lib/types";
 
 type Aba = "ativo" | "espera" | "alta" | "todos";
@@ -109,7 +110,8 @@ function NewPatient({ inicial, onClose, valor }: { inicial: "agora" | "espera"; 
   const act = useAction();
   const ab = useAbordagens();
   const [modo, setModo] = useState(inicial);
-  const [f, setF] = useState({ nome: "", telefone: "", email: "", nascimento: "", demanda: "", contato_emergencia: "", frequencia: "semanal", valor: String(valor), escala: "PHQ-9", abordagem: "", preferencia: "" });
+  const [f, setF] = useState({ nome: "", telefone: "", email: "", nascimento: "", demanda: "", frequencia: "semanal", valor: String(valor), escala: "PHQ-9", abordagem: "", preferencia: "", ...CONTATO_VAZIO });
+  const setC = <K extends keyof Contato>(k: K, v: Contato[K]) => setF((x) => ({ ...x, [k]: v }));
   const cfg = ab.lista?.find((a) => a.chave === f.abordagem) ?? ab.lista?.[0];
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
   const espera = modo === "espera";
@@ -141,10 +143,12 @@ function NewPatient({ inicial, onClose, valor }: { inicial: "agora" | "espera"; 
         </div>
         {espera && <Field label="Horários que servem" hint="Ajuda a escolher quem chamar quando um horário abrir."><input className="input" value={f.preferencia} placeholder="Terça ou quinta à tarde" onChange={set("preferencia")} /></Field>}
         <Field label="E-mail" hint="Para os recibos."><input className="input" type="email" value={f.email} onChange={set("email")} /></Field>
+        <Endereco f={f} set={setC} />
         <Field label="Demanda inicial"><textarea className="input" rows={2} value={f.demanda} onChange={set("demanda")} /></Field>
-        <Field label="Contato de emergência" hint="Nome, relação e telefone. Fica no plano de crise da sala."><input className="input" value={f.contato_emergencia} onChange={set("contato_emergencia")} /></Field>
+        <Emergencia f={f} set={setC} />
+        <TipoPaciente f={f} set={setC} />
         <div className="two">
-          <Field label="Frequência"><select className="input" value={f.frequencia} onChange={set("frequencia")}><option value="semanal">Semanal</option><option value="quinzenal">Quinzenal</option></select></Field>
+          <Field label="Frequência"><select className="input" value={f.frequencia} onChange={set("frequencia")}>{FREQUENCIAS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
           <Field label="Valor por sessão (R$)"><input className="input" inputMode="decimal" value={f.valor} onChange={set("valor")} /></Field>
         </div>
         {ab.varias && (

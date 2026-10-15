@@ -11,6 +11,7 @@ import { useAbordagens } from "../components/Abordagens";
 import { AltaForm, TabDocumentos, TabMedidas, TabPlano } from "./Acompanhamento";
 import type { Patient, Registro, Scale } from "../lib/types";
 import { TranscricoesDoPaciente } from "../components/Transcricao";
+import { Emergencia, Endereco, FREQUENCIAS, nomeFrequencia, TipoPaciente, type Contato } from "../components/CadastroCampos";
 
 const TABS = [["resumo", "Resumo"], ["prontuario", "Prontuário"], ["formulacao", "Formulação do caso"], ["registros", "Registros"], ["medidas", "Medidas"], ["tarefas", "Tarefas"],
   ["plano", "Plano de segurança"], ["documentos", "Documentos"], ["financeiro", "Financeiro"], ["cadastro", "Cadastro"]] as const;
@@ -32,7 +33,7 @@ export default function PatientPage({ id }: { id: number }) {
   const prox = p.sessoes.filter((s) => s.status === "andamento" || (["agendada", "confirmada"].includes(s.status) && parse(s.inicio).getTime() + s.duracao * 60000 > agoraMs))
     .sort((a, b) => a.inicio.localeCompare(b.inicio))[0];
   // "Marcar sessão" suggests the slot after the next one (that one is already taken)
-  const sugestao = prox ? isoMin(new Date(parse(prox.inicio).getTime() + (p.frequencia === "quinzenal" ? 14 : 7) * 86400000)) : `${now.slice(0, 10)}T${ov.perfil.horarios.inicio}`;
+  const sugestao = prox ? isoMin(new Date(parse(prox.inicio).getTime() + (p.frequencia === "quinzenal" ? 14 : p.frequencia === "mensal" ? 28 : 7) * 86400000)) : `${now.slice(0, 10)}T${ov.perfil.horarios.inicio}`;
   const setTab = (t: Tab) => navigate(`/pacientes/${id}${t === "resumo" ? "" : `?aba=${t}`}`, true);
 
   return (
@@ -47,7 +48,7 @@ export default function PatientPage({ id }: { id: number }) {
             <span title={p.config.nome}>{p.config.curto}</span>
             <span>{p.demanda || "Demanda a definir"}</span>
             <span>Desde {dm(p.desde)}/{p.desde.slice(0, 4)}</span>
-            <span>{p.frequencia === "quinzenal" ? "Quinzenal" : "Semanal"}, {money(p.valor)} por sessão</span>
+            <span>{nomeFrequencia(p.frequencia)}, {money(p.valor)} por sessão{p.tipo === "convenio" ? ", convênio" : ""}</span>
             {p.status === "alta" && <Chip tone="outline">Alta</Chip>}
           </div>
         </div>
@@ -361,12 +362,23 @@ function Financeiro({ p }: { p: Patient }) {
 
 const fmtCpf = (c: string | null | undefined) => (c && c.length === 11 ? c.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") : c ?? "");
 
+/** The emergency contact as name and phone. An older record has it in one line ("Mãe, Sônia, (11) 98422-1077"):
+ *  the phone at the end is split off; a line without one starts as the name. */
+function emergencia(p: Patient) {
+  if (p.emergencia_nome || p.emergencia_telefone) return { emergencia_nome: p.emergencia_nome ?? "", emergencia_telefone: p.emergencia_telefone ?? "" };
+  const m = (p.contato_emergencia || "").match(/^(.*?)[,\s-]*((?:\+?55\s?)?\(?\d{2}\)?\s?9?\d{4}[-\s]?\d{4})\s*$/);
+  return m ? { emergencia_nome: m[1].trim(), emergencia_telefone: m[2].trim() } : { emergencia_nome: p.contato_emergencia || "", emergencia_telefone: "" };
+}
+
 function Cadastro({ p }: { p: Patient }) {
   const act = useAction();
   const ab = useAbordagens();
   const { ov } = useApp();
-  const [f, setF] = useState({ nome: p.nome, telefone: p.telefone, email: p.email, nascimento: p.nascimento ?? "", demanda: p.demanda, contato_emergencia: p.contato_emergencia, frequencia: p.frequencia, valor: String(p.valor), escala: p.escala, abordagem: p.abordagem,
-    cpf: fmtCpf(p.cpf), responsavel_nome: p.responsavel_nome ?? "", responsavel_cpf: fmtCpf(p.responsavel_cpf) });
+  const [f, setF] = useState({ nome: p.nome, telefone: p.telefone, email: p.email, nascimento: p.nascimento ?? "", demanda: p.demanda, frequencia: p.frequencia, valor: String(p.valor), escala: p.escala, abordagem: p.abordagem,
+    cpf: fmtCpf(p.cpf), responsavel_nome: p.responsavel_nome ?? "", responsavel_cpf: fmtCpf(p.responsavel_cpf),
+    endereco: p.endereco ?? "", contato_preferido: p.contato_preferido ?? "whatsapp", tipo: p.tipo ?? "particular", convenio: p.convenio ?? "",
+    ...emergencia(p) });
+  const setC = <K extends keyof Contato>(k: K, v: Contato[K]) => setF((x) => ({ ...x, [k]: v }));
   const [alta, setAlta] = useState(false);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
   const an = p.anamnese || {};
@@ -381,15 +393,17 @@ function Cadastro({ p }: { p: Patient }) {
             <Field label="Nascimento"><input className="input" type="date" value={f.nascimento} onChange={set("nascimento")} /></Field>
           </div>
           <Field label="E-mail"><input className="input" type="email" value={f.email} onChange={set("email")} /></Field>
+          <Endereco f={f} set={setC} />
           <Field label="CPF" hint="Para o recibo do Receita Saúde. O paciente também pode preencher no acesso dele."><input className="input" inputMode="numeric" maxLength={14} value={f.cpf} onChange={set("cpf")} placeholder="000.000.000-00" /></Field>
           <div className="two">
             <Field label="Quem paga, se não for o paciente" hint="Responsável de menor de idade, por exemplo."><input className="input" value={f.responsavel_nome} onChange={set("responsavel_nome")} /></Field>
             <Field label="CPF de quem paga"><input className="input" inputMode="numeric" maxLength={14} value={f.responsavel_cpf} onChange={set("responsavel_cpf")} /></Field>
           </div>
           <Field label="Demanda"><textarea className="input" rows={2} value={f.demanda} onChange={set("demanda")} /></Field>
-          <Field label="Contato de emergência"><input className="input" value={f.contato_emergencia} onChange={set("contato_emergencia")} /></Field>
+          <Emergencia f={f} set={setC} />
+          <TipoPaciente f={f} set={setC} />
           <div className="two">
-            <Field label="Frequência"><select className="input" value={f.frequencia} onChange={set("frequencia")}><option value="semanal">Semanal</option><option value="quinzenal">Quinzenal</option></select></Field>
+            <Field label="Frequência"><select className="input" value={f.frequencia} onChange={set("frequencia")}>{FREQUENCIAS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
             <Field label="Valor por sessão (R$)"><input className="input" inputMode="decimal" value={f.valor} onChange={set("valor")} /></Field>
           </div>
           {ab.varias && (

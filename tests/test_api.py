@@ -1059,6 +1059,22 @@ def test_full_agenda_keeps_the_whole_sign_up_on_the_waiting_list(api):
     assert api.post(f"/api/waitlist/{w['id']}/cadastrar", json={}).status_code == 404
 
 
+def test_sign_up_has_address_contact_emergency_and_plan_type(api):
+    pid = api.post("/api/patients", json={"nome": "Caio Lima", "telefone": "(11) 95555-0000", "endereco": "Rua A, 10, Pinheiros, São Paulo",
+                                          "contato_preferido": "email", "emergencia_nome": "Ana (irmã)", "emergencia_telefone": "(11) 94444-0000",
+                                          "tipo": "convenio", "frequencia": "mensal"}).json()["id"]
+    p = api.get(f"/api/patients/{pid}").json()
+    assert (p["endereco"], p["contato_preferido"], p["tipo"], p["frequencia"]) == ("Rua A, 10, Pinheiros, São Paulo", "email", "convenio", "mensal")
+    assert p["contato_emergencia"] == "Ana (irmã), (11) 94444-0000"          # the line the room and the safety plan show
+    api.patch(f"/api/patients/{pid}", json={"tipo": "particular", "emergencia_telefone": "(11) 93333-0000", "emergencia_nome": "Ana (irmã)"})
+    p = api.get(f"/api/patients/{pid}").json()
+    assert p["tipo"] == "particular" and p["convenio"] == "" and p["contato_emergencia"] == "Ana (irmã), (11) 93333-0000"
+    for ruim in ({"frequencia": "diaria"}, {"contato_preferido": "pombo"}, {"tipo": "outro"}):
+        assert api.patch(f"/api/patients/{pid}", json=ruim).status_code == 422, ruim
+    assert api.post("/api/patients", json={"nome": "X", "frequencia": "anual"}).status_code == 422
+    assert not any(x["nome"] == "X" for x in api.get("/api/patients").json())
+
+
 def test_old_single_consultorio_joins_the_index(api):
     """A computer that ran the first version: its diva.db becomes the first consultório, nothing lost."""
     import sqlite3
