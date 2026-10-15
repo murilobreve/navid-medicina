@@ -1047,6 +1047,18 @@ def test_transcripts_need_both_acceptances_and_are_kept_encrypted(api, monkeypat
     assert api.post(f"/api/patients/{pid}/transcricao/consentimento", json={"aceito": True}).status_code == 409
 
 
+def test_full_agenda_keeps_the_whole_sign_up_on_the_waiting_list(api):
+    fila = api.post("/api/waitlist", json={"nome": "Paula Reis", "telefone": "(11) 98888-1111", "preferencia": "Terça à tarde",
+                                            "dados": {"email": "paula@x.com", "demanda": "Ansiedade no trabalho", "valor": "180", "senha": "x"}}).json()
+    w = next(x for x in fila if x["nome"] == "Paula Reis")
+    assert w["dados"] == {"email": "paula@x.com", "demanda": "Ansiedade no trabalho", "valor": "180"}   # only the patient fields
+    pid = api.post(f"/api/waitlist/{w['id']}/cadastrar", json={}).json()["patient_id"]
+    p = api.get(f"/api/patients/{pid}").json()
+    assert (p["email"], p["demanda"], p["valor"], p["status"]) == ("paula@x.com", "Ansiedade no trabalho", 180, "ativo")
+    assert all(x["id"] != w["id"] for x in api.get("/api/waitlist").json())
+    assert api.post(f"/api/waitlist/{w['id']}/cadastrar", json={}).status_code == 404
+
+
 def test_old_single_consultorio_joins_the_index(api):
     """A computer that ran the first version: its diva.db becomes the first consultório, nothing lost."""
     import sqlite3

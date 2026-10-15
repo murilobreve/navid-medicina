@@ -442,6 +442,7 @@ COLUNAS_NOVAS = [
     ("waitlist", "origem", "TEXT NOT NULL DEFAULT ''"),
     ("waitlist", "mensagem", "TEXT NOT NULL DEFAULT ''"),
     ("waitlist", "horario", "TEXT"),
+    ("waitlist", "dados", "TEXT NOT NULL DEFAULT '{}'"),  # the full sign-up made while the agenda is full, used when a slot opens
     ("outbox", "para", "TEXT NOT NULL DEFAULT ''"),
     ("planos", "versao", "INTEGER NOT NULL DEFAULT 0"),
     ("waitlist", "contatado_em", "TEXT"),

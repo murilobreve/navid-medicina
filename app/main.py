@@ -1278,9 +1278,19 @@ def activity(limit: int = 200):
 
 
 # ------------------------------------------------------------------ waiting list
+CAMPOS_ESPERA = ("email", "nascimento", "demanda", "contato_emergencia", "frequencia", "valor", "escala", "abordagem")
+
+
 @app.get("/api/waitlist")
 def waitlist():
-    return db.rows("SELECT * FROM waitlist ORDER BY criado_em, id")
+    return [{**w, "dados": db.loads(w.get("dados"), {})} for w in db.rows("SELECT * FROM waitlist ORDER BY criado_em, id")]
+
+
+def _ficha(w: dict) -> dict:
+    """The patient a waiting-list entry becomes: what was filled in when they joined the list."""
+    d = db.loads(w.get("dados"), {})
+    return {**{k: d[k] for k in CAMPOS_ESPERA if d.get(k) not in (None, "")}, "nome": w["nome"], "telefone": w["telefone"],
+            "demanda": d.get("demanda") or "A definir na triagem"}
 
 
 @app.post("/api/waitlist")
@@ -1288,9 +1298,11 @@ def add_waitlist(body: dict = Body(...)):
     nome = (body.get("nome") or "").strip()
     if not nome:
         raise HTTPException(422, "Escreva o nome.")
+    dados = body.get("dados") if isinstance(body.get("dados"), dict) else {}
+    dados = {k: str(dados[k])[:500] for k in CAMPOS_ESPERA if dados.get(k) not in (None, "")}
     with db.tx() as c:
-        c.execute("INSERT INTO waitlist (nome, telefone, preferencia, criado_em) VALUES (?, ?, ?, ?)",
-                  (nome, body.get("telefone", ""), body.get("preferencia", ""), iso(db.now())))
+        c.execute("INSERT INTO waitlist (nome, telefone, preferencia, criado_em, dados) VALUES (?, ?, ?, ?, ?)",
+                  (nome, body.get("telefone", ""), body.get("preferencia", ""), iso(db.now()), json.dumps(dados)))
         log(c, "psi", _me(), f"Pôs {nome} na lista de espera.")
     return waitlist()
 
@@ -1324,7 +1336,7 @@ def book_waitlist(wid: int, body: dict = Body(...)):
         conflito = _conflito(c, inicio, int(_profile()["duracao"]))
     if conflito:
         raise HTTPException(409, conflito)
-    novo = create_patient({"nome": w["nome"], "telefone": w["telefone"], "demanda": "A definir na triagem"})
+    novo = create_patient(_ficha(w))
     try:
         create_appointment({"patient_id": novo["id"], "inicio": body["inicio"], "waitlist_id": wid, "repetir": repetir})
     except Exception:
@@ -1334,6 +1346,18 @@ def book_waitlist(wid: int, body: dict = Body(...)):
         raise
     with db.tx() as c:
         c.execute("UPDATE alerts SET resolvido_em = ? WHERE resolvido_em IS NULL AND titulo = ?", (iso(db.now()), f"Horário oferecido para {w['nome']}"))
+    return {"patient_id": novo["id"]}
+
+
+@app.post("/api/waitlist/{wid}/cadastrar")
+def start_waitlist(wid: int):
+    """A slot opened without a fixed time yet: the person leaves the list and becomes a patient in care."""
+    w = db.row("SELECT * FROM waitlist WHERE id = ?", wid)
+    if not w:
+        raise HTTPException(404, "Essa pessoa não está mais na lista.")
+    novo = create_patient(_ficha(w))
+    with db.tx() as c:
+        c.execute("DELETE FROM waitlist WHERE id = ?", (wid,))
     return {"patient_id": novo["id"]}
 
 

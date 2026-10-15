@@ -8,43 +8,56 @@ import { Avatar, changed, Chip, Drawer, Field, Loading, PageHead, Spark, useActi
 import { useAbordagens } from "../components/Abordagens";
 import type { PatientRow, Waiting } from "../lib/types";
 
+type Aba = "ativo" | "espera" | "alta" | "todos";
+
+/** Everyone in one place: in care, waiting for a slot (the agenda is full), discharged. */
 export default function Patients() {
   const loc = useLocation();
-  const espera = loc.params.get("aba") === "espera";
-  return espera ? <WaitList /> : <PatientList />;
+  const { ov } = useApp();
+  const pedida = loc.params.get("aba");
+  const aba: Aba = pedida === "espera" || pedida === "alta" || pedida === "todos" ? pedida : "ativo";
+  const { data } = useData<PatientRow[]>("/patients");
+  const { data: fila } = useData<Waiting[]>("/waitlist");
+  const [novo, setNovo] = useState<null | "agora" | "espera">(null);
+  if (!data || !fila || !ov) return <Loading />;
+  const ativos = data.filter((p) => p.status === "ativo").length;
+  const sub = aba === "espera" ? "Quem quer começar e ainda não tem horário. Quando abre uma vaga, o horário é oferecido para a primeira pessoa da lista."
+    : `${ativos} em atendimento, ${fila.length} em espera. Clique num nome para abrir o prontuário.`;
+  return (
+    <>
+      <PageHead eyebrow="Consultório" title="Pacientes" sub={sub}>
+        <button type="button" className="btn primary" onClick={() => setNovo(aba === "espera" ? "espera" : "agora")}><Plus size={16} />{aba === "espera" ? "Pôr na lista de espera" : "Novo paciente"}</button>
+      </PageHead>
+      <div className="toggle-row" role="tablist" aria-label="Pacientes">
+        {([["ativo", `Em atendimento (${ativos})`], ["espera", `Em espera (${fila.length})`], ["alta", "Alta"], ["todos", "Todos"]] as const).map(([k, l]) => (
+          <button key={k} type="button" role="tab" aria-selected={aba === k} className={`opt ${aba === k ? "on" : ""}`} onClick={() => navigate(`/pacientes${k === "ativo" ? "" : `?aba=${k}`}`, true)}>{l}</button>
+        ))}
+      </div>
+      {aba === "espera" ? <WaitList data={fila} onNovo={() => setNovo("espera")} /> : <PatientList data={data} st={aba} onNovo={() => setNovo("agora")} />}
+      {novo && <NewPatient inicial={novo} onClose={() => setNovo(null)} valor={ov.perfil.valor_sessao} />}
+    </>
+  );
 }
 
-function PatientList() {
+function PatientList({ data, st, onNovo }: { data: PatientRow[]; st: Exclude<Aba, "espera">; onNovo: () => void }) {
   const { ov } = useApp();
-  const { data } = useData<PatientRow[]>("/patients");
   const [q, setQ] = useState("");
-  const [st, setSt] = useState<"ativo" | "alta" | "todos">("ativo");
-  const [novo, setNovo] = useState(false);
   const ab = useAbordagens();
-  if (!data || !ov) return <Loading />;
+  if (!ov) return <Loading />;
   const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   const list = data.filter((p) => (st === "todos" || p.status === st) && (!q || norm(p.nome + " " + p.demanda).includes(norm(q))));
-  const ativos = data.filter((p) => p.status === "ativo").length;
 
   return (
     <>
-      <PageHead eyebrow="Pacientes" title="Todos os pacientes" sub={`${ativos} em atendimento. Clique num nome para abrir o prontuário.`}>
-        <button type="button" className="btn primary" onClick={() => setNovo(true)}><Plus size={16} />Novo paciente</button>
-      </PageHead>
-      <div className="toolbar">
+      <div className="toolbar" style={{ justifyContent: "center" }}>
         <div className="search"><Search size={15} /><input className="input" type="search" placeholder="Buscar por nome ou demanda" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar paciente" /></div>
-        <div className="toggle-row" role="group" aria-label="Situação">
-          {([["ativo", "Em atendimento"], ["alta", "Alta"], ["todos", "Todos"]] as const).map(([k, l]) => (
-            <button key={k} type="button" className={`opt ${st === k ? "on" : ""}`} onClick={() => setSt(k)}>{l}</button>
-          ))}
-        </div>
       </div>
       <section className="card flush">
         {data.length === 0 ? (
           <div className="empty"><b>Nenhum paciente ainda.</b><span>Cadastre o primeiro: ele recebe o acesso para preencher a anamnese e aceitar o contrato.</span>
-            <button type="button" className="btn primary" onClick={() => setNovo(true)}><Plus size={16} />Novo paciente</button></div>
+            <button type="button" className="btn primary" onClick={onNovo}><Plus size={16} />Novo paciente</button></div>
         ) : list.length === 0 ? (
-          <div className="empty"><b>Ninguém com esse filtro.</b><button type="button" className="btn sm" onClick={() => { setQ(""); setSt("todos"); }}>Limpar a busca</button></div>
+          <div className="empty"><b>{q ? "Ninguém com essa busca." : st === "alta" ? "Ninguém de alta." : "Ninguém em atendimento."}</b>{q && <button type="button" className="btn sm" onClick={() => setQ("")}>Limpar a busca</button>}</div>
         ) : (
           <div className="table-scroll">
             <table className="t">
@@ -86,30 +99,47 @@ function PatientList() {
           </div>
         )}
       </section>
-      {novo && <NewPatient onClose={() => setNovo(false)} valor={ov.perfil.valor_sessao} />}
     </>
   );
 }
 
-function NewPatient({ onClose, valor }: { onClose: () => void; valor: number }) {
+/** A new patient who starts now, or who waits on the list because the agenda is full. Either way the whole
+ *  sign-up is filled in once: the waiting one becomes a patient with it when a slot opens. */
+function NewPatient({ inicial, onClose, valor }: { inicial: "agora" | "espera"; onClose: () => void; valor: number }) {
   const act = useAction();
   const ab = useAbordagens();
-  const [f, setF] = useState({ nome: "", telefone: "", email: "", nascimento: "", demanda: "", contato_emergencia: "", frequencia: "semanal", valor: String(valor), escala: "PHQ-9", abordagem: "" });
+  const [modo, setModo] = useState(inicial);
+  const [f, setF] = useState({ nome: "", telefone: "", email: "", nascimento: "", demanda: "", contato_emergencia: "", frequencia: "semanal", valor: String(valor), escala: "PHQ-9", abordagem: "", preferencia: "" });
   const cfg = ab.lista?.find((a) => a.chave === f.abordagem) ?? ab.lista?.[0];
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
+  const espera = modo === "espera";
   const save = async () => {
-    const r = await act(() => api.post<{ id: number }>("/patients", { ...f, valor: String(f.valor).trim() }), `${f.nome} cadastrado. O acesso foi enviado no WhatsApp.`);
+    if (espera) {
+      const { nome, telefone, preferencia, ...dados } = f;
+      if (await act(() => api.post("/waitlist", { nome, telefone, preferencia, dados: { ...dados, valor: String(dados.valor).trim() } }), `${nome} está na lista de espera.`) !== null) {
+        onClose(); navigate("/pacientes?aba=espera", true);
+      }
+      return;
+    }
+    const { preferencia: _p, ...dados } = f;
+    const r = await act(() => api.post<{ id: number }>("/patients", { ...dados, valor: String(f.valor).trim() }), `${f.nome} cadastrado. O acesso foi enviado no WhatsApp.`);
     if (r) { onClose(); navigate(`/pacientes/${r.id}`); }
   };
   return (
-    <Drawer title="Novo paciente" sub="O paciente recebe o acesso para preencher a anamnese e aceitar o contrato." onClose={onClose}
-      footer={<><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={!f.nome.trim()} onClick={save}>Cadastrar paciente</button></>}>
+    <Drawer title={espera ? "Pôr na lista de espera" : "Novo paciente"} onClose={onClose}
+      sub={espera ? "Para quando a agenda está cheia. O cadastro fica guardado e vira paciente quando abrir um horário." : "O paciente recebe o acesso para preencher a anamnese e aceitar o contrato."}
+      footer={<><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={!f.nome.trim()} onClick={save}>{espera ? "Pôr na lista de espera" : "Cadastrar paciente"}</button></>}>
       <div className="form">
+        <div className="toggle-row" role="radiogroup" aria-label="Quando começa">
+          <button type="button" role="radio" aria-checked={!espera} className={`opt ${!espera ? "on" : ""}`} onClick={() => setModo("agora")}>Começa agora</button>
+          <button type="button" role="radio" aria-checked={espera} className={`opt ${espera ? "on" : ""}`} onClick={() => setModo("espera")}>Agenda cheia: lista de espera</button>
+        </div>
         <Field label="Nome completo"><input className="input" value={f.nome} onChange={set("nome")} autoFocus /></Field>
         <div className="two">
           <Field label="WhatsApp"><input className="input" value={f.telefone} onChange={set("telefone")} placeholder="(11) 99999-0000" inputMode="tel" /></Field>
           <Field label="Nascimento"><input className="input" type="date" value={f.nascimento} onChange={set("nascimento")} /></Field>
         </div>
+        {espera && <Field label="Horários que servem" hint="Ajuda a escolher quem chamar quando um horário abrir."><input className="input" value={f.preferencia} placeholder="Terça ou quinta à tarde" onChange={set("preferencia")} /></Field>}
         <Field label="E-mail" hint="Para os recibos."><input className="input" type="email" value={f.email} onChange={set("email")} /></Field>
         <Field label="Demanda inicial"><textarea className="input" rows={2} value={f.demanda} onChange={set("demanda")} /></Field>
         <Field label="Contato de emergência" hint="Nome, relação e telefone. Fica no plano de crise da sala."><input className="input" value={f.contato_emergencia} onChange={set("contato_emergencia")} /></Field>
@@ -134,26 +164,26 @@ function NewPatient({ onClose, valor }: { onClose: () => void; valor: number }) 
   );
 }
 
-function WaitList() {
+function WaitList({ data, onNovo }: { data: Waiting[]; onNovo: () => void }) {
   const loc = useLocation();
   const { ov } = useApp();
-  const { data } = useData<Waiting[]>("/waitlist");
   const act = useAction();
   const preW = Number(loc.params.get("w")) || null;
   const preH = loc.params.get("h") ?? "";
   const [open, setOpen] = useState<number | null>(preW);
   const [dia, setDia] = useState(preH.slice(0, 10));
   const [hora, setHora] = useState(preH.slice(11, 16));
-  const [f, setF] = useState({ nome: "", telefone: "", preferencia: "" });
-  if (!data || !ov) return <Loading />;
+  if (!ov) return <Loading />;
 
   return (
     <>
-      <PageHead eyebrow="Pacientes" title="Lista de espera" sub="Quando alguém desmarca, o horário é oferecido para a primeira pessoa da lista." />
       <div className="grid g-wide2" style={{ alignItems: "start" }}>
         <section className="card">
-          <div className="card-h"><h2 className="h3">Esperando</h2><span className="small muted">{data.length}</span></div>
-          {data.length === 0 ? <p className="muted">Ninguém esperando.</p> : (
+          <div className="card-h"><h2 className="h3">Em espera</h2><span className="small muted">{data.length === 1 ? "1 pessoa, por ordem de chegada" : `${data.length} pessoas, por ordem de chegada`}</span></div>
+          {data.length === 0 ? (
+            <div className="empty"><b>Ninguém esperando.</b><span>Quando a agenda estiver cheia, cadastre aqui quem quer começar.</span>
+              <button type="button" className="btn primary" onClick={onNovo}><Plus size={16} />Pôr na lista de espera</button></div>
+          ) : (
             <ol className="prio-list">
               {data.map((w, i) => {
                 const pediu = w.horario && w.horario > ov.agora ? w.horario : null;
@@ -168,6 +198,7 @@ function WaitList() {
                       {w.horario && !pediu && <Chip tone="outline">O horário pedido já passou</Chip>}
                       {w.contatado_em && <Chip tone="outline">Respondida {ago(w.contatado_em, ov.agora)}</Chip>}</span>
                     <span className="small muted">{w.preferencia || (w.horario ? "Escolheu o horário na sua página" : "Sem preferência de horário")}{w.telefone ? `, ${w.telefone}` : ""}. Na lista {ago(w.criado_em, ov.agora)}.</span>
+                    {w.dados?.demanda && <span className="small">Demanda: {w.dados.demanda}</span>}
                     {w.mensagem && <span className="small" style={{ whiteSpace: "pre-wrap" }}>"{w.mensagem}"</span>}
                   </div>
                   <div className="prio-act">
@@ -175,6 +206,7 @@ function WaitList() {
                       onClick={() => { if (!w.contatado_em) api.post(`/waitlist/${w.id}/contatado`).then(changed, () => {}); }}>Responder no WhatsApp</a>}
                     {pediu && <button type="button" className="btn sm primary" onClick={async () => { const r = await act(() => api.post<{ patient_id: number }>(`/waitlist/${w.id}/agendar`, {}), `${w.nome} marcada ${when(pediu, ov.agora)} e cadastrada.`); if (r) navigate(`/pacientes/${r.patient_id}`); }}>Confirmar o horário</button>}
                     <button type="button" className="btn sm" onClick={() => setOpen(open === w.id ? null : w.id)}>{pediu ? "Outro horário" : "Marcar horário"}</button>
+                    <button type="button" className="btn sm" onClick={async () => { const r = await act(() => api.post<{ patient_id: number }>(`/waitlist/${w.id}/cadastrar`, {}), `${w.nome} agora está em atendimento.`); if (r) navigate(`/pacientes/${r.patient_id}`); }}>Começar sem horário</button>
                     <button type="button" className="btn sm ghost" onClick={() => act(() => api.del(`/waitlist/${w.id}`), `${w.nome} saiu da lista.`)}>Tirar da lista</button>
                   </div>
                   {open === w.id && (
@@ -197,14 +229,15 @@ function WaitList() {
             </ol>
           )}
         </section>
-        <section className="card">
-          <div className="card-h"><h2 className="h3">Pôr alguém na lista</h2></div>
-          <div className="form">
-            <Field label="Nome"><input className="input" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></Field>
-            <Field label="WhatsApp"><input className="input" value={f.telefone} inputMode="tel" onChange={(e) => setF({ ...f, telefone: e.target.value })} /></Field>
-            <Field label="Horários que servem"><input className="input" value={f.preferencia} placeholder="Terça ou quinta à tarde" onChange={(e) => setF({ ...f, preferencia: e.target.value })} /></Field>
-            <div><button type="button" className="btn primary" disabled={!f.nome.trim()} onClick={async () => { if (await act(() => api.post("/waitlist", f), `${f.nome} entrou na lista.`)) setF({ nome: "", telefone: "", preferencia: "" }); }}>Pôr na lista</button></div>
-          </div>
+        <section className="card col" style={{ gap: 10 }}>
+          <div className="card-h"><h2 className="h3">Como funciona</h2></div>
+          <ul className="small" style={{ margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: 6 }}>
+            <li>Agenda cheia? Cadastre a pessoa aqui, com os dados de sempre e os horários que servem.</li>
+            <li>Quando alguém desmarca, o horário é oferecido para a primeira da lista.</li>
+            <li>Ao marcar a primeira sessão (ou começar sem horário), ela vira paciente em atendimento com o cadastro já preenchido e recebe o acesso.</li>
+            <li>Quem pede horário pela sua página também cai aqui.</li>
+          </ul>
+          <div style={{ alignSelf: "center" }}><button type="button" className="btn primary" onClick={onNovo}><Plus size={16} />Pôr na lista de espera</button></div>
         </section>
       </div>
     </>

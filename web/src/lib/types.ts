@@ -124,7 +124,7 @@ export interface Finance {
   faltas_mes: number; sessoes_mes: number; cobrancas: Charge[]; chave_pix: string;
 }
 
-export interface Waiting { id: number; nome: string; telefone: string; preferencia: string; criado_em: string; origem: string; mensagem: string; horario: string | null; contatado_em: string | null }
+export interface Waiting { id: number; nome: string; telefone: string; preferencia: string; criado_em: string; origem: string; mensagem: string; horario: string | null; contatado_em: string | null; dados?: Record<string, string> }
 export interface Livres { livres: string[]; duracao: number }
 
 export interface ScaleDef { nome: string; sobre: string; pergunta: string; itens: string[]; max: number }

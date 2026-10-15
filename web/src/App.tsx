@@ -214,8 +214,8 @@ function Shell({ user, logout, inicial }: { user: User; logout: () => void; inic
                 {nav("/agenda", "Agenda", <CalendarDays size={18} />, seg[0] === "agenda" || seg[0] === "sala", waiting.length ? <span className="dot" aria-label="Paciente na sala de espera" /> : null)}
                 {nav("/pacientes", "Pacientes", <Users size={18} />, seg[0] === "pacientes", null,
                   <nav className="subnav" aria-label="Pacientes">
-                    {subLink("/pacientes", "Todos os pacientes", seg[0] === "pacientes" && aba !== "espera" && !seg[1])}
-                    {subLink("/pacientes?aba=espera", `Lista de espera${ov?.espera ? ` (${ov.espera})` : ""}`, aba === "espera")}
+                    {subLink("/pacientes", "Em atendimento", seg[0] === "pacientes" && aba !== "espera" && !seg[1])}
+                    {subLink("/pacientes?aba=espera", `Em espera${ov?.espera ? ` (${ov.espera})` : ""}`, aba === "espera")}
                   </nav>)}
                 {nav("/tarefas", "Tarefas e questionários", <ClipboardCheck size={18} />, seg[0] === "tarefas")}
                 {nav("/financeiro", "Financeiro", <Wallet size={18} />, seg[0] === "financeiro", ov && ov.kpis.atrasado > 0 ? <span className="dot" style={{ background: "#EF8A80" }} aria-label="Pagamento atrasado" /> : null)}
