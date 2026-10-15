@@ -21,7 +21,7 @@ type SetC = <K extends keyof Contato>(k: K, v: Contato[K]) => void;
 export const digitos = (s: string) => (s || "").replace(/\D/g, "");
 const DDDS = new Set([11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 24, 27, 28, 31, 32, 33, 34, 35, 37, 38, 41, 42, 43, 44, 45, 46, 47, 48, 49,
   51, 53, 54, 55, 61, 62, 63, 64, 65, 66, 67, 68, 69, 71, 73, 74, 75, 77, 79, 81, 82, 83, 84, 85, 86, 87, 88, 89, 91, 92, 93, 94, 95, 96, 97, 98, 99]);
-/** A mobile number with its area code: 11 digits, the third one a 9 (43999828206). */
+/** A mobile number with its area code: 11 digits, the third one a 9 (11987654321). */
 export function celularOk(s: string): boolean {
   const n = digitos(s);
   return n.length === 11 && DDDS.has(Number(n.slice(0, 2))) && n[2] === "9";
@@ -55,8 +55,8 @@ export function Celular({ label, value, onChange, obrigatorio = true, hint }: { 
     ? n.length !== 11 ? `Digite o DDD e os 9 números, só números: ${n.length} de 11.` : "Confira o DDD e o 9 do início do celular."
     : "";
   return (
-    <Field label={label} hint={erro || hint || "DDD e número, só números. Ex.: 43999828206"}>
-      <input className={`input ${erro ? "erro" : ""}`} inputMode="numeric" autoComplete="tel-national" maxLength={11} placeholder="43999828206"
+    <Field label={label} hint={erro || hint || "DDD e número, só números. Ex.: 11987654321"}>
+      <input className={`input ${erro ? "erro" : ""}`} inputMode="numeric" autoComplete="tel-national" maxLength={11} placeholder="11987654321"
         value={n} onChange={(e) => onChange(digitos(e.target.value).slice(0, 11))} onBlur={() => setTocado(true)} aria-invalid={!!erro} />
     </Field>
   );

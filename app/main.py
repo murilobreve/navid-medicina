@@ -725,12 +725,12 @@ UFS = {"AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "
 
 
 def celular(v, nome: str = "O WhatsApp") -> str:
-    """A Brazilian mobile number with its area code: 11 digits, like 43999828206 (the WhatsApp button will use it)."""
+    """A Brazilian mobile number with its area code: 11 digits, like 11987654321 (the WhatsApp button will use it)."""
     n = re.sub(r"\D", "", str(v or ""))
     if len(n) == 13 and n.startswith("55"):
         n = n[2:]
     if len(n) != 11 or int(n[:2]) not in DDDS or n[2] != "9":
-        raise HTTPException(422, f"{nome} precisa ter DDD e os 9 números do celular, só números: por exemplo 43999828206.")
+        raise HTTPException(422, f"{nome} precisa ter DDD e os 9 números do celular, só números: por exemplo 11987654321.")
     return n
 
 

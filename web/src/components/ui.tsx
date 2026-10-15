@@ -191,7 +191,8 @@ export function Spark({ points, tipo, w = 96, h = 28 }: { points: number[]; tipo
 }
 
 /* ---------------------------------------------------------------- drawer */
-export function Drawer({ title, sub, onClose, children, footer }: { title: ReactNode; sub?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+/** A panel over the page: from the right side, or (`centro`) a window in the middle, for the longer forms. */
+export function Drawer({ title, sub, onClose, children, footer, centro }: { title: ReactNode; sub?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; centro?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   // the latest onClose without re-running the effect: parents pass a new arrow on every render,
   // and re-running would pull the focus out of the field being typed in every time the data refreshes
@@ -207,7 +208,7 @@ export function Drawer({ title, sub, onClose, children, footer }: { title: React
   return (
     <>
       <div className="drawer-bg" onClick={onClose} />
-      <div className="drawer" role="dialog" aria-modal="true" tabIndex={-1} ref={ref}>
+      <div className={`drawer ${centro ? "centro" : ""}`} role="dialog" aria-modal="true" tabIndex={-1} ref={ref}>
         <div className="dh">
           <div className="t"><h2 className="h3">{title}</h2>{sub && <span className="small muted">{sub}</span>}</div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Fechar"><X size={18} /></button>

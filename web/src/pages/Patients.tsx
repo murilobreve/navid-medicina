@@ -130,9 +130,9 @@ function NewPatient({ inicial, onClose, valor }: { inicial: "agora" | "espera"; 
     if (r) { onClose(); navigate(`/pacientes/${r.id}`); }
   };
   return (
-    <Drawer title={espera ? "Pôr na lista de espera" : "Novo paciente"} onClose={onClose}
+    <Drawer centro title={espera ? "Pôr na lista de espera" : "Novo paciente"} onClose={onClose}
       sub={espera ? "Para quando a agenda está cheia. O cadastro fica guardado e vira paciente quando abrir um horário." : "O paciente recebe o acesso para preencher a anamnese e aceitar o contrato."}
-      footer={<><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>{falta && <span className="small muted" style={{ marginRight: "auto" }}>{falta}</span>}<button type="button" className="btn primary" disabled={!!falta} onClick={save}>{espera ? "Pôr na lista de espera" : "Cadastrar paciente"}</button></>}>
+      footer={<>{falta && <span className="small muted" style={{ marginRight: "auto", alignSelf: "center" }}>{falta}</span>}<button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={!!falta} onClick={save}>{espera ? "Pôr na lista de espera" : "Cadastrar paciente"}</button></>}>
       <div className="form">
         <div className="toggle-row" role="radiogroup" aria-label="Quando começa">
           <button type="button" role="radio" aria-checked={!espera} className={`opt ${!espera ? "on" : ""}`} onClick={() => setModo("agora")}>Começa agora</button>

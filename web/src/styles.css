@@ -986,3 +986,10 @@ ol.transcricao li.pac b { color: var(--brand-ink, var(--ink)); }
 .grade-disp .c:hover { border-color: var(--brand); }
 .grade-disp .c.on { background: var(--brand); border-color: var(--brand); }
 .grade-disp .c:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* the sign-up opens as a window in the middle of the page */
+.drawer.centro { top: 50%; left: 50%; right: auto; bottom: auto; transform: translate(-50%, -50%); width: min(760px, calc(100vw - 32px));
+  max-height: calc(100vh - 40px); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; box-shadow: var(--lift-pop); animation: surge .18s cubic-bezier(.2, .8, .2, 1); }
+@keyframes surge { from { transform: translate(-50%, -48%); opacity: .4 } }
+@media (max-width: 560px) { .drawer.centro { inset: 0; transform: none; width: 100vw; max-height: none; border-radius: 0; border: 0; animation: none; } }
+@media (prefers-reduced-motion: reduce) { .drawer.centro { animation: none; } }
