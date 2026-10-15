@@ -456,6 +456,8 @@ COLUNAS_NOVAS = [
     ("patients", "cidade", "TEXT NOT NULL DEFAULT ''"),
     ("patients", "uf", "TEXT NOT NULL DEFAULT ''"),
     ("patients", "pais", "TEXT NOT NULL DEFAULT 'Brasil'"),
+    ("patients", "disponibilidade", "TEXT NOT NULL DEFAULT '{}'"),  # {"0": [18, 19, 20], ...}: weekday (0 = Monday) and the hours they can start
+    ("patients", "modalidade", "TEXT NOT NULL DEFAULT ''"),          # online, presencial or tanto_faz
     ("waitlist", "dados", "TEXT NOT NULL DEFAULT '{}'"),  # the full sign-up made while the agenda is full, used when a slot opens
     ("outbox", "para", "TEXT NOT NULL DEFAULT ''"),
     ("planos", "versao", "INTEGER NOT NULL DEFAULT 0"),

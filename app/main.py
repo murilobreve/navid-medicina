@@ -699,7 +699,24 @@ def _novo_paciente(body: dict, conferir: bool) -> dict:
 FREQUENCIAS = {"semanal": 7, "quinzenal": 14, "mensal": 28}  # monthly: every 4 weeks, on the same weekday
 CONTATOS = ("whatsapp", "ligacao", "email")
 ENDERECO = ("cep", "rua", "numero", "complemento", "bairro", "cidade", "uf", "pais")
-CADASTRO = ("contato_preferido", "emergencia_nome", "emergencia_telefone", "tipo", "convenio", "cpf", *ENDERECO)
+CADASTRO = ("contato_preferido", "emergencia_nome", "emergencia_telefone", "tipo", "convenio", "cpf", "disponibilidade", "modalidade", *ENDERECO)
+MODALIDADES = ("online", "presencial", "tanto_faz")
+
+
+def disponibilidade(v) -> dict:
+    """The hours a patient can come, per weekday (0 = Monday ... 6 = Sunday), each hour from 6 to 22."""
+    if isinstance(v, str):
+        v = db.loads(v, {})
+    if not isinstance(v, dict):
+        raise HTTPException(422, "A disponibilidade veio num formato inesperado.")
+    out = {}
+    for d, horas in v.items():
+        if str(d) not in "0123456" or len(str(d)) != 1 or not isinstance(horas, list):
+            raise HTTPException(422, "Dia da semana inválido na disponibilidade.")
+        hs = sorted({int(h) for h in horas if isinstance(h, (int, float, str)) and str(h).isdigit() and 6 <= int(h) <= 22})
+        if hs:
+            out[str(d)] = hs
+    return out
 DDDS = {11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 24, 27, 28, 31, 32, 33, 34, 35, 37, 38, 41, 42, 43, 44, 45, 46, 47, 48, 49,
         51, 53, 54, 55, 61, 62, 63, 64, 65, 66, 67, 68, 69, 71, 73, 74, 75, 77, 79, 81, 82, 83, 84, 85, 86, 87, 88, 89,
         91, 92, 93, 94, 95, 96, 97, 98, 99}
@@ -752,6 +769,12 @@ def _cadastro(body: dict) -> dict:
             raise HTTPException(422, "Esse CPF não confere. Confira os números.")
     if any(k in out for k in ENDERECO):
         out["endereco"] = None  # filled in below, from the whole address
+    if "disponibilidade" in body:
+        out["disponibilidade"] = json.dumps(disponibilidade(body["disponibilidade"]))
+    if "modalidade" in body:
+        if body["modalidade"] not in ("", *MODALIDADES):
+            raise HTTPException(422, "Modalidade: online, presencial ou tanto faz.")
+        out["modalidade"] = body["modalidade"]
     if "contato_preferido" in body:
         if body["contato_preferido"] not in CONTATOS:
             raise HTTPException(422, "Forma de contato: WhatsApp, ligação ou e-mail.")
@@ -835,6 +858,7 @@ def get_patient(pid: int):
     p["trajetoria"] = logic.trajetoria(serie) if p["config"]["recursos"]["questionarios"] else None
     p["cpf_ok"] = jornada.cpf_valido(p["cpf"]) or jornada.cpf_valido(p["responsavel_cpf"])
     p["transcricao"] = _transcricao_do_paciente(pid)
+    p["disponibilidade"] = db.loads(p.get("disponibilidade"), {})
     if paciente() is not None:
         # the patient's own space: never the psychologist's notes, case formulation, alerts, emergency contact or readings of progress
         p["notas"], p["alertas"], p["mensagens"] = [], [], []
@@ -1407,7 +1431,13 @@ CAMPOS_ESPERA = ("email", "nascimento", "demanda", "contato_emergencia", "freque
 
 @app.get("/api/waitlist")
 def waitlist():
-    return [{**w, "dados": db.loads(w.get("dados"), {})} for w in db.rows("SELECT * FROM waitlist ORDER BY criado_em, id")]
+    out = []
+    for w in db.rows("SELECT * FROM waitlist ORDER BY criado_em, id"):
+        d = db.loads(w.get("dados"), {})
+        if "disponibilidade" in d:
+            d["disponibilidade"] = db.loads(d["disponibilidade"], {})
+        out.append({**w, "dados": d})
+    return out
 
 
 def _ficha(w: dict) -> dict:
@@ -1424,7 +1454,9 @@ def add_waitlist(body: dict = Body(...)):
         raise HTTPException(422, "Escreva o nome.")
     telefone = celular(body.get("telefone"))
     dados = body.get("dados") if isinstance(body.get("dados"), dict) else {}
-    dados = {k: str(dados[k])[:500] for k in CAMPOS_ESPERA if dados.get(k) not in (None, "")}
+    if "disponibilidade" in dados:
+        dados["disponibilidade"] = json.dumps(disponibilidade(dados["disponibilidade"]))
+    dados = {k: str(dados[k])[:2000] for k in CAMPOS_ESPERA if dados.get(k) not in (None, "", "{}")}
     with db.tx() as c:
         c.execute("INSERT INTO waitlist (nome, telefone, preferencia, criado_em, dados) VALUES (?, ?, ?, ?, ?)",
                   (nome, telefone, body.get("preferencia", ""), iso(db.now()), json.dumps(dados)))

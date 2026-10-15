@@ -6,7 +6,7 @@ import { ago, faixa, money, when } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
 import { Avatar, changed, Chip, Drawer, Field, Loading, PageHead, Spark, useAction, useData } from "../components/ui";
 import { useAbordagens } from "../components/Abordagens";
-import { Celular, CONTATO_VAZIO, Cpf, Emergencia, Endereco, FREQUENCIAS, pendencias, PreferenciaContato, TipoPaciente, type Contato } from "../components/CadastroCampos";
+import { Celular, CONTATO_VAZIO, Cpf, DisponibilidadeCampo, Emergencia, Endereco, FREQUENCIAS, ModalidadeCampo, pendencias, PreferenciaContato, resumoDisponibilidade, TipoPaciente, type Contato, type Disponibilidade, type Modalidade } from "../components/CadastroCampos";
 import type { PatientRow, Waiting } from "../lib/types";
 
 type Aba = "ativo" | "espera" | "alta" | "todos";
@@ -110,7 +110,7 @@ function NewPatient({ inicial, onClose, valor }: { inicial: "agora" | "espera"; 
   const act = useAction();
   const ab = useAbordagens();
   const [modo, setModo] = useState(inicial);
-  const [f, setF] = useState({ nome: "", telefone: "", cpf: "", email: "", nascimento: "", demanda: "", frequencia: "semanal", valor: String(valor), escala: "PHQ-9", abordagem: "", preferencia: "", ...CONTATO_VAZIO });
+  const [f, setF] = useState({ nome: "", telefone: "", cpf: "", email: "", nascimento: "", demanda: "", frequencia: "semanal", valor: String(valor), escala: "PHQ-9", abordagem: "", preferencia: "", modalidade: "" as Modalidade, disponibilidade: {} as Disponibilidade, ...CONTATO_VAZIO });
   const setC = <K extends keyof Contato>(k: K, v: Contato[K]) => setF((x) => ({ ...x, [k]: v }));
   const cfg = ab.lista?.find((a) => a.chave === f.abordagem) ?? ab.lista?.[0];
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
@@ -153,6 +153,8 @@ function NewPatient({ inicial, onClose, valor }: { inicial: "agora" | "espera"; 
         <Field label="Demanda inicial"><textarea className="input" rows={2} value={f.demanda} onChange={set("demanda")} /></Field>
         <Emergencia f={f} set={setC} />
         <TipoPaciente f={f} set={setC} />
+        <ModalidadeCampo value={f.modalidade} onChange={(v) => setF((x) => ({ ...x, modalidade: v }))} />
+        <DisponibilidadeCampo value={f.disponibilidade} onChange={(v) => setF((x) => ({ ...x, disponibilidade: v }))} />
         <div className="two">
           <Field label="Frequência"><select className="input" value={f.frequencia} onChange={set("frequencia")}>{FREQUENCIAS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
           <Field label="Valor por sessão (R$)"><input className="input" inputMode="decimal" value={f.valor} onChange={set("valor")} /></Field>
@@ -208,7 +210,11 @@ function WaitList({ data, onNovo }: { data: Waiting[]; onNovo: () => void }) {
                       {w.horario && !pediu && <Chip tone="outline">O horário pedido já passou</Chip>}
                       {w.contatado_em && <Chip tone="outline">Respondida {ago(w.contatado_em, ov.agora)}</Chip>}</span>
                     <span className="small muted">{w.preferencia || (w.horario ? "Escolheu o horário na sua página" : "Sem preferência de horário")}{w.telefone ? `, ${w.telefone}` : ""}. Na lista {ago(w.criado_em, ov.agora)}.</span>
-                    {w.dados?.demanda && <span className="small">Demanda: {w.dados.demanda}</span>}
+                    {!!w.dados?.demanda && <span className="small">Demanda: {String(w.dados.demanda)}</span>}
+                    {resumoDisponibilidade(w.dados?.disponibilidade as unknown as Disponibilidade).length > 0 && (
+                      <span className="row wrap" style={{ gap: 4 }}>{resumoDisponibilidade(w.dados?.disponibilidade as unknown as Disponibilidade).map((r) => <span key={r} className="chip brand">{r}</span>)}
+                        {!!w.dados?.modalidade && <span className="chip outline">{({ online: "Online", presencial: "Presencial", tanto_faz: "Online ou presencial" } as Record<string, string>)[String(w.dados.modalidade)]}</span>}</span>
+                    )}
                     {w.mensagem && <span className="small" style={{ whiteSpace: "pre-wrap" }}>"{w.mensagem}"</span>}
                   </div>
                   <div className="prio-act">

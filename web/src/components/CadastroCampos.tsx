@@ -15,7 +15,7 @@ export const CONTATO_VAZIO: Contato = {
 export const FREQUENCIAS: [string, string][] = [["semanal", "Semanal"], ["quinzenal", "Quinzenal"], ["mensal", "Mensal"]];
 export const nomeFrequencia = (f: string) => FREQUENCIAS.find(([k]) => k === f)?.[1] ?? "Semanal";
 
-type Set = <K extends keyof Contato>(k: K, v: Contato[K]) => void;
+type SetC = <K extends keyof Contato>(k: K, v: Contato[K]) => void;
 
 /* ---------------------------------------------------------------- checks (the server checks the same) */
 export const digitos = (s: string) => (s || "").replace(/\D/g, "");
@@ -75,7 +75,7 @@ export function Cpf({ value, onChange, hint }: { value: string; onChange: (v: st
 }
 
 /** The address in its parts. The CEP fills in street, district, city and state as soon as its 8 digits are typed. */
-export function Endereco({ f, set }: { f: Contato; set: Set }) {
+export function Endereco({ f, set }: { f: Contato; set: SetC }) {
   const loc = useLocalidades();
   const id = useId();
   const [cepMsg, setCepMsg] = useState("");
@@ -129,7 +129,7 @@ export function Endereco({ f, set }: { f: Contato; set: Set }) {
   );
 }
 
-export function PreferenciaContato({ f, set }: { f: Contato; set: Set }) {
+export function PreferenciaContato({ f, set }: { f: Contato; set: SetC }) {
   return (
     <Field label="Prefere ser contatado por">
       <div className="toggle-row" role="radiogroup" aria-label="Forma de contato preferida">
@@ -141,7 +141,7 @@ export function PreferenciaContato({ f, set }: { f: Contato; set: Set }) {
   );
 }
 
-export function Emergencia({ f, set }: { f: Contato; set: Set }) {
+export function Emergencia({ f, set }: { f: Contato; set: SetC }) {
   return (
     <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
       <span style={{ color: "var(--muted)" }}>Contato de emergência</span>
@@ -155,7 +155,7 @@ export function Emergencia({ f, set }: { f: Contato; set: Set }) {
   );
 }
 
-export function TipoPaciente({ f, set }: { f: Contato; set: Set }) {
+export function TipoPaciente({ f, set }: { f: Contato; set: SetC }) {
   return (
     <>
       <Field label="Tipo de atendimento">
@@ -183,4 +183,117 @@ export function pendencias(f: { nome: string; telefone: string; cpf?: string; em
   if (f.emergencia_telefone && !celularOk(f.emergencia_telefone)) return "O celular do contato de emergência precisa do DDD e dos 9 números.";
   if (f.cpf && !cpfOk(f.cpf)) return "Confira o CPF.";
   return "";
+}
+
+/* ---------------------------------------------------------------- availability: a week grid in a window of its own */
+export type Disponibilidade = Record<string, number[]>;  // "0" (Monday) ... "6" (Sunday) -> the hours they can start
+export type Modalidade = "" | "online" | "presencial" | "tanto_faz";
+const DIAS_CURTOS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
+const HORAS = Array.from({ length: 15 }, (_, i) => 7 + i);  // 7h ... 21h
+
+/** "Seg 18h–21h", one per stretch of hours in a row. */
+export function resumoDisponibilidade(d: Disponibilidade | undefined | null): string[] {
+  const out: string[] = [];
+  for (let dia = 0; dia < 7; dia++) {
+    const hs = [...(d?.[String(dia)] ?? [])].sort((a, b) => a - b);
+    let i = 0;
+    while (i < hs.length) {
+      let j = i;
+      while (j + 1 < hs.length && hs[j + 1] === hs[j] + 1) j++;
+      out.push(`${DIAS_CURTOS[dia]} ${hs[i]}h–${hs[j] + 1}h`);
+      i = j + 1;
+    }
+  }
+  return out;
+}
+
+export function ModalidadeCampo({ value, onChange }: { value: Modalidade; onChange: (v: Modalidade) => void }) {
+  return (
+    <Field label="Modalidade que prefere">
+      <div className="toggle-row" role="radiogroup" aria-label="Modalidade que prefere">
+        {([["online", "Online"], ["presencial", "Presencial"], ["tanto_faz", "Tanto faz"]] as const).map(([k, l]) => (
+          <button key={k} type="button" role="radio" aria-checked={value === k} className={`opt ${value === k ? "on" : ""}`} onClick={() => onChange(value === k ? "" : k)}>{l}</button>
+        ))}
+      </div>
+    </Field>
+  );
+}
+
+/** The button in the sign-up, with what was marked; the grid opens in its own window. */
+export function DisponibilidadeCampo({ value, onChange }: { value: Disponibilidade; onChange: (v: Disponibilidade) => void }) {
+  const [aberta, setAberta] = useState(false);
+  const resumo = resumoDisponibilidade(value);
+  return (
+    <div className="field">
+      <span>Dias e horários que pode</span>
+      <div className="row wrap" style={{ gap: 8 }}>
+        <button type="button" className="btn sm" onClick={() => setAberta(true)}>{resumo.length ? "Editar disponibilidade" : "Disponibilidade de horário"}</button>
+        {resumo.length ? resumo.map((r) => <span key={r} className="chip brand">{r}</span>) : <span className="small faint">Nada marcado ainda</span>}
+      </div>
+      {aberta && <GradeDisponibilidade inicial={value} onClose={() => setAberta(false)} onSalvar={(v) => { onChange(v); setAberta(false); }} />}
+    </div>
+  );
+}
+
+function GradeDisponibilidade({ inicial, onClose, onSalvar }: { inicial: Disponibilidade; onClose: () => void; onSalvar: (v: Disponibilidade) => void }) {
+  const [sel, setSel] = useState<Set<string>>(() => new Set(Object.entries(inicial).flatMap(([d, hs]) => hs.map((h) => `${d}:${h}`))));
+  const arraste = useRef<null | boolean>(null);  // while the mouse is down: marking (true) or clearing (false)
+  const caixa = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const solta = () => { arraste.current = null; };
+    // Escape closes this window only, not the sign-up drawer under it
+    const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopImmediatePropagation(); onClose(); } };
+    window.addEventListener("pointerup", solta);
+    window.addEventListener("keydown", tecla, true);
+    caixa.current?.focus();
+    return () => { window.removeEventListener("pointerup", solta); window.removeEventListener("keydown", tecla, true); };
+  }, [onClose]);
+  const muda = (k: string, on: boolean) => setSel((s) => { const n = new Set(s); if (on) n.add(k); else n.delete(k); return n; });
+  const comeca = (k: string) => { const on = !sel.has(k); arraste.current = on; muda(k, on); };
+  const passa = (k: string) => { if (arraste.current !== null) muda(k, arraste.current); };
+  const valor = (): Disponibilidade => {
+    const out: Disponibilidade = {};
+    for (const k of sel) { const [d, h] = k.split(":"); (out[d] ??= []).push(Number(h)); }
+    for (const d of Object.keys(out)) out[d].sort((a, b) => a - b);
+    return out;
+  };
+  const dia = (d: number, on: boolean) => setSel((s) => { const n = new Set(s); for (const h of HORAS) { if (on) n.add(`${d}:${h}`); else n.delete(`${d}:${h}`); } return n; });
+  const resumo = resumoDisponibilidade(valor());
+  return (
+    <>
+      <div className="modal-bg" onClick={onClose} />
+      <div className="modal" role="dialog" aria-modal="true" aria-label="Disponibilidade de horário" tabIndex={-1} ref={caixa}>
+        <div className="dh"><div className="t"><h2 className="h3">Disponibilidade de horário</h2>
+          <span className="small muted">Marque o que o paciente contar. Clique ou arraste sobre os horários; clique de novo para desmarcar. Clique no dia para marcar ou limpar o dia inteiro.</span></div></div>
+        <div className="db">
+          <div className="grade-disp" onPointerLeave={() => { arraste.current = null; }}>
+            <span />
+            {DIAS_CURTOS.map((n, d) => {
+              const cheio = HORAS.every((h) => sel.has(`${d}:${h}`));
+              return <button key={n} type="button" className="cab" onClick={() => dia(d, !cheio)} title={cheio ? `Limpar ${n}` : `Marcar ${n} inteiro`}>{n}</button>;
+            })}
+            {HORAS.map((h) => (
+              <div key={h} style={{ display: "contents" }}>
+                <span className="hr">{h}h</span>
+                {DIAS_CURTOS.map((n, d) => {
+                  const k = `${d}:${h}`;
+                  return <button key={k} type="button" className={`c ${sel.has(k) ? "on" : ""}`} aria-pressed={sel.has(k)} aria-label={`${n} às ${h}h`}
+                    onPointerDown={(e) => { e.preventDefault(); comeca(k); }} onPointerEnter={() => passa(k)}
+                    onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); muda(k, !sel.has(k)); } }} />;
+                })}
+              </div>
+            ))}
+          </div>
+          <div className="row wrap" style={{ gap: 6, minHeight: 26 }}>
+            {resumo.length ? resumo.map((r) => <span key={r} className="chip brand">{r}</span>) : <span className="small faint">Nenhum horário marcado.</span>}
+          </div>
+        </div>
+        <div className="df">
+          {sel.size > 0 && <button type="button" className="btn ghost" style={{ marginRight: "auto" }} onClick={() => setSel(new Set())}>Limpar tudo</button>}
+          <button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>
+          <button type="button" className="btn primary" onClick={() => onSalvar(valor())}>Usar estes horários</button>
+        </div>
+      </div>
+    </>
+  );
 }

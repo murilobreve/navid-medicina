@@ -83,7 +83,7 @@ export interface Patient extends Omit<PatientRow, "proxima" | "ultima" | "sessoe
   contato_emergencia: string; contrato_aceito_em: string | null;
   endereco?: string; cep?: string; rua?: string; numero?: string; complemento?: string; bairro?: string; cidade?: string; uf?: string; pais?: string;
   contato_preferido?: "whatsapp" | "ligacao" | "email"; emergencia_nome?: string; emergencia_telefone?: string;
-  tipo?: "particular" | "convenio"; convenio?: string;
+  tipo?: "particular" | "convenio"; convenio?: string; modalidade?: string; disponibilidade?: Record<string, number[]>;
   anamnese: Record<string, string>;
   sessoes: Appointment[]; notas: Note[]; tarefas: Task[]; cobrancas: Charge[]; escalas: Scale[]; humor: Mood[]; alertas: Alert[]; mensagens: Message[];
   cpf: string; responsavel_nome: string; responsavel_cpf: string; cpf_ok: boolean;
@@ -127,7 +127,7 @@ export interface Finance {
   faltas_mes: number; sessoes_mes: number; cobrancas: Charge[]; chave_pix: string;
 }
 
-export interface Waiting { id: number; nome: string; telefone: string; preferencia: string; criado_em: string; origem: string; mensagem: string; horario: string | null; contatado_em: string | null; dados?: Record<string, string> }
+export interface Waiting { id: number; nome: string; telefone: string; preferencia: string; criado_em: string; origem: string; mensagem: string; horario: string | null; contatado_em: string | null; dados?: Record<string, unknown> }
 export interface Livres { livres: string[]; duracao: number }
 
 export interface ScaleDef { nome: string; sobre: string; pergunta: string; itens: string[]; max: number }

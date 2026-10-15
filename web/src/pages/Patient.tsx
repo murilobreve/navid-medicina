@@ -11,7 +11,7 @@ import { useAbordagens } from "../components/Abordagens";
 import { AltaForm, TabDocumentos, TabMedidas, TabPlano } from "./Acompanhamento";
 import type { Patient, Registro, Scale } from "../lib/types";
 import { TranscricoesDoPaciente } from "../components/Transcricao";
-import { Celular, Cpf, digitos, Emergencia, Endereco, FREQUENCIAS, nomeFrequencia, pendencias, PreferenciaContato, TipoPaciente, type Contato } from "../components/CadastroCampos";
+import { Celular, Cpf, digitos, DisponibilidadeCampo, Emergencia, Endereco, FREQUENCIAS, ModalidadeCampo, nomeFrequencia, pendencias, PreferenciaContato, TipoPaciente, type Contato, type Disponibilidade, type Modalidade } from "../components/CadastroCampos";
 
 const TABS = [["resumo", "Resumo"], ["prontuario", "Prontuário"], ["formulacao", "Formulação do caso"], ["registros", "Registros"], ["medidas", "Medidas"], ["tarefas", "Tarefas"],
   ["plano", "Plano de segurança"], ["documentos", "Documentos"], ["financeiro", "Financeiro"], ["cadastro", "Cadastro"]] as const;
@@ -377,7 +377,7 @@ function Cadastro({ p }: { p: Patient }) {
   const [f, setF] = useState({ nome: p.nome, telefone: digitos(p.telefone), email: p.email, nascimento: p.nascimento ?? "", demanda: p.demanda, frequencia: p.frequencia, valor: String(p.valor), escala: p.escala, abordagem: p.abordagem,
     cpf: p.cpf ?? "", responsavel_nome: p.responsavel_nome ?? "", responsavel_cpf: fmtCpf(p.responsavel_cpf),
     cep: p.cep ?? "", rua: p.rua ?? "", numero: p.numero ?? "", complemento: p.complemento ?? "", bairro: p.bairro ?? "", cidade: p.cidade ?? "", uf: p.uf ?? "", pais: p.pais || "Brasil",
-    contato_preferido: p.contato_preferido ?? "whatsapp", tipo: p.tipo ?? "particular", convenio: p.convenio ?? "",
+    contato_preferido: p.contato_preferido ?? "whatsapp", modalidade: (p.modalidade ?? "") as Modalidade, disponibilidade: (p.disponibilidade ?? {}) as Disponibilidade, tipo: p.tipo ?? "particular", convenio: p.convenio ?? "",
     ...emergencia(p) });
   const setC = <K extends keyof Contato>(k: K, v: Contato[K]) => setF((x) => ({ ...x, [k]: v }));
   const [alta, setAlta] = useState(false);
@@ -404,6 +404,8 @@ function Cadastro({ p }: { p: Patient }) {
           <Field label="Demanda"><textarea className="input" rows={2} value={f.demanda} onChange={set("demanda")} /></Field>
           <Emergencia f={f} set={setC} />
           <TipoPaciente f={f} set={setC} />
+          <ModalidadeCampo value={f.modalidade} onChange={(v) => setF((x) => ({ ...x, modalidade: v }))} />
+          <DisponibilidadeCampo value={f.disponibilidade} onChange={(v) => setF((x) => ({ ...x, disponibilidade: v }))} />
           <div className="two">
             <Field label="Frequência"><select className="input" value={f.frequencia} onChange={set("frequencia")}>{FREQUENCIAS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
             <Field label="Valor por sessão (R$)"><input className="input" inputMode="decimal" value={f.valor} onChange={set("valor")} /></Field>
