@@ -1085,6 +1085,14 @@ def test_sign_up_has_address_contact_emergency_and_plan_type(api):
     api.patch(f"/api/patients/{pid}", json={"religiao": "Sem religião"})
     assert api.get(f"/api/patients/{pid}").json()["religiao_outra"] == ""        # the typed one goes with "Outra"
     assert p["endereco"].startswith("Rua Professor João Cândido, 200,")
+    # someone abroad: the postal code and the state as written there, the phone with + and the country code
+    api.patch(f"/api/patients/{pid}", json={"pais": "Portugal", "cep": "1000-001", "uf": "Lisboa", "cidade": "Lisboa", "rua": "Rua Augusta",
+                                            "numero": "12", "bairro": "Baixa", "complemento": "", "telefone": "+351 912 345 678"})
+    p = api.get(f"/api/patients/{pid}").json()
+    assert (p["telefone"], p["cep"], p["uf"]) == ("+351912345678", "1000-001", "Lisboa") and p["endereco"].endswith("1000-001 - Portugal")
+    assert api.patch(f"/api/patients/{pid}", json={"telefone": "+3519"}).status_code == 422
+    assert api.patch(f"/api/patients/{pid}", json={"telefone": "+55 11 98765-4321"}).status_code == 200   # +55 is Brazil: the DDD rule
+    assert api.get(f"/api/patients/{pid}").json()["telefone"] == "11987654321"
     for ruim in ({"frequencia": "diaria"}, {"contato_preferido": "pombo"}, {"tipo": "outro"}, {"telefone": "1198765432"}, {"uf": "XX"}, {"modalidade": "drive-thru"}, {"emergencia_vinculo": "Vizinho"}, {"genero": "x"}, {"religiao": "Jedi"}, {"escolaridade": "MBA"}, {"estado_civil": "Enrolado"}, {"disponibilidade": {"9": [10]}}):
         assert api.patch(f"/api/patients/{pid}", json=ruim).status_code == 422, ruim
     assert api.post("/api/patients", json={"nome": "X", "frequencia": "anual", "telefone": "11987654321"}).status_code == 422

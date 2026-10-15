@@ -23,9 +23,12 @@ type SetC = <K extends keyof Contato>(k: K, v: Contato[K]) => void;
 export const digitos = (s: string) => (s || "").replace(/\D/g, "");
 const DDDS = new Set([11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 24, 27, 28, 31, 32, 33, 34, 35, 37, 38, 41, 42, 43, 44, 45, 46, 47, 48, 49,
   51, 53, 54, 55, 61, 62, 63, 64, 65, 66, 67, 68, 69, 71, 73, 74, 75, 77, 79, 81, 82, 83, 84, 85, 86, 87, 88, 89, 91, 92, 93, 94, 95, 96, 97, 98, 99]);
-/** A mobile number with its area code: 11 digits, the third one a 9 (11987654321). */
+/** A mobile number with its area code: 11 digits, the third one a 9 (11987654321). From abroad: + the country code
+ *  and the number, 8 to 15 digits (+351912345678). */
+export const exterior = (s: string) => (s || "").trim().startsWith("+") && !digitos(s).startsWith("55");
 export function celularOk(s: string): boolean {
-  const n = digitos(s);
+  if (exterior(s)) { const d = digitos(s).length; return d >= 8 && d <= 15; }
+  const n = digitos(s).replace(/^55(?=\d{11}$)/, "");
   return n.length === 11 && DDDS.has(Number(n.slice(0, 2))) && n[2] === "9";
 }
 export function cpfOk(s: string): boolean {
@@ -54,14 +57,18 @@ function useLocalidades() {
 /** A mobile number typed as digits only, with the area code. Saving waits until it is right. */
 export function Celular({ label, value, onChange, obrigatorio = true, hint }: { label: string; value: string; onChange: (v: string) => void; obrigatorio?: boolean; hint?: string }) {
   const [tocado, setTocado] = useState(false);
+  const fora = exterior(value);
   const n = digitos(value);
-  const erro = (n || (obrigatorio && tocado)) && !celularOk(n)
-    ? n.length !== 11 ? `Digite o DDD e os 9 números, só números: ${n.length} de 11.` : "Confira o DDD e o 9 do início do celular."
+  const erro = (n || (obrigatorio && tocado)) && !celularOk(value)
+    ? fora ? "De fora do Brasil: + o código do país e o número, de 8 a 15 números."
+      : n.length !== 11 ? `Digite o DDD e os 9 números, só números: ${n.length} de 11.` : "Confira o DDD e o 9 do início do celular."
     : "";
+  // only digits; a + at the start is a number from abroad
+  const limpa = (v: string) => { const t = v.trim(); return t.startsWith("+") ? "+" + digitos(t).slice(0, 15) : digitos(t).slice(0, 11); };
   return (
-    <Field label={label} hint={erro || hint || "DDD e número, só números. Ex.: 11987654321"}>
-      <input className={`input ${erro ? "erro" : ""}`} inputMode="numeric" autoComplete="tel-national" maxLength={11} placeholder="11987654321"
-        value={n} onChange={(e) => onChange(digitos(e.target.value).slice(0, 11))} onBlur={() => setTocado(true)} aria-invalid={!!erro} />
+    <Field label={label} hint={erro || hint || "DDD e número, só números. Ex.: 11987654321. De fora do Brasil, comece com + e o código do país."}>
+      <input className={`input ${erro ? "erro" : ""}`} inputMode="tel" autoComplete="tel" maxLength={16} placeholder="11987654321"
+        value={fora ? value : n} onChange={(e) => onChange(limpa(e.target.value))} onBlur={() => setTocado(true)} aria-invalid={!!erro} />
     </Field>
   );
 }
@@ -87,7 +94,9 @@ export function Endereco({ f, set }: { f: Contato; set: SetC }) {
   const setRef = useRef(set);
   setRef.current = set;
   const cep = digitos(f.cep);
+  const noBrasil = !f.pais || f.pais === "Brasil";
   useEffect(() => {
+    if (!noBrasil) return;  // the lookup knows only Brazilian CEPs; abroad everything is typed
     if (cep.length !== 8 || cep === ultimo.current) { if (cep.length < 8) setCepMsg(""); return; }
     ultimo.current = cep;
     let vivo = true;
@@ -101,31 +110,41 @@ export function Endereco({ f, set }: { f: Contato; set: SetC }) {
       setCepMsg(d.rua ? "" : "Este CEP não tem rua: digite a rua e o bairro.");
     }, (e: Error) => { if (vivo) setCepMsg(e.message); });
     return () => { vivo = false; };
-  }, [cep]);
-  const brasil = !f.pais || f.pais === "Brasil";
+  }, [cep, noBrasil]);
+  const brasil = noBrasil;
   const cidades = loc && f.uf ? loc.municipios[f.uf] ?? [] : [];
+  // changing between Brazil and abroad: CEP and state follow different rules, so they start over
+  const trocaPais = (v: string) => {
+    const agora = !v || v === "Brasil";
+    if (agora !== brasil) { set("cep", ""); set("uf", ""); set("cidade", ""); setCepMsg(""); }
+    set("pais", v);
+  };
   return (
     <fieldset className="field endereco" style={{ border: 0, padding: 0, margin: 0 }}>
       <span style={{ color: "var(--muted)" }}>Endereço</span>
       <div className="end-grade">
-        <label className="field e-cep"><span>CEP</span><input className="input" inputMode="numeric" autoComplete="postal-code" placeholder="00000-000" value={fmtCep(f.cep)} onChange={(e) => set("cep", digitos(e.target.value).slice(0, 8))} /></label>
+        <label className="field e-pais"><span>País</span>
+          <input className="input" list={`${id}-paises`} value={f.pais} onChange={(e) => trocaPais(e.target.value)} autoComplete="country-name" />
+          <datalist id={`${id}-paises`}>{loc?.paises.map((p) => <option key={p} value={p} />)}</datalist>
+        </label>
+        {brasil
+          ? <label className="field e-cep"><span>CEP</span><input className="input" inputMode="numeric" autoComplete="postal-code" placeholder="00000-000" value={fmtCep(f.cep)} onChange={(e) => set("cep", digitos(e.target.value).slice(0, 8))} /></label>
+          : <label className="field e-cep"><span>Código postal</span><input className="input" autoComplete="postal-code" maxLength={20} value={f.cep} onChange={(e) => set("cep", e.target.value)} /></label>}
         <label className="field e-rua"><span>Rua</span><input className="input" autoComplete="address-line1" value={f.rua} onChange={(e) => set("rua", e.target.value)} /></label>
         <label className="field e-num"><span>Número</span><input className="input" value={f.numero} onChange={(e) => set("numero", e.target.value)} /></label>
         <label className="field e-comp"><span>Complemento</span><input className="input" placeholder="Apto, sala, bloco" value={f.complemento} onChange={(e) => set("complemento", e.target.value)} /></label>
-        <label className="field e-bairro"><span>Bairro</span><input className="input" value={f.bairro} onChange={(e) => set("bairro", e.target.value)} /></label>
-        <label className="field e-uf"><span>Estado</span>
-          <select className="input" value={f.uf} onChange={(e) => { set("uf", e.target.value); set("cidade", ""); }} disabled={!brasil}>
-            <option value="">{brasil ? "Escolha" : "Fora do Brasil"}</option>
-            {ESTADOS.map(([uf, nome]) => <option key={uf} value={uf}>{uf} - {nome}</option>)}
-          </select>
-        </label>
+        <label className="field e-bairro"><span>{brasil ? "Bairro" : "Bairro ou distrito"}</span><input className="input" value={f.bairro} onChange={(e) => set("bairro", e.target.value)} /></label>
+        {brasil ? (
+          <label className="field e-uf"><span>Estado</span>
+            <select className="input" value={f.uf} onChange={(e) => { set("uf", e.target.value); set("cidade", ""); }}>
+              <option value="">Escolha</option>
+              {ESTADOS.map(([uf, nome]) => <option key={uf} value={uf}>{uf} - {nome}</option>)}
+            </select>
+          </label>
+        ) : <label className="field e-uf"><span>Estado, província ou região</span><input className="input" autoComplete="address-level1" value={f.uf} onChange={(e) => set("uf", e.target.value)} /></label>}
         <label className="field e-cidade"><span>Cidade</span>
-          <input className="input" list={brasil ? `${id}-cidades` : undefined} placeholder={brasil && !f.uf ? "Escolha o estado primeiro" : "Comece a digitar"} value={f.cidade} onChange={(e) => set("cidade", e.target.value)} />
+          <input className="input" list={brasil ? `${id}-cidades` : undefined} placeholder={brasil && !f.uf ? "Escolha o estado primeiro" : ""} value={f.cidade} onChange={(e) => set("cidade", e.target.value)} autoComplete="address-level2" />
           {brasil && <datalist id={`${id}-cidades`}>{cidades.map((c) => <option key={c} value={c} />)}</datalist>}
-        </label>
-        <label className="field e-pais"><span>País</span>
-          <input className="input" list={`${id}-paises`} value={f.pais} onChange={(e) => set("pais", e.target.value)} />
-          <datalist id={`${id}-paises`}>{loc?.paises.map((p) => <option key={p} value={p} />)}</datalist>
         </label>
       </div>
       {cepMsg && <span className="hint" aria-live="polite">{cepMsg}</span>}
@@ -231,8 +250,8 @@ export function TipoPaciente({ f, set }: { f: Contato; set: SetC }) {
 /** What still keeps the sign-up from being saved, in plain words (empty: ready). */
 export function pendencias(f: { nome: string; telefone: string; cpf?: string; emergencia_telefone: string }): string {
   if (!f.nome.trim()) return "Falta o nome.";
-  if (!celularOk(f.telefone)) return "O WhatsApp precisa do DDD e dos 9 números.";
-  if (f.emergencia_telefone && !celularOk(f.emergencia_telefone)) return "O celular do contato de emergência precisa do DDD e dos 9 números.";
+  if (!celularOk(f.telefone)) return exterior(f.telefone) ? "Confira o WhatsApp: + o código do país e o número." : "O WhatsApp precisa do DDD e dos 9 números.";
+  if (f.emergencia_telefone && !celularOk(f.emergencia_telefone)) return "Confira o celular do contato de emergência.";
   if (f.cpf && !cpfOk(f.cpf)) return "Confira o CPF.";
   return "";
 }

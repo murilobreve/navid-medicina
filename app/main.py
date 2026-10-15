@@ -733,8 +733,14 @@ UFS = {"AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "
 
 
 def celular(v, nome: str = "O WhatsApp") -> str:
-    """A Brazilian mobile number with its area code: 11 digits, like 11987654321 (the WhatsApp button will use it)."""
-    n = re.sub(r"\D", "", str(v or ""))
+    """A Brazilian mobile number with its area code: 11 digits, like 11987654321 (the WhatsApp button will use it).
+    A number from abroad starts with + and its country code (+351912345678): kept as typed, 8 to 15 digits."""
+    bruto = str(v or "").strip()
+    n = re.sub(r"\D", "", bruto)
+    if bruto.startswith("+") and not n.startswith("55"):
+        if not 8 <= len(n) <= 15:
+            raise HTTPException(422, f"{nome} de fora do Brasil: + o código do país e o número, por exemplo +351912345678.")
+        return "+" + n
     if len(n) == 13 and n.startswith("55"):
         n = n[2:]
     if len(n) != 11 or int(n[:2]) not in DDDS or n[2] != "9":
@@ -745,7 +751,9 @@ def celular(v, nome: str = "O WhatsApp") -> str:
 def _endereco_linha(d: dict) -> str:
     rua = ", ".join(x for x in (d.get("rua"), d.get("numero"), d.get("complemento")) if x)
     cidade = "/".join(x for x in (d.get("cidade"), d.get("uf")) if x)
-    return " - ".join(x for x in (rua, d.get("bairro"), cidade, d.get("cep") and f"CEP {d['cep'][:5]}-{d['cep'][5:]}") if x)
+    fora = (d.get("pais") or "Brasil") != "Brasil"
+    cep = d.get("cep") and (d["cep"] if fora else f"CEP {d['cep'][:5]}-{d['cep'][5:]}")
+    return " - ".join(x for x in (rua, d.get("bairro"), cidade, cep, fora and d.get("pais")) if x)
 
 
 def _cadastro(body: dict) -> dict:
@@ -770,14 +778,21 @@ def _cadastro(body: dict) -> dict:
         out["emergencia_telefone"] = celular(body["emergencia_telefone"], "O celular do contato de emergência")
     elif "emergencia_telefone" in body:
         out["emergencia_telefone"] = ""
+    brasil = (str(body.get("pais") or "Brasil").strip() or "Brasil") == "Brasil"
     if "cep" in body:
-        out["cep"] = re.sub(r"\D", "", str(body["cep"] or ""))
-        if out["cep"] and len(out["cep"]) != 8:
-            raise HTTPException(422, "O CEP tem 8 números.")
+        if brasil:
+            out["cep"] = re.sub(r"\D", "", str(body["cep"] or ""))
+            if out["cep"] and len(out["cep"]) != 8:
+                raise HTTPException(422, "O CEP tem 8 números.")
+        else:  # a postal code from abroad, as it is written there
+            out["cep"] = str(body["cep"] or "").strip()[:20]
     if "uf" in body:
-        out["uf"] = str(body["uf"] or "").upper()
-        if out["uf"] and out["uf"] not in UFS:
-            raise HTTPException(422, "Estado desconhecido.")
+        if brasil:
+            out["uf"] = str(body["uf"] or "").upper()
+            if out["uf"] and out["uf"] not in UFS:
+                raise HTTPException(422, "Estado desconhecido.")
+        else:
+            out["uf"] = str(body["uf"] or "").strip()[:80]
     if "cpf" in body:
         out["cpf"] = re.sub(r"\D", "", str(body["cpf"] or ""))
         if out["cpf"] and not jornada.cpf_valido(out["cpf"]):

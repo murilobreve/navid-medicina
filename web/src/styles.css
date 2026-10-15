@@ -957,14 +957,12 @@ ol.transcricao li.pac b { color: var(--brand-ink, var(--ink)); }
 
 /* ---------------------------------------------------------------- the address, field by field */
 .end-grade { display: grid; gap: 10px; grid-template-columns: repeat(6, minmax(0, 1fr)); }
-.end-grade .e-cep { grid-column: span 2; } .end-grade .e-rua { grid-column: span 3; } .end-grade .e-num { grid-column: span 1; }
-.end-grade .e-comp, .end-grade .e-bairro { grid-column: span 3; }
-.end-grade .e-uf, .end-grade .e-cidade, .end-grade .e-pais { grid-column: span 2; }
+.end-grade .e-pais, .end-grade .e-cep, .end-grade .e-comp, .end-grade .e-bairro, .end-grade .e-uf, .end-grade .e-cidade { grid-column: span 3; }
+.end-grade .e-rua { grid-column: span 5; } .end-grade .e-num { grid-column: span 1; }
 @media (max-width: 560px) {
-  .end-grade .e-cep, .end-grade .e-num, .end-grade .e-uf, .end-grade .e-pais { grid-column: span 3; }
-  .end-grade .e-rua, .end-grade .e-comp, .end-grade .e-bairro, .end-grade .e-cidade { grid-column: 1 / -1; }
-  .end-grade .e-num { order: 1; } .end-grade .e-rua { order: 2; } .end-grade .e-comp { order: 3; } .end-grade .e-bairro { order: 4; }
-  .end-grade .e-uf { order: 5; } .end-grade .e-pais { order: 6; } .end-grade .e-cidade { order: 7; }
+  .end-grade .e-pais, .end-grade .e-cep, .end-grade .e-uf { grid-column: span 3; }
+  .end-grade .e-num { grid-column: span 2; } .end-grade .e-rua { grid-column: span 4; }
+  .end-grade .e-comp, .end-grade .e-bairro, .end-grade .e-cidade { grid-column: 1 / -1; }
 }
 .input.erro { border-color: var(--bad); }
 .field:has(.input.erro) .hint { color: var(--bad); }
