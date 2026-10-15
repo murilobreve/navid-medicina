@@ -112,8 +112,8 @@ export default function Room({ id }: { id: number }) {
 
   return (
     <>
-      <div className="row wrap" style={{ justifyContent: "space-between" }}>
-        <div className="col" style={{ gap: 2 }}>
+      <div className="col" style={{ gap: 10, alignItems: "center", textAlign: "center" }}>
+        <div className="col" style={{ gap: 2, alignItems: "center" }}>
           <span className="contexto"><a href="/agenda" onClick={onLink("/agenda")} style={{ color: "inherit" }}>Agenda</a>, sala de atendimento</span>
           <h1 style={{ fontSize: "clamp(24px, 3vw, 32px)" }}>{a.nome}, {hm(a.inicio)}</h1>
         </div>
