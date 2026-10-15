@@ -993,3 +993,7 @@ ol.transcricao li.pac b { color: var(--brand-ink, var(--ink)); }
 @keyframes surge { from { transform: translate(-50%, -48%); opacity: .4 } }
 @media (max-width: 560px) { .drawer.centro { inset: 0; transform: none; width: 100vw; max-height: none; border-radius: 0; border: 0; animation: none; } }
 @media (prefers-reduced-motion: reduce) { .drawer.centro { animation: none; } }
+.drawer.centro .dh { position: relative; justify-content: center; padding: 16px 52px; }
+.drawer.centro .dh .t { align-items: center; text-align: center; }
+.drawer.centro .dh h2 { text-transform: uppercase; letter-spacing: .06em; font-size: 17px; }
+.drawer.centro .dh .icon-btn { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); }

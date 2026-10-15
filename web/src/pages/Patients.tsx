@@ -132,7 +132,6 @@ function NewPatient({ inicial, onClose, valor }: { inicial: "agora" | "espera"; 
   };
   return (
     <Drawer centro title={espera ? "Pôr na lista de espera" : "Novo paciente"} onClose={onClose}
-      sub={espera ? "Para quando a agenda está cheia. O cadastro fica guardado e vira paciente quando abrir um horário." : "O paciente recebe o acesso para preencher a anamnese e aceitar o contrato."}
       footer={<>{falta && <span className="small muted" style={{ marginRight: "auto", alignSelf: "center" }}>{falta}</span>}<button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={!!falta} onClick={save}>{espera ? "Pôr na lista de espera" : "Cadastrar paciente"}</button></>}>
       <div className="form">
         <Field label="Nome completo"><input className="input" value={f.nome} onChange={set("nome")} autoFocus /></Field>
