@@ -69,7 +69,7 @@ export function Cpf({ value, onChange, hint }: { value: string; onChange: (v: st
   const erro = n.length === 11 && !cpfOk(n) ? "Esse CPF não confere. Confira os números." : n.length > 0 && n.length < 11 ? `${n.length} de 11 números.` : "";
   const fmt = n.length > 9 ? `${n.slice(0, 3)}.${n.slice(3, 6)}.${n.slice(6, 9)}-${n.slice(9)}` : n.length > 6 ? `${n.slice(0, 3)}.${n.slice(3, 6)}.${n.slice(6)}` : n.length > 3 ? `${n.slice(0, 3)}.${n.slice(3)}` : n;
   return (
-    <Field label="CPF" hint={erro || hint || "Para o recibo do Receita Saúde."}>
+    <Field label="CPF" hint={erro || hint}>
       <input className={`input ${erro ? "erro" : ""}`} inputMode="numeric" maxLength={14} placeholder="000.000.000-00" value={fmt}
         onChange={(e) => onChange(digitos(e.target.value).slice(0, 11))} aria-invalid={!!erro} />
     </Field>

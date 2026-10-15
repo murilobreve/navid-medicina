@@ -394,7 +394,7 @@ function Cadastro({ p }: { p: Patient }) {
             <Field label="Nascimento"><input className="input" type="date" value={f.nascimento} onChange={set("nascimento")} /></Field>
           </div>
           <Field label="E-mail"><input className="input" type="email" value={f.email} onChange={set("email")} /></Field>
-          <Cpf value={f.cpf} onChange={(v) => setF((x) => ({ ...x, cpf: v }))} hint="Para o recibo do Receita Saúde. O paciente também pode preencher no acesso dele." />
+          <Cpf value={f.cpf} onChange={(v) => setF((x) => ({ ...x, cpf: v }))} />
           <PreferenciaContato f={f} set={setC} />
           <Endereco f={f} set={setC} />
           <div className="two">

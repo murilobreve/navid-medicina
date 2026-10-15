@@ -140,7 +140,7 @@ function NewPatient({ inicial, onClose, valor }: { inicial: "agora" | "espera"; 
           <Field label="Nascimento"><input className="input" type="date" value={f.nascimento} onChange={set("nascimento")} /></Field>
         </div>
         <div className="two">
-          <Field label="E-mail" hint="Para os recibos."><input className="input" type="email" value={f.email} onChange={set("email")} /></Field>
+          <Field label="E-mail"><input className="input" type="email" value={f.email} onChange={set("email")} /></Field>
           <Cpf value={f.cpf} onChange={(v) => setF((x) => ({ ...x, cpf: v }))} />
         </div>
         <PreferenciaContato f={f} set={setC} />
