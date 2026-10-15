@@ -82,7 +82,8 @@ export interface Patient extends Omit<PatientRow, "proxima" | "ultima" | "sessoe
   acesso: Access; config: AbordagemConfig; formulacao: Record<string, string>; registros: Registro[];
   contato_emergencia: string; contrato_aceito_em: string | null;
   endereco?: string; cep?: string; rua?: string; numero?: string; complemento?: string; bairro?: string; cidade?: string; uf?: string; pais?: string;
-  contato_preferido?: "whatsapp" | "ligacao" | "email"; emergencia_nome?: string; emergencia_vinculo?: string; emergencia_telefone?: string;
+  contato_preferido?: "whatsapp" | "ligacao" | "email"; genero?: string; estado_civil?: string; religiao?: string; religiao_outra?: string; profissao?: string; escolaridade?: string;
+  emergencia_nome?: string; emergencia_vinculo?: string; emergencia_telefone?: string;
   tipo?: "particular" | "convenio"; convenio?: string; modalidade?: string; disponibilidade?: Record<string, number[]>;
   anamnese: Record<string, string>;
   sessoes: Appointment[]; notas: Note[]; tarefas: Task[]; cobrancas: Charge[]; escalas: Scale[]; humor: Mood[]; alertas: Alert[]; mensagens: Message[];

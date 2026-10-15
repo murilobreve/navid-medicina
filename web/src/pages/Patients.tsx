@@ -6,7 +6,7 @@ import { ago, faixa, money, when } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
 import { Avatar, changed, Chip, Drawer, Field, Loading, PageHead, Spark, useAction, useData } from "../components/ui";
 import { useAbordagens } from "../components/Abordagens";
-import { Celular, CONTATO_VAZIO, Cpf, DisponibilidadeCampo, Emergencia, Endereco, FREQUENCIAS, ModalidadeCampo, pendencias, PreferenciaContato, resumoDisponibilidade, TipoPaciente, type Contato, type Disponibilidade, type Modalidade } from "../components/CadastroCampos";
+import { Celular, CONTATO_VAZIO, Cpf, DisponibilidadeCampo, Formacao, Pessoa, Emergencia, Endereco, FREQUENCIAS, ModalidadeCampo, pendencias, PreferenciaContato, resumoDisponibilidade, TipoPaciente, type Contato, type Disponibilidade, type Modalidade } from "../components/CadastroCampos";
 import type { PatientRow, Waiting } from "../lib/types";
 
 type Aba = "ativo" | "espera" | "alta" | "todos";
@@ -135,11 +135,13 @@ function NewPatient({ inicial, onClose, valor }: { inicial: "agora" | "espera"; 
       footer={<>{falta && <span className="small muted" style={{ marginRight: "auto", alignSelf: "center" }}>{falta}</span>}<button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={!!falta} onClick={save}>{espera ? "Pôr na lista de espera" : "Cadastrar paciente"}</button></>}>
       <div className="form">
         <Field label="Nome completo"><input className="input" value={f.nome} onChange={set("nome")} autoFocus /></Field>
-        <div className="two">
-          <Celular label="WhatsApp" value={f.telefone} onChange={(v) => setF((x) => ({ ...x, telefone: v }))} />
+        <div className="tres">
+          <Pessoa f={f} set={setC} />
           <Field label="Nascimento"><input className="input" type="date" value={f.nascimento} onChange={set("nascimento")} /></Field>
         </div>
-        <div className="two">
+        <Formacao f={f} set={setC} />
+        <div className="tres">
+          <Celular label="WhatsApp" value={f.telefone} onChange={(v) => setF((x) => ({ ...x, telefone: v }))} />
           <Field label="E-mail"><input className="input" type="email" value={f.email} onChange={set("email")} /></Field>
           <Cpf value={f.cpf} onChange={(v) => setF((x) => ({ ...x, cpf: v }))} />
         </div>

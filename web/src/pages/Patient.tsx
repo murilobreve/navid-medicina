@@ -11,7 +11,7 @@ import { useAbordagens } from "../components/Abordagens";
 import { AltaForm, TabDocumentos, TabMedidas, TabPlano } from "./Acompanhamento";
 import type { Patient, Registro, Scale } from "../lib/types";
 import { TranscricoesDoPaciente } from "../components/Transcricao";
-import { Celular, Cpf, digitos, DisponibilidadeCampo, Emergencia, Endereco, FREQUENCIAS, ModalidadeCampo, nomeFrequencia, pendencias, PreferenciaContato, TipoPaciente, type Contato, type Disponibilidade, type Modalidade } from "../components/CadastroCampos";
+import { Celular, Cpf, digitos, DisponibilidadeCampo, Formacao, Pessoa, Emergencia, Endereco, FREQUENCIAS, ModalidadeCampo, nomeFrequencia, pendencias, PreferenciaContato, TipoPaciente, type Contato, type Disponibilidade, type Modalidade } from "../components/CadastroCampos";
 
 const TABS = [["resumo", "Resumo"], ["prontuario", "Prontuário"], ["formulacao", "Formulação do caso"], ["registros", "Registros"], ["medidas", "Medidas"], ["tarefas", "Tarefas"],
   ["plano", "Plano de segurança"], ["documentos", "Documentos"], ["financeiro", "Financeiro"], ["cadastro", "Cadastro"]] as const;
@@ -377,6 +377,7 @@ function Cadastro({ p }: { p: Patient }) {
   const [f, setF] = useState({ nome: p.nome, telefone: digitos(p.telefone), email: p.email, nascimento: p.nascimento ?? "", demanda: p.demanda, frequencia: p.frequencia, valor: String(p.valor), escala: p.escala, abordagem: p.abordagem,
     cpf: p.cpf ?? "", responsavel_nome: p.responsavel_nome ?? "", responsavel_cpf: fmtCpf(p.responsavel_cpf),
     cep: p.cep ?? "", rua: p.rua ?? "", numero: p.numero ?? "", complemento: p.complemento ?? "", bairro: p.bairro ?? "", cidade: p.cidade ?? "", uf: p.uf ?? "", pais: p.pais || "Brasil",
+    genero: p.genero ?? "", estado_civil: p.estado_civil ?? "", religiao: p.religiao ?? "", religiao_outra: p.religiao_outra ?? "", profissao: p.profissao ?? "", escolaridade: p.escolaridade ?? "",
     contato_preferido: p.contato_preferido ?? "whatsapp", modalidade: (p.modalidade ?? "") as Modalidade, disponibilidade: (p.disponibilidade ?? {}) as Disponibilidade, tipo: p.tipo ?? "particular", convenio: p.convenio ?? "",
     ...emergencia(p) });
   const setC = <K extends keyof Contato>(k: K, v: Contato[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -389,12 +390,16 @@ function Cadastro({ p }: { p: Patient }) {
         <div className="card-h"><h2 className="h3">Dados do paciente</h2></div>
         <div className="form">
           <Field label="Nome completo"><input className="input" value={f.nome} onChange={set("nome")} /></Field>
-          <div className="two">
-            <Celular label="WhatsApp" value={f.telefone} onChange={(v) => setF((x) => ({ ...x, telefone: v }))} />
+          <div className="tres">
+            <Pessoa f={f} set={setC} />
             <Field label="Nascimento"><input className="input" type="date" value={f.nascimento} onChange={set("nascimento")} /></Field>
           </div>
-          <Field label="E-mail"><input className="input" type="email" value={f.email} onChange={set("email")} /></Field>
-          <Cpf value={f.cpf} onChange={(v) => setF((x) => ({ ...x, cpf: v }))} />
+          <Formacao f={f} set={setC} />
+          <div className="tres">
+            <Celular label="WhatsApp" value={f.telefone} onChange={(v) => setF((x) => ({ ...x, telefone: v }))} />
+            <Field label="E-mail"><input className="input" type="email" value={f.email} onChange={set("email")} /></Field>
+            <Cpf value={f.cpf} onChange={(v) => setF((x) => ({ ...x, cpf: v }))} />
+          </div>
           <PreferenciaContato f={f} set={setC} />
           <Endereco f={f} set={setC} />
           <div className="two">

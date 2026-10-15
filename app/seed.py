@@ -56,7 +56,11 @@ def ensure() -> None:
             c.execute("INSERT OR IGNORE INTO meta (chave, valor) VALUES ('cores_v3', '1')")
     if db.value("SELECT COUNT(*) FROM profile") == 0:
         reset()
-    elif db.value("SELECT valor FROM meta WHERE chave = 'modo'") == "exemplo":
+        return
+    # the relationship options gained the feminine form
+    with db.tx() as c:
+        c.execute("UPDATE patients SET emergencia_vinculo = emergencia_vinculo || '(a)' WHERE emergencia_vinculo IN ('Filho', 'Amigo')")
+    if db.value("SELECT valor FROM meta WHERE chave = 'modo'") == "exemplo":
         apagar_dados()
     elif db.value("SELECT 1 FROM patients WHERE abordagem = '' LIMIT 1"):
         # a consultório from before the approaches: everyone starts in the main one

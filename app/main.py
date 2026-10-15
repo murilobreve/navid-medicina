@@ -699,8 +699,15 @@ def _novo_paciente(body: dict, conferir: bool) -> dict:
 FREQUENCIAS = {"semanal": 7, "quinzenal": 14, "mensal": 28}  # monthly: every 4 weeks, on the same weekday
 CONTATOS = ("whatsapp", "ligacao", "email")
 ENDERECO = ("cep", "rua", "numero", "complemento", "bairro", "cidade", "uf", "pais")
-VINCULOS = ("Pai", "Mãe", "Filho", "Amigo", "Outros")
-CADASTRO = ("contato_preferido", "emergencia_nome", "emergencia_vinculo", "emergencia_telefone", "tipo", "convenio", "cpf", "disponibilidade", "modalidade", *ENDERECO)
+VINCULOS = ("Pai", "Mãe", "Filho(a)", "Amigo(a)", "Outros")
+ESCOLHAS = {  # the closed lists of the sign-up; the screens show the same ones
+    "genero": ("Feminino", "Masculino", "Não binário", "Outro", "Prefere não informar"),
+    "estado_civil": ("Solteiro(a)", "Casado(a)", "União estável", "Separado(a)", "Divorciado(a)", "Viúvo(a)"),
+    "religiao": ("Católica", "Evangélica", "Espírita", "Umbanda", "Candomblé", "Judaica", "Islâmica", "Budista", "Sem religião", "Outra", "Prefere não informar"),
+    "escolaridade": ("Fundamental incompleto", "Fundamental completo", "Médio incompleto", "Médio completo", "Técnico", "Superior incompleto",
+                     "Superior completo", "Pós-graduação", "Mestrado", "Doutorado"),
+}
+CADASTRO = ("genero", "estado_civil", "religiao", "religiao_outra", "profissao", "escolaridade", "contato_preferido", "emergencia_nome", "emergencia_vinculo", "emergencia_telefone", "tipo", "convenio", "cpf", "disponibilidade", "modalidade", *ENDERECO)
 MODALIDADES = ("online", "presencial", "tanto_faz")
 
 
@@ -749,7 +756,14 @@ def _cadastro(body: dict) -> dict:
         if body["frequencia"] not in FREQUENCIAS:
             raise HTTPException(422, "Frequência: semanal, quinzenal ou mensal.")
         out["frequencia"] = body["frequencia"]
-    for k in ("emergencia_nome", "convenio", "rua", "numero", "complemento", "bairro", "cidade", "pais"):
+    for k, opcoes in ESCOLHAS.items():
+        if k in body:
+            if body[k] not in ("", *opcoes):
+                raise HTTPException(422, f"Opção desconhecida em {k.replace('_', ' ')}.")
+            out[k] = body[k]
+    if out.get("religiao", body.get("religiao")) != "Outra" and ("religiao" in out):
+        out["religiao_outra"] = ""
+    for k in ("religiao_outra", "profissao", "emergencia_nome", "convenio", "rua", "numero", "complemento", "bairro", "cidade", "pais"):
         if k in body:
             out[k] = str(body[k] or "").strip()[:200]
     if body.get("emergencia_telefone"):

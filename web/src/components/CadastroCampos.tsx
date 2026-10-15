@@ -6,10 +6,12 @@ import { Field } from "./ui";
 export interface Contato {
   cep: string; rua: string; numero: string; complemento: string; bairro: string; cidade: string; uf: string; pais: string;
   contato_preferido: "whatsapp" | "ligacao" | "email";
+  genero: string; estado_civil: string; religiao: string; religiao_outra: string; profissao: string; escolaridade: string;
   emergencia_nome: string; emergencia_vinculo: string; emergencia_telefone: string; tipo: "particular" | "convenio"; convenio: string;
 }
 export const CONTATO_VAZIO: Contato = {
   cep: "", rua: "", numero: "", complemento: "", bairro: "", cidade: "", uf: "", pais: "Brasil",
+  genero: "", estado_civil: "", religiao: "", religiao_outra: "", profissao: "", escolaridade: "",
   contato_preferido: "whatsapp", emergencia_nome: "", emergencia_vinculo: "", emergencia_telefone: "", tipo: "particular", convenio: "",
 };
 export const FREQUENCIAS: [string, string][] = [["semanal", "Semanal"], ["quinzenal", "Quinzenal"], ["mensal", "Mensal"]];
@@ -131,6 +133,48 @@ export function Endereco({ f, set }: { f: Contato; set: SetC }) {
   );
 }
 
+/* ---------------------------------------------------------------- who the patient is */
+export const GENEROS = ["Feminino", "Masculino", "Não binário", "Outro", "Prefere não informar"];
+export const ESTADOS_CIVIS = ["Solteiro(a)", "Casado(a)", "União estável", "Separado(a)", "Divorciado(a)", "Viúvo(a)"];
+export const RELIGIOES = ["Católica", "Evangélica", "Espírita", "Umbanda", "Candomblé", "Judaica", "Islâmica", "Budista", "Sem religião", "Outra", "Prefere não informar"];
+export const ESCOLARIDADES = ["Fundamental incompleto", "Fundamental completo", "Médio incompleto", "Médio completo", "Técnico", "Superior incompleto",
+  "Superior completo", "Pós-graduação", "Mestrado", "Doutorado"];
+
+function Escolha({ label, value, opcoes, onChange }: { label: string; value: string; opcoes: string[]; onChange: (v: string) => void }) {
+  return (
+    <Field label={label}>
+      <select className="input" value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">Escolha</option>
+        {opcoes.map((o) => <option key={o} value={o}>{o}</option>)}
+      </select>
+    </Field>
+  );
+}
+
+/** Gender and marital status, beside the birth date. */
+export function Pessoa({ f, set }: { f: Contato; set: SetC }) {
+  return (
+    <>
+      <Escolha label="Gênero" value={f.genero} opcoes={GENEROS} onChange={(v) => set("genero", v)} />
+      <Escolha label="Estado civil" value={f.estado_civil} opcoes={ESTADOS_CIVIS} onChange={(v) => set("estado_civil", v)} />
+    </>
+  );
+}
+
+/** Profession (typed freely), schooling and religion; "Outra" opens a field to type it. */
+export function Formacao({ f, set }: { f: Contato; set: SetC }) {
+  return (
+    <div className="tres">
+      <Field label="Profissão"><input className="input" value={f.profissao} onChange={(e) => set("profissao", e.target.value)} /></Field>
+      <Escolha label="Escolaridade" value={f.escolaridade} opcoes={ESCOLARIDADES} onChange={(v) => set("escolaridade", v)} />
+      <div className="col" style={{ gap: 8 }}>
+        <Escolha label="Religião" value={f.religiao} opcoes={RELIGIOES} onChange={(v) => set("religiao", v)} />
+        {f.religiao === "Outra" && <input className="input" aria-label="Qual religião" placeholder="Qual?" value={f.religiao_outra} onChange={(e) => set("religiao_outra", e.target.value)} />}
+      </div>
+    </div>
+  );
+}
+
 export function PreferenciaContato({ f, set }: { f: Contato; set: SetC }) {
   return (
     <Field label="Prefere ser contatado por">
@@ -154,7 +198,7 @@ export function Emergencia({ f, set }: { f: Contato; set: SetC }) {
         <Field label="Vínculo">
           <select className="input" value={f.emergencia_vinculo} onChange={(e) => set("emergencia_vinculo", e.target.value)}>
             <option value="">Escolha</option>
-            {["Pai", "Mãe", "Filho", "Amigo", "Outros"].map((v) => <option key={v} value={v}>{v}</option>)}
+            {["Pai", "Mãe", "Filho(a)", "Amigo(a)", "Outros"].map((v) => <option key={v} value={v}>{v}</option>)}
           </select>
         </Field>
         <Celular label="Celular" obrigatorio={false} value={f.emergencia_telefone} onChange={(v) => set("emergencia_telefone", v)} />

@@ -1066,7 +1066,8 @@ def test_sign_up_has_address_contact_emergency_and_plan_type(api):
     base = {"nome": "Caio Lima", "telefone": "(11) 98765-4321", "cpf": "529.982.247-25", "cep": "86010-000", "rua": "Rua Professor João Cândido",
             "numero": "100", "complemento": "sala 2", "bairro": "Centro", "cidade": "Londrina", "uf": "pr", "pais": "Brasil",
             "contato_preferido": "email", "emergencia_nome": "Ana Lima", "emergencia_vinculo": "Mãe", "emergencia_telefone": "43988887777", "tipo": "convenio", "frequencia": "mensal",
-            "modalidade": "online", "disponibilidade": {"0": [18, 19, 20], "5": [8, 9, 99], "3": []}}
+            "genero": "Masculino", "estado_civil": "Casado(a)", "religiao": "Outra", "religiao_outra": "Taoísta", "profissao": "Engenheiro de software",
+            "escolaridade": "Superior completo", "modalidade": "online", "disponibilidade": {"0": [18, 19, 20], "5": [8, 9, 99], "3": []}}
     for k, v in (("telefone", "987654321"), ("telefone", "11887654321"), ("telefone", ""), ("emergencia_telefone", "4398888777"), ("cpf", "111.111.111-12"), ("cep", "8601")):
         assert api.post("/api/patients", json={**base, k: v}).status_code == 422, (k, v)   # without the area code, the 9, or a valid CPF: not saved
     pid = api.post("/api/patients", json=base).json()["id"]
@@ -1074,13 +1075,17 @@ def test_sign_up_has_address_contact_emergency_and_plan_type(api):
     assert (p["telefone"], p["cpf"], p["cep"], p["uf"], p["numero"]) == ("11987654321", "52998224725", "86010000", "PR", "100")
     assert p["endereco"] == "Rua Professor João Cândido, 100, sala 2 - Centro - Londrina/PR - CEP 86010-000"
     assert (p["contato_preferido"], p["tipo"], p["frequencia"]) == ("email", "convenio", "mensal")
+    assert (p["genero"], p["estado_civil"], p["religiao"], p["religiao_outra"], p["profissao"], p["escolaridade"]) == \
+        ("Masculino", "Casado(a)", "Outra", "Taoísta", "Engenheiro de software", "Superior completo")
     assert p["modalidade"] == "online" and p["disponibilidade"] == {"0": [18, 19, 20], "5": [8, 9]}   # an hour out of the day is dropped
     assert p["contato_emergencia"] == "Ana Lima (Mãe), 43988887777" and p["emergencia_vinculo"] == "Mãe"          # the line the room and the safety plan show
     api.patch(f"/api/patients/{pid}", json={"tipo": "particular", "emergencia_telefone": "43977776666", "emergencia_nome": "Ana Lima", "emergencia_vinculo": "Outros", "numero": "200"})
     p = api.get(f"/api/patients/{pid}").json()
     assert p["tipo"] == "particular" and p["convenio"] == "" and p["contato_emergencia"] == "Ana Lima, 43977776666"
+    api.patch(f"/api/patients/{pid}", json={"religiao": "Sem religião"})
+    assert api.get(f"/api/patients/{pid}").json()["religiao_outra"] == ""        # the typed one goes with "Outra"
     assert p["endereco"].startswith("Rua Professor João Cândido, 200,")
-    for ruim in ({"frequencia": "diaria"}, {"contato_preferido": "pombo"}, {"tipo": "outro"}, {"telefone": "1198765432"}, {"uf": "XX"}, {"modalidade": "drive-thru"}, {"emergencia_vinculo": "Vizinho"}, {"disponibilidade": {"9": [10]}}):
+    for ruim in ({"frequencia": "diaria"}, {"contato_preferido": "pombo"}, {"tipo": "outro"}, {"telefone": "1198765432"}, {"uf": "XX"}, {"modalidade": "drive-thru"}, {"emergencia_vinculo": "Vizinho"}, {"genero": "x"}, {"religiao": "Jedi"}, {"escolaridade": "MBA"}, {"estado_civil": "Enrolado"}, {"disponibilidade": {"9": [10]}}):
         assert api.patch(f"/api/patients/{pid}", json=ruim).status_code == 422, ruim
     assert api.post("/api/patients", json={"nome": "X", "frequencia": "anual", "telefone": "11987654321"}).status_code == 422
     assert not any(x["nome"] == "X" for x in api.get("/api/patients").json())

@@ -999,3 +999,5 @@ ol.transcricao li.pac b { color: var(--brand-ink, var(--ink)); }
 .drawer.centro .dh .icon-btn { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); }
 .emerg-grade { display: grid; gap: 12px; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1.4fr); align-items: start; }
 @media (max-width: 560px) { .emerg-grade { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .emerg-grade > :first-child { grid-column: 1 / -1; } }
+.form .tres { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
+@media (max-width: 560px) { .form .tres { grid-template-columns: minmax(0, 1fr); } }
