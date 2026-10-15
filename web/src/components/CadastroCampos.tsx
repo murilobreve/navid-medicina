@@ -89,14 +89,14 @@ export function Endereco({ f, set }: { f: Contato; set: SetC }) {
     if (cep.length !== 8 || cep === ultimo.current) { if (cep.length < 8) setCepMsg(""); return; }
     ultimo.current = cep;
     let vivo = true;
-    setCepMsg("Buscando o endereço...");
+    setCepMsg("");
     api.get<{ rua: string; bairro: string; cidade: string; uf: string; pais: string }>(`/cep/${cep}`).then((d) => {
       if (!vivo) return;
       const s = setRef.current;
       if (d.rua) s("rua", d.rua);
       if (d.bairro) s("bairro", d.bairro);
       s("cidade", d.cidade); s("uf", d.uf); s("pais", "Brasil");
-      setCepMsg(d.rua ? "Endereço preenchido pelo CEP. Falta o número." : "Cidade preenchida pelo CEP. Este CEP não tem rua: digite a rua e o bairro.");
+      setCepMsg(d.rua ? "" : "Este CEP não tem rua: digite a rua e o bairro.");
     }, (e: Error) => { if (vivo) setCepMsg(e.message); });
     return () => { vivo = false; };
   }, [cep]);
@@ -126,7 +126,7 @@ export function Endereco({ f, set }: { f: Contato; set: SetC }) {
           <datalist id={`${id}-paises`}>{loc?.paises.map((p) => <option key={p} value={p} />)}</datalist>
         </label>
       </div>
-      <span className="hint" aria-live="polite">{cepMsg || "Digite o CEP e o resto aparece sozinho."}</span>
+      {cepMsg && <span className="hint" aria-live="polite">{cepMsg}</span>}
     </fieldset>
   );
 }
