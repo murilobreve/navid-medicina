@@ -65,7 +65,7 @@ export default function PatientPage({ id }: { id: number }) {
       <div className="tabs" role="tablist">
         {TABS.map(([k, l]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
-            {l}{k === "medidas" && p.trajetoria ? " (atenção)" : ""}{k === "prontuario" && p.notas.length ? ` (${p.notas.length})` : ""}{k === "registros" && p.registros.some((r) => !r.lido_em) ? ` (${p.registros.filter((r) => !r.lido_em).length} novos)` : ""}{k === "tarefas" && p.tarefas.filter((t) => !t.feita_em).length ? ` (${p.tarefas.filter((t) => !t.feita_em).length})` : ""}
+            {l}{k === "medidas" && p.trajetoria ? " (atenção)" : ""}{k === "prontuario" && p.notas.some((n) => !n.rascunho) ? ` (${p.notas.filter((n) => !n.rascunho).length})` : ""}{k === "registros" && p.registros.some((r) => !r.lido_em) ? ` (${p.registros.filter((r) => !r.lido_em).length} novos)` : ""}{k === "tarefas" && p.tarefas.filter((t) => !t.feita_em).length ? ` (${p.tarefas.filter((t) => !t.feita_em).length})` : ""}
           </button>
         ))}
       </div>
