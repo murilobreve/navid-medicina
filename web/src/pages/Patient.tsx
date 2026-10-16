@@ -11,7 +11,7 @@ import { useAbordagens } from "../components/Abordagens";
 import { AltaForm, TabDocumentos, TabMedidas, TabPlano } from "./Acompanhamento";
 import type { Patient, Registro, Scale } from "../lib/types";
 import { TranscricoesDoPaciente } from "../components/Transcricao";
-import { Celular, Cpf, digitos, DisponibilidadeCampo, Formacao, Pessoa, Emergencia, Endereco, FREQUENCIAS, ModalidadeCampo, Pagamento, type FormaPagamento, nomeFrequencia, pendencias, PreferenciaContato, TipoPaciente, type Contato, type Disponibilidade, type Modalidade } from "../components/CadastroCampos";
+import { Celular, Cpf, digitos, DisponibilidadeCampo, Formacao, Pessoa, Emergencia, Endereco, FREQUENCIAS, ModalidadeCampo, Pagamento, type FormaPagamento, pendencias, PreferenciaContato, TipoPaciente, type Contato, type Disponibilidade, type Modalidade } from "../components/CadastroCampos";
 import { Vazio } from "../components/ui";
 
 const TABS = [["resumo", "Resumo"], ["prontuario", "Prontuário"], ["formulacao", "Formulação do caso"], ["registros", "Registros"], ["medidas", "Medidas"], ["tarefas", "Tarefas"],
@@ -46,10 +46,11 @@ export default function PatientPage({ id }: { id: number }) {
           <h1 style={{ fontSize: "clamp(26px, 3.4vw, 34px)" }}>{p.nome}</h1>
           <div className="facts">
             {p.idade !== null && <span>{p.idade} anos</span>}
-            <span title={p.config.nome}>{p.config.curto}</span>
-            <span>{p.demanda || "Demanda a definir"}</span>
-            <span>Desde {dm(p.desde)}/{p.desde.slice(0, 4)}</span>
-            <span>{nomeFrequencia(p.frequencia)}, {money(p.valor)} por sessão{p.tipo === "convenio" ? ", convênio" : ""}</span>
+            {/* only what needs attention: nothing shows when all is in order */}
+            {p.nascimento && p.nascimento.slice(5, 7) === now.slice(5, 7) && <Chip tone="brand">Faz aniversário este mês, dia {Number(p.nascimento.slice(8, 10))}</Chip>}
+            {(() => { const v = p.cobrancas.filter((c) => c.status === "atrasado").reduce((t, c) => t + c.valor, 0); return v > 0 ? <Chip tone="bad">{money(v)} em atraso</Chip> : null; })()}
+            {(!p.contrato_aceito_em || p.contrato_pendente) && p.status !== "alta" && <Chip tone="warn">Contrato a aceitar</Chip>}
+            {p.status !== "alta" && Object.values(p.anamnese || {}).every((v) => !String(v ?? "").trim()) && <Chip tone="warn">Anamnese a preencher</Chip>}
             {p.status === "alta" && <Chip tone="outline">Alta</Chip>}
           </div>
         </div>
