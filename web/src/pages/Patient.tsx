@@ -239,43 +239,171 @@ export function ScaleChart({ list, tipo }: { list: Scale[]; tipo: string }) {
   );
 }
 
+/** The record, session by session: each session's evolution opens once it has begun, is written as a draft
+ *  (saved as it is typed), then finished. A finished one can be edited, and the previous text stays in its history.
+ *  Records outside a session (a call, a contact with the family) go in as loose records. */
 function Prontuario({ p, now }: { p: Patient; now: string }) {
   const act = useAction();
-  const [txt, setTxt] = useState("");
-  const [fresh, setFresh] = useState<number | null>(null);
-  useEffect(() => { if (fresh) { const t = window.setTimeout(() => setFresh(null), 1500); return () => window.clearTimeout(t); } }, [fresh]);
-  const add = (m: string) => setTxt((t) => (t && !t.endsWith("\n") ? t + "\n" : t) + m);
+  const [gerar, setGerar] = useState(false);
+  const porSessao = new Map(p.notas.filter((n) => n.appointment_id).map((n) => [n.appointment_id!, n]));
+  const proxima = [...p.sessoes].filter((s) => s.inicio > now && ["agendada", "confirmada"].includes(s.status)).sort((x, y) => x.inicio.localeCompare(y.inicio))[0];
+  type Item = { chave: string; quando: string; s?: Appointment; n?: Note };
+  const itens: Item[] = [
+    ...p.sessoes.filter((s) => s.inicio <= now || s.iniciada_em || s.id === proxima?.id).map((s) => ({ chave: `s${s.id}`, quando: s.inicio, s, n: porSessao.get(s.id) })),
+    ...p.notas.filter((n) => !n.appointment_id || !p.sessoes.some((s) => s.id === n.appointment_id)).map((n) => ({ chave: `n${n.id}`, quando: `${n.data}T${n.criada_em.slice(11, 16)}`, n })),
+  ].sort((x, y) => y.quando.localeCompare(x.quando));
+  const finais = p.notas.filter((n) => !n.rascunho).length;
   return (
-    <div className="grid g-wide" style={{ alignItems: "start" }}>
-      <div className="col" style={{ gap: 14, minWidth: 0 }}>
+    <div className="col" style={{ gap: 14 }}>
       <section className="card">
-        <div className="card-h"><h2 className="h3">Evolução</h2><span className="small muted">{plural(p.notas.length, "registro", "registros")}</span></div>
-        {p.notas.length === 0 ? <Vazio compacto cena="caderno" titulo="Nenhum registro ainda">As anotações da sala viram evolução quando a sessão é encerrada. Você também pode escrever ao lado.</Vazio> : (
-          <div className="notes">
-            {p.notas.map((n) => (
-              <article key={n.id} className={fresh === n.id ? "fresh" : ""}>
-                <div className="d">{dm(n.data)}<span>{n.data.slice(0, 4)}</span></div>
-                <p>{n.texto}</p>
-              </article>
-            ))}
+        <div className="row wrap" style={{ justifyContent: "space-between", gap: 10, marginBottom: 12 }}>
+          <div className="col" style={{ gap: 2 }}><h2 className="h3">Evoluções</h2><span className="small muted">{plural(finais, "evolução finalizada", "evoluções finalizadas")}, uma por sessão</span></div>
+          <div className="row wrap" style={{ gap: 8 }}>
+            <button type="button" className="btn" onClick={() => act(() => api.post(`/patients/${p.id}/notes`, { rascunho: true, avulsa: true }))}>Registro avulso</button>
+            <button type="button" className="btn primary" onClick={() => setGerar(true)}><ClipboardList size={15} />Gerar prontuário</button>
           </div>
+        </div>
+        {itens.length === 0 ? <Vazio compacto cena="caderno" titulo="Nenhuma sessão ainda">Quando a primeira sessão começar, a evolução dela abre aqui.</Vazio> : (
+          <ol className="evo">
+            {itens.map((it) => <ItemEvolucao key={it.chave} p={p} s={it.s} n={it.n} now={now} />)}
+          </ol>
         )}
       </section>
       <TranscricoesDoPaciente p={p} />
-      </div>
-      <section className="card col" style={{ gap: 10, position: "sticky", top: 90 }}>
-        <h2 className="h3">Nova anotação</h2>
-        <div className="templates">{p.config.notas.map((m) => <button key={m} type="button" onClick={() => add(m)}>{m.replace(": ", "")}</button>)}</div>
-        <label className="sr-only" htmlFor="nota">Nova anotação</label>
-        <textarea id="nota" className="input" rows={8} value={txt} onChange={(e) => setTxt(e.target.value)} placeholder={`Sessão de ${dm(now)}`} />
-        <div className="row wrap">
-          <button type="button" className="btn primary" disabled={!txt.trim()} onClick={async () => {
-            const r = await act(() => api.post<{ id: number }>(`/patients/${p.id}/notes`, { texto: txt }), "Evolução salva no prontuário.");
-            if (r) { setTxt(""); setFresh(r.id); }
-          }}>Salvar no prontuário</button>
-        </div>
-      </section>
+      {gerar && <GerarProntuario p={p} onClose={() => setGerar(false)} />}
     </div>
+  );
+}
+
+const dataHora = (s: string) => `${dm(s)}/${s.slice(0, 4)} às ${hm(s)}`;
+
+function ItemEvolucao({ p, s, n, now }: { p: Patient; s?: Appointment; n?: Note; now: string }) {
+  const act = useAction();
+  const [editando, setEditando] = useState(false);
+  const [historico, setHistorico] = useState<null | { texto: string; salva_em: string }[]>(null);
+  const liberada = !!s && (!!s.iniciada_em || ["andamento", "realizada", "faltou"].includes(s.status) || s.inicio <= now);
+  const titulo = s ? `Sessão de ${dataHora(s.inicio)}` : `Registro avulso de ${dm(n!.data)}/${n!.data.slice(0, 4)}`;
+  const verHistorico = async () => {
+    if (historico) { setHistorico(null); return; }
+    setHistorico(await api.get<{ texto: string; salva_em: string }[]>(`/notes/${n!.id}/versoes`));
+  };
+  return (
+    <li className={`evo-item ${n?.rascunho ? "rascunho" : ""} ${!n && !liberada ? "futura" : ""}`}>
+      <div className="evo-cab">
+        <b>{titulo}</b>
+        {s && <StatusChip s={s.status} />}
+        {n?.rascunho ? <Chip tone="warn">Rascunho</Chip> : null}
+      </div>
+      {n && (n.rascunho || editando) ? (
+        <EditorEvolucao p={p} n={n} final={!n.rascunho} onFim={() => setEditando(false)} />
+      ) : n ? (
+        <>
+          <p className="evo-texto">{n.texto}</p>
+          <div className="evo-pe">
+            <span className="tiny muted">Finalizada em {dataHora(n.finalizada_em || n.criada_em)}{n.editada_em ? `. Editada em ${dataHora(n.editada_em)}` : ""}</span>
+            <div className="row" style={{ gap: 6 }}>
+              {n.editada_em && <button type="button" className="btn sm ghost" onClick={verHistorico}>{historico ? "Esconder histórico" : "Ver histórico"}</button>}
+              <button type="button" className="btn sm" onClick={() => setEditando(true)}>Editar</button>
+            </div>
+          </div>
+          {historico && (
+            <ol className="evo-hist">
+              {historico.map((v, i) => <li key={i}><span className="tiny muted">Versão de {dataHora(v.salva_em)}</span><p>{v.texto}</p></li>)}
+            </ol>
+          )}
+        </>
+      ) : s && s.status === "cancelada" ? (
+        <span className="small faint">Sessão desmarcada.</span>
+      ) : liberada ? (
+        <div><button type="button" className="btn sm primary" onClick={() => act(() => api.post(`/patients/${p.id}/notes`, { rascunho: true, appointment_id: s!.id }))}>Escrever evolução</button></div>
+      ) : (
+        <div className="row wrap" style={{ gap: 10 }}>
+          <span className="small muted">A evolução abre quando a sessão começar.</span>
+          {s && s.inicio.slice(0, 10) === now.slice(0, 10) && <button type="button" className="btn sm" onClick={() => act(() => api.post(`/appointments/${s.id}/iniciar`), "Sessão iniciada. A evolução já está aberta.")}>Iniciar sessão</button>}
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** Writing an evolution: a draft is saved as it is typed; a finished one is saved only when asked, keeping the old text. */
+function EditorEvolucao({ p, n, final, onFim }: { p: Patient; n: Note; final: boolean; onFim: () => void }) {
+  const act = useAction();
+  const [txt, setTxt] = useState(n.texto);
+  const [salvo, setSalvo] = useState<"" | "salvando" | "salvo">("");
+  useEffect(() => {
+    if (final || txt === n.texto) return;
+    setSalvo("salvando");
+    const t = window.setTimeout(() => { api.patch(`/notes/${n.id}`, { texto: txt }).then(() => setSalvo("salvo"), () => setSalvo("")); }, 800);
+    return () => window.clearTimeout(t);
+  }, [txt, final, n.id, n.texto]);
+  const add = (m: string) => setTxt((t) => (t && !t.endsWith("\n") ? t + "\n" : t) + m);
+  return (
+    <div className="col" style={{ gap: 8 }}>
+      <div className="templates">{p.config.notas.map((m) => <button key={m} type="button" onClick={() => add(m)}>{m.replace(": ", "")}</button>)}</div>
+      <textarea className="input" rows={7} value={txt} onChange={(e) => setTxt(e.target.value)} autoFocus aria-label="Evolução" placeholder="Como foi a sessão, o que foi trabalhado, o combinado para a próxima." />
+      <div className="row wrap" style={{ gap: 8, justifyContent: "space-between" }}>
+        <span className="tiny muted">{final ? "A versão de agora fica guardada no histórico." : salvo === "salvando" ? "Salvando o rascunho" : salvo === "salvo" ? "Rascunho salvo" : "O rascunho é salvo enquanto você escreve."}</span>
+        <div className="row" style={{ gap: 6 }}>
+          {final ? <>
+            <button type="button" className="btn sm" onClick={onFim}>Cancelar</button>
+            <button type="button" className="btn sm primary" disabled={!txt.trim() || txt.trim() === n.texto} onClick={async () => { if (await act(() => api.patch(`/notes/${n.id}`, { texto: txt }), "Evolução atualizada. A versão anterior ficou no histórico.") !== null) onFim(); }}>Salvar alterações</button>
+          </> : <>
+            <button type="button" className="btn sm ghost" onClick={() => act(() => api.del(`/notes/${n.id}`), "Rascunho descartado.")}>Descartar</button>
+            <button type="button" className="btn sm primary" disabled={!txt.trim()} onClick={() => act(() => api.patch(`/notes/${n.id}`, { texto: txt, finalizar: true }), "Evolução finalizada no prontuário.")}>Finalizar evolução</button>
+          </>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const SECOES_PRONTUARIO = "1. Identificação\n\n\n2. Demanda e objetivos\n\n\n3. Evolução\n\n\n4. Encaminhamentos e encerramento\n\n\n5. Documentos emitidos\n";
+
+/** The record as a document on the letterhead: put together from the evolutions, or written from scratch. */
+function GerarProntuario({ p, onClose }: { p: Patient; onClose: () => void }) {
+  const act = useAction();
+  const [modo, setModo] = useState<null | "montar" | "zero">(null);
+  const [txt, setTxt] = useState("");
+  const [visivel, setVisivel] = useState(false);
+  const [carregando, setCarregando] = useState(false);
+  const montar = async () => {
+    setCarregando(true);
+    try { setTxt((await api.get<{ texto: string }>(`/patients/${p.id}/prontuario/montar`)).texto); setModo("montar"); } finally { setCarregando(false); }
+  };
+  const salvar = async () => {
+    const r = await act(() => api.post<{ id: number }>(`/patients/${p.id}/documentos`, { tipo: "prontuario", titulo: "Prontuário psicológico", texto: txt, visivel }), "Prontuário gerado. Ele fica guardado em Documentos.");
+    if (r) { onClose(); navigate(`/documento/${r.id}`); }
+  };
+  return (
+    <Drawer centro title="Gerar prontuário" sub={first(p.nome) + ", no papel timbrado do consultório"} onClose={onClose}
+      footer={modo ? <>
+        <button type="button" className="btn" onClick={() => setModo(null)}>Voltar</button>
+        <button type="button" className="btn primary" disabled={!txt.trim()} onClick={salvar}>Salvar e abrir</button>
+      </> : <button type="button" className="btn" onClick={onClose}>Cancelar</button>}>
+      {!modo ? (
+        <div className="gerar-op">
+          <button type="button" className="gerar-card" onClick={montar} disabled={carregando}>
+            <b>Montar a partir das evoluções</b>
+            <span>O Navid junta a identificação, a demanda e os objetivos, todas as evoluções finalizadas, o encerramento e os documentos. Você edita em cima.</span>
+          </button>
+          <button type="button" className="gerar-card" onClick={() => { setTxt(SECOES_PRONTUARIO); setModo("zero"); }}>
+            <b>Escrever do zero</b>
+            <span>As seções que o CFP pede, em branco, para você escrever do seu jeito.</span>
+          </button>
+          <div className="gerar-card desligado" aria-disabled="true">
+            <b>Resumo com IA</b>
+            <span>Em breve: os pontos principais das evoluções, para você revisar.</span>
+          </div>
+        </div>
+      ) : (
+        <div className="form">
+          <textarea className="input" rows={18} value={txt} onChange={(e) => setTxt(e.target.value)} aria-label="Texto do prontuário" style={{ fontSize: 14, lineHeight: 1.6 }} />
+          <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={visivel} onChange={(e) => setVisivel(e.target.checked)} />{first(p.nome)} vê este documento no acesso dele(a)</label>
+          <span className="tiny muted">As evoluções continuam como estão: o documento é uma cópia do momento, guardada em Documentos com a data de hoje.</span>
+        </div>
+      )}
+    </Drawer>
   );
 }
 

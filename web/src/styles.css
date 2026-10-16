@@ -1355,3 +1355,22 @@ table.t td { padding: 15px 16px; }
   .modal .df { padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); }
   .disp .c { height: 30px; }
 }
+
+/* the record, session by session */
+.evo { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.evo-item { display: flex; flex-direction: column; gap: 10px; padding: 16px 0 16px 18px; border-left: 2px solid var(--line); position: relative; margin-left: 4px; }
+.evo-item::before { content: ""; position: absolute; left: -6px; top: 21px; width: 10px; height: 10px; border-radius: 50%; background: var(--brand); box-shadow: 0 0 0 3px var(--surface); }
+.evo-item.futura::before { background: var(--surface); box-shadow: inset 0 0 0 2px var(--line), 0 0 0 3px var(--surface); }
+.evo-item.rascunho::before { background: var(--warn); }
+.evo-cab { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.evo-cab b { font-size: 14px; }
+.evo-texto { white-space: pre-wrap; line-height: 1.65; margin: 0; }
+.evo-pe { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.evo-hist { list-style: none; margin: 0; padding: 10px 14px; background: var(--surface-2); border-radius: 8px; display: flex; flex-direction: column; gap: 10px; }
+.evo-hist p { white-space: pre-wrap; margin: 4px 0 0; color: var(--muted); font-size: 13.5px; }
+.gerar-op { display: grid; gap: 10px; }
+.gerar-card { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); cursor: pointer; font: inherit; }
+.gerar-card:hover:not(:disabled) { border-color: var(--brand); background: var(--brand-soft); }
+.gerar-card b { font: 650 15px var(--font-display); }
+.gerar-card span { font-size: 13px; color: var(--muted); }
+.gerar-card.desligado { cursor: default; opacity: .6; border-style: dashed; }

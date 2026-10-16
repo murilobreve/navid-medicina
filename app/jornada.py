@@ -256,7 +256,7 @@ def salvar_plano(pid: int, body: dict = Body(...)):
 
 
 # ------------------------------------------------------------------ documents
-TIPOS_DOC = {"declaracao": "Declaração", "comprovante": "Comprovante de pagamento", "carta": "Carta"}
+TIPOS_DOC = {"declaracao": "Declaração", "comprovante": "Comprovante de pagamento", "carta": "Carta", "prontuario": "Prontuário psicológico"}
 
 
 @router.post("/patients/{pid}/documentos")
@@ -267,11 +267,11 @@ def novo_documento(pid: int, body: dict = Body(...)):
     tipo = body.get("tipo")
     if tipo not in TIPOS_DOC:
         raise HTTPException(422, "Tipo de documento desconhecido.")
-    texto = (body.get("texto") or "").strip()[:8000]
+    texto = (body.get("texto") or "").strip()[:400000 if tipo == "prontuario" else 8000]
     if not texto:
         raise HTTPException(422, "Escreva o texto do documento.")
     titulo = (body.get("titulo") or TIPOS_DOC[tipo]).strip()[:120]
-    visivel = int(bool(body.get("visivel", tipo != "carta")))
+    visivel = int(bool(body.get("visivel", tipo not in ("carta", "prontuario"))))
     with db.tx() as c:
         cur = c.execute("INSERT INTO documentos (patient_id, tipo, titulo, texto, visivel, criado_em) VALUES (?, ?, ?, ?, ?, ?)",
                         (pid, tipo, titulo, texto, visivel, iso(db.now())))

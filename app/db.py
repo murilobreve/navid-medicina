@@ -96,6 +96,12 @@ CREATE TABLE IF NOT EXISTS notes (
   texto TEXT NOT NULL,
   criada_em TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS nota_versoes (
+  id INTEGER PRIMARY KEY,
+  note_id INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+  texto TEXT NOT NULL,
+  salva_em TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS tasks (
   id INTEGER PRIMARY KEY,
   patient_id INTEGER NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
@@ -465,6 +471,10 @@ COLUNAS_NOVAS = [
     ("patients", "pais", "TEXT NOT NULL DEFAULT 'Brasil'"),
     ("patients", "disponibilidade", "TEXT NOT NULL DEFAULT '{}'"),  # {"0": [18, 19, 20], ...}: weekday (0 = Monday) and the hours they can start
     ("patients", "modalidade", "TEXT NOT NULL DEFAULT ''"),          # online, presencial or tanto_faz
+    ("notes", "rascunho", "INTEGER NOT NULL DEFAULT 0"),             # 1 while the evolution is being written; 0 once finished
+    ("notes", "finalizada_em", "TEXT"),
+    ("notes", "editada_em", "TEXT"),                                   # the last change after it was finished; the old texts stay in nota_versoes
+    ("notes", "avulsa", "INTEGER NOT NULL DEFAULT 0"),               # a record outside a session (a call, a contact with the family)
     ("patients", "dia_pagamento", "TEXT NOT NULL DEFAULT ''"),       # the best day to pay: "cada_sessao" (every session) or 1 to 31
     ("patients", "forma_pagamento", "TEXT NOT NULL DEFAULT ''"),     # dinheiro, pix, debito or credito
     ("waitlist", "dados", "TEXT NOT NULL DEFAULT '{}'"),  # the full sign-up made while the agenda is full, used when a slot opens

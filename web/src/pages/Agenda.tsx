@@ -250,6 +250,9 @@ export function SessionDrawer({ appt, now, onClose }: { appt: Appointment; now: 
           {appt.inicio.slice(0, 10) === now.slice(0, 10) && (
             <button type="button" className="btn primary lg" onClick={() => navigate(`/sala/${appt.id}`)}>{appt.status === "andamento" ? "Voltar para a sala" : "Entrar na sala"}</button>
           )}
+          {appt.inicio.slice(0, 10) === now.slice(0, 10) && !appt.iniciada_em && appt.status !== "andamento" && (
+            <button type="button" className="btn" onClick={() => go(() => api.post(`/appointments/${appt.id}/iniciar`), "Sessão iniciada. A evolução dela já está aberta no prontuário.")}>Iniciar sessão, sem a sala de vídeo</button>
+          )}
           {appt.status === "agendada" && <button type="button" className="btn" onClick={() => go(() => api.patch(`/appointments/${appt.id}`, { status: "confirmada" }), "Sessão confirmada.")}>Marcar como confirmada</button>}
           {!remarcar ? <button type="button" className="btn" onClick={() => setRemarcar(true)}>Remarcar</button> : (
             <div className="card col" style={{ gap: 10 }}>

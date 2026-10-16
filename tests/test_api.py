@@ -1,3 +1,4 @@
+from datetime import timedelta
 """The consultório's rules, end to end through the API, on an invented consultório (tests/exemplo.py)."""
 import os
 import tempfile
@@ -1128,6 +1129,49 @@ def test_psychologist_edits_an_evolution(api):
     assert api.get(f"/api/patients/{pid}").json()["notas"][0]["texto"] == "Versão corrigida."
     assert api.patch(f"/api/notes/{nid}", json={"texto": " "}).status_code == 422
     assert api.patch("/api/notes/999999", json={"texto": "x"}).status_code == 404
+
+
+def test_evolution_by_session_draft_versions_and_record(api):
+    from app import db
+    pid = api.post("/api/patients", json={"nome": "Nina Rocha", "telefone": "11987654321", "demanda": "Luto"}).json()["id"]
+    agora = db.now()
+    fut = (agora + timedelta(days=3)).replace(hour=7, minute=10).isoformat(timespec="minutes")
+    passada = (agora - timedelta(days=2)).replace(hour=7, minute=10).isoformat(timespec="minutes")
+    a_fut = api.post("/api/appointments", json={"patient_id": pid, "inicio": fut}).json()["ids"][0]
+    a_pas = api.post("/api/appointments", json={"patient_id": pid, "inicio": passada}).json()["ids"][0]
+    # a session that has not begun has no evolution yet
+    assert api.post(f"/api/patients/{pid}/notes", json={"rascunho": True, "appointment_id": a_fut}).status_code == 409
+    # one that happened: a draft, saved as it is typed, then finished
+    nid = api.post(f"/api/patients/{pid}/notes", json={"rascunho": True, "appointment_id": a_pas}).json()["id"]
+    assert api.post(f"/api/patients/{pid}/notes", json={"rascunho": True, "appointment_id": a_pas}).status_code == 409   # one per session
+    api.patch(f"/api/notes/{nid}", json={"texto": "Falou da mãe."})
+    n = next(x for x in api.get(f"/api/patients/{pid}").json()["notas"] if x["id"] == nid)
+    assert n["rascunho"] == 1 and n["texto"] == "Falou da mãe."
+    assert "Falou da mãe." not in api.get(f"/api/patients/{pid}/prontuario/montar").json()["texto"]   # drafts stay out
+    api.patch(f"/api/notes/{nid}", json={"texto": "Falou da mãe.", "finalizar": True})
+    # a finished one: editing keeps the old text
+    assert api.delete(f"/api/notes/{nid}").status_code == 409
+    api.patch(f"/api/notes/{nid}", json={"texto": "Falou da mãe e do pai."})
+    n = next(x for x in api.get(f"/api/patients/{pid}").json()["notas"] if x["id"] == nid)
+    assert n["rascunho"] == 0 and n["editada_em"] and n["finalizada_em"]
+    assert [v["texto"] for v in api.get(f"/api/notes/{nid}/versoes").json()] == ["Falou da mãe."]
+    # a loose record, and a draft can be thrown away
+    av = api.post(f"/api/patients/{pid}/notes", json={"texto": "Ligação da irmã.", "avulsa": True}).json()["id"]
+    lixo = api.post(f"/api/patients/{pid}/notes", json={"rascunho": True, "avulsa": True}).json()["id"]
+    assert api.delete(f"/api/notes/{lixo}").status_code == 200
+    # starting the session (from the agenda) opens its evolution
+    assert api.post(f"/api/appointments/{a_fut}/iniciar", json={}).status_code == 200
+    r = api.post(f"/api/patients/{pid}/notes", json={"rascunho": True, "appointment_id": a_fut})
+    assert r.status_code == 200, r.text
+    # the record, put together
+    t = api.get(f"/api/patients/{pid}/prontuario/montar").json()["texto"]
+    for parte in ("1. Identificação", "Nome: Nina Rocha", "2. Demanda e objetivos", "Luto", "3. Evolução", "Falou da mãe e do pai.",
+                  "Ligação da irmã. ", "4. Encaminhamentos e encerramento", "5. Documentos emitidos"):
+        assert parte.strip() in t, parte
+    did = api.post(f"/api/patients/{pid}/documentos", json={"tipo": "prontuario", "texto": t + "\n" + "x" * 9000}).json()["id"]
+    d = api.get(f"/api/documentos/{did}").json()
+    assert d["titulo"] == "Prontuário psicológico" and d["visivel"] == 0 and len(d["texto"]) > 9000
+    assert av
 
 
 def test_old_single_consultorio_joins_the_index(api):

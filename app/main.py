@@ -1180,7 +1180,7 @@ def finish_appointment(aid: int, body: dict = Body(default={})):
 @app.get("/api/appointments/{aid}")
 def get_appointment(aid: int):
     a = _status_vivo(_appt(aid))
-    a["notas"] = db.rows("SELECT * FROM notes WHERE patient_id = ? ORDER BY data DESC, id DESC LIMIT 3", a["patient_id"])
+    a["notas"] = db.rows("SELECT * FROM notes WHERE patient_id = ? AND rascunho = 0 ORDER BY data DESC, id DESC LIMIT 3", a["patient_id"])
     a["tarefas"] = db.rows("SELECT * FROM tasks WHERE patient_id = ? AND (feita_em IS NULL OR feita_em > ?) ORDER BY enviada_em DESC",
                            a["patient_id"], iso(db.now() - timedelta(days=14)))
     a["escala_pontos"] = [e["pontos"] for e in db.rows("SELECT pontos FROM scales WHERE patient_id = ? AND tipo = ? ORDER BY data, id", a["patient_id"], a["escala"])]
@@ -1225,31 +1225,130 @@ def delete_block(bid: int):
 # ------------------------------------------------------------------ notes, tasks, scales, moods
 @app.post("/api/patients/{pid}/notes")
 def create_note(pid: int, body: dict = Body(...)):
+    """An evolution: of a session (appointment_id) or a loose record (avulsa). `rascunho`: started, not finished yet;
+    the session's evolution opens once the session has begun (or its time has come)."""
     p = _patient(pid)
     texto = (body.get("texto") or "").strip()
-    if not texto:
-        raise HTTPException(422, "Escreva a nota antes de salvar.")
+    rascunho = bool(body.get("rascunho"))
+    if not texto and not rascunho:
+        raise HTTPException(422, "Escreva a evolução antes de salvar.")
+    aid = body.get("appointment_id")
+    data = body.get("data") or db.now().date().isoformat()
+    if aid:
+        a = db.row("SELECT * FROM appointments WHERE id = ? AND patient_id = ?", aid, pid)
+        if not a:
+            raise HTTPException(404, "Sessão não encontrada.")
+        if not (a["iniciada_em"] or a["status"] in ("andamento", "realizada", "faltou") or a["inicio"] <= db.now().isoformat(timespec="minutes")):
+            raise HTTPException(409, "A evolução abre quando a sessão começa.")
+        ja = db.row("SELECT id FROM notes WHERE appointment_id = ?", aid)
+        if ja:
+            raise HTTPException(409, "Esta sessão já tem evolução. Abra a que existe para continuar ou editar.")
+        data = a["inicio"][:10]
+        texto = texto or (a["rascunho"] or "").strip()  # what was noted in the room starts the draft
+    agora = iso(db.now())
     with db.tx() as c:
-        cur = c.execute("INSERT INTO notes (patient_id, appointment_id, data, texto, criada_em) VALUES (?, ?, ?, ?, ?)",
-                        (pid, body.get("appointment_id"), body.get("data") or db.now().date().isoformat(), texto, iso(db.now())))
-        log(c, "psi", _me(), f"Salvou evolução no prontuário de {p['nome']}.")
-    return {"id": cur.lastrowid}
+        cur = c.execute("INSERT INTO notes (patient_id, appointment_id, data, texto, criada_em, rascunho, finalizada_em, avulsa) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        (pid, aid, data, texto, agora, int(rascunho), None if rascunho else agora, int(bool(body.get("avulsa")) and not aid)))
+        if not rascunho:
+            log(c, "psi", _me(), f"Salvou evolução no prontuário de {p['nome']}.")
+    return {"id": cur.lastrowid, "texto": texto}
 
 
 @app.patch("/api/notes/{nid}")
 def update_note(nid: int, body: dict = Body(...)):
-    """The psychologist corrects or completes an evolution; the record keeps who changed it, and when."""
+    """While a draft: saved as it is typed, then `finalizar`. Once finished, a change keeps the previous text in
+    nota_versoes and marks the note as edited: nothing written in a record is lost."""
     n = db.row("SELECT * FROM notes WHERE id = ?", nid)
     if not n:
         raise HTTPException(404, "Evolução não encontrada.")
-    texto = (body.get("texto") or "").strip()
-    if not texto:
-        raise HTTPException(422, "A evolução não pode ficar vazia.")
     p = _patient(n["patient_id"])
+    texto = (body["texto"] if "texto" in body else n["texto"] or "").strip()
+    finalizar = bool(body.get("finalizar"))
+    agora = iso(db.now())
+    quando = f"{n['data'][8:10]}/{n['data'][5:7]}"
     with db.tx() as c:
-        c.execute("UPDATE notes SET texto = ? WHERE id = ?", (texto, nid))
-        log(c, "psi", _me(), f"Editou a evolução de {n['data'][8:10]}/{n['data'][5:7]} de {p['nome']}.")
+        if n["rascunho"]:
+            if finalizar and not texto:
+                raise HTTPException(422, "Escreva a evolução antes de finalizar.")
+            c.execute("UPDATE notes SET texto = ?, rascunho = ?, finalizada_em = ? WHERE id = ?",
+                      (texto, 0 if finalizar else 1, agora if finalizar else None, nid))
+            if finalizar:
+                log(c, "psi", _me(), f"Finalizou a evolução de {quando} de {p['nome']}.")
+        else:
+            if not texto:
+                raise HTTPException(422, "A evolução não pode ficar vazia.")
+            if texto != n["texto"]:
+                c.execute("INSERT INTO nota_versoes (note_id, texto, salva_em) VALUES (?, ?, ?)",
+                          (nid, n["texto"], n["editada_em"] or n["finalizada_em"] or n["criada_em"]))
+                c.execute("UPDATE notes SET texto = ?, editada_em = ? WHERE id = ?", (texto, agora, nid))
+                log(c, "psi", _me(), f"Editou a evolução de {quando} de {p['nome']}. A versão anterior ficou no histórico.")
+    return db.row("SELECT * FROM notes WHERE id = ?", nid)
+
+
+@app.delete("/api/notes/{nid}")
+def delete_draft(nid: int):
+    """Only a draft can be thrown away; a finished evolution stays in the record."""
+    n = db.row("SELECT * FROM notes WHERE id = ?", nid)
+    if not n:
+        raise HTTPException(404, "Evolução não encontrada.")
+    if not n["rascunho"]:
+        raise HTTPException(409, "Uma evolução finalizada fica no prontuário. Dá para editar, e a versão anterior fica no histórico.")
+    with db.tx() as c:
+        c.execute("DELETE FROM notes WHERE id = ?", (nid,))
     return {"ok": True}
+
+
+@app.get("/api/notes/{nid}/versoes")
+def note_versions(nid: int):
+    n = db.row("SELECT * FROM notes WHERE id = ?", nid)
+    if not n:
+        raise HTTPException(404, "Evolução não encontrada.")
+    return db.rows("SELECT texto, salva_em FROM nota_versoes WHERE note_id = ? ORDER BY id DESC", nid)
+
+
+@app.get("/api/patients/{pid}/prontuario/montar")
+def assemble_record(pid: int):
+    """The record as the CFP lists it (Resolução 001/2009): who, the demand and goals, the evolution of each
+    session, referrals or closing, the documents. Only finished evolutions; the psychologist edits it before saving."""
+    p = _patient(pid)
+    def d(s):
+        return f"{s[8:10]}/{s[5:7]}/{s[:4]}" if s else ""
+    linhas = ["1. Identificação", f"Nome: {p['nome']}"]
+    if p.get("nascimento"):
+        linhas.append(f"Nascimento: {d(p['nascimento'])}")
+    if p.get("cpf"):
+        linhas.append(f"CPF: {p['cpf'][:3]}.{p['cpf'][3:6]}.{p['cpf'][6:9]}-{p['cpf'][9:]}")
+    contato = ", ".join(x for x in (p.get("telefone"), p.get("email")) if x)
+    if contato:
+        linhas.append(f"Contato: {contato}")
+    if p.get("endereco"):
+        linhas.append(f"Endereço: {p['endereco']}")
+    if p.get("contato_emergencia"):
+        linhas.append(f"Contato de emergência: {p['contato_emergencia']}")
+    linhas.append(f"Início do acompanhamento: {d(p['desde'])}")
+    cfg = abordagens.config(p.get("abordagem"))
+    linhas.append(f"Abordagem: {cfg['nome']}")
+    linhas += ["", "2. Demanda e objetivos", (p.get("demanda") or "").strip() or "Demanda a descrever."]
+    form = db.loads(p.get("formulacao"), {}) if isinstance(p.get("formulacao"), str) else (p.get("formulacao") or {})
+    for f in cfg["formulacao"]:
+        v = (form.get(f["chave"]) or "").strip()
+        if v:
+            linhas.append(f"{f['rotulo']}: {v}")
+    linhas += ["", "3. Evolução"]
+    notas = db.rows("SELECT * FROM notes WHERE patient_id = ? AND rascunho = 0 ORDER BY data, id", pid)
+    if not notas:
+        linhas.append("Nenhuma evolução registrada.")
+    for n in notas:
+        rot = f"{d(n['data'])}" + (" (registro fora de sessão)" if n["avulsa"] else "")
+        linhas.append(f"{rot}: {n['texto'].strip()}")
+    linhas += ["", "4. Encaminhamentos e encerramento"]
+    if p.get("status") == "alta":
+        linhas.append(f"Alta em {d(p.get('alta_em') or '')}." if p.get("alta_em") else "Acompanhamento encerrado (alta).")
+    else:
+        linhas.append("Acompanhamento em curso.")
+    docs = db.rows("SELECT titulo, criado_em FROM documentos WHERE patient_id = ? AND tipo != 'prontuario' ORDER BY criado_em", pid)
+    linhas += ["", "5. Documentos emitidos"] + ([f"{x['titulo']}, {d(x['criado_em'])}" for x in docs] or ["Nenhum."])
+    return {"texto": "\n".join(linhas), "evolucoes": len(notas)}
 
 
 @app.get("/api/tasks")
