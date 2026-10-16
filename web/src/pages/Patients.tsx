@@ -206,7 +206,7 @@ function NewPatient({ inicial, onClose, valor, dias }: { inicial: "agora" | "esp
           {ab.varias && (
             <Field label="Abordagem" hint={cfg?.resumo}>
               <select className="input" value={f.abordagem || cfg?.chave} onChange={set("abordagem")}>
-                {ab.lista!.map((a, i) => <option key={a.chave} value={a.chave}>{a.curto}{i === 0 ? " (principal)" : ""}</option>)}
+                {ab.lista!.map((a) => <option key={a.chave} value={a.chave}>{a.nome}</option>)}
               </select>
             </Field>
           )}

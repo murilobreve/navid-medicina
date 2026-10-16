@@ -150,8 +150,8 @@ ABORDAGENS = {
         "recursos": {"questionarios": False, "humor": False, "tarefas": False, "followup": False, "aviso_tempo": False, "checkin": False, "retorno": False},
     },
     "humanista": {
-        "nome": "Humanista (Centrada na Pessoa)",
-        "curto": "Humanista",
+        "nome": "Abordagem Centrada na Pessoa",
+        "curto": "Centrada na Pessoa",
         "resumo": "A relação, a experiência e o ritmo da pessoa. Diário livre, sem metas impostas.",
         "notas": ["Como chegou: ", "O que trouxe e o sentido que tem para a pessoa: ", "Sentimentos expressos: ",
                   "Momentos marcantes da relação: ", "Movimentos percebidos: "],
@@ -175,7 +175,7 @@ ABORDAGENS = {
         "recursos": {"questionarios": False, "humor": True, "tarefas": True, "followup": True, "aviso_tempo": True, "checkin": True, "retorno": True},
     },
     "sistemica": {
-        "nome": "Sistêmica (casal e família)",
+        "nome": "Terapia Sistêmica",
         "curto": "Sistêmica",
         "resumo": "Casais e famílias: padrões relacionais, genograma e quem participa de cada sessão.",
         "notas": ["Quem participou: ", "Padrão relacional observado: ", "Perguntas circulares e respostas: ",
@@ -256,7 +256,7 @@ ABORDAGENS = {
         "recursos": {"questionarios": True, "humor": True, "tarefas": True, "followup": True, "aviso_tempo": True, "checkin": True, "retorno": True},
     },
     "junguiana": {
-        "nome": "Psicologia Analítica (junguiana)",
+        "nome": "Psicologia Analítica",
         "curto": "Junguiana",
         "resumo": "Sonhos, imagens e símbolos. Diário de sonhos no celular do paciente.",
         "notas": ["Sonhos trazidos: ", "Imagens e símbolos: ", "Amplificações: ", "Complexos em cena: ", "Transferência: "],

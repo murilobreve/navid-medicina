@@ -5,7 +5,7 @@ nota (a highlighted remark). Sources are listed at the end and cited in the text
 
 WIKI: dict[str, dict] = {
     "humanista": {
-        "titulo": "Abordagem Humanista e Centrada na Pessoa",
+        "titulo": "Abordagem Centrada na Pessoa",
         "resumo": "A terceira força da psicologia: a pessoa como especialista na própria experiência, a relação como "
                   "o principal instrumento de mudança e uma tendência de crescimento que a terapia ajuda a liberar.",
         "atualizado": "outubro de 2026",
@@ -106,7 +106,7 @@ WIKI: dict[str, dict] = {
                 {"tipo": "p", "texto": "A sessão humanista costuma começar por onde a pessoa está. O terapeuta reflete "
                  "sentimentos e significados, checa se entendeu (\"é isso?\"), acompanha os momentos em que algo se move e cuida "
                  "da qualidade da relação. Não há pauta fixa nem tarefa obrigatória."},
-                {"tipo": "p", "texto": "O Navid segue esse espírito quando o paciente está na Humanista:"},
+                {"tipo": "p", "texto": "Na Abordagem Centrada na Pessoa, o Navid segue esse espírito:"},
                 {"tipo": "lista", "itens": [
                     "**Prontuário:** modelos para como chegou, o que trouxe e o sentido que tem, sentimentos expressos, momentos "
                     "marcantes da relação e movimentos percebidos.",

@@ -80,7 +80,7 @@ export function Setup({ onDone, codigo }: { onDone: () => void; codigo?: boolean
     }
   }, () => { navigate("/", true); onDone(); });
   if (passo === 2) return (
-    <Frame wide title="Como você atende?" sub="Escolha uma ou mais abordagens. O consultório se ajusta a cada uma: modelos do prontuário, formulação do caso, roteiro da sessão, tarefas e o que o paciente preenche no celular. Cada paciente fica numa delas, e dá para mudar depois.">
+    <Frame wide title="Como você atende?" sub="Escolha uma ou mais abordagens. O consultório se ajusta a cada uma: modelos do prontuário, formulação do caso, roteiro da sessão, tarefas e o que o paciente preenche no celular.">
       <form className="form" onSubmit={s.submit}>
         {cat ? <AbordagensPicker catalogo={cat} value={abs} onChange={setAbs} /> : <p className="muted">Carregando as abordagens.</p>}
         <p className="small muted">{abs.length === 0 ? "Escolha pelo menos uma." : abs.length === 1 ? "Todos os pacientes ficam nessa abordagem." : "A principal é a que os pacientes novos recebem. Em cada paciente você escolhe a dele."}</p>

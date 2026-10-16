@@ -139,7 +139,7 @@ def test_each_psychologist_gets_a_separate_consultorio(api):
         assert outra.get("/api/patients").json() == []              # nothing of Rafael's
         outra.post("/api/patients", json={"nome": "Só da Lúcia", "telefone": "11987654321"})
         marca = outra.get("/api/me").json()["marca"]
-        assert marca["nome_consultorio"] == "Espaço Lúcia Prado" and marca["abordagens"] == ["Humanista"]
+        assert marca["nome_consultorio"] == "Espaço Lúcia Prado" and marca["abordagens"] == ["Centrada na Pessoa"]
         lucia_pid = outra.get("/api/patients").json()[0]["id"]
     nomes = [p["nome"] for p in api.get("/api/patients").json()]
     assert "Só da Lúcia" not in nomes                               # nor Lúcia's in Rafael's
@@ -851,7 +851,7 @@ def test_logo_is_kept_whole_and_shown_as_a_logo(api):
 
 def test_humanist_approach_has_its_wiki(api):
     w = api.get("/api/abordagens/humanista/wiki").json()
-    assert w["titulo"].startswith("Abordagem Humanista") and len(w["secoes"]) >= 6 and w["fontes"]
+    assert w["titulo"] == "Abordagem Centrada na Pessoa" and len(w["secoes"]) >= 6 and w["fontes"]
     assert all(f[1].startswith("https://") for f in w["fontes"])
     tipos = {b["tipo"] for s in w["secoes"] for b in s["blocos"]}
     assert tipos <= {"p", "nota", "lista", "linha", "dados"}                  # only blocks the screen knows how to draw

@@ -7,7 +7,6 @@ import { ago, dm, faixa, first, hm, isoMin, minus, money, parse, plural, scaleMa
 import { navigate, onLink, useLocation } from "../lib/router";
 import { Avatar, CHARGE, Chip, Drawer, ErrorBox, Field, Kpi, Loading, StatusChip, useAction, useData } from "../components/ui";
 import { NewSession } from "./Agenda";
-import { useAbordagens } from "../components/Abordagens";
 import { AltaForm, TabDocumentos, TabMedidas, TabPlano } from "./Acompanhamento";
 import type { Appointment, Note, Patient, Registro, Scale } from "../lib/types";
 import { TranscricoesDoPaciente } from "../components/Transcricao";
@@ -533,7 +532,6 @@ function emergencia(p: Patient) {
 
 function Cadastro({ p }: { p: Patient }) {
   const act = useAction();
-  const ab = useAbordagens();
   const { ov } = useApp();
   const [f, setF] = useState({ nome: p.nome, telefone: digitos(p.telefone), email: p.email, nascimento: p.nascimento ?? "", demanda: p.demanda, frequencia: p.frequencia, valor: String(p.valor), escala: p.escala, abordagem: p.abordagem,
     cpf: p.cpf ?? "", responsavel_nome: p.responsavel_nome ?? "", responsavel_cpf: fmtCpf(p.responsavel_cpf),
@@ -575,11 +573,6 @@ function Cadastro({ p }: { p: Patient }) {
           <Pagamento f={f} set={setC}
             frequencia={<Field label="Frequência"><select className="input" value={f.frequencia} onChange={set("frequencia")}>{FREQUENCIAS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>}
             valor={<Field label="Valor por sessão (R$)"><input className="input" inputMode="decimal" value={f.valor} onChange={set("valor")} /></Field>} />
-          {ab.varias && (
-            <Field label="Abordagem" hint="Muda os modelos, a formulação, o roteiro da sala e o que aparece no celular. O que já foi escrito fica.">
-              <select className="input" value={f.abordagem} onChange={set("abordagem")}>{ab.lista!.map((a) => <option key={a.chave} value={a.chave}>{a.nome}</option>)}</select>
-            </Field>
-          )}
           <Field label="Questionário"><select className="input" value={f.escala} onChange={set("escala")}><option value="PHQ-9">PHQ-9 (depressão)</option><option value="GAD-7">GAD-7 (ansiedade)</option></select></Field>
           <div className="row wrap" style={{ gap: 10 }}>
             <button type="button" className="btn primary" disabled={!!pendencias(f)} onClick={() => act(() => api.patch(`/patients/${p.id}`, { ...f, nascimento: f.nascimento || null }), "Cadastro salvo.")}>Salvar cadastro</button>
@@ -697,10 +690,10 @@ function Formulacao({ p }: { p: Patient }) {
       </section>
       <section className="card col" style={{ gap: 10 }}>
         <h2 className="h3">Como usar</h2>
-        <p className="small muted">A formulação é só sua: o paciente não vê. Ela fica ao lado das evoluções e é revista quando o caso muda. Os campos seguem {p.config.curto}; se o paciente mudar de abordagem, o que foi escrito continua aqui.</p>
+        <p className="small muted">A formulação é só sua: o paciente não vê. Ela fica ao lado das evoluções e é revista quando o caso muda. Os campos seguem as predileções da sua abordagem.</p>
         {antigos.length > 0 && (
           <div className="col" style={{ gap: 6 }}>
-            <b className="small">Da abordagem anterior</b>
+            <b className="small">Escrito antes</b>
             {antigos.map((k) => <p key={k} className="small" style={{ whiteSpace: "pre-wrap" }}>{p.formulacao[k]}</p>)}
           </div>
         )}
