@@ -64,11 +64,13 @@ function Enviar({ p, cat, onCriar }: { p: Patient; cat: Record<string, ScaleDef>
       <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">Questionários</h2><button type="button" className="btn sm" onClick={onCriar}><Plus size={14} />Criar questionário</button></div>
       {sugeridos.length > 0 && <div className="col" style={{ gap: 4 }}><span className="eyebrow-s">Indicados para {p.config.curto}</span>{sugeridos.map((k) => linha(cat[k]))}</div>}
       {proprios.length > 0 && <div className="col" style={{ gap: 4 }}><span className="eyebrow-s">Criados por você</span>{proprios.map(linha)}</div>}
-      <details className="q-mais" open={sugeridos.length === 0}>
-        <summary className="eyebrow-s">{sugeridos.length ? "Outros prontos" : "Prontos"}</summary>
-        <div className="col" style={{ gap: 4 }}>{outros.map(linha)}</div>
-      </details>
-      <p className="tiny muted">Os prontos são de uso livre, na versão validada em português. Testes psicológicos do SATEPSI não entram aqui: são de uso restrito e têm regras próprias de aplicação.</p>
+      {outros.length > 0 && (
+        <details className="q-mais" open={sugeridos.length === 0}>
+          <summary className="eyebrow-s">{sugeridos.length ? "Outros prontos" : "Prontos"}</summary>
+          <div className="col" style={{ gap: 4 }}>{outros.map(linha)}</div>
+        </details>
+      )}
+      <p className="tiny muted">Os prontos são de domínio público, na versão validada no Brasil, e servem para triagem e acompanhamento: não substituem uma avaliação psicológica. Testes psicológicos do SATEPSI não entram aqui, porque são de uso restrito e têm regras próprias de aplicação.</p>
     </section>
   );
 }
@@ -86,7 +88,7 @@ function Resultados({ d, list }: { d: ScaleDef; list: Scale[] }) {
             <summary>
               <span className="num">{dm(e.data)}/{e.data.slice(2, 4)}</span>
               {numerico && <b className="num">{e.pontos} pontos</b>}
-              {e.faixa && <Chip tone={d.menor_melhor ? (e.pontos >= d.max * 0.55 ? "bad" : e.pontos >= d.max * 0.37 ? "warn" : undefined) : undefined}>{e.faixa}</Chip>}
+              {e.faixa && <Chip tone={tom(d, e.faixa)}>{e.faixa}</Chip>}
               {subs && <span className="small muted">{e.subescalas.map((s) => `${s.nome} ${s.pontos}${s.faixa ? ` (${s.faixa})` : ""}`).join(", ")}</span>}
               <span className="small muted q-ver">Ver respostas</span>
             </summary>
@@ -104,6 +106,14 @@ function Resultados({ d, list }: { d: ScaleDef; list: Scale[] }) {
       {d.fonte && <p className="tiny muted" style={{ marginTop: 10 }}>{d.fonte}</p>}
     </section>
   );
+}
+
+/** The band's colour: the top band in red (with the one below it, when there are five), the middle ones in yellow. */
+function tom(d: ScaleDef, faixa: string): "bad" | "warn" | undefined {
+  const i = d.faixas.findIndex((f) => f[1] === faixa), n = d.faixas.length;
+  if (i < 0 || !d.menor_melhor) return undefined;
+  if (i === n - 1 || (n >= 5 && i === n - 2)) return "bad";
+  return i > 0 && i === (n >= 5 ? n - 3 : n - 2) ? "warn" : undefined;
 }
 
 type ItemNovo = { texto: string; tipo: "escala" | "texto" };
