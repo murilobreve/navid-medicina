@@ -210,11 +210,6 @@ function NewPatient({ inicial, onClose, valor, dias }: { inicial: "agora" | "esp
               </select>
             </Field>
           )}
-          {cfg?.recursos.questionarios !== false && (
-            <Field label="Questionário de acompanhamento" hint="Respondido no celular a cada 4 semanas.">
-              <select className="input" value={f.escala} onChange={set("escala")}><option value="PHQ-9">PHQ-9 (depressão)</option><option value="GAD-7">GAD-7 (ansiedade)</option></select>
-            </Field>
-          )}
         </>}
       </div>
     </Drawer>
