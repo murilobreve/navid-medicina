@@ -465,7 +465,7 @@ COLUNAS_NOVAS = [
     ("patients", "pais", "TEXT NOT NULL DEFAULT 'Brasil'"),
     ("patients", "disponibilidade", "TEXT NOT NULL DEFAULT '{}'"),  # {"0": [18, 19, 20], ...}: weekday (0 = Monday) and the hours they can start
     ("patients", "modalidade", "TEXT NOT NULL DEFAULT ''"),          # online, presencial or tanto_faz
-    ("patients", "dia_pagamento", "TEXT NOT NULL DEFAULT ''"),       # the best day to pay: "cada_sessao", "sessao" (on the session day) or 1 to 31
+    ("patients", "dia_pagamento", "TEXT NOT NULL DEFAULT ''"),       # the best day to pay: "cada_sessao" (every session) or 1 to 31
     ("patients", "forma_pagamento", "TEXT NOT NULL DEFAULT ''"),     # dinheiro, pix, debito or credito
     ("waitlist", "dados", "TEXT NOT NULL DEFAULT '{}'"),  # the full sign-up made while the agenda is full, used when a slot opens
     ("outbox", "para", "TEXT NOT NULL DEFAULT ''"),

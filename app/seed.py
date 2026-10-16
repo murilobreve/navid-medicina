@@ -60,6 +60,8 @@ def ensure() -> None:
     # the relationship options gained the feminine form
     with db.tx() as c:
         c.execute("UPDATE patients SET emergencia_vinculo = emergencia_vinculo || '(a)' WHERE emergencia_vinculo IN ('Filho', 'Amigo')")
+        # "No dia da sessão" became "A cada sessão"
+        c.execute("UPDATE patients SET dia_pagamento = 'cada_sessao' WHERE dia_pagamento = 'sessao'")
     if db.value("SELECT valor FROM meta WHERE chave = 'modo'") == "exemplo":
         apagar_dados()
     elif db.value("SELECT 1 FROM patients WHERE abordagem = '' LIMIT 1"):

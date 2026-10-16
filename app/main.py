@@ -812,8 +812,10 @@ def _cadastro(body: dict) -> dict:
         out["forma_pagamento"] = body["forma_pagamento"]
     if "dia_pagamento" in body:
         dia = str(body["dia_pagamento"] or "").strip()
-        if dia not in ("", "sessao", "cada_sessao") and not (dia.isdigit() and 1 <= int(dia) <= 31):
-            raise HTTPException(422, "Melhor dia para pagamento: a cada sessão, no dia da sessão ou um dia do mês, de 1 a 31.")
+        if dia == "sessao":  # the old "No dia da sessão"
+            dia = "cada_sessao"
+        if dia not in ("", "cada_sessao") and not (dia.isdigit() and 1 <= int(dia) <= 31):
+            raise HTTPException(422, "Melhor dia para pagamento: a cada sessão ou um dia do mês, de 1 a 31.")
         out["dia_pagamento"] = str(int(dia)) if dia.isdigit() else dia
     if "contato_preferido" in body:
         if body["contato_preferido"] not in CONTATOS:

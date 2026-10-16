@@ -1106,7 +1106,7 @@ def test_sign_up_has_payment_day_and_method(api):
     assert (p["dia_pagamento"], p["forma_pagamento"]) == ("10", "pix")
     assert api.patch(f"/api/patients/{pid}", json={"dia_pagamento": "sessao", "forma_pagamento": "credito"}).status_code == 200
     p = api.get(f"/api/patients/{pid}").json()
-    assert (p["dia_pagamento"], p["forma_pagamento"]) == ("sessao", "credito")
+    assert (p["dia_pagamento"], p["forma_pagamento"]) == ("cada_sessao", "credito")   # the old "sessao" is "cada_sessao" now
     api.patch(f"/api/patients/{pid}", json={"dia_pagamento": "cada_sessao"})
     assert api.get(f"/api/patients/{pid}").json()["dia_pagamento"] == "cada_sessao"
     assert api.patch(f"/api/patients/{pid}", json={"dia_pagamento": "", "forma_pagamento": ""}).status_code == 200   # can be left blank

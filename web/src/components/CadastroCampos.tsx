@@ -266,7 +266,6 @@ export function Pagamento({ f, set, frequencia, valor }: { f: Contato; set: SetC
           <select className="input" value={f.dia_pagamento} onChange={(e) => set("dia_pagamento", e.target.value)}>
             <option value="">Escolha</option>
             <option value="cada_sessao">A cada sessão</option>
-            <option value="sessao">No dia da sessão</option>
             {Array.from({ length: 31 }, (_, i) => <option key={i + 1} value={String(i + 1)}>Dia {i + 1} de cada mês</option>)}
           </select>
         </Field>
