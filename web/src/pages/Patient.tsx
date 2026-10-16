@@ -670,7 +670,6 @@ function Formulacao({ p }: { p: Patient }) {
   const [f, setF] = useState<Record<string, string>>(() => ({ ...p.formulacao }));
   const mudou = p.config.formulacao.some((c) => (f[c.chave] ?? "") !== (p.formulacao[c.chave] ?? ""));
   // fields from an earlier approach stay visible, so nothing written is lost after a change
-  const antigos = Object.keys(p.formulacao).filter((k) => p.formulacao[k] && !p.config.formulacao.some((c) => c.chave === k));
   return (
     <div className="grid g-wide" style={{ alignItems: "start" }}>
       <section className="card">
@@ -691,12 +690,6 @@ function Formulacao({ p }: { p: Patient }) {
       <section className="card col" style={{ gap: 10 }}>
         <h2 className="h3">Como usar</h2>
         <p className="small muted">A formulação é só sua: o paciente não vê. Ela fica ao lado das evoluções e é revista quando o caso muda. Os campos seguem as predileções da sua abordagem.</p>
-        {antigos.length > 0 && (
-          <div className="col" style={{ gap: 6 }}>
-            <b className="small">Escrito antes</b>
-            {antigos.map((k) => <p key={k} className="small" style={{ whiteSpace: "pre-wrap" }}>{p.formulacao[k]}</p>)}
-          </div>
-        )}
         {p.config.roteiro.length > 0 && (
           <div className="col" style={{ gap: 4 }}>
             <b className="small">Roteiro da sessão na sala</b>
