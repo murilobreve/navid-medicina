@@ -110,7 +110,7 @@ WIKI: dict[str, dict] = {
                 {"tipo": "lista", "itens": [
                     "**Prontuário:** modelos para como chegou, o que trouxe e o sentido que tem, sentimentos expressos, momentos "
                     "marcantes da relação e movimentos percebidos.",
-                    "**Formulação do caso:** como a pessoa se vê, experiências que não cabem nessa imagem, o que busca, recursos e "
+                    "**Formulação do caso:** como a pessoa se vê, incongruências entre a experiência e o autoconceito, o que busca, recursos e "
                     "cuidados na relação.",
                     "**Celular do paciente:** diário livre, sem metas, e uma carta que não precisa ser enviada, só se fizer "
                     "sentido.",
