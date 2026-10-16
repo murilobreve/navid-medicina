@@ -157,7 +157,7 @@ ABORDAGENS = {
                   "Momentos marcantes da relação: ", "Movimentos percebidos: "],
         "formulacao": [
             ("autoimagem", "Como a pessoa se vê", ""),
-            ("incongruencias", "Experiências que não cabem nessa imagem", ""),
+            ("incongruencias", "Incongruências entre a experiência e o autoconceito", ""),
             ("busca", "O que busca", ""),
             ("recursos", "Recursos e potências", ""),
             ("relacao", "Cuidados na relação terapêutica", ""),
