@@ -1386,3 +1386,25 @@ table.t td { padding: 15px 16px; }
 .citar-lista button { all: unset; cursor: pointer; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; padding: 8px 10px; border-radius: 8px; font-size: 14px; }
 .citar-lista button:hover, .citar-lista button:focus-visible { background: var(--surface); outline: 2px solid var(--brand-soft, transparent); }
 .citar-trecho { flex-basis: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Medidas: the questionnaires to send, the answers, and building one's own */
+.eyebrow-s { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.q-linha { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line-soft); }
+.q-linha b { font-weight: 600; }
+.q-mais > summary { cursor: pointer; list-style: none; padding: 4px 0; }
+.q-mais > summary::-webkit-details-marker { display: none; }
+.q-mais > summary::after { content: " +"; }
+.q-mais[open] > summary::after { content: " −"; }
+.q-resp { border: 1px solid var(--line-soft); border-radius: 10px; padding: 10px 14px; }
+.q-resp > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; list-style: none; }
+.q-resp > summary::-webkit-details-marker { display: none; }
+.q-resp .q-ver { margin-left: auto; text-decoration: underline; }
+.q-resp[open] .q-ver { visibility: hidden; }
+.q-lista { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 8px; font-size: 14px; }
+.q-lista li { display: grid; gap: 2px; }
+.q-novo { display: grid; grid-template-columns: 22px minmax(0, 1fr) 170px auto; gap: 8px; align-items: center; }
+@media (max-width: 600px) {
+  .q-linha { flex-direction: column; align-items: flex-start; }
+  .q-novo { grid-template-columns: 22px minmax(0, 1fr) auto; }
+  .q-novo select { grid-column: 2; }
+}

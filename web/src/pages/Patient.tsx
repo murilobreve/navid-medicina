@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Icone } from "../components/Desenhos";
 import { CalendarPlus, ClipboardList, KeyRound, Phone, Send } from "lucide-react";
 import { useApp } from "../App";
 import { enderecoPublico } from "../lib/marca";
 import { api } from "../lib/api";
-import { ago, dm, faixa, first, hm, isoMin, minus, money, parse, plural, scaleMax, when } from "../lib/format";
+import { ago, dm, first, hm, isoMin, minus, money, parse, plural, scaleMax, when } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
 import { Avatar, CHARGE, Chip, Drawer, ErrorBox, Field, Kpi, Loading, StatusChip, useAction, useData } from "../components/ui";
 import { NewSession } from "./Agenda";
@@ -55,6 +56,7 @@ export default function PatientPage({ id }: { id: number }) {
         </div>
         <div className="row wrap">
           {prox && prox.inicio.slice(0, 10) === now.slice(0, 10) && <button type="button" className="btn primary" onClick={() => navigate(`/sala/${prox.id}`)}>Entrar na sala</button>}
+          {p.telefone && <a className="btn" href={linkWhatsapp(p.telefone)} target="_blank" rel="noopener noreferrer" title="Abre a conversa no WhatsApp"><Icone nome="contato-whatsapp" size={16} />WhatsApp</a>}
           <button type="button" className="btn" onClick={() => setMarcar(true)}><CalendarPlus size={16} />Marcar sessão</button>
           <button type="button" className="btn" onClick={() => setTab("tarefas")}><Send size={15} />Enviar tarefa</button>
           <button type="button" className={`btn ${p.acesso.estado === "sem" ? "primary" : ""}`} onClick={() => setConvite(true)}>
@@ -72,7 +74,7 @@ export default function PatientPage({ id }: { id: number }) {
       {tab === "prontuario" && <Prontuario p={p} now={now} />}
       {tab === "formulacao" && <Formulacao p={p} />}
       {tab === "registros" && <Registros p={p} now={now} />}
-      {tab === "medidas" && <TabMedidas p={p} questionarios={<Questionarios p={p} />} />}
+      {tab === "medidas" && <TabMedidas p={p} />}
       {tab === "plano" && <TabPlano key={p.plano?.atualizado_em ?? "novo"} p={p} />}
       {tab === "documentos" && <TabDocumentos p={p} />}
       {tab === "tarefas" && <Tarefas p={p} now={now} />}
@@ -203,18 +205,28 @@ function Evolucao({ p, nota, sessao, onClose }: { p: Patient; nota: Note | null;
   );
 }
 
-export function ScaleChart({ list, tipo }: { list: Scale[]; tipo: string }) {
+/** Opens the conversation with the patient: WhatsApp Web on a computer, the app on a phone. Only a plain conversation goes
+ *  this way; anything the patient has to do (a questionnaire, a task, a document) reaches them as a pending item in the app. */
+function linkWhatsapp(tel: string): string {
+  const n = tel.startsWith("+") ? tel.replace(/\D/g, "") : `55${tel.replace(/\D/g, "")}`;
+  const celular = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+  return celular ? `https://wa.me/${n}` : `https://web.whatsapp.com/send?phone=${n}`;
+}
+
+export function ScaleChart({ list, tipo, teto }: { list: Scale[]; tipo: string; teto?: number }) {
   if (list.length === 0) return <Vazio compacto cena="medidas" titulo="Ainda sem respostas">O questionário vai para o celular do paciente a cada 4 semanas.</Vazio>;
-  const max = scaleMax(tipo), W = 560, H = 190, L = 30, R = 16, T = 16, B = 26;
+  const monitor = tipo === "PHQ-9" || tipo === "GAD-7";
+  const max = teto ?? scaleMax(tipo), W = 560, H = 190, L = 30, R = 16, T = 16, B = 26;
   const x = (i: number) => list.length === 1 ? (L + W - R) / 2 : L + (i * (W - L - R)) / (list.length - 1);
   const y = (v: number) => T + (1 - v / max) * (H - T - B);
-  const ticks = tipo === "GAD-7" ? [0, 5, 10, 15, 21] : [0, 5, 10, 15, 20, 27];
+  const passo = max <= 12 ? 2 : max <= 30 ? 5 : max <= 60 ? 10 : 20;
+  const ticks = monitor ? (tipo === "GAD-7" ? [0, 5, 10, 15, 21] : [0, 5, 10, 15, 20, 27]) : [...Array.from({ length: Math.floor(max / passo) + 1 }, (_, i) => i * passo).filter((t) => max - t >= passo / 2), max];
   const d = list.map((e, i) => `${i ? "L" : "M"}${x(i)},${y(e.pontos)}`).join("");
   return (
     <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${tipo}: ${list.map((e) => `${dm(e.data)} ${e.pontos}`).join(", ")}`}>
-      <rect x={L} y={y(max)} width={W - L - R} height={y(10) - y(max)} fill="var(--bad-soft)" opacity=".55" />
+      {monitor && <rect x={L} y={y(max)} width={W - L - R} height={y(10) - y(max)} fill="var(--bad-soft)" opacity=".55" />}
       {ticks.map((t) => <g key={t}><line className="grid-l" x1={L} x2={W - R} y1={y(t)} y2={y(t)} /><text x={L - 6} y={y(t) + 4} textAnchor="end">{t}</text></g>)}
-      <text x={L + 6} y={y(max) + 12} style={{ fill: "var(--bad)" }}>10 ou mais: moderada ou acima</text>
+      {monitor && <text x={L + 6} y={y(max) + 12} style={{ fill: "var(--bad)" }}>10 ou mais: moderada ou acima</text>}
       <path d={d} fill="none" stroke="var(--ink)" strokeWidth="2" strokeLinejoin="round" />
       {list.map((e, i) => (
         <g key={e.id}>
@@ -408,51 +420,6 @@ function GerarProntuario({ p, onClose }: { p: Patient; onClose: () => void }) {
         </div>
       )}
     </Drawer>
-  );
-}
-
-function Questionarios({ p }: { p: Patient }) {
-  const act = useAction();
-  const tipos = [...new Set([p.escala, ...p.escalas.map((e) => e.tipo)])];
-  const pend = p.tarefas.filter((t) => !t.feita_em && t.titulo.startsWith("Responder "));
-  return (
-    <>
-      <div className="row wrap" style={{ justifyContent: "space-between" }}>
-        <p className="muted">{p.config.recursos.questionarios
-          ? "O paciente responde pelo celular. Quando a pontuação sobe 4 ou mais, ou o item 9 do PHQ-9 é marcado, aparece um alerta na visão geral."
-          : `Em ${p.config.curto} o questionário mensal fica desligado. Se quiser um, envie aqui: o paciente responde pelo celular e os alertas valem do mesmo jeito.`}</p>
-        <div className="row wrap">
-          {(["PHQ-9", "GAD-7"] as const).map((t) => (
-            <button key={t} type="button" className="btn" disabled={pend.some((x) => x.titulo === `Responder ${t}`)}
-              onClick={() => act(() => api.post("/tasks", { patient_id: p.id, titulo: `Responder ${t}`, descricao: t === "PHQ-9" ? "Sintomas de depressão, leva 2 minutos." : "Sintomas de ansiedade, leva 2 minutos." }), `${t} enviado para ${p.nome.split(" ")[0]}.`)}>
-              <ClipboardList size={15} />{pend.some((x) => x.titulo === `Responder ${t}`) ? `${t} enviado` : `Enviar ${t}`}</button>
-          ))}
-        </div>
-      </div>
-      {tipos.map((t) => {
-        const list = p.escalas.filter((e) => e.tipo === t);
-        return (
-          <section key={t} className="card">
-            <div className="card-h"><h2 className="h3">{t}</h2><span className="small muted">{t === "PHQ-9" ? "depressão" : "ansiedade"}, 0 a {scaleMax(t)}</span></div>
-            <ScaleChart list={list} tipo={t} />
-            {list.length > 0 && (
-              <div className="table-scroll" style={{ marginTop: 10 }}>
-                <table className="t">
-                  <thead><tr><th>Data</th><th className="r">Pontos</th><th>Faixa</th><th>Respostas por item</th></tr></thead>
-                  <tbody>
-                    {[...list].reverse().map((e) => (
-                      <tr key={e.id}><td className="num">{dm(e.data)}/{e.data.slice(2, 4)}</td><td className="r num strong">{e.pontos}</td>
-                        <td><Chip tone={e.pontos >= 15 ? "bad" : e.pontos >= 10 ? "warn" : undefined}>{faixa(e.tipo, e.pontos)}</Chip></td>
-                        <td className="num small muted" style={{ letterSpacing: ".08em" }}>{e.respostas.map((r, i) => <span key={i} style={i === 8 && e.tipo === "PHQ-9" && r > 0 ? { color: "var(--bad)", fontWeight: 700 } : undefined}>{r}{i < e.respostas.length - 1 ? " " : ""}</span>)}</td></tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-        );
-      })}
-    </>
   );
 }
 

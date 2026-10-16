@@ -71,16 +71,16 @@ export interface PatientRow {
 
 export interface Note { id: number; patient_id: number; appointment_id: number | null; data: string; texto: string; criada_em: string;
   rascunho?: number; finalizada_em?: string | null; editada_em?: string | null; avulsa?: number }
-export interface Task { id: number; patient_id: number; nome?: string; titulo: string; descricao: string; enviada_em: string; prazo: string | null; feita_em: string | null; resposta: string }
+export interface Task { id: number; patient_id: number; nome?: string; titulo: string; descricao: string; enviada_em: string; prazo: string | null; feita_em: string | null; resposta: string; questionario?: string }
 export interface Charge { id: number; patient_id: number; nome?: string; appointment_id: number | null; descricao: string; valor: number; vencimento: string; pago_em: string | null; cancelada_em: string | null; cobrado_em: string | null; recibo_em: string | null; status: "pendente" | "pago" | "atrasado" | "cancelada" }
-export interface Scale { id: number; tipo: "PHQ-9" | "GAD-7"; pontos: number; respostas: number[]; data: string; faixa: string }
+export interface Scale { id: number; tipo: string; pontos: number; respostas: (number | string)[]; data: string; faixa: string; subescalas: { nome: string; pontos: number; faixa: string }[] }
 export interface Mood { id: number; valor: number; texto: string; criado_em: string }
 export interface Message { id: number; patient_id: number | null; nome?: string | null; canal: string; assunto: string; texto: string; origem: string; quando: string; para?: string }
 
 export interface Access { estado: "sem" | "convidado" | "ativo"; email?: string; criado_em?: string; ultimo_acesso?: string | null; expira_em?: string }
 
 export interface Patient extends Omit<PatientRow, "proxima" | "ultima" | "sessoes" | "pontos" | "alerta" | "em_aberto" | "acesso" | "registros_novos" | "fora_trajetoria"> {
-  acesso: Access; config: AbordagemConfig; formulacao: Record<string, string>; registros: Registro[];
+  acesso: Access; config: AbordagemConfig; formulacao: Record<string, string>; registros: Registro[]; questionarios_sugeridos: string[]; retorno_desligado: number; retorno_na_abordagem: boolean;
   contato_emergencia: string; contrato_aceito_em: string | null;
   endereco?: string; cep?: string; rua?: string; numero?: string; complemento?: string; bairro?: string; cidade?: string; uf?: string; pais?: string;
   contato_preferido?: "whatsapp" | "ligacao" | "email"; genero?: string; estado_civil?: string; religiao?: string; religiao_outra?: string; profissao?: string; escolaridade?: string;
@@ -133,7 +133,10 @@ export interface Finance {
 export interface Waiting { id: number; nome: string; telefone: string; preferencia: string; criado_em: string; origem: string; mensagem: string; horario: string | null; contatado_em: string | null; dados?: Record<string, unknown> }
 export interface Livres { livres: string[]; duracao: number }
 
-export interface ScaleDef { nome: string; sobre: string; pergunta: string; itens: string[]; max: number }
+export interface OpcaoQ { rotulo: string; valor: number }
+/** A questionnaire, ready or built by the psychologist: an item with no options asks for a written answer. */
+export interface ScaleDef { chave: string; nome: string; sobre: string; pergunta: string; itens: { texto: string; opcoes: OpcaoQ[] | null }[]; max: number;
+  faixas: [number, string][]; menor_melhor: boolean; fonte: string; proprio: boolean; arquivado: boolean; escala?: string }
 
 export interface User { id: number; email: string; nome: string; papel: "psi" | "pac"; patient_id: number | null; slug: string }
 export interface PublicProfile { nome: string; crp: string; chave_pix: string; cidade: string; antecedencia_cancelamento: number; duracao: number }

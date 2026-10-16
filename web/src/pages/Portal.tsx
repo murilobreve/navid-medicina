@@ -204,7 +204,7 @@ export function PortalTasks({ pid }: { pid: number }) {
           <section key={t.id} className="card col" style={{ gap: 10 }}>
             <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">{t.titulo}</h2><span className="tiny muted">recebida {dm(t.enviada_em)}</span></div>
             <p className="small muted">{t.descricao}</p>
-            {t.titulo.startsWith("Responder ") ? <a className="btn primary" href="/paciente/questionarios" onClick={onLink("/paciente/questionarios")}>Responder agora</a>
+            {t.questionario || t.titulo.startsWith("Responder ") ? (() => { const u = `/paciente/questionarios?q=${encodeURIComponent(t.questionario || t.titulo.replace("Responder ", ""))}`; return <a className="btn primary" href={u} onClick={onLink(u)}>Responder agora</a>; })()
               : form(t.titulo) ? <a className="btn primary" href={`/paciente/registros?tipo=${form(t.titulo)}`} onClick={onLink(`/paciente/registros?tipo=${form(t.titulo)}`)}>Preencher o registro</a> : (
               <>
                 <label className="sr-only" htmlFor={`r${t.id}`}>Comentário</label>
@@ -227,25 +227,34 @@ export function PortalTasks({ pid }: { pid: number }) {
 
 export function PortalScales({ pid }: { pid: number }) {
   const { data: p } = usePatient(pid);
-  const { data: cat } = useData<Record<string, ScaleDef> & { opcoes: string[] }>("/scales");
+  const { data: cat } = useData<Record<string, ScaleDef>>("/scales");
   const act = useAction();
-  const [tipo, setTipo] = useState<string | null>(null);
-  const [resp, setResp] = useState<(number | null)[]>([]);
+  const loc = useLocation();
+  const [tipo, setTipo] = useState<string | null>(loc.params.get("q"));
+  const [resp, setResp] = useState<(number | string | null)[]>([]);
   const [res, setRes] = useState<{ pontos: number; faixa: string; item9: boolean } | null>(null);
-  const t = tipo ?? p?.tarefas.find((x) => !x.feita_em && x.titulo.startsWith("Responder "))?.titulo.replace("Responder ", "") ?? p?.escala ?? "PHQ-9";
+  // what the psychologist sent and is waiting, then the patient's usual one
+  const pendentes = (p?.tarefas ?? []).filter((x) => !x.feita_em && (x.questionario || x.titulo.startsWith("Responder ")))
+    .map((x) => x.questionario || x.titulo.replace("Responder ", "")).filter((k) => cat?.[k]);
+  const abas = [...new Set([...pendentes, p?.escala ?? "PHQ-9"])];
+  const t = tipo && cat?.[tipo] ? tipo : abas[0];
+  if (tipo && cat?.[tipo] && !abas.includes(tipo)) abas.unshift(tipo);
   const ready = !!cat;
   // a new questionnaire starts blank; a refresh of the catalog after sending must not wipe the result
-  useEffect(() => { if (cat && cat[t]) setResp(Array(cat[t].itens.length).fill(null)); setRes(null); }, [t, ready]);
+  useEffect(() => { if (cat && cat[t]) setResp(cat[t].itens.map((i) => (i.opcoes ? null : ""))); setRes(null); }, [t, ready]);
   if (!p || !cat) return <Loading />;
   const def = cat[t];
-  const missing = resp.filter((r) => r === null).length;
+  const missing = def.itens.filter((it, i) => it.opcoes && resp[i] === null).length;
+  const set = (i: number, v: number | string) => setResp(resp.map((r, j) => (j === i ? v : r)));
 
   return (
     <>
       <PageHead title="Questionários" sub="Ajudam a ver como você está ao longo das semanas. Não existe resposta certa." >
-        <div className="toggle-row" role="group" aria-label="Questionário">
-          {["PHQ-9", "GAD-7"].map((k) => <button key={k} type="button" className={`opt ${t === k ? "on" : ""}`} onClick={() => setTipo(k)}>{k}</button>)}
-        </div>
+        {abas.length > 1 && (
+          <div className="toggle-row" role="group" aria-label="Questionário">
+            {abas.map((k) => <button key={k} type="button" className={`opt ${t === k ? "on" : ""}`} onClick={() => setTipo(k)}>{cat[k].nome}</button>)}
+          </div>
+        )}
       </PageHead>
       {res ? (
         <section className="card col" style={{ gap: 10, maxWidth: 720 }}>
@@ -256,20 +265,22 @@ export function PortalScales({ pid }: { pid: number }) {
               <b>Você marcou que pensou em se ferir.</b> Se estiver em perigo agora, ligue para o CVV no 188 (24 horas, gratuito) ou para o SAMU no 192. Seu psicólogo foi avisado.
             </div>
           )}
-          <div><button type="button" className="btn" onClick={() => { setRes(null); setResp(Array(def.itens.length).fill(null)); }}>Responder de novo</button></div>
+          <div><button type="button" className="btn" onClick={() => { setRes(null); setResp(def.itens.map((i) => (i.opcoes ? null : ""))); }}>Responder de novo</button></div>
         </section>
       ) : (
         <section className="card" style={{ maxWidth: 880 }}>
-          <div className="card-h"><h2 className="h3">{def.nome}: {def.sobre.toLowerCase()}</h2><span className="small muted">{def.itens.length} perguntas</span></div>
-          <p className="muted">{def.pergunta}</p>
+          <div className="card-h"><h2 className="h3">{def.nome}{def.sobre ? `: ${def.sobre.toLowerCase()}` : ""}</h2><span className="small muted">{def.itens.length === 1 ? "1 pergunta" : `${def.itens.length} perguntas`}</span></div>
+          {def.pergunta && <p className="muted">{def.pergunta}</p>}
           {def.itens.map((item, i) => (
             <fieldset key={i} className="q-item" style={{ border: 0, margin: 0, padding: "14px 0", borderBottom: "1px solid var(--line-soft)" }}>
-              <legend style={{ padding: 0, fontWeight: 500, marginBottom: 8 }}>{i + 1}. {item}</legend>
-              <div className="q-opts">
-                {cat.opcoes.map((o, v) => (
-                  <label key={v}><input type="radio" name={`q${i}`} checked={resp[i] === v} onChange={() => setResp(resp.map((r, j) => (j === i ? v : r)))} />{o}</label>
-                ))}
-              </div>
+              <legend style={{ padding: 0, fontWeight: 500, marginBottom: 8 }}>{i + 1}. {item.texto}</legend>
+              {item.opcoes ? (
+                <div className="q-opts">
+                  {item.opcoes.map((o) => (
+                    <label key={o.valor}><input type="radio" name={`q${i}`} checked={resp[i] === o.valor} onChange={() => set(i, o.valor)} />{o.rotulo}</label>
+                  ))}
+                </div>
+              ) : <textarea className="input" rows={3} value={String(resp[i] ?? "")} onChange={(e) => set(i, e.target.value)} aria-label={item.texto} />}
             </fieldset>
           ))}
           <div className="row wrap" style={{ marginTop: 14 }}>

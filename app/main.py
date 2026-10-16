@@ -18,7 +18,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import abordagens, auth, central, custos, db, estilo, gestao, jornada, logic, sala, seed, transcricao, wiki
+from . import abordagens, auth, central, custos, db, estilo, gestao, jornada, logic, questionarios, sala, seed, transcricao, wiki
 from .auth import own_patient, paciente
 from .db import iso, log
 
@@ -111,6 +111,7 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)  # the screens' script goe
 app.include_router(auth.router)
 app.include_router(jornada.router)
 app.include_router(sala.router)
+app.include_router(questionarios.router)
 
 
 @app.exception_handler(ValueError)
@@ -884,9 +885,12 @@ def get_patient(pid: int):
     p["tarefas"] = db.rows("SELECT * FROM tasks WHERE patient_id = ? ORDER BY feita_em IS NOT NULL, enviada_em DESC", pid)
     p["cobrancas"] = [_charge(c) for c in db.rows("SELECT * FROM charges WHERE patient_id = ? ORDER BY vencimento DESC", pid)]
     p["escalas"] = db.rows("SELECT id, tipo, pontos, respostas, data FROM scales WHERE patient_id = ? ORDER BY data, id", pid)
+    defs: dict = {}
     for e in p["escalas"]:
+        d = defs.setdefault(e["tipo"], questionarios.definicao(e["tipo"]))
         e["respostas"] = db.loads(e["respostas"], [])
-        e["faixa"] = logic.faixa(e["tipo"], e["pontos"])
+        e["faixa"] = questionarios.faixa(e["tipo"], e["pontos"], d) if d else ""
+        e["subescalas"] = questionarios.pontuar(d, e["respostas"])[1] if d and len(e["respostas"]) == len(d["itens"]) else []
     p["humor"] = db.rows("SELECT * FROM moods WHERE patient_id = ? ORDER BY criado_em DESC LIMIT 30", pid)
     p["alertas"] = db.rows("SELECT * FROM alerts WHERE patient_id = ? AND resolvido_em IS NULL", pid)
     p["mensagens"] = db.rows("SELECT * FROM outbox WHERE patient_id = ? ORDER BY quando DESC, id DESC LIMIT 20", pid)
@@ -894,6 +898,10 @@ def get_patient(pid: int):
     lista = logic.abordagens_do_consultorio()
     p["abordagem"] = p["abordagem"] if p["abordagem"] in lista else lista[0]
     p["config"] = abordagens.config(p["abordagem"])
+    p["retorno_na_abordagem"] = p["config"]["recursos"]["retorno"]
+    if p["retorno_desligado"]:  # the psychologist turned off the after-session questions for this patient
+        p["config"] = {**p["config"], "recursos": {**p["config"]["recursos"], "retorno": False}}
+    p["questionarios_sugeridos"] = questionarios.POR_ABORDAGEM.get(p["abordagem"], [])
     p["formulacao"] = db.loads(p["formulacao"], {})
     # what the patient kept "só para mim" reaches only the patient
     so_enviados = "" if paciente() is not None else " AND privado = 0"
@@ -962,6 +970,8 @@ def patch_patient(pid: int, body: dict = Body(...)):
     sets = {k: body[k] for k in campos if k in body}
     if paciente() is None:
         sets.update(_cadastro(body))
+        if "retorno_desligado" in body:
+            sets["retorno_desligado"] = int(bool(body["retorno_desligado"]))
         if "endereco" in sets:
             sets["endereco"] = _endereco_linha({**p, **sets})
         if "telefone" in sets:
@@ -1393,27 +1403,29 @@ def patch_task(tid: int, body: dict = Body(...)):
 
 @app.get("/api/scales")
 def scales_catalog():
-    return logic.ESCALAS | {"opcoes": logic.OPCOES}
+    return questionarios.catalogo()
 
 
 @app.post("/api/patients/{pid}/scales")
 def answer_scale(pid: int, body: dict = Body(...)):
     own_patient(pid)
     p = _patient(pid)
-    tipo = body.get("tipo", p["escala"])
-    if tipo not in logic.ESCALAS:
+    tipo = str(body.get("tipo") or p["escala"])
+    d = questionarios.definicao(tipo)
+    if not d:
         raise HTTPException(422, "Questionário desconhecido.")
-    resp = [int(x) for x in body.get("respostas", [])]
-    if len(resp) != len(logic.ESCALAS[tipo]["itens"]) or any(r not in (0, 1, 2, 3) for r in resp):
-        raise HTTPException(422, "Responda todas as perguntas.")
-    pontos = sum(resp)
+    resp = questionarios.validar(d, body.get("respostas"))
+    pontos, subs = questionarios.pontuar(d, resp)
     with db.tx() as c:
         c.execute("INSERT INTO scales (patient_id, tipo, pontos, respostas, data) VALUES (?, ?, ?, ?, ?)",
-                  (pid, tipo, pontos, json.dumps(resp), db.now().date().isoformat()))
-        c.execute("UPDATE tasks SET feita_em = ? WHERE patient_id = ? AND feita_em IS NULL AND titulo = ?", (iso(db.now()), pid, f"Responder {tipo}"))
-        log(c, "pac", logic.primeiro_nome(p["nome"]), f"Respondeu o {tipo}: {pontos} pontos.")
-        logic.depois_da_escala(c, pid, p["nome"], tipo, pontos, resp)
-    return {"pontos": pontos, "faixa": logic.faixa(tipo, pontos), "item9": tipo == "PHQ-9" and resp[8] > 0}
+                  (pid, tipo, pontos, json.dumps(resp, ensure_ascii=False), db.now().date().isoformat()))
+        c.execute("UPDATE tasks SET feita_em = ? WHERE patient_id = ? AND feita_em IS NULL AND (questionario = ? OR titulo = ?)",
+                  (iso(db.now()), pid, tipo, f"Responder {tipo}"))
+        log(c, "pac", logic.primeiro_nome(p["nome"]), f"Respondeu o {d['nome']}" + (f": {pontos} pontos." if d["max"] else "."))
+        if tipo in logic.ESCALAS:
+            logic.depois_da_escala(c, pid, p["nome"], tipo, pontos, resp)
+    return {"pontos": pontos, "faixa": questionarios.faixa(tipo, pontos, d), "subescalas": subs,
+            "item9": tipo == "PHQ-9" and resp[8] > 0}
 
 
 @app.post("/api/patients/{pid}/moods")

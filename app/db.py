@@ -265,6 +265,17 @@ CREATE TABLE IF NOT EXISTS documentos (
 CREATE INDEX IF NOT EXISTS medidas_patient ON medidas(patient_id);
 CREATE INDEX IF NOT EXISTS documentos_patient ON documentos(patient_id);
 CREATE INDEX IF NOT EXISTS retornos_patient ON retornos(patient_id);
+-- questionnaires the psychologist builds; the ready ones live in questionarios.py
+CREATE TABLE IF NOT EXISTS questionarios (
+  id INTEGER PRIMARY KEY,
+  titulo TEXT NOT NULL,
+  sobre TEXT NOT NULL DEFAULT '',
+  pergunta TEXT NOT NULL DEFAULT '',
+  escala TEXT NOT NULL DEFAULT '0a3',
+  itens TEXT NOT NULL,
+  criado_em TEXT NOT NULL,
+  arquivado INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS meta (
   chave TEXT PRIMARY KEY,
   valor TEXT NOT NULL
@@ -475,7 +486,9 @@ COLUNAS_NOVAS = [
     ("notes", "finalizada_em", "TEXT"),
     ("notes", "editada_em", "TEXT"),                                   # the last change after it was finished; the old texts stay in nota_versoes
     ("notes", "avulsa", "INTEGER NOT NULL DEFAULT 0"),
-    ("registros", "privado", "INTEGER NOT NULL DEFAULT 0"),            # "guardar só para mim": the psychologist never sees it               # a record outside a session (a call, a contact with the family)
+    ("registros", "privado", "INTEGER NOT NULL DEFAULT 0"),
+    ("tasks", "questionario", "TEXT NOT NULL DEFAULT ''"),            # the questionnaire a "Responder ..." item opens
+    ("patients", "retorno_desligado", "INTEGER NOT NULL DEFAULT 0"),  # no "how was the session" questions for this patient            # "guardar só para mim": the psychologist never sees it               # a record outside a session (a call, a contact with the family)
     ("patients", "dia_pagamento", "TEXT NOT NULL DEFAULT ''"),       # the best day to pay: "cada_sessao" (every session) or 1 to 31
     ("patients", "forma_pagamento", "TEXT NOT NULL DEFAULT ''"),     # dinheiro, pix, debito or credito
     ("waitlist", "dados", "TEXT NOT NULL DEFAULT '{}'"),  # the full sign-up made while the agenda is full, used when a slot opens

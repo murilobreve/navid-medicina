@@ -9,57 +9,19 @@ import math
 import time
 from datetime import date, datetime, timedelta
 
-from . import abordagens, db
+from . import abordagens, db, questionarios
 from .db import iso, log
 
 MARCA = "Navid"  # the platform's name, as it signs the automatic entries in the day's record
 
 # ------------------------------------------------------------------ questionnaires
-OPCOES = ["Nenhuma vez", "Vários dias", "Mais da metade dos dias", "Quase todos os dias"]
-
-ESCALAS = {
-    "PHQ-9": {
-        "nome": "PHQ-9",
-        "sobre": "Sintomas de depressão",
-        "pergunta": "Nas últimas duas semanas, com que frequência você foi incomodado(a) por:",
-        "itens": [
-            "Pouco interesse ou pouco prazer em fazer as coisas",
-            "Sentir-se para baixo, deprimido(a) ou sem perspectiva",
-            "Dificuldade para pegar no sono ou permanecer dormindo, ou dormir mais do que de costume",
-            "Sentir-se cansado(a) ou com pouca energia",
-            "Falta de apetite ou comer demais",
-            "Sentir-se mal consigo mesmo(a), ou achar que é um fracasso ou que decepcionou a sua família ou a você mesmo(a)",
-            "Dificuldade para se concentrar nas coisas, como ler o jornal ou ver televisão",
-            "Lentidão para se movimentar ou falar, a ponto de outras pessoas perceberem, ou o oposto: ficar tão agitado(a) que anda de um lado para o outro muito mais do que de costume",
-            "Pensar em se ferir de alguma maneira ou que seria melhor estar morto(a)",
-        ],
-        "max": 27,
-        "faixas": [(4, "mínima"), (9, "leve"), (14, "moderada"), (19, "moderadamente grave"), (27, "grave")],
-    },
-    "GAD-7": {
-        "nome": "GAD-7",
-        "sobre": "Sintomas de ansiedade",
-        "pergunta": "Nas últimas duas semanas, com que frequência você foi incomodado(a) por:",
-        "itens": [
-            "Sentir-se nervoso(a), ansioso(a) ou muito tenso(a)",
-            "Não ser capaz de impedir ou de controlar as preocupações",
-            "Preocupar-se muito com diversas coisas",
-            "Dificuldade para relaxar",
-            "Ficar tão agitado(a) que se torna difícil permanecer sentado(a)",
-            "Ficar facilmente aborrecido(a) ou irritado(a)",
-            "Sentir medo como se algo horrível fosse acontecer",
-        ],
-        "max": 21,
-        "faixas": [(4, "mínima"), (9, "leve"), (14, "moderada"), (21, "grave")],
-    },
-}
+# the two that can follow a patient over time (sent every 4 weeks, the trajectory, the "piora" alert);
+# every other questionnaire, ready or the psychologist's own, is in questionarios.py
+ESCALAS = {k: questionarios.PRONTOS[k] for k in ("PHQ-9", "GAD-7")}
 
 
 def faixa(tipo: str, pontos: int) -> str:
-    for teto, nome in ESCALAS[tipo]["faixas"]:
-        if pontos <= teto:
-            return nome
-    return ESCALAS[tipo]["faixas"][-1][1]
+    return questionarios.faixa(tipo, pontos)
 
 
 # ------------------------------------------------------------------ automations
@@ -286,8 +248,8 @@ def run_automations() -> int:
                 (*ks, corte),
             ).fetchall():
                 if once(c, f"questionario:{p['id']}:{agora.date().isoformat()[:7]}"):
-                    c.execute("INSERT INTO tasks (patient_id, titulo, descricao, enviada_em) VALUES (?, ?, ?, ?)",
-                              (p["id"], f"Responder {p['escala']}", ESCALAS[p["escala"]]["sobre"] + ", leva 2 minutos.", iso(agora)))
+                    c.execute("INSERT INTO tasks (patient_id, titulo, descricao, enviada_em, questionario) VALUES (?, ?, ?, ?, ?)",
+                              (p["id"], f"Responder {p['escala']}", ESCALAS[p["escala"]]["sobre"] + ", leva 2 minutos.", iso(agora), p["escala"]))
                     enviar(c, p["id"], "WhatsApp", "Questionário do mês",
                            f"Oi, {primeiro_nome(p['nome'])}. Quando puder, responda o questionário do mês no seu acesso. Leva 2 minutos.", "questionario")
                     log(c, "auto", MARCA, f"{p['escala']} enviado para {p['nome']}.")

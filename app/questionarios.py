@@ -1,0 +1,233 @@
+"""Questionnaires: the ready ones (free to use, in their validated Brazilian wording) and the ones the psychologist builds.
+
+Each one reaches the patient as a pending item in the app and comes back as a row in `scales` (tipo = its key, the
+answers as a list). A ready one has a key like "PHQ-9"; one the psychologist built is "q<id>" from `questionarios`.
+Every definition goes out in the same shape, so the phone and the psychologist's screens draw any of them:
+
+    {chave, nome, sobre, pergunta, itens: [{texto, opcoes: [{rotulo, valor}] | None}], max, faixas, subescalas,
+     menor_melhor, fonte, proprio}
+
+`opcoes` None is a written answer. The score is the sum of the chosen values (times `mult`, as in the WHO-5),
+and a band (`faixas`, ascending ceilings) names it when the instrument has published cut-offs."""
+
+import json
+
+from fastapi import APIRouter, Body, HTTPException
+
+from . import db
+from .db import iso
+
+router = APIRouter(prefix="/api")
+
+FREQ_2SEM = ["Nenhuma vez", "Vários dias", "Mais da metade dos dias", "Quase todos os dias"]
+
+
+def _op(rotulos: list[str], valores: list[int] | None = None) -> list[dict]:
+    return [{"rotulo": r, "valor": v} for r, v in zip(rotulos, valores if valores is not None else range(len(rotulos)))]
+
+
+PRONTOS: dict[str, dict] = {
+    "PHQ-9": {
+        "nome": "PHQ-9",
+        "sobre": "Sintomas de depressão",
+        "pergunta": "Nas últimas duas semanas, com que frequência você foi incomodado(a) por:",
+        "itens": [
+            "Pouco interesse ou pouco prazer em fazer as coisas",
+            "Sentir-se para baixo, deprimido(a) ou sem perspectiva",
+            "Dificuldade para pegar no sono ou permanecer dormindo, ou dormir mais do que de costume",
+            "Sentir-se cansado(a) ou com pouca energia",
+            "Falta de apetite ou comer demais",
+            "Sentir-se mal consigo mesmo(a), ou achar que é um fracasso ou que decepcionou a sua família ou a você mesmo(a)",
+            "Dificuldade para se concentrar nas coisas, como ler o jornal ou ver televisão",
+            "Lentidão para se movimentar ou falar, a ponto de outras pessoas perceberem, ou o oposto: ficar tão agitado(a) que anda de um lado para o outro muito mais do que de costume",
+            "Pensar em se ferir de alguma maneira ou que seria melhor estar morto(a)",
+        ],
+        "opcoes": _op(FREQ_2SEM),
+        "faixas": [(4, "mínima"), (9, "leve"), (14, "moderada"), (19, "moderadamente grave"), (27, "grave")],
+        "fonte": "Kroenke, Spitzer e Williams (2001). Uso livre, sem necessidade de permissão (phqscreeners.com).",
+    },
+    "GAD-7": {
+        "nome": "GAD-7",
+        "sobre": "Sintomas de ansiedade",
+        "pergunta": "Nas últimas duas semanas, com que frequência você foi incomodado(a) por:",
+        "itens": [
+            "Sentir-se nervoso(a), ansioso(a) ou muito tenso(a)",
+            "Não ser capaz de impedir ou de controlar as preocupações",
+            "Preocupar-se muito com diversas coisas",
+            "Dificuldade para relaxar",
+            "Ficar tão agitado(a) que se torna difícil permanecer sentado(a)",
+            "Ficar facilmente aborrecido(a) ou irritado(a)",
+            "Sentir medo como se algo horrível fosse acontecer",
+        ],
+        "opcoes": _op(FREQ_2SEM),
+        "faixas": [(4, "mínima"), (9, "leve"), (14, "moderada"), (21, "grave")],
+        "fonte": "Spitzer, Kroenke, Williams e Löwe (2006). Uso livre, sem necessidade de permissão (phqscreeners.com).",
+    },
+}
+
+# which ready questionnaires each approach suggests first; the others stay one click away
+POR_ABORDAGEM = {
+    "tcc": ["PHQ-9", "GAD-7"],
+    "comportamental": ["PHQ-9", "GAD-7"],
+    "contextuais": ["PHQ-9", "GAD-7"],
+    "sistemica": ["PHQ-9", "GAD-7"],
+    "humanista": [],
+    "gestalt": [],
+    "psicanalise": [],
+    "junguiana": [],
+}
+
+# the answer scales the psychologist can pick for a questionnaire of their own
+ESCALAS_PROPRIAS = {
+    "0a3": ("De 0 a 3 (frequência)", _op(["Nunca", "Às vezes", "Frequentemente", "Sempre"])),
+    "0a4": ("De 0 a 4 (intensidade)", _op(["Nada", "Um pouco", "Moderadamente", "Muito", "Extremamente"])),
+    "0a10": ("De 0 a 10", _op([str(i) for i in range(11)])),
+    "simnao": ("Sim ou não", _op(["Não", "Sim"])),
+}
+
+
+def _pronto(chave: str) -> dict:
+    d = PRONTOS[chave]
+    itens = [{"texto": i, "opcoes": d["opcoes"]} if isinstance(i, str) else {"texto": i["texto"], "opcoes": i.get("opcoes", d["opcoes"])}
+             for i in d["itens"]]
+    mult = d.get("mult", 1)
+    return {"chave": chave, "nome": d["nome"], "sobre": d["sobre"], "pergunta": d["pergunta"], "itens": itens,
+            "max": mult * sum(max(o["valor"] for o in i["opcoes"]) for i in itens if i["opcoes"]),
+            "faixas": [list(f) for f in d.get("faixas", [])], "mult": mult, "menor_melhor": d.get("menor_melhor", True),
+            "subescalas": d.get("subescalas", []), "fonte": d.get("fonte", ""), "proprio": False, "arquivado": False}
+
+
+def _proprio(r: dict) -> dict:
+    nome_escala, opcoes = ESCALAS_PROPRIAS.get(r["escala"], ESCALAS_PROPRIAS["0a3"])
+    itens = [{"texto": i["texto"], "opcoes": opcoes if i.get("tipo") != "texto" else None} for i in db.loads(r["itens"], [])]
+    return {"chave": f"q{r['id']}", "nome": r["titulo"], "sobre": r["sobre"], "pergunta": r["pergunta"], "itens": itens,
+            "max": sum(opcoes[-1]["valor"] for i in itens if i["opcoes"]), "faixas": [], "mult": 1, "menor_melhor": True,
+            "subescalas": [], "fonte": "", "proprio": True, "escala": r["escala"], "arquivado": bool(r["arquivado"])}
+
+
+def definicao(chave: str) -> dict | None:
+    if chave in PRONTOS:
+        return _pronto(chave)
+    if chave.startswith("q") and chave[1:].isdigit():
+        r = db.row("SELECT * FROM questionarios WHERE id = ?", int(chave[1:]))
+        return _proprio(r) if r else None
+    return None
+
+
+def catalogo() -> dict[str, dict]:
+    out = {k: _pronto(k) for k in PRONTOS}
+    for r in db.rows("SELECT * FROM questionarios ORDER BY id"):
+        out[f"q{r['id']}"] = _proprio(r)
+    return out
+
+
+def faixa(chave: str, pontos: int | None, d: dict | None = None) -> str:
+    d = d or definicao(chave)
+    if not d or not d["faixas"] or pontos is None:
+        return ""
+    for teto, nome in d["faixas"]:
+        if pontos <= teto:
+            return nome
+    return d["faixas"][-1][1]
+
+
+def pontuar(d: dict, respostas: list) -> tuple[int, list[dict]]:
+    """The total and, when the instrument has them, each subscale with its band."""
+    num = [r if isinstance(r, int) else 0 for r in respostas]
+    total = d["mult"] * sum(num)
+    subs = []
+    for s in d["subescalas"]:
+        p = s.get("mult", 1) * sum(num[i] for i in s["itens"])
+        f = next((n for teto, n in s.get("faixas", []) if p <= teto), s["faixas"][-1][1] if s.get("faixas") else "")
+        subs.append({"nome": s["nome"], "pontos": p, "faixa": f})
+    return total, subs
+
+
+def validar(d: dict, bruto: list) -> list:
+    """The answers, one per item: a value among the item's options, or a text when the item asks for writing."""
+    if not isinstance(bruto, list) or len(bruto) != len(d["itens"]):
+        raise HTTPException(422, "Responda todas as perguntas.")
+    out: list = []
+    for item, r in zip(d["itens"], bruto):
+        if item["opcoes"] is None:
+            out.append(str(r or "").strip()[:4000])
+            continue
+        try:
+            v = int(r)
+        except (TypeError, ValueError):
+            raise HTTPException(422, "Responda todas as perguntas.") from None
+        if v not in {o["valor"] for o in item["opcoes"]}:
+            raise HTTPException(422, "Responda todas as perguntas.")
+        out.append(v)
+    return out
+
+
+def pendente(pid: int, chave: str):
+    return db.row("SELECT id FROM tasks WHERE patient_id = ? AND feita_em IS NULL AND (questionario = ? OR titulo = ?)", pid, chave, f"Responder {chave}")
+
+
+# ------------------------------------------------------------------ the psychologist's own questionnaires
+def _ler_proprio(body: dict) -> dict:
+    titulo = str(body.get("titulo") or "").strip()[:120]
+    escala = body.get("escala") if body.get("escala") in ESCALAS_PROPRIAS else "0a3"
+    itens = [{"texto": str(i.get("texto") or "").strip()[:400], "tipo": "texto" if i.get("tipo") == "texto" else "escala"}
+             for i in (body.get("itens") or []) if isinstance(i, dict) and str(i.get("texto") or "").strip()]
+    if not titulo:
+        raise HTTPException(422, "Dê um nome ao questionário.")
+    if not itens:
+        raise HTTPException(422, "Escreva pelo menos uma pergunta.")
+    if len(itens) > 60:
+        raise HTTPException(422, "Até 60 perguntas por questionário.")
+    return {"titulo": titulo, "sobre": str(body.get("sobre") or "").strip()[:200], "pergunta": str(body.get("pergunta") or "").strip()[:400],
+            "escala": escala, "itens": json.dumps(itens, ensure_ascii=False)}
+
+
+@router.get("/questionarios/escalas")
+def escalas_proprias():
+    return [{"chave": k, "nome": n, "opcoes": o} for k, (n, o) in ESCALAS_PROPRIAS.items()]
+
+
+@router.post("/questionarios")
+def criar(body: dict = Body(...)):
+    q = _ler_proprio(body)
+    with db.tx() as c:
+        cur = c.execute("INSERT INTO questionarios (titulo, sobre, pergunta, escala, itens, criado_em) VALUES (?, ?, ?, ?, ?, ?)",
+                        (q["titulo"], q["sobre"], q["pergunta"], q["escala"], q["itens"], iso(db.now())))
+    return definicao(f"q{cur.lastrowid}")
+
+
+@router.patch("/questionarios/{qid}")
+def mudar(qid: int, body: dict = Body(...)):
+    """Edit the questions while nobody answered it yet; afterwards only archive, so old answers keep their meaning."""
+    r = db.row("SELECT * FROM questionarios WHERE id = ?", qid)
+    if not r:
+        raise HTTPException(404, "Questionário não encontrado.")
+    with db.tx() as c:
+        if "arquivado" in body:
+            c.execute("UPDATE questionarios SET arquivado = ? WHERE id = ?", (int(bool(body["arquivado"])), qid))
+        if "itens" in body or "titulo" in body:
+            if db.value("SELECT 1 FROM scales WHERE tipo = ?", f"q{qid}"):
+                raise HTTPException(409, "Este questionário já tem respostas. Para mudar as perguntas, crie um novo.")
+            q = _ler_proprio({**{"titulo": r["titulo"], "sobre": r["sobre"], "pergunta": r["pergunta"], "escala": r["escala"],
+                                 "itens": db.loads(r["itens"], [])}, **body})
+            c.execute("UPDATE questionarios SET titulo = ?, sobre = ?, pergunta = ?, escala = ?, itens = ? WHERE id = ?",
+                      (q["titulo"], q["sobre"], q["pergunta"], q["escala"], q["itens"], qid))
+    return definicao(f"q{qid}")
+
+
+@router.post("/patients/{pid}/questionarios")
+def enviar(pid: int, body: dict = Body(...)):
+    """The questionnaire goes to the patient's app as a pending item."""
+    from .db import log
+    from .logic import primeiro_nome
+    p = db.row("SELECT id, nome FROM patients WHERE id = ?", pid)
+    d = definicao(str(body.get("chave") or ""))
+    if not p or not d or d["arquivado"]:
+        raise HTTPException(404, "Questionário não encontrado.")
+    if pendente(pid, d["chave"]):
+        raise HTTPException(409, f"O {d['nome']} já está esperando resposta.")
+    with db.tx() as c:
+        cur = c.execute("INSERT INTO tasks (patient_id, titulo, descricao, enviada_em, questionario) VALUES (?, ?, ?, ?, ?)",
+                        (pid, f"Responder {d['nome']}", (d["sobre"] + ". " if d["sobre"] else "") + f"{len(d['itens'])} perguntas.", iso(db.now()), d["chave"]))
+        log(c, "psi", (db.value("SELECT nome FROM profile WHERE id = 1") or "").strip() or "Psicólogo", f"Enviou o {d['nome']} para {primeiro_nome(p['nome'])}.")
+    return {"id": cur.lastrowid}

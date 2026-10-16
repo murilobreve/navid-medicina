@@ -1,21 +1,29 @@
 /** The psychologist's side of what happens around each session, inside the patient's page: measures (questionnaires, the
- *  patient's own daily questions, how each session felt), the safety plan, documents and the discharge. */
-import { useState, type ReactNode } from "react";
-import { FileText, Pause, Play, Plus } from "lucide-react";
+ *  ready or the psychologist's own, and how each session felt), the safety plan, documents and the discharge. */
+import { useState } from "react";
+import { FileText, Plus, Send, X } from "lucide-react";
 import { useApp } from "../App";
 import { api } from "../lib/api";
 import { dm, first, money, monthName, plural } from "../lib/format";
 import { navigate, onLink } from "../lib/router";
-import { Chip, Field, useAction } from "../components/ui";
+import { Chip, Drawer, Field, Loading, useAction, useData } from "../components/ui";
+import { ScaleChart } from "./Patient";
 import { PLANO_PASSOS, PlanoForm } from "./Jornada";
-import type { Medida, Patient, PlanoCampos, TipoDoc } from "../lib/types";
+import type { Patient, PlanoCampos, Scale, ScaleDef, TipoDoc } from "../lib/types";
 import { Vazio } from "../components/ui";
 import { Cena } from "../components/Desenhos";
 
 /* ---------------------------------------------------------------- measures */
-export function TabMedidas({ p, questionarios }: { p: Patient; questionarios: ReactNode }) {
+export function TabMedidas({ p }: { p: Patient }) {
+  const { data: cat } = useData<Record<string, ScaleDef>>("/scales");
+  const [criar, setCriar] = useState(false);
+  const respondidos = [...new Set(p.escalas.map((e) => e.tipo))];
   return (
     <>
+      <section className="card col" style={{ gap: 6 }}>
+        <h2 className="h3">Para que servem</h2>
+        <p className="small muted">Questionários breves mostram, em números, como {first(p.nome)} está entre as sessões. Ajudam a perceber uma piora cedo, a ver o caminho ao longo das semanas e a conversar sobre o processo. {first(p.nome)} responde no app, onde o questionário aparece como pendência, e o resultado chega aqui.</p>
+      </section>
       {p.trajetoria && (
         <div className="note col" style={{ gap: 4 }}>
           <b>{first(p.nome)} está melhorando menos que o esperado.</b>
@@ -23,93 +31,139 @@ export function TabMedidas({ p, questionarios }: { p: Patient; questionarios: Re
           <div><a className="btn sm" href={`/pacientes/${p.id}?aba=formulacao`} onClick={onLink(`/pacientes/${p.id}?aba=formulacao`)}>Abrir a formulação</a></div>
         </div>
       )}
-      <PerguntasDoDia p={p} />
-      {(p.config.recursos.retorno || p.retornos.length > 0) && <Retornos p={p} />}
-      {questionarios}
+      {cat ? <Enviar p={p} cat={cat} onCriar={() => setCriar(true)} /> : <section className="card"><Loading /></section>}
+      {cat && respondidos.map((t) => cat[t] && <Resultados key={t} d={cat[t]} list={p.escalas.filter((e) => e.tipo === t)} />)}
+      {(p.retorno_na_abordagem || p.retornos.length > 0) && <Retornos p={p} />}
+      {criar && <CriarQuestionario onClose={() => setCriar(false)} />}
     </>
   );
 }
 
-function PerguntasDoDia({ p }: { p: Patient }) {
+function Enviar({ p, cat, onCriar }: { p: Patient; cat: Record<string, ScaleDef>; onCriar: () => void }) {
   const act = useAction();
-  const [f, setF] = useState({ pergunta: "", rotulo_min: "nada", rotulo_max: "muito" });
-  const ativas = p.medidas.filter((m) => m.ativa);
-  const sugestoes = p.config.medidas.filter((s) => !p.medidas.some((m) => m.pergunta === s.pergunta));
-  const criar = async (x: typeof f) => { if (await act(() => api.post(`/patients/${p.id}/medidas`, x), `Pergunta enviada para o celular de ${first(p.nome)}.`)) setF({ pergunta: "", rotulo_min: "nada", rotulo_max: "muito" }); };
+  const sugeridos = p.questionarios_sugeridos.filter((k) => cat[k]);
+  const outros = Object.values(cat).filter((d) => !d.proprio && !sugeridos.includes(d.chave));
+  const proprios = Object.values(cat).filter((d) => d.proprio && !d.arquivado);
+  const pend = (k: string) => p.tarefas.find((t) => !t.feita_em && (t.questionario === k || t.titulo === `Responder ${k}`));
+  const linha = (d: ScaleDef) => {
+    const espera = pend(d.chave);
+    const ult = [...p.escalas].reverse().find((e) => e.tipo === d.chave);
+    return (
+      <div key={d.chave} className="q-linha">
+        <div className="col" style={{ gap: 0, minWidth: 0 }}>
+          <b>{d.nome}</b>
+          <span className="small muted">{[d.sobre, plural(d.itens.length, "pergunta", "perguntas")].filter(Boolean).join(", ")}{ult ? `. Última resposta em ${dm(ult.data)}` : ""}</span>
+        </div>
+        {espera ? <span className="chip">Esperando resposta desde {dm(espera.enviada_em)}</span>
+          : <button type="button" className="btn sm" onClick={() => act(() => api.post(`/patients/${p.id}/questionarios`, { chave: d.chave }), `${d.nome} enviado. Já aparece como pendência no app de ${first(p.nome)}.`)}><Send size={14} />Enviar para o paciente</button>}
+      </div>
+    );
+  };
   return (
     <section className="card col" style={{ gap: 14 }}>
-      <div className="card-h" style={{ marginBottom: 0 }}>
-        <h2 className="h3">Perguntas do dia</h2>
-        <span className="small muted">{ativas.length} de 3 ativas</span>
-      </div>
-      <p className="small muted">Uma, duas ou três perguntas do processo de {first(p.nome)}, respondidas de 0 a 10 no celular, uma vez por dia. Mostram o que acontece entre as sessões, com as palavras de vocês.</p>
-      {p.medidas.length === 0 && <p className="small">Nenhuma pergunta ainda.</p>}
-      {p.medidas.map((m) => <LinhaMedida key={m.id} m={m} />)}
-      {ativas.length < 3 && (
-        <div className="col" style={{ gap: 10, borderTop: "1px solid var(--line-soft)", paddingTop: 12 }}>
-          {sugestoes.length > 0 && (
-            <div className="col" style={{ gap: 6 }}>
-              <span className="small muted">Sugestões de {p.config.curto}</span>
-              <div className="row wrap" style={{ gap: 6 }}>
-                {sugestoes.map((s) => <button key={s.pergunta} type="button" className="btn sm" onClick={() => criar(s)}><Plus size={13} />{s.pergunta}</button>)}
-              </div>
-            </div>
-          )}
-          <div className="form">
-            <Field label="Ou escreva uma pergunta de vocês"><input className="input" maxLength={160} value={f.pergunta} onChange={(e) => setF({ ...f, pergunta: e.target.value })} placeholder="Quanto a vontade de checar o celular atrapalhou hoje?" /></Field>
-            <div className="two">
-              <Field label="O 0 quer dizer"><input className="input" maxLength={30} value={f.rotulo_min} onChange={(e) => setF({ ...f, rotulo_min: e.target.value })} /></Field>
-              <Field label="O 10 quer dizer"><input className="input" maxLength={30} value={f.rotulo_max} onChange={(e) => setF({ ...f, rotulo_max: e.target.value })} /></Field>
-            </div>
-            <div><button type="button" className="btn primary" disabled={!f.pergunta.trim()} onClick={() => criar(f)}>Enviar para o celular</button></div>
-          </div>
-        </div>
-      )}
+      <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">Questionários</h2><button type="button" className="btn sm" onClick={onCriar}><Plus size={14} />Criar questionário</button></div>
+      {sugeridos.length > 0 && <div className="col" style={{ gap: 4 }}><span className="eyebrow-s">Indicados para {p.config.curto}</span>{sugeridos.map((k) => linha(cat[k]))}</div>}
+      {proprios.length > 0 && <div className="col" style={{ gap: 4 }}><span className="eyebrow-s">Criados por você</span>{proprios.map(linha)}</div>}
+      <details className="q-mais" open={sugeridos.length === 0}>
+        <summary className="eyebrow-s">{sugeridos.length ? "Outros prontos" : "Prontos"}</summary>
+        <div className="col" style={{ gap: 4 }}>{outros.map(linha)}</div>
+      </details>
+      <p className="tiny muted">Os prontos são de uso livre, na versão validada em português. Testes psicológicos do SATEPSI não entram aqui: são de uso restrito e têm regras próprias de aplicação.</p>
     </section>
   );
 }
 
-function LinhaMedida({ m }: { m: Medida }) {
-  const act = useAction();
-  const r = m.respostas;
-  const W = 520, H = 92, L = 22, R = 8, T = 8, B = 18;
-  const x = (i: number) => (r.length <= 1 ? (L + W - R) / 2 : L + (i * (W - L - R)) / (r.length - 1));
-  const y = (v: number) => T + (1 - v / 10) * (H - T - B);
-  const media = (xs: number[]) => xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
-  const ult = media(r.slice(-7).map((e) => e.valor)), ant = media(r.slice(-14, -7).map((e) => e.valor));
+function Resultados({ d, list }: { d: ScaleDef; list: Scale[] }) {
+  const numerico = d.max > 0;
+  const subs = list.some((e) => e.subescalas.length > 0);
   return (
-    <div className={`medida ${m.ativa ? "" : "pausada"}`}>
-      <div className="row wrap" style={{ justifyContent: "space-between", gap: 8 }}>
-        <div className="col" style={{ gap: 0 }}>
-          <b style={{ fontWeight: 500 }}>{m.pergunta}</b>
-          <span className="tiny muted">0, {m.rotulo_min || "nada"}; 10, {m.rotulo_max || "muito"}. {plural(r.length, "resposta", "respostas")} em 60 dias{ult !== null ? `; média dos últimos 7: ${ult.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}` : ""}{ult !== null && ant !== null ? ` (antes, ${ant.toLocaleString("pt-BR", { maximumFractionDigits: 1 })})` : ""}</span>
-        </div>
-        <button type="button" className="btn sm ghost" onClick={() => act(() => api.patch(`/medidas/${m.id}`, { ativa: !m.ativa }), m.ativa ? "Pergunta pausada." : "Pergunta ativa de novo.")}>
-          {m.ativa ? <><Pause size={13} />Pausar</> : <><Play size={13} />Ativar</>}</button>
+    <section className="card">
+      <div className="card-h"><h2 className="h3">{d.nome}</h2><span className="small muted">{[d.sobre.toLowerCase(), numerico ? `0 a ${d.max}, ${d.menor_melhor ? "menor é melhor" : "maior é melhor"}` : ""].filter(Boolean).join(", ")}</span></div>
+      {numerico && <ScaleChart list={list} tipo={d.chave} teto={d.max} />}
+      <div className="col" style={{ gap: 10, marginTop: 10 }}>
+        {[...list].reverse().slice(0, 12).map((e) => (
+          <details key={e.id} className="q-resp">
+            <summary>
+              <span className="num">{dm(e.data)}/{e.data.slice(2, 4)}</span>
+              {numerico && <b className="num">{e.pontos} pontos</b>}
+              {e.faixa && <Chip tone={d.menor_melhor ? (e.pontos >= d.max * 0.55 ? "bad" : e.pontos >= d.max * 0.37 ? "warn" : undefined) : undefined}>{e.faixa}</Chip>}
+              {subs && <span className="small muted">{e.subescalas.map((s) => `${s.nome} ${s.pontos}${s.faixa ? ` (${s.faixa})` : ""}`).join(", ")}</span>}
+              <span className="small muted q-ver">Ver respostas</span>
+            </summary>
+            <ol className="q-lista">
+              {d.itens.map((it, i) => {
+                const r = e.respostas[i];
+                const rot = it.opcoes ? it.opcoes.find((o) => o.valor === r)?.rotulo ?? String(r ?? "") : String(r ?? "");
+                const alerta = d.chave === "PHQ-9" && i === 8 && typeof r === "number" && r > 0;
+                return <li key={i}><span className="muted">{it.texto}</span><b style={alerta ? { color: "var(--bad)" } : undefined}>{rot || "sem resposta"}{it.opcoes && typeof r === "number" ? ` (${r})` : ""}</b></li>;
+              })}
+            </ol>
+          </details>
+        ))}
       </div>
-      {r.length > 0 && (
-        <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${m.pergunta}: ${r.map((e) => `${dm(e.data)} ${e.valor}`).join(", ")}`}>
-          {[0, 5, 10].map((t) => <g key={t}><line className="grid-l" x1={L} x2={W - R} y1={y(t)} y2={y(t)} /><text x={L - 5} y={y(t) + 4} textAnchor="end">{t}</text></g>)}
-          <path d={r.map((e, i) => `${i ? "L" : "M"}${x(i)},${y(e.valor)}`).join("")} fill="none" stroke="var(--ink)" strokeWidth="1.8" strokeLinejoin="round" />
-          {r.map((e, i) => <circle key={e.data} cx={x(i)} cy={y(e.valor)} r={i === r.length - 1 ? 4 : 2.4} fill={i === r.length - 1 ? "var(--brand)" : "var(--ink)"} stroke="var(--ink)" strokeWidth="1" />)}
-          <text x={L} y={H - 4}>{dm(r[0].data)}</text>
-          <text x={W - R} y={H - 4} textAnchor="end">{dm(r[r.length - 1].data)}</text>
-        </svg>
-      )}
-    </div>
+      {d.fonte && <p className="tiny muted" style={{ marginTop: 10 }}>{d.fonte}</p>}
+    </section>
+  );
+}
+
+type ItemNovo = { texto: string; tipo: "escala" | "texto" };
+
+function CriarQuestionario({ onClose }: { onClose: () => void }) {
+  const act = useAction();
+  const { data: escalas } = useData<{ chave: string; nome: string; opcoes: { rotulo: string }[] }[]>("/questionarios/escalas");
+  const [f, setF] = useState({ titulo: "", sobre: "", pergunta: "", escala: "0a3" });
+  const [itens, setItens] = useState<ItemNovo[]>([{ texto: "", tipo: "escala" }]);
+  const esc = escalas?.find((e) => e.chave === f.escala);
+  const validos = itens.filter((i) => i.texto.trim());
+  const setI = (i: number, x: Partial<ItemNovo>) => setItens(itens.map((it, j) => (j === i ? { ...it, ...x } : it)));
+  const salvar = async () => { if (await act(() => api.post("/questionarios", { ...f, itens: validos }), "Questionário criado. Já dá para enviar.")) onClose(); };
+  return (
+    <Drawer centro title="Criar questionário" onClose={onClose}
+      footer={<><button type="button" className="btn" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={!f.titulo.trim() || validos.length === 0} onClick={salvar}>Criar questionário</button></>}>
+      <div className="form">
+        <Field label="Nome"><input className="input" maxLength={120} value={f.titulo} onChange={(e) => setF({ ...f, titulo: e.target.value })} placeholder="Como foi a semana" autoFocus /></Field>
+        <Field label="Para que serve (opcional)"><input className="input" maxLength={200} value={f.sobre} onChange={(e) => setF({ ...f, sobre: e.target.value })} placeholder="Acompanhar a ansiedade no trabalho" /></Field>
+        <Field label="Instrução para o paciente (opcional)"><input className="input" maxLength={400} value={f.pergunta} onChange={(e) => setF({ ...f, pergunta: e.target.value })} placeholder="Pensando na última semana:" /></Field>
+        <Field label="Respostas">
+          <select className="input" value={f.escala} onChange={(e) => setF({ ...f, escala: e.target.value })}>{(escalas ?? []).map((e) => <option key={e.chave} value={e.chave}>{e.nome}</option>)}</select>
+        </Field>
+        {esc && <p className="tiny muted" style={{ marginTop: -6 }}>{esc.opcoes.map((o) => o.rotulo).join(", ")}</p>}
+        <div className="col" style={{ gap: 8 }}>
+          <b className="small">Perguntas</b>
+          {itens.map((it, i) => (
+            <div key={i} className="q-novo">
+              <span className="num muted">{i + 1}.</span>
+              <input className="input" maxLength={400} value={it.texto} onChange={(e) => setI(i, { texto: e.target.value })} aria-label={`Pergunta ${i + 1}`} />
+              <select className="input" value={it.tipo} onChange={(e) => setI(i, { tipo: e.target.value as ItemNovo["tipo"] })} aria-label={`Tipo da resposta ${i + 1}`}>
+                <option value="escala">Escala</option><option value="texto">Resposta escrita</option>
+              </select>
+              <button type="button" className="btn sm ghost" aria-label={`Tirar a pergunta ${i + 1}`} disabled={itens.length === 1} onClick={() => setItens(itens.filter((_, j) => j !== i))}><X size={14} /></button>
+            </div>
+          ))}
+          <div><button type="button" className="btn sm" disabled={itens.length >= 60} onClick={() => setItens([...itens, { texto: "", tipo: "escala" }])}><Plus size={14} />Adicionar pergunta</button></div>
+        </div>
+        <p className="tiny muted">Depois da primeira resposta, as perguntas ficam fixas, para que os resultados continuem comparáveis.</p>
+      </div>
+    </Drawer>
   );
 }
 
 function Retornos({ p }: { p: Patient }) {
+  const act = useAction();
   const lista = [...p.retornos].reverse().slice(0, 12);
+  const ligado = !p.retorno_desligado;
   const baixo = (v: number) => (v <= 6 ? { color: "var(--bad)", fontWeight: 700 } : undefined);
   return (
     <section className="card flush">
       <div className="card-h" style={{ padding: "16px 20px 0" }}>
         <h2 className="h3">Como foram as sessões, para {first(p.nome)}</h2>
-        <span className="small muted">0 a 10, respondido no celular depois de cada sessão</span>
+        <label className="row small" style={{ gap: 6, cursor: "pointer" }}>
+          <input type="checkbox" checked={ligado} onChange={() => act(() => api.patch(`/patients/${p.id}`, { retorno_desligado: ligado }), ligado ? "Não vai mais perguntar depois das sessões." : "Vai perguntar depois de cada sessão.")} />
+          Perguntar depois de cada sessão
+        </label>
       </div>
-      {lista.length === 0 ? <p className="small muted" style={{ padding: "0 20px 16px" }}>Ainda sem respostas. Depois de cada sessão, o celular pergunta se {first(p.nome)} se sentiu ouvido(a) e se trabalharam no que importa.</p> : (
+      <p className="small muted" style={{ padding: "0 20px" }}>Duas perguntas de 0 a 10 no app, depois de cada sessão: se {first(p.nome)} se sentiu ouvido(a) e se trabalharam no que importa. Por escrito fica mais fácil dizer o que incomodou; vale trazer a resposta para a sessão seguinte.</p>
+      {lista.length === 0 ? <p className="small muted" style={{ padding: "8px 20px 16px" }}>{ligado ? "Ainda sem respostas." : "Desligado para este paciente."}</p> : (
         <div className="table-scroll">
           <table className="t">
             <thead><tr><th>Sessão</th><th className="r">Ouvido(a)</th><th className="r">No que importa</th><th>Comentário</th></tr></thead>

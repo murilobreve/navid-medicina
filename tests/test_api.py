@@ -1194,6 +1194,34 @@ def test_record_kept_for_oneself_never_reaches_the_psychologist(api):
     pac.__exit__(None, None, None)
 
 
+def test_own_questionnaire_goes_to_the_app_and_comes_back(api):
+    pac, pid = _paciente_entra(api, "Rafaela Souza", "rafaela-quest@teste.com")
+    assert api.post("/api/questionarios", json={"titulo": "", "itens": [{"texto": "x"}]}).status_code == 422
+    q = api.post("/api/questionarios", json={"titulo": "Como foi a semana", "sobre": "Acompanhamento semanal", "escala": "0a4",
+                                             "itens": [{"texto": "Quanto a ansiedade atrapalhou?"}, {"texto": "O que mais pesou?", "tipo": "texto"}, {"texto": " "}]}).json()
+    assert q["chave"].startswith("q") and len(q["itens"]) == 2 and q["itens"][1]["opcoes"] is None and q["max"] == 4
+    assert pac.post("/api/questionarios", json={"titulo": "x", "itens": [{"texto": "y"}]}).status_code == 403
+    assert api.post(f"/api/patients/{pid}/questionarios", json={"chave": q["chave"]}).status_code == 200
+    assert api.post(f"/api/patients/{pid}/questionarios", json={"chave": q["chave"]}).status_code == 409  # already waiting
+    mine = pac.get(f"/api/patients/{pid}").json()
+    t = next(x for x in mine["tarefas"] if x["questionario"] == q["chave"])
+    assert t["titulo"] == "Responder Como foi a semana" and not t["feita_em"]
+    assert q["chave"] in pac.get("/api/scales").json()
+    assert pac.post(f"/api/patients/{pid}/scales", json={"tipo": q["chave"], "respostas": [7, "x"]}).status_code == 422
+    r = pac.post(f"/api/patients/{pid}/scales", json={"tipo": q["chave"], "respostas": [3, "O trabalho"]}).json()
+    assert r["pontos"] == 3
+    psi = api.get(f"/api/patients/{pid}").json()
+    e = next(x for x in psi["escalas"] if x["tipo"] == q["chave"])
+    assert e["respostas"] == [3, "O trabalho"] and all(x["feita_em"] for x in psi["tarefas"] if x["questionario"] == q["chave"])
+    assert api.patch(f"/api/questionarios/{q['chave'][1:]}", json={"itens": [{"texto": "Outra"}]}).status_code == 409  # answered: archive only
+    assert api.patch(f"/api/questionarios/{q['chave'][1:]}", json={"arquivado": True}).json()["arquivado"]
+    assert api.post(f"/api/patients/{pid}/questionarios", json={"chave": q["chave"]}).status_code == 404
+    api.patch(f"/api/patients/{pid}", json={"retorno_desligado": True})
+    assert api.get(f"/api/patients/{pid}").json()["config"]["recursos"]["retorno"] is False
+    api.patch(f"/api/patients/{pid}", json={"retorno_desligado": False})
+    pac.__exit__(None, None, None)
+
+
 def test_old_single_consultorio_joins_the_index(api):
     """A computer that ran the first version: its diva.db becomes the first consultório, nothing lost."""
     import sqlite3
