@@ -1337,3 +1337,21 @@ table.t td { padding: 15px 16px; }
 .bars .b .got { background: var(--il-medio); }
 .bars .b.cur .got { background: var(--brand); }
 .bars .b .prev { border-color: var(--il-medio); }
+
+/* the availability window: on top of everything, the height of what is visible (phone toolbars included),
+   the close button always in reach, and the grid lets a finger scroll it */
+.modal { max-height: calc(100dvh - 24px); z-index: 71; }
+.modal-bg { z-index: 70; }
+.modal .dh { position: relative; padding-right: 52px; }
+.modal .dh .fecha { position: absolute; right: 14px; top: 14px; }
+.modal .db { min-height: 0; overscroll-behavior: contain; }
+.modal .df, .modal .dh { flex: none; }
+.disp { touch-action: pan-y; }
+.drawer.centro { max-height: calc(100dvh - 40px); }
+@media (max-width: 560px) {
+  .drawer.centro { height: 100dvh; max-height: 100dvh; width: 100vw; border-radius: 0; border: 0; }
+  .modal { left: 0; top: 0; transform: none; width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; border: 0; }
+  .modal .db { padding: 14px 12px; }
+  .modal .df { padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .disp .c { height: 30px; }
+}

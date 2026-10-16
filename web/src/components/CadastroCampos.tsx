@@ -1,6 +1,8 @@
 /** The sign-up fields shared by "Novo paciente" (and the waiting list) and the patient's Cadastro tab. */
 import { Cena, Icone, type NomeCena } from "./Desenhos";
 import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { X } from "lucide-react";
 import { api } from "../lib/api";
 import { Field } from "./ui";
 
@@ -339,12 +341,14 @@ function GradeDisponibilidade({ inicial, dias, onClose, onSalvar }: { inicial: D
     return out;
   };
   const resumo = resumoDisponibilidade(valor());
-  return (
+  // on the page itself, not inside the sign-up window: a window inside another one gets cut off by it
+  return createPortal(
     <>
       <div className="modal-bg" onClick={onClose} />
       <div className="modal" role="dialog" aria-modal="true" aria-label="Disponibilidade de horário" tabIndex={-1} ref={caixa}>
         <div className="dh"><div className="t"><h2 className="h3">Disponibilidade de horário</h2>
-          <span className="small muted">Marque os períodos em que a pessoa costuma poder vir. Para afinar, clique ou arraste sobre as horas.</span></div></div>
+          <span className="small muted">Marque os períodos em que a pessoa costuma poder vir. Para afinar, toque, clique ou arraste sobre as horas.</span></div>
+          <button type="button" className="icon-btn fecha" onClick={onClose} aria-label="Fechar sem guardar"><X size={18} /></button></div>
         <div className="db">
           <div className="disp" style={{ "--dias": mostra.length } as React.CSSProperties} onPointerLeave={() => { arraste.current = null; }}>
             <span />
@@ -389,6 +393,7 @@ function GradeDisponibilidade({ inicial, dias, onClose, onSalvar }: { inicial: D
           </div>
         </div>
       </div>
-    </>
+    </>,
+    document.body,
   );
 }
