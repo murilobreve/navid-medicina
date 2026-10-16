@@ -274,7 +274,6 @@ function Prontuario({ p, now }: { p: Patient; now: string }) {
             if (r) { setTxt(""); setFresh(r.id); }
           }}>Salvar no prontuário</button>
         </div>
-        <p className="tiny muted">Modelos de {p.config.curto}. O CFP pede que o prontuário seja guardado por pelo menos 5 anos.</p>
       </section>
     </div>
   );
