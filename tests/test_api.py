@@ -1121,6 +1121,15 @@ def test_sign_up_has_payment_day_and_method(api):
     assert (p["dia_pagamento"], p["forma_pagamento"]) == ("5", "dinheiro")
 
 
+def test_psychologist_edits_an_evolution(api):
+    pid = api.post("/api/patients", json={"nome": "Leo Faria", "telefone": "11987654321"}).json()["id"]
+    nid = api.post(f"/api/patients/{pid}/notes", json={"texto": "Primeira versão."}).json()["id"]
+    assert api.patch(f"/api/notes/{nid}", json={"texto": "  Versão corrigida.  "}).status_code == 200
+    assert api.get(f"/api/patients/{pid}").json()["notas"][0]["texto"] == "Versão corrigida."
+    assert api.patch(f"/api/notes/{nid}", json={"texto": " "}).status_code == 422
+    assert api.patch("/api/notes/999999", json={"texto": "x"}).status_code == 404
+
+
 def test_old_single_consultorio_joins_the_index(api):
     """A computer that ran the first version: its diva.db becomes the first consultório, nothing lost."""
     import sqlite3

@@ -9,7 +9,7 @@ import { Avatar, CHARGE, Chip, Drawer, ErrorBox, Field, Kpi, Loading, StatusChip
 import { NewSession } from "./Agenda";
 import { useAbordagens } from "../components/Abordagens";
 import { AltaForm, TabDocumentos, TabMedidas, TabPlano } from "./Acompanhamento";
-import type { Patient, Registro, Scale } from "../lib/types";
+import type { Appointment, Note, Patient, Registro, Scale } from "../lib/types";
 import { TranscricoesDoPaciente } from "../components/Transcricao";
 import { Celular, Cpf, digitos, DisponibilidadeCampo, Formacao, Pessoa, Emergencia, Endereco, FREQUENCIAS, ModalidadeCampo, Pagamento, type FormaPagamento, pendencias, PreferenciaContato, TipoPaciente, type Contato, type Disponibilidade, type Modalidade } from "../components/CadastroCampos";
 import { Vazio } from "../components/ui";
@@ -86,6 +86,8 @@ export default function PatientPage({ id }: { id: number }) {
 }
 
 function Resumo({ p, now }: { p: Patient; now: string }) {
+  const [ev, setEv] = useState<null | { nota: Note | null; sessao: Appointment }>(null);
+  const abrirProntuario = () => navigate(`/pacientes/${p.id}?aba=prontuario`, true);
   const act = useAction();
   const real = p.sessoes.filter((s) => s.status === "realizada");
   const futuras = p.sessoes.filter((s) => ["agendada", "confirmada", "andamento"].includes(s.status) && s.inicio >= now.slice(0, 16)).sort((a, b) => a.inicio.localeCompare(b.inicio));
@@ -163,15 +165,20 @@ function Resumo({ p, now }: { p: Patient; now: string }) {
         <div className="card-h" style={{ padding: "16px 20px 0" }}><h2 className="h3">Sessões</h2></div>
         <div className="table-scroll" style={{ maxHeight: 360 }}>
           <table className="t">
-            <thead><tr><th>Quando</th><th>Situação</th><th>Evolução</th></tr></thead>
+            <thead><tr><th>Data</th><th>Evolução</th><th><span className="sr-only">Prontuário</span></th></tr></thead>
             <tbody>
               {p.sessoes.slice(0, 40).map((s) => {
                 const n = p.notas.find((x) => x.appointment_id === s.id);
+                const passou = s.status === "realizada" || s.status === "faltou" || s.inicio < now;
                 return (
                   <tr key={s.id}>
-                    <td className="num" style={{ whiteSpace: "nowrap" }}>{when(s.inicio, now)}</td>
-                    <td><StatusChip s={s.status} primeira={s.status !== "realizada" ? s.primeira : 0} /></td>
-                    <td className="small muted ellipsis" style={{ maxWidth: 420 }}>{n ? n.texto : ""}</td>
+                    <td className="num" style={{ whiteSpace: "nowrap" }}>{dm(s.inicio)}/{s.inicio.slice(0, 4)}, {hm(s.inicio)}</td>
+                    <td>
+                      {n ? <button type="button" className="linkbtn" onClick={() => setEv({ nota: n, sessao: s })}>Ver evolução</button>
+                        : s.status === "realizada" ? <button type="button" className="linkbtn mudo" onClick={() => setEv({ nota: null, sessao: s })}>Escrever evolução</button>
+                        : <span className="small faint">{passou ? (s.status === "faltou" ? "Faltou" : s.status === "cancelada" ? "Desmarcada" : "Sem evolução") : "Ainda não aconteceu"}</span>}
+                    </td>
+                    <td className="r"><button type="button" className="btn sm" onClick={abrirProntuario}>Prontuário</button></td>
                   </tr>
                 );
               })}
@@ -179,7 +186,32 @@ function Resumo({ p, now }: { p: Patient; now: string }) {
           </table>
         </div>
       </section>
+      {ev && <Evolucao p={p} nota={ev.nota} sessao={ev.sessao} onClose={() => setEv(null)} />}
     </>
+  );
+}
+
+/** One session's evolution in a window: read it, and correct or complete it right there. */
+function Evolucao({ p, nota, sessao, onClose }: { p: Patient; nota: Note | null; sessao: Appointment; onClose: () => void }) {
+  const act = useAction();
+  const [txt, setTxt] = useState(nota?.texto ?? "");
+  const [editando, setEditando] = useState(!nota);
+  const salvar = async () => {
+    const r = nota
+      ? await act(() => api.patch(`/notes/${nota.id}`, { texto: txt }), "Evolução atualizada.")
+      : await act(() => api.post(`/patients/${p.id}/notes`, { texto: txt, appointment_id: sessao.id, data: sessao.inicio.slice(0, 10) }), "Evolução salva no prontuário.");
+    if (r !== null) onClose();
+  };
+  return (
+    <Drawer centro title="Evolução" sub={`${first(p.nome)}, sessão de ${dm(sessao.inicio)}/${sessao.inicio.slice(0, 4)} às ${hm(sessao.inicio)}`} onClose={onClose}
+      footer={editando
+        ? <><button type="button" className="btn" onClick={() => (nota ? (setTxt(nota.texto), setEditando(false)) : onClose())}>Cancelar</button>
+            <button type="button" className="btn primary" disabled={!txt.trim() || txt.trim() === nota?.texto} onClick={salvar}>Salvar evolução</button></>
+        : <><button type="button" className="btn" onClick={onClose}>Fechar</button><button type="button" className="btn primary" onClick={() => setEditando(true)}>Editar</button></>}>
+      {editando
+        ? <textarea className="input" rows={12} value={txt} onChange={(e) => setTxt(e.target.value)} autoFocus placeholder="Como foi a sessão, o que foi trabalhado, o combinado para a próxima." />
+        : <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.7 }}>{nota?.texto}</p>}
+    </Drawer>
   );
 }
 

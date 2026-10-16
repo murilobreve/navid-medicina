@@ -1236,6 +1236,22 @@ def create_note(pid: int, body: dict = Body(...)):
     return {"id": cur.lastrowid}
 
 
+@app.patch("/api/notes/{nid}")
+def update_note(nid: int, body: dict = Body(...)):
+    """The psychologist corrects or completes an evolution; the record keeps who changed it, and when."""
+    n = db.row("SELECT * FROM notes WHERE id = ?", nid)
+    if not n:
+        raise HTTPException(404, "Evolução não encontrada.")
+    texto = (body.get("texto") or "").strip()
+    if not texto:
+        raise HTTPException(422, "A evolução não pode ficar vazia.")
+    p = _patient(n["patient_id"])
+    with db.tx() as c:
+        c.execute("UPDATE notes SET texto = ? WHERE id = ?", (texto, nid))
+        log(c, "psi", _me(), f"Editou a evolução de {n['data'][8:10]}/{n['data'][5:7]} de {p['nome']}.")
+    return {"ok": True}
+
+
 @app.get("/api/tasks")
 def list_tasks():
     return db.rows("SELECT t.*, p.nome FROM tasks t JOIN patients p ON p.id = t.patient_id ORDER BY t.feita_em IS NOT NULL, t.enviada_em DESC")
