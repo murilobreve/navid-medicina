@@ -748,12 +748,10 @@ function Registros({ p, now }: { p: Patient; now: string }) {
           : <div className="col" style={{ gap: 12 }}>{linha.map((i) => <Fragment key={i.k}>{i.el}</Fragment>)}</div>}
       </section>
       <section className="card col" style={{ gap: 10 }}>
-        <h2 className="h3">No celular de {first(p.nome)}</h2>
-        <p className="small muted">{first(p.nome)} pode preencher a qualquer hora:</p>
-        {p.config.recursos.humor && <div className="col" style={{ gap: 2 }}><b className="small">Humor do dia</b><span className="small muted">De 0 a 10, com um comentário se quiser</span></div>}
-        {p.config.registros.map((r) => <div key={r.chave} className="col" style={{ gap: 2 }}><b className="small">{r.nome}</b><span className="small muted">{r.campos.map((c) => c.rotulo).join("; ")}</span></div>)}
-        <p className="tiny muted">Cada registro pode ser enviado para você ou guardado só para {first(p.nome)}. O que fica guardado não chega aqui.</p>
-        <p className="tiny muted">Para pedir um registro específico, envie a tarefa ligada a ele na aba Tarefas.</p>
+        <h2 className="h3">Como funciona</h2>
+        <p className="small">Aqui aparece tudo o que {first(p.nome)} escreve no diário, pelo app no celular: os registros, o humor do dia e os comentários, na ordem em que chegaram, com as sessões marcadas entre eles.</p>
+        <p className="small muted">O que {first(p.nome)} guardar só para si não chega aqui.</p>
+        <p className="small muted">Quer algo específico? Envie uma tarefa na <a href={`/pacientes/${p.id}?aba=tarefas`} onClick={onLink(`/pacientes/${p.id}?aba=tarefas`)}>aba Tarefas</a>.</p>
       </section>
     </div>
   );
