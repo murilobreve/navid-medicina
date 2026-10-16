@@ -1,5 +1,6 @@
 import { Check } from "lucide-react";
 import { useData } from "./ui";
+import { Emblema, temEmblema } from "./Desenhos";
 import { minus } from "../lib/format";
 import type { AbordagemConfig, AbordagemResumo } from "../lib/types";
 
@@ -16,10 +17,10 @@ export function AbordagensPicker({ catalogo, value, onChange }: { catalogo: Abor
           <div key={a.chave} className={`ab-card ${on ? "on" : ""}`}>
             <button type="button" className="ab-pick" aria-pressed={on} onClick={() => toggle(a.chave)}>
               <span className="ab-top">
-                <b>{a.curto}</b>
+                <span className="ab-cab">{temEmblema(a.chave) && <Emblema chave={a.chave} largura={52} />}
+                  <span className="col" style={{ gap: 2 }}><b>{a.curto}</b>{a.curto !== a.nome && <span className="tiny muted">{a.nome}</span>}</span></span>
                 <span className="ab-box" aria-hidden>{on && <Check size={13} strokeWidth={3} />}</span>
               </span>
-              {a.curto !== a.nome && <span className="tiny muted">{a.nome}</span>}
               <span className="small">{a.resumo}</span>
               <span className="tiny muted">Paciente preenche: {a.exemplos.registros.map(minus).join(", ")}</span>
             </button>

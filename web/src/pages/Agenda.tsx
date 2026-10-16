@@ -6,6 +6,7 @@ import { DIAS, DIAS_CURTOS, dm, hm, isoDate, isoMin, monthName, parse, plural, w
 import { navigate, onLink } from "../lib/router";
 import { Drawer, Field, Loading, PageHead, StatusChip, useAction, useData } from "../components/ui";
 import type { Appointment, Block, PatientRow } from "../lib/types";
+import { Vazio } from "../components/ui";
 
 const HOUR = 56;
 const toMin = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
@@ -54,17 +55,21 @@ export default function Agenda() {
 
   return (
     <>
-      <PageHead eyebrow="Agenda" title={`Semana de ${title}`} sub={`${plural(count, "sessão", "sessões")} na semana. Clique num horário livre para marcar.`}>
+      <PageHead title="Agenda" sub="Uma semana organizada, um encontro de cada vez." />
+      <div className="toolbar-p">
+        <div className="row semana-nav">
+          <button type="button" className="icon-btn" onClick={() => shift(-7)} aria-label="Semana anterior"><ChevronLeft size={18} /></button>
+          <b className="num">{title}</b>
+          <button type="button" className="icon-btn" onClick={() => shift(7)} aria-label="Próxima semana"><ChevronRight size={18} /></button>
+          {isoDate(start) !== isoDate(monday(parse(now))) && <button type="button" className="btn sm ghost" onClick={() => setStart(monday(parse(now)))}>Esta semana</button>}
+          <span className="small muted">{plural(count, "sessão", "sessões")}</span>
+        </div>
         <div className="row wrap">
-          <div className="toggle-row" role="group" aria-label="Semana">
-            <button type="button" className="opt" onClick={() => shift(-7)} aria-label="Semana anterior"><ChevronLeft size={16} /></button>
-            <button type="button" className="opt" onClick={() => setStart(monday(parse(now)))}>Esta semana</button>
-            <button type="button" className="opt" onClick={() => shift(7)} aria-label="Próxima semana"><ChevronRight size={16} /></button>
-          </div>
           <button type="button" className="btn" onClick={() => setNovo({ inicio: `${today}T${String(Math.min(19, Math.ceil(nowMin / 60))).padStart(2, "0")}:00`, bloquear: true })}><Lock size={15} />Bloquear horário</button>
           <button type="button" className="btn primary" onClick={() => setNovo({ inicio: `${today}T${String(Math.min(19, Math.ceil(nowMin / 60))).padStart(2, "0")}:00` })}><Plus size={16} />Nova sessão</button>
         </div>
-      </PageHead>
+      </div>
+      {count === 0 && <section className="card"><Vazio compacto cena="agenda" titulo="Semana sem sessões">Clique num horário livre da grade para marcar, ou use Nova sessão.</Vazio></section>}
 
       <section className="card flush week-wrap">
         <div className="table-scroll" style={{ maxHeight: "calc(100vh - 250px)" }}>

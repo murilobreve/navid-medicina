@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 import { dm, money, monthName, plural } from "../lib/format";
 import { Chip, Drawer, Field, Hint, Kpi, Loading, PageHead, useAction, useData } from "../components/ui";
 import type { CategoriaCusto, ContaMes, Custos as CustosT, RegraCusto, TipoCusto } from "../lib/types";
+import { Vazio } from "../components/ui";
 
 const COMO: Record<TipoCusto, string> = {
   mensal: "todo mês", anual: "uma vez por ano", parcelada: "em parcelas", avulsa: "só uma vez", por_sessao: "por sessão", percentual: "% do recebido",
@@ -75,7 +76,7 @@ export default function Custos({ abas }: { abas: React.ReactNode }) {
             <h2 className="h3">Contas de {nomeMes(mes, false)}</h2>
             <span className="small muted">Clique numa conta para ajustar o valor do mês, como a conta de luz.</span>
           </div>
-          {data.lancadas.length + data.calculados.length === 0 ? <div className="empty"><b>Nenhum custo neste mês.</b></div> : (
+          {data.lancadas.length + data.calculados.length === 0 ? <Vazio compacto cena="custos" titulo="Nenhum custo neste mês">Comece pelos que se repetem: o aluguel, a supervisão, o CRP. Eles se lançam sozinhos todo mês.</Vazio> : (
             <div className="table-scroll">
               <table className="t custos-t">
                 <thead><tr><th>Dia</th><th>O quê</th><th>Como</th><th className="r">Valor</th><th>Paga</th></tr></thead>

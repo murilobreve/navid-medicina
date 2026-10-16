@@ -12,6 +12,7 @@ import { AltaForm, TabDocumentos, TabMedidas, TabPlano } from "./Acompanhamento"
 import type { Patient, Registro, Scale } from "../lib/types";
 import { TranscricoesDoPaciente } from "../components/Transcricao";
 import { Celular, Cpf, digitos, DisponibilidadeCampo, Formacao, Pessoa, Emergencia, Endereco, FREQUENCIAS, ModalidadeCampo, nomeFrequencia, pendencias, PreferenciaContato, TipoPaciente, type Contato, type Disponibilidade, type Modalidade } from "../components/CadastroCampos";
+import { Vazio } from "../components/ui";
 
 const TABS = [["resumo", "Resumo"], ["prontuario", "Prontuário"], ["formulacao", "Formulação do caso"], ["registros", "Registros"], ["medidas", "Medidas"], ["tarefas", "Tarefas"],
   ["plano", "Plano de segurança"], ["documentos", "Documentos"], ["financeiro", "Financeiro"], ["cadastro", "Cadastro"]] as const;
@@ -182,7 +183,7 @@ function Resumo({ p, now }: { p: Patient; now: string }) {
 }
 
 export function ScaleChart({ list, tipo }: { list: Scale[]; tipo: string }) {
-  if (list.length === 0) return <p className="muted small">Ainda sem respostas. O questionário vai para o celular do paciente a cada 4 semanas.</p>;
+  if (list.length === 0) return <Vazio compacto cena="medidas" titulo="Ainda sem respostas">O questionário vai para o celular do paciente a cada 4 semanas.</Vazio>;
   const max = scaleMax(tipo), W = 560, H = 190, L = 30, R = 16, T = 16, B = 26;
   const x = (i: number) => list.length === 1 ? (L + W - R) / 2 : L + (i * (W - L - R)) / (list.length - 1);
   const y = (v: number) => T + (1 - v / max) * (H - T - B);
@@ -216,7 +217,7 @@ function Prontuario({ p, now }: { p: Patient; now: string }) {
       <div className="col" style={{ gap: 14, minWidth: 0 }}>
       <section className="card">
         <div className="card-h"><h2 className="h3">Evolução</h2><span className="small muted">{plural(p.notas.length, "registro", "registros")}</span></div>
-        {p.notas.length === 0 ? <p className="muted">Nenhum registro ainda. As anotações da sala viram evolução quando a sessão é encerrada.</p> : (
+        {p.notas.length === 0 ? <Vazio compacto cena="caderno" titulo="Nenhum registro ainda">As anotações da sala viram evolução quando a sessão é encerrada. Você também pode escrever ao lado.</Vazio> : (
           <div className="notes">
             {p.notas.map((n) => (
               <article key={n.id} className={fresh === n.id ? "fresh" : ""}>
@@ -302,7 +303,7 @@ function Tarefas({ p, now }: { p: Patient; now: string }) {
     <div className="grid g-wide" style={{ alignItems: "start" }}>
       <section className="card">
         <div className="card-h"><h2 className="h3">Tarefas</h2><span className="small muted">{p.tarefas.filter((t) => t.feita_em).length} de {p.tarefas.length} feitas</span></div>
-        {p.tarefas.length === 0 ? <p className="muted">Nenhuma tarefa enviada.</p> : (
+        {p.tarefas.length === 0 ? <Vazio compacto cena="tarefas" titulo="Nenhuma tarefa enviada">O que ficar combinado na sessão vai para o celular do paciente.</Vazio> : (
           <ul className="list">
             {p.tarefas.map((t) => (
               <li key={t.id} className={t.feita_em ? "done" : ""}>
@@ -410,7 +411,7 @@ function Cadastro({ p }: { p: Patient }) {
           <Emergencia f={f} set={setC} />
           <TipoPaciente f={f} set={setC} />
           <ModalidadeCampo value={f.modalidade} onChange={(v) => setF((x) => ({ ...x, modalidade: v }))} />
-          <DisponibilidadeCampo value={f.disponibilidade} onChange={(v) => setF((x) => ({ ...x, disponibilidade: v }))} />
+          <DisponibilidadeCampo value={f.disponibilidade} dias={ov?.perfil.horarios?.dias} onChange={(v) => setF((x) => ({ ...x, disponibilidade: v }))} />
           <div className="two">
             <Field label="Frequência"><select className="input" value={f.frequencia} onChange={set("frequencia")}>{FREQUENCIAS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
             <Field label="Valor por sessão (R$)"><input className="input" inputMode="decimal" value={f.valor} onChange={set("valor")} /></Field>
@@ -572,7 +573,7 @@ function Registros({ p, now }: { p: Patient; now: string }) {
     <div className="grid g-wide" style={{ alignItems: "start" }}>
       <section className="card col" style={{ gap: 16 }}>
         <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">Registros de {first(p.nome)}</h2><span className="small muted">{plural(p.registros.length, "registro", "registros")}</span></div>
-        {p.registros.length === 0 ? <p className="muted">Nenhum registro ainda.</p> : p.registros.map((r) => <RegistroItem key={r.id} r={r} now={now} />)}
+        {p.registros.length === 0 ? <Vazio compacto cena="caderno" titulo="Nenhum registro ainda">Diários e registros que o paciente preencher aparecem aqui.</Vazio> : p.registros.map((r) => <RegistroItem key={r.id} r={r} now={now} />)}
       </section>
       <section className="card col" style={{ gap: 10 }}>
         <h2 className="h3">No celular de {first(p.nome)}</h2>

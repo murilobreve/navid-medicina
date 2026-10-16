@@ -7,6 +7,7 @@ import { navigate } from "../lib/router";
 import { Chip, Field, Kpi, Loading, PageHead, useAction, useData } from "../components/ui";
 import { useAbordagens } from "../components/Abordagens";
 import type { PatientRow, Task } from "../lib/types";
+import { Vazio } from "../components/ui";
 
 export default function Tasks() {
   const { ov } = useApp();
@@ -46,7 +47,7 @@ export default function Tasks() {
               {(["pendentes", "feitas", "todas"] as const).map((k) => <button key={k} type="button" className={`opt ${filtro === k ? "on" : ""}`} onClick={() => setFiltro(k)}>{k[0].toUpperCase() + k.slice(1)}</button>)}
             </div>
           </div>
-          {list.length === 0 ? <div className="empty"><b>Nada aqui.</b></div> : (
+          {list.length === 0 ? <Vazio compacto cena="tarefas" titulo="Nada por aqui">As tarefas e os questionários enviados aos pacientes aparecem nesta lista.</Vazio> : (
             <div className="table-scroll">
               <table className="t">
                 <thead><tr><th>Paciente</th><th>Tarefa</th><th>Enviada</th><th>Situação</th></tr></thead>

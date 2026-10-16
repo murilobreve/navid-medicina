@@ -7,6 +7,7 @@ import { navigate, onLink, useLocation } from "../lib/router";
 import { CHARGE, Chip, Kpi, Loading, PageHead, useAction, useData, useToast } from "../components/ui";
 import Custos from "./Custos";
 import type { Finance as FinanceT, Receita, ReceitaLinha } from "../lib/types";
+import { Vazio } from "../components/ui";
 
 export default function Finance() {
   const loc = useLocation();
@@ -84,7 +85,7 @@ function Geral({ abas }: { abas: React.ReactNode }) {
             {([["aberto", "Em aberto"], ["pagas", "Pagas"], ["todas", "Todas"]] as const).map(([k, l]) => <button key={k} type="button" className={`opt ${filtro === k ? "on" : ""}`} onClick={() => setFiltro(k)}>{l}</button>)}
           </div>
         </div>
-        {list.length === 0 ? <div className="empty"><b>{filtro === "aberto" ? "Nada em aberto." : "Nada aqui."}</b></div> : (
+        {list.length === 0 ? <Vazio compacto cena={filtro === "aberto" ? "atencao-em-dia" : "chave-pix"} titulo={filtro === "aberto" ? "Nada em aberto" : "Nenhuma cobrança aqui"}>{filtro === "aberto" ? "Tudo recebido. As próximas cobranças saem sozinhas com as sessões." : "Cada sessão marcada vira uma cobrança, com o Pix junto."}</Vazio> : (
           <div className="table-scroll" style={{ maxHeight: 520 }}>
             <table className="t">
               <thead><tr><th>Paciente</th><th>Referente a</th><th>Vencimento</th><th className="r">Valor</th><th>Situação</th><th /></tr></thead>
@@ -165,7 +166,7 @@ function ReceitaSaude({ abas }: { abas: React.ReactNode }) {
         </div>
       )}
       <section className="card flush">
-        {data.linhas.length === 0 ? <div className="empty"><b>Nenhum pagamento neste mês.</b></div> : (
+        {data.linhas.length === 0 ? <Vazio compacto cena="chave-pix" titulo="Nenhum pagamento neste mês" /> : (
           <div className="table-scroll">
             <table className="t">
               <thead><tr><th>Pago em</th><th>Paciente</th><th>CPF de quem pagou</th><th className="r">Valor</th><th /><th>Recibo</th></tr></thead>

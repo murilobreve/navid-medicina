@@ -3,20 +3,39 @@ import { api } from "../lib/api";
 import { DIAS, DIAS_CURTOS, dm, first, hm, parse } from "../lib/format";
 import { navigate, onLink } from "../lib/router";
 import { aplicarMarca, aplicarTemaPaciente, lerPrevia, limparPrevia, PALETAS, type Marca } from "../lib/marca";
-import { Field, Seal } from "../components/ui";
+import { Field } from "../components/ui";
+import { Assinatura, Cena } from "../components/Desenhos";
 import { AbordagensPicker } from "../components/Abordagens";
 import { BoasVindas, FeitoCom, Retrato } from "../components/Marca";
 import type { AbordagemResumo, Livres, User } from "../lib/types";
 
-/** One card under a lockup: Navid's on its own pages, the consultório's on the patient's. */
+/** Navid's own doors (entrar, criar): the consultório at night on the left, the form on the right. A patient's
+ *  door (the invite) keeps the consultório's own name and colours on one card, and the wide steps too. */
 function Frame({ title, sub, children, wide, marca }: { title: string; sub?: ReactNode; children: ReactNode; wide?: boolean; marca?: Marca | null }) {
   useEffect(() => { aplicarMarca(marca ?? null); }, [marca]);
+  if (!marca && !wide) return (
+    <div className="auth-dupla">
+      <aside className="auth-arte" aria-hidden="true">
+        <Cena nome="consultorio-noite" />
+        <h2>Um espaço para o seu trabalho.</h2>
+        <p>O consultório organizado para você estar presente em cada encontro.</p>
+      </aside>
+      <main className="auth-form" id="conteudo">
+        <a href="/" onClick={onLink("/")} aria-label="Navid, página inicial"><Assinatura largura={130} /></a>
+        <div className="col" style={{ gap: 8 }}>
+          <h1>{title}</h1>
+          {sub && <div className="muted">{sub}</div>}
+        </div>
+        {children}
+      </main>
+    </div>
+  );
   return (
     <div className="auth-wrap">
       {marca ? (
         <div className="auth-lockup c"><Retrato m={marca} size={44} /><span className="col" style={{ gap: 0 }}><b>{marca.nome_consultorio}</b>{marca.crp && <span className="tiny muted">{marca.nome}, CRP {marca.crp}</span>}</span></div>
       ) : (
-        <a className="auth-lockup" href="/" onClick={onLink("/")} style={{ textDecoration: "none" }}><Seal /><span className="wordmark">Navid</span></a>
+        <a className="auth-lockup" href="/" onClick={onLink("/")} aria-label="Navid, página inicial"><Assinatura largura={130} /></a>
       )}
       <main className={`auth-card card ${wide ? "wide" : ""}`} id="conteudo">
         <div className="col" style={{ gap: 6, marginBottom: 18 }}>
@@ -74,7 +93,7 @@ export function Setup({ onDone, codigo }: { onDone: () => void; codigo?: boolean
     </Frame>
   );
   return (
-    <Frame title="Criar o seu consultório" sub="Cada psicólogo tem o seu, com os próprios pacientes, cores e mensagens. Só entra quem você convidar.">
+    <Frame title="Seu consultório começa aqui" sub="Primeiro, o essencial. Cada psicólogo tem o seu, com os próprios pacientes, cores e mensagens.">
       <form className="form" onSubmit={(e) => { e.preventDefault(); setPasso(2); }}>
         {previa && <p className="note small">O consultório vai nascer com o nome, as cores{previa.logo ? ", o ícone" : ""}{previa.foto_psi ? " e a sua foto" : ""} que você montou na prévia. Dá para mudar depois em Configurações, Aparência.</p>}
         <Field label="Seu nome profissional"><input className="input" required value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} autoComplete="name" autoFocus /></Field>
@@ -105,7 +124,7 @@ function LoginForm({ onDone, slug }: { onDone: () => void; slug?: string }) {
 
 export function Login({ onDone }: { onDone: () => void }) {
   return (
-    <Frame title="Entrar" sub="Psicólogo ou paciente: o e-mail leva você ao seu consultório.">
+    <Frame title="Entrar no seu consultório" sub="Psicólogo ou paciente: o e-mail leva você ao seu consultório.">
       <LoginForm onDone={onDone} />
       <p className="small muted" style={{ marginTop: 14 }}>Paciente sem conta ainda? Use o link de convite que o seu psicólogo enviou. Esqueceu a senha? Peça um convite novo a ele. Psicólogo sem consultório? <a href="/criar" onClick={onLink("/criar")}>Criar o seu</a>.</p>
     </Frame>

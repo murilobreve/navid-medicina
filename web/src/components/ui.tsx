@@ -1,9 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { CheckCircle2, CircleAlert, Info, X } from "lucide-react";
 import { api } from "../lib/api";
-import { COUCH, CUSHION } from "../lib/mark";
+import { COUCH, CUSHION, VIEWBOX } from "../lib/mark";
 import { initials, scaleMax } from "../lib/format";
 import type { Status } from "../lib/types";
+import { Cena, type NomeCena } from "./Desenhos";
 
 /* ---------------------------------------------------------------- data */
 /** Tell every open screen the data changed (after a save): they fetch again. */
@@ -100,9 +101,9 @@ export function useAction() {
 /* ---------------------------------------------------------------- brand */
 export function Seal({ className, size }: { className?: string; size?: number }) {
   return (
-    <svg viewBox="38 33 240 240" className={className} width={size} height={size} role="img" aria-label="Navid">
+    <svg viewBox={VIEWBOX} className={className} width={size} height={size ? size * 0.6 : undefined} role="img" aria-label="Navid">
       <path d={COUCH} fill="currentColor" />
-      <circle cx={CUSHION.cx} cy={CUSHION.cy} r={CUSHION.r} fill="var(--mark-dot, #6F9CFF)" />
+      <circle cx={CUSHION.cx} cy={CUSHION.cy} r={CUSHION.r} fill="var(--mark-dot, var(--brand))" />
     </svg>
   );
 }
@@ -210,7 +211,7 @@ export function Drawer({ title, sub, onClose, children, footer, centro }: { titl
       <div className="drawer-bg" onClick={onClose} />
       <div className={`drawer ${centro ? "centro" : ""}`} role="dialog" aria-modal="true" tabIndex={-1} ref={ref}>
         <div className="dh">
-          <div className="t"><h2 className="h3">{title}</h2>{sub && <span className="small muted">{sub}</span>}</div>
+          <div className="t"><h2 className="h3">{title}</h2>{sub && (typeof sub === "string" ? <span className="small muted">{sub}</span> : sub)}</div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Fechar"><X size={18} /></button>
         </div>
         <div className="db">{children}</div>
@@ -224,16 +225,35 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
   return <label className="field"><span>{label}</span>{children}{hint && <span className="hint">{hint}</span>}</label>;
 }
 
-export function Loading() {
-  return <div className="empty" aria-busy="true"><span>Carregando</span></div>;
+/** Still blocks where the page will be: no spinner, no shimmer. */
+export function Carregando() {
+  return (
+    <div className="carregando" aria-busy="true" aria-label="Carregando">
+      <div className="bloco" style={{ height: 34, width: "34%", justifySelf: "center" }} />
+      <div className="bloco" style={{ height: 14, width: "48%", justifySelf: "center", marginTop: -8 }} />
+      <div className="bloco" style={{ height: 180 }} />
+      <div className="bloco" style={{ height: 110 }} />
+    </div>
+  );
+}
+export const Loading = Carregando;
+
+/** An empty place: the scene, one line, and the next step. */
+export function Vazio({ cena, titulo, children, acao, compacto }: { cena: NomeCena; titulo: ReactNode; children?: ReactNode; acao?: ReactNode; compacto?: boolean }) {
+  return (
+    <div className={`vazio ${compacto ? "compacto" : ""}`}>
+      <Cena nome={cena} />
+      <b>{titulo}</b>
+      {children && <p>{children}</p>}
+      {acao}
+    </div>
+  );
 }
 
 export function ErrorBox({ msg, retry }: { msg: string; retry?: () => void }) {
   return (
-    <div className="card empty" role="alert">
-      <b>Não deu para carregar.</b>
-      <span>{msg}</span>
-      {retry && <button type="button" className="btn sm" onClick={retry}>Tentar de novo</button>}
+    <div className="card" role="alert">
+      <Vazio cena="sem-conexao" titulo="Não deu para carregar" acao={retry && <button type="button" className="btn sm" onClick={retry}>Tentar de novo</button>}>{msg}</Vazio>
     </div>
   );
 }

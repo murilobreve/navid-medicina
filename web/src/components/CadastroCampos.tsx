@@ -1,4 +1,5 @@
 /** The sign-up fields shared by "Novo paciente" (and the waiting list) and the patient's Cadastro tab. */
+import { Cena, Icone, type NomeCena } from "./Desenhos";
 import { useEffect, useId, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { Field } from "./ui";
@@ -260,7 +261,6 @@ export function pendencias(f: { nome: string; telefone: string; cpf?: string; em
 export type Disponibilidade = Record<string, number[]>;  // "0" (Monday) ... "6" (Sunday) -> the hours they can start
 export type Modalidade = "" | "online" | "presencial" | "tanto_faz";
 const DIAS_CURTOS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
-const HORAS = Array.from({ length: 15 }, (_, i) => 7 + i);  // 7h ... 21h
 
 /** "Seg 18h–21h", one per stretch of hours in a row. */
 export function resumoDisponibilidade(d: Disponibilidade | undefined | null): string[] {
@@ -290,79 +290,103 @@ export function ModalidadeCampo({ value, onChange }: { value: Modalidade; onChan
   );
 }
 
-/** The button in the sign-up, with what was marked; the grid opens in its own window. */
-export function DisponibilidadeCampo({ value, onChange }: { value: Disponibilidade; onChange: (v: Disponibilidade) => void }) {
+/** The button in the sign-up, with what was marked; the grid opens in its own window.
+ *  `dias`: the weekdays the consultório works (0 = Monday); a day already marked always shows. */
+export function DisponibilidadeCampo({ value, onChange, dias }: { value: Disponibilidade; onChange: (v: Disponibilidade) => void; dias?: number[] }) {
   const [aberta, setAberta] = useState(false);
   const resumo = resumoDisponibilidade(value);
   return (
     <div className="field">
       <span>Dias e horários que pode</span>
       <div className="row wrap" style={{ gap: 8 }}>
-        <button type="button" className="btn sm" onClick={() => setAberta(true)}>{resumo.length ? "Editar disponibilidade" : "Disponibilidade de horário"}</button>
+        <button type="button" className="btn sm" onClick={() => setAberta(true)}><Icone nome="disponibilidade" size={16} />{resumo.length ? "Editar disponibilidade" : "Disponibilidade de horário"}</button>
         {resumo.length ? resumo.map((r) => <span key={r} className="chip brand">{r}</span>) : <span className="small faint">Nada marcado ainda</span>}
       </div>
-      {aberta && <GradeDisponibilidade inicial={value} onClose={() => setAberta(false)} onSalvar={(v) => { onChange(v); setAberta(false); }} />}
+      {aberta && <GradeDisponibilidade inicial={value} dias={dias} onClose={() => setAberta(false)} onSalvar={(v) => { onChange(v); setAberta(false); }} />}
     </div>
   );
 }
 
-function GradeDisponibilidade({ inicial, onClose, onSalvar }: { inicial: Disponibilidade; onClose: () => void; onSalvar: (v: Disponibilidade) => void }) {
+const PERIODOS: { nome: string; cena: NomeCena; horas: number[] }[] = [
+  { nome: "Manhã", cena: "periodo-manha", horas: [7, 8, 9, 10, 11] },
+  { nome: "Tarde", cena: "periodo-tarde", horas: [12, 13, 14, 15, 16, 17] },
+  { nome: "Noite", cena: "periodo-noite", horas: [18, 19, 20, 21] },
+];
+
+/** The week in three periods; a period's button marks or clears all of it for that day, the hours below fine-tune. */
+function GradeDisponibilidade({ inicial, dias, onClose, onSalvar }: { inicial: Disponibilidade; dias?: number[]; onClose: () => void; onSalvar: (v: Disponibilidade) => void }) {
   const [sel, setSel] = useState<Set<string>>(() => new Set(Object.entries(inicial).flatMap(([d, hs]) => hs.map((h) => `${d}:${h}`))));
   const arraste = useRef<null | boolean>(null);  // while the mouse is down: marking (true) or clearing (false)
   const caixa = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const solta = () => { arraste.current = null; };
-    // Escape closes this window only, not the sign-up drawer under it
+    // Escape closes this window only, not the sign-up under it
     const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopImmediatePropagation(); onClose(); } };
     window.addEventListener("pointerup", solta);
     window.addEventListener("keydown", tecla, true);
     caixa.current?.focus();
     return () => { window.removeEventListener("pointerup", solta); window.removeEventListener("keydown", tecla, true); };
   }, [onClose]);
+  const mostra = [...new Set([...(dias?.length ? dias : [0, 1, 2, 3, 4]), ...Object.keys(inicial).filter((d) => inicial[d]?.length).map(Number)])].filter((d) => d >= 0 && d < 7).sort();
   const muda = (k: string, on: boolean) => setSel((s) => { const n = new Set(s); if (on) n.add(k); else n.delete(k); return n; });
   const comeca = (k: string) => { const on = !sel.has(k); arraste.current = on; muda(k, on); };
   const passa = (k: string) => { if (arraste.current !== null) muda(k, arraste.current); };
+  const marca = (d: number, horas: number[], on: boolean) => setSel((s) => { const n = new Set(s); for (const h of horas) { if (on) n.add(`${d}:${h}`); else n.delete(`${d}:${h}`); } return n; });
   const valor = (): Disponibilidade => {
     const out: Disponibilidade = {};
     for (const k of sel) { const [d, h] = k.split(":"); (out[d] ??= []).push(Number(h)); }
     for (const d of Object.keys(out)) out[d].sort((a, b) => a - b);
     return out;
   };
-  const dia = (d: number, on: boolean) => setSel((s) => { const n = new Set(s); for (const h of HORAS) { if (on) n.add(`${d}:${h}`); else n.delete(`${d}:${h}`); } return n; });
   const resumo = resumoDisponibilidade(valor());
   return (
     <>
       <div className="modal-bg" onClick={onClose} />
       <div className="modal" role="dialog" aria-modal="true" aria-label="Disponibilidade de horário" tabIndex={-1} ref={caixa}>
         <div className="dh"><div className="t"><h2 className="h3">Disponibilidade de horário</h2>
-          <span className="small muted">Marque o que o paciente contar. Clique ou arraste sobre os horários; clique de novo para desmarcar. Clique no dia para marcar ou limpar o dia inteiro.</span></div></div>
+          <span className="small muted">Marque os períodos em que a pessoa costuma poder vir. Para afinar, clique ou arraste sobre as horas.</span></div></div>
         <div className="db">
-          <div className="grade-disp" onPointerLeave={() => { arraste.current = null; }}>
+          <div className="disp" style={{ "--dias": mostra.length } as React.CSSProperties} onPointerLeave={() => { arraste.current = null; }}>
             <span />
-            {DIAS_CURTOS.map((n, d) => {
-              const cheio = HORAS.every((h) => sel.has(`${d}:${h}`));
-              return <button key={n} type="button" className="cab" onClick={() => dia(d, !cheio)} title={cheio ? `Limpar ${n}` : `Marcar ${n} inteiro`}>{n}</button>;
+            {mostra.map((d) => {
+              const todas = PERIODOS.flatMap((p) => p.horas);
+              const cheio = todas.every((h) => sel.has(`${d}:${h}`));
+              return <button key={d} type="button" className="cab" onClick={() => marca(d, todas, !cheio)} title={cheio ? `Limpar ${DIAS_CURTOS[d]}` : `Marcar ${DIAS_CURTOS[d]} inteiro`}>{DIAS_CURTOS[d]}</button>;
             })}
-            {HORAS.map((h) => (
-              <div key={h} style={{ display: "contents" }}>
-                <span className="hr">{h}h</span>
-                {DIAS_CURTOS.map((n, d) => {
-                  const k = `${d}:${h}`;
-                  return <button key={k} type="button" className={`c ${sel.has(k) ? "on" : ""}`} aria-pressed={sel.has(k)} aria-label={`${n} às ${h}h`}
-                    onPointerDown={(e) => { e.preventDefault(); comeca(k); }} onPointerEnter={() => passa(k)}
-                    onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); muda(k, !sel.has(k)); } }} />;
+            {PERIODOS.map((p) => (
+              <div key={p.nome} style={{ display: "contents" }}>
+                <span className="periodo"><Cena nome={p.cena} />{p.nome}</span>
+                {mostra.map((d) => {
+                  const cheio = p.horas.every((h) => sel.has(`${d}:${h}`));
+                  const algum = p.horas.some((h) => sel.has(`${d}:${h}`));
+                  return <button key={d} type="button" className={`p-todo ${cheio ? "on" : ""}`} aria-pressed={cheio} aria-label={`${DIAS_CURTOS[d]}, ${p.nome.toLowerCase()} inteira`}
+                    onClick={() => marca(d, p.horas, !cheio)}>{cheio ? "Toda" : algum ? "Parte" : "Marcar"}</button>;
                 })}
+                {p.horas.map((h) => (
+                  <div key={h} style={{ display: "contents" }}>
+                    <span className="hr">{h}h</span>
+                    {mostra.map((d) => {
+                      const k = `${d}:${h}`;
+                      return <button key={k} type="button" className={`c ${sel.has(k) ? "on" : ""}`} aria-pressed={sel.has(k)} aria-label={`${DIAS_CURTOS[d]} às ${h}h`}
+                        onPointerDown={(e) => { e.preventDefault(); comeca(k); }} onPointerEnter={() => passa(k)}
+                        onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); muda(k, !sel.has(k)); } }} />;
+                    })}
+                  </div>
+                ))}
               </div>
             ))}
           </div>
           <div className="row wrap" style={{ gap: 6, minHeight: 26 }}>
             {resumo.length ? resumo.map((r) => <span key={r} className="chip brand">{r}</span>) : <span className="small faint">Nenhum horário marcado.</span>}
           </div>
+          <span className="disp-nota">A disponibilidade ajuda a oferecer um horário. Ela ainda não marca uma sessão.</span>
         </div>
         <div className="df">
-          {sel.size > 0 && <button type="button" className="btn ghost" style={{ marginRight: "auto" }} onClick={() => setSel(new Set())}>Limpar tudo</button>}
-          <button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>
-          <button type="button" className="btn primary" onClick={() => onSalvar(valor())}>Usar estes horários</button>
+          {sel.size > 0 ? <button type="button" className="btn ghost" onClick={() => setSel(new Set())}>Limpar tudo</button> : <span />}
+          <div className="row" style={{ gap: 8 }}>
+            <button type="button" className="btn" onClick={onClose}>Voltar</button>
+            <button type="button" className="btn primary" onClick={() => onSalvar(valor())}>Guardar disponibilidade</button>
+          </div>
         </div>
       </div>
     </>

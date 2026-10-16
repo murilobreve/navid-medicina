@@ -3,6 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import { onLink } from "../lib/router";
 import { Loading, PageHead, useData } from "../components/ui";
 import type { WikiBloco, WikiPagina } from "../lib/types";
+import { Vazio } from "../components/ui";
 
 /** "**bold**" inside the wiki's text, and nothing else. */
 const rico = (t: string): ReactNode => t.split(/\*\*(.+?)\*\*/g).map((s, i) => (i % 2 ? <b key={i}>{s}</b> : <Fragment key={i}>{s}</Fragment>));
@@ -20,7 +21,7 @@ function Bloco({ b }: { b: WikiBloco }) {
 /** An approach's wiki: what it is, history, concepts, how it looks in session and what research says. */
 export default function Wiki({ chave }: { chave: string }) {
   const { data: w, error } = useData<WikiPagina>(`/abordagens/${chave}/wiki`);
-  if (error) return <div className="card empty"><b>Esta abordagem ainda não tem wiki.</b><a href="/configuracoes?aba=abordagens" onClick={onLink("/configuracoes?aba=abordagens")}>Voltar às abordagens</a></div>;
+  if (error) return <div className="card"><Vazio cena="pagina-nao-encontrada" titulo="Esta abordagem ainda não tem wiki" acao={<a className="btn sm" href="/configuracoes?aba=abordagens" onClick={onLink("/configuracoes?aba=abordagens")}>Voltar às abordagens</a>} /></div>;
   if (!w) return <Loading />;
   return (
     <div className="wiki">

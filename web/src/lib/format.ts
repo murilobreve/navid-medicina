@@ -10,6 +10,11 @@ export function money(v: number, dec = false): string {
 }
 
 export const hm = (s: string) => s.slice(11, 16);
+/** The hour a session ends: "17:50" for one at 17:00 of 50 minutes. */
+export function fimDe(inicio: string, duracao: number): string {
+  const d = new Date(parse(inicio).getTime() + duracao * 60000);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
 export const dm = (s: string) => `${s.slice(8, 10)}/${s.slice(5, 7)}`;
 export const monthName = (m: number) => MESES_LONGOS[m];
 export const monthShort = (m: number) => MESES[m];

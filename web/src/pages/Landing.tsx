@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { onLink } from "../lib/router";
 import { aplicarMarca, guardarPrevia, lerPrevia, PALETAS, prepararFoto, sobre } from "../lib/marca";
-import { Seal } from "../components/ui";
+import { Assinatura, Cena, Emblema, Icone, Simbolo, temEmblema } from "../components/Desenhos";
 import { BoasVindas, Retrato, tema } from "../components/Marca";
 import type { AbordagemResumo } from "../lib/types";
 
@@ -15,28 +15,34 @@ export default function Landing() {
   return (
     <div className="lp">
       <header className="lp-top">
-        <a className="lp-logo" href="/" onClick={onLink("/")}><Seal /><span className="wordmark">Navid</span></a>
+        <a className="lp-logo" href="/" onClick={onLink("/")} aria-label="Navid, página inicial"><Assinatura largura={130} /></a>
         <nav className="row" style={{ gap: 6 }}>
           <a className="btn ghost lp-largo" href="#paciente">Sou paciente</a>
-          <a className="btn ghost" href="/entrar" onClick={onLink("/entrar")}>Entrar</a>
-          <a className="btn primary" href="/criar" onClick={onLink("/criar")}>Criar meu consultório</a>
+          <a className="btn ghost" href="/entrar" onClick={onLink("/entrar")}><span className="hide-sm">Já tenho consultório</span><span className="so-cel">Entrar</span></a>
+          <a className="btn primary" href="/criar" onClick={onLink("/criar")}>Criar consultório</a>
         </nav>
       </header>
 
       <section className="lp-hero">
         <div className="lp-hero-t">
-          <h1>O consultório online de cada psicólogo, com o nome, as cores e as palavras dele.</h1>
-          <p className="lp-lead">Agenda, sala de vídeo, prontuário, o que acontece entre as sessões e a cobrança por Pix num lugar só. Seus pacientes recebem um convite no WhatsApp e entram no seu consultório pelo celular.</p>
+          <span className="contexto">Navid, o seu consultório online</span>
+          <h1>Mais espaço para a escuta.</h1>
+          <p className="lp-lead">Agenda, sala de vídeo, prontuário e recebimentos no mesmo lugar, com o nome, as cores e as palavras de cada psicólogo. Para cuidar do consultório com mais tranquilidade.</p>
           <div className="row wrap" style={{ gap: 10 }}>
             <a className="btn primary lg" href="/criar" onClick={onLink("/criar")}>Criar meu consultório</a>
             <a className="btn lg" href="#seu">Ver como fica o seu</a>
           </div>
-          <p className="small muted">O consultório começa vazio: você cadastra os seus pacientes e convida cada um pelo link.</p>
+          <p className="small muted">Com a sua marca e o seu jeito de trabalhar. O consultório começa vazio: você cadastra os seus pacientes e convida cada um pelo link.</p>
         </div>
-        <figure className="lp-shots" aria-label="O Navid no computador do psicólogo e no celular do paciente">
-          <img className="lp-desk" src="/landing/painel.webp" alt="Visão geral do consultório: sessões do dia, o que pede atenção e a próxima sessão" width={1440} height={900} />
-          <img className="lp-phone" src="/landing/celular.webp" alt="O celular do paciente: próxima sessão, sala de espera e diário" width={390} height={760} />
-        </figure>
+        <Cena nome="consultorio-noite" className="lp-cena" />
+      </section>
+
+      <section className="lp-sec" style={{ paddingTop: 0 }}>
+        <div className="lp-recursos">
+          <div className="card"><Icone nome="agenda" size={28} aceso /><h3>Seu dia de relance</h3><p>Veja os horários, quem está na sala de espera e abra a sala de atendimento sem procurar.</p></div>
+          <div className="card"><Icone nome="prontuario" size={28} aceso /><h3>Cada história em seu lugar</h3><p>Evoluções, registros, tarefas e questionários de cada pessoa, juntos e só com você.</p></div>
+          <div className="card"><Icone nome="automacoes" size={28} aceso /><h3>Menos tarefas repetidas</h3><p>Lembretes, cobranças com Pix e mensagens saem sozinhos. Você só confere.</p></div>
+        </div>
       </section>
 
       <Demo />
@@ -61,7 +67,7 @@ export default function Landing() {
           </div>
           <ul>
             {cat.map((a) => (
-              <li key={a.chave}><b>{a.curto}</b><span>{a.resumo}</span></li>
+              <li key={a.chave} className="lp-ab">{temEmblema(a.chave) && <Emblema chave={a.chave} largura={52} />}<div className="col" style={{ gap: 2 }}><b>{a.curto}</b><span>{a.resumo}</span></div></li>
             ))}
           </ul>
         </section>
@@ -80,7 +86,7 @@ export default function Landing() {
       </section>
 
       <footer className="lp-foot">
-        <span className="row" style={{ gap: 8 }}><Seal /><span>Navid, consultório online para psicólogos</span></span>
+        <span className="row" style={{ gap: 8 }}><Simbolo largura={34} /><span>Navid, consultório online para psicólogos</span></span>
         <span className="row" style={{ gap: 14 }}>
           <a href="/entrar" onClick={onLink("/entrar")}>Entrar</a>
           <a href="/criar" onClick={onLink("/criar")}>Criar consultório</a>

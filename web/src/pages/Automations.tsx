@@ -6,6 +6,7 @@ import { navigate, useLocation } from "../lib/router";
 import { Chip, Loading, PageHead, useAction, useData } from "../components/ui";
 import { Feed } from "./Home";
 import type { Activity, Automation, Message } from "../lib/types";
+import { Vazio } from "../components/ui";
 
 export default function Automations() {
   const loc = useLocation();
@@ -57,7 +58,7 @@ function Messages() {
     <>
       <div className="callout">Neste computador nenhuma mensagem sai de verdade: cada uma fica guardada aqui, com o texto exato que o paciente receberia. Ao conectar um número de WhatsApp Business e um e-mail, os mesmos textos passam a ser enviados.</div>
       <section className="card flush">
-        {data.length === 0 ? <div className="empty"><b>Nenhuma mensagem ainda.</b></div> : (
+        {data.length === 0 ? <Vazio cena="automacoes" titulo="Nenhuma mensagem ainda">Os lembretes, as cobranças e os questionários que o consultório enviar sozinho aparecem aqui.</Vazio> : (
           <div className="table-scroll">
             <table className="t">
               <thead><tr><th>Quando</th><th>Para</th><th>Canal</th><th>Mensagem</th></tr></thead>

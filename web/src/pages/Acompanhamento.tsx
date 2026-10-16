@@ -9,6 +9,8 @@ import { navigate, onLink } from "../lib/router";
 import { Chip, Field, useAction } from "../components/ui";
 import { PLANO_PASSOS, PlanoForm } from "./Jornada";
 import type { Medida, Patient, PlanoCampos, TipoDoc } from "../lib/types";
+import { Vazio } from "../components/ui";
+import { Cena } from "../components/Desenhos";
 
 /* ---------------------------------------------------------------- measures */
 export function TabMedidas({ p, questionarios }: { p: Patient; questionarios: ReactNode }) {
@@ -141,6 +143,7 @@ export function TabPlano({ p }: { p: Patient }) {
         </div>
       </section>
       <section className="card col" style={{ gap: 10 }}>
+        {!p.plano && <Cena nome="plano-de-seguranca" className="cena-lado" />}
         <h2 className="h3">Como usar</h2>
         <p className="small muted">Escreva junto com {first(p.nome)}, numa sessão, com as palavras dela ou dele. Os passos seguem o plano de segurança de Stanley e Brown, com um sétimo campo para o que dá sentido. No celular, o plano fica com botões para ligar para o CVV (188), o SAMU (192) e as pessoas da lista, e {first(p.nome)} pode completar quando quiser.</p>
         <ol className="small muted" style={{ margin: 0, paddingLeft: 18 }}>{PLANO_PASSOS.map(([k, t]) => <li key={k}>{t}</li>)}</ol>
@@ -206,7 +209,7 @@ export function TabDocumentos({ p }: { p: Patient }) {
       </section>
       <section className="card col" style={{ gap: 10 }}>
         <h2 className="h3">Emitidos</h2>
-        {p.documentos.length === 0 ? <p className="small muted">Nenhum ainda.</p> : (
+        {p.documentos.length === 0 ? <Vazio compacto cena="documentos" titulo="Nenhum documento ainda">Declarações, comprovantes e cartas emitidos ficam guardados aqui.</Vazio> : (
           <ul className="list">
             {p.documentos.map((d) => (
               <li key={d.id}>
@@ -232,6 +235,7 @@ export function AltaForm({ p, onVoltar, agora }: { p: Patient; onVoltar: () => v
   const [desmarcar, setDesmarcar] = useState(true);
   return (
     <div className="confirm" style={{ borderColor: "var(--line)", background: "var(--surface-2)" }}>
+      <Cena nome="alta" className="cena-lado" />
       <b>Alta de {p.nome}</b>
       <span className="small">O prontuário fica guardado. {first(p.nome)} vê a carta no acesso.</span>
       <Field label="Carta de alta (opcional)" hint="O que mudou, o que ajudou e o que fazer se algo voltar. Aparece no acesso do paciente.">

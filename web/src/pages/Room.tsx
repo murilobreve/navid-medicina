@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Mic, MicOff, PhoneOff, Video, VideoOff } from "lucide-react";
 import { api } from "../lib/api";
-import { dm, faixa, first, hm, initials, parse } from "../lib/format";
+import { dm, faixa, fimDe, first, hm, parse } from "../lib/format";
 import { navigate, onLink } from "../lib/router";
 import { useChamada, useMidia } from "../lib/chamada";
 import { useTranscritor } from "../lib/transcrever";
 import { ErrorBox, Loading, useAction, useData, useToast } from "../components/ui";
 import { Tela } from "../components/Tela";
 import type { QuemFala, Room as RoomT } from "../lib/types";
+import { Cena } from "../components/Desenhos";
 
 export default function Room({ id }: { id: number }) {
   const { data: a, error, reload } = useData<RoomT>(`/appointments/${id}`, 15000);
@@ -113,9 +114,9 @@ export default function Room({ id }: { id: number }) {
   return (
     <>
       <div className="col" style={{ gap: 10, alignItems: "center", textAlign: "center" }}>
-        <div className="col" style={{ gap: 2, alignItems: "center" }}>
-          <span className="contexto"><a href="/agenda" onClick={onLink("/agenda")} style={{ color: "inherit" }}>Agenda</a>, sala de atendimento</span>
-          <h1 style={{ fontSize: "clamp(24px, 3vw, 32px)" }}>{a.nome}, {hm(a.inicio)}</h1>
+        <div className="col" style={{ gap: 6, alignItems: "center" }}>
+          <h1>Sala de atendimento</h1>
+          <span className="muted">{a.nome}. Sessão das {hm(a.inicio)} às {fimDe(a.inicio, a.duracao)}</span>
         </div>
         <a className="btn" href={`/pacientes/${a.patient_id}`} onClick={onLink(`/pacientes/${a.patient_id}`)}>Abrir prontuário</a>
       </div>
@@ -123,9 +124,9 @@ export default function Room({ id }: { id: number }) {
         <div className="stage">
           <div className="remote">
             {conectado ? <Tela stream={ch.remoto} className="remoto" rotulo={`Vídeo de ${a.nome}`} /> : (
-              <div>
-                <div className="ini">{initials(a.nome)}</div>
-                <b style={{ fontSize: 17, color: "#EEF2F8" }}>{a.nome}</b>
+              <div className="cena-sala">
+                <Cena nome={a.status === "realizada" ? "sessao-encerrada" : "aguardando-paciente"} />
+                <b>{a.status === "realizada" ? "Sessão encerrada" : started ? a.nome : "Tudo pronto para receber"}</b>
                 {a.status === "realizada" ? <p>Sessão encerrada às {a.encerrada_em ? hm(a.encerrada_em) : ""}.</p>
                   : naChamada ? <>
                     <p aria-live="polite">{ch.estado === "sozinho" ? `Você está na sala. ${situacao}` : situacao}</p>

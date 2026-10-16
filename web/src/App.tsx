@@ -1,16 +1,16 @@
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import {
-  BookOpen, CalendarDays, ClipboardCheck, CreditCard, Home as HomeIcon, ListChecks, Menu, Moon, PanelLeftClose, PanelLeftOpen,
-  Settings as SettingsIcon, Sun, Users, Wallet, Workflow, MoreHorizontal, LogOut, NotebookPen, Megaphone, ShieldCheck, FileText, BarChart3,
+  ClipboardCheck, CreditCard, Home as HomeIcon, ListChecks, Menu, PanelLeftClose, PanelLeftOpen, MoreHorizontal, LogOut, NotebookPen, ShieldCheck, FileText,
 } from "lucide-react";
+import { Assinatura, Icone, Simbolo, type NomeIcone } from "./components/Desenhos";
 import { navigate, onLink, useLocation } from "./lib/router";
-import { useData, Loading, Seal, ToastHost } from "./components/ui";
-import { dateLong, first, plural } from "./lib/format";
+import { useData, Loading, ToastHost, Vazio } from "./components/ui";
+import { DIAS, MESES_LONGOS, first, plural } from "./lib/format";
 import { api } from "./lib/api";
 import type { AuthState, Espaco, Overview, PatientRow, Pub, User } from "./lib/types";
 import { ConsultorioPage, Invite, Login, Setup } from "./pages/Auth";
 import { aplicarMarca, aplicarTemaPaciente, type Marca } from "./lib/marca";
-import { FeitoCom, Lockup } from "./components/Marca";
+import { FeitoCom, Lockup, Retrato } from "./components/Marca";
 const Landing = lazy(() => import("./pages/Landing"));
 const Divulgacao = lazy(() => import("./pages/Divulgacao"));
 import Home from "./pages/Home";
@@ -54,6 +54,13 @@ function useTheme() {
   return { dark, toggle: () => { const t = dark ? "light" : "dark"; store.set("diva:tema", t); setTheme(t); } };
 }
 
+/** "Quinta-feira" and "15 de outubro", for the top bar. */
+function hojeExtenso(agora: string): [string, string] {
+  const d = new Date(agora.slice(0, 10) + "T12:00");
+  const dia = DIAS[d.getDay()] + (d.getDay() >= 1 && d.getDay() <= 5 ? "-feira" : "");
+  return [dia.charAt(0).toUpperCase() + dia.slice(1), `${d.getDate()} de ${MESES_LONGOS[d.getMonth()]}`];
+}
+
 /** Who is here decides the screen: the invite page, the first account, the login, or the consultório. */
 export default function App() {
   const loc = useLocation();
@@ -73,7 +80,8 @@ export default function App() {
   const publica = loc.path === "/criar" || loc.path === "/entrar" || loc.path === "/sobre";
   // a logged-in person who lands on a public address goes to their consultório
   useEffect(() => { if (st?.user && publica) navigate(st.user.papel === "pac" ? "/paciente" : "/", true); }, [st, publica]);
-  if (err && !st) return <div className="auth-wrap"><div className="card empty" role="alert"><b>Não deu para abrir o Navid.</b><span>{err}</span><button type="button" className="btn sm" onClick={load}>Tentar de novo</button></div></div>;
+  if (err && !st) return <div className="auth-wrap"><div className="card" role="alert" style={{ width: "min(520px, 100%)" }}><Vazio cena="sem-conexao" titulo="Não deu para abrir o Navid"
+    acao={<button type="button" className="btn sm" onClick={load}>Tentar de novo</button>}>{err}</Vazio></div></div>;
   // the posts sent to the phone open without a login (a random link that lasts half an hour)
   if (posts) return <Suspense fallback={null}><PostsCelular token={posts[1]} /></Suspense>;
   if (!st) return null;
@@ -163,14 +171,18 @@ function Shell({ user, logout, inicial }: { user: User; logout: () => void; inic
   else if (seg[0] === "abordagens" && seg[1]) page = <Wiki key={seg[1]} chave={seg[1]} />;
   else if (seg[0] === "divulgacao") page = <Divulgacao />;
   else if (seg[0] === "documento" && seg[1]) page = <Documento key={seg[1]} id={Number(seg[1])} voltar={() => history.back()} />;
-  else page = <Home />;
+  else if (seg.length === 0) page = <Home />;
+  else page = (
+    <div className="card"><Vazio cena="pagina-nao-encontrada" titulo="Esta página não existe"
+      acao={<a className="btn primary" href="/" onClick={onLink("/")}>Ir para a visão geral</a>}>O endereço pode ter mudado. Tudo do consultório continua no menu.</Vazio></div>
+  );
 
   const alertas = ov?.alertas.length ?? 0;
   const waiting = ov?.sala_espera ?? [];
-  const nav = (to: string, label: string, icon: ReactNode, on: boolean, extra?: ReactNode, sub?: ReactNode) => (
+  const nav = (to: string, label: string, icon: ReactNode | NomeIcone, on: boolean, extra?: ReactNode, sub?: ReactNode) => (
     <>
       <a className={`nav ${on ? "on" : ""}`} href={to} onClick={onLink(to)} aria-current={on ? "page" : undefined} title={collapsed ? label : undefined}>
-        {icon}<span className="label">{label}</span>{extra}
+        {typeof icon === "string" ? <Icone nome={icon as NomeIcone} size={19} aceso={on} /> : icon}<span className="label">{label}</span>{extra}
       </a>
       {on && sub}
     </>
@@ -186,7 +198,21 @@ function Shell({ user, logout, inicial }: { user: User; logout: () => void; inic
         <a className="skip" href="#conteudo">Pular para o conteúdo</a>
         <div className={`shell ${collapsed ? "collapsed" : ""}`}>
           <aside className={`side ${open ? "open" : ""}`} aria-label="Menu">
-            <a className="lockup" href="/" onClick={onLink(portal ? "/paciente" : "/")}>{marca ? <Lockup m={marca} /> : <><Seal /><span className="wordmark">Navid</span></>}</a>
+            {portal ? (
+              <a className="lockup" href="/paciente" onClick={onLink("/paciente")}>{marca ? <Lockup m={marca} /> : <span className="logo"><Assinatura /></span>}</a>
+            ) : (
+              <>
+                <a className="logo" href="/" onClick={onLink("/")} aria-label="Navid, visão geral"><Assinatura /><Simbolo /></a>
+                <div className="workspace">
+                  <b>{marca?.nome_consultorio ?? "Consultório"}</b>
+                  {(() => {
+                    const nome = ov?.perfil.nome && ov.perfil.nome !== marca?.nome_consultorio ? ov.perfil.nome : "";
+                    const linha = [nome, ov?.perfil.crp ? `CRP ${ov.perfil.crp}` : ""].filter(Boolean).join(", ");
+                    return linha ? <span>{linha}</span> : null;
+                  })()}
+                </div>
+              </>
+            )}
             {portal ? (
               <>
                 {nav("/paciente", "Início", <HomeIcon size={18} />, seg.length === 1)}
@@ -199,40 +225,43 @@ function Shell({ user, logout, inicial }: { user: User; logout: () => void; inic
               </>
             ) : (
               <>
-                {nav("/", "Visão geral", <BookOpen size={18} />, seg.length === 0, alertas > 0 ? <span className="count bad" aria-label={plural(alertas, "alerta", "alertas")}>{alertas}</span> : null)}
-                {nav("/agenda", "Agenda", <CalendarDays size={18} />, seg[0] === "agenda" || seg[0] === "sala", waiting.length ? <span className="dot" aria-label="Paciente na sala de espera" /> : null)}
-                {nav("/pacientes", "Pacientes", <Users size={18} />, seg[0] === "pacientes", null,
+                {nav("/", "Visão geral", "visao-geral", seg.length === 0, alertas > 0 ? <span className="count bad" aria-label={plural(alertas, "alerta", "alertas")}>{alertas}</span> : null)}
+                {nav("/agenda", "Agenda", "agenda", seg[0] === "agenda" || seg[0] === "sala", waiting.length ? <span className="dot" aria-label="Paciente na sala de espera" /> : null)}
+                {nav("/pacientes", "Pacientes", "pacientes", seg[0] === "pacientes", null,
                   <nav className="subnav" aria-label="Pacientes">
                     {subLink("/pacientes", "Em atendimento", seg[0] === "pacientes" && aba !== "espera" && !seg[1])}
                     {subLink("/pacientes?aba=espera", `Em espera${ov?.espera ? ` (${ov.espera})` : ""}`, aba === "espera")}
                   </nav>)}
-                {nav("/tarefas", "Tarefas e questionários", <ClipboardCheck size={18} />, seg[0] === "tarefas")}
-                {nav("/financeiro", "Financeiro", <Wallet size={18} />, seg[0] === "financeiro", ov && ov.kpis.atrasado > 0 ? <span className="dot" style={{ background: "#EF8A80" }} aria-label="Pagamento atrasado" /> : null)}
-                {nav("/gestao", "Gestão", <BarChart3 size={18} />, seg[0] === "gestao")}
+                {nav("/tarefas", "Tarefas e questionários", "tarefas-e-questionarios", seg[0] === "tarefas")}
+                {nav("/financeiro", "Financeiro", "financeiro", seg[0] === "financeiro", ov && ov.kpis.atrasado > 0 ? <span className="dot" style={{ background: "#EF8A80" }} aria-label="Pagamento atrasado" /> : null)}
+                {nav("/gestao", "Gestão", "gestao", seg[0] === "gestao")}
                 <div className="group">Consultório</div>
-                {nav("/automacoes", "Automações", <Workflow size={18} />, seg[0] === "automacoes", null,
+                {nav("/automacoes", "Automações", "automacoes", seg[0] === "automacoes", null,
                   <nav className="subnav" aria-label="Automações">
                     {subLink("/automacoes", "Regras", !aba)}
                     {subLink("/automacoes?aba=mensagens", "Mensagens enviadas", aba === "mensagens")}
                     {subLink("/automacoes?aba=registro", "Registro de atividade", aba === "registro")}
                   </nav>)}
-                {nav("/divulgacao", "Divulgação", <Megaphone size={18} />, seg[0] === "divulgacao", null,
+                {nav("/divulgacao", "Divulgação", "divulgacao", seg[0] === "divulgacao", null,
                   <nav className="subnav" aria-label="Divulgação">
                     {subLink("/divulgacao", "Posts", !aba)}
                     {subLink("/divulgacao?aba=bio", "Link na bio", aba === "bio")}
                     {subLink("/divulgacao?aba=calendario", "Calendário", aba === "calendario")}
                   </nav>)}
-                {nav("/configuracoes", "Configurações", <SettingsIcon size={18} />, seg[0] === "configuracoes")}
+                {nav("/configuracoes", "Configurações", "configuracoes", seg[0] === "configuracoes")}
               </>
             )}
             <div className="spacer" />
             <div className="who">
-              {isPac ? <><b>{user.nome}</b>{user.email}</>
-                : portal ? <><b>{me?.nome ?? "Paciente"}</b>como aparece no celular dele</>
-                : <><b>{ov?.perfil.nome || user.nome}</b>{ov?.perfil.crp ? `CRP ${ov.perfil.crp}` : user.email}</>}
+              {isPac ? <div className="col grow" style={{ gap: 0 }}><b>{user.nome}</b><span>{user.email}</span></div> : (
+                <>
+                  {marca && <Retrato m={{ foto: marca.foto_psi || "", foto_tipo: "foto", nome_consultorio: ov?.perfil.nome || user.nome }} size={34} />}
+                  <div className="col grow" style={{ gap: 0, minWidth: 0 }}><b className="ellipsis">{ov?.perfil.nome || user.nome}</b><span>Meu consultório</span></div>
+                </>
+              )}
+              <button type="button" className="icon-btn sair" onClick={logout} title="Sair" aria-label="Sair"><LogOut size={16} /></button>
             </div>
-            <button type="button" className="nav" onClick={logout} title={collapsed ? "Sair" : undefined}><LogOut size={18} /><span className="label">Sair</span></button>
-            {!collapsed && <div style={{ padding: "4px 10px 2px", color: "#DDE4EE" }}><FeitoCom /></div>}
+            {!portal && <div className="rodape"><FeitoCom /></div>}
             <button type="button" className="nav collapse-btn" onClick={() => { const c = !collapsed; setCollapsed(c); store.set("diva:menu", c ? "recolhido" : null); }}>
               {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}<span className="label">{collapsed ? "Abrir o menu" : "Recolher o menu"}</span>
             </button>
@@ -246,17 +275,23 @@ function Shell({ user, logout, inicial }: { user: User; logout: () => void; inic
               ) : portal ? (
                 <div className="status-pill"><b>Acesso de {me?.nome ?? "paciente"}</b><span>o que o paciente vê no celular ou no computador</span></div>
               ) : ov ? (
-                <div className="status-pill"><b>Hoje, {dateLong(ov.agora)}</b><span>{ov.kpis.feitas_hoje} de {plural(ov.kpis.sessoes_hoje, "sessão feita", "sessões feitas")}</span></div>
-              ) : <div className="status-pill"><b>Carregando</b><span>&nbsp;</span></div>}
+                <span className="hoje"><span className="hide-sm">{hojeExtenso(ov.agora)[0]}, </span><b>{hojeExtenso(ov.agora)[1]}</b><span className="hide-sm">. {ov.kpis.feitas_hoje} de {plural(ov.kpis.sessoes_hoje, "sessão feita", "sessões feitas")}</span></span>
+              ) : <span className="hoje">&nbsp;</span>}
               <div className="grow" />
               {!portal && waiting.map((w) => (
                 <a key={w.id} className="wait-pill" href={`/sala/${w.id}`} onClick={onLink(`/sala/${w.id}`)}>
                   <i aria-hidden />{first(w.nome)} na sala de espera
                 </a>
               ))}
-              <button type="button" className="icon-btn" onClick={theme.toggle} aria-label={theme.dark ? "Usar tema claro" : "Usar tema escuro"}>
-                {theme.dark ? <Sun size={18} /> : <Moon size={18} />}
+              {!portal && <span className="ritmo">Seu consultório, no seu ritmo.</span>}
+              <button type="button" className="icon-btn" onClick={theme.toggle} aria-label={theme.dark ? "Acender a luz: tema claro" : "Apagar a luz: tema escuro"} title={theme.dark ? "Tema claro" : "Tema escuro"}>
+                <Icone nome={theme.dark ? "abajur-apagado" : "abajur-aceso"} size={20} aceso={!theme.dark} />
               </button>
+              {!portal && ov && marca && (
+                <a className="eu" href="/configuracoes" onClick={onLink("/configuracoes")} aria-label="Seus dados e o consultório" title="Configurações">
+                  <Retrato m={{ foto: marca.foto_psi || "", foto_tipo: "foto", nome_consultorio: ov.perfil.nome || user.nome }} size={34} />
+                </a>
+              )}
             </header>
             <main className="content" id="conteudo" tabIndex={-1}><Suspense fallback={<Loading />}>{page}</Suspense></main>
           </div>
@@ -266,7 +301,8 @@ function Shell({ user, logout, inicial }: { user: User; logout: () => void; inic
             ? [["/paciente", "Início", <HomeIcon size={20} />], ["/paciente/registros", "Registros", <NotebookPen size={20} />],
               comTarefas ? ["/paciente/tarefas", "Tarefas", <ListChecks size={20} />] : comQuest ? ["/paciente/questionarios", "Questionários", <ClipboardCheck size={20} />] : null,
               ["/paciente/pagamentos", "Pagar", <CreditCard size={20} />]].filter((x) => x !== null) as [string, string, ReactNode][]
-            : [["/", "Início", <BookOpen size={20} />], ["/agenda", "Agenda", <CalendarDays size={20} />], ["/pacientes", "Pacientes", <Users size={20} />], ["/financeiro", "Financeiro", <Wallet size={20} />]] as const
+            : ([["/", "Início", "visao-geral"], ["/agenda", "Agenda", "agenda"], ["/pacientes", "Pacientes", "pacientes"], ["/financeiro", "Financeiro", "financeiro"]] as const)
+              .map(([to, label, nome]) => [to, label, <Icone nome={nome} size={20} />] as [string, string, ReactNode])
           ).map(([to, label, icon]) => {
             const on = to === "/" || to === "/paciente" ? loc.path === to : loc.path.startsWith(to);
             return <a key={to} href={to} onClick={onLink(to)} aria-current={on ? "page" : undefined}>{icon}{label}</a>;

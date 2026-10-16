@@ -6,6 +6,7 @@ import { dm, hm } from "../lib/format";
 import { navegadorTranscreve } from "../lib/transcrever";
 import { Chip, Drawer, Field, Loading, useAction, useData, useToast } from "./ui";
 import type { Patient, Transcricao, TranscricaoConfig, TranscricaoPaciente } from "../lib/types";
+import { Cena } from "./Desenhos";
 
 const quando = (s: string) => `${dm(s)}/${s.slice(0, 4)}`;
 const tempo = (ms: number) => { const s = Math.floor(ms / 1000); return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; };
@@ -21,6 +22,7 @@ export function ConfigTranscricao() {
   return (
     <div className="col" style={{ gap: 14, maxWidth: 760 }}>
       <section className="card col" style={{ gap: 12 }}>
+        <Cena nome="transcricao" className="cena-lado" />
         <div className="row wrap" style={{ justifyContent: "space-between" }}>
           <h2 className="h3">Transcrição das sessões</h2>
           {cfg.ativa ? <Chip tone="ok">Ligada</Chip> : <Chip tone="outline">Desligada</Chip>}
