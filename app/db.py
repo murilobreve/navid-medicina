@@ -474,7 +474,8 @@ COLUNAS_NOVAS = [
     ("notes", "rascunho", "INTEGER NOT NULL DEFAULT 0"),             # 1 while the evolution is being written; 0 once finished
     ("notes", "finalizada_em", "TEXT"),
     ("notes", "editada_em", "TEXT"),                                   # the last change after it was finished; the old texts stay in nota_versoes
-    ("notes", "avulsa", "INTEGER NOT NULL DEFAULT 0"),               # a record outside a session (a call, a contact with the family)
+    ("notes", "avulsa", "INTEGER NOT NULL DEFAULT 0"),
+    ("registros", "privado", "INTEGER NOT NULL DEFAULT 0"),            # "guardar só para mim": the psychologist never sees it               # a record outside a session (a call, a contact with the family)
     ("patients", "dia_pagamento", "TEXT NOT NULL DEFAULT ''"),       # the best day to pay: "cada_sessao" (every session) or 1 to 31
     ("patients", "forma_pagamento", "TEXT NOT NULL DEFAULT ''"),     # dinheiro, pix, debito or credito
     ("waitlist", "dados", "TEXT NOT NULL DEFAULT '{}'"),  # the full sign-up made while the agenda is full, used when a slot opens

@@ -1174,6 +1174,26 @@ def test_evolution_by_session_draft_versions_and_record(api):
     assert av
 
 
+def test_record_kept_for_oneself_never_reaches_the_psychologist(api):
+    pac, pid = _paciente_entra(api, "Rafaela Souza", "rafaela-diario@teste.com")
+    form = pac.get(f"/api/patients/{pid}").json()["config"]["registros"][0]
+    campo = form["campos"][0]["chave"]
+    antes = len(api.get(f"/api/patients/{pid}").json()["registros"])
+    meu = pac.post(f"/api/patients/{pid}/registros", json={"tipo": form["chave"], "campos": {campo: "Só meu"}, "privado": True}).json()["id"]
+    outro = pac.post(f"/api/patients/{pid}/registros", json={"tipo": form["chave"], "campos": {campo: "Também só meu"}, "privado": True}).json()["id"]
+    assert len(pac.get(f"/api/patients/{pid}").json()["registros"]) >= 2
+    psi = api.get(f"/api/patients/{pid}").json()
+    assert len(psi["registros"]) == antes and all(r["id"] not in (meu, outro) for r in psi["registros"])
+    assert api.patch(f"/api/registros/{meu}", json={"privado": False}).status_code == 404  # the psychologist can't touch it
+    assert pac.patch(f"/api/registros/{meu}", json={"privado": False}).status_code == 200
+    psi = api.get(f"/api/patients/{pid}").json()
+    assert any(r["id"] == meu and not r["lido_em"] for r in psi["registros"])
+    assert pac.delete(f"/api/registros/{meu}").status_code == 409  # sent, it stays
+    assert pac.delete(f"/api/registros/{outro}").status_code == 200
+    assert all(r["id"] != outro for r in pac.get(f"/api/patients/{pid}").json()["registros"])
+    pac.__exit__(None, None, None)
+
+
 def test_old_single_consultorio_joins_the_index(api):
     """A computer that ran the first version: its diva.db becomes the first consultório, nothing lost."""
     import sqlite3

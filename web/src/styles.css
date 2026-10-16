@@ -1374,3 +1374,15 @@ table.t td { padding: 15px 16px; }
 .gerar-card b { font: 650 15px var(--font-display); }
 .gerar-card span { font-size: 13px; color: var(--muted); }
 .gerar-card.desligado { cursor: default; opacity: .6; border-style: dashed; }
+
+/* Registros: the mood in thin bars, and the sessions as landmarks in the patient's line of time */
+.humor-barras { display: flex; align-items: flex-end; gap: 3px; height: 56px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.humor-barras span { flex: 1 1 0; max-width: 14px; height: 100%; display: flex; align-items: flex-end; }
+.humor-barras i { display: block; width: 100%; border-radius: 4px 4px 0 0; background: var(--il-medio, var(--brand)); }
+.humor-barras span:last-child i { background: var(--brand); }
+.reg-sessao { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+.reg-sessao::before, .reg-sessao::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.citar-lista { display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); max-height: 260px; overflow: auto; }
+.citar-lista button { all: unset; cursor: pointer; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; padding: 8px 10px; border-radius: 8px; font-size: 14px; }
+.citar-lista button:hover, .citar-lista button:focus-visible { background: var(--surface); outline: 2px solid var(--brand-soft, transparent); }
+.citar-trecho { flex-basis: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

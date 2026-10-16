@@ -355,7 +355,9 @@ export function PortalRegistros({ pid }: { pid: number }) {
   const act = useAction();
   const [tipo, setTipo] = useState<string | null>(loc.params.get("tipo"));
   const [f, setF] = useState<Record<string, string>>({});
+  const [privado, setPrivado] = useState(false);
   if (!p || !ov) return <Loading />;
+  const psi = first(ov.perfil.nome || "Seu psicólogo");
   const form = p.config.registros.find((r) => r.chave === tipo) ?? p.config.registros[0];
   const algo = form.campos.some((c) => (f[c.chave] ?? "").trim());
   const campo = (c: Campo) => {
@@ -369,7 +371,7 @@ export function PortalRegistros({ pid }: { pid: number }) {
   };
   return (
     <>
-      <PageHead title="Seus registros" sub={`Escreva quando quiser. ${ov.perfil.nome || "Seu psicólogo"} lê antes da sessão.`}>
+      <PageHead title="Seus registros" sub={`Escreva quando quiser. Você escolhe se envia para ${psi} ou guarda só para você.`}>
         {p.config.registros.length > 1 && (
           <div className="toggle-row" role="group" aria-label="Registro">
             {p.config.registros.map((r) => <button key={r.chave} type="button" className={`opt ${form.chave === r.chave ? "on" : ""}`} onClick={() => { setTipo(r.chave); setF({}); }}>{r.nome}</button>)}
@@ -380,13 +382,29 @@ export function PortalRegistros({ pid }: { pid: number }) {
         <section className="card col" style={{ gap: 12 }}>
           <div className="col" style={{ gap: 2 }}><h2 className="h3">{form.nome}</h2><span className="small muted">{form.intro}</span></div>
           <div className="form">{form.campos.map(campo)}</div>
+          <div className="toggle-row" role="radiogroup" aria-label="Quem lê">
+            <button type="button" role="radio" aria-checked={!privado} className={`opt ${!privado ? "on" : ""}`} onClick={() => setPrivado(false)}>Enviar para {psi}</button>
+            <button type="button" role="radio" aria-checked={privado} className={`opt ${privado ? "on" : ""}`} onClick={() => setPrivado(true)}>Guardar só para mim</button>
+          </div>
+          <p className="small muted">{privado ? `Só você vê. ${psi} não recebe nem fica sabendo. Se quiser, envia depois.` : `${psi} lê antes da sessão. Não é um canal de urgência: em crise, ligue 188 (CVV) ou 192 (SAMU).`}</p>
           <div><button type="button" className="btn primary" disabled={!algo}
-            onClick={async () => { if (await act(() => api.post(`/patients/${pid}/registros`, { tipo: form.chave, campos: f }), "Registro enviado.")) setF({}); }}>Enviar registro</button></div>
+            onClick={async () => { if (await act(() => api.post(`/patients/${pid}/registros`, { tipo: form.chave, campos: f, privado }), privado ? "Guardado só para você." : `Registro enviado para ${psi}.`)) setF({}); }}>{privado ? "Guardar" : "Enviar registro"}</button></div>
         </section>
         <section className="card col" style={{ gap: 14 }}>
-          <h2 className="h3">Enviados</h2>
-          {p.registros.length === 0 ? <p className="small muted">Os registros que você enviar aparecem aqui.</p>
-            : p.registros.slice(0, 20).map((r) => <RegistroItem key={r.id} r={r} now={ov.agora} novo={false} />)}
+          <h2 className="h3">Seus registros</h2>
+          {p.registros.length === 0 ? <p className="small muted">O que você escrever aparece aqui.</p>
+            : p.registros.slice(0, 20).map((r) => (
+              <div key={r.id} className="col" style={{ gap: 6 }}>
+                <RegistroItem r={r} now={ov.agora} novo={false} />
+                {r.privado ? (
+                  <div className="row wrap" style={{ gap: 6, alignItems: "center" }}>
+                    <span className="tiny muted">Só para você</span>
+                    <button type="button" className="btn sm" onClick={() => act(() => api.patch(`/registros/${r.id}`, { privado: false }), `Enviado para ${psi}.`)}>Enviar para {psi}</button>
+                    <button type="button" className="btn sm ghost" onClick={() => { if (window.confirm("Apagar este registro? Não dá para desfazer.")) act(() => api.del(`/registros/${r.id}`), "Registro apagado."); }}>Apagar</button>
+                  </div>
+                ) : <span className="tiny muted">Enviado para {psi}</span>}
+              </div>
+            ))}
         </section>
       </div>
     </>

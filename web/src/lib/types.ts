@@ -26,7 +26,7 @@ export interface WikiPagina {
   chave: string; titulo: string; resumo: string; atualizado: string; aviso: string;
   secoes: { id: string; titulo: string; blocos: WikiBloco[] }[]; fontes: [string, string][];
 }
-export interface Registro { id: number; patient_id: number; tipo: string; nome: string; campos: { rotulo: string; valor: string }[]; criado_em: string; lido_em: string | null }
+export interface Registro { id: number; patient_id: number; tipo: string; nome: string; campos: { rotulo: string; valor: string }[]; criado_em: string; lido_em: string | null; privado: number }
 export interface Espaco { abordagem: string; recursos: Recursos; registros: string[]; tarefas: number; questionarios: number; tem_tarefas: boolean; tem_plano: boolean; documentos: number }
 
 export type Status = "agendada" | "confirmada" | "andamento" | "realizada" | "cancelada" | "faltou";

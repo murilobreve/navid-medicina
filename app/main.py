@@ -641,7 +641,7 @@ def list_patients():
     hoje = agora.date().isoformat()
     pacs = db.rows(
         "SELECT p.id, p.nome, p.nascimento, p.telefone, p.email, p.demanda, p.frequencia, p.valor, p.escala, p.status, p.desde, p.abordagem, "
-        "(SELECT COUNT(*) FROM registros r WHERE r.patient_id = p.id AND r.lido_em IS NULL) registros_novos, "
+        "(SELECT COUNT(*) FROM registros r WHERE r.patient_id = p.id AND r.lido_em IS NULL AND r.privado = 0) registros_novos, "
         "(SELECT MIN(inicio) FROM appointments a WHERE a.patient_id = p.id AND a.status IN ('agendada', 'confirmada') AND a.inicio > ?) proxima, "
         "(SELECT MAX(inicio) FROM appointments a WHERE a.patient_id = p.id AND a.status = 'realizada') ultima, "
         "(SELECT COUNT(*) FROM appointments a WHERE a.patient_id = p.id AND a.status = 'realizada') sessoes, "
@@ -895,7 +895,9 @@ def get_patient(pid: int):
     p["abordagem"] = p["abordagem"] if p["abordagem"] in lista else lista[0]
     p["config"] = abordagens.config(p["abordagem"])
     p["formulacao"] = db.loads(p["formulacao"], {})
-    p["registros"] = [_registro(r) for r in db.rows("SELECT * FROM registros WHERE patient_id = ? ORDER BY criado_em DESC, id DESC LIMIT 100", pid)]
+    # what the patient kept "só para mim" reaches only the patient
+    so_enviados = "" if paciente() is not None else " AND privado = 0"
+    p["registros"] = [_registro(r) for r in db.rows(f"SELECT * FROM registros WHERE patient_id = ?{so_enviados} ORDER BY criado_em DESC, id DESC LIMIT 100", pid)]
     p["checkins"] = db.rows("SELECT * FROM checkins WHERE patient_id = ? ORDER BY criado_em DESC LIMIT 30", pid)
     p["retornos"] = db.rows("SELECT r.*, a.inicio FROM retornos r JOIN appointments a ON a.id = r.appointment_id WHERE r.patient_id = ? ORDER BY a.inicio", pid)
     p["medidas"] = jornada.medidas_do_paciente(pid)
@@ -1440,23 +1442,63 @@ def add_registro(pid: int, body: dict = Body(...)):
         campos = abordagens.registro_valido(p["abordagem"], tipo, body.get("campos") or {})
     except ValueError:
         raise HTTPException(422, "Preencha pelo menos um campo do registro.") from None
+    privado = bool(body.get("privado"))
+    with db.tx() as c:
+        cur = c.execute("INSERT INTO registros (patient_id, tipo, campos, criado_em, privado) VALUES (?, ?, ?, ?, ?)",
+                        (pid, tipo, json.dumps(campos), iso(db.now()), int(privado)))
+        if not privado:
+            _registro_enviado(c, p, tipo)
+    return {"id": cur.lastrowid}
+
+
+def _registro_enviado(c, p: dict, tipo: str) -> None:
+    """A record reaches the psychologist: the task that asked for it is done, and the activity says so.
+    One kept "só para mim" leaves no trace on the psychologist's side until the patient sends it."""
     nome = abordagens.REGISTROS[tipo]["nome"]
     ligadas = [t for t, _, r in abordagens.ABORDAGENS[p["abordagem"]]["tarefas"] if r == tipo]
+    if ligadas:
+        c.execute(f"UPDATE tasks SET feita_em = ? WHERE patient_id = ? AND feita_em IS NULL AND titulo IN ({', '.join('?' * len(ligadas))})",
+                  (iso(db.now()), p["id"], *ligadas))
+    log(c, "pac", logic.primeiro_nome(p["nome"]), f"Enviou um registro: {nome[0].lower() + nome[1:]}.")
+
+
+def _meu_registro(rid: int) -> dict:
+    """Only the patient touches their own records; the psychologist never changes what the patient wrote."""
+    r = db.row("SELECT * FROM registros WHERE id = ?", rid)
+    if not r or paciente() is None or paciente() != r["patient_id"]:
+        raise HTTPException(404, "Registro não encontrado.")
+    return r
+
+
+@app.patch("/api/registros/{rid}")
+def enviar_registro(rid: int, body: dict = Body(...)):
+    """A record kept "só para mim" sent to the psychologist later (once sent, it stays sent)."""
+    r = _meu_registro(rid)
+    if body.get("privado") is not False:
+        raise HTTPException(422, "Um registro enviado continua enviado.")
+    if r["privado"]:
+        with db.tx() as c:
+            c.execute("UPDATE registros SET privado = 0 WHERE id = ?", (rid,))
+            _registro_enviado(c, _patient(r["patient_id"]), r["tipo"])
+    return {"ok": True}
+
+
+@app.delete("/api/registros/{rid}")
+def apagar_registro(rid: int):
+    """The patient may erase what they kept for themselves; what was sent is part of the care and stays."""
+    r = _meu_registro(rid)
+    if not r["privado"]:
+        raise HTTPException(409, "Um registro enviado não pode ser apagado.")
     with db.tx() as c:
-        cur = c.execute("INSERT INTO registros (patient_id, tipo, campos, criado_em) VALUES (?, ?, ?, ?)",
-                        (pid, tipo, json.dumps(campos), iso(db.now())))
-        if ligadas:  # the task that asked for this form counts as done
-            c.execute(f"UPDATE tasks SET feita_em = ? WHERE patient_id = ? AND feita_em IS NULL AND titulo IN ({', '.join('?' * len(ligadas))})",
-                      (iso(db.now()), pid, *ligadas))
-        log(c, "pac", logic.primeiro_nome(p["nome"]), f"Enviou um registro: {nome[0].lower() + nome[1:]}.")
-    return {"id": cur.lastrowid}
+        c.execute("DELETE FROM registros WHERE id = ?", (rid,))
+    return {"ok": True}
 
 
 @app.post("/api/patients/{pid}/registros/lidos")
 def read_registros(pid: int):
     _patient(pid)
     with db.tx() as c:
-        c.execute("UPDATE registros SET lido_em = ? WHERE patient_id = ? AND lido_em IS NULL", (iso(db.now()), pid))
+        c.execute("UPDATE registros SET lido_em = ? WHERE patient_id = ? AND lido_em IS NULL AND privado = 0", (iso(db.now()), pid))
     return {"ok": True}
 
 

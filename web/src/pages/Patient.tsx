@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { CalendarPlus, ClipboardList, KeyRound, Phone, Send } from "lucide-react";
 import { useApp } from "../App";
 import { enderecoPublico } from "../lib/marca";
@@ -137,17 +137,6 @@ function Resumo({ p, now }: { p: Patient; now: string }) {
               {(() => { const r = p.retornos[p.retornos.length - 1]; return <p className="small">{dm(r.inicio)}: se sentiu ouvido(a) <b className="num">{r.ouvido}</b>, trabalharam no que importa <b className="num">{r.importante}</b>{r.comentario ? `. "${r.comentario}"` : "."}</p>; })()}
             </div>
           )}
-          <div>
-            <h3 style={{ fontSize: 16, marginBottom: 6 }}>Humor registrado</h3>
-            {p.humor.length === 0 ? <p className="small muted">Nenhum registro.</p> : (
-              <div className="row wrap" style={{ gap: 6 }}>
-                {p.humor.slice(0, 7).reverse().map((m) => (
-                  <span key={m.id} className="chip" title={m.texto || undefined}><b className="num">{m.valor}</b><span className="muted">{dm(m.criado_em)}</span></span>
-                ))}
-              </div>
-            )}
-            {p.humor[0]?.texto && <p className="small muted" style={{ marginTop: 6 }}>Último comentário: "{p.humor[0].texto}"</p>}
-          </div>
           <div>
             <h3 style={{ fontSize: 16, marginBottom: 6 }}>Mensagens enviadas</h3>
             {p.mensagens.length === 0 ? <p className="small muted">Nenhuma.</p> : (
@@ -337,9 +326,25 @@ function EditorEvolucao({ p, n, final, onFim }: { p: Patient; n: Note; final: bo
     return () => window.clearTimeout(t);
   }, [txt, final, n.id, n.texto]);
   const add = (m: string) => setTxt((t) => (t && !t.endsWith("\n") ? t + "\n" : t) + m);
+  const [citar, setCitar] = useState(false);
+  // quoting a record makes plain, in the evolution, what the patient wrote that entered the prontuário
+  const cita = (r: Registro) => { add(`Registro do paciente (${minus(r.nome)}, ${dm(r.criado_em)}):\n${r.campos.map((c) => `${c.rotulo} ${c.valor}`).join("\n")}\n`); setCitar(false); };
   return (
     <div className="col" style={{ gap: 8 }}>
-      <div className="templates">{p.config.notas.map((m) => <button key={m} type="button" onClick={() => add(m)}>{m.replace(": ", "")}</button>)}</div>
+      <div className="templates">
+        {p.config.notas.map((m) => <button key={m} type="button" onClick={() => add(m)}>{m.replace(": ", "")}</button>)}
+        {p.registros.length > 0 && <button type="button" aria-expanded={citar} onClick={() => setCitar((x) => !x)}>Citar registro</button>}
+      </div>
+      {citar && (
+        <div className="citar-lista" role="list" aria-label="Registros para citar">
+          {p.registros.slice(0, 8).map((r) => (
+            <button key={r.id} type="button" role="listitem" onClick={() => cita(r)}>
+              <b>{r.nome}</b> <span className="muted">{dm(r.criado_em)}</span>
+              <span className="tiny muted citar-trecho">{r.campos.map((c) => c.valor).join(" · ")}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <textarea className="input" rows={7} value={txt} onChange={(e) => setTxt(e.target.value)} autoFocus aria-label="Evolução" placeholder="Como foi a sessão, o que foi trabalhado, o combinado para a próxima." />
       <div className="row wrap" style={{ gap: 8, justifyContent: "space-between" }}>
         <span className="tiny muted">{final ? "A versão de agora fica guardada no histórico." : salvo === "salvando" ? "Salvando o rascunho" : salvo === "salvo" ? "Rascunho salvo" : "O rascunho é salvo enquanto você escreve."}</span>
@@ -714,16 +719,40 @@ function Registros({ p, now }: { p: Patient; now: string }) {
   const novos = p.registros.some((r) => !r.lido_em);
   // opening the tab counts as reading; the "Novo" marks stay on screen until the next visit
   useEffect(() => { if (novos) api.post(`/patients/${p.id}/registros/lidos`).catch(() => {}); }, [p.id, novos]);
+  // one line of time: what the patient wrote, the mood with a comment, and the sessions as landmarks between them
+  type Item = { t: string; k: string; el: ReactNode };
+  const escritos: Item[] = [
+    ...p.registros.map((r) => ({ t: r.criado_em, k: `r${r.id}`, el: <RegistroItem r={r} now={now} /> })),
+    ...p.humor.filter((m) => m.texto).map((m) => ({ t: m.criado_em, k: `h${m.id}`, el: (
+      <article className="reg"><div className="row wrap" style={{ gap: 8 }}><b>Humor {m.valor} de 10</b><span className="tiny muted">{ago(m.criado_em, now)}, {dm(m.criado_em)} às {hm(m.criado_em)}</span></div><p style={{ whiteSpace: "pre-wrap" }}>{m.texto}</p></article>
+    ) })),
+  ];
+  const desde = escritos.reduce((x, i) => (i.t < x ? i.t : x), now);
+  const marcos: Item[] = p.sessoes.filter((s) => s.status === "realizada" && s.inicio >= desde && s.inicio <= now)
+    .map((s) => ({ t: s.inicio, k: `s${s.id}`, el: <div className="reg-sessao"><span>Sessão de {dm(s.inicio)}</span></div> }));
+  const linha = [...escritos, ...marcos].sort((x, y) => (x.t < y.t ? 1 : -1));
+  const humor = p.humor.slice(0, 30).reverse();
   return (
     <div className="grid g-wide" style={{ alignItems: "start" }}>
       <section className="card col" style={{ gap: 16 }}>
         <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">Registros de {first(p.nome)}</h2><span className="small muted">{plural(p.registros.length, "registro", "registros")}</span></div>
-        {p.registros.length === 0 ? <Vazio compacto cena="caderno" titulo="Nenhum registro ainda">Diários e registros que o paciente preencher aparecem aqui.</Vazio> : p.registros.map((r) => <RegistroItem key={r.id} r={r} now={now} />)}
+        {humor.length > 0 && (
+          <div className="col" style={{ gap: 6 }}>
+            <div className="row wrap" style={{ justifyContent: "space-between", gap: 8 }}><b className="small">Humor</b><span className="tiny muted">0 a 10, {plural(humor.length, "registro", "registros")}, o último {ago(humor[humor.length - 1].criado_em, now)}</span></div>
+            <div className="humor-barras" role="img" aria-label={`Humor: ${humor.map((m) => `${m.valor} em ${dm(m.criado_em)}`).join(", ")}`}>
+              {humor.map((m) => <span key={m.id} title={`${m.valor} de 10, ${dm(m.criado_em)}${m.texto ? `: ${m.texto}` : ""}`}><i style={{ height: `${Math.max(m.valor, 0.4) * 10}%` }} /></span>)}
+            </div>
+          </div>
+        )}
+        {linha.length === 0 ? <Vazio compacto cena="caderno" titulo="Nenhum registro ainda">Diários, registros e o humor que o paciente enviar aparecem aqui.</Vazio>
+          : <div className="col" style={{ gap: 12 }}>{linha.map((i) => <Fragment key={i.k}>{i.el}</Fragment>)}</div>}
       </section>
       <section className="card col" style={{ gap: 10 }}>
         <h2 className="h3">No celular de {first(p.nome)}</h2>
-        <p className="small muted">Em {p.config.curto}, o paciente pode preencher a qualquer hora:</p>
+        <p className="small muted">{first(p.nome)} pode preencher a qualquer hora:</p>
+        {p.config.recursos.humor && <div className="col" style={{ gap: 2 }}><b className="small">Humor do dia</b><span className="small muted">De 0 a 10, com um comentário se quiser</span></div>}
         {p.config.registros.map((r) => <div key={r.chave} className="col" style={{ gap: 2 }}><b className="small">{r.nome}</b><span className="small muted">{r.campos.map((c) => c.rotulo).join("; ")}</span></div>)}
+        <p className="tiny muted">Cada registro pode ser enviado para você ou guardado só para {first(p.nome)}. O que fica guardado não chega aqui.</p>
         <p className="tiny muted">Para pedir um registro específico, envie a tarefa ligada a ele na aba Tarefas.</p>
       </section>
     </div>

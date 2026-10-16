@@ -38,6 +38,8 @@ PACIENTE = [
     ("GET", r"/api/patients/\d+"),
     ("PATCH", r"/api/patients/\d+"),
     ("POST", r"/api/patients/\d+/(moods|scales|registros)"),
+    ("PATCH", r"/api/registros/\d+"),
+    ("DELETE", r"/api/registros/\d+"),
     ("GET", r"/api/patients/\d+/espaco"),
     ("PATCH", r"/api/appointments/\d+"),
     ("PATCH", r"/api/tasks/\d+"),
