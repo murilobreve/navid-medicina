@@ -11,7 +11,7 @@ import { useAbordagens } from "../components/Abordagens";
 import { AltaForm, TabDocumentos, TabMedidas, TabPlano } from "./Acompanhamento";
 import type { Patient, Registro, Scale } from "../lib/types";
 import { TranscricoesDoPaciente } from "../components/Transcricao";
-import { Celular, Cpf, digitos, DisponibilidadeCampo, Formacao, Pessoa, Emergencia, Endereco, FREQUENCIAS, ModalidadeCampo, nomeFrequencia, pendencias, PreferenciaContato, TipoPaciente, type Contato, type Disponibilidade, type Modalidade } from "../components/CadastroCampos";
+import { Celular, Cpf, digitos, DisponibilidadeCampo, Formacao, Pessoa, Emergencia, Endereco, FREQUENCIAS, ModalidadeCampo, Pagamento, type FormaPagamento, nomeFrequencia, pendencias, PreferenciaContato, TipoPaciente, type Contato, type Disponibilidade, type Modalidade } from "../components/CadastroCampos";
 import { Vazio } from "../components/ui";
 
 const TABS = [["resumo", "Resumo"], ["prontuario", "Prontuário"], ["formulacao", "Formulação do caso"], ["registros", "Registros"], ["medidas", "Medidas"], ["tarefas", "Tarefas"],
@@ -379,7 +379,7 @@ function Cadastro({ p }: { p: Patient }) {
     cpf: p.cpf ?? "", responsavel_nome: p.responsavel_nome ?? "", responsavel_cpf: fmtCpf(p.responsavel_cpf),
     cep: p.cep ?? "", rua: p.rua ?? "", numero: p.numero ?? "", complemento: p.complemento ?? "", bairro: p.bairro ?? "", cidade: p.cidade ?? "", uf: p.uf ?? "", pais: p.pais || "Brasil",
     genero: p.genero ?? "", estado_civil: p.estado_civil ?? "", religiao: p.religiao ?? "", religiao_outra: p.religiao_outra ?? "", profissao: p.profissao ?? "", escolaridade: p.escolaridade ?? "",
-    contato_preferido: p.contato_preferido ?? "whatsapp", modalidade: (p.modalidade ?? "") as Modalidade, disponibilidade: (p.disponibilidade ?? {}) as Disponibilidade, tipo: p.tipo ?? "particular", convenio: p.convenio ?? "",
+    contato_preferido: p.contato_preferido ?? "whatsapp", dia_pagamento: p.dia_pagamento ?? "", forma_pagamento: (p.forma_pagamento ?? "") as FormaPagamento, modalidade: (p.modalidade ?? "") as Modalidade, disponibilidade: (p.disponibilidade ?? {}) as Disponibilidade, tipo: p.tipo ?? "particular", convenio: p.convenio ?? "",
     ...emergencia(p) });
   const setC = <K extends keyof Contato>(k: K, v: Contato[K]) => setF((x) => ({ ...x, [k]: v }));
   const [alta, setAlta] = useState(false);
@@ -412,10 +412,9 @@ function Cadastro({ p }: { p: Patient }) {
           <TipoPaciente f={f} set={setC} />
           <ModalidadeCampo value={f.modalidade} onChange={(v) => setF((x) => ({ ...x, modalidade: v }))} />
           <DisponibilidadeCampo value={f.disponibilidade} dias={ov?.perfil.horarios?.dias} onChange={(v) => setF((x) => ({ ...x, disponibilidade: v }))} />
-          <div className="two">
-            <Field label="Frequência"><select className="input" value={f.frequencia} onChange={set("frequencia")}>{FREQUENCIAS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
-            <Field label="Valor por sessão (R$)"><input className="input" inputMode="decimal" value={f.valor} onChange={set("valor")} /></Field>
-          </div>
+          <Pagamento f={f} set={setC}
+            frequencia={<Field label="Frequência"><select className="input" value={f.frequencia} onChange={set("frequencia")}>{FREQUENCIAS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>}
+            valor={<Field label="Valor por sessão (R$)"><input className="input" inputMode="decimal" value={f.valor} onChange={set("valor")} /></Field>} />
           {ab.varias && (
             <Field label="Abordagem" hint="Muda os modelos, a formulação, o roteiro da sala e o que aparece no celular. O que já foi escrito fica.">
               <select className="input" value={f.abordagem} onChange={set("abordagem")}>{ab.lista!.map((a) => <option key={a.chave} value={a.chave}>{a.nome}</option>)}</select>

@@ -7,7 +7,7 @@ import { navigate, onLink, useLocation } from "../lib/router";
 import { Avatar, changed, Chip, Drawer, Field, Loading, PageHead, Spark, useAction, useData, Vazio } from "../components/ui";
 import { Cena } from "../components/Desenhos";
 import { useAbordagens } from "../components/Abordagens";
-import { Celular, CONTATO_VAZIO, Cpf, DisponibilidadeCampo, Formacao, Pessoa, Emergencia, Endereco, FREQUENCIAS, ModalidadeCampo, pendencias, PreferenciaContato, resumoDisponibilidade, TipoPaciente, type Contato, type Disponibilidade, type Modalidade } from "../components/CadastroCampos";
+import { Celular, CONTATO_VAZIO, Cpf, DisponibilidadeCampo, Formacao, Pessoa, Emergencia, Endereco, FREQUENCIAS, ModalidadeCampo, Pagamento, pendencias, PreferenciaContato, resumoDisponibilidade, TipoPaciente, type Contato, type Disponibilidade, type Modalidade } from "../components/CadastroCampos";
 import type { PatientRow, Waiting } from "../lib/types";
 
 type Aba = "ativo" | "espera" | "alta" | "todos";
@@ -200,10 +200,9 @@ function NewPatient({ inicial, onClose, valor, dias }: { inicial: "agora" | "esp
           <TipoPaciente f={f} set={setC} />
           <ModalidadeCampo value={f.modalidade} onChange={(v) => setF((x) => ({ ...x, modalidade: v }))} />
           <DisponibilidadeCampo value={f.disponibilidade} dias={dias} onChange={(v) => setF((x) => ({ ...x, disponibilidade: v }))} />
-          <div className="two">
-            <Field label="Frequência"><select className="input" value={f.frequencia} onChange={set("frequencia")}>{FREQUENCIAS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
-            <Field label="Valor por sessão (R$)"><input className="input" inputMode="decimal" value={f.valor} onChange={set("valor")} /></Field>
-          </div>
+          <Pagamento f={f} set={setC}
+            frequencia={<Field label="Frequência"><select className="input" value={f.frequencia} onChange={set("frequencia")}>{FREQUENCIAS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>}
+            valor={<Field label="Valor por sessão (R$)"><input className="input" inputMode="decimal" value={f.valor} onChange={set("valor")} /></Field>} />
           {ab.varias && (
             <Field label="Abordagem" hint={cfg?.resumo}>
               <select className="input" value={f.abordagem || cfg?.chave} onChange={set("abordagem")}>

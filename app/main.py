@@ -707,8 +707,9 @@ ESCOLHAS = {  # the closed lists of the sign-up; the screens show the same ones
     "escolaridade": ("Fundamental incompleto", "Fundamental completo", "Médio incompleto", "Médio completo", "Técnico", "Superior incompleto",
                      "Superior completo", "Pós-graduação", "Mestrado", "Doutorado"),
 }
-CADASTRO = ("genero", "estado_civil", "religiao", "religiao_outra", "profissao", "escolaridade", "contato_preferido", "emergencia_nome", "emergencia_vinculo", "emergencia_telefone", "tipo", "convenio", "cpf", "disponibilidade", "modalidade", *ENDERECO)
+CADASTRO = ("genero", "estado_civil", "religiao", "religiao_outra", "profissao", "escolaridade", "contato_preferido", "emergencia_nome", "emergencia_vinculo", "emergencia_telefone", "tipo", "convenio", "cpf", "disponibilidade", "modalidade", "dia_pagamento", "forma_pagamento", *ENDERECO)
 MODALIDADES = ("online", "presencial", "tanto_faz")
+FORMAS_PAGAMENTO = ("dinheiro", "pix", "debito", "credito")
 
 
 def disponibilidade(v) -> dict:
@@ -805,6 +806,15 @@ def _cadastro(body: dict) -> dict:
         if body["modalidade"] not in ("", *MODALIDADES):
             raise HTTPException(422, "Modalidade: online, presencial ou tanto faz.")
         out["modalidade"] = body["modalidade"]
+    if "forma_pagamento" in body:
+        if body["forma_pagamento"] not in ("", *FORMAS_PAGAMENTO):
+            raise HTTPException(422, "Forma de pagamento: dinheiro, Pix, cartão de débito ou cartão de crédito.")
+        out["forma_pagamento"] = body["forma_pagamento"]
+    if "dia_pagamento" in body:
+        dia = str(body["dia_pagamento"] or "").strip()
+        if dia not in ("", "sessao") and not (dia.isdigit() and 1 <= int(dia) <= 31):
+            raise HTTPException(422, "Melhor dia para pagamento: o dia da sessão ou um dia do mês, de 1 a 31.")
+        out["dia_pagamento"] = str(int(dia)) if dia.isdigit() else dia
     if "contato_preferido" in body:
         if body["contato_preferido"] not in CONTATOS:
             raise HTTPException(422, "Forma de contato: WhatsApp, ligação ou e-mail.")

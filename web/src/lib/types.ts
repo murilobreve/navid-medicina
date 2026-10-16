@@ -85,6 +85,7 @@ export interface Patient extends Omit<PatientRow, "proxima" | "ultima" | "sessoe
   contato_preferido?: "whatsapp" | "ligacao" | "email"; genero?: string; estado_civil?: string; religiao?: string; religiao_outra?: string; profissao?: string; escolaridade?: string;
   emergencia_nome?: string; emergencia_vinculo?: string; emergencia_telefone?: string;
   tipo?: "particular" | "convenio"; convenio?: string; modalidade?: string; disponibilidade?: Record<string, number[]>;
+  dia_pagamento?: string; forma_pagamento?: "" | "dinheiro" | "pix" | "debito" | "credito";
   anamnese: Record<string, string>;
   sessoes: Appointment[]; notas: Note[]; tarefas: Task[]; cobrancas: Charge[]; escalas: Scale[]; humor: Mood[]; alertas: Alert[]; mensagens: Message[];
   cpf: string; responsavel_nome: string; responsavel_cpf: string; cpf_ok: boolean;

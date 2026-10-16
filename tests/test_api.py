@@ -1099,6 +1099,26 @@ def test_sign_up_has_address_contact_emergency_and_plan_type(api):
     assert not any(x["nome"] == "X" for x in api.get("/api/patients").json())
 
 
+def test_sign_up_has_payment_day_and_method(api):
+    base = {"nome": "Rita Gomes", "telefone": "11987654321"}
+    pid = api.post("/api/patients", json={**base, "dia_pagamento": "10", "forma_pagamento": "pix"}).json()["id"]
+    p = api.get(f"/api/patients/{pid}").json()
+    assert (p["dia_pagamento"], p["forma_pagamento"]) == ("10", "pix")
+    assert api.patch(f"/api/patients/{pid}", json={"dia_pagamento": "sessao", "forma_pagamento": "credito"}).status_code == 200
+    p = api.get(f"/api/patients/{pid}").json()
+    assert (p["dia_pagamento"], p["forma_pagamento"]) == ("sessao", "credito")
+    assert api.patch(f"/api/patients/{pid}", json={"dia_pagamento": "", "forma_pagamento": ""}).status_code == 200   # can be left blank
+    for errado in ({"dia_pagamento": "32"}, {"dia_pagamento": "0"}, {"dia_pagamento": "amanhã"}, {"forma_pagamento": "boleto"}):
+        assert api.post("/api/patients", json={**base, **errado}).status_code == 422, errado
+    # from the waiting list, the payment choices come along
+    fila = api.post("/api/waitlist", json={"nome": "Caio Prado", "telefone": "11987654321", "preferencia": "",
+                                            "dados": {"dia_pagamento": "5", "forma_pagamento": "dinheiro"}}).json()
+    w = next(x for x in fila if x["nome"] == "Caio Prado")
+    pid = api.post(f"/api/waitlist/{w['id']}/cadastrar", json={}).json()["patient_id"]
+    p = api.get(f"/api/patients/{pid}").json()
+    assert (p["dia_pagamento"], p["forma_pagamento"]) == ("5", "dinheiro")
+
+
 def test_old_single_consultorio_joins_the_index(api):
     """A computer that ran the first version: its diva.db becomes the first consultório, nothing lost."""
     import sqlite3

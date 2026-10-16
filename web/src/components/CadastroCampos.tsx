@@ -1,6 +1,6 @@
 /** The sign-up fields shared by "Novo paciente" (and the waiting list) and the patient's Cadastro tab. */
 import { Cena, Icone, type NomeCena } from "./Desenhos";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { api } from "../lib/api";
@@ -11,11 +11,14 @@ export interface Contato {
   contato_preferido: "whatsapp" | "ligacao" | "email";
   genero: string; estado_civil: string; religiao: string; religiao_outra: string; profissao: string; escolaridade: string;
   emergencia_nome: string; emergencia_vinculo: string; emergencia_telefone: string; tipo: "particular" | "convenio"; convenio: string;
+  dia_pagamento: string; forma_pagamento: FormaPagamento;
 }
+export type FormaPagamento = "" | "dinheiro" | "pix" | "debito" | "credito";
 export const CONTATO_VAZIO: Contato = {
   cep: "", rua: "", numero: "", complemento: "", bairro: "", cidade: "", uf: "", pais: "Brasil",
   genero: "", estado_civil: "", religiao: "", religiao_outra: "", profissao: "", escolaridade: "",
   contato_preferido: "whatsapp", emergencia_nome: "", emergencia_vinculo: "", emergencia_telefone: "", tipo: "particular", convenio: "",
+  dia_pagamento: "", forma_pagamento: "",
 };
 export const FREQUENCIAS: [string, string][] = [["semanal", "Semanal"], ["quinzenal", "Quinzenal"], ["mensal", "Mensal"]];
 export const nomeFrequencia = (f: string) => FREQUENCIAS.find(([k]) => k === f)?.[1] ?? "Semanal";
@@ -246,6 +249,35 @@ export function TipoPaciente({ f, set }: { f: Contato; set: SetC }) {
           </select>
         </Field>
       )}
+    </>
+  );
+}
+
+export const FORMAS_PAGAMENTO: [Exclude<FormaPagamento, "">, string][] = [["dinheiro", "Dinheiro"], ["pix", "Pix"], ["debito", "Cartão de débito"], ["credito", "Cartão de crédito"]];
+
+/** Frequency, price, the best day to pay and how: one block, next to each other. */
+export function Pagamento({ f, set, frequencia, valor }: { f: Contato; set: SetC; frequencia: ReactNode; valor: ReactNode }) {
+  return (
+    <>
+      <div className="tres">
+        {frequencia}
+        {valor}
+        <Field label="Melhor dia para pagamento">
+          <select className="input" value={f.dia_pagamento} onChange={(e) => set("dia_pagamento", e.target.value)}>
+            <option value="">Escolha</option>
+            <option value="sessao">No dia da sessão</option>
+            {Array.from({ length: 31 }, (_, i) => <option key={i + 1} value={String(i + 1)}>Dia {i + 1} de cada mês</option>)}
+          </select>
+        </Field>
+      </div>
+      <Field label="Forma de pagamento">
+        <div className="toggle-row" role="radiogroup" aria-label="Forma de pagamento">
+          {FORMAS_PAGAMENTO.map(([k, l]) => (
+            <button key={k} type="button" role="radio" aria-checked={f.forma_pagamento === k} className={`opt ${f.forma_pagamento === k ? "on" : ""}`}
+              onClick={() => set("forma_pagamento", f.forma_pagamento === k ? "" : k)}>{l}</button>
+          ))}
+        </div>
+      </Field>
     </>
   );
 }
