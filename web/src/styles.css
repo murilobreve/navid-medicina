@@ -1410,6 +1410,13 @@ table.t td { padding: 15px 16px; }
 }
 
 /* ------------------------------------------------------------------ personalização com IA */
+/* the consultório's own pages (its address, the invite): the main button in its colour, not Navid's ink.
+   Light: the menu colour (dark enough for white text by construction); dark: the accent, which stands out on the night */
+.bio .btn.primary, .auth-wrap.com-marca .btn.primary { background: var(--graphite); border-color: var(--graphite); color: #fff; }
+:root[data-theme="dark"] .bio .btn.primary, :root[data-theme="dark"] .auth-wrap.com-marca .btn.primary { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .bio .btn.primary, :root:not([data-theme="light"]) .auth-wrap.com-marca .btn.primary { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
+}
 /* the cover band (components/Marca.tsx Capa): the consultório's dark colour, a gradient, a photo under a veil, or a texture */
 .capa { background: var(--graphite); }
 .capa[data-capa="degrade"] { background: linear-gradient(125deg, var(--brand) 0%, color-mix(in oklab, var(--brand) 40%, var(--graphite)) 42%, var(--graphite) 100%); }

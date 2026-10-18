@@ -32,7 +32,7 @@ function Frame({ title, sub, children, wide, marca }: { title: string; sub?: Rea
   );
   const comCapa = !!marca && marca.estilo?.pagina !== "simples";
   return (
-    <div className={`auth-wrap ${comCapa ? "com-capa" : ""}`}>
+    <div className={`auth-wrap ${comCapa ? "com-capa" : ""} ${marca ? "com-marca" : ""}`}>
       {comCapa && marca && <Capa m={marca} className="auth-capa" />}
       {marca ? (
         <div className="auth-lockup c"><Retrato m={marca} size={44} /><span className="col" style={{ gap: 0 }}><b>{marca.nome_consultorio}</b>{marca.crp && <span className="tiny muted">{marca.nome}, CRP {marca.crp}</span>}</span></div>
