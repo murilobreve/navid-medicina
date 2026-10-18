@@ -214,7 +214,7 @@ def run_automations() -> int:
             limite = (agora - timedelta(days=3)).date().isoformat()
             for ch in c.execute(
                 "SELECT ch.id, ch.valor, ch.descricao, ch.vencimento, p.id pid, p.nome FROM charges ch JOIN patients p ON p.id = ch.patient_id "
-                "WHERE ch.pago_em IS NULL AND ch.cancelada_em IS NULL AND ch.cobrado_em IS NULL AND ch.vencimento <= ?",
+                "WHERE ch.pago_em IS NULL AND ch.cancelada_em IS NULL AND ch.cobrado_em IS NULL AND ch.convenio_id IS NULL AND ch.vencimento <= ?",
                 (limite,),
             ).fetchall():
                 c.execute("UPDATE charges SET cobrado_em = ? WHERE id = ?", (iso(agora), ch["id"]))

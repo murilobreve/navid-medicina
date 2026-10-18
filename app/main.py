@@ -397,18 +397,32 @@ def _despesa(did: int) -> dict:
     return d
 
 
+def _custos(fn, *args):
+    """custos.py says what is wrong with a ValueError; the screen gets that message, not the generic one."""
+    try:
+        return fn(*args)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
+
+
+def _comprovante_existe(body: dict) -> None:
+    if body.get("comprovante") and not db.value("SELECT 1 FROM imagens WHERE id = ? AND papel = 'comprovante'", str(body["comprovante"])):
+        raise HTTPException(422, "O comprovante não foi encontrado. Envie de novo.")
+
+
 @app.get("/api/custos")
 def listar_custos(mes: str = ""):
     """A month's costs: the bills (from rules and one-offs), what was worked out from sessions and payments, and
     every rule, with the catalog of categories for the form."""
-    m = custos.valida_mes(mes) if mes else custos.atual()
+    m = _custos(custos.valida_mes, mes) if mes else custos.atual()
     return {**custos.do_mes(m), "atual": custos.atual(), "regras": custos.regras(), "catalogo": custos.catalogo(),
             "tipos": [{"chave": k, "nome": v} for k, v in custos.TIPOS.items()]}
 
 
 @app.post("/api/custos")
 def criar_custo(body: dict = Body(...)):
-    out = custos.criar(body)
+    _comprovante_existe(body)
+    out = _custos(custos.criar, body)
     with db.tx() as c:
         log(c, "psi", _me(), f"Registrou um custo: {body.get('descricao', '').strip()[:60]}.")
     return out
@@ -416,13 +430,13 @@ def criar_custo(body: dict = Body(...)):
 
 @app.put("/api/custos/{cid}")
 def editar_custo(cid: int, body: dict = Body(...)):
-    custos.editar(_custo(cid), body)
+    _custos(custos.editar, _custo(cid), body)
     return {"ok": True}
 
 
 @app.post("/api/custos/{cid}/encerrar")
 def encerrar_custo(cid: int, body: dict = Body(...)):
-    custos.encerrar(_custo(cid), str(body.get("ultimo_mes") or ""))
+    _custos(custos.encerrar, _custo(cid), str(body.get("ultimo_mes") or ""))
     return {"ok": True}
 
 
@@ -434,7 +448,8 @@ def apagar_custo(cid: int):
 
 @app.put("/api/despesas/{did}")
 def editar_despesa(did: int, body: dict = Body(...)):
-    custos.editar_despesa(_despesa(did), body)
+    _comprovante_existe(body)
+    _custos(custos.editar_despesa, _despesa(did), body)
     return {"ok": True}
 
 
@@ -881,6 +896,7 @@ def _cadastro(body: dict) -> dict:
         if body["emergencia_vinculo"] not in ("", *VINCULOS):
             raise HTTPException(422, "Vínculo: pai, mãe, filho, amigo ou outros.")
         out["emergencia_vinculo"] = body["emergencia_vinculo"]
+    out.update(financeiro.cadastro_convenio(body, out))
     if "emergencia_nome" in out or "emergencia_telefone" in out or "emergencia_vinculo" in out:
         nome = out.get("emergencia_nome", body.get("emergencia_nome") or "")
         vinc = out.get("emergencia_vinculo", "")
@@ -970,6 +986,7 @@ def get_patient(pid: int):
     if paciente() is not None:
         # the patient's own space: never the psychologist's notes, case formulation, alerts, emergency contact or readings of progress
         p["notas"], p["alertas"], p["mensagens"] = [], [], []
+        p["cobrancas"] = [c for c in p["cobrancas"] if c.get("convenio_id") is None]  # the plan pays those
         cfg_video = video.config()  # read once for every session
         p["sessoes"] = [_para_paciente(a, cfg_video) for a in p["sessoes"]]
         p["contato_emergencia"] = ""
@@ -1067,6 +1084,8 @@ def patch_patient(pid: int, body: dict = Body(...)):
     if sets:
         with db.tx() as c:
             c.execute(f"UPDATE patients SET {', '.join(k + ' = ?' for k in sets)} WHERE id = ?", (*sets.values(), pid))
+            if any(k in sets and sets[k] != p.get(k) for k in ("tipo", "convenio_id")):
+                financeiro.reajustar_cobrancas(c, pid)
             if sets.get("status") == "alta":
                 for aid in desmarcar:
                     c.execute("UPDATE appointments SET status = 'cancelada' WHERE id = ?", (aid,))
@@ -1123,6 +1142,7 @@ def create_appointment(body: dict = Body(...)):
     dur = int(body.get("duracao") or _profile()["duracao"])
     repetir = max(1, min(int(body.get("repetir") or 1), 26))
     passo = FREQUENCIAS.get(p["frequencia"], 7)
+    conv = financeiro.convenio_do_paciente(p)  # the plan pays: its value, after its payment term
     criadas = []
     with db.tx() as c:
         for i in range(repetir):
@@ -1135,8 +1155,9 @@ def create_appointment(body: dict = Body(...)):
             primeira = not c.execute("SELECT 1 FROM appointments WHERE patient_id = ? AND status = 'realizada'", (pid,)).fetchone() and i == 0
             cur = c.execute("INSERT INTO appointments (patient_id, inicio, duracao, status, primeira) VALUES (?, ?, ?, 'agendada', ?)",
                             (pid, iso(ini), dur, int(primeira)))
-            c.execute("INSERT INTO charges (patient_id, appointment_id, descricao, valor, vencimento) VALUES (?, ?, ?, ?, ?)",
-                      (pid, cur.lastrowid, f"Sessão de {ini.strftime('%d/%m')}", p["valor"], ini.date().isoformat()))
+            valor, vencimento, convenio_id = financeiro.cobranca_da_sessao(p, ini.date(), conv)
+            c.execute("INSERT INTO charges (patient_id, appointment_id, descricao, valor, vencimento, convenio_id) VALUES (?, ?, ?, ?, ?, ?)",
+                      (pid, cur.lastrowid, f"Sessão de {ini.strftime('%d/%m')}", valor, vencimento, convenio_id))
             criadas.append(cur.lastrowid)
         if body.get("waitlist_id"):
             c.execute("DELETE FROM waitlist WHERE id = ?", (int(body["waitlist_id"]),))
@@ -1181,6 +1202,8 @@ def patch_appointment(aid: int, body: dict = Body(...)):
             c.execute("DELETE FROM automation_runs WHERE chave IN (?, ?)", (f"lembrete24:{aid}", f"lembrete1h:{aid}"))
             c.execute("UPDATE charges SET vencimento = ?, descricao = ? WHERE appointment_id = ? AND pago_em IS NULL",
                       (novo.date().isoformat(), f"Sessão de {novo.strftime('%d/%m')}", aid))
+            c.execute("UPDATE charges SET vencimento = date(vencimento, '+' || (SELECT prazo_dias FROM convenios WHERE id = charges.convenio_id) || ' days') "
+                      "WHERE appointment_id = ? AND pago_em IS NULL AND enviado_em IS NULL AND convenio_id IN (SELECT id FROM convenios)", (aid,))
             quem = body.get("por", "psi")
             log(c, quem, _me() if quem == "psi" else logic.primeiro_nome(a["nome"]),
                 f"Remarcou a sessão de {a['nome']} de {logic.quando_txt(a['inicio'])} para {logic.quando_txt(iso(novo))}.")
@@ -1671,23 +1694,39 @@ def finance():
 
 @app.post("/api/charges/{cid}/{acao}")
 def charge_action(cid: int, acao: str, body: dict = Body(default={})):
+    """pagar (with forma, pago_em and, for a plan's session, glosa), cobrar, recibo, cancelar (not a paid one) and
+    desfazer (a payment registered by mistake)."""
     ch = db.row("SELECT ch.*, p.nome FROM charges ch JOIN patients p ON p.id = ch.patient_id WHERE ch.id = ?", cid)
     if not ch:
         raise HTTPException(404, "Cobrança não encontrada.")
     if paciente() is not None:
         own_patient(ch["patient_id"])
+        if ch["convenio_id"] is not None:
+            raise HTTPException(403, "Essa sessão é paga pelo convênio.")
         body = {"por": "pac"}
     with db.tx() as c:
         if acao == "pagar":
             if ch["pago_em"]:
                 return _charge(ch)
-            c.execute("UPDATE charges SET pago_em = ? WHERE id = ?", (iso(db.now()), cid))
+            if ch["cancelada_em"]:
+                raise HTTPException(409, "Essa cobrança foi cancelada.")
             quem = body.get("por", "psi")
+            financeiro.pagar(c, ch, body, quem)
+            como = financeiro.FORMAS.get(c.execute("SELECT forma FROM charges WHERE id = ?", (cid,)).fetchone()[0], "")
             log(c, quem, logic.primeiro_nome(ch["nome"]) if quem == "pac" else _me(),
-                f"{'Pagou' if quem == 'pac' else 'Registrou o pagamento de'} {logic.reais(ch['valor'])} via {body.get('metodo', 'Pix')}"
+                f"{'Pagou' if quem == 'pac' else 'Registrou o pagamento de'} {logic.reais(ch['valor'])}" + (f" via {como.lower()}" if como else "")
                 + (f" de {ch['nome']}." if quem == "psi" else "."))
-            logic.depois_do_pagamento(c, cid)
+            if ch["convenio_id"] is None:  # the plan's payment is no receipt for the patient
+                logic.depois_do_pagamento(c, cid)
+        elif acao == "desfazer":
+            if not ch["pago_em"]:
+                raise HTTPException(409, "Essa cobrança não está paga.")
+            financeiro.desfazer(c, ch)
         elif acao == "cobrar":
+            if ch["convenio_id"] is not None:
+                raise HTTPException(409, "Essa sessão é paga pelo convênio: o pagamento vem pelo faturamento, não por Pix.")
+            if ch["pago_em"] or ch["cancelada_em"]:
+                raise HTTPException(409, "Essa cobrança não está em aberto.")
             c.execute("UPDATE charges SET cobrado_em = ? WHERE id = ?", (iso(db.now()), cid))
             logic.enviar(c, ch["patient_id"], "WhatsApp", logic.assunto("cobranca"),
                          logic.texto("cobranca", ch["nome"], descricao=ch["descricao"].lower(), pix=logic.pix_texto(ch["valor"])), "cobranca")
@@ -1695,7 +1734,9 @@ def charge_action(cid: int, acao: str, body: dict = Body(default={})):
         elif acao == "recibo":
             logic.emitir_recibo(c, ch, "psi")
         elif acao == "cancelar":
-            c.execute("UPDATE charges SET cancelada_em = ? WHERE id = ?", (iso(db.now()), cid))
+            if ch["pago_em"]:
+                raise HTTPException(409, "Essa cobrança já foi paga. Desfaça o recebimento antes de cancelar.")
+            c.execute("UPDATE charges SET cancelada_em = COALESCE(cancelada_em, ?) WHERE id = ?", (iso(db.now()), cid))
             log(c, "psi", _me(), f"Cancelou a cobrança de {ch['nome']} ({ch['descricao']}).")
         else:
             raise HTTPException(404, "Ação desconhecida.")

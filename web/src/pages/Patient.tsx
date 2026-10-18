@@ -14,6 +14,9 @@ import { MODELOS, WhatsAppDrawer } from "../components/WhatsApp";
 import { TranscricoesDoPaciente } from "../components/Transcricao";
 import { Celular, Cpf, digitos, DisponibilidadeCampo, Formacao, Pessoa, Emergencia, Endereco, FREQUENCIAS, ModalidadeCampo, Pagamento, type FormaPagamento, pendencias, PreferenciaContato, TipoPaciente, type Contato, type Disponibilidade, type Modalidade } from "../components/CadastroCampos";
 import { Vazio } from "../components/ui";
+import { AcoesCobranca, nomeForma, reais } from "./financeiro/comum";
+import { RegistrarPacote } from "./financeiro/Pacote";
+import { EscolherReembolso } from "./financeiro/Reembolso";
 
 const TABS = [["resumo", "Resumo"], ["prontuario", "Prontuário"], ["formulacao", "Formulação do caso"], ["registros", "Registros"], ["medidas", "Medidas"],
   ["tarefas", "Tarefas e questionários"], ["plano", "Plano de segurança"], ["documentos", "Documentos"], ["financeiro", "Financeiro"], ["cadastro", "Cadastro"]] as const;
@@ -425,28 +428,44 @@ function GerarProntuario({ p, onClose }: { p: Patient; onClose: () => void }) {
 }
 
 function Financeiro({ p }: { p: Patient }) {
-  const act = useAction();
-  const pago = p.cobrancas.filter((c) => c.status === "pago").reduce((a, c) => a + c.valor, 0);
+  const [pacote, setPacote] = useState(false);
+  const [reembolso, setReembolso] = useState(false);
+  const pago = p.cobrancas.filter((c) => c.status === "pago").reduce((a, c) => a + c.valor - (c.glosa ?? 0), 0);
+  const sessao = new Map(p.sessoes.map((s) => [s.id, s.status]));
+  const nota = (aid: number | null) => ({ faltou: "falta", cancelada: "desmarcada em cima da hora" } as Record<string, string>)[sessao.get(aid ?? 0) ?? ""] ?? "";
+  const abertas = p.cobrancas.filter((c) => (c.status === "pendente" || c.status === "atrasado") && !c.convenio_id);
+  const convenio = p.tipo === "convenio";
   return (
-    <section className="card flush">
-      <div className="card-h" style={{ padding: "16px 20px 0" }}><h2 className="h3">Cobranças</h2><span className="small muted">{money(pago)} recebidos desde o início</span></div>
-      <div className="table-scroll">
-        <table className="t">
-          <thead><tr><th>Referente a</th><th>Vencimento</th><th className="r">Valor</th><th>Situação</th><th /></tr></thead>
+    <section className="card fin-secao">
+      <div className="fin-secao-h">
+        <div className="col" style={{ gap: 2 }}><h2 className="h3">Cobranças</h2><span className="small muted">{money(pago)} recebidos desde o início</span></div>
+        <div className="row wrap" style={{ gap: 8 }}>
+          {abertas.length > 1 && <button type="button" className="btn sm" onClick={() => setPacote(true)}>Registrar pacote</button>}
+          {!convenio && <button type="button" className="btn sm" onClick={() => setReembolso(true)}>Relatório para reembolso</button>}
+        </div>
+      </div>
+      {convenio && <p className="small muted" style={{ margin: 0 }}>Atendimento pelo convênio {p.convenio || "ainda não escolhido"}{p.carteirinha ? `, carteirinha ${p.carteirinha}` : ""}. O convênio paga as sessões; o faturamento fica em Financeiro, Cobrança.</p>}
+      {p.cobrancas.length === 0 ? <p className="small muted">Nenhuma cobrança ainda. Cada sessão marcada vira uma, com o Pix junto.</p> : (
+        <table className="t fin-t fin-t-pac">
+          <thead><tr><th>Referente a</th><th>Vencimento</th><th className="r">Valor</th><th>Situação</th><th><span className="sr-only">Ações</span></th></tr></thead>
           <tbody>
             {p.cobrancas.map((c) => (
               <tr key={c.id}>
-                <td>{c.descricao}</td><td className="num">{dm(c.vencimento)}/{c.vencimento.slice(2, 4)}</td><td className="r num">{money(c.valor)}</td>
-                <td><Chip tone={CHARGE[c.status][1]}>{CHARGE[c.status][0]}</Chip>{c.cobrado_em && c.status !== "pago" && <span className="tiny muted"> cobrado {dm(c.cobrado_em)}</span>}</td>
-                <td className="r">{c.status === "pago" ? (c.recibo_em ? <span className="tiny muted">recibo {dm(c.recibo_em)}</span> : <button type="button" className="btn sm" onClick={() => act(() => api.post(`/charges/${c.id}/recibo`), "Recibo enviado.")}>Enviar recibo</button>)
-                  : c.status !== "cancelada" ? <span className="row" style={{ justifyContent: "flex-end", gap: 6 }}>
-                    <button type="button" className="btn sm" onClick={() => act(() => api.post(`/charges/${c.id}/cobrar`), "Cobrança enviada no WhatsApp.")}>Cobrar via Pix</button>
-                    <button type="button" className="btn sm" onClick={() => act(() => api.post(`/charges/${c.id}/pagar`), "Pagamento registrado.")}>Recebi</button></span> : null}</td>
+                <td data-rotulo="">{c.descricao}{nota(c.appointment_id) && c.status !== "cancelada" && <span className="fin-nota">{nota(c.appointment_id)}</span>}
+                  {c.convenio_id && <span className="tiny muted fin-sub-linha">pelo convênio{c.guia ? `, guia ${c.guia}` : ""}</span>}</td>
+                <td className="num" data-rotulo="Vencimento">{dm(c.vencimento)}/{c.vencimento.slice(2, 4)}</td>
+                <td className="r num" data-rotulo="Valor">{reais(c.valor)}{c.glosa ? <span className="tiny muted fin-sub-linha">glosa {reais(c.glosa)}</span> : null}</td>
+                <td data-rotulo="Situação"><Chip tone={CHARGE[c.status][1]}>{CHARGE[c.status][0]}</Chip>
+                  {c.status === "pago" && c.pago_em && <span className="tiny muted"> {dm(c.pago_em)}{c.forma ? `, ${nomeForma(c.forma)}` : ""}</span>}
+                  {c.cobrado_em && c.status !== "pago" && c.status !== "cancelada" && <span className="tiny muted"> cobrado {dm(c.cobrado_em)}</span>}</td>
+                <td className="r" data-rotulo=""><AcoesCobranca c={{ ...c, nome: p.nome }} /></td>
               </tr>
             ))}
           </tbody>
         </table>
-      </div>
+      )}
+      {pacote && <RegistrarPacote p={p} onClose={() => setPacote(false)} />}
+      {reembolso && <EscolherReembolso pid={p.id} onClose={() => setReembolso(false)} />}
     </section>
   );
 }
@@ -469,6 +488,7 @@ function Cadastro({ p, onZap }: { p: Patient; onZap: () => void }) {
     cep: p.cep ?? "", rua: p.rua ?? "", numero: p.numero ?? "", complemento: p.complemento ?? "", bairro: p.bairro ?? "", cidade: p.cidade ?? "", uf: p.uf ?? "", pais: p.pais || "Brasil",
     genero: p.genero ?? "", estado_civil: p.estado_civil ?? "", religiao: p.religiao ?? "", religiao_outra: p.religiao_outra ?? "", profissao: p.profissao ?? "", escolaridade: p.escolaridade ?? "",
     contato_preferido: p.contato_preferido ?? "whatsapp", dia_pagamento: p.dia_pagamento ?? "", forma_pagamento: (p.forma_pagamento ?? "") as FormaPagamento, modalidade: (p.modalidade ?? "") as Modalidade, disponibilidade: (p.disponibilidade ?? {}) as Disponibilidade, tipo: p.tipo ?? "particular", convenio: p.convenio ?? "",
+    convenio_id: p.convenio_id ?? null, carteirinha: p.carteirinha ?? "",
     ...emergencia(p) });
   const setC = <K extends keyof Contato>(k: K, v: Contato[K]) => setF((x) => ({ ...x, [k]: v }));
   const [alta, setAlta] = useState(false);

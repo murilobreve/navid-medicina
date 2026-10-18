@@ -186,7 +186,7 @@ export default function Entenda() {
           <Oferta s="sim" titulo="Receita Saúde a partir de cada pagamento" link={linkSecao("receita")} rotulo="Abrir o Receita Saúde">Com os dois CPFs, um recibo por pagamento ou parcela, a fila de pagos sem recibo e o passo a passo para a secretária emitir por procuração.</Oferta>
           <Oferta s="breve" titulo="Emissão automática do recibo">Não há API oficial pública. Há fornecedores privados que automatizam a emissão; é preciso avaliar segurança, LGPD e risco de a integração quebrar. Por enquanto o Navid prepara os dados e você emite. <span className="trib-fontes-in">Fonte: Rebots.</span></Oferta>
           <Oferta s="sim" titulo="Livro-caixa e Carnê-Leão com o redutor de 2026" link={linkSecao("carne-leao")} rotulo="Ver o Carnê-Leão">O ano mês a mês, com o lembrete do DARF 0190 no calendário.</Oferta>
-          <Oferta s="parte" titulo="Comprovantes anexados às despesas">O livro-caixa mostra o comprovante de cada despesa que tiver um. Anexar o arquivo na despesa ainda falta.</Oferta>
+          <Oferta s="sim" titulo="Comprovantes anexados às despesas" link="/financeiro?aba=custos" rotulo="Abrir os custos">Cada conta de Custos aceita a foto do comprovante, e o livro-caixa mostra o comprovante de cada despesa que tiver um.</Oferta>
           <Oferta s="sim" titulo="Pacientes separados de empresas, que já chegam com retenção" link={linkSecao("resumo")} rotulo="Ver o resumo do mês" />
           <Oferta s="sim" titulo="INSS (20% ou 11%) e ISS por município (isento, fixo ou percentual)">No seu perfil fiscal, no Resumo.</Oferta>
           <Oferta s="sim" titulo="Simulação da CBS no preço da sessão" link={linkSecao("simulador")} rotulo="Abrir o simulador" />

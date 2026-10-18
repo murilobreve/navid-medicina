@@ -482,6 +482,7 @@ CREATE TABLE IF NOT EXISTS eventos (
 CREATE INDEX IF NOT EXISTS eventos_inicio ON eventos(inicio);
 
 -- financeiro e fluxo de caixa (app/financeiro.py)
+CREATE INDEX IF NOT EXISTS lancamentos_serie ON lancamentos(serie);
 
 -- tributos (app/tributos.py)
 
@@ -684,6 +685,9 @@ COLUNAS_NOVAS = [
     ("despesas", "no_fluxo", "INTEGER NOT NULL DEFAULT 1"),
     ("despesas", "comprovante", "TEXT"),                           # imagens.id of the receipt, for the livro-caixa
     # financeiro e fluxo de caixa (app/financeiro.py)
+    ("profile", "saldo_inicial", "REAL NOT NULL DEFAULT 0"),       # what was in the bank on saldo_inicial_em (before that day's movements)
+    ("profile", "saldo_inicial_em", "TEXT"),                       # YYYY-MM-DD; NULL: the fluxo shows only each period's result
+    ("patients", "carteirinha", "TEXT NOT NULL DEFAULT ''"),       # the health plan's card number
 
     # tributos (app/tributos.py)
     ("profile", "fiscal", "TEXT NOT NULL DEFAULT '{}'"),          # the fiscal profile: CPF or CNPJ, regime, city, ISS, INSS, deductions

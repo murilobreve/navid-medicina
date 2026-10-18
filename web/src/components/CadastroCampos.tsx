@@ -4,7 +4,9 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { api } from "../lib/api";
-import { Field } from "./ui";
+import { Field, useData } from "./ui";
+import { ConvenioRapido } from "./Convenio";
+import type { Convenio } from "../lib/types";
 
 export interface Contato {
   cep: string; rua: string; numero: string; complemento: string; bairro: string; cidade: string; uf: string; pais: string;
@@ -12,6 +14,7 @@ export interface Contato {
   genero: string; estado_civil: string; religiao: string; religiao_outra: string; profissao: string; escolaridade: string;
   emergencia_nome: string; emergencia_vinculo: string; emergencia_telefone: string; tipo: "particular" | "convenio"; convenio: string;
   dia_pagamento: string; forma_pagamento: FormaPagamento;
+  convenio_id?: number | null; carteirinha?: string;  // the registered plan (Financeiro, Cobrança) and the card number
 }
 export type FormaPagamento = "" | "dinheiro" | "pix" | "debito" | "credito";
 export const CONTATO_VAZIO: Contato = {
@@ -242,14 +245,44 @@ export function TipoPaciente({ f, set }: { f: Contato; set: SetC }) {
           ))}
         </div>
       </Field>
-      {f.tipo === "convenio" && (
-        <Field label="Convênio" hint="Os convênios que você atende vão ser cadastrados numa área própria, e aparecem aqui para escolher.">
-          <select className="input" value={f.convenio} onChange={(e) => set("convenio", e.target.value)} disabled>
-            <option value="">Nenhum convênio cadastrado ainda</option>
-          </select>
-        </Field>
-      )}
+      {f.tipo === "convenio" && <ConvenioDoPaciente f={f} set={set} />}
     </>
+  );
+}
+
+/** The plan, chosen among the ones registered (or registered right here), and the patient's card number. */
+function ConvenioDoPaciente({ f, set }: { f: Contato; set: SetC }) {
+  const { data: lista, reload } = useData<Convenio[]>("/convenios");
+  const [novo, setNovo] = useState(false);
+  const ativos = (lista ?? []).filter((c) => c.ativo || c.id === f.convenio_id);
+  // an older record has only the plan's name: it is found by it
+  const atual = f.convenio_id ?? ativos.find((c) => c.nome.toLowerCase() === f.convenio.trim().toLowerCase())?.id ?? null;
+  const escolher = (id: number | null, nome: string) => { set("convenio_id", id); set("convenio", nome); };
+  if (!lista) return null;
+  if (novo || ativos.length === 0) {
+    return (
+      <div className="col" style={{ gap: 8 }}>
+        {ativos.length === 0 && !novo ? (
+          <p className="small muted" style={{ margin: 0 }}>Nenhum convênio cadastrado ainda. <button type="button" className="linkish" onClick={() => setNovo(true)}>Cadastrar convênio</button></p>
+        ) : <ConvenioRapido onCriado={(id, nome) => { escolher(id, nome); setNovo(false); reload(); }} onCancelar={() => setNovo(false)} />}
+      </div>
+    );
+  }
+  return (
+    <div className="two">
+      <Field label="Convênio">
+        <select className="input" value={atual ?? ""} onChange={(e) => {
+          if (e.target.value === "novo") { setNovo(true); return; }
+          const c = ativos.find((x) => x.id === Number(e.target.value));
+          escolher(c ? c.id : null, c ? c.nome : "");
+        }}>
+          <option value="">Escolha</option>
+          {ativos.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+          <option value="novo">Cadastrar outro convênio</option>
+        </select>
+      </Field>
+      <Field label="Carteirinha"><input className="input" value={f.carteirinha ?? ""} maxLength={40} onChange={(e) => set("carteirinha", e.target.value)} /></Field>
+    </div>
   );
 }
 

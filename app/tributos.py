@@ -457,7 +457,8 @@ def receitas_por_mes(de: str, ate: str) -> dict[str, float]:
 def _registrados(categoria: str) -> dict[str, dict]:
     """Taxes of a category already in the fluxo de caixa (or among the costs), by the month they fall due."""
     out: dict[str, dict] = {}
-    for r in db.rows("SELECT data, pago_em FROM lancamentos WHERE tipo = 'saida' AND origem = 'imposto' AND categoria = ?", categoria):
+    for r in db.rows("SELECT data, pago_em FROM lancamentos WHERE tipo = 'saida' AND origem = 'imposto' AND categoria IN (?, ?)",
+                     categoria, NO_FLUXO.get(categoria, categoria)):
         o = out.setdefault(r["data"][:7], {"lancado": True, "pago": False})
         o["pago"] = o["pago"] or bool(r["pago_em"])
     for r in db.rows("SELECT data, paga_em FROM despesas WHERE pulada = 0 AND categoria = ?", categoria):
@@ -1276,6 +1277,8 @@ def ver_calendario(de: str | None = None, ate: str | None = None):
 
 
 CATEGORIAS_IMPOSTO = {"carne_leao", "inss", "iss", "simples", "encargos", "impostos"}
+# the fluxo de caixa names a few of these its own way (financeiro.SAIDAS["imposto"])
+NO_FLUXO = {"simples": "das", "impostos": "outro"}
 
 
 @router.post("/tributos/lancar")
@@ -1289,6 +1292,7 @@ def lancar(body: dict = Body(...)):
     categoria = str(body.get("categoria") or "")
     if categoria not in CATEGORIAS_IMPOSTO:
         raise HTTPException(422, "Esse imposto não vai para o fluxo de caixa.")
+    categoria = NO_FLUXO.get(categoria, categoria)
     titulo = re.sub(r"\s+", " ", str(body.get("titulo") or "")).strip()[:120]
     if not titulo:
         raise HTTPException(422, "Escreva o que é o imposto.")

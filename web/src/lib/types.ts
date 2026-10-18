@@ -322,6 +322,81 @@ export interface ArtigosLista { artigos: Artigo[]; cota: CotaMes; ia: boolean; p
 
 
 // ---- financeiro e fluxo de caixa (app/financeiro.py)
+// these add to the interfaces above (TypeScript merges declarations of the same name)
+export interface Charge { convenio_id?: number | null; forma?: string; glosa?: number; glosa_motivo?: string; guia?: string; enviado_em?: string | null }
+export interface Patient { convenio_id?: number | null; carteirinha?: string }
+export interface RegraCusto { no_fluxo?: boolean }
+export interface ContaMes { no_fluxo?: boolean; paga_em?: string | null; comprovante?: string | null }
+export interface CustoCalculado { no_fluxo?: boolean }
+
+export type Periodo = "dia" | "semana" | "mes";
+export type Situacao = "realizado" | "previsto" | "atrasado";
+export type FormaPg = "pix" | "dinheiro" | "debito" | "credito" | "transferencia" | "link" | "convenio";
+export interface Movimento {
+  id: string; fonte: "cobranca" | "lancamento" | "despesa" | "calculado"; ref: number; tipo: "entrada" | "saida"; origem: string; categoria: string;
+  nome_categoria: string; descricao: string; quem: string; patient_id: number | null; convenio_id: number | null; valor: number; bruto: number;
+  retido: number; glosa: number; data: string; vencimento: string; situacao: Situacao; dedutivel: boolean; forma: string; no_fluxo: boolean;
+  link: string; base?: string; serie?: string;
+}
+export interface DiaFluxo { data: string; entrou: number; saiu: number; previsto_entrar: number; previsto_sair: number; acumulado: number; projetado: number | null; saldo: number }
+export interface SemanaFluxo extends Omit<DiaFluxo, "data"> { semana: string; de: string; ate: string }
+export interface TotaisFluxo {
+  entrou: number; saiu: number; resultado: number; previsto_entrar: number; previsto_sair: number; atrasado_entrar: number; atrasado_sair: number;
+  saldo_final: number; saldo_previsto: number;
+}
+export interface OrigemValor { origem: string; nome: string; valor: number; previsto: number }
+export interface CategoriaValor { categoria: string; nome: string; origem: string; valor: number; previsto: number }
+export interface Fluxo {
+  de: string; ate: string; hoje: string; saldo_inicial: number | null; tem_saldo: boolean; saldo_config: { valor: number; em: string } | null;
+  movimentos: Movimento[]; dias: DiaFluxo[]; semanas: SemanaFluxo[]; totais: TotaisFluxo; por_origem: OrigemValor[]; por_categoria: CategoriaValor[];
+  tem_cadastro: boolean;
+}
+export interface LinhaCobranca extends Charge {
+  nome: string; telefone?: string; carteirinha?: string; convenio_nome: string | null; sessao_status: string | null; sessao_em: string | null;
+  nota: string; forma_nome: string; dias?: number;
+}
+export interface ResumoFinanceiro {
+  periodo: Periodo; data: string; de: string; ate: string; hoje: string;
+  kpis: { entrou: number; previsto_entrar: number; saiu: number; previsto_sair: number; sobrou: number; a_receber: number; atrasado: number };
+  grafico: { dias: DiaFluxo[]; semanas: SemanaFluxo[]; totais: TotaisFluxo; tem_dados: boolean };
+  tem_cadastro: boolean; tem_saldo: boolean; saldo_hoje: number | null; por_origem: OrigemValor[]; por_categoria: CategoriaValor[];
+  cobranca: { n_atrasadas: number; atrasado: number; antigas: LinhaCobranca[]; proximos: number; n_proximos: number };
+  contas: { id: number; descricao: string; categoria: string; nome_categoria: string; valor: number; data: string; custo_id: number | null; vencida: boolean }[];
+  chave_pix: string; movimentos: Movimento[]; n_movimentos: number;
+}
+export type FiltroCobranca = "aberto" | "atrasadas" | "pagas" | "todas";
+export interface Devedor { patient_id: number; nome: string; telefone: string; total: number; n: number; mais_antiga: string; dias: number; ids: number[]; cobrado_em: string | null; mensagem: string }
+export interface Cobrancas {
+  filtro: FiltroCobranca; busca: string; contagens: Record<FiltroCobranca, { n: number; total: number }>; linhas: LinhaCobranca[]; total_linhas: number;
+  kpis: { em_aberto: number; em_atraso: number; recebido_mes: number; inadimplencia: number; faturado_90: number; atrasado_90: number };
+  devedores: Devedor[]; chave_pix: string; hoje: string;
+}
+export interface Convenio {
+  id: number; nome: string; registro_ans: string; cnpj: string; cnpj_fmt: string; valor_sessao: number; prazo_dias: number; retencao: number; ativo: boolean;
+  observacao: string; pacientes: number; a_enviar: number; aguardando: number; atrasado: number;
+}
+export interface LinhaConvenio extends LinhaCobranca { sessao_inicio: string | null }
+export interface ConvenioMes extends Omit<Convenio, "a_enviar"> {
+  a_enviar: LinhaConvenio[]; enviados: LinhaConvenio[]; pagos: LinhaConvenio[]; faltas: LinhaConvenio[]; glosas: LinhaConvenio[]; por_vir: number;
+  total_a_enviar: number; total_enviado: number; total_pago: number; total_glosa: number;
+}
+export interface Faturamento { mes: string; atual: string; convenios: ConvenioMes[]; glosas_total: number; meses_pendentes: { mes: string; a_enviar: number; enviados: number }[] }
+export interface Lancamento {
+  id: number; tipo: "entrada" | "saida"; origem: string; categoria: string; nome_categoria: string; descricao: string; valor: number; data: string;
+  pago_em: string | null; patient_id: number | null; convenio_id: number | null; pagador: string; pagador_doc: string; pagador_doc_fmt: string;
+  retido: number; dedutivel: boolean; no_fluxo: boolean; serie: string; comprovante: string | null; observacao: string; na_serie: number; depois: number;
+}
+export interface CatalogoFinanceiro {
+  entradas: { chave: string; nome: string }[]; saidas: Record<"imposto" | "retirada" | "outro", { chave: string; nome: string; dedutivel: boolean }[]>;
+  custos: CategoriaCusto[]; tipos_custo: { chave: TipoCusto; nome: string }[]; formas: { chave: FormaPg; nome: string }[];
+  convenios: Convenio[]; pacientes: { id: number; nome: string; tipo: string; convenio_id: number | null }[];
+}
+export interface Reembolso {
+  de: string; ate: string; hoje: string; total: number; marca: Marca;
+  paciente: { id: number; nome: string; cpf: string; responsavel_nome: string; responsavel_cpf: string };
+  sessoes: { id: number; descricao: string; valor: number; pago_em: string; forma: string; forma_nome: string; data: string }[];
+  assinatura: { nome: string; crp: string; titulo_prof: string; email: string; telefone: string; cidade: string };
+}
 
 // ---- tributos (app/tributos.py)
 export type PerfilFiscalTipo = "pf" | "pf_2027" | "simples" | "presumido";
