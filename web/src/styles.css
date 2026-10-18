@@ -926,6 +926,15 @@ span.g-eixo.r { text-align: right; padding-right: 6px; align-self: center; }
 @media (min-width: 720px) { .transcrevendo.pac { left: 50%; transform: translateX(-50%); white-space: nowrap; max-width: none; border-radius: 999px; } }
 @keyframes pulsa { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .transcrevendo i { animation: none; } }
+/* on the patient's Google Meet card: the same notice, in the flow of the card */
+.transcrevendo.pac.fixo { position: static; transform: none; align-self: flex-start; white-space: normal; max-width: 100%; border-radius: 14px; }
+/* the AI's draft of the evolution */
+.rascunho-ia .evolucao-ia { margin: 0; white-space: pre-wrap; line-height: 1.55; padding: 12px 14px; border-radius: 12px; background: var(--surface-2, var(--bg)); border: 1px solid var(--line); }
+.rascunho-ia .lista-ia { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; }
+.atencao-ia { padding: 10px 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--bad) 45%, transparent); background: var(--bad-soft); }
+.atencao-ia ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.card-ia { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.card-ia > summary { cursor: pointer; font-weight: 600; display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .transcricao-p .ao-vivo { display: flex; flex-direction: column; gap: 4px; max-height: 160px; overflow-y: auto; font-size: 13px; }
 .transcricao-p .ao-vivo p { margin: 0; }
 .transcricao-p .ao-vivo .prov { opacity: .6; }

@@ -2,7 +2,9 @@
 shown in the admin area), holds the free month's quota and turns the API's failures into words a psychologist reads.
 
 ANTHROPIC_API_KEY turns it on. ANTHROPIC_WORKSPACE_ID is needed when the key is not tied to one workspace.
-NAVID_IA_MODELO changes the model (Claude Sonnet 5.5 by default)."""
+NAVID_IA_MODELO changes the model (Claude Sonnet 5.5 by default); a feature may ask for another one (app/evolucao.py).
+On the models that have it, a request the model declines for safety is re-run by the API on a fallback model it picks
+(server-side fallback, "default"): the psychologist gets an answer instead of an error."""
 
 import json
 import os
@@ -22,6 +24,9 @@ PRECOS = {
     "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125),
 }
 COTADOS = {"personalizacao"}  # what counts against the free month's requests (central.cota_ia)
+# the models that take the server-side fallback on a refusal ("default": the API picks the fallback by category)
+COM_FALLBACK = {"claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-5", "claude-fable-5-1"}
+BETA_FALLBACK = "server-side-fallback-2026-07-01"
 
 _cliente: anthropic.Anthropic | None = None
 _lock = threading.Lock()
@@ -44,6 +49,9 @@ def _client() -> anthropic.Anthropic:
 def _enviar(**kw):
     """The one call to the API (tests replace it). Streamed: with images, thinking and reading the old site, one
     answer can take minutes, and a stream keeps the connection busy instead of waiting in silence."""
+    if kw.get("model") in COM_FALLBACK:
+        with _client().beta.messages.stream(**kw, betas=[BETA_FALLBACK], fallbacks="default") as s:
+            return s.get_final_message()
     with _client().messages.stream(**kw) as s:
         return s.get_final_message()
 
@@ -66,27 +74,30 @@ class _Uso:
 
 
 def gerar_json(slug: str, recurso: str, sistema: str, conteudo: list, schema: dict, *, ferramentas: list | None = None,
-               esforco: str = "medium", max_tokens: int = 16000) -> dict:
+               esforco: str = "medium", max_tokens: int = 16000, modelo: str | None = None, por_mes: int | None = None) -> dict:
     """Ask the model for one JSON object that follows `schema` (structured outputs). Raises HTTPException with a
-    message for the screen when it can't; a request that fails does not count against the quota."""
+    message for the screen when it can't; a request that fails does not count against the quota. `por_mes`: how many
+    requests of this kind a consultório makes in a calendar month."""
     if not configurada():
         raise HTTPException(503, "A IA ainda não foi ligada neste servidor. Fale com a equipe do Navid.")
     if recurso in COTADOS and central.cota_ia(slug, recurso)["restantes"] <= 0:
         raise HTTPException(402, "Você já usou os pedidos de personalização disponíveis. Fale com a equipe do Navid para liberar mais.")
+    if por_mes is not None and central.ia_no_mes(slug, recurso) >= por_mes:
+        raise HTTPException(402, f"Você já usou os {por_mes} pedidos deste mês. Eles voltam no dia 1º, ou fale com a equipe do Navid.")
     chave = f"{slug}:{recurso}"
     with _lock:
         if chave in _andando:
             raise HTTPException(409, "Já tem um pedido sendo feito. Espere ele terminar.")
         _andando.add(chave)
     try:
-        return _gerar(slug, recurso, sistema, conteudo, schema, ferramentas, esforco, max_tokens)
+        return _gerar(slug, recurso, sistema, conteudo, schema, ferramentas, esforco, max_tokens, modelo or MODELO)
     finally:
         with _lock:
             _andando.discard(chave)
 
 
-def _gerar(slug, recurso, sistema, conteudo, schema, ferramentas, esforco, max_tokens) -> dict:
-    kw = {"model": MODELO, "max_tokens": max_tokens, "system": sistema,
+def _gerar(slug, recurso, sistema, conteudo, schema, ferramentas, esforco, max_tokens, modelo) -> dict:
+    kw = {"model": modelo, "max_tokens": max_tokens, "system": sistema,
           "output_config": {"effort": esforco, "format": {"type": "json_schema", "schema": schema}}}
     if os.environ.get("ANTHROPIC_WORKSPACE_ID"):
         kw["workspace_id"] = os.environ["ANTHROPIC_WORKSPACE_ID"]
@@ -95,10 +106,12 @@ def _gerar(slug, recurso, sistema, conteudo, schema, ferramentas, esforco, max_t
     mensagens = [{"role": "user", "content": conteudo}]
     total: dict = {}
 
+    servido = [modelo]  # the model that answered: another one when the fallback ran
+
     def falhou(status: int, msg: str, erro: str):
-        central.registrar_ia(slug, recurso, MODELO, total.get("input_tokens", 0), total.get("output_tokens", 0),
+        central.registrar_ia(slug, recurso, servido[0], total.get("input_tokens", 0), total.get("output_tokens", 0),
                              total.get("cache_read_input_tokens", 0), total.get("cache_creation_input_tokens", 0),
-                             custo(MODELO, _Uso(total)), ok=False, erro=erro)
+                             custo(servido[0], _Uso(total)), ok=False, erro=erro)
         return HTTPException(status, msg)
 
     r = None
@@ -119,6 +132,7 @@ def _gerar(slug, recurso, sistema, conteudo, schema, ferramentas, esforco, max_t
             # httpx2: the connection dropped while the stream was being read (the SDK's retries only cover its start)
             raise falhou(504, "Não deu para falar com a IA agora. Tente de novo daqui a pouco.", f"conexao: {e}")
         _somar(total, r.usage)
+        servido[0] = getattr(r, "model", None) or modelo
         if r.stop_reason != "pause_turn":
             break
         mensagens = mensagens + [{"role": "assistant", "content": r.content}]
@@ -133,7 +147,7 @@ def _gerar(slug, recurso, sistema, conteudo, schema, ferramentas, esforco, max_t
             raise ValueError("não é um objeto")
     except (IndexError, ValueError) as e:
         raise falhou(502, "A IA respondeu num formato que não deu para ler. Tente de novo.", f"json: {e}")
-    central.registrar_ia(slug, recurso, MODELO, total.get("input_tokens", 0), total.get("output_tokens", 0),
+    central.registrar_ia(slug, recurso, servido[0], total.get("input_tokens", 0), total.get("output_tokens", 0),
                          total.get("cache_read_input_tokens", 0), total.get("cache_creation_input_tokens", 0),
-                         custo(MODELO, _Uso(total)), ok=True)
+                         custo(servido[0], _Uso(total)), ok=True)
     return dados

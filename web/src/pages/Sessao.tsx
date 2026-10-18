@@ -47,6 +47,10 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
     setDentro(true);
   };
   const sair = () => { setDentro(false); midia.desligar(); navigate("/paciente"); };
+  const retirar = async () => {
+    if (!window.confirm(`Parar a transcrição e retirar a autorização? ${first(psi)} recebe o aviso, e nenhuma sessão nova é transcrita.`)) return;
+    await act(() => api.post(`/patients/${pid}/transcricao/consentimento`, { aceito: false }), "Autorização retirada. A transcrição parou.");
+  };
 
   if (acabou) return (
     <div className="col" style={{ gap: 14, maxWidth: 720 }}>
@@ -67,6 +71,12 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
             <span className="contexto">{marca && marca.nome_consultorio !== psi ? `${marca.nome_consultorio}, sessão pelo Google Meet` : "Sessão pelo Google Meet"}</span>
             <h1 style={{ fontSize: "clamp(24px, 3vw, 30px)" }}>Sua sessão com {psi}, {hoje ? "hoje" : "em " + a.inicio.slice(8, 10) + "/" + a.inicio.slice(5, 7)} às {hm(a.inicio)}</h1>
           </div>
+          {p.transcricao.autorizada && p.transcricao.agora.includes(a.id) && (
+            <div className="transcrevendo pac fixo" role="status">
+              <i />Esta sessão está sendo transcrita em texto
+              <button type="button" onClick={retirar}>Parar</button>
+            </div>
+          )}
           <p className="meet-frase">Você vai pedir para entrar e {first(psi)} aceita.</p>
           <ol className="meet-passos small">
             <li>Toque em <b>Entrar pelo Google Meet</b>. O Meet abre em outra aba.</li>
@@ -82,6 +92,7 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
           <span className="small muted">{!hoje ? `O link abre no dia da sessão, às ${hm(isoMin(new Date(abre)))}.` : cedo ? `O link abre às ${hm(isoMin(new Date(abre)))}, 10 minutos antes.`
             : "Use fone de ouvido, num lugar reservado, onde ninguém escute."}</span>
           {ck.aberta && ck.feito && !mudarCk && <CheckinFeito c={ck.feito} psi={psi} onMudar={() => setMudarCk(true)} claro />}
+          {p.transcricao.autorizada && <p className="tiny muted">Nada é gravado em áudio. Você autorizou a transcrição em texto: quando ela estiver ligada, o aviso aparece aqui e no chat do Meet.</p>}
         </section>
       ) : (
       <section className="card col" style={{ gap: 14 }}>
@@ -115,10 +126,6 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
 
   const conectado = ch.remoto && (ch.estado === "conectada" || ch.estado === "instavel");
   const transcrevendo = p.transcricao.autorizada && (ch.transcrevendo ?? p.transcricao.agora.includes(aid));
-  const retirar = async () => {
-    if (!window.confirm(`Parar a transcrição e retirar a autorização? ${first(psi)} recebe o aviso, e nenhuma sessão nova é transcrita.`)) return;
-    await act(() => api.post(`/patients/${pid}/transcricao/consentimento`, { aceito: false }), "Autorização retirada. A transcrição parou.");
-  };
   const aviso = ch.estado === "outra_aba" ? "A sala foi aberta em outra aba ou aparelho. Feche a outra ou recarregue esta página."
     : ch.estado === "negada" ? "Esta sala não está aberta para a sua conta agora."
     : ch.estado === "conectando" ? "Abrindo a sala"

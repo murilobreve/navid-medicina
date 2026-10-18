@@ -3,8 +3,9 @@ import type { MotorTranscricao, QuemFala } from "./types";
 
 /** Turning the session's speech into text, on the psychologist's device, while the transcript is on.
  *  - `navegador`: the browser's own speech recognition (Chrome, Edge, Safari) listens to this device's microphone.
- *  - `servidor`: each side's sound (this microphone, and the patient's voice arriving through the call) is recorded
- *    in stretches of 15 seconds and sent to the server, which turns it into text and drops the sound.
+ *  - `servidor`: each side's sound (this microphone, and the patient's voice arriving through the call or from the
+ *    shared Google Meet tab) is recorded in stretches of 15 seconds and sent to the server, which turns it into text
+ *    and drops the sound.
  *  Only text is ever kept, by the server, encrypted. */
 
 type Fonte = { quem: QuemFala; stream: MediaStream };
@@ -22,6 +23,30 @@ const RECONHECIMENTO = (window as unknown as { SpeechRecognition?: Construtor; w
   ?? (window as unknown as { webkitSpeechRecognition?: Construtor }).webkitSpeechRecognition;
 export const navegadorTranscreve = !!RECONHECIMENTO;
 export const servidorGrava = typeof MediaRecorder !== "undefined";
+/** Chrome and Edge on a computer can share another tab with its sound: a session on Google Meet. */
+export const compartilhaAba = typeof navigator !== "undefined" && !!navigator.mediaDevices?.getDisplayMedia;
+
+/** Google Meet runs in its own tab: the psychologist shares that tab with this page, and its sound is the patient's
+ *  side (Meet does not play back one's own voice). The browser insists on a picture too: the smallest one, never shown
+ *  or sent. Must be called straight from a click (the browser asks for one). */
+export async function capturarAbaDoMeet(): Promise<MediaStream> {
+  if (!compartilhaAba) throw new Error("Este navegador não compartilha o som de outra aba. Use o Chrome ou o Edge, no computador.");
+  let s: MediaStream;
+  try {
+    s = await navigator.mediaDevices.getDisplayMedia({
+      video: { displaySurface: "browser", frameRate: 1, width: 320, height: 180 },
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false },
+      preferCurrentTab: false, selfBrowserSurface: "exclude", surfaceSwitching: "include", systemAudio: "exclude",
+    } as DisplayMediaStreamOptions);
+  } catch (e) {
+    throw new Error((e as Error).name === "NotAllowedError" ? "O compartilhamento da aba foi cancelado." : "Não deu para compartilhar a aba do Meet.");
+  }
+  if (!s.getAudioTracks().length) {
+    s.getTracks().forEach((t) => t.stop());
+    throw new Error("Faltou o som: escolha a aba do Meet e deixe marcado \"Compartilhar o áudio da guia\".");
+  }
+  return s;
+}
 
 const TRECHO_MS = 15000;
 
@@ -90,7 +115,8 @@ export function useTranscritor(tid: number | null, inicio: number, motor: MotorT
       if (!faixas.length) continue;
       const so = new MediaStream(faixas);
       const gravar = () => {
-        if (!vivo) return;
+        // a shared tab can stop on its own (the browser's "stop sharing"): its side just ends, the other goes on
+        if (!vivo || !faixas.some((t) => t.readyState === "live")) return;
         const g = new MediaRecorder(so, tipo ? { mimeType: tipo, audioBitsPerSecond: 32000 } : undefined);
         const partes: Blob[] = [];
         const t0 = ms();

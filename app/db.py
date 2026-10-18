@@ -579,6 +579,10 @@ COLUNAS_NOVAS = [
     ("profile", "mostrar_endereco", "INTEGER NOT NULL DEFAULT 0"), # on the page and for Google (only for in-person care)
     ("profile", "seo_titulo", "TEXT NOT NULL DEFAULT ''"),         # the page's title on Google; empty: made from the profile
     ("profile", "seo_descricao", "TEXT NOT NULL DEFAULT ''"),
+    # transcripts of sessions on Google Meet, and the AI's draft of the evolution (app/evolucao.py)
+    ("transcricoes", "via", "TEXT NOT NULL DEFAULT ''"),           # 'meet': the Meet tab's sound (the patient) and the microphone
+    ("transcricoes", "ia", "BLOB"),                                # the AI's draft, encrypted like the stretches; goes with the transcript
+    ("transcricoes", "ia_em", "TEXT"),
 ]
 
 

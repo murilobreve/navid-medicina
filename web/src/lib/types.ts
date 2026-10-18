@@ -123,7 +123,8 @@ export interface Room extends Appointment {
   checkin: { chegada: number | null; trazer: string; criado_em: string } | null;
   ultimo_retorno: { ouvido: number; importante: number; comentario: string; inicio: string } | null;
   medidas: Medida[]; tem_plano: boolean;
-  transcricao: { motivo: string | null; motor: MotorTranscricao; id: number | null; ativa: boolean; servidor: string | null };
+  transcricao: { motivo: string | null; motivo_meet: string | null; motor: MotorTranscricao; via: "" | "meet"; id: number | null; ativa: boolean;
+    servidor: string | null; trechos: number; ia: IaSessaoEstado };
 }
 
 export interface Automation { chave: string; titulo: string; descricao: string; ligada: boolean; envios_30d: number }
@@ -177,14 +178,20 @@ export interface Custos {
 
 export type MotorTranscricao = "navegador" | "servidor";
 export type QuemFala = "psi" | "pac" | "sala";
-export interface TranscricaoResumo { id: number; appointment_id: number; patient_id: number; motor: MotorTranscricao; iniciada_em: string;
-  encerrada_em: string | null; apagar_em: string | null; trechos: number; inicio_sessao: string }
-export interface TranscricaoPaciente { disponivel: boolean; autorizada: boolean; autorizada_em: string | null; via: string | null; termo: string[];
-  agora: number[]; lista?: TranscricaoResumo[] }
+export interface TranscricaoResumo { id: number; appointment_id: number; patient_id: number; motor: MotorTranscricao; via: "" | "meet"; iniciada_em: string;
+  encerrada_em: string | null; apagar_em: string | null; trechos: number; inicio_sessao: string; ia_em: string | null }
+export interface TranscricaoPaciente { disponivel: boolean; autorizada: boolean; autorizada_em: string | null; via: string | null; termo_novo: boolean;
+  termo: string[]; agora: number[]; lista?: TranscricaoResumo[] }
 export interface TranscricaoConfig { ativa: boolean; aceite_em: string | null; versao: string | null; versao_atual: string; retencao_dias: number;
-  motor: MotorTranscricao; termo: string[]; termo_paciente: string[]; retencoes: { dias: number; nome: string }[]; servidor: "api" | "local" | null }
+  motor: MotorTranscricao; termo: string[]; termo_paciente: string[]; retencoes: { dias: number; nome: string }[]; servidor: "api" | "local" | null;
+  ia: boolean; ia_disponivel: boolean; ia_por_mes: number }
 export interface Trecho { id: number; quem: QuemFala; t_ms: number; texto: string }
-export interface Transcricao extends Omit<TranscricaoResumo, "trechos"> { nome: string; quem: Record<QuemFala, string>; trechos: Trecho[] }
+/** The AI's draft of a session's evolution (app/evolucao.py): a suggestion the psychologist reviews. */
+export interface RascunhoIA { evolucao: string; temas: string[]; proxima: string[]; combinados: string[];
+  atencao: { trecho: string; motivo: string }[]; aviso: string; em: string }
+export interface IaSessaoEstado { ligada: boolean; motivo: string | null; em: string | null; por_mes: number; usados_mes: number }
+export interface Transcricao extends Omit<TranscricaoResumo, "trechos"> { nome: string; quem: Record<QuemFala, string>; trechos: Trecho[];
+  ia: RascunhoIA | null; ia_estado: IaSessaoEstado }
 
 // ------------------------------------------------------------------ Navid's plan (app/central.py: assinatura)
 export interface PlanoNavid { plano: string; nome: string; preco: number; status: "gratis" | "ativo" | "bloqueado"; gratis_ate: string; pago_ate: string | null;

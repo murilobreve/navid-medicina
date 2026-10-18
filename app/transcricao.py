@@ -11,7 +11,12 @@ Two ways to turn speech into text:
   or Microsoft). Nothing to set up; it hears the psychologist's microphone, so it fits in-person sessions best.
 - `servidor`: the browser sends short stretches of each side's audio and the server transcribes them, telling who
   spoke. With faster-whisper installed it runs on this machine, nothing leaves it; with NAVID_TRANSCRICAO_URL and
-  NAVID_TRANSCRICAO_CHAVE it uses a Whisper-compatible service (OpenAI, Groq, a whisper server of your own)."""
+  NAVID_TRANSCRICAO_CHAVE it uses a Whisper-compatible service (OpenAI, Groq, a whisper server of your own).
+
+A session on Google Meet happens in Meet's own tab: the psychologist shares that tab with the room's page, and its
+sound (the patient: Meet does not play back one's own voice) goes with the microphone (the psychologist), always the
+`servidor` way. The patient's authorization for this, and for the AI's draft (app/evolucao.py), must be one given
+with the terms of VERSAO_PACIENTE or later: an older one still covers the Sala do Navid and in-person sessions."""
 
 import base64
 import json
@@ -28,26 +33,29 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from . import db
 from .db import iso
 
-VERSAO = "2026-10"
+VERSAO = "2026-10-18"
+VERSAO_PACIENTE = "2026-10-18"  # the patient's terms that speak of Google Meet and the AI
 RETENCOES = {30: "30 dias", 90: "90 dias", 180: "6 meses", 365: "1 ano", 1825: "5 anos (o prazo do prontuário)", 0: "Até eu apagar"}
 QUEM = {"psi": "Psicólogo", "pac": "Paciente", "sala": "Sala"}
 
 TERMO_PSI = [
     "A transcrição é uma ferramenta de apoio ao registro. Ela não substitui a evolução que você escreve no prontuário, e você responde pelo que guarda nela.",
     "Só transcrevo a sessão de quem autorizou, pelo aplicativo ou por termo assinado que eu guardo. O paciente pode retirar a autorização quando quiser.",
-    "Aviso o paciente antes de começar, e ele vê na tela, durante toda a sessão, que ela está sendo transcrita.",
+    "Aviso o paciente antes de começar. Na Sala do Navid ele vê o aviso na tela durante toda a transcrição. Pelo Google Meet, aviso em voz alta e no chat do Meet, e a página da sessão no Navid mostra o aviso.",
     "Não fica gravado nenhum áudio: só o texto, cifrado, pelo prazo que eu escolher. Apagar é definitivo.",
-    "No modo navegador, o Chrome ou o Edge enviam o som ao serviço de voz do Google ou da Microsoft para virar texto. No modo servidor, isso acontece neste computador (faster-whisper) ou no serviço configurado.",
+    "No modo navegador, o Chrome ou o Edge enviam o som ao serviço de voz do Google ou da Microsoft para virar texto. No modo servidor, isso acontece neste computador (faster-whisper) ou no serviço configurado. Pelo Google Meet, o Navid ouve a aba do Meet que eu compartilhar (a voz do paciente) e o meu microfone, sempre no modo servidor.",
+    "Se eu ligar o rascunho com IA, o texto da transcrição e as minhas anotações da sessão vão para a IA (Claude, da Anthropic) só para sugerir um rascunho da evolução. O Navid não envia o nome nem os dados de cadastro do paciente, e pelos termos da Anthropic esses dados não treinam a IA. O rascunho é uma sugestão: eu reviso, corrijo e respondo pelo que vai para o prontuário.",
     "Os dados de saúde seguem a LGPD (dado sensível, art. 11) e o Código de Ética do Psicólogo (sigilo, art. 9º).",
 ]
 TERMO_PACIENTE = [
     "Com a sua autorização, o que é dito nas sessões pode virar texto para ajudar seu psicólogo a registrar o atendimento.",
     "Não fica gravado nenhum áudio. O texto é guardado cifrado, só o seu psicólogo pode ler, e ele é apagado no prazo combinado.",
-    "Você sempre vê na tela quando uma sessão está sendo transcrita, e pode pedir para parar a qualquer momento.",
+    "Você é avisado antes de começar e vê o aviso na página da sessão no Navid. Pelo Google Meet, o aviso também vai no chat da chamada. Você pode pedir para parar a qualquer momento.",
+    "Se o seu psicólogo usar, uma IA (Claude, da Anthropic) lê o texto para sugerir um rascunho do registro, que ele revisa. Seu nome e seus dados de cadastro não vão junto, e o texto não é usado para treinar a IA.",
     "A autorização vale até você retirar, aqui mesmo, quando quiser. Retirar não muda nada no seu atendimento.",
 ]
 
-PADRAO = {"ativa": False, "aceite_em": None, "versao": None, "retencao_dias": 180, "motor": "navegador"}
+PADRAO = {"ativa": False, "aceite_em": None, "versao": None, "retencao_dias": 180, "motor": "navegador", "ia": False}
 
 
 # ------------------------------------------------------------------ keys
@@ -87,13 +95,14 @@ def _chave() -> AESGCM:
     return _chave()  # the one stored, even if another request created it first
 
 
-def cifrar(texto: str, tid: int) -> bytes:
+def cifrar(texto: str, tid: int, rotulo: str = "trecho") -> bytes:
+    """`rotulo` binds the text to what it is (a stretch, the AI's draft) as well as to its transcript."""
     nonce = secrets.token_bytes(12)
-    return nonce + _chave().encrypt(nonce, texto.encode(), f"trecho:{tid}".encode())
+    return nonce + _chave().encrypt(nonce, texto.encode(), f"{rotulo}:{tid}".encode())
 
 
-def decifrar(bruto: bytes, tid: int) -> str:
-    return _chave().decrypt(bruto[:12], bruto[12:], f"trecho:{tid}".encode()).decode()
+def decifrar(bruto: bytes, tid: int, rotulo: str = "trecho") -> str:
+    return _chave().decrypt(bruto[:12], bruto[12:], f"{rotulo}:{tid}".encode()).decode()
 
 
 # ------------------------------------------------------------------ settings and consent
@@ -126,6 +135,12 @@ def salvar_config(body: dict) -> dict:
         if body["motor"] == "servidor" and not motor_servidor():
             raise ValueError("O modo servidor precisa do faster-whisper instalado ou de NAVID_TRANSCRICAO_URL e NAVID_TRANSCRICAO_CHAVE.")
         cfg["motor"] = body["motor"]
+    if "ia" in body:
+        if body["ia"]:
+            from . import ia
+            if not ia.configurada():
+                raise ValueError("A IA ainda não foi ligada neste servidor. Fale com a equipe do Navid.")
+        cfg["ia"] = bool(body["ia"])
     if "ativa" in body:
         if body["ativa"]:
             if not body.get("aceito") and cfg.get("versao") != VERSAO:
@@ -152,8 +167,14 @@ def consentir(c, pid: int, aceito: bool, via: str, por: str) -> None:
                   (pid, VERSAO, via, por, agora))
 
 
-def pode_transcrever(pid: int) -> str | None:
-    """Why a session of this patient cannot be transcribed now, or None."""
+def termo_novo(pid: int) -> bool:
+    """Whether the authorization in force was given with the terms that speak of Google Meet and the AI."""
+    c = consentimento(pid)
+    return bool(c) and c["versao"] >= VERSAO_PACIENTE
+
+
+def pode_transcrever(pid: int, meet: bool = False) -> str | None:
+    """Why a session of this patient cannot be transcribed now (`meet`: through the Meet tab), or None."""
     cfg = config()
     if not cfg["ativa"]:
         return "A transcrição está desligada nas configurações."
@@ -161,6 +182,10 @@ def pode_transcrever(pid: int) -> str | None:
         return "O termo da transcrição mudou: aceite de novo nas configurações."
     if not consentimento(pid):
         return "O paciente ainda não autorizou a transcrição (ou retirou a autorização)."
+    if meet and not termo_novo(pid):
+        return "Para transcrever pelo Google Meet, o paciente precisa renovar a autorização: o termo agora fala do Meet e da IA. O pedido já aparece no app dele."
+    if meet and not motor_servidor():
+        return "Pelo Google Meet, a transcrição usa o modo servidor, que ainda não está pronto aqui: falta o faster-whisper ou um serviço de transcrição (veja o README)."
     return None
 
 
@@ -171,8 +196,8 @@ def apagar_em(retencao: int):
 
 def resumo(t: dict) -> dict:
     n = db.value("SELECT COUNT(*) FROM transcricao_trechos WHERE transcricao_id = ?", t["id"])
-    return {"id": t["id"], "appointment_id": t["appointment_id"], "patient_id": t["patient_id"], "motor": t["motor"],
-            "iniciada_em": t["iniciada_em"], "encerrada_em": t["encerrada_em"], "apagar_em": t["apagar_em"], "trechos": n,
+    return {"id": t["id"], "appointment_id": t["appointment_id"], "patient_id": t["patient_id"], "motor": t["motor"], "via": t.get("via") or "",
+            "iniciada_em": t["iniciada_em"], "encerrada_em": t["encerrada_em"], "apagar_em": t["apagar_em"], "trechos": n, "ia_em": t.get("ia_em"),
             "inicio_sessao": db.value("SELECT inicio FROM appointments WHERE id = ?", t["appointment_id"])}
 
 

@@ -18,8 +18,8 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (abordagens, admin, auth, busca, central, custos, db, estilo, gestao, jornada, logic, personalizar, plano, questionarios, sala, seed,
-               transcricao, video, wiki)
+from . import (abordagens, admin, auth, busca, central, custos, db, estilo, evolucao, gestao, ia, jornada, logic, personalizar, plano, questionarios,
+               sala, seed, transcricao, video, wiki)
 from .auth import own_patient, paciente
 from .db import iso, log
 
@@ -120,6 +120,7 @@ app.include_router(admin.router)
 app.include_router(plano.router)
 app.include_router(busca.router)
 app.include_router(busca.api)
+app.include_router(evolucao.router)
 
 
 @app.exception_handler(ValueError)
@@ -449,7 +450,8 @@ def _nome(pid: int) -> str:
 @app.get("/api/transcricao")
 def config_transcricao():
     return {**transcricao.config(), "versao_atual": transcricao.VERSAO, "termo": transcricao.TERMO_PSI, "termo_paciente": transcricao.TERMO_PACIENTE,
-            "retencoes": [{"dias": k, "nome": v} for k, v in transcricao.RETENCOES.items()], "servidor": transcricao.motor_servidor()}
+            "retencoes": [{"dias": k, "nome": v} for k, v in transcricao.RETENCOES.items()], "servidor": transcricao.motor_servidor(),
+            "ia_disponivel": ia.configurada(), "ia_por_mes": evolucao.POR_MES}
 
 
 @app.put("/api/transcricao")
@@ -459,6 +461,9 @@ def salvar_transcricao(body: dict = Body(...)):
     if cfg["ativa"] != antes["ativa"] or cfg["aceite_em"] != antes["aceite_em"]:
         with db.tx() as c:
             log(c, "psi", _me(), "Ligou a transcrição das sessões e aceitou o termo." if cfg["ativa"] else "Desligou a transcrição das sessões.")
+    if cfg["ia"] != antes["ia"]:
+        with db.tx() as c:
+            log(c, "psi", _me(), "Ligou o rascunho da evolução com IA." if cfg["ia"] else "Desligou o rascunho da evolução com IA.")
     return config_transcricao()
 
 
@@ -490,8 +495,10 @@ def consentir_transcricao(pid: int, body: dict = Body(...)):
 
 @app.post("/api/appointments/{aid}/transcricao")
 def transcrever_sessao(aid: int, body: dict = Body(default={})):
-    """Start (or resume) the transcript of a session, or pause it (`parar`)."""
+    """Start (or resume) the transcript of a session, or pause it (`parar`). `meet`: the session is on Google Meet and
+    the sound comes from Meet's tab (the patient) and the microphone, always transcribed on the server."""
     a = _appt(aid)
+    meet = bool(body.get("meet"))
     t = db.row("SELECT * FROM transcricoes WHERE appointment_id = ?", aid)
     agora = iso(db.now())
     if body.get("parar"):
@@ -501,18 +508,22 @@ def transcrever_sessao(aid: int, body: dict = Body(default={})):
         return {"ativa": False, "id": t["id"] if t else None}
     if a["status"] in ("cancelada", "faltou"):
         raise HTTPException(409, "Essa sessão não aconteceu.")
-    motivo = transcricao.pode_transcrever(a["patient_id"])
+    motivo = transcricao.pode_transcrever(a["patient_id"], meet=meet)
     if motivo:
         raise HTTPException(409, motivo)
     cfg = transcricao.config()
+    motor = "servidor" if meet else cfg["motor"]
     with db.tx() as c:
         if t:
-            c.execute("UPDATE transcricoes SET ativa = 1, encerrada_em = NULL WHERE id = ?", (t["id"],))
+            if meet:
+                c.execute("UPDATE transcricoes SET ativa = 1, encerrada_em = NULL, motor = 'servidor', via = 'meet' WHERE id = ?", (t["id"],))
+            else:
+                c.execute("UPDATE transcricoes SET ativa = 1, encerrada_em = NULL WHERE id = ?", (t["id"],))
             tid = t["id"]
         else:
-            tid = c.execute("INSERT INTO transcricoes (appointment_id, patient_id, motor, iniciada_em, apagar_em, criado_em) VALUES (?, ?, ?, ?, ?, ?)",
-                            (aid, a["patient_id"], cfg["motor"], agora, transcricao.apagar_em(cfg["retencao_dias"]), agora)).lastrowid
-            log(c, "psi", _me(), f"Começou a transcrever a sessão de {_nome(a['patient_id'])}.")
+            tid = c.execute("INSERT INTO transcricoes (appointment_id, patient_id, motor, via, iniciada_em, apagar_em, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                            (aid, a["patient_id"], motor, "meet" if meet else "", agora, transcricao.apagar_em(cfg["retencao_dias"]), agora)).lastrowid
+            log(c, "psi", _me(), f"Começou a transcrever a sessão de {_nome(a['patient_id'])}" + (" pelo Google Meet." if meet else "."))
     t = _transcricao(tid)
     return {"ativa": True, "id": tid, "motor": t["motor"], "iniciada_em": t["iniciada_em"]}
 
@@ -572,7 +583,8 @@ def ler_transcricao(tid: int):
     trechos = transcricao.ler(t)
     with db.tx() as c:
         log(c, "psi", _me(), f"Abriu a transcrição da sessão de {_nome(t['patient_id'])}.")
-    return {**transcricao.resumo(t), "nome": _nome(t["patient_id"]), "trechos": trechos, "quem": transcricao.QUEM}
+    return {**transcricao.resumo(t), "nome": _nome(t["patient_id"]), "trechos": trechos, "quem": transcricao.QUEM,
+            "ia": evolucao.guardado(t), "ia_estado": evolucao.estado(t, t["patient_id"])}
 
 
 @app.delete("/api/transcricoes/{tid}")
@@ -959,6 +971,7 @@ def _transcricao_do_paciente(pid: int) -> dict:
     cfg = transcricao.config()
     ok = transcricao.consentimento(pid)
     out = {"disponivel": cfg["ativa"], "autorizada": bool(ok), "autorizada_em": ok["aceito_em"] if ok else None, "via": ok["via"] if ok else None,
+           "termo_novo": transcricao.termo_novo(pid),
            "termo": transcricao.TERMO_PACIENTE, "agora": [r["appointment_id"] for r in db.rows(
                "SELECT appointment_id FROM transcricoes WHERE patient_id = ? AND ativa = 1", pid)]}
     if paciente() is None:
@@ -1232,9 +1245,12 @@ def get_appointment(aid: int):
                                  "WHERE r.patient_id = ? ORDER BY a.inicio DESC LIMIT 1", a["patient_id"])
     a["medidas"] = [m for m in jornada.medidas_do_paciente(a["patient_id"], 14) if m["ativa"]]
     a["tem_plano"] = bool(db.value("SELECT 1 FROM planos WHERE patient_id = ?", a["patient_id"]))
-    t = db.row("SELECT id, ativa, motor FROM transcricoes WHERE appointment_id = ?", aid)
-    a["transcricao"] = {"motivo": transcricao.pode_transcrever(a["patient_id"]), "motor": t["motor"] if t else transcricao.config()["motor"],
-                        "id": t["id"] if t else None, "ativa": bool(t and t["ativa"]), "servidor": transcricao.motor_servidor()}
+    t = db.row("SELECT * FROM transcricoes WHERE appointment_id = ?", aid)
+    a["transcricao"] = {"motivo": transcricao.pode_transcrever(a["patient_id"]), "motivo_meet": transcricao.pode_transcrever(a["patient_id"], meet=True),
+                        "motor": t["motor"] if t else transcricao.config()["motor"], "via": t["via"] if t else "",
+                        "id": t["id"] if t else None, "ativa": bool(t and t["ativa"]), "servidor": transcricao.motor_servidor(),
+                        "trechos": db.value("SELECT COUNT(*) FROM transcricao_trechos WHERE transcricao_id = ?", t["id"]) if t else 0,
+                        "ia": evolucao.estado(t, a["patient_id"])}
     return a
 
 

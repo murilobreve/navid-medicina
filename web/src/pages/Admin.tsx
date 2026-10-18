@@ -20,7 +20,7 @@ const tokens = (n: number) =>
   n >= 1e6 ? `${(n / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mi` : n >= 1e4 ? `${(n / 1e3).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil` : num(n);
 const sem = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const PAPEL: Record<string, string> = { psi: "Psicólogo(a)", pac: "Paciente", admin: "Admin" };
-const RECURSO: Record<string, string> = { personalizacao: "Personalização", transcricao: "Transcrição" };
+const RECURSO: Record<string, string> = { personalizacao: "Personalização", transcricao: "Transcrição", sessao: "Rascunho da evolução" };
 const recurso = (r: string) => RECURSO[r] ?? r.charAt(0).toUpperCase() + r.slice(1);
 const PLANO: Record<string, [string, Tom]> = { gratis: ["Mês grátis", "brand"], ativo: ["Ativo", "ok"], bloqueado: ["Bloqueado", "bad"] };
 const PEDIDO: Record<StatusPedido, [string, Tom]> = {

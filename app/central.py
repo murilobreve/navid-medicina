@@ -381,6 +381,12 @@ def cota_ia(slug: str, recurso: str = "personalizacao") -> dict:
             "usados_extra": total - usados_gratis}
 
 
+def ia_no_mes(slug: str, recurso: str) -> int:
+    """The requests of this kind that worked in the current calendar month."""
+    inicio = db.now().strftime("%Y-%m-01")
+    return _q("SELECT COUNT(*) FROM ia_uso WHERE slug = ? AND recurso = ? AND ok = 1 AND quando >= ?", slug, recurso, inicio)[0][0]
+
+
 def dar_creditos_ia(slug: str, n: int) -> None:
     """`extra` is everything the team ever gave. Taking some back never goes below what was already spent of it,
     so a later gift is never swallowed by an old deficit."""
