@@ -1304,6 +1304,9 @@ def mover_serie(body: dict) -> dict:
             c.execute("DELETE FROM automation_runs WHERE chave IN (?, ?)", (f"lembrete24:{s['id']}", f"lembrete1h:{s['id']}"))
             c.execute("UPDATE charges SET vencimento = ?, descricao = ? WHERE appointment_id = ? AND pago_em IS NULL",
                       (novo.date().isoformat(), f"Sessão de {novo.strftime('%d/%m')}", s["id"]))
+            # a plan pays after its own term, as when a single session is rescheduled
+            c.execute("UPDATE charges SET vencimento = date(vencimento, '+' || (SELECT prazo_dias FROM convenios WHERE id = charges.convenio_id) || ' days') "
+                      "WHERE appointment_id = ? AND pago_em IS NULL AND enviado_em IS NULL AND convenio_id IN (SELECT id FROM convenios)", (s["id"],))
         log(c, "psi", _me(), f"Mudou o horário fixo de {p['nome']} das {de_txt} para as {para_txt}, a partir de {ddmm(primeira)} "
                              f"({len(serie)} {'sessão' if len(serie) == 1 else 'sessões'}).")
         logic.enviar(c, pid, "WhatsApp", "Novo horário das sessões",
