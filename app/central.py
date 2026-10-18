@@ -705,3 +705,10 @@ def dar_pedidos_ia(slug: str, recurso: str, n: int, por: str = "") -> int:
 
 
 # ------------------------------------------------------------------ migração (app/migracao.py)
+MIGRACAO_GRATIS = 1  # data imports with the AI's help that every consultório gets, once and for good
+
+
+def cota_migracao(slug: str) -> dict:
+    """The AI imports left: {restantes, gratis, usados}, from the unified quota (bought requests included)."""
+    c = cota(slug, "migracao")
+    return {"restantes": int(c["restantes"]), "gratis": int(c["gratis"]), "usados": int(c["usados"])}

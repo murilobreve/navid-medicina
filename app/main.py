@@ -39,6 +39,7 @@ def _minuto() -> None:
                 logic.run_automations()
                 if logic.limpeza():          # once a day
                     auth.limpar()
+                    migracao.limpar()        # files of imports left unfinished for 30 days
         except Exception as e:
             print(f"automações de {slug}:", e)
 
@@ -101,6 +102,8 @@ async def _tamanho(request: Request, call_next):
     """Refuse a body larger than the screens ever send before it is read: the photo of the consultório is
     under 400 KB and only the posts sent to the phone (up to ten images) are larger. The machine has 256 MB."""
     limite = 24 * 1024 * 1024 if request.url.path == "/api/posts/celular" else 2 * 1024 * 1024  # a stretch of audio is ~100 KB
+    if migracao.ENVIO.fullmatch(request.url.path):
+        limite = migracao.MAX_CORPO  # one file of a data import (up to 10 MB), in base64
     try:
         n = int(request.headers.get("content-length") or 0)
     except ValueError:

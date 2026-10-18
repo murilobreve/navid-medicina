@@ -2035,6 +2035,16 @@ table.t.adm-mini th { background: none; }
 /* ------------------------------------------------------------------ site: perguntas e fotos */
 
 /* ------------------------------------------------------------------ migração */
+/* the import screens have their own sheet (migracao.css); here, what shows outside them */
+.primeiros.cinco { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1180px) { .primeiros.cinco { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 860px) { .primeiros.cinco { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .primeiros.cinco { grid-template-columns: minmax(0, 1fr); } }
+/* creating the consultório: the way in for whoever already has patients somewhere else */
+.trazer-dados { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); cursor: pointer; text-align: left; }
+.trazer-dados:has(input:checked) { border-color: var(--brand-line); background: var(--brand-soft); }
+.trazer-dados input { margin-top: 3px; width: 17px; height: 17px; accent-color: var(--brand); flex: none; }
+.trazer-dados:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ------------------------------------------------------------------ IA: pedidos comprados */
 /* in web/src/creditos.css, imported by components/CotaIA.tsx and pages/Admin.tsx */

@@ -3,10 +3,10 @@ import { useApp } from "../App";
 import { api } from "../lib/api";
 import { ago, dm, fimDe, first, hm, money, monthName, parse, plural, signedPct, until } from "../lib/format";
 import { navigate, onLink } from "../lib/router";
-import { Carregando, Chip, Kpi, PageHead, StatusChip, useAction } from "../components/ui";
+import { Carregando, Chip, Kpi, PageHead, StatusChip, useAction, useData } from "../components/ui";
 import { Cena, type NomeCena } from "../components/Desenhos";
 import { useSala } from "../components/Meet";
-import type { Activity, Overview } from "../lib/types";
+import type { Activity, MigracoesLista, Overview } from "../lib/types";
 
 export default function Home() {
   const { ov } = useApp();
@@ -143,21 +143,26 @@ export default function Home() {
 
 /** A new consultório: four steps, each with its scene; a step done says so. */
 function PrimeirosPassos({ ov }: { ov: Overview }) {
-  const passos: { cena: NomeCena; titulo: string; texto: string; link: string; feito: boolean }[] = [
+  // whoever brought patients and agenda from another system already did that step
+  const { data: importacoes } = useData<MigracoesLista>("/migracoes");
+  const importou = !!importacoes?.migracoes.some((x) => x.status === "importada");
+  const passos: { cena: NomeCena; titulo: string; texto: string; link: string; feito: boolean; acao?: string }[] = [
     { cena: "inicio-endereco", titulo: "Seu endereço", texto: "Nome, CRP e o link do seu consultório.", link: "/configuracoes", feito: !!(ov.perfil.nome && ov.perfil.crp) },
+    { cena: "documentos", titulo: "Trazer seus dados", texto: "Pacientes, agenda e finanças de outro sistema ou planilha. A primeira importação é grátis.",
+      link: "/importar?inicio=1", feito: importou, acao: "Importar" },
     { cena: "inicio-paciente", titulo: "Primeiro paciente", texto: "Guarde o que importa sobre cada pessoa.", link: "/pacientes", feito: ov.kpis.ativos > 0 },
     { cena: "inicio-horarios", titulo: "Seus horários", texto: "Os dias e as horas em que você atende.", link: "/configuracoes?aba=atendimento", feito: ov.kpis.proximos_7_dias > 0 },
     { cena: "inicio-pagamento", titulo: "Recebimentos", texto: "Cadastre sua chave Pix.", link: "/configuracoes?aba=pagamentos", feito: !!ov.perfil.chave_pix },
   ];
   return (
-    <div className="primeiros">
+    <div className="primeiros cinco">
       {passos.map((x, i) => (
         <section key={x.titulo} className={`card primeiro ${x.feito ? "feito" : ""}`}>
           <Cena nome={x.cena} />
           <span className="passo">Passo {i + 1}</span>
           <b>{x.titulo}</b>
           <p>{x.texto}</p>
-          {x.feito ? <span className="feito-t">Feito</span> : <a className="btn sm" href={x.link} onClick={onLink(x.link)}>Configurar</a>}
+          {x.feito ? <span className="feito-t">Feito</span> : <a className="btn sm" href={x.link} onClick={onLink(x.link)}>{x.acao ?? "Configurar"}</a>}
         </section>
       ))}
     </div>

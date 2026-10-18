@@ -489,6 +489,54 @@ CREATE INDEX IF NOT EXISTS lancamentos_serie ON lancamentos(serie);
 -- agenda inteligente (app/agenda.py)
 
 -- migração (app/migracao.py)
+-- data brought from another system: the files stay encrypted until the import ends (or 30 days), and every row the
+-- import created or completed is noted with what it wrote, so it can be undone
+CREATE TABLE IF NOT EXISTS migracoes (
+  id INTEGER PRIMARY KEY,
+  status TEXT NOT NULL DEFAULT 'nova',          -- nova | conferir | importada | desfeita | expirada
+  criado_em TEXT NOT NULL,
+  atualizado_em TEXT NOT NULL,
+  lido_em TEXT,
+  importado_em TEXT,
+  desfeito_em TEXT,
+  usar_ia INTEGER NOT NULL DEFAULT 1,           -- the psychologist's choice: the AI may read the columns (and the pictures)
+  ia_usada INTEGER NOT NULL DEFAULT 0,          -- this import already spent its AI request
+  ia_origem TEXT NOT NULL DEFAULT '',           -- '' (no AI) | gratis | compra
+  ia_mapas INTEGER NOT NULL DEFAULT 0,          -- times the AI mapped the columns of this import (limited)
+  mapa TEXT NOT NULL DEFAULT '{}',              -- per table: what it is and where each column goes (no patient data)
+  perguntas TEXT NOT NULL DEFAULT '[]',
+  respostas TEXT NOT NULL DEFAULT '{}',
+  opcoes TEXT NOT NULL DEFAULT '{}',
+  conferencia TEXT NOT NULL DEFAULT '{}',       -- a summary and warnings made from counts only
+  previa BLOB,                                   -- encrypted: what the import would do, with samples
+  resultado TEXT NOT NULL DEFAULT '{}'          -- counts once imported, and once undone
+);
+CREATE TABLE IF NOT EXISTS migracao_arquivos (
+  id INTEGER PRIMARY KEY,
+  migracao_id INTEGER NOT NULL REFERENCES migracoes(id) ON DELETE CASCADE,
+  nome TEXT NOT NULL,
+  tipo TEXT NOT NULL,
+  mime TEXT NOT NULL DEFAULT '',
+  bytes INTEGER NOT NULL,
+  hash TEXT NOT NULL,
+  dados BLOB,                                    -- the file, encrypted; gone once imported, or after 30 days
+  tabelas BLOB,                                  -- what was read from it, encrypted
+  resumo TEXT NOT NULL DEFAULT '{}',            -- tables, rows and warnings, without the data
+  extraido_em TEXT,                              -- the AI read it (a picture, a PDF, loose text)
+  foto TEXT NOT NULL DEFAULT '',                -- '' | espaco | logo: a picture to keep in the consultório
+  criado_em TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS migracao_arquivos_migracao ON migracao_arquivos(migracao_id);
+CREATE INDEX IF NOT EXISTS migracao_arquivos_hash ON migracao_arquivos(hash);
+CREATE TABLE IF NOT EXISTS migracao_itens (
+  id INTEGER PRIMARY KEY,
+  migracao_id INTEGER NOT NULL REFERENCES migracoes(id) ON DELETE CASCADE,
+  tabela TEXT NOT NULL,
+  linha_id TEXT NOT NULL,
+  antes TEXT,                                    -- NULL: created by the import; else the fields it filled, as they were
+  depois TEXT NOT NULL DEFAULT '{}'             -- what the import wrote: a later change by hand is kept when undoing
+);
+CREATE INDEX IF NOT EXISTS migracao_itens_migracao ON migracao_itens(migracao_id);
 
 -- pendências (app/pendencias.py)
 
@@ -712,6 +760,7 @@ COLUNAS_NOVAS = [
     ("imagens", "recorte", "TEXT NOT NULL DEFAULT ''"),                  # the crop, to adjust it later (JSON: frame, zoom, position, turn, size)
 
     # migração (app/migracao.py)
+    ("notes", "migracao_id", "INTEGER"),                          # an evolution brought by a data import (shown as imported)
 
     # pendências (app/pendencias.py)
 

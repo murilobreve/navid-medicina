@@ -141,6 +141,8 @@ export function Setup({ onDone, codigo }: { onDone: () => void; codigo?: boolean
   const [cad, setCad] = useState<CadastroIniciado | null>(null);
   // the e-mail and the phone already confirmed: going back to fix the name doesn't send new codes
   const [confirmado, setConfirmado] = useState<{ email: string; celular: string } | null>(null);
+  // patients and agenda in another system: the consultório opens on Importar dados (the first import is free)
+  const [trazer, setTrazer] = useState(false);
   const total = cad && !cad.dois_fatores ? 2 : 3;
   useEffect(() => { api.get<AbordagemResumo[]>("/abordagens").then(setCat, () => setCat([])); }, []);
   const ini = useSubmit(async () => {
@@ -156,13 +158,20 @@ export function Setup({ onDone, codigo }: { onDone: () => void; codigo?: boolean
         ...(previa.logo ? { foto: previa.logo, foto_tipo: "logo" } : {}), ...(previa.foto_psi ? { foto_psi: previa.foto_psi } : {}) });
       limparPrevia();
     }
-  }, () => { navigate("/", true); onDone(); });
+  }, () => { navigate(trazer ? "/importar?inicio=1" : "/", true); onDone(); });
   if (passo === 2 && cad) return <ConfirmarCadastro cad={cad} voltar={() => setPasso(1)} pronto={() => { setConfirmado({ email: f.email, celular: f.celular }); setPasso(3); }} />;
   if (passo === 3) return (
     <Frame wide title="Como você atende?" sub="Escolha uma ou mais abordagens. O consultório se ajusta a cada uma: modelos do prontuário, formulação do caso, roteiro da sessão, tarefas e o que o paciente preenche no celular.">
       <form className="form" onSubmit={s.submit}>
         {cat ? <AbordagensPicker catalogo={cat} value={abs} onChange={setAbs} /> : <p className="muted">Carregando as abordagens.</p>}
         <p className="small muted">{abs.length === 0 ? "Escolha pelo menos uma." : abs.length === 1 ? "Todos os pacientes ficam nessa abordagem." : "A principal é a que os pacientes novos recebem. Em cada paciente você escolhe a dele."}</p>
+        <label className="trazer-dados">
+          <input type="checkbox" checked={trazer} onChange={(e) => setTrazer(e.target.checked)} />
+          <span className="col" style={{ gap: 2 }}>
+            <b>Já tenho pacientes e agenda em outro sistema ou planilha</b>
+            <span className="small muted">Depois de criar, você traz tudo de uma vez: planilhas, exportações, fotos da agenda. A primeira importação é grátis.</span>
+          </span>
+        </label>
         <Err msg={s.err} />
         <div className="row wrap">
           <button type="button" className="btn lg" onClick={() => setPasso(1)}>Voltar</button>

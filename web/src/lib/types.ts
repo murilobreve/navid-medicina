@@ -590,6 +590,60 @@ export interface FotoDoPerfil { original: string; original_url: string; recorte:
 export interface FotosLista { fotos: Foto[]; perfil: Partial<Record<"foto" | "foto_psi", FotoDoPerfil>> }
 
 // ---- migração (app/migracao.py)
+export type EntidadeMig = "pacientes" | "sessoes" | "cobrancas" | "custos" | "entradas" | "caixa" | "convenios" | "evolucoes" | "lista_espera" | "eventos" | "ignorar";
+export interface MigColunaMapa { coluna: string; campo: string; formato: string }
+/** Where each column of one table goes; `valores` maps the original values of a closed list (status, yes/no...). */
+export interface MigMapa {
+  entidade: EntidadeMig; confianca: number; origem: "sinonimos" | "ia" | "manual" | "fixo" | "texto"; colunas: MigColunaMapa[];
+  valores: Record<string, Record<string, string>>; liga_paciente_por: string; observacoes: string; duvidas: string[]; sem_paciente: "criar" | "evento" | "ignorar";
+}
+export interface MigEstatColuna { coluna: string; tipo: string; vazios: number; distintos: number; valores?: string[] }
+export interface MigTabela {
+  id: string; arquivo_id: number; arquivo: string; nome: string; tipo: string; unidade: string; linhas: number; colunas: string[];
+  estat: MigEstatColuna[]; exemplos: string[][]; mapa: MigMapa | null;
+}
+export interface MigArquivo {
+  id: number; nome: string; tipo: string; tipo_nome: string; bytes: number; tabelas: { nome: string; linhas: number; colunas: number }[]; avisos: string[];
+  repetido: { migracao_id: number; quando: string } | null; paginas: number | null; erro_ia: string | null; foto_ia: string | null; extrair: boolean;
+  extraido: boolean; foto: "" | "espaco" | "logo"; guardado: boolean; imagem: string | null;
+}
+export interface MigPergunta {
+  id: string; tabela: string; coluna: string; tipo: "formato" | "valor" | "campo" | "entidade"; valor: string; pergunta: string;
+  opcoes: { rotulo: string; escolha: string }[]; recomendada: number; por: "codigo" | "ia"; resposta: number | null;
+}
+export interface MigProblema { arquivo: string; tabela: string; onde: string; texto: string; nivel: "erro" | "aviso" }
+export interface MigCartao {
+  chave: string; titulo: string; novos: number; completados: number; iguais: number; problemas: number; avisos: number;
+  amostra: Record<string, string>[]; lista_problemas: MigProblema[]; tabelas: string[]; extra: Record<string, number | boolean>;
+}
+export interface MigOpcoes { cobrancas_das_sessoes: boolean; criar_citados: boolean; sobrescrever: boolean; importar_evolucoes: boolean; alta_sem_sessao: boolean; lembretes: boolean; cobrar_antigas: boolean }
+export interface MigIa {
+  configurada: boolean; usada: boolean; origem: "" | "gratis" | "compra"; restantes: number; gratis: number; usados: number; pode: boolean;
+  mapas: number; pode_mapear: boolean; extrair: number[]; duvidas: string[]; precisa: boolean;
+}
+export interface MigCatalogo {
+  entidades: { chave: EntidadeMig; nome: string }[]; campos: Record<string, { chave: string; rotulo: string; tipo: string }[]>;
+  formatos: Record<string, { chave: string; rotulo: string }[]>; valores: Record<string, { chave: string; rotulo: string }[]>;
+  categorias: { chave: string; nome: string; grupo: string }[];
+}
+export interface MigDesfeito { apagados: number; devolvidos: number; mantidos: number; exemplos: string[] }
+export interface Migracao {
+  id: number; status: "nova" | "conferir" | "importada" | "desfeita" | "expirada"; criado_em: string; lido_em: string | null; importado_em: string | null;
+  desfeito_em: string | null; usar_ia: boolean; ia: MigIa; arquivos: MigArquivo[]; tabelas: MigTabela[]; perguntas: MigPergunta[]; opcoes: MigOpcoes;
+  previa: { cartoes: MigCartao[]; total: { novos: number; completados: number; iguais: number; erros: number; avisos: number }; alertas: string[] } | null;
+  conferencia: { resumo: string; alertas: string[]; por: string; em: string } | null;
+  resultado: { contagem: Record<string, number>; problemas: number; desfeito?: MigDesfeito } | null;
+  pode_desfazer: boolean; desfazer_ate: string | null; limites: { arquivos: number; bytes: number; total: number; dias: number }; catalogo: MigCatalogo;
+}
+export interface MigracaoResumo {
+  id: number; status: "importada" | "desfeita"; criado_em: string; importado_em: string | null; desfeito_em: string | null; ia_usada: boolean;
+  ia_origem: "" | "gratis" | "compra"; contagem: Record<string, number>; desfeito: MigDesfeito | null; arquivos: { nome: string; tipo: string }[];
+  pode_desfazer: boolean; desfazer_ate: string | null;
+}
+export interface MigracoesLista {
+  migracoes: MigracaoResumo[]; aberta: number | null; ia: { configurada: boolean; restantes: number; gratis: number; usados: number };
+  limites: { arquivos: number; bytes: number; total: number; dias: number };
+}
 
 // ---- IA: pedidos comprados (app/creditos.py)
 /** What one AI feature gives for free and what was bought (GET /api/ia/cotas). `usados`: in this period (the month, or
