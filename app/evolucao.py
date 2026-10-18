@@ -6,8 +6,11 @@ psychologist's notes and the approach's headings: never the patient's name or re
 draft, kept encrypted with the transcript (and deleted with it); the psychologist reviews it and decides what goes
 into the record.
 
-NAVID_IA_MODELO_SESSAO picks the model (Claude Opus 5.5 by default) and NAVID_IA_SESSOES_MES how many drafts a
-consultório makes in a calendar month (100 by default)."""
+NAVID_IA_MODELO_SESSAO picks the model: Claude Haiku 5.5 by default, at high effort (strict instructions, a few tenths
+of a cent a session). Haiku has no server-side fallback and its safety classifiers can decline a session that speaks of
+suicide, violence or abuse, the very sessions that matter most: a declined request is sent again, at once, to
+NAVID_IA_MODELO_SESSAO_RECUSA (Claude Sonnet 5.5). NAVID_IA_SESSOES_MES: how many drafts a consultório makes in a
+calendar month (100 by default). ferramentas/comparar_rascunhos.py compares models on invented sessions."""
 
 import json
 import os
@@ -19,7 +22,9 @@ from .db import iso, log
 
 router = APIRouter(prefix="/api")
 
-MODELO = os.environ.get("NAVID_IA_MODELO_SESSAO") or "claude-opus-5-5"
+MODELO = os.environ.get("NAVID_IA_MODELO_SESSAO") or "claude-haiku-5-5"
+RESERVA = os.environ.get("NAVID_IA_MODELO_SESSAO_RECUSA") or "claude-sonnet-5-5"
+ESFORCO = {"claude-haiku-5-5": "high"}  # the others: medium
 POR_MES = int(os.environ.get("NAVID_IA_SESSOES_MES") or 100)
 RECURSO = "sessao"
 MIN_CARACTERES = 300        # less than this is not a session to summarize
@@ -92,6 +97,14 @@ def texto_da_transcricao(trechos: list[dict]) -> str:
     return "\n".join(f"[{_tempo(t)}] {ROTULO.get(q, 'Sala')}: {txt}" for t, q, txt in linhas)
 
 
+def pedido(abordagem: str, notas: list[str], anotacoes: str, corpo: str, meet: bool = False) -> str:
+    """The request: the approach and its topics, the psychologist's notes, the transcript. Nothing that names the patient."""
+    topicos = "\n".join(n.strip().rstrip(":") for n in notas)
+    return (f"Abordagem: {abordagem}\n\nTópicos da evolução, nesta ordem:\n{topicos}\n\n"
+            f"Anotações do psicólogo durante a sessão:\n{anotacoes or '(nenhuma)'}\n\n"
+            f"Transcrição da sessão{' (pelo Google Meet: a voz do paciente vem da aba do Meet)' if meet else ''}:\n{corpo}")
+
+
 def motivo(t: dict) -> str | None:
     """Why this transcript can't have a draft now, or None."""
     cfg = transcricao.config()
@@ -145,14 +158,10 @@ def rascunhar(t: dict, slug: str) -> dict:
         raise HTTPException(422, "A transcrição é longa demais para um rascunho só.")
     a = db.row("SELECT rascunho FROM appointments WHERE id = ?", t["appointment_id"]) or {}
     nota = db.value("SELECT texto FROM notes WHERE appointment_id = ? ORDER BY id DESC LIMIT 1", t["appointment_id"])
-    anotacoes = (nota or a.get("rascunho") or "").strip()
     cfg = abordagens.config(db.value("SELECT abordagem FROM patients WHERE id = ?", t["patient_id"]))
-    topicos = "\n".join(n.strip().rstrip(":") for n in cfg["notas"])
-    pedido = (f"Abordagem: {cfg['nome']}\n\nTópicos da evolução, nesta ordem:\n{topicos}\n\n"
-              f"Anotações do psicólogo durante a sessão:\n{anotacoes or '(nenhuma)'}\n\n"
-              f"Transcrição da sessão{' (pelo Google Meet: a voz do paciente vem da aba do Meet)' if t.get('via') == 'meet' else ''}:\n{corpo}")
-    dados = normalizar(ia.gerar_json(slug, RECURSO, SISTEMA, [{"type": "text", "text": pedido}], SCHEMA,
-                                     esforco="medium", max_tokens=16000, modelo=MODELO, por_mes=POR_MES))
+    texto = pedido(cfg["nome"], cfg["notas"], (nota or a.get("rascunho") or "").strip(), corpo, t.get("via") == "meet")
+    dados = normalizar(ia.gerar_json(slug, RECURSO, SISTEMA, [{"type": "text", "text": texto}], SCHEMA, esforco=ESFORCO.get(MODELO, "medium"),
+                                     max_tokens=16000, modelo=MODELO, por_mes=POR_MES, se_recusar=RESERVA, esforco_reserva="medium"))
     if not dados["evolucao"]:
         raise HTTPException(502, "A IA respondeu sem a evolução. Tente de novo.")
     agora = iso(db.now())

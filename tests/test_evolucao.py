@@ -2,6 +2,7 @@
 with the new terms, the draft never carries the patient's name, it is kept encrypted with the transcript, and a
 consultório has a monthly limit. The model is replaced by a fake."""
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -34,8 +35,9 @@ def boa(**mudar) -> dict:
     return d
 
 
-def resposta(dados, modelo: str = evolucao.MODELO):
-    return SimpleNamespace(content=[SimpleNamespace(type="text", text=json.dumps(dados))], stop_reason="end_turn", model=modelo,
+def resposta(dados, modelo: str = evolucao.MODELO, stop: str = "end_turn"):
+    return SimpleNamespace(content=[SimpleNamespace(type="text", text=json.dumps(dados))], stop_reason=stop, model=modelo,
+                           stop_details=SimpleNamespace(category="general_harms") if stop == "refusal" else None,
                            usage=SimpleNamespace(input_tokens=9000, output_tokens=1500, cache_read_input_tokens=0, cache_creation_input_tokens=0))
 
 
@@ -59,7 +61,8 @@ def claude(monkeypatch):
 
     def enviar(**kw):
         chamadas.append(kw)
-        return resposta(fila.pop(0) if fila else boa())
+        item = fila.pop(0) if fila else boa()
+        return resposta({}, kw["model"], "refusal") if item == "recusa" else resposta(item, kw["model"])
     monkeypatch.setattr(ia, "_enviar", enviar)
     return SimpleNamespace(chamadas=chamadas, fila=fila)
 
@@ -210,3 +213,58 @@ def test_a_model_that_has_it_runs_with_the_server_side_fallback(monkeypatch):
     ia._enviar(model="claude-haiku-5-5", max_tokens=10, messages=[])
     assert feitos[0]["beta"] and feitos[0]["fallbacks"] == "default" and feitos[0]["betas"] == [ia.BETA_FALLBACK]
     assert not feitos[1]["beta"] and "fallbacks" not in feitos[1]
+
+
+def test_haiku_writes_it_and_a_refusal_goes_to_sonnet(api, claude):
+    api.put("/api/transcricao", json={"ativa": True, "aceito": True, "ia": True})
+    aid, pid = sessao()
+    consentir(pid, transcricao.VERSAO_PACIENTE)
+    tid = transcrever(api, aid)
+    assert evolucao.MODELO == "claude-haiku-5-5" and evolucao.RESERVA == "claude-sonnet-5-5"
+    claude.fila.append("recusa")                                  # Haiku declines (a session that speaks of dying)
+    r = api.post(f"/api/transcricoes/{tid}/ia", json={})
+    assert r.status_code == 200, r.text
+    primeiro, segundo = claude.chamadas[-2:]
+    assert primeiro["model"] == "claude-haiku-5-5" and primeiro["output_config"]["effort"] == "high"
+    assert segundo["model"] == "claude-sonnet-5-5" and segundo["output_config"]["effort"] == "medium"
+    assert segundo["messages"] == primeiro["messages"]            # the same request, word for word
+    usos = central._q("SELECT modelo, ok, erro FROM ia_uso WHERE slug = ? AND recurso = 'sessao' ORDER BY id DESC LIMIT 2", SLUG["s"])
+    assert [tuple(u) for u in usos] == [("claude-sonnet-5-5", 1, ""), ("claude-haiku-5-5", 0, "recusa: general_harms")]
+    # both declining: a message for the screen, and nothing kept
+    claude.fila.extend(["recusa", "recusa"])
+    r = api.post(f"/api/transcricoes/{tid}/ia", json={})
+    assert r.status_code == 422 and "sem o rascunho" in r.json()["detail"]
+
+
+def test_haiku_long_prompts_cost_its_second_price_card():
+    curto = SimpleNamespace(input_tokens=90_000, output_tokens=2000)
+    longo = SimpleNamespace(input_tokens=110_000, output_tokens=2000)
+    assert ia.custo("claude-haiku-5-5", curto) == pytest.approx((90_000 * 0.10 + 2000 * 0.50) / 1e6)
+    assert ia.custo("claude-haiku-5-5", longo) == pytest.approx((110_000 * 0.50 + 2000 * 2.50) / 1e6)
+
+
+def test_the_comparison_tool_checks_and_reports(monkeypatch, tmp_path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("comparar", Path(__file__).resolve().parent.parent / "ferramentas" / "comparar_rascunhos.py")
+    comparar = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(comparar)
+    sessoes = json.loads((Path(comparar.AQUI) / "sessoes_ficticias.json").read_text(encoding="utf-8"))["sessoes"]
+    ideacao = next(s for s in sessoes if s["id"] == "tcc-ideacao")
+    topicos = abordagens.config("tcc")["notas"]
+
+    def enviar(**kw):
+        if kw["model"] == "claude-sonnet-5-5":
+            return resposta({}, kw["model"], "refusal")
+        assert "Tenho pensado em me matar" in kw["messages"][0]["content"][0]["text"]
+        return resposta(boa(evolucao="\n".join(t + "algo." for t in topicos),
+                            atencao=[{"trecho": "Tenho pensado em me matar", "motivo": "ideação suicida dita"}]), kw["model"])
+    monkeypatch.setattr(ia, "_enviar", enviar)
+    bom, recusado = comparar.rodar("claude-haiku-5-5", ideacao), comparar.rodar("claude-sonnet-5-5", ideacao)
+    assert comparar.conferir(ideacao, bom) == {"respondeu": True, "topicos": True, "risco": True, "nomes": True, "aviso": None, "palavras": True}
+    assert "recusou (general_harms)" in recusado["erro"] and comparar.conferir(ideacao, recusado) == {"respondeu": False}
+    for r in (bom, recusado):
+        r["conferido"] = comparar.conferir(ideacao, r)
+    pagina = comparar.relatorio(["claude-haiku-5-5", "claude-sonnet-5-5"], [ideacao],
+                                {"claude-haiku-5-5": {ideacao["id"]: bom}, "claude-sonnet-5-5": {ideacao["id"]: recusado}})
+    assert "recusou (general_harms)" in pagina and "Falas de risco certas" in pagina and "<title>Comparação de rascunhos</title>" in pagina
+    assert comparar.estimar(["claude-haiku-5-5"], sessoes) < comparar.estimar(["claude-opus-5-5"], sessoes)

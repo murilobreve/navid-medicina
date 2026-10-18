@@ -19,10 +19,12 @@ from . import central
 MODELO = os.environ.get("NAVID_IA_MODELO") or "claude-sonnet-5-5"
 # US$ per million tokens: input, output, cache read, cache write (5 minutes)
 PRECOS = {
-    "claude-sonnet-5-5": (2.00, 10.00, 0.20, 2.50),
+    "claude-sonnet-5-5": (2.00, 10.00, 0.10, 2.50),
     "claude-opus-5-5": (4.00, 20.00, 0.20, 5.00),
     "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125),
 }
+# Haiku 5.5 has a second price card for prompts over 100,000 tokens
+PRECOS_LONGOS = {"claude-haiku-5-5": (100_000, (0.50, 2.50, 0.05, 0.625))}
 COTADOS = {"personalizacao"}  # what counts against the free month's requests (central.cota_ia)
 # the models that take the server-side fallback on a refusal ("default": the API picks the fallback by category)
 COM_FALLBACK = {"claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-5", "claude-fable-5-1"}
@@ -59,6 +61,10 @@ def _enviar(**kw):
 def custo(modelo: str, uso) -> float:
     p = PRECOS.get(modelo, PRECOS["claude-sonnet-5-5"])
     n = lambda k: int(getattr(uso, k, 0) or 0)
+    if modelo in PRECOS_LONGOS:
+        limite, longo = PRECOS_LONGOS[modelo]
+        if n("input_tokens") + n("cache_read_input_tokens") + n("cache_creation_input_tokens") > limite:
+            p = longo
     return (n("input_tokens") * p[0] + n("output_tokens") * p[1] + n("cache_read_input_tokens") * p[2]
             + n("cache_creation_input_tokens") * p[3]) / 1_000_000
 
@@ -68,16 +74,22 @@ def _somar(total: dict, uso) -> None:
         total[k] = total.get(k, 0) + int(getattr(uso, k, 0) or 0)
 
 
+class Recusou(HTTPException):
+    """The model declined the request for safety (stop_reason "refusal"), even after any server-side fallback."""
+
+
 class _Uso:
     def __init__(self, d: dict):
         self.__dict__.update(d)
 
 
 def gerar_json(slug: str, recurso: str, sistema: str, conteudo: list, schema: dict, *, ferramentas: list | None = None,
-               esforco: str = "medium", max_tokens: int = 16000, modelo: str | None = None, por_mes: int | None = None) -> dict:
+               esforco: str = "medium", max_tokens: int = 16000, modelo: str | None = None, por_mes: int | None = None,
+               se_recusar: str | None = None, esforco_reserva: str | None = None) -> dict:
     """Ask the model for one JSON object that follows `schema` (structured outputs). Raises HTTPException with a
     message for the screen when it can't; a request that fails does not count against the quota. `por_mes`: how many
-    requests of this kind a consultório makes in a calendar month."""
+    requests of this kind a consultório makes in a calendar month. `se_recusar`: the model that gets the same request
+    when the first one declines it (for a model with no server-side fallback)."""
     if not configurada():
         raise HTTPException(503, "A IA ainda não foi ligada neste servidor. Fale com a equipe do Navid.")
     if recurso in COTADOS and central.cota_ia(slug, recurso)["restantes"] <= 0:
@@ -90,29 +102,40 @@ def gerar_json(slug: str, recurso: str, sistema: str, conteudo: list, schema: di
             raise HTTPException(409, "Já tem um pedido sendo feito. Espere ele terminar.")
         _andando.add(chave)
     try:
-        return _gerar(slug, recurso, sistema, conteudo, schema, ferramentas, esforco, max_tokens, modelo or MODELO)
+        try:
+            return _gerar(slug, recurso, sistema, conteudo, schema, ferramentas, esforco, max_tokens, modelo or MODELO)
+        except Recusou:
+            if not se_recusar or se_recusar == (modelo or MODELO):
+                raise
+            return _gerar(slug, recurso, sistema, conteudo, schema, ferramentas, esforco_reserva or esforco, max_tokens, se_recusar)
     finally:
         with _lock:
             _andando.discard(chave)
 
 
-def _gerar(slug, recurso, sistema, conteudo, schema, ferramentas, esforco, max_tokens, modelo) -> dict:
+def montar(modelo: str, sistema: str, schema: dict, esforco: str, max_tokens: int, ferramentas: list | None = None) -> dict:
+    """The request's fixed part, without the messages (also used by ferramentas/comparar_rascunhos.py)."""
     kw = {"model": modelo, "max_tokens": max_tokens, "system": sistema,
           "output_config": {"effort": esforco, "format": {"type": "json_schema", "schema": schema}}}
     if os.environ.get("ANTHROPIC_WORKSPACE_ID"):
         kw["workspace_id"] = os.environ["ANTHROPIC_WORKSPACE_ID"]
     if ferramentas:
         kw["tools"] = ferramentas
+    return kw
+
+
+def _gerar(slug, recurso, sistema, conteudo, schema, ferramentas, esforco, max_tokens, modelo) -> dict:
+    kw = montar(modelo, sistema, schema, esforco, max_tokens, ferramentas)
     mensagens = [{"role": "user", "content": conteudo}]
     total: dict = {}
 
     servido = [modelo]  # the model that answered: another one when the fallback ran
 
-    def falhou(status: int, msg: str, erro: str):
+    def falhou(status: int, msg: str, erro: str, tipo=HTTPException):
         central.registrar_ia(slug, recurso, servido[0], total.get("input_tokens", 0), total.get("output_tokens", 0),
                              total.get("cache_read_input_tokens", 0), total.get("cache_creation_input_tokens", 0),
                              custo(servido[0], _Uso(total)), ok=False, erro=erro)
-        return HTTPException(status, msg)
+        return tipo(status, msg)
 
     r = None
     for _ in range(4):  # a server tool (reading the old site) may pause the turn: send it back to continue
@@ -137,7 +160,10 @@ def _gerar(slug, recurso, sistema, conteudo, schema, ferramentas, esforco, max_t
             break
         mensagens = mensagens + [{"role": "assistant", "content": r.content}]
     if r.stop_reason == "refusal":
-        raise falhou(422, "A IA não quis seguir com esse material. Tente com outras imagens ou outro texto.", "recusa")
+        categoria = getattr(getattr(r, "stop_details", None), "category", None)
+        raise falhou(422, "A IA não quis seguir com esse material. " + ("Tente com outras imagens ou outro texto." if recurso == "personalizacao"
+                                                                        else "Desta vez, escreva sem o rascunho."),
+                     f"recusa: {categoria}" if categoria else "recusa", Recusou)
     if r.stop_reason == "max_tokens":
         raise falhou(502, "A resposta da IA ficou longa demais. Tente de novo com menos material.", "max_tokens")
     textos = [b.text for b in r.content if getattr(b, "type", "") == "text"]
