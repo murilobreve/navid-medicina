@@ -7,7 +7,8 @@ import { api } from "../lib/api";
 import { dm, hm } from "../lib/format";
 import { assinaturaProf, iniciais, prepararFoto, sobre, type Estilo } from "../lib/marca";
 import { Chip, Drawer, ErrorBox, Field, Loading, Vazio, changed, useAction, useData, useToast } from "../components/ui";
-import type { CotaIA, ImagemMaterial, MembroEquipe, PainelPersonalizar, ParteProposta, Proposta, TextosProposta } from "../lib/types";
+import { CotaIA, useCotaIA } from "../components/CotaIA";
+import type { CotaIA as CotaPersonalizacao, ImagemMaterial, MembroEquipe, PainelPersonalizar, ParteProposta, Proposta, TextosProposta } from "../lib/types";
 
 const LIMITE = { material: 6, espaco: 4 } as const;
 const ESPERA = ["Olhando as suas imagens", "Lendo o site antigo", "Escolhendo as cores", "Testando o contraste", "Escrevendo os textos",
@@ -132,15 +133,10 @@ async function sementes(urls: string[]): Promise<string[]> {
   return out.slice(0, 5).map(hex);
 }
 
-function textoCota(c: CotaIA): string {
-  if (c.restantes <= 0) return "Os pedidos de personalização acabaram.";
-  if (c.no_mes_gratis && c.extra === 0) return `Restam ${c.restantes} de ${c.gratis} pedidos do mês grátis`;
-  return `Restam ${c.restantes} ${c.restantes === 1 ? "pedido" : "pedidos"} de personalização`;
-}
-
 /* ---------------------------------------------------------------- the screen */
 export default function Personalizar() {
   const { data, error, reload } = useData<PainelPersonalizar>("/personalizar");
+  const cota = useCotaIA("personalizacao");  // the same count as the line under the button (bought ones included)
   const toast = useToast();
   const [site, setSite] = useState("");
   const [desejo, setDesejo] = useState("");
@@ -162,6 +158,7 @@ export default function Personalizar() {
   const logo = [...data.material].reverse().find((i) => i.papel === "logo") ?? null;
   const fotos = data.material.filter((i) => i.papel === "espaco" || i.papel === "capa");
   const proposta = data.propostas.find((p) => p.id === selId) ?? data.propostas[0] ?? null;
+  const restantes = cota?.restantes ?? data.cota.restantes;
   const temAlgo = prints.length > 0 || !!logo || fotos.length > 0 || !!site.trim() || !!desejo.trim() || fichas.length > 0;
 
   const criar = async (ajuste?: { proposta_id: number; pedido: string }): Promise<boolean> => {
@@ -170,7 +167,7 @@ export default function Personalizar() {
     try {
       const corpo = { material: prints.map((i) => i.id), logo: logo?.id ?? null, espaco: fotos.map((i) => i.id), site, desejo, fichas,
         sementes: await sementes([...(logo ? [logo.url] : []), ...prints.map((i) => i.url)]), ...(ajuste ? { ajuste } : {}) };
-      const r = await api.post<{ proposta: Proposta; cota: CotaIA }>("/personalizar/propostas", corpo);
+      const r = await api.post<{ proposta: Proposta; cota: CotaPersonalizacao }>("/personalizar/propostas", corpo);
       setSelId(r.proposta.id);
       toast("A proposta chegou. Veja a prévia e aplique o que gostar.");
       return true;
@@ -179,7 +176,7 @@ export default function Personalizar() {
       return false;
     } finally {
       setCriando(false);
-      reload();
+      changed();  // this screen and the requests left (components/CotaIA)
     }
   };
 
@@ -208,20 +205,20 @@ export default function Personalizar() {
               ))}
             </div>
             <div className="pz-criar">
-              <button type="button" className="btn primary lg" disabled={!data.ia || data.cota.restantes <= 0 || criando || !temAlgo} onClick={() => criar()}>
+              <button type="button" className="btn primary lg" disabled={!data.ia || restantes <= 0 || criando || !temAlgo} onClick={() => criar()}>
                 <Sparkles size={17} aria-hidden />{criando ? "Criando a proposta" : "Criar proposta com IA"}
               </button>
-              {data.ia && <span className="small muted">{textoCota(data.cota)}</span>}
+              <CotaIA recurso="personalizacao" />
             </div>
             {!data.ia && <p className="note brand small">A IA ainda não foi ligada neste servidor. Você já pode separar as imagens e montar a equipe: fica tudo guardado para quando ela chegar.</p>}
-            {data.ia && data.cota.restantes <= 0 && <p className="note small">Os pedidos de personalização acabaram. As variações da proposta continuam livres, e a equipe do Navid pode liberar mais pedidos.</p>}
-            {data.ia && data.cota.restantes > 0 && !temAlgo && <p className="small muted">Mande pelo menos uma imagem, o endereço do site antigo ou conte como você quer que fique.</p>}
+            {data.ia && restantes <= 0 && proposta && <p className="small muted">As variações da proposta continuam livres, sem gastar pedido.</p>}
+            {data.ia && restantes > 0 && !temAlgo && <p className="small muted">Mande pelo menos uma imagem, o endereço do site antigo ou conte como você quer que fique.</p>}
           </section>
         </div>
         <div className="pz-col">
           {criando ? <Esperando site={!!site.trim()} />
             : proposta ? <PainelProposta key={proposta.id} p={proposta} lista={data.propostas} onSel={setSelId} slug={data.marca.slug}
-              criar={criar} podeAjustar={data.ia && data.cota.restantes > 0} />
+              criar={criar} podeAjustar={data.ia && restantes > 0} />
             : (
               <section className="card">
                 <Vazio cena="consultorio-noite" titulo="A proposta aparece aqui">

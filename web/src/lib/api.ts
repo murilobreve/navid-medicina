@@ -1,5 +1,9 @@
-/** The server's API. Every call answers JSON; an error carries the server's message in Portuguese. */
-export class ApiError extends Error {}
+/** The server's API. Every call answers JSON; an error carries the server's message in Portuguese.
+ *  `cota`: the AI feature with no requests left (a 402 from app/ia.py), to offer the purchase (components/CotaIA). */
+export class ApiError extends Error {
+  status?: number;
+  cota?: string;
+}
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response;
@@ -13,16 +17,22 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     throw new ApiError("O servidor não respondeu. Veja se a janela do rodar-local continua aberta.");
   }
   if (res.status === 401 && !path.startsWith("/auth/")) window.dispatchEvent(new Event("diva:auth"));
-  // the free month ended meanwhile: the app asks again who is here and shows the plan screen
-  if (res.status === 402) window.dispatchEvent(new Event("diva:auth"));
   if (!res.ok) {
-    let msg = `Erro ${res.status}`;
+    const erro = new ApiError(`Erro ${res.status}`);
+    erro.status = res.status;
     try {
       const j = await res.json();
-      if (typeof j.detail === "string") msg = j.detail;
-      else if (Array.isArray(j.detail)) msg = "Confira os campos: algum ficou vazio ou num formato que não deu para ler.";
+      if (typeof j.detail === "string") erro.message = j.detail;
+      else if (Array.isArray(j.detail)) erro.message = "Confira os campos: algum ficou vazio ou num formato que não deu para ler.";
+      // two different 402s: the free month ended meanwhile (the app asks again who is here and shows the plan screen),
+      // or an AI feature has no requests left (components/CotaIA opens the purchase of that feature)
+      if (res.status === 402 && j.plano === "bloqueado") window.dispatchEvent(new Event("diva:auth"));
+      if (res.status === 402 && typeof j.cota === "string") {
+        erro.cota = j.cota;
+        window.dispatchEvent(new CustomEvent("navid:comprar-ia", { detail: j.cota }));
+      }
     } catch { /* not JSON */ }
-    throw new ApiError(msg);
+    throw erro;
   }
   return res.json() as Promise<T>;
 }

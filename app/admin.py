@@ -133,6 +133,7 @@ def resumo():
         "ia": {"mes": _ia_totais(db.now().strftime("%Y-%m-01")), "total": _ia_totais(), "por_dia": _ia_por_dia(30)},
         "plano": planos,
         "pagamentos_a_confirmar": _q1("SELECT COUNT(*) FROM pagamentos WHERE status = 'informado'"),
+        "compras_ia_a_confirmar": _q1("SELECT COUNT(*) FROM ia_compras WHERE status = 'informado'"),
         "dominios_novos": _q1("SELECT COUNT(*) FROM pedidos_dominio WHERE status = 'novo'"),
         "servicos": _servicos(),
     }
@@ -215,12 +216,25 @@ def mudar_plano(slug: str, body: dict = Body(...)):
 
 @router.post("/admin/consultorios/{slug}/ia")
 def dar_ia(slug: str, body: dict = Body(...)):
+    """Requests the team gives to one feature (personalização when none is named), or takes back with a negative number."""
     slug = _slug(slug)
     n = int(body.get("extra") or 0)
     if not n or not -100 <= n <= 100:
         raise HTTPException(422, "Dê de 1 a 100 pedidos (ou tire, com o número negativo).")
-    central.dar_creditos_ia(slug, n)
+    recurso = str(body.get("recurso") or "personalizacao")
+    if recurso not in central.recursos_ia(slug):
+        raise HTTPException(422, "Escolha para qual parte da IA são os pedidos.")
+    central.dar_pedidos_ia(slug, recurso, n, auth.admin_eu() or "")
     return _um_consultorio(slug)
+
+
+@router.get("/admin/consultorios/{slug}/ia")
+def ia_do_consultorio(slug: str):
+    """Each feature's requests in one consultório: free, used, bought, given by the team and left."""
+    slug = _slug(slug)
+    custo = dict(central._q("SELECT recurso, COALESCE(SUM(custo_usd), 0) FROM ia_uso WHERE slug = ? GROUP BY recurso", slug))
+    return {"recursos": [{**central.conta_ia(slug, r), "pendente": central.compra_pendente_ia(slug, r), "custo": round(custo.get(r, 0), 4)}
+                         for r in central.recursos_ia(slug)]}
 
 
 # ------------------------------------------------------------------ a domain of its own, connected to a consultório
@@ -330,7 +344,31 @@ def ia(dias: int = 30):
         "por_consultorio": [{"slug": r[0], "consultorio": nome(r[0])["consultorio"] if r[0] else "Sem consultório", **linha(r)} for r in grupo("slug")],
         "por_recurso": [{"recurso": r[0], **linha(r)} for r in grupo("recurso")],
         "erros": [{**dict(r), "consultorio": nome(r["slug"])["consultorio"] if r["slug"] else ""} for r in erros],
+        "vendas": _vendas(desde),
     }
+
+
+def _vendas(desde: str) -> dict:
+    """Requests sold per feature: what one costs Navid (the 90-day average, or the default), the price, and the
+    purchases confirmed in the period with their margin (the price minus the cost known when each was bought)."""
+    cambio, margem = central.dolar(), central.margem_ia()
+    gasto = {r[0]: (r[1], r[2]) for r in central._q(
+        "SELECT recurso, COUNT(*), COALESCE(SUM(custo_usd), 0) FROM ia_uso WHERE quando >= ? GROUP BY recurso", desde)}
+    vendido = {r[0]: r[1:] for r in central._q(
+        "SELECT recurso, COUNT(*), COALESCE(SUM(qtd), 0), COALESCE(SUM(valor), 0), COALESCE(SUM(qtd * custo_usd * dolar), 0) "
+        "FROM ia_compras WHERE status = 'confirmado' AND resolvido_em >= ? GROUP BY recurso", desde)}
+    esperando = dict(central._q("SELECT recurso, COUNT(*) FROM ia_compras WHERE status = 'informado' GROUP BY recurso"))
+    nomes = list(central.RECURSOS_IA) + sorted({*gasto, *vendido, *esperando} - set(central.RECURSOS_IA) - central.SEM_COTA_IA)
+    linhas = []
+    for r in nomes:
+        m = central.custo_medio_ia(r)
+        compras, qtd, receita, custo_vendido = vendido.get(r, (0, 0, 0.0, 0.0))
+        linhas.append({"recurso": r, "nome": central.recurso_ia(r)["nome"], "pedidos": gasto.get(r, (0, 0))[0], "custo": round(gasto.get(r, (0, 0))[1], 4),
+                       "custo_medio": m["custo"], "amostras": m["amostras"], "padrao": m["padrao"], "preco": central.preco_por_custo(m["custo"]),
+                       "compras": compras, "vendidos": qtd, "receita": round(receita, 2), "custo_vendidos": round(custo_vendido, 2),
+                       "margem": round(receita - custo_vendido, 2), "a_confirmar": esperando.get(r, 0)})
+    total = {k: round(sum(x[k] for x in linhas), 2) for k in ("receita", "custo_vendidos", "margem")}
+    return {"dolar": cambio, "margem": margem, "recursos": linhas, "totais": {**total, "vendidos": sum(x["vendidos"] for x in linhas)}}
 
 
 # ------------------------------------------------------------------ who is an admin
@@ -406,6 +444,39 @@ def resolver_pagamento(pid: int, body: dict = Body(...)):
     if not p:
         raise HTTPException(404, "Esse pagamento já foi resolvido ou não existe.")
     return {"ok": True, "assinatura": central.assinatura(p["slug"])}
+
+
+# ------------------------------------------------------------------ AI requests bought by Pix (app/creditos.py)
+@router.get("/admin/ia/compras")
+def compras_ia(status: str = "informado"):
+    if status == "todos":
+        rs = central._q("SELECT * FROM ia_compras ORDER BY id DESC LIMIT 300")
+    else:
+        rs = central._q("SELECT * FROM ia_compras WHERE status = 'informado' ORDER BY informado_em, id")
+    emails, nome = _emails_psi(), _nomes()
+    out = []
+    for r in rs:
+        existe = bool(central.caminho(r["slug"]))
+        out.append({**dict(r), "nome": central.recurso_ia(r["recurso"])["nome"], "email": emails.get(r["slug"], ""),
+                    "consultorio": nome(r["slug"])["consultorio"],
+                    "restantes": central.conta_ia(r["slug"], r["recurso"])["restantes"] if existe and r["status"] == "informado" else None})
+    return out
+
+
+@router.post("/admin/ia/compras/{cid}")
+def resolver_compra_ia(cid: int, body: dict = Body(...)):
+    """Confirmed (the Pix is in Navid's statement), the requests are the consultório's from now on."""
+    if not isinstance(body.get("confirmar"), bool):
+        raise HTTPException(422, "Diga se a compra foi confirmada ou recusada.")
+    p = central.resolver_compra_ia(cid, body["confirmar"], auth.admin_eu() or "", str(body.get("observacao") or "").strip()[:300])
+    if not p:
+        raise HTTPException(404, "Essa compra já foi resolvida ou não existe.")
+    if central.caminho(p["slug"]):
+        with db.usar(central.caminho(p["slug"])), db.tx() as c:  # the psychologist's day record says it, like a payment
+            r = central.recurso_ia(p["recurso"])
+            db.log(c, "auto", "Navid", f"A equipe do Navid {'confirmou' if body['confirmar'] else 'não encontrou'} a compra de "
+                                       f"{p['qtd']} {'pedido' if p['qtd'] == 1 else 'pedidos'} de IA {r['para']}.")
+    return {"ok": True, "cota": central.conta_ia(p["slug"], p["recurso"])}
 
 
 # ------------------------------------------------------------------ domain requests: the team's side

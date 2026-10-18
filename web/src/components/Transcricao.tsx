@@ -7,6 +7,7 @@ import { navegadorTranscreve } from "../lib/transcrever";
 import { changed, Chip, Drawer, Field, Loading, useAction, useData, useToast } from "./ui";
 import type { Patient, RascunhoIA, Transcricao, TranscricaoConfig, TranscricaoPaciente } from "../lib/types";
 import { Cena } from "./Desenhos";
+import { CotaIA, useCotaIA } from "./CotaIA";
 
 const quando = (s: string) => `${dm(s)}/${s.slice(0, 4)}`;
 const tempo = (ms: number) => { const s = Math.floor(ms / 1000); return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; };
@@ -69,8 +70,9 @@ export function ConfigTranscricao() {
               <span style={{ color: "var(--muted)" }}>Rascunho da evolução com IA</span>
               <label className="row small escolha-motor"><input type="checkbox" checked={cfg.ia} disabled={!cfg.ia_disponivel && !cfg.ia}
                 onChange={(e) => salvar({ ia: e.target.checked }, e.target.checked ? "Rascunho com IA ligado." : "Rascunho com IA desligado.")} />
-                <span><b>Sugerir a evolução com IA.</b> Depois da sessão, a IA (Claude, da Anthropic) lê a transcrição e as suas anotações e sugere a evolução nos tópicos da sua abordagem, com os temas, o que retomar e as falas que pedem atenção. Você revisa antes de usar. O nome e o cadastro do paciente não vão junto. Até {cfg.ia_por_mes} rascunhos por mês.
+                <span><b>Sugerir a evolução com IA.</b> Depois da sessão, a IA (Claude, da Anthropic) lê a transcrição e as suas anotações e sugere a evolução nos tópicos da sua abordagem, com os temas, o que retomar e as falas que pedem atenção. Você revisa antes de usar. O nome e o cadastro do paciente não vão junto.
                   {!cfg.ia_disponivel && <b style={{ color: "var(--bad)" }}> A IA ainda não foi ligada neste servidor.</b>}</span></label>
+              {cfg.ia && <CotaIA recurso="sessao" />}
             </fieldset>
             <details className="small"><summary>O que o paciente lê antes de autorizar</summary><ul className="termo">{cfg.termo_paciente.map((t) => <li key={t}>{t}</li>)}</ul></details>
             <div><button type="button" className="btn danger" onClick={() => salvar({ ativa: false }, "Transcrição desligada. As já feitas continuam até o prazo.")}>Desligar a transcrição</button></div>
@@ -256,6 +258,8 @@ export function RascunhoDrawer({ r, onClose, acoes }: { r: RascunhoIA; onClose: 
 function RascunhoNaTranscricao({ t, onFeito }: { t: Transcricao; onFeito: () => void }) {
   const toast = useToast();
   const { pensando, pedir } = useRascunho();
+  const cota = useCotaIA("sessao");
+  const semPedidos = !!cota && cota.restantes <= 0;
   const e = t.ia_estado;
   if (!t.ia && (!e.ligada || (e.motivo && !e.em))) return e.ligada && e.motivo ? <p className="tiny muted">{e.motivo}</p> : null;
   const fazer = async () => { if (await pedir(t.id)) onFeito(); };
@@ -266,8 +270,8 @@ function RascunhoNaTranscricao({ t, onFeito }: { t: Transcricao; onFeito: () => 
   if (!t.ia) return (
     <div className="col callout small" style={{ gap: 6 }}>
       <span>A IA pode sugerir a evolução desta sessão nos tópicos da abordagem, com os temas e o que retomar. Você revisa antes de usar.</span>
-      <div><button type="button" className="btn sm primary" disabled={pensando} onClick={fazer}><Sparkles size={14} />{pensando ? "A IA está escrevendo..." : "Rascunhar a evolução com IA"}</button></div>
-      <span className="tiny muted">{e.usados_mes} de {e.por_mes} rascunhos usados este mês.</span>
+      <div><button type="button" className="btn sm primary" disabled={pensando || semPedidos} onClick={fazer}><Sparkles size={14} />{pensando ? "A IA está escrevendo..." : "Rascunhar a evolução com IA"}</button></div>
+      <CotaIA recurso="sessao" compacto />
     </div>
   );
   return (
@@ -276,8 +280,9 @@ function RascunhoNaTranscricao({ t, onFeito }: { t: Transcricao; onFeito: () => 
       <ConteudoRascunho r={t.ia} />
       <div className="row wrap" style={{ gap: 8, marginTop: 10 }}>
         <button type="button" className="btn sm" onClick={copiar}><Copy size={14} />Copiar a evolução sugerida</button>
-        {!e.motivo && <button type="button" className="btn sm ghost" disabled={pensando} onClick={fazer}><RotateCcw size={14} />{pensando ? "Escrevendo..." : "Fazer de novo"}</button>}
+        {!e.motivo && <button type="button" className="btn sm ghost" disabled={pensando || semPedidos} onClick={fazer}><RotateCcw size={14} />{pensando ? "Escrevendo..." : "Fazer de novo"}</button>}
       </div>
+      {!e.motivo && <div style={{ marginTop: 8 }}><CotaIA recurso="sessao" compacto /></div>}
     </details>
   );
 }

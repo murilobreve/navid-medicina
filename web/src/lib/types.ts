@@ -338,12 +338,28 @@ export interface PatientRow { tarefas_pendentes?: number; tarefas_atrasadas?: nu
 // ---- migração (app/migracao.py)
 
 // ---- IA: pedidos comprados (app/creditos.py)
-/** What one AI feature gives for free and what was bought (GET /api/ia/cotas). */
+/** What one AI feature gives for free and what was bought (GET /api/ia/cotas). `usados`: in this period (the month, or
+ *  ever); `creditos`: bought and given ones left, spent after the free ones; `para`: "para o site". */
 export interface CotaRecurso {
   recurso: string; nome: string; periodo: "mes" | "sempre"; gratis: number; usados: number; restantes_gratis: number;
   creditos: number; restantes: number; preco: number; pacotes: { qtd: number; preco: number }[];
   compra_pendente: { id: number; qtd: number; valor: number; informado_em: string } | null;
+  para: string; comprados: number; dados: number; gastos: number;
 }
-export interface CotasIA { ia: boolean; recursos: Record<string, CotaRecurso> }
+export interface CotasIA { ia: boolean; recursos: Record<string, CotaRecurso>; pix: { chave: string; nome: string; cidade: string } | null;
+  suporte: string; slug: string }
+export interface CompraIA { id: number; recurso: string; nome: string; qtd: number; valor: number; status: "informado" | "confirmado" | "recusado";
+  informado_em: string; resolvido_em: string | null; observacao: string }
+/** The admin area: one consultório's features (GET /api/admin/consultorios/{slug}/ia). */
+export interface AdminIaRecurso extends Omit<CotaRecurso, "preco" | "pacotes" | "compra_pendente"> {
+  pendente: CotaRecurso["compra_pendente"]; custo: number }
+export interface AdminCompraIA extends CompraIA { slug: string; custo_usd: number; dolar: number; por: string; email: string; consultorio: string;
+  restantes: number | null }
+export interface VendaIaRecurso { recurso: string; nome: string; pedidos: number; custo: number; custo_medio: number; amostras: number; padrao: boolean;
+  preco: number; compras: number; vendidos: number; receita: number; custo_vendidos: number; margem: number; a_confirmar: number }
+export interface VendasIa { dolar: number; margem: number; recursos: VendaIaRecurso[]; totais: { receita: number; custo_vendidos: number; margem: number; vendidos: number } }
+// the admin area's own interfaces (above) gain these fields here: TypeScript merges the two declarations
+export interface AdminResumo { compras_ia_a_confirmar: number }
+export interface AdminIa { vendas: VendasIa }
 
 // ---- pendências (app/pendencias.py)

@@ -1,5 +1,6 @@
 """Claude inside Navid. One place calls the model: it sends the request, keeps what each call cost (central.ia_uso,
-shown in the admin area), holds the free month's quota and turns the API's failures into words a psychologist reads.
+shown in the admin area), holds each feature's requests (free and bought, central.conta_ia) and turns the API's
+failures into words a psychologist reads.
 
 ANTHROPIC_API_KEY turns it on. ANTHROPIC_WORKSPACE_ID is needed when the key is not tied to one workspace.
 NAVID_IA_MODELO changes the model (Claude Sonnet 5.5 by default); a feature may ask for another one (app/evolucao.py).
@@ -25,7 +26,6 @@ PRECOS = {
 }
 # Haiku 5.5 has a second price card for prompts over 100,000 tokens
 PRECOS_LONGOS = {"claude-haiku-5-5": (100_000, (0.50, 2.50, 0.05, 0.625))}
-COTADOS = {"personalizacao"}  # what counts against the free month's requests (central.cota_ia)
 # the models that take the server-side fallback on a refusal ("default": the API picks the fallback by category)
 COM_FALLBACK = {"claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-5", "claude-fable-5-1"}
 BETA_FALLBACK = "server-side-fallback-2026-07-01"
@@ -78,6 +78,15 @@ class Recusou(HTTPException):
     """The model declined the request for safety (stop_reason "refusal"), even after any server-side fallback."""
 
 
+class SemCota(HTTPException):
+    """No requests left of a feature: a 402 that names it ({"detail", "cota"}: app/creditos.py), so the screen offers
+    to buy more instead of asking again who is logged in (the plan's 402)."""
+
+    def __init__(self, recurso: str, mensagem: str):
+        super().__init__(402, mensagem)
+        self.recurso = recurso
+
+
 class _Uso:
     def __init__(self, d: dict):
         self.__dict__.update(d)
@@ -87,15 +96,17 @@ def gerar_json(slug: str, recurso: str, sistema: str, conteudo: list, schema: di
                esforco: str = "medium", max_tokens: int = 16000, modelo: str | None = None, por_mes: int | None = None,
                se_recusar: str | None = None, esforco_reserva: str | None = None) -> dict:
     """Ask the model for one JSON object that follows `schema` (structured outputs). Raises HTTPException with a
-    message for the screen when it can't; a request that fails does not count against the quota. `por_mes`: how many
-    requests of this kind a consultório makes in a calendar month. `se_recusar`: the model that gets the same request
-    when the first one declines it (for a model with no server-side fallback)."""
+    message for the screen when it can't; a request that fails does not count against the quota. Every feature has
+    its free requests and the ones bought (central.conta_ia), except the helper calls in central.SEM_COTA_IA. `por_mes`:
+    the feature's free requests in a calendar month, when the caller sets its own. `se_recusar`: the model that gets
+    the same request when the first one declines it (for a model with no server-side fallback)."""
     if not configurada():
         raise HTTPException(503, "A IA ainda não foi ligada neste servidor. Fale com a equipe do Navid.")
-    if recurso in COTADOS and central.cota_ia(slug, recurso)["restantes"] <= 0:
-        raise HTTPException(402, "Você já usou os pedidos de personalização disponíveis. Fale com a equipe do Navid para liberar mais.")
-    if por_mes is not None and central.ia_no_mes(slug, recurso) >= por_mes:
-        raise HTTPException(402, f"Você já usou os {por_mes} pedidos deste mês. Eles voltam no dia 1º, ou fale com a equipe do Navid.")
+    if recurso not in central.SEM_COTA_IA:
+        c = central.conta_ia(slug, recurso, por_mes)
+        if c["restantes"] <= 0:
+            quando = "deste mês " if c["periodo"] == "mes" else ""
+            raise SemCota(recurso, f"Os pedidos de IA {quando}{c['para']} acabaram. Compre mais em Configurações, Pedidos de IA.")
     chave = f"{slug}:{recurso}"
     with _lock:
         if chave in _andando:

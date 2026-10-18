@@ -12,6 +12,7 @@ import { Cena } from "../components/Desenhos";
 import { MeetDaSessao, useSala } from "../components/Meet";
 import { WhatsAppDrawer } from "../components/WhatsApp";
 import { RascunhoDrawer, useRascunho } from "../components/Transcricao";
+import { CotaIA, useCotaIA } from "../components/CotaIA";
 
 /** What the psychologist pastes in Meet's chat: the patient in Meet does not see this room's notice. */
 const AVISO_CHAT = "Aviso do Navid: esta sessão está sendo transcrita em texto, com a sua autorização. Nenhum áudio é gravado. "
@@ -40,6 +41,7 @@ export default function Room({ id }: { id: number }) {
   const [abaParou, setAbaParou] = useState(false);
   const [rasc, setRasc] = useState<RascunhoIA | null>(null);
   const ia = useRascunho();
+  const cotaIA = useCotaIA("sessao");
   const conectadoAgora = !!ch.remoto && (ch.estado === "conectada" || ch.estado === "instavel");
   const fontes: { quem: QuemFala; stream: MediaStream }[] = tr && ehMeet && micSala
     ? [{ quem: "psi", stream: micSala }, ...(abaMeet ? [{ quem: "pac" as const, stream: abaMeet }] : [])]
@@ -292,7 +294,10 @@ export default function Room({ id }: { id: number }) {
               )}
               {a.transcricao.ia.ligada && (tr || a.transcricao.trechos > 0) && (a.transcricao.ia.motivo
                 ? <span className="tiny muted">{a.transcricao.ia.motivo}</span>
-                : <button type="button" className="btn sm" disabled={ia.pensando} onClick={rascunhar}><Sparkles size={14} />{ia.pensando ? "A IA está escrevendo o rascunho..." : "Rascunhar a evolução com IA"}</button>)}
+                : <>
+                  <button type="button" className="btn sm" disabled={ia.pensando || (!!cotaIA && cotaIA.restantes <= 0)} onClick={rascunhar}><Sparkles size={14} />{ia.pensando ? "A IA está escrevendo o rascunho..." : "Rascunhar a evolução com IA"}</button>
+                  <CotaIA recurso="sessao" compacto />
+                </>)}
             </div>
           )}
           {a.abordagem.roteiro.length > 0 && a.status !== "realizada" && (

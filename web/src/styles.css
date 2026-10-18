@@ -2020,5 +2020,6 @@ table.t.adm-mini th { background: none; }
 /* ------------------------------------------------------------------ migração */
 
 /* ------------------------------------------------------------------ IA: pedidos comprados */
+/* in web/src/creditos.css, imported by components/CotaIA.tsx and pages/Admin.tsx */
 
 /* ------------------------------------------------------------------ pendências */

@@ -129,6 +129,7 @@ app.include_router(agenda.router)
 app.include_router(migracao.router)
 app.include_router(creditos.router)
 app.include_router(pendencias.router)
+app.add_exception_handler(ia.SemCota, creditos.sem_cota)  # an AI feature with no requests left: 402 that names it
 
 
 @app.exception_handler(ValueError)

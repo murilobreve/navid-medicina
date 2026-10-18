@@ -6,8 +6,10 @@ import { navigate, useLocation } from "../lib/router";
 import { Chip, Drawer, ErrorBox, Field, Kpi, Loading, PageHead, ToastHost, Vazio, useAction, useData, useToast } from "../components/ui";
 import { Assinatura } from "../components/Desenhos";
 import type {
-  AdminAcesso, AdminAdmin, AdminConsultorio, AdminConta, AdminEu, AdminIa, AdminPagamento, AdminResumo, IaDia, PedidoDominioAdmin, StatusPedido,
+  AdminAcesso, AdminAdmin, AdminCompraIA, AdminConsultorio, AdminConta, AdminEu, AdminIa, AdminIaRecurso, AdminPagamento, AdminResumo, IaDia,
+  PedidoDominioAdmin, StatusPedido, VendasIa,
 } from "../lib/types";
+import "../creditos.css";
 
 type Tom = "ok" | "warn" | "bad" | "brand" | "outline";
 
@@ -15,12 +17,14 @@ type Tom = "ok" | "warn" | "bad" | "brand" | "outline";
 const dataBR = (s?: string | null) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : "");
 const dataHora = (s?: string | null) => (s ? `${dataBR(s)} às ${s.slice(11, 16)}` : "");
 const usd = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const usd4 = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 4 });
 const num = (n: number) => n.toLocaleString("pt-BR");
 const tokens = (n: number) =>
   n >= 1e6 ? `${(n / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mi` : n >= 1e4 ? `${(n / 1e3).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil` : num(n);
 const sem = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const PAPEL: Record<string, string> = { psi: "Psicólogo(a)", pac: "Paciente", admin: "Admin" };
-const RECURSO: Record<string, string> = { personalizacao: "Personalização", transcricao: "Transcrição", sessao: "Rascunho da evolução", site: "Site", artigo: "Artigos" };
+const RECURSO: Record<string, string> = { personalizacao: "Personalização", transcricao: "Transcrição", sessao: "Rascunho da evolução", site: "Site", artigo: "Artigos",
+  migracao: "Importação de dados", migracao_extra: "Importação de dados (apoio)" };
 const recurso = (r: string) => RECURSO[r] ?? r.charAt(0).toUpperCase() + r.slice(1);
 const PLANO: Record<string, [string, Tom]> = { gratis: ["Mês grátis", "brand"], ativo: ["Ativo", "ok"], bloqueado: ["Bloqueado", "bad"] };
 const PEDIDO: Record<StatusPedido, [string, Tom]> = {
@@ -56,7 +60,7 @@ export default function Admin({ sozinho, sair }: { sozinho?: boolean; sair?: () 
   useEffect(() => { if (sozinho && loc.path !== "/admin") navigate(`/admin${loc.search}`, true); }, [sozinho, loc.path, loc.search]);
   useEffect(() => { if (sozinho) document.title = "Admin | Navid"; }, [sozinho]);
   const ir = (k: string) => navigate(`/admin${k === "geral" ? "" : `?aba=${k}`}`, true);
-  const contagem: Record<string, number> = { pagamentos: resumo?.pagamentos_a_confirmar ?? 0, dominios: resumo?.dominios_novos ?? 0 };
+  const contagem: Record<string, number> = { pagamentos: (resumo?.pagamentos_a_confirmar ?? 0) + (resumo?.compras_ia_a_confirmar ?? 0), dominios: resumo?.dominios_novos ?? 0 };
 
   const conteudo = (
     <>
@@ -258,6 +262,7 @@ function Geral({ r, ir }: { r: AdminResumo; ir: (aba: string) => void }) {
             <h2 className="h3">Esperando a equipe</h2>
             <ul className="g-lista adm-g">
               <li><a href="/admin?aba=pagamentos" onClick={vai("pagamentos").onClick}>Pagamentos a confirmar</a><Chip tone={r.pagamentos_a_confirmar ? "warn" : "outline"}>{r.pagamentos_a_confirmar}</Chip></li>
+              <li><a href="/admin?aba=pagamentos" onClick={vai("pagamentos").onClick}>Compras de pedidos de IA a confirmar</a><Chip tone={r.compras_ia_a_confirmar ? "warn" : "outline"}>{r.compras_ia_a_confirmar ?? 0}</Chip></li>
               <li><a href="/admin?aba=dominios" onClick={vai("dominios").onClick}>Pedidos de domínio novos</a><Chip tone={r.dominios_novos ? "brand" : "outline"}>{r.dominios_novos}</Chip></li>
             </ul>
           </section>
@@ -334,7 +339,7 @@ function Consultorios() {
                     <td data-r="Pacientes ativos" className="r num">{c.pacientes}</td>
                     <td data-r="Sessões em 30 dias" className="r num">{c.sessoes_30}</td>
                     <td data-r="Último acesso" className="adm-nw">{c.ultimo_acesso ? dataHora(c.ultimo_acesso) : <span className="muted">Nunca</span>}</td>
-                    <td data-r="IA" className="adm-nw"><span className="col" style={{ gap: 1 }}><span>{plural(c.ia.restantes, "restante", "restantes")}</span><span className="tiny muted">{usd(c.ia.custo)} gastos</span></span></td>
+                    <td data-r="IA" className="adm-nw"><span className="col" style={{ gap: 1 }}><span>{plural(c.ia.pedidos, "pedido", "pedidos")}</span><span className="tiny muted">{usd(c.ia.custo)} gastos</span></span></td>
                     <td data-r="Domínio próprio">{c.dominios.length ? <span className="col" style={{ gap: 1 }}>{c.dominios.map((h) => <span key={h} className="adm-host">{h}</span>)}</span> : <span className="muted">Não tem</span>}</td>
                     <td className="cheia adm-acoes"><button type="button" className="btn sm" onClick={() => setAberto(c.slug)}>Gerenciar</button></td>
                   </tr>
@@ -368,7 +373,6 @@ function Gerenciar({ c, fechar }: { c: AdminConsultorio; fechar: () => void }) {
   const act = useAction();
   const [dias, setDias] = useState(30);
   const [meses, setMeses] = useState(1);
-  const [extra, setExtra] = useState(5);
   const [host, setHost] = useState("");
   const plano = (acao: string, msg: string, corpo: object = {}) => act(() => api.post(`/admin/consultorios/${c.slug}/plano`, { acao, ...corpo }), msg);
   const ligar = async () => { if (await act(() => api.post(`/admin/consultorios/${c.slug}/dominios`, { host }), "Domínio ligado ao consultório.")) setHost(""); };
@@ -406,14 +410,7 @@ function Gerenciar({ c, fechar }: { c: AdminConsultorio; fechar: () => void }) {
         </div>
       </section>
 
-      <section className="adm-bloco">
-        <h3 className="h3">Personalização com IA</h3>
-        <p className="small muted">{plural(c.ia.restantes, "pedido restante", "pedidos restantes")}. {plural(c.ia.usados, "usado", "usados")}, {plural(c.ia.extra, "dado", "dados")} pela equipe. Gasto total: {usd(c.ia.custo)}.</p>
-        <div className="adm-acao">
-          <label className="adm-num"><input className="input" type="number" min={1} max={100} value={extra} onChange={(e) => setExtra(Number(e.target.value))} aria-label="Pedidos a mais" /><span>pedidos</span></label>
-          <button type="button" className="btn sm" onClick={() => act(() => api.post(`/admin/consultorios/${c.slug}/ia`, { extra }), `${plural(extra, "pedido", "pedidos")} a mais.`)}>Dar mais pedidos</button>
-        </div>
-      </section>
+      <PedidosDoConsultorio slug={c.slug} custo={c.ia.custo} />
 
       <section className="adm-bloco">
         <h3 className="h3">Domínio próprio</h3>
@@ -434,6 +431,48 @@ function Gerenciar({ c, fechar }: { c: AdminConsultorio; fechar: () => void }) {
         <PassosFly host={limpo || c.dominios[0] || "consultoriohelena.com.br"} />
       </section>
     </Drawer>
+  );
+}
+
+/** One consultório's AI requests, feature by feature, and the requests the team gives (or takes back). */
+function PedidosDoConsultorio({ slug, custo }: { slug: string; custo: number }) {
+  const act = useAction();
+  const { data, error, reload } = useData<{ recursos: AdminIaRecurso[] }>(`/admin/consultorios/${slug}/ia`);
+  const [recurso, setRecurso] = useState("personalizacao");
+  const [extra, setExtra] = useState(5);
+  const dar = () => act(() => api.post(`/admin/consultorios/${slug}/ia`, { recurso, extra }),
+    extra > 0 ? `${plural(extra, "pedido", "pedidos")} a mais.` : `${plural(-extra, "pedido tirado", "pedidos tirados")}.`);
+  return (
+    <section className="adm-bloco">
+      <h3 className="h3">Pedidos de IA</h3>
+      {error && !data ? <p className="small muted">{error} <button type="button" className="linkish" onClick={reload}>Tentar de novo</button></p>
+        : !data ? <p className="small muted">Carregando os pedidos.</p> : (
+          <table className="t adm-mini adm-pedidos-ia">
+            <thead><tr><th>Recurso</th><th className="r">Grátis usados</th><th className="r">Comprados</th><th className="r">Da equipe</th><th className="r">Restam</th></tr></thead>
+            <tbody>
+              {data.recursos.map((r) => (
+                <tr key={r.recurso}>
+                  <td><span className="col" style={{ gap: 0 }}><b>{r.nome}</b>
+                    <span className="tiny muted">{r.periodo === "mes" ? `${r.gratis} grátis por mês` : `${r.gratis} grátis uma vez`}</span>
+                    {r.pendente && <span className="tiny adm-aviso">Compra de {r.pendente.qtd} a confirmar</span>}</span></td>
+                  <td className="r num">{Math.min(r.usados, r.gratis)} de {r.gratis}</td>
+                  <td className="r num">{r.comprados}</td>
+                  <td className="r num">{r.dados}</td>
+                  <td className="r num"><b>{r.restantes}</b></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      <div className="adm-acao">
+        <select className="input adm-sel" value={recurso} onChange={(e) => setRecurso(e.target.value)} aria-label="Recurso de IA">
+          {(data?.recursos ?? []).map((r) => <option key={r.recurso} value={r.recurso}>{r.nome}</option>)}
+        </select>
+        <label className="adm-num"><input className="input" type="number" min={-100} max={100} value={extra} onChange={(e) => setExtra(Number(e.target.value))} aria-label="Pedidos a dar" /><span>pedidos</span></label>
+        <button type="button" className="btn sm" disabled={!extra || !data} onClick={dar}>Dar pedidos</button>
+      </div>
+      <p className="tiny muted">Com um número negativo, a equipe tira pedidos (só os que ainda não foram usados). Gasto total com IA: {usd(custo)}.</p>
+    </section>
   );
 }
 
@@ -583,6 +622,7 @@ function Ia() {
               )}
             </section>
           </div>
+          <VendaDePedidos v={data.vendas} dias={data.dias} />
           <section className="card col" style={{ gap: 8 }}>
             <h2 className="h3">Erros recentes</h2>
             {data.erros.length === 0 ? <p className="small muted">Nenhum erro. Tudo certo com a IA.</p> : (
@@ -603,10 +643,58 @@ function Ia() {
   );
 }
 
+/** AI requests sold: what one costs Navid, what it sells for, and the purchases confirmed in the period with their margin. */
+function VendaDePedidos({ v, dias }: { v: VendasIa; dias: number }) {
+  const pct = (x: number) => `${Math.round(x * 100)}%`;
+  return (
+    <section className="card flush">
+      <div className="adm-card-h col" style={{ gap: 4 }}>
+        <h2 className="h3">Venda de pedidos de IA</h2>
+        <span className="small muted">Preço de cada pedido: o custo médio dos últimos 90 dias (ou um padrão, com menos de 5 pedidos), a {money(v.dolar, true)} por dólar,
+          mais {pct(v.margem)} de margem, arredondado para cima. Vendas confirmadas nos últimos {dias} dias.</span>
+      </div>
+      <dl className="mini-facts adm-pad" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))" }}>
+        <div><dt>Pedidos vendidos</dt><dd className="num">{num(v.totais.vendidos)}</dd></div>
+        <div><dt>Receita</dt><dd className="num">{money(v.totais.receita, true)}</dd></div>
+        <div><dt>Custo da IA vendida</dt><dd className="num">{money(v.totais.custo_vendidos, true)}</dd></div>
+        <div><dt>Margem</dt><dd className={`num adm-margem ${v.totais.margem < 0 ? "neg" : ""}`}>{money(v.totais.margem, true)}</dd></div>
+      </dl>
+      <div className="table-scroll">
+        <table className="t adm-tab">
+          <thead><tr><th>Recurso</th><th className="r">Custo por pedido</th><th className="r">Preço</th><th className="r">Pedidos no período</th>
+            <th className="r">Vendidos</th><th className="r">Receita</th><th className="r">Custo vendido</th><th className="r">Margem</th></tr></thead>
+          <tbody>
+            {v.recursos.map((r) => (
+              <tr key={r.recurso}>
+                <td className="cheia"><span className="col" style={{ gap: 1 }}><b>{r.nome}</b>{r.a_confirmar > 0 && <span className="tiny adm-aviso">{plural(r.a_confirmar, "compra a confirmar", "compras a confirmar")}</span>}</span></td>
+                <td data-r="Custo por pedido" className="r num adm-nw"><span className="col adm-dir" style={{ gap: 1 }}>{usd4(r.custo_medio)}
+                  <span className="tiny muted">{r.padrao ? "padrão" : `média de ${num(r.amostras)}`}</span></span></td>
+                <td data-r="Preço" className="r num"><b>{money(r.preco, true)}</b></td>
+                <td data-r="Pedidos no período" className="r num adm-nw"><span className="col adm-dir" style={{ gap: 1 }}>{num(r.pedidos)}<span className="tiny muted">{usd(r.custo)}</span></span></td>
+                <td data-r="Vendidos" className="r num">{num(r.vendidos)}</td>
+                <td data-r="Receita" className="r num">{money(r.receita, true)}</td>
+                <td data-r="Custo vendido" className="r num">{money(r.custo_vendidos, true)}</td>
+                <td data-r="Margem" className={`r num adm-margem ${r.margem < 0 ? "neg" : ""}`}><b>{money(r.margem, true)}</b></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 /* ---------------------------------------------------------------- the plan's payments */
 function Pagamentos() {
   const [ver, setVer] = useState<"informado" | "todos">("informado");
   const { data, error, reload } = useData<AdminPagamento[]>(`/admin/pagamentos?status=${ver}`, 60000);
+  const { data: ia, error: erroIa, reload: reloadIa } = useData<AdminCompraIA[]>(`/admin/ia/compras?status=${ver}`, 60000);
+  // the plan's payments and the AI purchases in one list, by when they were announced
+  type Item = { k: string; quando: string; plano?: AdminPagamento; compra?: AdminCompraIA };
+  const itens: Item[] = [...(data ?? []).map((p) => ({ k: `p${p.id}`, quando: p.informado_em, plano: p })),
+    ...(ia ?? []).map((c) => ({ k: `c${c.id}`, quando: c.informado_em, compra: c }))]
+    .sort((a, b) => (ver === "informado" ? a.quando.localeCompare(b.quando) : b.quando.localeCompare(a.quando)));
+  const falhou = (error && !data) || (erroIa && !ia);
   return (
     <>
       <div className="row wrap" style={{ gap: 10 }}>
@@ -614,37 +702,72 @@ function Pagamentos() {
           <button type="button" className={`opt ${ver === "informado" ? "on" : ""}`} aria-pressed={ver === "informado"} onClick={() => setVer("informado")}>A confirmar</button>
           <button type="button" className={`opt ${ver === "todos" ? "on" : ""}`} aria-pressed={ver === "todos"} onClick={() => setVer("todos")}>Histórico</button>
         </div>
-        <span className="small muted">Confira no extrato do Navid antes de confirmar. Confirmado, o plano ganha um mês por mês pago.</span>
+        <span className="small muted">Confira no extrato do Navid antes de confirmar. Confirmado, o plano ganha um mês por mês pago e os pedidos de IA ficam liberados na hora.</span>
       </div>
-      {error && !data ? <ErrorBox msg={error} retry={reload} /> : !data ? <Loading /> : ver === "informado" ? (
-        data.length === 0 ? (
-          <section className="card"><Vazio cena="chave-pix" titulo="Nenhum pagamento esperando">Quando um psicólogo avisar que pagou o Plano Básico, o aviso aparece aqui para você conferir e confirmar.</Vazio></section>
-        ) : <div className="adm-lista">{data.map((p) => <PagamentoCard key={p.id} p={p} />)}</div>
-      ) : data.length === 0 ? (
+      {falhou ? <ErrorBox msg={(error || erroIa)!} retry={() => { reload(); reloadIa(); }} /> : !data || !ia ? <Loading /> : ver === "informado" ? (
+        itens.length === 0 ? (
+          <section className="card"><Vazio cena="chave-pix" titulo="Nenhum pagamento esperando">Quando um psicólogo avisar que pagou o Plano Básico ou pedidos de IA, o aviso aparece aqui para você conferir e confirmar.</Vazio></section>
+        ) : <div className="adm-lista">{itens.map((x) => (x.plano ? <PagamentoCard key={x.k} p={x.plano} /> : <CompraIACard key={x.k} c={x.compra!} />))}</div>
+      ) : itens.length === 0 ? (
         <section className="card"><Vazio compacto cena="chave-pix" titulo="Nenhum pagamento ainda" /></section>
       ) : (
         <section className="card flush">
           <div className="table-scroll">
             <table className="t adm-tab">
-              <thead><tr><th>Consultório</th><th>Avisou em</th><th className="r">Valor</th><th>Status</th><th>Resolvido em</th><th>Por</th><th>Observação</th></tr></thead>
+              <thead><tr><th>Consultório</th><th>Tipo</th><th>Avisou em</th><th className="r">Valor</th><th>Status</th><th>Resolvido em</th><th>Por</th><th>Observação</th></tr></thead>
               <tbody>
-                {data.map((p) => (
-                  <tr key={p.id}>
-                    <td className="cheia"><span className="col" style={{ gap: 1 }}><b>{p.consultorio}</b><span className="tiny muted">{p.email || p.slug}</span></span></td>
-                    <td data-r="Avisou em" className="adm-nw">{dataHora(p.informado_em)}</td>
-                    <td data-r="Valor" className="r num adm-nw"><span className="col" style={{ gap: 1 }}>{money(p.valor, true)}<span className="tiny muted">{plural(p.meses, "mês", "meses")}</span></span></td>
-                    <td data-r="Status"><Chip tone={PAGAMENTO[p.status][1]}>{PAGAMENTO[p.status][0]}</Chip></td>
-                    <td data-r="Resolvido em" className="adm-nw">{p.resolvido_em ? dataHora(p.resolvido_em) : <span className="muted">Ainda não</span>}</td>
-                    <td data-r="Por">{p.por ? <span className="adm-host">{p.por}</span> : <span className="muted">Ninguém</span>}</td>
-                    <td data-r="Observação" className="cheia">{p.observacao || <span className="muted">Sem observação</span>}</td>
-                  </tr>
-                ))}
+                {itens.map(({ k, plano: p, compra: c }) => {
+                  const x = (p ?? c)!;
+                  return (
+                    <tr key={k}>
+                      <td className="cheia"><span className="col" style={{ gap: 1 }}><b>{x.consultorio}</b><span className="tiny muted">{x.email || x.slug}</span></span></td>
+                      <td data-r="Tipo"><span className="col" style={{ gap: 1 }}>{p ? "Plano Básico" : `Pedidos de IA, ${c!.nome}`}
+                        <span className="tiny muted">{p ? plural(p.meses, "mês", "meses") : plural(c!.qtd, "pedido", "pedidos")}</span></span></td>
+                      <td data-r="Avisou em" className="adm-nw">{dataHora(x.informado_em)}</td>
+                      <td data-r="Valor" className="r num adm-nw">{money(x.valor, true)}</td>
+                      <td data-r="Status"><Chip tone={PAGAMENTO[x.status][1]}>{PAGAMENTO[x.status][0]}</Chip></td>
+                      <td data-r="Resolvido em" className="adm-nw">{x.resolvido_em ? dataHora(x.resolvido_em) : <span className="muted">Ainda não</span>}</td>
+                      <td data-r="Por">{x.por ? <span className="adm-host">{x.por}</span> : <span className="muted">Ninguém</span>}</td>
+                      <td data-r="Observação" className="cheia">{x.observacao || <span className="muted">Sem observação</span>}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         </section>
       )}
     </>
+  );
+}
+
+/** A purchase of AI requests waiting for the team: what was bought, what it costs Navid, and confirming it. */
+function CompraIACard({ c }: { c: AdminCompraIA }) {
+  const act = useAction();
+  const [obs, setObs] = useState("");
+  const resolver = (confirmar: boolean) => act(() => api.post(`/admin/ia/compras/${c.id}`, { confirmar, observacao: obs }),
+    confirmar ? `Compra confirmada. ${plural(c.qtd, "pedido liberado", "pedidos liberados")}.` : "Compra recusada.");
+  const custo = c.qtd * c.custo_usd * c.dolar;
+  return (
+    <article className="card col adm-pag adm-ia-compra">
+      <div className="adm-cab">
+        <span className="col" style={{ gap: 2 }}><span className="adm-tipo">Pedidos de IA</span><b>{c.consultorio}</b><span className="tiny muted">{c.email}{c.email && " · "}{c.slug}</span></span>
+        <span className="adm-valor">{money(c.valor, true)}</span>
+      </div>
+      <dl className="mini-facts">
+        <div><dt>Recurso</dt><dd>{c.nome}</dd></div>
+        <div><dt>Quantidade</dt><dd>{plural(c.qtd, "pedido", "pedidos")}</dd></div>
+        <div><dt>Avisou em</dt><dd>{dataHora(c.informado_em)}</dd></div>
+        <div><dt>Custo estimado da IA</dt><dd>{money(custo, true)} <span className="tiny muted">({usd4(c.custo_usd)} por pedido)</span></dd></div>
+        {c.restantes !== null && <div><dt>Restam agora</dt><dd>{plural(c.restantes, "pedido", "pedidos")}</dd></div>}
+      </dl>
+      {c.observacao && <p className="callout small"><b>Recado do psicólogo:</b> {c.observacao}</p>}
+      <Field label="Observação da equipe (opcional)"><input className="input" value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Por exemplo: caiu no extrato em 05/10" maxLength={300} /></Field>
+      <div className="row wrap">
+        <button type="button" className="btn primary" onClick={() => resolver(true)}>Confirmar compra</button>
+        <button type="button" className="btn danger" onClick={() => resolver(false)}>Recusar</button>
+      </div>
+    </article>
   );
 }
 
@@ -656,7 +779,7 @@ function PagamentoCard({ p }: { p: AdminPagamento }) {
   return (
     <article className="card col adm-pag">
       <div className="adm-cab">
-        <span className="col" style={{ gap: 2 }}><b>{p.consultorio}</b><span className="tiny muted">{p.email}{p.email && " · "}{p.slug}</span></span>
+        <span className="col" style={{ gap: 2 }}><span className="adm-tipo">Plano Básico</span><b>{p.consultorio}</b><span className="tiny muted">{p.email}{p.email && " · "}{p.slug}</span></span>
         <span className="adm-valor">{money(p.valor, true)}</span>
       </div>
       <dl className="mini-facts">

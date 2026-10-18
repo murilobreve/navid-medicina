@@ -139,6 +139,33 @@ CREATE TABLE IF NOT EXISTS pedidos_dominio (
   atualizado_em TEXT NOT NULL
 );
 -- IA: pedidos comprados (app/creditos.py)
+CREATE TABLE IF NOT EXISTS ia_compras (
+  id INTEGER PRIMARY KEY,
+  slug TEXT NOT NULL,
+  recurso TEXT NOT NULL,                   -- the AI feature the requests are for (site, artigo, sessao...)
+  qtd INTEGER NOT NULL,
+  valor REAL NOT NULL,                     -- R$, the package's price on the day it was bought
+  custo_usd REAL NOT NULL DEFAULT 0,       -- the AI's average cost per request then (US$): the admin area's margin
+  dolar REAL NOT NULL DEFAULT 0,           -- the exchange rate then
+  status TEXT NOT NULL DEFAULT 'informado', -- informado (the psychologist says it was paid), confirmado, recusado
+  informado_em TEXT NOT NULL,
+  resolvido_em TEXT,
+  por TEXT NOT NULL DEFAULT '',            -- the admin who confirmed or refused
+  observacao TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ia_compras_slug ON ia_compras(slug, recurso, status);
+-- one purchase waiting for the team per feature: two clicks never become two notices
+CREATE UNIQUE INDEX IF NOT EXISTS ia_compras_pendente ON ia_compras(slug, recurso) WHERE status = 'informado';
+CREATE TABLE IF NOT EXISTS ia_dados (
+  id INTEGER PRIMARY KEY,
+  slug TEXT NOT NULL,
+  recurso TEXT NOT NULL,
+  qtd INTEGER NOT NULL,                    -- given by the team; negative: taken back (never more than was left)
+  quando TEXT NOT NULL,
+  por TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ia_dados_slug ON ia_dados(slug, recurso);
+CREATE INDEX IF NOT EXISTS ia_uso_recurso ON ia_uso(recurso, quando);  -- the average cost per feature (the price)
 
 -- migração (app/migracao.py)
 
@@ -228,7 +255,8 @@ def renomear(antigo: str, novo: str) -> None:
             c.execute("UPDATE contas SET slug = ? WHERE slug = ?", (novo, antigo))
             c.execute("UPDATE apelidos SET slug = ? WHERE slug = ?", (novo, antigo))
             c.execute("UPDATE dominios SET slug = ? WHERE slug = ?", (novo, antigo))
-            for t in ("ia_uso", "ia_creditos", "pedidos_dominio", "assinaturas", "pagamentos", "celulares", "acessos"):  # its history, plan and credits follow it
+            for t in ("ia_uso", "ia_creditos", "pedidos_dominio", "assinaturas", "pagamentos", "celulares", "acessos",
+                      "ia_compras", "ia_dados"):  # its history, plan and credits follow it
                 c.execute(f"UPDATE {t} SET slug = ? WHERE slug = ?", (novo, antigo))
             c.execute("INSERT OR REPLACE INTO apelidos (antigo, slug) VALUES (?, ?)", (antigo, novo))
             c.execute("COMMIT")
@@ -354,9 +382,9 @@ def registrar_acesso(email: str, slug: str, papel: str, ok: bool, ip: str = "", 
        db.iso(db.now(seconds=True)), (email or "").strip().lower()[:200], slug or "", papel or "", int(bool(ok)), ip[:60], agente[:160])
 
 
-# ------------------------------------------------------------------ AI: what each call cost, and the free month's requests
+# ------------------------------------------------------------------ AI: what each call cost, and the requests left of each feature
 GRATIS_DIAS = 30
-IA_GRATIS = 5  # personalization requests in the free month
+IA_GRATIS = 5  # free personalization requests, once per consultório (RECURSOS_IA)
 
 
 def registrar_ia(slug: str, recurso: str, modelo: str, entrada: int = 0, saida: int = 0, cache_leitura: int = 0,
@@ -378,17 +406,11 @@ def criado_em(slug: str) -> str | None:
 
 
 def cota_ia(slug: str, recurso: str = "personalizacao") -> dict:
-    """The requests left: the free month's IA_GRATIS (usable only during that month, the plan's own: a consultório
-    from before plans gets them with its month) plus what the team gave (any time). Only requests that worked count."""
+    """One feature's requests (conta_ia, below) in the shape Personalizar and the admin list have always read. Only
+    requests that worked count. `extra` is what the team gave, `usados_extra` what was spent beyond the free ones."""
+    c = conta_ia(slug, recurso)
     fim = assinatura(slug)["gratis_ate"]
-    no_mes = _q("SELECT COUNT(*) FROM ia_uso WHERE slug = ? AND recurso = ? AND ok = 1 AND quando < ?", slug, recurso, fim)[0][0]
-    total = _q("SELECT COUNT(*) FROM ia_uso WHERE slug = ? AND recurso = ? AND ok = 1", slug, recurso)[0][0]
-    extra = (_q("SELECT extra FROM ia_creditos WHERE slug = ?", slug) or [[0]])[0][0]
-    usados_gratis = min(no_mes, IA_GRATIS)
-    no_mes_gratis = db.iso(db.now()) < fim
-    restantes = (IA_GRATIS - usados_gratis if no_mes_gratis else 0) + max(0, extra - (total - usados_gratis))
-    return {"usados": total, "gratis": IA_GRATIS, "gratis_ate": fim, "no_mes_gratis": no_mes_gratis, "extra": extra, "restantes": restantes,
-            "usados_extra": total - usados_gratis}
+    return {**c, "gratis_ate": fim, "no_mes_gratis": db.iso(db.now()) < fim, "extra": c["dados"], "usados_extra": c["gastos"]}
 
 
 def ia_no_mes(slug: str, recurso: str) -> int:
@@ -397,15 +419,9 @@ def ia_no_mes(slug: str, recurso: str) -> int:
     return _q("SELECT COUNT(*) FROM ia_uso WHERE slug = ? AND recurso = ? AND ok = 1 AND quando >= ?", slug, recurso, inicio)[0][0]
 
 
-def dar_creditos_ia(slug: str, n: int) -> None:
-    """`extra` is everything the team ever gave. Taking some back never goes below what was already spent of it,
-    so a later gift is never swallowed by an old deficit."""
-    with db._lock:
-        c = cota_ia(slug)
-        novo = c["extra"] + int(n) if n >= 0 else max(c["usados_extra"], c["extra"] + int(n))
-        _w("INSERT INTO ia_creditos (slug, extra, atualizado_em) VALUES (?, ?, ?) "
-           "ON CONFLICT(slug) DO UPDATE SET extra = excluded.extra, atualizado_em = excluded.atualizado_em",
-           slug, max(0, novo), db.iso(db.now()))
+def dar_creditos_ia(slug: str, n: int, por: str = "") -> None:
+    """Personalização requests from the team (dar_pedidos_ia: every feature has its own now)."""
+    dar_pedidos_ia(slug, "personalizacao", n, por)
 
 
 # ------------------------------------------------------------------ the consultório at a domain of its own
@@ -514,6 +530,178 @@ def isentar(slug: str, isento: bool) -> None:
 
 
 # ------------------------------------------------------------------ IA: pedidos comprados (app/creditos.py)
+# What each AI feature gives for free. "mes": every calendar month (the consultório's clock); "sempre": once per
+# consultório. Personalização's five are for good: they used to belong to the free month only, so a consultório that
+# paid the plan had none. The first import of data with AI is free. A feature not listed gets OUTROS_IA. The env vars
+# are the ones the features read, read again on each call. `custo`: US$ per request until there are real numbers.
+RECURSOS_IA: dict[str, dict] = {
+    "personalizacao": {"nome": "Personalização", "para": "para a personalização", "periodo": "sempre", "gratis": IA_GRATIS, "custo": 0.12},
+    "site": {"nome": "Site", "para": "para o site", "periodo": "mes", "gratis": 10, "env": "NAVID_IA_SITE_MES", "custo": 0.10},
+    "artigo": {"nome": "Artigos", "para": "para artigos", "periodo": "mes", "gratis": 5, "env": "NAVID_IA_ARTIGOS_MES", "custo": 0.06},
+    "sessao": {"nome": "Rascunho da evolução", "para": "para o rascunho da evolução", "periodo": "mes", "gratis": 100,
+               "env": "NAVID_IA_SESSOES_MES", "custo": 0.01},
+    "migracao": {"nome": "Importação de dados", "para": "para importar dados", "periodo": "sempre", "gratis": 1, "custo": 0.60,
+                 "pacotes": (1, 3)},
+}
+OUTROS_IA = {"periodo": "mes", "gratis": 10, "custo": 0.05}
+SEM_COTA_IA = {"migracao_extra"}  # helper calls of a request that already counted: only their cost, in the admin area
+PACOTES_IA = (5, 10, 30)
+AMOSTRAS_IA = 5          # requests that worked in 90 days before their average replaces the default cost
+PRECO_MINIMO_IA = 0.50   # R$ per request
+
+
+def _env_num(nome: str, padrao: float) -> float:
+    try:
+        return float((os.environ.get(nome) or "").strip().replace(",", ".") or padrao)
+    except ValueError:
+        return padrao
+
+
+def dolar() -> float:
+    """R$ per US$ (NAVID_DOLAR)."""
+    return _env_num("NAVID_DOLAR", 5.50)
+
+
+def margem_ia() -> float:
+    """What Navid keeps on top of the AI's cost (NAVID_IA_MARGEM; 0.5 is 50%)."""
+    return max(0.0, _env_num("NAVID_IA_MARGEM", 0.5))
+
+
+def recurso_ia(recurso: str) -> dict:
+    """A feature's name, its free requests and its packages; any feature, listed or not."""
+    r = RECURSOS_IA.get(recurso)
+    if r is None:
+        nome = recurso.replace("_", " ").strip().capitalize() or "IA"
+        r = {**OUTROS_IA, "nome": nome, "para": f"para {nome.lower()}"}
+    gratis = int(_env_num(r["env"], r["gratis"])) if r.get("env") else r["gratis"]
+    return {"recurso": recurso, "nome": r["nome"], "para": r["para"], "periodo": r["periodo"], "gratis": max(0, gratis),
+            "pacotes": tuple(r.get("pacotes") or PACOTES_IA), "custo_padrao": r["custo"]}
+
+
+def recursos_ia(slug: str) -> list[str]:
+    """The listed features and any other this consultório used or bought."""
+    vistos = [r[0] for r in _q("SELECT recurso FROM ia_uso WHERE slug = ? UNION SELECT recurso FROM ia_compras WHERE slug = ? "
+                                "UNION SELECT recurso FROM ia_dados WHERE slug = ?", slug, slug, slug)]
+    return list(RECURSOS_IA) + sorted(r for r in vistos if r not in RECURSOS_IA and r not in SEM_COTA_IA)
+
+
+def _periodo(quando: str, periodo: str) -> str:
+    return quando[:7] if periodo == "mes" else "sempre"
+
+
+def _contas_ia(slug: str, recurso: str, gratis: int, periodo: str) -> dict:
+    """Computed from the history alone, never from a counter that can drift: period by period, the requests beyond the
+    free ones spend what was bought or given until then. A period that went over with nothing to spend (a smaller free
+    count set later) takes nothing from a later purchase."""
+    chave = "substr(quando, 1, 7)" if periodo == "mes" else "'sempre'"
+    uso = dict(_q(f"SELECT {chave}, COUNT(*) FROM ia_uso WHERE slug = ? AND recurso = ? AND ok = 1 GROUP BY 1", slug, recurso))
+    comprados: dict[str, int] = {}
+    dados: dict[str, int] = {}
+    for quando, qtd in _q("SELECT resolvido_em, qtd FROM ia_compras WHERE slug = ? AND recurso = ? AND status = 'confirmado'", slug, recurso):
+        k = _periodo(quando or "", periodo)
+        comprados[k] = comprados.get(k, 0) + qtd
+    linhas = list(_q("SELECT quando, qtd FROM ia_dados WHERE slug = ? AND recurso = ?", slug, recurso))
+    if recurso == "personalizacao":  # what the team gave before each feature had requests of its own to give
+        linhas += _q("SELECT atualizado_em, extra FROM ia_creditos WHERE slug = ? AND extra != 0", slug)
+    for quando, qtd in linhas:
+        k = _periodo(quando, periodo)
+        dados[k] = dados.get(k, 0) + qtd
+    saldo = gastos = 0
+    for p in sorted(set(uso) | set(comprados) | set(dados)):
+        saldo = max(0, saldo + comprados.get(p, 0) + dados.get(p, 0))
+        g = min(saldo, max(0, uso.get(p, 0) - gratis))
+        saldo, gastos = saldo - g, gastos + g
+    return {"usados": uso.get(_periodo(db.iso(db.now()), periodo), 0), "creditos": saldo, "comprados": sum(comprados.values()),
+            "dados": sum(dados.values()), "gastos": gastos}
+
+
+def conta_ia(slug: str, recurso: str, gratis: int | None = None) -> dict:
+    """The requests left of one feature: this period's free ones, then the bought and given ones (they never expire).
+    `gratis` replaces the feature's own free count (ia.gerar_json's `por_mes`)."""
+    r = recurso_ia(recurso)
+    g = r["gratis"] if gratis is None else max(0, int(gratis))
+    c = _contas_ia(slug, recurso, g, r["periodo"])
+    livres = max(0, g - c["usados"])
+    return {"recurso": recurso, "nome": r["nome"], "para": r["para"], "periodo": r["periodo"], "gratis": g, "usados": c["usados"],
+            "restantes_gratis": livres, "creditos": c["creditos"], "restantes": livres + c["creditos"],
+            "comprados": c["comprados"], "dados": c["dados"], "gastos": c["gastos"]}
+
+
+def custo_medio_ia(recurso: str, dia: datetime | None = None) -> dict:
+    """US$ per request: the average of the 90 days before `dia` (today by default, so the price holds still all day)
+    once AMOSTRAS_IA requests worked, else the feature's default. An import also carries its helper calls
+    (migracao_extra) made by the same consultório on the same day."""
+    fim = (dia or db.now()).date()
+    ini, ate = (fim - timedelta(days=90)).isoformat(), fim.isoformat()
+    n, soma = _q("SELECT COUNT(*), COALESCE(SUM(custo_usd), 0) FROM ia_uso WHERE recurso = ? AND ok = 1 AND quando >= ? AND quando < ?",
+                 recurso, ini, ate)[0]
+    if recurso == "migracao" and n:
+        soma += _q("SELECT COALESCE(SUM(e.custo_usd), 0) FROM ia_uso e WHERE e.recurso = 'migracao_extra' AND e.ok = 1 AND e.quando >= ? "
+                   "AND e.quando < ? AND EXISTS (SELECT 1 FROM ia_uso m WHERE m.recurso = 'migracao' AND m.ok = 1 AND m.slug = e.slug "
+                   "AND substr(m.quando, 1, 10) = substr(e.quando, 1, 10))", ini, ate)[0][0]
+    if n >= AMOSTRAS_IA:
+        return {"custo": round(soma / n, 6), "amostras": n, "padrao": False}
+    return {"custo": recurso_ia(recurso)["custo_padrao"], "amostras": n, "padrao": True}
+
+
+def preco_por_custo(custo_usd: float) -> float:
+    """R$ per request: the cost in reais plus the margin, rounded up to the next ten cents, never below the minimum."""
+    v = round(custo_usd * dolar() * (1 + margem_ia()) * 10, 6)
+    return round(max(PRECO_MINIMO_IA, (int(v) + (v > int(v))) / 10), 2)
+
+
+def preco_ia(recurso: str, dia: datetime | None = None) -> float:
+    return preco_por_custo(custo_medio_ia(recurso, dia)["custo"])
+
+
+def compra_pendente_ia(slug: str, recurso: str) -> dict | None:
+    r = _q("SELECT id, qtd, valor, informado_em FROM ia_compras WHERE slug = ? AND recurso = ? AND status = 'informado' ORDER BY id DESC LIMIT 1",
+           slug, recurso)
+    return dict(r[0]) if r else None
+
+
+def cota(slug: str, recurso: str, gratis: int | None = None) -> dict:
+    """One feature as the screens show it (CotaRecurso in web/src/lib/types.ts): free, used, bought, left, the price
+    of one request, the packages and a purchase waiting for the team."""
+    c = conta_ia(slug, recurso, gratis)
+    preco = preco_ia(recurso)
+    return {**c, "preco": preco, "pacotes": [{"qtd": q, "preco": round(q * preco, 2)} for q in recurso_ia(recurso)["pacotes"]],
+            "compra_pendente": compra_pendente_ia(slug, recurso)}
+
+
+def informar_compra_ia(slug: str, recurso: str, qtd: int, valor: float, observacao: str = "") -> int | None:
+    """The psychologist says the Pix went out. None when a purchase of this feature is already waiting for the team."""
+    custo = custo_medio_ia(recurso)["custo"]
+    with db._lock:
+        if _q("SELECT 1 FROM ia_compras WHERE slug = ? AND recurso = ? AND status = 'informado'", slug, recurso):
+            return None
+        cur = _c().execute("INSERT INTO ia_compras (slug, recurso, qtd, valor, custo_usd, dolar, status, informado_em, observacao) "
+                           "VALUES (?, ?, ?, ?, ?, ?, 'informado', ?, ?)",
+                           (slug, recurso, int(qtd), round(float(valor), 2), custo, dolar(), db.iso(db.now()), observacao[:300]))
+        return cur.lastrowid
+
+
+def resolver_compra_ia(cid: int, confirmar: bool, por: str, observacao: str = "") -> dict | None:
+    """Confirmed, the requests count from now on (conta_ia reads the confirmed purchases). None when already resolved."""
+    with db._lock:  # two clicks on "Confirmar" give the requests once
+        r = _q("SELECT * FROM ia_compras WHERE id = ? AND status = 'informado'", cid)
+        if not r or not _n("UPDATE ia_compras SET status = ?, resolvido_em = ?, por = ?, observacao = CASE WHEN ? != '' THEN ? ELSE observacao END "
+                           "WHERE id = ? AND status = 'informado'",
+                           "confirmado" if confirmar else "recusado", db.iso(db.now()), por, observacao, observacao[:300], cid):
+            return None
+    return {**dict(r[0]), "status": "confirmado" if confirmar else "recusado"}
+
+
+def dar_pedidos_ia(slug: str, recurso: str, n: int, por: str = "") -> int:
+    """Requests the team gives to one feature, or takes back: never more than are left of the bought and given ones,
+    so a later gift is never swallowed by an old deficit. Returns what changed."""
+    with db._lock:
+        n = int(n)
+        if n < 0:
+            n = max(n, -conta_ia(slug, recurso)["creditos"])
+        if n:
+            _w("INSERT INTO ia_dados (slug, recurso, qtd, quando, por) VALUES (?, ?, ?, ?, ?)", slug, recurso, n, db.iso(db.now()), por)
+        return n
 
 
 # ------------------------------------------------------------------ migração (app/migracao.py)
