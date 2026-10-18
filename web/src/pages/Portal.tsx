@@ -210,9 +210,9 @@ export function PortalTasks({ pid }: { pid: number }) {
       <div className="grid g2">
         {pend.map((t) => (
           <section key={t.id} className="card col" style={{ gap: 10 }}>
-            <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">{t.titulo}</h2><span className="tiny muted">recebida {dm(t.enviada_em)}</span></div>
+            <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">{t.titulo}</h2><span className="tiny muted">recebida {dm(t.enviada_em)}{t.prazo ? `, para até ${dm(t.prazo)}` : ""}</span></div>
             <p className="small muted">{t.descricao}</p>
-            {t.questionario || t.titulo.startsWith("Responder ") ? (() => { const u = `/paciente/questionarios?q=${encodeURIComponent(t.questionario || t.titulo.replace("Responder ", ""))}`; return <a className="btn primary" href={u} onClick={onLink(u)}>Responder agora</a>; })()
+            {t.questionario ? (() => { const u = `/paciente/questionarios?q=${encodeURIComponent(t.questionario)}`; return <a className="btn primary" href={u} onClick={onLink(u)}>Responder agora</a>; })()
               : form(t.titulo) ? <a className="btn primary" href={`/paciente/registros?tipo=${form(t.titulo)}`} onClick={onLink(`/paciente/registros?tipo=${form(t.titulo)}`)}>Preencher o registro</a> : (
               <>
                 <label className="sr-only" htmlFor={`r${t.id}`}>Comentário</label>
@@ -242,8 +242,7 @@ export function PortalScales({ pid }: { pid: number }) {
   const [resp, setResp] = useState<(number | string | null)[]>([]);
   const [res, setRes] = useState<{ pontos: number; faixa: string; item9: boolean } | null>(null);
   // what the psychologist sent and is waiting, then the patient's usual one
-  const pendentes = (p?.tarefas ?? []).filter((x) => !x.feita_em && (x.questionario || x.titulo.startsWith("Responder ")))
-    .map((x) => x.questionario || x.titulo.replace("Responder ", "")).filter((k) => cat?.[k]);
+  const pendentes = (p?.tarefas ?? []).filter((x) => !x.feita_em && x.questionario).map((x) => x.questionario!).filter((k) => cat?.[k]);
   const abas = [...new Set([...pendentes, p?.escala ?? "PHQ-9"])];
   const t = tipo && cat?.[tipo] ? tipo : abas[0];
   if (tipo && cat?.[tipo] && !abas.includes(tipo)) abas.unshift(tipo);

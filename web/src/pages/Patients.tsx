@@ -87,7 +87,7 @@ function PatientList({ data, st, q, limpar, onNovo }: { data: PatientRow[]; st: 
                       <div className="name-cell">
                         <Avatar nome={p.nome} />
                         <div className="col" style={{ gap: 0, minWidth: 0 }}>
-                          <span className="row" style={{ gap: 6 }}>
+                          <span className="row" style={{ gap: "4px 6px", flexWrap: "wrap" }}>
                             <a className="nm" href={`/pacientes/${p.id}`} onClick={(e) => { e.stopPropagation(); onLink(`/pacientes/${p.id}`)(e); }}>{p.nome}</a>
                             {p.alerta === "risco" && <Chip tone="bad" dot>Atenção</Chip>}
                             {p.fora_trajetoria && <span title="Melhorando menos que o esperado: veja a aba Medidas"><Chip tone="warn">Fora da trajetória</Chip></span>}
@@ -95,6 +95,13 @@ function PatientList({ data, st, q, limpar, onNovo }: { data: PatientRow[]; st: 
                             {p.acesso === "ativo" && <Chip tone="ok">Com acesso</Chip>}
                             {p.acesso === "convidado" && <Chip tone="outline">Convidado</Chip>}
                             {p.registros_novos > 0 && <Chip tone="brand">{p.registros_novos === 1 ? "1 registro novo" : `${p.registros_novos} registros novos`}</Chip>}
+                            {!!p.tarefas_pendentes && (
+                              <a className="tq-sinal" href={`/pacientes/${p.id}?aba=tarefas`} onClick={(e) => { e.stopPropagation(); onLink(`/pacientes/${p.id}?aba=tarefas`)(e); }}>
+                                <Chip tone={p.tarefas_atrasadas ? "warn" : "outline"}>{p.tarefas_atrasadas
+                                  ? (p.tarefas_atrasadas === 1 ? "1 tarefa atrasada" : `${p.tarefas_atrasadas} tarefas atrasadas`)
+                                  : (p.tarefas_pendentes === 1 ? "1 tarefa pendente" : `${p.tarefas_pendentes} tarefas pendentes`)}</Chip>
+                              </a>
+                            )}
                           </span>
                           <span className="sub ellipsis" style={{ maxWidth: 300 }}>{ab.varias && <b style={{ fontWeight: 500, marginRight: 8 }}>{ab.nome(p.abordagem)}</b>}{p.demanda || "Demanda a definir"}</span>
                         </div>

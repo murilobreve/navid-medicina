@@ -9,7 +9,7 @@ import { Inclui, PRECO_BASICO, reais } from "./Plano";
 
 /** Navid's public page: what a psychologist gets, a consultório repainted live, and the patient's door. */
 export default function Landing() {
-  useEffect(() => { aplicarMarca(null); document.title = "Navid | Consultório online para psicólogos"; }, []);
+  useEffect(() => { aplicarMarca(null); document.title = "Navid Plataforma de Psicologia"; }, []);
   const [cat, setCat] = useState<AbordagemResumo[]>([]);
   useEffect(() => { api.get<AbordagemResumo[]>("/abordagens").then(setCat, () => {}); }, []);
 
@@ -27,7 +27,7 @@ export default function Landing() {
 
       <section className="lp-hero">
         <div className="lp-hero-t">
-          <span className="contexto">Navid, o seu consultório online</span>
+          <span className="contexto">Navid Plataforma de Psicologia, para o seu consultório</span>
           <h1>Mais espaço para a escuta.</h1>
           <p className="lp-lead">Agenda, sala de vídeo, prontuário e recebimentos no mesmo lugar, com o nome, as cores e as palavras de cada psicólogo. Para cuidar do consultório com mais tranquilidade.</p>
           <div className="row wrap" style={{ gap: 10 }}>
@@ -105,7 +105,7 @@ export default function Landing() {
       </section>
 
       <footer className="lp-foot">
-        <span className="row" style={{ gap: 8 }}><Simbolo largura={34} /><span>Navid, consultório online para psicólogos</span></span>
+        <span className="row" style={{ gap: 8 }}><Simbolo largura={34} /><span>Navid Plataforma de Psicologia</span></span>
         <span className="row" style={{ gap: 14 }}>
           <a href="/entrar" onClick={onLink("/entrar")}>Entrar</a>
           <a href="/criar" onClick={onLink("/criar")}>Criar consultório</a>
@@ -167,12 +167,12 @@ function Demo() {
         </div>
         <div className="lp-pm-card">
           <b style={{ fontFamily: "var(--font-display)", fontSize: 22, fontWeight: 500 }}>Olá, Marina</b>
-          <p className="small">Helena convidou você para o consultório online.</p>
+          <p className="small">Helena convidou você para a Navid Plataforma de Psicologia.</p>
           <BoasVindas m={{ boas_vindas: "Que bom que você chegou. Aqui ficam nossas sessões e o que combinarmos entre elas.", nome: "Helena Duarte", foto_psi: fotoPsi }} style={{ fontSize: 14 }} />
           <span className="lp-pm-input">marina@email.com</span>
           <span className="lp-pm-btn" style={{ background: cor.cor_escura, color: sobre(cor.cor_escura) }}>Criar conta e entrar</span>
         </div>
-        <span className="lp-pm-foot">Consultório online pelo Navid</span>
+        <span className="lp-pm-foot">Navid Plataforma de Psicologia</span>
       </div>
     </section>
   );

@@ -38,7 +38,7 @@ export function tema(m: Pick<Marca, "cor" | "cor_escura">): CSSProperties {
 
 /** The single mention of the platform inside a consultório. */
 export function FeitoCom() {
-  return <a className="feito-com" href="/" target="_blank" rel="noreferrer">Consultório online pelo Navid</a>;
+  return <a className="feito-com" href="/" target="_blank" rel="noreferrer">Navid Plataforma de Psicologia</a>;
 }
 
 /** The band at the top (public page, invite, patient's home), as the consultório chose it: its dark colour, a gradient

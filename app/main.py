@@ -699,8 +699,13 @@ def list_patients():
     for e in db.rows("SELECT s.patient_id, s.pontos, s.data FROM scales s JOIN patients p ON p.id = s.patient_id AND p.escala = s.tipo ORDER BY s.data, s.id"):
         pontos.setdefault(e["patient_id"], []).append((e["data"], e["pontos"]))
     mede = set(abordagens.com_recurso("questionarios"))
+    # what is waiting in each patient's app (the list's discreet "2 tarefas pendentes")
+    tarefas = {t["patient_id"]: t for t in db.rows("SELECT patient_id, COUNT(*) pendentes, SUM(prazo IS NOT NULL AND prazo < ?) atrasadas "
+                                                  "FROM tasks WHERE feita_em IS NULL GROUP BY patient_id", hoje)}
     for p in pacs:
         p["idade"] = _idade(p["nascimento"])
+        p["tarefas_pendentes"] = tarefas.get(p["id"], {}).get("pendentes", 0)
+        p["tarefas_atrasadas"] = tarefas.get(p["id"], {}).get("atrasadas", 0)
         serie = pontos.get(p["id"], [])
         p["pontos"] = [x for _, x in serie]
         p["fora_trajetoria"] = bool(p["status"] == "ativo" and p["abordagem"] in mede and logic.trajetoria(serie))
@@ -993,11 +998,11 @@ def patient_space(pid: int):
     own_patient(pid)
     p = _patient(pid)
     cfg = abordagens.config(p["abordagem"])
-    pend = db.rows("SELECT titulo FROM tasks WHERE patient_id = ? AND feita_em IS NULL", pid)
+    pend = db.rows("SELECT questionario FROM tasks WHERE patient_id = ? AND feita_em IS NULL", pid)
     return {
         "abordagem": cfg["chave"], "recursos": cfg["recursos"], "registros": [r["nome"] for r in cfg["registros"]],
-        "tarefas": len([t for t in pend if not t["titulo"].startswith("Responder ")]),
-        "questionarios": len([t for t in pend if t["titulo"].startswith("Responder ")]),
+        "tarefas": len([t for t in pend if not t["questionario"]]),
+        "questionarios": len([t for t in pend if t["questionario"]]),
         "tem_tarefas": bool(db.value("SELECT 1 FROM tasks WHERE patient_id = ?", pid)),
         "tem_plano": bool(db.value("SELECT 1 FROM planos WHERE patient_id = ?", pid)),
         "documentos": db.value("SELECT COUNT(*) FROM documentos WHERE patient_id = ? AND visivel = 1", pid) or 0,
@@ -1419,36 +1424,87 @@ def list_tasks():
     return db.rows("SELECT t.*, p.nome FROM tasks t JOIN patients p ON p.id = t.patient_id ORDER BY t.feita_em IS NOT NULL, t.enviada_em DESC")
 
 
+def _prazo(v) -> str | None:
+    """A task's deadline: a day, today or later. Empty means none."""
+    s = str(v or "").strip()
+    if not s:
+        return None
+    try:
+        d = date.fromisoformat(s[:10])
+    except ValueError:
+        raise HTTPException(422, "Escolha uma data válida para o prazo.") from None
+    if d < db.now().date():
+        raise HTTPException(422, "O prazo precisa ser hoje ou depois.")
+    return d.isoformat()
+
+
 @app.post("/api/tasks")
 def create_task(body: dict = Body(...)):
-    p = _patient(int(body["patient_id"]))
-    titulo = (body.get("titulo") or "").strip()
+    try:
+        p = _patient(int(body.get("patient_id")))
+    except (TypeError, ValueError):
+        raise HTTPException(422, "Escolha o paciente.") from None
+    titulo = str(body.get("titulo") or "").strip()[:200]
     if not titulo:
         raise HTTPException(422, "Dê um nome para a tarefa.")
+    prazo = _prazo(body.get("prazo"))
     with db.tx() as c:
         cur = c.execute("INSERT INTO tasks (patient_id, titulo, descricao, enviada_em, prazo) VALUES (?, ?, ?, ?, ?)",
-                        (p["id"], titulo, body.get("descricao", ""), iso(db.now()), body.get("prazo")))
+                        (p["id"], titulo, str(body.get("descricao") or "").strip()[:4000], iso(db.now()), prazo))
         log(c, "psi", _me(), f"Enviou \"{titulo}\" para {p['nome']}.")
         logic.enviar(c, p["id"], "WhatsApp", logic.assunto("tarefa"), logic.texto("tarefa", p["nome"], titulo=titulo), "tarefa")
     return {"id": cur.lastrowid}
 
 
+def _tarefa(tid: int) -> dict:
+    t = db.row("SELECT t.*, p.nome FROM tasks t JOIN patients p ON p.id = t.patient_id WHERE t.id = ?", tid)
+    if not t:  # a patient with an old screen open: the psychologist cancelled it meanwhile
+        raise HTTPException(404, "Esta tarefa não está mais na sua lista." if paciente() is not None else "Tarefa não encontrada.")
+    return t
+
+
 @app.patch("/api/tasks/{tid}")
 def patch_task(tid: int, body: dict = Body(...)):
-    t = db.row("SELECT t.*, p.nome FROM tasks t JOIN patients p ON p.id = t.patient_id WHERE t.id = ?", tid)
-    if not t:
-        raise HTTPException(404, "Tarefa não encontrada.")
-    if paciente() is not None:
+    """The patient marks their own task done, with a comment. The psychologist can also mark it done (it is recorded as
+    theirs, never as the patient's), undo that, or change the deadline."""
+    t = _tarefa(tid)
+    pac = paciente() is not None
+    if pac:
         own_patient(t["patient_id"])
         body = {k: v for k, v in body.items() if k in ("feita", "resposta")}
+    elif body.get("apagar"):
+        return cancelar_tarefa(tid)
     with db.tx() as c:
         if "feita" in body:
-            c.execute("UPDATE tasks SET feita_em = ?, resposta = ? WHERE id = ?",
-                      (iso(db.now()) if body["feita"] else None, body.get("resposta", t["resposta"]), tid))
-            if body["feita"]:
-                log(c, "pac", logic.primeiro_nome(t["nome"]), f"Concluiu a tarefa \"{t['titulo']}\".")
-        if body.get("apagar"):
-            c.execute("DELETE FROM tasks WHERE id = ?", (tid,))
+            feita = bool(body["feita"])
+            if pac:
+                c.execute("UPDATE tasks SET feita_em = ?, resposta = ?, feita_por = ? WHERE id = ?",
+                          (iso(db.now()) if feita else None, str(body.get("resposta", t["resposta"]) or "")[:4000], "pac" if feita else "", tid))
+                if feita:
+                    log(c, "pac", logic.primeiro_nome(t["nome"]), f"Concluiu a tarefa \"{t['titulo']}\".")
+            elif feita and not t["feita_em"]:
+                c.execute("UPDATE tasks SET feita_em = ?, feita_por = 'psi' WHERE id = ?", (iso(db.now()), tid))
+                log(c, "psi", _me(), f"Marcou \"{t['titulo']}\" de {t['nome']} como feita.")
+            elif not feita and t["feita_em"]:
+                # what the patient did stays theirs: only a mark the psychologist made can be undone
+                if t["feita_por"] != "psi":
+                    raise HTTPException(409, f"{logic.primeiro_nome(t['nome'])} fez esta tarefa. Ela fica como está.")
+                c.execute("UPDATE tasks SET feita_em = NULL, feita_por = '' WHERE id = ?", (tid,))
+                log(c, "psi", _me(), f"Voltou \"{t['titulo']}\" de {t['nome']} para pendente.")
+        if "prazo" in body and not pac:
+            c.execute("UPDATE tasks SET prazo = ? WHERE id = ?", (_prazo(body["prazo"]), tid))
+    return {"ok": True}
+
+
+@app.delete("/api/tasks/{tid}")
+def cancelar_tarefa(tid: int):
+    """Cancel what was sent and is not done yet: it leaves the patient's app at once. A done one stays as history."""
+    t = _tarefa(tid)
+    if t["feita_em"]:
+        raise HTTPException(409, "Esta tarefa já foi feita e fica no histórico.")
+    with db.tx() as c:
+        c.execute("DELETE FROM tasks WHERE id = ?", (tid,))
+        log(c, "psi", _me(), f"Cancelou \"{t['titulo']}\", que estava com {t['nome']}.")
     return {"ok": True}
 
 
@@ -1470,8 +1526,8 @@ def answer_scale(pid: int, body: dict = Body(...)):
     with db.tx() as c:
         c.execute("INSERT INTO scales (patient_id, tipo, pontos, respostas, data) VALUES (?, ?, ?, ?, ?)",
                   (pid, tipo, pontos, json.dumps(resp, ensure_ascii=False), db.now().date().isoformat()))
-        c.execute("UPDATE tasks SET feita_em = ? WHERE patient_id = ? AND feita_em IS NULL AND (questionario = ? OR titulo = ?)",
-                  (iso(db.now()), pid, tipo, f"Responder {tipo}"))
+        c.execute("UPDATE tasks SET feita_em = ?, feita_por = 'pac' WHERE patient_id = ? AND feita_em IS NULL AND questionario = ?",
+                  (iso(db.now()), pid, tipo))
         log(c, "pac", logic.primeiro_nome(p["nome"]), f"Respondeu o {d['nome']}" + (f": {pontos} pontos." if d["max"] else "."))
         if tipo in logic.ESCALAS:
             logic.depois_da_escala(c, pid, p["nome"], tipo, pontos, resp)

@@ -328,6 +328,10 @@ export interface ArtigosLista { artigos: Artigo[]; cota: CotaMes; ia: boolean; p
 // ---- agenda inteligente (app/agenda.py)
 
 // ---- pacientes: tarefas e questionários
+// these merge into the interfaces above (TypeScript joins declarations of the same name): who marked a task done,
+// and what is waiting in each patient's app, for the list's discreet signal
+export interface Task { feita_por?: "" | "pac" | "psi" }
+export interface PatientRow { tarefas_pendentes?: number; tarefas_atrasadas?: number }
 
 // ---- site: perguntas e fotos
 

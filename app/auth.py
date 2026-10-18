@@ -601,7 +601,7 @@ def criar_convite(pid: int):
         c.execute("DELETE FROM invites WHERE patient_id = ? AND usado_em IS NULL", (pid,))  # only the newest link works
         c.execute("INSERT INTO invites (token, patient_id, criado_em, expira_em) VALUES (?, ?, ?, ?)",
                   (token, pid, iso(agora), iso(agora + timedelta(days=CONVITE_DIAS))))
-        db.log(c, "psi", logic.psicologo(), f"Convidou {p['nome']} para o consultório online.")
+        db.log(c, "psi", logic.psicologo(), f"Convidou {p['nome']} para a Navid Plataforma de Psicologia.")
     return {"token": token, "slug": slug_atual(), "caminho": f"/c/{slug_atual()}/convite/{token}",
             "expira_em": iso(agora + timedelta(days=CONVITE_DIAS)),
             "mensagem": logic.texto("convite", p["nome"], link="{link}")}
@@ -658,7 +658,7 @@ def aceitar_convite(slug: str, token: str, request: Request, response: Response,
                             (email, inv["nome"], hash_senha(body["senha"]), inv["patient_id"], iso(db.now())))
             c.execute("UPDATE invites SET usado_em = ? WHERE token = ?", (iso(db.now()), token))
             c.execute("UPDATE patients SET email = COALESCE(NULLIF(email, ''), ?) WHERE id = ?", (email, inv["patient_id"]))
-            db.log(c, "pac", logic.primeiro_nome(inv["nome"]), "Criou a conta e entrou no consultório online.")
+            db.log(c, "pac", logic.primeiro_nome(inv["nome"]), "Criou a conta e entrou na Navid Plataforma de Psicologia.")
         central.conta(email, slug, "pac")
         _entrar(response, request, cur.lastrowid, slug)
     acesso_registrado(request, email, slug, "pac", True)

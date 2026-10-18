@@ -1,6 +1,7 @@
 """A consultório's file, empty: the tables cleared and the working hours, approaches and automations to start with.
 The address (the slug) survives. Every consultório starts empty: the psychologist adds their own patients."""
 
+import hashlib
 import json
 
 from . import db, logic
@@ -27,6 +28,22 @@ def reset(slug: str | None = None) -> None:
         c.execute("INSERT INTO meta (chave, valor) VALUES ('cores_v3', '1')")
         if slug:
             c.execute("INSERT INTO meta (chave, valor) VALUES ('slug', ?)", (slug,))
+
+
+# Default messages from before the platform was called "Navid Plataforma de Psicologia", known by their SHA-256 (the old
+# wording is kept out of the code on purpose). A saved copy the psychologist never changed follows the new default.
+TEXTOS_ANTIGOS = {"cadastro": "2ca60e075e2a005869e5657a8b13b744d98321753ad7ca6aa3bdd32b72d1b17c"}
+
+
+def _nome_da_plataforma(c) -> None:
+    salvo = c.execute("SELECT mensagens FROM profile WHERE id = 1").fetchone()
+    msgs = db.loads(salvo[0] if salvo else None, {})
+    if not isinstance(msgs, dict):
+        return
+    trocar = {k: logic.MENSAGENS[k][2] for k, h in TEXTOS_ANTIGOS.items()
+              if isinstance(msgs.get(k), str) and hashlib.sha256(msgs[k].strip().encode()).hexdigest() == h}
+    if trocar:
+        c.execute("UPDATE profile SET mensagens = ? WHERE id = 1", (json.dumps({**msgs, **trocar}, ensure_ascii=False),))
 
 
 def apagar_dados() -> None:
@@ -62,6 +79,11 @@ def ensure() -> None:
         c.execute("UPDATE patients SET emergencia_vinculo = emergencia_vinculo || '(a)' WHERE emergencia_vinculo IN ('Filho', 'Amigo')")
         # "No dia da sessão" became "A cada sessão"
         c.execute("UPDATE patients SET dia_pagamento = 'cada_sessao' WHERE dia_pagamento = 'sessao'")
+    with db.tx() as c:
+        _nome_da_plataforma(c)
+        # a questionnaire is known by its column: the monthly ones from before it existed get it
+        c.execute(f"UPDATE tasks SET questionario = substr(titulo, 11) WHERE questionario = '' AND titulo IN ({', '.join('?' * len(logic.ESCALAS))})",
+                  tuple(f"Responder {k}" for k in logic.ESCALAS))
     if db.value("SELECT valor FROM meta WHERE chave = 'modo'") == "exemplo":
         apagar_dados()
     elif db.value("SELECT 1 FROM patients WHERE abordagem = '' LIMIT 1"):

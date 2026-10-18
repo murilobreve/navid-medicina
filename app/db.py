@@ -690,6 +690,7 @@ COLUNAS_NOVAS = [
     # agenda inteligente (app/agenda.py)
 
     # pacientes: tarefas e questionários
+    ("tasks", "feita_por", "TEXT NOT NULL DEFAULT ''"),               # 'psi' when the psychologist marked it done; '' or 'pac': the patient
 
     # site: perguntas e fotos (app/meusite.py)
 

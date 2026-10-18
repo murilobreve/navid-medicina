@@ -174,7 +174,7 @@ def _mandar(canal: str, destino: str, codigo: str, para: str) -> bool:
         return envio.email(destino, f"{codigo} é o seu código do Navid",
                            f"Olá!\n\nO seu código para {acao} é {codigo}.\nEle vale por {CODIGO_MINUTOS} minutos.\n\n"
                            "Se não foi você que pediu, pode ignorar este e-mail. A equipe do Navid nunca pede esse código.\n\n"
-                           "Navid, consultório online para psicólogos")
+                           "Navid Plataforma de Psicologia")
     return envio.sms(destino, f"Navid: o seu código para {acao} é {codigo}. Vale por {CODIGO_MINUTOS} minutos. Não passe para ninguém.")
 
 

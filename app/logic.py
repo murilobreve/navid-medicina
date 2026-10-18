@@ -65,10 +65,10 @@ def psicologo() -> str:
 # The messages the consultório sends. The psychologist rewrites any of them (Configurações, Mensagens);
 # the {words} in braces are filled in for each patient.
 MENSAGENS = {
-    "convite": ("Convite para o consultório online", "Quando você gera o link de acesso de um paciente",
+    "convite": ("Convite para a Navid Plataforma de Psicologia", "Quando você gera o link de acesso de um paciente",
                 "Oi, {nome}. Este é o link para criar o seu acesso ao {consultorio}: {link} Ele vale por 7 dias e funciona uma vez."),
     "cadastro": ("Boas-vindas", "Quando um paciente é cadastrado",
-                 "Oi, {nome}. Aqui está o seu acesso ao consultório online de {psicologo}: a anamnese e o contrato de atendimento online estão lá para você preencher antes da primeira sessão."),
+                 "Oi, {nome}. Aqui está o seu acesso ao espaço de {psicologo} na Navid Plataforma de Psicologia: a anamnese e o contrato de atendimento online estão lá para você preencher antes da primeira sessão."),
     "marcada": ("Sessão marcada", "Quando você marca uma sessão",
                 "Oi, {nome}. Sua sessão com {psicologo} ficou para {quando}. O link da sala chega no lembrete."),
     "lembrete24": ("Lembrete da sua sessão", "24 horas antes da sessão",
@@ -77,6 +77,8 @@ MENSAGENS = {
                    "Oi, {nome}. Sua sessão com {psicologo} é às {hora}. A sala de espera abre 10 minutos antes, pelo link do seu acesso."),
     "tarefa": ("Nova tarefa", "Quando você envia uma tarefa",
                "Oi, {nome}. {Psicologo} enviou uma tarefa: {titulo}. Ela está no seu acesso."),
+    "questionario": ("Novo questionário", "Quando você envia um questionário",
+                     "Oi, {nome}. {Psicologo} enviou um questionário para você responder: {questionario}. Ele está no seu acesso e leva poucos minutos."),
     "cobranca": ("Pagamento em aberto", "3 dias depois do vencimento, e quando você cobra",
                  "Oi, {nome}. A {descricao} ficou em aberto. {pix} Se já pagou, pode ignorar esta mensagem."),
     "followup": ("Como você está?", "Para quem está sem sessão há 21 dias",
@@ -87,7 +89,7 @@ MENSAGENS = {
              "Oi, {nome}. Faz três meses que encerramos o nosso processo e queria saber como você está. Se quiser conversar, é só responder."),
 }
 CAMPOS_MSG = {"nome": "primeiro nome do paciente", "psicologo": "seu nome", "consultorio": "nome do consultório",
-              "quando": "dia e hora da sessão", "hora": "hora da sessão", "titulo": "nome da tarefa",
+              "quando": "dia e hora da sessão", "hora": "hora da sessão", "titulo": "nome da tarefa", "questionario": "nome do questionário",
               "descricao": "a cobrança", "pix": "valor e chave Pix", "link": "o link do convite"}
 
 # The consultório's own contract, when the psychologist writes one (Configurações, Atendimento).
@@ -116,7 +118,8 @@ def texto(chave: str, nome: str, **v) -> str:
     """The consultório's own wording for a message, or the default."""
     proprio = db.loads(db.value("SELECT mensagens FROM profile WHERE id = 1"), {}).get(chave, "").strip()
     psi = psicologo()
-    consultorio = (db.value("SELECT nome_consultorio FROM profile WHERE id = 1") or "").strip() or f"consultório online de {psi}"
+    # without a name of its own, the consultório is the psychologist's space on the platform ("o seu acesso ao {consultorio}")
+    consultorio = (db.value("SELECT nome_consultorio FROM profile WHERE id = 1") or "").strip() or f"espaço de {psi} na Navid Plataforma de Psicologia"
     campos = _Lacuna(nome=primeiro_nome(nome), psicologo=psi, Psicologo=psi[0].upper() + psi[1:], consultorio=consultorio, **v)
     try:
         return (proprio or MENSAGENS[chave][2]).format_map(campos)
@@ -244,7 +247,7 @@ def run_automations() -> int:
                 f"SELECT p.id, p.nome, p.escala FROM patients p WHERE p.status = 'ativo' AND {onde} "
                 "AND EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND a.status = 'realizada') "
                 "AND NOT EXISTS (SELECT 1 FROM scales s WHERE s.patient_id = p.id AND s.data > ?) "
-                "AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.patient_id = p.id AND t.feita_em IS NULL AND t.titulo LIKE 'Responder %')",
+                "AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.patient_id = p.id AND t.feita_em IS NULL AND t.questionario != '')",
                 (*ks, corte),
             ).fetchall():
                 if once(c, f"questionario:{p['id']}:{agora.date().isoformat()[:7]}"):

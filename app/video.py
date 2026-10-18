@@ -419,16 +419,16 @@ def modelos(p: dict, s: dict | None, sala: dict | None, acesso: str, psi: str, d
         onde = f", pelo Google Meet:\n{sala['link']}\nNa hora, é só abrir o link e pedir para entrar, que eu aceito."
         lembra = f" O link do Meet é este:\n{sala['link']}\n"
     elif s:
-        onde = f", por vídeo no consultório online. {pelo}\n{entrar}\nA sala de espera abre 10 minutos antes."
+        onde = f", por vídeo na Navid Plataforma de Psicologia. {pelo}\n{entrar}\nA sala de espera abre 10 minutos antes."
         lembra = f" {pelo}\n{entrar}\n"
     quando = logic.quando_txt(s["inicio"]) if s else ""
     sem = "Nenhuma sessão marcada. Marque na agenda e volte aqui."
     if acesso == "ativo":
-        convite = f"{oi} Você entra no consultório online por este endereço, com o seu e-mail e a sua senha:\n{{acesso}}"
-        boas = f"{oi}{sou} Que bom começar este caminho com você. O seu acesso ao consultório online fica aqui:\n{{acesso}}\nQualquer dúvida, é só me chamar."
+        convite = f"{oi} Você entra na Navid Plataforma de Psicologia por este endereço, com o seu e-mail e a sua senha:\n{{acesso}}"
+        boas = f"{oi}{sou} Que bom começar este caminho com você. O seu acesso à Navid Plataforma de Psicologia fica aqui:\n{{acesso}}\nQualquer dúvida, é só me chamar."
     else:
         convite = logic.texto("convite", p["nome"], link="{convite}")
-        boas = (f"{oi}{sou} Que bom começar este caminho com você. Criei o seu acesso ao consultório online, onde ficam as suas sessões, "
+        boas = (f"{oi}{sou} Que bom começar este caminho com você. Criei o seu acesso à Navid Plataforma de Psicologia, onde ficam as suas sessões, "
                 "a anamnese e o contrato:\n{convite}\nO link vale por 7 dias. Qualquer dúvida, é só me chamar.")
     return [
         {"chave": "proxima", "nome": "Link desta sessão" if desta else "Link da próxima sessão",

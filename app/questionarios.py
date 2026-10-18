@@ -244,7 +244,8 @@ def validar(d: dict, bruto: list) -> list:
 
 
 def pendente(pid: int, chave: str):
-    return db.row("SELECT id FROM tasks WHERE patient_id = ? AND feita_em IS NULL AND (questionario = ? OR titulo = ?)", pid, chave, f"Responder {chave}")
+    """The open item of this questionnaire, known by its column (a task titled "Responder e-mail" is not one)."""
+    return db.row("SELECT id FROM tasks WHERE patient_id = ? AND feita_em IS NULL AND questionario = ?", pid, chave)
 
 
 # ------------------------------------------------------------------ the psychologist's own questionnaires
@@ -298,9 +299,9 @@ def mudar(qid: int, body: dict = Body(...)):
 
 @router.post("/patients/{pid}/questionarios")
 def enviar(pid: int, body: dict = Body(...)):
-    """The questionnaire goes to the patient's app as a pending item."""
+    """The questionnaire goes to the patient's app as a pending item, with the same notice a task gets."""
+    from . import logic  # logic imports this module
     from .db import log
-    from .logic import primeiro_nome
     p = db.row("SELECT id, nome FROM patients WHERE id = ?", pid)
     d = definicao(str(body.get("chave") or ""))
     if not p or not d or d["arquivado"]:
@@ -310,5 +311,6 @@ def enviar(pid: int, body: dict = Body(...)):
     with db.tx() as c:
         cur = c.execute("INSERT INTO tasks (patient_id, titulo, descricao, enviada_em, questionario) VALUES (?, ?, ?, ?, ?)",
                         (pid, f"Responder {d['nome']}", (d["sobre"] + ". " if d["sobre"] else "") + f"{len(d['itens'])} perguntas.", iso(db.now()), d["chave"]))
-        log(c, "psi", (db.value("SELECT nome FROM profile WHERE id = 1") or "").strip() or "Psicólogo", f"Enviou o {d['nome']} para {primeiro_nome(p['nome'])}.")
+        log(c, "psi", (db.value("SELECT nome FROM profile WHERE id = 1") or "").strip() or "Psicólogo", f"Enviou o {d['nome']} para {logic.primeiro_nome(p['nome'])}.")
+        logic.enviar(c, pid, "WhatsApp", logic.assunto("questionario"), logic.texto("questionario", p["nome"], questionario=d["nome"]), "questionario")
     return {"id": cur.lastrowid}

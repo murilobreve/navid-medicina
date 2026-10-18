@@ -309,12 +309,12 @@ function Aparencia({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
           <div className="lp-pm-head"><Retrato m={{ foto: f.foto, foto_tipo: f.foto_tipo, nome_consultorio: nomeC }} size={40} /><b>{nomeC}</b></div>
           <div className="lp-pm-card">
             <b style={{ fontFamily: "var(--font-display)", fontSize: 21, fontWeight: 500 }}>Olá, Marina</b>
-            <p className="small">{f.nome || "Você"} convidou você para o consultório online.</p>
+            <p className="small">{f.nome || "Você"} convidou você para {f.nome_consultorio.trim() ? `o ${f.nome_consultorio.trim()}` : "a Navid Plataforma de Psicologia"}.</p>
             <BoasVindas m={f} style={{ fontSize: 14 }} />
             {f.apresentacao && <p className="small muted" style={{ whiteSpace: "pre-wrap" }}>{f.apresentacao.slice(0, 220)}{f.apresentacao.length > 220 ? " (continua)" : ""}</p>}
             <span className="lp-pm-btn" style={{ background: escura, color: sobre(escura) }}>Criar conta e entrar</span>
           </div>
-          <span className="lp-pm-foot">Consultório online pelo Navid</span>
+          <span className="lp-pm-foot">Navid Plataforma de Psicologia</span>
         </div>
       </section>
     </div>
@@ -618,7 +618,7 @@ function Mensagens({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
   if (!data) return <Loading />;
   const psi = f.nome || "seu psicólogo";
   const exemplo: Record<string, string> = {
-    nome: "Marina", psicologo: psi, Psicologo: psi, consultorio: f.nome_consultorio.trim() || `consultório online de ${psi}`,
+    nome: "Marina", psicologo: psi, Psicologo: psi, consultorio: f.nome_consultorio.trim() || `espaço de ${psi} na Navid Plataforma de Psicologia`, questionario: "PHQ-9",
     quando: "amanhã às 14:00", hora: "14:00", titulo: "Registro de pensamentos", descricao: "sessão de 05/10",
     pix: `Pix de ${money(f.valor_sessao)}${f.chave_pix ? ` para a chave ${f.chave_pix}` : ""}.`, link: enderecoPublico(f.slug, f.dominio, `/c/${f.slug}/convite/...`),
   };
