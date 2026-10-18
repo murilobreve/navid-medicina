@@ -1,17 +1,14 @@
-import { useState } from "react";
 import { useApp } from "../App";
-import { api } from "../lib/api";
-import { ago, dm, fimDe, first, hm, money, monthName, parse, plural, signedPct, until } from "../lib/format";
-import { navigate, onLink } from "../lib/router";
-import { Carregando, Chip, Kpi, PageHead, StatusChip, useAction, useData } from "../components/ui";
+import { ago, fimDe, first, hm, money, monthName, parse, plural, signedPct, until } from "../lib/format";
+import { onLink } from "../lib/router";
+import { Carregando, Chip, Kpi, PageHead, StatusChip, useData } from "../components/ui";
+import Pendencias from "../components/Pendencias";
 import { Cena, type NomeCena } from "../components/Desenhos";
 import { useSala } from "../components/Meet";
 import type { Activity, MigracoesLista, Overview } from "../lib/types";
 
 export default function Home() {
   const { ov } = useApp();
-  const act = useAction();
-  const [tudo, setTudo] = useState(false);
   const { data: sala } = useSala(ov?.proxima?.id);
   if (!ov) return <Carregando />;
   const k = ov.kpis;
@@ -21,7 +18,6 @@ export default function Home() {
   const meet = p && sala?.id === p.id && sala.sala.tipo === "meet" ? sala.sala.link : null;
   const restantes = ov.sessoes.filter((s) => ["agendada", "confirmada", "andamento"].includes(s.status) && s.inicio >= ov.agora.slice(0, 11) + "00:00");
   const novo = k.ativos === 0;
-  const itens = ov.alertas.length + ov.pendencias.length;
 
   return (
     <>
@@ -31,9 +27,10 @@ export default function Home() {
 
       {novo && <PrimeirosPassos ov={ov} />}
 
-      <div className="grid g-wide2" style={{ alignItems: "stretch" }}>
+      {/* the next session and the day's list side by side; on the phone the list comes right after the session */}
+      <div className="inicio-grade">
         {p ? (
-          <section className="card dark heroi-sessao" aria-labelledby="next-h">
+          <section className="card dark heroi-sessao inicio-heroi" aria-labelledby="next-h">
             <div className="conteudo">
               <span className="sobre" id="next-h">{p.status === "andamento" ? "Sessão em andamento" : p.primeira ? "Próxima sessão, primeira consulta" : "Próxima sessão"}</span>
               <span className="hora">{hm(p.inicio)}<small>até {fimDe(p.inicio, p.duracao)}</small></span>
@@ -53,7 +50,7 @@ export default function Home() {
             <Cena nome="escuta" />
           </section>
         ) : (
-          <section className="card dark heroi-sessao vazio-dia" aria-labelledby="next-h">
+          <section className="card dark heroi-sessao vazio-dia inicio-heroi" aria-labelledby="next-h">
             <Cena nome="noite" />
             <h2 id="next-h" className="h3" style={{ fontSize: 19 }}>{k.sessoes_hoje ? "As sessões de hoje acabaram" : "Seu dia tem espaço"}</h2>
             <span className="linha">{k.sessoes_hoje ? "Bom descanso. Amanhã a agenda continua aqui." : "Quando você marcar uma sessão, ela aparece aqui."}</span>
@@ -61,48 +58,9 @@ export default function Home() {
           </section>
         )}
 
-        <section className="card" aria-labelledby="att-h">
-          <div className="cab-card"><h2 id="att-h">O que pede atenção</h2>{itens > 0 && <span className="chip">{plural(itens, "item", "itens")}</span>}</div>
-          {itens === 0 ? (
-            <div className="vazio compacto"><Cena nome="atencao-em-dia" /><b>Tudo em ordem por aqui</b><p>Os avisos de piora, as evoluções para registrar e os pedidos de horário aparecem neste espaço.</p></div>
-          ) : (
-            <>
-            <ul className="atencao">
-              {[...ov.alertas.map((a) => ({ a, x: null })), ...ov.pendencias.map((x) => ({ a: null, x }))].slice(0, tudo ? undefined : 4).map(({ a, x }) => a ? (
-                <li key={`a${a.id}`}>
-                  <i className={`sinal ${a.tipo}`} aria-hidden />
-                  <div className="grow">
-                    <b>{a.titulo}</b>
-                    <p>{a.texto}</p>
-                    <div className="acoes">
-                      {a.link && <button type="button" className="linkbtn" onClick={() => navigate(a.link)}>Abrir</button>}
-                      <button type="button" className="linkbtn mudo" onClick={() => act(() => api.post(`/alerts/${a.id}/resolver`), "Marcado como resolvido.")}>Marcar como resolvido</button>
-                    </div>
-                  </div>
-                </li>
-              ) : x && (
-                <li key={x.chave}>
-                  <i className={`sinal ${x.chave === "pedidos" ? "info" : "aviso"}`} aria-hidden />
-                  <div className="grow">
-                    <b>{x.titulo}</b>
-                    <p>{x.texto}</p>
-                    {x.itens && x.itens.length > 1 && (
-                      <div className="row wrap" style={{ gap: 6, margin: "-2px 0 8px" }}>
-                        {x.itens.map((i) => <a key={i.link + i.inicio} className="chip" href={i.link} onClick={onLink(i.link)}>{first(i.nome)}, {dm(i.inicio)}</a>)}
-                      </div>
-                    )}
-                    <div className="acoes"><button type="button" className="linkbtn" onClick={() => navigate(x.link)}>Abrir</button></div>
-                  </div>
-                </li>
-              ))}
-            </ul>
-            {itens > 4 && <button type="button" className="linkbtn" style={{ marginTop: 10 }} onClick={() => setTudo(!tudo)}>{tudo ? "Mostrar menos" : `Ver mais ${itens - 4}`}</button>}
-            </>
-          )}
-        </section>
-      </div>
+        <Pendencias agora={ov.agora} alertas={ov.alertas} />
 
-      <div className="kstrip">
+        <div className="kstrip inicio-kpis">
         <Kpi lead label="Sessões hoje" value={`${k.feitas_hoje} de ${k.sessoes_hoje}`}
           sub={p ? `a próxima às ${hm(p.inicio)}` : k.sessoes_hoje ? "todas feitas" : "nenhuma marcada"} />
         <Kpi label={`Recebido em ${mes}`} value={money(k.recebido_mes)}
@@ -110,10 +68,9 @@ export default function Home() {
         <Kpi label="A receber até hoje" value={money(k.a_receber)} href="/financeiro" onClick={onLink("/financeiro")}
           sub={k.atrasado > 0 ? <span style={{ color: "var(--bad)" }}>{money(k.atrasado)} em atraso</span> : "nada em atraso"} />
         <Kpi label="Pacientes em atendimento" value={k.ativos} sub={`${plural(k.proximos_7_dias, "sessão", "sessões")} nos próximos 7 dias`} />
-      </div>
+        </div>
 
-      <div className="grid g-wide2" style={{ alignItems: "start" }}>
-        <section className="card" aria-labelledby="day-h">
+        <section className="card inicio-agenda" aria-labelledby="day-h">
           <div className="cab-card"><h2 id="day-h">Agenda de hoje</h2><a className="linkbtn" href="/agenda" onClick={onLink("/agenda")}>Ver semana</a></div>
           {ov.sessoes.length === 0 ? <p className="muted small" style={{ padding: "14px 0 0" }}>Nenhuma sessão hoje.</p> : (
             <ul className="dia-lista">
@@ -130,7 +87,7 @@ export default function Home() {
           {restantes.length === 0 && ov.sessoes.length > 0 && <p className="small muted" style={{ marginTop: 10 }}>Tudo feito por hoje.</p>}
         </section>
 
-        <section className="card" aria-labelledby="feed-h">
+        <section className="card inicio-cuidando" aria-labelledby="feed-h">
           <div className="cab-card" style={{ flexDirection: "column", alignItems: "flex-start", gap: 4 }}><h2 id="feed-h">O consultório está cuidando</h2>
             <span className="small muted">O que já aconteceu hoje, sem tirar o seu tempo.</span></div>
           <Cuidando items={ov.atividade.slice(0, 6)} />

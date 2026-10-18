@@ -342,7 +342,7 @@ def pendencias() -> list[dict]:
     pedidos = db.value("SELECT COUNT(*) FROM waitlist WHERE origem = 'pagina' AND contatado_em IS NULL")
     if pedidos:
         out.append({"chave": "pedidos", "n": pedidos, "titulo": f"{pedidos} {'pessoa' if pedidos == 1 else 'pessoas'} pela sua página esperando resposta",
-                    "texto": "Responda pelo WhatsApp e confirme o horário que pediram.", "link": "/pacientes?aba=espera"})
+                    "texto": "Responda pelo WhatsApp e confirme o horário que pediram.", "link": "/agenda?aba=pedidos"})
     regs = db.value("SELECT COUNT(*) FROM registros WHERE lido_em IS NULL AND privado = 0")
     if regs:
         out.append({"chave": "registros", "n": regs, "titulo": f"{regs} {'registro novo' if regs == 1 else 'registros novos'} de pacientes",

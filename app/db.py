@@ -539,6 +539,29 @@ CREATE TABLE IF NOT EXISTS migracao_itens (
 CREATE INDEX IF NOT EXISTS migracao_itens_migracao ON migracao_itens(migracao_id);
 
 -- pendências (app/pendencias.py)
+-- the psychologist's own items on the day's list; one that repeats is stored once and shown on each of its days
+CREATE TABLE IF NOT EXISTS afazeres (
+  id INTEGER PRIMARY KEY,
+  titulo TEXT NOT NULL,
+  dia TEXT,                                     -- YYYY-MM-DD; NULL: no date (on today's list until done)
+  hora TEXT,                                    -- HH:MM, to place it in the day
+  grupo TEXT NOT NULL DEFAULT 'meus',           -- meus | pacientes | financeiro | agenda
+  patient_id INTEGER REFERENCES patients(id) ON DELETE SET NULL,
+  link TEXT NOT NULL DEFAULT '',
+  notas TEXT NOT NULL DEFAULT '',
+  repete TEXT NOT NULL DEFAULT '',              -- '' | diaria | semanal | mensal (from dia on)
+  feita_em TEXT,                                -- a one-off item done; each day of a repeating one is marked in pendencias_marcas
+  criado_em TEXT NOT NULL
+);
+-- what was done or put off on a day: an automatic item marked done comes back the next day if its reason is still there
+CREATE TABLE IF NOT EXISTS pendencias_marcas (
+  chave TEXT NOT NULL,
+  dia TEXT NOT NULL,
+  estado TEXT NOT NULL CHECK (estado IN ('feita', 'adiada')),
+  em TEXT NOT NULL,
+  PRIMARY KEY (chave, dia)
+);
+CREATE INDEX IF NOT EXISTS pendencias_marcas_dia ON pendencias_marcas(dia);
 
 -- vídeo e WhatsApp (app/video.py)
 

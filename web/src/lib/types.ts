@@ -671,3 +671,26 @@ export interface AdminResumo { compras_ia_a_confirmar: number }
 export interface AdminIa { vendas: VendasIa }
 
 // ---- pendências (app/pendencias.py)
+export type GrupoPendencia = "agenda" | "pacientes" | "financeiro" | "meus";
+export type RepeteAfazer = "" | "diaria" | "semanal" | "mensal";
+/** What an item's button does: open a screen, call the server (then the list refreshes), or open the psychologist's own
+ *  WhatsApp with the text (calling `url`, when there is one, to record it). */
+export type AcaoPendencia =
+  | { tipo: "link"; rotulo: string; url: string }
+  | { tipo: "post"; rotulo: string; url: string; corpo: Record<string, unknown>; metodo: "POST" | "PUT" | "PATCH"; ok: string }
+  | { tipo: "whatsapp"; rotulo: string; telefone: string; texto: string; url: string; corpo: Record<string, unknown> };
+/** One of the psychologist's own items (GET /api/afazeres). */
+export interface Afazer {
+  id: number; titulo: string; dia: string | null; hora: string | null; grupo: GrupoPendencia; patient_id: number | null; link: string;
+  notas: string; repete: RepeteAfazer; feita_em: string | null; criado_em: string; paciente: string | null;
+}
+/** A line of the day's list. `auto`: worked out from the data; `sozinha`: done by what happened (can't be unchecked). */
+export interface ItemPendencia {
+  chave: string; grupo: GrupoPendencia; titulo: string; texto: string; link: string; prioridade: "alta" | "media" | "baixa";
+  hora: string | null; patient_id: number | null; acao: AcaoPendencia | null; auto: boolean; feita: boolean; sozinha: boolean;
+  paciente?: string | null; afazer?: Afazer;
+}
+export interface GrupoPendencias { chave: GrupoPendencia; nome: string; itens: ItemPendencia[]; total: number; feitas: number; mais: number; link: string }
+export interface Pendencias {
+  dia: string; hoje: string; total: number; feitas: number; mais: number; grupos: GrupoPendencias[]; adiados: { chave: string; titulo: string }[];
+}
