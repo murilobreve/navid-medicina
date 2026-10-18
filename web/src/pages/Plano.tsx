@@ -111,7 +111,7 @@ function Esperando({ p, bloqueado }: { p: { pagamento_informado: PlanoNavid["pag
 }
 
 /** The free month ended and nothing was paid: the psychologist's area waits here (the patients keep coming in). */
-export function PlanoBloqueado({ assinatura, sair }: { assinatura: PlanoNavid; sair: () => void }) {
+export function PlanoBloqueado({ assinatura, sair, admin }: { assinatura: PlanoNavid; sair: () => void; admin?: boolean }) {
   useEffect(() => { aplicarMarca(null); document.title = "Plano Básico | Navid"; }, []);
   const { data: p, error, reload } = useData<PlanoDetalhe>("/plano", 60000);
   // the team confirmed the payment (or gave more days): the consultório opens again
@@ -142,7 +142,10 @@ export function PlanoBloqueado({ assinatura, sair }: { assinatura: PlanoNavid; s
         ) : p ? <PagarPix p={p} />
           : error ? <Erro msg={error} /> : <p className="small muted">Carregando os dados do pagamento.</p>}
         <p className="note brand small">Seus pacientes continuam entrando normalmente.</p>
-        <div><button type="button" className="btn ghost" onClick={sair}>Sair</button></div>
+        <div className="row wrap">
+          <button type="button" className="btn ghost" onClick={sair}>Sair</button>
+          {admin && <a className="btn ghost" href="/admin" onClick={onLink("/admin")}>Abrir a área admin</a>}
+        </div>
       </main>
     </div>
   );
@@ -221,7 +224,7 @@ export function AvisoPlano({ assinatura: a }: { assinatura: PlanoNavid | null | 
   const fechar = () => { try { localStorage.setItem(FECHADO, hoje); } catch { /* private mode: closed until the page reloads */ } setFechado(true); };
   const falta = a.dias === 0 ? "O seu mês grátis acaba hoje." : a.dias === 1 ? "Falta 1 dia do seu mês grátis." : `Faltam ${a.dias} dias do seu mês grátis.`;
   return (
-    <div className="aviso-plano" role="status">
+    <div className="aviso-plano no-print" role="status">
       <span>{falta} Ative o Plano Básico por {reais(a.preco)} por mês.</span>
       <a href="/configuracoes?aba=plano" onClick={onLink("/configuracoes?aba=plano")}>Ativar o plano</a>
       <button type="button" className="icon-btn" onClick={fechar} aria-label="Fechar o aviso por hoje" title="Fechar por hoje"><X size={15} /></button>

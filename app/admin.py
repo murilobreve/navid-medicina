@@ -200,8 +200,11 @@ def mudar_plano(slug: str, body: dict = Body(...)):
         meses = int(body.get("meses") or 1)
         if not 1 <= meses <= 24:
             raise HTTPException(422, "Escolha de 1 a 24 meses.")
-        # a payment received outside the app: it goes into the history like any other, already confirmed
+        # a payment received outside the app: it goes into the history like any other, already confirmed.
+        # A notice from the psychologist waiting in Pagamentos is that same Pix: confirm it there instead
         pid = central.informar_pagamento(slug, meses, "Marcado como pago pela equipe.")
+        if pid is None:
+            raise HTTPException(409, "Este consultório avisou um pagamento que está esperando. Confirme ou recuse na aba Pagamentos.")
         central.resolver_pagamento(pid, True, auth.admin_eu() or "", (body.get("observacao") or "").strip()[:300])
     elif acao in ("isentar", "tirar_isencao"):
         central.isentar(slug, acao == "isentar")
@@ -215,7 +218,7 @@ def dar_ia(slug: str, body: dict = Body(...)):
     slug = _slug(slug)
     n = int(body.get("extra") or 0)
     if not n or not -100 <= n <= 100:
-        raise HTTPException(422, "Escolha de 1 a 100 pedidos.")
+        raise HTTPException(422, "Dê de 1 a 100 pedidos (ou tire, com o número negativo).")
     central.dar_creditos_ia(slug, n)
     return _um_consultorio(slug)
 

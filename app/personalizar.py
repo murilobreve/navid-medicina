@@ -151,22 +151,22 @@ def _hex(v, atual: str) -> str:
 CFP: list[tuple[str, str]] = [
     (r"R\$\s?\d|\bpreços?\b|\bvalor(?:es)? (?:da|das|de|do|dos) (?:sess|consult|atendiment)|\bpreço social\b|\bparcel(?:o|amos|amento)\b|"
      r"\bpacotes? de (?:sess|consult)", "falava de preço"),
-    (r"\bgr[áa]tis\b|\bgratuit|\bsem custo\b|\bdescontos?\b|\bpromo[çc]|\bcupo(?:m|ns)\b|\bsorteio|\bofertas?\b", "oferecia gratuidade, desconto ou promoção"),
-    (r"\bgarant|\bcura\b|\bcuras\b|\bcurar\b|\bcurad[oa]s?\b|100\s?%|\bresultados? (?:garantid|imediat|r[áa]pid|certo)|\bem poucas sess|"
+    (r"\bgr[áa]tis\b|\bgratuit|\bsem custo\b|\bdescontos?\b|\bpromo[çc](?!(?:ão|ões) (?:d[aeo]s? )?(?:saúde|bem-estar|qualidade de vida|autonomia|cuidado|autocuidado))|\bcupo(?:m|ns)\b|\bsorteio|\bofertas?\b", "oferecia gratuidade, desconto ou promoção"),
+    (r"\bgarant(?!\w* (?:um |o |a )?(?:espaço|ambiente|acolhimento|cuidado|escuta|respeito))|\bcura\b|\bcuras\b|\bcurar\b|\bcurad[oa]s?\b|100\s?%|\bresultados? (?:garantid|imediat|r[áa]pid|certo)|\bem poucas sess|"
      r"\bacabe com (?:a |sua )?(?:ansiedade|depress)|\bliberte-se\b", "prometia resultado"),
     (r"\bdepoimentos?\b|\bavalia[çc](?:ão|ões) de pacientes\b|\bmeus pacientes (?:dizem|contam|afirmam)|\bo que (?:dizem|falam) (?:os|meus) pacientes",
      "trazia depoimento de paciente"),
-    (r"\b(?:o|a|os|as) melhor(?:es)?\b(?! (?:forma|maneira|jeito|caminho|possível|momento|de si))|\bmelhor (?:psic|consult|cl[íi]nica|terapeuta)|"
+    (r"\b(?:o|a|os|as) melhor(?:es)?\b(?! (?:forma|maneira|jeito|caminho|possível|momento|de si|versão|parte|decisão|escolha|abordagem para (?:você|cada)))|\bmelhor (?:psic|consult|cl[íi]nica|terapeuta)|"
      r"\b[úu]nic[oa] (?:psic|consult|cl[íi]nica|m[ée]todo|terapeuta)|\bn[ºo°]\s?1\b|\bnúmero 1\b|\breferência (?:em|no|na) ", "se colocava acima de outros profissionais"),
     (r"\bmilagr|\brevolucion[áa]ri|\bimperd[íi]vel\b|\btransforme (?:a |sua )?vida em\b", "soava sensacionalista"),
-    (r"\bDeus\b|\bcrist[ãa]|\bb[íi]blic|\bevang[ée]lic|\bcat[óo]lic|\bigreja\b|\bespírita\b|\bora[çc](?:ão|ões)\b", "fazia associação religiosa"),
+    (r"\bDeus\b|\bcrist[ãa](?:o|os|s)?\b|\bb[íi]blic|\bevang[ée]lic|\bcat[óo]lic|\bigreja\b|\bespírita\b|\bora[çc](?:ão|ões)\b", "fazia associação religiosa"),
     (r"\bconstela[çc](?:ão|ões) familiar(?:es)?\b|\breiki\b|\btar[ôo]\b|\btarot\b|\bastrolog|\bmapa astral\b|\bthetahealing\b|\bregress[ãa]o a vidas",
      "citava uma prática que a psicologia não reconhece"),
 ]
 # what a sentence may promise: confidentiality is a duty, not advertising ("garanto o sigilo")
 _SIGILO = re.compile(r"\bsigil|\bprivacidade\b|\bconfidencial|\bsegredo\b", re.IGNORECASE)
 _CFP = [(re.compile(p, re.IGNORECASE), m) for p, m in CFP]
-_DOUTOR = re.compile(r"\b(?:Dra?\.|Doutora?)\s*", re.IGNORECASE)
+_DOUTOR = re.compile(r"\b(?:Dra?\.|Doutora?\b)\s*", re.IGNORECASE)  # "doutorado", "doutoranda" are fine
 NOMES_CAMPOS = {"nome_consultorio": "No nome", "frase": "Na frase", "apresentacao": "Na apresentação", "boas_vindas": "Nas boas-vindas", "sobre": "No texto"}
 
 
@@ -191,6 +191,17 @@ def limpar(texto, limite: int, linha: bool = False) -> str:
         corte = t[:limite]
         t = (corte.rsplit(" ", 1)[0] if " " in corte[limite // 2:] else corte).rstrip(" ,;:")
     return t
+
+
+def _encurtar(t: str, limite: int) -> str:
+    """The AI's text over the limit ends at its last whole sentence (or paragraph) that fits, never mid-sentence."""
+    if len(t) <= limite:
+        return t
+    corte = t[:limite]
+    fim = max(corte.rfind(". "), corte.rfind("! "), corte.rfind("? "), corte.rfind("\n"), corte.rfind("…"))
+    if corte.endswith((".", "!", "?", "…")):
+        fim = limite - 1
+    return corte[:fim + 1].strip() if fim >= limite // 3 else limpar(t, limite)
 
 
 def _frases(t: str) -> list[str]:
@@ -257,6 +268,31 @@ def _referenciada(iid: str) -> bool:
     return bool(db.value("SELECT 1 FROM equipe WHERE foto = ?", iid)
                 or db.value("SELECT 1 FROM marca_versoes WHERE instr(dados, ?) > 0 LIMIT 1", iid)
                 or db.value("SELECT 1 FROM propostas WHERE instr(dados, ?) > 0 LIMIT 1", iid))
+
+
+def _em_uso_publico(iid: str, papel: str) -> bool:
+    """What the page (or the preview of a proposal) shows today. A team photo only while its person is on the team
+    with the authorization given: taking it back takes the photo off at once, cached copies included."""
+    if papel == "equipe":
+        return bool(db.value("SELECT 1 FROM equipe WHERE foto = ? AND autorizou_imagem_em IS NOT NULL", iid))
+    p = db.row("SELECT capa, galeria FROM profile WHERE id = 1") or {}
+    return (p.get("capa") == iid or iid in db.loads(p.get("galeria"), [])
+            or bool(db.value("SELECT 1 FROM propostas WHERE instr(dados, ?) > 0 LIMIT 1", iid)))
+
+
+def _esquecer_foto(iid: str | None) -> None:
+    """A person left the team or took back the authorization: their photo leaves the saved versions too (restoring
+    one never brings it back), and its bytes go away."""
+    if not iid:
+        return
+    with db.tx() as c:
+        for v in c.execute("SELECT id, dados FROM marca_versoes WHERE instr(dados, ?) > 0", (iid,)).fetchall():
+            dados = db.loads(v["dados"], {})
+            for m in dados.get("equipe") or []:
+                if isinstance(m, dict) and m.get("foto") == iid:
+                    m["foto"], m["autorizou_imagem_em"] = None, None
+            c.execute("UPDATE marca_versoes SET dados = ? WHERE id = ?", (json.dumps(dados), v["id"]))
+    _descartar(iid)
 
 
 def _descartar(iid: str | None) -> None:
@@ -329,11 +365,12 @@ def tirar_imagem(iid: str):
 def imagem_publica(slug: str, iid: str):
     """The consultório's own pictures on its page: cover, space, logo and team. What was sent only for the AI never."""
     with auth._no_consultorio(slug):
-        r = db.row("SELECT mime, dados FROM imagens WHERE id = ?", iid) if _imagem(iid, PUBLICOS) else None
+        im = _imagem(iid, PUBLICOS)
+        r = db.row("SELECT mime, dados FROM imagens WHERE id = ?", iid) if im and _em_uso_publico(iid, im["papel"]) else None
     if not r:
         raise HTTPException(404, "Imagem não encontrada.")
-    # an id never changes its bytes: the browser and any cache in the way may keep it
-    return Response(r["dados"], media_type=r["mime"], headers={"Cache-Control": "public, max-age=31536000, immutable",
+    # short-lived in caches: an image taken off the page (a person who left, a revoked authorization) stops showing soon
+    return Response(r["dados"], media_type=r["mime"], headers={"Cache-Control": "public, max-age=600",
                                                                "X-Content-Type-Options": "nosniff"})
 
 
@@ -410,7 +447,7 @@ def editar_membro(mid: int, body: dict = Body(...)):
         with db.tx() as c:
             c.execute(f"UPDATE equipe SET {', '.join(k + ' = ?' for k in d)} WHERE id = ?", (*d.values(), mid))
     if "foto" in d and atual["foto"]:
-        _descartar(atual["foto"])
+        _esquecer_foto(atual["foto"])
     m = db.row("SELECT id, nome, titulo, crp, sobre, foto, ordem, autorizou_imagem_em FROM equipe WHERE id = ?", mid)
     return {**_membro_saida(m), "avisos": avisos}
 
@@ -423,7 +460,7 @@ def tirar_membro(mid: int):
     with db.tx() as c:
         c.execute("DELETE FROM equipe WHERE id = ?", (mid,))
         db.log(c, "psi", logic.psicologo(), f"Tirou {atual['nome']} da equipe do consultório.")
-    _descartar(atual["foto"])
+    _esquecer_foto(atual["foto"])
     return {"ok": True}
 
 
@@ -703,7 +740,10 @@ def validar(bruto: dict, lista: list[str], atual: dict | None = None) -> dict:
     est = {k: (obj("estilo").get(k) if obj("estilo").get(k) in v else atual["estilo"].get(k, v[0])) for k, v in estilo.OPCOES.items()}
     textos = {}
     for k, lim in LIMITES.items():
-        textos[k] = revisar(k, limpar(obj("textos").get(k), lim, linha=k in ("nome_consultorio", "frase")), avisos)
+        bruto_k = limpar(obj("textos").get(k), 10_000, linha=k in ("nome_consultorio", "frase"))
+        textos[k] = revisar(k, _encurtar(bruto_k, lim), avisos)
+        if len(bruto_k) > lim:
+            avisos.append(f"{NOMES_CAMPOS.get(k, 'No texto')}, o texto passou do tamanho e foi encurtado. Confira antes de aplicar.")
     papel = {iid: (db.value("SELECT papel FROM imagens WHERE id = ?", iid) or "") for iid in lista}
     def escolha(n, papeis):
         if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= len(lista):
@@ -809,14 +849,19 @@ def criar_proposta(body: dict = Body(...)):
         host = urlsplit(p["site"]).hostname or ""
         # only the old site itself (its subdomains included), at most two pages
         ferramentas = [{"type": "web_fetch_20260209", "name": "web_fetch", "max_uses": 2, "allowed_domains": [host.removeprefix("www.")]}]
+    sem_site = False
     try:
         bruto = ia.gerar_json(slug, "personalizacao", SISTEMA, conteudo, _schema(), ferramentas=ferramentas, esforco="medium")
     except HTTPException as e:
-        # reading the old site can make the request itself fail (a domain the tool refuses): once more without it
+        # reading the old site can make the request itself fail (a domain the tool refuses, web fetch turned off for
+        # the account): once more without it, and without asking for the site, so nothing is made up from its address
         if not (ferramentas and e.status_code == 502 and str(e.detail).startswith("A IA não aceitou")):
             raise
-        bruto = ia.gerar_json(slug, "personalizacao", SISTEMA, conteudo, _schema(), esforco="medium")
+        bruto = ia.gerar_json(slug, "personalizacao", SISTEMA, _conteudo({**p, "site": ""}, lista, ajuste), _schema(), esforco="medium")
+        sem_site = True
     dados = validar(bruto, lista)
+    if sem_site:
+        dados["avisos"].append("Não deu para ler o site antigo. A proposta usou só as imagens e o que você escreveu.")
     pedido = {**p, "ajuste": ajuste["pedido"] if ajuste else None, "de": ajuste["de"] if ajuste else None}
     prop = _guardar_proposta(dados, pedido, "ia", ajuste["de"] if ajuste else None)
     return {"proposta": prop, "cota": central.cota_ia(slug)}

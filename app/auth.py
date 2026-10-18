@@ -13,7 +13,9 @@ import contextvars
 import hashlib
 import os
 import hmac
+import ipaddress
 import re
+import threading
 import secrets
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -164,6 +166,7 @@ def user_da_sessao(token: str | None) -> dict | None:
 # a few wrong passwords in a row slow that e-mail and address down.
 # Kept in memory, pruned on every login so a stream of made-up e-mails cannot grow it without end.
 _tentativas: dict[str, list[float]] = {}
+_tentativas_lock = threading.Lock()
 JANELA = 600
 MAX_CHAVES = 5000
 
@@ -178,9 +181,13 @@ def _poda(agora: float) -> None:
 def _ip(request: Request) -> str:
     """Who is asking, for the attempt limits. On Fly the proxy writes Fly-Client-IP itself; X-Forwarded-For
     (which uvicorn trusts with --forwarded-allow-ips) can be made up by the client, so it is not used there."""
-    if os.environ.get("FLY_APP_NAME"):
-        return request.headers.get("fly-client-ip") or ""
-    return request.client.host if request.client else ""
+    ip = (request.headers.get("fly-client-ip") or "") if os.environ.get("FLY_APP_NAME") else (request.client.host if request.client else "")
+    if ":" in ip:  # one IPv6 network hands out a whole /64 to each customer: it counts as one
+        try:
+            return str(ipaddress.ip_network(ip + "/64", strict=False).network_address)
+        except ValueError:
+            return ip
+    return ip
 
 
 def _ip_curto(request: Request) -> str:
@@ -197,6 +204,11 @@ def acesso_registrado(request: Request, email: str, slug: str, papel: str, ok: b
 
 
 def _limite(chave: str) -> None:
+    with _tentativas_lock:
+        _limite_(chave)
+
+
+def _limite_(chave: str) -> None:
     agora = time.time()
     _poda(agora)
     lista = [t for t in _tentativas.get(chave, []) if agora - t < JANELA]
@@ -207,7 +219,8 @@ def _limite(chave: str) -> None:
 
 
 def _falhou(chave: str) -> None:
-    _tentativas.setdefault(chave, []).append(time.time())
+    with _tentativas_lock:
+        _tentativas.setdefault(chave, []).append(time.time())
 
 
 def limpar() -> None:
@@ -262,7 +275,7 @@ async def _gate_admin(request: Request, call_next, ck):
     if not email and ck:
         with db.usar(ck[2]):
             user = user_da_sessao(ck[1])
-        if user and user["papel"] == "psi" and central.admin(user["email"]):
+        if user and user["papel"] == "psi" and admin_por_conta(user["email"]):
             email = user["email"]
     if not email:
         return JSONResponse({"detail": "Essa área é só da equipe do Navid."}, status_code=403 if ck else 401)
@@ -271,6 +284,13 @@ async def _gate_admin(request: Request, call_next, ck):
         return await call_next(request)
     finally:
         admin_atual.reset(tok)
+
+
+def admin_por_conta(email: str) -> bool:
+    """A psychologist whose account was made admin (dar_admin). Never the built-in admin: anybody could create a
+    consultório with that e-mail, so the built-in one enters only with its own password (the navid_admin cookie)."""
+    a = central.admin(email)
+    return bool(a) and not a["embutido"]
 
 
 def admin_eu() -> str | None:
@@ -355,7 +375,7 @@ def estado(request: Request):
             if user:
                 psi = user["papel"] == "psi"
                 return {"user": {**user, "slug": slug}, "agora": iso(db.now()), "perfil": _perfil_publico(), "marca": marca(),
-                        "dominio": dominio(), "admin": adm or (user["email"] if psi and central.admin(user["email"]) else None),
+                        "dominio": dominio(), "admin": adm or (user["email"] if psi and admin_por_conta(user["email"]) else None),
                         "assinatura": central.assinatura(slug) if psi else None}
     return {"user": None, "agora": iso(db.now()), "perfil": None, "marca": None, "admin": adm,
             "codigo": bool(os.environ.get("NAVID_CODIGO_CADASTRO")), "host_slug": slug_do_endereco(request), "dominio": dominio()}

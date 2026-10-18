@@ -94,19 +94,24 @@ export default function App() {
   if (!st.user && st.host_slug && loc.path === "/") return <ConsultorioPage slug={st.host_slug} onDone={load} logado={null} />;
   // Navid's own team, logged in to the admin area only
   if (!st.user && st.admin) {
-    const sairAdmin = () => { api.post("/auth/sair").catch(() => {}).finally(() => { navigate("/entrar", true); load(); }); };
+    // the admin state goes first, so the admin area is gone before the address changes (it would send it back to /admin)
+    const sairAdmin = () => { api.post("/auth/sair").catch(() => {}).finally(() => { setSt((x) => x && { ...x, admin: null }); navigate("/entrar", true); load(); }); };
     return <Suspense fallback={null}><Admin sozinho sair={sairAdmin} /></Suspense>;
   }
   if (!st.user) {
     if (loc.path === "/criar") return <Setup onDone={load} codigo={st.codigo} />;
-    if (loc.path === "/entrar") return <Login onDone={load} />;
+    if (loc.path === "/entrar" || loc.path === "/admin") return <Login onDone={load} />;  // /admin: an admin login that expired
     return <Suspense fallback={null}><Landing /></Suspense>;
   }
   // a patient goes back to the consultório's own door; the psychologist to Navid's page
   const sairPara = st.user.papel === "pac" ? `/c/${st.user.slug}` : "/";
-  const logout = () => { api.post("/auth/sair").catch(() => {}).finally(() => { setSt((x) => x && { ...x, user: null }); navigate(sairPara, true); load(); }); };
-  // the free month ended without a payment: the psychologist's area waits for the plan (patients keep coming in)
-  if (st.user.papel === "psi" && st.assinatura?.status === "bloqueado") return <PlanoBloqueado assinatura={st.assinatura} sair={logout} />;
+  const logout = () => { api.post("/auth/sair").catch(() => {}).finally(() => { setSt((x) => x && { ...x, user: null, admin: null, assinatura: null }); navigate(sairPara, true); load(); }); };
+  // the free month ended without a payment: the psychologist's area waits for the plan (patients keep coming in).
+  // A team member whose own consultório is blocked still reaches the admin area
+  if (st.user.papel === "psi" && st.assinatura?.status === "bloqueado") {
+    if (st.admin && loc.path.startsWith("/admin")) return <Suspense fallback={null}><Admin sozinho sair={logout} /></Suspense>;
+    return <PlanoBloqueado assinatura={st.assinatura} sair={logout} admin={!!st.admin} />;
+  }
   return <Shell key={st.user.id} user={st.user} logout={logout} inicial={st.marca} admin={st.admin ?? null} assinatura={st.assinatura ?? null} />;
 }
 

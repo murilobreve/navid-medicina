@@ -63,17 +63,22 @@ export function WhatsAppDrawer({ pid, sessao, modelo, onClose }: { pid: number; 
   const atual: ChaveModelo | null = !d ? null : livres.some((m) => m.chave === chave) ? chave : livres.some((m) => m.chave === "proxima") ? "proxima" : "livre";
   const m = d?.modelos.find((x) => x.chave === atual);
   const precisaConvite = !!m?.texto.includes("{convite}");
-  const gerando = precisaConvite && !convite && !erroConvite;
+  const [gerando, setGerando] = useState(false);
 
-  // a template with {convite} needs a fresh invite link: made once per opening, when such a template is first chosen
-  useEffect(() => {
-    if (!precisaConvite || pedido.current) return;
+  // a new invite link cancels the one sent before, so it is made only when the psychologist asks for it
+  const gerarConvite = () => {
+    if (pedido.current) return;
     pedido.current = true;
+    setGerando(true);
     api.post<{ caminho: string; slug: string }>(`/patients/${pid}/convite`).then(
       (r) => { setConvite(enderecoPublico(r.slug, ov?.perfil.dominio, r.caminho)); changed(); },
       (e: Error) => setErroConvite(e.message),
-    );
-  }, [precisaConvite, pid, ov?.perfil.dominio]);
+    ).finally(() => setGerando(false));
+  };
+  // ...or right away when the panel was opened for it (the welcome after a new sign-up) and there is no invite to lose
+  useEffect(() => {
+    if (precisaConvite && modelo && atual === modelo && d?.acesso === "sem") gerarConvite();
+  }, [precisaConvite, atual, d?.acesso]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // choosing a template writes its text; from then on the text is the psychologist's to change
   useEffect(() => {
@@ -130,9 +135,15 @@ export function WhatsAppDrawer({ pid, sessao, modelo, onClose }: { pid: number; 
           {d.sessao && (atual === "proxima" || atual === "lembrete") && (
             <p className="tiny muted">Sessão de {d.sessao.quando}: {d.sessao.sala.tipo === "meet" ? "link do Google Meet desta sessão." : "sala do Navid, pelo acesso do paciente."}</p>
           )}
-          {precisaConvite && (
-            <p className="tiny muted" role="status">{gerando ? "Criando o link do convite."
-              : erroConvite ? `${erroConvite} No lugar do convite vai o endereço do consultório.`
+          {precisaConvite && !convite && !erroConvite && (
+            <div className="row wrap" style={{ gap: 10 }}>
+              <button type="button" className="btn sm" onClick={gerarConvite} disabled={gerando}>{gerando ? "Criando o link" : "Gerar o link do convite"}</button>
+              <span className="tiny muted">{acessoAntes.current === "convidado"
+                ? `${nome[0].toUpperCase() + nome.slice(1)} já tem um convite. Um link novo cancela o anterior.` : "O link vale por 7 dias e funciona uma vez."}</span>
+            </div>
+          )}
+          {precisaConvite && (convite || erroConvite) && (
+            <p className="tiny muted" role="status">{erroConvite ? `${erroConvite} No lugar do convite vai o endereço do consultório.`
               : `O link do convite vale por 7 dias e funciona uma vez.${acessoAntes.current === "convidado" ? " Ele substitui o convite anterior." : ""}`}</p>
           )}
           <p className="small muted">A conversa abre no seu WhatsApp, com o texto pronto. Você confere e envia de lá.</p>

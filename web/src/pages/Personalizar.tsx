@@ -470,7 +470,7 @@ function Esperando({ site }: { site: boolean }) {
   return (
     <section className="card pz-esperando" aria-live="polite" ref={ref}>
       <div className="linha"><i aria-hidden />{msgs[i]}</div>
-      <p className="small muted">Pode levar até um minuto. Enquanto isso, dá para continuar mexendo na equipe e nas imagens.</p>
+      <p className="small muted">Pode levar um ou dois minutos. Enquanto isso, dá para continuar mexendo na equipe e nas imagens.</p>
       <div className="barras" aria-hidden><span style={{ width: "86%" }} /><span style={{ width: "64%" }} /><span style={{ width: "72%" }} /></div>
     </section>
   );

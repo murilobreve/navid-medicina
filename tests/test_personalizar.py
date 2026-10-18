@@ -106,9 +106,8 @@ def test_imagens_tipo_tamanho_e_quem_ve(api):
     assert api.get(r["url"]).content == PNG  # the psychologist sees everything they sent
     with TestClient(main.app) as anon:
         assert anon.get(f"/api/c/{SLUG['s']}/img/{r['id']}").status_code == 404   # a print of the old site is only for the AI
-        pub = anon.get(f"/api/c/{SLUG['s']}/img/{logo['id']}")
-        assert pub.status_code == 200 and pub.content == PNG and pub.headers["content-type"] == "image/png"
-        assert "immutable" in pub.headers["cache-control"]
+        # a logo, cover or space photo is public only while the page or a proposal's preview shows it
+        assert anon.get(f"/api/c/{SLUG['s']}/img/{logo['id']}").status_code == 404
         assert anon.get(r["url"]).status_code == 401
     assert api.delete(f"/api/personalizar/imagens/{r['id']}").status_code == 200
     assert api.get(r["url"]).status_code == 404  # nobody used it: gone
@@ -219,6 +218,9 @@ def test_site_antigo_le_com_a_ferramenta_e_tenta_sem_ela(api, claude):
     n = cota(api)
     r = api.post("/api/personalizar/propostas", json=pedido)
     assert r.status_code == 200 and "tools" not in claude.chamadas[-1] and "tools" in claude.chamadas[-2]
+    # the second try doesn't ask for the site it can't read, and the psychologist is told
+    assert "web_fetch" not in json.dumps(claude.chamadas[-1]["messages"]) and "liviaprado" not in json.dumps(claude.chamadas[-1]["messages"])
+    assert any("site antigo" in a for a in r.json()["proposta"]["dados"]["avisos"])
     assert cota(api) == n - 1                                 # the failed try didn't count
     assert api.post("/api/personalizar/propostas", json={**pedido, "site": "http://192.168.0.1/admin"}).status_code == 422
 

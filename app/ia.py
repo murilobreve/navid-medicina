@@ -35,13 +35,16 @@ def _client() -> anthropic.Anthropic:
     global _cliente
     with _lock:
         if _cliente is None:
-            _cliente = anthropic.Anthropic(timeout=180.0, max_retries=2)
+            # streamed (below), so a long answer never hits a read timeout; a retry only before anything came back
+            _cliente = anthropic.Anthropic(timeout=anthropic.Timeout(600.0, connect=10.0), max_retries=2)
         return _cliente
 
 
 def _enviar(**kw):
-    """The one call to the API (tests replace it)."""
-    return _client().messages.create(**kw)
+    """The one call to the API (tests replace it). Streamed: with images, thinking and reading the old site, one
+    answer can take minutes, and a stream keeps the connection busy instead of waiting in silence."""
+    with _client().messages.stream(**kw) as s:
+        return s.get_final_message()
 
 
 def custo(modelo: str, uso) -> float:

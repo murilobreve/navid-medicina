@@ -31,6 +31,8 @@ CADASTRO_HORAS = 24        # a confirmed sign-up waits this long for the approac
 COOKIE_APARELHO = "navid_aparelho"
 APARELHO_DIAS = 30
 MESES = (1, 3, 6, 12)      # what can be paid at once
+POR_DESTINO_DIA = 8        # codes one e-mail or one phone receives in 24 hours, whatever asks for them
+ERROS_POR_DESTINO = 15     # wrong codes for one e-mail or phone in an hour, across all its codes and networks
 
 
 def _h(s: str) -> str:
@@ -97,24 +99,48 @@ def _ultimos(ref: str, finalidade: str) -> dict[str, dict]:
     return {r["canal"]: dict(r) for r in central._q("SELECT * FROM codigos WHERE ref = ? AND finalidade = ? ORDER BY id", ref, finalidade)}
 
 
+def _erros_recentes(destino: str) -> int:
+    return central._q("SELECT COALESCE(SUM(tentativas), 0) FROM codigos WHERE destino = ? AND criado_em > ?",
+                      destino, _s(_agora() - timedelta(hours=1)))[0][0]
+
+
 def _conferir(r: dict, codigo, qual: str = "") -> str | None:
     """None when the code is right (it is then used up); otherwise what to tell the person. A wrong one counts."""
     if r["usado_em"]:
         return None
-    if r["tentativas"] >= MAX_TENTATIVAS:
-        return f"Muitas tentativas com o código{qual}. Peça um código novo."
     if r["expira_em"] <= _s(_agora()):
         return f"O código{qual} venceu. Peça um código novo."
     codigo = re.sub(r"\D", "", str(codigo or ""))
     if len(codigo) != 6:
         return f"Digite os 6 números do código{qual}."
+    if _erros_recentes(r["destino"]) >= ERROS_POR_DESTINO:
+        return f"Muitas tentativas com o código{qual}. Espere uma hora e peça um código novo."
+    # the try is counted before the comparison, guarded in the UPDATE: requests in parallel never get more than five
+    if not central._n("UPDATE codigos SET tentativas = tentativas + 1 WHERE id = ? AND tentativas < ? AND usado_em IS NULL",
+                      r["id"], MAX_TENTATIVAS):
+        return f"Muitas tentativas com o código{qual}. Peça um código novo."
     if not hmac.compare_digest(_hc(r["ref"], codigo), r["codigo"]):
-        central._w("UPDATE codigos SET tentativas = tentativas + 1 WHERE id = ?", r["id"])
         if r["tentativas"] + 1 >= MAX_TENTATIVAS:
             return f"O código{qual} não confere, e as tentativas acabaram. Peça um código novo."
         return f"O código{qual} não confere. Confira e tente de novo."
-    central._w("UPDATE codigos SET usado_em = ? WHERE id = ? AND usado_em IS NULL", _s(_agora()), r["id"])
+    if not central._n("UPDATE codigos SET usado_em = ? WHERE id = ? AND usado_em IS NULL", _s(_agora()), r["id"]):
+        return f"O código{qual} já foi usado. Peça um código novo."
     return None
+
+
+def _cota_destino(canal: str, destino: str) -> None:
+    """However the codes are asked for (new sign-ups, resending, logins, from any network), one e-mail or one phone
+    gets a few a day: nobody can flood someone's phone with our SMS, nor run up the bill."""
+    n = central._q("SELECT COUNT(*) FROM codigos WHERE canal = ? AND destino = ? AND criado_em > ?",
+                   canal, destino, _s(_agora() - timedelta(hours=24)))[0][0]
+    if n >= POR_DESTINO_DIA:
+        raise HTTPException(429, "Já mandamos muitos códigos para " + ("esse e-mail" if canal == "email" else "esse celular")
+                            + " hoje. Tente de novo amanhã ou fale com a equipe do Navid.")
+    if canal == "celular":
+        limite = int(os.environ.get("NAVID_SMS_POR_HORA") or 120)
+        if central._q("SELECT COUNT(*) FROM codigos WHERE canal = 'celular' AND criado_em > ?", _s(_agora() - timedelta(hours=1)))[0][0] >= limite:
+            print(f"[código] limite de {limite} SMS por hora atingido: novos SMS esperam")
+            raise HTTPException(429, "Muitos pedidos agora. Tente de novo daqui a pouco.")
 
 
 def _pode_reenviar(ultimos: dict[str, dict], ref: str, finalidade: str) -> None:
@@ -162,12 +188,21 @@ def _form_cadastro(body: dict) -> tuple[str, str]:
 
 @router.post("/auth/cadastro/iniciar")
 def cadastro_iniciar(request: Request, body: dict = Body(...)):
-    email, cel = _form_cadastro(body)
+    ip = f"cadastro|{auth._ip(request)}"
+    auth._limite(ip)  # before the checks too: trying e-mails or phones one by one to see which are taken counts
+    try:
+        email, cel = _form_cadastro(body)
+    except HTTPException as e:
+        if e.status_code == 409:
+            auth._falhou(ip)
+        raise
     if not envio.dois_fatores():
         return {"dois_fatores": False}
-    chaves = [f"cadastro|{email}", f"cadastro|{cel}", f"cadastro|{auth._ip(request)}"]  # each one sends an SMS: limited
+    chaves = [f"cadastro|{email}", f"cadastro|{cel}", ip]  # each one sends an SMS: limited
     for k in chaves:
         auth._limite(k)
+    _cota_destino("email", email)
+    _cota_destino("celular", cel)
     token = secrets.token_urlsafe(24)
     ref = _h(token)
     codigos = {"email": _novo_codigo("cadastro", "email", email, ref), "celular": _novo_codigo("cadastro", "celular", cel, ref)}
@@ -205,6 +240,9 @@ def cadastro_reenviar(request: Request, body: dict = Body(...)):
     ultimos = _ultimos(ref, "cadastro")
     _pode_reenviar(ultimos, ref, "cadastro")
     enviado, codigos = {"email": None, "sms": None}, {}
+    for canal, r in ultimos.items():
+        if not r["usado_em"]:
+            _cota_destino(canal, r["destino"])
     for canal, r in ultimos.items():
         if r["usado_em"]:
             continue  # already confirmed: nothing new for it
@@ -260,6 +298,7 @@ def segundo_fator(request: Request, email: str) -> dict | None:
         return None
     chave = f"codigo-entrar|{email}"
     auth._limite(chave)
+    _cota_destino("email", email)
     cel = celular_do_psi(email)
     token = secrets.token_urlsafe(24)
     codigo = _novo_codigo("entrar", "email", email, _h(token))
@@ -301,12 +340,18 @@ def entrar_codigo(request: Request, response: Response, body: dict = Body(...)):
 
 @router.post("/auth/entrar/reenviar")
 def entrar_reenviar(request: Request, body: dict = Body(...)):
+    ip = f"codigo-reenviar|{auth._ip(request)}"
+    auth._limite(ip)
     ref = _h(str(body.get("login") or ""))
     ultimos = _ultimos(ref, "entrar")
     _pode_reenviar(ultimos, ref, "entrar")
     r = ultimos["email"]
     if r["usado_em"] or not (slug := _slug_psi(r["destino"])):
         raise HTTPException(410, "Este código não vale mais. Entre de novo com o e-mail e a senha.")
+    auth._limite(f"codigo-entrar|{r['destino']}")
+    _cota_destino("email", r["destino"])
+    auth._falhou(ip)
+    auth._falhou(f"codigo-entrar|{r['destino']}")
     _vencer(ref, "entrar", "email")
     codigo = _novo_codigo("entrar", "email", r["destino"], ref)
     with auth._no_consultorio(slug):
@@ -346,9 +391,8 @@ def paguei(body: dict = Body(...)):
     a = central.assinatura(slug)
     if a["isento"]:
         raise HTTPException(409, "Este consultório não paga o plano. Nada a fazer aqui.")
-    if a["pagamento_informado"]:
+    if a["pagamento_informado"] or central.informar_pagamento(slug, meses, (body.get("observacao") or "").strip()) is None:
         raise HTTPException(409, "Você já avisou um pagamento. A equipe confirma em até 1 dia útil.")
-    central.informar_pagamento(slug, meses, (body.get("observacao") or "").strip())
     with db.tx() as c:
         db.log(c, "psi", auth.eu()["nome"], f"Avisou o pagamento do Plano Básico ({meses} {'mês' if meses == 1 else 'meses'}).")
     return ver_plano()

@@ -9,7 +9,7 @@ import re
 import secrets
 import sqlite3
 import unicodedata
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from pathlib import Path
 
 from . import db
@@ -176,6 +176,12 @@ def _w(sql: str, *args) -> None:
         _c().execute(sql, args)
 
 
+def _n(sql: str, *args) -> int:
+    """A write that says how many rows it changed: a guard in the WHERE makes it happen only once."""
+    with db._lock:
+        return _c().execute(sql, args).rowcount
+
+
 def caminho(slug: str | None) -> Path | None:
     if not slug or not re.fullmatch(r"[a-z0-9-]{1,60}", slug):
         return None
@@ -218,7 +224,7 @@ def renomear(antigo: str, novo: str) -> None:
             c.execute("UPDATE contas SET slug = ? WHERE slug = ?", (novo, antigo))
             c.execute("UPDATE apelidos SET slug = ? WHERE slug = ?", (novo, antigo))
             c.execute("UPDATE dominios SET slug = ? WHERE slug = ?", (novo, antigo))
-            for t in ("ia_uso", "ia_creditos", "pedidos_dominio", "assinaturas", "pagamentos", "celulares"):  # its history, plan and credits follow it
+            for t in ("ia_uso", "ia_creditos", "pedidos_dominio", "assinaturas", "pagamentos", "celulares", "acessos"):  # its history, plan and credits follow it
                 c.execute(f"UPDATE {t} SET slug = ? WHERE slug = ?", (novo, antigo))
             c.execute("INSERT OR REPLACE INTO apelidos (antigo, slug) VALUES (?, ?)", (antigo, novo))
             c.execute("COMMIT")
@@ -362,10 +368,9 @@ def criado_em(slug: str) -> str | None:
 
 
 def cota_ia(slug: str, recurso: str = "personalizacao") -> dict:
-    """The requests left: the free month's IA_GRATIS (usable only during that month) plus what the team gave (any time).
-    Only requests that worked count."""
-    ini = criado_em(slug) or db.iso(db.now())
-    fim = db.iso(datetime.fromisoformat(ini) + timedelta(days=GRATIS_DIAS))
+    """The requests left: the free month's IA_GRATIS (usable only during that month, the plan's own: a consultório
+    from before plans gets them with its month) plus what the team gave (any time). Only requests that worked count."""
+    fim = assinatura(slug)["gratis_ate"]
     no_mes = _q("SELECT COUNT(*) FROM ia_uso WHERE slug = ? AND recurso = ? AND ok = 1 AND quando < ?", slug, recurso, fim)[0][0]
     total = _q("SELECT COUNT(*) FROM ia_uso WHERE slug = ? AND recurso = ? AND ok = 1", slug, recurso)[0][0]
     extra = (_q("SELECT extra FROM ia_creditos WHERE slug = ?", slug) or [[0]])[0][0]
@@ -376,9 +381,9 @@ def cota_ia(slug: str, recurso: str = "personalizacao") -> dict:
 
 
 def dar_creditos_ia(slug: str, n: int) -> None:
-    _w("INSERT INTO ia_creditos (slug, extra, atualizado_em) VALUES (?, ?, ?) "
-       "ON CONFLICT(slug) DO UPDATE SET extra = MAX(0, extra + excluded.extra), atualizado_em = excluded.atualizado_em",
-       slug, int(n), db.iso(db.now()))
+    _w("INSERT INTO ia_creditos (slug, extra, atualizado_em) VALUES (?, MAX(0, ?), ?) "
+       "ON CONFLICT(slug) DO UPDATE SET extra = MAX(0, extra + ?), atualizado_em = excluded.atualizado_em",
+       slug, int(n), db.iso(db.now()), int(n))
 
 
 # ------------------------------------------------------------------ the consultório at a domain of its own
@@ -403,12 +408,17 @@ def dominios_de(slug: str) -> list[str]:
 PLANOS = {"basico": {"nome": "Plano Básico", "preco": 49.90}}
 
 
+def _ultimo_minuto(d: datetime) -> datetime:
+    """Periods end with their last day, never in the middle of it (nor of a session)."""
+    return datetime.combine(d.date(), time(23, 59))
+
+
 def iniciar_assinatura(slug: str, plano: str = "basico") -> None:
-    """A new consultório: the free month starts now. A consultório from before plans existed gets its month from
-    the first time it is asked about, so nobody is blocked the day this arrives."""
+    """A new consultório: the free month starts now and lasts 30 more whole days. A consultório from before plans
+    existed gets its month from the first time it is asked about, so nobody is blocked the day this arrives."""
     agora = db.now()
     _w("INSERT OR IGNORE INTO assinaturas (slug, plano, gratis_ate, atualizado_em) VALUES (?, ?, ?, ?)",
-       slug, plano, db.iso(agora + timedelta(days=GRATIS_DIAS)), db.iso(agora))
+       slug, plano, db.iso(_ultimo_minuto(agora + timedelta(days=GRATIS_DIAS))), db.iso(agora))
 
 
 def assinatura(slug: str) -> dict:
@@ -425,16 +435,19 @@ def assinatura(slug: str) -> dict:
         status, ate = "gratis", a["gratis_ate"]
     else:
         status, ate = "bloqueado", None
-    dias = max(0, (datetime.fromisoformat(ate) - datetime.fromisoformat(agora)).days) if ate else None
+    dias = max(0, (datetime.fromisoformat(ate).date() - db.now().date()).days) if ate else None  # 0: the last day is today
     info = _q("SELECT id, informado_em FROM pagamentos WHERE slug = ? AND status = 'informado' ORDER BY id DESC LIMIT 1", slug)
     plano = PLANOS.get(a["plano"], PLANOS["basico"])
     return {**a, "isento": bool(a["isento"]), "status": status, "ate": ate, "dias": dias, "nome": plano["nome"], "preco": plano["preco"],
             "pagamento_informado": dict(info[0]) if info else None}
 
 
-def informar_pagamento(slug: str, meses: int = 1, observacao: str = "") -> int:
+def informar_pagamento(slug: str, meses: int = 1, observacao: str = "") -> int | None:
+    """None when a notice is already waiting for the team (two clicks never become two payments)."""
     a = assinatura(slug)
     with db._lock:
+        if _q("SELECT 1 FROM pagamentos WHERE slug = ? AND status = 'informado'", slug):
+            return None
         cur = _c().execute("INSERT INTO pagamentos (slug, valor, meses, status, informado_em, observacao) VALUES (?, ?, ?, 'informado', ?, ?)",
                            (slug, round(PLANOS.get(a["plano"], PLANOS["basico"])["preco"] * meses, 2), meses, db.iso(db.now()), observacao[:300]))
         return cur.lastrowid
@@ -443,15 +456,18 @@ def informar_pagamento(slug: str, meses: int = 1, observacao: str = "") -> int:
 def resolver_pagamento(pid: int, confirmar: bool, por: str, observacao: str = "") -> dict | None:
     """Confirmed: the plan is paid through one more month per month paid, counted from today or from the end
     of what was already paid, whichever is later."""
-    r = _q("SELECT * FROM pagamentos WHERE id = ? AND status = 'informado'", pid)
-    if not r:
-        return None
-    p = dict(r[0])
-    agora = db.now()
-    _w("UPDATE pagamentos SET status = ?, resolvido_em = ?, por = ?, observacao = CASE WHEN ? != '' THEN ? ELSE observacao END WHERE id = ?",
-       "confirmado" if confirmar else "recusado", db.iso(agora), por, observacao, observacao[:300], pid)
-    if confirmar:
-        estender_pago(p["slug"], 30 * p["meses"])
+    with db._lock:  # two clicks on "Confirmar" extend the plan once
+        r = _q("SELECT * FROM pagamentos WHERE id = ? AND status = 'informado'", pid)
+        if not r:
+            return None
+        p = dict(r[0])
+        agora = db.now()
+        if not _n("UPDATE pagamentos SET status = ?, resolvido_em = ?, por = ?, observacao = CASE WHEN ? != '' THEN ? ELSE observacao END "
+                  "WHERE id = ? AND status = 'informado'",
+                  "confirmado" if confirmar else "recusado", db.iso(agora), por, observacao, observacao[:300], pid):
+            return None
+        if confirmar:
+            estender_pago(p["slug"], 30 * p["meses"])
     return p
 
 
@@ -460,14 +476,14 @@ def estender_pago(slug: str, dias: int) -> None:
     agora = db.now()
     # paid during the free month: the paid month starts when the free one ends
     base = max([agora, datetime.fromisoformat(a["gratis_ate"])] + ([datetime.fromisoformat(a["pago_ate"])] if a["pago_ate"] else []))
-    _w("UPDATE assinaturas SET pago_ate = ?, atualizado_em = ? WHERE slug = ?", db.iso(base + timedelta(days=dias)), db.iso(agora), slug)
+    _w("UPDATE assinaturas SET pago_ate = ?, atualizado_em = ? WHERE slug = ?", db.iso(_ultimo_minuto(base + timedelta(days=dias))), db.iso(agora), slug)
 
 
 def estender_gratis(slug: str, dias: int) -> None:
     a = assinatura(slug)
     agora = db.now()
     base = max(agora, datetime.fromisoformat(a["gratis_ate"]))
-    _w("UPDATE assinaturas SET gratis_ate = ?, atualizado_em = ? WHERE slug = ?", db.iso(base + timedelta(days=dias)), db.iso(agora), slug)
+    _w("UPDATE assinaturas SET gratis_ate = ?, atualizado_em = ? WHERE slug = ?", db.iso(_ultimo_minuto(base + timedelta(days=dias))), db.iso(agora), slug)
 
 
 def isentar(slug: str, isento: bool) -> None:

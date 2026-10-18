@@ -56,9 +56,14 @@ def mascara_celular(celular: str) -> str:
 
 # ------------------------------------------------------------------ sending
 def _log(canal: str, para: str, texto: str, motivo: str = "") -> None:
-    """The server's log, when a message didn't go out: just the code, so whoever runs the server can pass it on."""
+    """The server's log, when a message didn't go out. With no e-mail or SMS service set up (one's own computer, a test
+    server) the code itself, so whoever runs it can pass it on. When a service is set up and the sending failed,
+    only why: a valid code in the production logs would be a second factor anyone reading them could use."""
+    if motivo:
+        print(f"[código] {canal} para {para} não saiu ({motivo})")
+        return
     m = re.search(r"\b\d{6}\b", texto)
-    print(f"[código] {canal} para {para}{f' não saiu ({motivo})' if motivo else ''}: {m.group(0) if m else ' '.join(texto.split())}")
+    print(f"[código] {canal} para {para}: {m.group(0) if m else ' '.join(texto.split())}")
 
 
 def email(destino: str, assunto: str, texto: str) -> bool:
