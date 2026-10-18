@@ -1,13 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { money } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
 import { pixCode } from "../lib/pix";
-import { Field, Loading, PageHead, useAction, useData } from "../components/ui";
+import { Chip, Field, Loading, PageHead, useAction, useData } from "../components/ui";
 import { AbordagensPicker, MUDA } from "../components/Abordagens";
 import { aplicarMarca, enderecoPublico, ESTILO_PADRAO, PADRAO, PALETAS, prepararFoto, sobre, type Estilo, type FotoTipo } from "../lib/marca";
 import { BoasVindas, Retrato, tema } from "../components/Marca";
-import type { AbordagemResumo, MensagemPadrao, PatientRow, Profile } from "../lib/types";
+import type { AbordagemResumo, MensagemPadrao, PatientRow, PedidoDominio, Profile, SituacaoDominio, StatusPedido, VerificacaoDominio } from "../lib/types";
 import { ConfigTranscricao } from "../components/Transcricao";
 import Personalizar from "./Personalizar";
 import { PlanoAba } from "./Plano";
@@ -418,7 +418,8 @@ function Endereco({ f, onTrocado }: { f: Profile; onTrocado: (p: Profile) => voi
     try { await navigator.clipboard.writeText(atual); setCopiado(true); window.setTimeout(() => setCopiado(false), 2000); } catch { /* the address stays selectable on screen */ }
   };
   return (
-    <section className="card col" style={{ gap: 18, maxWidth: 720 }}>
+    <div className="col" style={{ gap: 18, maxWidth: 720 }}>
+    <section className="card col" style={{ gap: 18 }}>
       <div className="col" style={{ gap: 4 }}>
         <h2 className="h3">O endereço do seu consultório</h2>
         <p className="small muted">É o link da bio do Instagram, do cartão e de cada convite. Os pacientes entram por ele.</p>
@@ -442,6 +443,157 @@ function Endereco({ f, onTrocado }: { f: Profile; onTrocado: (p: Profile) => voi
       <p className="small muted">De 3 a 40 letras minúsculas, números e hífen. Use o seu nome ou o do consultório, por exemplo gustavodaniel ou espaco-ipe. Quando você troca, o endereço antigo continua funcionando e leva para o novo, então convites e posts já enviados não quebram.</p>
       {!f.dominio && <p className="note brand small">Quando o Navid estiver no domínio próprio (por exemplo navid.com.br), este mesmo nome vira o seu subdomínio: <b>{limpo || f.slug}.navid.com.br</b>.</p>}
       <div><button type="button" className="btn primary" disabled={limpo === f.slug || !check?.livre} onClick={trocar}>Trocar endereço</button></div>
+    </section>
+    <DominioProprio f={f} atual={atual} />
+    </div>
+  );
+}
+
+const SITUACAO: Record<SituacaoDominio, [string, "ok" | "bad" | "warn"]> = { livre: ["Livre", "ok"], ocupado: ["Já tem dono", "bad"], incerto: ["Não deu para ver agora", "warn"] };
+const PEDIDO_PSI: Record<StatusPedido, [string, "ok" | "bad" | "warn" | "brand" | "outline"]> = {
+  novo: ["Recebido", "brand"], andamento: ["Em andamento", "warn"], concluido: ["Concluído", "ok"], recusado: ["Não deu certo", "bad"], cancelado: ["Cancelado", "outline"],
+};
+
+/** Ready-made names from the psychologist's own: helena.psc.br, consultoriohelena.com.br, helenapsicologia.com.br... */
+function sugestoesDominio(nome: string, consultorio: string): string[] {
+  const palavras = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 1 && !["de", "da", "do", "das", "dos", "dra", "dr", "psi", "psicologa", "psicologo", "consultorio", "clinica", "espaco"].includes(w));
+  const p = palavras(nome), c = palavras(consultorio);
+  const [primeiro, ultimo] = [p[0], p.length > 1 ? p[p.length - 1] : ""];
+  if (!primeiro) return [];
+  const ideias = [`${primeiro}.psc.br`, `consultorio${primeiro}.com.br`, `${primeiro}psicologia.com.br`, ultimo && `${primeiro}${ultimo}.com.br`,
+    ultimo && `${primeiro}${ultimo}.psc.br`, c.length > 0 && `${c.join("")}.com.br`];
+  return [...new Set(ideias.filter((x): x is string => !!x && x.split(".")[0].length <= 26))].slice(0, 5);
+}
+
+/** A domain of their own: see whether it is free, and ask Navid's team to buy it or to point the one they have. */
+function DominioProprio({ f, atual }: { f: Profile; atual: string }) {
+  const act = useAction();
+  const { data, error } = useData<{ pedidos: PedidoDominio[]; ligados: string[] }>("/dominio/pedidos");
+  const [nome, setNome] = useState("");
+  const [vistos, setVistos] = useState<Record<string, VerificacaoDominio>>({});
+  const [vendo, setVendo] = useState<string | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [tipo, setTipo] = useState<"comprar" | "apontar">("comprar");
+  const [outras, setOutras] = useState("");
+  const [contato, setContato] = useState(f.telefone || "");
+  const [obs, setObs] = useState("");
+  const [outro, setOutro] = useState(false);
+  const sugestoes = useMemo(() => sugestoesDominio(f.nome, f.nome_consultorio), [f.nome, f.nome_consultorio]);
+  const r = vistos[nome.trim().toLowerCase()];
+  const ver = async (alvo: string) => {
+    if (!alvo.trim()) { setErro("Escreva o domínio que você quer."); return; }
+    setVendo(alvo); setErro(null);
+    try {
+      const v = await api.get<VerificacaoDominio>(`/dominio/verificar?nome=${encodeURIComponent(alvo.trim())}`);
+      setVistos((x) => ({ ...x, [v.dominio]: v }));
+      setNome(v.dominio);
+    } catch (e) { setErro((e as Error).message); } finally { setVendo(null); }
+  };
+  const pedir = async () => {
+    if (!nome.trim()) { setErro("Escreva o domínio que você quer."); return; }
+    const ok = await act(() => api.post("/dominio/pedidos", { dominio: nome.trim(), tipo, alternativas: outras.split(/[\s,;]+/).filter(Boolean), contato, observacao: obs }),
+      "Pedido enviado. A equipe do Navid vai falar com você pelo WhatsApp.");
+    if (ok) { setNome(""); setOutras(""); setObs(""); setErro(null); }
+  };
+  const ligados = data?.ligados ?? [];
+  const pedidos = data?.pedidos ?? [];
+  return (
+    <section className="card col" style={{ gap: 18 }}>
+      <div className="col" style={{ gap: 4 }}>
+        <h2 className="h3">Domínio próprio</h2>
+        <p className="small muted">O endereço <b>{atual.replace(/^https?:\/\//, "")}</b> continua funcionando. Com um domínio próprio, os pacientes também entram por um endereço só seu, como <b>consultoriohelena.com.br</b>.</p>
+      </div>
+      {ligados.length > 0 && (
+        <ul className="dom-no-ar">
+          {ligados.map((h) => <li key={h}><Chip tone="ok" dot>No ar</Chip><a href={`https://${h}`} target="_blank" rel="noreferrer">{h}</a></li>)}
+        </ul>
+      )}
+      {ligados.length > 0 && !outro ? (
+        <div><button type="button" className="btn" onClick={() => setOutro(true)}>Pedir outro domínio</button></div>
+      ) : <>
+      <div className="field">
+        <span id="dom-rotulo">Domínio que você quer</span>
+        <form className="dom-busca" onSubmit={(e) => { e.preventDefault(); ver(nome); }}>
+          <input className="input" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="consultoriohelena.com.br" aria-labelledby="dom-rotulo"
+            spellCheck={false} autoCapitalize="none" autoComplete="off" />
+          <button type="submit" className="btn" disabled={!!vendo}>{vendo && vendo === nome ? "Vendo..." : "Ver se está livre"}</button>
+        </form>
+        {erro && <span className="hint end-erro" role="alert">{erro}</span>}
+      </div>
+      {r && (
+        <div className="dom-resultado" role="status">
+          <span className="row wrap" style={{ gap: 8 }}><code>{r.dominio}</code><Chip tone={SITUACAO[r.situacao][1]} dot>{SITUACAO[r.situacao][0]}</Chip></span>
+          <span className="small">{r.motivo}</span>
+          <span className="tiny muted">Preço de referência: {r.preco}{r.preco.endsWith(".") ? "" : "."} {r.aviso}</span>
+        </div>
+      )}
+      {sugestoes.length > 0 && (
+        <div className="col" style={{ gap: 8 }}>
+          <span className="small strong">Ideias a partir do seu nome</span>
+          <ul className="dom-sugestoes">
+            {sugestoes.map((s) => {
+              const v = vistos[s];
+              return (
+                <li key={s}>
+                  <code>{s}</code>
+                  {v && <Chip tone={SITUACAO[v.situacao][1]}>{SITUACAO[v.situacao][0]}</Chip>}
+                  <button type="button" className="btn sm" disabled={!!vendo} onClick={() => ver(s)}>{vendo === s ? "Vendo..." : "Ver"}</button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      <fieldset className="dom-tipo">
+        <legend className="sr-only">Como você quer o domínio</legend>
+        <label>
+          <input type="radio" name="dom-tipo" checked={tipo === "comprar"} onChange={() => setTipo("comprar")} />
+          <span className="col" style={{ gap: 2 }}><b>Quero que o Navid compre para mim</b><span className="tiny muted">A equipe registra no seu nome e liga ao consultório.</span></span>
+        </label>
+        <label>
+          <input type="radio" name="dom-tipo" checked={tipo === "apontar"} onChange={() => setTipo("apontar")} />
+          <span className="col" style={{ gap: 2 }}><b>Já tenho esse domínio</b><span className="tiny muted">A equipe só aponta o domínio para o seu consultório no Navid.</span></span>
+        </label>
+      </fieldset>
+      {tipo === "comprar" && (
+        <div className="dom-precos">
+          <span className="small strong">Quanto custa e de quem fica</span>
+          <ul className="g-lista">
+            <li><span>.com.br e .psc.br</span><b>R$ 40 por ano no Registro.br</b></li>
+            <li><span>.com</span><b>Em torno de R$ 60 a R$ 90 por ano</b></li>
+          </ul>
+          <p className="tiny muted">O domínio fica no seu nome, com o seu CPF: ele é seu, mesmo se um dia você sair do Navid. O .psc.br é só para psicólogos.</p>
+        </div>
+      )}
+      <div className="form">
+        <div className="two">
+          <Field label="WhatsApp para a equipe falar com você"><input className="input" inputMode="tel" value={contato} onChange={(e) => setContato(e.target.value)} placeholder="11987654321" /></Field>
+          <Field label="Outras opções, se essa não der"><input className="input" value={outras} onChange={(e) => setOutras(e.target.value)} placeholder={sugestoes.slice(0, 2).join(", ") || "helena.psc.br"} spellCheck={false} autoCapitalize="none" /></Field>
+        </div>
+        <Field label="Observação">
+          <textarea className="input" rows={2} maxLength={600} value={obs} onChange={(e) => setObs(e.target.value)}
+            placeholder={tipo === "apontar" ? "Onde o domínio está registrado e se ele já tem e-mail funcionando." : "Alguma preferência? Conte aqui."} />
+        </Field>
+        <div><button type="button" className="btn primary" onClick={pedir}>Pedir para a equipe do Navid</button></div>
+      </div>
+      </>}
+      {error && !data && <p className="small muted">Não deu para carregar os seus pedidos agora.</p>}
+      {pedidos.length > 0 && (
+        <div className="col" style={{ gap: 8 }}>
+          <h3 className="small strong">Seus pedidos</h3>
+          <ul className="dom-pedidos">
+            {pedidos.map((p) => (
+              <li key={p.id}>
+                <span className="row wrap" style={{ gap: 8 }}><code>{p.dominio}</code><Chip tone={PEDIDO_PSI[p.status][1]}>{PEDIDO_PSI[p.status][0]}</Chip></span>
+                <span className="tiny muted">{p.tipo === "comprar" ? "O Navid compra para você" : "Apontar o domínio que você já tem"}. Pedido em {p.criado_em.slice(8, 10)}/{p.criado_em.slice(5, 7)}/{p.criado_em.slice(0, 4)}.</span>
+                {p.resposta && <p className="callout small"><b>Recado da equipe:</b> {p.resposta}</p>}
+                {p.status === "novo" && <div><button type="button" className="btn sm ghost" onClick={() => act(() => api.del(`/dominio/pedidos/${p.id}`), "Pedido cancelado.")}>Cancelar pedido</button></div>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </section>
   );
 }

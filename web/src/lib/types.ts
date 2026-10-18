@@ -193,4 +193,46 @@ export interface PlanoNavid { plano: string; nome: string; preco: number; status
 // ------------------------------------------------------------------ plano e verificação (app/plano.py)
 
 // ------------------------------------------------------------------ admin e domínio (app/admin.py)
+export interface IaTotais { pedidos: number; erros: number; entrada: number; saida: number; cache?: number; custo: number }
+export interface IaDia { dia: string; pedidos: number; erros: number; entrada: number; saida: number; custo: number }
+export interface AdminServico { chave: string; nome: string; ligado: boolean; variaveis: string[]; extra?: { variavel: string; ligado: boolean } }
+export interface AdminResumo {
+  agora: string;
+  consultorios: { total: number; novos_30: number };
+  contas: { psi: number; pac: number };
+  acessos: { periodo: string; dias: number; certos: number; errados: number }[];
+  ia: { mes: IaTotais; total: IaTotais; por_dia: IaDia[] };
+  plano: { gratis: number; ativo: number; bloqueado: number; isentos: number; nome: string; preco: number };
+  pagamentos_a_confirmar: number; dominios_novos: number;
+  servicos: AdminServico[];
+}
+export interface AdminEu { email: string; embutido: boolean; senha_propria: boolean }
+export interface AdminConsultorio {
+  slug: string; nome: string; psicologo: string; email: string; criado_em: string | null;
+  plano: Pick<PlanoNavid, "status" | "ate" | "dias" | "isento" | "gratis_ate" | "pago_ate" | "pagamento_informado">;
+  pacientes: number; sessoes_30: number; ultimo_acesso: string | null;
+  ia: { usados: number; restantes: number; extra: number; pedidos: number; custo: number };
+  dominios: string[];
+}
+export interface AdminConta { email: string; slug: string; papel: "psi" | "pac"; admin: boolean; embutido: boolean; ultimo_acesso: string | null; falhas_7d: number }
+export interface AdminAcesso { id: number; quando: string; email: string; slug: string; papel: string; ok: boolean; ip: string; agente: string; navegador: string }
+export interface AdminIa {
+  dias: number; totais: IaTotais; por_dia: IaDia[];
+  por_consultorio: (IaTotais & { slug: string; consultorio: string })[];
+  por_recurso: (IaTotais & { recurso: string })[];
+  erros: { quando: string; slug: string; consultorio: string; recurso: string; modelo: string; erro: string }[];
+}
+export interface AdminAdmin { email: string; embutido: boolean; concedido_por: string; criado_em: string; senha_propria: boolean; conta: boolean }
+export interface AdminPagamento {
+  id: number; slug: string; valor: number; meses: number; status: "informado" | "confirmado" | "recusado"; informado_em: string; resolvido_em: string | null;
+  por: string; observacao: string; email: string; consultorio: string; plano: Pick<PlanoNavid, "status" | "ate" | "dias" | "isento"> | null;
+}
+export type StatusPedido = "novo" | "andamento" | "concluido" | "recusado" | "cancelado";
+export interface PedidoDominio {
+  id: number; slug: string; email: string; dominio: string; tipo: "comprar" | "apontar"; alternativas: { dominio: string; situacao: string }[];
+  disponivel: "sim" | "nao" | ""; contato: string; observacao: string; status: StatusPedido; resposta: string; criado_em: string; atualizado_em: string;
+}
+export interface PedidoDominioAdmin extends PedidoDominio { consultorio: string; psicologo: string; ligados: string[] }
+export type SituacaoDominio = "livre" | "ocupado" | "incerto";
+export interface VerificacaoDominio { dominio: string; situacao: SituacaoDominio; motivo: string; verificado_em: string; categoria: string; preco: string; aviso: string }
 
