@@ -218,14 +218,19 @@ def mudar_plano(slug: str, body: dict = Body(...)):
 def dar_ia(slug: str, body: dict = Body(...)):
     """Requests the team gives to one feature (personalização when none is named), or takes back with a negative number."""
     slug = _slug(slug)
-    n = int(body.get("extra") or 0)
+    try:
+        n = int(body.get("extra") or 0)
+    except (TypeError, ValueError):
+        n = 0
     if not n or not -100 <= n <= 100:
         raise HTTPException(422, "Dê de 1 a 100 pedidos (ou tire, com o número negativo).")
     recurso = str(body.get("recurso") or "personalizacao")
     if recurso not in central.recursos_ia(slug):
         raise HTTPException(422, "Escolha para qual parte da IA são os pedidos.")
-    central.dar_pedidos_ia(slug, recurso, n, auth.admin_eu() or "")
-    return _um_consultorio(slug)
+    mudou = central.dar_pedidos_ia(slug, recurso, n, auth.admin_eu() or "")
+    if not mudou:  # taking back: only the bought and given ones that are left
+        raise HTTPException(422, f"Não há pedidos de {central.recurso_ia(recurso)['nome']} para tirar: os comprados e os dados já foram usados.")
+    return {**_um_consultorio(slug), "mudou": mudou}
 
 
 @router.get("/admin/consultorios/{slug}/ia")

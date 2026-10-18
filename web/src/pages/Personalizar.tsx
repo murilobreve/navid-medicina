@@ -313,7 +313,7 @@ function Material({ prints, logo, fotos, site, setSite, reload }: {
       <Field label="Endereço do site antigo (opcional)" hint="A IA lê os textos de até duas páginas dele.">
         <input className="input" type="url" inputMode="url" maxLength={300} value={site} onChange={(e) => setSite(e.target.value)} placeholder="https://seusite.com.br" />
       </Field>
-      <p className="tiny muted">Não envie fotos com pacientes, documentos ou prontuários. As imagens e o site são lidos pela IA (Claude, da Anthropic) só para montar a proposta.</p>
+      <p className="tiny muted">Não envie fotos com pacientes, documentos ou prontuários. As imagens e o site são lidos pela IA da Anthropic só para montar a proposta.</p>
     </section>
   );
 }

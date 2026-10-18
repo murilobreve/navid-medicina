@@ -5,6 +5,8 @@ export class ApiError extends Error {
   cota?: string;
 }
 
+const IA = /\/(ia|extrair)(\/[a-z]+)?$/;
+
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
@@ -34,6 +36,9 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     } catch { /* not JSON */ }
     throw erro;
   }
+  // a request that may have spent an AI request (/site/ia/secao, /artigos/3/ia, .../extrair): the counts on the screen
+  // catch up (components/CotaIA), also where the screen keeps its state instead of announcing a save
+  if (method === "POST" && IA.test(path.split("?")[0])) window.dispatchEvent(new Event("navid:ia-usada"));
   return res.json() as Promise<T>;
 }
 

@@ -2,8 +2,9 @@
 margin), confirmed by Navid's team.
 
 The counting lives in central (conta_ia, cota, preco_ia): one row per request in ia_uso, the confirmed purchases in
-ia_compras and what the team gave in ia_dados. The psychologist sees requests and reais; tokens and dollars stay in
-the admin area. The payment is the plan's: Navid's static Pix, "Já paguei", and the team confirms it."""
+ia_compras, what the team gave in ia_dados and the free count each month had in ia_gratis. The psychologist sees
+requests and reais; tokens and dollars stay in the admin area. The payment is the plan's: Navid's static Pix,
+"Já paguei", and the team confirms it."""
 
 import os
 import re
@@ -59,24 +60,27 @@ def comprar(body: dict = Body(...)):
     if recurso not in central.recursos_ia(slug):
         raise HTTPException(422, "Escolha para qual parte da IA são os pedidos.")
     r = central.recurso_ia(recurso)
-    try:
-        qtd = int(body.get("qtd") or 0)
-    except (TypeError, ValueError):
-        qtd = 0
+    q = body.get("qtd")  # a whole number of requests: 5.5 or true are not a package
+    qtd = q if isinstance(q, int) and not isinstance(q, bool) else int(q) if isinstance(q, str) and q.strip().isdigit() else 0
     if qtd not in r["pacotes"]:
         raise HTTPException(422, f"Escolha um dos pacotes: {', '.join(map(str, r['pacotes']))} pedidos.")
     valor = round(qtd * central.preco_ia(recurso), 2)
+    obs = str(body.get("observacao") or "").strip()
     if body.get("valor") is not None:
-        # the Pix was made with the price on the screen. It holds still all day; one that changed at midnight still counts
+        # the Pix was made with the price on the screen. It holds still all day (one that changed at midnight still
+        # counts), but a new exchange rate or margin changes it at once: whoever already paid is not turned away. The
+        # value paid is kept, with a note for the team to check in the statement. Only a value no screen showed is refused
         try:
             visto = round(float(body["valor"]), 2)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             visto = -1.0
         ontem = round(qtd * central.preco_ia(recurso, db.now() - timedelta(days=1)), 2)
         if all(abs(visto - v) >= 0.005 for v in (valor, ontem)):
-            raise HTTPException(409, f"O preço desse pacote agora é {reais(valor)}. Confira o valor antes de pagar.")
+            if not valor / 2 <= visto <= valor * 2:
+                raise HTTPException(409, f"O preço desse pacote agora é {reais(valor)}. Confira o valor antes de pagar.")
+            obs = f"Pago pelo preço que estava na tela. Na hora do aviso, o pacote custava {reais(valor)}. {obs}".strip()
         valor = visto
-    if central.compra_pendente_ia(slug, recurso) or central.informar_compra_ia(slug, recurso, qtd, valor, str(body.get("observacao") or "").strip()) is None:
+    if central.compra_pendente_ia(slug, recurso) or central.informar_compra_ia(slug, recurso, qtd, valor, obs) is None:
         raise HTTPException(409, "Você já avisou uma compra desses pedidos. A equipe confirma em até 1 dia útil.")
     with db.tx() as c:
         db.log(c, "psi", auth.eu()["nome"], f"Avisou a compra de {qtd} {'pedido' if qtd == 1 else 'pedidos'} de IA {r['para']} ({reais(valor)}).")

@@ -2,15 +2,14 @@
    components/CotaIA.tsx (the line and the purchase), pages/PedidosIA.tsx and the admin area's sales. */
 
 /* the line next to every AI button */
-.cota-ia { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; line-height: 1.45; color: var(--muted); min-width: 0; }
-.cota-ia-i { color: var(--brand); flex: none; }
+.cota-ia { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; line-height: 1.45; color: var(--muted); min-width: 0; text-align: left; }
+.cota-ia-i { color: var(--brand); flex: none; margin-top: 2px; }  /* on the first line when the text wraps */
 .cota-ia-t { flex: 1 1 220px; min-width: 0; }
 .cota-ia-espera { color: var(--warn); font-weight: 500; }
 .cota-ia-link { color: var(--ink); font-size: 13px; white-space: nowrap; }
 .cota-ia.acabou { background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); border-radius: 10px; padding: 10px 12px; color: var(--ink); }
 .cota-ia.acabou b { color: var(--warn); font-weight: 600; }
-.cota-ia.acabou .cota-ia-i { color: var(--warn); margin-top: 2px; }
-.cota-ia.acabou { align-items: flex-start; }
+.cota-ia.acabou .cota-ia-i { color: var(--warn); }
 .cota-ia.compacto { font-size: 12px; gap: 2px 8px; }
 .cota-ia.compacto.acabou { background: none; border: 0; padding: 0; color: var(--warn); align-items: center; }
 .cota-ia.compacto .cota-ia-t { flex-basis: 160px; }
@@ -36,11 +35,14 @@
 
 /* Configurações, Pedidos de IA */
 .pia { max-width: 1040px; }
+.pia-intro { display: flex; flex-direction: column; gap: 12px; }
+.pia-intro .note { margin: 0; }
 .pia-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
 .pia-rec { display: flex; flex-direction: column; gap: 14px; }
 .pia-rec.acabou { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
-.pia-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.pia-cab h3 { margin: 0; }
+.pia-cab { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.pia-cab h3 { margin: 0; min-width: 0; }
+.pia-cab .chip { flex: none; margin-top: 1px; }  /* a long name wraps; the chip stays at the top right, as in the other cards */
 .pia-total { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .pia-total b { font-size: 34px; font-weight: 600; line-height: 1; font-variant-numeric: normal; }
 .pia-linha { display: flex; justify-content: space-between; gap: 10px; }

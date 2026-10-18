@@ -440,8 +440,12 @@ function PedidosDoConsultorio({ slug, custo }: { slug: string; custo: number }) 
   const { data, error, reload } = useData<{ recursos: AdminIaRecurso[] }>(`/admin/consultorios/${slug}/ia`);
   const [recurso, setRecurso] = useState("personalizacao");
   const [extra, setExtra] = useState(5);
-  const dar = () => act(() => api.post(`/admin/consultorios/${slug}/ia`, { recurso, extra }),
-    extra > 0 ? `${plural(extra, "pedido", "pedidos")} a mais.` : `${plural(-extra, "pedido tirado", "pedidos tirados")}.`);
+  const toast = useToast();
+  const dar = async () => {
+    // taking back gives back only what is left: the toast says what really changed
+    const r = await act(() => api.post<{ mudou: number }>(`/admin/consultorios/${slug}/ia`, { recurso, extra }));
+    if (r) toast(r.mudou > 0 ? `${plural(r.mudou, "pedido", "pedidos")} a mais.` : `${plural(-r.mudou, "pedido tirado", "pedidos tirados")}.`);
+  };
   return (
     <section className="adm-bloco">
       <h3 className="h3">Pedidos de IA</h3>
@@ -759,9 +763,10 @@ function CompraIACard({ c }: { c: AdminCompraIA }) {
         <div><dt>Quantidade</dt><dd>{plural(c.qtd, "pedido", "pedidos")}</dd></div>
         <div><dt>Avisou em</dt><dd>{dataHora(c.informado_em)}</dd></div>
         <div><dt>Custo estimado da IA</dt><dd>{money(custo, true)} <span className="tiny muted">({usd4(c.custo_usd)} por pedido)</span></dd></div>
+        <div><dt>Margem</dt><dd className={`adm-margem ${c.valor < custo ? "neg" : ""}`}>{money(c.valor - custo, true)}</dd></div>
         {c.restantes !== null && <div><dt>Restam agora</dt><dd>{plural(c.restantes, "pedido", "pedidos")}</dd></div>}
       </dl>
-      {c.observacao && <p className="callout small"><b>Recado do psicólogo:</b> {c.observacao}</p>}
+      {c.observacao && <p className="callout small"><b>Observação:</b> {c.observacao}</p>}
       <Field label="Observação da equipe (opcional)"><input className="input" value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Por exemplo: caiu no extrato em 05/10" maxLength={300} /></Field>
       <div className="row wrap">
         <button type="button" className="btn primary" onClick={() => resolver(true)}>Confirmar compra</button>

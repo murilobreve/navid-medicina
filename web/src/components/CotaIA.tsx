@@ -31,11 +31,15 @@ function buscar() {
 }
 
 function inscrever(f: () => void) {
-  if (ouvintes.size === 0) { window.addEventListener("diva:changed", buscar); buscar(); }
+  if (ouvintes.size === 0) {
+    window.addEventListener("diva:changed", buscar);
+    window.addEventListener("navid:ia-usada", buscar);  // lib/api.ts: an AI request went through
+    buscar();
+  }
   ouvintes.add(f);
   return () => {
     ouvintes.delete(f);
-    if (ouvintes.size === 0) window.removeEventListener("diva:changed", buscar);
+    if (ouvintes.size === 0) { window.removeEventListener("diva:changed", buscar); window.removeEventListener("navid:ia-usada", buscar); }
   };
 }
 
@@ -83,7 +87,11 @@ export function useCompraIA(recurso: string) {
 /* ---------------------------------------------------------------- words */
 const reais = (v: number) => money(v, true);
 export const nPedidos = (n: number) => (n === 1 ? "1 pedido" : `${n.toLocaleString("pt-BR")} pedidos`);
-const comprados = (n: number) => (n === 1 ? "1 comprado" : `${n.toLocaleString("pt-BR")} comprados`);
+/** The word for the requests beyond the free ones: "comprados", or "extras" when all of them came from Navid's team. */
+const extras = (c: CotaRecurso) => {
+  const doTime = c.comprados === 0 && c.dados > 0;
+  return c.creditos === 1 ? (doTime ? "extra" : "comprado") : (doTime ? "extras" : "comprados");
+};
 
 /** "Você tem 7 de 10 pedidos grátis de IA para o site este mês, mais 12 comprados." */
 export function textoCotaIA(c: CotaRecurso): string {
@@ -94,9 +102,9 @@ export function textoCotaIA(c: CotaRecurso): string {
   }
   if (c.restantes_gratis > 0) {
     const quando = mes ? " este mês" : c.restantes_gratis === 1 ? ", que não vence" : ", que não vencem";
-    return `Você tem ${c.restantes_gratis} de ${nPedidos(c.gratis)} grátis de IA ${c.para}${quando}${c.creditos ? `, mais ${comprados(c.creditos)}` : ""}.`;
+    return `Você tem ${c.restantes_gratis} de ${nPedidos(c.gratis)} grátis de IA ${c.para}${quando}${c.creditos ? `, mais ${c.creditos.toLocaleString("pt-BR")} ${extras(c)}` : ""}.`;
   }
-  const tem = `Você tem ${nPedidos(c.creditos)} ${c.creditos === 1 ? "comprado" : "comprados"} de IA ${c.para}.`;
+  const tem = `Você tem ${nPedidos(c.creditos)} ${extras(c)} de IA ${c.para}.`;
   if (c.gratis === 0) return tem;
   return `${mes ? "Os grátis deste mês acabaram." : "Os grátis acabaram."} ${tem}`;
 }
@@ -176,7 +184,10 @@ function Compra({ d, c, fechar }: { d: CotasIA; c: CotaRecurso; fechar: () => vo
       setAvisada(r.cota.compra_pendente);
       toast("Pronto. A equipe confirma em até 1 dia útil.");
       changed();
-    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+    } catch (e) {
+      setErr((e as Error).message);
+      buscar();  // a purchase already waiting, or a package that changed: the window shows what holds now
+    } finally { setBusy(false); }
   };
   const zap = d.suporte ? linkWhatsapp(d.suporte, `Oi, equipe do Navid. Quero comprar ${nPedidos(pacote?.qtd ?? 0)} de IA ${c.para} do consultório ${d.slug}.`) : "";
   const falar = zap ? <a className="btn" href={zap} target="_blank" rel="noreferrer">Fale com a equipe</a> : null;
@@ -232,8 +243,8 @@ function Compra({ d, c, fechar }: { d: CotasIA; c: CotaRecurso; fechar: () => vo
 function Saldo({ c }: { c: CotaRecurso }): ReactNode {
   return (
     <dl className="mini-facts ia-saldo">
-      <div><dt>{c.periodo === "mes" ? "Grátis este mês" : "Grátis"}</dt><dd className="num">{c.restantes_gratis} de {c.gratis}</dd></div>
-      <div><dt>Comprados</dt><dd className="num">{c.creditos}</dd></div>
+      <div><dt>{c.periodo === "mes" ? "Grátis que restam este mês" : "Grátis que restam"}</dt><dd className="num">{c.restantes_gratis} de {c.gratis}</dd></div>
+      <div><dt>{c.comprados === 0 && c.dados > 0 ? "Extras para usar" : "Comprados para usar"}</dt><dd className="num">{c.creditos.toLocaleString("pt-BR")}</dd></div>
     </dl>
   );
 }

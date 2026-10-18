@@ -70,7 +70,7 @@ export function ConfigTranscricao() {
               <span style={{ color: "var(--muted)" }}>Rascunho da evolução com IA</span>
               <label className="row small escolha-motor"><input type="checkbox" checked={cfg.ia} disabled={!cfg.ia_disponivel && !cfg.ia}
                 onChange={(e) => salvar({ ia: e.target.checked }, e.target.checked ? "Rascunho com IA ligado." : "Rascunho com IA desligado.")} />
-                <span><b>Sugerir a evolução com IA.</b> Depois da sessão, a IA (Claude, da Anthropic) lê a transcrição e as suas anotações e sugere a evolução nos tópicos da sua abordagem, com os temas, o que retomar e as falas que pedem atenção. Você revisa antes de usar. O nome e o cadastro do paciente não vão junto.
+                <span><b>Sugerir a evolução com IA.</b> Depois da sessão, a IA da Anthropic lê a transcrição e as suas anotações e sugere a evolução nos tópicos da sua abordagem, com os temas, o que retomar e as falas que pedem atenção. Você revisa antes de usar. O nome e o cadastro do paciente não vão junto.
                   {!cfg.ia_disponivel && <b style={{ color: "var(--bad)" }}> A IA ainda não foi ligada neste servidor.</b>}</span></label>
               {cfg.ia && <CotaIA recurso="sessao" />}
             </fieldset>

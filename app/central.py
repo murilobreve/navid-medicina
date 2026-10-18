@@ -166,6 +166,15 @@ CREATE TABLE IF NOT EXISTS ia_dados (
 );
 CREATE INDEX IF NOT EXISTS ia_dados_slug ON ia_dados(slug, recurso);
 CREATE INDEX IF NOT EXISTS ia_uso_recurso ON ia_uso(recurso, quando);  -- the average cost per feature (the price)
+-- the free requests that held in each period of a feature: a later change of NAVID_IA_*_MES never rewrites a month
+-- that is over (nor takes back, or gives back, the bought requests it spent)
+CREATE TABLE IF NOT EXISTS ia_gratis (
+  slug TEXT NOT NULL,
+  recurso TEXT NOT NULL,
+  periodo TEXT NOT NULL,                   -- 2026-10, or 'sempre'
+  gratis INTEGER NOT NULL,
+  PRIMARY KEY (slug, recurso, periodo)
+);
 
 -- migração (app/migracao.py)
 
@@ -256,7 +265,7 @@ def renomear(antigo: str, novo: str) -> None:
             c.execute("UPDATE apelidos SET slug = ? WHERE slug = ?", (novo, antigo))
             c.execute("UPDATE dominios SET slug = ? WHERE slug = ?", (novo, antigo))
             for t in ("ia_uso", "ia_creditos", "pedidos_dominio", "assinaturas", "pagamentos", "celulares", "acessos",
-                      "ia_compras", "ia_dados"):  # its history, plan and credits follow it
+                      "ia_compras", "ia_dados", "ia_gratis"):  # its history, plan and credits follow it
                 c.execute(f"UPDATE {t} SET slug = ? WHERE slug = ?", (novo, antigo))
             c.execute("INSERT OR REPLACE INTO apelidos (antigo, slug) VALUES (?, ?)", (antigo, novo))
             c.execute("COMMIT")
@@ -589,10 +598,40 @@ def _periodo(quando: str, periodo: str) -> str:
     return quando[:7] if periodo == "mes" else "sempre"
 
 
+def _gratis_por_periodo(slug: str, recurso: str, gratis: int, periodo: str) -> tuple[str, dict[str, int]]:
+    """The current period and the free count of each one: a month that is over keeps the one it had (ia_gratis); the
+    current month takes today's, so a change made now counts now. A feature given once for good never gives less
+    than it already gave (a smaller free count set later is for the consultórios that come next)."""
+    atual = _periodo(db.iso(db.now()), periodo)
+    fixos = dict(_q("SELECT periodo, gratis FROM ia_gratis WHERE slug = ? AND recurso = ?", slug, recurso))
+    if periodo == "sempre":
+        fixos[atual] = max(fixos.get(atual, 0), gratis)
+    else:
+        fixos[atual] = gratis
+    return atual, fixos
+
+
+def fixar_gratis_ia(slug: str, recurso: str, gratis: int | None = None) -> None:
+    """A request goes out under this period's free count (ia.gerar_json): it is kept, so a later change of the env var
+    never rewrites this month once it is over. The months from before ia_gratis existed keep the count they were read
+    with until now."""
+    r = recurso_ia(recurso)
+    g = r["gratis"] if gratis is None else max(0, int(gratis))
+    atual, fixos = _gratis_por_periodo(slug, recurso, g, r["periodo"])
+    with db._lock:
+        c = _c()
+        if r["periodo"] == "mes":
+            c.execute("INSERT OR IGNORE INTO ia_gratis (slug, recurso, periodo, gratis) SELECT DISTINCT ?, ?, substr(quando, 1, 7), ? "
+                      "FROM ia_uso WHERE slug = ? AND recurso = ? AND ok = 1 AND quando < ?", (slug, recurso, g, slug, recurso, atual))
+        c.execute("INSERT INTO ia_gratis (slug, recurso, periodo, gratis) VALUES (?, ?, ?, ?) "
+                  "ON CONFLICT (slug, recurso, periodo) DO UPDATE SET gratis = excluded.gratis", (slug, recurso, atual, fixos[atual]))
+
+
 def _contas_ia(slug: str, recurso: str, gratis: int, periodo: str) -> dict:
     """Computed from the history alone, never from a counter that can drift: period by period, the requests beyond the
-    free ones spend what was bought or given until then. A period that went over with nothing to spend (a smaller free
-    count set later) takes nothing from a later purchase."""
+    free ones of that period spend what was bought or given until then. A period that went over with nothing to spend
+    takes nothing from a later purchase."""
+    atual, fixos = _gratis_por_periodo(slug, recurso, gratis, periodo)
     chave = "substr(quando, 1, 7)" if periodo == "mes" else "'sempre'"
     uso = dict(_q(f"SELECT {chave}, COUNT(*) FROM ia_uso WHERE slug = ? AND recurso = ? AND ok = 1 GROUP BY 1", slug, recurso))
     comprados: dict[str, int] = {}
@@ -609,9 +648,9 @@ def _contas_ia(slug: str, recurso: str, gratis: int, periodo: str) -> dict:
     saldo = gastos = 0
     for p in sorted(set(uso) | set(comprados) | set(dados)):
         saldo = max(0, saldo + comprados.get(p, 0) + dados.get(p, 0))
-        g = min(saldo, max(0, uso.get(p, 0) - gratis))
+        g = min(saldo, max(0, uso.get(p, 0) - fixos.get(p, gratis)))
         saldo, gastos = saldo - g, gastos + g
-    return {"usados": uso.get(_periodo(db.iso(db.now()), periodo), 0), "creditos": saldo, "comprados": sum(comprados.values()),
+    return {"usados": uso.get(atual, 0), "gratis": fixos[atual], "creditos": saldo, "comprados": sum(comprados.values()),
             "dados": sum(dados.values()), "gastos": gastos}
 
 
@@ -619,10 +658,9 @@ def conta_ia(slug: str, recurso: str, gratis: int | None = None) -> dict:
     """The requests left of one feature: this period's free ones, then the bought and given ones (they never expire).
     `gratis` replaces the feature's own free count (ia.gerar_json's `por_mes`)."""
     r = recurso_ia(recurso)
-    g = r["gratis"] if gratis is None else max(0, int(gratis))
-    c = _contas_ia(slug, recurso, g, r["periodo"])
-    livres = max(0, g - c["usados"])
-    return {"recurso": recurso, "nome": r["nome"], "para": r["para"], "periodo": r["periodo"], "gratis": g, "usados": c["usados"],
+    c = _contas_ia(slug, recurso, r["gratis"] if gratis is None else max(0, int(gratis)), r["periodo"])
+    livres = max(0, c["gratis"] - c["usados"])
+    return {"recurso": recurso, "nome": r["nome"], "para": r["para"], "periodo": r["periodo"], "gratis": c["gratis"], "usados": c["usados"],
             "restantes_gratis": livres, "creditos": c["creditos"], "restantes": livres + c["creditos"],
             "comprados": c["comprados"], "dados": c["dados"], "gastos": c["gastos"]}
 

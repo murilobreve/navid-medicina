@@ -92,7 +92,7 @@ function Recurso({ c, ia, comprar }: { c: CotaRecurso; ia: boolean; comprar: () 
         </div>
       )}
       <dl className="pia-fatos">
-        <div><dt>Comprados para usar</dt><dd className="num">{c.creditos.toLocaleString("pt-BR")}</dd></div>
+        <div><dt>{c.comprados === 0 && c.dados > 0 ? "Extras para usar" : "Comprados para usar"}</dt><dd className="num">{c.creditos.toLocaleString("pt-BR")}</dd></div>
         <div><dt>Cada pedido</dt><dd className="num">{reais(c.preco)}</dd></div>
       </dl>
       <div className="pia-acao">

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from app import central, db, ia, main
+from app import central, creditos, db, ia, main
 
 SLUG: dict[str, str] = {}
 ADMIN = central.ADMIN_EMAIL
@@ -216,9 +216,11 @@ def test_compra_informada_confirmada_vira_pedidos(api, adm):
     antes = api.get("/api/ia/cotas").json()["recursos"]["artigo"]
     pacote = antes["pacotes"][1]
     assert api.post("/api/ia/compras", json={"recurso": "artigo", "qtd": 7}).status_code == 422
+    assert api.post("/api/ia/compras", json={"recurso": "artigo", "qtd": 5.5}).status_code == 422
+    assert api.post("/api/ia/compras", json={"recurso": "migracao", "qtd": True}).status_code == 422
     assert api.post("/api/ia/compras", json={"recurso": "nada", "qtd": 10}).status_code == 422
     assert api.post("/api/ia/compras", json={"recurso": "migracao_extra", "qtd": 10}).status_code == 422
-    r = api.post("/api/ia/compras", json={"recurso": "artigo", "qtd": 10, "valor": pacote["preco"] + 3})
+    r = api.post("/api/ia/compras", json={"recurso": "artigo", "qtd": 10, "valor": pacote["preco"] * 3})   # no screen showed that
     assert r.status_code == 409 and "Confira o valor" in r.json()["detail"]
     r = api.post("/api/ia/compras", json={"recurso": "artigo", "qtd": 10, "valor": pacote["preco"]})
     assert r.status_code == 200, r.text
@@ -281,6 +283,11 @@ def test_admin_da_pedidos_por_recurso_e_ve_custo_e_venda(adm):
     d = {x["recurso"]: x for x in adm.get(f"/api/admin/consultorios/{slug}/ia").json()["recursos"]}
     assert d["site"]["dados"] == 6 and d["site"]["restantes"] == 16 and d["personalizacao"]["restantes"] == 7
     assert d["migracao"]["gratis"] == 1 and d["site"]["pendente"] is None
+    # taking back: only what is left, and the answer says how many really went
+    assert adm.post(f"/api/admin/consultorios/{slug}/ia", json={"recurso": "artigo", "extra": -3}).status_code == 422
+    r = adm.post(f"/api/admin/consultorios/{slug}/ia", json={"recurso": "site", "extra": -10})
+    assert r.status_code == 200 and r.json()["mudou"] == -6 and central.conta_ia(slug, "site")["creditos"] == 0
+    assert adm.post(f"/api/admin/consultorios/{slug}/ia", json={"recurso": "site", "extra": 6}).json()["mudou"] == 6
 
     central._w("INSERT INTO ia_compras (slug, recurso, qtd, valor, custo_usd, dolar, status, informado_em, resolvido_em) "
                "VALUES (?, 'site', 10, 9.0, 0.10, 5.5, 'confirmado', '2026-10-03T10:00', '2026-10-03T11:00')", slug)
@@ -300,3 +307,104 @@ def test_trocar_o_endereco_leva_as_compras(api):
     central.renomear(slug, slug + "-novo")
     assert central.conta_ia(slug + "-novo", "site")["creditos"] == 7
     assert central.conta_ia(slug, "site")["creditos"] == 0
+
+
+# ------------------------------------------------------------------ a change of the free count, later
+def _no_mes(monkeypatch, quando: str, slug: str, recurso: str, n: int) -> None:
+    """n requests through ia.gerar_json at another moment (the month keeps its free count then)."""
+    monkeypatch.setenv("DIVA_NOW", quando)
+    for _ in range(n):
+        pedir(slug, recurso)
+    monkeypatch.setenv("DIVA_NOW", "2026-10-05T13:00")
+
+
+def test_mudar_o_gratis_nao_reescreve_os_meses_que_passaram(claude, monkeypatch):
+    monkeypatch.setenv("NAVID_IA_SITE_MES", "10")
+    slug = novo_consultorio("creditos-gratis-fixo@exemplo.com.br")
+    comprado(slug, "site", 30, "2026-07-01T09:00")
+    for mes in ("07", "08", "09"):
+        _no_mes(monkeypatch, f"2026-{mes}-15T10:00", slug, "site", 10)   # only the month's free ones
+    assert central.conta_ia(slug, "site")["creditos"] == 30
+    monkeypatch.setenv("NAVID_IA_SITE_MES", "5")    # the team lowers it: July, August and September keep their 10
+    c = central.conta_ia(slug, "site")
+    assert (c["gratis"], c["creditos"], c["restantes"]) == (5, 30, 35)
+    monkeypatch.setenv("NAVID_IA_SITE_MES", "20")
+    assert central.conta_ia(slug, "site")["creditos"] == 30
+
+    # raised later: what July spent stays spent
+    monkeypatch.setenv("NAVID_IA_SITE_MES", "10")
+    slug = novo_consultorio("creditos-gratis-sobe@exemplo.com.br")
+    comprado(slug, "site", 30, "2026-07-01T09:00")
+    _no_mes(monkeypatch, "2026-07-15T10:00", slug, "site", 15)          # 10 free and 5 bought
+    assert central.conta_ia(slug, "site")["creditos"] == 25
+    monkeypatch.setenv("NAVID_IA_SITE_MES", "20")
+    c = central.conta_ia(slug, "site")
+    assert (c["gratis"], c["creditos"], c["restantes"]) == (20, 25, 45)  # this month already has the new 20
+
+    # the current month takes a change at once
+    monkeypatch.setenv("NAVID_IA_SITE_MES", "10")
+    for _ in range(8):
+        pedir(slug, "site")
+    monkeypatch.setenv("NAVID_IA_SITE_MES", "5")
+    c = central.conta_ia(slug, "site")
+    assert (c["gratis"], c["usados"], c["restantes_gratis"], c["creditos"]) == (5, 8, 0, 22)
+
+
+def test_meses_de_antes_ficam_com_o_gratis_da_primeira_conta(claude, monkeypatch):
+    """A month from before the free counts were kept: the first request after it freezes it as it was being read."""
+    monkeypatch.setenv("NAVID_IA_SITE_MES", "10")
+    slug = novo_consultorio("creditos-gratis-antigo@exemplo.com.br")
+    comprado(slug, "site", 10, "2026-08-01T09:00")
+    usar(slug, "site", 12, "2026-08-20T10:00")    # written straight into the history: no free count kept
+    assert central.conta_ia(slug, "site")["creditos"] == 8
+    pedir(slug, "site")
+    monkeypatch.setenv("NAVID_IA_SITE_MES", "5")
+    assert central.conta_ia(slug, "site")["creditos"] == 8
+    assert dict(central._q("SELECT periodo, gratis FROM ia_gratis WHERE slug = ? AND recurso = 'site'", slug)) == {"2026-08": 10, "2026-10": 10}
+
+
+def test_gratis_para_sempre_nunca_diminui_para_quem_ja_usou(claude, monkeypatch):
+    slug = novo_consultorio("creditos-gratis-sempre@exemplo.com.br")
+    comprado(slug, "personalizacao", 10, "2026-10-01T09:00")
+    for _ in range(5):
+        pedir(slug, "personalizacao")
+    monkeypatch.setitem(central.RECURSOS_IA["personalizacao"], "gratis", 3)
+    c = central.conta_ia(slug, "personalizacao")
+    assert (c["gratis"], c["restantes_gratis"], c["creditos"]) == (5, 0, 10)          # the bought ones are untouched
+    novo = novo_consultorio("creditos-gratis-sempre-novo@exemplo.com.br")
+    assert central.conta_ia(novo, "personalizacao")["gratis"] == 3                      # the smaller count is for who comes next
+    monkeypatch.setitem(central.RECURSOS_IA["personalizacao"], "gratis", 8)
+    assert central.conta_ia(slug, "personalizacao")["restantes_gratis"] == 3            # a bigger one counts for everyone
+
+
+def test_trocar_o_endereco_leva_o_gratis_de_cada_mes(claude, monkeypatch):
+    monkeypatch.setenv("NAVID_IA_SITE_MES", "10")
+    slug = novo_consultorio("creditos-gratis-endereco@exemplo.com.br")
+    _no_mes(monkeypatch, "2026-09-10T10:00", slug, "site", 1)
+    central.renomear(slug, slug + "-novo")
+    assert central._q("SELECT COUNT(*) FROM ia_gratis WHERE slug = ?", slug + "-novo")[0][0] == 1
+
+
+# ------------------------------------------------------------------ "Já paguei" after a change of price
+def test_ja_paguei_com_o_preco_da_tela_depois_de_mudar_o_cambio(adm, monkeypatch):
+    monkeypatch.delenv("NAVID_DOLAR", raising=False)
+    monkeypatch.delenv("NAVID_IA_MARGEM", raising=False)
+    novo_consultorio("creditos-cambio@exemplo.com.br")
+    with TestClient(main.app) as c:
+        assert c.post("/api/auth/entrar", json={"email": "creditos-cambio@exemplo.com.br", "senha": "senha-forte-1"}).status_code == 200
+        tela = c.get("/api/ia/cotas").json()["recursos"]["personalizacao"]["pacotes"][1]
+        monkeypatch.setenv("NAVID_DOLAR", "8.00")    # a deploy while the window was open: the package costs more now
+        agora = round(10 * central.preco_ia("personalizacao"), 2)
+        assert tela["qtd"] == 10 and tela["preco"] < agora <= 2 * tela["preco"]
+        r = c.post("/api/ia/compras", json={"recurso": "personalizacao", "qtd": 10, "valor": tela["preco"]})
+        assert r.status_code == 200, r.text
+        assert r.json()["cota"]["compra_pendente"]["valor"] == tela["preco"]
+        compra = next(x for x in adm.get("/api/admin/ia/compras").json() if x["email"] == "creditos-cambio@exemplo.com.br")
+        assert compra["valor"] == tela["preco"] and f"o pacote custava {creditos.reais(agora)}" in compra["observacao"]
+        artigo = round(10 * central.preco_ia("artigo"), 2)
+        r = c.post("/api/ia/compras", json={"recurso": "artigo", "qtd": 10, "valor": 0.01})   # no screen showed that
+        assert r.status_code == 409 and creditos.reais(artigo) in r.json()["detail"]
+        assert c.post("/api/ia/compras", json={"recurso": "artigo", "qtd": 10, "valor": "nan"}).status_code == 409
+        r = c.post("/api/ia/compras", json={"recurso": "artigo", "qtd": 10, "valor": artigo})   # today's price: no note
+        assert r.status_code == 200
+        assert next(x for x in c.get("/api/ia/compras").json()["compras"] if x["recurso"] == "artigo")["observacao"] == ""
