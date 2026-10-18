@@ -191,6 +191,16 @@ export interface PlanoNavid { plano: string; nome: string; preco: number; status
 // ------------------------------------------------------------------ vídeo e WhatsApp (app/video.py)
 
 // ------------------------------------------------------------------ plano e verificação (app/plano.py)
+export interface PagamentoNavid { id: number; valor: number; meses: number; status: "informado" | "confirmado" | "recusado"; informado_em: string;
+  resolvido_em: string | null; observacao: string }
+export interface PlanoDetalhe extends PlanoNavid { slug: string; pagamentos: PagamentoNavid[]; pix: { chave: string; nome: string; cidade: string } | null;
+  meses: number[]; suporte: string }
+export interface Enviado { email: boolean | null; sms: boolean | null }
+export interface CadastroIniciado { dois_fatores: boolean; cadastro?: string; email?: string; celular?: string; enviado?: Enviado; espera?: number;
+  codigos?: { email?: string; celular?: string } }
+export interface Reenviado { enviado: Enviado; espera: number; codigos?: { email?: string; celular?: string }; codigo?: string }
+export interface Entrada { ok?: boolean; papel?: "psi" | "pac" | "admin"; slug?: string | null; segundo_fator?: boolean; login?: string; email?: string;
+  celular?: string | null; enviado?: Enviado; espera?: number; codigo?: string }
 
 // ------------------------------------------------------------------ admin e domínio (app/admin.py)
 

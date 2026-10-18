@@ -365,6 +365,8 @@ def criar_consultorio(request: Request, response: Response, body: dict = Body(..
         raise HTTPException(422, "Escolha pelo menos uma abordagem.")
     if central.psi_existe(email):
         raise HTTPException(409, "Já existe um consultório com esse e-mail. Entre com ele.")
+    from . import plano  # the sign-up's codes live there (it imports this module)
+    celular = plano.celular_do_cadastro(body, email)  # with the codes on: the e-mail and the phone confirmed
     nome_c = (body.get("nome_consultorio") or "").strip()[:80]
     slug = central.novo_slug(nome_c or nome)
     arq = db.caminho_novo(slug)
@@ -373,14 +375,15 @@ def criar_consultorio(request: Request, response: Response, body: dict = Body(..
         with db.tx() as c:
             cur = c.execute("INSERT INTO users (email, nome, senha, papel, criado_em) VALUES (?, ?, ?, 'psi', ?)",
                             (email, nome, hash_senha(body["senha"]), iso(db.now())))
-            c.execute("UPDATE profile SET nome = ?, crp = ?, email = ?, nome_consultorio = ? WHERE id = 1",
-                      (nome, (body.get("crp") or "").strip(), email, nome_c))
+            c.execute("UPDATE profile SET nome = ?, crp = ?, email = ?, nome_consultorio = ?, telefone = COALESCE(?, telefone) WHERE id = 1",
+                      (nome, (body.get("crp") or "").strip(), email, nome_c, celular))
             if body.get("abordagens") is not None:
                 logic.definir_abordagens(c, body["abordagens"])
             db.log(c, "psi", nome, "Criou a conta do consultório.")
         central.registrar(slug, arq)
         central.conta(email, slug, "psi")
         central.iniciar_assinatura(slug)  # the free month starts now
+        plano.celular_confirmado(celular, email, slug)  # one free month per phone
         _entrar(response, request, cur.lastrowid, slug)
     acesso_registrado(request, email, slug, "psi", True)
     return {"ok": True, "slug": slug}
@@ -400,6 +403,11 @@ def entrar(request: Request, response: Response, body: dict = Body(...)):
         with _no_consultorio(slug):
             u = db.row("SELECT * FROM users WHERE email = ?", email)
             if u and confere_senha(body.get("senha", ""), u["senha"]):
+                if u["papel"] == "psi":
+                    from . import plano  # the second step lives there (it imports this module)
+                    pede = plano.segundo_fator(request, email)  # a device not trusted yet: a code to the e-mail and the phone
+                    if pede:
+                        return pede
                 _entrar(response, request, u["id"], slug)
                 acesso_registrado(request, email, slug, u["papel"], True)
                 return {"ok": True, "papel": u["papel"], "slug": slug}
