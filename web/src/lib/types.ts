@@ -324,6 +324,75 @@ export interface ArtigosLista { artigos: Artigo[]; cota: CotaMes; ia: boolean; p
 // ---- financeiro e fluxo de caixa (app/financeiro.py)
 
 // ---- tributos (app/tributos.py)
+export type PerfilFiscalTipo = "pf" | "pf_2027" | "simples" | "presumido";
+export interface PerfilFiscal {
+  perfil: PerfilFiscalTipo; municipio: string; uf: string; cnpj: string; desconto: "auto" | "livro_caixa" | "simplificado"; folha_mensal: number;
+  iss: { modo: "isento" | "fixo" | "percentual"; valor: number; periodo: "mes" | "ano"; dia: number; mes: number };
+  inss: { plano: "20" | "11" | "nenhum"; base: number };
+  simples: { dentro_das: boolean };
+}
+export interface PerfilFiscalResposta {
+  perfil: PerfilFiscal; perfis: Record<PerfilFiscalTipo, string>; cnpj_formatado: string; salario_minimo: number; teto_inss: number;
+  desconto_simplificado: number; revisado_em: string; valor_sessao: number;
+}
+export type TipoVencimento = "darf" | "inss" | "das" | "iss" | "dmed" | "irpf" | "reforma" | "receita_saude";
+/** One due date of the tax calendar (tributos.vencimentos). */
+export interface Vencimento {
+  data: string; titulo: string; detalhe: string; valor: number | null; tipo: TipoVencimento; link: string;
+  categoria: string; competencia: string; aproximada: boolean; lancado?: boolean; pago?: boolean;
+}
+export interface AlertaFiscal { nivel: "aviso" | "info"; titulo: string; texto: string; link?: string }
+export type SituacaoCarneLeao = "futuro" | "em_andamento" | "pago" | "a_pagar" | "vencido" | "acumula" | "sem_imposto";
+export interface CarneLeaoMes {
+  mes: string; vencimento: string; situacao: SituacaoCarneLeao;
+  pf?: number; pj?: number; retido?: number; exterior?: number; livro_caixa?: number; inss_pago?: number; rendimentos?: number; deducoes?: number;
+  base?: number; imposto_tabela?: number; redutor?: number; imposto?: number; lc_usado?: number; inss?: number; deducao?: "livro_caixa" | "simplificado";
+  sobra_lc?: number; inss_estimado?: boolean; acumulado_anterior?: number; darf?: number; acumula?: number; lancado?: boolean; pago?: boolean;
+}
+export interface CarneLeao { ano: number; meses: CarneLeaoMes[]; totais: Record<string, number>; perfil: PerfilFiscalTipo; desconto: string; para_declaracao: number }
+export interface SimplesCalc {
+  rbt12: number; folha12: number; fator_r: number; anexo: "III" | "V"; faixa: number; aliquota_nominal: number; deducao: number;
+  aliquota_efetiva: number; das: number; parte_pis_cofins: number; folha_28: number; acima_do_teto: boolean;
+}
+export interface ItemImposto { chave: string; nome: string; valor: number; detalhe: string }
+export interface ResumoFiscal {
+  mes: string; atual: string; perfil: PerfilFiscal; perfil_nome: string; pf: number; pj: number; retido: number; exterior: number; livro_caixa: number;
+  recebido: number; itens: ItemImposto[]; total: number; proporcao: number | null; proximas: Vencimento[]; alertas: AlertaFiscal[];
+  receita_pendentes: number; carne_leao?: CarneLeaoMes; simples?: SimplesCalc;
+}
+export interface Regime {
+  chave: string; nome: string; ano: number; itens: { nome: string; valor: number }[]; imposto: number; contador: number; efetivo: number;
+  liquido: number; nota: string; menor: boolean;
+}
+export interface Simulacao {
+  entrada: { faturamento: number; despesas: number; folha: number; contador: number; iss: number; cbs: number };
+  padrao: { faturamento: number; despesas: number; folha: number; iss: number; cbs: number; preco: number };
+  regimes: Regime[]; menores: Record<string, string>; aliquota_2027: number;
+  fator_r: { fator_r: number; anexo: "III" | "V"; folha_28: number; aliquota_efetiva: number };
+  preco: { preco: number; aliquota: number; imposto_no_preco: number; liquido_no_preco: number; preco_mesmo_liquido: number; imposto_no_preco_novo: number };
+  perfil: PerfilFiscal; empresa?: SimplesCalc & { mes: string; recebido_mes: number };
+}
+/** A patient's payment that needs a Receita Saúde receipt: a session's charge or an entry of the fluxo de caixa. */
+export interface LinhaReceita {
+  fonte: "cobranca" | "lancamento"; id: number; valor: number; descricao: string; pago_em: string; receita_em: string | null; patient_id: number;
+  nome: string; cpf: string; responsavel_nome: string; responsavel_cpf: string; pagador_nome: string; pagador_cpf: string;
+  beneficiario_nome: string; beneficiario_cpf: string; outro_pagador: boolean; falta_cpf: boolean;
+}
+export interface ReceitaMes { mes: string; linhas: LinhaReceita[]; faltam: number; sem_cpf: number }
+export interface ReceitaPendentes { total: number; valor: number; meses: Record<string, number>; linhas: LinhaReceita[]; sem_cpf: number }
+export interface Recebimento { data: string; descricao: string; paciente: string; pagador: string; doc: string; tipo: "PF" | "PJ" | "Exterior"; valor: number; glosa: number; retido: number; origem: string }
+export interface LivroCaixaMes {
+  mes: string; carne_leao: CarneLeaoMes; recebimentos: Recebimento[];
+  despesas: { id: number; descricao: string; nome_categoria: string; valor: number; data: string; paga_em: string; comprovante: string | null; fonte: "custos" | "fluxo" }[];
+  calculados: { custo_id: number; descricao: string; nome_categoria: string; valor: number; base: string }[];
+}
+export interface ContadorResumo {
+  de: string; ate: string; recebimentos: { n: number; total: number; pf: number; pj: number; sem_doc: number };
+  despesas: { n: number; total: number; dedutivel: number }; lancamentos: { n: number }; recibos: { n: number };
+}
+export interface DmedResumo { ano: number; prazo: string; responsaveis: number; linhas: number; total: number; sem_cpf: { patient_id: number; nome: string }[] }
+export interface ItemRegulatorio { chave: string; ok: boolean; titulo: string; texto: string; link: string | null; pessoas?: { id: number; nome: string }[] }
+export interface Regulatorio { itens: ItemRegulatorio[]; pendentes: number }
 
 // ---- agenda inteligente (app/agenda.py)
 

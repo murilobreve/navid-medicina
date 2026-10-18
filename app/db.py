@@ -686,6 +686,8 @@ COLUNAS_NOVAS = [
     # financeiro e fluxo de caixa (app/financeiro.py)
 
     # tributos (app/tributos.py)
+    ("profile", "fiscal", "TEXT NOT NULL DEFAULT '{}'"),          # the fiscal profile: CPF or CNPJ, regime, city, ISS, INSS, deductions
+    ("lancamentos", "receita_em", "TEXT"),                         # a patient's payment outside the charges: its Receita Saúde receipt was issued
 
     # agenda inteligente (app/agenda.py)
 

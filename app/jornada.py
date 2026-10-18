@@ -299,7 +299,7 @@ def receita(mes: str | None = None):
     """Paid sessions of a month with what the Receita Saúde form asks: payer, beneficiary, value, date."""
     mes = mes if mes and re.fullmatch(r"\d{4}-\d{2}", mes) else db.now().date().isoformat()[:7]
     linhas = db.rows("SELECT ch.id, ch.valor, ch.descricao, ch.pago_em, ch.receita_em, p.id patient_id, p.nome, p.cpf, p.responsavel_nome, p.responsavel_cpf "
-                     "FROM charges ch JOIN patients p ON p.id = ch.patient_id WHERE substr(ch.pago_em, 1, 7) = ? AND ch.cancelada_em IS NULL "
+                     "FROM charges ch JOIN patients p ON p.id = ch.patient_id WHERE substr(ch.pago_em, 1, 7) = ? AND ch.cancelada_em IS NULL AND ch.convenio_id IS NULL "
                      "ORDER BY ch.pago_em, ch.id", mes)
     for r in linhas:
         r["cpf"] = cpf_formatado(r["cpf"])
@@ -331,7 +331,7 @@ def pendencias() -> list[dict]:
         out.append({"chave": "evolucoes", "n": len(sem_nota), "titulo": f"{len(sem_nota)} {'evolução' if len(sem_nota) == 1 else 'evoluções'} para escrever",
                     "texto": f"Sessões da última semana sem registro no prontuário: {nomes}.", "link": f"/pacientes/{sem_nota[0]['patient_id']}?aba=prontuario",
                     "itens": [{"nome": r["nome"], "inicio": r["inicio"], "link": f"/pacientes/{r['patient_id']}?aba=prontuario"} for r in sem_nota[:6]]})
-    rec = db.value("SELECT COUNT(*) FROM charges WHERE pago_em IS NOT NULL AND receita_em IS NULL AND cancelada_em IS NULL AND pago_em >= ?",
+    rec = db.value("SELECT COUNT(*) FROM charges WHERE pago_em IS NOT NULL AND receita_em IS NULL AND cancelada_em IS NULL AND convenio_id IS NULL AND pago_em >= ?",
                    iso(agora - timedelta(days=62)))
     if rec:
         out.append({"chave": "receita", "n": rec, "titulo": f"{rec} {'recibo' if rec == 1 else 'recibos'} para emitir no Receita Saúde",

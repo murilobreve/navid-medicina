@@ -285,7 +285,7 @@ def run_automations() -> int:
 
         if ligada("receita"):
             mes_ant = (agora.date().replace(day=1) - timedelta(days=1)).isoformat()[:7]
-            faltam = c.execute("SELECT COUNT(*) FROM charges WHERE substr(pago_em, 1, 7) = ? AND receita_em IS NULL AND cancelada_em IS NULL",
+            faltam = c.execute("SELECT COUNT(*) FROM charges WHERE substr(pago_em, 1, 7) = ? AND receita_em IS NULL AND cancelada_em IS NULL AND convenio_id IS NULL",
                                (mes_ant,)).fetchone()[0]
             if faltam and once(c, f"receita:{mes_ant}"):
                 alertar(c, "aviso", f"{faltam} {'recibo' if faltam == 1 else 'recibos'} de {MESES[int(mes_ant[5:]) - 1]} para emitir no Receita Saúde",
