@@ -7,7 +7,7 @@ import { Field } from "../components/ui";
 import { Assinatura, Cena } from "../components/Desenhos";
 import { AbordagensPicker } from "../components/Abordagens";
 import { BoasVindas, FeitoCom, Retrato } from "../components/Marca";
-import type { AbordagemResumo, Livres, User } from "../lib/types";
+import type { AbordagemResumo, CadastroIniciado, Entrada, Enviado, Livres, Reenviado, User } from "../lib/types";
 
 /** Navid's own doors (entrar, criar): the consultório at night on the left, the form on the right. A patient's
  *  door (the invite) keeps the consultório's own name and colours on one card, and the wide steps too. */
@@ -62,16 +62,88 @@ function useSubmit(fn: () => Promise<unknown>, done: () => void) {
 
 const Err = ({ msg }: { msg: string | null }) => msg ? <p className="note" role="alert" style={{ background: "var(--bad-soft)", borderColor: "transparent", color: "var(--bad)" }}>{msg}</p> : null;
 
-/** A psychologist's own consultório: the account, then the approaches. */
+/** Six digits from an e-mail or an SMS: the phone's keyboard of numbers, and the code from the SMS offered above it. */
+function CodigoInput({ value, set, label, autoFocus }: { value: string; set: (v: string) => void; label: string; autoFocus?: boolean }) {
+  return <input className="input codigo" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]*" aria-label={label} placeholder="000000"
+    value={value} onChange={(e) => set(e.target.value.replace(/\D/g, "").slice(0, 6))} autoFocus={autoFocus} />;
+}
+
+/** The seconds left before new codes can be asked for. */
+function useEspera(inicial: number) {
+  const [fim, setFim] = useState(() => Date.now() + inicial * 1000);
+  const [, tick] = useState(0);
+  useEffect(() => { const t = window.setInterval(() => tick((x) => x + 1), 1000); return () => window.clearInterval(t); }, []);
+  return { s: Math.max(0, Math.ceil((fim - Date.now()) / 1000)), reiniciar: (seg: number) => setFim(Date.now() + seg * 1000) };
+}
+
+/** A code that didn't go out (the server's e-mail or SMS isn't set up, or failed): say so instead of leaving them waiting. */
+function FalhaEnvio({ enviado, teste }: { enviado?: Enviado; teste: boolean }) {
+  if (teste || !enviado) return null;
+  const falhou = [enviado.email === false && "o e-mail", enviado.sms === false && "o SMS"].filter(Boolean);
+  if (!falhou.length) return null;
+  return <p className="note small">Não conseguimos mandar {falhou.join(" e ")} agora. Tente reenviar daqui a pouco. Se continuar, fale com a equipe do Navid.</p>;
+}
+
+function Reenviar({ espera, onClick, rotulo }: { espera: { s: number }; onClick: () => void; rotulo: string }) {
+  return <button type="button" className="btn ghost" disabled={espera.s > 0} onClick={onClick}>{espera.s > 0 ? `${rotulo} em ${espera.s} s` : rotulo}</button>;
+}
+
+/** Sign-up, step 2: the code sent to the e-mail and the one sent by SMS. */
+function ConfirmarCadastro({ cad, voltar, pronto }: { cad: CadastroIniciado; voltar: () => void; pronto: () => void }) {
+  const [c, setC] = useState({ email: "", celular: "" });
+  const [teste, setTeste] = useState(cad.codigos);
+  const [enviado, setEnviado] = useState(cad.enviado);
+  const [novo, setNovo] = useState<string | null>(null);
+  const espera = useEspera(cad.espera ?? 60);
+  const s = useSubmit(() => api.post("/auth/cadastro/confirmar", { cadastro: cad.cadastro, codigo_email: c.email, codigo_celular: c.celular }), pronto);
+  const reenviar = async () => {
+    setNovo(null);
+    try {
+      const r = await api.post<Reenviado>("/auth/cadastro/reenviar", { cadastro: cad.cadastro });
+      setEnviado(r.enviado); setTeste(r.codigos && { ...teste, ...r.codigos }); espera.reiniciar(r.espera);
+      setNovo("Mandamos códigos novos. Os anteriores não valem mais.");
+    } catch (e) { setNovo((e as Error).message); }
+  };
+  return (
+    <Frame title="Confirme o seu e‑mail e o seu celular" sub="Mandamos um código de 6 números para cada um. Eles valem por 15 minutos.">
+      <form className="form" onSubmit={s.submit}>
+        {teste && <p className="note brand small"><b>Modo de teste.</b> O código do e-mail é {teste.email ?? "o mesmo de antes"} e o do celular é {teste.celular ?? "o mesmo de antes"}.</p>}
+        <Field label={`Código do e-mail, enviado para ${cad.email}`}><CodigoInput label="Código do e-mail" value={c.email} set={(v) => setC({ ...c, email: v })} autoFocus /></Field>
+        <Field label={`Código do SMS, enviado para ${cad.celular}`}><CodigoInput label="Código do SMS" value={c.celular} set={(v) => setC({ ...c, celular: v })} /></Field>
+        <FalhaEnvio enviado={enviado} teste={!!teste} />
+        {novo && <p className="small muted" role="status">{novo}</p>}
+        <Err msg={s.err} />
+        <button type="submit" className="btn primary lg" disabled={s.busy || c.email.length < 6 || c.celular.length < 6}>{s.busy ? "Conferindo" : "Confirmar e continuar"}</button>
+        <div className="row wrap" style={{ justifyContent: "space-between" }}>
+          <button type="button" className="btn ghost" onClick={voltar}>Voltar</button>
+          <Reenviar espera={espera} onClick={reenviar} rotulo="Reenviar os códigos" />
+        </div>
+        <span className="tiny muted" style={{ textAlign: "center" }}>Passo 2 de 3. Não chegou? Confira o lixo eletrônico e se o celular está certo.</span>
+      </form>
+    </Frame>
+  );
+}
+
+/** A psychologist's own consultório: the account, the e-mail and the phone confirmed by codes, then the approaches.
+ *  The free month starts with it, without a card. */
 export function Setup({ onDone, codigo }: { onDone: () => void; codigo?: boolean }) {
   const previa = useState(lerPrevia)[0];  // what was tried in "Ver como fica o seu", if anything
-  const [f, setF] = useState({ nome: "", nome_consultorio: previa?.nome ?? "", crp: "", email: "", senha: "", codigo: "" });
+  const [f, setF] = useState({ nome: "", nome_consultorio: previa?.nome ?? "", crp: "", email: "", celular: "", senha: "", codigo: "" });
   const [abs, setAbs] = useState<string[]>([]);
   const [cat, setCat] = useState<AbordagemResumo[] | null>(null);
-  const [passo, setPasso] = useState<1 | 2>(1);
+  const [passo, setPasso] = useState<1 | 2 | 3>(1);
+  const [cad, setCad] = useState<CadastroIniciado | null>(null);
+  // the e-mail and the phone already confirmed: going back to fix the name doesn't send new codes
+  const [confirmado, setConfirmado] = useState<{ email: string; celular: string } | null>(null);
+  const total = cad && !cad.dois_fatores ? 2 : 3;
   useEffect(() => { api.get<AbordagemResumo[]>("/abordagens").then(setCat, () => setCat([])); }, []);
+  const ini = useSubmit(async () => {
+    if (confirmado && confirmado.email === f.email && confirmado.celular === f.celular) { setPasso(3); return; }
+    const r = await api.post<CadastroIniciado>("/auth/cadastro/iniciar", f);
+    setCad(r); setConfirmado(null); setPasso(r.dois_fatores ? 2 : 3);
+  }, () => {});
   const s = useSubmit(async () => {
-    await api.post("/auth/criar-consultorio", { ...f, abordagens: abs });
+    await api.post("/auth/criar-consultorio", { ...f, abordagens: abs, cadastro: cad?.cadastro });
     const cor = previa && PALETAS[previa.paleta];
     if (previa) {
       await api.put("/profile", { ...(cor ? { cor: cor.cor, cor_escura: cor.cor_escura } : {}),
@@ -79,7 +151,8 @@ export function Setup({ onDone, codigo }: { onDone: () => void; codigo?: boolean
       limparPrevia();
     }
   }, () => { navigate("/", true); onDone(); });
-  if (passo === 2) return (
+  if (passo === 2 && cad) return <ConfirmarCadastro cad={cad} voltar={() => setPasso(1)} pronto={() => { setConfirmado({ email: f.email, celular: f.celular }); setPasso(3); }} />;
+  if (passo === 3) return (
     <Frame wide title="Como você atende?" sub="Escolha uma ou mais abordagens. O consultório se ajusta a cada uma: modelos do prontuário, formulação do caso, roteiro da sessão, tarefas e o que o paciente preenche no celular.">
       <form className="form" onSubmit={s.submit}>
         {cat ? <AbordagensPicker catalogo={cat} value={abs} onChange={setAbs} /> : <p className="muted">Carregando as abordagens.</p>}
@@ -87,31 +160,81 @@ export function Setup({ onDone, codigo }: { onDone: () => void; codigo?: boolean
         <Err msg={s.err} />
         <div className="row wrap">
           <button type="button" className="btn lg" onClick={() => setPasso(1)}>Voltar</button>
-          <button type="submit" className="btn primary lg" disabled={s.busy || abs.length === 0}>{s.busy ? "Criando" : "Criar consultório"}</button>
+          <button type="submit" className="btn primary lg" disabled={s.busy || abs.length === 0}>{s.busy ? "Criando" : "Criar consultório e começar o mês grátis"}</button>
         </div>
+        <span className="tiny muted">Passo {total} de {total}.</span>
       </form>
     </Frame>
   );
   return (
-    <Frame title="Seu consultório começa aqui" sub="Primeiro, o essencial. Cada psicólogo tem o seu, com os próprios pacientes, cores e mensagens.">
-      <form className="form" onSubmit={(e) => { e.preventDefault(); setPasso(2); }}>
+    <Frame title="Seu consultório começa aqui" sub={<><b className="selo-gratis">30 dias grátis, sem cartão.</b> Depois, Plano Básico por R$ 49,90 por mês.</>}>
+      <form className="form" onSubmit={ini.submit}>
         {previa && <p className="note small">O consultório vai nascer com o nome, as cores{previa.logo ? ", o ícone" : ""}{previa.foto_psi ? " e a sua foto" : ""} que você montou na prévia. Dá para mudar depois em Configurações, Aparência.</p>}
         <Field label="Seu nome profissional"><input className="input" required value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} autoComplete="name" autoFocus /></Field>
         <Field label="Nome do consultório (opcional)" hint="Como os pacientes vão ver. Sem nome, aparece o seu."><input className="input" value={f.nome_consultorio} onChange={(e) => setF({ ...f, nome_consultorio: e.target.value })} placeholder={f.nome ? `Consultório ${f.nome}` : "Espaço Terapêutico Ipê"} /></Field>
         <Field label="CRP (opcional)" hint="Região e número, por exemplo 06/123456."><input className="input" value={f.crp} onChange={(e) => setF({ ...f, crp: e.target.value })} /></Field>
         <Field label="E-mail"><input className="input" type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete="email" /></Field>
+        <Field label="Celular (WhatsApp)" hint="Com DDD. Mandamos um código por SMS para confirmar."><input className="input" type="tel" inputMode="tel" required value={f.celular} onChange={(e) => setF({ ...f, celular: e.target.value })} autoComplete="tel-national" placeholder="11987654321" /></Field>
         <Field label="Senha" hint="Pelo menos 8 caracteres."><input className="input" type="password" required minLength={8} value={f.senha} onChange={(e) => setF({ ...f, senha: e.target.value })} autoComplete="new-password" /></Field>
         {codigo && <Field label="Código de cadastro" hint="Este Navid ainda está em teste: peça o código a quem administra."><input className="input" required value={f.codigo} onChange={(e) => setF({ ...f, codigo: e.target.value })} /></Field>}
-        <button type="submit" className="btn primary lg">Continuar: abordagens</button>
-        <span className="tiny muted" style={{ textAlign: "center" }}>Passo 1 de 2. Já tem consultório? <a href="/entrar" onClick={onLink("/entrar")}>Entrar</a></span>
+        <Err msg={ini.err} />
+        <button type="submit" className="btn primary lg" disabled={ini.busy}>{ini.busy ? "Enviando os códigos" : "Continuar"}</button>
+        <span className="tiny muted" style={{ textAlign: "center" }}>Passo 1 de {total}. Já tem consultório? <a href="/entrar" onClick={onLink("/entrar")}>Entrar</a></span>
       </form>
     </Frame>
   );
 }
 
-function LoginForm({ onDone, slug }: { onDone: () => void; slug?: string }) {
+/** A psychologist's login from a device not trusted yet: the code sent to the e-mail and the phone. */
+function SegundoFator({ fator, voltar, pronto }: { fator: Entrada; voltar: () => void; pronto: () => void }) {
+  const [codigo, setCodigo] = useState("");
+  const [confiar, setConfiar] = useState(false);
+  const [teste, setTeste] = useState(fator.codigo);
+  const [enviado, setEnviado] = useState(fator.enviado);
+  const [novo, setNovo] = useState<string | null>(null);
+  const espera = useEspera(fator.espera ?? 60);
+  const s = useSubmit(() => api.post("/auth/entrar/codigo", { login: fator.login, codigo, confiar }), pronto);
+  const reenviar = async () => {
+    setNovo(null);
+    try {
+      const r = await api.post<Reenviado>("/auth/entrar/reenviar", { login: fator.login });
+      setEnviado(r.enviado); setTeste(r.codigo); espera.reiniciar(r.espera);
+      setNovo("Mandamos um código novo. O anterior não vale mais.");
+    } catch (e) { setNovo((e as Error).message); }
+  };
+  return (
+    <form className="form" onSubmit={s.submit}>
+      <div className="col" style={{ gap: 4 }}>
+        <p>Digite o código que enviamos para {fator.celular ? "o seu e-mail e o seu celular" : "o seu e-mail"}.</p>
+        <span className="small muted">{fator.email}{fator.celular ? ` e ${fator.celular}` : ""}. É o mesmo código nos dois e vale por 15 minutos.</span>
+      </div>
+      {teste && <p className="note brand small"><b>Modo de teste.</b> O código é {teste}.</p>}
+      <Field label="Código"><CodigoInput label="Código" value={codigo} set={setCodigo} autoFocus /></Field>
+      <label className="row small" style={{ gap: 8 }}>
+        <input type="checkbox" checked={confiar} onChange={(e) => setConfiar(e.target.checked)} />
+        <span>Confiar neste aparelho por 30 dias</span>
+      </label>
+      <FalhaEnvio enviado={enviado} teste={!!teste} />
+      {novo && <p className="small muted" role="status">{novo}</p>}
+      <Err msg={s.err} />
+      <button type="submit" className="btn primary lg" disabled={s.busy || codigo.length < 6}>{s.busy ? "Entrando" : "Entrar"}</button>
+      <div className="row wrap" style={{ justifyContent: "space-between" }}>
+        <button type="button" className="btn ghost" onClick={voltar}>Voltar</button>
+        <Reenviar espera={espera} onClick={reenviar} rotulo="Reenviar código" />
+      </div>
+    </form>
+  );
+}
+
+function LoginForm({ onDone, slug, onFator }: { onDone: () => void; slug?: string; onFator?: (pedindo: boolean) => void }) {
   const [f, setF] = useState({ email: "", senha: "" });
-  const s = useSubmit(() => api.post("/auth/entrar", { ...f, slug }), () => { navigate("/", true); onDone(); });
+  const [fator, setFator] = useState<Entrada | null>(null);
+  const pronto = () => { navigate("/", true); onDone(); };
+  const s = useSubmit(async () => {
+    const r = await api.post<Entrada>("/auth/entrar", { ...f, slug });
+    if (r.segundo_fator) { setFator(r); onFator?.(true); } else pronto();
+  }, () => {});
+  if (fator) return <SegundoFator fator={fator} voltar={() => { setFator(null); onFator?.(false); }} pronto={pronto} />;
   return (
     <form className="form" onSubmit={s.submit}>
       <Field label="E-mail"><input className="input" type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete="email" autoFocus /></Field>
@@ -123,10 +246,11 @@ function LoginForm({ onDone, slug }: { onDone: () => void; slug?: string }) {
 }
 
 export function Login({ onDone }: { onDone: () => void }) {
+  const [codigo, setCodigo] = useState(false);
   return (
-    <Frame title="Entrar no seu consultório" sub="Psicólogo ou paciente: o e-mail leva você ao seu consultório.">
-      <LoginForm onDone={onDone} />
-      <p className="small muted" style={{ marginTop: 14 }}>Paciente sem conta ainda? Use o link de convite que o seu psicólogo enviou. Esqueceu a senha? Peça um convite novo a ele. Psicólogo sem consultório? <a href="/criar" onClick={onLink("/criar")}>Criar o seu</a>.</p>
+    <Frame title={codigo ? "Confirme que é você" : "Entrar no seu consultório"} sub={codigo ? undefined : "Psicólogo ou paciente: o e-mail leva você ao seu consultório."}>
+      <LoginForm onDone={onDone} onFator={setCodigo} />
+      {!codigo && <p className="small muted" style={{ marginTop: 14 }}>Paciente sem conta ainda? Use o link de convite que o seu psicólogo enviou. Esqueceu a senha? Peça um convite novo a ele. Psicólogo sem consultório? <a href="/criar" onClick={onLink("/criar")}>Criar o seu</a>, com 30 dias grátis.</p>}
     </Frame>
   );
 }

@@ -5,6 +5,7 @@ import { aplicarMarca, guardarPrevia, lerPrevia, PALETAS, prepararFoto, sobre } 
 import { Assinatura, Cena, Emblema, Icone, Simbolo, temEmblema } from "../components/Desenhos";
 import { BoasVindas, Retrato, tema } from "../components/Marca";
 import type { AbordagemResumo } from "../lib/types";
+import { Inclui, PRECO_BASICO, reais } from "./Plano";
 
 /** Navid's public page: what a psychologist gets, a consultório repainted live, and the patient's door. */
 export default function Landing() {
@@ -17,6 +18,7 @@ export default function Landing() {
       <header className="lp-top">
         <a className="lp-logo" href="/" onClick={onLink("/")} aria-label="Navid, página inicial"><Assinatura largura={130} /></a>
         <nav className="row" style={{ gap: 6 }}>
+          <a className="btn ghost lp-largo" href="#preco">Preço</a>
           <a className="btn ghost lp-largo" href="#paciente">Sou paciente</a>
           <a className="btn ghost" href="/entrar" onClick={onLink("/entrar")}><span className="hide-sm">Já tenho consultório</span><span className="so-cel">Entrar</span></a>
           <a className="btn primary" href="/criar" onClick={onLink("/criar")}>Criar consultório</a>
@@ -32,7 +34,7 @@ export default function Landing() {
             <a className="btn primary lg" href="/criar" onClick={onLink("/criar")}>Criar meu consultório</a>
             <a className="btn lg" href="#seu">Ver como fica o seu</a>
           </div>
-          <p className="small muted">Com a sua marca e o seu jeito de trabalhar. O consultório começa vazio: você cadastra os seus pacientes e convida cada um pelo link.</p>
+          <p className="small muted"><b className="selo-gratis">30 dias grátis, sem cartão.</b> Com a sua marca e o seu jeito de trabalhar. O consultório começa vazio: você cadastra os seus pacientes e convida cada um pelo link.</p>
         </div>
         <Cena nome="consultorio-noite" className="lp-cena" />
       </section>
@@ -72,6 +74,23 @@ export default function Landing() {
           </ul>
         </section>
       )}
+
+      <section className="lp-sec lp-preco" id="preco">
+        <div className="lp-preco-t">
+          <h2>Quanto custa</h2>
+          <p className="muted">Um plano com tudo o que o Navid faz. O primeiro mês é por nossa conta: você confirma o seu e‑mail e o seu celular e já começa a atender.</p>
+          <p className="muted">Depois do mês grátis, o pagamento é pelo Pix, mês a mês.</p>
+        </div>
+        <div className="lp-preco-card">
+          <span className="chip brand">Primeiro mês grátis, sem cartão</span>
+          <div className="col" style={{ gap: 2 }}>
+            <h3>Plano Básico</h3>
+            <div className="lp-preco-valor"><b className="num">{reais(PRECO_BASICO)}</b><span>por mês</span></div>
+          </div>
+          <Inclui />
+          <a className="btn primary lg" href="/criar" onClick={onLink("/criar")}>Começar o mês grátis</a>
+        </div>
+      </section>
 
       <section className="lp-sec lp-pac" id="paciente">
         <div>

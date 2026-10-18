@@ -1,6 +1,354 @@
 """Navid's plan: a free month without a card (the account confirms an e-mail and a phone), then the Plano Básico.
-The codes that confirm the e-mail and the phone, and the second step when a psychologist enters from a new device."""
+The codes that confirm the e-mail and the phone, and the second step when a psychologist enters from a new device.
 
-from fastapi import APIRouter
+- Sign-up: /auth/cadastro/iniciar checks the form and sends one code to the e-mail and another by SMS;
+  /auth/cadastro/confirmar takes both; /auth/criar-consultorio (auth.py) then requires that confirmed sign-up, and the
+  phone is kept in central.celulares: one free month per phone.
+- Login: a psychologist's right password from a device not trusted yet answers {"segundo_fator": true} instead of a
+  session (auth.entrar); /auth/entrar/codigo takes the code, and "confiar" trusts the device for 30 days.
+- Codes are six digits, kept only as hashes, valid for 15 minutes, five tries each. Patients and the admin with a
+  password of their own have no second step yet.
+- The plan: /plano (where it stands, the payments, Navid's Pix) and /plano/paguei (the team confirms in the admin area)."""
+
+import hashlib
+import hmac
+import os
+import re
+import secrets
+from datetime import datetime, timedelta
+
+from fastapi import APIRouter, Body, HTTPException, Request, Response
+
+from . import auth, central, db, envio
 
 router = APIRouter(prefix="/api")
+
+CODIGO_MINUTOS = 15
+MAX_TENTATIVAS = 5
+ESPERA_REENVIO = 60        # seconds before new codes can be asked for
+MAX_CODIGOS = 6            # codes per channel for one sign-up or login; after that it starts over
+CADASTRO_HORAS = 24        # a confirmed sign-up waits this long for the approaches step
+COOKIE_APARELHO = "navid_aparelho"
+APARELHO_DIAS = 30
+MESES = (1, 3, 6, 12)      # what can be paid at once
+
+
+def _h(s: str) -> str:
+    return hashlib.sha256(s.encode()).hexdigest()
+
+
+def _hc(ref: str, codigo: str) -> str:
+    """A code's hash, tied to what it unlocks: the same six digits elsewhere hash differently."""
+    return _h(f"{ref}:{codigo}")
+
+
+def _agora() -> datetime:
+    return db.now(seconds=True)
+
+
+def _s(d: datetime) -> str:
+    return d.isoformat(timespec="seconds")  # to the second: the wait between two requests is a minute
+
+
+# ------------------------------------------------------------------ phones
+def celular(valor) -> str | None:
+    """A Brazilian mobile with its area code as 11 digits (11987654321), also from +55 (11) 98765-4321; else None."""
+    from .main import DDDS  # the patients' list of area codes (main imports this module)
+    d = re.sub(r"\D", "", str(valor or ""))
+    if len(d) == 13 and d.startswith("55"):
+        d = d[2:]
+    return d if re.fullmatch(r"\d\d9\d{8}", d) and int(d[:2]) in DDDS else None
+
+
+def _celular_valido(valor) -> str:
+    c = celular(valor)
+    if not c:
+        raise HTTPException(422, "Escreva o seu celular com DDD, só números. Por exemplo: 11987654321.")
+    return c
+
+
+def celular_usado(c: str) -> bool:
+    return bool(central._q("SELECT 1 FROM celulares WHERE celular = ?", c))
+
+
+def celular_do_psi(email: str) -> str | None:
+    """Where the login code goes by SMS: the phone confirmed at sign-up, else the consultório's WhatsApp
+    (consultórios from before the codes). Inside the consultório's file."""
+    r = central._q("SELECT celular FROM celulares WHERE email = ? ORDER BY verificado_em DESC LIMIT 1", email.lower())
+    return r[0][0] if r else celular(db.value("SELECT telefone FROM profile WHERE id = 1"))
+
+
+def _slug_psi(email: str) -> str | None:
+    r = central._q("SELECT slug FROM contas WHERE email = ? AND papel = 'psi'", email.lower())
+    return r[0][0] if r else None
+
+
+# ------------------------------------------------------------------ codes
+def _novo_codigo(finalidade: str, canal: str, destino: str, ref: str) -> str:
+    codigo = f"{secrets.randbelow(10**6):06d}"
+    agora = _agora()
+    central._w("INSERT INTO codigos (finalidade, canal, destino, codigo, ref, criado_em, expira_em) VALUES (?, ?, ?, ?, ?, ?, ?)",
+               finalidade, canal, destino, _hc(ref, codigo), ref, _s(agora), _s(agora + timedelta(minutes=CODIGO_MINUTOS)))
+    return codigo
+
+
+def _ultimos(ref: str, finalidade: str) -> dict[str, dict]:
+    """The newest code of each channel (a new one replaces the one before)."""
+    return {r["canal"]: dict(r) for r in central._q("SELECT * FROM codigos WHERE ref = ? AND finalidade = ? ORDER BY id", ref, finalidade)}
+
+
+def _conferir(r: dict, codigo, qual: str = "") -> str | None:
+    """None when the code is right (it is then used up); otherwise what to tell the person. A wrong one counts."""
+    if r["usado_em"]:
+        return None
+    if r["tentativas"] >= MAX_TENTATIVAS:
+        return f"Muitas tentativas com o código{qual}. Peça um código novo."
+    if r["expira_em"] <= _s(_agora()):
+        return f"O código{qual} venceu. Peça um código novo."
+    codigo = re.sub(r"\D", "", str(codigo or ""))
+    if len(codigo) != 6:
+        return f"Digite os 6 números do código{qual}."
+    if not hmac.compare_digest(_hc(r["ref"], codigo), r["codigo"]):
+        central._w("UPDATE codigos SET tentativas = tentativas + 1 WHERE id = ?", r["id"])
+        if r["tentativas"] + 1 >= MAX_TENTATIVAS:
+            return f"O código{qual} não confere, e as tentativas acabaram. Peça um código novo."
+        return f"O código{qual} não confere. Confira e tente de novo."
+    central._w("UPDATE codigos SET usado_em = ? WHERE id = ? AND usado_em IS NULL", _s(_agora()), r["id"])
+    return None
+
+
+def _pode_reenviar(ultimos: dict[str, dict], ref: str, finalidade: str) -> None:
+    if not ultimos:
+        raise HTTPException(410, "Este pedido venceu. Comece de novo.")
+    mais_novo = max(r["criado_em"] for r in ultimos.values())
+    if mais_novo > _s(_agora() - timedelta(seconds=ESPERA_REENVIO)):
+        raise HTTPException(429, "Espere um minuto para pedir um código novo.")
+    n = central._q("SELECT COUNT(*) FROM codigos WHERE ref = ? AND finalidade = ?", ref, finalidade)[0][0]
+    if n >= MAX_CODIGOS * len(ultimos):
+        raise HTTPException(429, "Você já pediu muitos códigos. Comece de novo daqui a alguns minutos.")
+
+
+def _vencer(ref: str, finalidade: str, canal: str) -> None:
+    """A new code was asked for: the one before stops working."""
+    central._w("UPDATE codigos SET expira_em = ? WHERE ref = ? AND finalidade = ? AND canal = ? AND usado_em IS NULL",
+               _s(_agora()), ref, finalidade, canal)
+
+
+def _mandar(canal: str, destino: str, codigo: str, para: str) -> bool:
+    """para: 'cadastro' (confirming the e-mail or the phone) or 'entrar'."""
+    acao = "entrar no Navid" if para == "entrar" else ("confirmar o seu e-mail no Navid" if canal == "email" else "confirmar o seu celular no Navid")
+    if canal == "email":
+        return envio.email(destino, f"{codigo} é o seu código do Navid",
+                           f"Olá!\n\nO seu código para {acao} é {codigo}.\nEle vale por {CODIGO_MINUTOS} minutos.\n\n"
+                           "Se não foi você que pediu, pode ignorar este e-mail. A equipe do Navid nunca pede esse código.\n\n"
+                           "Navid, consultório online para psicólogos")
+    return envio.sms(destino, f"Navid: o seu código para {acao} é {codigo}. Vale por {CODIGO_MINUTOS} minutos. Não passe para ninguém.")
+
+
+# ------------------------------------------------------------------ sign-up: the e-mail and the phone, confirmed
+def _form_cadastro(body: dict) -> tuple[str, str]:
+    """The first step's checks, the same criar-consultorio makes, so a mistake shows before any code goes out."""
+    codigo = os.environ.get("NAVID_CODIGO_CADASTRO")
+    if codigo and (body.get("codigo") or "").strip() != codigo:
+        raise HTTPException(403, "Código de cadastro inválido. Peça o código a quem administra este Navid.")
+    email = auth._valida(body.get("email", ""), body.get("senha", ""), (body.get("nome") or "").strip())
+    cel = _celular_valido(body.get("celular"))
+    if central.psi_existe(email):
+        raise HTTPException(409, "Já existe um consultório com esse e-mail. Entre com ele.")
+    if celular_usado(cel):
+        raise HTTPException(409, "Este celular já foi usado no mês grátis de outro consultório. Entre com a sua conta ou fale com a equipe do Navid.")
+    return email, cel
+
+
+@router.post("/auth/cadastro/iniciar")
+def cadastro_iniciar(request: Request, body: dict = Body(...)):
+    email, cel = _form_cadastro(body)
+    if not envio.dois_fatores():
+        return {"dois_fatores": False}
+    chaves = [f"cadastro|{email}", f"cadastro|{cel}", f"cadastro|{auth._ip(request)}"]  # each one sends an SMS: limited
+    for k in chaves:
+        auth._limite(k)
+    token = secrets.token_urlsafe(24)
+    ref = _h(token)
+    codigos = {"email": _novo_codigo("cadastro", "email", email, ref), "celular": _novo_codigo("cadastro", "celular", cel, ref)}
+    enviado = {"email": _mandar("email", email, codigos["email"], "cadastro"), "sms": _mandar("celular", cel, codigos["celular"], "cadastro")}
+    for k in chaves:
+        auth._falhou(k)
+    return {"dois_fatores": True, "cadastro": token, "email": envio.mascara_email(email), "celular": envio.mascara_celular(cel),
+            "enviado": enviado, "espera": ESPERA_REENVIO, **({"codigos": codigos} if envio.codigos_na_tela() else {})}
+
+
+@router.post("/auth/cadastro/confirmar")
+def cadastro_confirmar(request: Request, body: dict = Body(...)):
+    chave = f"codigo|{auth._ip(request)}"
+    auth._limite(chave)
+    ultimos = _ultimos(_h(str(body.get("cadastro") or "")), "cadastro")
+    if set(ultimos) != {"email", "celular"}:
+        raise HTTPException(410, "Este cadastro venceu. Comece de novo.")
+    erros = [e for e in (_conferir(ultimos["email"], body.get("codigo_email"), " do e-mail"),
+                         _conferir(ultimos["celular"], body.get("codigo_celular"), " do celular")) if e]
+    if erros:
+        _falhou_se_errou(chave, erros)
+        raise HTTPException(422, " ".join(erros))
+    return {"ok": True}
+
+
+def _falhou_se_errou(chave: str, erros: list[str]) -> None:
+    if any("não confere" in e for e in erros):
+        auth._falhou(chave)
+
+
+@router.post("/auth/cadastro/reenviar")
+def cadastro_reenviar(request: Request, body: dict = Body(...)):
+    auth._limite(f"cadastro|{auth._ip(request)}")
+    ref = _h(str(body.get("cadastro") or ""))
+    ultimos = _ultimos(ref, "cadastro")
+    _pode_reenviar(ultimos, ref, "cadastro")
+    enviado, codigos = {"email": None, "sms": None}, {}
+    for canal, r in ultimos.items():
+        if r["usado_em"]:
+            continue  # already confirmed: nothing new for it
+        _vencer(ref, "cadastro", canal)
+        codigos[canal] = _novo_codigo("cadastro", canal, r["destino"], ref)
+        enviado["email" if canal == "email" else "sms"] = _mandar(canal, r["destino"], codigos[canal], "cadastro")
+    auth._falhou(f"cadastro|{auth._ip(request)}")
+    return {"enviado": enviado, "espera": ESPERA_REENVIO, **({"codigos": codigos} if envio.codigos_na_tela() else {})}
+
+
+def celular_do_cadastro(body: dict, email: str) -> str | None:
+    """criar-consultorio: with the codes on, the sign-up must have confirmed this e-mail and this phone, and the phone
+    must not have had a free month yet. With them off (development), the phone is optional. Returns the phone."""
+    cel = celular(body.get("celular"))
+    if not envio.dois_fatores():
+        if body.get("celular") and not cel:
+            _celular_valido(body.get("celular"))
+        return cel
+    cel = _celular_valido(body.get("celular"))
+    confirmados = {r[0] for r in central._q(
+        "SELECT canal FROM codigos WHERE ref = ? AND finalidade = 'cadastro' AND usado_em > ? "
+        "AND ((canal = 'email' AND destino = ?) OR (canal = 'celular' AND destino = ?))",
+        _h(str(body.get("cadastro") or "")), _s(_agora() - timedelta(hours=CADASTRO_HORAS)), email, cel)}
+    if confirmados != {"email", "celular"}:
+        raise HTTPException(403, "Confirme o seu e-mail e o seu celular antes de criar o consultório.")
+    if celular_usado(cel):
+        raise HTTPException(409, "Este celular já foi usado no mês grátis de outro consultório. Entre com a sua conta ou fale com a equipe do Navid.")
+    return cel
+
+
+def celular_confirmado(cel: str | None, email: str, slug: str) -> None:
+    """The consultório was created: its phone had its free month."""
+    if cel and envio.dois_fatores():
+        central._w("INSERT OR IGNORE INTO celulares (celular, email, slug, verificado_em) VALUES (?, ?, ?, ?)",
+                   cel, email.lower(), slug, db.iso(db.now()))
+
+
+# ------------------------------------------------------------------ login: the second step on a new device
+def aparelho_confiavel(request: Request, email: str) -> bool:
+    t = request.cookies.get(COOKIE_APARELHO)
+    return bool(t) and bool(central._q("SELECT 1 FROM dispositivos WHERE token = ? AND email = ? AND expira_em > ?",
+                                       _h(t), email.lower(), db.iso(db.now())))
+
+
+def _enviar_entrar(email: str, cel: str | None, codigo: str) -> dict:
+    return {"email": _mandar("email", email, codigo, "entrar"), "sms": _mandar("celular", cel, codigo, "entrar") if cel else None}
+
+
+def segundo_fator(request: Request, email: str) -> dict | None:
+    """auth.entrar, inside the consultório's file, once a psychologist's password matched: None when no code is needed
+    (codes off, or a trusted device); otherwise the answer that asks for it. One code goes to the e-mail and the phone."""
+    if not envio.dois_fatores() or aparelho_confiavel(request, email):
+        return None
+    chave = f"codigo-entrar|{email}"
+    auth._limite(chave)
+    cel = celular_do_psi(email)
+    token = secrets.token_urlsafe(24)
+    codigo = _novo_codigo("entrar", "email", email, _h(token))
+    enviado = _enviar_entrar(email, cel, codigo)
+    auth._falhou(chave)
+    return {"segundo_fator": True, "login": token, "email": envio.mascara_email(email), "celular": envio.mascara_celular(cel) if cel else None,
+            "enviado": enviado, "espera": ESPERA_REENVIO, **({"codigo": codigo} if envio.codigos_na_tela() else {})}
+
+
+@router.post("/auth/entrar/codigo")
+def entrar_codigo(request: Request, response: Response, body: dict = Body(...)):
+    chave = f"codigo|{auth._ip(request)}"
+    auth._limite(chave)
+    r = _ultimos(_h(str(body.get("login") or "")), "entrar").get("email")
+    if not r or r["usado_em"]:
+        raise HTTPException(410, "Este código não vale mais. Entre de novo com o e-mail e a senha.")
+    erro = _conferir(r, body.get("codigo"))
+    if erro:
+        _falhou_se_errou(chave, [erro])
+        raise HTTPException(422, erro)
+    email, slug = r["destino"], _slug_psi(r["destino"])
+    if not slug:
+        raise HTTPException(410, "Este código não vale mais. Entre de novo com o e-mail e a senha.")
+    with auth._no_consultorio(slug):
+        u = db.row("SELECT id FROM users WHERE email = ? AND papel = 'psi'", email)
+        if not u:
+            raise HTTPException(410, "Este código não vale mais. Entre de novo com o e-mail e a senha.")
+        auth._entrar(response, request, u["id"], slug)
+    auth.acesso_registrado(request, email, slug, "psi", True)
+    if body.get("confiar"):
+        token = secrets.token_urlsafe(32)
+        agora = db.now()
+        central._w("INSERT INTO dispositivos (token, email, criado_em, expira_em) VALUES (?, ?, ?, ?)",
+                   _h(token), email.lower(), db.iso(agora), db.iso(agora + timedelta(days=APARELHO_DIAS)))
+        response.set_cookie(COOKIE_APARELHO, token, max_age=APARELHO_DIAS * 86400, httponly=True, samesite="lax",
+                            secure=auth._https(request), path="/")
+    return {"ok": True, "papel": "psi", "slug": slug}
+
+
+@router.post("/auth/entrar/reenviar")
+def entrar_reenviar(request: Request, body: dict = Body(...)):
+    ref = _h(str(body.get("login") or ""))
+    ultimos = _ultimos(ref, "entrar")
+    _pode_reenviar(ultimos, ref, "entrar")
+    r = ultimos["email"]
+    if r["usado_em"] or not (slug := _slug_psi(r["destino"])):
+        raise HTTPException(410, "Este código não vale mais. Entre de novo com o e-mail e a senha.")
+    _vencer(ref, "entrar", "email")
+    codigo = _novo_codigo("entrar", "email", r["destino"], ref)
+    with auth._no_consultorio(slug):
+        cel = celular_do_psi(r["destino"])
+    return {"enviado": _enviar_entrar(r["destino"], cel, codigo), "espera": ESPERA_REENVIO,
+            **({"codigo": codigo} if envio.codigos_na_tela() else {})}
+
+
+# ------------------------------------------------------------------ the plan
+def _pix() -> dict | None:
+    chave = (os.environ.get("NAVID_PIX_CHAVE") or "").strip()
+    if not chave:
+        return None
+    return {"chave": chave, "nome": (os.environ.get("NAVID_PIX_NOME") or "Navid").strip(), "cidade": (os.environ.get("NAVID_PIX_CIDADE") or "Sao Paulo").strip()}
+
+
+@router.get("/plano")
+def ver_plano():
+    """Where the plan stands, what was paid, and how to pay (Navid's Pix, or the team's WhatsApp)."""
+    slug = auth.eu()["slug"]
+    pagamentos = [dict(r) for r in central._q(
+        "SELECT id, valor, meses, status, informado_em, resolvido_em, observacao FROM pagamentos WHERE slug = ? ORDER BY id DESC LIMIT 24", slug)]
+    return {**central.assinatura(slug), "slug": slug, "pagamentos": pagamentos, "pix": _pix(), "meses": list(MESES),
+            "suporte": re.sub(r"\D", "", os.environ.get("NAVID_SUPORTE_WHATSAPP") or "")}
+
+
+@router.post("/plano/paguei")
+def paguei(body: dict = Body(...)):
+    """The psychologist says the Pix went out; the team confirms it in the admin area (central.resolver_pagamento)."""
+    slug = auth.eu()["slug"]
+    try:
+        meses = int(body.get("meses") or 1)
+    except (TypeError, ValueError):
+        meses = 0
+    if meses not in MESES:
+        raise HTTPException(422, "Escolha 1, 3, 6 ou 12 meses.")
+    a = central.assinatura(slug)
+    if a["isento"]:
+        raise HTTPException(409, "Este consultório não paga o plano. Nada a fazer aqui.")
+    if a["pagamento_informado"]:
+        raise HTTPException(409, "Você já avisou um pagamento. A equipe confirma em até 1 dia útil.")
+    central.informar_pagamento(slug, meses, (body.get("observacao") or "").strip())
+    with db.tx() as c:
+        db.log(c, "psi", auth.eu()["nome"], f"Avisou o pagamento do Plano Básico ({meses} {'mês' if meses == 1 else 'meses'}).")
+    return ver_plano()

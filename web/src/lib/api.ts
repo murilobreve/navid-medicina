@@ -13,6 +13,8 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     throw new ApiError("O servidor não respondeu. Veja se a janela do rodar-local continua aberta.");
   }
   if (res.status === 401 && !path.startsWith("/auth/")) window.dispatchEvent(new Event("diva:auth"));
+  // the free month ended meanwhile: the app asks again who is here and shows the plan screen
+  if (res.status === 402) window.dispatchEvent(new Event("diva:auth"));
   if (!res.ok) {
     let msg = `Erro ${res.status}`;
     try {
