@@ -113,6 +113,28 @@ A chamada é WebRTC: o servidor só apresenta os dois navegadores (por um WebSoc
 - Servidor de teste aberto na internet: defina um código (`fly secrets set NAVID_CODIGO_CADASTRO=uma-palavra`) e só cria consultório quem souber. Sem o código, o cadastro fica aberto.
 - Quem já usava a versão de um consultório só: o `diva.db` antigo vira o primeiro consultório do índice na primeira vez que o Navid abre, com tudo dentro.
 
+## Personalizar com IA
+
+- Configurações, aba **Personalizar com IA**: o psicólogo manda prints do site antigo ou de posts, o logo, fotos do espaço e a equipe (nome, CRP, uma frase e a foto, com a autorização por escrito marcada), e diz como quer que fique. O Claude Sonnet 5.5 escolhe, só entre as opções que o Navid sabe desenhar, as cores, a letra, os cantos, o menu, a capa da página, os textos e quais imagens usar. O servidor confere tudo antes de guardar (cores com contraste, opções conhecidas, tamanhos, as regras de publicidade do CFP) e avisa o que tirou. Nada chega aos pacientes antes da prévia (a página de verdade, no celular e no computador) e do "Aplicar ao consultório", que pode ser só em partes. Cada aplicação guarda a aparência anterior em **Versões**. "Mais calmo", "Mais contraste", "Mais claro" e "Mais escuro" variam a proposta sem gastar pedido.
+- O mês grátis tem **5 pedidos**; pedido que falha não conta. A equipe dá mais pela área admin.
+- No servidor: `ANTHROPIC_API_KEY` e, quando a chave não é de um workspace, `ANTHROPIC_WORKSPACE_ID` (`wrkspc_...`). `NAVID_IA_MODELO` troca o modelo (padrão `claude-sonnet-5-5`). As imagens e o site antigo vão para a Anthropic só para montar a proposta.
+
+## Plano, mês grátis e verificação em dois fatores
+
+- Cadastro sem cartão: o psicólogo confirma o e-mail e o celular com dois códigos de 6 números e ganha 30 dias grátis. Depois, **Plano Básico, R$ 49,90 por mês**: sem pagamento confirmado, a área do psicólogo espera na tela do plano (os pacientes continuam entrando). O psicólogo paga pelo Pix do Navid e avisa "Já paguei"; a equipe confirma na área admin e tudo reabre sozinho.
+- Ao entrar de um aparelho novo, o psicólogo digita um código que vai para o e-mail e o celular ("Confiar neste aparelho" por 30 dias).
+- No servidor: e-mail por SMTP (`NAVID_SMTP_HOST`, `NAVID_SMTP_PORT`, `NAVID_SMTP_USER`, `NAVID_SMTP_PASS`, `NAVID_SMTP_FROM`) e SMS pela Twilio (`NAVID_TWILIO_SID`, `NAVID_TWILIO_TOKEN`, `NAVID_TWILIO_FROM`). **Sem eles, os códigos só aparecem no log do servidor e ninguém conclui o cadastro**: configure antes de publicar, ou use `NAVID_2FA=0` (sem códigos). `NAVID_CODIGOS_NA_TELA=1` mostra os códigos na tela, só para servidor de teste. `NAVID_SMS_POR_HORA` (padrão 300) limita os SMS de todos juntos. Pix do Navid: `NAVID_PIX_CHAVE`, `NAVID_PIX_NOME`, `NAVID_PIX_CIDADE`; suporte: `NAVID_SUPORTE_WHATSAPP`.
+
+## Área admin
+
+- `/admin`: consultórios (só números, nada clínico), contas, acessos, custo da IA por dia e por consultório, pagamentos a confirmar, pedidos de domínio, quem é admin. O admin embutido é `murilo_breve@hotmail.com` (`NAVID_ADMIN_EMAIL`), com a senha guardada só como hash (`NAVID_ADMIN_SENHA_HASH` troca); troque a senha em Admins, "Trocar minha senha". Psicólogos podem virar admin pela aba Contas.
+- **Domínio próprio:** em Configurações, Endereço, o psicólogo vê se o domínio está livre (Registro.br para .com.br e .psc.br, RDAP para .com) e pede para a equipe. Ao concluir, a equipe liga o domínio ao consultório no admin e emite o certificado no Fly (`fly certs add consultorio.com.br`, registros A e AAAA no domínio e CNAME no www).
+
+## Google Meet e WhatsApp
+
+- Configurações, Atendimento, **Sala da sessão**: a sala do Navid ou o Google Meet (um link fixo, um link colado em cada sessão, ou um Meet criado para cada sessão pela conta Google do psicólogo). Para criar pelo Google: um cliente OAuth no Google Cloud com a API do Meet, o endereço de retorno `https://<seu domínio>/api/google/retorno`, e `NAVID_GOOGLE_CLIENT_ID` e `NAVID_GOOGLE_CLIENT_SECRET` no servidor. Em modo de teste, o Google aceita até 100 contas cadastradas e pede reconexão a cada 7 dias.
+- **Mensagem no WhatsApp:** no paciente (cabeçalho e Cadastro), na Agenda e logo depois de cadastrar, um painel com textos sugeridos (link da sessão, convite para o app, boas-vindas, lembrete) que abre a conversa no WhatsApp do próprio psicólogo, com o texto pronto.
+
 ## Divulgação (Instagram)
 
 No menu, Divulgação:
@@ -173,7 +195,8 @@ Rodando no seu computador, nada sai dele:
 - A chamada de vídeo funciona direto entre os navegadores (veja Vídeo). Para pacientes em redes muito fechadas, falta subir um servidor TURN (coturn numa máquina pequena, ou um serviço pago) e configurar as variáveis.
 - O recibo do Receita Saúde é emitido pelo psicólogo no aplicativo da Receita: não existe API para emitir por fora. O Navid prepara os dados e lembra.
 - O Pix copia e cola e o QR code são válidos para a chave cadastrada, mas o pagamento é marcado à mão ("Recebi" ou "Já paguei"). A baixa sozinha precisa da API Pix de um banco ou de um intermediário (Asaas, Mercado Pago).
-- O login é com e-mail e senha (guardada com scrypt, sessão em cookie protegido). Antes de pacientes reais pela internet, faltam o código de dois fatores para o psicólogo, a criptografia do prontuário no banco, hospedagem própria e os cuidados da LGPD para dados de saúde.
+- O login é com e-mail e senha (guardada com scrypt, sessão em cookie protegido), e o psicólogo confirma um código num aparelho novo (pacientes e o admin ainda sem esse segundo passo). Antes de pacientes reais pela internet, faltam a criptografia do prontuário no banco, hospedagem própria e os cuidados da LGPD para dados de saúde.
+- A cobrança do Plano Básico é confirmada à mão pela equipe (Pix e "Já paguei"); a cobrança automática precisa de um intermediário (Asaas, Mercado Pago).
 
 ## Onde ficam os dados
 
