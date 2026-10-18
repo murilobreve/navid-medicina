@@ -18,7 +18,8 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import abordagens, auth, central, custos, db, estilo, gestao, jornada, logic, questionarios, sala, seed, transcricao, wiki
+from . import (abordagens, admin, auth, central, custos, db, estilo, gestao, jornada, logic, personalizar, plano, questionarios, sala, seed,
+               transcricao, video, wiki)
 from .auth import own_patient, paciente
 from .db import iso, log
 
@@ -43,6 +44,7 @@ def _minuto() -> None:
 
 
 def _preparar() -> None:
+    central.garantir_admin_embutido()
     # the single consultório of the first versions becomes the first one in the index, where it is
     if not central.todos() and db.legado().exists():
         with db.usar(db.legado()):
@@ -112,6 +114,10 @@ app.include_router(auth.router)
 app.include_router(jornada.router)
 app.include_router(sala.router)
 app.include_router(questionarios.router)
+app.include_router(personalizar.router)
+app.include_router(video.router)
+app.include_router(admin.router)
+app.include_router(plano.router)
 
 
 @app.exception_handler(ValueError)

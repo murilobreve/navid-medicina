@@ -1,12 +1,12 @@
-from datetime import timedelta
 """The consultório's rules, end to end through the API, on an invented consultório (tests/exemplo.py)."""
 import os
 import tempfile
+from datetime import timedelta
 
 import pytest
 
-os.environ["DIVA_DB"] = os.path.join(tempfile.mkdtemp(), "teste.db")
-os.environ["DIVA_NOW"] = "2026-10-05T13:00"
+os.environ.setdefault("DIVA_DB", os.path.join(tempfile.mkdtemp(), "teste.db"))  # tests/conftest.py sets them first
+os.environ.setdefault("DIVA_NOW", "2026-10-05T13:00")
 
 from fastapi.testclient import TestClient  # noqa: E402
 

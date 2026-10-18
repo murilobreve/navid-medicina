@@ -364,6 +364,12 @@ CREATE INDEX IF NOT EXISTS outbox_patient ON outbox(patient_id);
 CREATE INDEX IF NOT EXISTS activity_quando ON activity(quando);
 CREATE INDEX IF NOT EXISTS auth_sessions_user ON auth_sessions(user_id);
 CREATE INDEX IF NOT EXISTS invites_patient ON invites(patient_id);
+-- personalização com IA (app/personalizar.py)
+
+-- vídeo e WhatsApp (app/video.py)
+
+-- plano e verificação (app/plano.py)
+
 """
 
 
@@ -485,10 +491,10 @@ COLUNAS_NOVAS = [
     ("notes", "rascunho", "INTEGER NOT NULL DEFAULT 0"),             # 1 while the evolution is being written; 0 once finished
     ("notes", "finalizada_em", "TEXT"),
     ("notes", "editada_em", "TEXT"),                                   # the last change after it was finished; the old texts stay in nota_versoes
-    ("notes", "avulsa", "INTEGER NOT NULL DEFAULT 0"),
-    ("registros", "privado", "INTEGER NOT NULL DEFAULT 0"),
+    ("notes", "avulsa", "INTEGER NOT NULL DEFAULT 0"),               # a record outside a session (a call, a contact with the family)
+    ("registros", "privado", "INTEGER NOT NULL DEFAULT 0"),           # "guardar só para mim": the psychologist never sees it
     ("tasks", "questionario", "TEXT NOT NULL DEFAULT ''"),            # the questionnaire a "Responder ..." item opens
-    ("patients", "retorno_desligado", "INTEGER NOT NULL DEFAULT 0"),  # no "how was the session" questions for this patient            # "guardar só para mim": the psychologist never sees it               # a record outside a session (a call, a contact with the family)
+    ("patients", "retorno_desligado", "INTEGER NOT NULL DEFAULT 0"),  # no "how was the session" questions for this patient
     ("patients", "dia_pagamento", "TEXT NOT NULL DEFAULT ''"),       # the best day to pay: "cada_sessao" (every session) or 1 to 31
     ("patients", "forma_pagamento", "TEXT NOT NULL DEFAULT ''"),     # dinheiro, pix, debito or credito
     ("waitlist", "dados", "TEXT NOT NULL DEFAULT '{}'"),  # the full sign-up made while the agenda is full, used when a slot opens
@@ -506,6 +512,14 @@ COLUNAS_NOVAS = [
     ("profile", "contrato_em", "TEXT"),
     ("profile", "mostrar_horarios", "INTEGER NOT NULL DEFAULT 0"),
     ("profile", "antecedencia_agendamento", "INTEGER NOT NULL DEFAULT 24"),
+    # personalização com IA (app/personalizar.py)
+
+    # vídeo e WhatsApp (app/video.py)
+
+    # plano e verificação (app/plano.py)
+
+    # admin e domínio (app/admin.py)
+
 ]
 
 

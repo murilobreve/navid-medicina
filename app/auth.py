@@ -26,10 +26,12 @@ from . import abordagens, central, db, estilo, logic, seed
 from .db import iso
 
 COOKIE = "navid_sessao"
+COOKIE_ADMIN = "navid_admin"  # Navid's own team: a session of its own, outside any consultório (central.admin_sessoes)
 SESSAO_DIAS = 30
 CONVITE_DIAS = 7
 
 current: contextvars.ContextVar[dict | None] = contextvars.ContextVar("diva_user", default=None)
+admin_atual: contextvars.ContextVar[str | None] = contextvars.ContextVar("navid_admin", default=None)
 
 # what a patient's session may call; anything else under /api answers 403
 PACIENTE = [
@@ -52,7 +54,11 @@ PACIENTE = [
     ("POST", r"/api/patients/\d+/transcricao/consentimento"),
 ]
 PUBLICO = [r"/api/health", r"/api/auth/.*", r"/api/abordagens", r"/api/c/[a-z0-9-]+", r"/api/c/[a-z0-9-]+/(foto|interesse|livres)",
+           r"/api/c/[a-z0-9-]+/img/[A-Za-z0-9_-]+",  # the consultório's own images (cover, team, space), by their id
            r"/api/c/[a-z0-9-]+/convites/[A-Za-z0-9_-]+", r"/api/p/[A-Za-z0-9_-]+(/\d+\.png)?"]
+
+# what a psychologist whose free month ended (and who hasn't paid) can still call: the plan screen and leaving
+PLANO_LIVRE = [r"/api/me", r"/api/plano(/.*)?", r"/api/profile"]
 
 router = APIRouter(prefix="/api")
 
@@ -135,14 +141,15 @@ def dominio() -> str:
 
 
 def slug_do_endereco(request: Request) -> str | None:
-    """The consultório a subdomain names: gustavodaniel.navid.com.br, or gustavodaniel.localhost on one's own computer."""
+    """The consultório a subdomain names: gustavodaniel.navid.com.br, or gustavodaniel.localhost on one's own computer.
+    Or a domain of its own the team connected (consultoriohelena.com.br, central.dominios)."""
     host = (request.headers.get("host") or "").split(":")[0].lower()
     for base in [d for d in (dominio(), "localhost") if d]:
         if host.endswith("." + base):
             sub = host[: -len(base) - 1]
             if "." not in sub:
                 return central.canonico(sub)
-    return None
+    return central.slug_do_dominio(host) if "." in host else None
 
 
 def user_da_sessao(token: str | None) -> dict | None:
@@ -176,6 +183,19 @@ def _ip(request: Request) -> str:
     return request.client.host if request.client else ""
 
 
+def _ip_curto(request: Request) -> str:
+    """The network someone came from, for the admin's list of logins: the last part of the address is dropped."""
+    ip = _ip(request)
+    if ":" in ip:
+        return ":".join(ip.split(":")[:3]) + "::"
+    partes = ip.split(".")
+    return ".".join(partes[:3] + ["0"]) if len(partes) == 4 else ip
+
+
+def acesso_registrado(request: Request, email: str, slug: str, papel: str, ok: bool) -> None:
+    central.registrar_acesso(email, slug, papel, ok, _ip_curto(request), request.headers.get("user-agent") or "")
+
+
 def _limite(chave: str) -> None:
     agora = time.time()
     _poda(agora)
@@ -196,6 +216,7 @@ def limpar() -> None:
     with db.tx() as c:
         c.execute("DELETE FROM auth_sessions WHERE expira_em <= ?", (agora,))
         c.execute("DELETE FROM invites WHERE usado_em IS NULL AND expira_em <= ?", (agora,))
+    central.limpar_central()
 
 
 # ------------------------------------------------------------------ the gate
@@ -209,6 +230,8 @@ async def gate(request: Request, call_next):
         # a form on another site cannot send JSON (nor audio) without the browser asking first
         return JSONResponse({"detail": "Envie os dados como JSON."}, status_code=415)
     ck = _cookie(request.cookies.get(COOKIE))
+    if path.startswith("/api/admin/"):
+        return await _gate_admin(request, call_next, ck)
     if not ck:
         return JSONResponse({"detail": "Entre com o seu e-mail e senha."}, status_code=401)
     slug, token, arq = ck
@@ -219,6 +242,11 @@ async def gate(request: Request, call_next):
             return JSONResponse({"detail": "Entre com o seu e-mail e senha."}, status_code=401)
         if user["papel"] == "pac" and not any(m == request.method and re.fullmatch(p, path) for m, p in PACIENTE):
             return JSONResponse({"detail": "Essa área é só do psicólogo."}, status_code=403)
+        if (user["papel"] == "psi" and not any(re.fullmatch(p, path) for p in PLANO_LIVRE)
+                and central.assinatura(slug)["status"] == "bloqueado"):
+            # the patients keep coming in; the psychologist's own area waits for the plan
+            return JSONResponse({"detail": "O seu mês grátis acabou. Para continuar, ative o Plano Básico.", "plano": "bloqueado"},
+                                status_code=402)
         tok = current.set({**user, "slug": slug})
         try:
             return await call_next(request)
@@ -226,6 +254,28 @@ async def gate(request: Request, call_next):
             current.reset(tok)
     finally:
         db.sair(tok_db)
+
+
+async def _gate_admin(request: Request, call_next, ck):
+    """The admin area: Navid's team, by an admin login of its own or by a psychologist's login whose e-mail is an admin's."""
+    email = central.sessao_admin(request.cookies.get(COOKIE_ADMIN))
+    if not email and ck:
+        with db.usar(ck[2]):
+            user = user_da_sessao(ck[1])
+        if user and user["papel"] == "psi" and central.admin(user["email"]):
+            email = user["email"]
+    if not email:
+        return JSONResponse({"detail": "Essa área é só da equipe do Navid."}, status_code=403 if ck else 401)
+    tok = admin_atual.set(email)
+    try:
+        return await call_next(request)
+    finally:
+        admin_atual.reset(tok)
+
+
+def admin_eu() -> str | None:
+    """The admin calling an /api/admin route (the gate already checked)."""
+    return admin_atual.get()
 
 
 def eu() -> dict | None:
@@ -290,14 +340,17 @@ def _no_consultorio(slug: str):
 def estado(request: Request):
     """Who is here: nobody (the landing page), a psychologist or a patient, and their consultório."""
     ck = _cookie(request.cookies.get(COOKIE))
+    adm = central.sessao_admin(request.cookies.get(COOKIE_ADMIN))
     if ck:
         slug, token, arq = ck
         with db.usar(arq):
             user = user_da_sessao(token)
             if user:
+                psi = user["papel"] == "psi"
                 return {"user": {**user, "slug": slug}, "agora": iso(db.now()), "perfil": _perfil_publico(), "marca": marca(),
-                        "dominio": dominio()}
-    return {"user": None, "agora": iso(db.now()), "perfil": None, "marca": None,
+                        "dominio": dominio(), "admin": adm or (user["email"] if psi and central.admin(user["email"]) else None),
+                        "assinatura": central.assinatura(slug) if psi else None}
+    return {"user": None, "agora": iso(db.now()), "perfil": None, "marca": None, "admin": adm,
             "codigo": bool(os.environ.get("NAVID_CODIGO_CADASTRO")), "host_slug": slug_do_endereco(request), "dominio": dominio()}
 
 
@@ -327,7 +380,9 @@ def criar_consultorio(request: Request, response: Response, body: dict = Body(..
             db.log(c, "psi", nome, "Criou a conta do consultório.")
         central.registrar(slug, arq)
         central.conta(email, slug, "psi")
+        central.iniciar_assinatura(slug)  # the free month starts now
         _entrar(response, request, cur.lastrowid, slug)
+    acesso_registrado(request, email, slug, "psi", True)
     return {"ok": True, "slug": slug}
 
 
@@ -346,9 +401,18 @@ def entrar(request: Request, response: Response, body: dict = Body(...)):
             u = db.row("SELECT * FROM users WHERE email = ?", email)
             if u and confere_senha(body.get("senha", ""), u["senha"]):
                 _entrar(response, request, u["id"], slug)
+                acesso_registrado(request, email, slug, u["papel"], True)
                 return {"ok": True, "papel": u["papel"], "slug": slug}
-    if not slugs:
+    adm = None if body.get("slug") else central.admin(email)
+    if adm and adm["senha"] and confere_senha(body.get("senha", ""), adm["senha"]):
+        # Navid's team with a password of its own (the built-in admin): the admin area, no consultório
+        response.set_cookie(COOKIE_ADMIN, central.nova_sessao_admin(email), max_age=central.ADMIN_SESSAO_HORAS * 3600, httponly=True,
+                            samesite="strict", secure=_https(request), path="/")
+        acesso_registrado(request, email, "", "admin", True)
+        return {"ok": True, "papel": "admin", "slug": None}
+    if not slugs and not adm:
         confere_senha(body.get("senha", ""), hash_senha("x" * 12))  # same time whether the e-mail exists or not
+    acesso_registrado(request, email, slugs[0] if len(slugs) == 1 else "", "", False)
     _falhou(chave)
     raise HTTPException(401, "E-mail ou senha não conferem.")
 
@@ -360,7 +424,9 @@ def sair(request: Request, response: Response):
         slug, token, arq = ck
         with db.usar(arq), db.tx() as c:
             c.execute("DELETE FROM auth_sessions WHERE token = ?", (hashlib.sha256(token.encode()).hexdigest(),))
+    central.sair_admin(request.cookies.get(COOKIE_ADMIN))
     response.delete_cookie(COOKIE, path="/")
+    response.delete_cookie(COOKIE_ADMIN, path="/")
     return {"ok": True}
 
 
@@ -510,4 +576,5 @@ def aceitar_convite(slug: str, token: str, request: Request, response: Response,
             db.log(c, "pac", logic.primeiro_nome(inv["nome"]), "Criou a conta e entrou no consultório online.")
         central.conta(email, slug, "pac")
         _entrar(response, request, cur.lastrowid, slug)
+    acesso_registrado(request, email, slug, "pac", True)
     return {"ok": True}

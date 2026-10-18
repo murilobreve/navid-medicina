@@ -1,0 +1,134 @@
+"""Claude inside Navid. One place calls the model: it sends the request, keeps what each call cost (central.ia_uso,
+shown in the admin area), holds the free month's quota and turns the API's failures into words a psychologist reads.
+
+ANTHROPIC_API_KEY turns it on. ANTHROPIC_WORKSPACE_ID is needed when the key is not tied to one workspace.
+NAVID_IA_MODELO changes the model (Claude Sonnet 5.5 by default)."""
+
+import json
+import os
+import threading
+
+import anthropic
+from fastapi import HTTPException
+
+from . import central
+
+MODELO = os.environ.get("NAVID_IA_MODELO") or "claude-sonnet-5-5"
+# US$ per million tokens: input, output, cache read, cache write (5 minutes)
+PRECOS = {
+    "claude-sonnet-5-5": (2.00, 10.00, 0.20, 2.50),
+    "claude-opus-5-5": (4.00, 20.00, 0.20, 5.00),
+    "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125),
+}
+COTADOS = {"personalizacao"}  # what counts against the free month's requests (central.cota_ia)
+
+_cliente: anthropic.Anthropic | None = None
+_lock = threading.Lock()
+_andando: set[str] = set()  # one request at a time per consultório: two clicks never spend two requests
+
+
+def configurada() -> bool:
+    return bool(os.environ.get("ANTHROPIC_API_KEY"))
+
+
+def _client() -> anthropic.Anthropic:
+    global _cliente
+    with _lock:
+        if _cliente is None:
+            _cliente = anthropic.Anthropic(timeout=180.0, max_retries=2)
+        return _cliente
+
+
+def _enviar(**kw):
+    """The one call to the API (tests replace it)."""
+    return _client().messages.create(**kw)
+
+
+def custo(modelo: str, uso) -> float:
+    p = PRECOS.get(modelo, PRECOS["claude-sonnet-5-5"])
+    n = lambda k: int(getattr(uso, k, 0) or 0)
+    return (n("input_tokens") * p[0] + n("output_tokens") * p[1] + n("cache_read_input_tokens") * p[2]
+            + n("cache_creation_input_tokens") * p[3]) / 1_000_000
+
+
+def _somar(total: dict, uso) -> None:
+    for k in ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"):
+        total[k] = total.get(k, 0) + int(getattr(uso, k, 0) or 0)
+
+
+class _Uso:
+    def __init__(self, d: dict):
+        self.__dict__.update(d)
+
+
+def gerar_json(slug: str, recurso: str, sistema: str, conteudo: list, schema: dict, *, ferramentas: list | None = None,
+               esforco: str = "medium", max_tokens: int = 16000) -> dict:
+    """Ask the model for one JSON object that follows `schema` (structured outputs). Raises HTTPException with a
+    message for the screen when it can't; a request that fails does not count against the quota."""
+    if not configurada():
+        raise HTTPException(503, "A IA ainda não foi ligada neste servidor. Fale com a equipe do Navid.")
+    if recurso in COTADOS and central.cota_ia(slug, recurso)["restantes"] <= 0:
+        raise HTTPException(402, "Você já usou os pedidos de personalização disponíveis. Fale com a equipe do Navid para liberar mais.")
+    chave = f"{slug}:{recurso}"
+    with _lock:
+        if chave in _andando:
+            raise HTTPException(409, "Já tem um pedido sendo feito. Espere ele terminar.")
+        _andando.add(chave)
+    try:
+        return _gerar(slug, recurso, sistema, conteudo, schema, ferramentas, esforco, max_tokens)
+    finally:
+        with _lock:
+            _andando.discard(chave)
+
+
+def _gerar(slug, recurso, sistema, conteudo, schema, ferramentas, esforco, max_tokens) -> dict:
+    kw = {"model": MODELO, "max_tokens": max_tokens, "system": sistema,
+          "output_config": {"effort": esforco, "format": {"type": "json_schema", "schema": schema}}}
+    if os.environ.get("ANTHROPIC_WORKSPACE_ID"):
+        kw["workspace_id"] = os.environ["ANTHROPIC_WORKSPACE_ID"]
+    if ferramentas:
+        kw["tools"] = ferramentas
+    mensagens = [{"role": "user", "content": conteudo}]
+    total: dict = {}
+
+    def falhou(status: int, msg: str, erro: str):
+        central.registrar_ia(slug, recurso, MODELO, total.get("input_tokens", 0), total.get("output_tokens", 0),
+                             total.get("cache_read_input_tokens", 0), total.get("cache_creation_input_tokens", 0),
+                             custo(MODELO, _Uso(total)), ok=False, erro=erro)
+        return HTTPException(status, msg)
+
+    r = None
+    for _ in range(4):  # a server tool (reading the old site) may pause the turn: send it back to continue
+        try:
+            r = _enviar(**kw, messages=mensagens)
+        except anthropic.AuthenticationError as e:
+            raise falhou(502, "A chave da IA foi recusada. Avise a equipe do Navid.", f"auth: {e}")
+        except anthropic.PermissionDeniedError as e:
+            raise falhou(502, "A chave da IA não tem permissão para esse pedido. Avise a equipe do Navid.", f"permissao: {e}")
+        except anthropic.RateLimitError as e:
+            raise falhou(429, "A IA está com muitos pedidos agora. Tente de novo em um minuto.", f"limite: {e}")
+        except anthropic.BadRequestError as e:
+            raise falhou(502, "A IA não aceitou esse pedido. Tente com menos imagens ou outras imagens.", f"pedido: {e}")
+        except anthropic.APIStatusError as e:
+            raise falhou(502, "A IA está fora do ar agora. Tente de novo daqui a pouco.", f"status {e.status_code}: {e}")
+        except (anthropic.APIConnectionError, anthropic.APITimeoutError) as e:
+            raise falhou(504, "Não deu para falar com a IA agora. Tente de novo daqui a pouco.", f"conexao: {e}")
+        _somar(total, r.usage)
+        if r.stop_reason != "pause_turn":
+            break
+        mensagens = mensagens + [{"role": "assistant", "content": r.content}]
+    if r.stop_reason == "refusal":
+        raise falhou(422, "A IA não quis seguir com esse material. Tente com outras imagens ou outro texto.", "recusa")
+    if r.stop_reason == "max_tokens":
+        raise falhou(502, "A resposta da IA ficou longa demais. Tente de novo com menos material.", "max_tokens")
+    textos = [b.text for b in r.content if getattr(b, "type", "") == "text"]
+    try:
+        dados = json.loads(textos[-1])
+        if not isinstance(dados, dict):
+            raise ValueError("não é um objeto")
+    except (IndexError, ValueError) as e:
+        raise falhou(502, "A IA respondeu num formato que não deu para ler. Tente de novo.", f"json: {e}")
+    central.registrar_ia(slug, recurso, MODELO, total.get("input_tokens", 0), total.get("output_tokens", 0),
+                         total.get("cache_read_input_tokens", 0), total.get("cache_creation_input_tokens", 0),
+                         custo(MODELO, _Uso(total)), ok=True)
+    return dados

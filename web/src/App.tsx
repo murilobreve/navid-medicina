@@ -7,7 +7,7 @@ import { navigate, onLink, useLocation } from "./lib/router";
 import { useData, Loading, ToastHost, Vazio } from "./components/ui";
 import { DIAS, MESES_LONGOS, first, plural } from "./lib/format";
 import { api } from "./lib/api";
-import type { AuthState, Espaco, Overview, PatientRow, Pub, User } from "./lib/types";
+import type { AuthState, Espaco, Overview, PatientRow, PlanoNavid, Pub, User } from "./lib/types";
 import { ConsultorioPage, Invite, Login, Setup } from "./pages/Auth";
 import { aplicarMarca, aplicarTemaPaciente, type Marca } from "./lib/marca";
 import { FeitoCom, Lockup, Retrato } from "./components/Marca";
@@ -24,6 +24,8 @@ import Automations from "./pages/Automations";
 import Settings from "./pages/Settings";
 const Wiki = lazy(() => import("./pages/Wiki"));
 const Gestao = lazy(() => import("./pages/Gestao"));
+const Admin = lazy(() => import("./pages/Admin"));
+import { AvisoPlano, PlanoBloqueado } from "./pages/Plano";
 import { PortalDocumentos, PortalPlano } from "./pages/Jornada";  // shared with the patient page, so already in the main bundle
 // the patient's space (with the QR code library) loads only when someone opens it
 const PortalHome = lazy(() => import("./pages/Portal").then((m) => ({ default: m.PortalHome })));
@@ -90,6 +92,11 @@ export default function App() {
   if (pagina) return <ConsultorioPage slug={pagina[1]} onDone={load} logado={st.user} />;
   // gustavodaniel.navid.com.br (or gustavodaniel.localhost): the consultório's own address opens its page
   if (!st.user && st.host_slug && loc.path === "/") return <ConsultorioPage slug={st.host_slug} onDone={load} logado={null} />;
+  // Navid's own team, logged in to the admin area only
+  if (!st.user && st.admin) {
+    const sairAdmin = () => { api.post("/auth/sair").catch(() => {}).finally(() => { navigate("/entrar", true); load(); }); };
+    return <Suspense fallback={null}><Admin sozinho sair={sairAdmin} /></Suspense>;
+  }
   if (!st.user) {
     if (loc.path === "/criar") return <Setup onDone={load} codigo={st.codigo} />;
     if (loc.path === "/entrar") return <Login onDone={load} />;
@@ -98,10 +105,12 @@ export default function App() {
   // a patient goes back to the consultório's own door; the psychologist to Navid's page
   const sairPara = st.user.papel === "pac" ? `/c/${st.user.slug}` : "/";
   const logout = () => { api.post("/auth/sair").catch(() => {}).finally(() => { setSt((x) => x && { ...x, user: null }); navigate(sairPara, true); load(); }); };
-  return <Shell key={st.user.id} user={st.user} logout={logout} inicial={st.marca} />;
+  // the free month ended without a payment: the psychologist's area waits for the plan (patients keep coming in)
+  if (st.user.papel === "psi" && st.assinatura?.status === "bloqueado") return <PlanoBloqueado assinatura={st.assinatura} sair={logout} />;
+  return <Shell key={st.user.id} user={st.user} logout={logout} inicial={st.marca} admin={st.admin ?? null} assinatura={st.assinatura ?? null} />;
 }
 
-function Shell({ user, logout, inicial }: { user: User; logout: () => void; inicial: Marca | null }) {
+function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logout: () => void; inicial: Marca | null; admin: string | null; assinatura: PlanoNavid | null }) {
   const loc = useLocation();
   const isPac = user.papel === "pac";
   const { data: ov, reload: reloadOv } = useData<Overview>(isPac ? null : "/overview", 30000);
@@ -137,7 +146,7 @@ function Shell({ user, logout, inicial }: { user: User; logout: () => void; inic
   useEffect(() => { setOpen(false); }, [loc.path, loc.search]);
   useEffect(() => {
     const titles: [string, string][] = [["/agenda", "Agenda"], ["/pacientes", "Pacientes"], ["/sala", "Sala de atendimento"], ["/tarefas", "Tarefas e questionários"],
-      ["/financeiro", "Financeiro"], ["/gestao", "Gestão"], ["/automacoes", "Automações"], ["/configuracoes", "Configurações"], ["/abordagens", "Wiki das abordagens"], ["/divulgacao", "Divulgação"], ["/documento", "Documento"],
+      ["/financeiro", "Financeiro"], ["/gestao", "Gestão"], ["/automacoes", "Automações"], ["/configuracoes", "Configurações"], ["/admin", "Admin"], ["/abordagens", "Wiki das abordagens"], ["/divulgacao", "Divulgação"], ["/documento", "Documento"],
       ["/paciente/registros", "Registros"], ["/paciente/sessao", "Sessão"], ["/paciente/plano", "Plano de segurança"], ["/paciente/documentos", "Documentos"], ["/paciente", "Acesso do paciente"]];
     const t = titles.find(([p]) => loc.path.startsWith(p))?.[1] ?? "Visão geral";
     document.title = `${t} | ${marca?.nome_consultorio ?? "Navid"}`;
@@ -168,6 +177,7 @@ function Shell({ user, logout, inicial }: { user: User; logout: () => void; inic
   else if (seg[0] === "gestao") page = <Gestao />;
   else if (seg[0] === "automacoes") page = <Automations />;
   else if (seg[0] === "configuracoes") page = <Settings />;
+  else if (seg[0] === "admin" && admin) page = <Admin />;
   else if (seg[0] === "abordagens" && seg[1]) page = <Wiki key={seg[1]} chave={seg[1]} />;
   else if (seg[0] === "divulgacao") page = <Divulgacao />;
   else if (seg[0] === "documento" && seg[1]) page = <Documento key={seg[1]} id={Number(seg[1])} voltar={() => history.back()} />;
@@ -249,6 +259,7 @@ function Shell({ user, logout, inicial }: { user: User; logout: () => void; inic
                     {subLink("/divulgacao?aba=calendario", "Calendário", aba === "calendario")}
                   </nav>)}
                 {nav("/configuracoes", "Configurações", "configuracoes", seg[0] === "configuracoes")}
+                {admin && nav("/admin", "Admin", <ShieldCheck size={18} />, seg[0] === "admin")}
               </>
             )}
             <div className="spacer" />
@@ -293,7 +304,7 @@ function Shell({ user, logout, inicial }: { user: User; logout: () => void; inic
                 </a>
               )}
             </header>
-            <main className="content" id="conteudo" tabIndex={-1}><Suspense fallback={<Loading />}>{page}</Suspense></main>
+            <main className="content" id="conteudo" tabIndex={-1}>{!portal && <AvisoPlano assinatura={assinatura} />}<Suspense fallback={<Loading />}>{page}</Suspense></main>
           </div>
         </div>
         {!(portal && seg[1] === "sessao") && <nav className="bottom-nav" aria-label="Atalhos">

@@ -141,7 +141,8 @@ export interface ScaleDef { chave: string; nome: string; sobre: string; pergunta
 export interface User { id: number; email: string; nome: string; papel: "psi" | "pac"; patient_id: number | null; slug: string }
 export interface PublicProfile { nome: string; crp: string; chave_pix: string; cidade: string; antecedencia_cancelamento: number; duracao: number }
 export interface Pub { agora: string; perfil: PublicProfile; marca?: Marca }
-export interface AuthState { user: User | null; agora: string; perfil: PublicProfile | null; marca: Marca | null; codigo?: boolean; host_slug?: string | null; dominio?: string }
+export interface AuthState { user: User | null; agora: string; perfil: PublicProfile | null; marca: Marca | null; codigo?: boolean; host_slug?: string | null; dominio?: string;
+  admin?: string | null; assinatura?: PlanoNavid | null }
 export interface Metas { receita_mensal?: number; sessoes_semana?: number }
 export interface Gestao {
   periodo: "3" | "6" | "12"; de: string; ate: string;
@@ -180,3 +181,16 @@ export interface TranscricaoConfig { ativa: boolean; aceite_em: string | null; v
   motor: MotorTranscricao; termo: string[]; termo_paciente: string[]; retencoes: { dias: number; nome: string }[]; servidor: "api" | "local" | null }
 export interface Trecho { id: number; quem: QuemFala; t_ms: number; texto: string }
 export interface Transcricao extends Omit<TranscricaoResumo, "trechos"> { nome: string; quem: Record<QuemFala, string>; trechos: Trecho[] }
+
+// ------------------------------------------------------------------ Navid's plan (app/central.py: assinatura)
+export interface PlanoNavid { plano: string; nome: string; preco: number; status: "gratis" | "ativo" | "bloqueado"; gratis_ate: string; pago_ate: string | null;
+  isento: boolean; ate: string | null; dias: number | null; pagamento_informado: { id: number; informado_em: string } | null }
+
+// ------------------------------------------------------------------ personalização com IA (app/personalizar.py)
+
+// ------------------------------------------------------------------ vídeo e WhatsApp (app/video.py)
+
+// ------------------------------------------------------------------ plano e verificação (app/plano.py)
+
+// ------------------------------------------------------------------ admin e domínio (app/admin.py)
+

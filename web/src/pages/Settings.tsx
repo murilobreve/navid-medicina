@@ -9,6 +9,8 @@ import { aplicarMarca, enderecoPublico, ESTILO_PADRAO, PADRAO, PALETAS, preparar
 import { BoasVindas, Retrato, tema } from "../components/Marca";
 import type { AbordagemResumo, MensagemPadrao, PatientRow, Profile } from "../lib/types";
 import { ConfigTranscricao } from "../components/Transcricao";
+import Personalizar from "./Personalizar";
+import { PlanoAba } from "./Plano";
 
 const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 
@@ -30,7 +32,7 @@ export default function Settings() {
   if (!f) return <Loading />;
   const set = <K extends keyof Profile>(k: K, v: Profile[K]) => setF((x) => (x ? { ...x, [k]: v } : x));
   const save = (msg = "Configurações salvas.") => act(() => api.put("/profile", f), msg);
-  const tabs: [string, string][] = [["consultorio", "Consultório"], ["aparencia", "Aparência"], ["layout", "Layout"], ["endereco", "Endereço"], ["mensagens", "Mensagens"], ["abordagens", "Abordagens"], ["atendimento", "Atendimento"], ["transcricao", "Transcrição"], ["pagamentos", "Pagamentos"], ["dados", "Dados"]];
+  const tabs: [string, string][] = [["consultorio", "Consultório"], ["personalizar", "Personalizar com IA"], ["aparencia", "Aparência"], ["layout", "Layout"], ["endereco", "Endereço"], ["mensagens", "Mensagens"], ["abordagens", "Abordagens"], ["atendimento", "Atendimento"], ["transcricao", "Transcrição"], ["pagamentos", "Pagamentos"], ["plano", "Plano"], ["dados", "Dados"]];
   const intervalo = f.horarios.intervalo.length === 2;
 
   return (
@@ -60,6 +62,7 @@ export default function Settings() {
         </section>
       )}
 
+      {aba === "personalizar" && <Personalizar />}
       {aba === "aparencia" && <Aparencia f={f} set={set} save={save} />}
       {aba === "layout" && <Layout f={f} set={set} save={save} />}
       {aba === "endereco" && <Endereco f={f} onTrocado={(p) => setF(p)} />}
@@ -140,6 +143,7 @@ export default function Settings() {
       )}
 
       {aba === "transcricao" && <ConfigTranscricao />}
+      {aba === "plano" && <PlanoAba />}
 
       {aba === "pagamentos" && (
         <section className="card" style={{ maxWidth: 720 }}>

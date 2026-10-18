@@ -8,6 +8,7 @@ dependencies = [
     "uvicorn[standard]>=0.30",
     "tzdata>=2024.1",  # time zones on Windows and slim servers
     "cryptography>=42",  # session transcripts are kept encrypted (AES-GCM)
+    "anthropic>=1.15.0",
 ]
 
 [dependency-groups]
