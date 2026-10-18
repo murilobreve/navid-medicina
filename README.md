@@ -8,6 +8,8 @@ Precisa do `uv` e do Node.js, os mesmos do Veraxo.
 
 - Windows: dois cliques em `rodar-local.bat`.
 - Mac ou Linux: `./rodar-local.sh` no terminal.
+- A versão nova (branch `ai-branch`) em qualquer PC com Windows: copie só o `baixar-e-rodar-nova-versao.bat` e dê dois cliques. Ele instala o que falta, baixa a versão para `Navid-ai` (separada da instalação de sempre, com dados próprios), pede uma vez a chave da Anthropic e o ID do workspace e abre http://localhost:8000.
+- Configurações deste computador (chave da IA, e-mail, SMS, Pix...) em `dados/config-local.txt`, uma por linha: `NOME=valor`. No computador, os códigos do cadastro e do entrar aparecem na própria tela.
 
 O script instala o que falta, monta as telas e abre http://localhost:8000.
 

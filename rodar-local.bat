@@ -26,6 +26,10 @@ echo 2 de 3: instalando e montando as telas...
 call npm --prefix web install || goto :erro
 call npm --prefix web run build || goto :erro
 echo.
+rem as configuracoes deste computador (chave da IA, e-mail, SMS...), uma por linha: NOME=valor. Ficam em "dados", fora do codigo
+if exist "dados\config-local.txt" for /f "usebackq eol=# tokens=1,* delims==" %%A in ("dados\config-local.txt") do set "%%A=%%B"
+rem no seu computador nao ha servico de e-mail nem de SMS: os codigos do cadastro e do entrar aparecem na propria tela
+if not defined NAVID_CODIGOS_NA_TELA set "NAVID_CODIGOS_NA_TELA=1"
 echo 3 de 3: ligando o servidor. O navegador abre sozinho quando ele estiver pronto.
 echo Deixe esta janela aberta enquanto usa o Navid.
 echo.
