@@ -699,6 +699,12 @@ COLUNAS_NOVAS = [
     ("tasks", "feita_por", "TEXT NOT NULL DEFAULT ''"),               # 'psi' when the psychologist marked it done; '' or 'pac': the patient
 
     # site: perguntas e fotos (app/meusite.py)
+    ("profile", "modalidade", "TEXT NOT NULL DEFAULT ''"),               # online | presencial | ambos ('': not answered yet)
+    ("profile", "endereco_publico", "TEXT NOT NULL DEFAULT 'completo'"),  # completo | bairro: how much of the address the pages show
+    ("profile", "site_respostas", "TEXT NOT NULL DEFAULT ''"),           # the site wizard's answers (meusite._base), kept between visits
+    ("profile", "recortes", "TEXT NOT NULL DEFAULT '{}'"),               # foto, foto_psi: the original they were cropped from, and the crop
+    ("imagens", "original", "TEXT NOT NULL DEFAULT ''"),                 # the photo this one was cropped from (papel 'original')
+    ("imagens", "recorte", "TEXT NOT NULL DEFAULT ''"),                  # the crop, to adjust it later (JSON: frame, zoom, position, turn, size)
 
     # migração (app/migracao.py)
 

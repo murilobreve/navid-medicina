@@ -27,10 +27,13 @@ router = APIRouter(prefix="/api")
 PADRAO = {"cor": "#3D6FE6", "cor_escura": "#152035"}  # lib/marca.ts PADRAO: Navid's own "Noite azul"
 TEXTO_ESCURO = "#17191C"  # the dark text lib/marca.ts sobre() puts on a light brand colour
 
-PAPEIS = ("material", "logo", "capa", "espaco", "equipe", "artigo")  # 'material' only ever goes to the AI; 'artigo': an article's cover
+# 'material' only ever goes to the AI; 'artigo': an article's cover; 'original': the photo a crop was made from, kept
+# (at most 1568 px) so the crop can be adjusted later, and never public (meusite.py, the photo manager)
+PAPEIS = ("material", "logo", "capa", "espaco", "equipe", "artigo", "original")
 PUBLICOS = ("logo", "capa", "espaco", "equipe", "artigo")
-MAX_BYTES = {"material": 1_500_000, "capa": 1_500_000, "espaco": 1_500_000, "logo": 300_000, "equipe": 300_000, "artigo": 1_500_000}
-MAX_ATIVAS = {"material": 8, "espaco": 8, "capa": 4, "logo": 3}
+MAX_BYTES = {"material": 1_500_000, "capa": 1_500_000, "espaco": 1_500_000, "logo": 300_000, "equipe": 300_000, "artigo": 1_500_000,
+             "original": 1_500_000}
+MAX_ATIVAS = {"material": 8, "espaco": 8, "capa": 4, "logo": 3, "original": 40}
 FICHAS = ["Acolhedor", "Sóbrio", "Moderno", "Natural", "Alegre", "Elegante", "Fiel ao site antigo"]
 PARTES = ("cores", "estilo", "textos", "imagens")
 LIMITES = {"nome_consultorio": 80, "frase": 140, "apresentacao": 1200, "boas_vindas": 600}
@@ -657,7 +660,8 @@ def _lista(p: dict) -> list[str]:
     return p["material"] + ([p["logo"]] if p["logo"] else []) + p["espaco"]
 
 
-def _dados_consultorio() -> str:
+def _dados_consultorio(cidade: bool = True) -> str:
+    """`cidade=False`: the site (meusite.py) says where and how the consultório sees people in a block of its own."""
     p = db.row("SELECT nome, crp, cidade, nome_consultorio, titulo_prof, apresentacao, boas_vindas, frase, cor, cor_escura, estilo FROM profile WHERE id = 1") or {}
     abords = ", ".join(abordagens.ABORDAGENS[k]["curto"] for k in logic.abordagens_do_consultorio()) or "(não informadas)"
     equipe = db.rows("SELECT nome, titulo, crp, sobre FROM equipe ORDER BY ordem, id")
@@ -675,6 +679,8 @@ def _dados_consultorio() -> str:
         f"Cores hoje: destaque {p.get('cor') or PADRAO['cor']}, menu {p.get('cor_escura') or PADRAO['cor_escura']}",
         f"Estilo hoje: {json.dumps(_atual()['estilo'], ensure_ascii=False)}",
     ]
+    if not cidade:
+        linhas = [x for x in linhas if not x.startswith("Cidade: ")]
     if equipe:
         linhas.append("Equipe:")
         linhas += [f"- {m['nome']}" + (f", {m['titulo']}" if m["titulo"] else "") + (f", CRP {m['crp']}" if m["crp"] else "")

@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ExternalLink, ImagePlus, Monitor, Moon, Pencil, Smartphone, Sparkles, Sun, Trash2, Undo2, UserPlus } from "lucide-react";
 import { api } from "../lib/api";
 import { dm, hm } from "../lib/format";
-import { assinaturaProf, iniciais, prepararFoto, sobre, type Estilo } from "../lib/marca";
+import { assinaturaProf, iniciais, sobre, type Estilo } from "../lib/marca";
+import { guardarRecorte, Recorte, useArquivo } from "../components/Fotos";
 import { Chip, Drawer, ErrorBox, Field, Loading, Vazio, changed, useAction, useData, useToast } from "../components/ui";
 import { CotaIA, useCotaIA } from "../components/CotaIA";
 import type { CotaIA as CotaPersonalizacao, ImagemMaterial, MembroEquipe, PainelPersonalizar, ParteProposta, Proposta, TextosProposta } from "../lib/types";
@@ -383,17 +384,9 @@ function MembroForm({ m, onClose }: { m: MembroEquipe | null; onClose: () => voi
     foto: m?.foto ?? null as string | null, foto_url: m?.foto_url ?? "", autorizou: !!m?.autorizou_imagem_em });
   const [erro, setErro] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const arquivo = useRef<HTMLInputElement>(null);
-  const foto = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const a = e.target.files?.[0];
-    e.target.value = "";
-    if (!a) return;
-    try {
-      const r = await api.post<ImagemMaterial>("/personalizar/imagens", { papel: "equipe", dados: await prepararFoto(a) });
-      setF((x) => ({ ...x, foto: r.id, foto_url: r.url, autorizou: false }));  // a new photo needs its own authorization
-      setErro(null);
-    } catch (x) { setErro((x as Error).message); }
-  };
+  // the photo is cropped in a circle (components/Fotos.tsx) before it is sent
+  const [recortar, setRecortar] = useState<File | null>(null);
+  const [escolherFoto, inputFoto] = useArquivo(setRecortar);
   const salvar = async () => {
     setBusy(true); setErro(null);
     try {
@@ -432,12 +425,18 @@ function MembroForm({ m, onClose }: { m: MembroEquipe | null; onClose: () => voi
             {f.foto ? <img className="retrato" src={f.foto_url} alt="" width={64} height={64} />
               : <span className="retrato ini" style={{ width: 64, height: 64, fontSize: 22 }} aria-hidden>{iniciais(f.nome) || "?"}</span>}
             <div className="row wrap">
-              <button type="button" className="btn sm" onClick={() => arquivo.current?.click()}>{f.foto ? "Trocar a foto" : "Enviar foto"}</button>
+              <button type="button" className="btn sm" onClick={escolherFoto}>{f.foto ? "Trocar a foto" : "Enviar foto"}</button>
               {f.foto && <button type="button" className="btn sm ghost" onClick={() => setF({ ...f, foto: null, foto_url: "", autorizou: false })}>Tirar</button>}
             </div>
-            <input ref={arquivo} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={foto} />
+            {inputFoto}
           </div>
         </div>
+        {recortar && <Recorte fonte={recortar} formato="redondo" titulo={`Foto de ${f.nome || "quem atende"}`} onClose={() => setRecortar(null)}
+          onPronto={async (r) => {
+            const nova = await guardarRecorte("equipe", r);
+            setF((x) => ({ ...x, foto: nova.id, foto_url: nova.url, autorizou: false }));  // a new photo needs its own authorization
+            setErro(null); setRecortar(null);
+          }} />}
         {f.foto && (
           <label className="row small" style={{ gap: 8, alignItems: "flex-start", cursor: "pointer" }}>
             <input type="checkbox" checked={f.autorizou} onChange={(e) => setF({ ...f, autorizou: e.target.checked })} style={{ marginTop: 3 }} />

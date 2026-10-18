@@ -52,31 +52,10 @@ export async function desenharCapa(cv: HTMLCanvasElement, d: DadosCapa) {
   ctx.fillText(d.nome_consultorio, x + lado + 20, y + lado / 2);
 }
 
-/** The cover as a JPEG data URL, small enough to send. */
+/** The cover as a JPEG data URL, small enough to send. (A banner sent by the psychologist is cropped to the same
+ *  1200 x 630 in components/Fotos.tsx, Recorte "banner".) */
 export async function capaComoImagem(d: DadosCapa): Promise<string> {
   const cv = document.createElement("canvas");
   await desenharCapa(cv, d);
   return cv.toDataURL("image/jpeg", 0.88);
-}
-
-/** A photo chosen by the psychologist, cut to the cover's shape (the middle of it) and made lighter. */
-export function fotoComoCapa(arquivo: File): Promise<string> {
-  return new Promise((ok, erro) => {
-    const r = new FileReader();
-    r.onerror = () => erro(new Error("Não deu para ler essa foto."));
-    r.onload = () => {
-      const i = new Image();
-      i.onerror = () => erro(new Error("Essa imagem não abriu. Tente uma foto JPG ou PNG."));
-      i.onload = () => {
-        const cv = document.createElement("canvas");
-        cv.width = CAPA.w; cv.height = CAPA.h;
-        const esc = Math.max(CAPA.w / i.width, CAPA.h / i.height);
-        const lw = CAPA.w / esc, lh = CAPA.h / esc;
-        cv.getContext("2d")!.drawImage(i, (i.width - lw) / 2, (i.height - lh) / 2, lw, lh, 0, 0, CAPA.w, CAPA.h);
-        ok(cv.toDataURL("image/jpeg", 0.86));
-      };
-      i.src = r.result as string;
-    };
-    r.readAsDataURL(arquivo);
-  });
 }

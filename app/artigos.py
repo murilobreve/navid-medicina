@@ -7,7 +7,13 @@ goes through the CFP's advertising rules (personalizar.revisar): the AI's senten
 psychologist's own only get a warning.
 
 The body is plain text with a few marks the page draws: "## " starts a subtitle, "- " a list item, "1. " a numbered
-one, and **double asterisks** make a few words bold. Nothing else: no HTML, no links, no images inside.
+one, "> " a quote, **double asterisks** make a few words bold and *single ones* italic. Paragraphs are separated by a
+blank line (limpar_corpo puts it in when a sentence ends at a single line break). Nothing else: no HTML, no links, no
+images inside.
+
+The cover is the art drawn in the consultório's colours (capa_de: the title it was drawn for) or a banner the
+psychologist sent, cropped to 1200 x 630 (capa_de empty). "Foto" became "Banner" and "Sem capa" is gone: old articles
+read as the art.
 
 NAVID_IA_ARTIGOS_MES: how many AI requests for articles (a new one, or one revised) a consultório makes in a calendar
 month (5 by default)."""
@@ -28,8 +34,23 @@ router = APIRouter(prefix="/api")
 POR_MES = int(os.environ.get("NAVID_IA_ARTIGOS_MES") or 5)
 RECURSO = "artigo"
 TAMANHOS = {"curto": "about 400 words", "medio": "about 700 words", "longo": "about 1000 words"}
-CAPAS = ("arte", "foto", "nenhuma")
+CAPAS = ("arte", "banner")
+_CAPAS_ANTIGAS = {"foto": "banner", "nenhuma": "arte"}
 MIN_PUBLICAR = 200  # characters of body: less is not an article yet
+
+
+def tipo_capa(v) -> str:
+    v = _CAPAS_ANTIGAS.get(v, v)
+    return v if v in CAPAS else "arte"
+
+
+def capa_publica(r: dict) -> str | None:
+    """The cover an article shows (imagens.id): the art drawn for it, or the banner sent. A banner chosen and not
+    sent yet shows none, never the art that was there before."""
+    if not r.get("capa"):
+        return None
+    banner = tipo_capa(r.get("capa_tipo")) == "banner"
+    return r["capa"] if banner == (not r.get("capa_de")) else None
 
 
 # ------------------------------------------------------------------ words, cleaned and checked
@@ -37,29 +58,77 @@ def _linha(v, n: int) -> str:
     return personalizar.limpar(v, n, linha=True)
 
 
+_ITEM = re.compile(r"^(?:- |\d{1,2}\. )")
+_FIM = re.compile(r"[.!?…:;][\"'”’»)\]*]*$")  # a line that ends a sentence (or opens a list)
+
+
+def _paragrafos(t: str) -> str:
+    """The body in blocks with a blank line between them: a subtitle, a paragraph, a list, a quote. A sentence that
+    ends at a single line break starts a new paragraph (the AI sometimes separates paragraphs that way, which made one
+    long wall of text); a line broken in the middle of a sentence goes on in the same paragraph. A short line with no
+    full stop followed by a capital (a title written without its mark) stays a paragraph of its own."""
+    blocos: list[list[str]] = []
+    atual = None  # the kind of block being written: p, li, q, h (None after a blank line)
+    for linha in (x.strip() for x in t.split("\n")):
+        if not linha:
+            atual = None
+            continue
+        tipo = "h" if linha.startswith("## ") else "li" if _ITEM.match(linha) else "q" if linha.startswith("> ") else "p"
+        if tipo == atual and tipo in ("li", "q") and (tipo == "q" or linha[0].isdigit() == blocos[-1][-1][0].isdigit()):
+            if tipo == "q" and not _FIM.search(blocos[-1][-1]):
+                blocos[-1][-1] += " " + linha[2:]
+            else:
+                blocos[-1].append(linha)
+        elif tipo == "p" and atual in ("p", "li", "q") and not _FIM.search(blocos[-1][-1]) and (
+                linha[:1].islower() or (atual == "p" and len(blocos[-1][-1]) > 70)):
+            blocos[-1][-1] += " " + linha
+            continue
+        else:
+            blocos.append([linha])
+        atual = tipo
+    return "\n\n".join("\n".join(b) for b in blocos)
+
+
+def _subtitulo(m: re.Match) -> str:
+    """A whole line in bold, without a full stop, is the AI's way of writing a subtitle."""
+    t = m.group(1).strip()
+    return m.group(0) if re.search(r"[.!?]$", t) else f"## {t}"
+
+
 def limpar_corpo(t) -> str:
-    """The body with only the marks the page draws. Whatever else came (HTML, links, images, other headings) is
-    turned into those marks or into plain words."""
+    """The body with only the marks the page draws, in paragraphs. Whatever else came (HTML, links, images, other
+    headings and bullets, "1)", a bold line as a subtitle) is turned into those marks or into plain words."""
     t = html.unescape(str(t or "")).replace("\r\n", "\n").replace("\r", "\n")
+    t = re.sub(r"(?i)<br\s*/?>", "\n", t)
+    t = re.sub(r"(?i)</li\s*>", "", t)  # the next <li> starts its own line
+    t = re.sub(r"(?i)</(?:p|h[1-6]|ul|ol|blockquote)\s*>", "\n\n", t)
+    t = re.sub(r"(?i)<li(?:\s[^>]{0,200})?>", "\n- ", t)
+    t = re.sub(r"(?i)<h[1-6](?:\s[^>]{0,200})?>", "\n\n## ", t)
+    t = re.sub(r"(?i)<blockquote(?:\s[^>]{0,200})?>", "\n\n> ", t)
     t = re.sub(r"<[^>]{0,300}>", "", t)
     t = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", t)          # images
     t = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", t)      # links: the words stay
+    t = re.sub(r"__([^_\n]+)__", r"**\1**", t)           # __bold__
+    t = re.sub(r"(?<![\w*])_([^_\n]+)_(?![\w*])", r"*\1*", t)   # _italic_
     t = re.sub(r"(__|`|~~)", "", t)
     t = re.sub(r"[​-‏﻿]", "", t)
-    t = re.sub(r"(?m)^[ \t]*#{1,6}[ \t]*(?=\S)", "## ", t)   # any heading is a subtitle
-    t = re.sub(r"(?m)^[ \t]*[*+•][ \t]+", "- ", t)          # any bullet is a list item
+    t = re.sub(r"(?m)^[ \t]*#{1,6}[ \t]*(?=\S)", "## ", t)       # any heading is a subtitle
+    t = re.sub(r"(?m)^[ \t]*\*\*([^*\n]{2,90}?)\*\*[ \t]*:?[ \t]*$", _subtitulo, t)
+    t = re.sub(r"(?m)^[ \t]*[*+•●▪◦–][ \t]+", "- ", t)        # any bullet is a list item
+    t = re.sub(r"(?m)^[ \t]*-[ \t]+", "- ", t)
+    t = re.sub(r"(?m)^[ \t]*(\d{1,2})[.)][ \t]+", r"\1. ", t)    # "1)" is "1."
+    t = re.sub(r"(?m)^[ \t]*>[ \t]*(?=\S)", "> ", t)             # a quote
     t = re.sub(r"\s*[—–]\s*", ", ", t)
     t = re.sub(r"[ \t]+", " ", t)
     t = re.sub(r" *\n *", "\n", t)
-    t = re.sub(r"\n{3,}", "\n\n", t)
-    t = t.strip(" \n,")
+    t = _paragrafos(t).strip(" \n,")
     if len(t) > 15000:
         corte = t[:15000]
         t = corte[:corte.rfind("\n")] if "\n" in corte else corte
     return t
 
 
-_MARCA = re.compile(r"(## |- |\d{1,2}\. )?")
+_MARCA = re.compile(r"(## |- |\d{1,2}\. |> )?")
 
 
 def revisar_corpo(t: str, avisos: list[str], tirar: bool) -> str:
@@ -108,15 +177,16 @@ def avisos_de(a: dict) -> list[str]:
 
 # ------------------------------------------------------------------ what screens get
 def _capa_url(r: dict, publica: bool) -> str:
-    if not r.get("capa") or r.get("capa_tipo") == "nenhuma":
+    capa = capa_publica(r)
+    if not capa:
         return ""
-    return personalizar._url_publica(r["capa"]) if publica else personalizar._url(r["capa"])
+    return personalizar._url_publica(capa) if publica else personalizar._url(capa)
 
 
 def _saida(r: dict, completo: bool = True) -> dict:
     """For the psychologist: everything, the cover by its private address (a draft's cover is not public)."""
     out = {"id": r["id"], "slug": r["slug"], "titulo": r["titulo"], "resumo": r["resumo"], "temas": db.loads(r["temas"], []),
-           "capa": r["capa"] or None, "capa_url": _capa_url(r, False), "capa_tipo": r["capa_tipo"], "capa_de": r["capa_de"],
+           "capa": r["capa"] or None, "capa_url": _capa_url(r, False), "capa_tipo": tipo_capa(r["capa_tipo"]), "capa_de": r["capa_de"],
            "status": r["status"], "ia_em": r["ia_em"], "criado_em": r["criado_em"], "atualizado_em": r["atualizado_em"],
            "publicado_em": r["publicado_em"], "leitura": leitura(r["corpo"]), "post": _post(db.loads(r["post"], {}))}
     if completo:
@@ -139,7 +209,7 @@ def recentes(n: int = 3, fora: str | None = None) -> list[dict]:
 
 
 def publicados() -> list[dict]:
-    return [{"slug": r["slug"], "titulo": r["titulo"], "resumo": r["resumo"], "capa": r["capa"], "capa_tipo": r["capa_tipo"],
+    return [{"slug": r["slug"], "titulo": r["titulo"], "resumo": r["resumo"], "capa": capa_publica(r), "capa_tipo": tipo_capa(r["capa_tipo"]),
              "publicado_em": r["publicado_em"], "atualizado_em": r["atualizado_em"], "corpo": r["corpo"]}
             for r in db.rows("SELECT * FROM artigos WHERE status = 'publicado' ORDER BY publicado_em DESC, id DESC")]
 
@@ -157,7 +227,7 @@ SISTEMA = """You write articles for the website of a psychologist in Brazil: cle
 WHAT TO RETURN
 - titulo: up to 90 characters, specific and honest, the theme as people search for it (for example "Ansiedade antes de dormir: por que acontece e o que ajuda"). No clickbait.
 - resumo: one or two sentences, up to 160 characters, for Google and for the article's card.
-- corpo: the article, in plain text with a few marks: "## " at the start of a line for a subtitle; "- " at the start of a line for a list item; **double asterisks** around a few words in bold. Paragraphs separated by a blank line, each of 2 to 4 sentences. 2 to 4 subtitles. The length asked. No title at the top (the page shows it), no signature, no links, no tables.
+- corpo: the article, in plain text with a few marks: "## " at the start of a line for a subtitle; "- " at the start of a line for a list item ("1. " when the order matters); **double asterisks** around a few words in bold; *single asterisks* around a word in italics, rarely. Paragraphs separated by a blank line, each of 2 to 4 sentences, never a line break inside a paragraph. 2 to 4 subtitles. The length asked. No title at the top (the page shows it), no signature, no links, no tables.
 - temas: up to 4 short themes (for example "Ansiedade", "Sono").
 - post: frase (up to 140 characters, the strongest idea of the article, for an Instagram image) and legenda (an Instagram caption up to 900 characters, ending with "Leia o texto completo no link da bio." and at most 4 hashtags on the last line).
 - avisos: short notes in Portuguese for the psychologist about what you left out or what they should check, for example "Você pediu números: não incluí, porque não tenho uma fonte confirmada." An empty list when there is nothing.
@@ -227,6 +297,9 @@ def _gravar_ia(c, aid: int, a: dict) -> None:
 @router.get("/artigos")
 def listar():
     from . import meusite as site
+    if db.value("SELECT 1 FROM artigos WHERE capa_tipo NOT IN ('arte', 'banner') LIMIT 1"):
+        with db.tx() as c:  # "Foto" became "Banner"; "Sem capa" is gone, and those articles get the art
+            c.execute("UPDATE artigos SET capa_tipo = CASE capa_tipo WHEN 'foto' THEN 'banner' ELSE 'arte' END WHERE capa_tipo NOT IN ('arte', 'banner')")
     d = site.rascunho() or {}
     rows = db.rows("SELECT * FROM artigos ORDER BY COALESCE(publicado_em, atualizado_em) DESC, id DESC")
     return {"artigos": [_saida(r, completo=False) for r in rows],
@@ -247,7 +320,7 @@ def criar(body: dict = Body(...)):
 
 @router.get("/artigos/{aid}")
 def ver(aid: int):
-    return _saida(_artigo(aid))
+    return {**_saida(_artigo(aid)), "ia": ia.configurada()}
 
 
 @router.patch("/artigos/{aid}")
@@ -267,9 +340,10 @@ def editar(aid: int, body: dict = Body(...)):
     if "post" in body:
         sets["post"] = json.dumps(_post(body["post"]), ensure_ascii=False)
     if "capa_tipo" in body:
-        if body["capa_tipo"] not in CAPAS:
-            raise HTTPException(422, "Escolha a capa: arte, foto ou nenhuma.")
-        sets["capa_tipo"] = body["capa_tipo"]
+        tipo = "banner" if body["capa_tipo"] == "foto" else body["capa_tipo"]  # "foto": what the banner was called
+        if tipo not in CAPAS:
+            raise HTTPException(422, "Escolha a capa: a arte com as suas cores ou um banner.")
+        sets["capa_tipo"] = tipo
     if "capa" in body:
         if body["capa"] and not personalizar._imagem(body["capa"], ("artigo",)):
             raise HTTPException(422, "A imagem da capa não existe mais. Envie de novo.")
@@ -279,8 +353,10 @@ def editar(aid: int, body: dict = Body(...)):
         sets["atualizado_em"] = iso(db.now())
         with db.tx() as c:
             c.execute(f"UPDATE artigos SET {', '.join(k + ' = ?' for k in sets)} WHERE id = ?", (*sets.values(), aid))
-        if "capa" in sets and r["capa"] and r["capa"] != sets["capa"]:
-            personalizar._descartar(r["capa"])  # the cover it had: gone, unless something else still uses it
+        if "capa" in sets and r["capa"] and r["capa"] != sets["capa"] and r["capa_de"]:
+            # the art it had: gone, unless something else still uses it. A banner stays in the photo library
+            # (meusite.py /fotos), to be used again or deleted there
+            personalizar._descartar(r["capa"])
     return _saida(_artigo(aid))
 
 

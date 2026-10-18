@@ -4,7 +4,7 @@ import { api } from "../lib/api";
 import { baixarTexto, vcard } from "../lib/vcard";
 import { DIAS, DIAS_CURTOS, dm, first, hm, parse } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
-import { aplicarMarca, aplicarTemaPaciente, lerPrevia, limparPrevia, PALETAS, type Marca } from "../lib/marca";
+import { aplicarMarca, aplicarTemaPaciente, lerPrevia, limparPrevia, PALETAS, textoModalidade, type Marca } from "../lib/marca";
 import { Field } from "../components/ui";
 import { Assinatura, Cena } from "../components/Desenhos";
 import { AbordagensPicker } from "../components/Abordagens";
@@ -312,7 +312,7 @@ export function ConsultorioPage({ slug, onDone, logado }: { slug: string; onDone
             {m.foto_psi && <img className="retrato" src={m.foto_psi} alt="" width={28} height={28} />}
             {m.nome_consultorio === m.nome ? (m.titulo_prof || "Psicologia") : m.titulo_prof ? `${m.titulo_prof} ${m.nome}` : m.nome}{m.crp ? `, CRP ${m.crp}` : ""}
           </span>
-          <span className="small muted">{m.endereco ? `Atendimento online e presencial, ${m.endereco.bairro ? `na ${m.endereco.bairro}` : `em ${m.endereco.cidade}`}` : `Atendimento online${m.cidade ? `, de ${m.cidade}` : ""}`}</span>
+          <span className="small muted">{textoModalidade(m)}</span>
         </header>
         {m.apresentacao && <p className="bio-texto">{m.apresentacao}</p>}
         {m.abordagens.length > 0 && <div className="row wrap" style={{ gap: 6, justifyContent: "center" }}>{m.abordagens.map((a) => <span key={a} className="chip brand">{a}</span>)}</div>}
@@ -450,7 +450,7 @@ export function OndeAtendo({ m, titulo = "Onde atendo" }: { m: Marca; titulo?: s
         <div className="col" style={{ gap: 2 }}>
           <span>{linha}</span>
           <span className="small muted">{cidade}{e.cep ? `, CEP ${e.cep.replace(/^(\d{5})(\d{3})$/, "$1-$2")}` : ""}</span>
-          <span className="small muted">E também online, por vídeo.</span>
+          {m.modalidade !== "presencial" && <span className="small muted">E também online, por vídeo.</span>}
         </div>
       </div>
       <div><a className="btn" href={mapa} target="_blank" rel="noopener noreferrer">Abrir no mapa</a></div>

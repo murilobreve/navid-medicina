@@ -94,10 +94,8 @@ def dados_estruturados(m: dict, slug: str, url: str, base: str, descricao: str) 
         d["telephone"] = "+" + (n if len(n) > 11 else "55" + n)
     e = m.get("endereco")
     if e:
-        d["address"] = {"@type": "PostalAddress", "streetAddress": e["logradouro"], "addressLocality": e["cidade"],
-                        "addressRegion": e["uf"], "postalCode": e["cep"], "addressCountry": "BR"}
-        if e.get("bairro"):
-            d["address"]["streetAddress"] += f", {e['bairro']}"
+        d["address"] = {"@type": "PostalAddress", "streetAddress": ", ".join(x for x in (e["logradouro"], e.get("bairro")) if x),
+                        "addressLocality": e["cidade"], "addressRegion": e["uf"], "postalCode": e["cep"], "addressCountry": "BR"}
     if m.get("instagram"):
         d["sameAs"] = [f"https://www.instagram.com/{m['instagram']}"]
     if m.get("nome"):
@@ -133,7 +131,7 @@ def _noscript(a: dict) -> str:
 def cabecalho(pagina: str, slug: str, request: Request, lista: bool = False, artigo: str | None = None) -> str | None:
     """The page's HTML (index.html) with the consultório's title, description, link preview and structured data.
     `lista`: its articles; `artigo`: one of them (None when it is not published: the page then says so itself)."""
-    from . import meusite, personalizar  # both import this module
+    from . import artigos, meusite, personalizar  # they import this module
     arq = central.caminho(slug)
     if not arq:
         return None
@@ -150,8 +148,8 @@ def cabecalho(pagina: str, slug: str, request: Request, lista: bool = False, art
             url, tipo = url_do_consultorio(m["slug"] or slug, request, f"artigos/{a['slug']}"), "article"
             titulo = f"{a['titulo']} | {m['nome_consultorio']}" if len(a["titulo"]) + len(m["nome_consultorio"]) <= 67 else a["titulo"]
             desc = a["resumo"] or resumo_do_corpo(a["corpo"])
-            if a["capa"] and a["capa_tipo"] != "nenhuma":
-                img = base + personalizar._url_publica(a["capa"])
+            if artigos.capa_publica(a):
+                img = base + personalizar._url_publica(artigos.capa_publica(a))
             ld, corpo = _artigo_ld(a, m, url, url_site, img), _noscript(a)
         elif lista or artigo:
             url = url_do_consultorio(m["slug"] or slug, request, "artigos")

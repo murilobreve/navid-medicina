@@ -198,7 +198,7 @@ export interface PlanoNavid { plano: string; nome: string; preco: number; status
   isento: boolean; ate: string | null; dias: number | null; pagamento_informado: { id: number; informado_em: string } | null }
 
 // ------------------------------------------------------------------ personalização com IA (app/personalizar.py)
-export type PapelImagem = "material" | "logo" | "capa" | "espaco" | "equipe";
+export type PapelImagem = "material" | "logo" | "capa" | "espaco" | "equipe" | "artigo" | "original";
 export interface ImagemMaterial { id: string; papel: PapelImagem; bytes: number; criado_em: string; url: string }
 export interface MembroEquipe { id: number; nome: string; titulo: "" | "Psicóloga" | "Psicólogo"; crp: string; sobre: string; foto: string | null; foto_url: string;
   ordem: number; autorizou_imagem_em: string | null; avisos?: string[] }
@@ -295,28 +295,64 @@ export interface SecaoSite {
   tipo: TipoSecao; ligada: boolean; titulo?: string; texto?: string; intro?: string; frase?: string; formacao?: string[];
   itens?: ItemSite[]; passos?: { titulo: string; texto: string }[];
 }
-export interface SitePublicado { secoes: SecaoSite[]; temas: string[]; idiomas: string[] }
+export interface SitePublicado {
+  secoes: SecaoSite[]; temas: string[]; idiomas: string[];
+  /** The look chosen in the wizard (blank: the consultório's own). */
+  visual?: VisualSite;
+  onde?: { como_chegar: string; acessibilidade: string[] };
+  contato?: { email: string; resposta_horas: number | null };
+}
 export type TomSite = "acolhedor" | "direto" | "leve";
-export interface BaseSite { sobre_voce: string; publico: string[]; temas: string[]; tom: TomSite; reembolso: boolean | null; idiomas: string[]; link: string }
+export type ModalidadeSite = "online" | "presencial" | "ambos";
+export type PassoSite = "sobre" | "formacao" | "publico" | "onde" | "visual" | "jeito";
+export type TipoFormacao = "graduacao" | "especializacao" | "mestrado" | "doutorado" | "outra" | "curso";
+export interface ItemFormacao { tipo: TipoFormacao; nome: string; instituicao: string; ano: string }
+export type EstiloSite = "" | "sobrio" | "acolhedor" | "moderno" | "natural" | "minimalista";
+export type FonteSite = "" | "classica" | "moderna" | "arredondada";
+export type CapaSite = "" | "lado" | "fundo" | "texto";
+export type LogoSite = "" | "logo" | "iniciais" | "nenhum";
+export interface VisualSite { estilo: EstiloSite; fonte: FonteSite; capa: CapaSite; logo: LogoSite; cores: "consultorio" | "proprias"; cor: string; cor_escura: string }
+/** The wizard's answers (meusite._base): every one optional. */
+export interface BaseSite {
+  sobre_voce: string; link: string; anos: number | null; formacao: ItemFormacao[];
+  publico: string[]; idade_min: number | null; idade_max: number | null; temas: string[];
+  como_chegar: string; acessibilidade: string[]; convenios: string[]; reembolso: boolean | null; idiomas: string[];
+  visual: VisualSite; tom: TomSite; contato: ("whatsapp" | "email")[]; email: string; resposta_horas: number | null;
+}
+/** What the wizard reads from (and writes to) the profile: it counts in the whole app. */
+export interface CadastroSite {
+  modalidade: "" | ModalidadeSite; cidade: string; end_uf: string; end_cep: string; end_logradouro: string; end_bairro: string;
+  endereco_publico: "completo" | "bairro"; duracao: number; capa: string; capa_url: string; galeria: { id: string; url: string }[];
+  telefone: string; mostrar_whatsapp: boolean;
+}
+export interface FaltaSite { passo: PassoSite; texto: string }
 export interface Pauta { titulo: string; angulo: string }
 export interface SiteRascunho { versao: number; secoes: SecaoSite[]; base: BaseSite; pautas: Pauta[] }
 export interface CotaMes { por_mes: number; usados_mes: number }
 export interface SiteEstado {
   rascunho: SiteRascunho | null; no_ar: boolean; publicado_em: string | null; editado_em: string | null; pendente: boolean; avisos: string[];
+  faltas: FaltaSite[]; respostas: BaseSite; cadastro: CadastroSite; passos: Record<PassoSite, string>;
   url: string; ia: boolean; cota: CotaMes; nomes: Record<TipoSecao, string>;
-  opcoes: { publicos: string[]; temas: string[]; tons: Record<TomSite, string>; idiomas: string[] };
+  opcoes: {
+    publicos: string[]; temas: string[]; tons: Record<TomSite, string>; idiomas: string[]; acessibilidade: string[]; convenios: string[];
+    modalidades: Record<ModalidadeSite, string>; formacoes: Record<TipoFormacao, string>; estilos: Record<Exclude<EstiloSite, "">, string>;
+    fontes: Record<Exclude<FonteSite, "">, string>; capas: Record<Exclude<CapaSite, "">, string>; logos: Record<Exclude<LogoSite, "">, string>;
+    contatos: Record<"whatsapp" | "email", string>;
+  };
   avisos_ia?: string[]; antes?: SecaoSite;
 }
 /** An article as the site lists it. */
 export interface ArtigoResumo { slug: string; titulo: string; resumo: string; temas: string[]; capa: string; publicado_em: string | null; atualizado_em: string; leitura: number }
 export interface ArtigoPublico extends ArtigoResumo { corpo: string }
-export type CapaTipo = "arte" | "foto" | "nenhuma";
+export type CapaTipo = "arte" | "banner";
 /** An article as the psychologist edits it. */
 export interface Artigo {
   id: number; slug: string; titulo: string; resumo: string; temas: string[]; capa: string | null; capa_url: string; capa_tipo: CapaTipo; capa_de: string;
   status: "rascunho" | "publicado"; ia_em: string | null; criado_em: string; atualizado_em: string; publicado_em: string | null; leitura: number;
   corpo?: string; post?: { frase: string; legenda: string }; avisos?: string[];
   avisos_ia?: string[]; antes?: { titulo: string; resumo: string; corpo: string; temas: string[]; post: { frase: string; legenda: string } };
+  /** Only when the article is opened: whether the AI is on in this server. */
+  ia?: boolean;
 }
 export interface ArtigosLista { artigos: Artigo[]; cota: CotaMes; ia: boolean; pautas: Pauta[]; temas: string[] }
 
@@ -478,6 +514,18 @@ export interface Task { feita_por?: "" | "pac" | "psi" }
 export interface PatientRow { tarefas_pendentes?: number; tarefas_atrasadas?: number }
 
 // ---- site: perguntas e fotos
+/** The photo manager (app/meusite.py /api/fotos, components/Fotos.tsx). */
+export type PapelFoto = "capa" | "espaco" | "equipe" | "artigo" | "logo";
+export type Proporcao = "redondo" | "retrato" | "capa" | "banner" | "espaco" | "livre" | "logo";
+/** How a photo was cut from its original: the frame, the zoom (1 = covering the frame), where the photo's centre sat
+ *  (fractions of the frame), its turn, the size made and the background behind a photo smaller than the frame. */
+export interface RecorteSalvo { proporcao: Proporcao; zoom: number; x: number; y: number; giro: number; w: number; h: number; fundo: string }
+export interface Foto {
+  id: string; papel: PapelFoto; bytes: number; w: number; h: number; url: string; criado_em: string;
+  original: string; original_url: string; recorte: RecorteSalvo | null; usos: string[];
+}
+export interface FotoDoPerfil { original: string; original_url: string; recorte: RecorteSalvo | null }
+export interface FotosLista { fotos: Foto[]; perfil: Partial<Record<"foto" | "foto_psi", FotoDoPerfil>> }
 
 // ---- migração (app/migracao.py)
 

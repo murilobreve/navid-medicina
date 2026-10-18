@@ -340,8 +340,8 @@ def marca() -> dict:
     """What makes the consultório the psychologist's own: name, photo, colours and words.
     Public: the invite page and the consultório's page show it before anyone logs in."""
     p = db.row("SELECT nome, crp, cidade, nome_consultorio, cor, cor_escura, foto, foto_tipo, foto_psi, estilo, apresentacao, boas_vindas, instagram, aceitando, "
-               "mostrar_whatsapp, telefone, titulo_prof, mostrar_horarios, mostrar_endereco, end_logradouro, end_bairro, end_uf, end_cep "
-               "FROM profile WHERE id = 1") or {}
+               "mostrar_whatsapp, telefone, titulo_prof, mostrar_horarios, mostrar_endereco, end_logradouro, end_bairro, end_uf, end_cep, "
+               "modalidade, endereco_publico FROM profile WHERE id = 1") or {}
     fone = re.sub(r"\D", "", p.get("telefone") or "")
     return {
         "slug": slug_atual(),
@@ -358,10 +358,8 @@ def marca() -> dict:
         "whatsapp": fone if p.get("mostrar_whatsapp") and len(fone) >= 10 else "",
         # the free slots on the public page, so whoever arrives asks for a time instead of "any time"
         "mostrar_horarios": bool(p.get("mostrar_horarios")) and bool(p.get("aceitando", 1)),
-        # the address, only when the psychologist sees people in person and chose to show it
-        "endereco": {"logradouro": p.get("end_logradouro") or "", "bairro": p.get("end_bairro") or "", "cidade": p.get("cidade") or "",
-                     "uf": p.get("end_uf") or "", "cep": p.get("end_cep") or ""}
-                    if p.get("mostrar_endereco") and (p.get("end_logradouro") or "").strip() else None,
+        # online, in person or both, and the address (whole, or only the neighbourhood) when they see people in person
+        **_onde(p),
         # the line under the name, the cover, the space and the team (personalizar.py): URLs, never bytes
         **_personalizado(),
     }
@@ -370,6 +368,11 @@ def marca() -> dict:
 def _personalizado() -> dict:
     from . import personalizar  # it imports this module: loaded on first use
     return personalizar.publico()
+
+
+def _onde(p: dict) -> dict:
+    from . import meusite  # it imports this module: loaded on first use
+    return meusite.onde_publico(p)
 
 
 def _no_consultorio(slug: str):

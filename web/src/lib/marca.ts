@@ -44,7 +44,9 @@ export interface Marca {
   estilo?: Partial<Estilo>;
   /** One line under the name on the public page. */
   frase?: string;
-  /** Where the consultório sees people in person, when the psychologist shows it. */
+  /** Online, in person or both (app/meusite.py modalidade). */
+  modalidade?: "online" | "presencial" | "ambos" | "";
+  /** Where the consultório sees people in person, when the psychologist shows it (the street empty: only the neighbourhood). */
   endereco?: { logradouro: string; bairro: string; cidade: string; uf: string; cep: string } | null;
   /** The cover photo and the photos of the space, as addresses (never the bytes). */
   capa?: string; galeria?: string[];
@@ -55,6 +57,19 @@ export interface Marca {
   /** The consultório's own site, when published (or its draft, in the psychologist's preview), and its latest articles. */
   site?: SitePublicado | null;
   artigos?: ArtigoResumo[];
+}
+
+/** "em São Paulo", "no Rio de Janeiro" (app/meusite.py _na_cidade). */
+export const naCidade = (c: string) => (c === "Rio de Janeiro" || c === "Recife" ? `no ${c}` : `em ${c}`);
+
+/** One line on how and where the consultório sees people: "Atendimento online e presencial, no bairro Vila Mariana,
+ *  em São Paulo". Without the answer (an older consultório), in person is read from the address shown. */
+export function textoModalidade(m: Pick<Marca, "modalidade" | "endereco" | "cidade">): string {
+  const modo = m.modalidade || (m.endereco ? "ambos" : "online");
+  const bairro = m.endereco?.bairro, cidade = m.endereco?.cidade || m.cidade;
+  const lugar = [bairro ? `no bairro ${bairro}` : "", cidade ? naCidade(cidade) : ""].filter(Boolean).join(", ");
+  if (modo === "online") return `Atendimento online${cidade ? `, de ${cidade}` : ""}`;
+  return `Atendimento ${modo === "ambos" ? "online e presencial" : "presencial"}${lugar ? `, ${lugar}` : ""}`;
 }
 
 export interface MembroPublico { nome: string; titulo: "" | "Psicóloga" | "Psicólogo"; crp: string; sobre: string; foto: string }

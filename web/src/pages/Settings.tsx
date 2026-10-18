@@ -5,7 +5,9 @@ import { navigate, onLink, useLocation } from "../lib/router";
 import { pixCode } from "../lib/pix";
 import { Chip, Field, Loading, PageHead, useAction, useData } from "../components/ui";
 import { AbordagensPicker, MUDA } from "../components/Abordagens";
-import { aplicarMarca, enderecoPublico, ESTILO_PADRAO, PADRAO, PALETAS, prepararFoto, sobre, type Estilo, type FotoTipo } from "../lib/marca";
+import { aplicarMarca, enderecoPublico, ESTILO_PADRAO, PADRAO, PALETAS, sobre, type Estilo } from "../lib/marca";
+import { useApp } from "../App";
+import { useFotoPerfil } from "../components/Fotos";
 import { BoasVindas, Retrato, tema } from "../components/Marca";
 import type { AbordagemResumo, MensagemPadrao, PatientRow, PedidoDominio, Profile, SituacaoDominio, StatusPedido, VerificacaoDominio } from "../lib/types";
 import { ConfigTranscricao } from "../components/Transcricao";
@@ -199,27 +201,14 @@ type SetF = <K extends keyof Profile>(k: K, v: Profile[K]) => void;
 
 /** Name, photo, colours and words: what turns the platform into this psychologist's consultório. */
 function Aparencia({ f, set, save }: { f: Profile; set: SetF; save: (msg?: string) => void }) {
-  const arquivo = useRef<HTMLInputElement>(null);
-  const arquivoPsi = useRef<HTMLInputElement>(null);
-  const tipo = useRef<FotoTipo>("foto");
-  const [erro, setErro] = useState<string | null>(null);
+  const { reloadOv } = useApp();
   const [copiado, setCopiado] = useState(false);
   const link = enderecoPublico(f.slug, f.dominio);
   const nomeC = f.nome_consultorio.trim() || f.nome || "Seu consultório";
   const cor = f.cor || PADRAO.cor, escura = f.cor_escura || PADRAO.cor_escura;
-  const foto = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const a = e.target.files?.[0];
-    e.target.value = "";
-    if (!a) return;
-    try { set("foto", await prepararFoto(a, tipo.current)); set("foto_tipo", tipo.current); setErro(null); } catch (x) { setErro((x as Error).message); }
-  };
-  const escolher = (t: FotoTipo) => { tipo.current = t; arquivo.current?.click(); };
-  const fotoPsi = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const a = e.target.files?.[0];
-    e.target.value = "";
-    if (!a) return;
-    try { set("foto_psi", await prepararFoto(a)); setErro(null); } catch (x) { setErro((x as Error).message); }
-  };
+  // each picture is cropped (components/Fotos.tsx) and saved at once; the form keeps the same value, so "Salvar" never undoes it
+  const icone = useFotoPerfil("foto", (dados, t) => { set("foto", dados); if (dados) set("foto_tipo", t); reloadOv(); }, [cor, escura]);
+  const psi = useFotoPerfil("foto_psi", (dados) => { set("foto_psi", dados); reloadOv(); }, [cor, escura]);
   return (
     <>
     <section className="card ia-convite" aria-label="Personalizar com IA">
@@ -241,29 +230,30 @@ function Aparencia({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
               <Retrato m={{ foto: f.foto, foto_tipo: f.foto_tipo, nome_consultorio: nomeC }} size={72} />
               <div className="col" style={{ gap: 6 }}>
                 <div className="row wrap">
-                  <button type="button" className="btn" onClick={() => escolher("foto")}>{f.foto && f.foto_tipo !== "logo" ? "Trocar foto" : "Enviar foto"}</button>
-                  <button type="button" className="btn" onClick={() => escolher("logo")}>{f.foto && f.foto_tipo === "logo" ? "Trocar logo" : "Enviar logo"}</button>
-                  {f.foto && <button type="button" className="btn ghost" onClick={() => set("foto", "")}>Tirar</button>}
+                  <button type="button" className="btn" onClick={() => icone.escolher("foto")}>{f.foto && f.foto_tipo !== "logo" ? "Trocar foto" : "Enviar foto"}</button>
+                  <button type="button" className="btn" onClick={() => icone.escolher("logo")}>{f.foto && f.foto_tipo === "logo" ? "Trocar logo" : "Enviar logo"}</button>
+                  {f.foto && icone.podeAjustar && <button type="button" className="btn" onClick={() => icone.ajustar(f.foto_tipo === "logo" ? "logo" : "foto")}>Ajustar o recorte</button>}
+                  {f.foto && <button type="button" className="btn ghost" onClick={icone.tirar}>Tirar</button>}
                 </div>
-                <span className="hint">Aparece no menu, no convite e na página do consultório. Logo: a imagem inteira num quadrado de cantos arredondados, com o fundo transparente do PNG. Foto: o centro vira um círculo. Sem imagem, aparecem as iniciais.</span>
+                <span className="hint">Aparece no menu, no convite e na página do consultório. Antes de salvar, você posiciona e dá zoom. Logo: um quadrado de 512 px com o fundo transparente. Foto: vira um círculo. Sem imagem, aparecem as iniciais.</span>
               </div>
-              <input ref={arquivo} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={foto} />
+              {icone.elemento}
             </div>
           </div>
           <div className="field">
             <span>Sua foto</span>
             <div className="row wrap" style={{ gap: 14 }}>
-              {f.foto_psi ? <img className="retrato" src={f.foto_psi} alt="" width={72} height={72} /> : <span className="retrato ini" style={{ width: 72, height: 72, fontSize: 27 }} aria-hidden>{(f.nome || "?")[0].toUpperCase()}</span>}
+              {f.foto_psi ? <img className="foto-psi-mini" src={f.foto_psi} alt="A sua foto" style={{ width: 72 }} /> : <span className="retrato ini" style={{ width: 72, height: 72, fontSize: 27 }} aria-hidden>{(f.nome || "?")[0].toUpperCase()}</span>}
               <div className="col" style={{ gap: 6 }}>
                 <div className="row wrap">
-                  <button type="button" className="btn" onClick={() => arquivoPsi.current?.click()}>{f.foto_psi ? "Trocar a sua foto" : "Enviar a sua foto"}</button>
-                  {f.foto_psi && <button type="button" className="btn ghost" onClick={() => set("foto_psi", "")}>Tirar</button>}
+                  <button type="button" className="btn" onClick={() => psi.escolher()}>{f.foto_psi ? "Trocar a sua foto" : "Enviar a sua foto"}</button>
+                  {f.foto_psi && psi.podeAjustar && <button type="button" className="btn" onClick={() => psi.ajustar()}>Ajustar o recorte</button>}
+                  {f.foto_psi && <button type="button" className="btn ghost" onClick={psi.tirar}>Tirar</button>}
                 </div>
-                <span className="hint">O paciente vê o seu rosto ao lado do seu nome: no convite, na mensagem de boas-vindas e na página do consultório. Salve para aplicar.</span>
+                <span className="hint">O paciente vê o seu rosto ao lado do seu nome: no convite, na mensagem de boas-vindas, na página e no site. Retrato 4:5, em 800 × 1000. Fica salva na hora.</span>
               </div>
-              <input ref={arquivoPsi} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={fotoPsi} />
+              {psi.elemento}
             </div>
-            {erro && <span className="small" style={{ color: "var(--bad)" }}>{erro}</span>}
           </div>
           <div className="field">
             <span>Cores</span>
