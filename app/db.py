@@ -759,6 +759,7 @@ COLUNAS_NOVAS = [
     ("profile", "saldo_inicial", "REAL NOT NULL DEFAULT 0"),       # what was in the bank on saldo_inicial_em (before that day's movements)
     ("profile", "saldo_inicial_em", "TEXT"),                       # YYYY-MM-DD; NULL: the fluxo shows only each period's result
     ("patients", "carteirinha", "TEXT NOT NULL DEFAULT ''"),       # the health plan's card number
+    ("charges", "valor_original", "REAL"),                         # the value before a package split it (undoing the payment brings it back)
 
     # tributos (app/tributos.py)
     ("profile", "fiscal", "TEXT NOT NULL DEFAULT '{}'"),          # the fiscal profile: CPF or CNPJ, regime, city, ISS, INSS, deductions

@@ -34,8 +34,8 @@ export default function Geral({ abas }: { abas: ReactNode }) {
         </div>
       )}
       <div className="kstrip">
-        <Kpi lead label={`Entrou ${nome}`} value={reais(k.entrou)} sub={k.previsto_entrar > k.entrou ? `de ${reais(k.previsto_entrar)} previstos` : "tudo o que era previsto"} />
-        <Kpi label="A receber" value={reais(k.a_receber)} sub={k.atrasado > 0 ? <span style={{ color: "var(--bad)" }}>{reais(k.atrasado)} em atraso</span> : "nada em atraso"}
+        <Kpi lead label={`Entrou ${nome}`} value={reais(k.entrou)} sub={k.previsto_entrar > k.entrou ? `de ${reais(k.previsto_entrar)} previstos` : k.entrou > 0 ? "tudo o que era previsto" : "nada previsto"} />
+        <Kpi label={per.atual ? "A receber" : "A receber hoje"} value={reais(k.a_receber)} sub={k.atrasado > 0 ? <span style={{ color: "var(--bad)" }}>{reais(k.atrasado)} em atraso</span> : "nada em atraso"}
           href="/financeiro?aba=cobranca" onClick={onLink("/financeiro?aba=cobranca")} />
         <Kpi label={`Saiu ${nome}`} value={reais(k.saiu)} sub={k.previsto_sair > k.saiu ? `de ${reais(k.previsto_sair)} previstos` : "custos e saídas pagos"} />
         <Kpi label={k.sobrou >= 0 ? "Sobrou" : "Faltou"} value={reais(Math.abs(k.sobrou))} bad={k.sobrou < 0} sub="o que entrou menos o que saiu" />
@@ -153,6 +153,7 @@ function DeOndeVem({ data }: { data: ResumoFinanceiro }) {
     chave: "outras", nome: `Outras ${todas.length - 5} categorias`, valor: todas.slice(5).reduce((t, c) => t + c.valor, 0), previsto: todas.slice(5).reduce((t, c) => t + c.previsto, 0),
   }] : todas;
   if (!entradas.length && !saidas.length) return null;
+  const escala = Math.max(0, ...[...entradas, ...saidas].map((i) => i.valor + (previstos ? i.previsto : 0)));
   return (
     <section className="card fin-secao fin-onde-sec">
       <div className="fin-secao-h">
@@ -160,8 +161,8 @@ function DeOndeVem({ data }: { data: ResumoFinanceiro }) {
         <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={previstos} onChange={(e) => setPrevistos(e.target.checked)} />Mostrar previstos</label>
       </div>
       <div className="fin-onde">
-        <div className="col" style={{ gap: 10 }}><h3 className="fin-sub">Entradas</h3><Barras itens={entradas} cor="var(--viz-1)" rotulo="Entradas por origem" previstos={previstos} /></div>
-        <div className="col" style={{ gap: 10 }}><h3 className="fin-sub">Saídas</h3><Barras itens={saidas} cor="var(--viz-2)" rotulo="Saídas por categoria" previstos={previstos} /></div>
+        <div className="col" style={{ gap: 10 }}><h3 className="fin-sub">Entradas</h3><Barras itens={entradas} cor="var(--viz-1)" rotulo="Entradas por origem" previstos={previstos} escala={escala} /></div>
+        <div className="col" style={{ gap: 10 }}><h3 className="fin-sub">Saídas</h3><Barras itens={saidas} cor="var(--viz-2)" rotulo="Saídas por categoria" previstos={previstos} escala={escala} /></div>
       </div>
     </section>
   );

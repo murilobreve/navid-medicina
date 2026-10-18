@@ -90,8 +90,9 @@ function Painel({ abas }: { abas: ReactNode }) {
         </p>
         {data.linhas.length === 0 ? (
           <Vazio compacto cena={filtro === "pagas" ? "chave-pix" : "atencao-em-dia"}
-            titulo={q ? "Nenhuma cobrança com essa busca" : filtro === "aberto" || filtro === "atrasadas" ? "Nada em aberto" : "Nenhuma cobrança aqui"}>
-            {q ? "Confira o nome ou limpe a busca." : filtro === "aberto" || filtro === "atrasadas" ? "Tudo recebido. As próximas cobranças saem sozinhas com as sessões." : "Cada sessão marcada vira uma cobrança, com o Pix junto."}
+            titulo={q ? "Nenhuma cobrança com essa busca" : !data.contagens.todas.n ? "Nenhuma cobrança ainda" : filtro === "aberto" || filtro === "atrasadas" ? "Nada em aberto" : "Nenhuma cobrança aqui"}>
+            {q ? "Confira o nome ou limpe a busca." : !data.contagens.todas.n ? "Cada sessão marcada na agenda vira uma cobrança, com o Pix junto."
+              : filtro === "aberto" || filtro === "atrasadas" ? "Tudo recebido. As próximas cobranças saem sozinhas com as sessões." : "Cada sessão marcada vira uma cobrança, com o Pix junto."}
           </Vazio>
         ) : (
           <table className="t fin-t fin-cobrancas">

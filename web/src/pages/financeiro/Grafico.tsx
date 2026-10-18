@@ -93,6 +93,10 @@ export function GraficoFluxo({ grupos, hoje, previstos, compacto: pequeno, titul
   const solida = ultimoReal >= 0 ? pontos(0, ultimoReal) : "";
   const tracejada = temProjecao ? pontos(Math.max(0, ultimoReal), n - 1) : "";
   const fim = n - 1;
+  // the line's last value, written beside its point on the side the line does not come from (it would cross the text)
+  const iRotulo = temProjecao ? fim : Math.max(0, ultimoReal);
+  const desce = iRotulo > 0 && saldoDe(iRotulo - 1) > saldoDe(iRotulo);
+  const yRotulo = n ? Math.min(H - base - 4, Math.max(topo + 10, y(saldoDe(iRotulo)) + (desce ? 20 : -10))) : 0;
   const linhas = (i: number): Linha[] => {
     const g = grupos[i];
     const l: Linha[] = [{ cor: "var(--viz-1)", nome: "entrou", valor: reais(g.entrou) }];
@@ -159,8 +163,7 @@ export function GraficoFluxo({ grupos, hoje, previstos, compacto: pequeno, titul
             {tracejada && <path d={tracejada} className="fin-linha proj" />}
             {ultimoReal >= 0 && <circle cx={cx(ultimoReal)} cy={y(saldoDe(ultimoReal))} r={4} className="fin-ponto" />}
             {temProjecao && <circle cx={cx(fim)} cy={y(saldoDe(fim))} r={4} className="fin-ponto proj" />}
-            {(solida || tracejada) && <text x={cx(temProjecao ? fim : Math.max(0, ultimoReal))} y={y(saldoDe(temProjecao ? fim : Math.max(0, ultimoReal))) - 10}
-              textAnchor={(temProjecao ? fim : ultimoReal) > n / 2 ? "end" : "start"} className="fin-rotulo">{compacto(saldoDe(temProjecao ? fim : Math.max(0, ultimoReal)))}</text>}
+            {(solida || tracejada) && <text x={cx(iRotulo)} y={yRotulo} textAnchor={iRotulo > n / 2 ? "end" : "start"} className="fin-rotulo">{compacto(saldoDe(iRotulo))}</text>}
             {grupos.map((g, i) => (
               <rect key={g.chave} x={esq + banda * i} y={topo} width={banda} height={H - topo - base} fill="transparent" className="g-alvo"
                 tabIndex={0} onPointerMove={mostrar(i)} onPointerLeave={() => setDica(null)} onFocus={mostrar(i)} onBlur={() => setDica(null)}

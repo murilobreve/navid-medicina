@@ -1203,8 +1203,9 @@ def patch_appointment(aid: int, body: dict = Body(...)):
             c.execute("UPDATE appointments SET inicio = ?, status = 'agendada', confirmada_em = NULL WHERE id = ?", (iso(novo), aid))
             # the reminders go out again for the new time
             c.execute("DELETE FROM automation_runs WHERE chave IN (?, ?)", (f"lembrete24:{aid}", f"lembrete1h:{aid}"))
-            c.execute("UPDATE charges SET vencimento = ?, descricao = ? WHERE appointment_id = ? AND pago_em IS NULL",
-                      (novo.date().isoformat(), f"Sessão de {novo.strftime('%d/%m')}", aid))
+            c.execute("UPDATE charges SET descricao = ? WHERE appointment_id = ? AND pago_em IS NULL", (f"Sessão de {novo.strftime('%d/%m')}", aid))
+            # a charge already billed to the plan keeps the batch's due day
+            c.execute("UPDATE charges SET vencimento = ? WHERE appointment_id = ? AND pago_em IS NULL AND enviado_em IS NULL", (novo.date().isoformat(), aid))
             c.execute("UPDATE charges SET vencimento = date(vencimento, '+' || (SELECT prazo_dias FROM convenios WHERE id = charges.convenio_id) || ' days') "
                       "WHERE appointment_id = ? AND pago_em IS NULL AND enviado_em IS NULL AND convenio_id IN (SELECT id FROM convenios)", (aid,))
             quem = body.get("por", "psi")
@@ -1675,7 +1676,7 @@ def finance():
             yy -= 1
         chaves.append(f"{yy}-{mm:02d}")
     # six months summed by SQLite instead of every charge ever made loaded into Python
-    rec = {r["m"]: r["v"] for r in db.rows("SELECT substr(pago_em, 1, 7) m, SUM(valor) v FROM charges WHERE pago_em >= ? GROUP BY m", chaves[0])}
+    rec = {r["m"]: r["v"] for r in db.rows("SELECT substr(pago_em, 1, 7) m, SUM(valor - COALESCE(glosa, 0)) v FROM charges WHERE pago_em >= ? GROUP BY m", chaves[0])}
     prev = {r["m"]: r["v"] for r in db.rows("SELECT substr(vencimento, 1, 7) m, SUM(valor) v FROM charges WHERE vencimento >= ? AND cancelada_em IS NULL GROUP BY m", chaves[0])}
     meses = [{"mes": k, "recebido": rec.get(k, 0), "previsto": prev.get(k, 0)} for k in chaves]
     t = db.row(
@@ -1704,8 +1705,8 @@ def finance():
 
 @app.post("/api/charges/{cid}/{acao}")
 def charge_action(cid: int, acao: str, body: dict = Body(default={})):
-    """pagar (with forma, pago_em and, for a plan's session, glosa), cobrar, recibo, cancelar (not a paid one) and
-    desfazer (a payment registered by mistake)."""
+    """pagar (with forma, pago_em and, for a plan's session, glosa), cobrar, recibo, cancelar (not a paid one),
+    desfazer (a payment registered by mistake) and particular (a plan's session the plan won't pay, charged to the patient)."""
     ch = db.row("SELECT ch.*, p.nome FROM charges ch JOIN patients p ON p.id = ch.patient_id WHERE ch.id = ?", cid)
     if not ch:
         raise HTTPException(404, "Cobrança não encontrada.")
@@ -1732,6 +1733,8 @@ def charge_action(cid: int, acao: str, body: dict = Body(default={})):
             if not ch["pago_em"]:
                 raise HTTPException(409, "Essa cobrança não está paga.")
             financeiro.desfazer(c, ch)
+        elif acao == "particular":
+            financeiro.para_o_paciente(c, ch)
         elif acao == "cobrar":
             if ch["convenio_id"] is not None:
                 raise HTTPException(409, "Essa sessão é paga pelo convênio: o pagamento vem pelo faturamento, não por Pix.")
@@ -1803,7 +1806,7 @@ def activity(limit: int = 200):
 
 
 # ------------------------------------------------------------------ waiting list
-CAMPOS_ESPERA = ("email", "nascimento", "demanda", "contato_emergencia", "frequencia", "valor", "escala", "abordagem", *CADASTRO)
+CAMPOS_ESPERA = ("email", "nascimento", "demanda", "contato_emergencia", "frequencia", "valor", "escala", "abordagem", "convenio_id", "carteirinha", *CADASTRO)
 
 
 @app.get("/api/waitlist")

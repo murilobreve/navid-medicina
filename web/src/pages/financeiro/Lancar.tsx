@@ -3,6 +3,7 @@
  *  the practice becomes a cost (it shows in Custos too); the rest are lançamentos of the fluxo. */
 import { useState } from "react";
 import { api } from "../../lib/api";
+import { onLink } from "../../lib/router";
 import { Drawer, ErrorBox, Field, Hint, Loading, useAction, useData } from "../../components/ui";
 import { ConvenioRapido } from "../../components/Convenio";
 import { cpfOk, digitos } from "../../components/CadastroCampos";
@@ -89,7 +90,12 @@ export function NovaEntrada({ hoje, onClose }: { hoje: string; onClose: () => vo
               </Field>
             </div>
           )}
-          {origem === "paciente" && <p className="tiny muted">As sessões marcadas na agenda já viram cobrança sozinhas. Use aqui para o que ficou de fora delas.</p>}
+          {origem === "paciente" && (f.oque === "Pacote de sessões" ? (
+            // a package for sessions already on the agenda settles their charges there; here it would be charged twice
+            <p className="small callout" role="note">Se as sessões do pacote já estão na agenda, registre em <b>Registrar pacote</b>, na página do paciente: ele quita as cobranças delas.
+              Aqui, o pagamento entra à parte e as sessões continuam em aberto.
+              {f.patient_id && <> <a href={`/pacientes/${f.patient_id}?aba=financeiro`} onClick={onLink(`/pacientes/${f.patient_id}?aba=financeiro`)}>Abrir a página do paciente</a></>}</p>
+          ) : <p className="tiny muted">As sessões marcadas na agenda já viram cobrança sozinhas. Use aqui para o que ficou de fora delas.</p>)}
           {origem === "convenio" && (
             <>
               {cat.convenios.filter((c) => c.ativo).length > 0 && !novoConvenio ? (

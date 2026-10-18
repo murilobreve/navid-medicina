@@ -111,37 +111,46 @@ export function SeletorPeriodo({ per }: { per: PeriodoEscolhido }) {
 
 /* ---------------------------------------------------------------- a small menu of less frequent actions */
 export function Menu({ rotulo, itens }: { rotulo: string; itens: { texto: string; perigo?: boolean; fazer: () => void }[] }) {
-  const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
+  const [pos, setPos] = useState<{ top?: number; bottom?: number; right: number } | null>(null);
   const botao = useRef<HTMLButtonElement>(null);
   const lista = useRef<HTMLDivElement>(null);
+  const aberto = !!pos;
+  /** Beside the button: below it, or above when the window (or the phone's tab bar) comes first; null once the button
+   *  left the window. */
+  const lugar = () => {
+    const r = botao.current?.getBoundingClientRect();
+    if (!r || r.bottom < 0 || r.top > window.innerHeight) return null;
+    const alto = itens.length * 38 + 12;
+    const right = Math.max(8, window.innerWidth - r.right);
+    const chao = window.innerHeight - (document.querySelector<HTMLElement>(".bottom-nav")?.offsetHeight ?? 0);
+    return r.bottom + 4 + alto <= chao ? { top: r.bottom + 4, right } : { bottom: Math.max(8, window.innerHeight - r.top + 4), right };
+  };
   useEffect(() => {
-    if (!pos) return;
-    lista.current?.querySelector("button")?.focus();
+    if (!aberto) return;
+    lista.current?.querySelector("button")?.focus({ preventScroll: true });
     const fora = (e: MouseEvent) => { if (!lista.current?.contains(e.target as Node) && !botao.current?.contains(e.target as Node)) setPos(null); };
     const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") { setPos(null); botao.current?.focus(); } };
-    const fechar = () => setPos(null);
+    // a scroll right after the click (the page bringing the button into view, a trackpad's momentum) must not close
+    // it: the menu follows its button instead
+    const seguir = () => setPos(lugar());
     document.addEventListener("mousedown", fora);
     document.addEventListener("keydown", tecla);
-    window.addEventListener("scroll", fechar, true);
-    window.addEventListener("resize", fechar);
+    window.addEventListener("scroll", seguir, true);
+    window.addEventListener("resize", seguir);
     return () => {
       document.removeEventListener("mousedown", fora);
       document.removeEventListener("keydown", tecla);
-      window.removeEventListener("scroll", fechar, true);
-      window.removeEventListener("resize", fechar);
+      window.removeEventListener("scroll", seguir, true);
+      window.removeEventListener("resize", seguir);
     };
-  }, [pos]);
-  const abrir = () => {
-    if (pos) { setPos(null); return; }
-    const r = botao.current!.getBoundingClientRect();
-    setPos({ top: r.bottom + 4, right: Math.max(8, window.innerWidth - r.right) });
-  };
+  }, [aberto]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const abrir = () => setPos(pos ? null : lugar());
   if (!itens.length) return null;
   return (
     <>
       <button ref={botao} type="button" className="icon-btn" aria-label={rotulo} aria-haspopup="menu" aria-expanded={!!pos} onClick={abrir}><MoreHorizontal size={17} /></button>
       {pos && (
-        <div ref={lista} className="fin-menu" role="menu" style={{ top: pos.top, right: pos.right }}>
+        <div ref={lista} className="fin-menu" role="menu" style={pos}>
           {itens.map((i) => <button key={i.texto} type="button" role="menuitem" className={i.perigo ? "perigo" : ""} onClick={() => { setPos(null); i.fazer(); }}>{i.texto}</button>)}
         </div>
       )}
@@ -166,7 +175,15 @@ export function Opcoes<T extends string>({ rotulo, opcoes, value, onChange }: { 
 export const FORMAS: [FormaPg, string][] = [["pix", "Pix"], ["dinheiro", "Dinheiro"], ["debito", "Débito"], ["credito", "Crédito"], ["transferencia", "Transferência"], ["link", "Link de pagamento"]];
 export const nomeForma = (f?: string) => ({ pix: "Pix", dinheiro: "dinheiro", debito: "débito", credito: "crédito", transferencia: "transferência", link: "link de pagamento", convenio: "convênio" } as Record<string, string>)[f ?? ""] ?? "";
 
-type Cobravel = Pick<Charge, "id" | "descricao" | "valor" | "vencimento" | "convenio_id"> & { nome?: string };
+type Cobravel = Pick<Charge, "id" | "descricao" | "valor" | "vencimento" | "convenio_id"> & { nome?: string; sem_convenio?: boolean };
+
+/** A plan's session that did not happen (missed, called off too late) charged to the patient: a private charge with
+ *  the patient's price and the Pix. */
+export function cobrarDoPaciente(act: ReturnType<typeof useAction>, c: Cobravel) {
+  const quem = c.nome ? ` para ${c.nome}` : " para o paciente";
+  if (window.confirm(`Passar a cobrança “${c.descricao}”${quem}? O convênio não paga sessão que não aconteceu. Ela vira uma cobrança particular, com o valor do paciente e o Pix.`))
+    act(() => api.post(`/charges/${c.id}/particular`, {}), "A cobrança passou para o paciente.");
+}
 
 /** "Recebi": how it was paid (the plan's sessions: what it refused, the glosa) and when. */
 export function ReceberDrawer({ c, onClose }: { c: Cobravel; onClose: () => void }) {
@@ -207,7 +224,7 @@ export function ReceberDrawer({ c, onClose }: { c: Cobravel; onClose: () => void
 
 /** A charge's actions where it is listed: collect (Pix), received, receipt; less used ones in the menu (cancel,
  *  undo a payment registered by mistake). */
-export function AcoesCobranca({ c }: { c: Cobravel & Pick<Charge, "status" | "cobrado_em" | "recibo_em" | "pago_em"> }) {
+export function AcoesCobranca({ c }: { c: Cobravel & Pick<Charge, "status" | "cobrado_em" | "recibo_em" | "pago_em" | "valor_original"> }) {
   const act = useAction();
   const [receber, setReceber] = useState(false);
   const primeiro = c.nome?.split(" ")[0] ?? "o paciente";
@@ -217,7 +234,8 @@ export function AcoesCobranca({ c }: { c: Cobravel & Pick<Charge, "status" | "co
       act(() => api.post(`/charges/${c.id}/cancelar`, {}), "Cobrança cancelada.");
   };
   const desfazer = () => {
-    if (window.confirm(`Desfazer o recebimento de ${reais(c.valor)}? A cobrança volta a ficar em aberto.`))
+    const volta = c.valor_original != null && Math.abs(c.valor_original - c.valor) >= 0.01 ? `, com o valor de antes do pacote (${reais(c.valor_original)})` : "";
+    if (window.confirm(`Desfazer o recebimento de ${reais(c.valor)}? A cobrança volta a ficar em aberto${volta}.`))
       act(() => api.post(`/charges/${c.id}/desfazer`, {}), "Recebimento desfeito.");
   };
   if (c.status === "cancelada") return <span className="tiny muted">cancelada</span>;
@@ -226,6 +244,13 @@ export function AcoesCobranca({ c }: { c: Cobravel & Pick<Charge, "status" | "co
       {conv ? null : c.recibo_em ? <span className="tiny muted">recibo enviado</span>
         : <button type="button" className="btn sm" onClick={() => act(() => api.post(`/charges/${c.id}/recibo`, {}), "Comprovante enviado.")}>Enviar recibo</button>}
       <Menu rotulo={`Mais ações: ${c.descricao}`} itens={[{ texto: "Desfazer recebimento", fazer: desfazer }]} />
+    </span>
+  );
+  // the plan won't pay a session that did not happen: the patient pays it, or nobody
+  if (conv && c.sem_convenio) return (
+    <span className="fin-acoes">
+      <button type="button" className="btn sm" onClick={() => cobrarDoPaciente(act, c)}>Cobrar do paciente</button>
+      <Menu rotulo={`Mais ações: ${c.descricao}`} itens={[{ texto: "Cancelar cobrança", perigo: true, fazer: cancelar }]} />
     </span>
   );
   return (
@@ -263,11 +288,12 @@ export function CobrarTudo({ d, onClose }: { d: Devedor; onClose: () => void }) 
 
 /* ---------------------------------------------------------------- where the money comes from and goes */
 export interface ItemBarra { chave: string; nome: string; valor: number; previsto: number }
-/** One bar per item, largest first: what moved (solid) and what is still expected (hatched), the value beside it. */
-export function Barras({ itens, cor, rotulo, previstos = true }: { itens: ItemBarra[]; cor: string; rotulo: string; previstos?: boolean }) {
+/** One bar per item, largest first: what moved (solid) and what is still expected (hatched), the value beside it.
+ *  `escala`: the largest value of lists drawn side by side, so their bars compare (money in and money out). */
+export function Barras({ itens, cor, rotulo, previstos = true, escala }: { itens: ItemBarra[]; cor: string; rotulo: string; previstos?: boolean; escala?: number }) {
   const total = (i: ItemBarra) => i.valor + (previstos ? i.previsto : 0);
   const lista = itens.filter((i) => total(i) > 0);
-  const max = Math.max(1, ...lista.map(total));
+  const max = Math.max(1, escala ?? 0, ...lista.map(total));
   if (!lista.length) return <p className="small muted">Nada neste período.</p>;
   return (
     <div className="fin-barras" role="list" aria-label={rotulo}>

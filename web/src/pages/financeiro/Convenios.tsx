@@ -9,7 +9,7 @@ import { dm, monthName, plural } from "../../lib/format";
 import { onLink } from "../../lib/router";
 import { Chip, Drawer, ErrorBox, Field, Loading, Vazio, useAction, useData } from "../../components/ui";
 import type { Convenio, ConvenioMes, Faturamento, LinhaConvenio } from "../../lib/types";
-import { Menu, numero, reais, Secao } from "./comum";
+import { cobrarDoPaciente, Menu, numero, reais, Secao } from "./comum";
 
 const somaMes = (m: string, n: number) => {
   const k = Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7)) - 1 + n;
@@ -42,6 +42,7 @@ export default function Convenios() {
                   <span className="col r" style={{ gap: 2 }}>
                     <span className="small">{plural(c.pacientes, "paciente", "pacientes")}</span>
                     {c.a_enviar > 0 && <span className="tiny" style={{ color: "var(--warn)" }}>{plural(c.a_enviar, "sessão a enviar", "sessões a enviar")}</span>}
+                    {c.faltas > 0 && <span className="tiny" style={{ color: "var(--warn)" }}>{plural(c.faltas, "falta a resolver", "faltas a resolver")}</span>}
                     {c.atrasado > 0 && <span className="tiny" style={{ color: "var(--bad)" }}>{reais(c.atrasado)} em atraso</span>}
                   </span>
                 </button>
@@ -117,7 +118,8 @@ function FaturamentoMes() {
           <span className="muted">Falta resolver em</span>
           {data.meses_pendentes.map((p) => (
             <button key={p.mes} type="button" className="chip-btn" onClick={() => setMes(p.mes)}>
-              {nomeMes(p.mes, p.mes.slice(0, 4) !== data.atual.slice(0, 4))}: {p.a_enviar ? `${p.a_enviar} a enviar` : ""}{p.a_enviar && p.enviados ? ", " : ""}{p.enviados ? `${p.enviados} sem pagamento` : ""}
+              {nomeMes(p.mes, p.mes.slice(0, 4) !== data.atual.slice(0, 4))}: {[p.a_enviar && `${p.a_enviar} a enviar`, p.enviados && `${p.enviados} sem pagamento`,
+                p.faltas && plural(p.faltas, "falta", "faltas")].filter(Boolean).join(", ")}
             </button>
           ))}
         </div>
@@ -165,12 +167,13 @@ function ConvenioDoMes({ c, mes }: { c: ConvenioMes; mes: string }) {
       )}
       {c.faltas.length > 0 && (
         <div className="col" style={{ gap: 8 }}>
-          <h3 className="fin-sub">Faltas <span className="muted">o convênio não paga sessão que não aconteceu</span></h3>
+          <h3 className="fin-sub">Faltas e desmarcadas em cima da hora <span className="muted">o convênio não paga: cobre do paciente ou cancele</span></h3>
           <TabelaSessoes linhas={c.faltas} cancelar />
         </div>
       )}
       {c.pagos.length > 0 && (
-        <p className="small"><b>Pagas:</b> {plural(c.pagos.length, "sessão", "sessões")}, {reais(c.total_pago)} recebidos{c.total_glosa > 0 ? `, ${reais(c.total_glosa)} de glosa` : ""}.</p>
+        <p className="small"><b>Pagas:</b> {plural(c.pagos.length, "sessão", "sessões")}, {reais(c.total_pago)} recebidos
+          {[c.total_glosa > 0 && `${reais(c.total_glosa)} de glosa`, c.total_retido > 0 && `${reais(c.total_retido)} retidos`].filter(Boolean).map((t) => `, ${t}`).join("")}.</p>
       )}
       {c.glosas.length > 0 && (
         <ul className="fin-glosas">
@@ -206,10 +209,13 @@ function TabelaSessoes({ linhas, marcadas, alternar, guia, enviado, cancelar }: 
             <td data-rotulo="Carteirinha">{x.carteirinha || <span className="muted">sem carteirinha</span>}</td>
             <td data-rotulo="Guia">{guia ? <Guia x={x} /> : x.guia || <span className="muted">sem guia</span>}</td>
             {enviado && <td className="num" data-rotulo="Enviada">{x.enviado_em ? dm(x.enviado_em) : ""}<span className="tiny muted"> paga até {dm(x.vencimento)}</span></td>}
-            <td className="r num" data-rotulo="Valor">{reais(x.valor)}</td>
-            {cancelar && <td className="r" data-rotulo=""><Menu rotulo={`Mais ações: sessão de ${x.nome}`} itens={[{ texto: "Cancelar a cobrança", perigo: true, fazer: () => {
-              if (window.confirm(`Cancelar a cobrança da falta de ${x.nome} em ${dm(x.sessao_em ?? "")}?`)) act(() => api.post(`/charges/${x.id}/cancelar`, {}), "Cobrança cancelada.");
-            } }]} /></td>}
+            <td className="r num" data-rotulo="Valor">{reais(x.valor)}{cancelar && x.nota && <span className="tiny muted fin-sub-linha">{x.nota}</span>}</td>
+            {cancelar && <td className="r" data-rotulo=""><span className="fin-acoes">
+              <button type="button" className="btn sm" onClick={() => cobrarDoPaciente(act, x)}>Cobrar do paciente</button>
+              <Menu rotulo={`Mais ações: sessão de ${x.nome}`} itens={[{ texto: "Cancelar a cobrança", perigo: true, fazer: () => {
+                if (window.confirm(`Cancelar a cobrança da sessão de ${x.nome} em ${dm(x.sessao_em ?? "")}? Ninguém paga por ela.`)) act(() => api.post(`/charges/${x.id}/cancelar`, {}), "Cobrança cancelada.");
+              } }]} />
+            </span></td>}
           </tr>
         ))}
       </tbody>
@@ -230,14 +236,17 @@ function PagamentoConvenio({ c, onClose }: { c: ConvenioMes; onClose: () => void
   const erro = !data || data > hoje ? "Escolha um dia até hoje." : !escolhidos.length ? "Marque as sessões pagas."
     : escolhidos.some((x) => Number.isNaN(glosa(x)) || glosa(x) < 0 || glosa(x) > (c.enviados.find((s) => s.id === x.id)?.valor ?? 0)) ? "Confira as glosas."
     : escolhidos.some((x) => glosa(x) > 0 && !x.motivo.trim()) ? "Escreva o motivo de cada glosa." : "";
-  const total = escolhidos.reduce((t, x) => t + (c.enviados.find((s) => s.id === x.id)?.valor ?? 0) - (glosa(x) || 0), 0);
+  // what reaches the bank: the plan's value less the glosa and what the plan keeps (its retention)
+  const pago = escolhidos.map((x) => Math.max(0, (c.enviados.find((s) => s.id === x.id)?.valor ?? 0) - (glosa(x) || 0)));
+  const retido = pago.reduce((t, v) => t + Math.round(v * (c.retencao || 0)) / 100, 0);
+  const total = pago.reduce((t, v) => t + v, 0) - retido;
   const salvar = async () => {
     const body = { data, itens: escolhidos.map((x) => ({ id: x.id, glosa: glosa(x), motivo: x.motivo })) };
     if (await act(() => api.post(`/convenios/${c.id}/pagamento`, body), "Pagamento do convênio registrado.") !== null) onClose();
   };
   return (
     <Drawer title={`Pagamento de ${c.nome}`} sub="Marque as sessões que o convênio pagou. Se pagou menos em alguma, escreva a glosa e o motivo." onClose={onClose}
-      footer={<>{erro ? <span className="small muted fin-falta" role="status">{erro}</span> : <span className="small fin-falta">Total recebido: <b>{reais(total)}</b></span>}
+      footer={<>{erro && <span className="small muted fin-falta" role="status">{erro}</span>}
         <button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={!!erro} onClick={salvar}>Registrar pagamento</button></>}>
       <div className="form">
         <Field label="Pago em"><input className="input" type="date" value={data} max={hoje} onChange={(e) => setData(e.target.value)} /></Field>
@@ -250,14 +259,15 @@ function PagamentoConvenio({ c, onClose }: { c: ConvenioMes; onClose: () => void
                 <b className="num" style={{ marginLeft: "auto" }}>{reais(s.valor)}</b>
               </label>
               {itens[i].pago && (
-                <div className="two">
-                  <input className="input" inputMode="decimal" placeholder="Glosa (R$)" aria-label={`Glosa da sessão de ${s.nome}`} value={itens[i].glosa} onChange={(e) => mudar(i, "glosa", e.target.value)} />
-                  <input className="input" placeholder="Motivo da glosa" aria-label={`Motivo da glosa de ${s.nome}`} value={itens[i].motivo} maxLength={200} disabled={!(glosa(itens[i]) > 0)} onChange={(e) => mudar(i, "motivo", e.target.value)} />
+                <div className="two fin-glosa">
+                  <label className="field"><span>Glosa (R$)</span><input className="input" inputMode="decimal" placeholder="0,00" aria-label={`Glosa da sessão de ${s.nome}`} value={itens[i].glosa} onChange={(e) => mudar(i, "glosa", e.target.value)} /></label>
+                  <label className="field"><span>Motivo da glosa</span><input className="input" aria-label={`Motivo da glosa de ${s.nome}`} value={itens[i].motivo} maxLength={200} disabled={!(glosa(itens[i]) > 0)} onChange={(e) => mudar(i, "motivo", e.target.value)} /></label>
                 </div>
               )}
             </li>
           ))}
         </ul>
+        <p className="small" aria-live="polite">Total recebido: <b>{reais(total)}</b>{retido > 0 ? `, com ${reais(retido)} retidos pelo convênio` : ""}.</p>
       </div>
     </Drawer>
   );

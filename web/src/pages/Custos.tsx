@@ -3,8 +3,9 @@ import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { api } from "../lib/api";
 import { dm, money, monthName, plural } from "../lib/format";
 import { useLocation } from "../lib/router";
-import { Chip, Drawer, Field, Hint, Kpi, Loading, PageHead, useAction, useData } from "../components/ui";
-import { Comprovante } from "./financeiro/comum";
+import { useApp } from "../App";
+import { Chip, Drawer, ErrorBox, Field, Hint, Kpi, Loading, PageHead, useAction, useData } from "../components/ui";
+import { Comprovante, Opcoes, reais } from "./financeiro/comum";
 import type { CategoriaCusto, ContaMes, Custos as CustosT, RegraCusto, TipoCusto } from "../lib/types";
 import { Vazio } from "../components/ui";
 
@@ -29,13 +30,13 @@ export default function Custos({ abas }: { abas: React.ReactNode }) {
   const loc = useLocation();
   // a link from the fluxo de caixa or the overview opens the bill's month (&mes=YYYY-MM)
   const [escolhido, setMes] = useState<string | null>(() => (/^\d{4}-\d{2}$/.test(loc.params.get("mes") ?? "") ? loc.params.get("mes") : null));
-  const { data } = useData<CustosT>(escolhido ? `/custos?mes=${escolhido}` : "/custos", 0, true);
+  const { data, error, reload } = useData<CustosT>(escolhido ? `/custos?mes=${escolhido}` : "/custos", 0, true);
   const act = useAction();
   const [novo, setNovo] = useState<string | null>(null);         // the category picked to start with ("" = none)
   const [regra, setRegra] = useState<RegraCusto | null>(null);
   const [conta, setConta] = useState<ContaMes | null>(null);
   const [encerrados, setEncerrados] = useState(false);
-  if (!data) return <Loading />;
+  if (!data) return <><PageHead title="Custos" />{abas}{error ? <ErrorBox msg={error} retry={reload} /> : <Loading />}</>;
   const mes = data.mes, atual = data.atual;
   const sobra = data.recebido - data.total;
   const ativas = data.regras.filter((r) => r.ativa), paradas = data.regras.filter((r) => !r.ativa);
@@ -52,19 +53,20 @@ export default function Custos({ abas }: { abas: React.ReactNode }) {
       <div className="row wrap" style={{ justifyContent: "space-between" }}>
         <div className="row" style={{ gap: 6 }} role="group" aria-label="Mês">
           <button type="button" className="icon-btn" aria-label="Mês anterior" onClick={() => setMes(somaMes(mes, -1))}><ChevronLeft size={18} /></button>
-          <b style={{ minWidth: 150, textAlign: "center" }}>{nomeMes(mes)}</b>
+          <b style={{ minWidth: 150, textAlign: "center" }}>{nomeMes(mes).replace(/^./, (l) => l.toUpperCase())}</b>
           <button type="button" className="icon-btn" aria-label="Próximo mês" disabled={mes >= somaMes(atual, 12)} onClick={() => setMes(somaMes(mes, 1))}><ChevronRight size={18} /></button>
           {mes !== atual && <button type="button" className="btn sm ghost" onClick={() => setMes(atual)}>Voltar para este mês</button>}
         </div>
-        {data.a_pagar > 0 && <span className="small muted">{money(data.a_pagar)} ainda a pagar{data.vencido > 0 && <>, <b style={{ color: "var(--bad)" }}>{money(data.vencido)} vencido</b></>}.</span>}
+        {data.a_pagar > 0 && <span className="small muted">{reais(data.a_pagar)} ainda a pagar{data.vencido > 0 && <>, <b style={{ color: "var(--bad)" }}>{reais(data.vencido)} vencido</b></>}.</span>}
       </div>
 
+      {/* the cents too: these numbers are checked against the table and the bank statement */}
       <div className="kstrip">
-        <Kpi lead label={mes > atual ? "Custos previstos" : "Custos do mês"} value={money(data.total)}
-          sub={data.total_anterior ? `${diff === 0 ? "igual a" : `${money(Math.abs(diff))} ${diff > 0 ? "a mais que" : "a menos que"}`} ${nomeMes(somaMes(mes, -1), false)}` : "tudo o que o mês custou"} />
-        <Kpi label="Recebido no mês" value={money(data.recebido)} sub={plural(data.realizadas, "sessão feita", "sessões feitas")} />
-        <Kpi label={sobra >= 0 ? "Sobrou" : "Faltou"} value={money(Math.abs(sobra))} bad={sobra < 0} sub="recebido menos os custos" />
-        <Kpi label="Dedutível no livro-caixa" value={money(data.dedutivel)} hint={DEDUTIVEL} sub="o que costuma abater do carnê-leão" />
+        <Kpi lead label={mes > atual ? "Custos previstos" : "Custos do mês"} value={reais(data.total)}
+          sub={data.total_anterior ? `${Math.abs(diff) < 0.005 ? "igual a" : `${reais(Math.abs(diff))} ${diff > 0 ? "a mais que" : "a menos que"}`} ${nomeMes(somaMes(mes, -1), false)}` : "tudo o que o mês custou"} />
+        <Kpi label="Recebido no mês" value={reais(data.recebido)} sub={plural(data.realizadas, "sessão feita", "sessões feitas")} />
+        <Kpi label={sobra >= 0 ? "Sobrou" : "Faltou"} value={reais(Math.abs(sobra))} bad={sobra < 0} sub="recebido menos os custos" />
+        <Kpi label="Dedutível no livro-caixa" value={reais(data.dedutivel)} hint={DEDUTIVEL} sub="o que costuma abater do carnê-leão" />
       </div>
 
       {vazio ? (
@@ -164,13 +166,14 @@ function Categorias({ catalogo, value, onChange }: { catalogo: CategoriaCusto[];
 /** A new cost (a one-off or a rule), or a rule's changes, ending and deleting. */
 function FormCusto({ data, inicial, regra, onClose }: { data: CustosT; inicial?: string; regra?: RegraCusto; onClose: () => void }) {
   const act = useAction();
+  const hoje = useApp().ov?.agora.slice(0, 10) ?? "";  // the consultório's day, not the browser's (nor UTC's)
   const cat = (k: string) => data.catalogo.find((c) => c.chave === k);
   const comeco = cat(inicial ?? "");
   const [f, setF] = useState(() => regra
     ? { categoria: regra.categoria, descricao: regra.descricao, tipo: regra.tipo, valor: String(regra.valor).replace(".", ","), dia: String(regra.dia),
         inicio: regra.inicio, parcelas: String(regra.parcelas ?? 10), data: "", paga: true, passados: true, dedutivel: regra.dedutivel, fluxo: regra.no_fluxo !== false }
     : { categoria: comeco?.chave ?? "", descricao: comeco?.nome ?? "", tipo: (comeco?.tipo ?? "mensal") as TipoCusto, valor: "", dia: "10",
-        inicio: data.atual, parcelas: "10", data: new Date().toISOString().slice(0, 10), paga: true, passados: true, dedutivel: comeco?.dedutivel ?? false, fluxo: true });
+        inicio: data.atual, parcelas: "10", data: hoje, paga: true, passados: true, dedutivel: comeco?.dedutivel ?? false, fluxo: true });
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   const escolher = (k: string) => {
     const c = cat(k)!;
@@ -214,13 +217,7 @@ function FormCusto({ data, inicial, regra, onClose }: { data: CustosT; inicial?:
         )}
         <Field label="Categoria"><Categorias catalogo={data.catalogo} value={f.categoria} onChange={escolher} /></Field>
         <Field label="Descrição" hint="Como aparece na lista. Ex.: Aluguel da sala 3, Supervisão com a Ana."><input className="input" value={f.descricao} maxLength={120} onChange={(e) => set("descricao", e.target.value)} /></Field>
-        {!regra && (
-          <Field label="Como se repete">
-            <div className="toggle-row wrap" role="radiogroup">
-              {data.tipos.map((t) => <button key={t.chave} type="button" role="radio" aria-checked={f.tipo === t.chave} className={`opt ${f.tipo === t.chave ? "on" : ""}`} onClick={() => set("tipo", t.chave)}>{t.nome}</button>)}
-            </div>
-          </Field>
-        )}
+        {!regra && <Opcoes rotulo="Como se repete" opcoes={data.tipos.map((t) => [t.chave, t.nome] as const)} value={f.tipo} onChange={(v) => set("tipo", v)} />}
         <div className="two">
           <Field label={pct ? "Porcentagem (%)" : f.tipo === "parcelada" ? "Valor de cada parcela (R$)" : f.tipo === "por_sessao" ? "Valor por sessão (R$)" : "Valor (R$)"}
             hint={f.tipo === "mensal" ? "Muda todo mês? Use uma média e ajuste quando a conta chegar." : pct ? "Calculado sobre o que você recebe no mês." : f.tipo === "por_sessao" ? "Multiplicado pelas sessões feitas no mês." : undefined}>

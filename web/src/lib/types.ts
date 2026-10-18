@@ -359,7 +359,7 @@ export interface ArtigosLista { artigos: Artigo[]; cota: CotaMes; ia: boolean; p
 
 // ---- financeiro e fluxo de caixa (app/financeiro.py)
 // these add to the interfaces above (TypeScript merges declarations of the same name)
-export interface Charge { convenio_id?: number | null; forma?: string; glosa?: number; glosa_motivo?: string; guia?: string; enviado_em?: string | null }
+export interface Charge { convenio_id?: number | null; forma?: string; glosa?: number; glosa_motivo?: string; guia?: string; enviado_em?: string | null; valor_original?: number | null }
 export interface Patient { convenio_id?: number | null; carteirinha?: string }
 export interface RegraCusto { no_fluxo?: boolean }
 export interface ContaMes { no_fluxo?: boolean; paga_em?: string | null; comprovante?: string | null }
@@ -389,7 +389,7 @@ export interface Fluxo {
 }
 export interface LinhaCobranca extends Charge {
   nome: string; telefone?: string; carteirinha?: string; convenio_nome: string | null; sessao_status: string | null; sessao_em: string | null;
-  nota: string; forma_nome: string; dias?: number;
+  nota: string; forma_nome: string; dias?: number; sem_convenio?: boolean;  // a plan's session that did not happen: charge the patient or cancel
 }
 export interface ResumoFinanceiro {
   periodo: Periodo; data: string; de: string; ate: string; hoje: string;
@@ -409,14 +409,14 @@ export interface Cobrancas {
 }
 export interface Convenio {
   id: number; nome: string; registro_ans: string; cnpj: string; cnpj_fmt: string; valor_sessao: number; prazo_dias: number; retencao: number; ativo: boolean;
-  observacao: string; pacientes: number; a_enviar: number; aguardando: number; atrasado: number;
+  observacao: string; pacientes: number; a_enviar: number; aguardando: number; atrasado: number; faltas: number;
 }
 export interface LinhaConvenio extends LinhaCobranca { sessao_inicio: string | null }
-export interface ConvenioMes extends Omit<Convenio, "a_enviar"> {
+export interface ConvenioMes extends Omit<Convenio, "a_enviar" | "faltas"> {
   a_enviar: LinhaConvenio[]; enviados: LinhaConvenio[]; pagos: LinhaConvenio[]; faltas: LinhaConvenio[]; glosas: LinhaConvenio[]; por_vir: number;
-  total_a_enviar: number; total_enviado: number; total_pago: number; total_glosa: number;
+  total_a_enviar: number; total_enviado: number; total_pago: number; total_glosa: number; total_retido: number;
 }
-export interface Faturamento { mes: string; atual: string; convenios: ConvenioMes[]; glosas_total: number; meses_pendentes: { mes: string; a_enviar: number; enviados: number }[] }
+export interface Faturamento { mes: string; atual: string; convenios: ConvenioMes[]; glosas_total: number; meses_pendentes: { mes: string; a_enviar: number; enviados: number; faltas: number }[] }
 export interface Lancamento {
   id: number; tipo: "entrada" | "saida"; origem: string; categoria: string; nome_categoria: string; descricao: string; valor: number; data: string;
   pago_em: string | null; patient_id: number | null; convenio_id: number | null; pagador: string; pagador_doc: string; pagador_doc_fmt: string;

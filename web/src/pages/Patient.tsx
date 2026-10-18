@@ -458,7 +458,7 @@ function Financeiro({ p }: { p: Patient }) {
                 <td data-rotulo="Situação"><Chip tone={CHARGE[c.status][1]}>{CHARGE[c.status][0]}</Chip>
                   {c.status === "pago" && c.pago_em && <span className="tiny muted"> {dm(c.pago_em)}{c.forma ? `, ${nomeForma(c.forma)}` : ""}</span>}
                   {c.cobrado_em && c.status !== "pago" && c.status !== "cancelada" && <span className="tiny muted"> cobrado {dm(c.cobrado_em)}</span>}</td>
-                <td className="r" data-rotulo=""><AcoesCobranca c={{ ...c, nome: p.nome }} /></td>
+                <td className="r" data-rotulo=""><AcoesCobranca c={{ ...c, nome: p.nome, sem_convenio: !!c.convenio_id && !!nota(c.appointment_id) }} /></td>
               </tr>
             ))}
           </tbody>

@@ -1302,8 +1302,9 @@ def mover_serie(body: dict) -> dict:
             novo = datetime.fromisoformat(s["inicio"]) + delta
             c.execute("UPDATE appointments SET inicio = ?, status = 'agendada', confirmada_em = NULL WHERE id = ?", (iso(novo), s["id"]))
             c.execute("DELETE FROM automation_runs WHERE chave IN (?, ?)", (f"lembrete24:{s['id']}", f"lembrete1h:{s['id']}"))
-            c.execute("UPDATE charges SET vencimento = ?, descricao = ? WHERE appointment_id = ? AND pago_em IS NULL",
-                      (novo.date().isoformat(), f"Sessão de {novo.strftime('%d/%m')}", s["id"]))
+            c.execute("UPDATE charges SET descricao = ? WHERE appointment_id = ? AND pago_em IS NULL", (f"Sessão de {novo.strftime('%d/%m')}", s["id"]))
+            c.execute("UPDATE charges SET vencimento = ? WHERE appointment_id = ? AND pago_em IS NULL AND enviado_em IS NULL",
+                      (novo.date().isoformat(), s["id"]))  # one billed to the plan keeps the batch's due day
             # a plan pays after its own term, as when a single session is rescheduled
             c.execute("UPDATE charges SET vencimento = date(vencimento, '+' || (SELECT prazo_dias FROM convenios WHERE id = charges.convenio_id) || ' days') "
                       "WHERE appointment_id = ? AND pago_em IS NULL AND enviado_em IS NULL AND convenio_id IN (SELECT id FROM convenios)", (s["id"],))

@@ -94,12 +94,10 @@ export default function Fluxo({ abas }: { abas: ReactNode }) {
         <a className="btn sm ghost" href={csv} download><Download size={14} />Exportar</a>
       </div>
 
-      {per.periodo !== "dia" && (
+      {per.periodo !== "dia" && data.movimentos.length > 0 && (
         <section className="card fin-secao">
           <div className="fin-secao-h"><div className="col" style={{ gap: 2 }}><h2 className="h3">Entradas, saídas e saldo</h2><span className="small muted">{rotuloPeriodo(per.periodo, data.de, data.ate, hoje)}, dia a dia</span></div></div>
-          {data.movimentos.length === 0 ? <p className="small muted">Nada entrou nem saiu neste período.</p> : (
-            <GraficoFluxo grupos={gruposDias(data.dias, per.periodo === "mes")} hoje={hoje} previstos={previstos} titulo={`Entradas, saídas e saldo, ${rotuloPeriodo(per.periodo, data.de, data.ate, hoje)}`} />
-          )}
+          <GraficoFluxo grupos={gruposDias(data.dias, per.periodo === "mes")} hoje={hoje} previstos={previstos} titulo={`Entradas, saídas e saldo, ${rotuloPeriodo(per.periodo, data.de, data.ate, hoje)}`} />
         </section>
       )}
 
@@ -159,7 +157,7 @@ export function LinhaMovimento({ m, hoje, onEditar }: { m: Movimento; hoje: stri
   const sessao = m.fonte === "cobranca";
   const titulo = sessao ? m.quem : m.descricao, detalhe = sessao ? m.descricao : m.quem;
   return (
-    <li className={`fin-mov ${m.tipo} ${aberto ? "aberto" : ""}`}>
+    <li className={`fin-mov ${m.tipo} ${aberto && m.fonte !== "calculado" ? "aberto" : ""}`}>
       <button type="button" className="fin-mov-corpo" onClick={abrir} aria-label={`Abrir: ${m.descricao}${m.quem ? `, ${m.quem}` : ""}`}>
         <span className="fin-mov-t">
           <b>{titulo}</b>

@@ -182,3 +182,19 @@ table.fin-t td { vertical-align: middle; }
 .fin-relatorio-t tfoot td { border-bottom: 0; border-top: 1px solid #1C1E21; }
 .fin-relatorio-t .r { text-align: right; font-variant-numeric: tabular-nums; }
 .fin-relatorio .folha-assina span:last-child { color: #5B5F66; }
+
+/* ---------------------------------------------------------------- custos: the month's bills as cards on a phone (what,
+   how much; the day, how it repeats, paid) instead of a table that hides the "Paga" column off the screen */
+@media (max-width: 720px) {
+  table.t.custos-t thead { display: none; }
+  table.t.custos-t, table.t.custos-t tbody, table.t.custos-t tfoot { display: block; width: 100%; }
+  table.t.custos-t tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "o o v" "d c p"; align-items: center; gap: 4px 10px; padding: 12px 16px; border-bottom: 1px solid var(--line-soft); }
+  table.t.custos-t td { display: block; border: 0; padding: 0; min-width: 0; white-space: normal; }
+  table.t.custos-t td:nth-child(1) { grid-area: d; font-size: 12.5px; color: var(--muted); }
+  table.t.custos-t td:nth-child(2) { grid-area: o; }
+  table.t.custos-t td:nth-child(3) { grid-area: c; font-size: 12.5px; }
+  table.t.custos-t td:nth-child(4) { grid-area: v; font-weight: 600; }
+  table.t.custos-t td:nth-child(5) { grid-area: p; justify-self: end; }
+  table.t.custos-t tfoot tr { border-bottom: 0; }
+  table.t.custos-t tfoot td { border-top: 0; padding: 0; }
+}

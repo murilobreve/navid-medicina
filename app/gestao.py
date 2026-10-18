@@ -74,14 +74,15 @@ def painel(periodo: str = "6") -> dict:
     limite = int(metas.get("sessoes_semana") or LIMITE_SEMANA)
 
     # ---------------------------------------------------------------- money
-    recebido = db.value("SELECT COALESCE(SUM(valor), 0) FROM charges WHERE pago_em >= ? AND pago_em <= ?", de_s, agora_s)
+    # what a health plan refused (glosa) never came in
+    recebido = db.value("SELECT COALESCE(SUM(valor - COALESCE(glosa, 0)), 0) FROM charges WHERE pago_em >= ? AND pago_em <= ? AND cancelada_em IS NULL", de_s, agora_s)
     pagas = db.value("SELECT COUNT(*) FROM charges WHERE pago_em >= ? AND pago_em <= ?", de_s, agora_s)
     previsto = db.value("SELECT COALESCE(SUM(valor), 0) FROM charges WHERE vencimento >= ? AND vencimento <= ? AND cancelada_em IS NULL",
                         de_s, ate.isoformat())
     atrasado = db.value("SELECT COALESCE(SUM(valor), 0) FROM charges WHERE pago_em IS NULL AND cancelada_em IS NULL AND vencimento < ?",
                         hoje.isoformat())
     mes0 = hoje.replace(day=1).isoformat()
-    recebido_mes = db.value("SELECT COALESCE(SUM(valor), 0) FROM charges WHERE pago_em >= ?", mes0)
+    recebido_mes = db.value("SELECT COALESCE(SUM(valor - COALESCE(glosa, 0)), 0) FROM charges WHERE pago_em >= ? AND cancelada_em IS NULL", mes0)
     a_receber_mes = db.value("SELECT COALESCE(SUM(valor), 0) FROM charges WHERE pago_em IS NULL AND cancelada_em IS NULL "
                              "AND vencimento >= ? AND vencimento <= ?", mes0, ate.isoformat())
 

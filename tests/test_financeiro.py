@@ -94,8 +94,8 @@ def test_o_fluxo_soma_cada_fonte(api, outubro):
     dia = {d["data"]: d for d in f["dias"]}
     assert len(f["dias"]) == 31 and dia["2026-10-02"]["entrou"] == 200 and dia["2026-10-03"]["saiu"] == 180
     assert dia["2026-10-04"]["acumulado"] == 870 and dia["2026-10-04"]["projetado"] is None
-    # from today on, the line goes on with what is expected (the late session is not counted on)
-    assert dia["2026-10-31"]["projetado"] == 870 + 200 - 300 - 1500 - 4
+    # from today on, the line goes on with what is expected, the late session too: it ends where "Resultado previsto" does
+    assert dia["2026-10-31"]["projetado"] == 870 + 200 + 200 - 300 - 1500 - 4 == t["saldo_previsto"]
     assert sum(w["entrou"] for w in f["semanas"]) == 1050 and f["semanas"][0]["de"] == "2026-10-01" and f["semanas"][0]["ate"] == "2026-10-04"
     origem = {o["origem"]: o for o in f["por_origem"]}
     assert origem["paciente"]["valor"] == 200 and origem["paciente"]["previsto"] == 400 and origem["externo"]["valor"] == 850
@@ -258,7 +258,7 @@ def test_faturamento_lote_e_pagamento_com_glosa(api, plano):
     assert {x["id"] for x in fat["enviados"]} >= set(ids) and not [x for x in fat["a_enviar"] if x["patient_id"] == pid]
     assert api.post(f"/api/convenios/{plano}/pagamento", json={"data": "2026-10-05", "itens": [{"id": ids[1], "glosa": 40}]}).status_code == 422
     r = api.post(f"/api/convenios/{plano}/pagamento", json={"data": "2026-10-05", "itens": [{"id": ids[0]}, {"id": ids[1], "glosa": 40, "motivo": "Guia sem assinatura"}]})
-    assert r.status_code == 200 and r.json() == {"ok": True, "total": 200, "glosa": 40}
+    assert r.status_code == 200 and r.json() == {"ok": True, "total": 200, "glosa": 40, "retido": 0}
     fat = next(c for c in api.get("/api/convenios/faturamento?mes=2026-09").json()["convenios"] if c["id"] == plano)
     assert fat["total_glosa"] == 40 and [g["glosa_motivo"] for g in fat["glosas"]] == ["Guia sem assinatura"]
     movs = {m["ref"]: m for m in fluxo(api)["movimentos"] if m["fonte"] == "cobranca"}
@@ -338,8 +338,8 @@ def test_planilha_do_fluxo(api, outubro):
     r = api.get("/api/fluxo.csv?de=2026-10-01&ate=2026-10-31")
     assert r.status_code == 200 and "attachment" in r.headers["content-disposition"] and r.content.startswith(b"\xef\xbb\xbf")
     linhas = r.content.decode("utf-8-sig").splitlines()
-    assert linhas[0] == "Data;Tipo;Situação;Origem;Categoria;Descrição;Quem;Valor (R$);Dedutível"
-    assert "04/10/2026;Entrada;Realizado;Outras fontes;Palestra ou workshop;Palestra na escola;Escola Aurora;850,00;" in linhas
+    assert linhas[0] == "Data;Tipo;Situação;Origem;Categoria;Descrição;Quem;Valor (R$);Dedutível;Retido (R$);Glosa (R$)"
+    assert "04/10/2026;Entrada;Realizado;Outras fontes;Palestra ou workshop;Palestra na escola;Escola Aurora;850,00;;150,00;" in linhas
     assert any(l.startswith("05/10/2026;Saída;Realizado;Outras saídas;Outra saída;'=SOMA(A1:A9);;-12,50") for l in linhas)
 
 
