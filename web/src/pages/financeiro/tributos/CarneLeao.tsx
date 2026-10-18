@@ -8,7 +8,7 @@ import type { CarneLeao as CarneLeaoT, CarneLeaoMes, LivroCaixaMes, SituacaoCarn
 import { brl, dataBr, mesAno, mesNome } from "./comum";
 
 const SITUACAO: Record<SituacaoCarneLeao, [string, "ok" | "warn" | "bad" | "brand" | "outline" | undefined]> = {
-  pago: ["Pago", "ok"], a_pagar: ["A pagar", "warn"], vencido: ["Vencido", "bad"], acumula: ["Abaixo de R$ 10", "outline"],
+  pago: ["Pago", "ok"], a_pagar: ["A pagar", "warn"], vencido: ["Vencido", "bad"], acumula: ["Abaixo de R$ 10", "outline"],
   sem_imposto: ["Sem imposto", undefined], em_andamento: ["Mês em andamento", "brand"], futuro: ["", undefined],
 };
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
@@ -32,8 +32,8 @@ export default function CarneLeao() {
         <div className="note small">Com CNPJ, o Carnê-Leão só vale para o que você recebe como pessoa física, fora da empresa. O que entra pela empresa paga os impostos da empresa: veja o Simulador.</div>
       )}
       <div className="callout small col" style={{ gap: 6 }}>
-        <span><b>Como a conta é feita.</b> A base é o que você recebeu de pessoas físicas no mês, menos a dedução: o livro-caixa com o INSS pago, ou o desconto simplificado de R$ 607,20, o que for maior. Depois vem a tabela mensal e o redutor de 2026: até R$ 5 mil de rendimentos no mês o imposto zera, e de R$ 5.000,01 a R$ 7.350 ele diminui.</span>
-        <span>O que veio de empresas e convênios já teve imposto retido e vai na declaração anual. O DARF tem código 0190 e vence no último dia útil do mês seguinte. Imposto abaixo de R$ 10 não gera DARF: soma no mês seguinte. Livro-caixa maior que o recebido passa para os meses seguintes do mesmo ano.</span>
+        <span><b>Como a conta é feita.</b> A base é o que você recebeu de pessoas físicas no mês, menos a dedução: o livro-caixa com o INSS pago, ou o desconto simplificado de R$ 607,20, o que for maior. Depois vem a tabela mensal e o redutor de 2026: até R$ 5 mil de rendimentos no mês o imposto zera, e de R$ 5.000,01 a R$ 7.350 ele diminui.</span>
+        <span>O que veio de empresas e convênios já teve imposto retido e vai na declaração anual. O DARF tem código 0190 e vence no último dia útil do mês seguinte. Imposto abaixo de R$ 10 não gera DARF: soma no mês seguinte. Livro-caixa maior que o recebido passa para os meses seguintes do mesmo ano.</span>
       </div>
       <div className="row wrap" style={{ justifyContent: "space-between" }}>
         {anos.length > 1 ? (
@@ -44,7 +44,7 @@ export default function CarneLeao() {
         <a className="btn sm" href={`/api/tributos/carne-leao.csv?ano=${ano}`} download><Download size={14} />Baixar CSV para o Carnê-Leão Web</a>
       </div>
 
-      <section className="card flush" aria-label={`Carnê-Leão de ${ano}`}>
+      <section className="card flush trib-cl-box" aria-label={`Carnê-Leão de ${ano}`}>
         <div className="table-scroll trib-cl-tabela">
           <table className="t trib-cl">
             <thead>
@@ -97,7 +97,7 @@ export default function CarneLeao() {
           ))}
         </ul>
       </section>
-      {data.para_declaracao > 0 && <p className="small muted">{brl(data.para_declaracao)} ficaram abaixo de R$ 10 em dezembro e vão para a declaração anual.</p>}
+      {data.para_declaracao > 0 && <p className="small muted">{brl(data.para_declaracao)} ficaram abaixo de R$ 10 em dezembro e vão para a declaração anual.</p>}
       <p className="tiny muted">INSS: quando não há pagamento lançado no mês, a conta usa o valor do seu plano. Lance o pagamento em Custos ou no fluxo de caixa para usar o valor real. Toque num mês para ver as despesas do livro-caixa.</p>
       {aberto && <DetalheMes mes={aberto} hoje={ov.agora} onClose={() => setAberto(null)} />}
     </>
@@ -125,7 +125,7 @@ function DetalheMes({ mes, hoje, onClose }: { mes: string; hoje: string; onClose
   if (!data) return <Drawer title={titulo} onClose={onClose}><Loading /></Drawer>;
   const c = data.carne_leao;
   const podeLancar = (c.darf ?? 0) > 0 && !c.lancado && !c.pago && c.situacao !== "em_andamento";
-  const lancar = () => act(() => api.post("/tributos/lancar", { data: c.vencimento, titulo: `DARF do Carnê-Leão de ${mesAno(mes, hoje)}`, valor: c.darf, categoria: "carne_leao" }),
+  const lancar = () => act(() => api.post("/tributos/lancar", { data: c.vencimento, titulo: `DARF do Carnê-Leão de ${mesAno(mes, hoje)}`, valor: c.darf, categoria: "carne_leao", competencia: mes }),
     "DARF lançado no fluxo de caixa.");
   const pf = data.recebimentos.filter((r) => r.tipo !== "PJ");
   const pj = data.recebimentos.filter((r) => r.tipo === "PJ");
@@ -139,7 +139,7 @@ function DetalheMes({ mes, hoje, onClose }: { mes: string; hoje: string; onClose
     ["Redutor de 2026", c.redutor ? `-${brl(c.redutor)}` : brl(0), "Lei 15.270/2025"],
     ["Imposto do mês", brl(c.imposto ?? 0)],
   ];
-  if (c.acumulado_anterior) linhas.push(["Abaixo de R$ 10 dos meses anteriores", brl(c.acumulado_anterior)]);
+  if (c.acumulado_anterior) linhas.push(["Abaixo de R$ 10 dos meses anteriores", brl(c.acumulado_anterior)]);
   return (
     <Drawer title={titulo} sub={(c.darf ?? 0) > 0 ? `DARF 0190 de ${brl(c.darf ?? 0)}, vence em ${dataBr(c.vencimento)}` : "Sem DARF neste mês"} onClose={onClose}
       footer={podeLancar ? <button type="button" className="btn primary" onClick={lancar}>Lançar o DARF no fluxo de caixa</button>

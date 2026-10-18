@@ -265,7 +265,7 @@ def test_calendario_conforme_o_perfil(api):
 def test_lancar_no_fluxo_de_caixa(api):
     cal = api.get("/api/tributos/calendario?de=2026-10-05&ate=2026-12-31").json()["itens"]
     darf = next(i for i in cal if i["tipo"] == "darf" and i["valor"])
-    corpo = {k: darf[k] for k in ("data", "titulo", "valor", "categoria")}
+    corpo = {k: darf[k] for k in ("data", "titulo", "valor", "categoria", "competencia")}
     r = api.post("/api/tributos/lancar", json=corpo)
     assert r.status_code == 200
     again = api.post("/api/tributos/lancar", json={**corpo, "valor": darf["valor"] + 1})
@@ -300,6 +300,11 @@ def test_simulador_compara_os_regimes(api):
     assert chaves["pf_2027"]["imposto"] > chaves["pf"]["imposto"]          # the CBS is new for the individual
     assert r["preco"]["preco_mesmo_liquido"] == 207.37 and r["aliquota_2027"] == 3.684
     assert r["fator_r"]["folha_28"] == 5600.00
+    assert "R$ 5.600,00" in chaves["simples_28"]["nota"]                      # not R$ 5.601 from 0,28 x 20000 in floating point
+    # exactly 28% is the Anexo III, to the cent, whatever the revenue
+    for fat in (5640, 12_000, 7777.77):
+        s = t.simples(fat * 12, fat, 0)
+        assert t.simples(fat * 12, fat, s["folha_28"] * 12)["anexo"] == "III" and s["folha_28"] - 0.28 * fat < 0.01
     padrao = api.get("/api/tributos/simulador").json()
     assert padrao["entrada"]["faturamento"] == padrao["padrao"]["faturamento"] > 0 and padrao["padrao"]["folha"] == 1621
     assert api.get("/api/tributos/simulador?iss=9").status_code == 422
@@ -369,7 +374,7 @@ def test_alertas_de_receita_e_retiradas(api):
         titulos = [a["titulo"] for a in api.get("/api/tributos/resumo").json()["alertas"]]
         assert any("600 mil" in x for x in titulos) and any("R$ 50 mil" in x for x in titulos)
         r = api.get("/api/tributos/resumo?mes=2026-09").json()
-        assert [i["chave"] for i in r["itens"]][:3] == ["irpj", "pis_cofins", "iss"]
+        assert [i["chave"] for i in r["itens"]] == ["irpj", "pis_cofins"]          # ISS exempt in the profile: no ISS
     finally:
         api.put("/api/tributos/perfil", json={"perfil": "pf"})
         with consultorio():
@@ -384,3 +389,182 @@ def test_checklist_cfp_e_lgpd(api):
     assert itens["dois_fatores"]["ok"] is False                 # NAVID_2FA=0 in the tests
     assert itens["cpf"]["ok"] is False and {p["nome"] for p in itens["cpf"]["pessoas"]} >= {"Camila Ferraz"}
     assert r["pendentes"] == len([i for i in r["itens"] if not i["ok"]])
+
+
+# ------------------------------------------------------------------ what the code review found (QA)
+def test_empresa_sem_cnpj_fica_fora_do_carne_leao(api):
+    antes = api.get("/api/tributos/carne-leao?ano=2026").json()["meses"][8]
+    base = {"tipo": "entrada", "origem": "externo", "categoria": "palestra", "valor": 8000, "data": "2026-09-10", "pago_em": "2026-09-10"}
+    ids = [api.post("/api/lancamentos", json={**base, "pagador": "Empresa X Ltda", "pagador_doc": "", "retido": 1200, "pagador_tipo": "pj"}).json()["ids"][0],
+           api.post("/api/lancamentos", json={**base, "pagador": "Escola Sem CNPJ", "pagador_tipo": "pj"}).json()["ids"][0],   # a company, nothing withheld
+           api.post("/api/lancamentos", json={**base, "pagador": "Outra Empresa", "retido": 100}).json()["ids"][0]]          # withheld: only a company does
+    try:
+        setembro = api.get("/api/tributos/carne-leao?ano=2026").json()["meses"][8]
+        assert setembro["pf"] == antes["pf"] and setembro["pj"] == antes["pj"] + 24_000 and setembro["retido"] == antes["retido"] + 1300
+        assert setembro["imposto"] == antes["imposto"]                               # the Carnê-Leão does not charge it again
+        rec = _ler_csv(api.get("/api/tributos/exportar.csv?de=2026-09-10&ate=2026-09-10&tipo=recebimentos"))
+        assert [x[5] for x in rec[1:] if x[3] in ("Empresa X Ltda", "Escola Sem CNPJ", "Outra Empresa")] == ["PJ", "PJ", "PJ"]
+        lanc = _ler_csv(api.get("/api/tributos/exportar.csv?de=2026-09-10&ate=2026-09-10&tipo=lancamentos"))
+        assert {(x[3], x[4]) for x in lanc[1:]} == {("Outras fontes", "Palestra ou workshop")}   # the fluxo's names, not its keys
+        with consultorio():
+            assert [db.value("SELECT pagador_tipo FROM lancamentos WHERE id = ?", i) for i in ids] == ["pj", "pj", "pj"]
+        # the fluxo's change keeps the choice; a person with a CNPJ or a withholding is a mistake
+        assert api.put(f"/api/lancamentos/{ids[1]}", json={"valor": 7000}).status_code == 200
+        assert api.get(f"/api/lancamentos/{ids[1]}").json()["pagador_tipo"] == "pj"
+        assert api.post("/api/lancamentos", json={**base, "retido": 100, "pagador_tipo": "pf"}).status_code == 422
+        assert api.post("/api/lancamentos", json={**base, "pagador_doc": "11.222.333/0001-81", "pagador_tipo": "pf"}).status_code == 422
+        assert api.post("/api/lancamentos", json={**base, "pagador_doc": "529.982.247-25", "pagador_tipo": "pj"}).status_code == 422
+        # a patient's payment made by a company gets no Receita Saúde receipt
+        with consultorio():
+            pid = db.value("SELECT id FROM patients WHERE nome = 'Marina Lopes'")
+            ids.append(_lancar("entrada", 300, "2026-09-11", origem="paciente", patient_id=pid))
+            with db.tx() as c:
+                c.execute("UPDATE lancamentos SET pagador_tipo = 'pj' WHERE id = ?", (ids[-1],))
+        assert not any(x["fonte"] == "lancamento" and x["id"] == ids[-1] for x in api.get("/api/tributos/receita-pendentes").json()["linhas"])
+    finally:
+        with consultorio():
+            with db.tx() as c:
+                c.executemany("DELETE FROM lancamentos WHERE id = ?", [(i,) for i in ids])
+
+
+def test_meses_de_2025_sem_o_redutor(api):
+    # 2025 had the same table from May on, but not the Lei 15.270 reduction
+    assert t.carne_leao_mes(5000, 0, 0, "auto", 0, 2025)["imposto"] == 312.89 and t.carne_leao_mes(5000)["imposto"] == 0
+    assert t.inss_autonomo("20", None, 2025) == 303.60 and t.inss_autonomo("11", None, 2025) == 166.98
+    with consultorio():
+        ids = [_lancar("entrada", 5000, "2025-12-10"), _lancar("entrada", 5000, "2025-03-10")]
+    try:
+        r = api.get("/api/tributos/resumo?mes=2025-12").json()
+        cl = next(i for i in r["itens"] if i["chave"] == "carne_leao")
+        assert cl["valor"] == 312.89 and r["carne_leao"]["redutor"] == 0
+        assert next(i for i in r["itens"] if i["chave"] == "inss")["valor"] == 303.60     # 20% of the 2025 minimum wage
+        assert api.get("/api/tributos/livro-caixa?mes=2025-12").json()["carne_leao"]["darf"] == 312.89
+        jan = api.get("/api/tributos/calendario?de=2026-01-01&ate=2026-01-31").json()["itens"]
+        darf = next(i for i in jan if i["tipo"] == "darf")
+        assert (darf["data"], darf["valor"], darf["titulo"]) == ("2026-01-30", 312.89, "DARF do Carnê-Leão de dezembro de 2025")
+        assert next(i for i in jan if i["tipo"] == "inss")["valor"] == 303.60
+        # before May 2025 the table was another one: no number, and the Carnê-Leão Web says
+        abr = next(i for i in api.get("/api/tributos/calendario?de=2025-04-01&ate=2025-04-30").json()["itens"] if i["tipo"] == "darf")
+        assert abr["valor"] is None and "Carnê-Leão Web" in abr["detalhe"]
+        assert api.get("/api/tributos/livro-caixa?mes=2025-03").status_code == 422
+        assert not any(i["chave"] == "carne_leao" for i in api.get("/api/tributos/resumo?mes=2025-03").json()["itens"])
+    finally:
+        with consultorio():
+            with db.tx() as c:
+                c.executemany("DELETE FROM lancamentos WHERE id = ?", [(i,) for i in ids])
+
+
+@pytest.fixture(scope="module")
+def nova():
+    """A consultório with no example data, for exact numbers: a company that started in July 2026."""
+    with TestClient(main.app) as c:
+        r = c.post("/api/auth/criar-consultorio", json={"nome": "Paula Reis", "email": "tributos-empresa@exemplo.com.br", "senha": "senha-forte-1"})
+        assert r.status_code == 200
+        SLUG["paula"] = r.json()["slug"]
+        with na_nova():
+            for m in ("2026-07", "2026-08", "2026-09"):
+                _lancar("entrada", 20_000, f"{m}-10", pagador_doc="11222333000181")
+        yield c
+
+
+def na_nova():
+    return db.usar(central.caminho(SLUG["paula"]))
+
+
+def test_simples_no_primeiro_ano_proporcionaliza_o_rbt12(nova):
+    with na_nova():
+        assert t._rbt12_meses("2026-07") == (0.0, 0)              # the first month: its own revenue times twelve
+        assert t._rbt12_meses("2026-08") == (240_000, 1)
+        assert t._rbt12_meses("2026-10") == (240_000, 3)          # three months of R$ 20 mil: R$ 240 mil a year
+    nova.put("/api/tributos/perfil", json={"perfil": "simples", "folha_mensal": 2000})
+    s = nova.get("/api/tributos/resumo?mes=2026-09").json()["simples"]
+    # LC 123: Fator R 24 mil / 240 mil = 10%, Anexo V, (240 mil x 18% - 4.500) / 240 mil = 16,125%
+    assert (s["rbt12"], s["fator_r"], s["anexo"], s["das"]) == (240_000, 0.1, "V", 3225)
+    das = next(i for i in nova.get("/api/tributos/calendario?de=2026-10-05&ate=2026-10-31").json()["itens"] if i["tipo"] == "das")
+    assert (das["data"], das["valor"]) == ("2026-10-20", 3225)
+    emp = nova.get("/api/tributos/simulador").json()["empresa"]
+    assert emp["rbt12"] == 240_000 and emp["rbt12_meses"] == 3 and emp["anexo"] == "V"
+    assert any(a["titulo"] == "Fator R abaixo de 28%" for a in nova.get("/api/tributos/resumo").json()["alertas"])
+
+
+def test_lancar_nao_mexe_no_que_voce_lancou(nova):
+    nova.put("/api/tributos/perfil", json={"perfil": "presumido", "folha_mensal": 2000})
+    with na_nova():
+        ipva = _lancar("saida", 900, None, origem="imposto", categoria="outro", data="2026-10-23")
+        fgts = _lancar("saida", 180, None, origem="imposto", categoria="encargos", data="2026-10-20")
+    cal = {i["titulo"]: i for i in nova.get("/api/tributos/calendario?de=2026-10-05&ate=2026-10-31").json()["itens"]}
+    pis, inss = cal["PIS e Cofins de setembro"], cal["INSS do pró-labore de setembro"]
+    assert (pis["data"], pis["valor"], pis["lancado"]) == ("2026-10-23", 730, False)       # 3,65% of R$ 20 mil, not the IPVA
+    assert (inss["data"], inss["valor"], inss["lancado"]) == ("2026-10-20", 620, False)    # 11% + 20% of R$ 2.000, not the FGTS
+    for v in (pis, inss):
+        assert nova.post("/api/tributos/lancar", json={k: v[k] for k in ("data", "titulo", "valor", "categoria", "competencia")}).status_code == 200
+    with na_nova():
+        assert db.row("SELECT descricao, valor FROM lancamentos WHERE id = ?", ipva) == {"descricao": "teste", "valor": 900}
+        assert db.row("SELECT descricao, valor FROM lancamentos WHERE id = ?", fgts) == {"descricao": "teste", "valor": 180}
+        assert db.value("SELECT COUNT(*) FROM lancamentos WHERE tributo != ''") == 2
+    cal = {i["titulo"]: i for i in nova.get("/api/tributos/calendario?de=2026-10-05&ate=2026-10-31").json()["itens"]}
+    assert cal["PIS e Cofins de setembro"]["lancado"] and cal["INSS do pró-labore de setembro"]["lancado"]
+    assert cal["PIS e Cofins de setembro"]["proprio"] is True and cal["PIS e Cofins de setembro"]["valor_lancado"] == 730
+    # the agenda shows the outgoing in the fluxo, not the date a second time
+    marcos = [x for x in nova.get("/api/agenda/marcos?de=2026-10-01&ate=2026-10-31").json() if x["tipo"] == "imposto" and x["data"] == "2026-10-23"]
+    assert sorted(x["titulo"] for x in marcos) == ["Imposto: PIS e Cofins de setembro", "Imposto: teste"]
+    # the Simples' DAS is "das" in the fluxo: launched, then paid there, the calendar follows
+    nova.put("/api/tributos/perfil", json={"perfil": "simples"})
+    das = next(i for i in nova.get("/api/tributos/calendario?de=2026-10-05&ate=2026-10-31").json()["itens"] if i["tipo"] == "das")
+    corpo = {k: das[k] for k in ("data", "titulo", "valor", "categoria", "competencia")}
+    lid = nova.post("/api/tributos/lancar", json=corpo).json()["id"]
+    with na_nova():
+        assert db.value("SELECT categoria FROM lancamentos WHERE id = ?", lid) == "das"
+    assert next(i for i in nova.get("/api/tributos/calendario?de=2026-10-05&ate=2026-10-31").json()["itens"] if i["tipo"] == "das")["lancado"] is True
+    assert nova.post(f"/api/lancamentos/{lid}/pagar", json={"pago_em": "2026-10-05"}).status_code == 200
+    das = next(i for i in nova.get("/api/tributos/calendario?de=2026-10-05&ate=2026-10-31").json()["itens"] if i["tipo"] == "das")
+    assert das["lancado"] is True and das["pago"] is True
+    assert nova.post("/api/tributos/lancar", json=corpo).status_code == 409
+
+
+def test_presumido_iss_do_perfil_e_irpj_do_trimestre(nova):
+    nova.put("/api/tributos/perfil", json={"perfil": "presumido", "folha_mensal": 0, "iss": {"modo": "isento"}})
+    r = nova.get("/api/tributos/resumo?mes=2026-09").json()
+    assert [i["chave"] for i in r["itens"]] == ["irpj", "pis_cofins"] and r["total"] == 1536 + 730
+    nova.put("/api/tributos/perfil", json={"iss": {"modo": "fixo", "valor": 100, "periodo": "mes", "dia": 10}})
+    r = nova.get("/api/tributos/resumo?mes=2026-09").json()
+    assert next(i for i in r["itens"] if i["chave"] == "iss")["valor"] == 100 and r["total"] == 1536 + 730 + 100
+    nova.put("/api/tributos/perfil", json={"iss": {"modo": "percentual", "valor": 5}})
+    assert next(i for i in nova.get("/api/tributos/resumo?mes=2026-09").json()["itens"] if i["chave"] == "iss")["valor"] == 1000
+    # the IRPJ's additional is worked out over the quarter: R$ 100 mil + 20 mil + 20 mil, base of R$ 44.800, under 60 mil
+    with na_nova():
+        extra = _lancar("entrada", 80_000, "2026-07-20", pagador_doc="11222333000181")
+    try:
+        tri = next(i for i in nova.get("/api/tributos/calendario?de=2026-10-05&ate=2026-10-31").json()["itens"] if i["titulo"] == "IRPJ e CSLL do 3º trimestre")
+        assert (tri["data"], tri["valor"]) == ("2026-10-30", 10_752)
+        assert t.presumido(140_000, 0, meses=3)["adicional"] == 0 and t.presumido(240_000, 0, meses=3)["adicional"] == 1680
+    finally:
+        with na_nova():
+            with db.tx() as c:
+                c.execute("DELETE FROM lancamentos WHERE id = ?", (extra,))
+        nova.put("/api/tributos/perfil", json={"iss": {"modo": "isento"}})
+
+
+def test_darf_estimado_leva_o_acumulado_e_a_sobra_do_livro_caixa(nova):
+    nova.put("/api/tributos/perfil", json={"perfil": "pf"})
+    with na_nova():
+        ids = [_lancar("entrada", 5022, "2026-09-15"), _lancar("entrada", 5017, "2026-10-02")]   # R$ 7,87 and R$ 6,09 of tax
+        est = t._Estimativas(t.perfil())
+        assert est.darf("2026-09") == 0 and est.darf("2026-10") == 13.96                     # September's R$ 7,87 comes along
+    try:
+        darf = next(i for i in nova.get("/api/tributos/calendario?de=2026-11-01&ate=2026-11-30").json()["itens"] if i["tipo"] == "darf")
+        assert (darf["data"], darf["valor"], darf["competencia"]) == ("2026-11-30", 13.96, "2026-10")
+        with na_nova():
+            with db.tx() as c:
+                c.executemany("DELETE FROM lancamentos WHERE id = ?", [(i,) for i in ids])
+                c.execute("INSERT INTO despesas (descricao, categoria, valor, data, paga_em, dedutivel, criado_em) VALUES "
+                          "('Reforma da sala', 'manutencao', 30000, '2026-09-05', '2026-09-05', 1, '2026-09-01T00:00')")
+            ids = [_lancar("entrada", 15_000, "2026-09-15"), _lancar("entrada", 15_000, "2026-10-02")]
+            est = t._Estimativas(t.perfil())
+            # September deducts R$ 15 mil of the R$ 30 mil; the other 15 mil cover October
+            assert est.cl(2026)["meses"][8]["sobra_lc"] == 15_000 and est.darf("2026-10") == 0
+    finally:
+        with na_nova():
+            with db.tx() as c:
+                c.executemany("DELETE FROM lancamentos WHERE id = ?", [(i,) for i in ids])
+                c.execute("DELETE FROM despesas WHERE descricao = 'Reforma da sala'")

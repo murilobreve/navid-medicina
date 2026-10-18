@@ -8,7 +8,7 @@ import { daqui, linkSecao } from "./comum";
 const REVISADO = "18/10/2026";
 
 /** The sources at the end of a block: one quiet line, names spelled out. */
-const Fontes = ({ children }: { children: string }) => <p className="trib-fontes">Fontes: {children}.</p>;
+const Fontes = ({ children }: { children: string }) => <p className="trib-fontes">{/,/.test(children) ? "Fontes" : "Fonte"}: {children}.</p>;
 
 function Bloco({ titulo, children, fontes }: { titulo: string; children: ReactNode; fontes?: string }) {
   return (
@@ -83,9 +83,9 @@ export default function Entenda() {
         <Bloco titulo="O psicólogo pessoa física será contribuinte? Provavelmente sim." fontes="Ministério da Fazenda, sites de contabilidade, Exame, R2 Saúde Contábil">
           <p>A LC 214 considera contribuinte quem fornece serviços de forma profissional, seja a profissão regulamentada ou não.</p>
           <Sanfona titulo="E o nanoempreendedor?">
-            <p>A exceção seria o nanoempreendedor: pessoa física com receita abaixo de 50% do limite do MEI, sujeita também às restrições dos §§ 4º e 4º-B do art. 18-A da LC 123, e que não tenha aderido ao MEI. Hoje isso significa menos de R$ 40,5 mil por ano.</p>
+            <p>A exceção seria o nanoempreendedor: pessoa física com receita abaixo de 50% do limite do MEI, sujeita também às restrições dos §§ 4º e 4º-B do art. 18-A da LC 123, e que não tenha aderido ao MEI. Hoje isso significa menos de R$ 40,5 mil por ano.</p>
             <p>Como psicologia não pode ser MEI, a leitura predominante é que quem exerce profissão regulamentada por conselho, com exigência de diploma superior, não se enquadra como nanoempreendedor.</p>
-            <p>Há quem entenda que quem fatura menos de R$ 40.500 por ano fica dispensado mesmo assim.</p>
+            <p>Há quem entenda que quem fatura menos de R$ 40.500 por ano fica dispensado mesmo assim.</p>
           </Sanfona>
           <p className="trib-destaque">Para planejar, o mais seguro é tratar o psicólogo pessoa física com atendimento regular como contribuinte a partir de 2027.</p>
         </Bloco>
@@ -107,7 +107,7 @@ export default function Entenda() {
         </Sanfona>
         <Sanfona titulo="Carnê-Leão" fontes="Asaas, Freela sem Crise, Estado de Minas">
           <ul>
-            <li>Com a Lei 15.270/2025, rendimento de até R$ 5 mil por mês fica sem imposto, e entre R$ 5.000,01 e R$ 7.350 há redução decrescente.</li>
+            <li>Com a Lei 15.270/2025, rendimento de até R$ 5 mil por mês fica sem imposto, e entre R$ 5.000,01 e R$ 7.350 há redução decrescente.</li>
             <li>O DARF tem código 0190 e vence no último dia útil do mês seguinte.</li>
             <li>O livro-caixa segue permitindo deduzir despesas como aluguel do consultório.</li>
           </ul>
@@ -115,7 +115,7 @@ export default function Entenda() {
         </Sanfona>
         <Sanfona titulo="INSS" fontes="Ingracio Advocacia, Barbieri Advogados">
           <ul>
-            <li>O autônomo paga 20% sobre um valor entre R$ 1.621 e o teto de R$ 8.475,55 (de R$ 324,20 a R$ 1.695,11), ou 11% do mínimo (R$ 178,31).</li>
+            <li>O autônomo paga 20% sobre um valor entre R$ 1.621 e o teto de R$ 8.475,55 (de R$ 324,20 a R$ 1.695,11), ou 11% do mínimo (R$ 178,31).</li>
             <li>O plano de 11% só garante aposentadoria por idade de um salário mínimo.</li>
           </ul>
         </Sanfona>
@@ -140,8 +140,8 @@ export default function Entenda() {
         </Sanfona>
         <Sanfona titulo="Dividendos e imposto mínimo" fontes="Conjur (Consultor Jurídico)">
           <ul>
-            <li>Desde janeiro de 2026 há retenção de 10% quando a mesma empresa paga mais de R$ 50 mil no mês à mesma pessoa.</li>
-            <li>Também há um imposto mínimo para quem recebe mais de R$ 600 mil por ano.</li>
+            <li>Desde janeiro de 2026 há retenção de 10% quando a mesma empresa paga mais de R$ 50 mil no mês à mesma pessoa.</li>
+            <li>Também há um imposto mínimo para quem recebe mais de R$ 600 mil por ano.</li>
           </ul>
         </Sanfona>
 
@@ -185,13 +185,15 @@ export default function Entenda() {
         <ul className="trib-oferta">
           <Oferta s="sim" titulo="Receita Saúde a partir de cada pagamento" link={linkSecao("receita")} rotulo="Abrir o Receita Saúde">Com os dois CPFs, um recibo por pagamento ou parcela, a fila de pagos sem recibo e o passo a passo para a secretária emitir por procuração.</Oferta>
           <Oferta s="breve" titulo="Emissão automática do recibo">Não há API oficial pública. Há fornecedores privados que automatizam a emissão; é preciso avaliar segurança, LGPD e risco de a integração quebrar. Por enquanto o Navid prepara os dados e você emite. <span className="trib-fontes-in">Fonte: Rebots.</span></Oferta>
-          <Oferta s="sim" titulo="Livro-caixa e Carnê-Leão com o redutor de 2026" link={linkSecao("carne-leao")} rotulo="Ver o Carnê-Leão">O ano mês a mês, com o lembrete do DARF 0190 no calendário.</Oferta>
-          <Oferta s="sim" titulo="Comprovantes anexados às despesas" link="/financeiro?aba=custos" rotulo="Abrir os custos">Cada conta de Custos aceita a foto do comprovante, e o livro-caixa mostra o comprovante de cada despesa que tiver um.</Oferta>
-          <Oferta s="sim" titulo="Pacientes separados de empresas, que já chegam com retenção" link={linkSecao("resumo")} rotulo="Ver o resumo do mês" />
-          <Oferta s="sim" titulo="INSS (20% ou 11%) e ISS por município (isento, fixo ou percentual)">No seu perfil fiscal, no Resumo.</Oferta>
-          <Oferta s="sim" titulo="Simulação da CBS no preço da sessão" link={linkSecao("simulador")} rotulo="Abrir o simulador" />
+          <Oferta s="sim" titulo="Livro-caixa com comprovantes anexados, cálculo do Carnê-Leão já com o redutor de 2026 e lembrete do DARF 0190" link={linkSecao("carne-leao")} rotulo="Ver o Carnê-Leão">O ano mês a mês, com as despesas de cada mês e o DARF no calendário. Cada conta de Custos aceita a foto do comprovante, e o livro-caixa mostra o comprovante de cada despesa que tiver um.</Oferta>
+          <Oferta s="sim" titulo="Separação entre recebimentos de pacientes e de empresas, que já chegam com retenção" link={linkSecao("resumo")} rotulo="Ver o resumo do mês">No fluxo de caixa, diga se quem pagou foi uma pessoa ou uma empresa: o que vem de empresa fica fora do Carnê-Leão.</Oferta>
+          <Oferta s="sim" titulo="INSS (20% ou 11%) e ISS configurável por município (isento, fixo ou percentual)">No seu perfil fiscal, no Resumo.</Oferta>
+        </ul>
+        <h4 className="trib-oferta-h">Preparação para 2027</h4>
+        <ul className="trib-oferta">
           <Oferta s="breve" titulo="Passo a passo do CNPJ cadastral">Quando sair o sistema de inscrição, previsto para novembro de 2026.</Oferta>
           <Oferta s="breve" titulo="NFS-e com NBS e cClassTrib gerada do mesmo pagamento" />
+          <Oferta s="sim" titulo="Simulação da CBS no preço da sessão" link={linkSecao("simulador")} rotulo="Abrir o simulador" />
         </ul>
         <h3>Fiscal para quem tem CNPJ</h3>
         <ul className="trib-oferta">
@@ -199,13 +201,13 @@ export default function Entenda() {
           <Oferta s="sim" titulo="Acompanhamento do Fator R e estimativa do DAS" link={linkSecao("simulador")} rotulo="Abrir o simulador" />
           <Oferta s="sim" titulo="Simulador comparando pessoa física, Simples dentro ou fora do DAS e Presumido" link={linkSecao("simulador")} rotulo="Abrir o simulador" />
           <Oferta s="sim" titulo="Exportação da DMED" link={linkSecao("contador")} rotulo="Baixar a DMED">Em CSV, por CPF de quem pagou e de quem foi atendido.</Oferta>
-          <Oferta s="sim" titulo="Alertas de dividendos acima de R$ 50 mil por mês e de renda anual acima de R$ 600 mil">No Resumo, quando acontecer.</Oferta>
+          <Oferta s="sim" titulo="Alertas de dividendos acima de R$ 50 mil por mês e de renda anual acima de R$ 600 mil">No Resumo, quando acontecer.</Oferta>
         </ul>
         <h3>Financeiro</h3>
         <ul className="trib-oferta">
-          <Oferta s="parte" titulo="Fluxo completo: agenda, cobrança (Pix, cartão, link), conciliação e documento fiscal automático" link="/financeiro?aba=fluxo" rotulo="Abrir o fluxo de caixa">Agenda, cobrança por Pix e fluxo de caixa já estão no Financeiro. Cartão, link de pagamento, conciliação com o banco e documento fiscal automático ainda não.</Oferta>
-          <Oferta s="parte" titulo="Pacotes, parcelas, faltas e inadimplência">Faltas e atrasos já entram na cobrança, com lembrete. O resto, aos poucos.</Oferta>
-          <Oferta s="parte" titulo="Convênios no padrão TISS, controle de glosas e relatório para reembolso" link="/financeiro?aba=cobranca" rotulo="Abrir a cobrança">Convênios, guias e glosas no Financeiro, com a planilha do lote. O arquivo XML do padrão TISS ainda não.</Oferta>
+          <Oferta s="parte" titulo="Fluxo completo: agenda, cobrança (Pix, cartão, link), conciliação e documento fiscal automático" link="/financeiro?aba=fluxo" rotulo="Abrir o fluxo de caixa">Agenda, cobrança com o Pix e fluxo de caixa já estão no Financeiro. Pagamentos por cartão e link são registrados, mas a cobrança por eles, a conciliação com o banco e o documento fiscal automático ainda não.</Oferta>
+          <Oferta s="sim" titulo="Pacotes, parcelas, faltas e inadimplência" link="/financeiro?aba=cobranca" rotulo="Abrir a cobrança">Um pacote pago de uma vez quita várias sessões; entradas e contas se repetem ou se parcelam por mês; a falta fica marcada na cobrança; e as atrasadas aparecem em Cobrança e nas pendências do dia.</Oferta>
+          <Oferta s="parte" titulo="Faturamento de convênios no padrão TISS, controle de glosas e relatório para reembolso" link="/financeiro?aba=cobranca" rotulo="Abrir a cobrança">Convênios, guias e glosas no Financeiro, com a planilha do lote, e o relatório que o paciente particular manda ao plano para o reembolso. O arquivo XML do padrão TISS ainda não.</Oferta>
           <Oferta s="sim" titulo="Calendário fiscal com lembretes e exportação para o contador" link={linkSecao("calendario")} rotulo="Abrir o calendário" />
         </ul>
       </section>

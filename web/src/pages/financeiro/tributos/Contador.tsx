@@ -55,7 +55,9 @@ export default function Contador() {
             <Field label="Até"><input className="input" type="date" value={ate} min={de} onChange={(e) => { setAtalho(null); setFaixa([de, e.target.value]); }} /></Field>
           </div>
         </div>
-        {error ? <ErrorBox msg={error} retry={reload} /> : !data ? <Loading /> : (
+        {!de || !ate ? <p className="small muted">Escolha o começo e o fim do período.</p>
+          : de > ate ? <div className="note small" role="alert">A data inicial vem depois da final. Ajuste o período.</div>
+          : error ? <ErrorBox msg={error} retry={reload} /> : !data ? <Loading /> : (
           <ul className="trib-arquivos">
             {arquivos.map(([tipo, titulo, texto]) => (
               <li key={tipo}>

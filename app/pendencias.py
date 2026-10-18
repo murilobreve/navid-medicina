@@ -476,12 +476,11 @@ def _entradas(d: date, agora: datetime) -> list[dict]:
 def _impostos(d: date, agora: datetime) -> list[dict]:
     """Taxes due within five days (tributos.vencimentos). One already in the fluxo de caixa is a bill there instead."""
     hoje = agora.date()
-    lancados = {(r["categoria"], r["data"]) for r in db.rows("SELECT categoria, data FROM lancamentos WHERE tipo = 'saida' AND origem = 'imposto'")}
     out = []
     for v in tributos.vencimentos(d, d + timedelta(days=5)):
         if v["tipo"] in ("reforma", "receita_saude") or v.get("aproximada"):
             continue  # the reform's dates are news, not bills; the Receita Saúde has its own line
-        if v.get("categoria") and (v["categoria"], v["data"]) in lancados:
+        if v.get("lancado"):
             continue
         dia = date.fromisoformat(v["data"])
         texto = f"Vence {_rel(dia, hoje)}." + (f" Estimativa: {logic.reais(v['valor'])}." if v.get("valor") else "")

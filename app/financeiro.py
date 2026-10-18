@@ -744,6 +744,21 @@ def _campos_lancamento(body: dict, atual: dict | None = None) -> dict:
     out["pagador"] = _texto(base.get("pagador"), 120) if tipo == "entrada" else ""
     out["pagador_doc"] = documento(base.get("pagador_doc")) if tipo == "entrada" else ""
     out["retido"] = _valor(base.get("retido") or 0, "O imposto retido", 0, out["valor"]) if tipo == "entrada" else 0
+    # who paid, a person or a company: a company's income already had tax withheld and stays out of the Carnê-Leão
+    # (app/tributos.py), even without its CNPJ; when not said, a CNPJ or a withholding means a company
+    pt = base.get("pagador_tipo")
+    if tipo != "entrada":
+        pt = ""
+    elif origem == "convenio":
+        pt = "pj"
+    elif pt not in ("pf", "pj"):
+        pt = "pj" if len(out["pagador_doc"]) == 14 or out["retido"] > 0 else "pf"
+    if any(k in body for k in ("pagador_tipo", "pagador_doc", "retido")):  # an old entry changed elsewhere is not blocked
+        if pt == "pj" and len(out["pagador_doc"]) == 11:
+            _erro("Para empresa, informe o CNPJ (ou deixe em branco).")
+        if pt == "pf" and (len(out["pagador_doc"]) == 14 or out["retido"] > 0):
+            _erro("CNPJ e imposto retido são de empresa. Marque que quem pagou foi uma empresa.")
+    out["pagador_tipo"] = pt
     padrao = SAIDAS[origem][categoria][1] if tipo == "saida" else False
     out["dedutivel"] = int(bool(base.get("dedutivel", padrao))) if tipo == "saida" and origem != "retirada" else 0
     out["no_fluxo"] = int(bool(base.get("no_fluxo", True)))

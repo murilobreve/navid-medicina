@@ -21,7 +21,7 @@ from functools import lru_cache
 
 from fastapi import APIRouter, Body, HTTPException, Response
 
-from . import custos, db, envio, jornada
+from . import custos, db, envio, financeiro, jornada
 from .db import iso, log
 
 router = APIRouter(prefix="/api")
@@ -45,6 +45,7 @@ REDUTOR_MAXIMO = 312.89             # ...up to this much
 REDUTOR_FIM = 7350.00               # between REDUTOR_ATE and this, the reduction shrinks along a line
 REDUTOR_A, REDUTOR_B = 978.62, 0.133145
 DARF_MINIMO = 10.00                 # below this no DARF is issued: it adds to the next month's tax
+CARNE_LEAO_DESDE = "2025-05"        # the table and the simplified discount above hold from May 2025; before it, other numbers
 
 
 def irpf_tabela(base: float) -> float:
@@ -67,19 +68,20 @@ def redutor(rendimentos: float, imposto: float) -> float:
     return _c(max(0.0, min(imposto, REDUTOR_A - REDUTOR_B * rendimentos)))
 
 
-def irpf_mensal(rendimentos: float, deducoes: float = 0.0) -> dict:
-    """The month's income tax: the table over (income - deductions), then the reduction over the gross income."""
+def irpf_mensal(rendimentos: float, deducoes: float = 0.0, ano: int = 2026) -> dict:
+    """The month's income tax: the table over (income - deductions), then the reduction over the gross income (only
+    from 2026: in 2025 the same table had no reduction)."""
     rendimentos = max(0.0, rendimentos)
     deducoes = min(max(0.0, deducoes), rendimentos)
     base = rendimentos - deducoes
     tabela = irpf_tabela(base)
-    red = redutor(rendimentos, tabela)
+    red = redutor(rendimentos, tabela) if ano >= 2026 else 0.0
     return {"rendimentos": _c(rendimentos), "deducoes": _c(deducoes), "base": _c(base), "imposto_tabela": tabela,
             "redutor": red, "imposto": _c(tabela - red)}
 
 
 def carne_leao_mes(rendimentos: float, livro_caixa: float = 0.0, inss: float = 0.0, desconto: str = "auto",
-                   sobra_lc: float = 0.0) -> dict:
+                   sobra_lc: float = 0.0, ano: int = 2026) -> dict:
     """One month of the Carnê-Leão. The deduction is the livro-caixa plus the INSS paid, or the simplified discount
     (R$ 607,20), whichever `desconto` says ("auto": the larger one). The livro-caixa only deducts up to the month's
     income; what is left over (`sobra_lc` in, `sobra_lc` out) moves to the next months of the same year."""
@@ -92,7 +94,7 @@ def carne_leao_mes(rendimentos: float, livro_caixa: float = 0.0, inss: float = 0
         usada, tipo = legais, "livro_caixa"
     else:
         usada, tipo = DESCONTO_SIMPLIFICADO, "simplificado"
-    ir = irpf_mensal(rendimentos, usada)
+    ir = irpf_mensal(rendimentos, usada, ano)
     return {**ir, "livro_caixa": _c(livro_caixa), "lc_usado": _c(lc_usado), "inss": _c(inss), "deducao": tipo,
             "sobra_lc": _c(lc_total - lc_usado)}
 
@@ -100,15 +102,19 @@ def carne_leao_mes(rendimentos: float, livro_caixa: float = 0.0, inss: float = 0
 # ------------------------------------------------------------------ INSS and ISS
 SALARIO_MINIMO = 1621.00
 TETO_INSS = 8475.55
+# the minimum wage and the INSS ceiling by year: 2025 for months brought by an import, 2026's for the years ahead
+INSS_ANO = {2025: (1518.00, 8157.41), 2026: (SALARIO_MINIMO, TETO_INSS)}
 
 
-def inss_autonomo(plano: str, base: float | None = None) -> float:
+def inss_autonomo(plano: str, base: float | None = None, ano: int = 2026) -> float:
     """The self-employed contribution: 20% over a base between the minimum wage and the ceiling, or 11% of the
     minimum (the simplified plan, which only gives retirement by age at one minimum wage)."""
+    minimo, teto = INSS_ANO[min(max(ano, 2025), 2026)]
     if plano == "11":
-        return _c(0.11 * SALARIO_MINIMO)
+        return _c(0.11 * minimo)
     if plano == "20":
-        return _c(0.20 * min(max(base or SALARIO_MINIMO, SALARIO_MINIMO), TETO_INSS))
+        base = minimo if not base or base <= SALARIO_MINIMO else base  # "on the minimum" means that year's minimum
+        return _c(0.20 * min(max(base, minimo), teto))
     return 0.0
 
 
@@ -163,10 +169,11 @@ SUBLIMITE_SIMPLES = 3_600_000
 def simples(rbt12: float, receita_mes: float, folha12: float) -> dict:
     """The month's DAS. The Fator R (payroll of the last 12 months over the revenue of the last 12 months) picks the
     annex: 28% or more, Anexo III (from 6%); less, Anexo V (from 15,5%). The effective rate is
-    (RBT12 x nominal rate - deduction) / RBT12. A company in its first year uses the month's revenue times twelve."""
+    (RBT12 x nominal rate - deduction) / RBT12. In a company's first month (rbt12 0) the month's revenue times
+    twelve; in its first year the caller passes the average of the months so far times twelve (_rbt12_meses)."""
     base = rbt12 if rbt12 > 0 else max(0.0, receita_mes) * 12
     fator_r = folha12 / base if base > 0 else 0.0
-    anexo = "III" if fator_r >= FATOR_R else "V"
+    anexo = "III" if fator_r >= FATOR_R - 1e-9 else "V"  # exactly 28% counts, floating point or not
     tabela, partes = (ANEXO_III, PIS_COFINS_III) if anexo == "III" else (ANEXO_V, PIS_COFINS_V)
     i = next((k for k, (teto, _, _) in enumerate(tabela) if base <= teto), len(tabela) - 1)
     _, nominal, deducao = tabela[i]
@@ -174,7 +181,7 @@ def simples(rbt12: float, receita_mes: float, folha12: float) -> dict:
     das = max(0.0, receita_mes) * efetiva
     return {"rbt12": _c(base), "folha12": _c(folha12), "fator_r": round(fator_r, 4), "anexo": anexo, "faixa": i + 1,
             "aliquota_nominal": nominal, "deducao": deducao, "aliquota_efetiva": round(efetiva, 6), "das": _c(das),
-            "parte_pis_cofins": partes[i], "folha_28": _c(FATOR_R * base / 12), "acima_do_teto": base > TETO_SIMPLES}
+            "parte_pis_cofins": partes[i], "folha_28": math.ceil(round(FATOR_R * base / 12 * 100, 4)) / 100, "acima_do_teto": base > TETO_SIMPLES}
 
 
 def simples_fora_do_das(s: dict, receita_mes: float, cbs: float = CBS_REFERENCIA, ano: int = 2027) -> dict:
@@ -190,13 +197,14 @@ PRESUNCAO = 0.32
 ADICIONAL_IRPJ_ACIMA = 20_000   # a month (60 mil a quarter)
 
 
-def presumido(receita_mes: float, iss_pct: float, ano: int = 2026, cbs: float = CBS_REFERENCIA) -> dict:
+def presumido(receita_mes: float, iss_pct: float, ano: int = 2026, cbs: float = CBS_REFERENCIA, meses: int = 1) -> dict:
     """IRPJ 15% of 32% (4,8%) plus 10% over the part of the presumed base above R$ 20 mil a month, CSLL 9% of 32%
-    (2,88%), PIS 0,65% and Cofins 3% (from 2027, the CBS and the IBS in their place), and the city's ISS."""
+    (2,88%), PIS 0,65% and Cofins 3% (from 2027, the CBS and the IBS in their place), and the city's ISS.
+    `meses=3` takes a quarter's revenue: the IRPJ is worked out by quarter, its additional over R$ 60 mil of base."""
     r = max(0.0, receita_mes)
     base = PRESUNCAO * r
     irpj = 0.15 * base
-    adicional = 0.10 * max(0.0, base - ADICIONAL_IRPJ_ACIMA)
+    adicional = 0.10 * max(0.0, base - ADICIONAL_IRPJ_ACIMA * meses)
     csll = 0.09 * base
     if ano >= 2027:
         t = aliquota_reforma(cbs, ano) / 100
@@ -401,7 +409,14 @@ LC_FORA = ("inss", "carne_leao")  # the INSS is its own deduction, and the incom
 
 
 def _de_empresa(l: dict) -> bool:
-    return len(_doc(l.get("pagador_doc"))) == 14 or l.get("origem") == "convenio" or bool(l.get("convenio_id"))
+    """Income from a company or a health plan: marked so on the entry, or with a CNPJ, or with tax withheld (only a
+    company withholds). Its tax was already withheld at source: it goes in the yearly return, never the Carnê-Leão."""
+    return (l.get("pagador_tipo") == "pj" or len(_doc(l.get("pagador_doc"))) == 14 or (l.get("retido") or 0) > 0
+            or l.get("origem") == "convenio" or bool(l.get("convenio_id")))
+
+
+# the same test in SQL, for the Receita Saúde lists: a patient's payment made by a company gets no receipt there
+_DE_PESSOA = "{t}pagador_tipo != 'pj' AND length({t}pagador_doc) != 14 AND {t}retido = 0"
 
 
 def mes_fiscal(m: str, previsto: bool = False) -> dict:
@@ -416,7 +431,7 @@ def mes_fiscal(m: str, previsto: bool = False) -> dict:
         v = max(0.0, r["valor"] - (r["glosa"] or 0))
         pj += v
         retido += v * (r["retencao"] or 0) / 100
-    for l in db.rows("SELECT valor, origem, categoria, pagador_doc, convenio_id, retido FROM lancamentos "
+    for l in db.rows("SELECT valor, origem, categoria, pagador_doc, pagador_tipo, convenio_id, retido FROM lancamentos "
                      "WHERE tipo = 'entrada' AND substr(pago_em, 1, 7) = ?", m):
         if l["categoria"] == "exterior":
             exterior += l["valor"]
@@ -477,7 +492,7 @@ def carne_leao(ano: int, f: dict | None = None) -> dict:
     hoje = db.now().date()
     atual = custos.mes_de(hoje)
     registros = _registrados("carne_leao")
-    plano = inss_autonomo(f["inss"]["plano"], f["inss"]["base"])
+    plano = inss_autonomo(f["inss"]["plano"], f["inss"]["base"], ano)
     sobra_lc = acumulado = 0.0
     meses = []
     for i in range(1, 13):
@@ -491,7 +506,7 @@ def carne_leao(ano: int, f: dict | None = None) -> dict:
         inss, inss_estimado = d["inss_pago"], False
         if not inss and plano and (d["pf"] or d["pj"] or d["exterior"]):
             inss, inss_estimado = plano, True  # nothing paid on record: the plan's amount, as if paid on time
-        cl = carne_leao_mes(d["pf"] + d["exterior"], d["livro_caixa"], inss, f["desconto"], sobra_lc)
+        cl = carne_leao_mes(d["pf"] + d["exterior"], d["livro_caixa"], inss, f["desconto"], sobra_lc, ano)
         sobra_lc = cl["sobra_lc"]
         a_pagar = _c(cl["imposto"] + acumulado)
         darf = a_pagar if a_pagar >= DARF_MINIMO else 0.0
@@ -514,9 +529,27 @@ def carne_leao(ano: int, f: dict | None = None) -> dict:
 
 
 # ------------------------------------------------------------------ companies: DAS and Presumido for a month
+def _primeira_receita() -> str | None:
+    """The first month with money in ("YYYY-MM"), None when nothing came in yet."""
+    datas = [d for d in (db.value("SELECT MIN(substr(pago_em, 1, 7)) FROM charges WHERE pago_em IS NOT NULL AND cancelada_em IS NULL"),
+                         db.value("SELECT MIN(substr(pago_em, 1, 7)) FROM lancamentos WHERE tipo = 'entrada' AND pago_em IS NOT NULL")) if d]
+    return min(datas) if datas else None
+
+
+def _rbt12_meses(m: str) -> tuple[float, int]:
+    """The Simples' RBT12 for month m and the months it stands on. With less than 12 months of revenue on record
+    before m (a company starting, LC 123 art. 18 §2), the average of those months times twelve; with none, 0 (the
+    month's own revenue times twelve, in simples())."""
+    soma = sum(receitas_por_mes(custos.soma(m, -12), custos.soma(m, -1)).values())
+    primeira = _primeira_receita()
+    if not primeira or primeira >= m:
+        return 0.0, 0
+    n = min(12, (int(m[:4]) - int(primeira[:4])) * 12 + int(m[5:]) - int(primeira[5:]))
+    return _c(soma * 12 / n), n
+
+
 def _rbt12(m: str) -> float:
-    """The revenue of the 12 months before m (the Simples' RBT12)."""
-    return _c(sum(receitas_por_mes(custos.soma(m, -12), custos.soma(m, -1)).values()))
+    return _rbt12_meses(m)[0]
 
 
 def _inss_prolabore(f: dict, folha: float) -> dict:
@@ -543,6 +576,7 @@ class _Estimativas:
         self._cl: dict[int, dict] = {}
         self._media: dict | None = None
         self._mes: dict[str, dict] = {}
+        self._adiante: dict[str, dict | None] = {}
 
     def cl(self, ano: int) -> dict:
         if ano not in self._cl:
@@ -573,24 +607,61 @@ class _Estimativas:
                                 "conhecido": bool(md["total"] or pf or pj)}
         return self._mes[m]
 
+    def _cl_adiante(self, m: str) -> dict | None:
+        """Month m (this one or later) of the Carnê-Leão, chained from the last closed month of the same year: a tax
+        under R$ 10 carried over and the livro-caixa left over come along; both start again in January."""
+        if m not in self._adiante:
+            ano, anterior = int(m[:4]), custos.soma(m, -1)
+            if m[5:] == "01":
+                acum = sobra = 0.0
+            elif anterior < self.atual:
+                c = self.cl(ano)["meses"][int(anterior[5:]) - 1]
+                acum, sobra = c["acumula"], c["sobra_lc"]
+            else:
+                p = self._cl_adiante(anterior)
+                acum, sobra = (p["acumula"], p["sobra_lc"]) if p else (0.0, 0.0)
+            x = self.mes(m)
+            if not x["conhecido"]:
+                self._adiante[m] = None
+            else:
+                plano = inss_autonomo(self.f["inss"]["plano"], self.f["inss"]["base"], ano)
+                c = carne_leao_mes(x["pf"], x["livro_caixa"], plano, self.f["desconto"], sobra, ano)
+                a_pagar = _c(c["imposto"] + acum)
+                darf = a_pagar if a_pagar >= DARF_MINIMO else 0.0
+                self._adiante[m] = {"darf": darf, "acumula": 0.0 if darf else a_pagar, "sobra_lc": c["sobra_lc"]}
+        return self._adiante[m]
+
     def darf(self, m: str) -> float | None:
+        if m < CARNE_LEAO_DESDE:
+            return None  # another table back then: the Carnê-Leão Web has the number
         if m < self.atual:
             return self.cl(int(m[:4]))["meses"][int(m[5:]) - 1]["darf"]
-        x = self.mes(m)
-        if not x["conhecido"]:
-            return None
-        plano = inss_autonomo(self.f["inss"]["plano"], self.f["inss"]["base"])
-        return carne_leao_mes(x["pf"], x["livro_caixa"], plano, self.f["desconto"])["imposto"]
+        p = self._cl_adiante(m)
+        return p["darf"] if p else None
 
     def receita(self, m: str) -> float:
         x = self.mes(m)
         return x["pf"] + x["pj"]
 
+    def rbt12(self, m: str) -> float:
+        """The RBT12 of month m, the months not closed yet by their estimate."""
+        if m <= self.atual:
+            return _rbt12(m)
+        ini = custos.soma(m, -12)
+        soma = sum(receitas_por_mes(ini, custos.soma(self.atual, -1)).values()) if ini < self.atual else 0.0
+        k = max(ini, self.atual)
+        while k < m:
+            soma += self.receita(k)
+            k = custos.soma(k, 1)
+        primeira = min(_primeira_receita() or self.atual, self.atual)
+        n = min(12, (int(m[:4]) - int(primeira[:4])) * 12 + int(m[5:]) - int(primeira[5:]))
+        return _c(soma * 12 / n) if n > 0 else 0.0
+
     def das(self, m: str) -> float | None:
         x = self.mes(m)
         if not x["conhecido"]:
             return None
-        s = simples(_rbt12(m), self.receita(m), float(self.f["folha_mensal"]) * 12)
+        s = simples(self.rbt12(m), self.receita(m), float(self.f["folha_mensal"]) * 12)
         if m >= "2027-01" and not self.f["simples"]["dentro_das"]:
             return simples_fora_do_das(s, self.receita(m))["das"]
         return s["das"]
@@ -628,7 +699,8 @@ def vencimentos(de: date, ate: date) -> list[dict]:
     """The tax calendar between two days (both included), for this consultório's fiscal profile. Each item is
     {data, titulo, detalhe, valor (estimated, or None), tipo ("darf" | "inss" | "das" | "iss" | "dmed" | "irpf" |
     "reforma" | "receita_saude"), link}, plus categoria (the Custos category the tax goes under in the fluxo de
-    caixa), competencia ("YYYY-MM", for monthly taxes) and aproximada (a date without a set day).
+    caixa), competencia ("YYYY-MM", for monthly taxes), aproximada (a date without a set day), and lancado / pago
+    (already in the fluxo de caixa, where it is a bill of its own; and paid there).
     Other fronts call it (the agenda shows the day's dates, pendências warns): keep the signature."""
     f = perfil()
     est = _Estimativas(f)
@@ -642,7 +714,6 @@ def vencimentos(de: date, ate: date) -> list[dict]:
                         "tipo": tipo, "link": link, "categoria": categoria, "competencia": competencia, "aproximada": aproximada})
 
     pf = e_pf(f)
-    plano = inss_autonomo(f["inss"]["plano"], f["inss"]["base"])
     folha = float(f["folha_mensal"] or 0)
     iss = f["iss"]
     m, fim = custos.soma(custos.mes_de(de), -3), custos.mes_de(ate)
@@ -655,10 +726,13 @@ def vencimentos(de: date, ate: date) -> list[dict]:
             if de <= venc <= ate:
                 valor = est.darf(m)
                 if valor is None or valor >= DARF_MINIMO:
-                    detalhe = ("Código 0190, gerado no Carnê-Leão Web. " + ("Estimativa pelo que entrou no mês." if m < ref else
-                               "Estimativa com o que já entrou, o que está marcado e a média dos últimos meses." if valor is not None else
-                               "O valor depende do que você receber de pacientes no mês."))
+                    detalhe = ("Código 0190, gerado no Carnê-Leão Web. " + (
+                        "Antes de maio de 2025 a tabela era outra: confira o valor no Carnê-Leão Web." if m < CARNE_LEAO_DESDE else
+                        "Estimativa pelo que entrou no mês." if m < ref else
+                        "Estimativa com o que já entrou, o que está marcado e a média dos últimos meses." if valor is not None else
+                        "O valor depende do que você receber de pacientes no mês."))
                     add(venc, f"DARF do Carnê-Leão de {nome}", detalhe, valor, "darf", LINK["carne"], "carne_leao", m)
+            plano = inss_autonomo(f["inss"]["plano"], f["inss"]["base"], ano)
             if plano:
                 cod = "1163" if f["inss"]["plano"] == "11" else "1007"
                 add(proximo_dia_util(date(sa, sm, 15)), f"INSS de {nome}", f"Guia do contribuinte individual, código {cod}. "
@@ -683,10 +757,9 @@ def vencimentos(de: date, ate: date) -> list[dict]:
                         "bancário, no dia útil anterior. Em 2027 dão lugar à CBS.", _c(0.0365 * r) if est.mes(m)["conhecido"] else None,
                         "darf", LINK["simulador"], "impostos", m)
                 if mes in (3, 6, 9, 12):
-                    def irpj_csll(x: str) -> float:
-                        p = presumido(est.receita(x), 0)
-                        return p["irpj"] + p["adicional"] + p["csll"]
-                    valor = sum(irpj_csll(custos.soma(m, -k)) for k in (2, 1, 0)) if est.mes(m)["conhecido"] else None
+                    # worked out over the quarter: the additional 10% only on the base above R$ 60 mil of the three months
+                    p = presumido(sum(est.receita(custos.soma(m, -k)) for k in (2, 1, 0)), 0, meses=3)
+                    valor = p["irpj"] + p["adicional"] + p["csll"] if est.mes(m)["conhecido"] else None
                     add(ultimo_dia_util(sa, sm), f"IRPJ e CSLL do {mes // 3}º trimestre", "Lucro Presumido: 32% da receita como base. Dá para "
                         "dividir em três quotas.", valor, "darf", LINK["simulador"], "impostos", m)
         if iss["modo"] == "fixo" and iss["periodo"] == "mes":
@@ -711,7 +784,7 @@ def vencimentos(de: date, ate: date) -> list[dict]:
         if publico in ("todos", grupo):
             add(date.fromisoformat(d), titulo, detalhe, None, "reforma", LINK["entenda"], aproximada=aprox)
     out.sort(key=lambda x: (x["data"], ORDEM_TIPO.get(x["tipo"], 9)))
-    return out
+    return _marcar_lancados(out)
 
 
 def _pendentes_mes(m: str) -> int:
@@ -719,7 +792,7 @@ def _pendentes_mes(m: str) -> int:
     return (db.value("SELECT COUNT(*) FROM charges WHERE substr(pago_em, 1, 7) = ? AND receita_em IS NULL AND cancelada_em IS NULL "
                      "AND convenio_id IS NULL", m)
             + db.value("SELECT COUNT(*) FROM lancamentos WHERE tipo = 'entrada' AND origem = 'paciente' AND patient_id IS NOT NULL "
-                       "AND receita_em IS NULL AND substr(pago_em, 1, 7) = ? AND length(pagador_doc) != 14", m))
+                       "AND receita_em IS NULL AND substr(pago_em, 1, 7) = ? AND " + _DE_PESSOA.format(t=""), m))
 
 
 def _pct(v: float, casas: int = 2) -> str:
@@ -801,17 +874,18 @@ def resumo(mes: str | None = None) -> dict:
     recebido = _c(d["pf"] + d["pj"] + d["exterior"])
     itens: list[dict] = []
     extra: dict = {}
+    ano = int(m[:4])
     if e_pf(f):
-        cl = carne_leao(int(m[:4]), f)["meses"][int(m[5:]) - 1]
-        if cl["situacao"] != "futuro":
+        cl = carne_leao(ano, f)["meses"][int(m[5:]) - 1]
+        if cl["situacao"] != "futuro" and m >= CARNE_LEAO_DESDE:  # before it, another table: see the Carnê-Leão Web
             ded = "desconto simplificado" if cl["deducao"] == "simplificado" else "livro-caixa e INSS"
             itens.append({"chave": "carne_leao", "nome": "Carnê-Leão (DARF 0190)", "valor": cl["imposto"],
                           "detalhe": f"Base de {_brl(cl['base'])}, com {ded}" + (f", e redutor de {_brl(cl['redutor'])}" if cl["redutor"] else "")})
             extra["carne_leao"] = cl
-        plano = inss_autonomo(f["inss"]["plano"], f["inss"]["base"])
+        plano = inss_autonomo(f["inss"]["plano"], f["inss"]["base"], ano)
         if plano:
             itens.append({"chave": "inss", "nome": "INSS", "valor": plano,
-                          "detalhe": "11% do salário mínimo" if f["inss"]["plano"] == "11" else f"20% sobre {_brl(min(max(f['inss']['base'], SALARIO_MINIMO), TETO_INSS))}"})
+                          "detalhe": "11% do salário mínimo" if f["inss"]["plano"] == "11" else f"20% sobre {_brl(_c(plano / 0.20))}"})
         iss = iss_mes(f["iss"], recebido)
         if f["iss"]["modo"] != "isento":
             itens.append({"chave": "iss", "nome": "ISS", "valor": iss, "detalhe": _iss_texto(f["iss"])})
@@ -830,14 +904,20 @@ def resumo(mes: str | None = None) -> dict:
             itens.append({"chave": "das", "nome": "DAS do Simples", "valor": s["das"],
                           "detalhe": f"Anexo {s['anexo']}, alíquota efetiva de {_pct(s['aliquota_efetiva'] * 100)}"})
     else:
-        p = presumido(recebido, _iss_pj(f), int(m[:4]))
+        # the ISS as the profile says: a share of the revenue, a fixed amount (as in the calendar) or exempt
+        percentual = f["iss"]["modo"] == "percentual"
+        p = presumido(recebido, float(f["iss"]["valor"]) if percentual else 0.0, ano)
+        if not percentual:
+            p["iss"] = iss_mes(f["iss"], recebido)
+            p["total"] = _c(sum(v for k, v in p.items() if k != "total"))
         extra["presumido"] = p
         itens.append({"chave": "irpj", "nome": "IRPJ e CSLL", "valor": _c(p["irpj"] + p["adicional"] + p["csll"]), "detalhe": "Sobre 32% da receita"})
         if p["cbs_ibs"]:
             itens.append({"chave": "cbs_ibs", "nome": "CBS e IBS", "valor": p["cbs_ibs"], "detalhe": "No lugar de PIS e Cofins, antes de créditos"})
         else:
             itens.append({"chave": "pis_cofins", "nome": "PIS e Cofins", "valor": _c(p["pis"] + p["cofins"]), "detalhe": "0,65% e 3% da receita"})
-        itens.append({"chave": "iss", "nome": "ISS", "valor": p["iss"], "detalhe": f"{_pct(_iss_pj(f))} da receita"})
+        if f["iss"]["modo"] != "isento":
+            itens.append({"chave": "iss", "nome": "ISS", "valor": p["iss"], "detalhe": _iss_texto(f["iss"])})
     if not e_pf(f) and float(f["folha_mensal"] or 0) > 0:
         inss = _inss_prolabore(f, float(f["folha_mensal"]))
         itens.append({"chave": "inss", "nome": "INSS do pró-labore", "valor": inss["total"],
@@ -845,7 +925,7 @@ def resumo(mes: str | None = None) -> dict:
     total = _c(sum(i["valor"] for i in itens))
     proximas = vencimentos(hoje, hoje + timedelta(days=150))[:4]
     return {"mes": m, "atual": atual, "perfil": f, "perfil_nome": PERFIS[f["perfil"]], **d, "recebido": recebido, "itens": itens, "total": total,
-            "proporcao": round(total / recebido, 4) if recebido else None, "proximas": _marcar_lancados(proximas),
+            "proporcao": round(total / recebido, 4) if recebido else None, "proximas": proximas,
             "alertas": alertas(f), "receita_pendentes": _pendentes_contagem(), **extra}
 
 
@@ -857,16 +937,42 @@ def _iss_texto(iss: dict) -> str:
     return "Isento"
 
 
+def chave_tributo(categoria: str, competencia: str, data: str) -> str:
+    """What ties a calendar date to the outgoing it put in the fluxo de caixa (lancamentos.tributo)."""
+    return f"{categoria}:{competencia}:{data}"
+
+
+# fluxo categories that name a single tax: an outgoing of one of these typed by hand in the month a tax of it falls
+# due is that tax ("Encargos" and "Outro imposto" could be anything, so only the calendar's own count there)
+UM_SO = {"carne_leao", "inss", "das", "iss"}
+
+
 def _marcar_lancados(itens: list[dict]) -> list[dict]:
-    """Each due date says whether it is already in the fluxo de caixa (and paid)."""
-    feitos: dict[tuple, bool] = {}
-    for r in db.rows("SELECT categoria, data, pago_em FROM lancamentos WHERE tipo = 'saida' AND origem = 'imposto'"):
-        k = (r["categoria"], r["data"])
-        feitos[k] = feitos.get(k, False) or bool(r["pago_em"])
+    """Each due date says whether it is already in the fluxo de caixa (and paid), and with what value: the outgoing
+    the calendar put there (proprio: launching again updates it), or one of the same single tax typed by hand in the
+    same month."""
+    proprios: dict[str, dict] = {}
+    manuais: dict[tuple, dict] = {}
+    for r in db.rows("SELECT categoria, data, valor, pago_em, tributo FROM lancamentos WHERE tipo = 'saida' AND origem = 'imposto'"):
+        if r["tributo"]:
+            o = proprios.setdefault(r["tributo"], {"pago": False, "valor": 0.0})
+        elif r["categoria"] in UM_SO:
+            o = manuais.setdefault((r["categoria"], r["data"][:7]), {"pago": False, "valor": 0.0})
+        else:
+            continue
+        o["pago"] = o["pago"] or bool(r["pago_em"])
+        o["valor"] += r["valor"]
     for i in itens:
-        k = (i["categoria"], i["data"])
-        i["lancado"] = bool(i["categoria"]) and k in feitos
-        i["pago"] = bool(feitos.get(k))
+        i["lancado"] = i["pago"] = i["proprio"] = False
+        i["valor_lancado"] = None
+        if not i.get("categoria"):
+            continue
+        cat = NO_FLUXO.get(i["categoria"], i["categoria"])
+        o = proprios.get(chave_tributo(i["categoria"], i.get("competencia") or "", i["data"]))
+        i["proprio"] = o is not None
+        o = o or (manuais.get((cat, i["data"][:7])) if cat in UM_SO else None)
+        if o:
+            i["lancado"], i["pago"], i["valor_lancado"] = True, o["pago"], _c(o["valor"])
     return itens
 
 
@@ -915,7 +1021,7 @@ def simular(faturamento: float, despesas: float, folha: float, contador: float =
         f"Fator R de {_pct(s['fator_r'] * 100, 1)}, com pró-labore de {_brl(folha)}.")
     s28 = None
     if s["anexo"] == "V" and fat > 0:
-        folha28 = math.ceil(FATOR_R * fat)
+        folha28 = s["folha_28"]  # the pró-labore that reaches 28% of this revenue, to the cent
         s28 = simples(fat * 12, fat, folha28 * 12)
         reg("simples_28", "Simples Nacional, Anexo III", 2026,
             [(f"DAS ({_pct(s28['aliquota_efetiva'] * 100)})", s28["das"])] + pj_pessoal(folha28, False), True,
@@ -930,7 +1036,7 @@ def simular(faturamento: float, despesas: float, folha: float, contador: float =
     reg("simples_fora", f"{nome_s}, fora do DAS", 2027, [("DAS sem a parte da CBS", fora["das"]), ("CBS e IBS", fora["cbs_ibs"])] + pj_pessoal(folha, False),
         True, "IBS e CBS fora do DAS: só costuma compensar quando quem paga é empresa e aproveita o crédito.")
     if s28:
-        folha28 = math.ceil(FATOR_R * fat)
+        folha28 = s["folha_28"]
         reg("simples_28_dentro", "Simples Nacional, Anexo III, dentro do DAS", 2027,
             [(f"DAS ({_pct(s28['aliquota_efetiva'] * 100)})", s28["das"])] + pj_pessoal(folha28, False), True,
             f"Com pró-labore de {_brl(folha28)}, o Fator R chega a 28%.")
@@ -978,7 +1084,7 @@ _SEL_CH = ("SELECT ch.id, ch.valor, ch.descricao, ch.pago_em, ch.receita_em, p.i
            "FROM charges ch JOIN patients p ON p.id = ch.patient_id WHERE ch.pago_em IS NOT NULL AND ch.cancelada_em IS NULL AND ch.convenio_id IS NULL ")
 _SEL_L = ("SELECT l.id, l.valor, l.descricao, l.pago_em, l.receita_em, l.pagador, l.pagador_doc, p.id patient_id, p.nome, p.cpf, p.responsavel_nome, "
           "p.responsavel_cpf FROM lancamentos l JOIN patients p ON p.id = l.patient_id WHERE l.tipo = 'entrada' AND l.origem = 'paciente' "
-          "AND l.pago_em IS NOT NULL AND length(l.pagador_doc) != 14 ")
+          "AND l.pago_em IS NOT NULL AND " + _DE_PESSOA.format(t="l.") + " ")
 
 
 def receita_linhas(mes: str | None = None, pendentes: bool = False) -> list[dict]:
@@ -997,7 +1103,7 @@ def receita_linhas(mes: str | None = None, pendentes: bool = False) -> list[dict
 def _pendentes_contagem() -> int:
     return (db.value("SELECT COUNT(*) FROM charges WHERE pago_em IS NOT NULL AND receita_em IS NULL AND cancelada_em IS NULL AND convenio_id IS NULL")
             + db.value("SELECT COUNT(*) FROM lancamentos WHERE tipo = 'entrada' AND origem = 'paciente' AND patient_id IS NOT NULL "
-                       "AND pago_em IS NOT NULL AND receita_em IS NULL AND length(pagador_doc) != 14"))
+                       "AND pago_em IS NOT NULL AND receita_em IS NULL AND " + _DE_PESSOA.format(t="")))
 
 
 # ------------------------------------------------------------------ CSV for the accountant
@@ -1059,7 +1165,7 @@ def _recebimentos(de: str, ate: str) -> list[dict]:
     for l in db.rows("SELECT l.*, p.nome FROM lancamentos l LEFT JOIN patients p ON p.id = l.patient_id WHERE l.tipo = 'entrada' "
                      "AND substr(l.pago_em, 1, 10) BETWEEN ? AND ? ORDER BY l.pago_em, l.id", de, ate):
         d = _doc(l["pagador_doc"])
-        tipo = "PJ" if _de_empresa(l) else ("Exterior" if l["categoria"] == "exterior" else "PF")
+        tipo = "Exterior" if l["categoria"] == "exterior" else "PJ" if _de_empresa(l) else "PF"  # as mes_fiscal sorts them
         out.append({"data": l["pago_em"][:10], "descricao": l["descricao"], "paciente": l["nome"] or "", "pagador": l["pagador"] or l["nome"] or "",
                     "doc": cnpj_formatado(d) if len(d) == 14 else jornada.cpf_formatado(d), "tipo": tipo, "valor": l["valor"], "glosa": 0.0,
                     "retido": l["retido"] or 0.0, "forma": "", "recibo": (l["receita_em"] or "")[:10], "origem": "Lançamento"})
@@ -1079,7 +1185,7 @@ def _despesas(de: str, ate: str) -> list[dict]:
         m = custos.soma(m, 1)
     for l in db.rows("SELECT * FROM lancamentos WHERE tipo = 'saida' AND origem NOT IN ('imposto', 'retirada') AND pago_em IS NOT NULL "
                      "AND substr(pago_em, 1, 10) BETWEEN ? AND ? ORDER BY pago_em, id", de, ate):
-        out.append({"data": l["data"], "pago_em": l["pago_em"][:10], "descricao": l["descricao"], "categoria": custos.NOMES.get(l["categoria"], l["categoria"]),
+        out.append({"data": l["data"], "pago_em": l["pago_em"][:10], "descricao": l["descricao"], "categoria": financeiro.nome_categoria(l["tipo"], l["origem"], l["categoria"]),
                     "valor": l["valor"], "dedutivel": bool(l["dedutivel"]), "comprovante": bool(l["comprovante"]), "origem": "Fluxo de caixa"})
     return sorted(out, key=lambda x: (x["pago_em"] or x["data"]))
 
@@ -1205,14 +1311,16 @@ def ver_carne_leao(ano: int | None = None):
 def ver_livro_caixa(mes: str):
     """One month in detail: the payments from people and from companies, and the deductible expenses."""
     m = _mes_param(mes) or custos.atual()
+    if m < CARNE_LEAO_DESDE:
+        raise HTTPException(422, "Antes de maio de 2025 a tabela do Carnê-Leão era outra. Confira esse mês no Carnê-Leão Web.")
     ultimo = f"{m}-{calendar.monthrange(int(m[:4]), int(m[5:]))[1]:02d}"
     rec = _recebimentos(f"{m}-01", ultimo)
     fora = ", ".join(f"'{k}'" for k in LC_FORA)
     desp = [{**d, "nome_categoria": custos.NOMES.get(d["categoria"], d["categoria"]), "fonte": "custos"}
             for d in db.rows(f"SELECT id, descricao, categoria, valor, data, paga_em, comprovante FROM despesas WHERE pulada = 0 AND dedutivel = 1 "
                              f"AND substr(paga_em, 1, 7) = ? AND categoria NOT IN ({fora}) ORDER BY paga_em, id", m)]
-    desp += [{**d, "paga_em": d["pago_em"], "nome_categoria": custos.NOMES.get(d["categoria"], d["categoria"]), "fonte": "fluxo"}
-             for d in db.rows(f"SELECT id, descricao, categoria, valor, data, pago_em, comprovante FROM lancamentos WHERE tipo = 'saida' AND dedutivel = 1 "
+    desp += [{**d, "paga_em": d["pago_em"], "nome_categoria": financeiro.nome_categoria("saida", d["origem"], d["categoria"]), "fonte": "fluxo"}
+             for d in db.rows(f"SELECT id, descricao, origem, categoria, valor, data, pago_em, comprovante FROM lancamentos WHERE tipo = 'saida' AND dedutivel = 1 "
                               f"AND substr(pago_em, 1, 7) = ? AND categoria NOT IN ({fora}) ORDER BY pago_em, id", m)]
     calc = [c for c in custos.calculados(m) if c["dedutivel"] and c["categoria"] not in LC_FORA]
     cl = carne_leao(int(m[:4]))["meses"][int(m[5:]) - 1]
@@ -1259,7 +1367,8 @@ def ver_simulador(faturamento: float | None = None, despesas: float | None = Non
         atual = custos.atual()
         d = mes_fiscal(atual)
         recebido = d["pf"] + d["pj"] + d["exterior"]
-        out["empresa"] = {**simples(_rbt12(atual), recebido, float(f["folha_mensal"]) * 12), "mes": atual, "recebido_mes": _c(recebido)}
+        rbt12, n = _rbt12_meses(atual)
+        out["empresa"] = {**simples(rbt12, recebido, float(f["folha_mensal"]) * 12), "mes": atual, "recebido_mes": _c(recebido), "rbt12_meses": n}
     return out
 
 
@@ -1273,7 +1382,7 @@ def ver_calendario(de: str | None = None, ate: str | None = None):
         raise HTTPException(422, "Use datas no formato AAAA-MM-DD.") from None
     if b < a or (b - a).days > 3 * 366:
         raise HTTPException(422, "Escolha um período de até três anos.")
-    return {"de": a.isoformat(), "ate": b.isoformat(), "hoje": hoje.isoformat(), "itens": _marcar_lancados(vencimentos(a, b))}
+    return {"de": a.isoformat(), "ate": b.isoformat(), "hoje": hoje.isoformat(), "itens": vencimentos(a, b)}
 
 
 CATEGORIAS_IMPOSTO = {"carne_leao", "inss", "iss", "simples", "encargos", "impostos"}
@@ -1283,32 +1392,36 @@ NO_FLUXO = {"simples": "das", "impostos": "outro"}
 
 @router.post("/tributos/lancar")
 def lancar(body: dict = Body(...)):
-    """A tax from the calendar into the fluxo de caixa, as an expected outgoing (paid there when it is paid).
-    One per category and due date: launching again changes the value of the one already there."""
+    """A tax from the calendar into the fluxo de caixa, as an expected outgoing (paid there when it is paid). One per
+    tax, competence and due date (lancamentos.tributo): launching again changes the value of the one the calendar put
+    there. An outgoing typed by hand is never touched, even with the same category and day."""
     try:
         d = date.fromisoformat(str(body.get("data") or ""))
     except ValueError:
         raise HTTPException(422, "Data inválida.") from None
-    categoria = str(body.get("categoria") or "")
-    if categoria not in CATEGORIAS_IMPOSTO:
+    original = str(body.get("categoria") or "")
+    if original not in CATEGORIAS_IMPOSTO:
         raise HTTPException(422, "Esse imposto não vai para o fluxo de caixa.")
-    categoria = NO_FLUXO.get(categoria, categoria)
+    competencia = str(body.get("competencia") or "")
+    if competencia and not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", competencia):
+        raise HTTPException(422, "Mês de competência inválido.")
+    categoria = NO_FLUXO.get(original, original)
+    chave = chave_tributo(original, competencia, d.isoformat())
     titulo = re.sub(r"\s+", " ", str(body.get("titulo") or "")).strip()[:120]
     if not titulo:
         raise HTTPException(422, "Escreva o que é o imposto.")
     valor = _num(body.get("valor"), "O valor", 0.01, 10_000_000)
     agora = iso(db.now())
     with db.tx() as c:
-        ja = c.execute("SELECT id, pago_em FROM lancamentos WHERE tipo = 'saida' AND origem = 'imposto' AND categoria = ? AND data = ?",
-                       (categoria, d.isoformat())).fetchone()
+        ja = c.execute("SELECT id, pago_em FROM lancamentos WHERE tipo = 'saida' AND origem = 'imposto' AND tributo = ?", (chave,)).fetchone()
         if ja and ja["pago_em"]:
             raise HTTPException(409, "Esse imposto já foi pago no fluxo de caixa.")
         if ja:
             c.execute("UPDATE lancamentos SET valor = ?, descricao = ? WHERE id = ?", (valor, titulo, ja["id"]))
             lid = ja["id"]
         else:
-            lid = c.execute("INSERT INTO lancamentos (tipo, origem, categoria, descricao, valor, data, criado_em) VALUES ('saida', 'imposto', ?, ?, ?, ?, ?)",
-                            (categoria, titulo, valor, d.isoformat(), agora)).lastrowid
+            lid = c.execute("INSERT INTO lancamentos (tipo, origem, categoria, descricao, valor, data, tributo, criado_em) "
+                            "VALUES ('saida', 'imposto', ?, ?, ?, ?, ?, ?)", (categoria, titulo, valor, d.isoformat(), chave, agora)).lastrowid
         log(c, "psi", (db.value("SELECT nome FROM profile WHERE id = 1") or "").strip() or "Psicólogo",
             f"Lançou no fluxo de caixa: {titulo}, {_brl(valor)} para {_data_br(d.isoformat())}.")
     return {"ok": True, "id": lid}
@@ -1351,8 +1464,8 @@ def exportar(de: str | None = None, ate: str | None = None, tipo: str = "recebim
             return cnpj_formatado(d) if len(d) == 14 else jornada.cpf_formatado(d)
         return _csv(f"navid-lancamentos-{sufixo}", ["Data", "Pago em", "Entrada ou saída", "Origem", "Categoria", "Descrição", "Valor", "Paciente", "Convênio",
                                                     "Pagador", "CPF ou CNPJ", "Retido na fonte", "Dedutível", "Observação"],
-                    [[_data_br(r["data"]), _data_br(r["pago_em"]), "Entrada" if r["tipo"] == "entrada" else "Saída", r["origem"],
-                      custos.NOMES.get(r["categoria"], r["categoria"]), r["descricao"], r["valor"], r["paciente"] or "", r["convenio"] or "", r["pagador"],
+                    [[_data_br(r["data"]), _data_br(r["pago_em"]), "Entrada" if r["tipo"] == "entrada" else "Saída", financeiro.ORIGENS.get(r["origem"], r["origem"]),
+                      financeiro.nome_categoria(r["tipo"], r["origem"], r["categoria"]), r["descricao"], r["valor"], r["paciente"] or "", r["convenio"] or "", r["pagador"],
                       doc(r["pagador_doc"]), r["retido"], bool(r["dedutivel"]), r["observacao"]] for r in rows])
     if tipo == "recibos":
         rows = _recibos(a, b)

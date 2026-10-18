@@ -420,7 +420,7 @@ export interface Faturamento { mes: string; atual: string; convenios: ConvenioMe
 export interface Lancamento {
   id: number; tipo: "entrada" | "saida"; origem: string; categoria: string; nome_categoria: string; descricao: string; valor: number; data: string;
   pago_em: string | null; patient_id: number | null; convenio_id: number | null; pagador: string; pagador_doc: string; pagador_doc_fmt: string;
-  retido: number; dedutivel: boolean; no_fluxo: boolean; serie: string; comprovante: string | null; observacao: string; na_serie: number; depois: number;
+  pagador_tipo: "pf" | "pj" | ""; retido: number; dedutivel: boolean; no_fluxo: boolean; serie: string; comprovante: string | null; observacao: string; na_serie: number; depois: number;
 }
 export interface CatalogoFinanceiro {
   entradas: { chave: string; nome: string }[]; saidas: Record<"imposto" | "retirada" | "outro", { chave: string; nome: string; dedutivel: boolean }[]>;
@@ -450,7 +450,7 @@ export type TipoVencimento = "darf" | "inss" | "das" | "iss" | "dmed" | "irpf" |
 /** One due date of the tax calendar (tributos.vencimentos). */
 export interface Vencimento {
   data: string; titulo: string; detalhe: string; valor: number | null; tipo: TipoVencimento; link: string;
-  categoria: string; competencia: string; aproximada: boolean; lancado?: boolean; pago?: boolean;
+  categoria: string; competencia: string; aproximada: boolean; lancado?: boolean; pago?: boolean; proprio?: boolean; valor_lancado?: number | null;
 }
 export interface AlertaFiscal { nivel: "aviso" | "info"; titulo: string; texto: string; link?: string }
 export type SituacaoCarneLeao = "futuro" | "em_andamento" | "pago" | "a_pagar" | "vencido" | "acumula" | "sem_imposto";
@@ -481,7 +481,7 @@ export interface Simulacao {
   regimes: Regime[]; menores: Record<string, string>; aliquota_2027: number;
   fator_r: { fator_r: number; anexo: "III" | "V"; folha_28: number; aliquota_efetiva: number };
   preco: { preco: number; aliquota: number; imposto_no_preco: number; liquido_no_preco: number; preco_mesmo_liquido: number; imposto_no_preco_novo: number };
-  perfil: PerfilFiscal; empresa?: SimplesCalc & { mes: string; recebido_mes: number };
+  perfil: PerfilFiscal; empresa?: SimplesCalc & { mes: string; recebido_mes: number; rbt12_meses: number };
 }
 /** A patient's payment that needs a Receita Saúde receipt: a session's charge or an entry of the fluxo de caixa. */
 export interface LinhaReceita {

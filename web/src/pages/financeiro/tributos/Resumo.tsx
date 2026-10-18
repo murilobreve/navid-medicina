@@ -18,7 +18,10 @@ export default function Resumo() {
   const pf = data.perfil.perfil === "pf" || data.perfil.perfil === "pf_2027";
   const mes = mesNome(data.mes);
   const corrente = data.mes === data.atual;
-  const prox = data.proximas[0];
+  // the next date with something to pay or hand in; the reform's news and the Receita Saúde reminder wait in the list
+  const prox = data.proximas.find((v) => v.tipo !== "reforma" && v.tipo !== "receita_saude" && !v.pago) ?? data.proximas[0];
+  const nomes = data.itens.map((i) => i.nome.replace(/ \(.*\)$/, ""));
+  const compoe = nomes.length ? nomes.length === 1 ? nomes[0] : `${nomes.slice(0, -1).join(", ")} e ${nomes[nomes.length - 1]}` : "nada no mês";
   return (
     <>
       <section className="card trib-perfil" aria-label="Seu perfil fiscal">
@@ -32,8 +35,9 @@ export default function Resumo() {
 
       <div className="kstrip">
         <Kpi lead label={`Recebido em ${mes}`} value={brl(data.recebido)} sub={corrente ? "até hoje" : "no mês"} />
-        <Kpi label="Impostos estimados" value={brl(data.total)} sub={pf ? "Carnê-Leão, INSS e ISS" : "da empresa, no mês"} />
-        <Kpi label="Do que entrou" value={data.proporcao === null ? "0%" : pct(data.proporcao, 1)} sub="vai para impostos" />
+        <Kpi label="Impostos estimados" value={brl(data.total)} sub={compoe} />
+        {data.proporcao === null ? <Kpi label="Do que entrou" value="Nada ainda" sub={`nenhuma entrada em ${mes}`} />
+          : <Kpi label="Do que entrou" value={pct(data.proporcao, 1)} sub="vai para impostos" />}
         {prox ? <Kpi label="Próximo vencimento" value={dm(prox.data)} sub={`${prox.titulo}, ${quando(prox.data, hoje)}`} />
           : <Kpi label="Próximo vencimento" value="Nenhum" sub="nos próximos meses" />}
       </div>

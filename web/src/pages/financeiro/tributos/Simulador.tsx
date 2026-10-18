@@ -7,7 +7,10 @@ import { Dinheiro, brl, pct } from "./comum";
 type Campo = "faturamento" | "despesas" | "folha" | "contador" | "iss" | "cbs" | "preco";
 type Entrada = Record<Campo, number | "">;
 
-const consulta = (e: Entrada) => "?" + (Object.entries(e) as [Campo, number | ""][]).filter(([, v]) => v !== "").map(([k, v]) => `${k}=${v}`).join("&");
+/** An empty amount is zero (never the average behind a blank field); an empty rate keeps the reference one, which
+ *  the note under the price says. */
+const consulta = (e: Entrada) => "?" + (Object.entries(e) as [Campo, number | ""][])
+  .filter(([k, v]) => v !== "" || (k !== "iss" && k !== "cbs")).map(([k, v]) => `${k}=${v === "" ? 0 : v}`).join("&");
 
 /** The same month under each regime, today and in 2027, the CBS in the session's price, and the Fator R. */
 export default function Simulador() {
@@ -71,7 +74,7 @@ export default function Simulador() {
           <ul className="trib-ul">
             <li>As contas não incluem o contador{data.entrada.contador > 0 ? " além do valor informado" : ""}, nem os custos de abrir e manter a empresa: CNPJ, alvará, certificado digital.</li>
             <li>A empresa de psicologia precisa de registro no CRP. O CNAE usual é 8650-0/03. Psicólogo não pode ser MEI.</li>
-            <li>Com CNPJ, o pró-labore paga INSS de 11% do sócio (e 20% da empresa no Lucro Presumido). Lucros distribuídos até R$ 50 mil por mês da mesma empresa não têm retenção.</li>
+            <li>Com CNPJ, o pró-labore paga INSS de 11% do sócio (e 20% da empresa no Lucro Presumido). Lucros distribuídos até R$ 50 mil por mês da mesma empresa não têm retenção.</li>
             <li>2027 é uma estimativa: a alíquota da CBS depende de resolução do Senado (prazo até 15/12), e as contas são antes de créditos.</li>
             <li>IBS e CBS fora do DAS só costumam compensar quando quem paga é empresa e aproveita o crédito.</li>
           </ul>
@@ -95,14 +98,16 @@ export default function Simulador() {
           {data.empresa ? (
             <>
               <div className="kstrip k3 trib-k">
-                <Kpi label="Últimos 12 meses" value={brl(data.empresa.rbt12)} sub="receita bruta (RBT12)" />
+                <Kpi label="Últimos 12 meses" value={brl(data.empresa.rbt12)}
+                  sub={data.empresa.rbt12_meses === 0 ? "RBT12: a receita do mês vezes 12"
+                    : data.empresa.rbt12_meses < 12 ? `RBT12: média de ${data.empresa.rbt12_meses} ${data.empresa.rbt12_meses === 1 ? "mês" : "meses"} vezes 12` : "receita bruta (RBT12)"} />
                 <Kpi label="Fator R" value={pct(data.empresa.fator_r, 1)} sub={`Anexo ${data.empresa.anexo}`} />
                 <Kpi label="DAS do mês" value={brl(data.empresa.das)} sub={`${pct(data.empresa.aliquota_efetiva, 2)} efetivos`} />
               </div>
               <p className="small">{data.empresa.anexo === "V"
                 ? <>Com pró-labore e salários de <b>{brl(data.empresa.folha_28)}</b> por mês você chega aos 28% e passa para o Anexo III, que começa em 6%.</>
                 : <>A folha está acima de 28% da receita: a empresa fica no Anexo III. Para continuar, a folha precisa ficar em pelo menos {brl(data.empresa.folha_28)} por mês.</>}</p>
-              {data.empresa.acima_do_teto && <div className="note small">A receita passou do teto do Simples (R$ 4,8 milhões).</div>}
+              {data.empresa.acima_do_teto && <div className="note small">A receita passou do teto do Simples (R$ 4,8 milhões).</div>}
             </>
           ) : (
             <p className="small">Nesta simulação, o Fator R é <b>{pct(fr.fator_r, 1)}</b>: Anexo {fr.anexo}, com {pct(fr.aliquota_efetiva, 2)} efetivos.

@@ -1060,6 +1060,8 @@ def marcos(de: date, ate: date) -> list[dict]:
         venc = getattr(tributos, "vencimentos", None)
         if callable(venc):
             for v in venc(de, ate) or []:
+                if v.get("lancado"):
+                    continue  # already in the fluxo de caixa: its outgoing is on the day (and, once paid, nothing is)
                 dia = v["data"].isoformat() if isinstance(v.get("data"), date) else str(v.get("data") or "")[:10]
                 if de_s <= dia <= ate_s:
                     out.append({"data": dia, "tipo": "imposto", "titulo": str(v.get("titulo") or "Imposto"), "valor": v.get("valor"),

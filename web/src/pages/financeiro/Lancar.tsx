@@ -51,6 +51,7 @@ export function NovaEntrada({ hoje, onClose }: { hoje: string; onClose: () => vo
     : !(valor > 0) ? "Escreva o valor."
     : !f.data ? "Escolha a data." : f.recebido && f.data > hoje ? "Recebido em: escolha um dia até hoje."
     : origem === "externo" && !docOk(f.doc) ? "Esse CPF ou CNPJ não confere."
+    : origem === "externo" && digitos(f.doc).length === (f.pj ? 11 : 14) ? (f.pj ? "Para empresa, informe o CNPJ." : "Para pessoa física, informe o CPF.")
     : Number.isNaN(retido) || retido < 0 || retido > valor ? "O imposto retido precisa ser menor que o valor."
     : f.repetir && !(meses >= 2 && meses <= 24) ? "Repetir: de 2 a 24 meses." : "";
   const nomeCat = cat?.entradas.find((e) => e.chave === f.categoria)?.nome ?? "";
@@ -67,6 +68,7 @@ export function NovaEntrada({ hoje, onClose }: { hoje: string; onClose: () => vo
     const body = { tipo: "entrada", origem, categoria: origem === "externo" ? f.categoria : origem, descricao, valor, data: f.data,
       pago_em: f.recebido ? f.data : null, convenio_id: origem === "convenio" ? Number(f.convenio_id) : null,
       pagador: origem === "externo" ? f.pagador : "", pagador_doc: origem === "externo" ? digitos(f.doc) : "", retido: origem === "externo" && f.pj ? retido : 0,
+      ...(origem === "externo" ? { pagador_tipo: f.pj ? "pj" : "pf" } : {}),
       observacao: f.observacao, repetir };
     if (await act(() => api.post("/lancamentos", body), "Entrada registrada.") !== null) onClose();
   };
@@ -240,16 +242,20 @@ function FormLancamento({ l, hoje, onClose }: { l: Lancamento; hoje: string; onC
   const entrada = l.tipo === "entrada";
   const [f, setF] = useState({ descricao: l.descricao, valor: String(l.valor).replace(".", ","), data: l.data, pago: !!l.pago_em, pago_em: l.pago_em ?? hoje,
     pagador: l.pagador, doc: l.pagador_doc_fmt || l.pagador_doc, retido: l.retido ? String(l.retido).replace(".", ",") : "", dedutivel: l.dedutivel,
+    pj: l.pagador_tipo === "pj" || digitos(l.pagador_doc).length === 14 || l.retido > 0,
     observacao: l.observacao, comprovante: l.comprovante });
   const [escopo, setEscopo] = useState<"este" | "proximos">("este");
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
-  const valor = numero(f.valor), retido = f.retido.trim() ? numero(f.retido) : 0;
+  const externo = entrada && l.origem === "externo";
+  const valor = numero(f.valor), retido = (!externo || f.pj) && f.retido.trim() ? numero(f.retido) : 0;  // a person withholds nothing
   const falta = !(valor > 0) ? "Escreva o valor." : !f.data ? "Escolha a data." : f.pago && (!f.pago_em || f.pago_em > hoje) ? "Escolha um dia até hoje."
-    : entrada && !docOk(f.doc) ? "Esse CPF ou CNPJ não confere." : Number.isNaN(retido) || retido > valor ? "O imposto retido precisa ser menor que o valor." : "";
+    : entrada && !docOk(f.doc) ? "Esse CPF ou CNPJ não confere."
+    : externo && digitos(f.doc).length === (f.pj ? 11 : 14) ? (f.pj ? "Para empresa, informe o CNPJ." : "Para pessoa física, informe o CPF.")
+    : Number.isNaN(retido) || retido < 0 || retido > valor ? "O imposto retido precisa ser menor que o valor." : "";
   const serie = l.na_serie > 1 && l.depois > 0;
   const salvar = async () => {
     const body = { descricao: f.descricao, valor, data: f.data, pago_em: f.pago ? f.pago_em : null, observacao: f.observacao, comprovante: f.comprovante,
-      ...(entrada ? { pagador: f.pagador, pagador_doc: digitos(f.doc), retido } : { dedutivel: f.dedutivel }) };
+      ...(entrada ? { pagador: f.pagador, pagador_doc: digitos(f.doc), retido, ...(externo ? { pagador_tipo: f.pj ? "pj" : "pf" } : {}) } : { dedutivel: f.dedutivel }) };
     if (await act(() => api.put(`/lancamentos/${l.id}?escopo=${escopo}`, body), "Lançamento atualizado.") !== null) onClose();
   };
   const apagar = async () => {
@@ -270,13 +276,14 @@ function FormLancamento({ l, hoje, onClose }: { l: Lancamento; hoje: string; onC
           <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.pago} onChange={(e) => set("pago", e.target.checked)} />{entrada ? "Recebido" : "Pago"}</label>
           {f.pago && <input className="input" type="date" style={{ width: "auto" }} value={f.pago_em} max={hoje} aria-label={entrada ? "Recebido em" : "Pago em"} onChange={(e) => set("pago_em", e.target.value)} />}
         </div>
-        {entrada && l.origem === "externo" && (
+        {externo && (
           <>
+            <Opcoes rotulo="Quem pagou" opcoes={[["pf", "Pessoa física"], ["pj", "Empresa"]] as const} value={f.pj ? "pj" : "pf"} onChange={(v) => set("pj", v === "pj")} />
             <div className="two">
-              <Field label="Quem pagou"><input className="input" value={f.pagador} maxLength={120} onChange={(e) => set("pagador", e.target.value)} /></Field>
-              <Field label="CPF ou CNPJ (opcional)"><input className="input" inputMode="numeric" value={f.doc} maxLength={18} onChange={(e) => set("doc", e.target.value)} /></Field>
+              <Field label={f.pj ? "Nome da empresa" : "Nome"}><input className="input" value={f.pagador} maxLength={120} onChange={(e) => set("pagador", e.target.value)} /></Field>
+              <Field label={f.pj ? "CNPJ (opcional)" : "CPF (opcional)"}><input className="input" inputMode="numeric" value={f.doc} maxLength={18} onChange={(e) => set("doc", e.target.value)} aria-invalid={!docOk(f.doc)} /></Field>
             </div>
-            <Field label="Imposto retido pela empresa (R$)"><input className="input" inputMode="decimal" value={f.retido} placeholder="0,00" onChange={(e) => set("retido", e.target.value)} /></Field>
+            {f.pj && <Field label="Imposto retido pela empresa (R$, opcional)"><input className="input" inputMode="decimal" value={f.retido} placeholder="0,00" onChange={(e) => set("retido", e.target.value)} /></Field>}
           </>
         )}
         {!entrada && l.origem !== "retirada" && <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.dedutivel} onChange={(e) => set("dedutivel", e.target.checked)} />Dedutível no livro-caixa<Hint text={DEDUTIVEL} /></label>}

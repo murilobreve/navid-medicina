@@ -764,6 +764,8 @@ COLUNAS_NOVAS = [
     # tributos (app/tributos.py)
     ("profile", "fiscal", "TEXT NOT NULL DEFAULT '{}'"),          # the fiscal profile: CPF or CNPJ, regime, city, ISS, INSS, deductions
     ("lancamentos", "receita_em", "TEXT"),                         # a patient's payment outside the charges: its Receita Saúde receipt was issued
+    ("lancamentos", "pagador_tipo", "TEXT NOT NULL DEFAULT ''"),   # income: 'pf' (a person) or 'pj' (a company, already taxed at source); '': not said
+    ("lancamentos", "tributo", "TEXT NOT NULL DEFAULT ''"),        # a tax put in the fluxo by the tax calendar: "categoria:competencia:due date"
 
     # agenda inteligente (app/agenda.py)
     ("waitlist", "tipo", "TEXT NOT NULL DEFAULT ''"),              # a request from the site: novo (first time) or recorrente (already a patient)

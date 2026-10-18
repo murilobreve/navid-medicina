@@ -91,7 +91,7 @@ export default function ReceitaSaude() {
         <span>Não há API oficial pública para emitir daqui. O Navid prepara os dados de cada pagamento, prontos para copiar, e você marca o que já emitiu. Pagamentos de convênio não entram: quem paga é a empresa.</span>
       </div>
 
-      <section className="card flush" aria-labelledby="rs-fila">
+      <section className="card flush trib-rs-box" aria-labelledby="rs-fila">
         <div className="trib-card-h">
           <div className="col" style={{ gap: 2 }}>
             <h2 className="h3" id="rs-fila">Pagos sem recibo {fila.total > 0 && <span className="trib-n">{fila.total}</span>}</h2>
@@ -138,7 +138,7 @@ export default function ReceitaSaude() {
       </div>
       <div className="note small" role="note"><b>Atenção:</b> há penalidade para recibo não emitido ou com erro. Confira os CPFs antes de emitir.</div>
 
-      <section className="card flush" aria-labelledby="rs-mes">
+      <section className="card flush trib-rs-box" aria-labelledby="rs-mes">
         <div className="trib-card-h">
           <h2 className="h3" id="rs-mes">Mês a mês</h2>
           <div className="toggle-row" role="group" aria-label="Mês">

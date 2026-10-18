@@ -191,8 +191,8 @@ export function PerfilFiscalDrawer({ onClose }: { onClose: () => void }) {
 /** The due dates, with how far each one is, its estimated value and the way into the fluxo de caixa. */
 export function ListaDatas({ itens, hoje, compacta }: { itens: Vencimento[]; hoje: string; compacta?: boolean }) {
   const act = useAction();
-  const lancar = (v: Vencimento) => act(() => api.post("/tributos/lancar", { data: v.data, titulo: v.titulo, valor: v.valor, categoria: v.categoria }),
-    "Lançado no fluxo de caixa como saída prevista.");
+  const lancar = (v: Vencimento) => act(() => api.post("/tributos/lancar", { data: v.data, titulo: v.titulo, valor: v.valor, categoria: v.categoria, competencia: v.competencia }),
+    v.lancado ? "Valor atualizado no fluxo de caixa." : "Lançado no fluxo de caixa como saída prevista.");
   return (
     <ol className={`trib-datas ${compacta ? "compacta" : ""}`}>
       {itens.map((v) => {
@@ -216,11 +216,16 @@ export function ListaDatas({ itens, hoje, compacta }: { itens: Vencimento[]; hoj
             <span className="fim">
               {v.valor !== null && <b className="num">{brl(v.valor)}</b>}
               {v.valor === null && (v.tipo === "darf" || v.tipo === "das") && <span className="tiny muted">valor a confirmar</span>}
-              {!compacta && v.categoria && v.valor ? (
-                v.pago ? <Chip tone="ok">Pago</Chip>
-                  : v.lancado ? <Chip tone="brand"><Check size={12} />No fluxo de caixa</Chip>
-                    : <button type="button" className="btn sm" onClick={() => lancar(v)}>Lançar no fluxo de caixa</button>
-              ) : null}
+              {v.pago ? <Chip tone="ok">Pago</Chip>
+                : v.lancado ? <Chip tone="brand"><Check size={12} />No fluxo de caixa</Chip>
+                  : !compacta && v.categoria && v.valor ? <button type="button" className="btn sm" onClick={() => lancar(v)}>Lançar no fluxo de caixa</button> : null}
+              {/* the estimate moved since it went to the fluxo: say with what value it is there, and offer the new one */}
+              {!compacta && v.lancado && v.valor_lancado != null && v.valor !== null && Math.abs(v.valor_lancado - v.valor) >= 0.01 && (
+                <span className="tiny muted">{v.pago ? "pago" : "lançado"} com {brl(v.valor_lancado)}</span>
+              )}
+              {!compacta && v.lancado && !v.pago && v.proprio && v.valor && v.valor_lancado != null && Math.abs(v.valor_lancado - v.valor) >= 0.01 && (
+                <button type="button" className="btn sm ghost" onClick={() => lancar(v)}>Atualizar para {brl(v.valor)}</button>
+              )}
             </span>
           </li>
         );
