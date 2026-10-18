@@ -325,7 +325,14 @@ def marca() -> dict:
         "whatsapp": fone if p.get("mostrar_whatsapp") and len(fone) >= 10 else "",
         # the free slots on the public page, so whoever arrives asks for a time instead of "any time"
         "mostrar_horarios": bool(p.get("mostrar_horarios")) and bool(p.get("aceitando", 1)),
+        # the line under the name, the cover, the space and the team (personalizar.py): URLs, never bytes
+        **_personalizado(),
     }
+
+
+def _personalizado() -> dict:
+    from . import personalizar  # it imports this module: loaded on first use
+    return personalizar.publico()
 
 
 def _no_consultorio(slug: str):
@@ -444,9 +451,15 @@ def me():
 
 
 @router.get("/c/{slug}")
-def consultorio_publico(slug: str):
+def consultorio_publico(slug: str, previa: str | None = None, partes: str | None = None):
+    """The consultório's page. With `previa` (a proposal's random token), the page as that proposal would make it,
+    without saving anything: the preview in Personalizar com IA."""
     with _no_consultorio(slug):
-        return marca()
+        m = marca()
+        if previa:
+            from . import personalizar
+            m = personalizar.previa(m, previa, partes)
+        return m
 
 
 @router.get("/c/{slug}/foto")

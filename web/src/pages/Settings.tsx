@@ -219,6 +219,14 @@ function Aparencia({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
     try { set("foto_psi", await prepararFoto(a)); setErro(null); } catch (x) { setErro((x as Error).message); }
   };
   return (
+    <>
+    <section className="card ia-convite" aria-label="Personalizar com IA">
+      <div className="col" style={{ gap: 4 }}>
+        <h2 className="h3">Montar com IA a partir do seu site antigo</h2>
+        <p className="small muted">Mande prints do site ou dos posts, o logo e fotos do espaço. A IA propõe cores, letras, capa e textos, e você vê a prévia antes de aplicar.</p>
+      </div>
+      <button type="button" className="btn primary" onClick={() => navigate("/configuracoes?aba=personalizar", true)}>Personalizar com IA</button>
+    </section>
     <div className="grid g-wide" style={{ alignItems: "start" }}>
       <section className="card col" style={{ gap: 18 }}>
         <div className="form">
@@ -308,6 +316,7 @@ function Aparencia({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
         </div>
       </section>
     </div>
+    </>
   );
 }
 

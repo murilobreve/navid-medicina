@@ -187,6 +187,22 @@ export interface PlanoNavid { plano: string; nome: string; preco: number; status
   isento: boolean; ate: string | null; dias: number | null; pagamento_informado: { id: number; informado_em: string } | null }
 
 // ------------------------------------------------------------------ personalização com IA (app/personalizar.py)
+export type PapelImagem = "material" | "logo" | "capa" | "espaco" | "equipe";
+export interface ImagemMaterial { id: string; papel: PapelImagem; bytes: number; criado_em: string; url: string }
+export interface MembroEquipe { id: number; nome: string; titulo: "" | "Psicóloga" | "Psicólogo"; crp: string; sobre: string; foto: string | null; foto_url: string;
+  ordem: number; autorizou_imagem_em: string | null; avisos?: string[] }
+export type ParteProposta = "cores" | "estilo" | "textos" | "imagens";
+export interface TextosProposta { nome_consultorio: string; frase: string; apresentacao: string; boas_vindas: string }
+export interface DadosProposta {
+  resumo: string; cores: { marca: string; escura: string }; estilo: Estilo; textos: TextosProposta;
+  imagens: { logo: string | null; capa: string | null; espaco: string[] }; porque: Record<ParteProposta, string>; avisos: string[]; variacao?: string;
+}
+export interface Proposta { id: number; token: string; criado_em: string; origem: "ia" | "variacao"; pai: number | null; aplicada_em: string | null;
+  dados: DadosProposta; urls: { logo: string; capa: string; espaco: string[] }; pedido: { desejo?: string; fichas?: string[]; site?: string; variacao?: string; ajuste?: string } }
+export interface VersaoMarca { id: number; criado_em: string; origem: "ia" | "manual" | "desfazer"; resumo: string }
+export interface CotaIA { usados: number; gratis: number; gratis_ate: string; no_mes_gratis: boolean; extra: number; restantes: number }
+export interface PainelPersonalizar { ia: boolean; cota: CotaIA; material: ImagemMaterial[]; equipe: MembroEquipe[]; mostrar_equipe: boolean;
+  propostas: Proposta[]; versoes: VersaoMarca[]; marca: Marca; fichas: string[]; dominio: string }
 
 // ------------------------------------------------------------------ vídeo e WhatsApp (app/video.py)
 /** Where one session happens (video.link_da_sessao): its own Meet link, the fixed Meet room, or Navid's room. */

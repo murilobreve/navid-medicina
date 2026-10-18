@@ -1,12 +1,12 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api } from "../lib/api";
 import { DIAS, DIAS_CURTOS, dm, first, hm, parse } from "../lib/format";
-import { navigate, onLink } from "../lib/router";
+import { navigate, onLink, useLocation } from "../lib/router";
 import { aplicarMarca, aplicarTemaPaciente, lerPrevia, limparPrevia, PALETAS, type Marca } from "../lib/marca";
 import { Field } from "../components/ui";
 import { Assinatura, Cena } from "../components/Desenhos";
 import { AbordagensPicker } from "../components/Abordagens";
-import { BoasVindas, FeitoCom, Retrato } from "../components/Marca";
+import { BoasVindas, Capa, FeitoCom, Galeria, QuemAtende, Retrato } from "../components/Marca";
 import type { AbordagemResumo, CadastroIniciado, Entrada, Enviado, Livres, Reenviado, User } from "../lib/types";
 
 /** Navid's own doors (entrar, criar): the consultório at night on the left, the form on the right. A patient's
@@ -30,8 +30,10 @@ function Frame({ title, sub, children, wide, marca }: { title: string; sub?: Rea
       </main>
     </div>
   );
+  const comCapa = !!marca && marca.estilo?.pagina !== "simples";
   return (
-    <div className="auth-wrap">
+    <div className={`auth-wrap ${comCapa ? "com-capa" : ""}`}>
+      {comCapa && marca && <Capa m={marca} className="auth-capa" />}
       {marca ? (
         <div className="auth-lockup c"><Retrato m={marca} size={44} /><span className="col" style={{ gap: 0 }}><b>{marca.nome_consultorio}</b>{marca.crp && <span className="tiny muted">{marca.nome}, CRP {marca.crp}</span>}</span></div>
       ) : (
@@ -263,26 +265,38 @@ export function ConsultorioPage({ slug, onDone, logado }: { slug: string; onDone
   const [modo, setModo] = useState<"inicio" | "conversa" | "enviado" | "entrar">("inicio");
   const [quem, setQuem] = useState("");
   const [pedido, setPedido] = useState<string | null>(null);
-  useEffect(() => { api.get<Marca>(`/c/${slug}`).then(setM, (e: Error) => setBad(e.message)); }, [slug]);
+  // ?previa=<token>: the page as a proposal of Personalizar com IA would make it (only the parts in ?partes=)
+  const params = useLocation().params;
+  const previa = params.get("previa"), partes = params.get("partes"), temaPrevia = params.get("tema");
+  useEffect(() => {
+    const q = previa ? `?previa=${encodeURIComponent(previa)}${partes ? `&partes=${encodeURIComponent(partes)}` : ""}` : "";
+    api.get<Marca>(`/c/${slug}${q}`).then(setM, (e: Error) => setBad(e.message));
+  }, [slug, previa, partes]);
   useEffect(() => {
     if (!m) return;
     aplicarMarca(m);
     aplicarTemaPaciente(m.estilo);
+    if (m.previa) {  // the preview shows the theme chosen beside it, unless the proposal fixes one for the patient
+      const t = m.estilo?.tema_paciente;
+      document.documentElement.dataset.theme = t === "claro" ? "light" : t === "escuro" ? "dark" : temaPrevia === "escuro" ? "dark" : "light";
+    }
     document.title = m.nome_consultorio;
     // an old address (the consultório changed it): show the new one in the address bar
-    if (m.slug && m.slug !== slug && location.pathname.startsWith(`/c/${slug}`)) navigate(`/c/${m.slug}`, true);
-  }, [m, slug]);
+    if (!m.previa && m.slug && m.slug !== slug && location.pathname.startsWith(`/c/${slug}`)) navigate(`/c/${m.slug}`, true);
+  }, [m, slug, temaPrevia]);
   if (bad) return <Frame title="Consultório não encontrado" sub={bad}><a className="btn" href="/" onClick={onLink("/")}>Ir para o Navid</a></Frame>;
   if (!m) return <div className="auth-wrap"><p className="muted">Um instante.</p></div>;
   const psi = first(m.nome) || "o consultório";
   const zap = m.whatsapp ? `https://wa.me/${m.whatsapp.length <= 11 ? "55" : ""}${m.whatsapp}?text=${encodeURIComponent(`Oi, ${psi}. Vi a sua página e queria saber sobre o atendimento.`)}` : "";
   return (
     <div className={`bio ${m.estilo?.pagina === "simples" ? "simples" : ""}`}>
-      <div className="bio-capa" aria-hidden />
+      {m.previa && <div className="previa-faixa" role="status"><i aria-hidden />Prévia: ainda não está no ar</div>}
+      <Capa m={m} className="bio-capa" />
       <main className="bio-corpo" id="conteudo">
         <header className="bio-topo">
           <Retrato m={m} size={104} />
           <h1>{m.nome_consultorio}</h1>
+          {m.frase && <p className="bio-frase">{m.frase}</p>}
           <span className="muted row" style={{ gap: 8, justifyContent: "center" }}>
             {m.foto_psi && <img className="retrato" src={m.foto_psi} alt="" width={28} height={28} />}
             {m.nome_consultorio === m.nome ? (m.titulo_prof || "Psicologia") : m.titulo_prof ? `${m.titulo_prof} ${m.nome}` : m.nome}{m.crp ? `, CRP ${m.crp}` : ""}
@@ -297,10 +311,12 @@ export function ConsultorioPage({ slug, onDone, logado }: { slug: string; onDone
             <button type="button" className="btn primary lg" onClick={() => setModo("conversa")}>{m.aceitando === false || m.aceitando === 0 ? "Entrar na lista de espera" : "Quero marcar uma conversa"}</button>
             {zap && <a className="btn lg" href={zap} target="_blank" rel="noreferrer">Conversar no WhatsApp</a>}
             {m.instagram && <a className="btn lg" href={`https://instagram.com/${m.instagram}`} target="_blank" rel="noreferrer">@{m.instagram} no Instagram</a>}
-            {logado ? <a className="btn lg ghost" href="/" onClick={onLink(logado.papel === "pac" ? "/paciente" : "/")}>Voltar ao consultório</a>
+            {logado && !m.previa ? <a className="btn lg ghost" href="/" onClick={onLink(logado.papel === "pac" ? "/paciente" : "/")}>Voltar ao consultório</a>
               : <button type="button" className="btn lg ghost" onClick={() => setModo("entrar")}>Já sou paciente, entrar</button>}
           </div>
         )}
+        {modo === "inicio" && <QuemAtende m={m} />}
+        {modo === "inicio" && <Galeria m={m} />}
         {modo === "conversa" && <Interesse m={m} slug={slug} onVoltar={() => setModo("inicio")} onEnviado={(n, h) => { setQuem(n); setPedido(h); setModo("enviado"); }} />}
         {modo === "enviado" && (
           <div className="card col" style={{ gap: 8 }}>
@@ -331,6 +347,7 @@ function Interesse({ m, slug, onVoltar, onEnviado }: { m: Marca; slug: string; o
   const carregar = () => { if (m.mostrar_horarios) api.get<Livres>(`/c/${slug}/livres`).then((d) => setLivres(d.livres), () => setLivres([])); };
   useEffect(carregar, [slug, m.mostrar_horarios]);  // eslint-disable-line react-hooks/exhaustive-deps
   const s = useSubmit(async () => {
+    if (m.previa) throw new Error("Na prévia o envio fica desligado. Na página de verdade, o contato chega na sua lista de espera.");
     try { await api.post(`/c/${slug}/interesse`, { ...f, horario }); }
     catch (e) { if (horario) { setHorario(null); carregar(); } throw e; }  // the time was taken meanwhile: show the ones still free
   }, () => onEnviado(f.nome, horario));
@@ -381,8 +398,11 @@ function EscolherHorario({ livres, valor, set, psi }: { livres: string[]; valor:
 function Apresentacao({ m }: { m: Marca }) {
   return (
     <div className="col" style={{ gap: 8 }}>
+      {m.frase && <p className="bio-frase" style={{ fontSize: 15, margin: 0 }}>{m.frase}</p>}
       {m.apresentacao && <p style={{ whiteSpace: "pre-wrap" }}>{m.apresentacao}</p>}
       {m.abordagens.length > 0 && <div className="row wrap" style={{ gap: 6 }}>{m.abordagens.map((a) => <span key={a} className="chip brand">{a}</span>)}</div>}
+      <QuemAtende m={m} compacto />
+      <Galeria m={m} />
     </div>
   );
 }
