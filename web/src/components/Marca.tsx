@@ -67,12 +67,12 @@ export function FaixaConsultorio({ m }: { m: Marca | null }) {
 }
 
 /** "Quem atende": the team, each with a round photo (only with written authorization), title, CRP and a line. */
-export function QuemAtende({ m, compacto }: { m: Pick<Marca, "equipe" | "mostrar_equipe">; compacto?: boolean }) {
+export function QuemAtende({ m, compacto, titulo = "Quem atende" }: { m: Pick<Marca, "equipe" | "mostrar_equipe">; compacto?: boolean; titulo?: string }) {
   const equipe = m.mostrar_equipe === false ? [] : m.equipe ?? [];
   if (!equipe.length) return null;
   return (
-    <section className={`quem-atende ${compacto ? "compacto" : ""}`} aria-label="Quem atende">
-      <h2 className="h3">Quem atende</h2>
+    <section className={`quem-atende ${compacto ? "compacto" : ""}`} aria-label={titulo}>
+      <h2 className="h3">{titulo}</h2>
       <ul>
         {equipe.map((p, i) => (
           <li key={i}>
@@ -91,12 +91,12 @@ export function QuemAtende({ m, compacto }: { m: Pick<Marca, "equipe" | "mostrar
 }
 
 /** "O espaço": up to four photos of the place. */
-export function Galeria({ m }: { m: Pick<Marca, "galeria"> }) {
+export function Galeria({ m, titulo = "O espaço" }: { m: Pick<Marca, "galeria">; titulo?: string }) {
   const fotos = m.galeria ?? [];
   if (!fotos.length) return null;
   return (
-    <section className="galeria-c" aria-label="O espaço">
-      <h2 className="h3">O espaço</h2>
+    <section className="galeria-c" aria-label={titulo}>
+      <h2 className="h3">{titulo}</h2>
       <div className={`fotos n${Math.min(fotos.length, 4)}`}>
         {fotos.map((f) => <img key={f} src={f} alt="Foto do espaço do consultório" loading="lazy" />)}
       </div>

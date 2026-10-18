@@ -36,6 +36,9 @@ const PortalRegistros = lazy(() => import("./pages/Portal").then((m) => ({ defau
 const Sessao = lazy(() => import("./pages/Sessao"));
 const Documento = lazy(() => import("./pages/Documento"));
 const PostsCelular = lazy(() => import("./pages/PostsCelular"));
+// the consultório's articles, public (at /c/slug/artigos or /artigos at its own address)
+const PaginaArtigos = lazy(() => import("./pages/Site").then((m) => ({ default: m.PaginaArtigos })));
+const MeuSite = lazy(() => import("./pages/MeuSite"));
 
 interface Ctx { ov: Overview | null; pub: Pub | null; user: User | null; reloadOv: () => void; patientId: number | null; setPatientId: (id: number) => void; marca: Marca | null }
 const AppCtx = createContext<Ctx>({ ov: null, pub: null, user: null, reloadOv: () => {}, patientId: null, setPatientId: () => {}, marca: null });
@@ -79,6 +82,8 @@ export default function App() {
   const invite = loc.path.match(/^\/c\/([a-z0-9-]+)\/convite\/([A-Za-z0-9_-]+)/);
   const posts = loc.path.match(/^\/p\/([A-Za-z0-9_-]+)\/?$/);
   const pagina = loc.path.match(/^\/c\/([a-z0-9-]+)\/?$/);
+  const artigosC = loc.path.match(/^\/c\/([a-z0-9-]+)\/artigos(?:\/([a-z0-9-]+))?\/?$/);
+  const artigosHost = loc.path.match(/^\/artigos(?:\/([a-z0-9-]+))?\/?$/);
   const publica = loc.path === "/criar" || loc.path === "/entrar" || loc.path === "/sobre";
   // a logged-in person who lands on a public address goes to their consultório
   useEffect(() => { if (st?.user && publica) navigate(st.user.papel === "pac" ? "/paciente" : "/", true); }, [st, publica]);
@@ -88,8 +93,10 @@ export default function App() {
   if (posts) return <Suspense fallback={null}><PostsCelular token={posts[1]} /></Suspense>;
   if (!st) return null;
   if (invite) return <Invite slug={invite[1]} token={invite[2]} onDone={load} />;
-  // the consultório's page opens for everyone: the psychologist previews it logged in
+  // the consultório's page and its articles open for everyone: the psychologist previews them logged in
   if (pagina) return <ConsultorioPage slug={pagina[1]} onDone={load} logado={st.user} />;
+  if (artigosC) return <Suspense fallback={null}><PaginaArtigos slug={artigosC[1]} artigo={artigosC[2]} logado={st.user} onDone={load} /></Suspense>;
+  if (st.host_slug && artigosHost) return <Suspense fallback={null}><PaginaArtigos slug={st.host_slug} artigo={artigosHost[1]} logado={st.user} onDone={load} /></Suspense>;
   // gustavodaniel.navid.com.br (or gustavodaniel.localhost): the consultório's own address opens its page
   if (!st.user && st.host_slug && loc.path === "/") return <ConsultorioPage slug={st.host_slug} onDone={load} logado={null} />;
   // Navid's own team, logged in to the admin area only
@@ -151,7 +158,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
   useEffect(() => { setOpen(false); }, [loc.path, loc.search]);
   useEffect(() => {
     const titles: [string, string][] = [["/agenda", "Agenda"], ["/pacientes", "Pacientes"], ["/sala", "Sala de atendimento"], ["/tarefas", "Tarefas e questionários"],
-      ["/financeiro", "Financeiro"], ["/gestao", "Gestão"], ["/automacoes", "Automações"], ["/configuracoes", "Configurações"], ["/admin", "Admin"], ["/abordagens", "Wiki das abordagens"], ["/divulgacao", "Divulgação"], ["/documento", "Documento"],
+      ["/financeiro", "Financeiro"], ["/gestao", "Gestão"], ["/automacoes", "Automações"], ["/configuracoes", "Configurações"], ["/admin", "Admin"], ["/abordagens", "Wiki das abordagens"], ["/divulgacao", "Divulgação"], ["/site", "Meu site"], ["/documento", "Documento"],
       ["/paciente/registros", "Registros"], ["/paciente/sessao", "Sessão"], ["/paciente/plano", "Plano de segurança"], ["/paciente/documentos", "Documentos"], ["/paciente", "Acesso do paciente"]];
     const t = titles.find(([p]) => loc.path.startsWith(p))?.[1] ?? "Visão geral";
     document.title = `${t} | ${marca?.nome_consultorio ?? "Navid"}`;
@@ -185,6 +192,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
   else if (seg[0] === "admin" && admin) page = <Admin />;
   else if (seg[0] === "abordagens" && seg[1]) page = <Wiki key={seg[1]} chave={seg[1]} />;
   else if (seg[0] === "divulgacao") page = <Divulgacao />;
+  else if (seg[0] === "site") page = <MeuSite />;
   else if (seg[0] === "documento" && seg[1]) page = <Documento key={seg[1]} id={Number(seg[1])} voltar={() => history.back()} />;
   else if (seg.length === 0) page = <Home />;
   else page = (
@@ -262,6 +270,11 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
                     {subLink("/divulgacao", "Posts", !aba)}
                     {subLink("/divulgacao?aba=bio", "Link na bio", aba === "bio")}
                     {subLink("/divulgacao?aba=calendario", "Calendário", aba === "calendario")}
+                  </nav>)}
+                {nav("/site", "Meu site", "meu-site", seg[0] === "site", null,
+                  <nav className="subnav" aria-label="Meu site">
+                    {subLink("/site", "Site", seg[0] === "site" && aba !== "artigos" && !seg[1])}
+                    {subLink("/site?aba=artigos", "Artigos", aba === "artigos" || seg[1] === "artigos")}
                   </nav>)}
                 {nav("/configuracoes", "Configurações", "configuracoes", seg[0] === "configuracoes")}
                 {admin && nav("/admin", "Admin", <ShieldCheck size={18} />, seg[0] === "admin")}

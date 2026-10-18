@@ -153,6 +153,19 @@ No menu, Divulgação:
 - "Mandar para o celular" mostra um QR code: no celular abrem as imagens e a legenda, prontas para salvar ou compartilhar direto no Instagram. O link vale 30 minutos e não pede login.
 - O Navid não publica sozinho no Instagram: a API do Instagram exige conta comercial e aprovação da Meta. O caminho é baixar ou mandar para o celular, abrir o Instagram e colar a legenda.
 
+## Meu site e artigos
+
+No menu, **Meu site**: a página do consultório vira um site próprio, com seções, no mesmo endereço (`/c/nome-do-consultorio` ou o domínio próprio). E os artigos, que levam o site ao Google.
+
+- **A base pela IA, em 3 passos:** o psicólogo conta como se apresentaria numa primeira conversa (e cola o endereço do site antigo, se tiver), marca para quem atende e os temas com que trabalha, e escolhe o tom (acolhedor, direto ou leve), se dá recibo para reembolso e os idiomas. O Claude Sonnet 5.5 escreve as seções com isso, com o cadastro (abordagem, modalidade, cidade, equipe) e com o site antigo, que ele mesmo lê. "Montar sem IA" faz um site pronto só com o cadastro, sem gastar pedido.
+- **Seções:** capa (sempre com o nome, o título e o CRP), sobre mim, como eu trabalho, com o que posso ajudar, como é a primeira conversa, horários livres, quem atende, o espaço, perguntas frequentes, artigos, onde atendo e vamos conversar. Cada uma liga, desliga, muda de lugar e se edita; "Pedir à IA para reescrever" (mais curto, mais acolhedor, mais simples, outra versão ou do seu jeito) tem "Voltar ao texto anterior".
+- **Rascunho e prévia:** tudo fica num rascunho que só o psicólogo vê, na prévia do celular e do computador, até "Publicar o site". Depois, as mudanças esperam o "Publicar as mudanças". "Tirar do ar" volta a página ao formato simples, e o rascunho continua lá.
+- **Regras do CFP:** o servidor lê o que a IA escreveu, tira as frases com preço, promessa de resultado, depoimento, comparação e as outras regras de publicidade, e avisa o que tirou. No texto escrito pelo psicólogo, só avisa.
+- **Artigos:** "Escrever com IA" (o tema, o que o artigo deve dizer, para quem e o tamanho) ou "Escrever do zero". O editor guarda sozinho, tem subtítulo, lista e negrito, e "Revisar com IA" (mais curto, linguagem mais simples, mais exemplos do dia a dia, título mais claro ou do seu jeito) com "Voltar ao texto anterior". A capa é uma arte com as cores e o nome do consultório, uma foto, ou nenhuma. A IA segue as regras do CFP, não inventa números nem pesquisas e põe o CVV (188) quando o tema pede. As ideias para escrever vêm dos temas do site e das próximas datas de saúde mental.
+- **No Google e no WhatsApp:** cada artigo publicado tem o seu endereço (`/c/nome-do-consultorio/artigos/titulo-do-artigo`), o título, o resumo e a capa na prévia do link, os dados que o Google lê (o artigo, o autor e o CRP) e entra no `sitemap.xml`. O site mostra os 3 mais recentes, e todos ficam em `/artigos`.
+- **Do artigo ao Instagram:** em Divulgação, "Seus artigos" vira um carrossel (a capa, uma frase e "Leia no site") com a legenda pronta. No Calendário, "Escrever artigo" abre o pedido já com a data.
+- Pedidos de IA por consultório no mês: `NAVID_IA_SITE_MES` para o site (padrão 10) e `NAVID_IA_ARTIGOS_MES` para os artigos (padrão 5). Pedido que falha não conta. O custo de cada um aparece na área admin.
+
 ## Na internet de graça (Cloudflare)
 
 Dois cliques em `rodar-na-internet.bat`. Ele instala o `cloudflared` (o programa gratuito do túnel do Cloudflare) se faltar, monta as telas, liga o Navid no seu PC e abre um túnel: o Cloudflare dá um endereço `https://….trycloudflare.com` que qualquer pessoa abre, com câmera e microfone funcionando. O endereço aparece na janela, já vai copiado e o navegador abre nele.
@@ -190,6 +203,7 @@ Uma máquina só (o banco é um arquivo no disco `dados`, criptografado pelo Fly
 | Pacientes | Busca, questionário com a curva, próxima sessão, atraso, fora da trajetória; prontuário com modelos de texto; Medidas (perguntas do dia, retornos das sessões, questionários com a resposta de cada item); tarefas; plano de segurança; documentos; cobranças; cadastro com CPF e responsável, anamnese, contrato e alta com carta; lista de espera com o horário pedido |
 | Tarefas e questionários | Envio para o celular do paciente e quem já fez |
 | Financeiro | Recebido por mês contra o previsto, totais para o carnê-leão, cobrar via Pix, registrar pagamento, comprovante; aba Receita Saúde com os dados de cada recibo |
+| Meu site | O site do consultório montado pela IA em 3 passos, as seções com prévia no celular e no computador, publicar e tirar do ar; os artigos com capa, revisão pela IA e a página de cada um no Google |
 | Automações | Lembrete 24 h e 1 h antes, aviso de piora, questionário a cada 4 semanas, cobrança de atraso, recibo, lista de espera, follow-up; as mensagens enviadas e o registro de tudo |
 | Ver como paciente | O acesso do paciente: próxima sessão, a página da sessão, confirmar, remarcar ou desmarcar, check-in, retorno, humor e perguntas do dia, anamnese, CPF e contrato (de novo quando ele muda), tarefas, PHQ-9 e GAD-7, plano de segurança, documentos, carta de alta, Pix com QR code e copia e cola |
 

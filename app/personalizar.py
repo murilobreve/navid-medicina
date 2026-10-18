@@ -27,9 +27,9 @@ router = APIRouter(prefix="/api")
 PADRAO = {"cor": "#3D6FE6", "cor_escura": "#152035"}  # lib/marca.ts PADRAO: Navid's own "Noite azul"
 TEXTO_ESCURO = "#17191C"  # the dark text lib/marca.ts sobre() puts on a light brand colour
 
-PAPEIS = ("material", "logo", "capa", "espaco", "equipe")  # 'material' only ever goes to the AI
-PUBLICOS = ("logo", "capa", "espaco", "equipe")
-MAX_BYTES = {"material": 1_500_000, "capa": 1_500_000, "espaco": 1_500_000, "logo": 300_000, "equipe": 300_000}
+PAPEIS = ("material", "logo", "capa", "espaco", "equipe", "artigo")  # 'material' only ever goes to the AI; 'artigo': an article's cover
+PUBLICOS = ("logo", "capa", "espaco", "equipe", "artigo")
+MAX_BYTES = {"material": 1_500_000, "capa": 1_500_000, "espaco": 1_500_000, "logo": 300_000, "equipe": 300_000, "artigo": 1_500_000}
 MAX_ATIVAS = {"material": 8, "espaco": 8, "capa": 4, "logo": 3}
 FICHAS = ["Acolhedor", "Sóbrio", "Moderno", "Natural", "Alegre", "Elegante", "Fiel ao site antigo"]
 PARTES = ("cores", "estilo", "textos", "imagens")
@@ -209,11 +209,12 @@ def _frases(t: str) -> list[str]:
     return re.split(r"(?<=[.!?…])[ ]+|(?=\n)", t)
 
 
-def revisar(campo: str, texto: str, avisos: list[str], tirar: bool = True) -> str:
+def revisar(campo: str, texto: str, avisos: list[str], tirar: bool = True, rotulo: str | None = None) -> str:
     """The CFP's rules on one text. `tirar`: the sentence goes away (the AI's words); otherwise only the warning
-    (the psychologist's own words)."""
+    (the psychologist's own words). `rotulo`: where the text is, for the warning ("Em Perguntas frequentes")."""
+    onde = rotulo or NOMES_CAMPOS.get(campo, "No texto")
     if _DOUTOR.search(texto):
-        avisos.append(f"{NOMES_CAMPOS.get(campo, 'No texto')}, " + ("tirei o Dr. ou Dra." if tirar else "tem Dr. ou Dra.")
+        avisos.append(f"{onde}, " + ("tirei o Dr. ou Dra." if tirar else "tem Dr. ou Dra.")
                       + " O CFP só permite com doutorado.")
         if tirar:
             texto = _DOUTOR.sub("", texto)
@@ -225,7 +226,7 @@ def revisar(campo: str, texto: str, avisos: list[str], tirar: bool = True) -> st
             motivo = None
         if motivo and motivo not in vistos:
             vistos.add(motivo)
-            avisos.append(f"{NOMES_CAMPOS.get(campo, 'No texto')}, " + ("tirei uma frase que " if tirar else "uma frase ")
+            avisos.append(f"{onde}, " + ("tirei uma frase que " if tirar else "uma frase ")
                           + f"{motivo}. As regras do CFP para divulgação não permitem.")
         if not (motivo and tirar):
             fica.append(f)
@@ -266,6 +267,7 @@ def _referenciada(iid: str) -> bool:
     if p.get("capa") == iid or iid in db.loads(p.get("galeria"), []):
         return True
     return bool(db.value("SELECT 1 FROM equipe WHERE foto = ?", iid)
+                or db.value("SELECT 1 FROM artigos WHERE capa = ?", iid)
                 or db.value("SELECT 1 FROM marca_versoes WHERE instr(dados, ?) > 0 LIMIT 1", iid)
                 or db.value("SELECT 1 FROM propostas WHERE instr(dados, ?) > 0 LIMIT 1", iid))
 
@@ -275,6 +277,8 @@ def _em_uso_publico(iid: str, papel: str) -> bool:
     with the authorization given: taking it back takes the photo off at once, cached copies included."""
     if papel == "equipe":
         return bool(db.value("SELECT 1 FROM equipe WHERE foto = ? AND autorizou_imagem_em IS NOT NULL", iid))
+    if papel == "artigo":  # an article's cover, while the article is published
+        return bool(db.value("SELECT 1 FROM artigos WHERE capa = ? AND status = 'publicado'", iid))
     p = db.row("SELECT capa, galeria FROM profile WHERE id = 1") or {}
     return (p.get("capa") == iid or iid in db.loads(p.get("galeria"), [])
             or bool(db.value("SELECT 1 FROM propostas WHERE instr(dados, ?) > 0 LIMIT 1", iid)))

@@ -10,15 +10,26 @@ import { baixar, desenhar, type Assina } from "../lib/desenho";
 import { verificar } from "../lib/etica";
 import { enderecoPublico, PADRAO } from "../lib/marca";
 import { Field, Loading, PageHead, useAction, useData, useToast } from "../components/ui";
-import type { Livres, Profile } from "../lib/types";
+import type { ArtigosLista, Livres, Profile } from "../lib/types";
 import { CartaoQr, NoGoogle } from "./Vitrine";
 
 export default function Divulgacao() {
   const loc = useLocation();
   const aba = loc.params.get("aba") ?? "posts";
   const { data: perfil, reload } = useData<Profile>("/profile");
+  const { data: arts, error: semArtigos } = useData<ArtigosLista>("/artigos");
   const { marca } = useApp();
-  if (!perfil || !marca) return <Loading />;
+  // each published article of the site becomes a post: its title, its strongest sentence and the way to read it
+  const deArtigos = useMemo<Modelo[]>(() => (arts?.artigos ?? []).filter((a) => a.status === "publicado").map((a) => ({
+    id: `artigo-${a.id}`, nome: a.titulo, grupo: "Seus artigos", formato: "feed" as const, fundo: "cor" as const,
+    slides: [
+      { layout: "capa" as const, chamada: "Artigo novo", titulo: a.titulo, texto: a.resumo },
+      ...(a.post?.frase ? [{ layout: "frase" as const, titulo: a.post.frase }] : []),
+      { layout: "capa" as const, chamada: "Leia no site", titulo: "O texto completo está no link da bio" },
+    ],
+    legenda: a.post?.legenda || `${a.resumo}\n\nLeia o texto completo no link da bio.`,
+  })), [arts]);
+  if (!perfil || !marca || (!arts && !semArtigos)) return <Loading />;
   const tabs: [string, string][] = [["posts", "Posts"], ["bio", "Link na bio"], ["cartao", "Cartão e QR code"], ["google", "No Google"], ["calendario", "Calendário"]];
   return (
     <>
@@ -27,7 +38,7 @@ export default function Divulgacao() {
         {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={aba === k} className={`opt ${aba === k ? "on" : ""}`}
           onClick={() => navigate(`/divulgacao${k === "posts" ? "" : `?aba=${k}`}`, true)}>{l}</button>)}
       </div>
-      {aba === "posts" && <Estudio key={loc.params.get("modelo") ?? ""} perfil={perfil} abordagens={marca.abordagens} inicial={loc.params.get("modelo")} />}
+      {aba === "posts" && <Estudio key={loc.params.get("modelo") ?? ""} perfil={perfil} abordagens={marca.abordagens} inicial={loc.params.get("modelo")} extra={deArtigos} />}
       {aba === "bio" && <LinkNaBio perfil={perfil} />}
       {aba === "cartao" && <CartaoQr perfil={perfil} />}
       {aba === "google" && <NoGoogle perfil={perfil} onSalvo={reload} />}
@@ -37,11 +48,11 @@ export default function Divulgacao() {
 }
 
 /* ---------------------------------------------------------------- the post studio */
-function Estudio({ perfil, abordagens, inicial }: { perfil: Profile; abordagens: string[]; inicial: string | null }) {
+function Estudio({ perfil, abordagens, inicial, extra }: { perfil: Profile; abordagens: string[]; inicial: string | null; extra: Modelo[] }) {
   const toast = useToast();
   const quem: Quem = { nome: perfil.nome, titulo_prof: perfil.titulo_prof, abordagens, nome_consultorio: perfil.nome_consultorio.trim() || perfil.nome, crp: perfil.crp, instagram: perfil.instagram };
   // the consultório's own approaches first; the others stay out of the way
-  const modelos = useMemo(() => MODELOS.filter((m) => !m.abordagem || perfil.abordagens.includes(m.abordagem)), [perfil.abordagens]);
+  const modelos = useMemo(() => [...extra, ...MODELOS.filter((m) => !m.abordagem || perfil.abordagens.includes(m.abordagem))], [perfil.abordagens, extra]);
   const grupos = [...new Set(modelos.map((m) => m.grupo))];
   const [id, setId] = useState(inicial && modelos.some((m) => m.id === inicial) ? inicial : modelos[0].id);
   const modelo = modelos.find((m) => m.id === id)!;
@@ -299,7 +310,10 @@ function Calendario() {
                 <span className="small muted">{quando}. {c.sobre}</span>
               </div>
               <span className="small muted" style={{ whiteSpace: "nowrap" }}>{dias <= 0 ? (c.dia ? "hoje" : "este mês") : dias < 45 ? `em ${dias} dias` : ""}</span>
-              <button type="button" className="btn sm" onClick={() => navigate(`/divulgacao?modelo=${c.id}`)}>Criar o post</button>
+              <div className="row wrap" style={{ gap: 6, justifyContent: "flex-end" }}>
+                <button type="button" className="btn sm" onClick={() => navigate(`/divulgacao?modelo=${c.id}`)}>Criar o post</button>
+                <button type="button" className="btn sm ghost" onClick={() => navigate(`/site?aba=artigos&ideia=${encodeURIComponent(`${c.nome}: ${c.sobre}`)}`)}>Escrever artigo</button>
+              </div>
             </li>
           );
         })}

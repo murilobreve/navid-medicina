@@ -407,6 +407,25 @@ CREATE TABLE IF NOT EXISTS marca_versoes (
   dados TEXT NOT NULL
 );
 
+-- the site's articles (app/artigos.py): a draft until the psychologist publishes it
+CREATE TABLE IF NOT EXISTS artigos (
+  id INTEGER PRIMARY KEY,
+  slug TEXT NOT NULL UNIQUE,
+  titulo TEXT NOT NULL,
+  resumo TEXT NOT NULL DEFAULT '',
+  corpo TEXT NOT NULL DEFAULT '',
+  temas TEXT NOT NULL DEFAULT '[]',
+  capa TEXT,
+  capa_tipo TEXT NOT NULL DEFAULT 'arte',
+  capa_de TEXT NOT NULL DEFAULT '',
+  post TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'rascunho',
+  ia_em TEXT,
+  criado_em TEXT NOT NULL,
+  atualizado_em TEXT NOT NULL,
+  publicado_em TEXT
+);
+
 -- vídeo e WhatsApp (app/video.py)
 
 -- plano e verificação (app/plano.py)
@@ -583,6 +602,11 @@ COLUNAS_NOVAS = [
     ("transcricoes", "via", "TEXT NOT NULL DEFAULT ''"),           # 'meet': the Meet tab's sound (the patient) and the microphone
     ("transcricoes", "ia", "BLOB"),                                # the AI's draft, encrypted like the stretches; goes with the transcript
     ("transcricoes", "ia_em", "TEXT"),
+    # the consultório's own site (app/meusite.py): what is being written, and what is on the air
+    ("profile", "site_rascunho", "TEXT NOT NULL DEFAULT ''"),
+    ("profile", "site_publicado", "TEXT NOT NULL DEFAULT ''"),
+    ("profile", "site_editado_em", "TEXT"),
+    ("profile", "site_publicado_em", "TEXT"),
 ]
 
 

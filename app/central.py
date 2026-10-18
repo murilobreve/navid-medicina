@@ -362,6 +362,12 @@ def registrar_ia(slug: str, recurso: str, modelo: str, entrada: int = 0, saida: 
        int(cache_leitura), int(cache_escrita), round(float(custo_usd), 6), int(bool(ok)), (erro or "")[:300])
 
 
+def ia_nao_contar(slug: str, recurso: str, erro: str) -> None:
+    """The last answer of this kind came back unusable: its cost stays in the admin, out of the month's requests."""
+    _w("UPDATE ia_uso SET ok = 0, erro = ? WHERE id = (SELECT MAX(id) FROM ia_uso WHERE slug = ? AND recurso = ? AND ok = 1)",
+       erro[:300], slug or "", recurso)
+
+
 def criado_em(slug: str) -> str | None:
     r = _q("SELECT criado_em FROM consultorios WHERE slug = ?", slug)
     return r[0][0] if r else None

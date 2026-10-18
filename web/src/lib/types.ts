@@ -286,3 +286,36 @@ export interface PedidoDominioAdmin extends PedidoDominio { consultorio: string;
 export type SituacaoDominio = "livre" | "ocupado" | "incerto";
 export interface VerificacaoDominio { dominio: string; situacao: SituacaoDominio; motivo: string; verificado_em: string; categoria: string; preco: string; aviso: string }
 
+
+// ------------------------------------------------------------------ the consultório's own site (app/meusite.py) and its articles (app/artigos.py)
+export type TipoSecao = "capa" | "sobre" | "como" | "temas" | "primeira" | "horarios" | "equipe" | "espaco" | "perguntas" | "artigos" | "onde" | "contato";
+export interface ItemSite { titulo?: string; texto?: string; pergunta?: string; resposta?: string }
+/** One section of the site. Which fields it has depends on its type (meusite.CAMPOS). */
+export interface SecaoSite {
+  tipo: TipoSecao; ligada: boolean; titulo?: string; texto?: string; intro?: string; frase?: string; formacao?: string[];
+  itens?: ItemSite[]; passos?: { titulo: string; texto: string }[];
+}
+export interface SitePublicado { secoes: SecaoSite[]; temas: string[]; idiomas: string[] }
+export type TomSite = "acolhedor" | "direto" | "leve";
+export interface BaseSite { sobre_voce: string; publico: string[]; temas: string[]; tom: TomSite; reembolso: boolean | null; idiomas: string[]; link: string }
+export interface Pauta { titulo: string; angulo: string }
+export interface SiteRascunho { versao: number; secoes: SecaoSite[]; base: BaseSite; pautas: Pauta[] }
+export interface CotaMes { por_mes: number; usados_mes: number }
+export interface SiteEstado {
+  rascunho: SiteRascunho | null; no_ar: boolean; publicado_em: string | null; editado_em: string | null; pendente: boolean; avisos: string[];
+  url: string; ia: boolean; cota: CotaMes; nomes: Record<TipoSecao, string>;
+  opcoes: { publicos: string[]; temas: string[]; tons: Record<TomSite, string>; idiomas: string[] };
+  avisos_ia?: string[]; antes?: SecaoSite;
+}
+/** An article as the site lists it. */
+export interface ArtigoResumo { slug: string; titulo: string; resumo: string; temas: string[]; capa: string; publicado_em: string | null; atualizado_em: string; leitura: number }
+export interface ArtigoPublico extends ArtigoResumo { corpo: string }
+export type CapaTipo = "arte" | "foto" | "nenhuma";
+/** An article as the psychologist edits it. */
+export interface Artigo {
+  id: number; slug: string; titulo: string; resumo: string; temas: string[]; capa: string | null; capa_url: string; capa_tipo: CapaTipo; capa_de: string;
+  status: "rascunho" | "publicado"; ia_em: string | null; criado_em: string; atualizado_em: string; publicado_em: string | null; leitura: number;
+  corpo?: string; post?: { frase: string; legenda: string }; avisos?: string[];
+  avisos_ia?: string[]; antes?: { titulo: string; resumo: string; corpo: string; temas: string[]; post: { frase: string; legenda: string } };
+}
+export interface ArtigosLista { artigos: Artigo[]; cota: CotaMes; ia: boolean; pautas: Pauta[]; temas: string[] }

@@ -38,7 +38,7 @@ export function linhas(ctx: CanvasRenderingContext2D, texto: string, larg: numbe
 }
 
 /** The largest size from `max` down that fits `texto` in `larg` x `alt`. */
-function caber(ctx: CanvasRenderingContext2D, texto: string, fonte: (s: number) => string, larg: number, alt: number, max: number, min: number, lh: number) {
+export function caber(ctx: CanvasRenderingContext2D, texto: string, fonte: (s: number) => string, larg: number, alt: number, max: number, min: number, lh: number) {
   for (let s = max; s >= min; s -= 2) {
     ctx.font = fonte(s);
     const ls = linhas(ctx, texto, larg);

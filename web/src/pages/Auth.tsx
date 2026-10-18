@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { MapPin } from "lucide-react";
 import { api } from "../lib/api";
 import { baixarTexto, vcard } from "../lib/vcard";
@@ -10,6 +10,8 @@ import { Assinatura, Cena } from "../components/Desenhos";
 import { AbordagensPicker } from "../components/Abordagens";
 import { BoasVindas, Capa, FeitoCom, Galeria, QuemAtende, Retrato } from "../components/Marca";
 import type { AbordagemResumo, CadastroIniciado, Entrada, Enviado, Livres, Reenviado, User } from "../lib/types";
+// the consultório's own site, when it has one published: loaded only then
+const SitePublico = lazy(() => import("./Site").then((m) => ({ default: m.SitePublico })));
 
 /** Navid's own doors (entrar, criar): the consultório at night on the left, the form on the right. A patient's
  *  door (the invite) keeps the consultório's own name and colours on one card, and the wide steps too. */
@@ -230,7 +232,7 @@ function SegundoFator({ fator, voltar, pronto }: { fator: Entrada; voltar: () =>
   );
 }
 
-function LoginForm({ onDone, slug, onFator }: { onDone: () => void; slug?: string; onFator?: (pedindo: boolean) => void }) {
+export function LoginForm({ onDone, slug, onFator }: { onDone: () => void; slug?: string; onFator?: (pedindo: boolean) => void }) {
   const [f, setF] = useState({ email: "", senha: "" });
   const [fator, setFator] = useState<Entrada | null>(null);
   const pronto = () => { navigate("/", true); onDone(); };
@@ -271,10 +273,15 @@ export function ConsultorioPage({ slug, onDone, logado }: { slug: string; onDone
   // ?previa=<token>: the page as a proposal of Personalizar com IA would make it (only the parts in ?partes=)
   const params = useLocation().params;
   const previa = params.get("previa"), partes = params.get("partes"), temaPrevia = params.get("tema");
+  // ?site=rascunho: the site's draft, in the psychologist's preview (the server shows it only to them)
+  const site = params.get("site");
   useEffect(() => {
-    const q = previa ? `?previa=${encodeURIComponent(previa)}${partes ? `&partes=${encodeURIComponent(partes)}` : ""}` : "";
-    api.get<Marca>(`/c/${slug}${q}`).then(setM, (e: Error) => setBad(e.message));
-  }, [slug, previa, partes]);
+    const q = new URLSearchParams();
+    if (previa) q.set("previa", previa);
+    if (previa && partes) q.set("partes", partes);
+    if (site) q.set("site", site);
+    api.get<Marca>(`/c/${slug}${q.toString() ? `?${q}` : ""}`).then(setM, (e: Error) => setBad(e.message));
+  }, [slug, previa, partes, site]);
   useEffect(() => {
     if (!m) return;
     aplicarMarca(m);
@@ -289,6 +296,7 @@ export function ConsultorioPage({ slug, onDone, logado }: { slug: string; onDone
   }, [m, slug, temaPrevia]);
   if (bad) return <Frame title="Consultório não encontrado" sub={bad}><a className="btn" href="/" onClick={onLink("/")}>Ir para o Navid</a></Frame>;
   if (!m) return <div className="auth-wrap"><p className="muted">Um instante.</p></div>;
+  if (m.site) return <Suspense fallback={<div className="auth-wrap"><p className="muted">Um instante.</p></div>}><SitePublico m={m} slug={slug} logado={logado} onDone={onDone} /></Suspense>;
   const psi = first(m.nome) || "o consultório";
   const zap = m.whatsapp ? `https://wa.me/${m.whatsapp.length <= 11 ? "55" : ""}${m.whatsapp}?text=${encodeURIComponent(`Oi, ${psi}. Vi a sua página e queria saber sobre o atendimento.`)}` : "";
   return (
@@ -346,7 +354,7 @@ export function ConsultorioPage({ slug, onDone, logado }: { slug: string; onDone
   );
 }
 
-function Interesse({ m, slug, inicial, onVoltar, onEnviado }: { m: Marca; slug: string; inicial?: string | null; onVoltar: () => void; onEnviado: (nome: string, horario: string | null) => void }) {
+export function Interesse({ m, slug, inicial, onVoltar, onEnviado, semTitulo }: { m: Marca; slug: string; inicial?: string | null; onVoltar: () => void; onEnviado: (nome: string, horario: string | null) => void; semTitulo?: boolean }) {
   const [f, setF] = useState({ nome: "", telefone: "", preferencia: "", mensagem: "", aceite: false, site: "" });
   const [horario, setHorario] = useState<string | null>(inicial ?? null);
   const [livres, setLivres] = useState<string[] | null>(null);
@@ -359,8 +367,8 @@ function Interesse({ m, slug, inicial, onVoltar, onEnviado }: { m: Marca; slug: 
   }, () => onEnviado(f.nome, horario));
   const psi = first(m.nome) || "o consultório";
   return (
-    <form className="card form" onSubmit={s.submit}>
-      <h2 className="h3">{m.aceitando === false || m.aceitando === 0 ? "Lista de espera" : "Marcar uma conversa"}</h2>
+    <form className={semTitulo ? "form" : "card form"} onSubmit={s.submit}>
+      {!semTitulo && <h2 className="h3">{m.aceitando === false || m.aceitando === 0 ? "Lista de espera" : "Marcar uma conversa"}</h2>}
       <p className="small muted">Deixe o seu contato: {psi} responde pelo WhatsApp para combinar um horário.</p>
       <Field label="Seu nome"><input className="input" required maxLength={80} value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} autoComplete="name" autoFocus /></Field>
       <Field label="WhatsApp, com DDD"><input className="input" required inputMode="tel" maxLength={30} value={f.telefone} onChange={(e) => setF({ ...f, telefone: e.target.value })} autoComplete="tel" placeholder="(11) 98765-4321" /></Field>
@@ -403,7 +411,7 @@ function EscolherHorario({ livres, valor, set, psi }: { livres: string[]; valor:
 
 /** The free times right on the page: choosing one opens the short form with it already picked. The time is held for
  *  whoever asks first, until the psychologist confirms. */
-function HorariosNaPagina({ slug, psi, onEscolher }: { slug: string; psi: string; onEscolher: (h: string) => void }) {
+export function HorariosNaPagina({ slug, psi, onEscolher, titulo = "Horários livres" }: { slug: string; psi: string; onEscolher: (h: string) => void; titulo?: string }) {
   const [livres, setLivres] = useState<string[] | null>(null);
   const [dia, setDia] = useState<string | null>(null);
   useEffect(() => { api.get<Livres>(`/c/${slug}/livres`).then((d) => setLivres(d.livres), () => setLivres([])); }, [slug]);
@@ -415,7 +423,7 @@ function HorariosNaPagina({ slug, psi, onEscolher }: { slug: string; psi: string
   return (
     <section className="card col bio-horarios" aria-labelledby="horarios-t">
       <div className="col" style={{ gap: 2 }}>
-        <h2 className="h3" id="horarios-t">Horários livres</h2>
+        <h2 className="h3" id="horarios-t">{titulo}</h2>
         <span className="small muted">Escolha um horário para a primeira conversa. {psi[0].toUpperCase() + psi.slice(1)} confirma pelo WhatsApp.</span>
       </div>
       <div className="dias-livres" role="group" aria-label="Dia">
@@ -429,14 +437,14 @@ function HorariosNaPagina({ slug, psi, onEscolher }: { slug: string; psi: string
 }
 
 /** Where the consultório sees people in person, with the map. Nothing when it is online only (the header says so). */
-function OndeAtendo({ m }: { m: Marca }) {
+export function OndeAtendo({ m, titulo = "Onde atendo" }: { m: Marca; titulo?: string }) {
   const e = m.endereco;
   if (!e) return null;
   const linha = [e.logradouro, e.bairro].filter(Boolean).join(", "), cidade = [e.cidade, e.uf].filter(Boolean).join(", ");
   const mapa = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([e.logradouro, e.bairro, e.cidade, e.uf].filter(Boolean).join(", "))}`;
   return (
     <section className="card col bio-onde" aria-labelledby="onde-t">
-      <h2 className="h3" id="onde-t">Onde atendo</h2>
+      <h2 className="h3" id="onde-t">{titulo}</h2>
       <div className="row" style={{ gap: 12, alignItems: "flex-start" }}>
         <MapPin size={20} aria-hidden style={{ flex: "none", marginTop: 2, color: "var(--brand-ink)" }} />
         <div className="col" style={{ gap: 2 }}>
@@ -451,7 +459,7 @@ function OndeAtendo({ m }: { m: Marca }) {
 }
 
 /** "Salvar o contato no celular": the consultório as a contact card (only what the page itself shows). */
-function salvarContato(m: Marca) {
+export function salvarContato(m: Marca) {
   const url = `${location.origin}${location.pathname}`;
   baixarTexto(vcard({ nome_consultorio: m.nome_consultorio, nome: m.nome, titulo: m.titulo_prof || "", crp: m.crp, whatsapp: m.whatsapp || "",
     url, instagram: m.instagram || "", frase: m.frase || "", endereco: m.endereco }), `${m.slug || "consultorio"}.vcf`, "text/vcard");

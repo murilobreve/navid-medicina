@@ -1,3 +1,5 @@
+import type { ArtigoResumo, SitePublicado } from "./types";
+
 /** Each consultório's own colours, photo and name. The app's "Noite azul" is only the default. */
 /** A photo is cut into a circle; a logo is shown whole, on a rounded square. */
 export type FotoTipo = "foto" | "logo";
@@ -48,8 +50,11 @@ export interface Marca {
   capa?: string; galeria?: string[];
   /** "Quem atende": only filled when the psychologist chose to show the team. */
   equipe?: MembroPublico[]; mostrar_equipe?: boolean;
-  /** The page as a proposal would make it (Personalizar com IA), not yet applied. */
+  /** The page as a proposal would make it (Personalizar com IA), not yet applied, or the site's draft. */
   previa?: boolean;
+  /** The consultório's own site, when published (or its draft, in the psychologist's preview), and its latest articles. */
+  site?: SitePublicado | null;
+  artigos?: ArtigoResumo[];
 }
 
 export interface MembroPublico { nome: string; titulo: "" | "Psicóloga" | "Psicólogo"; crp: string; sobre: string; foto: string }

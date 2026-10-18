@@ -18,8 +18,8 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (abordagens, admin, auth, busca, central, custos, db, estilo, evolucao, gestao, ia, jornada, logic, personalizar, plano, questionarios,
-               sala, seed, transcricao, video, wiki)
+from . import (abordagens, admin, artigos, auth, busca, central, custos, db, estilo, evolucao, gestao, ia, jornada, logic, meusite, personalizar, plano,
+               questionarios, sala, seed, transcricao, video, wiki)
 from .auth import own_patient, paciente
 from .db import iso, log
 
@@ -121,6 +121,8 @@ app.include_router(plano.router)
 app.include_router(busca.router)
 app.include_router(busca.api)
 app.include_router(evolucao.router)
+app.include_router(meusite.router)
+app.include_router(artigos.router)
 
 
 @app.exception_handler(ValueError)
@@ -1807,10 +1809,10 @@ if (DIST / "assets").exists():
     app.mount("/assets", _Assets(directory=DIST / "assets"), name="assets")
 
 
-def _com_previa(index: Path, slug: str, request: Request) -> HTMLResponse | None:
-    """The consultório's page with its own title, description, link preview (Instagram, WhatsApp) and the data Google
-    reads (busca.py)."""
-    pagina = busca.cabecalho(index.read_text(encoding="utf-8"), slug, request)
+def _com_previa(index: Path, slug: str, request: Request, lista: bool = False, artigo: str | None = None) -> HTMLResponse | None:
+    """The consultório's page (or its articles, or one of them) with its own title, description, link preview
+    (Instagram, WhatsApp) and the data Google reads (busca.py)."""
+    pagina = busca.cabecalho(index.read_text(encoding="utf-8"), slug, request, lista, artigo)
     return HTMLResponse(pagina, headers={"Cache-Control": "no-cache"}) if pagina else None
 
 
@@ -1823,10 +1825,10 @@ def spa(path: str, request: Request):
         return FileResponse(f)
     index = DIST / "index.html"
     if index.exists():
-        c = re.fullmatch(r"c/([a-z0-9-]+)/?", path)
-        # the consultório's page: at /c/slug, or at the root of its own address (subdomain or a domain of its own)
-        slug = c.group(1) if c else (auth.slug_do_endereco(request) if path == "" else None)
-        if slug and (r := _com_previa(index, slug, request)):
+        # the consultório's page and its articles: at /c/slug..., or at the root of its own address (subdomain or a domain of its own)
+        rota = busca.ROTA.fullmatch(path)
+        slug = (rota["slug"] or auth.slug_do_endereco(request)) if rota else None
+        if slug and (r := _com_previa(index, slug, request, bool(rota["lista"]), rota["artigo"])):
             return r
         # the app's screens (and invites) stay out of search engines; the front page and the consultórios' pages don't
         cab = {"Cache-Control": "no-cache"} | ({} if busca.PUBLICAS.fullmatch(path) else {"X-Robots-Tag": "noindex"})

@@ -56,6 +56,7 @@ PACIENTE = [
     ("POST", r"/api/patients/\d+/transcricao/consentimento"),
 ]
 PUBLICO = [r"/api/health", r"/api/auth/.*", r"/api/abordagens", r"/api/c/[a-z0-9-]+", r"/api/c/[a-z0-9-]+/(foto|interesse|livres)",
+           r"/api/c/[a-z0-9-]+/artigos(/[a-z0-9-]+)?",  # the site's published articles
            r"/api/c/[a-z0-9-]+/img/[A-Za-z0-9_-]+",  # the consultório's own images (cover, team, space), by their id
            r"/api/c/[a-z0-9-]+/convites/[A-Za-z0-9_-]+", r"/api/p/[A-Za-z0-9_-]+(/\d+\.png)?"]
 
@@ -391,7 +392,8 @@ def estado(request: Request):
             if user:
                 psi = user["papel"] == "psi"
                 return {"user": {**user, "slug": slug}, "agora": iso(db.now()), "perfil": _perfil_publico(), "marca": marca(),
-                        "dominio": dominio(), "admin": adm or (user["email"] if psi and admin_por_conta(user["email"]) else None),
+                        "dominio": dominio(), "host_slug": slug_do_endereco(request),
+                        "admin": adm or (user["email"] if psi and admin_por_conta(user["email"]) else None),
                         "assinatura": central.assinatura(slug) if psi else None}
     return {"user": None, "agora": iso(db.now()), "perfil": None, "marca": None, "admin": adm,
             "codigo": bool(os.environ.get("NAVID_CODIGO_CADASTRO")), "host_slug": slug_do_endereco(request), "dominio": dominio()}
@@ -492,15 +494,33 @@ def me():
     return {"user": eu(), "agora": iso(db.now()), "perfil": _perfil_publico(), "marca": marca()}
 
 
+def dono(request: Request, slug: str) -> bool:
+    """Whether whoever calls is this consultório's own psychologist (by the session cookie): the previews of what is
+    not public yet (the site's draft, an unpublished article)."""
+    ck = _cookie(request.cookies.get(COOKIE))
+    if not ck or ck[0] != central.canonico(slug):
+        return False
+    with db.usar(ck[2]):
+        user = user_da_sessao(ck[1])
+    return bool(user and user["papel"] == "psi")
+
+
 @router.get("/c/{slug}")
-def consultorio_publico(slug: str, previa: str | None = None, partes: str | None = None):
+def consultorio_publico(slug: str, request: Request, previa: str | None = None, partes: str | None = None, site: str | None = None):
     """The consultório's page. With `previa` (a proposal's random token), the page as that proposal would make it,
-    without saving anything: the preview in Personalizar com IA."""
+    without saving anything: the preview in Personalizar com IA. With its own site published (meusite.py), the site
+    and its latest articles; `site=rascunho`: the draft, only for the psychologist."""
+    from . import artigos, meusite
     with _no_consultorio(slug):
         m = marca()
         if previa:
             from . import personalizar
             m = personalizar.previa(m, previa, partes)
+        rascunho = site == "rascunho" and dono(request, slug)
+        m["site"] = meusite.publico(rascunho)
+        if rascunho:
+            m["previa"] = True
+        m["artigos"] = artigos.recentes(3)
         return m
 
 
