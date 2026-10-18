@@ -559,6 +559,7 @@ CREATE TABLE IF NOT EXISTS pendencias_marcas (
   dia TEXT NOT NULL,
   estado TEXT NOT NULL CHECK (estado IN ('feita', 'adiada')),
   em TEXT NOT NULL,
+  origem TEXT,                                  -- put off: the day whose list the item came from (an event, a birthday)
   PRIMARY KEY (chave, dia)
 );
 CREATE INDEX IF NOT EXISTS pendencias_marcas_dia ON pendencias_marcas(dia);
@@ -789,6 +790,7 @@ COLUNAS_NOVAS = [
     ("notes", "migracao_id", "INTEGER"),                          # an evolution brought by a data import (shown as imported)
 
     # pendências (app/pendencias.py)
+    ("pendencias_marcas", "origem", "TEXT"),
 
 ]
 

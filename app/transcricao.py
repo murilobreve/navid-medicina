@@ -44,14 +44,14 @@ TERMO_PSI = [
     "Aviso o paciente antes de começar. Na Sala do Navid ele vê o aviso na tela durante toda a transcrição. Pelo Google Meet, aviso em voz alta e no chat do Meet, e a página da sessão no Navid mostra o aviso.",
     "Não fica gravado nenhum áudio: só o texto, cifrado, pelo prazo que eu escolher. Apagar é definitivo.",
     "No modo navegador, o Chrome ou o Edge enviam o som ao serviço de voz do Google ou da Microsoft para virar texto. No modo servidor, isso acontece neste computador (faster-whisper) ou no serviço configurado. Pelo Google Meet, o Navid ouve a aba do Meet que eu compartilhar (a voz do paciente) e o meu microfone, sempre no modo servidor.",
-    "Se eu ligar o rascunho com IA, o texto da transcrição e as minhas anotações da sessão vão para a IA (Claude, da Anthropic) só para sugerir um rascunho da evolução. O Navid não envia o nome nem os dados de cadastro do paciente, e pelos termos da Anthropic esses dados não treinam a IA. O rascunho é uma sugestão: eu reviso, corrijo e respondo pelo que vai para o prontuário.",
+    "Se eu ligar o rascunho com IA, o texto da transcrição e as minhas anotações da sessão vão para a IA da Anthropic só para sugerir um rascunho da evolução. O Navid não envia o nome nem os dados de cadastro do paciente, e pelos termos da Anthropic esses dados não treinam a IA. O rascunho é uma sugestão: eu reviso, corrijo e respondo pelo que vai para o prontuário.",
     "Os dados de saúde seguem a LGPD (dado sensível, art. 11) e o Código de Ética do Psicólogo (sigilo, art. 9º).",
 ]
 TERMO_PACIENTE = [
     "Com a sua autorização, o que é dito nas sessões pode virar texto para ajudar seu psicólogo a registrar o atendimento.",
     "Não fica gravado nenhum áudio. O texto é guardado cifrado, só o seu psicólogo pode ler, e ele é apagado no prazo combinado.",
     "Você é avisado antes de começar e vê o aviso na página da sessão no Navid. Pelo Google Meet, o aviso também vai no chat da chamada. Você pode pedir para parar a qualquer momento.",
-    "Se o seu psicólogo usar, uma IA (Claude, da Anthropic) lê o texto para sugerir um rascunho do registro, que ele revisa. Seu nome e seus dados de cadastro não vão junto, e o texto não é usado para treinar a IA.",
+    "Se o seu psicólogo usar, uma IA da Anthropic lê o texto para sugerir um rascunho do registro, que ele revisa. Seu nome e seus dados de cadastro não vão junto, e o texto não é usado para treinar a IA.",
     "A autorização vale até você retirar, aqui mesmo, quando quiser. Retirar não muda nada no seu atendimento.",
 ]
 

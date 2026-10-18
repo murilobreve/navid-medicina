@@ -48,8 +48,6 @@ export default function Migracao() {
     }
   }, [lista, abriu, toast]);
 
-  useEffect(() => { document.title = "Importar dados | Navid"; }, []);
-
   const garantir = () => {
     if (mRef.current) return Promise.resolve(mRef.current);
     if (!criando.current) {

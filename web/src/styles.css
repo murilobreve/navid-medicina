@@ -461,7 +461,7 @@ table.t .r { text-align: right; }
   .hide-sm { display: none !important; }
   .mood { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .prio-list li { flex-wrap: wrap; }
-  .prio-act { margin-left: 23px; }
+  .prio-act { margin-left: 23px; flex: 1 1 auto; flex-wrap: wrap; min-width: 0; }
   .notes article { grid-template-columns: 1fr; gap: 4px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -603,11 +603,13 @@ body.salvando, body.salvando button { cursor: progress; }
 .etica.atencao { background: var(--warn-soft); color: var(--warn); }
 .etica.ruim { background: var(--bad-soft); color: var(--bad); }
 .etica .tiny { opacity: .8; }
-.qr { width: 150px; height: 150px; border-radius: 10px; border: 1px solid var(--line); flex: none; }
+/* the QR library writes its drawing size (520 px) inline on the canvas: the page shows it at 150 */
+.qr { width: 150px !important; height: 150px !important; border-radius: 10px; border: 1px solid var(--line); flex: none; }
 .tela-celular { width: 330px; height: 640px; border-radius: 34px; border: 9px solid var(--graphite); overflow: hidden; background: var(--bg);
   box-shadow: 0 2px 4px rgb(28 30 33 / .15), 0 24px 50px -14px rgb(28 30 33 / .35); }
 .tela-celular iframe { width: 390px; height: 757px; border: 0; transform: scale(.8); transform-origin: 0 0; }
-.calendario li { gap: 14px; }
+.calendario li { gap: 14px; padding-inline: 20px; }
+@media (max-width: 640px) { .calendario li { flex-wrap: wrap; gap: 6px 14px; } .calendario li > .col { flex-basis: 100%; } .calendario li > .row { margin-left: auto; } }
 @media (max-width: 1100px) { .estudio, .estudio-ed { grid-template-columns: minmax(0, 1fr); } .modelos { position: static; max-height: 260px; } }
 
 /* ---------------------------------------------------------------- the consultório's page (link in bio) */
@@ -898,6 +900,12 @@ span.g-eixo.r { text-align: right; padding-right: 6px; align-self: center; }
 .custos-t tr.clicavel { cursor: pointer; }
 .custos-t tr.clicavel:hover td { background: color-mix(in srgb, var(--ink) 3%, transparent); }
 .custos-t tfoot td { border-top: 1px solid var(--line); padding-top: 10px; padding-bottom: 10px; }
+/* on the phone the table keeps day, name, value and paid; how a bill repeats shows when it opens */
+@media (max-width: 520px) {
+  .custos-t th:nth-child(3), .custos-t td:nth-child(3) { display: none; }
+  table.t.custos-t th, table.t.custos-t td { padding-inline: 7px; }
+  table.t.custos-t th:first-child, table.t.custos-t td:first-child { padding-left: 14px; }
+}
 .regras { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
 .regra { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left; font: inherit; color: inherit;
   background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; cursor: pointer; }

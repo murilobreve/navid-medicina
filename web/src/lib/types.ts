@@ -696,6 +696,7 @@ export interface ItemPendencia {
   chave: string; grupo: GrupoPendencia; titulo: string; texto: string; link: string; prioridade: "alta" | "media" | "baixa";
   hora: string | null; patient_id: number | null; acao: AcaoPendencia | null; auto: boolean; feita: boolean; sozinha: boolean;
   paciente?: string | null; afazer?: Afazer;
+  origem?: string;   // put off on an earlier day: the day it belongs to (sent back with "Adiar")
 }
 export interface GrupoPendencias { chave: GrupoPendencia; nome: string; itens: ItemPendencia[]; total: number; feitas: number; mais: number; link: string }
 export interface Pendencias {

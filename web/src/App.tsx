@@ -1,6 +1,6 @@
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import {
-  ClipboardCheck, CreditCard, Home as HomeIcon, ListChecks, Menu, PanelLeftClose, PanelLeftOpen, MoreHorizontal, LogOut, NotebookPen, ShieldCheck, FileText,
+  ClipboardCheck, CreditCard, FolderInput, Home as HomeIcon, ListChecks, Menu, PanelLeftClose, PanelLeftOpen, MoreHorizontal, LogOut, NotebookPen, ShieldCheck, FileText,
 } from "lucide-react";
 import { Assinatura, Icone, Simbolo, type NomeIcone } from "./components/Desenhos";
 import { navigate, onLink, useLocation } from "./lib/router";
@@ -156,6 +156,13 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
   const comQuest = !esp || esp.recursos.questionarios || esp.questionarios > 0;
 
   useEffect(() => { setOpen(false); }, [loc.path, loc.search]);
+  // the phone's menu closes with Esc, like the drawers
+  useEffect(() => {
+    if (!open) return;
+    const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("keydown", tecla);
+    return () => document.removeEventListener("keydown", tecla);
+  }, [open]);
   useEffect(() => {
     const titles: [string, string][] = [["/agenda", "Agenda"], ["/pacientes", "Pacientes"], ["/sala", "Sala de atendimento"], ["/importar", "Importar dados"],
       ["/financeiro", "Financeiro"], ["/gestao", "Gestão"], ["/automacoes", "Automações"], ["/configuracoes", "Configurações"], ["/admin", "Admin"], ["/abordagens", "Wiki das abordagens"], ["/divulgacao", "Divulgação"], ["/site", "Meu site"], ["/documento", "Documento"],
@@ -289,7 +296,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
                     {subLink("/site", "Site", seg[0] === "site" && aba !== "artigos" && !seg[1])}
                     {subLink("/site?aba=artigos", "Artigos", aba === "artigos" || seg[1] === "artigos")}
                   </nav>)}
-                {nav("/importar", "Importar dados", "configuracoes", seg[0] === "importar")}
+                {nav("/importar", "Importar dados", <FolderInput size={18} strokeWidth={1.6} />, seg[0] === "importar")}
                 {nav("/configuracoes", "Configurações", "configuracoes", seg[0] === "configuracoes")}
                 {admin && nav("/admin", "Admin", <ShieldCheck size={18} />, seg[0] === "admin")}
               </>
@@ -305,7 +312,8 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
               <button type="button" className="icon-btn sair" onClick={logout} title="Sair" aria-label="Sair"><LogOut size={16} /></button>
             </div>
             {!portal && <div className="rodape"><FeitoCom /></div>}
-            <button type="button" className="nav collapse-btn" onClick={() => { const c = !collapsed; setCollapsed(c); store.set("diva:menu", c ? "recolhido" : null); }}>
+            <button type="button" className="nav collapse-btn" aria-label={collapsed ? "Abrir o menu" : "Recolher o menu"} title={collapsed ? "Abrir o menu" : undefined}
+              onClick={() => { const c = !collapsed; setCollapsed(c); store.set("diva:menu", c ? "recolhido" : null); }}>
               {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}<span className="label">{collapsed ? "Abrir o menu" : "Recolher o menu"}</span>
             </button>
           </aside>
@@ -318,7 +326,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
               ) : portal ? (
                 <div className="status-pill"><b>Acesso de {me?.nome ?? "paciente"}</b><span>o que o paciente vê no celular ou no computador</span></div>
               ) : ov ? (
-                <span className="hoje"><span className="hide-sm">{hojeExtenso(ov.agora)[0]}, </span><b>{hojeExtenso(ov.agora)[1]}</b><span className="hide-sm">. {ov.kpis.feitas_hoje} de {plural(ov.kpis.sessoes_hoje, "sessão feita", "sessões feitas")}</span></span>
+                <span className="hoje"><span className="hide-sm">{hojeExtenso(ov.agora)[0]}, </span><b>{hojeExtenso(ov.agora)[1]}</b><span className="hide-sm">. {ov.kpis.sessoes_hoje ? `${ov.kpis.feitas_hoje} de ${plural(ov.kpis.sessoes_hoje, "sessão feita", "sessões feitas")}` : "Nenhuma sessão hoje"}</span></span>
               ) : <span className="hoje">&nbsp;</span>}
               <div className="grow" />
               {!portal && waiting.map((w) => (

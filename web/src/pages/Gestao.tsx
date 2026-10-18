@@ -292,7 +292,7 @@ export default function GestaoPage() {
         <Kpi label={d.lucro >= 0 ? "Sobrou" : "Faltou"} value={money(Math.abs(d.lucro))} bad={d.lucro < 0}
           sub={d.margem === null ? "recebido menos os custos" : d.margem >= 0 ? `${pct(d.margem)} do que entrou` : "os custos passaram do que entrou"} />
         <Kpi label="Valor médio por sessão" value={money(d.ticket_medio)} sub="sobre os pagamentos recebidos" />
-        <Kpi label="Custo por sessão" value={d.custo_por_sessao !== null ? money(d.custo_por_sessao) : "—"} sub="custos divididos pelas sessões feitas" />
+        <Kpi label="Custo por sessão" value={d.custo_por_sessao !== null ? money(d.custo_por_sessao) : "Sem sessões"} sub={d.custo_por_sessao !== null ? "custos divididos pelas sessões feitas" : "aparece quando houver sessões feitas"} />
         <Kpi label="Sessões realizadas" value={s.realizadas} sub={`${plural(s.futuras, "marcada", "marcadas")} até o fim do mês`} />
         <Kpi label="Faltas" value={pct(s.taxa_faltas)} sub={plural(s.faltas, "falta", "faltas")} />
         <Kpi label="Agenda ocupada" value={pct(s.ocupacao)} sub={`${s.horas_atendidas.toLocaleString("pt-BR")} h de ${s.horas_disponiveis.toLocaleString("pt-BR")} h disponíveis`} />

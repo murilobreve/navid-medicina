@@ -67,7 +67,7 @@ export default function Pendencias({ agora, alertas }: { agora: string; alertas:
         <div className="vazio compacto pend-vazio">
           <Cena nome="atencao-em-dia" />
           <b>{qual === "hoje" ? "Nada pendente por hoje" : "Nada marcado para amanhã"}</b>
-          <p>{qual === "hoje" ? "As sessões a confirmar, as evoluções, as cobranças e as contas aparecem aqui quando pedirem você."
+          <p>{qual === "hoje" ? "As sessões a confirmar, as evoluções, as cobranças e as contas aparecem aqui quando precisarem de você."
             : "O que já se sabe de amanhã aparece aqui: sessões a confirmar, contas que vencem, aniversários. Dá para adiantar um item seu."}</p>
         </div>
       ) : (
@@ -187,7 +187,8 @@ function Item({ it, dia, hoje, editar }: { it: ItemPendencia; dia: string; hoje:
     const r = await act(() => api.post("/pendencias/marcar", { chave: it.chave, dia, feita: v }));
     if (r === null) setLocal(null);
   };
-  const adiar = () => act(() => api.post("/pendencias/adiar", { chave: it.chave, dia }), hoje ? "Adiado para amanhã." : "Adiado por mais um dia.");
+  // an item already brought from an earlier day says which day it belongs to, so it can go on to the next one
+  const adiar = () => act(() => api.post("/pendencias/adiar", { chave: it.chave, dia, origem: it.origem }), hoje ? "Adiado para amanhã." : "Adiado por mais um dia.");
   const a = it.acao;
   const abrir = it.link && (!a || a.tipo !== "link" || a.url !== it.link) ? it.link : null;
   const caixa = `pend-c-${it.chave.replace(/[^a-z0-9]/gi, "-")}`;

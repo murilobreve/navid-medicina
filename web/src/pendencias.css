@@ -17,6 +17,14 @@
 @media (max-width: 860px) {
   .inicio-grade { grid-template-columns: minmax(0, 1fr); grid-template-areas: "heroi" "pend" "kpis" "agenda" "cuidando"; grid-template-rows: none; }
 }
+/* a new consultório on the phone: each first step is a short row (its scene small, beside the words), so the day
+   comes right after them instead of five screens below */
+@media (max-width: 520px) {
+  .primeiros .primeiro { display: grid; grid-template-columns: 72px minmax(0, 1fr); column-gap: 14px; row-gap: 3px; align-items: start; }
+  .primeiros .primeiro .cena { grid-row: 1 / span 4; width: 72px; max-width: 72px; margin: 2px 0 0; }
+  .primeiros .primeiro > :not(.cena) { grid-column: 2; justify-self: start; }
+  .primeiros .primeiro p { margin-bottom: 4px; }
+}
 
 /* the card */
 .pend { display: flex; flex-direction: column; gap: 14px; }
@@ -27,12 +35,12 @@
 .pend-dias .opt { padding: 6px 11px; }
 
 /* how much is done: a meter, brand over a lighter step of the same blue */
-.pend-progresso { display: flex; align-items: center; gap: 12px; }
+.pend-progresso { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .pend-progresso .trilho { flex: 1; min-width: 60px; height: 8px; border-radius: 4px; background: var(--brand-soft); overflow: hidden; }
 .pend-progresso .trilho i { display: block; height: 100%; border-radius: 4px; background: var(--brand); transition: width .35s ease; }
 .pend-progresso > span { color: var(--muted); display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .pend-progresso b { color: var(--ink); font-weight: 600; }
-.pend-progresso.tudo .trilho { background: var(--ok-soft); }
+.pend-progresso.tudo .trilho { background: var(--ok-soft); flex-basis: 100%; }   /* the full bar, the words under it */
 .pend-progresso.tudo .trilho i { background: var(--ok); }
 .pend-progresso.tudo > span { color: var(--ok); white-space: normal; animation: pend-feito .5s ease-out; }
 .pend-progresso.tudo b { color: var(--ok); }

@@ -457,19 +457,20 @@ def _entradas(d: date, agora: datetime) -> list[dict]:
         texto = f"{valor} previstos para {_rel(dia, hoje)}" + (f", de {quem}" if quem else "") + "."
         out.append(_item(f"entrada:{l['id']}", "financeiro", f"Conferir se entrou: {l['descricao']}", texto, "/financeiro?aba=fluxo",
                          "media" if dia < hoje else "baixa", acao=_post("Recebi", f"/lancamentos/{l['id']}/pagar", {}, "Entrada marcada como recebida.")))
-    grupos: dict[int, dict] = {}
+    grupos: dict[tuple[int, date], dict] = {}
     for ch in db.rows("SELECT ch.valor, ch.glosa, ch.vencimento, ch.enviado_em, cv.id cid, cv.nome, cv.prazo_dias FROM charges ch "
                       "JOIN convenios cv ON cv.id = ch.convenio_id WHERE ch.pago_em IS NULL AND ch.cancelada_em IS NULL AND ch.enviado_em IS NOT NULL"):
-        # the same date the agenda shows (agenda.marcos): the batch sent, plus the plan's payment term
+        # the same date the agenda shows (agenda.marcos): the batch sent, plus the plan's payment term. Today's list
+        # keeps a payment expected on an earlier day and not registered yet: it is still to check
         dia = date.fromisoformat(ch["enviado_em"][:10]) + timedelta(days=int(ch["prazo_dias"] or 30))
-        if dia == d:
-            g = grupos.setdefault(ch["cid"], {"nome": ch["nome"], "n": 0, "valor": 0.0})
+        if de <= dia <= d:
+            g = grupos.setdefault((ch["cid"], dia), {"nome": ch["nome"], "n": 0, "valor": 0.0})
             g["n"] += 1
             g["valor"] += (ch["valor"] or 0) - (ch["glosa"] or 0)
-    for cid, g in grupos.items():
-        out.append(_item(f"convenio:{cid}:{d.isoformat()}", "financeiro", f"Conferir o pagamento do convênio {g['nome']}",
-                         f"{_plural(g['n'], 'sessão', 'sessões')}, {logic.reais(g['valor'])} previstos para {_rel(d, hoje)}.", "/financeiro?aba=cobranca",
-                         "baixa", acao=_link("Registrar pagamento", "/financeiro?aba=cobranca")))
+    for (cid, dia), g in sorted(grupos.items(), key=lambda kv: (kv[0][1], kv[1]["nome"])):
+        out.append(_item(f"convenio:{cid}:{dia.isoformat()}", "financeiro", f"Conferir o pagamento do convênio {g['nome']}",
+                         f"{_plural(g['n'], 'sessão', 'sessões')}, {logic.reais(g['valor'])} previstos para {_rel(dia, hoje)}.", "/financeiro?aba=cobranca",
+                         "media" if dia < hoje else "baixa", acao=_link("Registrar pagamento", "/financeiro?aba=cobranca")))
     return out
 
 
@@ -533,6 +534,39 @@ def _lotes(d: date, agora: datetime) -> list[dict]:
 # today's list has everything; a day ahead (planning) only what belongs to that day
 FONTES_DO_DIA = [_sessoes, _eventos, _aniversarios, _contratos, _contas, _entradas, _impostos]
 FONTES_DE_HOJE = [_pedidos, _sugestoes, _evolucoes, _registros, _tarefas, _escalas, _cpfs, _cobrancas, _receita, _lotes]
+
+
+def _trazidos(d: date, agora: datetime, ja: set[str]) -> list[dict]:
+    """What was put off on the day before d and is not on d's list by itself: an event, a birthday or a session to
+    confirm belong to their own day, and a line of today shows on tomorrow's list (planning) only this way. Each is
+    worked out again for the day it came from (pendencias_marcas.origem), so putting it off again carries it on."""
+    hoje = agora.date()
+    ontem = d - UM_DIA
+    por_dia: dict[date, set[str]] = {}
+    for r in db.rows("SELECT chave, COALESCE(origem, dia) origem FROM pendencias_marcas WHERE dia = ? AND estado = 'adiada' "
+                     "AND chave NOT LIKE 'afazer:%'", ontem.isoformat()):
+        try:
+            o = date.fromisoformat(r["origem"])
+        except (TypeError, ValueError):
+            continue
+        if r["chave"] not in ja and hoje - timedelta(days=14) <= o <= ontem:
+            por_dia.setdefault(o, set()).add(r["chave"])
+    out = []
+    for o, chaves in por_dia.items():
+        for fonte in FONTES_DO_DIA + (FONTES_DE_HOJE if o == hoje else []):
+            try:
+                itens = fonte(o, agora)
+            except Exception as e:  # noqa: BLE001 - as in do_dia
+                print(f"pendências: {fonte.__name__} falhou: {e!r}")
+                continue
+            for i in itens:
+                if i["chave"] in chaves and i["chave"] not in ja and not i["feita"]:
+                    ja.add(i["chave"])
+                    i["texto"] = (i["texto"] + " " if i["texto"] else "") + f"Adiado de {_rel(ontem, hoje)}."
+                    i["hora"] = None   # its hour was on another day
+                    i["origem"] = o.isoformat()
+                    out.append(i)
+    return out
 
 
 # ------------------------------------------------------------------ the psychologist's own items
@@ -645,6 +679,7 @@ def do_dia(dia: date | None = None, todos: bool = False) -> dict:
             itens += fonte(d, agora)
         except Exception as e:  # noqa: BLE001 - one part of the app failing leaves its lines out, never the whole list
             print(f"pendências: {fonte.__name__} falhou: {e!r}")
+    itens += _trazidos(d, agora, {i["chave"] for i in itens})
     marcas = {r["chave"]: r["estado"] for r in db.rows("SELECT chave, estado FROM pendencias_marcas WHERE dia = ?", d.isoformat())}
     vistas = {r["chave"]: r["dia"] for r in db.rows(
         "SELECT chave, MIN(dia) dia FROM pendencias_marcas WHERE estado = 'feita' AND (" + " OR ".join("chave LIKE ?" for _ in UMA_VEZ) + ") GROUP BY chave",
@@ -768,9 +803,13 @@ def marcar(body: dict = Body(...)):
 
 @router.post("/pendencias/adiar")
 def adiar(body: dict = Body(...)):
-    """{chave, dia}: out of that day's list, back the next day. A one-off own item with a date moves to the next
-    day. `desfazer`: back on the list."""
+    """{chave, dia, origem?}: out of that day's list, back the next day. A one-off own item with a date moves to the
+    next day. `origem`: the day of an item brought from an earlier day (the item says it). `desfazer`: back on the
+    list."""
     chave, d = _chave(body.get("chave")), _dia_marca(body.get("dia"))
+    origem = _data(body["origem"], "A origem") if body.get("origem") else d
+    if not d - timedelta(days=14) <= origem <= d:
+        origem = d
     amanha = d + UM_DIA
     proprio = _id_afazer(chave)
     with db.tx() as c:
@@ -786,8 +825,9 @@ def adiar(body: dict = Body(...)):
                 return {"ok": True, "para": amanha.isoformat()}
         elif proprio:
             _afazer(proprio[0])
-        c.execute("INSERT INTO pendencias_marcas (chave, dia, estado, em) VALUES (?, ?, 'adiada', ?) "
-                  "ON CONFLICT(chave, dia) DO UPDATE SET estado = 'adiada', em = excluded.em", (chave, d.isoformat(), iso(db.now())))
+        c.execute("INSERT INTO pendencias_marcas (chave, dia, estado, em, origem) VALUES (?, ?, 'adiada', ?, ?) "
+                  "ON CONFLICT(chave, dia) DO UPDATE SET estado = 'adiada', em = excluded.em, origem = excluded.origem",
+                  (chave, d.isoformat(), iso(db.now()), origem.isoformat()))
         _limpar_marcas(c)
     return {"ok": True, "para": amanha.isoformat()}
 

@@ -338,7 +338,7 @@ export function resumoDisponibilidade(d: Disponibilidade | undefined | null): st
     while (i < hs.length) {
       let j = i;
       while (j + 1 < hs.length && hs[j + 1] === hs[j] + 1) j++;
-      out.push(`${DIAS_CURTOS[dia]} ${hs[i]}h–${hs[j] + 1}h`);
+      out.push(`${DIAS_CURTOS[dia]} ${hs[i]}h às ${hs[j] + 1}h`);
       i = j + 1;
     }
   }

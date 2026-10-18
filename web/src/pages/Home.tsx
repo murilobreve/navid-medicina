@@ -18,6 +18,9 @@ export default function Home() {
   const meet = p && sala?.id === p.id && sala.sala.tipo === "meet" ? sala.sala.link : null;
   const restantes = ov.sessoes.filter((s) => ["agendada", "confirmada", "andamento"].includes(s.status) && s.inicio >= ov.agora.slice(0, 11) + "00:00");
   const novo = k.ativos === 0;
+  // past its time and not opened yet, the session says how long ago it began instead of "agora"
+  const quando = !p ? "" : p.inicio > ov.agora ? until(p.inicio, ov.agora)
+    : p.status === "andamento" ? `começou ${ago(p.inicio, ov.agora)}` : `o horário começou ${ago(p.inicio, ov.agora)}`;
 
   return (
     <>
@@ -36,7 +39,7 @@ export default function Home() {
               <span className="hora">{hm(p.inicio)}<small>até {fimDe(p.inicio, p.duracao)}</small></span>
               <h2>{p.nome}</h2>
               <StatusChip s={p.status} />
-              <span className="linha">{until(p.inicio, ov.agora)}{p.demanda ? `. ${p.demanda}` : ""}</span>
+              <span className="linha">{quando}{p.demanda ? `. ${p.demanda}` : ""}</span>
               {p.sala_espera_em && p.status !== "andamento" && <span className="wait next"><i />Na sala de espera desde {hm(p.sala_espera_em)}</span>}
               {p.status === "agendada" && <span className="linha">Ainda não confirmou. O lembrete já foi enviado.</span>}
               <div className="acoes">
@@ -61,8 +64,9 @@ export default function Home() {
         <Pendencias agora={ov.agora} alertas={ov.alertas} />
 
         <div className="kstrip inicio-kpis">
-        <Kpi lead label="Sessões hoje" value={`${k.feitas_hoje} de ${k.sessoes_hoje}`}
-          sub={p ? `a próxima às ${hm(p.inicio)}` : k.sessoes_hoje ? "todas feitas" : "nenhuma marcada"} />
+        <Kpi lead label="Sessões hoje" value={k.sessoes_hoje ? `${k.feitas_hoje} de ${k.sessoes_hoje}` : "0"}
+          sub={!p ? (k.sessoes_hoje ? "todas feitas" : "nenhuma marcada") : p.status === "andamento" ? `em andamento desde ${hm(p.inicio)}`
+            : p.inicio > ov.agora ? `a próxima às ${hm(p.inicio)}` : `a das ${hm(p.inicio)} ainda não começou`} />
         <Kpi label={`Recebido em ${mes}`} value={money(k.recebido_mes)}
           sub={delta !== null ? <span><b className="num" style={{ color: delta >= 0 ? "var(--ok)" : "var(--bad)" }}>{signedPct(delta)}</b> sobre o mesmo ponto do mês passado</span> : "primeiro mês com recebimentos"} />
         <Kpi label="A receber até hoje" value={money(k.a_receber)} href="/financeiro" onClick={onLink("/financeiro")}
@@ -98,7 +102,7 @@ export default function Home() {
   );
 }
 
-/** A new consultório: four steps, each with its scene; a step done says so. */
+/** A new consultório: five steps, each with its scene; a step done says so. */
 function PrimeirosPassos({ ov }: { ov: Overview }) {
   // whoever brought patients and agenda from another system already did that step
   const { data: importacoes } = useData<MigracoesLista>("/migracoes");
