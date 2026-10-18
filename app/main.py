@@ -187,9 +187,12 @@ def _idade(nasc: str | None) -> int | None:
     return h.year - n.year - ((h.month, h.day) < (n.month, n.day))
 
 
-def _para_paciente(a: dict) -> dict:
-    """An appointment as the patient may see it: without the notes the psychologist is typing in the room."""
-    return {k: v for k, v in a.items() if k not in ("rascunho", "contato_emergencia", "demanda")}
+def _para_paciente(a: dict, cfg: dict | None = None) -> dict:
+    """An appointment as the patient may see it: without the notes the psychologist is typing in the room,
+    and with where it happens (Navid's room or the Meet link: video.link_da_sessao)."""
+    out = {k: v for k, v in a.items() if k not in ("rascunho", "contato_emergencia", "demanda", "meet_espaco")}
+    out["sala"] = video.link_da_sessao(a, cfg)
+    return out
 
 
 def _status_vivo(a: dict) -> dict:
@@ -927,7 +930,8 @@ def get_patient(pid: int):
     if paciente() is not None:
         # the patient's own space: never the psychologist's notes, case formulation, alerts, emergency contact or readings of progress
         p["notas"], p["alertas"], p["mensagens"] = [], [], []
-        p["sessoes"] = [_para_paciente(a) for a in p["sessoes"]]
+        cfg_video = video.config()  # read once for every session
+        p["sessoes"] = [_para_paciente(a, cfg_video) for a in p["sessoes"]]
         p["contato_emergencia"] = ""
         p["formulacao"] = {}
         p["trajetoria"] = None
@@ -1096,6 +1100,7 @@ def create_appointment(body: dict = Body(...)):
         quando = logic.quando_txt(iso(inicio))
         log(c, "psi", _me(), f"Marcou {p['nome']} {quando}" + (f" e mais {len(criadas) - 1} semanas." if len(criadas) > 1 else "."))
         logic.enviar(c, pid, "WhatsApp", logic.assunto("marcada"), logic.texto("marcada", p["nome"], quando=quando, hora=inicio.strftime("%H:%M")), "agenda")
+    video.depois_de_marcar(criadas, pid, p["nome"])  # the Meet room, when Google creates one per session (after the commit: no lock held on the network)
     return {"ids": criadas}
 
 

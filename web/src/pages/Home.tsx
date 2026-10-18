@@ -5,17 +5,20 @@ import { ago, dm, fimDe, first, hm, money, monthName, parse, plural, signedPct, 
 import { navigate, onLink } from "../lib/router";
 import { Carregando, Chip, Kpi, PageHead, StatusChip, useAction } from "../components/ui";
 import { Cena, type NomeCena } from "../components/Desenhos";
+import { useSala } from "../components/Meet";
 import type { Activity, Overview } from "../lib/types";
 
 export default function Home() {
   const { ov } = useApp();
   const act = useAction();
   const [tudo, setTudo] = useState(false);
+  const { data: sala } = useSala(ov?.proxima?.id);
   if (!ov) return <Carregando />;
   const k = ov.kpis;
   const mes = monthName(parse(ov.agora).getMonth());
   const delta = k.recebido_mes_anterior > 0 ? k.recebido_mes / k.recebido_mes_anterior - 1 : null;
   const p = ov.proxima;
+  const meet = p && sala?.id === p.id && sala.sala.tipo === "meet" ? sala.sala.link : null;
   const restantes = ov.sessoes.filter((s) => ["agendada", "confirmada", "andamento"].includes(s.status) && s.inicio >= ov.agora.slice(0, 11) + "00:00");
   const novo = k.ativos === 0;
   const itens = ov.alertas.length + ov.pendencias.length;
@@ -40,7 +43,10 @@ export default function Home() {
               {p.sala_espera_em && p.status !== "andamento" && <span className="wait next"><i />Na sala de espera desde {hm(p.sala_espera_em)}</span>}
               {p.status === "agendada" && <span className="linha">Ainda não confirmou. O lembrete já foi enviado.</span>}
               <div className="acoes">
-                <a className="btn brand" href={`/sala/${p.id}`} onClick={onLink(`/sala/${p.id}`)}>{p.status === "andamento" ? "Voltar para a sala" : "Abrir sala de atendimento"}</a>
+                {meet ? <>
+                  <a className="btn brand" href={meet} target="_blank" rel="noopener noreferrer">Abrir o Meet</a>
+                  <a className="btn" href={`/sala/${p.id}`} onClick={onLink(`/sala/${p.id}`)}>Anotações</a>
+                </> : <a className="btn brand" href={`/sala/${p.id}`} onClick={onLink(`/sala/${p.id}`)}>{p.status === "andamento" ? "Voltar para a sala" : "Abrir sala de atendimento"}</a>}
                 <a className="btn" href={`/pacientes/${p.patient_id}`} onClick={onLink(`/pacientes/${p.patient_id}`)}>Ver prontuário</a>
               </div>
             </div>

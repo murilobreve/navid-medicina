@@ -11,6 +11,7 @@ import type { AbordagemResumo, MensagemPadrao, PatientRow, Profile } from "../li
 import { ConfigTranscricao } from "../components/Transcricao";
 import Personalizar from "./Personalizar";
 import { PlanoAba } from "./Plano";
+import { SalaConfig } from "../components/Meet";
 
 const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 
@@ -141,6 +142,8 @@ export default function Settings() {
           </div>
         </section>
       )}
+
+      {aba === "atendimento" && <SalaConfig />}
 
       {aba === "transcricao" && <ConfigTranscricao />}
       {aba === "plano" && <PlanoAba />}

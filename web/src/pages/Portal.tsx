@@ -12,6 +12,7 @@ import { CartaAlta, CheckinFeito, CheckinForm, Escala10, janelaCheckin, NovoCont
 import { FileText, ShieldCheck } from "lucide-react";
 import type { Campo, Patient, ScaleDef } from "../lib/types";
 import { ConsentimentoPaciente } from "../components/Transcricao";
+import { chegouPeloMeet } from "../components/Meet";
 
 function usePatient(pid: number) {
   return useData<Patient>(`/patients/${pid}`, 20000);
@@ -43,6 +44,8 @@ export function PortalHome({ pid }: { pid: number }) {
   // 24 hours before, the check-in takes the place of "how are you now": the same question, about the session
   const ck = janelaCheckin(p, prox, now);
   const formCk = ck.aberta && (!ck.feito || mudarCk);
+  // a session on Google Meet: the patient opens the link (a new tab) and asks to join; opening it counts as arriving
+  const meetProx = prox?.sala?.tipo === "meet" ? prox.sala.link : null;
 
   return (
     <>
@@ -61,13 +64,17 @@ export function PortalHome({ pid }: { pid: number }) {
           {prox ? (
             <>
               <span className="when">{hm(prox.inicio)}</span>
-              <span className="who">{when(prox.inicio, now).replace(/ às.*/, "")}, por vídeo</span>
-              {prox.status === "andamento" ? <span className="wait"><i />{first(psi)} está com você na sala</span>
+              <span className="who">{when(prox.inicio, now).replace(/ às.*/, "")}, {meetProx ? "pelo Google Meet" : "por vídeo"}</span>
+              {meetProx ? <span className="small muted">{pode || prox.status === "andamento" ? `O link já está aberto. Você vai pedir para entrar e ${first(psi)} aceita.` : `O link abre às ${hm(abre)}, ${until(abre, now)}.`}</span>
+                : prox.status === "andamento" ? <span className="wait"><i />{first(psi)} está com você na sala</span>
                 : prox.sala_espera_em ? <span className="wait"><i />Você está na sala de espera. {psi} entra em instantes.</span>
                 : <span className="small muted">{pode ? "A sala de espera já está aberta." : `A sala de espera abre às ${hm(abre)}, ${until(abre, now)}.`}</span>}
               {ck.aberta && ck.feito && !mudarCk && <CheckinFeito c={ck.feito} psi={psi} onMudar={() => setMudarCk(true)} />}
               <div className="row wrap" style={{ marginTop: 4 }}>
-                {prox.inicio.slice(0, 10) === now.slice(0, 10) && <a className="btn primary" href={`/paciente/sessao/${prox.id}`} onClick={onLink(`/paciente/sessao/${prox.id}`)}>
+                {prox.inicio.slice(0, 10) === now.slice(0, 10) && meetProx ? <>
+                  {(pode || prox.status === "andamento") && <a className="btn primary" href={meetProx} target="_blank" rel="noopener noreferrer" onClick={() => chegouPeloMeet(prox)}>Entrar pelo Google Meet</a>}
+                  <a className="btn" href={`/paciente/sessao/${prox.id}`} onClick={onLink(`/paciente/sessao/${prox.id}`)}>Preparar a sessão</a>
+                </> : prox.inicio.slice(0, 10) === now.slice(0, 10) && <a className="btn primary" href={`/paciente/sessao/${prox.id}`} onClick={onLink(`/paciente/sessao/${prox.id}`)}>
                   {prox.status === "andamento" ? "Entrar na sessão" : pode ? "Entrar na sala de espera" : "Preparar a sessão"}</a>}
                 {prox.status === "agendada" && <button type="button" className="btn" onClick={() => act(() => api.patch(`/appointments/${prox.id}`, { status: "confirmada" }), "Presença confirmada.")}>Confirmar presença</button>}
                 {podeRemarcar && !alta && !remarcar && !desmarcar && <button type="button" className="btn" onClick={() => setRemarcar(true)}>Remarcar</button>}

@@ -149,8 +149,9 @@ function NewPatient({ inicial, onClose, valor, dias }: { inicial: "agora" | "esp
       return;
     }
     const { preferencia: _p, ...dados } = f;
-    const r = await act(() => api.post<{ id: number }>("/patients", { ...dados, valor: String(f.valor).trim() }), `${f.nome} cadastrado. O acesso foi enviado no WhatsApp.`);
-    if (r) { onClose(); navigate(`/pacientes/${r.id}`); }
+    const r = await act(() => api.post<{ id: number }>("/patients", { ...dados, valor: String(f.valor).trim() }), `${f.nome} cadastrado.`);
+    // the patient's page opens with the welcome message ready for the psychologist's own WhatsApp
+    if (r) { onClose(); navigate(`/pacientes/${r.id}?whatsapp=boas-vindas`); }
   };
   const etapas = (
     <ol className="etapas" aria-label="Etapas do cadastro">

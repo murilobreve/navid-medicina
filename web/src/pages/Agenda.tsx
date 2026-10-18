@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Lock, Plus } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, Lock, Plus } from "lucide-react";
 import { useApp } from "../App";
 import { api } from "../lib/api";
 import { DIAS, DIAS_CURTOS, dm, hm, isoDate, isoMin, monthName, parse, plural, when } from "../lib/format";
@@ -7,6 +7,9 @@ import { navigate, onLink } from "../lib/router";
 import { Drawer, Field, Loading, PageHead, StatusChip, useAction, useData } from "../components/ui";
 import type { Appointment, Block, PatientRow } from "../lib/types";
 import { Vazio } from "../components/ui";
+import { Icone } from "../components/Desenhos";
+import { MeetDaSessao, useSala } from "../components/Meet";
+import { WhatsAppDrawer } from "../components/WhatsApp";
 
 const HOUR = 56;
 const toMin = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
@@ -238,6 +241,11 @@ export function SessionDrawer({ appt, now, onClose }: { appt: Appointment; now: 
   const started = appt.inicio <= now;
   const limite = ov?.perfil.antecedencia_cancelamento ?? 24;
   const go = async (fn: () => Promise<unknown>, msg: string) => { if (await act(fn, msg)) onClose(); };
+  // where the session happens (Navid's room or Meet), and the WhatsApp message in place of this window while it is open
+  const { data: sala } = useSala(live ? appt.id : null);
+  const meet = sala?.sala.tipo === "meet" ? sala.sala.link : null;
+  const [zap, setZap] = useState(false);
+  if (zap) return <WhatsAppDrawer pid={appt.patient_id} sessao={appt.id} onClose={() => setZap(false)} />;
 
   return (
     <Drawer title={appt.nome} sub={`${when(appt.inicio, now)}, ${appt.duracao} min`} onClose={onClose}
@@ -247,12 +255,19 @@ export function SessionDrawer({ appt, now, onClose }: { appt: Appointment; now: 
         {appt.confirmada_em && <span className="small muted">Confirmada {when(appt.confirmada_em, now)}</span>}</div>
       {live && (
         <div className="col" style={{ gap: 8 }}>
-          {appt.inicio.slice(0, 10) === now.slice(0, 10) && (
+          {appt.inicio.slice(0, 10) === now.slice(0, 10) && (meet ? (
+            <div className="row wrap" style={{ gap: 8 }}>
+              <a className="btn primary lg grow" href={meet} target="_blank" rel="noopener noreferrer"><ExternalLink size={16} />Abrir o Meet</a>
+              <button type="button" className="btn lg grow" onClick={() => navigate(`/sala/${appt.id}`)}>{appt.status === "andamento" ? "Voltar para as anotações" : "Anotações da sessão"}</button>
+            </div>
+          ) : (
             <button type="button" className="btn primary lg" onClick={() => navigate(`/sala/${appt.id}`)}>{appt.status === "andamento" ? "Voltar para a sala" : "Entrar na sala"}</button>
-          )}
+          ))}
+          {sala && <MeetDaSessao s={sala} onWhatsapp={() => setZap(true)} />}
           {appt.inicio.slice(0, 10) === now.slice(0, 10) && !appt.iniciada_em && appt.status !== "andamento" && (
             <button type="button" className="btn" onClick={() => go(() => api.post(`/appointments/${appt.id}/iniciar`), "Sessão iniciada. A evolução dela já está aberta no prontuário.")}>Iniciar sessão, sem a sala de vídeo</button>
           )}
+          {!meet && <button type="button" className="btn" onClick={() => setZap(true)}><Icone nome="contato-whatsapp" size={16} />Enviar mensagem no WhatsApp</button>}
           {appt.status === "agendada" && <button type="button" className="btn" onClick={() => go(() => api.patch(`/appointments/${appt.id}`, { status: "confirmada" }), "Sessão confirmada.")}>Marcar como confirmada</button>}
           {!remarcar ? <button type="button" className="btn" onClick={() => setRemarcar(true)}>Remarcar</button> : (
             <div className="card col" style={{ gap: 10 }}>
