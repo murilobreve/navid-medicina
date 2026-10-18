@@ -10,14 +10,19 @@ export interface Estilo {
   menu: "escuro" | "claro";
   pagina: "capa" | "simples";
   tema_paciente: "aparelho" | "claro" | "escuro";
+  /** The band at the top of the public page, the invite and the patient's home (components/Marca.tsx Capa). */
+  capa: "cor" | "degrade" | "foto" | "textura";
+  /** The page background: Navid's grey-blue, or a hint of the brand colour. */
+  fundo: "neutro" | "tingido";
 }
-export const ESTILO_PADRAO: Estilo = { fonte: "atual", cantos: "suaves", densidade: "confortavel", menu: "escuro", pagina: "capa", tema_paciente: "aparelho" };
+export const ESTILO_PADRAO: Estilo = { fonte: "atual", cantos: "suaves", densidade: "confortavel", menu: "escuro", pagina: "capa", tema_paciente: "aparelho",
+  capa: "cor", fundo: "neutro" };
 
-/** Type, corners, density and menu as attributes on <html>; the stylesheet does the rest. */
+/** Type, corners, density, menu and background as attributes on <html>; the stylesheet does the rest. */
 export function aplicarEstilo(e: Partial<Estilo> | null | undefined) {
   const r = document.documentElement.dataset;
   const v = { ...ESTILO_PADRAO, ...(e ?? {}) };
-  r.fonte = v.fonte; r.cantos = v.cantos; r.densidade = v.densidade; r.menu = v.menu;
+  r.fonte = v.fonte; r.cantos = v.cantos; r.densidade = v.densidade; r.menu = v.menu; r.fundo = v.fundo;
 }
 
 /** What the patient sees by default (their own choice in the app, when they made one, still wins). */
@@ -34,8 +39,21 @@ export interface Marca {
   slug: string; nome: string; nome_consultorio: string; crp: string; cidade: string;
   cor: string; cor_escura: string; foto: string; foto_tipo?: FotoTipo; foto_psi?: string; apresentacao: string; boas_vindas: string; abordagens: string[];
   instagram?: string; aceitando?: boolean | number; whatsapp?: string; titulo_prof?: string; mostrar_horarios?: boolean | number;
-  estilo?: Estilo;
+  estilo?: Partial<Estilo>;
+  /** One line under the name on the public page. */
+  frase?: string;
+  /** The cover photo and the photos of the space, as addresses (never the bytes). */
+  capa?: string; galeria?: string[];
+  /** "Quem atende": only filled when the psychologist chose to show the team. */
+  equipe?: MembroPublico[]; mostrar_equipe?: boolean;
+  /** The page as a proposal would make it (Personalizar com IA), not yet applied. */
+  previa?: boolean;
 }
+
+export interface MembroPublico { nome: string; titulo: "" | "Psicóloga" | "Psicólogo"; crp: string; sobre: string; foto: string }
+
+/** "Psicóloga, CRP 06/123456": how a person of the team signs. */
+export const assinaturaProf = (m: Pick<MembroPublico, "titulo" | "crp">) => [m.titulo, m.crp ? `CRP ${m.crp}` : ""].filter(Boolean).join(", ");
 
 export const PADRAO = { cor: "#3D6FE6", cor_escura: "#152035" };
 

@@ -6,7 +6,7 @@ import { dm, first, hm, money, parse, until, when } from "../lib/format";
 import { onLink, useLocation } from "../lib/router";
 import { pixCode } from "../lib/pix";
 import { CHARGE, Chip, Field, Loading, PageHead, useAction, useData } from "../components/ui";
-import { BoasVindas } from "../components/Marca";
+import { BoasVindas, FaixaConsultorio } from "../components/Marca";
 import { RegistroItem } from "./Patient";
 import { CartaAlta, CheckinFeito, CheckinForm, Escala10, janelaCheckin, NovoContrato, Remarcar, RetornoCard, SeuDia } from "./Jornada";
 import { FileText, ShieldCheck } from "lucide-react";
@@ -46,6 +46,7 @@ export function PortalHome({ pid }: { pid: number }) {
 
   return (
     <>
+      <FaixaConsultorio m={marca} />
       <div className="portal-hello">
         <span className="contexto">Seu espaço com {psi}</span>
         <h1>Olá, {first(p.nome)}</h1>

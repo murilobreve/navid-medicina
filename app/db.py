@@ -365,6 +365,47 @@ CREATE INDEX IF NOT EXISTS activity_quando ON activity(quando);
 CREATE INDEX IF NOT EXISTS auth_sessions_user ON auth_sessions(user_id);
 CREATE INDEX IF NOT EXISTS invites_patient ON invites(patient_id);
 -- personalização com IA (app/personalizar.py)
+-- pictures the psychologist sent: 'material' only ever goes to the AI; the others can be shown on the public page
+CREATE TABLE IF NOT EXISTS imagens (
+  id TEXT PRIMARY KEY,
+  papel TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  dados BLOB NOT NULL,
+  bytes INTEGER NOT NULL,
+  criado_em TEXT NOT NULL,
+  tirada_em TEXT
+);
+-- who works in the consultório, shown on its page ("Quem atende")
+CREATE TABLE IF NOT EXISTS equipe (
+  id INTEGER PRIMARY KEY,
+  nome TEXT NOT NULL,
+  titulo TEXT NOT NULL DEFAULT '',
+  crp TEXT NOT NULL DEFAULT '',
+  sobre TEXT NOT NULL DEFAULT '',
+  foto TEXT,
+  ordem INTEGER NOT NULL DEFAULT 0,
+  autorizou_imagem_em TEXT,
+  criado_em TEXT NOT NULL
+);
+-- what the AI (or a free variation) proposed; nothing here reaches the patients until it is applied
+CREATE TABLE IF NOT EXISTS propostas (
+  id INTEGER PRIMARY KEY,
+  token TEXT NOT NULL UNIQUE,
+  criado_em TEXT NOT NULL,
+  pedido TEXT NOT NULL DEFAULT '{}',
+  dados TEXT NOT NULL,
+  origem TEXT NOT NULL DEFAULT 'ia',
+  pai INTEGER,
+  aplicada_em TEXT
+);
+-- the look as it was before each change, to go back to
+CREATE TABLE IF NOT EXISTS marca_versoes (
+  id INTEGER PRIMARY KEY,
+  criado_em TEXT NOT NULL,
+  origem TEXT NOT NULL,
+  resumo TEXT NOT NULL DEFAULT '',
+  dados TEXT NOT NULL
+);
 
 -- vídeo e WhatsApp (app/video.py)
 
@@ -513,6 +554,10 @@ COLUNAS_NOVAS = [
     ("profile", "mostrar_horarios", "INTEGER NOT NULL DEFAULT 0"),
     ("profile", "antecedencia_agendamento", "INTEGER NOT NULL DEFAULT 24"),
     # personalização com IA (app/personalizar.py)
+    ("profile", "frase", "TEXT NOT NULL DEFAULT ''"),              # one line under the name on the public page
+    ("profile", "capa", "TEXT NOT NULL DEFAULT ''"),               # the cover photo (imagens.id)
+    ("profile", "galeria", "TEXT NOT NULL DEFAULT '[]'"),          # up to 4 photos of the space (imagens.id)
+    ("profile", "mostrar_equipe", "INTEGER NOT NULL DEFAULT 1"),   # "Quem atende" on the public page
 
     # vídeo e WhatsApp (app/video.py)
 

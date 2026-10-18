@@ -1,5 +1,5 @@
-import type { CSSProperties } from "react";
-import { iniciais, variaveis, type Marca } from "../lib/marca";
+import type { CSSProperties, ReactNode } from "react";
+import { assinaturaProf, iniciais, variaveis, type Marca } from "../lib/marca";
 
 /** The consultório's photo, or its initials on its own colour. */
 export function Retrato({ m, size = 32 }: { m: Pick<Marca, "foto" | "foto_tipo" | "nome_consultorio">; size?: number }) {
@@ -39,4 +39,67 @@ export function tema(m: Pick<Marca, "cor" | "cor_escura">): CSSProperties {
 /** The single mention of the platform inside a consultório. */
 export function FeitoCom() {
   return <a className="feito-com" href="/" target="_blank" rel="noreferrer">Consultório online pelo Navid</a>;
+}
+
+/** The band at the top (public page, invite, patient's home), as the consultório chose it: its dark colour, a gradient
+ * from its colour to the dark one, a photo of the space under a veil, or a quiet texture. A photo cover without a
+ * photo falls back to the gradient. */
+export function Capa({ m, className = "", children }: { m: Pick<Marca, "capa" | "estilo">; className?: string; children?: ReactNode }) {
+  const pedida = m.estilo?.capa ?? "cor";
+  const tipo = pedida === "foto" && !m.capa ? "degrade" : pedida;
+  const style: CSSProperties | undefined = tipo === "foto"
+    ? { backgroundImage: `linear-gradient(180deg, rgb(8 12 20 / .28), rgb(8 12 20 / .62)), url("${m.capa}")` } : undefined;
+  return <div className={`capa ${className}`} data-capa={tipo} style={style} aria-hidden={children ? undefined : true}>{children}</div>;
+}
+
+/** The top of the patient's home: the consultório's cover with its logo and name, so the space feels like theirs. */
+export function FaixaConsultorio({ m }: { m: Marca | null }) {
+  if (!m) return null;
+  return (
+    <Capa m={m} className="faixa-c">
+      <Retrato m={m} size={48} />
+      <span className="col" style={{ gap: 2, minWidth: 0 }}>
+        <b>{m.nome_consultorio}</b>
+        {m.frase && <span className="small">{m.frase}</span>}
+      </span>
+    </Capa>
+  );
+}
+
+/** "Quem atende": the team, each with a round photo (only with written authorization), title, CRP and a line. */
+export function QuemAtende({ m, compacto }: { m: Pick<Marca, "equipe" | "mostrar_equipe">; compacto?: boolean }) {
+  const equipe = m.mostrar_equipe === false ? [] : m.equipe ?? [];
+  if (!equipe.length) return null;
+  return (
+    <section className={`quem-atende ${compacto ? "compacto" : ""}`} aria-label="Quem atende">
+      <h2 className="h3">Quem atende</h2>
+      <ul>
+        {equipe.map((p, i) => (
+          <li key={i}>
+            {p.foto ? <img className="retrato" src={p.foto} alt="" width={56} height={56} loading="lazy" />
+              : <span className="retrato ini" style={{ width: 56, height: 56, fontSize: 20 }} aria-hidden>{iniciais(p.nome) || "?"}</span>}
+            <span className="col" style={{ gap: 2, minWidth: 0 }}>
+              <b>{p.nome}</b>
+              {assinaturaProf(p) && <span className="small muted">{assinaturaProf(p)}</span>}
+              {p.sobre && !compacto && <span className="small">{p.sobre}</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** "O espaço": up to four photos of the place. */
+export function Galeria({ m }: { m: Pick<Marca, "galeria"> }) {
+  const fotos = m.galeria ?? [];
+  if (!fotos.length) return null;
+  return (
+    <section className="galeria-c" aria-label="O espaço">
+      <h2 className="h3">O espaço</h2>
+      <div className={`fotos n${Math.min(fotos.length, 4)}`}>
+        {fotos.map((f) => <img key={f} src={f} alt="Foto do espaço do consultório" loading="lazy" />)}
+      </div>
+    </section>
+  );
 }
