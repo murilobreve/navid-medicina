@@ -46,7 +46,14 @@ MAX_TOTAL = 40 * 1024 * 1024
 MAX_CORPO = 14 * 1024 * 1024 + 64 * 1024   # a 10 MB file in base64, and its name
 ENVIO = re.compile(r"/api/migracoes/\d+/arquivos")
 DIAS = 30                    # files of an unfinished import, and the time to undo one
+# What one AI request of import buys (the first call spends it; the others of the same import only cost, as
+# migracao_extra): attempts are counted when they reach the model, and taking a file out gives none back.
 MAX_MAPAS_IA = 3             # the AI maps the columns of one import at most this many times
+MAX_LEITURAS_IA = MAX_ARQUIVOS   # pictures, PDFs and loose texts it reads (the same file sent again comes back read, free)
+MAX_TABELAS_IA = 15          # tables in doubt sent in one map request
+MAX_CONFERENCIAS = 5         # checks of the counts per import (the same counts are never checked twice)
+MAX_CONFERENCIAS_DIA = 20    # and per consultório per day, whatever the imports
+MAX_SESSOES = 20_000         # sessions one import brings (a calendar's repeats included): years of a full agenda
 MAX_PERGUNTAS = 5
 MODELO_CONFERENCIA = "claude-haiku-5-5"
 JANELA_PASSADO = 26          # weeks of a calendar's repeating sessions brought from the past
@@ -94,16 +101,18 @@ CAMPOS: dict[str, list[tuple]] = {
         C("emergencia_telefone", "Telefone de emergência", "telefone", "telefone de emergencia", "telefone emergencia", "celular emergencia"),
     ],
     "sessoes": [
-        C("paciente", "Paciente", "nome", "paciente", "nome", "nome do paciente", "nome paciente", "cliente", "nome do cliente", "titulo", "assunto"),
+        C("paciente", "Paciente", "nome", "paciente", "nome", "nome do paciente", "nome paciente", "cliente", "nome do cliente", "titulo", "assunto",
+          "cliente atendido", "paciente atendido"),
         C("cpf", "CPF do paciente", "cpf", "cpf", "cpf do paciente"),
         C("telefone", "Celular do paciente", "telefone", "telefone", "celular", "whatsapp", "fone"),
-        C("data", "Data", "data", "data", "dia", "data da sessao", "data sessao", "data do atendimento", "data atendimento", "data da consulta", "data consulta", "dt", "date", "data agendamento"),
-        C("hora", "Hora", "hora", "hora", "horario", "hora inicio", "hora de inicio", "inicio", "hora da sessao", "hr", "time", "horario inicio"),
+        C("data", "Data", "data", "data", "dia", "data da sessao", "data sessao", "data do atendimento", "data atendimento", "data da consulta", "data consulta", "dt", "date", "data agendamento",
+          "dt atend", "dt atendimento", "dt sessao", "dt consulta", "dt agend", "dt agendamento", "data atend"),
+        C("hora", "Hora", "hora", "hora", "horario", "hora inicio", "hora de inicio", "inicio", "hora da sessao", "hr", "time", "horario inicio", "hr inicio", "hora atend"),
         C("inicio", "Data e hora", "data_hora", "inicio", "data e hora", "data hora", "quando", "agendamento", "start"),
         C("fim", "Término", "hora", "fim", "termino", "hora fim", "hora final", "ate", "end"),
         C("duracao", "Duração (minutos)", "inteiro", "duracao", "minutos", "tempo", "duracao min"),
-        C("status", "Situação", "status_sessao", "status", "situacao", "presenca", "compareceu", "estado", "situacao da sessao"),
-        C("valor", "Valor", "dinheiro", "valor", "preco", "honorario", "valor da sessao", "valor sessao", "valor cobrado", "valor r"),
+        C("status", "Situação", "status_sessao", "status", "situacao", "presenca", "compareceu", "estado", "situacao da sessao", "sit", "st"),
+        C("valor", "Valor", "dinheiro", "valor", "preco", "honorario", "valor da sessao", "valor sessao", "valor cobrado", "valor r", "vlr", "vl", "vlr sessao"),
         C("pago", "Pago?", "sim_nao", "pago", "pagamento", "quitado", "pagou", "status pagamento", "situacao pagamento", "status do pagamento", "recebido"),
         C("pago_em", "Pago em", "data", "pago em", "data pagamento", "data do pagamento", "dt pagamento", "recebido em", "pagamento"),
         C("forma", "Forma de pagamento", "forma", "forma de pagamento", "forma pagamento", "meio de pagamento", "pagamento via", "forma", "pagamento"),
@@ -122,7 +131,7 @@ CAMPOS: dict[str, list[tuple]] = {
         C("cpf", "CPF do paciente", "cpf", "cpf", "cpf do paciente"),
         C("telefone", "Celular do paciente", "telefone", "telefone", "celular"),
         C("descricao", "Descrição", "texto", "descricao", "referente a", "referente", "historico", "servico", "item"),
-        C("valor", "Valor", "dinheiro", "valor", "valor pago", "valor recebido", "preco", "quantia", "montante", "total", "valor r", "valor cobrado"),
+        C("valor", "Valor", "dinheiro", "valor", "valor pago", "valor recebido", "preco", "quantia", "montante", "total", "valor r", "valor cobrado", "vlr", "vl", "vlr pago"),
         C("vencimento", "Vencimento", "data", "vencimento", "data de vencimento", "venc", "data", "dia", "data da sessao", "competencia", "referencia"),
         C("pago", "Pago?", "sim_nao", "pago", "quitado", "pagou", "recebido"),
         C("pago_em", "Pago em", "data", "pago em", "data pagamento", "data do pagamento", "dt pagamento", "recebido em", "data de recebimento", "data recebimento", "pagamento"),
@@ -132,7 +141,7 @@ CAMPOS: dict[str, list[tuple]] = {
     "custos": [
         C("descricao", "Descrição", "texto", "descricao", "despesa", "custo", "gasto", "item", "historico", "nome", "conta", "o que"),
         C("categoria", "Categoria", "categoria_custo", "categoria", "tipo", "tipo de despesa", "classificacao", "grupo", "plano de contas"),
-        C("valor", "Valor", "dinheiro", "valor", "valor pago", "preco", "quantia", "total", "valor r"),
+        C("valor", "Valor", "dinheiro", "valor", "valor pago", "preco", "quantia", "total", "valor r", "vlr", "vl"),
         C("data", "Data", "data", "data", "vencimento", "data de vencimento", "dia", "data do pagamento", "pago em", "data pagamento", "competencia"),
         C("recorrente", "Todo mês?", "recorrente", "recorrente", "recorrencia", "fixo", "fixa", "mensal", "frequencia", "periodicidade", "todo mes"),
         C("pago", "Pago?", "sim_nao", "pago", "paga", "quitado", "situacao", "status"),
@@ -141,7 +150,7 @@ CAMPOS: dict[str, list[tuple]] = {
     ],
     "entradas": [
         C("descricao", "Descrição", "texto", "descricao", "historico", "referente a", "origem", "item"),
-        C("valor", "Valor", "dinheiro", "valor", "valor recebido", "quantia", "total", "valor bruto", "valor r", "valor liquido"),
+        C("valor", "Valor", "dinheiro", "valor", "valor recebido", "quantia", "total", "valor bruto", "valor r", "valor liquido", "vlr", "vl"),
         C("data", "Data", "data", "data", "data de recebimento", "recebido em", "data do credito", "competencia", "dia"),
         C("recebido", "Recebido?", "sim_nao", "recebido", "pago", "situacao", "status"),
         C("pagador", "Quem pagou", "texto", "pagador", "quem pagou", "fonte", "empresa", "cliente", "tomador"),
@@ -156,7 +165,7 @@ CAMPOS: dict[str, list[tuple]] = {
         C("descricao", "Descrição", "texto", "descricao", "historico", "lancamento", "item"),
         C("entrada", "Entrada", "dinheiro", "entrada", "entradas", "receita", "receitas", "credito", "creditos", "recebimento", "valor entrada"),
         C("saida", "Saída", "dinheiro", "saida", "saidas", "despesa", "despesas", "debito", "debitos", "pagamento", "valor saida"),
-        C("valor", "Valor", "dinheiro", "valor", "valor r", "quantia"),
+        C("valor", "Valor", "dinheiro", "valor", "valor r", "quantia", "vlr", "vl"),
         C("tipo", "Entrada ou saída", "tipo_caixa", "tipo", "natureza", "entrada saida", "e s", "d c", "operacao"),
         C("categoria", "Categoria", "texto", "categoria", "classificacao", "plano de contas", "grupo"),
         C("paciente", "Paciente", "nome", "paciente"),
@@ -393,12 +402,33 @@ def mapear(t: dict, estat: list[dict], nome_arquivo: str) -> dict:
     segundo = resultados[1][0] if len(resultados) > 1 else 0
     if pontos < 1:
         ent, faltam = "ignorar", []
+    elif ent in ("entradas", "custos", "cobrancas") and _sinais_mistos(t, colunas):
+        # money in and out in one signed column (a bank statement, a cash book): the sign says which is which
+        colunas2, pontos2, _ = casar(t, estat, "caixa")
+        usados2 = {c["campo"] for c in colunas2 if c["campo"]}
+        if {"valor", "data"} <= usados2:
+            ent, colunas, faltam, segundo = "caixa", colunas2, [], min(segundo, pontos)
     confianca = 0.9 if not faltam and pontos >= 1.5 * max(segundo, 0.1) else 0.7 if not faltam and pontos > segundo else 0.4
     mapa = {"entidade": ent, "confianca": confianca, "origem": "sinonimos", "colunas": colunas, "valores": {}, "liga_paciente_por": "",
             "observacoes": "", "duvidas": [], "sem_paciente": "criar"}
     _completar_mapa(mapa, t, estat)
     mapa["duvidas"] = duvidas(mapa, t, estat, faltam)
     return mapa
+
+
+def _sinais_mistos(t: dict, colunas: list[dict]) -> bool:
+    """The money column has both positive and negative values, each at least a tenth of them."""
+    j = next((k for k, c in enumerate(colunas) if c["campo"] == "valor"), None)
+    if j is None:
+        return False
+    vals = [r[j] for r in t["linhas"][:2000] if j < len(r) and not L.vazio(r[j])]
+    dec = L.decimal_da_coluna(vals)
+    pos = neg = 0
+    for v in vals:
+        n, _ = L.ler_dinheiro(v, dec)
+        if n:
+            pos, neg = pos + (n > 0), neg + (n < 0)
+    return bool(pos and neg) and min(pos, neg) >= 0.1 * (pos + neg)
 
 
 def _completar_mapa(mapa: dict, t: dict, estat: list[dict]) -> None:
@@ -445,6 +475,8 @@ def duvidas(mapa: dict, t: dict, estat: list[dict], faltam: list[str] | None = N
         return []
     usados = {c["campo"] for c in mapa["colunas"] if c["campo"]}
     for grupo in ASSINATURA[ent][0]:
+        if ent == "caixa" and grupo == ("saida", "tipo") and "valor" in usados:
+            continue  # one signed column: the minus sign says what went out
         if not any(g in usados for g in grupo):
             out.append(f"Falta a coluna de {ROTULOS_CAMPO[ent][grupo[0]].lower()}.")
     if mapa.get("confianca", 1) < 0.6 and not out:
@@ -460,8 +492,10 @@ def duvidas(mapa: dict, t: dict, estat: list[dict], faltam: list[str] | None = N
             j = t["colunas"].index(c["coluna"])
             conhecidos = mapa["valores"].get(c["coluna"], {})
             novos = [v for v in _distintos(t, j) if v not in conhecidos]
+            # these words go to the AI: a value that looks like a name or a number of a document stays out of them
+            seguros = [v[:20] for v in novos if not L.parece_nome(v) and sum(ch.isdigit() for ch in v) < 5]
             if novos:
-                out.append(f"Não sei o que quer dizer {', '.join(novos[:3])} em {c['coluna']}.")
+                out.append(f"Não sei o que quer dizer {', '.join(seguros[:3]) or 'alguns valores'} em {c['coluna']}.")
     return out
 
 
@@ -572,6 +606,8 @@ def perguntas_codigo(t: dict, mapa: dict) -> list[dict]:
     """The questions the code itself can ask: dates that read either way, money that may be in cents."""
     out = []
     ent = mapa["entidade"]
+    arquivo = t.get("arquivo") or ""
+    onde = arquivo if not t.get("nome") or t["nome"] in ("Planilha", "Tabela", "Texto", "Registros", "Registro") else (f"{arquivo}, {t['nome']}" if arquivo else t["nome"])
     for c in mapa["colunas"]:
         tipo = TIPOS_CAMPO.get(ent, {}).get(c["campo"])
         j = t["colunas"].index(c["coluna"])
@@ -589,7 +625,7 @@ def perguntas_codigo(t: dict, mapa: dict) -> list[dict]:
                 c["formato"] = "MM/DD/AAAA"  # 03/25/2024: only month/day reads
             elif not a_maior and not b_maior and ambiguas >= 2:
                 out.append({"id": f"fmt:{t['id']}:{c['coluna']}", "tabela": t["id"], "coluna": c["coluna"], "tipo": "formato", "valor": "",
-                            "pergunta": f"As datas de “{c['coluna']}” ({t['nome']}) estão como dia/mês ou mês/dia?",
+                            "pergunta": f"As datas de “{c['coluna']}” ({onde}) estão como dia/mês ou mês/dia?",
                             "opcoes": [{"rotulo": "Dia/mês: 05/10 é 5 de outubro", "escolha": "DD/MM/AAAA"},
                                        {"rotulo": "Mês/dia: 05/10 é 10 de maio", "escolha": "MM/DD/AAAA"}], "recomendada": 0, "por": "codigo"})
         if tipo == "dinheiro" and not c.get("formato"):
@@ -602,7 +638,7 @@ def perguntas_codigo(t: dict, mapa: dict) -> list[dict]:
                     nums.append(int(v))
             if len(nums) >= 3 and all(float(x).is_integer() for x in nums) and sorted(nums)[len(nums) // 2] >= 5000:
                 out.append({"id": f"cent:{t['id']}:{c['coluna']}", "tabela": t["id"], "coluna": c["coluna"], "tipo": "formato", "valor": "",
-                            "pergunta": f"Os valores de “{c['coluna']}” ({t['nome']}) estão em reais ou em centavos?",
+                            "pergunta": f"Os valores de “{c['coluna']}” ({onde}) estão em reais ou em centavos?",
                             "opcoes": [{"rotulo": f"Em reais: {int(nums[0])} é R$ {int(nums[0]):,}".replace(",", "."), "escolha": ""},
                                        {"rotulo": f"Em centavos: {int(nums[0])} é R$ {nums[0] / 100:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."), "escolha": "centavos"}],
                             "recomendada": 0, "por": "codigo"})
@@ -832,6 +868,7 @@ def _ia_estado(m: dict, arquivos: list[dict] | None = None, mapa: dict | None = 
             "restantes": cota["restantes"], "gratis": cota["gratis"], "usados": cota["usados"],
             "pode": ia.configurada() and (bool(m["ia_usada"]) or cota["restantes"] > 0),
             "mapas": m["ia_mapas"], "pode_mapear": m["ia_mapas"] < MAX_MAPAS_IA,
+            "leituras": m["ia_leituras"], "max_leituras": MAX_LEITURAS_IA, "pode_ler": m["ia_leituras"] < MAX_LEITURAS_IA,
             "extrair": extrair, "duvidas": duvida, "precisa": bool(extrair or duvida)}
 
 
@@ -851,23 +888,53 @@ def _antes_da_ia(m: dict) -> None:
         raise SemCota(MSG_SEM_COTA)
 
 
-def _gerar(m: dict, sistema: str, conteudo: list, schema: dict, *, modelo: str | None = None, recurso: str | None = None,
-           esforco: str = "medium", max_tokens: int = 16000) -> dict:
-    """One call through app/ia.py; the first that works marks the import's request as spent (free or bought)."""
+# what each kind of call counts against: (column, cap, the 409 when the cap is reached)
+MAPAS = ("ia_mapas", MAX_MAPAS_IA, f"A IA já olhou as colunas desta importação {MAX_MAPAS_IA} vezes. Ajuste o que faltar aqui mesmo.")
+LEITURAS = ("ia_leituras", MAX_LEITURAS_IA, f"Esta importação já leu {MAX_LEITURAS_IA} arquivos com a IA. "
+                                            "Importe o que já está aqui e comece outra importação para ler o resto.")
+CONFERENCIAS = ("ia_conferencias", MAX_CONFERENCIAS, "A conferência dos números já foi feita nesta importação.")
+
+
+def _reservar(mid: int, coluna: str, teto: int) -> bool:
+    """One more attempt of this kind, if the cap allows: checked and counted in one statement, so two requests at
+    once can't both pass."""
+    with db.tx() as c:
+        return c.execute(f"UPDATE migracoes SET {coluna} = {coluna} + 1 WHERE id = ? AND {coluna} < ?", (mid, teto)).rowcount == 1
+
+
+def _gerar(m: dict, sistema: str, conteudo: list, schema: dict, contador: tuple[str, int, str], *, modelo: str | None = None,
+           recurso: str | None = None, esforco: str = "medium", max_tokens: int = 16000) -> dict:
+    """One call through app/ia.py; the first that works marks the import's request as spent (free or bought). Every
+    attempt that reaches the model counts against `contador`, also when it fails: a failure still costs."""
+    coluna, teto, msg = contador
+    if not _reservar(m["id"], coluna, teto):
+        raise HTTPException(409, msg)
     recurso = recurso or _recurso(m)
     gasta = recurso == "migracao"
     gratis = gasta and central.cota_migracao(_slug())["usados"] < central.MIGRACAO_GRATIS
+    chamou = False
     try:
         r = ia.gerar_json(_slug(), recurso, sistema, conteudo, schema, esforco=esforco, max_tokens=max_tokens, modelo=modelo or ia.MODELO)
+        chamou = True
     except ia.SemCota as e:
         detalhe = getattr(e, "detail", None)
         raise SemCota(detalhe if isinstance(detalhe, str) else MSG_SEM_COTA) from None
     except HTTPException as e:
+        chamou = e.status_code not in (402, 409, 503)  # these come before the model: no request went out
         if e.status_code == 402:
             raise SemCota(e.detail if isinstance(e.detail, str) else MSG_SEM_COTA)
         if e.status_code == 422:  # the model declined the material
             raise HTTPException(422, "A IA não quis ler esse material. Confira as colunas à mão ou envie outro arquivo.")
         raise
+    except Exception:
+        chamou = True
+        raise
+    finally:
+        if chamou:
+            m[coluna] = m.get(coluna, 0) + 1
+        else:
+            with db.tx() as c:
+                c.execute(f"UPDATE migracoes SET {coluna} = MAX(0, {coluna} - 1) WHERE id = ?", (m["id"],))
     if gasta:
         m["ia_usada"] = 1
         m["ia_origem"] = "gratis" if gratis else "compra"
@@ -938,21 +1005,62 @@ def _catalogo_para_ia() -> dict:
     return out
 
 
-def conteudo_mapa(tabelas: list[dict], estats: dict, mapas: dict, em_duvida: list[str]) -> str:
-    """What goes to the AI for the map: names (masked), titles, statistics and masked samples. Never a whole table."""
-    duvida, outras = [], []
+def _apelidos(t: dict) -> dict[str, str]:
+    """Column titles that are personal data themselves (a sheet with one column per patient, a header row that was
+    really a record) go to the AI as a letter and initials; the answer is translated back."""
+    out = {}
+    for j, col in enumerate(t["colunas"]):
+        palavras = [w for w in re.findall(r"[A-Za-zÀ-ÿ]+", col) if L.norm(w) not in VOCABULARIO]
+        digitos = sum(ch.isdigit() for ch in col)
+        if (L.parece_nome(col) and palavras) or "@" in col or digitos >= 8:
+            out[col] = f"Coluna {L._letra(j)} ({_iniciais(col) if L.parece_nome(col) else 'dado pessoal'})"
+    return out
+
+
+def conteudo_mapa(tabelas: list[dict], estats: dict, mapas: dict, em_duvida: list[str]) -> tuple[str, dict[str, dict[str, str]]]:
+    """What goes to the AI for the map: names (masked), titles, statistics and masked samples. Never a whole table.
+    Also the titles masked per table ({table: {as sent: original}}), to read the answer back."""
+    duvida, outras, nomes = [], [], {}
     for t in tabelas:
         mp = mapas.get(t["id"]) or {}
+        apelidos = _apelidos(t)
+        nomes[t["id"]] = {v: k for k, v in apelidos.items()}
+        tit = lambda c: apelidos.get(c, c)  # noqa: E731
         nome = {"tabela": t["id"], "arquivo": mascarar_nome(t["arquivo"]), "aba": mascarar_nome(t["nome"])}
         if t["id"] in em_duvida:
             amostra, est = amostra_mascarada(t, estats[t["id"]], mp)
+            for e in est:
+                e["coluna"] = tit(e["coluna"])
             duvida.append({**nome, "linhas": len(t["linhas"]), "colunas": est, "amostra": amostra,
-                           "mapa_sem_ia": {"entidade": mp.get("entidade"), "colunas": {c["coluna"]: c["campo"] for c in mp.get("colunas", []) if c["campo"]}},
-                           "duvidas": mp.get("duvidas", [])})
+                           "mapa_sem_ia": {"entidade": mp.get("entidade"), "colunas": {tit(c["coluna"]): c["campo"] for c in mp.get("colunas", []) if c["campo"]}},
+                           "duvidas": [_trocar_titulos(d, apelidos) for d in mp.get("duvidas", [])]})
         else:
-            outras.append({**nome, "entidade": mp.get("entidade"), "colunas": t["colunas"]})
+            outras.append({**nome, "entidade": mp.get("entidade"), "colunas": [tit(c) for c in t["colunas"]]})
     return json.dumps({"entidades": _catalogo_para_ia(), "tabelas_com_duvida": duvida, "outras_tabelas_ja_entendidas": outras},
-                      ensure_ascii=False, default=str)
+                      ensure_ascii=False, default=str), nomes
+
+
+def _trocar_titulos(texto_: str, trocas: dict[str, str]) -> str:
+    for de, para in sorted(trocas.items(), key=lambda kv: -len(kv[0])):
+        texto_ = texto_.replace(de, para)
+    return texto_
+
+
+def _desapelidar(r: dict, nomes: dict[str, dict[str, str]]) -> dict:
+    """The AI's answer with the masked titles back to the real ones."""
+    for x in r.get("tabelas") or []:
+        volta = nomes.get(str(x.get("tabela") or ""), {})
+        if not volta:
+            continue
+        for c in x.get("colunas") or []:
+            c["coluna"] = volta.get(c.get("coluna"), c.get("coluna"))
+        x["liga_paciente_por"] = volta.get(x.get("liga_paciente_por"), x.get("liga_paciente_por"))
+    for q in r.get("perguntas") or []:
+        volta = nomes.get(str(q.get("tabela") or ""), {})
+        if volta:
+            q["coluna"] = volta.get(q.get("coluna"), q.get("coluna"))
+            q["pergunta"] = _trocar_titulos(str(q.get("pergunta") or ""), volta)
+    return r
 
 
 def aplicar_mapa_ia(r: dict, tabelas: dict[str, dict], estats: dict, mapas: dict, em_duvida: list[str]) -> list[dict]:
@@ -1114,7 +1222,7 @@ def extrair(m: dict, a: dict) -> dict:
         txt = "\n".join(str(p) for p in paragrafos)
         bloco = {"type": "document", "source": {"type": "text", "media_type": "text/plain", "data": txt[:60_000]}}
     instrucao = {"type": "text", "text": json.dumps({"arquivo": mascarar_nome(a["nome"]), "entidades": _catalogo_para_ia()}, ensure_ascii=False)}
-    r = _gerar(m, SISTEMA_EXTRAIR, [instrucao, bloco], _schema_extrair())
+    r = _gerar(m, SISTEMA_EXTRAIR, [instrucao, bloco], _schema_extrair(), LEITURAS)
     tabelas, mapas = [], {}
     for x in (r.get("tabelas") or [])[:10]:
         colunas = [L.texto(c)[:80] or f"Coluna {i + 1}" for i, c in enumerate(x.get("colunas") or [])][:L.MAX_COLUNAS]
@@ -1164,7 +1272,7 @@ def conferir_ia(m: dict, agregados: dict) -> dict:
     schema = {"type": "object", "additionalProperties": False, "required": ["resumo", "alertas"],
               "properties": {"resumo": {"type": "string"}, "alertas": {"type": "array", "items": {"type": "string"}}}}
     r = _gerar(m, SISTEMA_CONFERIR, [{"type": "text", "text": json.dumps(agregados, ensure_ascii=False, default=str)}], schema,
-               modelo=MODELO_CONFERENCIA, recurso="migracao_extra", esforco="low", max_tokens=1500)
+               CONFERENCIAS, modelo=MODELO_CONFERENCIA, recurso="migracao_extra", esforco="low", max_tokens=1500)
     return {"resumo": _limpa_texto(r.get("resumo"), 400), "alertas": [_limpa_texto(x, 200) for x in (r.get("alertas") or [])[:5] if str(x).strip()],
             "por": "ia", "em": iso(db.now())}
 
@@ -1216,6 +1324,8 @@ class Leitor:
             if d is None:
                 return None, f"não reconheci “{L.texto(v)[:30]}” em {self.mapa_coluna(campo)}"
             return d, None
+        if tipo in ("nome", "texto", "texto_longo") and isinstance(v, str) and FORMULA.search(v):
+            return None, f"“{L.texto(v)[:30]}” é uma fórmula de planilha, não um dado"
         if tipo in ("nome", "texto"):
             return re.sub(r"\s+", " ", L.texto(v))[:200], None
         if tipo == "texto_longo":
@@ -1234,6 +1344,9 @@ class Leitor:
             return (n if len(n) in (11, 14) else None), (None if len(n) in (11, 14) else f"o documento {L.texto(v)[:20]} não tem 11 nem 14 números")
         if tipo in ("data", "data_hora"):
             d, h, erro = L.ler_data(v, formato or "DD/MM/AAAA")
+            mes_ano = re.fullmatch(r"\s*(\d{1,2})[/.-](\d{4})\s*", v) if erro and campo == "desde" and isinstance(v, str) else None
+            if mes_ano and 1 <= int(mes_ano.group(1)) <= 12:
+                return date(int(mes_ano.group(2)), int(mes_ano.group(1)), 1), None  # "desde 03/2025": the month is enough
             if erro:
                 return None, erro
             return ((d, h) if tipo == "data_hora" else d), None
@@ -1262,6 +1375,9 @@ class Leitor:
         return self.t["colunas"][j]
 
 
+# a cell that a spreadsheet would run (=SOMA(...), +cmd|'...'!A0, @SUM(...)): imported as text it would only wait for
+# the next export to run; the CSV exports of the finances also neutralize it
+FORMULA = re.compile(r"^\s*(=|[+\-@]\s*[A-Za-z_][\w.]*\s*[(|])|\|\s*'[^']*'\s*!")
 UFS = {"AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO"}
 UF_NOMES = {"sao paulo": "SP", "rio de janeiro": "RJ", "minas gerais": "MG", "bahia": "BA", "parana": "PR", "rio grande do sul": "RS", "santa catarina": "SC",
             "pernambuco": "PE", "ceara": "CE", "goias": "GO", "distrito federal": "DF", "espirito santo": "ES", "para": "PA", "amazonas": "AM", "maranhao": "MA",
@@ -1308,13 +1424,15 @@ class Indice:
             self.nome2.setdefault(_nome2(p["nome"]), set()).add(chave)
 
     def achar(self, cpf=None, tel=None, nome=None, solto: bool = True):
-        """The patient's key, or None. `solto`: first and last name may be enough (for the agenda and payments)."""
-        if cpf and cpf in self.cpf:
+        """The patient's key, or None. `solto`: first and last name may be enough (for the agenda and payments). A CPF
+        or a phone only finds someone whose first name agrees: children of one family often come with the
+        guardian's phone, and sometimes the guardian's CPF."""
+        if cpf and cpf in self.cpf and self._mesmo_nome(self.cpf[cpf], nome):
             return self.cpf[cpf]
         t = re.sub(r"\D", "", tel or "")
-        if len(t) >= 10 and t in self.tel:
+        if len(t) >= 10 and t in self.tel and self._mesmo_nome(self.tel[t], nome):
             return self._sem_conflito(self.tel[t], cpf)
-        if _tel8(t) and len(self.tel8.get(_tel8(t), ())) == 1 and len(t) >= 8:
+        if _tel8(t) and len(self.tel8.get(_tel8(t), ())) == 1 and len(t) >= 8 and self._mesmo_nome(next(iter(self.tel8[_tel8(t)])), nome):
             return self._sem_conflito(next(iter(self.tel8[_tel8(t)])), cpf)
         n = L.norm(nome)
         if n and len(self.nome.get(n, ())) == 1:
@@ -1322,6 +1440,15 @@ class Indice:
         if solto and _nome2(nome or "") and len(self.nome2.get(_nome2(nome), ())) == 1:
             return self._sem_conflito(next(iter(self.nome2[_nome2(nome)])), cpf)
         return None
+
+    def _mesmo_nome(self, chave, nome) -> bool:
+        """The first names agree (or one is the other's start: "Mari" and "Mariana"), or one side has no name."""
+        a = L.norm(nome).split()
+        b = L.norm(self.dados.get(chave, {}).get("nome")).split()
+        if not a or not b:
+            return True
+        x, y = sorted((a[0], b[0]), key=len)
+        return x == y or (len(x) >= 3 and y.startswith(x))
 
     def _sem_conflito(self, chave, cpf):
         outro = self.dados.get(chave, {}).get("cpf")
@@ -1413,12 +1540,13 @@ class Plano:
         self.cartoes = {k: Cartao(k, n) for k, n in CARTOES}
         self.idx = Indice()
         self.existentes: dict[int, dict] = {}
-        for r in self._q(f"SELECT id, {', '.join(CAMPOS_PACIENTE)} FROM patients"):
+        for r in self._q(f"SELECT id, convenio_id, {', '.join(CAMPOS_PACIENTE)} FROM patients"):
             self.existentes[r["id"]] = r
             self.idx.add(r["id"], r)
         self.novos_pac: dict[str, dict] = {}          # "n1" -> fields
         self.completar: dict[int, dict] = {}           # patient id -> fields to fill
-        self.conv_db = {L.norm(r["nome"]): r for r in self._q("SELECT id, nome, registro_ans, cnpj, valor_sessao, prazo_dias, retencao FROM convenios")}
+        self.conv_db = {L.norm(r["nome"]): r for r in self._q("SELECT id, nome, registro_ans, cnpj, valor_sessao, prazo_dias, retencao, ativo FROM convenios")}
+        self.conv_por_id = {r["id"]: r for r in self.conv_db.values()}
         self.conv_novos: dict[str, dict] = {}          # norm name -> fields
         self.conv_completar: dict[int, dict] = {}
         self.sessoes: list[dict] = []
@@ -1439,20 +1567,32 @@ class Plano:
                 self.ocupado.setdefault(d.isoformat(), []).append((ini, fim, f"bloqueio ({b['motivo'] or 'horário bloqueado'})"))
                 d += timedelta(days=1)
         self.db_cob = {}
+        self.db_cob_pac: dict[int, list] = {}           # patient id -> charges, to find what a statement's payment pays
         for r in self._q("SELECT id, patient_id, vencimento, valor, pago_em, cancelada_em, appointment_id FROM charges"):
             self.db_cob.setdefault((r["patient_id"], r["vencimento"]), []).append(r)
+            self.db_cob_pac.setdefault(r["patient_id"], []).append(r)
+        self.sess_pac: dict = {}                        # patient key -> indexes in self.sessoes
+        self.pagamentos_usados: set = set()             # charges a statement's payment already matched
         self.cobrancas: list[dict] = []
+        self.cob_vistas: set = set()                    # (patient key, due day, value) of the charges above
         self.pagar: dict[int, dict] = {}                # existing charge id -> {pago_em, forma}
         self.notas: list[dict] = []
+        self.notas_vistas: set = set()
         self.db_notas = {(r["patient_id"], r["data"], r["t"]) for r in self._q("SELECT patient_id, data, substr(texto, 1, 200) t FROM notes")}
         self.regras: list[dict] = []
         self.despesas: list[dict] = []
-        self.db_despesas = {(r["data"], round(r["valor"], 2), L.norm(r["descricao"])) for r in self._q("SELECT data, valor, descricao FROM despesas")}
+        despesas_db = self._q("SELECT data, valor, descricao FROM despesas")
+        self.db_despesas = {(r["data"], round(r["valor"], 2), L.norm(r["descricao"])) for r in despesas_db}
+        self.custo_no_dia = {(r["data"], round(r["valor"], 2)): r["descricao"] for r in despesas_db}   # (day, value) of every cost, whatever its words
         self.db_regras = {L.norm(r["descricao"]): r for r in self._q("SELECT id, descricao FROM custos WHERE fim IS NULL OR fim >= ?", custos.mes_de(self.hoje))}
         self.lancamentos: list[dict] = []
-        self.db_lanc = {(r["data"], round(r["valor"], 2), L.norm(r["descricao"])) for r in self._q("SELECT data, valor, descricao FROM lancamentos WHERE tipo = 'entrada'")}
+        entradas_db = self._q("SELECT data, valor, descricao FROM lancamentos WHERE tipo = 'entrada'")
+        self.db_lanc = {(r["data"], round(r["valor"], 2), L.norm(r["descricao"])) for r in entradas_db}
+        self.entrada_no_dia = {(r["data"], round(r["valor"], 2)): r["descricao"] for r in entradas_db}
         self.espera: list[dict] = []
-        self.db_espera = [(L.norm(r["nome"]), re.sub(r"\D", "", r["telefone"] or "")) for r in self._q("SELECT nome, telefone FROM waitlist")]
+        espera_db = self._q("SELECT nome, telefone FROM waitlist")
+        self.espera_nomes = {L.norm(r["nome"]) for r in espera_db}
+        self.espera_tels = {re.sub(r"\D", "", r["telefone"] or "") for r in espera_db} - {""}
         self.eventos: list[dict] = []
         self.db_eventos = {(L.norm(r["titulo"]), r["inicio"]) for r in self._q("SELECT titulo, inicio FROM eventos")}
         self.fotos: list[dict] = []
@@ -1514,10 +1654,11 @@ class Plano:
             v, prob = lt.ler(linha, campo)
             if prob:
                 quem = L.texto(lt.bruto(linha, "nome"))[:40]
-                card.problema(t, i, f"{prob}{f' ({quem})' if quem else ''}: o paciente entra sem esse dado", "aviso")
+                fica = "o paciente entra sem esse dado" if v is None else "o paciente entra assim mesmo"
+                card.problema(t, i, f"{prob}{f' ({quem})' if quem else ''}: {fica}", "aviso")
             if v is not None:
                 d[campo] = v
-        if "nascimento" in d and not (date(1900, 1, 1) <= d["nascimento"] <= self.hoje):
+        if "nascimento" in d and not (date(self.hoje.year - 110, 1, 1) <= d["nascimento"] <= self.hoje):
             card.problema(t, i, f"a data de nascimento {_dmy(d['nascimento'])} está fora do esperado: o paciente entra sem ela", "aviso")
             d.pop("nascimento")
         if "valor" in d and not (0 < d["valor"] <= 100000):
@@ -1535,7 +1676,10 @@ class Plano:
                     card.problema(t, i, "sem o nome do paciente: a linha ficou de fora")
                 continue
             campos = self._campos_paciente(d)
+            dono_cpf = self.idx.cpf.get(campos.get("cpf"))
             chave = self.idx.achar(campos.get("cpf"), campos.get("telefone"), nome, solto=False)
+            if dono_cpf is not None and chave != dono_cpf:
+                card.problema(t, i, f"o CPF {_cpf(campos['cpf'])} de {nome} também está no cadastro de {self._nome(dono_cpf)}: confira", "aviso")
             if chave is not None and isinstance(chave, str):
                 # the same person twice in what was sent: the second line completes the first
                 antes = self.novos_pac[chave]
@@ -1641,6 +1785,22 @@ class Plano:
     def _nome(self, chave) -> str:
         return (self.novos_pac.get(chave) if isinstance(chave, str) else self.existentes.get(chave) or {}).get("nome", "")
 
+    def _convenio_de(self, chave) -> dict | None:
+        """The plan that pays this patient's sessions: {ref: ("id", n) or ("nome", name), valor_sessao, prazo_dias}."""
+        novo = (self.completar.get(chave) or {}).get("campos", {}) if isinstance(chave, int) else {}
+        p = self.novos_pac[chave] if isinstance(chave, str) else {**self.existentes.get(chave, {}), **novo}
+        if p.get("tipo") != "convenio":
+            return None
+        if isinstance(chave, int) and p.get("convenio_id") and not novo.get("convenio"):
+            cv, ref = self.conv_por_id.get(p["convenio_id"]), ("id", p["convenio_id"])
+        else:
+            n = L.norm(p.get("convenio") or "")
+            cv = self.conv_db.get(n) or self.conv_novos.get(n)
+            ref = ("id", cv["id"]) if cv and cv.get("id") else ("nome", n)
+        if not cv or not cv.get("ativo", 1):
+            return None
+        return {"ref": ref, "valor_sessao": float(cv.get("valor_sessao") or 0), "prazo_dias": int(cv.get("prazo_dias") or 0)}
+
     def _valor_paciente(self, chave) -> float:
         if isinstance(chave, str):
             return float(self.novos_pac[chave].get("valor") or self.valor_padrao)
@@ -1732,8 +1892,12 @@ class Plano:
             fim = min(fim, datetime.combine(ate, time(23, 59)))
         out, n, cortou = [], 0, False
         passo = 14 if repete == "quinzenal" else 7
+        dias = [d for d in dias if 0 <= d <= 6] or [ini.weekday()]
         if repete == "mensal":
             d = ini
+            pular = (de.year - ini.year) * 12 + de.month - ini.month - 1  # a series from long ago: its old months are not walked
+            if pular > 0:
+                n, d, cortou = pular, _mais_um_mes(ini, pular), True
             while d <= fim and (vezes is None or n < vezes) and len(out) < 200:
                 n += 1
                 if d >= de and iso(d) not in excecoes:
@@ -1744,6 +1908,11 @@ class Plano:
         else:
             semana0 = ini - timedelta(days=ini.weekday())
             k = 0
+            pular = (de - semana0).days // passo - 1  # whole periods before the window: counted, not walked
+            if pular >= 1:
+                ds = sorted(set(dias))
+                n = sum(1 for dw in ds if semana0 + timedelta(days=dw) >= ini) + (pular - 1) * len(ds)
+                k, cortou = pular, True
             while len(out) < 300:
                 base = semana0 + timedelta(days=passo * k)
                 if base > fim or (vezes is not None and n >= vezes):
@@ -1829,6 +1998,11 @@ class Plano:
         if k in self.sess_chaves or (isinstance(chave, int) and (chave, iso(quando)) in self.db_sess):
             card.iguais += 1
             return
+        if len(self.sessoes) >= MAX_SESSOES:
+            if not card.extra.get("limite"):
+                card.extra["limite"] = True
+                card.problema(t, i, f"uma importação traz até {MAX_SESSOES:,} sessões: as seguintes ficaram de fora".replace(",", "."))
+            return
         if not (date(2000, 1, 1) <= quando.date() <= self.hoje + timedelta(days=730)):
             card.problema(t, i, f"a data {_dmy(quando)} está fora do esperado: confira o formato das datas")
             return
@@ -1843,14 +2017,17 @@ class Plano:
         self.sess_chaves.add(k)
         s = {"chave": chave, "inicio": quando, "duracao": dur, "status": st, "cobranca": None, "obs": (obs or "").strip()[:2000]}
         if self.op.get("cobrancas_das_sessoes") and st != "cancelada":
-            v = valor if valor is not None else (self._valor_paciente(chave) if futura else None)
+            conv = self._convenio_de(chave)
+            v = valor if valor is not None else (((conv or {}).get("valor_sessao") or self._valor_paciente(chave)) if futura else None)
             if v is None and st == "realizada":
                 self.sem_cobranca_passada += 1
             if v is not None and v > 0:
                 pg = pago_em or (quando.date() if pago else None)
-                s["cobranca"] = {"valor": v, "pago_em": pg, "forma": forma or "", "vencimento": quando.date()}
+                s["cobranca"] = {"valor": v, "pago_em": pg, "forma": (forma or ("convenio" if conv and pg else "")), "vencimento": quando.date(),
+                                 "convenio": conv["ref"] if conv else None, "prazo": conv["prazo_dias"] if conv else 0}
         self.sessoes.append(s)
         self.sess_dia.setdefault((chave, quando.date()), len(self.sessoes) - 1)
+        self.sess_pac.setdefault(chave, []).append(len(self.sessoes) - 1)
         card.novos += 1
         card.extra["futuras" if futura else "passadas"] = card.extra.get("futuras" if futura else "passadas", 0) + 1
         cob = s["cobranca"]
@@ -1935,9 +2112,10 @@ class Plano:
                     else:
                         card.iguais += 1
                     continue
-            if any(c["chave"] == chave and c["vencimento"] == venc and abs(c["valor"] - valor) < 0.01 for c in self.cobrancas):
+            if (chave, venc, round(valor, 2)) in self.cob_vistas:
                 card.iguais += 1
                 continue
+            self.cob_vistas.add((chave, venc, round(valor, 2)))
             self.cobrancas.append({"chave": chave, "descricao": desc[:200], "valor": valor, "vencimento": venc, "pago_em": pg, "forma": forma or ""})
             card.novos += 1
             card.mostrar({"Paciente": nome, "Vencimento": _dmy(venc), "Valor": _reais(valor), "Situação": "Paga" if pg else "Em aberto", "O que acontece": "Nova"})
@@ -1966,9 +2144,10 @@ class Plano:
             if isinstance(chave, int) and (chave, d.isoformat(), texto_.strip()[:200]) in self.db_notas:
                 card.iguais += 1
                 continue
-            if any(n["chave"] == chave and n["data"] == d and n["texto"][:200] == texto_.strip()[:200] for n in self.notas):
+            if (chave, d, texto_.strip()[:200]) in self.notas_vistas:
                 card.iguais += 1
                 continue
+            self.notas_vistas.add((chave, d, texto_.strip()[:200]))
             self.notas.append({"chave": chave, "data": d, "texto": texto_.strip()})
             card.novos += 1
             trecho = texto_.strip().replace("\n", " ")
@@ -2016,9 +2195,16 @@ class Plano:
 
     def _despesa(self, item: dict, card: Cartao, caixa: bool = False) -> None:
         k = (item["data"].isoformat(), round(item["valor"], 2), L.norm(item["descricao"]))
-        if k in self.db_despesas or any((x["data"].isoformat(), round(x["valor"], 2), L.norm(x["descricao"])) == k for x in self.despesas):
+        if k in self.db_despesas:
             card.iguais += 1
             return
+        if caixa and k[:2] in self.custo_no_dia:
+            card.iguais += 1
+            card.problema(item["t"], item["i"], f"a saída de {_reais(item['valor'])} em {_dmy(item['data'])} é o custo “{self.custo_no_dia[k[:2]]}”, "
+                                                "que já vem de outra tabela: entra uma vez só", "aviso")
+            return
+        self.db_despesas.add(k)  # the next row like this one is the same cost
+        self.custo_no_dia.setdefault(k[:2], item["descricao"])
         self.despesas.append(item)
         card.novos += 1
         card.mostrar({"Descrição": item["descricao"], "Categoria": custos.NOMES.get(item["categoria"], "Outros"), "Valor": _reais(item["valor"]),
@@ -2039,6 +2225,7 @@ class Plano:
             x = por_mes.get(m)
             if x:
                 meses.append({"mes": m, "data": x["data"], "valor": x["valor"], "paga_em": x["data"] if x["pago"] else None, "pulada": 0})
+                self.custo_no_dia.setdefault((x["data"].isoformat(), round(x["valor"], 2)), ultimo["descricao"])
             elif m < atual:
                 meses.append({"mes": m, "data": date.fromisoformat(custos._dia(m, ultimo["data"].day)), "valor": ultimo["valor"], "paga_em": None, "pulada": 1})
             m = custos.soma(m, 1)
@@ -2050,16 +2237,58 @@ class Plano:
                       "Data": f"Todo dia {ultimo['data'].day}", "Como": "Todo mês", "Paga": _meses_pagos(sum(1 for x in meses if x["paga_em"]))})
 
     # -------------------------------------------------------------- income
-    def _entrada(self, t, i, item: dict, card: Cartao) -> None:
+    def _entrada(self, t, i, item: dict, card: Cartao, caixa: bool = False) -> None:
         k = (item["data"].isoformat(), round(item["valor"], 2), L.norm(item["descricao"]))
-        if k in self.db_lanc or any((x["data"].isoformat(), round(x["valor"], 2), L.norm(x["descricao"])) == k for x in self.lancamentos):
+        if k in self.db_lanc:
             card.iguais += 1
             return
+        if item.get("chave") is not None and self._pagamento_de_sessao(t, i, item, card):
+            return
+        if caixa and k[:2] in self.entrada_no_dia:
+            card.iguais += 1
+            card.problema(t, i, f"a entrada de {_reais(item['valor'])} em {_dmy(item['data'])} é “{self.entrada_no_dia[k[:2]]}”, que já vem de outra tabela: "
+                                "entra uma vez só", "aviso")
+            return
+        self.db_lanc.add(k)
+        self.entrada_no_dia.setdefault(k[:2], item["descricao"])
         self.lancamentos.append(item)
         card.novos += 1
         card.mostrar({"Descrição": item["descricao"], "Valor": _reais(item["valor"]), "Data": _dmy(item["data"]),
                       "Quem pagou": item.get("pagador") or item.get("convenio_nome") or self._nome(item.get("chave")) or "",
                       "Recebida": "Sim" if item["pago_em"] else "Não"})
+
+    def _pagamento_de_sessao(self, t, i, item: dict, card: Cartao) -> bool:
+        """A patient's money in a statement is the payment of one of their sessions (of this import or already in
+        Navid), within a week of it, with the same value: it marks that charge paid instead of coming in twice."""
+        chave, d, v = item["chave"], item["data"], round(item["valor"], 2)
+        for si in self.sess_pac.get(chave, []):
+            s = self.sessoes[si]
+            cob = s["cobranca"]
+            if cob and ("s", si) not in self.pagamentos_usados and abs(cob["valor"] - v) < 0.01 and abs((s["inicio"].date() - d).days) <= 7:
+                self.pagamentos_usados.add(("s", si))
+                if not cob["pago_em"]:
+                    cob["pago_em"] = d
+                    card.completados += 1
+                else:
+                    card.iguais += 1
+                card.problema(t, i, f"{_reais(v)} em {_dmy(d)} é o pagamento da sessão de {self._nome(chave)} em {_dmy(s['inicio'])}: "
+                                    "entra como pagamento dela, não como outra entrada", "aviso")
+                return True
+        if isinstance(chave, int):
+            for c in self.db_cob_pac.get(chave, []):
+                if ("c", c["id"]) in self.pagamentos_usados or c["cancelada_em"] or abs(c["valor"] - v) >= 0.01:
+                    continue
+                if abs((date.fromisoformat(c["vencimento"][:10]) - d).days) <= 7:
+                    self.pagamentos_usados.add(("c", c["id"]))
+                    if not c["pago_em"] and c["id"] not in self.pagar:
+                        self.pagar[c["id"]] = {"pago_em": d.isoformat(), "forma": ""}
+                        card.completados += 1
+                    else:
+                        card.iguais += 1
+                    card.problema(t, i, f"{_reais(v)} em {_dmy(d)} é o pagamento da cobrança de {self._nome(chave)} de {_dmy(_d(c['vencimento']))}, "
+                                        "que já está no Navid: não entra como outra entrada", "aviso")
+                    return True
+        return False
 
     def _entradas(self, t: dict, lt: Leitor) -> None:
         card = self.cartoes["entradas"]
@@ -2068,7 +2297,10 @@ class Plano:
             if prob or valor is None:
                 card.problema(t, i, (prob or "sem valor") + ": a entrada ficou de fora")
                 continue
-            valor = abs(valor)
+            if valor < 0:
+                card.problema(t, i, f"o valor {_reais(valor)} é negativo, parece uma saída: ficou de fora. "
+                                    "Se a tabela é um extrato, escolha Livro-caixa em “Esta tabela tem”")
+                continue
             if valor == 0:
                 continue
             d, prob = lt.ler(linha, "data")
@@ -2116,14 +2348,17 @@ class Plano:
                         entrada = abs(v)
             desc = (lt.ler(linha, "descricao")[0] if lt.tem("descricao") else None) or ""
             cat_txt = (lt.ler(linha, "categoria")[0] if lt.tem("categoria") else None) or ""
+            quem = (lt.ler(linha, "paciente")[0] if lt.tem("paciente") else None) or ""
             if entrada:
-                chave = self.idx.achar(None, None, lt.ler(linha, "paciente")[0]) if lt.tem("paciente") and lt.bruto(linha, "paciente") else None
-                self._entrada(t, i, {"descricao": (desc or "Entrada")[:200], "valor": abs(entrada), "data": d, "pago_em": d if d <= self.hoje else None,
-                                     "pagador": "", "pagador_doc": "", "convenio_nome": "", "chave": chave, "retido": 0, "categoria": cat_txt[:80],
-                                     "origem": "paciente" if chave is not None else "externo"}, ent)
+                chave = self.idx.achar(None, None, quem) if quem else None
+                texto_ = desc if chave is not None or not quem or L.norm(quem) in L.norm(desc) else f"{desc} ({quem})" if desc else quem
+                self._entrada(t, i, {"descricao": (texto_ or "Entrada")[:200], "valor": abs(entrada), "data": d, "pago_em": d if d <= self.hoje else None,
+                                     "pagador": "" if chave is not None else quem[:200], "pagador_doc": "", "convenio_nome": "", "chave": chave, "retido": 0,
+                                     "categoria": cat_txt[:80], "origem": "paciente" if chave is not None else "externo"}, ent, caixa=True)
             if saida:
-                cat = categoria_de(cat_txt) or categoria_de(desc) or "outros"
-                self._despesa({"descricao": (desc or custos.NOMES.get(cat, "Saída"))[:200], "categoria": cat, "valor": abs(saida), "data": d,
+                cat = categoria_de(cat_txt) or categoria_de(desc) or categoria_de(quem) or "outros"
+                texto_ = f"{desc} ({quem})" if desc and quem and L.norm(quem) not in L.norm(desc) else desc or quem
+                self._despesa({"descricao": (texto_ or custos.NOMES.get(cat, "Saída"))[:200], "categoria": cat, "valor": abs(saida), "data": d,
                                "pago": d <= self.hoje, "dedutivel": next((x[3] for x in custos.CATEGORIAS if x[1] == cat), False), "t": t, "i": i}, cus, caixa=True)
 
     # -------------------------------------------------------------- waiting list and events
@@ -2137,7 +2372,7 @@ class Plano:
             if prob:
                 card.problema(t, i, prob, "aviso")
             n, digitos = L.norm(nome), re.sub(r"\D", "", tel or "")
-            if any(n == a or (digitos and digitos == b) for a, b in self.db_espera) or any(L.norm(x["nome"]) == n for x in self.espera):
+            if n in self.espera_nomes or (digitos and digitos in self.espera_tels):
                 card.iguais += 1
                 continue
             if self.idx.achar(None, tel, nome, solto=False) is not None:
@@ -2148,6 +2383,7 @@ class Plano:
             item = {"nome": nome[:200], "telefone": tel or "", "preferencia": (lt.ler(linha, "preferencia")[0] or "")[:200] if lt.tem("preferencia") else "",
                     "mensagem": (lt.ler(linha, "mensagem")[0] or "")[:2000] if lt.tem("mensagem") else "", "data": d}
             self.espera.append(item)
+            self.espera_nomes.add(n)
             card.novos += 1
             card.mostrar({"Nome": item["nome"], "Celular": _fone(item["telefone"]), "Preferência": item["preferencia"], "Desde": _dmy(d)})
 
@@ -2177,7 +2413,7 @@ class Plano:
         card.tabelas.add(t["id"])
         inicio = ev["inicio"].date().isoformat() if ev["dia_todo"] else iso(ev["inicio"])
         k = (L.norm(ev["titulo"]), inicio)
-        if k in self.db_eventos or any((L.norm(x["titulo"]), x["_inicio"]) == k for x in self.eventos):
+        if k in self.db_eventos:
             card.iguais += 1
             return
         if ev["repete"] == "" and ev["inicio"].date() < self.hoje - timedelta(days=365):
@@ -2185,6 +2421,7 @@ class Plano:
             card.extra["antigos"] = card.extra.get("antigos", 0) + 1
             return
         ev["_inicio"] = inicio
+        self.db_eventos.add(k)
         self.eventos.append(ev)
         card.novos += 1
         card.mostrar({"Título": ev["titulo"], "Quando": _dmy(ev["inicio"]) + ("" if ev["dia_todo"] else " às " + ev["inicio"].strftime("%H:%M")),
@@ -2411,10 +2648,13 @@ def aplicar(c, plano: Plano, mid: int) -> dict:
                 c.execute("INSERT OR IGNORE INTO automation_runs (chave, quando) VALUES (?, ?)", (k, agora))
         cob = s["cobranca"]
         if cob:
+            ref = cob.get("convenio")
+            cid = (ref[1] if ref[0] == "id" else conv_ids.get(ref[1])) if ref else None
+            venc = cob["vencimento"] + timedelta(days=cob.get("prazo") or 0) if cid else cob["vencimento"]
             ch = {"patient_id": pid(s["chave"]), "appointment_id": aid, "descricao": f"Sessão de {s['inicio'].strftime('%d/%m')}", "valor": cob["valor"],
-                  "vencimento": cob["vencimento"].isoformat(), "pago_em": iso(datetime.combine(cob["pago_em"], time(12))) if cob["pago_em"] else None,
-                  "forma": cob["forma"] or ""}
-            if not ch["pago_em"] and cob["vencimento"] < plano.hoje and not plano.op.get("cobrar_antigas"):
+                  "vencimento": venc.isoformat(), "pago_em": iso(datetime.combine(cob["pago_em"], time(12))) if cob["pago_em"] else None,
+                  "forma": cob["forma"] or "", "convenio_id": cid}
+            if not ch["pago_em"] and not cid and cob["vencimento"] < plano.hoje and not plano.op.get("cobrar_antigas"):
                 ch["cobrado_em"] = agora  # an old open charge does not go out as a collection message by itself
             _inserir(c, mid, "charges", ch)
             contagem["cobrancas"] += 1
@@ -2564,6 +2804,10 @@ def desfazer(c, mid: int) -> dict:
                 continue
             c.execute(f"DELETE FROM {tabela} WHERE {chave} = ?", (lid if tabela == "imagens" else int(lid),))
             apagados += 1
+            if tabela == "appointments":
+                c.execute("DELETE FROM automation_runs WHERE chave IN (?, ?)", (f"lembrete24:{lid}", f"lembrete1h:{lid}"))
+            elif tabela == "patients":
+                c.execute("DELETE FROM automation_runs WHERE chave LIKE ? OR chave LIKE ?", (f"followup:{lid}:%", f"questionario:{lid}:%"))
         else:
             antes = db.loads(it["antes"], {})
             volta = {k: v for k, v in antes.items() if k in row and k in depois and _igual(row[k], depois[k])}
@@ -2626,13 +2870,16 @@ def estado(mid: int) -> dict:
             tabelas.append({**t, "mapa": efetivo.get(t["id"])})
     pode, ate = _pode_desfazer(m)
     perguntas = m["perguntas"]
+    conf = m["conferencia"] or None
+    if conf and previa and conf.get("hash") and conf["hash"] != _hash_agregados(previa):
+        conf = None  # the counts changed since (a column, an answer, an option): that summary no longer says what comes in
     return {
         "id": m["id"], "status": m["status"], "criado_em": m["criado_em"], "lido_em": m["lido_em"], "importado_em": m["importado_em"],
         "desfeito_em": m["desfeito_em"], "usar_ia": bool(m["usar_ia"]), "ia": _ia_estado(m, arquivos),
         "arquivos": [_resumo_arquivo(a) for a in arquivos], "tabelas": tabelas,
         "perguntas": [{**q, "resposta": m["respostas"].get(q["id"])} for q in perguntas], "opcoes": m["opcoes"],
         "previa": {k: previa[k] for k in ("cartoes", "total", "alertas")} if previa else None,
-        "conferencia": m["conferencia"] or None, "resultado": m["resultado"] or None, "pode_desfazer": pode, "desfazer_ate": ate,
+        "conferencia": conf, "resultado": m["resultado"] or None, "pode_desfazer": pode, "desfazer_ate": ate,
         "limites": {"arquivos": MAX_ARQUIVOS, "bytes": MAX_ARQUIVO, "total": MAX_TOTAL, "dias": DIAS},
         "catalogo": _catalogo(),
     }
@@ -2659,8 +2906,9 @@ def recalcular(mid: int, mapa: dict | None = None, perguntas: list | None = None
     perguntas = perguntas if perguntas is not None else m["perguntas"]
     efetivo = json.loads(json.dumps(mapa))
     responder(perguntas, m["respostas"], efetivo)
-    with db._lock:
-        plano = Plano(db.connect(), tabelas, efetivo, m["opcoes"], arquivos).montar()
+    with db._lock:  # only the reads: working the rows out holds no lock (it can take a while, and the lock is everyone's)
+        plano = Plano(db.connect(), tabelas, efetivo, m["opcoes"], arquivos)
+    plano.montar()
     res = plano.resumo()
     vista = []
     for t in tabelas:
@@ -2703,34 +2951,46 @@ def ler_tudo(mid: int) -> dict:
 def mapear_com_ia(mid: int) -> None:
     m = _mig(mid)
     if m["ia_mapas"] >= MAX_MAPAS_IA:
-        raise HTTPException(409, "A IA já olhou as colunas desta importação. Ajuste o que faltar aqui mesmo.")
+        raise HTTPException(409, MAPAS[2])
     tabelas, _ = _todas_tabelas(mid)
     estats = _estatisticas(tabelas)
     mapa = m["mapa"]
     em_duvida = [t["id"] for t in tabelas if (mapa.get(t["id"]) or {}).get("duvidas") and (mapa.get(t["id"]) or {}).get("origem") == "sinonimos"]
     if not em_duvida:
         return
+    em_duvida = em_duvida[:MAX_TABELAS_IA]  # one request stays small; the rest is mapped by hand or in the next one
     _antes_da_ia(m)
-    conteudo = conteudo_mapa(tabelas, estats, mapa, em_duvida)
-    r = _gerar(m, SISTEMA_MAPA, [{"type": "text", "text": conteudo}], _schema_mapa())
+    conteudo, nomes = conteudo_mapa(tabelas, estats, mapa, em_duvida)
+    r = _gerar(m, SISTEMA_MAPA, [{"type": "text", "text": conteudo}], _schema_mapa(), MAPAS)
     por_id = {t["id"]: t for t in tabelas}
-    novas = aplicar_mapa_ia(r, por_id, estats, mapa, em_duvida)
+    novas = aplicar_mapa_ia(_desapelidar(r, nomes), por_id, estats, mapa, em_duvida)
     perguntas = [q for q in m["perguntas"] if q.get("por") != "ia"] + novas
-    _salvar(mid, mapa=mapa, perguntas=perguntas, ia_mapas=m["ia_mapas"] + 1)
+    _salvar(mid, mapa=mapa, perguntas=perguntas)
+
+
+def _hash_agregados(previa: dict) -> str:
+    return hashlib.sha256(json.dumps([previa.get("agregados"), previa.get("alertas")], sort_keys=True, default=str).encode()).hexdigest()[:24]
 
 
 def conferir(mid: int) -> dict:
-    """The cheap check of the counts; without the AI, the code's own warnings are the check."""
+    """The cheap check of the counts, when the psychologist chose the AI: the same counts are never checked twice, and
+    an import (and a consultório, per day) gets only a few. Without it, the code's own warnings are the check."""
     m = _mig(mid)
     previa = _ler_json_cifrado(m["previa"], f"previa:{mid}", None)
     if not previa:
         raise HTTPException(409, "Leia os arquivos antes.")
-    if not ia.configurada():
+    if not ia.configurada() or not m["usar_ia"]:
+        return {}
+    h = _hash_agregados(previa)
+    if m["conferencia"].get("hash") == h:
+        return m["conferencia"]
+    if central.ia_chamadas_do_dia(_slug(), "migracao_extra", MODELO_CONFERENCIA) >= MAX_CONFERENCIAS_DIA:
         return {}
     try:
         conf = conferir_ia(m, {**previa["agregados"], "alertas_ja_mostrados": previa.get("alertas", [])})
     except (HTTPException, SemCota):
-        return {}  # the check is a nicety: the import works the same without it
+        return {}  # the check is a nicety (and capped): the import works the same without it
+    conf["hash"] = h
     _salvar(mid, conferencia=conf)
     return conf
 
@@ -2837,7 +3097,7 @@ def enviar(mid: int, body: dict = Body(...)):
     except L.ErroLeitura as e:
         raise HTTPException(422, str(e))
     except Exception as e:  # a file broken in a way no reader expected: say so, never a 500
-        print("migração, leitura:", type(e).__name__, e)
+        print("migração, leitura:", type(e).__name__)  # not the message: it may quote the file's contents
         raise HTTPException(422, "Não deu para ler esse arquivo. Confira se ele abre no computador e envie de novo.")
     repetido = db.row("SELECT m.id, m.importado_em FROM migracao_arquivos a JOIN migracoes m ON m.id = a.migracao_id "
                       "WHERE a.hash = ? AND m.status = 'importada' ORDER BY m.id DESC LIMIT 1", h)
@@ -2846,10 +3106,24 @@ def enviar(mid: int, body: dict = Body(...)):
               "repetido": {"migracao_id": repetido["id"], "quando": repetido["importado_em"]} if repetido else None}
     transcricao._chave()  # the consultório's key exists before the transaction below
     with db.tx() as c:
+        # checked again inside the transaction: two files sent at once can't both take the last place
+        atuais = [dict(r) for r in c.execute("SELECT hash, bytes FROM migracao_arquivos WHERE migracao_id = ?", (mid,)).fetchall()]
+        if len(atuais) >= MAX_ARQUIVOS or any(a["hash"] == h for a in atuais) or sum(a["bytes"] for a in atuais) + len(dados) > MAX_TOTAL:
+            raise HTTPException(409, f"“{nome}” não coube nesta importação. Confira a lista e envie de novo.")
         aid = c.execute("INSERT INTO migracao_arquivos (migracao_id, nome, tipo, mime, bytes, hash, resumo, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                         (mid, nome, lido["tipo"], lido.get("mime") or "", len(dados), h, json.dumps(resumo, ensure_ascii=False), iso(db.now()))).lastrowid
-        c.execute("UPDATE migracao_arquivos SET dados = ?, tabelas = ? WHERE id = ?",
-                  (_cifrar(dados, f"arquivo:{aid}"), _json_cifrado(lido["tabelas"], f"tabelas:{aid}"), aid))
+        tabelas_cifradas = _json_cifrado(lido["tabelas"], f"tabelas:{aid}")
+        # the same file taken out after the AI read it comes back read: no new request
+        ja = c.execute("SELECT tabelas, resumo FROM migracao_lidos WHERE migracao_id = ? AND hash = ?", (mid, h)).fetchone()
+        extraido = None
+        if ja and ja["tabelas"]:
+            lidas = _ler_json_cifrado(ja["tabelas"], f"lido:{mid}:{h}", None)
+            if lidas is not None:
+                tabelas_cifradas, extraido = _json_cifrado(lidas, f"tabelas:{aid}"), iso(db.now())
+                resumo = {**resumo, **{k: v for k, v in db.loads(ja["resumo"], {}).items() if k in ("tabelas", "foto_ia")}}
+            c.execute("DELETE FROM migracao_lidos WHERE migracao_id = ? AND hash = ?", (mid, h))
+        c.execute("UPDATE migracao_arquivos SET dados = ?, tabelas = ?, resumo = ?, extraido_em = ? WHERE id = ?",
+                  (_cifrar(dados, f"arquivo:{aid}"), tabelas_cifradas, json.dumps(resumo, ensure_ascii=False), extraido, aid))
         c.execute("UPDATE migracoes SET status = 'nova', atualizado_em = ? WHERE id = ?", (iso(db.now()), mid))
     return estado(mid)
 
@@ -2862,7 +3136,13 @@ def tirar_arquivo(mid: int, aid: int):
         raise HTTPException(404, "Arquivo não encontrado.")
     mapa = {k: v for k, v in m["mapa"].items() if not k.startswith(f"{aid}.")}
     perguntas = [q for q in m["perguntas"] if not q["tabela"].startswith(f"{aid}.")]
+    a = db.row("SELECT hash, extraido_em, tabelas, resumo FROM migracao_arquivos WHERE id = ?", aid)
     with db.tx() as c:
+        if a["extraido_em"] and a["tabelas"]:  # what the AI read is kept for this import: sent again, it costs nothing
+            lidas = _ler_json_cifrado(a["tabelas"], f"tabelas:{aid}", None)
+            if lidas is not None:
+                c.execute("INSERT OR REPLACE INTO migracao_lidos (migracao_id, hash, tabelas, resumo) VALUES (?, ?, ?, ?)",
+                          (mid, a["hash"], _json_cifrado(lidas, f"lido:{mid}:{a['hash']}"), a["resumo"]))
         c.execute("DELETE FROM migracao_arquivos WHERE id = ?", (aid,))
         c.execute("UPDATE migracoes SET mapa = ?, perguntas = ?, status = 'nova', atualizado_em = ? WHERE id = ?",
                   (json.dumps(mapa, ensure_ascii=False), json.dumps(perguntas, ensure_ascii=False), iso(db.now()), mid))
@@ -2886,12 +3166,13 @@ def ler(mid: int, body: dict = Body(default={})):
     if not db.value("SELECT 1 FROM migracao_arquivos WHERE migracao_id = ?", mid):
         raise HTTPException(422, "Envie pelo menos um arquivo.")
     usar = bool(body.get("ia"))
-    _salvar(mid, usar_ia=int(bool(body.get("usar_ia", usar))))
+    escolha = body.get("usar_ia")  # the switch on the screen; without it, the choice made before stays
+    _salvar(mid, usar_ia=int(bool(escolha if escolha is not None else (usar or m["usar_ia"]))))
     ler_tudo(mid)
     if usar and ia.configurada():
         try:
             for a in _arquivos(mid):
-                if _precisa_extrair(a):
+                if _precisa_extrair(a) and _mig(mid)["ia_leituras"] < MAX_LEITURAS_IA:
                     _extrair_um(mid, a["id"])
             m = _mig(mid)
             if _ia_estado(m)["duvidas"]:
@@ -2910,6 +3191,8 @@ def _extrair_um(mid: int, aid: int) -> None:
         raise HTTPException(404, "Arquivo não encontrado.")
     if not _precisa_extrair(a):
         return
+    if m["ia_leituras"] >= MAX_LEITURAS_IA:
+        raise HTTPException(409, LEITURAS[2])
     _antes_da_ia(m)
     try:
         extrair(m, a)
@@ -2931,6 +3214,8 @@ def _extrair_um(mid: int, aid: int) -> None:
 def extrair_arquivo(mid: int, aid: int):
     m = _mig(mid)
     _aberta(m)
+    if not m["usar_ia"]:
+        _salvar(mid, usar_ia=1)  # asking the AI to read a file is choosing the AI
     try:
         _extrair_um(mid, aid)
     except SemCota as e:
@@ -2943,6 +3228,8 @@ def ia_mapear(mid: int):
     """The AI maps the tables still in doubt (one request for the whole import), then checks the counts."""
     m = _mig(mid)
     _aberta(m)
+    if not m["usar_ia"]:
+        _salvar(mid, usar_ia=1)  # "Pedir à IA" is choosing the AI
     if not m["lido_em"]:
         ler_tudo(mid)
     try:
@@ -2967,6 +3254,9 @@ def editar_mapa(mid: int, body: dict = Body(...)):
     """Changes on the review screen: a table's map, the answers, the options, the pictures. Applied again at once, without the AI."""
     m = _mig(mid)
     _aberta(m)
+    for k in ("tabelas", "respostas", "opcoes", "fotos"):
+        if not isinstance(body.get(k) or {}, dict):
+            raise HTTPException(422, "Esse ajuste veio num formato que não dá para usar. Recarregue a página.")
     tabelas, arquivos = _todas_tabelas(mid)
     por_id = {t["id"]: t for t in tabelas}
     mapa = m["mapa"]
@@ -3022,6 +3312,9 @@ def _mapa_editado(t: dict, atual: dict, novo: dict) -> dict:
     ent = novo.get("entidade", atual.get("entidade"))
     if ent not in ENTIDADES:
         raise HTTPException(422, "Escolha o que é esta tabela.")
+    if not isinstance(novo.get("colunas", []), list) or not all(isinstance(c, dict) for c in novo.get("colunas") or []) \
+            or not isinstance(novo.get("valores", {}), dict):
+        raise HTTPException(422, "Esse mapa de colunas veio num formato que não dá para usar. Recarregue a página.")
     tipos = TIPOS_CAMPO.get(ent, {})
     if ent != atual.get("entidade") and ent != "ignorar" and not any(c.get("campo") for c in novo.get("colunas") or []):
         novo = {**novo, "colunas": casar(t, L.estatistica(t), ent)[0]}  # another kind of table: its columns are proposed again
@@ -3074,6 +3367,7 @@ def importar(mid: int):
                   (agora, agora, json.dumps(resultado, ensure_ascii=False), mid))
         # the files leave the database with the import: only their names and counts stay in the history
         c.execute("UPDATE migracao_arquivos SET dados = NULL, tabelas = NULL WHERE migracao_id = ?", (mid,))
+        c.execute("DELETE FROM migracao_lidos WHERE migracao_id = ?", (mid,))
         partes = [f"{n} {p}" for n, p in ((contagem["pacientes"], "pacientes"), (contagem["sessoes"], "sessões"), (contagem["cobrancas"], "cobranças"),
                                           (contagem["custos"], "custos"), (contagem["evolucoes"], "evoluções")) if n]
         log(c, "psi", _quem(), "Importou dados de outro sistema" + (f": {', '.join(partes)}." if partes else "."))
@@ -3112,5 +3406,6 @@ def limpar() -> int:
         with db.tx() as c:
             for mid in velhas:
                 c.execute("UPDATE migracao_arquivos SET dados = NULL, tabelas = NULL WHERE migracao_id = ?", (mid,))
+                c.execute("DELETE FROM migracao_lidos WHERE migracao_id = ?", (mid,))
                 c.execute("UPDATE migracoes SET status = 'expirada', previa = NULL WHERE id = ?", (mid,))
     return len(velhas)

@@ -170,5 +170,7 @@ function resumoArquivo(a: MigArquivo, comIa: boolean): string {
   const linhas = a.tabelas.reduce((s, t) => s + t.linhas, 0);
   if (a.tipo === "vcf") return `${plural(linhas, "contato", "contatos")}.`;
   if (a.tipo === "ics") return `${plural(linhas, "evento", "eventos")} no calendário.`;
-  return a.tabelas.length > 1 ? `${a.tabelas.length} abas, ${plural(linhas, "linha", "linhas")}.` : `${plural(linhas, "linha", "linhas")}.`;
+  // sheets of a workbook are "abas"; a zip, a page or a Word file holds "tabelas"
+  const partes = ["xlsx", "ods"].includes(a.tipo) ? "abas" : "tabelas";
+  return a.tabelas.length > 1 ? `${a.tabelas.length} ${partes}, ${plural(linhas, "linha", "linhas")}.` : `${plural(linhas, "linha", "linhas")}.`;
 }

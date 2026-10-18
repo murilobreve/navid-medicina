@@ -750,3 +750,11 @@ def cota_migracao(slug: str) -> dict:
     """The AI imports left: {restantes, gratis, usados}, from the unified quota (bought requests included)."""
     c = cota(slug, "migracao")
     return {"restantes": int(c["restantes"]), "gratis": int(c["gratis"]), "usados": int(c["usados"])}
+
+
+def ia_chamadas_do_dia(slug: str, recurso: str, modelo: str) -> int:
+    """Calls of one feature and model a consultório made today, whether they worked or not: the daily cap of a
+    helper call that spends no request (the import's check of the counts)."""
+    hoje = db.iso(db.now())[:10]
+    return _q("SELECT COUNT(*) FROM ia_uso WHERE slug = ? AND recurso = ? AND modelo LIKE ? AND quando >= ?",
+              slug or "", recurso, f"{modelo}%", hoje)[0][0]

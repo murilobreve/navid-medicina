@@ -87,6 +87,10 @@ export default function Migracao() {
     if (usarIa && x.ia.configurada && x.ia.precisa) {
       try {
         for (const aid of x.ia.extrair) {
+          if (!x.ia.pode_ler) {  // the reads of one import are over: what is left waits for the next import
+            setAvisoIa({ texto: `Esta importação já leu ${plural(x.ia.max_leituras, "arquivo", "arquivos")} com a IA. Importe o que já está aqui e comece outra importação para ler o resto.`, semCota: false });
+            break;
+          }
           const a = x.arquivos.find((f) => f.id === aid);
           const i = etapa(`Lendo ${a?.tipo === "imagem" ? "a foto" : a?.tipo === "pdf" ? "o PDF" : "o texto"} ${a?.nome ?? ""} com a IA`);
           x = await api.post<MigracaoT>(`/migracoes/${x.id}/arquivos/${aid}/extrair`, {});
@@ -117,6 +121,7 @@ export default function Migracao() {
       const i = etapa("Conferindo os números");
       try { x = await api.post<MigracaoT>(`/migracoes/${x.id}/conferir`, {}); setM(x); marcar(i, "feito"); } catch { marcar(i, "erro"); }
     }
+    if (usarIa && x.ia.configurada && x.ia.precisa) changed();  // the AI requests left, everywhere they show, count this import
     setPasso("conferir");
   };
 
@@ -150,7 +155,8 @@ export default function Migracao() {
       const x = await api.post<MigracaoT>(`/migracoes/${mid}/desfazer`, {});
       if (mRef.current?.id === mid) setM(x);
       setDesfeito(x.resultado?.desfeito ?? null);
-      toast("Importação desfeita.");
+      const d = x.resultado?.desfeito;  // said here too: undone from the history, the screen shows no summary of it
+      toast(d ? `Importação desfeita: ${plural(d.apagados, "registro saiu", "registros saíram")}${d.mantidos ? ` e ${plural(d.mantidos, "mexido depois ficou", "mexidos depois ficaram")}` : ""}.` : "Importação desfeita.");
       reload();
       changed();
     } catch (e) {

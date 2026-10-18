@@ -57,6 +57,7 @@
 .mig-alertas li::before { content: ""; position: absolute; left: 13px; top: 15px; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
 .mig-pedir-ia { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .mig-pedir-ia > svg { color: var(--brand); flex: none; }
+.mig-pedir-ia-cota { flex-basis: 100%; }   /* the purchase line, under the words, when the requests are over */
 .mig-perguntas { display: flex; flex-direction: column; gap: 14px; }
 .mig-pergunta { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .mig-pergunta + .mig-pergunta { border-top: 1px solid var(--line-soft); padding-top: 14px; }

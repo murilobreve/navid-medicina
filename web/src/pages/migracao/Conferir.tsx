@@ -49,6 +49,8 @@ export function Conferir({ m, setM, ocupado, setOcupado, onImportar, onVoltar, o
   const cartoes = previa.cartoes.filter((c) => c.chave !== "fotos");
   const nada = tot.novos + tot.completados === 0;
   const mostraIa = m.ia.configurada && (m.ia.duvidas.length > 0 || pendentes.length > 0);
+  // what one import's request still lets the AI do: read the files waiting, or look at the columns again
+  const iaAinda = (pendentes.length > 0 && m.ia.pode_ler) || (m.ia.duvidas.length > 0 && m.ia.pode_mapear);
 
   return (
     <div className="mig-conferir">
@@ -79,9 +81,12 @@ export function Conferir({ m, setM, ocupado, setOcupado, onImportar, onVoltar, o
           <Sparkles size={18} aria-hidden />
           <div className="grow col" style={{ gap: 2 }}>
             <b>{pendentes.length ? `${plural(pendentes.length, "arquivo espera", "arquivos esperam")} a leitura da IA` : "Algumas colunas ficaram em dúvida"}</b>
-            <span className="small muted">{m.ia.pode ? (m.ia.usada ? "Esta importação já usa um pedido de IA." : m.ia.restantes === 1 && m.ia.gratis === 1 ? "Sua primeira importação com IA é grátis." : "Usa 1 pedido de IA.") : "Os pedidos de IA acabaram. Dá para ajustar as colunas à mão aqui embaixo."}</span>
+            <span className="small muted">{!m.ia.pode ? "Os pedidos de IA acabaram. Dá para ajustar as colunas à mão aqui embaixo, ou comprar mais pedidos."
+              : !iaAinda ? "A IA já fez nesta importação tudo o que um pedido inclui. Ajuste o resto à mão aqui embaixo, ou importe e comece outra para o que faltar."
+                : m.ia.usada ? "Esta importação já usa um pedido de IA." : m.ia.restantes === 1 && m.ia.gratis === 1 ? "Sua primeira importação com IA é grátis." : "Usa 1 pedido de IA."}</span>
           </div>
-          {m.ia.pode && <button type="button" className="btn" disabled={ocupado} onClick={onIa}>Pedir à IA</button>}
+          {m.ia.pode && iaAinda && <button type="button" className="btn" disabled={ocupado} onClick={onIa}>Pedir à IA</button>}
+          {!m.ia.pode && !avisoIa?.semCota && <div className="mig-pedir-ia-cota"><CotaIA recurso="migracao" compacto /></div>}
         </section>
       )}
 

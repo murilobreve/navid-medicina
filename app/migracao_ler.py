@@ -15,10 +15,12 @@ the column statistics and the import use them."""
 
 import csv
 import io
+import itertools
 import json
 import math
 import os
 import re
+import threading
 import unicodedata
 import zipfile
 import zlib
@@ -29,11 +31,35 @@ from zoneinfo import ZoneInfo
 
 MAX_LINHAS = 20_000          # per table: a practice's whole history fits many times over
 MAX_COLUNAS = 60
+MAX_LARGURA = 256            # cells read in one row (the first MAX_COLUNAS used ones are kept): a row of millions is an attack
+MAX_TABELAS = 30             # sheets, tables or files inside one file
 MAX_DESCOMPACTADO = 50 * 1024 * 1024   # what one member of a zip (xlsx, ods, docx) may unpack to (the machine has 256 MB)
+MAX_ABERTO = 60 * 1024 * 1024          # what all the members read from one upload may unpack to, together
+MAX_XML_INTEIRO = 10 * 1024 * 1024     # an XML part read whole (a workbook's index, its styles, Word's text)
+MAX_ELEMENTOS = 400_000      # elements of an XML kept whole in memory (each costs far more than its bytes)
+MAX_MEMBROS = 2000           # entries of a zip
 MAX_PROFUNDIDADE = 64        # of an XML
 MAX_TEXTO = 10 * 1024 * 1024
 MAX_IMAGEM = 5 * 1024 * 1024  # what the AI takes per picture
 MAX_PAGINAS_PDF = 20
+MAX_LINHAS_LIDAS = 200_000   # rows walked in one sheet, empty ones included, before giving up on the rest
+
+# what is left to unpack while one upload is read (ler() opens it; a zip inside counts against the same)
+_orcamento = threading.local()
+
+
+def _gastar(n: int) -> None:
+    resta = getattr(_orcamento, "resta", None)
+    if resta is None:
+        return
+    _orcamento.resta = resta - n
+    if _orcamento.resta < 0:
+        raise Estourou("Esse arquivo é grande demais quando aberto. Divida em partes menores.")
+
+
+def _resta(limite: int) -> int:
+    resta = getattr(_orcamento, "resta", None)
+    return limite if resta is None else max(0, min(limite, resta))
 
 IMAGENS = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 
@@ -44,6 +70,10 @@ NOMES_TIPO = {"csv": "Planilha de texto (CSV)", "xlsx": "Planilha do Excel", "od
 
 class ErroLeitura(Exception):
     """A file that can't be read, with the reason in words for the screen."""
+
+
+class Estourou(ErroLeitura):
+    """The upload unpacks to more than MAX_ABERTO: the whole file is refused, not just the part being read."""
 
 
 # ------------------------------------------------------------------ text helpers
@@ -135,8 +165,22 @@ def _mime_imagem(dados: bytes) -> str | None:
 
 def ler(nome: str, dados: bytes) -> dict:
     """{tipo, tabelas, avisos, mime?, paginas?}. Raises ErroLeitura with a message for the screen."""
+    if getattr(_orcamento, "resta", None) is not None:  # a file inside a zip: the zip's budget goes on
+        return _ler(nome, dados, dentro=True)
+    _orcamento.resta = MAX_ABERTO
+    try:
+        return _ler(nome, dados)
+    except RecursionError:
+        raise ErroLeitura("Esse arquivo tem níveis demais, um dentro do outro. Exporte de novo, mais simples.") from None
+    finally:
+        _orcamento.resta = None
+
+
+def _ler(nome: str, dados: bytes, dentro: bool = False) -> dict:
     tipo = detectar(dados)
     avisos: list[str] = []
+    if tipo == "zip" and dentro:
+        raise ErroLeitura("envie esse arquivo separado.")
     if tipo == "xls":
         raise ErroLeitura("Esse é um arquivo do Excel antigo (.xls), que não dá para ler aqui. Abra no Excel, salve como XLSX ou CSV e envie de novo.")
     if tipo == "heic":
@@ -185,6 +229,9 @@ def ler(nome: str, dados: bytes) -> dict:
     tabelas = [t for t in tabelas if t["linhas"]]
     if not tabelas:
         raise ErroLeitura("Não achei dados nesse arquivo. Confira se é o arquivo certo.")
+    if len(tabelas) > MAX_TABELAS:
+        avisos.append(f"Só as primeiras {MAX_TABELAS} tabelas entram. Envie o resto em outro arquivo.")
+        tabelas = tabelas[:MAX_TABELAS]
     return {"tipo": tipo, "tabelas": tabelas, "avisos": avisos}
 
 
@@ -271,6 +318,7 @@ def tabela(nome: str, grade: list[list], numeros: list[int] | None = None, tipo:
     title lines above it skipped, empty rows and columns dropped, a "Total" line at the end left out."""
     avisos = avisos if avisos is not None else []
     numeros = numeros or list(range(1, len(grade) + 1))
+    grade = [r[:MAX_LARGURA] for r in grade[:MAX_LINHAS + 50]]
     pares = [(r, n) for r, n in zip(grade, numeros) if any(not vazio(v) for v in r)]
     if not pares:
         return {"nome": nome, "colunas": [], "linhas": [], "origem": [], "tipo": tipo, "unidade": unidade}
@@ -318,11 +366,11 @@ def tabela(nome: str, grade: list[list], numeros: list[int] | None = None, tipo:
 # ------------------------------------------------------------------ CSV and text
 def ler_csv(txt: str, avisos: list[str]) -> list[dict]:
     linhas_txt = txt.splitlines()
-    amostra = "\n".join(l for l in linhas_txt[:80] if l.strip())
+    amostra = "\n".join(l[:5000] for l in linhas_txt[:80] if l.strip())  # a line of millions of fields is no sample
     sep = _separador(amostra)
     if sep is None:
         # not a table: one line per row; long lines are free text for the AI to read (notes typed in a .txt)
-        cheias = [(l.strip(), i + 1) for i, l in enumerate(linhas_txt) if l.strip()]
+        cheias = [(l.strip(), i + 1) for i, l in enumerate(linhas_txt) if l.strip()][:MAX_LINHAS + 50]
         longas = sum(1 for l, _ in cheias if len(l) > 80)
         if cheias and longas >= max(1, len(cheias) * 0.3):
             return [_tabela_texto("Texto", [l for l, _ in cheias], [n for _, n in cheias])]
@@ -331,7 +379,7 @@ def ler_csv(txt: str, avisos: list[str]) -> list[dict]:
     leitor = csv.reader(io.StringIO(txt), delimiter=sep)
     try:
         for r in leitor:
-            grade.append(r)
+            grade.append(r[:MAX_LARGURA])
             nums.append(leitor.line_num)
             if len(grade) > MAX_LINHAS + 50:
                 break
@@ -388,38 +436,113 @@ def _tabela_texto(nome: str, paragrafos: list[str], nums: list[int]) -> dict:
 def _zip(dados: bytes) -> zipfile.ZipFile:
     try:
         z = zipfile.ZipFile(io.BytesIO(dados))
-    except zipfile.BadZipFile:
+    except (zipfile.BadZipFile, ValueError):
         raise ErroLeitura("O arquivo compactado está corrompido. Gere de novo e envie.")
-    total = sum(i.file_size for i in z.infolist())
-    if total > 3 * MAX_DESCOMPACTADO:
+    infos = z.infolist()
+    if len(infos) > MAX_MEMBROS:
+        raise ErroLeitura("Esse arquivo compactado tem partes demais. Envie os arquivos separados.")
+    if sum(i.file_size for i in infos) > 3 * MAX_DESCOMPACTADO:
         raise ErroLeitura("Esse arquivo é grande demais quando aberto. Divida em partes menores.")
     return z
 
 
-def _membro(z: zipfile.ZipFile, nome: str) -> bytes | None:
+def _sem_dtd(dados: bytes) -> None:
+    """The parts of a spreadsheet or a Word file never declare entities: one that does is refused before parsing
+    (the parser also caps entity expansion; this says why in words)."""
+    for marca in (b"<!ENTITY", b"<!DOCTYPE"):
+        if marca in dados or marca.decode().encode("utf-16-le") in dados or marca.decode().encode("utf-16-be") in dados:
+            raise ErroLeitura("Esse arquivo tem definições internas (DOCTYPE ou ENTITY), que não aceitamos por segurança. Salve de novo no programa de planilhas e envie.")
+
+
+def _membro(z: zipfile.ZipFile, nome: str, limite: int = MAX_DESCOMPACTADO, xml: bool = False) -> bytes | None:
+    """One member, whole: within its own limit and the upload's budget."""
+    try:
+        info = z.getinfo(nome)
+    except KeyError:
+        return None
+    if info.file_size > limite:
+        raise ErroLeitura("Uma parte desse arquivo é grande demais. Divida em arquivos menores.")
+    teto = _resta(limite)
+    with z.open(info) as f:
+        dados = f.read(teto + 1)
+    if len(dados) > limite:
+        raise ErroLeitura("Uma parte desse arquivo é grande demais. Divida em arquivos menores.")
+    _gastar(len(dados))
+    if xml:
+        _sem_dtd(dados)
+    return dados
+
+
+class _Fluxo:
+    """A member read in pieces as the XML parser asks, counted against the upload's budget: a sheet is walked
+    without ever being whole in memory, and reading stops where the rows are enough."""
+
+    def __init__(self, f):
+        self.f, self.inicio = f, True
+
+    def read(self, n: int = -1) -> bytes:
+        b = self.f.read(65536 if n is None or n < 0 else min(n, 1 << 20))
+        if self.inicio:
+            self.inicio = False
+            _sem_dtd(b[:65536])
+        elif b"<!ENTITY" in b:
+            _sem_dtd(b)
+        _gastar(len(b))
+        return b
+
+
+def _fluxo(z: zipfile.ZipFile, nome: str) -> _Fluxo | None:
     try:
         info = z.getinfo(nome)
     except KeyError:
         return None
     if info.file_size > MAX_DESCOMPACTADO:
         raise ErroLeitura("Uma parte desse arquivo é grande demais. Divida em arquivos menores.")
-    with z.open(info) as f:
-        dados = f.read(MAX_DESCOMPACTADO + 1)
-    if len(dados) > MAX_DESCOMPACTADO:
-        raise ErroLeitura("Uma parte desse arquivo é grande demais. Divida em arquivos menores.")
-    return dados
+    return _Fluxo(z.open(info))
+
+
+def _arvore(fonte) -> ET.Element:
+    """An XML read whole, but never more than MAX_ELEMENTOS elements (bytes or a _Fluxo)."""
+    n, raiz = 0, None
+    try:
+        for _, el in ET.iterparse(io.BytesIO(fonte) if isinstance(fonte, bytes) else fonte, events=("start",)):
+            n += 1
+            if raiz is None:
+                raiz = el
+            if n > MAX_ELEMENTOS:
+                raise ErroLeitura("Esse arquivo tem partes demais para ler de uma vez. Divida em arquivos menores.")
+    except ET.ParseError:
+        raise ErroLeitura("Esse arquivo está com defeito por dentro. Abra no programa de origem, salve de novo e envie.") from None
+    if raiz is None:
+        raise ErroLeitura("Esse arquivo está vazio por dentro.")
+    return raiz
+
+
+def _iterar(fonte, events=("start", "end")):
+    try:
+        yield from ET.iterparse(fonte, events=events)
+    except ET.ParseError:
+        raise ErroLeitura("Esse arquivo está com defeito por dentro. Abra no programa de origem, salve de novo e envie.") from None
 
 
 def ler_zip(nome: str, dados: bytes, avisos: list[str]) -> list[dict]:
-    """A folder of exports in one .zip: each file inside is read as if sent alone (one level, up to 30 files)."""
+    """A folder of exports in one .zip: each file inside is read as if sent alone (one level, up to 30 files). A zip
+    inside is not opened: zips of zips are how a few KB become terabytes."""
     z = _zip(dados)
     tabelas = []
     membros = [i for i in z.infolist() if not i.is_dir() and not i.filename.startswith(("__MACOSX", ".")) and "/." not in i.filename]
     for info in membros[:30]:
-        bruto = _membro(z, info.filename) or b""
         base = info.filename.rsplit("/", 1)[-1]
+        with z.open(info) as f:
+            cabeca = f.read(8)
+        if cabeca[:4] == b"PK\x03\x04" and not re.search(r"\.(xlsx|xlsm|ods|docx)$", base, re.I):
+            avisos.append(f"{base}: envie esse arquivo separado.")
+            continue
         try:
+            bruto = _membro(z, info.filename) or b""
             r = ler(base, bruto)
+        except Estourou:
+            raise
         except ErroLeitura as e:
             avisos.append(f"{base}: {e}")
             continue
@@ -472,18 +595,20 @@ def _quando_iso(d: datetime, so_hora: bool = False) -> str:
 
 def ler_xlsx(dados: bytes, avisos: list[str]) -> list[dict]:
     z = _zip(dados)
-    wb = ET.fromstring(_membro(z, "xl/workbook.xml") or b"<x/>")
+    wb = _arvore(_membro(z, "xl/workbook.xml", MAX_XML_INTEIRO, xml=True) or b"<x/>")
     de_1904 = any(_local(e.tag) == "workbookPr" and e.get("date1904") in ("1", "true") for e in wb.iter())
     rels = {}
-    rels_xml = _membro(z, "xl/_rels/workbook.xml.rels")
+    rels_xml = _membro(z, "xl/_rels/workbook.xml.rels", MAX_XML_INTEIRO, xml=True)
     if rels_xml:
-        for r in ET.fromstring(rels_xml):
+        for r in _arvore(rels_xml):
             alvo = r.get("Target", "")
             alvo = alvo.lstrip("/") if alvo.startswith("/") else "xl/" + alvo
             rels[r.get("Id")] = re.sub(r"[^/]+/\.\./", "", alvo)
-    compartilhados = _shared_strings(_membro(z, "xl/sharedStrings.xml"))
-    estilos_data, estilos_hora = _estilos_xlsx(_membro(z, "xl/styles.xml"))
+    fonte = _fluxo(z, "xl/sharedStrings.xml")
+    compartilhados = _shared_strings(fonte) if fonte else []
+    estilos_data, estilos_hora = _estilos_xlsx(_membro(z, "xl/styles.xml", MAX_XML_INTEIRO, xml=True))
     tabelas = []
+    folhas = 0
     for s in wb.iter():
         if _local(s.tag) != "sheet":
             continue
@@ -491,22 +616,29 @@ def ler_xlsx(dados: bytes, avisos: list[str]) -> list[dict]:
         if s.get("state") in ("hidden", "veryHidden"):
             avisos.append(f"A aba oculta “{nome}” ficou de fora.")
             continue
-        caminho = rels.get(s.get(_NS_REL)) or f"xl/worksheets/sheet{len(tabelas) + 1}.xml"
-        bruto = _membro(z, caminho)
-        if not bruto:
+        folhas += 1
+        if folhas > MAX_TABELAS:
+            avisos.append(f"Só as primeiras {MAX_TABELAS} abas entram.")
+            break
+        caminho = rels.get(s.get(_NS_REL)) or f"xl/worksheets/sheet{folhas}.xml"
+        fonte = _fluxo(z, caminho)
+        if not fonte:
             continue
-        grade, nums = _folha_xlsx(bruto, compartilhados, estilos_data, estilos_hora, de_1904)
+        grade, nums = _folha_xlsx(fonte, compartilhados, estilos_data, estilos_hora, de_1904)
         t = tabela(nome, grade, nums, "planilha", avisos=avisos)
         if t["linhas"]:
             tabelas.append(t)
     return tabelas
 
 
-def _shared_strings(bruto: bytes | None) -> list[str]:
-    if not bruto:
-        return []
-    out = []
-    for _, el in ET.iterparse(io.BytesIO(bruto)):
+def _shared_strings(fonte) -> list[str]:
+    """Streamed: each string is dropped from the tree once read, so a huge list never sits in memory as XML."""
+    out, pilha = [], []
+    for ev, el in _iterar(fonte):
+        if ev == "start":
+            pilha.append(el)
+            continue
+        pilha.pop()
         if _local(el.tag) == "si":
             partes = []
             for f in el:  # plain text, or rich-text runs; the phonetic guide (rPh) is not part of the value
@@ -515,7 +647,8 @@ def _shared_strings(bruto: bytes | None) -> list[str]:
                 elif _local(f.tag) == "r":
                     partes.extend(t.text or "" for t in f if _local(t.tag) == "t")
             out.append("".join(partes))
-            el.clear()
+            if pilha:
+                pilha[-1].remove(el)
     return out
 
 
@@ -523,16 +656,22 @@ def _estilos_xlsx(bruto: bytes | None) -> tuple[set[int], set[int]]:
     """The cell styles (by index) that show a date, and those that show only a time."""
     if not bruto:
         return set(), set()
-    raiz = ET.fromstring(bruto)
+    raiz = _arvore(bruto)
     formatos = {}
     for e in raiz.iter():
         if _local(e.tag) == "numFmt":
-            formatos[int(e.get("numFmtId", "0"))] = e.get("formatCode", "")
+            try:
+                formatos[int(e.get("numFmtId", "0"))] = e.get("formatCode", "")
+            except ValueError:
+                continue
     datas, horas = set(), set()
     for e in raiz.iter():
         if _local(e.tag) == "cellXfs":
             for i, xf in enumerate(x for x in e if _local(x.tag) == "xf"):
-                fid = int(xf.get("numFmtId", "0"))
+                try:
+                    fid = int(xf.get("numFmtId", "0"))
+                except ValueError:
+                    continue
                 cod = formatos.get(fid, "")
                 if fid in (18, 19, 20, 21, 45, 46, 47) or (cod and _formato_e_data(cod) and not re.search(r"[dy]", re.sub(r'"[^"]*"|\[[^\]]*\]', "", cod.lower()))):
                     horas.add(i)
@@ -544,7 +683,7 @@ def _estilos_xlsx(bruto: bytes | None) -> tuple[set[int], set[int]]:
 
 def _coluna_ref(ref: str) -> int:
     n = 0
-    for ch in ref:
+    for ch in ref[:4]:
         if ch.isalpha():
             n = n * 26 + (ord(ch.upper()) - 64)
         else:
@@ -552,65 +691,86 @@ def _coluna_ref(ref: str) -> int:
     return n - 1
 
 
-def _folha_xlsx(bruto: bytes, compartilhados: list[str], datas: set[int], horas: set[int], de_1904: bool) -> tuple[list, list]:
-    grade, nums = [], []
-    proxima = 1
-    for _, el in ET.iterparse(io.BytesIO(bruto)):
-        if _local(el.tag) != "row":
-            continue
+def _celula_xlsx(c, linha: list, compartilhados: list[str], datas: set[int], horas: set[int], de_1904: bool) -> None:
+    ref = c.get("r")
+    j = _coluna_ref(ref) if ref else len(linha)
+    if j < 0 or j >= MAX_LARGURA:
+        return
+    t = c.get("t", "n")
+    try:
+        s = int(c.get("s", "0") or 0)
+    except ValueError:
+        s = 0
+    v_el = next((x for x in c if _local(x.tag) == "v"), None)
+    v = v_el.text if v_el is not None else None
+    if t == "s" and v is not None:
         try:
-            n = int(el.get("r") or proxima)
+            val = compartilhados[int(v)]
+        except (ValueError, IndexError):
+            val = None
+    elif t == "inlineStr":
+        val = "".join(x.text or "" for x in c.iter() if _local(x.tag) == "t")
+    elif t == "b":
+        val = v == "1"
+    elif t in ("str", "e"):
+        val = v if t == "str" else None
+    elif v is None:
+        val = None
+    else:
+        try:
+            num = float(v)
         except ValueError:
-            n = proxima
-        proxima = n + 1
-        linha: list = []
-        for c in el:
-            if _local(c.tag) != "c":
-                continue
-            ref = c.get("r")
-            j = _coluna_ref(ref) if ref else len(linha)
-            if j < 0 or j > 500:
-                continue
-            t, s = c.get("t", "n"), int(c.get("s", "0") or 0)
-            v_el = next((x for x in c if _local(x.tag) == "v"), None)
-            v = v_el.text if v_el is not None else None
-            if t == "s" and v is not None:
-                try:
-                    val = compartilhados[int(v)]
-                except (ValueError, IndexError):
-                    val = None
-            elif t == "inlineStr":
-                val = "".join(x.text or "" for x in c.iter() if _local(x.tag) == "t")
-            elif t == "b":
-                val = v == "1"
-            elif t in ("str", "e"):
-                val = v if t == "str" else None
-            elif v is None:
-                val = None
+            val = v
+        else:
+            if (s in datas or s in horas) and math.isfinite(num):
+                num = round(num * 1440) / 1440  # stored as a fraction of a day: 14:00 comes as 13:59:59.99
+                d = serial_excel(num, de_1904) if s in datas or num >= 1 else (datetime(2000, 1, 1) + timedelta(days=num) if num >= 0 else None)
+                val = _quando_iso(d, so_hora=s in horas and num < 1) if d else num
+            elif math.isfinite(num):
+                val = int(num) if num.is_integer() and abs(num) < 1e15 else num
             else:
+                val = v
+    while len(linha) < j:
+        linha.append(None)
+    if j < len(linha):
+        linha[j] = val
+    else:
+        linha.append(val)
+
+
+def _folha_xlsx(fonte, compartilhados: list[str], datas: set[int], horas: set[int], de_1904: bool) -> tuple[list, list]:
+    """Streamed cell by cell: each cell and row leaves the tree once read, and the walk stops when the rows are
+    enough, so a sheet of millions of cells (or of empty rows) costs no more memory than one row."""
+    grade, nums = [], []
+    proxima, vistas = 1, 0
+    linha, n = None, 0
+    pilha: list = []
+    for ev, el in _iterar(fonte):
+        tag = _local(el.tag)
+        if ev == "start":
+            pilha.append(el)
+            if tag == "row":
                 try:
-                    num = float(v)
+                    n = int(el.get("r") or proxima)
                 except ValueError:
-                    val = v
-                else:
-                    if s in datas or s in horas:
-                        num = round(num * 1440) / 1440  # stored as a fraction of a day: 14:00 comes as 13:59:59.99
-                        d = serial_excel(num, de_1904) if s in datas or num >= 1 else datetime(2000, 1, 1) + timedelta(days=num)
-                        val = _quando_iso(d, so_hora=s in horas and num < 1) if d else num
-                    else:
-                        val = int(num) if num.is_integer() and abs(num) < 1e15 else num
-            while len(linha) < j:
-                linha.append(None)
-            if j < len(linha):
-                linha[j] = val
-            else:
-                linha.append(val)
-        el.clear()
-        if any(not vazio(x) for x in linha):
-            grade.append(linha)
-            nums.append(n)
-        if len(grade) > MAX_LINHAS + 50:
-            break
+                    n = proxima
+                proxima, linha = n + 1, []
+            continue
+        pilha.pop()
+        if tag == "c" and linha is not None:
+            _celula_xlsx(el, linha, compartilhados, datas, horas, de_1904)
+            if pilha:
+                pilha[-1].remove(el)
+        elif tag == "row":
+            if linha and any(not vazio(x) for x in linha):
+                grade.append(linha)
+                nums.append(n)
+            linha = None
+            vistas += 1
+            if pilha:
+                pilha[-1].remove(el)
+            if len(grade) > MAX_LINHAS + 50 or vistas > MAX_LINHAS_LIDAS:
+                break
     return grade, nums
 
 
@@ -628,7 +788,7 @@ def _texto_ods(cel) -> str:
         buf = []
         for x in p.iter():
             if x is not p and _local(x.tag) == "s":
-                buf.append(" " * int(x.get(_ODS_X + "c", "1")))
+                buf.append(" " * max(0, min(_inteiro(x.get(_ODS_X + "c")), 50)))
             if x.text and x is not p and _local(x.tag) != "s":
                 buf.append(x.text)
             elif x is p and p.text:
@@ -644,9 +804,11 @@ def _valor_ods(cel):
     if tipo in ("float", "percentage", "currency"):
         try:
             n = float(cel.get(_ODS_O + "value"))
-            return int(n) if n.is_integer() and abs(n) < 1e15 else n
         except (TypeError, ValueError):
             return _texto_ods(cel)
+        if not math.isfinite(n):
+            return _texto_ods(cel)
+        return int(n) if n.is_integer() and abs(n) < 1e15 else n
     if tipo == "date":
         v = cel.get(_ODS_O + "date-value", "")
         try:
@@ -663,68 +825,107 @@ def _valor_ods(cel):
 
 
 def ler_ods(dados: bytes, avisos: list[str]) -> list[dict]:
+    """Streamed cell by cell like the xlsx: the repeated cells and rows of LibreOffice (a blank row repeated a million
+    times ends every sheet) are counted, never spelled out beyond MAX_LARGURA cells and the rows that matter."""
     z = _zip(dados)
-    bruto = _membro(z, "content.xml")
-    if not bruto:
+    fonte = _fluxo(z, "content.xml")
+    if not fonte:
         raise ErroLeitura("Essa planilha do LibreOffice está incompleta. Salve de novo e envie.")
     tabelas = []
     nome, grade, nums, n = "Planilha", [], [], 0
-    for ev, el in ET.iterparse(io.BytesIO(bruto), events=("start", "end")):
+    linha, pendentes, nivel = None, 0, 0
+    pilha: list = []
+    for ev, el in _iterar(fonte):
         tag = el.tag
-        if ev == "start" and tag == _ODS_T + "table":
-            nome, grade, nums, n = el.get(_ODS_T + "name") or "Planilha", [], [], 0
-        elif ev == "end" and tag == _ODS_T + "table-row":
-            rep_linha = int(el.get(_ODS_T + "number-rows-repeated", "1") or 1)
-            linha, pendentes = [], 0
-            for cel in el:
-                if _local(cel.tag) not in ("table-cell", "covered-table-cell"):
-                    continue
-                rep = min(int(cel.get(_ODS_T + "number-columns-repeated", "1") or 1), 1000)
-                v = _valor_ods(cel)
-                if vazio(v):
-                    pendentes += rep  # trailing blank cells may repeat a thousand times: only kept if something follows
-                    continue
+        if ev == "start":
+            pilha.append(el)
+            if tag == _ODS_T + "table":
+                nivel += 1
+                if nivel == 1:
+                    nome, grade, nums, n = el.get(_ODS_T + "name") or "Planilha", [], [], 0
+            elif tag == _ODS_T + "table-row" and nivel == 1:
+                linha, pendentes = [], 0
+            continue
+        pilha.pop()
+        if tag in (_ODS_T + "table-cell", _ODS_T + "covered-table-cell") and nivel == 1 and linha is not None:
+            rep = max(1, min(_inteiro(el.get(_ODS_T + "number-columns-repeated")), MAX_LARGURA))
+            v = _valor_ods(el)
+            if vazio(v):
+                pendentes += rep  # trailing blank cells may repeat a thousand times: only kept if something follows
+            elif len(linha) + pendentes < MAX_LARGURA:
                 linha.extend([None] * pendentes)
                 pendentes = 0
-                linha.extend([v] * rep)
-            if any(not vazio(x) for x in linha) and len(grade) <= MAX_LINHAS + 50:
-                for k in range(min(rep_linha, 1000)):
+                linha.extend([v] * min(rep, MAX_LARGURA - len(linha)))
+            if pilha:
+                pilha[-1].remove(el)
+        elif tag == _ODS_T + "table-row" and nivel == 1:
+            rep_linha = max(1, _inteiro(el.get(_ODS_T + "number-rows-repeated")))
+            if linha and any(not vazio(x) for x in linha) and len(grade) <= MAX_LINHAS + 50:
+                for k in range(min(rep_linha, 1000, MAX_LINHAS + 51 - len(grade))):
                     grade.append(list(linha))
                     nums.append(n + k + 1)
             n += rep_linha
-            el.clear()
-        elif ev == "end" and tag == _ODS_T + "table":
-            t = tabela(nome, grade, nums, "planilha", avisos=avisos)
-            if t["linhas"]:
-                tabelas.append(t)
-            el.clear()
+            linha = None
+            if pilha:
+                pilha[-1].remove(el)
+        elif tag == _ODS_T + "table":
+            nivel -= 1
+            if nivel == 0:
+                t = tabela(nome, grade, nums, "planilha", avisos=avisos)
+                if t["linhas"]:
+                    tabelas.append(t)
+                grade, nums = [], []
+                if len(tabelas) >= MAX_TABELAS:
+                    avisos.append(f"Só as primeiras {MAX_TABELAS} abas entram.")
+                    break
+            if pilha:
+                pilha[-1].remove(el)
     return tabelas
+
+
+def _inteiro(v, padrao: int = 1) -> int:
+    try:
+        return int(v) if v not in (None, "") else padrao
+    except ValueError:
+        return padrao
 
 
 # ------------------------------------------------------------------ HTML pages (and the ".xls" that are pages)
 class _Tabelas(HTMLParser):
+    """Every <table>, with caps a page can't push past: rows per table, cells per row, tables kept, and tables
+    inside tables (each level held open costs memory)."""
+
+    MAX_NIVEIS = 8
+    MAX_PRONTAS = 60
+
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.pilha: list[dict] = []     # tables being read (a table inside a cell is its own table)
         self.prontas: list[dict] = []
         self.ignorar = 0
+        self.fundas = 0                 # tables nested too deep: their tags are not tables here
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
         if tag in ("script", "style", "head"):
             self.ignorar += 1
         elif tag == "table":
+            if len(self.pilha) >= self.MAX_NIVEIS:
+                self.fundas += 1
+                return
             if self.pilha:
                 self.pilha[-1]["aninhada"] = True
-            self.pilha.append({"linhas": [], "linha": None, "cel": None, "aninhada": False, "rowspans": {}, "titulo": a.get("summary") or ""})
+            self.pilha.append({"linhas": [], "linha": None, "cel": None, "aninhada": False, "rowspans": {}, "titulo": (a.get("summary") or "")[:80]})
         elif not self.pilha:
             return
         elif tag == "tr":
             self._fecha_linha()
-            self.pilha[-1]["linha"] = []
+            self.pilha[-1]["linha"] = [] if len(self.pilha[-1]["linhas"]) <= MAX_LINHAS + 50 else None
         elif tag in ("td", "th"):
             t = self.pilha[-1]
             if t["linha"] is None:
+                if len(t["linhas"]) > MAX_LINHAS + 50:
+                    return
                 t["linha"] = []
             self._fecha_cel()
             try:
@@ -746,9 +947,12 @@ class _Tabelas(HTMLParser):
         elif tag == "tr":
             self._fecha_linha()
         elif tag == "table":
+            if self.fundas:
+                self.fundas -= 1
+                return
             self._fecha_linha()
             t = self.pilha.pop()
-            if not t["aninhada"]:
+            if not t["aninhada"] and len(self.prontas) < self.MAX_PRONTAS:
                 self.prontas.append(t)
 
     def handle_data(self, data):
@@ -764,6 +968,9 @@ class _Tabelas(HTMLParser):
         txt = re.sub(r"[ \t\r\f\v\xa0]+", " ", "".join(c["txt"]))
         txt = "\n".join(x.strip() for x in txt.split("\n")).strip()
         linha = t["linha"]
+        t["cel"] = None
+        if linha is None or len(linha) >= MAX_LARGURA:
+            return
         # cells a rowspan from above still occupies
         while len(linha) in t["rowspans"]:
             j = len(linha)
@@ -773,13 +980,12 @@ class _Tabelas(HTMLParser):
                 del t["rowspans"][j]
             else:
                 t["rowspans"][j] = (v, resta - 1)
-        for k in range(c["span"]):
+        for k in range(min(c["span"], MAX_LARGURA - len(linha))):
             # a title over two columns names both ("Quando", "Quando (2)"); a merged value is only in the first
             v = txt if k == 0 else (f"{txt} ({k + 1})" if c["th"] and txt else None)
             if c["rspan"] > 1:
                 t["rowspans"][len(linha)] = (v, c["rspan"] - 1)
             linha.append(v)
-        t["cel"] = None
 
     def _fecha_linha(self):
         t = self.pilha[-1]
@@ -813,16 +1019,19 @@ def ler_html(txt: str, avisos: list[str]) -> list[dict]:
 def ler_xml(txt: str, avisos: list[str]) -> list[dict]:
     if re.search(r"<!ENTITY", txt, re.I):
         raise ErroLeitura("Esse XML tem definições de entidade (<!ENTITY>), que não aceitamos por segurança. Exporte de novo sem elas.")
-    if re.search(r"<!DOCTYPE[^>]*\[", txt, re.I):
+    if re.search(r"<!DOCTYPE[^>\[]{0,2000}\[", txt[:65536], re.I):
         raise ErroLeitura("Esse XML tem um DOCTYPE com definições internas, que não aceitamos por segurança.")
     try:
-        prof, raiz = 0, None
+        prof, raiz, n = 0, None, 0
         for ev, el in ET.iterparse(io.StringIO(txt), events=("start", "end")):
             if ev == "start":
                 prof += 1
+                n += 1
                 raiz = raiz if raiz is not None else el
                 if prof > MAX_PROFUNDIDADE:
                     raise ErroLeitura("Esse XML é fundo demais para ler.")
+                if n > MAX_ELEMENTOS:
+                    raise ErroLeitura("Esse XML tem elementos demais para ler de uma vez. Divida em arquivos menores.")
             else:
                 prof -= 1
     except ET.ParseError:
@@ -854,8 +1063,10 @@ def _planilha_xml(raiz, avisos) -> list[dict]:
                         continue
                     idx = cel.get(ss + "Index")
                     if idx and idx.isdigit():
-                        while len(linha) < int(idx) - 1:
+                        while len(linha) < min(int(idx), MAX_LARGURA) - 1:
                             linha.append(None)
+                    if len(linha) >= MAX_LARGURA:
+                        break
                     d = next((x for x in cel if _local(x.tag) == "Data"), None)
                     v = None
                     if d is not None:
@@ -946,8 +1157,10 @@ def _registros_xml(raiz, avisos) -> list[dict]:
 
 # ------------------------------------------------------------------ JSON
 def ler_json(txt: str, avisos: list[str]) -> list[dict]:
+    if txt.count("{") + txt.count("[") > MAX_ELEMENTOS:
+        raise ErroLeitura("Esse JSON tem registros demais para ler de uma vez. Divida em arquivos menores.")
     try:
-        dados = json.loads(txt)
+        dados = json.loads(txt, parse_constant=lambda _: None)  # NaN and Infinity are not values here
     except ValueError:
         raise ErroLeitura("Esse JSON está com defeito. Exporte de novo.")
     listas: list[tuple[str, list]] = []
@@ -1017,16 +1230,21 @@ def _texto_w(el) -> str:
 
 def ler_docx(dados: bytes, avisos: list[str]) -> list[dict]:
     z = _zip(dados)
-    raiz = ET.fromstring(_membro(z, "word/document.xml") or b"<x/>")
+    raiz = _arvore(_membro(z, "word/document.xml", MAX_XML_INTEIRO, xml=True) or b"<x/>")
     corpo = next((x for x in raiz if _local(x.tag) == "body"), raiz)
     tabelas = []
     for i, tbl in enumerate(x for x in corpo.iter(_W + "tbl")):
+        if i >= MAX_TABELAS:
+            avisos.append(f"Só as primeiras {MAX_TABELAS} tabelas do documento entram.")
+            break
         grade = []
-        for tr in tbl.findall(_W + "tr"):
+        for tr in tbl.findall(_W + "tr")[:MAX_LINHAS + 50]:
             linha = []
             for tc in tr.findall(_W + "tc"):
+                if len(linha) >= MAX_LARGURA:
+                    break
                 span = tc.find(f"{_W}tcPr/{_W}gridSpan")
-                n = int(span.get(_W + "val", "1")) if span is not None else 1
+                n = max(1, min(_inteiro(span.get(_W + "val")) if span is not None else 1, 50))
                 linha.append(_texto_w(tc))
                 linha.extend([None] * (n - 1))
             grade.append(linha)
@@ -1103,6 +1321,9 @@ def ler_vcf(txt: str, avisos: list[str]) -> list[dict]:
                                atual.get("uf"), atual.get("cep"), atual.get("note"), atual.get("org")])
                 origem.append(n)
             atual = None
+            if len(linhas) >= MAX_LINHAS:
+                avisos.append(f"Só os primeiros {MAX_LINHAS:,} contatos entram.".replace(",", "."))
+                break
         elif atual is None:
             continue
         elif nome == "FN":
@@ -1110,7 +1331,7 @@ def ler_vcf(txt: str, avisos: list[str]) -> list[dict]:
         elif nome == "N" and not atual.get("n"):
             partes = [_escape_vcard(x) for x in valor.split(";")] + [""] * 5
             atual["n"] = " ".join(x for x in (partes[3], partes[1], partes[2], partes[0]) if x).strip()
-        elif nome == "TEL":
+        elif nome == "TEL" and len(atual["tel"]) < 10:
             atual["tel"].append((_escape_vcard(valor.replace("tel:", "")), params.get("TYPE", "").upper()))
         elif nome == "EMAIL" and not atual.get("email"):
             atual["email"] = _escape_vcard(valor)
@@ -1196,6 +1417,8 @@ def ler_ics(txt: str, avisos: list[str], tz_local: ZoneInfo | None = None) -> li
             elif valor.strip().upper() == "VEVENT" and atual is not None:
                 eventos.append(atual)
                 atual = None
+                if len(eventos) >= 2 * MAX_LINHAS:
+                    break
             continue
         if atual is None or aninhado:
             continue
@@ -1207,7 +1430,7 @@ def ler_ics(txt: str, avisos: list[str], tz_local: ZoneInfo | None = None) -> li
         elif nome == "DURATION":
             atual["duration"] = _duracao_ics(valor)
         elif nome == "EXDATE":
-            for x in valor.split(","):
+            for x in valor.split(",")[:500]:
                 d, _ = _quando_ics(x, params, tz_local)
                 if d:
                     atual["exdate"].append(d)
@@ -1265,25 +1488,33 @@ def _quando_iso_completo(d: datetime) -> str:
 
 # ------------------------------------------------------------------ PDF: only the page count
 def paginas_pdf(dados: bytes) -> int | None:
-    """How many pages, without a PDF library: the page tree's /Count, also inside compressed object streams."""
+    """How many pages, without a PDF library: the page tree's /Count, also inside compressed object streams. The
+    patterns look a short way ahead only, and the streams opened add up to a few MB: a crafted PDF can't stall it."""
     def contar(b: bytes) -> int:
-        counts = [int(m.group(1)) for m in re.finditer(rb"/Type\s*/Pages\b[^>]*?/Count\s+(\d+)", b)]
-        counts += [int(m.group(1)) for m in re.finditer(rb"/Count\s+(\d+)[^>]*?/Type\s*/Pages\b", b)]
+        # each /Count (a real PDF has a handful) counts when "/Type /Pages" is in the same dictionary, near it: a
+        # pattern that scans ahead from every "/Type /Pages" crawls on a file made of them
+        counts = []
+        for m in itertools.islice(re.finditer(rb"/Count\s{1,8}(\d{1,6})", b), 5000):
+            antes, depois = b[max(0, m.start() - 400):m.start()], b[m.end():m.end() + 400]
+            antes, depois = antes[antes.rfind(b">") + 1:], depois[:depois.find(b">")] if b">" in depois else depois
+            if re.search(rb"/Type\s{0,8}/Pages\b", antes) or re.search(rb"/Type\s{0,8}/Pages\b", depois):
+                counts.append(int(m.group(1)))
         if counts:
             return max(counts)
-        return len(re.findall(rb"/Type\s*/Page(?!s)\b", b))
+        return len(re.findall(rb"/Type\s{0,8}/Page(?!s)\b", b))
     n = contar(dados)
     if n:
         return n
-    total = 0
-    for m in list(re.finditer(rb"stream\r?\n", dados))[:300]:
+    total, aberto = 0, 0
+    for m in itertools.islice(re.finditer(rb"stream\r?\n", dados), 300):
         fim = dados.find(b"endstream", m.end())
-        if fim < 0:
+        if fim < 0 or aberto > 30_000_000:
             break
         try:
             bruto = zlib.decompressobj().decompress(dados[m.end():fim], 5_000_000)
         except zlib.error:
             continue
+        aberto += len(bruto)
         total = max(total, contar(bruto))
     return total or None
 

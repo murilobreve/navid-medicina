@@ -503,6 +503,8 @@ CREATE TABLE IF NOT EXISTS migracoes (
   ia_usada INTEGER NOT NULL DEFAULT 0,          -- this import already spent its AI request
   ia_origem TEXT NOT NULL DEFAULT '',           -- '' (no AI) | gratis | compra
   ia_mapas INTEGER NOT NULL DEFAULT 0,          -- times the AI mapped the columns of this import (limited)
+  ia_leituras INTEGER NOT NULL DEFAULT 0,       -- pictures, PDFs and texts the AI read in this import (limited; deleting a file gives none back)
+  ia_conferencias INTEGER NOT NULL DEFAULT 0,   -- checks of the counts asked in this import (limited)
   mapa TEXT NOT NULL DEFAULT '{}',              -- per table: what it is and where each column goes (no patient data)
   perguntas TEXT NOT NULL DEFAULT '[]',
   respostas TEXT NOT NULL DEFAULT '{}',
@@ -537,6 +539,14 @@ CREATE TABLE IF NOT EXISTS migracao_itens (
   depois TEXT NOT NULL DEFAULT '{}'             -- what the import wrote: a later change by hand is kept when undoing
 );
 CREATE INDEX IF NOT EXISTS migracao_itens_migracao ON migracao_itens(migracao_id);
+-- what the AI read from a file taken out of an import: sent again, the file comes back read, without a new request
+CREATE TABLE IF NOT EXISTS migracao_lidos (
+  migracao_id INTEGER NOT NULL REFERENCES migracoes(id) ON DELETE CASCADE,
+  hash TEXT NOT NULL,
+  tabelas BLOB,                                  -- encrypted, like migracao_arquivos.tabelas
+  resumo TEXT NOT NULL DEFAULT '{}',
+  PRIMARY KEY (migracao_id, hash)
+);
 
 -- pendências (app/pendencias.py)
 -- the psychologist's own items on the day's list; one that repeats is stored once and shown on each of its days
@@ -788,6 +798,8 @@ COLUNAS_NOVAS = [
 
     # migração (app/migracao.py)
     ("notes", "migracao_id", "INTEGER"),                          # an evolution brought by a data import (shown as imported)
+    ("migracoes", "ia_leituras", "INTEGER NOT NULL DEFAULT 0"),   # AI reads of pictures, PDFs and texts in one import (capped)
+    ("migracoes", "ia_conferencias", "INTEGER NOT NULL DEFAULT 0"),  # checks of the counts in one import (capped)
 
     # pendências (app/pendencias.py)
     ("pendencias_marcas", "origem", "TEXT"),

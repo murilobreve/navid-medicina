@@ -587,7 +587,7 @@ def test_editar_o_mapa_e_responder_reaplica_sem_ia(api, claude):
 
 
 def test_ia_mapeia_so_com_amostra_mascarada_e_gasta_um_pedido(api, claude):
-    txt = ("Cliente atendido;Contato (zap);Doc.;Dt atend.;Hr;Vlr;Sit.\n"
+    txt = ("Cliente atendido;Contato (zap);Doc.;Dt. do evento;Hr;Vlr;Sit.\n"
            "Rosângela Prates Neves;(11) 97777-1234;529.982.247-25;02/09/2026;15:00;180;P\n"
            "Rosângela Prates Neves;(11) 97777-1234;529.982.247-25;16/09/2026;15:00;180;F\n"
            "Teodoro Macedo Lins;(21) 96666-4321;111.444.777-35;03/09/2026;16:00;200;P\n").encode()
@@ -601,7 +601,7 @@ def test_ia_mapeia_so_com_amostra_mascarada_e_gasta_um_pedido(api, claude):
                                              "colunas": [{"coluna": "Cliente atendido", "campo": "paciente", "formato": "", "mapa_valores": []},
                                                          {"coluna": "Contato (zap)", "campo": "telefone", "formato": "", "mapa_valores": []},
                                                          {"coluna": "Doc.", "campo": "cpf", "formato": "", "mapa_valores": []},
-                                                         {"coluna": "Dt atend.", "campo": "data", "formato": "DD/MM/AAAA", "mapa_valores": []},
+                                                         {"coluna": "Dt. do evento", "campo": "data", "formato": "DD/MM/AAAA", "mapa_valores": []},
                                                          {"coluna": "Hr", "campo": "hora", "formato": "", "mapa_valores": []},
                                                          {"coluna": "Vlr", "campo": "valor", "formato": "reais", "mapa_valores": []},
                                                          {"coluna": "Sit.", "campo": "status", "formato": "", "mapa_valores": [{"de": "P", "para": "realizada"},
@@ -627,7 +627,7 @@ def test_ia_mapeia_so_com_amostra_mascarada_e_gasta_um_pedido(api, claude):
     enviado = json.dumps(mapa_req["messages"], ensure_ascii=False) + mapa_req["system"]
     for real in ("Rosângela", "Prates", "Teodoro", "Macedo", "97777-1234", "96666-4321", "529.982.247-25", "111.444.777-35"):
         assert real not in enviado
-    assert "R. P. N." in enviado and "Dt atend." in enviado and mapa_req["model"] == ia.MODELO
+    assert "R. P. N." in enviado and "Dt. do evento" in enviado and mapa_req["model"] == ia.MODELO
     check = next(k for k in claude.chamadas if k["output_config"]["format"]["schema"]["required"] == ["resumo", "alertas"])
     assert check["model"] == "claude-haiku-5-5" and "Rosângela" not in json.dumps(check["messages"], ensure_ascii=False)
     assert usos_ia("migracao") == 1 and usos_ia("migracao_extra") == 1
@@ -793,3 +793,356 @@ def test_paciente_nao_entra_nas_rotas(api):
         assert pac.post(f"/api/c/{SLUG['s']}/convites/{token}", json={"email": "marina.mig@exemplo.com.br", "senha": "senha-forte-2"}).status_code == 200
         assert pac.get("/api/migracoes").status_code == 403
         assert pac.post("/api/migracoes", json={}).status_code == 403
+
+
+# ------------------------------------------------------------------ QA: the AI's limits per import
+def _pedido_de_volta():
+    """As if the team had given the free import back: the last one that counted stops counting."""
+    central.ia_nao_contar(SLUG["s"], "migracao", "teste: a importação volta")
+
+
+def test_leituras_da_ia_tem_teto_e_o_mesmo_arquivo_nao_e_lido_de_novo(api, claude):
+    _pedido_de_volta()
+    e = nova(api)
+    e = enviar(api, e["id"], "agenda de papel.png", png())
+    aid = e["arquivos"][0]["id"]
+    claude.respostas["extrair"] = {"tabelas": [{"nome": "Agenda", "entidade": "sessoes", "colunas": ["Nome", "Dia", "Hora"],
+                                                "linhas": [["Yara Penteado Lins", "01/10/2026", "08:00"]],
+                                                "campos": [{"coluna": "Nome", "campo": "paciente", "formato": ""}, {"coluna": "Dia", "campo": "data", "formato": "DD/MM/AAAA"},
+                                                           {"coluna": "Hora", "campo": "hora", "formato": ""}], "observacoes": ""}],
+                                   "foto": {"tipo": "nenhuma", "descricao": ""}}
+    e = api.post(f"/api/migracoes/{e['id']}/arquivos/{aid}/extrair", json={}).json()
+    assert e["ia"]["usada"] and e["ia"]["leituras"] == 1 and len(claude.chamadas) == 1
+    # taken out and sent again (the loop the review found): it comes back read, and the model is not called
+    for _ in range(3):
+        e = api.delete(f"/api/migracoes/{e['id']}/arquivos/{e['arquivos'][0]['id']}").json()
+        e = enviar(api, e["id"], "agenda de papel.png", png())
+        a = e["arquivos"][0]
+        assert a["extraido"] and not a["extrair"] and a["tabelas"][0]["linhas"] == 1
+        r = api.post(f"/api/migracoes/{e['id']}/arquivos/{a['id']}/extrair", json={})
+        assert r.status_code == 200
+    assert len(claude.chamadas) == 1 and e["ia"]["leituras"] == 1
+    e = api.post(f"/api/migracoes/{e['id']}/ler", json={}).json()
+    assert cartao(e, "sessoes")["novos"] == 1
+    # other pictures: the import reads up to the cap, then answers 409 without calling the model
+    with no_consultorio():
+        with db.tx() as c:
+            c.execute("UPDATE migracoes SET ia_leituras = ? WHERE id = ?", (migracao.MAX_LEITURAS_IA - 1, e["id"]))
+    for i in (1, 2):
+        e = enviar(api, e["id"], f"pagina {i}.png", png() + bytes([i]))
+    outras = [a["id"] for a in e["arquivos"] if a["extrair"]]
+    assert len(outras) == 2 and e["ia"]["pode_ler"]
+    assert api.post(f"/api/migracoes/{e['id']}/arquivos/{outras[0]}/extrair", json={}).status_code == 200
+    n = len(claude.chamadas)
+    r = api.post(f"/api/migracoes/{e['id']}/arquivos/{outras[1]}/extrair", json={})
+    assert r.status_code == 409 and "comece outra importação" in r.json()["detail"]
+    assert len(claude.chamadas) == n
+    e = api.get(f"/api/migracoes/{e['id']}").json()
+    assert not e["ia"]["pode_ler"] and e["ia"]["leituras"] == migracao.MAX_LEITURAS_IA
+    # the reading of the whole import (ia: true) stops at the cap too, without an error (only the check of the counts goes)
+    assert api.post(f"/api/migracoes/{e['id']}/ler", json={"ia": True}).status_code == 200
+    assert sum(1 for k in claude.chamadas[n:] if k["output_config"]["format"]["schema"]["required"] == ["tabelas", "foto"]) == 0
+    api.delete(f"/api/migracoes/{e['id']}")
+
+
+def test_mapa_da_ia_conta_tambem_as_tentativas_que_falham(api, claude, monkeypatch):
+    _pedido_de_volta()
+    txt = ("Cliente atendido;Dt. do evento;Hr;Vlr;Sit.\nRosa Prates Neves;02/09/2026;15:00;180;P\nTeodoro Macedo Lins;03/09/2026;16:00;200;F\n").encode()
+    e = nova(api)
+    enviar(api, e["id"], "relatorio.csv", txt)
+    e = api.post(f"/api/migracoes/{e['id']}/ler", json={}).json()
+    assert e["ia"]["duvidas"]
+    falhas = []
+
+    def longa(**kw):
+        falhas.append(kw)
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text="{")], stop_reason="max_tokens", model=kw["model"],
+                               usage=SimpleNamespace(input_tokens=3000, output_tokens=16000, cache_read_input_tokens=0, cache_creation_input_tokens=0))
+    monkeypatch.setattr(ia, "_enviar", longa)
+    for _ in range(migracao.MAX_MAPAS_IA):
+        assert api.post(f"/api/migracoes/{e['id']}/ia", json={}).status_code == 502
+    r = api.post(f"/api/migracoes/{e['id']}/ia", json={})
+    assert r.status_code == 409 and len(falhas) == migracao.MAX_MAPAS_IA
+    e = api.get(f"/api/migracoes/{e['id']}").json()
+    assert not e["ia"]["pode_mapear"] and not e["ia"]["usada"]   # failed attempts cost the team, never the psychologist's request
+    api.delete(f"/api/migracoes/{e['id']}")
+
+
+def test_conferencia_so_com_ia_escolhida_sem_repetir_e_com_teto(api, claude):
+    txt = ("Nome;Celular\nVera Lúcia Assunção;11987650101\nWalter Bastos Neto;11987650102\n").encode()
+    e = nova(api)
+    enviar(api, e["id"], "pacientes.csv", txt)
+    e = api.post(f"/api/migracoes/{e['id']}/ler", json={"usar_ia": False}).json()
+    assert not e["usar_ia"]
+    for _ in range(3):
+        assert api.post(f"/api/migracoes/{e['id']}/conferir", json={}).status_code == 200
+    assert not claude.chamadas                                       # no AI chosen: no check
+    e = api.post(f"/api/migracoes/{e['id']}/ler", json={"usar_ia": True}).json()
+    for _ in range(4):
+        e = api.post(f"/api/migracoes/{e['id']}/conferir", json={}).json()
+    assert len(claude.chamadas) == 1 and e["conferencia"]["resumo"]   # the same counts are checked once
+    assert claude.chamadas[0]["model"] == migracao.MODELO_CONFERENCIA
+    # other counts: the old summary is hidden (it no longer says what comes in), and a new check is allowed
+    e = api.put(f"/api/migracoes/{e['id']}/mapa", json={"tabelas": {e["tabelas"][0]["id"]: {"entidade": "lista_espera"}}}).json()
+    assert e["conferencia"] is None
+    e = api.post(f"/api/migracoes/{e['id']}/conferir", json={}).json()
+    assert len(claude.chamadas) == 2 and e["conferencia"]
+    # the cap per import, then per consultório per day
+    with no_consultorio():
+        with db.tx() as c:
+            c.execute("UPDATE migracoes SET ia_conferencias = ?, conferencia = '{}' WHERE id = ?", (migracao.MAX_CONFERENCIAS, e["id"]))
+    assert api.post(f"/api/migracoes/{e['id']}/conferir", json={}).json()["conferencia"] is None
+    assert len(claude.chamadas) == 2
+    with no_consultorio():
+        with db.tx() as c:
+            c.execute("UPDATE migracoes SET ia_conferencias = 0 WHERE id = ?", (e["id"],))
+    for _ in range(migracao.MAX_CONFERENCIAS_DIA):
+        central.registrar_ia(SLUG["s"], "migracao_extra", migracao.MODELO_CONFERENCIA, ok=True)
+    assert api.post(f"/api/migracoes/{e['id']}/conferir", json={}).json()["conferencia"] is None
+    assert len(claude.chamadas) == 2
+    api.delete(f"/api/migracoes/{e['id']}")
+
+
+def test_titulos_que_sao_nomes_vao_mascarados_para_a_ia(api, claude):
+    _pedido_de_volta()
+    txt = ("Data;Rosângela Prates;Teodoro Macedo;Anotação\n02/09/2026;P;F;x\n09/09/2026;P;P;y\n16/09/2026;F;P;z\n").encode()
+    e = nova(api)
+    enviar(api, e["id"], "frequencia.csv", txt)
+    e = api.post(f"/api/migracoes/{e['id']}/ler", json={}).json()
+    tid = e["tabelas"][0]["id"]
+    assert e["ia"]["duvidas"]
+    claude.respostas["mapa"] = {"tabelas": [{"tabela": tid, "entidade": "sessoes", "confianca": 0.5, "liga_paciente_por": "",
+                                             "observacoes": "", "colunas": [{"coluna": "Coluna B (R. P.)", "campo": "status", "formato": "", "mapa_valores": []},
+                                                                            {"coluna": "Data", "campo": "data", "formato": "DD/MM/AAAA", "mapa_valores": []}]}],
+                                "perguntas": [{"tabela": tid, "coluna": "Coluna C (T. M.)", "tipo": "campo", "valor": "",
+                                               "pergunta": "“Coluna C (T. M.)” é a presença?", "recomendada": 1,
+                                               "opcoes": [{"rotulo": "Sim", "escolha": "status"}, {"rotulo": "Não", "escolha": ""}]}]}
+    e = api.post(f"/api/migracoes/{e['id']}/ia", json={}).json()
+    pedido = next(k for k in claude.chamadas if k["output_config"]["format"]["schema"]["required"] == ["tabelas", "perguntas"])
+    enviado = json.dumps(pedido["messages"], ensure_ascii=False)
+    assert "Rosângela" not in enviado and "Teodoro" not in enviado and "Coluna B (R. P.)" in enviado
+    mapa = e["tabelas"][0]["mapa"]
+    assert {c["coluna"]: c["campo"] for c in mapa["colunas"]}["Rosângela Prates"] == "status"   # read back with the real title
+    assert e["perguntas"][0]["coluna"] == "Teodoro Macedo" and "Teodoro Macedo" in e["perguntas"][0]["pergunta"]
+    api.delete(f"/api/migracoes/{e['id']}")
+
+
+# ------------------------------------------------------------------ QA: hostile files are refused fast, with words
+def test_arquivos_hostis_nao_derrubam_o_servidor():
+    import time as relogio
+
+    def z(membros: dict) -> bytes:
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, "w", zipfile.ZIP_DEFLATED) as zz:
+            for n, d in membros.items():
+                zz.writestr(n, d)
+        return b.getvalue()
+    inicio = relogio.time()
+    # a zip of zips: the inner ones are not opened
+    fundo = z({"zeros.csv": b"0;" * 2_000_000})
+    for _ in range(3):
+        fundo = z({f"n{i}.zip": fundo for i in range(8)})
+    with pytest.raises(L.ErroLeitura):
+        L.ler("bomba.zip", fundo)
+    # what a zip unpacks to, all members together, has a ceiling
+    grande = z({f"p{i}.csv": b"\x00" * 9_000_000 for i in range(8)})
+    with pytest.raises(L.ErroLeitura, match="grande demais"):
+        L.ler("grande.zip", grande)
+    # entities in a spreadsheet's parts, a span of millions in Word, spaces of millions in LibreOffice
+    risos = z({"xl/workbook.xml": '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheets/></workbook>',
+               "xl/sharedStrings.xml": '<?xml version="1.0"?><!DOCTYPE s [<!ENTITY a "aaaa"><!ENTITY b "&a;&a;&a;">]><sst><si><t>&b;</t></si></sst>'})
+    with pytest.raises(L.ErroLeitura, match="segurança"):
+        L.ler("risos.xlsx", risos)
+    w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    span = z({"word/document.xml": f'<w:document {w}><w:body><w:tbl><w:tr><w:tc><w:tcPr><w:gridSpan w:val="900000000"/></w:tcPr><w:p><w:r><w:t>Nome</w:t></w:r></w:p></w:tc></w:tr>'
+                                    '<w:tr><w:tc><w:p><w:r><w:t>Fulano de Tal</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>'})
+    assert len(L.ler("span.docx", span)["tabelas"][0]["colunas"]) <= L.MAX_COLUNAS
+    ns = ('xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" '
+          'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"')
+    cel = '<table:table-cell table:number-columns-repeated="1000" office:value-type="string"><text:p>x<text:s text:c="900000000"/>y</text:p></table:table-cell>'
+    largo = z({"mimetype": "application/vnd.oasis.opendocument.spreadsheet",
+               "content.xml": f'<office:document-content {ns}><office:body><office:spreadsheet><table:table table:name="A">'
+                              + ('<table:table-row table:number-rows-repeated="1000">' + cel * 3000 + "</table:table-row>") * 2
+                              + "</table:table></office:spreadsheet></office:body></office:document-content>"})
+    t = L.ler("largo.ods", largo)["tabelas"][0]
+    assert len(t["colunas"]) == L.MAX_COLUNAS and len(t["linhas"][0][0]) < 100
+    # a page with cells spanning fifty columns each, and tables inside tables
+    pagina = ("<table><tr><th>Nome</th></tr><tr>" + '<td colspan="50">x</td>' * 50_000 + "</tr></table>"
+              + "<table>" * 5000 + "<tr><td>a</td></tr>" + "</table>" * 5000).encode()
+    assert len(L.ler("largo.html", pagina)["tabelas"][0]["colunas"]) <= L.MAX_COLUNAS
+    # a line of millions of fields, an XML of a million elements, a JSON of a million objects
+    assert len(L.ler("largo.csv", ("Nome" + ";" * 2_000_000 + "\nFulano\n").encode())["tabelas"][0]["colunas"]) <= L.MAX_COLUNAS
+    with pytest.raises(L.ErroLeitura, match="demais"):
+        L.ler("muitos.xml", b"<r>" + b"<a/>" * 1_000_000 + b"</r>")
+    with pytest.raises(L.ErroLeitura, match="demais"):
+        L.ler("muitos.json", b"[" + b"{}," * 1_000_000 + b"{}]")
+    # a PDF crafted to make the page count crawl
+    assert L.ler("lento.pdf", b"%PDF-1.4\n" + b"/Type /Pages " * 300_000)["tipo"] == "pdf"
+    assert relogio.time() - inicio < 20
+
+
+def test_planilha_xlsx_lida_aos_poucos_mantem_datas_e_abas():
+    hoje = date(2026, 10, 5)
+    sessoes = [(f"Paciente {i:05d} Silva", hoje - timedelta(days=i % 300), time(8 + i % 10, 0), 150, "sim") for i in range(3000)]
+    r = L.ler("grande.xlsx", xlsx(sessoes, [("Aluguel", "aluguel", 1500, hoje, "sim")]))
+    ag, desp = r["tabelas"]
+    assert len(ag["linhas"]) == 3000 and ag["linhas"][1][1:3] == [(hoje - timedelta(days=1)).isoformat(), "09:00"]
+    assert desp["linhas"][0][3] == hoje.isoformat()
+
+
+# ------------------------------------------------------------------ QA: what the plan does with real-life sheets
+def test_extrato_com_sinal_vira_livro_caixa_e_saida_nao_vira_entrada(api):
+    extrato = ("Extrato de conta corrente\n\nData;Lançamento;Detalhes;Valor;Saldo\n"
+               "02/09/2026;PIX RECEBIDO;FULANO DE TAL;180,00;3.430,00\n"
+               "05/09/2026;PAGTO ALUGUEL SALA 12;IMOBILIARIA BOA VISTA;-1.800,00;1.630,00\n"
+               "08/09/2026;DEB AUTOMATICO ENEL;CONTA DE LUZ;-189,90;1.440,10\n"
+               "10/09/2026;TED RECEBIDA;OPERADORA SAUDE;1.230,00;2.670,10\n").encode()
+    e = nova(api)
+    enviar(api, e["id"], "extrato setembro.csv", extrato)
+    e = api.post(f"/api/migracoes/{e['id']}/ler", json={}).json()
+    mapa = e["tabelas"][0]["mapa"]
+    assert mapa["entidade"] == "caixa" and not mapa["duvidas"]
+    assert cartao(e, "entradas")["novos"] == 2 and cartao(e, "custos")["novos"] == 2
+    custos_ = {a["Descrição"]: a["Categoria"] for a in cartao(e, "custos")["amostra"]}   # the details name who was paid
+    assert custos_["PAGTO ALUGUEL SALA 12 (IMOBILIARIA BOA VISTA)"] == "Aluguel do consultório"
+    assert custos_["DEB AUTOMATICO ENEL (CONTA DE LUZ)"] == "Energia elétrica"
+    # chosen as income by hand, a negative value is left out and says why
+    e = api.put(f"/api/migracoes/{e['id']}/mapa", json={"tabelas": {e["tabelas"][0]["id"]: {"entidade": "entradas"}}}).json()
+    ent = cartao(e, "entradas")
+    assert ent["novos"] == 2 and ent["problemas"] == 2 and "parece uma saída" in ent["lista_problemas"][0]["texto"]
+    api.delete(f"/api/migracoes/{e['id']}")
+
+
+def test_irmaos_com_o_telefone_da_mae_nao_viram_um_paciente(api):
+    txt = ("Nome;Celular;CPF\n"
+           "Pedro Henrique Sampaio;(11) 98765-0909;526.018.159-06\n"
+           "Ana Luiza Sampaio;(11) 98765-0909;526.018.159-06\n"
+           "Pedro H. Sampaio;11987650909;\n").encode()
+    e = nova(api)
+    enviar(api, e["id"], "familia.csv", txt)
+    e = api.post(f"/api/migracoes/{e['id']}/ler", json={}).json()
+    pac = cartao(e, "pacientes")
+    assert pac["novos"] == 2                                          # the third line is Pedro again (same phone, same first name)
+    textos = " ".join(p["texto"] for p in pac["lista_problemas"])
+    assert "também está no cadastro de Pedro Henrique Sampaio" in textos and "Pedro H. Sampaio aparece de novo" in textos
+    api.delete(f"/api/migracoes/{e['id']}")
+
+
+def test_formula_de_planilha_nao_vira_dado_e_aviso_honesto(api):
+    txt = ("Nome;Celular;Observações;Início\n"
+           '=HYPERLINK("http://golpe.exemplo";"Clique");11987650001;normal;\n'
+           "Ana Clara Souza;(11) 3456-7890;=cmd|' /C calc'!A0;03/2025\n"
+           "Bruno Teles Faria;11987650003;- começou em março;\n").encode()
+    e = nova(api)
+    enviar(api, e["id"], "formulas.csv", txt)
+    e = api.post(f"/api/migracoes/{e['id']}/ler", json={}).json()
+    pac = cartao(e, "pacientes")
+    assert [a["Nome"] for a in pac["amostra"]] == ["Ana Clara Souza", "Bruno Teles Faria"]
+    textos = [p["texto"] for p in pac["lista_problemas"]]
+    assert any("fórmula de planilha" in x for x in textos)
+    assert any("fixo" in x and "entra assim mesmo" in x for x in textos)  # the landline is kept, and the warning says so
+    e = api.post(f"/api/migracoes/{e['id']}/importar", json={}).json()
+    with no_consultorio():
+        ana = db.row("SELECT * FROM patients WHERE nome = 'Ana Clara Souza'")
+        assert ana["telefone"] == "1134567890" and ana["desde"] == "2025-03-01" and "cmd" not in (ana["demanda"] or "")
+        assert db.value("SELECT demanda FROM patients WHERE nome = 'Bruno Teles Faria'") == "- começou em março"
+        assert db.value("SELECT COUNT(*) FROM patients WHERE nome LIKE '=%'") == 0
+
+
+def test_sessoes_de_paciente_de_convenio_geram_cobranca_do_convenio(api):
+    convs = "Convênio;Valor por sessão;Prazo para pagamento\nVida Serena;95,00;30\n".encode()
+    pacs = "Nome;Celular;Convênio\nOdete Guimarães Paiva;11987650444;Vida Serena\nPaulo Rocha Lemos;11987650445;Particular\n".encode()
+    agenda = ("Paciente;Data;Hora;Valor;Pago\n"
+              "Odete Guimarães Paiva;28/09/2026;05:40;95;sim\n"
+              "Odete Guimarães Paiva;12/10/2026;05:40;;\n"
+              "Paulo Rocha Lemos;13/10/2026;05:40;;\n").encode()
+    e = nova(api)
+    enviar(api, e["id"], "convenios.csv", convs)
+    enviar(api, e["id"], "pacientes.csv", pacs)
+    enviar(api, e["id"], "agenda.csv", agenda)
+    e = api.post(f"/api/migracoes/{e['id']}/ler", json={}).json()
+    assert cartao(e, "sessoes")["novos"] == 3, cartao(e, "sessoes")["lista_problemas"]
+    e = api.post(f"/api/migracoes/{e['id']}/importar", json={}).json()
+    with no_consultorio():
+        cv = db.value("SELECT id FROM convenios WHERE nome = 'Vida Serena'")
+        odete = db.rows("SELECT ch.* FROM charges ch JOIN patients p ON p.id = ch.patient_id WHERE p.nome = 'Odete Guimarães Paiva' ORDER BY ch.vencimento")
+        assert [(c["convenio_id"], c["valor"], c["vencimento"]) for c in odete] == [(cv, 95, "2026-10-28"), (cv, 95, "2026-11-11")]
+        assert odete[0]["pago_em"] and odete[0]["forma"] == "convenio"
+        paulo = db.row("SELECT ch.* FROM charges ch JOIN patients p ON p.id = ch.patient_id WHERE p.nome = 'Paulo Rocha Lemos'")
+        assert paulo["convenio_id"] is None and paulo["vencimento"] == "2026-10-13"
+
+
+def test_calendario_de_series_antigas_e_rapido_e_desfazer_limpa_lembretes(api):
+    import time as relogio
+    ev = "".join(f"BEGIN:VEVENT\r\nUID:x{i}\r\nDTSTART:00010101T100000\r\nRRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR\r\nSUMMARY:Sessão Fulano {i}\r\nEND:VEVENT\r\n" for i in range(20))
+    ev += ("BEGIN:VEVENT\r\nUID:m1\r\nDTSTART;TZID=America/Sao_Paulo:19990105T060000\r\nRRULE:FREQ=MONTHLY\r\nSUMMARY:Sessão Xênia Barros Lopo\r\nEND:VEVENT\r\n"
+           "BEGIN:VEVENT\r\nUID:w1\r\nDTSTART;TZID=America/Sao_Paulo:20200106T061000\r\nRRULE:FREQ=WEEKLY;COUNT=400\r\nSUMMARY:Sessão Zilda Moura Reis\r\nEND:VEVENT\r\n")
+    e = nova(api)
+    enviar(api, e["id"], "antigo.ics", ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n" + ev + "END:VCALENDAR\r\n").encode())
+    inicio = relogio.time()
+    e = api.post(f"/api/migracoes/{e['id']}/ler", json={}).json()
+    assert relogio.time() - inicio < 5
+    # the monthly series from 1999 comes in the window only (the 5th of each month, half a year back and the next weeks)
+    api.put(f"/api/migracoes/{e['id']}/mapa", json={"opcoes": {"lembretes": False}})
+    e = api.post(f"/api/migracoes/{e['id']}/importar", json={}).json()
+    assert e["status"] == "importada", e
+    with no_consultorio():
+        xenia = db.value("SELECT id FROM patients WHERE nome = 'Xênia Barros Lopo'")
+        dias = [r["inicio"][:10] for r in db.rows("SELECT inicio FROM appointments WHERE patient_id = ? ORDER BY inicio", xenia)]
+        assert dias[0] >= "2026-04-01" and all(d[8:10] == "05" for d in dias) and "2026-10-05" in dias
+        zilda = db.value("SELECT id FROM patients WHERE nome = 'Zilda Moura Reis'")
+        futura = db.value("SELECT id FROM appointments WHERE patient_id = ? AND inicio > ? ORDER BY inicio LIMIT 1", zilda, db.iso(db.now()))
+        assert db.value("SELECT 1 FROM automation_runs WHERE chave = ?", f"lembrete24:{futura}")
+        assert db.value("SELECT 1 FROM automation_runs WHERE chave LIKE ?", f"questionario:{zilda}:%")
+    api.post(f"/api/migracoes/{e['id']}/desfazer", json={})
+    with no_consultorio():
+        assert not db.value("SELECT 1 FROM automation_runs WHERE chave = ?", f"lembrete24:{futura}")   # its id comes back for a new session
+        assert not db.value("SELECT 1 FROM automation_runs WHERE chave LIKE ?", f"questionario:{zilda}:%")
+
+
+def test_ajuste_com_formato_errado_da_422(api):
+    e = nova(api)
+    enviar(api, e["id"], "p.csv", "Nome;Celular\nIris Mota Leal;11987650777\n".encode())
+    e = api.post(f"/api/migracoes/{e['id']}/ler", json={}).json()
+    tid = e["tabelas"][0]["id"]
+    for corpo in ({"tabelas": [1, 2]}, {"tabelas": {tid: {"colunas": ["Nome"]}}}, {"tabelas": {tid: {"valores": [1]}}}, {"opcoes": "x"},
+                  {"respostas": {"x": 0}}, {"fotos": {"1": "logo"}}):
+        assert api.put(f"/api/migracoes/{e['id']}/mapa", json=corpo).status_code == 422, corpo
+    api.delete(f"/api/migracoes/{e['id']}")
+
+
+def test_extrato_junto_da_agenda_e_dos_custos_nao_conta_duas_vezes(api):
+    agenda = ("Paciente;Data;Hora;Valor;Pago\n"
+              "Quirino Avelar Nunes;01/09/2026;05:20;180;sim\n"
+              "Quirino Avelar Nunes;08/09/2026;05:20;180;\n").encode()
+    custos_ = "Despesa;Valor;Vencimento;Fixa?\nAluguel do conjunto 12;1.800,00;05/09/2026;Sim\n".encode()
+    extrato = ("Data;Lançamento;Detalhes;Valor\n"
+               "02/09/2026;PIX RECEBIDO;QUIRINO AVELAR NUNES;180,00\n"
+               "09/09/2026;PIX RECEBIDO;QUIRINO AVELAR NUNES;180,00\n"
+               "05/09/2026;PAGTO BOLETO;IMOBILIARIA BOA VISTA;-1.800,00\n"
+               "15/09/2026;TARIFA PACOTE;;-39,90\n").encode()
+    e = nova(api)
+    enviar(api, e["id"], "agenda.csv", agenda)
+    enviar(api, e["id"], "custos.csv", custos_)
+    enviar(api, e["id"], "extrato.csv", extrato)
+    e = api.post(f"/api/migracoes/{e['id']}/ler", json={}).json()
+    assert {t["arquivo"]: t["mapa"]["entidade"] for t in e["tabelas"]} == {"agenda.csv": "sessoes", "custos.csv": "custos", "extrato.csv": "caixa"}
+    ent, cus = cartao(e, "entradas"), cartao(e, "custos")
+    assert ent["novos"] == 0 and ent["iguais"] == 1 and ent["completados"] == 1      # the two payments are the sessions' payments
+    assert cus["novos"] == 2 and cus["iguais"] == 1                                   # the rule of the rent, and the bank's fee
+    e = api.post(f"/api/migracoes/{e['id']}/importar", json={}).json()
+    with no_consultorio():
+        q = db.value("SELECT id FROM patients WHERE nome = 'Quirino Avelar Nunes'")
+        assert [r["pago_em"][:10] for r in db.rows("SELECT pago_em FROM charges WHERE patient_id = ? ORDER BY vencimento", q)] == ["2026-09-01", "2026-09-09"]
+        assert db.value("SELECT COUNT(*) FROM lancamentos WHERE migracao_id = ?", e["id"]) == 0
+        assert db.value("SELECT COUNT(*) FROM despesas WHERE data = '2026-09-05' AND valor = 1800") == 1
+
+
+def test_abreviacoes_comuns_de_sistemas_antigos_entram_sem_ia():
+    txt = ("Cliente atendido;Contato (zap);Dt atend.;Hr;Vlr;Sit.\n"
+           "Rosa Prates Neves;(11) 97777-1234;02/09/2026;15:00;180;P\nTeodoro Macedo Lins;(21) 96666-4321;03/09/2026;16:00;200;F\n").encode()
+    t = {**L.ler("relatorio.csv", txt)["tabelas"][0], "id": "1.0", "arquivo": "relatorio.csv"}
+    mapa = migracao.mapear(t, L.estatistica(t), "relatorio.csv")
+    assert mapa["entidade"] == "sessoes" and not mapa["duvidas"]
+    assert {c["coluna"]: c["campo"] for c in mapa["colunas"]} == {"Cliente atendido": "paciente", "Contato (zap)": "telefone", "Dt atend.": "data",
+                                                                   "Hr": "hora", "Vlr": "valor", "Sit.": "status"}
