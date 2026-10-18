@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from app import admin, central, db, main
 
 ADMIN = central.ADMIN_EMAIL
-SENHA_ADMIN = "admin-de-teste-1"
+SENHA_ADMIN = "admin-de-teste-1"  # tests/conftest.py gives the built-in admin this password
 PSI = "admin@exemplo.com.br"
 SLUG = {}
 
