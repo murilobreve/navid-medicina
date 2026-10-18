@@ -1,7 +1,7 @@
 [project]
 name = "diva"
 version = "0.1.0"
-description = "Navid: consultório online para psicólogos (agenda, sala, prontuário, tarefas, Pix)"
+description = "Navid Plataforma de Psicologia (agenda, sala, prontuário, financeiro, tributos, site)"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",

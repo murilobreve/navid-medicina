@@ -1,6 +1,6 @@
 # Navid
 
-Consultório online para psicólogos: agenda, sala de vídeo, prontuário, o que acontece antes, durante e depois de cada sessão, tarefas e questionários para o paciente, lembretes, follow-up, cobrança por Pix e os dados do recibo do Receita Saúde. As telas seguem o layout do Veraxo (menu escuro, "Ver como", barra de cima, números do dia em faixa, cartões), com os azuis do Navid (Noite azul).
+Navid Plataforma de Psicologia: agenda inteligente, sala de vídeo e Google Meet, prontuário com transcrição, o que acontece antes, durante e depois de cada sessão, tarefas e questionários para o paciente, pendências do dia, financeiro com fluxo de caixa, cobrança, convênios e tributos, o site do consultório com artigos, e a importação dos dados de outro sistema. As telas seguem o layout do Veraxo (menu escuro, "Ver como", barra de cima, números do dia em faixa, cartões), com os azuis do Navid (Noite azul).
 
 ## Rodar no seu computador
 
@@ -40,7 +40,47 @@ Em **Financeiro, aba Custos**, qualquer gasto do consultório, em 45 categorias:
 - Ao cadastrar um custo que começou antes, as contas que já venceram entram como pagas.
 - Para parar, "outubro foi o último mês"; para algo cadastrado errado, "apagar de vez".
 - **Dedutível no livro-caixa:** cada categoria já vem com a sugestão comum para quem declara como pessoa física (carnê-leão). É só um ponto de partida: confirme com o seu contador.
+- **Lançar no fluxo de caixa:** cada custo (e cada conta do mês) pode entrar ou não no fluxo de caixa; o comprovante pode ir junto, em foto.
 - Os custos não são apagados por "Apagar todos os pacientes".
+
+## Financeiro
+
+No menu, **Financeiro**, com cinco abas: Visão geral, Fluxo de caixa, Cobrança, Custos e Tributos.
+
+- **Visão geral ("Financeiro de outubro"):** por dia, semana ou mês. Entrou, a receber (com o atraso), saiu e sobrou; o gráfico de entradas, saídas e saldo (quando há custos ou lançamentos); de onde vem e para onde vai o dinheiro; a cobrança em resumo (as mais atrasadas, com "Cobrar via Pix") e as próximas contas.
+- **Fluxo de caixa:** tudo o que entrou e saiu, dia a dia: as sessões dos pacientes, os convênios (já sem glosa e retenção), outras fontes (palestra, supervisão, aula, laudo, sublocação) e as saídas (custos do consultório, impostos, retiradas). Saldo inicial ("quanto havia em caixa em tal dia"), o que está previsto e o que atrasou, "Recebi" e "Paguei" na própria lista, lançamentos que se repetem ("este e os próximos"), pessoa física ou empresa com CPF ou CNPJ e o imposto retido, e a planilha para exportar.
+- **Cobrança:** em aberto, atrasadas, pagas e todas, com busca; quem está devendo, com "Cobrar tudo" pelo WhatsApp; "Recebi" com a forma (Pix, dinheiro, débito, crédito, transferência, link), desfazer e cancelar; pacote de sessões; relatório para reembolso, pronto para imprimir.
+- **Convênios:** o cadastro (valor por sessão, prazo, retenção), o paciente de convênio com a carteirinha, as cobranças que vão para o convênio e não para o Pix do paciente, o faturamento por lote com guias, a planilha do lote, o pagamento com glosas, e as faltas que viram cobrança particular ou são canceladas. O XML do padrão TISS de cada operadora ainda não.
+
+## Tributos
+
+Em **Financeiro, aba Tributos**, o que vale hoje e o que vem para quem atende pelo CPF ou tem CNPJ, com as contas do próprio consultório. Tudo é estimativa para planejar: confirme com o seu contador.
+
+- **Perfil fiscal:** pessoa física, pessoa física contribuinte em 2027, Simples (dentro ou fora do DAS) ou Lucro Presumido; ISS do município (isento, fixo ou percentual) e INSS (20%, 11% ou nenhum).
+- **Receita Saúde:** a fila de pagos sem recibo, com os dois CPFs (quem pagou e quem foi atendido), uma emissão por pagamento e o passo a passo para a secretária emitir por procuração. Não existe API oficial para emitir: o Navid prepara os dados.
+- **Carnê-Leão e livro-caixa:** mês a mês, com a tabela de 2026 e o redutor da Lei 15.270/2025, o livro-caixa ou o desconto simplificado (o que for melhor), o DARF 0190 no último dia útil do mês seguinte (o que fica abaixo de R$ 10 soma no mês seguinte) e o "lançar no fluxo de caixa". O que vem de empresa, com retenção, fica separado.
+- **Simulador:** pessoa física hoje e em 2027, Simples dentro e fora do DAS (Anexo III ou V pelo Fator R), Lucro Presumido, e a CBS de 2027 no preço da sessão (redução de 60% da psicologia).
+- **Calendário fiscal** com lembretes (DARF, INSS, DAS, ISS, DMED, declaração e as datas da reforma), **para o contador** (planilhas de recebimentos, despesas, lançamentos e recibos) e a **DMED**.
+- **Entenda os tributos:** CPF ou PJ, a tributação de hoje e o que vem com a reforma (IBS e CBS), as datas próximas, o regulatório (CFP e LGPD) e o que o Navid já faz de cada item, com as fontes.
+
+## Agenda inteligente
+
+- **Tudo numa grade:** sessões, bloqueios, eventos pessoais e do consultório (com repetição) e uma faixa por dia com as contas a vencer, as entradas previstas, os convênios, os impostos e os feriados.
+- **Pedidos do site em tempo real:** a página do consultório mostra os melhores horários e se atualiza sozinha. Quem pede diz se é a primeira vez ou se já é paciente (reconhecido pelo telefone, sem revelar nada na página) e se quer horário fixo. O horário fica reservado por 72 horas e chega na aba **Pedidos do site** para confirmar (o cadastro sai do próprio pedido), oferecer outros horários ou recusar.
+- **Sugestões, sem IA:** cada horário livre ganha uma nota e o motivo ("logo depois da sessão das 14h, sem deixar buraco", "livre nas próximas 8 semanas", "dentro da disponibilidade da pessoa"). Para encaixar alguém com horário fixo, o Navid propõe mudar o horário de um paciente atual (um movimento ou em cadeia), com a mensagem pronta para combinar com ele. Também avisa de série acabando, paciente sem próxima sessão, buracos no dia, dia cheio ou sem pausa, lista de espera com horário que serve, quinzenais que podem dividir um horário e faltas no mesmo horário.
+
+## Pendências do dia
+
+Na Visão geral, **Pendências de hoje**: um checklist com barra de progresso. Agenda (sessões a confirmar, primeira consulta, eventos, pedidos do site), pacientes (evoluções, registros, tarefas atrasadas, questionários respondidos, aniversários, contrato, CPF) e financeiro (cobranças atrasadas, contas e impostos vencendo, entradas previstas, Receita Saúde, lote de convênio). Cada item marca como feito no dia, adia para amanhã ou abre a ação certa; os itens próprios podem ter dia, hora, paciente e repetição. "Ver amanhã" ajuda a planejar.
+
+## Importar dados
+
+No menu, **Importar dados** (também oferecido na criação do consultório): pacientes, agenda, cobranças, custos, entradas, convênios, evoluções, lista de espera e eventos de outro sistema ou planilha.
+
+- Aceita CSV, Excel (XLSX e os "XLS" que são HTML), ODS, HTML, XML, JSON, Word, PDF, fotos, contatos (VCF), calendário (ICS do Google, Outlook, iCloud) e ZIP.
+- O código lê cada arquivo e tenta primeiro um mapa por sinônimos, de graça. Só quando sobra dúvida a IA mapeia as colunas, e ela vê os títulos e uma amostra com nomes, CPFs, telefones e e-mails mascarados, nunca a planilha. Fotos e PDFs são lidos pela IA. A conferência final é barata e vê só números.
+- Na revisão dá para trocar o campo de cada coluna e responder às perguntas sem gastar IA, com prévia de cada tipo. A importação entra inteira ou não entra; completa cadastros sem sobrescrever, não duplica, não manda mensagem sozinha e pode ser desfeita por 30 dias. Os arquivos ficam criptografados até lá.
+- A primeira importação com IA é grátis; as seguintes usam os pedidos de IA. Importar sem IA é sempre grátis.
 
 ## Transcrição das sessões
 
@@ -122,8 +162,24 @@ A chamada é WebRTC: o servidor só apresenta os dois navegadores (por um WebSoc
 ## Personalizar com IA
 
 - Configurações, aba **Personalizar com IA**: o psicólogo manda prints do site antigo ou de posts, o logo, fotos do espaço e a equipe (nome, CRP, uma frase e a foto, com a autorização por escrito marcada), e diz como quer que fique. O Claude Sonnet 5.5 escolhe, só entre as opções que o Navid sabe desenhar, as cores, a letra, os cantos, o menu, a capa da página, os textos e quais imagens usar. O servidor confere tudo antes de guardar (cores com contraste, opções conhecidas, tamanhos, as regras de publicidade do CFP) e avisa o que tirou. Nada chega aos pacientes antes da prévia (a página de verdade, no celular e no computador) e do "Aplicar ao consultório", que pode ser só em partes. Cada aplicação guarda a aparência anterior em **Versões**. "Mais calmo", "Mais contraste", "Mais claro" e "Mais escuro" variam a proposta sem gastar pedido.
-- O mês grátis tem **5 pedidos**; pedido que falha não conta. A equipe dá mais pela área admin.
+- São **5 pedidos grátis** (não vencem); pedido que falha não conta. Depois, os pedidos comprados (veja Pedidos de IA) ou os que a equipe der pela área admin.
 - No servidor: `ANTHROPIC_API_KEY` e, quando a chave não é de um workspace, `ANTHROPIC_WORKSPACE_ID` (`wrkspc_...`). `NAVID_IA_MODELO` troca o modelo (padrão `claude-sonnet-5-5`). As imagens e o site antigo vão para a Anthropic só para montar a proposta.
+
+## Pedidos de IA
+
+Cada parte com IA mostra quantos pedidos grátis restam e o caminho para comprar mais (Configurações, **Pedidos de IA**). Pedido que falha não conta.
+
+| Recurso | Grátis |
+|---|---|
+| Personalização | 5, que não vencem |
+| Site | 10 por mês (`NAVID_IA_SITE_MES`) |
+| Artigos | 5 por mês (`NAVID_IA_ARTIGOS_MES`) |
+| Rascunho da evolução | 100 por mês (`NAVID_IA_SESSOES_MES`) |
+| Importação de dados | 1, que não vence |
+| Qualquer outro | 10 por mês |
+
+- **Compra:** pacotes de pedidos pelo Pix do Navid, com "Já paguei"; a equipe confirma no admin, aba Pagamentos, e os pedidos comprados não vencem. O preço de cada pedido é o custo médio da IA naquele recurso (dos últimos 90 dias, ou um valor de partida) em reais, mais a margem: `NAVID_IA_MARGEM` (padrão `0.5`, 50%) e o dólar em `NAVID_DOLAR` (padrão `5.50`). O admin vê custo, venda e margem.
+- Mudar o grátis de um mês não mexe nos meses que passaram nem nos pedidos comprados.
 
 ## Plano, mês grátis e verificação em dois fatores
 
@@ -133,7 +189,7 @@ A chamada é WebRTC: o servidor só apresenta os dois navegadores (por um WebSoc
 
 ## Área admin
 
-- `/admin`: consultórios (só números, nada clínico), contas, acessos, custo da IA por dia e por consultório, pagamentos a confirmar, pedidos de domínio, quem é admin. O admin embutido é `murilo_breve@hotmail.com` (`NAVID_ADMIN_EMAIL`), com a senha guardada só como hash (`NAVID_ADMIN_SENHA_HASH` troca); troque a senha em Admins, "Trocar minha senha". Psicólogos podem virar admin pela aba Contas.
+- `/admin`: consultórios (só números, nada clínico), contas, acessos, custo da IA por dia, por consultório e por recurso (com a venda de pedidos e a margem), pagamentos e compras de pedidos de IA a confirmar, pedidos de domínio, quem é admin. O admin embutido é `murilo_breve@hotmail.com` (`NAVID_ADMIN_EMAIL`), com a senha guardada só como hash (`NAVID_ADMIN_SENHA_HASH` troca); troque a senha em Admins, "Trocar minha senha". Psicólogos podem virar admin pela aba Contas.
 - **Domínio próprio:** em Configurações, Endereço, o psicólogo vê se o domínio está livre (Registro.br para .com.br e .psc.br, RDAP para .com) e pede para a equipe. Ao concluir, a equipe liga o domínio ao consultório no admin e emite o certificado no Fly (`fly certs add consultorio.com.br`, registros A e AAAA no domínio e CNAME no www).
 
 ## Google Meet e WhatsApp
@@ -157,14 +213,15 @@ No menu, Divulgação:
 
 No menu, **Meu site**: a página do consultório vira um site próprio, com seções, no mesmo endereço (`/c/nome-do-consultorio` ou o domínio próprio). E os artigos, que levam o site ao Google.
 
-- **A base pela IA, em 3 passos:** o psicólogo conta como se apresentaria numa primeira conversa (e cola o endereço do site antigo, se tiver), marca para quem atende e os temas com que trabalha, e escolhe o tom (acolhedor, direto ou leve), se dá recibo para reembolso e os idiomas. O Claude Sonnet 5.5 escreve as seções com isso, com o cadastro (abordagem, modalidade, cidade, equipe) e com o site antigo, que ele mesmo lê. "Montar sem IA" faz um site pronto só com o cadastro, sem gastar pedido.
+- **A base pela IA, em 6 passos, todos opcionais:** sobre você (e o site antigo, que a IA lê), formação (graduação, especializações, pós, outras formações), quem você atende, como e onde (online, presencial ou os dois, endereço com busca por CEP, o que mostrar no site, como chegar, acessibilidade, convênios ou recibo para reembolso, idiomas), o visual (estilo, cores, fonte dos títulos, capa, logo e fotos) e o tom. O Claude Sonnet 5.5 escreve as seções com essas respostas e com o cadastro; o que ficou em branco vira um "Completar" no passo certo, sem avisos de "não informou". "Montar sem IA" usa as mesmas respostas, sem gastar pedido.
+- **Fotos:** o gestor de fotos recorta em cada formato (retrato, capa, banner do artigo, espaço, logo), aproxima e afasta (roda do mouse, pinça, botões e teclado), gira e guarda o original para ajustar o recorte depois.
 - **Seções:** capa (sempre com o nome, o título e o CRP), sobre mim, como eu trabalho, com o que posso ajudar, como é a primeira conversa, horários livres, quem atende, o espaço, perguntas frequentes, artigos, onde atendo e vamos conversar. Cada uma liga, desliga, muda de lugar e se edita; "Pedir à IA para reescrever" (mais curto, mais acolhedor, mais simples, outra versão ou do seu jeito) tem "Voltar ao texto anterior".
 - **Rascunho e prévia:** tudo fica num rascunho que só o psicólogo vê, na prévia do celular e do computador, até "Publicar o site". Depois, as mudanças esperam o "Publicar as mudanças". "Tirar do ar" volta a página ao formato simples, e o rascunho continua lá.
 - **Regras do CFP:** o servidor lê o que a IA escreveu, tira as frases com preço, promessa de resultado, depoimento, comparação e as outras regras de publicidade, e avisa o que tirou. No texto escrito pelo psicólogo, só avisa.
-- **Artigos:** "Escrever com IA" (o tema, o que o artigo deve dizer, para quem e o tamanho) ou "Escrever do zero". O editor guarda sozinho, tem subtítulo, lista e negrito, e "Revisar com IA" (mais curto, linguagem mais simples, mais exemplos do dia a dia, título mais claro ou do seu jeito) com "Voltar ao texto anterior". A capa é uma arte com as cores e o nome do consultório, uma foto, ou nenhuma. A IA segue as regras do CFP, não inventa números nem pesquisas e põe o CVV (188) quando o tema pede. As ideias para escrever vêm dos temas do site e das próximas datas de saúde mental.
+- **Artigos:** "Escrever com IA" (o tema, o que o artigo deve dizer, para quem e o tamanho) ou "Escrever do zero". O editor guarda sozinho, tem subtítulo, lista e negrito, e "Revisar com IA" (mais curto, linguagem mais simples, mais exemplos do dia a dia, título mais claro ou do seu jeito) com "Voltar ao texto anterior". A capa é a arte com as cores do site ou um banner (a foto recortada em 1200 x 630). O texto sai em parágrafos, justificado e com hifenização. A IA segue as regras do CFP, não inventa números nem pesquisas e põe o CVV (188) quando o tema pede. As ideias para escrever vêm dos temas do site e das próximas datas de saúde mental.
 - **No Google e no WhatsApp:** cada artigo publicado tem o seu endereço (`/c/nome-do-consultorio/artigos/titulo-do-artigo`), o título, o resumo e a capa na prévia do link, os dados que o Google lê (o artigo, o autor e o CRP) e entra no `sitemap.xml`. O site mostra os 3 mais recentes, e todos ficam em `/artigos`.
 - **Do artigo ao Instagram:** em Divulgação, "Seus artigos" vira um carrossel (a capa, uma frase e "Leia no site") com a legenda pronta. No Calendário, "Escrever artigo" abre o pedido já com a data.
-- Pedidos de IA por consultório no mês: `NAVID_IA_SITE_MES` para o site (padrão 10) e `NAVID_IA_ARTIGOS_MES` para os artigos (padrão 5). Pedido que falha não conta. O custo de cada um aparece na área admin.
+- Pedidos de IA: veja Pedidos de IA. O custo de cada um aparece na área admin.
 
 ## Na internet de graça (Cloudflare)
 
@@ -197,13 +254,13 @@ Uma máquina só (o banco é um arquivo no disco `dados`, criptografado pelo Fly
 
 | Tela | O que faz |
 |---|---|
-| Visão geral | Sessões do dia, recebido no mês, a receber, pacientes ativos; o que pede atenção (escala que subiu, item 9 do PHQ-9, quem sumiu, fora da trajetória, retorno baixo, pedido pela página); a próxima sessão; a lista para fechar o dia; o registro do dia |
-| Agenda | Semana com horário de atendimento e almoço, marcar (uma vez ou recorrente), bloquear, remarcar e avisar, desmarcar com a regra de antecedência, registrar falta |
+| Visão geral | A próxima sessão, sessões do dia, recebido no mês, a receber, pacientes ativos; os avisos (escala que subiu, item 9 do PHQ-9, quem sumiu, fora da trajetória, retorno baixo); as pendências do dia em checklist; a agenda e o registro do dia |
+| Agenda | Semana com sessões, eventos pessoais, bloqueios e a faixa do dia com contas e impostos; marcar com horários sugeridos (uma vez ou recorrente, avisando as datas que pulam), remarcar e avisar, desmarcar com a regra de antecedência, registrar falta; pedidos do site em tempo real; sugestões para encaixar e reorganizar |
 | Sala | Começar a sessão e a chamada de vídeo com o paciente, cronômetro com aviso aos 40 minutos, check-in do paciente, anotações que se guardam sozinhas e viram evolução ao encerrar, plano de crise, o retorno e a nota da última sessão, as perguntas do dia |
-| Pacientes | Busca, questionário com a curva, próxima sessão, atraso, fora da trajetória; prontuário com modelos de texto; Medidas (perguntas do dia, retornos das sessões, questionários com a resposta de cada item); tarefas; plano de segurança; documentos; cobranças; cadastro com CPF e responsável, anamnese, contrato e alta com carta; lista de espera com o horário pedido |
-| Tarefas e questionários | Envio para o celular do paciente e quem já fez |
-| Financeiro | Recebido por mês contra o previsto, totais para o carnê-leão, cobrar via Pix, registrar pagamento, comprovante; aba Receita Saúde com os dados de cada recibo |
-| Meu site | O site do consultório montado pela IA em 3 passos, as seções com prévia no celular e no computador, publicar e tirar do ar; os artigos com capa, revisão pela IA e a página de cada um no Google |
+| Pacientes | Busca, questionário com a curva, próxima sessão, atraso, tarefas pendentes, fora da trajetória; prontuário com modelos de texto e transcrição; Medidas (perguntas do dia, retornos das sessões, questionários com a resposta de cada item); **Tarefas e questionários** (enviar tarefa com prazo, enviar e criar questionário, marcar como feita, lembrar, cancelar); plano de segurança; documentos; cobranças, pacote e relatório para reembolso; cadastro com CPF, responsável e convênio, anamnese, contrato e alta com carta; lista de espera com o horário pedido |
+| Financeiro | Visão geral por dia, semana ou mês, fluxo de caixa, cobrança e convênios, custos e tributos (Carnê-Leão, Receita Saúde, simulador, calendário, contador) |
+| Meu site | O site do consultório montado pela IA a partir de 6 passos opcionais, o visual e as fotos com recorte, as seções com prévia no celular e no computador, publicar e tirar do ar; os artigos com arte ou banner, revisão pela IA e a página de cada um no Google |
+| Importar dados | Planilhas, exportações, páginas, fotos, contatos e calendários de outro sistema, mapeados com ou sem IA, conferidos antes de entrar e com desfazer |
 | Automações | Lembrete 24 h e 1 h antes, aviso de piora, questionário a cada 4 semanas, cobrança de atraso, recibo, lista de espera, follow-up; as mensagens enviadas e o registro de tudo |
 | Ver como paciente | O acesso do paciente: próxima sessão, a página da sessão, confirmar, remarcar ou desmarcar, check-in, retorno, humor e perguntas do dia, anamnese, CPF e contrato (de novo quando ele muda), tarefas, PHQ-9 e GAD-7, plano de segurança, documentos, carta de alta, Pix com QR code e copia e cola |
 
@@ -217,6 +274,8 @@ Rodando no seu computador, nada sai dele:
 - O Pix copia e cola e o QR code são válidos para a chave cadastrada, mas o pagamento é marcado à mão ("Recebi" ou "Já paguei"). A baixa sozinha precisa da API Pix de um banco ou de um intermediário (Asaas, Mercado Pago).
 - O login é com e-mail e senha (guardada com scrypt, sessão em cookie protegido), e o psicólogo confirma um código num aparelho novo (pacientes e o admin ainda sem esse segundo passo). Antes de pacientes reais pela internet, faltam a criptografia do prontuário no banco, hospedagem própria e os cuidados da LGPD para dados de saúde.
 - A cobrança do Plano Básico é confirmada à mão pela equipe (Pix e "Já paguei"); a cobrança automática precisa de um intermediário (Asaas, Mercado Pago).
+- A NFS-e (padrão nacional, com certificado digital) e o XML do padrão TISS de cada convênio ainda não são gerados: o Navid calcula os impostos, prepara os dados e a planilha do lote. "Cartão" e "link de pagamento" entram só como a forma registrada do recebimento.
+- A compra de pedidos de IA, como o plano, é confirmada à mão pela equipe.
 
 ## Onde ficam os dados
 

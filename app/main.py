@@ -1255,6 +1255,9 @@ def patch_appointment(aid: int, body: dict = Body(...)):
         if "rascunho" in body:
             c.execute("UPDATE appointments SET rascunho = ? WHERE id = ?", (body["rascunho"], aid))
         if "inicio" in body:
+            if a["status"] in ("realizada", "faltou", "cancelada"):
+                # its note, its charge and the patient's history belong to that day: a new time is a new session
+                raise HTTPException(409, "Essa sessão já aconteceu ou foi desmarcada. Para outro horário, marque uma sessão nova.")
             novo = datetime.fromisoformat(body["inicio"])
             conflito = _conflito(c, novo, a["duracao"], ignorar=aid, forcar=bool(body.get("forcar")) and paciente() is None)
             if conflito:
