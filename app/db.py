@@ -426,6 +426,71 @@ CREATE TABLE IF NOT EXISTS artigos (
   publicado_em TEXT
 );
 
+-- money that is not a session: income from plans and elsewhere, and outgoings that are not a cost (app/financeiro.py)
+CREATE TABLE IF NOT EXISTS lancamentos (
+  id INTEGER PRIMARY KEY,
+  tipo TEXT NOT NULL CHECK (tipo IN ('entrada', 'saida')),
+  origem TEXT NOT NULL DEFAULT 'externo',       -- entrada: externo | convenio | paciente; saida: imposto | retirada | outro
+  categoria TEXT NOT NULL DEFAULT '',
+  descricao TEXT NOT NULL,
+  valor REAL NOT NULL,
+  data TEXT NOT NULL,                           -- YYYY-MM-DD: when it is due or expected
+  pago_em TEXT,                                 -- YYYY-MM-DD: when the money moved; NULL while it is only expected
+  patient_id INTEGER REFERENCES patients(id) ON DELETE SET NULL,
+  convenio_id INTEGER REFERENCES convenios(id) ON DELETE SET NULL,
+  pagador TEXT NOT NULL DEFAULT '',             -- who paid, when it is not a patient (a company, a clinic)
+  pagador_doc TEXT NOT NULL DEFAULT '',         -- the payer's CPF or CNPJ, digits only
+  retido REAL NOT NULL DEFAULT 0,               -- tax the paying company kept (IR, ISS)
+  dedutivel INTEGER NOT NULL DEFAULT 0,         -- an outgoing that goes in the livro-caixa
+  no_fluxo INTEGER NOT NULL DEFAULT 1,
+  serie TEXT NOT NULL DEFAULT '',               -- rows created together by "repetir" share it
+  comprovante TEXT,                             -- imagens.id
+  observacao TEXT NOT NULL DEFAULT '',
+  migracao_id INTEGER,                          -- came in with a data import (app/migracao.py)
+  criado_em TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS lancamentos_data ON lancamentos(data);
+CREATE INDEX IF NOT EXISTS lancamentos_pago ON lancamentos(pago_em);
+-- the health plans the consultório works with
+CREATE TABLE IF NOT EXISTS convenios (
+  id INTEGER PRIMARY KEY,
+  nome TEXT NOT NULL,
+  registro_ans TEXT NOT NULL DEFAULT '',
+  cnpj TEXT NOT NULL DEFAULT '',
+  valor_sessao REAL NOT NULL DEFAULT 0,         -- what the plan pays per session
+  prazo_dias INTEGER NOT NULL DEFAULT 30,       -- days from the session (or the billing) to the payment
+  retencao REAL NOT NULL DEFAULT 0,             -- % the plan keeps (IR and others)
+  ativo INTEGER NOT NULL DEFAULT 1,
+  observacao TEXT NOT NULL DEFAULT '',
+  criado_em TEXT NOT NULL
+);
+-- the psychologist's own events on the agenda: personal, the consultório's, reminders (app/agenda.py)
+CREATE TABLE IF NOT EXISTS eventos (
+  id INTEGER PRIMARY KEY,
+  titulo TEXT NOT NULL,
+  tipo TEXT NOT NULL DEFAULT 'pessoal',         -- pessoal | consultorio | lembrete
+  inicio TEXT NOT NULL,                         -- YYYY-MM-DDTHH:MM, or YYYY-MM-DD when dia_todo
+  fim TEXT,
+  dia_todo INTEGER NOT NULL DEFAULT 0,
+  bloqueia INTEGER NOT NULL DEFAULT 1,          -- holds the time: no session is suggested or offered over it
+  repete TEXT NOT NULL DEFAULT '',              -- '' | semanal | quinzenal | mensal
+  repete_ate TEXT,
+  local TEXT NOT NULL DEFAULT '',
+  notas TEXT NOT NULL DEFAULT '',
+  criado_em TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS eventos_inicio ON eventos(inicio);
+
+-- financeiro e fluxo de caixa (app/financeiro.py)
+
+-- tributos (app/tributos.py)
+
+-- agenda inteligente (app/agenda.py)
+
+-- migração (app/migracao.py)
+
+-- pendências (app/pendencias.py)
+
 -- vídeo e WhatsApp (app/video.py)
 
 -- plano e verificação (app/plano.py)
@@ -607,6 +672,31 @@ COLUNAS_NOVAS = [
     ("profile", "site_publicado", "TEXT NOT NULL DEFAULT ''"),
     ("profile", "site_editado_em", "TEXT"),
     ("profile", "site_publicado_em", "TEXT"),
+    # shared by the money fronts: the fluxo de caixa, convênios and taxes read and write these
+    ("patients", "convenio_id", "INTEGER"),                       # convenios.id when the patient is seen through a health plan
+    ("charges", "convenio_id", "INTEGER"),                        # the plan pays this session, not the patient
+    ("charges", "guia", "TEXT NOT NULL DEFAULT ''"),               # the plan's authorization or guide number
+    ("charges", "enviado_em", "TEXT"),                             # billed to the plan (lote sent)
+    ("charges", "glosa", "REAL NOT NULL DEFAULT 0"),               # what the plan refused to pay of this session
+    ("charges", "glosa_motivo", "TEXT NOT NULL DEFAULT ''"),
+    ("charges", "forma", "TEXT NOT NULL DEFAULT ''"),              # how it was paid: pix, dinheiro, debito, credito, transferencia, convenio
+    ("custos", "no_fluxo", "INTEGER NOT NULL DEFAULT 1"),          # 0: kept in Custos but left out of the fluxo de caixa
+    ("despesas", "no_fluxo", "INTEGER NOT NULL DEFAULT 1"),
+    ("despesas", "comprovante", "TEXT"),                           # imagens.id of the receipt, for the livro-caixa
+    # financeiro e fluxo de caixa (app/financeiro.py)
+
+    # tributos (app/tributos.py)
+
+    # agenda inteligente (app/agenda.py)
+
+    # pacientes: tarefas e questionários
+
+    # site: perguntas e fotos (app/meusite.py)
+
+    # migração (app/migracao.py)
+
+    # pendências (app/pendencias.py)
+
 ]
 
 

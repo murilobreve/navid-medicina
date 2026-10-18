@@ -138,6 +138,10 @@ CREATE TABLE IF NOT EXISTS pedidos_dominio (
   criado_em TEXT NOT NULL,
   atualizado_em TEXT NOT NULL
 );
+-- IA: pedidos comprados (app/creditos.py)
+
+-- migração (app/migracao.py)
+
 """
 
 # addresses no consultório can take: Navid's own pages and the subdomains a site needs
@@ -507,3 +511,9 @@ def estender_gratis(slug: str, dias: int) -> None:
 def isentar(slug: str, isento: bool) -> None:
     assinatura(slug)
     _w("UPDATE assinaturas SET isento = ?, atualizado_em = ? WHERE slug = ?", int(bool(isento)), db.iso(db.now()), slug)
+
+
+# ------------------------------------------------------------------ IA: pedidos comprados (app/creditos.py)
+
+
+# ------------------------------------------------------------------ migração (app/migracao.py)

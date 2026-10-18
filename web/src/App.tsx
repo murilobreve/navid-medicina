@@ -18,7 +18,6 @@ import Agenda from "./pages/Agenda";
 import Patients from "./pages/Patients";
 import PatientPage from "./pages/Patient";
 import Room from "./pages/Room";
-import Tasks from "./pages/Tasks";
 import Finance from "./pages/Finance";
 import Automations from "./pages/Automations";
 import Settings from "./pages/Settings";
@@ -39,6 +38,7 @@ const PostsCelular = lazy(() => import("./pages/PostsCelular"));
 // the consultório's articles, public (at /c/slug/artigos or /artigos at its own address)
 const PaginaArtigos = lazy(() => import("./pages/Site").then((m) => ({ default: m.PaginaArtigos })));
 const MeuSite = lazy(() => import("./pages/MeuSite"));
+const Migracao = lazy(() => import("./pages/Migracao"));
 
 interface Ctx { ov: Overview | null; pub: Pub | null; user: User | null; reloadOv: () => void; patientId: number | null; setPatientId: (id: number) => void; marca: Marca | null }
 const AppCtx = createContext<Ctx>({ ov: null, pub: null, user: null, reloadOv: () => {}, patientId: null, setPatientId: () => {}, marca: null });
@@ -157,7 +157,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
 
   useEffect(() => { setOpen(false); }, [loc.path, loc.search]);
   useEffect(() => {
-    const titles: [string, string][] = [["/agenda", "Agenda"], ["/pacientes", "Pacientes"], ["/sala", "Sala de atendimento"], ["/tarefas", "Tarefas e questionários"],
+    const titles: [string, string][] = [["/agenda", "Agenda"], ["/pacientes", "Pacientes"], ["/sala", "Sala de atendimento"], ["/importar", "Importar dados"],
       ["/financeiro", "Financeiro"], ["/gestao", "Gestão"], ["/automacoes", "Automações"], ["/configuracoes", "Configurações"], ["/admin", "Admin"], ["/abordagens", "Wiki das abordagens"], ["/divulgacao", "Divulgação"], ["/site", "Meu site"], ["/documento", "Documento"],
       ["/paciente/registros", "Registros"], ["/paciente/sessao", "Sessão"], ["/paciente/plano", "Plano de segurança"], ["/paciente/documentos", "Documentos"], ["/paciente", "Acesso do paciente"]];
     const t = titles.find(([p]) => loc.path.startsWith(p))?.[1] ?? "Visão geral";
@@ -184,7 +184,8 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
   else if (seg[0] === "pacientes" && seg[1]) page = <PatientPage key={seg[1]} id={Number(seg[1])} />;
   else if (seg[0] === "pacientes") page = <Patients />;
   else if (seg[0] === "sala" && seg[1]) page = <Room key={seg[1]} id={Number(seg[1])} />;
-  else if (seg[0] === "tarefas") page = <Tasks />;
+  // tasks and questionnaires live inside each patient now; an old link lands on the patients
+  else if (seg[0] === "tarefas") page = <Redirecionar para="/pacientes" />;
   else if (seg[0] === "financeiro") page = <Finance />;
   else if (seg[0] === "gestao") page = <Gestao />;
   else if (seg[0] === "automacoes") page = <Automations />;
@@ -193,6 +194,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
   else if (seg[0] === "abordagens" && seg[1]) page = <Wiki key={seg[1]} chave={seg[1]} />;
   else if (seg[0] === "divulgacao") page = <Divulgacao />;
   else if (seg[0] === "site") page = <MeuSite />;
+  else if (seg[0] === "importar") page = <Migracao />;
   else if (seg[0] === "documento" && seg[1]) page = <Documento key={seg[1]} id={Number(seg[1])} voltar={() => history.back()} />;
   else if (seg.length === 0) page = <Home />;
   else page = (
@@ -249,14 +251,25 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
             ) : (
               <>
                 {nav("/", "Visão geral", "visao-geral", seg.length === 0, alertas > 0 ? <span className="count bad" aria-label={plural(alertas, "alerta", "alertas")}>{alertas}</span> : null)}
-                {nav("/agenda", "Agenda", "agenda", seg[0] === "agenda" || seg[0] === "sala", waiting.length ? <span className="dot" aria-label="Paciente na sala de espera" /> : null)}
+                {nav("/agenda", "Agenda", "agenda", seg[0] === "agenda" || seg[0] === "sala", waiting.length ? <span className="dot" aria-label="Paciente na sala de espera" /> : null,
+                  <nav className="subnav" aria-label="Agenda">
+                    {subLink("/agenda", "Semana", seg[0] === "agenda" && !aba)}
+                    {subLink("/agenda?aba=pedidos", "Pedidos do site", aba === "pedidos")}
+                    {subLink("/agenda?aba=sugestoes", "Sugestões", aba === "sugestoes")}
+                  </nav>)}
                 {nav("/pacientes", "Pacientes", "pacientes", seg[0] === "pacientes", null,
                   <nav className="subnav" aria-label="Pacientes">
                     {subLink("/pacientes", "Em atendimento", seg[0] === "pacientes" && aba !== "espera" && !seg[1])}
                     {subLink("/pacientes?aba=espera", `Em espera${ov?.espera ? ` (${ov.espera})` : ""}`, aba === "espera")}
                   </nav>)}
-                {nav("/tarefas", "Tarefas e questionários", "tarefas-e-questionarios", seg[0] === "tarefas")}
-                {nav("/financeiro", "Financeiro", "financeiro", seg[0] === "financeiro", ov && ov.kpis.atrasado > 0 ? <span className="dot" style={{ background: "#EF8A80" }} aria-label="Pagamento atrasado" /> : null)}
+                {nav("/financeiro", "Financeiro", "financeiro", seg[0] === "financeiro", ov && ov.kpis.atrasado > 0 ? <span className="dot" style={{ background: "#EF8A80" }} aria-label="Pagamento atrasado" /> : null,
+                  <nav className="subnav" aria-label="Financeiro">
+                    {subLink("/financeiro", "Visão geral", seg[0] === "financeiro" && !aba)}
+                    {subLink("/financeiro?aba=fluxo", "Fluxo de caixa", aba === "fluxo")}
+                    {subLink("/financeiro?aba=cobranca", "Cobrança", aba === "cobranca")}
+                    {subLink("/financeiro?aba=custos", "Custos", aba === "custos")}
+                    {subLink("/financeiro?aba=tributos", "Tributos", aba === "tributos" || aba === "receita")}
+                  </nav>)}
                 {nav("/gestao", "Gestão", "gestao", seg[0] === "gestao")}
                 <div className="group">Consultório</div>
                 {nav("/automacoes", "Automações", "automacoes", seg[0] === "automacoes", null,
@@ -276,6 +289,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
                     {subLink("/site", "Site", seg[0] === "site" && aba !== "artigos" && !seg[1])}
                     {subLink("/site?aba=artigos", "Artigos", aba === "artigos" || seg[1] === "artigos")}
                   </nav>)}
+                {nav("/importar", "Importar dados", "configuracoes", seg[0] === "importar")}
                 {nav("/configuracoes", "Configurações", "configuracoes", seg[0] === "configuracoes")}
                 {admin && nav("/admin", "Admin", <ShieldCheck size={18} />, seg[0] === "admin")}
               </>
@@ -300,7 +314,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
             <header className="topbar">
               <button type="button" className="icon-btn menu-btn" onClick={() => setOpen(true)} aria-label="Abrir o menu"><Menu size={20} /></button>
               {isPac ? (
-                <div className="status-pill"><b>Seu consultório online</b><span>com {pub?.perfil.nome || "seu psicólogo"}</span></div>
+                <div className="status-pill"><b>Navid Plataforma de Psicologia</b><span>seu espaço com {pub?.perfil.nome || "seu psicólogo"}</span></div>
               ) : portal ? (
                 <div className="status-pill"><b>Acesso de {me?.nome ?? "paciente"}</b><span>o que o paciente vê no celular ou no computador</span></div>
               ) : ov ? (
@@ -341,4 +355,10 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
       </ToastHost>
     </AppCtx.Provider>
   );
+}
+
+/** An old address that moved: replaces it in the history and goes to the new one. */
+function Redirecionar({ para }: { para: string }) {
+  useEffect(() => { navigate(para, true); }, [para]);
+  return null;
 }

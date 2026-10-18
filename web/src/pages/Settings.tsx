@@ -11,6 +11,7 @@ import type { AbordagemResumo, MensagemPadrao, PatientRow, PedidoDominio, Profil
 import { ConfigTranscricao } from "../components/Transcricao";
 import Personalizar from "./Personalizar";
 import { PlanoAba } from "./Plano";
+import PedidosIA from "./PedidosIA";
 import { SalaConfig } from "../components/Meet";
 
 const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
@@ -33,7 +34,7 @@ export default function Settings() {
   if (!f) return <Loading />;
   const set = <K extends keyof Profile>(k: K, v: Profile[K]) => setF((x) => (x ? { ...x, [k]: v } : x));
   const save = (msg = "Configurações salvas.") => act(() => api.put("/profile", f), msg);
-  const tabs: [string, string][] = [["consultorio", "Consultório"], ["personalizar", "Personalizar com IA"], ["aparencia", "Aparência"], ["layout", "Layout"], ["endereco", "Endereço"], ["mensagens", "Mensagens"], ["abordagens", "Abordagens"], ["atendimento", "Atendimento"], ["transcricao", "Transcrição"], ["pagamentos", "Pagamentos"], ["plano", "Plano"], ["dados", "Dados"]];
+  const tabs: [string, string][] = [["consultorio", "Consultório"], ["personalizar", "Personalizar com IA"], ["aparencia", "Aparência"], ["layout", "Layout"], ["endereco", "Endereço"], ["mensagens", "Mensagens"], ["abordagens", "Abordagens"], ["atendimento", "Atendimento"], ["transcricao", "Transcrição"], ["pagamentos", "Pagamentos"], ["plano", "Plano"], ["ia", "Pedidos de IA"], ["dados", "Dados"]];
   const intervalo = f.horarios.intervalo.length === 2;
 
   return (
@@ -147,6 +148,7 @@ export default function Settings() {
 
       {aba === "transcricao" && <ConfigTranscricao />}
       {aba === "plano" && <PlanoAba />}
+      {aba === "ia" && <PedidosIA />}
 
       {aba === "pagamentos" && (
         <section className="card" style={{ maxWidth: 720 }}>

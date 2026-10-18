@@ -7,7 +7,7 @@ from . import db, logic
 
 TABLES = ["questionarios", "nota_versoes", "transcricao_trechos", "transcricoes", "consentimentos", "checkins", "retornos", "medida_respostas", "medidas", "planos", "documentos",
           "registros", "activity", "outbox", "automation_runs", "alerts", "moods", "scales", "charges", "tasks", "notes",
-          "blocks", "appointments", "waitlist", "patients", "automations", "profile", "meta"]
+          "blocks", "eventos", "appointments", "waitlist", "patients", "automations", "profile", "meta"]
 
 HORARIOS = {"dias": [0, 1, 2, 3, 4], "inicio": "08:00", "fim": "20:00", "intervalo": ["12:00", "13:00"]}
 

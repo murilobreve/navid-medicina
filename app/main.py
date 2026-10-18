@@ -18,8 +18,8 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (abordagens, admin, artigos, auth, busca, central, custos, db, estilo, evolucao, gestao, ia, jornada, logic, meusite, personalizar, plano,
-               questionarios, sala, seed, transcricao, video, wiki)
+from . import (abordagens, admin, agenda, artigos, auth, busca, central, creditos, custos, db, estilo, evolucao, financeiro, gestao, ia, jornada, logic,
+               meusite, migracao, pendencias, personalizar, plano, questionarios, sala, seed, transcricao, tributos, video, wiki)
 from .auth import own_patient, paciente
 from .db import iso, log
 
@@ -123,6 +123,12 @@ app.include_router(busca.api)
 app.include_router(evolucao.router)
 app.include_router(meusite.router)
 app.include_router(artigos.router)
+app.include_router(financeiro.router)
+app.include_router(tributos.router)
+app.include_router(agenda.router)
+app.include_router(migracao.router)
+app.include_router(creditos.router)
+app.include_router(pendencias.router)
 
 
 @app.exception_handler(ValueError)

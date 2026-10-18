@@ -319,3 +319,27 @@ export interface Artigo {
   avisos_ia?: string[]; antes?: { titulo: string; resumo: string; corpo: string; temas: string[]; post: { frase: string; legenda: string } };
 }
 export interface ArtigosLista { artigos: Artigo[]; cota: CotaMes; ia: boolean; pautas: Pauta[]; temas: string[] }
+
+
+// ---- financeiro e fluxo de caixa (app/financeiro.py)
+
+// ---- tributos (app/tributos.py)
+
+// ---- agenda inteligente (app/agenda.py)
+
+// ---- pacientes: tarefas e questionários
+
+// ---- site: perguntas e fotos
+
+// ---- migração (app/migracao.py)
+
+// ---- IA: pedidos comprados (app/creditos.py)
+/** What one AI feature gives for free and what was bought (GET /api/ia/cotas). */
+export interface CotaRecurso {
+  recurso: string; nome: string; periodo: "mes" | "sempre"; gratis: number; usados: number; restantes_gratis: number;
+  creditos: number; restantes: number; preco: number; pacotes: { qtd: number; preco: number }[];
+  compra_pendente: { id: number; qtd: number; valor: number; informado_em: string } | null;
+}
+export interface CotasIA { ia: boolean; recursos: Record<string, CotaRecurso> }
+
+// ---- pendências (app/pendencias.py)

@@ -1976,3 +1976,19 @@ table.t.adm-mini th { background: none; }
 .previa-artigo .artigo h1 { margin-top: 6px; }
 .barra-artigo { position: sticky; bottom: 0; z-index: 20; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 18px -4px 0; padding: 12px 14px; background: color-mix(in oklab, var(--surface) 94%, transparent); backdrop-filter: blur(8px); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--lift-pop); }
 @media (max-width: 760px) { .barra-artigo { bottom: 64px; } }
+
+/* ------------------------------------------------------------------ financeiro e fluxo de caixa */
+
+/* ------------------------------------------------------------------ tributos */
+
+/* ------------------------------------------------------------------ agenda inteligente */
+
+/* ------------------------------------------------------------------ pacientes: tarefas e questionários */
+
+/* ------------------------------------------------------------------ site: perguntas e fotos */
+
+/* ------------------------------------------------------------------ migração */
+
+/* ------------------------------------------------------------------ IA: pedidos comprados */
+
+/* ------------------------------------------------------------------ pendências */
