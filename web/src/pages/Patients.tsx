@@ -256,6 +256,8 @@ function WaitList({ data: todos, q, onNovo }: { data: Waiting[]; q: string; onNo
                   <span className="avatar">{i + 1}</span>
                   <div className="col grow" style={{ gap: 2 }}>
                     <span className="row wrap" style={{ gap: 8 }}><b>{w.nome}</b>{w.origem === "pagina" && <Chip tone="brand">Pela sua página</Chip>}
+                      {w.origem === "pagina" && (w.tipo || w.frequencia) && <a className="chip outline" href={`/agenda?aba=pedidos&p=${w.id}`} onClick={onLink(`/agenda?aba=pedidos&p=${w.id}`)}>
+                        {w.tipo === "recorrente" ? (w.frequencia === "unica" ? "Paciente: sessão extra" : "Paciente: novo horário fixo") : ({ semanal: "Quer horário fixo toda semana", quinzenal: "Quer a cada 15 dias", unica: "Só a primeira conversa" } as Record<string, string>)[w.frequencia ?? ""] ?? "Ver o pedido"}</a>}
                       {pediu && <Chip tone="ok">Pediu {when(pediu, ov.agora)}</Chip>}
                       {w.horario && !pediu && <Chip tone="outline">O horário pedido já passou</Chip>}
                       {w.contatado_em && <Chip tone="outline">Respondida {ago(w.contatado_em, ov.agora)}</Chip>}</span>

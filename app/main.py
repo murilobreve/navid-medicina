@@ -1117,25 +1117,19 @@ def list_appointments(inicio: str, fim: str):
     }
 
 
-def _conflito(c, inicio: datetime, dur: int, ignorar: int | None = None) -> str | None:
-    fim = inicio + timedelta(minutes=dur)
-    for a in c.execute("SELECT a.id, a.inicio, a.duracao, p.nome FROM appointments a JOIN patients p ON p.id = a.patient_id "
-                       "WHERE a.status IN ('agendada', 'confirmada', 'realizada') AND a.inicio >= ? AND a.inicio < ?",
-                       _dia(inicio.date().isoformat())).fetchall():
-        if a["id"] == ignorar:
-            continue
-        ai = datetime.fromisoformat(a["inicio"])
-        if ai < fim and inicio < ai + timedelta(minutes=a["duracao"]):
-            return f"Já existe sessão com {a['nome']} às {ai.strftime('%H:%M')}."
-    for b in c.execute("SELECT * FROM blocks WHERE substr(inicio, 1, 10) <= ? AND substr(fim, 1, 10) >= ?",
-                       (inicio.date().isoformat(), inicio.date().isoformat())).fetchall():
-        if datetime.fromisoformat(b["inicio"]) < fim and inicio < datetime.fromisoformat(b["fim"]):
-            return f"O horário está bloqueado ({b['motivo'] or 'bloqueio'})."
-    return None
+def _conflito(c, inicio: datetime, dur: int, ignorar: int | None = None, ignorar_pedido: int | None = None, forcar: bool = False) -> str | None:
+    """Why a session can't go there: another session or a block (always), an event that holds the time or a slot held
+    for a request from the site (unless `forcar`: the psychologist chose to book over it). agenda.conflito reads it all;
+    inside a transaction it sees what this one already wrote (same connection)."""
+    r = agenda.conflito(inicio, dur, ignorar=ignorar, ignorar_pedido=ignorar_pedido, forcar=forcar)
+    return r[0] if r else None
 
 
 @app.post("/api/appointments")
 def create_appointment(body: dict = Body(...)):
+    """One session or a series (`repetir`, at the patient's frequency). The first date must be free; a later one with a
+    conflict is skipped and comes back in `puladas`, so the screen can say which. `forcar` books over an event or a
+    held request; `pular_feriados` skips the repeats that fall on a national holiday."""
     pid = int(body["patient_id"])
     p = _patient(pid)
     inicio = datetime.fromisoformat(body["inicio"])
@@ -1143,14 +1137,18 @@ def create_appointment(body: dict = Body(...)):
     repetir = max(1, min(int(body.get("repetir") or 1), 26))
     passo = FREQUENCIAS.get(p["frequencia"], 7)
     conv = financeiro.convenio_do_paciente(p)  # the plan pays: its value, after its payment term
-    criadas = []
+    wid = int(body["waitlist_id"]) if body.get("waitlist_id") else None
+    forcar, pular_feriados = bool(body.get("forcar")), bool(body.get("pular_feriados"))
+    criadas, puladas = [], []
     with db.tx() as c:
         for i in range(repetir):
             ini = inicio + timedelta(days=passo * i)
-            conflito = _conflito(c, ini, dur)
+            nome_feriado = agenda.feriado(ini.date()) if i and pular_feriados else None
+            conflito = f"Feriado ({nome_feriado})." if nome_feriado else _conflito(c, ini, dur, ignorar_pedido=wid, forcar=forcar)
             if conflito:
                 if i == 0:
                     raise HTTPException(409, conflito)
+                puladas.append({"inicio": iso(ini), "motivo": conflito})
                 continue
             primeira = not c.execute("SELECT 1 FROM appointments WHERE patient_id = ? AND status = 'realizada'", (pid,)).fetchone() and i == 0
             cur = c.execute("INSERT INTO appointments (patient_id, inicio, duracao, status, primeira) VALUES (?, ?, ?, 'agendada', ?)",
@@ -1159,13 +1157,15 @@ def create_appointment(body: dict = Body(...)):
             c.execute("INSERT INTO charges (patient_id, appointment_id, descricao, valor, vencimento, convenio_id) VALUES (?, ?, ?, ?, ?, ?)",
                       (pid, cur.lastrowid, f"Sessão de {ini.strftime('%d/%m')}", valor, vencimento, convenio_id))
             criadas.append(cur.lastrowid)
-        if body.get("waitlist_id"):
-            c.execute("DELETE FROM waitlist WHERE id = ?", (int(body["waitlist_id"]),))
+        if wid:
+            c.execute("DELETE FROM waitlist WHERE id = ?", (wid,))
         quando = logic.quando_txt(iso(inicio))
-        log(c, "psi", _me(), f"Marcou {p['nome']} {quando}" + (f" e mais {len(criadas) - 1} semanas." if len(criadas) > 1 else "."))
+        mais = len(criadas) - 1
+        log(c, "psi", _me(), f"Marcou {p['nome']} {quando}" + (f" e mais {mais} {'sessão' if mais == 1 else 'sessões'}" if mais else "")
+            + (f", {len(puladas)} {'data ficou' if len(puladas) == 1 else 'datas ficaram'} de fora." if puladas else "."))
         logic.enviar(c, pid, "WhatsApp", logic.assunto("marcada"), logic.texto("marcada", p["nome"], quando=quando, hora=inicio.strftime("%H:%M")), "agenda")
     video.depois_de_marcar(criadas, pid, p["nome"])  # the Meet room, when Google creates one per session (after the commit: no lock held on the network)
-    return {"ids": criadas}
+    return {"ids": criadas, "puladas": puladas}
 
 
 @app.patch("/api/appointments/{aid}")
@@ -1194,7 +1194,7 @@ def patch_appointment(aid: int, body: dict = Body(...)):
             c.execute("UPDATE appointments SET rascunho = ? WHERE id = ?", (body["rascunho"], aid))
         if "inicio" in body:
             novo = datetime.fromisoformat(body["inicio"])
-            conflito = _conflito(c, novo, a["duracao"], ignorar=aid)
+            conflito = _conflito(c, novo, a["duracao"], ignorar=aid, forcar=bool(body.get("forcar")) and paciente() is None)
             if conflito:
                 raise HTTPException(409, conflito)
             c.execute("UPDATE appointments SET inicio = ?, status = 'agendada', confirmada_em = NULL WHERE id = ?", (iso(novo), aid))
@@ -1294,13 +1294,20 @@ def get_appointment(aid: int):
 # ------------------------------------------------------------------ blocks
 @app.post("/api/blocks")
 def create_block(body: dict = Body(...)):
+    """A stretch of time closed (a whole holiday too: `fim` can be days later). The sessions already booked in it stay;
+    they come back in `sessoes` so the screen warns, and the agenda's suggestions offer to move them."""
     ini, fim = datetime.fromisoformat(body["inicio"]), datetime.fromisoformat(body["fim"])
     if fim <= ini:
         raise HTTPException(422, "O fim precisa ser depois do início.")
     with db.tx() as c:
-        cur = c.execute("INSERT INTO blocks (inicio, fim, motivo) VALUES (?, ?, ?)", (iso(ini), iso(fim), body.get("motivo", "")))
-        log(c, "psi", _me(), f"Bloqueou {logic.quando_txt(iso(ini))} até {fim.strftime('%H:%M')}.")
-    return {"id": cur.lastrowid}
+        cur = c.execute("INSERT INTO blocks (inicio, fim, motivo) VALUES (?, ?, ?)", (iso(ini), iso(fim), str(body.get("motivo") or "").strip()[:120]))
+        log(c, "psi", _me(), f"Bloqueou {logic.quando_txt(iso(ini))} até " + (fim.strftime('%H:%M') if fim.date() == ini.date() else logic.dia_hora(iso(fim))) + ".")
+    sob = [{"id": a["id"], "inicio": a["inicio"], "nome": a["nome"]} for a in db.rows(
+        "SELECT a.id, a.inicio, a.duracao, p.nome FROM appointments a JOIN patients p ON p.id = a.patient_id "
+        "WHERE a.status IN ('agendada', 'confirmada') AND a.inicio >= ? AND a.inicio < ? ORDER BY a.inicio",
+        iso(ini - timedelta(hours=4)), iso(fim))
+        if datetime.fromisoformat(a["inicio"]) + timedelta(minutes=a["duracao"]) > ini]
+    return {"id": cur.lastrowid, "sessoes": sob}
 
 
 @app.delete("/api/blocks/{bid}")
@@ -1808,10 +1815,22 @@ def waitlist():
 
 
 def _ficha(w: dict) -> dict:
-    """The patient a waiting-list entry becomes: what was filled in when they joined the list."""
+    """The patient a waiting-list entry becomes: what was filled in when they joined the list. A request from the site
+    brings the frequency asked for and, when the preference names days or times, the availability read from it."""
     d = db.loads(w.get("dados"), {})
-    return {**{k: d[k] for k in CAMPOS_ESPERA if d.get(k) not in (None, "")}, "nome": w["nome"], "telefone": w["telefone"],
-            "demanda": d.get("demanda") or "A definir na triagem"}
+    ficha = {**{k: d[k] for k in CAMPOS_ESPERA if d.get(k) not in (None, "")}, "nome": w["nome"], "telefone": w["telefone"],
+             "demanda": d.get("demanda") or "A definir na triagem"}
+    try:
+        ficha["telefone"] = celular(w["telefone"])  # the number as the WhatsApp button needs it, when it reads as a mobile
+    except HTTPException:
+        pass
+    if "frequencia" not in ficha and w.get("frequencia") in FREQUENCIAS:
+        ficha["frequencia"] = w["frequencia"]
+    if "disponibilidade" not in ficha and (w.get("preferencia") or "").strip():
+        lida = agenda.disponibilidade(w["preferencia"])
+        if lida:
+            ficha["disponibilidade"] = agenda.disp_json(lida)
+    return ficha
 
 
 @app.post("/api/waitlist")
@@ -1854,23 +1873,27 @@ def book_waitlist(wid: int, body: dict = Body(...)):
     if not body["inicio"]:
         raise HTTPException(422, "Escolha o dia e a hora da sessão.")
     inicio = datetime.fromisoformat(str(body["inicio"]))
-    repetir = int(body.get("repetir", 1))
-    # the slot first: a taken slot must not leave a new patient behind (and one more on every retry)
+    # a request for a fixed time books the series; a first conversation, one session
+    repetir = int(body.get("repetir") or (12 if w.get("frequencia") in FREQUENCIAS else 1))
+    forcar = bool(body.get("forcar"))
+    # the slot first: a taken slot must not leave a new patient behind (and one more on every retry); its own hold doesn't count
     with db.tx() as c:
-        conflito = _conflito(c, inicio, int(_profile()["duracao"]))
+        conflito = _conflito(c, inicio, int(_profile()["duracao"]), ignorar_pedido=wid, forcar=forcar)
     if conflito:
         raise HTTPException(409, conflito)
     novo = _novo_paciente(_ficha(w), conferir=False)
     try:
-        create_appointment({"patient_id": novo["id"], "inicio": body["inicio"], "waitlist_id": wid, "repetir": repetir})
+        r = create_appointment({"patient_id": novo["id"], "inicio": body["inicio"], "waitlist_id": wid, "repetir": repetir, "forcar": forcar,
+                                "pular_feriados": agenda.preferencias()["feriados"]})
     except Exception:
         with db.tx() as c:  # the slot was taken meanwhile: the patient just created goes away with its welcome message
             c.execute("DELETE FROM outbox WHERE patient_id = ?", (novo["id"],))
             c.execute("DELETE FROM patients WHERE id = ?", (novo["id"],))
         raise
     with db.tx() as c:
-        c.execute("UPDATE alerts SET resolvido_em = ? WHERE resolvido_em IS NULL AND titulo = ?", (iso(db.now()), f"Horário oferecido para {w['nome']}"))
-    return {"patient_id": novo["id"]}
+        c.execute("UPDATE alerts SET resolvido_em = ? WHERE resolvido_em IS NULL AND (titulo = ? OR titulo LIKE ?)",
+                  (iso(db.now()), f"Horário oferecido para {w['nome']}", f"{w['nome']} quer marcar%"))
+    return {"patient_id": novo["id"], "ids": r["ids"], "puladas": r["puladas"]}
 
 
 @app.post("/api/waitlist/{wid}/cadastrar")

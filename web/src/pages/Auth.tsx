@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { MapPin } from "lucide-react";
 import { api } from "../lib/api";
 import { baixarTexto, vcard } from "../lib/vcard";
@@ -9,7 +9,7 @@ import { Field } from "../components/ui";
 import { Assinatura, Cena } from "../components/Desenhos";
 import { AbordagensPicker } from "../components/Abordagens";
 import { BoasVindas, Capa, FeitoCom, Galeria, QuemAtende, Retrato } from "../components/Marca";
-import type { AbordagemResumo, CadastroIniciado, Entrada, Enviado, Livres, Reenviado, User } from "../lib/types";
+import type { AbordagemResumo, CadastroIniciado, Entrada, Enviado, LivresPublicos, Reenviado, User } from "../lib/types";
 // the consultório's own site, when it has one published: loaded only then
 const SitePublico = lazy(() => import("./Site").then((m) => ({ default: m.SitePublico })));
 
@@ -354,27 +354,86 @@ export function ConsultorioPage({ slug, onDone, logado }: { slug: string; onDone
   );
 }
 
+/** The site's free times, kept fresh: every 30 seconds while the page is visible, and as soon as it comes back.
+ *  `frequencia` (semanal, quinzenal): only the times free at the next weeks too. */
+function useLivresPublicos(slug: string, ativo: boolean, frequencia: string) {
+  const [dados, setDados] = useState<LivresPublicos | null>(null);
+  const q = frequencia ? `?frequencia=${frequencia}` : "";
+  const recarregar = useCallback(() => {
+    if (!ativo) return;
+    api.get<LivresPublicos>(`/c/${slug}/livres${q}`).then(setDados,
+      () => setDados((x) => x ?? { livres: [], sugeridos: [], duracao: 50, frequencia: "", agora: "" }));
+  }, [slug, ativo, q]);
+  useEffect(() => {
+    recarregar();
+    const t = window.setInterval(() => { if (!document.hidden) recarregar(); }, 30000);
+    const volta = () => { if (!document.hidden) recarregar(); };
+    document.addEventListener("visibilitychange", volta);
+    return () => { window.clearInterval(t); document.removeEventListener("visibilitychange", volta); };
+  }, [recarregar]);
+  return { dados: ativo ? dados : null, recarregar };
+}
+
+type QuemPede = "novo" | "paciente";
+type FreqNovo = "unica" | "semanal" | "quinzenal";
+type FreqPaciente = "extra" | "fixo";
+
 export function Interesse({ m, slug, inicial, onVoltar, onEnviado, semTitulo }: { m: Marca; slug: string; inicial?: string | null; onVoltar: () => void; onEnviado: (nome: string, horario: string | null) => void; semTitulo?: boolean }) {
   const [f, setF] = useState({ nome: "", telefone: "", preferencia: "", mensagem: "", aceite: false, site: "" });
+  const [quem, setQuem] = useState<QuemPede>("novo");
+  const [freqNovo, setFreqNovo] = useState<FreqNovo>("unica");
+  const [freqPac, setFreqPac] = useState<FreqPaciente>("extra");
+  const fixa = quem === "novo" ? freqNovo !== "unica" : freqPac === "fixo";
+  const consulta = quem === "novo" ? (freqNovo === "unica" ? "" : freqNovo) : freqPac === "fixo" ? "semanal" : "";
   const [horario, setHorario] = useState<string | null>(inicial ?? null);
-  const [livres, setLivres] = useState<string[] | null>(null);
-  const carregar = () => { if (m.mostrar_horarios) api.get<Livres>(`/c/${slug}/livres`).then((d) => setLivres(d.livres), () => setLivres([])); };
-  useEffect(carregar, [slug, m.mostrar_horarios]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const [aviso, setAviso] = useState<string | null>(null);
+  const { dados, recarregar } = useLivresPublicos(slug, !!m.mostrar_horarios, consulta);
+  const livres = dados?.livres ?? null;
+  // the time picked is no longer on the list (taken meanwhile, or not free every week): say so, keep what was typed
+  useEffect(() => {
+    if (horario && livres && !livres.includes(horario)) {
+      setHorario(null);
+      setAviso(fixa ? "Esse horário não fica livre nas próximas semanas. Escolha outro." : "O horário que você escolheu acabou de ser ocupado. Escolha outro.");
+    }
+  }, [livres]);  // eslint-disable-line react-hooks/exhaustive-deps
   const s = useSubmit(async () => {
     if (m.previa) throw new Error("Na prévia o envio fica desligado. Na página de verdade, o contato chega na sua lista de espera.");
-    try { await api.post(`/c/${slug}/interesse`, { ...f, horario }); }
-    catch (e) { if (horario) { setHorario(null); carregar(); } throw e; }  // the time was taken meanwhile: show the ones still free
+    try {
+      await api.post(`/c/${slug}/interesse`, { ...f, mensagem: quem === "novo" ? f.mensagem : "", horario, tipo: quem, frequencia: quem === "novo" ? freqNovo : freqPac });
+    } catch (e) { if (horario) { setHorario(null); recarregar(); } throw e; }  // the time was taken meanwhile: show the ones still free
   }, () => onEnviado(f.nome, horario));
   const psi = first(m.nome) || "o consultório";
+  const Psi = psi[0].toUpperCase() + psi.slice(1);
+  const escolher = (h: string | null) => { setHorario(h); setAviso(null); };
   return (
     <form className={semTitulo ? "form" : "card form"} onSubmit={s.submit}>
       {!semTitulo && <h2 className="h3">{m.aceitando === false || m.aceitando === 0 ? "Lista de espera" : "Marcar uma conversa"}</h2>}
-      <p className="small muted">Deixe o seu contato: {psi} responde pelo WhatsApp para combinar um horário.</p>
+      <div className="toggle-row interesse-quem" role="radiogroup" aria-label="Você já é paciente?">
+        {([["novo", "É a primeira vez"], ["paciente", "Já sou paciente"]] as const).map(([k, l]) => (
+          <button key={k} type="button" role="radio" aria-checked={quem === k} className={`opt ${quem === k ? "on" : ""}`} onClick={() => setQuem(k)}>{l}</button>
+        ))}
+      </div>
+      <p className="small muted">{quem === "novo" ? `Deixe o seu contato: ${psi} responde pelo WhatsApp para combinar um horário.`
+        : `Use o mesmo WhatsApp do seu cadastro. ${Psi} confirma por lá.`}</p>
       <Field label="Seu nome"><input className="input" required maxLength={80} value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} autoComplete="name" autoFocus /></Field>
       <Field label="WhatsApp, com DDD"><input className="input" required inputMode="tel" maxLength={30} value={f.telefone} onChange={(e) => setF({ ...f, telefone: e.target.value })} autoComplete="tel" placeholder="(11) 98765-4321" /></Field>
-      {livres && livres.length > 0 ? <EscolherHorario livres={livres} valor={horario} set={setHorario} psi={psi} />
+      <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
+        <span>{quem === "novo" ? "Como você quer começar?" : "O que você precisa?"}</span>
+        <div className="toggle-row interesse-freq" role="radiogroup" aria-label={quem === "novo" ? "Como você quer começar?" : "O que você precisa?"}>
+          {quem === "novo"
+            ? ([["semanal", "Horário fixo toda semana"], ["quinzenal", "A cada 15 dias"], ["unica", "Só a primeira conversa"]] as const).map(([k, l]) => (
+              <button key={k} type="button" role="radio" aria-checked={freqNovo === k} className={`opt ${freqNovo === k ? "on" : ""}`} onClick={() => setFreqNovo(k)}>{l}</button>))
+            : ([["extra", "Uma sessão extra"], ["fixo", "Um novo horário fixo"]] as const).map(([k, l]) => (
+              <button key={k} type="button" role="radio" aria-checked={freqPac === k} className={`opt ${freqPac === k ? "on" : ""}`} onClick={() => setFreqPac(k)}>{l}</button>))}
+        </div>
+      </fieldset>
+      {m.mostrar_horarios && livres === null ? <p className="small muted">Carregando os horários livres.</p>
+        : livres && livres.length > 0 ? <EscolherHorario livres={livres} sugeridos={dados?.sugeridos ?? []} valor={horario} set={escolher} psi={psi} fixa={fixa}
+          rotulo={fixa ? "Escolha o horário fixo (opcional)" : quem === "novo" ? "Escolha um horário para a primeira conversa (opcional)" : "Escolha o horário da sessão (opcional)"}
+          quinzenal={quem === "novo" && freqNovo === "quinzenal"} />
         : <Field label="Dias e horários que servem (opcional)"><input className="input" maxLength={200} value={f.preferencia} onChange={(e) => setF({ ...f, preferencia: e.target.value })} placeholder="Terça ou quinta, à noite" /></Field>}
-      <Field label="Quer contar algo? (opcional)" hint="Não precisa detalhar. Só o que quiser."><textarea className="input" rows={3} maxLength={500} value={f.mensagem} onChange={(e) => setF({ ...f, mensagem: e.target.value })} /></Field>
+      {aviso && <p className="note small" role="status" style={{ margin: 0 }}>{aviso}</p>}
+      {quem === "novo" && <Field label="Quer contar algo? (opcional)" hint="Não precisa detalhar. Só o que quiser."><textarea className="input" rows={3} maxLength={500} value={f.mensagem} onChange={(e) => setF({ ...f, mensagem: e.target.value })} /></Field>}
       <input className="campo-robo" tabIndex={-1} autoComplete="off" aria-hidden name="site" value={f.site} onChange={(e) => setF({ ...f, site: e.target.value })} />
       <label className="row small" style={{ gap: 8, alignItems: "flex-start" }}>
         <input type="checkbox" required checked={f.aceite} onChange={(e) => setF({ ...f, aceite: e.target.checked })} style={{ marginTop: 3 }} />
@@ -389,33 +448,49 @@ export function Interesse({ m, slug, inicial, onVoltar, onEnviado, semTitulo }: 
   );
 }
 
-/** The free times of the next two weeks, by day. Choosing one is optional: the psychologist confirms it. */
-function EscolherHorario({ livres, valor, set, psi }: { livres: string[]; valor: string | null; set: (h: string | null) => void; psi: string }) {
+/** The free times of the next two weeks, by day, the suggested ones first. Choosing one is optional: the psychologist
+ *  confirms it. `fixa`: the times listed stay free at the next weeks (a fixed time). */
+function EscolherHorario({ livres, sugeridos, valor, set, psi, fixa, quinzenal, rotulo }: { livres: string[]; sugeridos: string[]; valor: string | null; set: (h: string | null) => void;
+  psi: string; fixa: boolean; quinzenal: boolean; rotulo: string }) {
   const porDia = new Map<string, string[]>();
   for (const x of livres) porDia.set(x.slice(0, 10), [...(porDia.get(x.slice(0, 10)) ?? []), x]);
   const dias = [...porDia.keys()].slice(0, 10);
   const [dia, setDia] = useState(valor && porDia.has(valor.slice(0, 10)) ? valor.slice(0, 10) : dias[0]);
+  const atual = dia && porDia.has(dia) ? dia : dias[0];
+  const sug = sugeridos.filter((x) => livres.includes(x));
+  const pedir = (x: string) => fixa ? `${quinzenal ? "a cada 15 dias" : "toda semana"}, ${DIAS[parse(x).getDay()]} às ${hm(x)}, começando em ${dm(x)}` : `${DIAS[parse(x).getDay()]}, ${dm(x)} às ${hm(x)}`;
   return (
     <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
-      <span>Escolha um horário para a primeira conversa (opcional)</span>
+      <span>{rotulo}</span>
+      {sug.length > 0 && (
+        <div className="slots sugeridos" role="group" aria-label="Sugeridos">
+          <span className="tiny muted">Sugeridos</span>
+          {sug.map((x) => <button key={x} type="button" className="sug" aria-pressed={x === valor} onClick={() => { set(x === valor ? null : x); setDia(x.slice(0, 10)); }}
+            aria-label={`Sugerido: ${DIAS[parse(x).getDay()]}, ${dm(x)} às ${hm(x)}`}><b>{DIAS_CURTOS[parse(x).getDay()]} {dm(x)}</b> {hm(x)}</button>)}
+        </div>
+      )}
       <div className="dias-livres" role="group" aria-label="Dia">
-        {dias.map((x) => <button key={x} type="button" aria-pressed={x === dia} onClick={() => setDia(x)}><b>{DIAS_CURTOS[parse(x).getDay()]}</b>{dm(x)}</button>)}
+        {dias.map((x) => <button key={x} type="button" aria-pressed={x === atual} onClick={() => setDia(x)}><b>{DIAS_CURTOS[parse(x).getDay()]}</b>{dm(x)}</button>)}
       </div>
       <div className="slots" role="group" aria-label="Horário">
-        {(porDia.get(dia) ?? []).map((x) => <button key={x} type="button" aria-pressed={x === valor} onClick={() => set(x === valor ? null : x)}>{hm(x)}</button>)}
+        {(porDia.get(atual) ?? []).map((x) => <button key={x} type="button" aria-pressed={x === valor} className={sug.includes(x) ? "sug" : undefined}
+          onClick={() => set(x === valor ? null : x)}>{hm(x)}</button>)}
       </div>
-      <span className="hint">{valor ? `Você vai pedir ${DIAS[parse(valor).getDay()]}, ${dm(valor)} às ${hm(valor)}. A sessão fica marcada quando ${psi} confirmar pelo WhatsApp.` : "Online, por vídeo. Se nenhum servir, envie sem escolher e combine pelo WhatsApp."}</span>
+      <span className="hint">{valor ? `Você vai pedir ${pedir(valor)}. A sessão fica marcada quando ${psi} confirmar pelo WhatsApp.`
+        : fixa ? "Esses horários ficam livres nas próximas semanas. Se nenhum servir, envie sem escolher e combine pelo WhatsApp."
+          : "Online, por vídeo. Se nenhum servir, envie sem escolher e combine pelo WhatsApp."}</span>
     </fieldset>
   );
 }
 
-/** The free times right on the page: choosing one opens the short form with it already picked. The time is held for
- *  whoever asks first, until the psychologist confirms. */
+/** The free times right on the page, kept fresh: choosing one opens the short form with it already picked. The time
+ *  is held for whoever asks first, until the psychologist confirms (72 hours without an answer). */
 export function HorariosNaPagina({ slug, psi, onEscolher, titulo = "Horários livres" }: { slug: string; psi: string; onEscolher: (h: string) => void; titulo?: string }) {
-  const [livres, setLivres] = useState<string[] | null>(null);
+  const { dados } = useLivresPublicos(slug, true, "");
   const [dia, setDia] = useState<string | null>(null);
-  useEffect(() => { api.get<Livres>(`/c/${slug}/livres`).then((d) => setLivres(d.livres), () => setLivres([])); }, [slug]);
+  const livres = dados?.livres;
   if (!livres || livres.length === 0) return null;
+  const sug = new Set(dados?.sugeridos ?? []);
   const porDia = new Map<string, string[]>();
   for (const x of livres) porDia.set(x.slice(0, 10), [...(porDia.get(x.slice(0, 10)) ?? []), x]);
   const dias = [...porDia.keys()].slice(0, 10);
@@ -430,8 +505,10 @@ export function HorariosNaPagina({ slug, psi, onEscolher, titulo = "Horários li
         {dias.map((x) => <button key={x} type="button" aria-pressed={x === atual} onClick={() => setDia(x)}><b>{DIAS_CURTOS[parse(x).getDay()]}</b>{dm(x)}</button>)}
       </div>
       <div className="slots" role="group" aria-label="Horário">
-        {(porDia.get(atual) ?? []).map((x) => <button key={x} type="button" onClick={() => onEscolher(x)} aria-label={`${DIAS[parse(x).getDay()]}, ${dm(x)} às ${hm(x)}`}>{hm(x)}</button>)}
+        {(porDia.get(atual) ?? []).map((x) => <button key={x} type="button" className={sug.has(x) ? "sug" : undefined} onClick={() => onEscolher(x)}
+          aria-label={`${DIAS[parse(x).getDay()]}, ${dm(x)} às ${hm(x)}${sug.has(x) ? ", sugerido" : ""}`}>{hm(x)}</button>)}
       </div>
+      {sug.size > 0 && <span className="tiny muted slots-legenda"><i aria-hidden />Sugeridos</span>}
     </section>
   );
 }

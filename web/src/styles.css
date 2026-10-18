@@ -1983,6 +1983,22 @@ table.t.adm-mini th { background: none; }
 /* in web/src/tributos.css, imported by pages/financeiro/Tributos.tsx */
 
 /* ------------------------------------------------------------------ agenda inteligente */
+/* the public form: first time or already a patient, how often, the suggested times highlighted (the rest is in pages/agenda/agenda.css) */
+.interesse-quem { width: 100%; }
+.interesse-quem .opt { flex: 1 1 auto; }
+.interesse-freq { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); }
+.interesse-freq .opt { white-space: normal; line-height: 1.25; min-height: 40px; }
+@media (max-width: 520px) { .interesse-freq { grid-template-columns: minmax(0, 1fr); } }
+.slots button.sug { border-color: var(--brand-line, var(--brand)); position: relative; }
+.slots button.sug::after { content: ""; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--brand); }
+.slots button.sug[aria-pressed="true"]::after { background: var(--on-brand); }
+.slots.sugeridos { align-items: center; padding-bottom: 4px; border-bottom: 1px solid var(--line-soft); }
+.slots.sugeridos > span { flex-basis: 100%; }
+.slots.sugeridos button { min-width: 0; padding: 0 12px; }
+.slots.sugeridos button b { font-weight: 600; color: var(--muted); font-size: 12.5px; }
+.slots.sugeridos button[aria-pressed="true"] b { color: inherit; }
+.slots-legenda { display: inline-flex; align-items: center; gap: 6px; }
+.slots-legenda i { width: 6px; height: 6px; border-radius: 50%; background: var(--brand); }
 
 /* ------------------------------------------------------------------ pacientes: tarefas e questionários */
 /* what was sent to the patient's app: one row per item, the state on the right, the actions under it */

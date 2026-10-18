@@ -315,38 +315,14 @@ def passo_agenda(dur: int) -> int:
     return 60 if dur <= 50 else int(math.ceil((dur + 10) / 30) * 30)
 
 
-def horarios_livres(dias: int = 14, minimo_horas: float = 0, ignorar: int | None = None, de: datetime | None = None) -> list[str]:
-    """Every free start in the working hours of the next days: no session, no block, not at lunch,
-    not sooner than `minimo_horas` from now. The same list feeds the public page, the patient's
-    rescheduling and the "free this week" post."""
-    p = db.row("SELECT horarios, duracao FROM profile WHERE id = 1") or {}
-    h = db.loads(p.get("horarios"), {}) or {}
-    dur = int(p.get("duracao") or 50)
-    passo = passo_agenda(dur)
-    agora = de or db.now()
-    cedo = agora + timedelta(hours=minimo_horas)
-    fim_janela = agora.date() + timedelta(days=dias)
-    ocupado = [(datetime.fromisoformat(a["inicio"]), datetime.fromisoformat(a["inicio"]) + timedelta(minutes=a["duracao"]))
-               for a in db.rows("SELECT id, inicio, duracao FROM appointments WHERE status IN ('agendada', 'confirmada', 'realizada') "
-                                "AND inicio >= ? AND inicio < ?", agora.date().isoformat(), (fim_janela + timedelta(days=1)).isoformat())
-               if a["id"] != ignorar]
-    ocupado += [(datetime.fromisoformat(b["inicio"]), datetime.fromisoformat(b["fim"]))
-                for b in db.rows("SELECT inicio, fim FROM blocks WHERE fim >= ? AND inicio < ?", agora.date().isoformat(), (fim_janela + timedelta(days=1)).isoformat())]
-    hm = lambda d, s: datetime.combine(d, datetime.strptime(s, "%H:%M").time())
-    out: list[str] = []
-    for i in range(dias + 1):
-        dia = agora.date() + timedelta(days=i)
-        if dia.weekday() not in h.get("dias", []):
-            continue
-        t, fim = hm(dia, h.get("inicio", "08:00")), hm(dia, h.get("fim", "20:00"))
-        almoco = [hm(dia, x) for x in h.get("intervalo") or []]
-        while t + timedelta(minutes=dur) <= fim:
-            s_fim = t + timedelta(minutes=dur)
-            livre = t >= cedo and not (len(almoco) == 2 and t < almoco[1] and almoco[0] < s_fim)
-            if livre and not any(a < s_fim and t < b for a, b in ocupado):
-                out.append(iso(t))
-            t += timedelta(minutes=passo)
-    return out
+def horarios_livres(dias: int = 14, minimo_horas: float = 0, ignorar: int | None = None, de: datetime | None = None,
+                    feriados: bool = False, ignorar_pedido: int | None = None) -> list[str]:
+    """Every free start in the working hours of the next days: no session, no block, no event that holds the time,
+    no slot held for a request from the site, not at lunch, not sooner than `minimo_horas` from now. `feriados`: leave
+    out the national holidays when the psychologist chose so. The same list feeds the public page, the patient's
+    rescheduling and the "free this week" post; the agenda's map (agenda.Mapa) decides what holds time."""
+    from . import agenda  # it imports this module
+    return agenda.livres(dias, minimo_horas, ignorar=ignorar, de=de, feriados=feriados, ignorar_pedido=ignorar_pedido)
 
 
 def limpeza() -> bool:

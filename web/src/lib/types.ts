@@ -506,6 +506,68 @@ export interface ItemRegulatorio { chave: string; ok: boolean; titulo: string; t
 export interface Regulatorio { itens: ItemRegulatorio[]; pendentes: number }
 
 // ---- agenda inteligente (app/agenda.py)
+export type TipoEvento = "pessoal" | "consultorio" | "lembrete";
+export type Repete = "" | "semanal" | "quinzenal" | "mensal";
+/** One occurrence of an event (repeats are expanded by the server); whole-day ones have dates without time. */
+export interface Evento {
+  id: number; chave: string; data: string; titulo: string; tipo: TipoEvento; dia_todo: boolean; bloqueia: boolean;
+  inicio: string; fim: string; repete: Repete; repete_ate: string | null; local: string; notas: string; serie_inicio: string;
+}
+export interface EventoSalvo {
+  id: number; titulo: string; tipo: TipoEvento; inicio: string; fim: string | null; dia_todo: boolean; bloqueia: boolean;
+  repete: Repete; repete_ate: string | null; local: string; notas: string; excecoes: string[];
+}
+export interface Marco { data: string; tipo: "conta" | "entrada" | "imposto" | "feriado"; titulo: string; valor: number | null; detalhe: string; link: string; chave: string }
+export interface Reserva { id: number; nome: string; inicio: string; fim: string; tipo: "novo" | "recorrente"; pedido: string; reserva_ate: string }
+export interface SemanaAgenda {
+  sessoes: Appointment[]; bloqueios: Block[]; eventos: Evento[]; marcos: Marco[]; reservas: Reserva[];
+  resumo: { pedidos: number; sugestoes: number; top: { chave: string; titulo: string }[] };
+}
+/** A free start with its points and the reasons, in words (agenda.melhores_horarios). */
+export interface Horario { inicio: string; pontos: number; motivos: string[]; avisos: string[]; texto: string; fixo: string | null }
+export interface HorarioFixo { dia: number; hora: string; frequencia: string; fonte: string; n: number; recorrente: boolean; texto: string;
+  proxima: string | null; ultima: string | null; proxima_livre?: string | null }
+export interface Melhores { melhores: Horario[]; fixo: HorarioFixo | null; frequencia: string }
+export interface PassoMudanca {
+  modo: "serie" | "sessao"; patient_id: number; nome: string; telefone: string; appointment_id?: number;
+  de_inicio: string; para_inicio: string; a_partir?: string; de_txt: string; para_txt: string; confirmar: boolean; texto_whatsapp: string; proposta_em: string | null;
+}
+export interface Remanejamento { movimentos: number; confirmar: number; titulo: string; passos: PassoMudanca[]; destino: { inicio: string; texto: string; quando: string } }
+export type AcaoSugestao =
+  | { tipo: "renovar"; rotulo: string; patient_id: number; n: number }
+  | { tipo: "abrir"; rotulo: string; link: string }
+  | { tipo: "whatsapp"; rotulo: string; telefone: string; texto: string; waitlist_id?: number }
+  | { tipo: "perfil"; rotulo: string; campos: Record<string, unknown> }
+  | { tipo: "marcar"; rotulo: string; patient_id: number; inicio: string }
+  | { tipo: "espera"; rotulo: string; waitlist_id: number; inicio: string; repetir: number }
+  | { tipo: "remarcar"; rotulo: string; appointment_id: number; inicio: string };
+export type TipoSugestao = "conflito" | "serie" | "semproxima" | "espera" | "remanejar" | "buraco" | "cheio" | "quinzenal" | "faltas" | "ocupacao";
+export interface Sugestao {
+  chave: string; tipo: TipoSugestao; titulo: string; texto: string; prioridade: number; impacto: "alto" | "medio" | "baixo"; acoes: AcaoSugestao[];
+  paciente?: { id: number; nome: string; telefone: string } | null; espera?: { id: number; nome: string; telefone: string };
+  opcoes?: Horario[]; passos?: PassoMudanca[]; outras?: Remanejamento[];
+  destino?: { inicio: string; texto: string; quando: string; waitlist_id?: number; nome?: string; repetir?: number };
+  datas?: string[]; fora?: { inicio: string; motivo: string }[]; sessao?: { id: number; inicio: string };
+}
+export interface OcupacaoDia { data: string; dia: number; sessoes: number; horas: number; capacidade: number }
+export interface Ocupacao { de: string; ate: string; capacidade: number; ocupadas: number; pct: number; por_dia: OcupacaoDia[]; max_dia: number }
+export interface PrefsAgenda { max_dia: number; pausa_horas: number; feriados: boolean; ocorrencias: number }
+export interface SugestoesAgenda { sugestoes: Sugestao[]; ocupacao: Ocupacao; proxima_semana: Ocupacao; fixos_livres: string[]; preferencias: PrefsAgenda; dispensadas: number; agora: string }
+/** A request that came through the site and waits for the psychologist. */
+export interface Pedido {
+  id: number; nome: string; telefone: string; tipo: "novo" | "recorrente"; frequencia: string; pedido: string;
+  patient_id: number | null; paciente_nome: string | null; horario: string | null; criado_em: string; contatado_em: string | null;
+  mensagem: string; preferencia: string; link: string; reserva_ate: string | null; reservado: boolean; passou: boolean;
+  livre: boolean | null; motivo: string | null; serie_livre: boolean | null; alternativas?: Horario[]; texto_oferta?: string | null; texto_recusa?: string;
+}
+export interface Conferencia {
+  datas: { inicio: string; tipo: "sessao" | "bloqueio" | "evento" | "pedido" | null; motivo: string | null; firme: boolean; feriado: string | null; fora_do_expediente: boolean }[];
+  feriados_fora: boolean;
+}
+export interface Encaixe { nome: string; disponibilidade: Record<string, number[]>; disponibilidade_txt: string; frequencia: string; melhores: Horario[]; remanejamentos: Remanejamento[]; chave: string }
+/** The site's free times (GET /api/c/{slug}/livres): the best ones highlighted. */
+export interface LivresPublicos extends Livres { sugeridos: string[]; frequencia: string; agora: string }
+export interface Waiting { tipo?: "" | "novo" | "recorrente"; frequencia?: string; patient_id?: number | null }
 
 // ---- pacientes: tarefas e questionários
 // these merge into the interfaces above (TypeScript joins declarations of the same name): who marked a task done,

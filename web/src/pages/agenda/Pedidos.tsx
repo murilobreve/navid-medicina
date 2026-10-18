@@ -1,0 +1,164 @@
+/** Pedidos do site: whoever asked for a time on the consultório's page. Each with the time asked for (held for 72 hours),
+ *  the alternatives the agenda suggests, and what to do: confirm, offer other times on WhatsApp, or say no. */
+import { useEffect, useState } from "react";
+import { CheckCircle2, Clock } from "lucide-react";
+import { useApp } from "../../App";
+import { api } from "../../lib/api";
+import { dm, initials } from "../../lib/format";
+import { navigate, onLink, useLocation } from "../../lib/router";
+import { changed, Chip, ErrorBox, Field, Loading, useAction, useData, Vazio } from "../../components/ui";
+import type { Pedido, PatientRow } from "../../lib/types";
+import { HorarioBotao, Motivos, ZapLink, fixoTxt, haQuanto, quandoTxt } from "./comum";
+
+const REPETIR: [number, string][] = [[1, "Só a primeira"], [4, "4 sessões"], [8, "8 sessões"], [12, "12 sessões"], [26, "26 sessões"]];
+const fixa = (p: Pedido) => ["semanal", "quinzenal", "mensal"].includes(p.frequencia);
+
+type Feito = { nome: string; patient_id: number; novo: boolean; quando: string; n: number };
+
+function CartaoPedido({ p, agora, aberto, onFeito }: { p: Pedido; agora: string; aberto: boolean; onFeito: (f: Feito) => void }) {
+  const act = useAction();
+  const [inicio, setInicio] = useState<string | null>(p.horario && !p.passou ? p.horario : p.alternativas?.[0]?.inicio ?? null);
+  const [rep, setRep] = useState(fixa(p) ? 12 : 1);
+  const [forcar, setForcar] = useState(false);
+  const [recusar, setRecusar] = useState(false);
+  const [quem, setQuem] = useState<number | "">("");
+  const precisaQuem = p.tipo === "recorrente" && !p.patient_id;
+  const { data: pts } = useData<PatientRow[]>(precisaQuem ? "/patients" : null);
+  const escolhido = p.alternativas?.find((a) => a.inicio === inicio);
+  // the time asked for has something over it: an event or another request can be booked over, a session can't
+  const ocupado = inicio === p.horario && p.livre === false;
+  const branda = !!p.motivo?.includes("mesmo assim");
+  const confirmar = async () => {
+    if (!inicio) return;
+    const r = await act(() => api.post<{ patient_id: number; novo: boolean; ids?: number[] }>(`/agenda/pedidos/${p.id}/confirmar`,
+      { inicio, repetir: p.tipo === "novo" ? rep : undefined, forcar, patient_id: quem || undefined }));
+    if (r) onFeito({ nome: p.nome, patient_id: r.patient_id, novo: r.novo, quando: inicio, n: r.ids?.length ?? 1 });
+  };
+  const status = p.passou ? <Chip tone="outline">O horário pedido já passou</Chip>
+    : p.horario && p.livre === false ? <Chip tone="bad">Não está mais livre</Chip>
+    : p.horario && p.reservado ? <Chip tone="ok"><Clock size={12} aria-hidden />Reservado até {quandoTxt(p.reserva_ate!)}</Chip>
+    : p.horario ? <Chip tone="warn">A reserva de 72 horas venceu</Chip> : null;
+
+  return (
+    <li className={`card ag-pedido-card ${aberto ? "destaque" : ""}`} id={`pedido-${p.id}`}>
+      <div className="row" style={{ alignItems: "flex-start", gap: 12 }}>
+        <span className="avatar" aria-hidden>{initials(p.nome)}</span>
+        <div className="col grow" style={{ gap: 4 }}>
+          <div className="row wrap" style={{ gap: 6 }}>
+            <b>{p.nome}</b>
+            <Chip tone={p.tipo === "novo" ? "brand" : undefined}>{p.tipo === "novo" ? "Primeira vez" : p.paciente_nome ? "Já é paciente" : "Diz que já é paciente"}</Chip>
+            <Chip tone="outline">{p.pedido}</Chip>
+            <span className="tiny muted">Chegou {haQuanto(p.criado_em, agora)}{p.contatado_em ? `, respondido ${haQuanto(p.contatado_em, agora)}` : ""}</span>
+          </div>
+          {p.paciente_nome && p.patient_id && <span className="small">Reconhecido pelo WhatsApp: <a href={`/pacientes/${p.patient_id}`} onClick={onLink(`/pacientes/${p.patient_id}`)}>{p.paciente_nome}</a></span>}
+          {p.horario ? (
+            <div className="row wrap" style={{ gap: 8 }}>
+              <span>Pediu <b>{fixa(p) ? `${fixoTxt(p.horario)}, a partir de ${dm(p.horario)}` : quandoTxt(p.horario)}</b></span>{status}
+            </div>
+          ) : <span className="small muted">Não escolheu horário{p.preferencia ? `. Prefere: ${p.preferencia}` : "."}</span>}
+          {p.motivo && <span className="small ag-ruim">{p.motivo.replace(/ Para marcar mesmo assim, confirme\.$/, "")}</span>}
+          {fixa(p) && p.livre && p.serie_livre === false && <span className="small ag-ruim">Esse horário não fica livre em todas as próximas semanas.</span>}
+          {p.mensagem && <span className="small" style={{ whiteSpace: "pre-wrap" }}>"{p.mensagem}"</span>}
+        </div>
+      </div>
+
+      {!!p.alternativas?.length && (
+        <div className="field">
+          <span>{p.horario ? "Outras opções que a agenda sugere" : "Horários que a agenda sugere"}</span>
+          <div className="ag-horas" role="group" aria-label="Opções de horário">
+            {p.horario && !p.passou && (
+              <button type="button" className={`ag-hora ${inicio === p.horario ? "on" : ""}`} aria-pressed={inicio === p.horario} onClick={() => setInicio(p.horario)}>
+                <b>{quandoTxt(p.horario)}</b><span>O horário pedido</span>
+              </button>
+            )}
+            {p.alternativas.map((a) => <HorarioBotao key={a.inicio} h={a} on={a.inicio === inicio} rotulo={fixa(p) && a.fixo ? `${a.fixo[0].toUpperCase()}${a.fixo.slice(1)}` : undefined} onClick={() => setInicio(a.inicio)} />)}
+          </div>
+          {escolhido && <Motivos h={escolhido} compacto />}
+        </div>
+      )}
+
+      {precisaQuem && (
+        <Field label="O WhatsApp não bate com nenhum cadastro. Quem é?">
+          <select className="input" value={quem} onChange={(e) => setQuem(Number(e.target.value) || "")}>
+            <option value="">Escolha o paciente</option>
+            {(pts ?? []).filter((x) => x.status === "ativo").map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}
+          </select>
+        </Field>
+      )}
+      {ocupado && branda && (
+        <label className="note row small" style={{ gap: 10, alignItems: "flex-start" }}>
+          <input type="checkbox" checked={forcar} onChange={(e) => setForcar(e.target.checked)} style={{ marginTop: 2 }} />
+          <span>O horário pedido tem algo marcado por cima. <b>Marcar mesmo assim</b>.</span>
+        </label>
+      )}
+      {recusar ? (
+        <div className="confirm">
+          <span className="small">Recusar o pedido de {p.nome}? Ele sai da lista e o horário volta a ficar livre.</span>
+          <div className="row wrap">
+            <ZapLink tel={p.telefone} texto={p.texto_recusa ?? ""} className="btn sm danger" onAbrir={() => { void act(() => api.post(`/agenda/pedidos/${p.id}/recusar`), `Pedido de ${p.nome} recusado.`); }}>Recusar e avisar no WhatsApp</ZapLink>
+            <button type="button" className="btn sm danger" onClick={() => act(() => api.post(`/agenda/pedidos/${p.id}/recusar`), `Pedido de ${p.nome} recusado.`)}>Só recusar</button>
+            <button type="button" className="btn sm ghost" onClick={() => setRecusar(false)}>Voltar</button>
+          </div>
+        </div>
+      ) : (
+        <div className="row wrap ag-pedido-acoes">
+          {p.tipo === "novo" ? (
+            <label className="row small" style={{ gap: 6 }}>
+              <span className="muted">Marcar</span>
+              <select className="input" style={{ width: "auto" }} value={rep} onChange={(e) => setRep(Number(e.target.value))} aria-label="Quantas sessões marcar">
+                {REPETIR.map(([n, l]) => <option key={n} value={n}>{l}</option>)}
+              </select>
+            </label>
+          ) : null}
+          <button type="button" className="btn sm primary" disabled={!inicio || (precisaQuem && !quem) || (ocupado && (!branda || !forcar))} onClick={confirmar}>
+            {inicio ? `Confirmar ${quandoTxt(inicio)}` : "Escolha um horário"}</button>
+          {p.texto_oferta && (
+            <ZapLink tel={p.telefone} texto={p.texto_oferta} onAbrir={() => { api.post(`/agenda/pedidos/${p.id}/oferecer`).then(changed, () => {}); }}>Oferecer outros horários</ZapLink>
+          )}
+          <button type="button" className="btn sm ghost" onClick={() => setRecusar(true)}>Recusar</button>
+        </div>
+      )}
+    </li>
+  );
+}
+
+export default function Pedidos() {
+  const { ov } = useApp();
+  const act = useAction();
+  const loc = useLocation();
+  const aberto = Number(loc.params.get("p")) || null;
+  const { data, error, reload } = useData<Pedido[]>("/agenda/pedidos", 15000, true);
+  const [feito, setFeito] = useState<Feito | null>(null);
+  useEffect(() => {
+    if (aberto && data) document.getElementById(`pedido-${aberto}`)?.scrollIntoView({ block: "center" });
+  }, [aberto, data]);
+  if (error && !data) return <ErrorBox msg={error} retry={reload} />;
+  if (!data || !ov) return <Loading />;
+  const mostra = !!ov.perfil.mostrar_horarios && !!ov.perfil.aceitando;
+  return (
+    <>
+      {feito && (
+        <div className="note brand row wrap ag-feito" role="status">
+          <CheckCircle2 size={18} aria-hidden />
+          <span className="grow">{feito.novo ? <><b>{feito.nome}</b> agora é paciente</> : <>Marcado para <b>{feito.nome}</b></>}, {feito.n > 1 ? `${feito.n} sessões a partir de` : "com a sessão de"} {quandoTxt(feito.quando)}.</span>
+          {feito.novo && <a className="btn sm primary" href={`/pacientes/${feito.patient_id}?aba=cadastro`} onClick={onLink(`/pacientes/${feito.patient_id}?aba=cadastro`)}>Completar o cadastro</a>}
+          <button type="button" className="btn sm ghost" onClick={() => setFeito(null)}>Fechar</button>
+        </div>
+      )}
+      {!mostra && (
+        <div className="note row wrap" style={{ justifyContent: "space-between" }}>
+          <span>{ov.perfil.aceitando ? "Os horários livres não aparecem na sua página. Mostrando, quem chega já escolhe um e ele fica reservado para você confirmar." : "Sua página está como lista de espera, sem horários à mostra."}</span>
+          {ov.perfil.aceitando ? <button type="button" className="btn sm primary" onClick={() => act(() => api.put("/profile", { mostrar_horarios: true }), "Os horários livres aparecem na sua página.")}>Mostrar os horários na página</button>
+            : <a className="btn sm" href="/divulgacao?aba=bio" onClick={onLink("/divulgacao?aba=bio")}>Abrir Link na bio</a>}
+        </div>
+      )}
+      {data.length === 0 ? (
+        <section className="card"><Vazio cena="em-espera" titulo="Nenhum pedido esperando">Quem escolhe um horário na sua página aparece aqui. O horário fica reservado por 72 horas, até você confirmar ou oferecer outro.</Vazio></section>
+      ) : (
+        <ol className="ag-pedidos">
+          {data.map((p) => <CartaoPedido key={p.id} p={p} agora={ov.agora} aberto={p.id === aberto} onFeito={(f) => { setFeito(f); if (aberto) navigate("/agenda?aba=pedidos", true); }} />)}
+        </ol>
+      )}
+    </>
+  );
+}

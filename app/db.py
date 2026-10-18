@@ -694,6 +694,11 @@ COLUNAS_NOVAS = [
     ("lancamentos", "receita_em", "TEXT"),                         # a patient's payment outside the charges: its Receita Saúde receipt was issued
 
     # agenda inteligente (app/agenda.py)
+    ("waitlist", "tipo", "TEXT NOT NULL DEFAULT ''"),              # a request from the site: novo (first time) or recorrente (already a patient)
+    ("waitlist", "frequencia", "TEXT NOT NULL DEFAULT ''"),        # what they asked for: semanal, quinzenal, mensal or unica (one session)
+    ("waitlist", "patient_id", "INTEGER"),                         # the patient recognized by the phone ("Já sou paciente")
+    ("eventos", "excecoes", "TEXT NOT NULL DEFAULT '[]'"),         # days taken out of a repeating event (YYYY-MM-DD)
+    ("profile", "agenda_pref", "TEXT NOT NULL DEFAULT '{}'"),      # how the agenda suggests: max sessions a day, a pause every N hours, holidays
 
     # pacientes: tarefas e questionários
     ("tasks", "feita_por", "TEXT NOT NULL DEFAULT ''"),               # 'psi' when the psychologist marked it done; '' or 'pac': the patient

@@ -538,28 +538,55 @@ def foto_publica(slug: str):
     return Response(base64.b64decode(m.group(2)), media_type=m.group(1), headers={"Cache-Control": "public, max-age=3600"})
 
 
-def _livres_publicos() -> list[str]:
+def _livres_publicos(frequencia: str = "") -> list[str]:
+    """`frequencia` (semanal, quinzenal, mensal): only the times free at the next repeats too, for whoever wants a fixed
+    time. A time someone already asked for on this page is held for them (agenda.reservas), and so are the psychologist's
+    events that hold the time; holidays stay out when the psychologist doesn't work on them."""
     p = db.row("SELECT mostrar_horarios, aceitando, antecedencia_agendamento FROM profile WHERE id = 1") or {}
     if not p.get("mostrar_horarios") or not p.get("aceitando", 1):
         return []
-    # a time someone already asked for on this page is held for them until the psychologist confirms or removes the request
-    pedidos = {r["horario"] for r in db.rows("SELECT horario FROM waitlist WHERE horario IS NOT NULL")}
-    return [h for h in logic.horarios_livres(14, max(2, p.get("antecedencia_agendamento") or 24)) if h not in pedidos]
+    from . import agenda
+    minimo = max(2, p.get("antecedencia_agendamento") or 24)
+    if frequencia in agenda.PASSOS:
+        return agenda.livres_recorrentes(14, minimo, frequencia)
+    return logic.horarios_livres(14, minimo, feriados=True)
+
+
+def _frequencia_pedida(tipo: str, frequencia: str) -> str:
+    """semanal|quinzenal|mensal for a fixed time, '' for one session."""
+    if frequencia in ("semanal", "quinzenal", "mensal"):
+        return frequencia
+    return "semanal" if tipo == "recorrente" and frequencia not in ("unica", "extra") else ""
 
 
 @router.get("/c/{slug}/livres")
-def livres_publicos(slug: str):
+def livres_publicos(slug: str, tipo: str = "", frequencia: str = ""):
     """The free starts of the next two weeks, when the psychologist chose to show them. Only the times:
-    nothing says who has the other ones."""
+    nothing says who has the other ones. `tipo=recorrente` or `frequencia=semanal|quinzenal`: only the times free at
+    the next repeats too (agenda preferences, 6 by default). `sugeridos`: the best ones by the agenda's scoring
+    (the reasons stay with the psychologist)."""
     with _no_consultorio(slug):
+        from . import agenda
         duracao = db.value("SELECT duracao FROM profile WHERE id = 1") or 50
-        return {"livres": _livres_publicos(), "duracao": duracao}
+        freq = _frequencia_pedida(tipo, frequencia)
+        livres = _livres_publicos(freq)
+        sugeridos: list[str] = []
+        if livres:
+            try:
+                ant = max(2, db.value("SELECT antecedencia_agendamento FROM profile WHERE id = 1") or 24)
+                melhores = agenda.melhores_horarios(semanas=2, recorrente=bool(freq), frequencia=freq or "semanal", n=8, minimo_horas=ant)
+                sugeridos = [x["inicio"] for x in melhores if x["inicio"] in set(livres)][:4]
+            except Exception as e:  # noqa: BLE001 - the free times are what matters; the highlights are a bonus
+                print("sugeridos da página:", repr(e))
+        return {"livres": livres, "duracao": duracao, "sugeridos": sorted(sugeridos), "frequencia": freq, "agora": iso(db.now())}
 
 
 @router.post("/c/{slug}/interesse")
 def interesse(slug: str, request: Request, body: dict = Body(...)):
     """Someone coming from Instagram leaves a name and a WhatsApp, and maybe one of the free times:
-    they go into the waiting list, and the psychologist confirms the time with one click."""
+    they go into the waiting list, and the psychologist confirms the time with one click.
+    `tipo`: "novo" (first time; `frequencia` semanal, quinzenal or unica) or "paciente" (already in care; `frequencia`
+    extra or fixo). A patient is recognized by the phone, on the server only: the answer is the same either way."""
     chave = f"interesse|{slug}|{_ip(request)}"
     _limite(chave)
     if (body.get("site") or "").strip():  # a field people never see: only robots fill it
@@ -573,18 +600,33 @@ def interesse(slug: str, request: Request, body: dict = Body(...)):
     if not body.get("aceite"):
         raise HTTPException(422, "Marque que concorda com o contato pelo WhatsApp.")
     horario = (body.get("horario") or "").strip() or None
+    paciente_ja = body.get("tipo") in ("paciente", "recorrente")
+    escolha = str(body.get("frequencia") or "")
     with _no_consultorio(slug):
-        if horario and horario not in _livres_publicos():
-            raise HTTPException(409, "Esse horário acabou de ser ocupado. Escolha outro ou deixe sem horário.")
+        from . import agenda
+        pid = agenda.paciente_pelo_telefone(fone) if paciente_ja else None
+        if paciente_ja:
+            freq = "unica" if escolha == "extra" else (db.value("SELECT frequencia FROM patients WHERE id = ?", pid) if pid else "semanal") or "semanal"
+        else:
+            freq = escolha if escolha in ("semanal", "quinzenal", "unica") else ""
+        fixa = freq in agenda.PASSOS
+        if horario and horario not in _livres_publicos(freq if fixa else ""):
+            raise HTTPException(409, "Esse horário não fica livre nas próximas semanas. Escolha outro ou deixe sem horário." if fixa and horario in _livres_publicos()
+                                else "Esse horário acabou de ser ocupado. Escolha outro ou deixe sem horário.")
         with db.tx() as c:
-            c.execute("INSERT INTO waitlist (nome, telefone, preferencia, criado_em, origem, mensagem, horario) VALUES (?, ?, ?, ?, 'pagina', ?, ?)",
-                      (nome, fone, (body.get("preferencia") or "").strip()[:200], iso(db.now()), (body.get("mensagem") or "").strip()[:600], horario))
-            db.log(c, "pac", logic.primeiro_nome(nome), "Deixou o contato pela página do consultório"
-                   + (f" e pediu {logic.dia_hora(horario)}." if horario else "."))
-            pedido = f" Pediu {logic.dia_hora(horario)}: confirme na lista de espera e a sessão fica marcada." if horario else ""
-            logic.alertar(c, "ok", f"{nome} quer marcar uma conversa" + (f" ({logic.dia_hora(horario)})" if horario else ""),
-                          "Chegou pela página do consultório (link na bio). Está na lista de espera com o WhatsApp." + pedido,
-                          None, "/pacientes?aba=espera")
+            c.execute("INSERT INTO waitlist (nome, telefone, preferencia, criado_em, origem, mensagem, horario, tipo, frequencia, patient_id) "
+                      "VALUES (?, ?, ?, ?, 'pagina', ?, ?, ?, ?, ?)",
+                      (nome, fone, (body.get("preferencia") or "").strip()[:200], iso(db.now()), (body.get("mensagem") or "").strip()[:600], horario,
+                       "recorrente" if paciente_ja else "novo", freq, pid))
+            o_que = ("uma sessão extra" if freq == "unica" else "um novo horário fixo") if paciente_ja else "uma conversa"
+            db.log(c, "pac", logic.primeiro_nome(nome), ("Pediu " + o_que + " pela página do consultório" if paciente_ja else "Deixou o contato pela página do consultório")
+                   + (f" ({logic.dia_hora(horario)})." if horario else "."))
+            pedido = f" Pediu {logic.dia_hora(horario)}: confirme em Agenda, Pedidos do site, e a sessão fica marcada." if horario else ""
+            titulo = (f"{nome} pediu {o_que}" if paciente_ja else f"{nome} quer marcar uma conversa") + (f" ({logic.dia_hora(horario)})" if horario else "")
+            logic.alertar(c, "ok", titulo,
+                          ("Chegou pela página do consultório." + (" É seu paciente, reconhecido pelo WhatsApp." if pid else " O WhatsApp não bate com nenhum paciente: confira.")
+                           if paciente_ja else "Chegou pela página do consultório (link na bio). Está na lista de espera com o WhatsApp.") + pedido,
+                          pid, "/agenda?aba=pedidos")
             if logic.ligada("pedido"):
                 logic.enviar(c, None, "WhatsApp", logic.assunto("pedido"), logic.texto("pedido", nome), "pedido", para=nome)
     _falhou(chave)  # counts towards the limit: 10 in 10 minutes from one address
