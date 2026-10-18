@@ -134,6 +134,7 @@ const ETAPAS = ["Pessoa e contato", "Endereço e apoio", "Atendimento"];
 function NewPatient({ inicial, onClose, valor, dias }: { inicial: "agora" | "espera"; onClose: () => void; valor: number; dias?: number[] }) {
   const act = useAction();
   const ab = useAbordagens();
+  const { ov } = useApp();
   const modo = inicial;  // where it was opened from: Pacientes (a patient) or Em espera (the waiting list)
   const [etapa, setEtapa] = useState(0);
   const [f, setF] = useState({ nome: "", telefone: "", cpf: "", email: "", nascimento: "", demanda: "", frequencia: "semanal", valor: String(valor), escala: "PHQ-9", abordagem: "", preferencia: "", modalidade: "" as Modalidade, disponibilidade: {} as Disponibilidade, ...CONTATO_VAZIO });
@@ -156,7 +157,7 @@ function NewPatient({ inicial, onClose, valor, dias }: { inicial: "agora" | "esp
       return;
     }
     const { preferencia: _p, ...dados } = f;
-    const r = await act(() => api.post<{ id: number }>("/patients", { ...dados, valor: String(f.valor).trim() }), `${f.nome} cadastrado.`);
+    const r = await act(() => api.post<{ id: number }>("/patients", { ...dados, valor: String(f.valor).trim() }), `Cadastro de ${f.nome.trim()} feito.`);
     // the patient's page opens with the welcome message ready for the psychologist's own WhatsApp
     if (r) { onClose(); navigate(`/pacientes/${r.id}?whatsapp=boas-vindas`); }
   };
@@ -187,7 +188,7 @@ function NewPatient({ inicial, onClose, valor, dias }: { inicial: "agora" | "esp
           <Field label="Nome completo"><input className="input" value={f.nome} onChange={set("nome")} autoFocus /></Field>
           <div className="tres">
             <Pessoa f={f} set={setC} />
-            <Field label="Nascimento"><input className="input" type="date" value={f.nascimento} onChange={set("nascimento")} /></Field>
+            <Field label="Nascimento"><input className="input" type="date" min="1900-01-01" max={ov?.agora.slice(0, 10)} value={f.nascimento} onChange={set("nascimento")} /></Field>
           </div>
           <Formacao f={f} set={setC} />
           <div className="tres">

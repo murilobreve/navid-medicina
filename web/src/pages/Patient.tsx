@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Icone } from "../components/Desenhos";
 import { CalendarPlus, ClipboardList, KeyRound, Phone } from "lucide-react";
 import { useApp } from "../App";
@@ -12,7 +12,7 @@ import { AltaForm, TabDocumentos, TabMedidas, TabPlano, TabTarefas } from "./Aco
 import type { Appointment, ChaveModelo, Note, Patient, Registro, Scale } from "../lib/types";
 import { MODELOS, WhatsAppDrawer } from "../components/WhatsApp";
 import { TranscricoesDoPaciente } from "../components/Transcricao";
-import { Celular, Cpf, digitos, DisponibilidadeCampo, Formacao, Pessoa, Emergencia, Endereco, FREQUENCIAS, ModalidadeCampo, Pagamento, type FormaPagamento, pendencias, PreferenciaContato, TipoPaciente, type Contato, type Disponibilidade, type Modalidade } from "../components/CadastroCampos";
+import { Celular, Cpf, DICA_CELULAR, digitos, DisponibilidadeCampo, Formacao, Pessoa, Emergencia, Endereco, FREQUENCIAS, ModalidadeCampo, Pagamento, type FormaPagamento, pendencias, PreferenciaContato, TipoPaciente, type Contato, type Disponibilidade, type Modalidade } from "../components/CadastroCampos";
 import { Vazio } from "../components/ui";
 import { AcoesCobranca, nomeForma, reais } from "./financeiro/comum";
 import { RegistrarPacote } from "./financeiro/Pacote";
@@ -73,13 +73,7 @@ export default function PatientPage({ id }: { id: number }) {
             <KeyRound size={15} />{p.acesso.estado === "ativo" ? "Acesso ativo" : p.acesso.estado === "convidado" ? "Convite enviado" : "Convidar para o consultório"}</button>
         </div>
       </div>
-      <div className="tabs" role="tablist">
-        {TABS.map(([k, l]) => (
-          <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
-            {l}{k === "medidas" && p.trajetoria ? " (atenção)" : ""}{k === "prontuario" && p.notas.some((n) => !n.rascunho) ? ` (${p.notas.filter((n) => !n.rascunho).length})` : ""}{k === "registros" && p.registros.some((r) => !r.lido_em) ? (p.registros.filter((r) => !r.lido_em).length === 1 ? " (1 novo)" : ` (${p.registros.filter((r) => !r.lido_em).length} novos)`) : ""}{k === "tarefas" && p.tarefas.filter((t) => !t.feita_em).length ? ` (${p.tarefas.filter((t) => !t.feita_em).length})` : ""}
-          </button>
-        ))}
-      </div>
+      <AbasPaciente p={p} tab={tab} setTab={setTab} />
       {tab === "resumo" && <Resumo p={p} now={now} />}
       {tab === "prontuario" && <Prontuario p={p} now={now} />}
       {tab === "formulacao" && <Formulacao p={p} />}
@@ -96,6 +90,44 @@ export default function PatientPage({ id }: { id: number }) {
         onClose={() => { setZap(null); if (pedidoZap) navigate(`/pacientes/${id}${tab === "resumo" ? "" : `?aba=${tab}`}`, true); }} />}
     </>
   );
+}
+
+/** The tabs. On a phone they scroll sideways: the open one comes into view, and a fade at the edge says there are more. */
+function AbasPaciente({ p, tab, setTab }: { p: Patient; tab: Tab; setTab: (t: Tab) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [lados, setLados] = useState({ esq: false, dir: false });
+  const medir = () => {
+    const el = ref.current;
+    if (el) setLados({ esq: el.scrollLeft > 4, dir: el.scrollLeft + el.clientWidth < el.scrollWidth - 4 });
+  };
+  useEffect(() => {
+    const el = ref.current, on = el?.querySelector<HTMLElement>('[aria-selected="true"]');
+    // only the bar scrolls, never the page
+    if (el && on && el.scrollWidth > el.clientWidth) el.scrollLeft += on.getBoundingClientRect().left - el.getBoundingClientRect().left - (el.clientWidth - on.offsetWidth) / 2;
+    medir();
+  }, [tab]);
+  useEffect(() => { window.addEventListener("resize", medir); return () => window.removeEventListener("resize", medir); }, []);
+  return (
+    <div className={`tabs tabs-pac ${lados.esq ? "mais-esq" : ""} ${lados.dir ? "mais-dir" : ""}`} role="tablist" ref={ref} onScroll={medir}>
+      {TABS.map(([k, l]) => (
+        <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
+          {l}<MarcaAba k={k} p={p} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** What a tab has waiting, small beside its name (the bar fits on one line): the finished evolutions, the new records,
+ *  what is pending in the app, and a dot when the measures ask for attention. The words are there for screen readers. */
+function MarcaAba({ k, p }: { k: Tab; p: Patient }) {
+  const n = k === "prontuario" ? p.notas.filter((x) => !x.rascunho).length
+    : k === "registros" ? p.registros.filter((r) => !r.lido_em).length
+    : k === "tarefas" ? p.tarefas.filter((t) => !t.feita_em).length : 0;
+  if (k === "medidas" && p.trajetoria) return <span className="tab-ponto" title="Pede atenção"><span className="sr-only">, pede atenção</span></span>;
+  if (!n) return null;
+  const nome = k === "prontuario" ? (n === 1 ? "evolução" : "evoluções") : k === "registros" ? (n === 1 ? "novo" : "novos") : (n === 1 ? "pendente" : "pendentes");
+  return <span className={`tab-n ${k === "registros" ? "novo" : ""}`}>{n}<span className="sr-only"> {nome}</span></span>;
 }
 
 function Resumo({ p, now }: { p: Patient; now: string }) {
@@ -120,7 +152,7 @@ function Resumo({ p, now }: { p: Patient; now: string }) {
       <div className="kstrip">
         <Kpi lead label="Próxima sessão" value={futuras[0] ? when(futuras[0].inicio, now).replace(" às ", ", ") : "Nada marcado"} sub={futuras.length > 1 ? `e mais ${plural(futuras.length - 1, "marcada", "marcadas")}` : futuras[0] ? <StatusChip s={futuras[0].status} /> : undefined} />
         <Kpi label="Sessões realizadas" value={real.length} sub={faltas ? plural(faltas, "falta", "faltas") : real[0] ? `a última ${ago(real[0].inicio, now)}` : "primeira ainda por vir"} />
-        {mede ? <Kpi label={p.escala} value={esc.length ? esc[esc.length - 1].pontos : "Sem resposta"} sub={esc.length ? `${esc[esc.length - 1].faixa}, ${ago(esc[esc.length - 1].data + "T12:00", now)}` : "o questionário sai com a primeira sessão"} />
+        {mede ? <Kpi label={p.escala} value={esc.length ? esc[esc.length - 1].pontos : "Sem resposta"} sub={esc.length ? `${esc[esc.length - 1].faixa}, ${esc[esc.length - 1].data === now.slice(0, 10) ? "hoje" : ago(esc[esc.length - 1].data + "T12:00", now)}` : "o questionário sai com a primeira sessão"} />
           : <Kpi label="Registros do paciente" value={p.registros.length} sub={p.registros[0] ? `o último ${ago(p.registros[0].criado_em, now)}` : p.config.registros.map((r) => minus(r.nome)).join(", ")} />}
         <Kpi label="Em atraso" value={money(atraso)} bad={atraso > 0} sub={atraso > 0 ? "cobrança enviada no WhatsApp" : "tudo em dia"} />
       </div>
@@ -502,11 +534,11 @@ function Cadastro({ p, onZap }: { p: Patient; onZap: () => void }) {
           <Field label="Nome completo"><input className="input" value={f.nome} onChange={set("nome")} /></Field>
           <div className="tres">
             <Pessoa f={f} set={setC} />
-            <Field label="Nascimento"><input className="input" type="date" value={f.nascimento} onChange={set("nascimento")} /></Field>
+            <Field label="Nascimento"><input className="input" type="date" min="1900-01-01" max={ov?.agora.slice(0, 10)} value={f.nascimento} onChange={set("nascimento")} /></Field>
           </div>
           <Formacao f={f} set={setC} />
           <div className="tres">
-            <Celular label="WhatsApp" value={f.telefone} onChange={(v) => setF((x) => ({ ...x, telefone: v }))} />
+            <Celular label="WhatsApp" hint={DICA_CELULAR} value={f.telefone} onChange={(v) => setF((x) => ({ ...x, telefone: v }))} />
             <Field label="E-mail"><input className="input" type="email" value={f.email} onChange={set("email")} /></Field>
             <Cpf value={f.cpf} onChange={(v) => setF((x) => ({ ...x, cpf: v }))} />
           </div>

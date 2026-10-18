@@ -6,9 +6,11 @@ import json
 
 from . import db, logic
 
+# the money that is not a session (lancamentos: what patients and plans paid, with names and CPFs) and the data
+# imports go with the patients, before them
 TABLES = ["afazeres", "pendencias_marcas", "questionarios", "nota_versoes", "transcricao_trechos", "transcricoes", "consentimentos", "checkins", "retornos", "medida_respostas", "medidas", "planos", "documentos",
-          "registros", "activity", "outbox", "automation_runs", "alerts", "moods", "scales", "charges", "tasks", "notes",
-          "blocks", "eventos", "appointments", "waitlist", "patients", "automations", "profile", "meta"]
+          "registros", "activity", "outbox", "automation_runs", "alerts", "moods", "scales", "charges", "lancamentos", "tasks", "notes",
+          "blocks", "eventos", "appointments", "waitlist", "migracao_itens", "migracao_arquivos", "migracoes", "patients", "automations", "profile", "meta"]
 
 HORARIOS = {"dias": [0, 1, 2, 3, 4], "inicio": "08:00", "fim": "20:00", "intervalo": ["12:00", "13:00"]}
 
@@ -18,6 +20,9 @@ def reset(slug: str | None = None) -> None:
     """Empty the consultório's file. Its address (the slug) survives."""
     slug = slug or db.value("SELECT valor FROM meta WHERE chave = 'slug'")
     with db.tx() as c:
+        # the receipts of those entries go with them (a cost's receipt stays with the cost)
+        c.execute("DELETE FROM imagens WHERE papel = 'comprovante' AND id IN (SELECT comprovante FROM lancamentos) "
+                  "AND id NOT IN (SELECT comprovante FROM despesas WHERE comprovante IS NOT NULL)")
         for t in TABLES:
             c.execute(f"DELETE FROM {t}")
         c.execute("INSERT INTO profile (id, horarios, chave_pix, abordagens, mostrar_horarios) VALUES (1, ?, '', ?, 0)",
@@ -47,8 +52,8 @@ def _nome_da_plataforma(c) -> None:
 
 
 def apagar_dados() -> None:
-    """Erase the patients, sessions, notes and payments; the psychologist's own settings (name, CRP, photo, colours,
-    messages, approaches, hours) stay. Also clears the invented patients earlier versions put in a new consultório."""
+    """Erase the patients, sessions, notes, payments and cash-flow entries, and the data imports; the psychologist's own
+    settings (name, CRP, photo, colours, messages, approaches, hours) and costs stay. Also clears the invented patients earlier versions put in a new consultório."""
     antes = db.row("SELECT * FROM profile WHERE id = 1") or {}
     reset()
     manter = {k: v for k, v in antes.items() if k != "id"}

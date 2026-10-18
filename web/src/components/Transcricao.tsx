@@ -5,7 +5,7 @@ import { api } from "../lib/api";
 import { dm, hm } from "../lib/format";
 import { navegadorTranscreve } from "../lib/transcrever";
 import { changed, Chip, Drawer, Field, Loading, useAction, useData, useToast } from "./ui";
-import type { Patient, RascunhoIA, Transcricao, TranscricaoConfig, TranscricaoPaciente } from "../lib/types";
+import type { Note, Patient, RascunhoIA, Transcricao, TranscricaoConfig, TranscricaoPaciente } from "../lib/types";
 import { Cena } from "./Desenhos";
 import { CotaIA, useCotaIA } from "./CotaIA";
 
@@ -159,12 +159,12 @@ export function TranscricoesDoPaciente({ p }: { p: Patient }) {
           ))}
         </ul>
       ) : <p className="small muted">Nenhuma sessão transcrita.</p>}
-      {aberta && <LerTranscricao id={aberta} onClose={() => setAberta(null)} />}
+      {aberta && <LerTranscricao id={aberta} notas={p.notas} onClose={() => setAberta(null)} />}
     </section>
   );
 }
 
-function LerTranscricao({ id, onClose }: { id: number; onClose: () => void }) {
+function LerTranscricao({ id, notas, onClose }: { id: number; notas: Note[]; onClose: () => void }) {
   const { data, reload } = useData<Transcricao>(`/transcricoes/${id}`);
   const act = useAction();
   const toast = useToast();
@@ -187,7 +187,7 @@ function LerTranscricao({ id, onClose }: { id: number; onClose: () => void }) {
       footer={<><button type="button" className="btn danger" onClick={apagar}><Trash2 size={14} />Apagar</button><button type="button" className="btn" onClick={copiar}><Copy size={14} />Copiar</button></>}>
       {!data ? <Loading /> : (
         <div className="col" style={{ gap: 10 }}>
-          <RascunhoNaTranscricao t={data} onFeito={reload} />
+          <RascunhoNaTranscricao t={data} nota={notas.find((n) => n.appointment_id === data.appointment_id)} onFeito={reload} onUsado={onClose} />
           <label className="row input-ico"><Search size={15} /><input className="input" placeholder="Procurar na transcrição" value={busca} onChange={(e) => setBusca(e.target.value)} /></label>
           {trechos.length === 0 ? <p className="small muted">{busca ? "Nada encontrado." : "Nenhum trecho ainda."}</p> : (
             <ol className="transcricao">
@@ -254,9 +254,11 @@ export function RascunhoDrawer({ r, onClose, acoes }: { r: RascunhoIA; onClose: 
   );
 }
 
-/** In the prontuário's transcript: the draft kept with it, or the button to ask for one. */
-function RascunhoNaTranscricao({ t, onFeito }: { t: Transcricao; onFeito: () => void }) {
+/** In the prontuário's transcript: the draft kept with it, or the button to ask for one. While the session's evolution
+ *  is not finished, the suggestion goes straight into it as a draft, to review and finish in the prontuário. */
+function RascunhoNaTranscricao({ t, nota, onFeito, onUsado }: { t: Transcricao; nota?: Note; onFeito: () => void; onUsado: () => void }) {
   const toast = useToast();
+  const act = useAction();
   const { pensando, pedir } = useRascunho();
   const cota = useCotaIA("sessao");
   const semPedidos = !!cota && cota.restantes <= 0;
@@ -267,6 +269,15 @@ function RascunhoNaTranscricao({ t, onFeito }: { t: Transcricao; onFeito: () => 
     try { await navigator.clipboard.writeText(t.ia!.evolucao); toast("Evolução sugerida copiada. Revise antes de colar no prontuário."); }
     catch { toast("Não deu para copiar.", true); }
   };
+  const ok = "Sugestão na evolução da sessão, como rascunho. Revise e finalize no prontuário.";
+  const usar = async () => {
+    const texto = t.ia!.evolucao;
+    const r = nota
+      ? await act(() => api.patch(`/notes/${nota.id}`, { texto: nota.texto.trim() ? `${nota.texto.trimEnd()}\n\n${texto}` : texto }), ok)
+      : await act(() => api.post(`/patients/${t.patient_id}/notes`, { rascunho: true, appointment_id: t.appointment_id, texto }), ok);
+    if (r !== null) onUsado();
+  };
+  const podeUsar = !nota || (!!nota.rascunho && !nota.texto.includes(t.ia?.evolucao ?? ""));
   if (!t.ia) return (
     <div className="col callout small" style={{ gap: 6 }}>
       <span>A IA pode sugerir a evolução desta sessão nos tópicos da abordagem, com os temas e o que retomar. Você revisa antes de usar.</span>
@@ -279,6 +290,7 @@ function RascunhoNaTranscricao({ t, onFeito }: { t: Transcricao; onFeito: () => 
       <summary><Sparkles size={14} /> Rascunho da IA, de {quando(t.ia.em)} às {hm(t.ia.em)}</summary>
       <ConteudoRascunho r={t.ia} />
       <div className="row wrap" style={{ gap: 8, marginTop: 10 }}>
+        {podeUsar && <button type="button" className="btn sm primary" onClick={usar}><FileText size={14} />{nota ? "Juntar à evolução da sessão" : "Usar na evolução da sessão"}</button>}
         <button type="button" className="btn sm" onClick={copiar}><Copy size={14} />Copiar a evolução sugerida</button>
         {!e.motivo && <button type="button" className="btn sm ghost" disabled={pensando || semPedidos} onClick={fazer}><RotateCcw size={14} />{pensando ? "Escrevendo..." : "Fazer de novo"}</button>}
       </div>

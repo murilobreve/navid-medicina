@@ -63,7 +63,10 @@ function useLocalidades() {
 }
 
 /* ---------------------------------------------------------------- fields */
-/** A mobile number typed as digits only, with the area code. Saving waits until it is right. */
+export const DICA_CELULAR = "Com DDD, só números. De fora do Brasil, comece com +.";
+
+/** A mobile number typed as digits only, with the area code. Saving waits until it is right. No hint unless one is
+ *  passed (the NOVO PACIENTE window has none): a wrong number says what is missing. */
 export function Celular({ label, value, onChange, obrigatorio = true, hint }: { label: string; value: string; onChange: (v: string) => void; obrigatorio?: boolean; hint?: string }) {
   const [tocado, setTocado] = useState(false);
   const fora = exterior(value);
@@ -75,7 +78,7 @@ export function Celular({ label, value, onChange, obrigatorio = true, hint }: { 
   // only digits; a + at the start is a number from abroad
   const limpa = (v: string) => { const t = v.trim(); return t.startsWith("+") ? "+" + digitos(t).slice(0, 15) : digitos(t).slice(0, 11); };
   return (
-    <Field label={label} hint={erro || hint || "DDD e número, só números. Ex.: 11987654321. De fora do Brasil, comece com + e o código do país."}>
+    <Field label={label} hint={erro || hint}>
       <input className={`input ${erro ? "erro" : ""}`} inputMode="tel" autoComplete="tel" maxLength={16} placeholder="11987654321"
         value={fora ? value : n} onChange={(e) => onChange(limpa(e.target.value))} onBlur={() => setTocado(true)} aria-invalid={!!erro} />
     </Field>
@@ -203,15 +206,20 @@ export function Formacao({ f, set }: { f: Contato; set: SetC }) {
   );
 }
 
+/** A row of options under its name. Not a <label>: one around buttons would name only the first one with all the text. */
+function Grupo({ label, children }: { label: string; children: ReactNode }) {
+  return <div className="field"><span>{label}</span>{children}</div>;
+}
+
 export function PreferenciaContato({ f, set }: { f: Contato; set: SetC }) {
   return (
-    <Field label="Prefere ser contatado por">
-      <div className="toggle-row" role="radiogroup" aria-label="Forma de contato preferida">
+    <Grupo label="Prefere ser contatado por">
+      <div className="toggle-row" role="radiogroup" aria-label="Prefere ser contatado por">
         {([["whatsapp", "WhatsApp"], ["ligacao", "Ligação"], ["email", "E-mail"]] as const).map(([k, l]) => (
           <button key={k} type="button" role="radio" aria-checked={f.contato_preferido === k} className={`opt ${f.contato_preferido === k ? "on" : ""}`} onClick={() => set("contato_preferido", k)}>{l}</button>
         ))}
       </div>
-    </Field>
+    </Grupo>
   );
 }
 
@@ -238,13 +246,13 @@ export function Emergencia({ f, set }: { f: Contato; set: SetC }) {
 export function TipoPaciente({ f, set }: { f: Contato; set: SetC }) {
   return (
     <>
-      <Field label="Tipo de atendimento">
+      <Grupo label="Tipo de atendimento">
         <div className="toggle-row" role="radiogroup" aria-label="Tipo de atendimento">
           {([["particular", "Particular"], ["convenio", "Convênio"]] as const).map(([k, l]) => (
             <button key={k} type="button" role="radio" aria-checked={f.tipo === k} className={`opt ${f.tipo === k ? "on" : ""}`} onClick={() => set("tipo", k)}>{l}</button>
           ))}
         </div>
-      </Field>
+      </Grupo>
       {f.tipo === "convenio" && <ConvenioDoPaciente f={f} set={set} />}
     </>
   );
@@ -303,14 +311,14 @@ export function Pagamento({ f, set, frequencia, valor }: { f: Contato; set: SetC
           </select>
         </Field>
       </div>
-      <Field label="Forma de pagamento">
+      <Grupo label="Forma de pagamento">
         <div className="toggle-row" role="radiogroup" aria-label="Forma de pagamento">
           {FORMAS_PAGAMENTO.map(([k, l]) => (
             <button key={k} type="button" role="radio" aria-checked={f.forma_pagamento === k} className={`opt ${f.forma_pagamento === k ? "on" : ""}`}
               onClick={() => set("forma_pagamento", f.forma_pagamento === k ? "" : k)}>{l}</button>
           ))}
         </div>
-      </Field>
+      </Grupo>
     </>
   );
 }
@@ -347,13 +355,13 @@ export function resumoDisponibilidade(d: Disponibilidade | undefined | null): st
 
 export function ModalidadeCampo({ value, onChange }: { value: Modalidade; onChange: (v: Modalidade) => void }) {
   return (
-    <Field label="Modalidade que prefere">
+    <Grupo label="Modalidade que prefere">
       <div className="toggle-row" role="radiogroup" aria-label="Modalidade que prefere">
         {([["online", "Online"], ["presencial", "Presencial"], ["tanto_faz", "Tanto faz"]] as const).map(([k, l]) => (
           <button key={k} type="button" role="radio" aria-checked={value === k} className={`opt ${value === k ? "on" : ""}`} onClick={() => onChange(value === k ? "" : k)}>{l}</button>
         ))}
       </div>
-    </Field>
+    </Grupo>
   );
 }
 

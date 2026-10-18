@@ -81,9 +81,9 @@ export function PortalHome({ pid }: { pid: number }) {
                 {podeRemarcar && !alta && !remarcar && !desmarcar && <button type="button" className="btn" onClick={() => setRemarcar(true)}>Remarcar</button>}
                 {prox.status !== "andamento" && !desmarcar && !remarcar && <button type="button" className="btn" onClick={() => setDesmarcar(true)}>Desmarcar</button>}
               </div>
-              {remarcar && <div style={{ borderTop: "1px solid #2A3650", paddingTop: 10 }}><Remarcar a={prox} now={now} onFim={() => setRemarcar(false)} /></div>}
+              {remarcar && <div className="next-acao" style={{ borderTop: "1px solid #2A3650", paddingTop: 10 }}><Remarcar a={prox} now={now} onFim={() => setRemarcar(false)} /></div>}
               {desmarcar && (
-                <div className="col" style={{ gap: 8, borderTop: "1px solid #2A3650", paddingTop: 10 }}>
+                <div className="col next-acao" style={{ gap: 8, borderTop: "1px solid #2A3650", paddingTop: 10 }}>
                   <span className="small">{hoursLeft < limite && limite > 0 ? `Faltam menos de ${limite} horas: pela regra combinada, a sessão continua cobrada.` : "Sem custo: faltam mais de " + limite + " horas."}</span>
                   <div className="row"><button type="button" className="btn sm primary" onClick={async () => { if (await act(() => api.patch(`/appointments/${prox.id}`, { status: "cancelada", por: "pac" }), "Sessão desmarcada. Seu psicólogo foi avisado.")) setDesmarcar(false); }}>Desmarcar sessão</button>
                     <button type="button" className="btn sm" onClick={() => setDesmarcar(false)}>Voltar</button></div>
@@ -199,7 +199,9 @@ export function PortalTasks({ pid }: { pid: number }) {
   const act = useAction();
   const [resp, setResp] = useState<Record<number, string>>({});
   if (!p || !ov) return <Loading />;
-  const pend = p.tarefas.filter((t) => !t.feita_em);
+  const hoje = ov.agora.slice(0, 10);
+  // what is closest to its deadline first, then the newest
+  const pend = p.tarefas.filter((t) => !t.feita_em).sort((a, b) => (a.prazo ?? "9").localeCompare(b.prazo ?? "9") || b.enviada_em.localeCompare(a.enviada_em));
   const feitas = p.tarefas.filter((t) => t.feita_em);
   // a task made from a template that has a form opens that form
   const form = (titulo: string) => p.config.tarefas.find((x) => x.titulo === titulo)?.registro ?? null;
@@ -210,10 +212,12 @@ export function PortalTasks({ pid }: { pid: number }) {
       <div className="grid g2">
         {pend.map((t) => (
           <section key={t.id} className="card col" style={{ gap: 10 }}>
-            <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">{t.titulo}</h2><span className="tiny muted">recebida {dm(t.enviada_em)}{t.prazo ? `, para até ${dm(t.prazo)}` : ""}</span></div>
-            <p className="small muted">{t.descricao}</p>
-            {t.questionario ? (() => { const u = `/paciente/questionarios?q=${encodeURIComponent(t.questionario)}`; return <a className="btn primary" href={u} onClick={onLink(u)}>Responder agora</a>; })()
-              : form(t.titulo) ? <a className="btn primary" href={`/paciente/registros?tipo=${form(t.titulo)}`} onClick={onLink(`/paciente/registros?tipo=${form(t.titulo)}`)}>Preencher o registro</a> : (
+            <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">{t.titulo}</h2>
+              <span className="tiny muted">recebida {dm(t.enviada_em)}{t.prazo ? `, prazo até ${dm(t.prazo)}` : ""}</span>
+              {t.prazo && t.prazo < hoje ? <Chip tone="bad">Prazo passou</Chip> : t.prazo === hoje ? <Chip tone="warn">Vence hoje</Chip> : null}</div>
+            {t.descricao && <p className="small muted">{t.descricao}</p>}
+            {t.questionario ? (() => { const u = `/paciente/questionarios?q=${encodeURIComponent(t.questionario)}`; return <div><a className="btn primary" href={u} onClick={onLink(u)}>Responder agora</a></div>; })()
+              : form(t.titulo) ? <div><a className="btn primary" href={`/paciente/registros?tipo=${form(t.titulo)}`} onClick={onLink(`/paciente/registros?tipo=${form(t.titulo)}`)}>Preencher o registro</a></div> : (
               <>
                 <label className="sr-only" htmlFor={`r${t.id}`}>Comentário</label>
                 <textarea id={`r${t.id}`} className="input" rows={2} placeholder="Quer deixar um comentário? (opcional)" value={resp[t.id] ?? ""} onChange={(e) => setResp({ ...resp, [t.id]: e.target.value })} />

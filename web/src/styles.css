@@ -2039,6 +2039,17 @@ table.t.adm-mini th { background: none; }
 .medida-tabela ol { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 4px; }
 .medida-tabela li { display: flex; justify-content: space-between; gap: 6px; font-size: 13px; padding: 4px 8px; border-radius: 6px; background: var(--surface-2); }
 .medida-tabela li span { color: var(--muted); font-variant-numeric: tabular-nums; }
+/* the patient's tabs: on a wide screen they wrap instead of hiding the last ones past the edge */
+@media (min-width: 761px) { .tabs.tabs-pac { flex-wrap: wrap; row-gap: 4px; } .tabs.tabs-pac button { padding: 7px 8px; } }
+.tabs .tab-n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 6px; border-radius: 9px;
+  font-size: 11px; font-weight: 600; line-height: 1; background: var(--surface-2); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); font-variant-numeric: tabular-nums; vertical-align: 1px; }
+.tabs .tab-n.novo { background: var(--brand); color: var(--on-brand); box-shadow: none; }
+.tabs.tabs-pac.mais-dir { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
+.tabs.tabs-pac.mais-esq { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 36px), transparent); }
+.tabs.tabs-pac.mais-esq.mais-dir { -webkit-mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
+.tabs .tab-ponto { display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--warn); vertical-align: 2px; }
+/* the patient's next session: moving or cancelling it takes the card's whole width (the card centres its lines) */
+.next > .next-acao { align-self: stretch; min-width: 0; }
 
 /* ------------------------------------------------------------------ site: perguntas e fotos */
 

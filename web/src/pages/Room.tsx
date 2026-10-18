@@ -293,7 +293,7 @@ export default function Room({ id }: { id: number }) {
                 </>
               )}
               {a.transcricao.ia.ligada && (tr || a.transcricao.trechos > 0) && (a.transcricao.ia.motivo
-                ? <span className="tiny muted">{a.transcricao.ia.motivo}</span>
+                ? (motivoAqui ? null : <span className="tiny muted">{a.transcricao.ia.motivo}</span>)
                 : <>
                   <button type="button" className="btn sm" disabled={ia.pensando || (!!cotaIA && cotaIA.restantes <= 0)} onClick={rascunhar}><Sparkles size={14} />{ia.pensando ? "A IA está escrevendo o rascunho..." : "Rascunhar a evolução com IA"}</button>
                   <CotaIA recurso="sessao" compacto />

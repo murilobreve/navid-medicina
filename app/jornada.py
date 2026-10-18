@@ -165,9 +165,10 @@ def nova_medida(pid: int, body: dict = Body(...)):
     pergunta = (body.get("pergunta") or "").strip()[:160]
     if not pergunta:
         raise HTTPException(422, "Escreva a pergunta.")
-    if db.value("SELECT COUNT(*) FROM medidas WHERE patient_id = ? AND ativa = 1", pid) >= 3:
-        raise HTTPException(409, "Até 3 perguntas ativas por paciente: responder precisa levar só alguns segundos.")
     with db.tx() as c:
+        # counted in the transaction: two quick clicks don't make a fourth one
+        if c.execute("SELECT COUNT(*) FROM medidas WHERE patient_id = ? AND ativa = 1", (pid,)).fetchone()[0] >= 3:
+            raise HTTPException(409, "Até 3 perguntas ativas por paciente: responder precisa levar só alguns segundos.")
         cur = c.execute("INSERT INTO medidas (patient_id, pergunta, rotulo_min, rotulo_max, criada_em) VALUES (?, ?, ?, ?, ?)",
                         (pid, pergunta, (body.get("rotulo_min") or "").strip()[:30], (body.get("rotulo_max") or "").strip()[:30], iso(db.now())))
         log(c, "psi", _psi(), f"Criou a pergunta diária \"{pergunta}\" para {p['nome']}.")
@@ -181,8 +182,6 @@ def mudar_medida(mid: int, body: dict = Body(...)):
         raise HTTPException(404, "Pergunta não encontrada.")
     sets = {}
     if "ativa" in body:
-        if body["ativa"] and not m["ativa"] and db.value("SELECT COUNT(*) FROM medidas WHERE patient_id = ? AND ativa = 1", m["patient_id"]) >= 3:
-            raise HTTPException(409, "Até 3 perguntas ativas por paciente.")
         sets["ativa"] = int(bool(body["ativa"]))
     for k, lim in (("pergunta", 160), ("rotulo_min", 30), ("rotulo_max", 30)):
         if k in body:
@@ -191,6 +190,9 @@ def mudar_medida(mid: int, body: dict = Body(...)):
         raise HTTPException(422, "Escreva a pergunta.")
     if sets:
         with db.tx() as c:
+            if sets.get("ativa") and c.execute("SELECT COUNT(*) FROM medidas WHERE patient_id = ? AND ativa = 1 AND id != ?",
+                                               (m["patient_id"], mid)).fetchone()[0] >= 3:
+                raise HTTPException(409, "Até 3 perguntas ativas por paciente.")
             c.execute(f"UPDATE medidas SET {', '.join(k + ' = ?' for k in sets)} WHERE id = ?", (*sets.values(), mid))
     return {"ok": True}
 

@@ -757,22 +757,50 @@ def create_patient(body: dict = Body(...)):
     return _novo_paciente(body, conferir=True)
 
 
+def _email_paciente(v) -> str:
+    """The patient's e-mail, optional: when there is one, it has to look like an e-mail (the invite uses it)."""
+    s = str(v or "").strip()
+    if s and (len(s) > 200 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", s)):
+        raise HTTPException(422, "Confira o e-mail do paciente.")
+    return s
+
+
+def _nascimento(v) -> str | None:
+    """A birth date: a real day, not in the future and not before 1900. Empty means unknown."""
+    s = str(v or "").strip()[:10]
+    if not s:
+        return None
+    try:
+        d = date.fromisoformat(s)
+    except ValueError:
+        raise HTTPException(422, "Confira a data de nascimento.") from None
+    if d > db.now().date() or d.year < 1900:
+        raise HTTPException(422, "A data de nascimento precisa ser um dia que já passou.")
+    return d.isoformat()
+
+
 def _novo_paciente(body: dict, conferir: bool) -> dict:
     """`conferir`: the psychologist's own sign-up, where the mobile number is required; someone coming from the waiting
     list keeps the number they left, to be fixed in their record."""
-    nome = (body.get("nome") or "").strip()
+    nome = (body.get("nome") or "").strip()[:120]
     if not nome:
         raise HTTPException(422, "Escreva o nome do paciente.")
     if conferir:
-        body = {**body, "telefone": celular(body.get("telefone"))}
+        body = {**body, "telefone": celular(body.get("telefone")), "email": _email_paciente(body.get("email"))}
+        nascimento = _nascimento(body.get("nascimento"))
+    else:  # what the waiting list kept is fixed later in the record: a date that does not hold is left out
+        try:
+            nascimento = _nascimento(body.get("nascimento"))
+        except HTTPException:
+            nascimento = None
     perfil = _profile()
     abord = _abordagem(body.get("abordagem"))
     with db.tx() as c:
         cur = c.execute(
             "INSERT INTO patients (nome, nascimento, telefone, email, contato_emergencia, demanda, frequencia, valor, escala, status, desde, abordagem) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ativo', ?, ?)",
-            (nome, body.get("nascimento") or None, body.get("telefone", ""), body.get("email", ""), body.get("contato_emergencia", ""),
-             body.get("demanda", ""), body.get("frequencia", "semanal"), _numero(body.get("valor") or perfil["valor_sessao"], "O valor da sessão", 1, 100000),
+            (nome, nascimento, body.get("telefone", ""), str(body.get("email") or "").strip()[:200], body.get("contato_emergencia", ""),
+             str(body.get("demanda") or "").strip()[:4000], body.get("frequencia", "semanal"), _numero(body.get("valor") or perfil["valor_sessao"], "O valor da sessão", 1, 100000),
              body.get("escala") if body.get("escala") in logic.ESCALAS else "PHQ-9", db.now().date().isoformat(), abord))
         pid = cur.lastrowid
         extra = _cadastro(body)
@@ -1085,10 +1113,14 @@ def patch_patient(pid: int, body: dict = Body(...)):
                                                   pid, iso(db.now()))]
     elif sets.get("status") == "ativo" and p["status"] == "alta":
         sets["alta_followup_em"] = None
-    if sets.get("nascimento"):
-        date.fromisoformat(sets["nascimento"])  # a date that doesn't parse answers 422
+    if "nascimento" in sets:
+        sets["nascimento"] = _nascimento(sets["nascimento"])
     if "nome" in sets:
-        sets["nome"] = str(sets["nome"] or "").strip()
+        sets["nome"] = str(sets["nome"] or "").strip()[:120]
+    if "email" in sets:
+        sets["email"] = _email_paciente(sets["email"])
+    if "demanda" in sets:
+        sets["demanda"] = str(sets["demanda"] or "").strip()[:4000]
     if "nome" in sets and not sets["nome"]:
         raise HTTPException(422, "O nome não pode ficar vazio.")
     if "valor" in sets:
@@ -1287,13 +1319,25 @@ def finish_appointment(aid: int, body: dict = Body(default={})):
     a = _appt(aid)
     # what the screen sends is final, even empty (the notes were cleared); no body: the saved draft
     texto = ((body["nota"] if "nota" in body else a["rascunho"]) or "").strip()
+    agora = iso(db.now())
     with db.tx() as c:
         c.execute("UPDATE appointments SET status = 'realizada', encerrada_em = ?, iniciada_em = COALESCE(iniciada_em, ?), rascunho = '' WHERE id = ?",
-                  (iso(db.now()), iso(db.now()), aid))
-        if texto:
-            c.execute("INSERT INTO notes (patient_id, appointment_id, data, texto, criada_em) VALUES (?, ?, ?, ?, ?)",
-                      (a["patient_id"], aid, a["inicio"][:10], texto, iso(db.now())))
-        c.execute("UPDATE transcricoes SET ativa = 0, encerrada_em = ? WHERE appointment_id = ? AND ativa = 1", (iso(db.now()), aid))
+                  (agora, agora, aid))
+        ja = c.execute("SELECT id, texto, rascunho, finalizada_em, editada_em, criada_em FROM notes WHERE appointment_id = ? ORDER BY id LIMIT 1", (aid,)).fetchone()
+        if texto and not ja:
+            c.execute("INSERT INTO notes (patient_id, appointment_id, data, texto, criada_em, finalizada_em) VALUES (?, ?, ?, ?, ?, ?)",
+                      (a["patient_id"], aid, a["inicio"][:10], texto, agora, agora))
+        elif texto and texto not in (ja["texto"] or ""):
+            # the evolution was already opened in the prontuário during the session: the room's notes join it, never a
+            # second evolution for the same session (a finished one keeps its previous text in the history)
+            junto = f"{ja['texto'].rstrip()}\n\n{texto}" if (ja["texto"] or "").strip() else texto
+            if ja["rascunho"]:
+                c.execute("UPDATE notes SET texto = ? WHERE id = ?", (junto, ja["id"]))
+            else:
+                c.execute("INSERT INTO nota_versoes (note_id, texto, salva_em) VALUES (?, ?, ?)",
+                          (ja["id"], ja["texto"], ja["editada_em"] or ja["finalizada_em"] or ja["criada_em"]))
+                c.execute("UPDATE notes SET texto = ?, editada_em = ? WHERE id = ?", (junto, agora, ja["id"]))
+        c.execute("UPDATE transcricoes SET ativa = 0, encerrada_em = ? WHERE appointment_id = ? AND ativa = 1", (agora, aid))
         log(c, "psi", _me(), f"Encerrou a sessão com {a['nome']}." + (" Evolução salva no prontuário." if texto else ""))
     return {"ok": True, "nota": bool(texto)}
 
@@ -1374,13 +1418,13 @@ def create_note(pid: int, body: dict = Body(...)):
             raise HTTPException(404, "Sessão não encontrada.")
         if not (a["iniciada_em"] or a["status"] in ("andamento", "realizada", "faltou") or a["inicio"] <= db.now().isoformat(timespec="minutes")):
             raise HTTPException(409, "A evolução abre quando a sessão começa.")
-        ja = db.row("SELECT id FROM notes WHERE appointment_id = ?", aid)
-        if ja:
-            raise HTTPException(409, "Esta sessão já tem evolução. Abra a que existe para continuar ou editar.")
         data = a["inicio"][:10]
         texto = texto or (a["rascunho"] or "").strip()  # what was noted in the room starts the draft
     agora = iso(db.now())
     with db.tx() as c:
+        # checked here, in the transaction: two clicks (or the room closing at the same time) make one evolution
+        if aid and c.execute("SELECT 1 FROM notes WHERE appointment_id = ?", (aid,)).fetchone():
+            raise HTTPException(409, "Esta sessão já tem evolução. Abra a que existe para continuar ou editar.")
         cur = c.execute("INSERT INTO notes (patient_id, appointment_id, data, texto, criada_em, rascunho, finalizada_em, avulsa) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                         (pid, aid, data, texto, agora, int(rascunho), None if rascunho else agora, int(bool(body.get("avulsa")) and not aid)))
         if not rascunho:
@@ -1532,7 +1576,9 @@ def _tarefa(tid: int) -> dict:
 @app.patch("/api/tasks/{tid}")
 def patch_task(tid: int, body: dict = Body(...)):
     """The patient marks their own task done, with a comment. The psychologist can also mark it done (it is recorded as
-    theirs, never as the patient's), undo that, or change the deadline."""
+    theirs, never as the patient's), undo that, or change the deadline. A questionnaire is done only by its answers
+    (POST /api/patients/{pid}/scales). Each change is checked against the row as it is inside the transaction: the
+    other side may have just changed it."""
     t = _tarefa(tid)
     pac = paciente() is not None
     if pac:
@@ -1540,23 +1586,33 @@ def patch_task(tid: int, body: dict = Body(...)):
         body = {k: v for k, v in body.items() if k in ("feita", "resposta")}
     elif body.get("apagar"):
         return cancelar_tarefa(tid)
+    if "feita" in body and t["questionario"]:
+        raise HTTPException(409, "Responda o questionário para concluir." if pac
+                            else "Um questionário fica feito quando é respondido. Para tirar do app, cancele.")
+    nome = logic.primeiro_nome(t["nome"])
+    agora = iso(db.now())
     with db.tx() as c:
         if "feita" in body:
             feita = bool(body["feita"])
-            if pac:
-                c.execute("UPDATE tasks SET feita_em = ?, resposta = ?, feita_por = ? WHERE id = ?",
-                          (iso(db.now()) if feita else None, str(body.get("resposta", t["resposta"]) or "")[:4000], "pac" if feita else "", tid))
-                if feita:
-                    log(c, "pac", logic.primeiro_nome(t["nome"]), f"Concluiu a tarefa \"{t['titulo']}\".")
-            elif feita and not t["feita_em"]:
-                c.execute("UPDATE tasks SET feita_em = ?, feita_por = 'psi' WHERE id = ?", (iso(db.now()), tid))
-                log(c, "psi", _me(), f"Marcou \"{t['titulo']}\" de {t['nome']} como feita.")
-            elif not feita and t["feita_em"]:
-                # what the patient did stays theirs: only a mark the psychologist made can be undone
-                if t["feita_por"] != "psi":
-                    raise HTTPException(409, f"{logic.primeiro_nome(t['nome'])} fez esta tarefa. Ela fica como está.")
-                c.execute("UPDATE tasks SET feita_em = NULL, feita_por = '' WHERE id = ?", (tid,))
+            if pac and feita:
+                resposta = str(body.get("resposta", t["resposta"]) or "")[:4000]
+                if c.execute("UPDATE tasks SET feita_em = ?, resposta = ?, feita_por = 'pac' WHERE id = ? AND feita_em IS NULL",
+                             (agora, resposta, tid)).rowcount:
+                    log(c, "pac", nome, f"Concluiu a tarefa \"{t['titulo']}\".")
+                elif "resposta" in body:  # already done (perhaps marked by the psychologist): the comment still arrives
+                    c.execute("UPDATE tasks SET resposta = ? WHERE id = ?", (resposta, tid))
+            elif pac:
+                # only what the patient did can be undone by them; the psychologist's mark stays theirs
+                if not c.execute("UPDATE tasks SET feita_em = NULL, feita_por = '' WHERE id = ? AND feita_por IN ('pac', '')", (tid,)).rowcount:
+                    raise HTTPException(409, "Seu psicólogo marcou esta tarefa como feita. Ela fica como está.")
+            elif feita:
+                if c.execute("UPDATE tasks SET feita_em = ?, feita_por = 'psi' WHERE id = ? AND feita_em IS NULL", (agora, tid)).rowcount:
+                    log(c, "psi", _me(), f"Marcou \"{t['titulo']}\" de {t['nome']} como feita.")
+            elif c.execute("UPDATE tasks SET feita_em = NULL, feita_por = '' WHERE id = ? AND feita_em IS NOT NULL AND feita_por = 'psi'", (tid,)).rowcount:
                 log(c, "psi", _me(), f"Voltou \"{t['titulo']}\" de {t['nome']} para pendente.")
+            elif c.execute("SELECT 1 FROM tasks WHERE id = ? AND feita_em IS NOT NULL", (tid,)).fetchone():
+                # what the patient did stays theirs: only a mark the psychologist made can be undone
+                raise HTTPException(409, f"{nome} fez esta tarefa. Ela fica como está.")
         if "prazo" in body and not pac:
             c.execute("UPDATE tasks SET prazo = ? WHERE id = ?", (_prazo(body["prazo"]), tid))
     return {"ok": True}
@@ -1564,12 +1620,14 @@ def patch_task(tid: int, body: dict = Body(...)):
 
 @app.delete("/api/tasks/{tid}")
 def cancelar_tarefa(tid: int):
-    """Cancel what was sent and is not done yet: it leaves the patient's app at once. A done one stays as history."""
+    """Cancel what was sent and is not done yet: it leaves the patient's app at once. A done one stays as history,
+    even one the patient finished a moment ago (the delete itself checks it)."""
     t = _tarefa(tid)
-    if t["feita_em"]:
-        raise HTTPException(409, "Esta tarefa já foi feita e fica no histórico.")
     with db.tx() as c:
-        c.execute("DELETE FROM tasks WHERE id = ?", (tid,))
+        if not c.execute("DELETE FROM tasks WHERE id = ? AND feita_em IS NULL", (tid,)).rowcount:
+            if c.execute("SELECT 1 FROM tasks WHERE id = ?", (tid,)).fetchone():
+                raise HTTPException(409, "Esta tarefa já foi feita e fica no histórico.")
+            return {"ok": True}  # cancelled meanwhile, by another click
         log(c, "psi", _me(), f"Cancelou \"{t['titulo']}\", que estava com {t['nome']}.")
     return {"ok": True}
 
@@ -1610,7 +1668,8 @@ def add_mood(pid: int, body: dict = Body(...)):
         raise HTTPException(422, "Escolha um valor de 0 a 10.")
     with db.tx() as c:
         c.execute("INSERT INTO moods (patient_id, valor, texto, criado_em) VALUES (?, ?, ?, ?)", (pid, v, body.get("texto", ""), iso(db.now())))
-        c.execute("UPDATE tasks SET feita_em = ? WHERE patient_id = ? AND feita_em IS NULL AND titulo = 'Diário de humor' AND enviada_em < ?",
+        c.execute("UPDATE tasks SET feita_em = ?, feita_por = 'pac' WHERE patient_id = ? AND feita_em IS NULL AND questionario = '' "
+                  "AND titulo = 'Diário de humor' AND enviada_em < ?",
                   (iso(db.now()), pid, iso(db.now() - timedelta(days=6))))
         log(c, "pac", logic.primeiro_nome(p["nome"]), f"Registrou humor {v} de 10.")
         logic.depois_do_humor(c, pid, p["nome"], v)
@@ -1642,7 +1701,8 @@ def _registro_enviado(c, p: dict, tipo: str) -> None:
     nome = abordagens.REGISTROS[tipo]["nome"]
     ligadas = [t for t, _, r in abordagens.ABORDAGENS[p["abordagem"]]["tarefas"] if r == tipo]
     if ligadas:
-        c.execute(f"UPDATE tasks SET feita_em = ? WHERE patient_id = ? AND feita_em IS NULL AND titulo IN ({', '.join('?' * len(ligadas))})",
+        c.execute(f"UPDATE tasks SET feita_em = ?, feita_por = 'pac' WHERE patient_id = ? AND feita_em IS NULL AND questionario = '' "
+                  f"AND titulo IN ({', '.join('?' * len(ligadas))})",
                   (iso(db.now()), p["id"], *ligadas))
     log(c, "pac", logic.primeiro_nome(p["nome"]), f"Enviou um registro: {nome[0].lower() + nome[1:]}.")
 

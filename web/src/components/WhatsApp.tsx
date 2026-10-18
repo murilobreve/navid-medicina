@@ -6,7 +6,7 @@ import { Copy } from "lucide-react";
 import { useApp } from "../App";
 import { api } from "../lib/api";
 import { enderecoPublico } from "../lib/marca";
-import { Celular, celularOk } from "./CadastroCampos";
+import { Celular, celularOk, DICA_CELULAR } from "./CadastroCampos";
 import { changed, Drawer, ErrorBox, Field, Loading, useAction, useData } from "./ui";
 import { Icone } from "./Desenhos";
 import type { ChaveModelo, MensagemWhatsapp } from "../lib/types";
@@ -115,7 +115,7 @@ export function WhatsAppDrawer({ pid, sessao, modelo, onClose }: { pid: number; 
             <div className="col zap-sem-fone" style={{ gap: 10 }}>
               <b>Falta o WhatsApp de {nome}</b>
               <span className="small muted">Com o número no cadastro, a conversa abre direto no seu WhatsApp. Enquanto isso, dá para copiar o texto.</span>
-              <Celular label="WhatsApp do paciente" value={fone} onChange={setFone} obrigatorio={false} />
+              <Celular label="WhatsApp do paciente" hint={DICA_CELULAR} value={fone} onChange={setFone} obrigatorio={false} />
               <div><button type="button" className="btn sm" disabled={!celularOk(fone)} onClick={salvarFone}>Salvar o número</button></div>
             </div>
           )}

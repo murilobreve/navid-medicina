@@ -175,7 +175,7 @@ export default function Settings() {
           </div>
           <div>
             <h2 className="h3" style={{ marginBottom: 6 }}>Começar de novo</h2>
-            <p className="small muted">Apaga os pacientes, sessões, prontuários, tarefas e pagamentos, e os acessos dos pacientes. O seu nome, CRP, foto, cores, mensagens e horários ficam.</p>
+            <p className="small muted">Apaga os pacientes, sessões, prontuários, tarefas, pagamentos e lançamentos do fluxo de caixa, as importações de dados e os acessos dos pacientes. O seu nome, CRP, foto, cores, mensagens, horários e custos ficam.</p>
           </div>
           {!apagar ? (
             <div className="row wrap">
@@ -299,7 +299,7 @@ function Aparencia({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
           <div className="lp-pm-head"><Retrato m={{ foto: f.foto, foto_tipo: f.foto_tipo, nome_consultorio: nomeC }} size={40} /><b>{nomeC}</b></div>
           <div className="lp-pm-card">
             <b style={{ fontFamily: "var(--font-display)", fontSize: 21, fontWeight: 500 }}>Olá, Marina</b>
-            <p className="small">{f.nome || "Você"} convidou você para {f.nome_consultorio.trim() ? `o ${f.nome_consultorio.trim()}` : "a Navid Plataforma de Psicologia"}.</p>
+            <p className="small">{f.nome || "Você"} convidou você para a Navid Plataforma de Psicologia.</p>
             <BoasVindas m={f} style={{ fontSize: 14 }} />
             {f.apresentacao && <p className="small muted" style={{ whiteSpace: "pre-wrap" }}>{f.apresentacao.slice(0, 220)}{f.apresentacao.length > 220 ? " (continua)" : ""}</p>}
             <span className="lp-pm-btn" style={{ background: escura, color: sobre(escura) }}>Criar conta e entrar</span>

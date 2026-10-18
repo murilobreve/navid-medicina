@@ -162,7 +162,7 @@ function ItemEnviado({ t, p, cat, hoje, now, acesso }: { t: Task; p: Patient; ca
         )}
         {cancelar && (
           <div className="confirm" role="group" aria-label="Cancelar o envio">
-            <span className="small">Cancelar {ehQ ? `o ${titulo}` : `"${t.titulo}"`}? Sai do app de {nome} agora.</span>
+            <span className="small">Cancelar {ehQ ? (def?.proprio ? `o questionário "${titulo}"` : `o ${titulo}`) : `"${t.titulo}"`}? Sai do app de {nome} agora.</span>
             <div className="row wrap" style={{ gap: 6 }}>
               <button type="button" className="btn sm danger" autoFocus onClick={() => act(() => api.del(`/tasks/${t.id}`), ehQ ? "Questionário cancelado." : "Tarefa cancelada.")}>{ehQ ? "Cancelar o questionário" : "Cancelar a tarefa"}</button>
               <button type="button" className="btn sm ghost" onClick={() => setCancelar(false)}>Voltar</button>
@@ -238,7 +238,7 @@ function EnviarQuestionario({ p, cat, onCriar }: { p: Patient; cat: Record<strin
           <span className="small muted">{[d.sobre, plural(d.itens.length, "pergunta", "perguntas")].filter(Boolean).join(", ")}{ult ? `. Última resposta em ${dm(ult.data)}` : ""}</span>
         </div>
         {espera ? <span className="chip">Esperando desde {dm(espera.enviada_em)}</span>
-          : <button type="button" className="btn sm" aria-label={`Enviar o ${d.nome}`} onClick={() => act(() => api.post(`/patients/${p.id}/questionarios`, { chave: d.chave }), `${d.nome} enviado. Já aparece como pendência no app de ${first(p.nome)}.`)}><Send size={14} />Enviar</button>}
+          : <button type="button" className="btn sm" aria-label={`Enviar o ${d.nome}`} onClick={() => act(() => api.post(`/patients/${p.id}/questionarios`, { chave: d.chave }), `${d.proprio ? `Questionário "${d.nome}"` : d.nome} enviado. Já aparece como pendência no app de ${first(p.nome)}.`)}><Send size={14} />Enviar</button>}
       </div>
     );
   };
@@ -585,13 +585,15 @@ export function TabDocumentos({ p }: { p: Patient }) {
   const [texto, setTexto] = useState<string | null>(null);
   const [visivel, setVisivel] = useState(true);
   const cpf = p.cpf ? `, CPF ${p.cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4")}` : "";
+  // what the record says about how they meet: a patient who comes in person is not "online"
+  const modo = p.modalidade === "presencial" ? "presencial" : "online";
   const modelo = (t: TipoDoc): string => {
-    if (t === "declaracao") return `Declaro, para os devidos fins, que ${p.nome}${cpf ? `${cpf},` : ""} está em acompanhamento psicológico comigo desde ${dm(p.desde)}/${p.desde.slice(0, 4)}, com sessões ${p.frequencia === "quinzenal" ? "quinzenais" : p.frequencia === "mensal" ? "mensais" : "semanais"} de ${perfil?.duracao ?? 50} minutos, em atendimento online.\n\nEsta declaração foi emitida a pedido do(a) interessado(a)${finalidade.trim() ? `, para ${finalidade.trim()}` : ""}.`;
+    if (t === "declaracao") return `Declaro, para os devidos fins, que ${p.nome}${cpf ? `${cpf},` : ""} está em acompanhamento psicológico comigo desde ${dm(p.desde)}/${p.desde.slice(0, 4)}, com sessões ${p.frequencia === "quinzenal" ? "quinzenais" : p.frequencia === "mensal" ? "mensais" : "semanais"} de ${perfil?.duracao ?? 50} minutos, em atendimento ${modo}.\n\nEsta declaração foi emitida a pedido do(a) interessado(a)${finalidade.trim() ? `, para ${finalidade.trim()}` : ""}.`;
     if (t === "comprovante") {
       const doMes = pagos.filter((c) => c.pago_em!.startsWith(mes)).sort((a, b) => a.vencimento.localeCompare(b.vencimento));
       const total = doMes.reduce((a, c) => a + c.valor, 0);
       if (!doMes.length) return "";
-      return `Declaro que recebi de ${p.nome}${cpf} a quantia de ${money(total, true)}, referente a ${plural(doMes.length, "sessão", "sessões")} de psicoterapia online, nos dias ${doMes.map((c) => dm(c.vencimento)).join(", ")} de ${monthName(Number(mes.slice(5)) - 1)} de ${mes.slice(0, 4)}.`;
+      return `Declaro que recebi de ${p.nome}${cpf} a quantia de ${money(total, true)}, referente a ${plural(doMes.length, "sessão", "sessões")} de psicoterapia ${modo}, nos dias ${doMes.map((c) => dm(c.vencimento)).join(", ")} de ${monthName(Number(mes.slice(5)) - 1)} de ${mes.slice(0, 4)}.`;
     }
     return `${first(p.nome)},\n\n`;
   };

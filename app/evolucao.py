@@ -114,6 +114,8 @@ def motivo(t: dict) -> str | None:
         return "O rascunho com IA está desligado nas configurações da transcrição."
     if cfg["versao"] != transcricao.VERSAO:
         return "O termo da transcrição mudou: aceite de novo nas configurações."
+    if not transcricao.consentimento(t["patient_id"]):
+        return "Sem a autorização do paciente em vigor, a IA não lê a transcrição."
     if not transcricao.termo_novo(t["patient_id"]):
         return "O paciente precisa renovar a autorização: o termo agora fala da IA. O pedido já aparece no app dele."
     return None

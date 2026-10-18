@@ -584,7 +584,7 @@ export function Invite({ slug, token, onDone }: { slug: string; token: string; o
   return (
     <Frame marca={m} title={`Olá, ${first(inv.nome)}`} sub={
       <div className="col" style={{ gap: 10 }}>
-        <p>{inv.psicologo[0].toUpperCase() + inv.psicologo.slice(1)} convidou você para {m.nome_consultorio === m.nome ? "a Navid Plataforma de Psicologia" : `o ${m.nome_consultorio}`}. Com a sua conta você vê as sessões, entra na sala de espera, faz as tarefas e paga pelo Pix.</p>
+        <p>{inv.psicologo[0].toUpperCase() + inv.psicologo.slice(1)} convidou você para a Navid Plataforma de Psicologia. Com a sua conta você vê as sessões, entra na sala de espera, faz as tarefas e paga pelo Pix.</p>
         <BoasVindas m={m} />
         <Apresentacao m={m} />
       </div>
