@@ -9,6 +9,7 @@ import sqlite3
 import os
 import re
 import threading
+import unicodedata
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -104,10 +105,13 @@ async def _tamanho(request: Request, call_next):
     limite = 24 * 1024 * 1024 if request.url.path == "/api/posts/celular" else 2 * 1024 * 1024  # a stretch of audio is ~100 KB
     if migracao.ENVIO.fullmatch(request.url.path):
         limite = migracao.MAX_CORPO  # one file of a data import (up to 10 MB), in base64
+    if request.headers.get("content-length") is None and "chunked" in request.headers.get("transfer-encoding", "").lower():
+        # a body sent in pieces would get past the size check: the screens always say how big it is
+        return JSONResponse({"detail": "Envie o tamanho do conteúdo."}, status_code=411)
     try:
         n = int(request.headers.get("content-length") or 0)
     except ValueError:
-        n = 0
+        return JSONResponse({"detail": "Tamanho do conteúdo inválido."}, status_code=400)
     if n > limite:
         return JSONResponse({"detail": "Arquivo grande demais."}, status_code=413)
     return await call_next(request)
@@ -739,7 +743,13 @@ def list_patients():
         serie = pontos.get(p["id"], [])
         p["pontos"] = [x for _, x in serie]
         p["fora_trajetoria"] = bool(p["status"] == "ativo" and p["abordagem"] in mede and logic.trajetoria(serie))
+    # SQLite orders by bytes, which puts Ângela and Ítalo after Zélia: order as people read names
+    pacs.sort(key=lambda p: (p["status"] != "ativo", _sem_acento(p["nome"])))
     return pacs
+
+
+def _sem_acento(nome: str) -> str:
+    return "".join(ch for ch in unicodedata.normalize("NFD", nome or "") if unicodedata.category(ch) != "Mn").casefold()
 
 
 @app.post("/api/patients")

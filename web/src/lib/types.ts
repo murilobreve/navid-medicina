@@ -623,7 +623,7 @@ export interface MigCartao {
   chave: string; titulo: string; novos: number; completados: number; iguais: number; problemas: number; avisos: number;
   amostra: Record<string, string>[]; lista_problemas: MigProblema[]; tabelas: string[]; extra: Record<string, number | boolean>;
 }
-export interface MigOpcoes { cobrancas_das_sessoes: boolean; criar_citados: boolean; sobrescrever: boolean; importar_evolucoes: boolean; alta_sem_sessao: boolean; lembretes: boolean; cobrar_antigas: boolean }
+export interface MigOpcoes { cobrancas_das_sessoes: boolean; criar_citados: boolean; sobrescrever: boolean; importar_evolucoes: boolean; alta_sem_sessao: boolean; lembretes: boolean; cobrar_antigas: boolean; recibos_emitidos: boolean }
 export interface MigIa {
   configurada: boolean; usada: boolean; origem: "" | "gratis" | "compra"; restantes: number; gratis: number; usados: number; pode: boolean;
   mapas: number; pode_mapear: boolean; leituras: number; max_leituras: number; pode_ler: boolean; extrair: number[]; duvidas: string[]; precisa: boolean;

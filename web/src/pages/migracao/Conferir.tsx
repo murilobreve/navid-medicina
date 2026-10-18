@@ -13,8 +13,10 @@ const OPCOES_DO_CARTAO: Record<string, [keyof MigOpcoes, string][]> = {
               ["alta_sem_sessao", "Quem está sem sessão há mais de 3 meses, e sem nada marcado, entra como alta"]],
   sessoes: [["cobrancas_das_sessoes", "Criar as cobranças das sessões com valor (pagas quando o arquivo diz)"],
             ["cobrar_antigas", "Mandar pelo WhatsApp a cobrança com o Pix das sessões passadas que estão em aberto"],
-            ["lembretes", "Mandar os lembretes de WhatsApp das próximas sessões, como nas outras"]],
-  cobrancas: [["cobrar_antigas", "Mandar pelo WhatsApp a cobrança com o Pix do que está em aberto há mais de 3 dias"]],
+            ["lembretes", "Mandar os lembretes de WhatsApp das próximas sessões, como nas outras"],
+            ["recibos_emitidos", "Os recibos do Receita Saúde dos pagamentos de meses passados já foram emitidos (não entram na fila de recibos)"]],
+  cobrancas: [["cobrar_antigas", "Mandar pelo WhatsApp a cobrança com o Pix do que está em aberto há mais de 3 dias"],
+              ["recibos_emitidos", "Os recibos do Receita Saúde dos pagamentos de meses passados já foram emitidos (não entram na fila de recibos)"]],
   evolucoes: [["importar_evolucoes", "Trazer as evoluções para o prontuário, marcadas como importadas"]],
 };
 

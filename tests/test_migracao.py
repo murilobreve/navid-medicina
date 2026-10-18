@@ -1146,3 +1146,21 @@ def test_abreviacoes_comuns_de_sistemas_antigos_entram_sem_ia():
     assert mapa["entidade"] == "sessoes" and not mapa["duvidas"]
     assert {c["coluna"]: c["campo"] for c in mapa["colunas"]} == {"Cliente atendido": "paciente", "Contato (zap)": "telefone", "Dt atend.": "data",
                                                                    "Hr": "hora", "Vlr": "valor", "Sit.": "status"}
+
+
+def test_pagamentos_de_meses_passados_vem_com_recibo_emitido(api):
+    hoje = db.now().date()
+    antes = hoje.replace(day=1) - timedelta(days=20)  # last month
+    txt = ("Paciente;Data;Hora;Valor;Pago\n"
+           f"Olga Paes Leme;{antes.strftime('%d/%m/%Y')};08:00;180;Sim\n"
+           f"Olga Paes Leme;{hoje.strftime('%d/%m/%Y')};07:00;180;Sim\n").encode()
+    e = nova(api)
+    enviar(api, e["id"], "agenda.csv", txt)
+    e = api.post(f"/api/migracoes/{e['id']}/ler", json={}).json()
+    assert e["opcoes"]["recibos_emitidos"] is True
+    api.post(f"/api/migracoes/{e['id']}/importar", json={})
+    with no_consultorio():
+        pid = db.value("SELECT id FROM patients WHERE nome = 'Olga Paes Leme'")
+        recibos = {r["vencimento"][:7]: r["receita_em"] for r in db.rows("SELECT vencimento, receita_em FROM charges WHERE patient_id = ?", pid)}
+        assert recibos[antes.isoformat()[:7]] is not None  # issued in the old system: not in the queue
+        assert recibos[hoje.isoformat()[:7]] is None        # this month's payment still needs its receipt

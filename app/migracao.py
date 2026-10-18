@@ -834,6 +834,7 @@ OPCOES = {
     "alta_sem_sessao": True,         # a patient whose last session was over 3 months ago, with nothing marked, comes as alta
     "lembretes": True,               # the coming sessions get the usual WhatsApp reminders
     "cobrar_antigas": False,         # old open charges get the automatic collection message (off: they come as already collected)
+    "recibos_emitidos": True,        # payments of past months had their Receita Saúde receipt issued in the old system
 }
 
 
@@ -2581,6 +2582,13 @@ def _registrar(c, mid: int, tabela: str, linha_id, depois: dict, antes: dict | N
                json.dumps(depois, ensure_ascii=False, default=str)))
 
 
+def _recibo_antigo(plano: "Plano", ch: dict) -> None:
+    """A payment from a month already closed came with its receipt issued in the old system (an option of the
+    review): it must not land in the queue of receipts still to issue."""
+    if plano.op.get("recibos_emitidos") and ch["pago_em"] and not ch.get("convenio_id") and ch["pago_em"][:7] < plano.hoje.isoformat()[:7]:
+        ch["receita_em"] = ch["pago_em"]
+
+
 def _inserir(c, mid: int, tabela: str, dados: dict) -> int:
     cur = c.execute(f"INSERT INTO {tabela} ({', '.join(dados)}) VALUES ({', '.join('?' * len(dados))})", tuple(dados.values()))
     _registrar(c, mid, tabela, cur.lastrowid, dados)
@@ -2656,6 +2664,7 @@ def aplicar(c, plano: Plano, mid: int) -> dict:
                   "forma": cob["forma"] or "", "convenio_id": cid}
             if not ch["pago_em"] and not cid and cob["vencimento"] < plano.hoje and not plano.op.get("cobrar_antigas"):
                 ch["cobrado_em"] = agora  # an old open charge does not go out as a collection message by itself
+            _recibo_antigo(plano, ch)
             _inserir(c, mid, "charges", ch)
             contagem["cobrancas"] += 1
     for x in plano.cobrancas:
@@ -2663,6 +2672,7 @@ def aplicar(c, plano: Plano, mid: int) -> dict:
               "pago_em": iso(datetime.combine(x["pago_em"], time(12))) if x["pago_em"] else None, "forma": x["forma"]}
         if not ch["pago_em"] and x["vencimento"] < plano.hoje and not plano.op.get("cobrar_antigas"):
             ch["cobrado_em"] = agora
+        _recibo_antigo(plano, ch)
         _inserir(c, mid, "charges", ch)
         contagem["cobrancas"] += 1
     for cid, pg in plano.pagar.items():
