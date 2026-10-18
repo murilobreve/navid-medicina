@@ -11,23 +11,26 @@ import { verificar } from "../lib/etica";
 import { enderecoPublico, PADRAO } from "../lib/marca";
 import { Field, Loading, PageHead, useAction, useData, useToast } from "../components/ui";
 import type { Livres, Profile } from "../lib/types";
+import { CartaoQr, NoGoogle } from "./Vitrine";
 
 export default function Divulgacao() {
   const loc = useLocation();
   const aba = loc.params.get("aba") ?? "posts";
-  const { data: perfil } = useData<Profile>("/profile");
+  const { data: perfil, reload } = useData<Profile>("/profile");
   const { marca } = useApp();
   if (!perfil || !marca) return <Loading />;
-  const tabs: [string, string][] = [["posts", "Posts"], ["bio", "Link na bio"], ["calendario", "Calendário"]];
+  const tabs: [string, string][] = [["posts", "Posts"], ["bio", "Link na bio"], ["cartao", "Cartão e QR code"], ["google", "No Google"], ["calendario", "Calendário"]];
   return (
     <>
-      <PageHead title="Divulgação" sub="Posts para o Instagram com a cara do seu consultório, a sua página para o link na bio e as datas de saúde mental do ano." />
+      <PageHead title="Divulgação" sub="Posts para o Instagram com a cara do seu consultório, a sua página para o link na bio, o cartão com QR code, a página no Google e as datas de saúde mental do ano." />
       <div className="toggle-row" role="tablist">
         {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={aba === k} className={`opt ${aba === k ? "on" : ""}`}
           onClick={() => navigate(`/divulgacao${k === "posts" ? "" : `?aba=${k}`}`, true)}>{l}</button>)}
       </div>
       {aba === "posts" && <Estudio key={loc.params.get("modelo") ?? ""} perfil={perfil} abordagens={marca.abordagens} inicial={loc.params.get("modelo")} />}
       {aba === "bio" && <LinkNaBio perfil={perfil} />}
+      {aba === "cartao" && <CartaoQr perfil={perfil} />}
+      {aba === "google" && <NoGoogle perfil={perfil} onSalvo={reload} />}
       {aba === "calendario" && <Calendario />}
     </>
   );
@@ -261,8 +264,11 @@ function LinkNaBio({ perfil }: { perfil: Profile }) {
           <canvas ref={qr} className="qr" aria-label="QR code da sua página" />
           <div className="col" style={{ gap: 8, flex: "1 1 200px" }}>
             <b>QR code da página</b>
-            <span className="small muted">Para o cartão de visita, um post ou um stories. Leva direto para a sua página.</span>
-            <div><button type="button" className="btn sm" onClick={() => qr.current && baixar(qr.current, `${perfil.slug}-qr.png`)}><Download size={14} />Baixar QR</button></div>
+            <span className="small muted">Para um post ou um stories. Leva direto para a sua página. O cartão de visita e o cartão digital, com o QR, ficam na aba Cartão e QR code.</span>
+            <div className="row wrap">
+              <button type="button" className="btn sm" onClick={() => qr.current && baixar(qr.current, `${perfil.slug}-qr.png`)}><Download size={14} />Baixar QR</button>
+              <button type="button" className="btn sm ghost" onClick={() => navigate("/divulgacao?aba=cartao", true)}>Fazer o cartão</button>
+            </div>
           </div>
         </div>
       </section>

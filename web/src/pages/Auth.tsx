@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { MapPin } from "lucide-react";
 import { api } from "../lib/api";
+import { baixarTexto, vcard } from "../lib/vcard";
 import { DIAS, DIAS_CURTOS, dm, first, hm, parse } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
 import { aplicarMarca, aplicarTemaPaciente, lerPrevia, limparPrevia, PALETAS, type Marca } from "../lib/marca";
@@ -265,6 +267,7 @@ export function ConsultorioPage({ slug, onDone, logado }: { slug: string; onDone
   const [modo, setModo] = useState<"inicio" | "conversa" | "enviado" | "entrar">("inicio");
   const [quem, setQuem] = useState("");
   const [pedido, setPedido] = useState<string | null>(null);
+  const [escolhido, setEscolhido] = useState<string | null>(null);  // a time picked on the page itself
   // ?previa=<token>: the page as a proposal of Personalizar com IA would make it (only the parts in ?partes=)
   const params = useLocation().params;
   const previa = params.get("previa"), partes = params.get("partes"), temaPrevia = params.get("tema");
@@ -301,23 +304,25 @@ export function ConsultorioPage({ slug, onDone, logado }: { slug: string; onDone
             {m.foto_psi && <img className="retrato" src={m.foto_psi} alt="" width={28} height={28} />}
             {m.nome_consultorio === m.nome ? (m.titulo_prof || "Psicologia") : m.titulo_prof ? `${m.titulo_prof} ${m.nome}` : m.nome}{m.crp ? `, CRP ${m.crp}` : ""}
           </span>
-          <span className="small muted">Atendimento online{m.cidade ? `, de ${m.cidade}` : ""}</span>
+          <span className="small muted">{m.endereco ? `Atendimento online e presencial, ${m.endereco.bairro ? `na ${m.endereco.bairro}` : `em ${m.endereco.cidade}`}` : `Atendimento online${m.cidade ? `, de ${m.cidade}` : ""}`}</span>
         </header>
         {m.apresentacao && <p className="bio-texto">{m.apresentacao}</p>}
         {m.abordagens.length > 0 && <div className="row wrap" style={{ gap: 6, justifyContent: "center" }}>{m.abordagens.map((a) => <span key={a} className="chip brand">{a}</span>)}</div>}
 
         {modo === "inicio" && (
           <div className="bio-acoes">
-            <button type="button" className="btn primary lg" onClick={() => setModo("conversa")}>{m.aceitando === false || m.aceitando === 0 ? "Entrar na lista de espera" : "Quero marcar uma conversa"}</button>
+            <button type="button" className="btn primary lg" onClick={() => { setEscolhido(null); setModo("conversa"); }}>{m.aceitando === false || m.aceitando === 0 ? "Entrar na lista de espera" : "Quero marcar uma conversa"}</button>
             {zap && <a className="btn lg" href={zap} target="_blank" rel="noreferrer">Conversar no WhatsApp</a>}
             {m.instagram && <a className="btn lg" href={`https://instagram.com/${m.instagram}`} target="_blank" rel="noreferrer">@{m.instagram} no Instagram</a>}
             {logado && !m.previa ? <a className="btn lg ghost" href="/" onClick={onLink(logado.papel === "pac" ? "/paciente" : "/")}>Voltar ao consultório</a>
               : <button type="button" className="btn lg ghost" onClick={() => setModo("entrar")}>Já sou paciente, entrar</button>}
           </div>
         )}
+        {modo === "inicio" && m.mostrar_horarios && (m.aceitando ?? true) && <HorariosNaPagina slug={slug} psi={psi} onEscolher={(h) => { setEscolhido(h); setModo("conversa"); }} />}
+        {modo === "inicio" && <OndeAtendo m={m} />}
         {modo === "inicio" && <QuemAtende m={m} />}
         {modo === "inicio" && <Galeria m={m} />}
-        {modo === "conversa" && <Interesse m={m} slug={slug} onVoltar={() => setModo("inicio")} onEnviado={(n, h) => { setQuem(n); setPedido(h); setModo("enviado"); }} />}
+        {modo === "conversa" && <Interesse m={m} slug={slug} inicial={escolhido} onVoltar={() => setModo("inicio")} onEnviado={(n, h) => { setQuem(n); setPedido(h); setModo("enviado"); }} />}
         {modo === "enviado" && (
           <div className="card col" style={{ gap: 8 }}>
             <h2 className="h3">Pronto, {first(quem)}.</h2>
@@ -333,6 +338,7 @@ export function ConsultorioPage({ slug, onDone, logado }: { slug: string; onDone
             <div><button type="button" className="btn ghost" onClick={() => setModo("inicio")}>Voltar</button></div>
           </div>
         )}
+        {modo === "inicio" && !m.previa && <div style={{ textAlign: "center" }}><button type="button" className="linkbtn small" onClick={() => salvarContato(m)}>Salvar o contato no celular</button></div>}
         <p className="tiny muted" style={{ textAlign: "center" }}>Em emergência, ligue 188 (CVV, 24 horas) ou 192 (SAMU).</p>
         <div style={{ textAlign: "center" }}><FeitoCom /></div>
       </main>
@@ -340,9 +346,9 @@ export function ConsultorioPage({ slug, onDone, logado }: { slug: string; onDone
   );
 }
 
-function Interesse({ m, slug, onVoltar, onEnviado }: { m: Marca; slug: string; onVoltar: () => void; onEnviado: (nome: string, horario: string | null) => void }) {
+function Interesse({ m, slug, inicial, onVoltar, onEnviado }: { m: Marca; slug: string; inicial?: string | null; onVoltar: () => void; onEnviado: (nome: string, horario: string | null) => void }) {
   const [f, setF] = useState({ nome: "", telefone: "", preferencia: "", mensagem: "", aceite: false, site: "" });
-  const [horario, setHorario] = useState<string | null>(null);
+  const [horario, setHorario] = useState<string | null>(inicial ?? null);
   const [livres, setLivres] = useState<string[] | null>(null);
   const carregar = () => { if (m.mostrar_horarios) api.get<Livres>(`/c/${slug}/livres`).then((d) => setLivres(d.livres), () => setLivres([])); };
   useEffect(carregar, [slug, m.mostrar_horarios]);  // eslint-disable-line react-hooks/exhaustive-deps
@@ -357,7 +363,7 @@ function Interesse({ m, slug, onVoltar, onEnviado }: { m: Marca; slug: string; o
       <h2 className="h3">{m.aceitando === false || m.aceitando === 0 ? "Lista de espera" : "Marcar uma conversa"}</h2>
       <p className="small muted">Deixe o seu contato: {psi} responde pelo WhatsApp para combinar um horário.</p>
       <Field label="Seu nome"><input className="input" required maxLength={80} value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} autoComplete="name" autoFocus /></Field>
-      <Field label="WhatsApp, com DDD"><input className="input" required inputMode="tel" maxLength={30} value={f.telefone} onChange={(e) => setF({ ...f, telefone: e.target.value })} autoComplete="tel" placeholder="(11) 99999-0000" /></Field>
+      <Field label="WhatsApp, com DDD"><input className="input" required inputMode="tel" maxLength={30} value={f.telefone} onChange={(e) => setF({ ...f, telefone: e.target.value })} autoComplete="tel" placeholder="(11) 98765-4321" /></Field>
       {livres && livres.length > 0 ? <EscolherHorario livres={livres} valor={horario} set={setHorario} psi={psi} />
         : <Field label="Dias e horários que servem (opcional)"><input className="input" maxLength={200} value={f.preferencia} onChange={(e) => setF({ ...f, preferencia: e.target.value })} placeholder="Terça ou quinta, à noite" /></Field>}
       <Field label="Quer contar algo? (opcional)" hint="Não precisa detalhar. Só o que quiser."><textarea className="input" rows={3} maxLength={500} value={f.mensagem} onChange={(e) => setF({ ...f, mensagem: e.target.value })} /></Field>
@@ -380,7 +386,7 @@ function EscolherHorario({ livres, valor, set, psi }: { livres: string[]; valor:
   const porDia = new Map<string, string[]>();
   for (const x of livres) porDia.set(x.slice(0, 10), [...(porDia.get(x.slice(0, 10)) ?? []), x]);
   const dias = [...porDia.keys()].slice(0, 10);
-  const [dia, setDia] = useState(dias[0]);
+  const [dia, setDia] = useState(valor && porDia.has(valor.slice(0, 10)) ? valor.slice(0, 10) : dias[0]);
   return (
     <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
       <span>Escolha um horário para a primeira conversa (opcional)</span>
@@ -393,6 +399,62 @@ function EscolherHorario({ livres, valor, set, psi }: { livres: string[]; valor:
       <span className="hint">{valor ? `Você vai pedir ${DIAS[parse(valor).getDay()]}, ${dm(valor)} às ${hm(valor)}. A sessão fica marcada quando ${psi} confirmar pelo WhatsApp.` : "Online, por vídeo. Se nenhum servir, envie sem escolher e combine pelo WhatsApp."}</span>
     </fieldset>
   );
+}
+
+/** The free times right on the page: choosing one opens the short form with it already picked. The time is held for
+ *  whoever asks first, until the psychologist confirms. */
+function HorariosNaPagina({ slug, psi, onEscolher }: { slug: string; psi: string; onEscolher: (h: string) => void }) {
+  const [livres, setLivres] = useState<string[] | null>(null);
+  const [dia, setDia] = useState<string | null>(null);
+  useEffect(() => { api.get<Livres>(`/c/${slug}/livres`).then((d) => setLivres(d.livres), () => setLivres([])); }, [slug]);
+  if (!livres || livres.length === 0) return null;
+  const porDia = new Map<string, string[]>();
+  for (const x of livres) porDia.set(x.slice(0, 10), [...(porDia.get(x.slice(0, 10)) ?? []), x]);
+  const dias = [...porDia.keys()].slice(0, 10);
+  const atual = dia && porDia.has(dia) ? dia : dias[0];
+  return (
+    <section className="card col bio-horarios" aria-labelledby="horarios-t">
+      <div className="col" style={{ gap: 2 }}>
+        <h2 className="h3" id="horarios-t">Horários livres</h2>
+        <span className="small muted">Escolha um horário para a primeira conversa. {psi[0].toUpperCase() + psi.slice(1)} confirma pelo WhatsApp.</span>
+      </div>
+      <div className="dias-livres" role="group" aria-label="Dia">
+        {dias.map((x) => <button key={x} type="button" aria-pressed={x === atual} onClick={() => setDia(x)}><b>{DIAS_CURTOS[parse(x).getDay()]}</b>{dm(x)}</button>)}
+      </div>
+      <div className="slots" role="group" aria-label="Horário">
+        {(porDia.get(atual) ?? []).map((x) => <button key={x} type="button" onClick={() => onEscolher(x)} aria-label={`${DIAS[parse(x).getDay()]}, ${dm(x)} às ${hm(x)}`}>{hm(x)}</button>)}
+      </div>
+    </section>
+  );
+}
+
+/** Where the consultório sees people in person, with the map. Nothing when it is online only (the header says so). */
+function OndeAtendo({ m }: { m: Marca }) {
+  const e = m.endereco;
+  if (!e) return null;
+  const linha = [e.logradouro, e.bairro].filter(Boolean).join(", "), cidade = [e.cidade, e.uf].filter(Boolean).join(", ");
+  const mapa = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([e.logradouro, e.bairro, e.cidade, e.uf].filter(Boolean).join(", "))}`;
+  return (
+    <section className="card col bio-onde" aria-labelledby="onde-t">
+      <h2 className="h3" id="onde-t">Onde atendo</h2>
+      <div className="row" style={{ gap: 12, alignItems: "flex-start" }}>
+        <MapPin size={20} aria-hidden style={{ flex: "none", marginTop: 2, color: "var(--brand-ink)" }} />
+        <div className="col" style={{ gap: 2 }}>
+          <span>{linha}</span>
+          <span className="small muted">{cidade}{e.cep ? `, CEP ${e.cep.replace(/^(\d{5})(\d{3})$/, "$1-$2")}` : ""}</span>
+          <span className="small muted">E também online, por vídeo.</span>
+        </div>
+      </div>
+      <div><a className="btn" href={mapa} target="_blank" rel="noopener noreferrer">Abrir no mapa</a></div>
+    </section>
+  );
+}
+
+/** "Salvar o contato no celular": the consultório as a contact card (only what the page itself shows). */
+function salvarContato(m: Marca) {
+  const url = `${location.origin}${location.pathname}`;
+  baixarTexto(vcard({ nome_consultorio: m.nome_consultorio, nome: m.nome, titulo: m.titulo_prof || "", crp: m.crp, whatsapp: m.whatsapp || "",
+    url, instagram: m.instagram || "", frase: m.frase || "", endereco: m.endereco }), `${m.slug || "consultorio"}.vcf`, "text/vcard");
 }
 
 function Apresentacao({ m }: { m: Marca }) {

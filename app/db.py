@@ -571,6 +571,14 @@ COLUNAS_NOVAS = [
 
     # admin e domínio (app/admin.py)
 
+    # a página no Google e o cartão (app/busca.py)
+    ("profile", "end_logradouro", "TEXT NOT NULL DEFAULT ''"),     # where the consultório sees people in person: street and number
+    ("profile", "end_bairro", "TEXT NOT NULL DEFAULT ''"),
+    ("profile", "end_uf", "TEXT NOT NULL DEFAULT ''"),
+    ("profile", "end_cep", "TEXT NOT NULL DEFAULT ''"),
+    ("profile", "mostrar_endereco", "INTEGER NOT NULL DEFAULT 0"), # on the page and for Google (only for in-person care)
+    ("profile", "seo_titulo", "TEXT NOT NULL DEFAULT ''"),         # the page's title on Google; empty: made from the profile
+    ("profile", "seo_descricao", "TEXT NOT NULL DEFAULT ''"),
 ]
 
 

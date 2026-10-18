@@ -42,6 +42,8 @@ export interface Marca {
   estilo?: Partial<Estilo>;
   /** One line under the name on the public page. */
   frase?: string;
+  /** Where the consultório sees people in person, when the psychologist shows it. */
+  endereco?: { logradouro: string; bairro: string; cidade: string; uf: string; cep: string } | null;
   /** The cover photo and the photos of the space, as addresses (never the bytes). */
   capa?: string; galeria?: string[];
   /** "Quem atende": only filled when the psychologist chose to show the team. */

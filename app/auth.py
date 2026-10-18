@@ -339,7 +339,8 @@ def marca() -> dict:
     """What makes the consultório the psychologist's own: name, photo, colours and words.
     Public: the invite page and the consultório's page show it before anyone logs in."""
     p = db.row("SELECT nome, crp, cidade, nome_consultorio, cor, cor_escura, foto, foto_tipo, foto_psi, estilo, apresentacao, boas_vindas, instagram, aceitando, "
-               "mostrar_whatsapp, telefone, titulo_prof, mostrar_horarios FROM profile WHERE id = 1") or {}
+               "mostrar_whatsapp, telefone, titulo_prof, mostrar_horarios, mostrar_endereco, end_logradouro, end_bairro, end_uf, end_cep "
+               "FROM profile WHERE id = 1") or {}
     fone = re.sub(r"\D", "", p.get("telefone") or "")
     return {
         "slug": slug_atual(),
@@ -356,6 +357,10 @@ def marca() -> dict:
         "whatsapp": fone if p.get("mostrar_whatsapp") and len(fone) >= 10 else "",
         # the free slots on the public page, so whoever arrives asks for a time instead of "any time"
         "mostrar_horarios": bool(p.get("mostrar_horarios")) and bool(p.get("aceitando", 1)),
+        # the address, only when the psychologist sees people in person and chose to show it
+        "endereco": {"logradouro": p.get("end_logradouro") or "", "bairro": p.get("end_bairro") or "", "cidade": p.get("cidade") or "",
+                     "uf": p.get("end_uf") or "", "cep": p.get("end_cep") or ""}
+                    if p.get("mostrar_endereco") and (p.get("end_logradouro") or "").strip() else None,
         # the line under the name, the cover, the space and the team (personalizar.py): URLs, never bytes
         **_personalizado(),
     }
@@ -416,7 +421,7 @@ def criar_consultorio(request: Request, response: Response, body: dict = Body(..
         with db.tx() as c:
             cur = c.execute("INSERT INTO users (email, nome, senha, papel, criado_em) VALUES (?, ?, ?, 'psi', ?)",
                             (email, nome, hash_senha(body["senha"]), iso(db.now())))
-            c.execute("UPDATE profile SET nome = ?, crp = ?, email = ?, nome_consultorio = ?, telefone = COALESCE(?, telefone) WHERE id = 1",
+            c.execute("UPDATE profile SET nome = ?, crp = ?, email = ?, nome_consultorio = ?, telefone = COALESCE(?, telefone), mostrar_horarios = 1 WHERE id = 1",
                       (nome, (body.get("crp") or "").strip(), email, nome_c, celular))
             if body.get("abordagens") is not None:
                 logic.definir_abordagens(c, body["abordagens"])
@@ -514,7 +519,9 @@ def _livres_publicos() -> list[str]:
     p = db.row("SELECT mostrar_horarios, aceitando, antecedencia_agendamento FROM profile WHERE id = 1") or {}
     if not p.get("mostrar_horarios") or not p.get("aceitando", 1):
         return []
-    return logic.horarios_livres(14, max(2, p.get("antecedencia_agendamento") or 24))
+    # a time someone already asked for on this page is held for them until the psychologist confirms or removes the request
+    pedidos = {r["horario"] for r in db.rows("SELECT horario FROM waitlist WHERE horario IS NOT NULL")}
+    return [h for h in logic.horarios_livres(14, max(2, p.get("antecedencia_agendamento") or 24)) if h not in pedidos]
 
 
 @router.get("/c/{slug}/livres")

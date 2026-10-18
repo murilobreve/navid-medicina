@@ -40,7 +40,11 @@ export interface Profile {
   mensagens: Record<string, string>; slug: string;
   instagram: string; aceitando: boolean | number; mostrar_whatsapp: boolean | number; titulo_prof: "" | "Psicóloga" | "Psicólogo";
   contrato_texto: string; contrato_em: string | null; contrato_padrao: string; mostrar_horarios: boolean | number; antecedencia_agendamento: number;
+  frase?: string;
+  end_logradouro: string; end_bairro: string; end_uf: string; end_cep: string; mostrar_endereco: boolean | number; seo_titulo: string; seo_descricao: string;
 }
+/** How the consultório's page shows on Google (busca.py). */
+export interface Busca { titulo: string; descricao: string; titulo_sugerido: string; descricao_sugerida: string; url: string; sitemap: string }
 
 export interface Appointment {
   id: number; patient_id: number; nome: string; inicio: string; duracao: number; status: Status;

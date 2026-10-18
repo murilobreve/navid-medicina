@@ -18,7 +18,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (abordagens, admin, auth, central, custos, db, estilo, gestao, jornada, logic, personalizar, plano, questionarios, sala, seed,
+from . import (abordagens, admin, auth, busca, central, custos, db, estilo, gestao, jornada, logic, personalizar, plano, questionarios, sala, seed,
                transcricao, video, wiki)
 from .auth import own_patient, paciente
 from .db import iso, log
@@ -118,6 +118,8 @@ app.include_router(personalizar.router)
 app.include_router(video.router)
 app.include_router(admin.router)
 app.include_router(plano.router)
+app.include_router(busca.router)
+app.include_router(busca.api)
 
 
 @app.exception_handler(ValueError)
@@ -281,7 +283,8 @@ def get_profile():
 def put_profile(body: dict = Body(...)):
     campos = ["nome", "crp", "abordagem", "email", "telefone", "valor_sessao", "duracao", "chave_pix", "cidade", "antecedencia_cancelamento",
               "nome_consultorio", "apresentacao", "boas_vindas", "cor", "cor_escura", "foto", "foto_tipo", "foto_psi", "instagram", "aceitando", "mostrar_whatsapp", "titulo_prof",
-              "contrato_texto", "mostrar_horarios", "antecedencia_agendamento"]
+              "contrato_texto", "mostrar_horarios", "antecedencia_agendamento",
+              "end_logradouro", "end_bairro", "end_uf", "end_cep", "mostrar_endereco", "seo_titulo", "seo_descricao"]
     sets = {k: body[k] for k in campos if k in body}
     for k, limite in (("nome_consultorio", 80), ("apresentacao", 1200), ("boas_vindas", 600)):
         if k in sets:
@@ -298,7 +301,18 @@ def put_profile(body: dict = Body(...)):
             sets["contrato_em"] = iso(db.now())
     if "antecedencia_agendamento" in sets:
         sets["antecedencia_agendamento"] = int(_numero(sets["antecedencia_agendamento"], "A antecedência para agendar", 2, 168))
-    for k in ("aceitando", "mostrar_whatsapp", "mostrar_horarios"):
+    for k, limite in (("end_logradouro", 120), ("end_bairro", 60), ("seo_titulo", 70), ("seo_descricao", 160)):
+        if k in sets:
+            sets[k] = re.sub(r"\s+", " ", str(sets[k] or "")).strip()[:limite]
+    if "end_uf" in sets:
+        sets["end_uf"] = str(sets["end_uf"] or "").strip().upper()
+        if sets["end_uf"] and not re.fullmatch(r"[A-Z]{2}", sets["end_uf"]):
+            raise HTTPException(422, "O estado é a sigla de duas letras, por exemplo SP.")
+    if "end_cep" in sets:
+        sets["end_cep"] = re.sub(r"\D", "", str(sets["end_cep"] or ""))
+        if sets["end_cep"] and len(sets["end_cep"]) != 8:
+            raise HTTPException(422, "O CEP tem 8 números.")
+    for k in ("aceitando", "mostrar_whatsapp", "mostrar_horarios", "mostrar_endereco"):
         if k in sets:
             sets[k] = int(bool(sets[k]))
     if "titulo_prof" in sets and sets["titulo_prof"] not in ("", "Psicóloga", "Psicólogo"):
@@ -1778,26 +1792,10 @@ if (DIST / "assets").exists():
 
 
 def _com_previa(index: Path, slug: str, request: Request) -> HTMLResponse | None:
-    """The consultório's page with its own title, text and photo in the link preview (Instagram, WhatsApp)."""
-    arq = central.caminho(slug)
-    if not arq:
-        return None
-    with db.usar(arq):
-        m = auth.marca()
-    esc = lambda s: html.escape(s, quote=True)
-    base = str(request.base_url).rstrip("/")
-    titulo = m["nome_consultorio"]
-    quem = f"{m['titulo_prof'] or 'Psicologia'}, {m['nome']}" + (f", CRP {m['crp']}" if m["crp"] else "")
-    desc = (m["apresentacao"] or "").replace("\n", " ").strip()[:180] or f"{quem}. Atendimento online."
-    meta = [f'<meta property="og:title" content="{esc(titulo)}" />', f'<meta property="og:description" content="{esc(desc)}" />',
-            '<meta property="og:type" content="website" />', f'<meta property="og:url" content="{esc(base + "/c/" + slug)}" />',
-            '<meta name="twitter:card" content="summary" />']
-    if m["foto"]:
-        meta.append(f'<meta property="og:image" content="{esc(base + "/api/c/" + slug + "/foto")}" />')
-    pagina = index.read_text(encoding="utf-8")
-    pagina = re.sub(r"<title>.*?</title>", f"<title>{esc(titulo)}</title>", pagina, count=1)
-    pagina = re.sub(r'<meta name="description" content="[^"]*" />', f'<meta name="description" content="{esc(desc)}" />', pagina, count=1)
-    return HTMLResponse(pagina.replace("</head>", "    " + "\n    ".join(meta) + "\n  </head>", 1), headers={"Cache-Control": "no-cache"})
+    """The consultório's page with its own title, description, link preview (Instagram, WhatsApp) and the data Google
+    reads (busca.py)."""
+    pagina = busca.cabecalho(index.read_text(encoding="utf-8"), slug, request)
+    return HTMLResponse(pagina, headers={"Cache-Control": "no-cache"}) if pagina else None
 
 
 @app.get("/{path:path}", include_in_schema=False)
@@ -1810,9 +1808,13 @@ def spa(path: str, request: Request):
     index = DIST / "index.html"
     if index.exists():
         c = re.fullmatch(r"c/([a-z0-9-]+)/?", path)
-        if c and (r := _com_previa(index, c.group(1), request)):
+        # the consultório's page: at /c/slug, or at the root of its own address (subdomain or a domain of its own)
+        slug = c.group(1) if c else (auth.slug_do_endereco(request) if path == "" else None)
+        if slug and (r := _com_previa(index, slug, request)):
             return r
-        return FileResponse(index, headers={"Cache-Control": "no-cache"})
+        # the app's screens (and invites) stay out of search engines; the front page and the consultórios' pages don't
+        cab = {"Cache-Control": "no-cache"} | ({} if busca.PUBLICAS.fullmatch(path) else {"X-Robots-Tag": "noindex"})
+        return FileResponse(index, headers=cab)
     return HTMLResponse("<p style='font:16px system-ui;padding:40px'>As telas ainda não foram montadas. "
                         "Rode <code>npm --prefix web install</code> e <code>npm --prefix web run build</code>, "
                         "ou use o arquivo rodar-local.</p>", status_code=503)
