@@ -189,6 +189,19 @@ export interface PlanoNavid { plano: string; nome: string; preco: number; status
 // ------------------------------------------------------------------ personalização com IA (app/personalizar.py)
 
 // ------------------------------------------------------------------ vídeo e WhatsApp (app/video.py)
+/** Where one session happens (video.link_da_sessao): its own Meet link, the fixed Meet room, or Navid's room. */
+export interface SalaSessao { tipo: "navid" | "meet"; link: string; origem: "navid" | "fixo" | "manual" | "google"; falta_meet?: boolean }
+export interface GoogleConta { disponivel: boolean; conectado: boolean; expirado: boolean; email: string; conectado_em: string | null }
+export interface VideoConfig { video: "navid" | "meet"; meet_link: string; google: GoogleConta }
+export interface SalaDaSessao { id: number; sala: SalaSessao; video: "navid" | "meet"; google: GoogleConta }
+export type ChaveModelo = "proxima" | "convite" | "boas-vindas" | "lembrete" | "livre";
+export interface ModeloWhatsapp { chave: ChaveModelo; nome: string; texto: string; indisponivel: string }
+export interface MensagemWhatsapp {
+  nome: string; primeiro_nome: string; telefone: string; whatsapp: string; psicologo: string; acesso: "sem" | "convidado" | "ativo";
+  sessao: { id: number; inicio: string; quando: string; sala: SalaSessao } | null; modelos: ModeloWhatsapp[];
+}
+// each session row carries its own Meet link; the patient's also say where the session happens
+export interface Appointment { meet_link?: string; meet_origem?: "" | "manual" | "google"; sala?: SalaSessao }
 
 // ------------------------------------------------------------------ plano e verificação (app/plano.py)
 export interface PagamentoNavid { id: number; valor: number; meses: number; status: "informado" | "confirmado" | "recusado"; informado_em: string;

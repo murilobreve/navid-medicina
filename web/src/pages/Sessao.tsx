@@ -1,6 +1,6 @@
 /** The patient's side of the video session: get ready (camera, a breath, the check-in), wait, talk. */
 import { useEffect, useState } from "react";
-import { Mic, MicOff, PhoneOff, Video, VideoOff } from "lucide-react";
+import { ExternalLink, Mic, MicOff, PhoneOff, Video, VideoOff } from "lucide-react";
 import { useApp } from "../App";
 import { api } from "../lib/api";
 import { first, hm, isoMin, parse } from "../lib/format";
@@ -10,6 +10,7 @@ import { Loading, useAction, useData } from "../components/ui";
 import { Tela } from "../components/Tela";
 import { CheckinFeito, CheckinForm, janelaCheckin, Respirar, RetornoCard } from "./Jornada";
 import type { Patient } from "../lib/types";
+import { chegouPeloMeet } from "../components/Meet";
 
 export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
   const { pub, marca, user } = useApp();
@@ -37,6 +38,8 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
   const hoje = a.inicio.slice(0, 10) === now.slice(0, 10);
   const acabou = terminou;
   const ck = janelaCheckin(p, a, now);
+  // on Google Meet the call happens in Meet's own tab: this page keeps the check-in and the minute to arrive
+  const meet = a.sala?.tipo === "meet" ? a.sala.link : null;
 
   const entrar = async () => {
     await midia.ligar();  // without a camera the patient still hears and is heard if the microphone works; or just listens
@@ -58,6 +61,29 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
 
   if (!dentro) return (
     <div className="grid g-wide" style={{ alignItems: "start" }}>
+      {meet ? (
+        <section className="card col" style={{ gap: 14 }}>
+          <div className="col" style={{ gap: 2 }}>
+            <span className="contexto">{marca && marca.nome_consultorio !== psi ? `${marca.nome_consultorio}, sessão pelo Google Meet` : "Sessão pelo Google Meet"}</span>
+            <h1 style={{ fontSize: "clamp(24px, 3vw, 30px)" }}>Sua sessão com {psi}, {hoje ? "hoje" : "em " + a.inicio.slice(8, 10) + "/" + a.inicio.slice(5, 7)} às {hm(a.inicio)}</h1>
+          </div>
+          <p className="meet-frase">Você vai pedir para entrar e {first(psi)} aceita.</p>
+          <ol className="meet-passos small">
+            <li>Toque em <b>Entrar pelo Google Meet</b>. O Meet abre em outra aba.</li>
+            <li>Escreva o seu nome e toque em <b>Pedir para participar</b>.</li>
+            <li>Espere {first(psi)} aceitar. Não precisa ter conta no Google.</li>
+          </ol>
+          <div className="row wrap">
+            {cedo || !hoje || previa || a.status === "realizada"
+              ? <button type="button" className="btn primary lg" disabled><ExternalLink size={16} />Entrar pelo Google Meet</button>
+              : <a className="btn primary lg" href={meet} target="_blank" rel="noopener noreferrer" onClick={() => chegouPeloMeet(a)}><ExternalLink size={16} />Entrar pelo Google Meet</a>}
+          </div>
+          {previa && <p className="note small">Esta é a prévia do que o paciente vê. Você abre o Meet pela sala de atendimento, na agenda.</p>}
+          <span className="small muted">{!hoje ? `O link abre no dia da sessão, às ${hm(isoMin(new Date(abre)))}.` : cedo ? `O link abre às ${hm(isoMin(new Date(abre)))}, 10 minutos antes.`
+            : "Use fone de ouvido, num lugar reservado, onde ninguém escute."}</span>
+          {ck.aberta && ck.feito && !mudarCk && <CheckinFeito c={ck.feito} psi={psi} onMudar={() => setMudarCk(true)} claro />}
+        </section>
+      ) : (
       <section className="card col" style={{ gap: 14 }}>
         <div className="col" style={{ gap: 2 }}>
           <span className="contexto">{marca && marca.nome_consultorio !== psi ? `${marca.nome_consultorio}, sessão por vídeo` : "Sessão por vídeo"}</span>
@@ -76,6 +102,7 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
         {ck.aberta && ck.feito && !mudarCk && <CheckinFeito c={ck.feito} psi={psi} onMudar={() => setMudarCk(true)} claro />}
         <p className="tiny muted">A chamada vai direto do seu aparelho para o de {first(psi)}, criptografada. Nada é gravado{p.transcricao.autorizada ? " em áudio. Você autorizou a transcrição em texto e vê na tela quando ela estiver ligada" : ""}.</p>
       </section>
+      )}
       <div className="col" style={{ gap: 14 }}>
         {ck.aberta && (!ck.feito || mudarCk) && <CheckinForm a={a} now={now} psi={psi} inicial={ck.feito} onFeito={() => setMudarCk(false)} onVoltar={ck.feito ? () => setMudarCk(false) : undefined} />}
         <section className="card col" style={{ gap: 10, alignItems: "center" }}>

@@ -515,6 +515,12 @@ COLUNAS_NOVAS = [
     # personalização com IA (app/personalizar.py)
 
     # vídeo e WhatsApp (app/video.py)
+    ("profile", "video", "TEXT NOT NULL DEFAULT 'navid'"),        # where sessions happen: navid (the room in the browser) or meet
+    ("profile", "meet_link", "TEXT NOT NULL DEFAULT ''"),          # the psychologist's fixed Meet room, normalized
+    ("profile", "google", "TEXT NOT NULL DEFAULT '{}'"),           # the connected Google account; its refresh token encrypted
+    ("appointments", "meet_link", "TEXT NOT NULL DEFAULT ''"),     # this session's own Meet link (pasted or created by Google)
+    ("appointments", "meet_origem", "TEXT NOT NULL DEFAULT ''"),   # fixo, manual or google
+    ("appointments", "meet_espaco", "TEXT NOT NULL DEFAULT ''"),   # spaces/... when Google created it
 
     # plano e verificação (app/plano.py)
 

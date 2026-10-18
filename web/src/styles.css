@@ -1412,6 +1412,50 @@ table.t td { padding: 15px 16px; }
 /* ------------------------------------------------------------------ personalização com IA */
 
 /* ------------------------------------------------------------------ vídeo e WhatsApp */
+/* the WhatsApp message: templates as chips, one chosen */
+.zap-modelos { display: flex; flex-wrap: wrap; gap: 6px; }
+.zap-modelos button { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 99px; padding: 6px 13px; font: 500 13px/1.2 var(--font-body); cursor: pointer; min-height: 34px; }
+.zap-modelos button:hover:not(:disabled):not([aria-checked="true"]) { border-color: var(--ink); }
+.zap-modelos button[aria-checked="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.zap-modelos button:disabled { color: var(--faint); border-style: dashed; background: transparent; cursor: not-allowed; }
+.zap-sem-fone { background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); border-radius: 12px; padding: 12px 14px; }
+.zap-sem-fone .field > span { color: var(--ink); }
+
+/* Configurações, Atendimento: where the sessions happen */
+.sala-opcoes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sala-opcao { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: 12px; padding: 14px; cursor: pointer; background: var(--surface); transition: border-color .12s, box-shadow .12s; }
+.sala-opcao:hover:not(.on) { border-color: color-mix(in srgb, var(--ink) 40%, var(--line)); }
+.sala-opcao.on { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.sala-opcao input { margin-top: 3px; accent-color: var(--ink); flex: none; }
+.sala-opcao > span { display: flex; flex-direction: column; gap: 3px; }
+.sala-opcao b { font-size: 15px; }
+.google-box { background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+.google-box .aviso-google { color: var(--bad); }
+@media (max-width: 600px) { .sala-opcoes { grid-template-columns: 1fr; } }
+
+/* one session's Meet link: the agenda's window and the room */
+.meet-sessao { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--surface-2); }
+.meet-sessao .meet-link { display: inline-flex; align-items: center; gap: 6px; font: 500 13px/1.4 var(--font-mono); word-break: break-all; color: var(--ink); width: fit-content; }
+.room .meet-sessao { background: #0B1220; border-color: #253145; color: #DDE4EE; }
+.room .meet-sessao .muted { color: #9AA6B8; }
+.room .meet-sessao .meet-link { color: #EEF2F8; }
+.room .meet-sessao .btn:not(.primary), .room .meet-acoes .btn:not(.primary) { background: transparent; color: #DDE4EE; border-color: #3A4760; }
+.room .meet-sessao .btn:not(.primary):hover, .room .meet-acoes .btn:not(.primary):hover { border-color: #9AA6B8; }
+.room .meet-sessao .btn.ghost { border-color: transparent; color: #9AA6B8; }
+.room .meet-sessao .input { background: #111A2A; color: #DDE4EE; border-color: #2A3650; }
+.room .meet-palco .meet-acoes { justify-content: center; gap: 10px; margin-top: 16px; }
+.room .meet-palco .tiny { color: #9AA6B8; margin-top: 12px; }
+/* on the phone the Meet stage holds no video: just as tall as what it says, the notes come right after */
+@media (max-width: 860px) {
+  .room.meet { min-height: 0; }
+  .room.meet .stage { min-height: 0; padding-bottom: 88px; }
+  .room.meet .remote { padding: 28px 16px; }
+}
+
+/* the patient's side of a session on Meet */
+.meet-frase { font-size: 17px; font-weight: 600; }
+.meet-passos { margin: 0; padding-left: 20px; display: grid; gap: 6px; color: var(--muted); }
+.meet-passos b { color: var(--ink); font-weight: 600; }
 
 /* ------------------------------------------------------------------ plano e verificação */
 /* the six digits of a code: large, spaced, easy to check against the e-mail or the SMS */

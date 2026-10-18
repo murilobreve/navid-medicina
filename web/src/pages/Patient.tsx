@@ -9,7 +9,8 @@ import { navigate, onLink, useLocation } from "../lib/router";
 import { Avatar, CHARGE, Chip, Drawer, ErrorBox, Field, Kpi, Loading, StatusChip, useAction, useData } from "../components/ui";
 import { NewSession } from "./Agenda";
 import { AltaForm, TabDocumentos, TabMedidas, TabPlano } from "./Acompanhamento";
-import type { Appointment, Note, Patient, Registro, Scale } from "../lib/types";
+import type { Appointment, ChaveModelo, Note, Patient, Registro, Scale } from "../lib/types";
+import { MODELOS, WhatsAppDrawer } from "../components/WhatsApp";
 import { TranscricoesDoPaciente } from "../components/Transcricao";
 import { Celular, Cpf, digitos, DisponibilidadeCampo, Formacao, Pessoa, Emergencia, Endereco, FREQUENCIAS, ModalidadeCampo, Pagamento, type FormaPagamento, pendencias, PreferenciaContato, TipoPaciente, type Contato, type Disponibilidade, type Modalidade } from "../components/CadastroCampos";
 import { Vazio } from "../components/ui";
@@ -26,6 +27,9 @@ export default function PatientPage({ id }: { id: number }) {
   const tab = (aba === "questionarios" ? "medidas" : aba as Tab) || "resumo";  // questionários now live in Medidas
   const [marcar, setMarcar] = useState(false);
   const [convite, setConvite] = useState(false);
+  // "Mensagem no WhatsApp": from the header, the Cadastro tab, or ?whatsapp=boas-vindas right after the sign-up
+  const [zap, setZap] = useState<ChaveModelo | "" | null>(null);
+  const pedidoZap = MODELOS.find((m) => m === loc.params.get("whatsapp")) ?? null;
   if (error) return <ErrorBox msg={error} retry={reload} />;
   if (!p || !ov) return <Loading />;
   const now = ov.agora;
@@ -56,7 +60,7 @@ export default function PatientPage({ id }: { id: number }) {
         </div>
         <div className="row wrap">
           {prox && prox.inicio.slice(0, 10) === now.slice(0, 10) && <button type="button" className="btn primary" onClick={() => navigate(`/sala/${prox.id}`)}>Entrar na sala</button>}
-          {p.telefone && <a className="btn" href={linkWhatsapp(p.telefone)} target="_blank" rel="noopener noreferrer" title="Abre a conversa no WhatsApp"><Icone nome="contato-whatsapp" size={16} />WhatsApp</a>}
+          <button type="button" className="btn" onClick={() => setZap("")} title="Mensagem pelo seu WhatsApp, com o texto pronto"><Icone nome="contato-whatsapp" size={16} />WhatsApp</button>
           <button type="button" className="btn" onClick={() => setMarcar(true)}><CalendarPlus size={16} />Marcar sessão</button>
           <button type="button" className="btn" onClick={() => setTab("tarefas")}><Send size={15} />Enviar tarefa</button>
           <button type="button" className={`btn ${p.acesso.estado === "sem" ? "primary" : ""}`} onClick={() => setConvite(true)}>
@@ -79,9 +83,11 @@ export default function PatientPage({ id }: { id: number }) {
       {tab === "documentos" && <TabDocumentos p={p} />}
       {tab === "tarefas" && <Tarefas p={p} now={now} />}
       {tab === "financeiro" && <Financeiro p={p} />}
-      {tab === "cadastro" && <Cadastro p={p} />}
+      {tab === "cadastro" && <Cadastro p={p} onZap={() => setZap("")} />}
       {convite && <AccessDrawer p={p} now={now} onClose={() => setConvite(false)} />}
       {marcar && <NewSession inicio={sugestao} patientId={p.id} onClose={() => setMarcar(false)} />}
+      {(zap !== null || pedidoZap) && <WhatsAppDrawer pid={p.id} modelo={zap || pedidoZap || undefined}
+        onClose={() => { setZap(null); if (pedidoZap) navigate(`/pacientes/${id}${tab === "resumo" ? "" : `?aba=${tab}`}`, true); }} />}
     </>
   );
 }
@@ -203,14 +209,6 @@ function Evolucao({ p, nota, sessao, onClose }: { p: Patient; nota: Note | null;
         : <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.7 }}>{nota?.texto}</p>}
     </Drawer>
   );
-}
-
-/** Opens the conversation with the patient: WhatsApp Web on a computer, the app on a phone. Only a plain conversation goes
- *  this way; anything the patient has to do (a questionnaire, a task, a document) reaches them as a pending item in the app. */
-function linkWhatsapp(tel: string): string {
-  const n = tel.startsWith("+") ? tel.replace(/\D/g, "") : `55${tel.replace(/\D/g, "")}`;
-  const celular = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
-  return celular ? `https://wa.me/${n}` : `https://web.whatsapp.com/send?phone=${n}`;
 }
 
 export function ScaleChart({ list, tipo, teto }: { list: Scale[]; tipo: string; teto?: number }) {
@@ -502,7 +500,7 @@ function emergencia(p: Patient) {
   return m ? { emergencia_nome: m[1].trim(), emergencia_vinculo: "", emergencia_telefone: m[2].trim() } : { emergencia_nome: p.contato_emergencia || "", emergencia_vinculo: "", emergencia_telefone: "" };
 }
 
-function Cadastro({ p }: { p: Patient }) {
+function Cadastro({ p, onZap }: { p: Patient; onZap: () => void }) {
   const act = useAction();
   const { ov } = useApp();
   const [f, setF] = useState({ nome: p.nome, telefone: digitos(p.telefone), email: p.email, nascimento: p.nascimento ?? "", demanda: p.demanda, frequencia: p.frequencia, valor: String(p.valor), escala: p.escala, abordagem: p.abordagem,
@@ -531,6 +529,7 @@ function Cadastro({ p }: { p: Patient }) {
             <Field label="E-mail"><input className="input" type="email" value={f.email} onChange={set("email")} /></Field>
             <Cpf value={f.cpf} onChange={(v) => setF((x) => ({ ...x, cpf: v }))} />
           </div>
+          <div><button type="button" className="btn sm" onClick={onZap}><Icone nome="contato-whatsapp" size={15} />Enviar mensagem no WhatsApp</button></div>
           <PreferenciaContato f={f} set={setC} />
           <Endereco f={f} set={setC} />
           <div className="two">
