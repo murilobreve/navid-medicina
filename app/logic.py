@@ -316,13 +316,14 @@ def passo_agenda(dur: int) -> int:
 
 
 def horarios_livres(dias: int = 14, minimo_horas: float = 0, ignorar: int | None = None, de: datetime | None = None,
-                    feriados: bool = False, ignorar_pedido: int | None = None) -> list[str]:
+                    feriados: bool = False, ignorar_pedido: int | None = None, dur: int | None = None) -> list[str]:
     """Every free start in the working hours of the next days: no session, no block, no event that holds the time,
     no slot held for a request from the site, not at lunch, not sooner than `minimo_horas` from now. `feriados`: leave
-    out the national holidays when the psychologist chose so. The same list feeds the public page, the patient's
-    rescheduling and the "free this week" post; the agenda's map (agenda.Mapa) decides what holds time."""
+    out the national holidays when the psychologist chose so. `dur`: the length of the session being moved, when it
+    isn't the usual one. The same list feeds the public page, the patient's rescheduling and the "free this week"
+    post; the agenda's map (agenda.Mapa) decides what holds time."""
     from . import agenda  # it imports this module
-    return agenda.livres(dias, minimo_horas, ignorar=ignorar, de=de, feriados=feriados, ignorar_pedido=ignorar_pedido)
+    return agenda.livres(dias, minimo_horas, ignorar=ignorar, de=de, feriados=feriados, ignorar_pedido=ignorar_pedido, dur=dur)
 
 
 def limpeza() -> bool:

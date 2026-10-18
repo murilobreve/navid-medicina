@@ -4,16 +4,16 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, Clock } from "lucide-react";
 import { useApp } from "../../App";
 import { api } from "../../lib/api";
-import { dm, initials } from "../../lib/format";
+import { dm, first, initials } from "../../lib/format";
 import { navigate, onLink, useLocation } from "../../lib/router";
 import { changed, Chip, ErrorBox, Field, Loading, useAction, useData, Vazio } from "../../components/ui";
-import type { Pedido, PatientRow } from "../../lib/types";
-import { HorarioBotao, Motivos, ZapLink, fixoTxt, haQuanto, quandoTxt } from "./comum";
+import type { MarcadoDaEspera, Pedido, PatientRow } from "../../lib/types";
+import { HorarioBotao, Motivos, ZapLink, art, fixoTxt, haQuanto, quandoTxt } from "./comum";
 
 const REPETIR: [number, string][] = [[1, "Só a primeira"], [4, "4 sessões"], [8, "8 sessões"], [12, "12 sessões"], [26, "26 sessões"]];
 const fixa = (p: Pedido) => ["semanal", "quinzenal", "mensal"].includes(p.frequencia);
 
-type Feito = { nome: string; patient_id: number; novo: boolean; quando: string; n: number };
+type Feito = { nome: string; patient_id: number; novo: boolean; quando: string; n: number; feriados: string[] };
 
 function CartaoPedido({ p, agora, aberto, onFeito }: { p: Pedido; agora: string; aberto: boolean; onFeito: (f: Feito) => void }) {
   const act = useAction();
@@ -21,19 +21,28 @@ function CartaoPedido({ p, agora, aberto, onFeito }: { p: Pedido; agora: string;
   const [rep, setRep] = useState(fixa(p) ? 12 : 1);
   const [forcar, setForcar] = useState(false);
   const [recusar, setRecusar] = useState(false);
-  const [quem, setQuem] = useState<number | "">("");
-  const precisaQuem = p.tipo === "recorrente" && !p.patient_id;
-  const { data: pts } = useData<PatientRow[]>(precisaQuem ? "/patients" : null);
+  const [mudar, setMudar] = useState(false);
+  // "Já sou paciente": the number typed points to a record, it doesn't prove who typed it. The psychologist always
+  // sees (and may change) who it is; the request is linked by itself only when one record has that number
+  const ehPaciente = p.tipo === "recorrente";
+  const [quem, setQuem] = useState<number | "">(p.patient_id ?? "");
+  const { data: pts } = useData<PatientRow[]>(ehPaciente ? "/patients" : null);
+  const candidatos = p.candidatos ?? [];
+  const outros = (pts ?? []).filter((x) => x.status === "ativo" && !candidatos.some((c) => c.id === x.id));
+  const nomeQuem = candidatos.find((c) => c.id === quem)?.nome ?? pts?.find((x) => x.id === quem)?.nome ?? p.paciente_nome ?? p.nome;
   const escolhido = p.alternativas?.find((a) => a.inicio === inicio);
   // the time asked for has something over it: an event or another request can be booked over, a session can't
   const ocupado = inicio === p.horario && p.livre === false;
   const branda = !!p.motivo?.includes("mesmo assim");
   const confirmar = async () => {
     if (!inicio) return;
-    const r = await act(() => api.post<{ patient_id: number; novo: boolean; ids?: number[] }>(`/agenda/pedidos/${p.id}/confirmar`,
-      { inicio, repetir: p.tipo === "novo" ? rep : undefined, forcar, patient_id: quem || undefined }));
-    if (r) onFeito({ nome: p.nome, patient_id: r.patient_id, novo: r.novo, quando: inicio, n: r.ids?.length ?? 1 });
+    const r = await act(() => api.post<MarcadoDaEspera>(`/agenda/pedidos/${p.id}/confirmar`,
+      { inicio, repetir: p.tipo === "novo" ? rep : undefined, forcar, patient_id: ehPaciente && quem ? quem : undefined }));
+    if (r) onFeito({ nome: ehPaciente ? nomeQuem : p.nome, patient_id: r.patient_id, novo: r.novo !== false, quando: inicio, n: r.ids?.length ?? 1,
+      feriados: (r.feriados ?? []).map((f) => `${dm(f.inicio)} (${f.feriado})`) });
   };
+  // a patient's new fixed time moves their whole series: said out loud, and confirmed with the person first
+  const mudaFixo = ehPaciente && fixa(p);
   const status = p.passou ? <Chip tone="outline">O horário pedido já passou</Chip>
     : p.horario && p.livre === false ? <Chip tone="bad">Não está mais livre</Chip>
     : p.horario && p.reservado ? <Chip tone="ok"><Clock size={12} aria-hidden />Reservado até {quandoTxt(p.reserva_ate!)}</Chip>
@@ -46,11 +55,13 @@ function CartaoPedido({ p, agora, aberto, onFeito }: { p: Pedido; agora: string;
         <div className="col grow" style={{ gap: 4 }}>
           <div className="row wrap" style={{ gap: 6 }}>
             <b>{p.nome}</b>
-            <Chip tone={p.tipo === "novo" ? "brand" : undefined}>{p.tipo === "novo" ? "Primeira vez" : p.paciente_nome ? "Já é paciente" : "Diz que já é paciente"}</Chip>
+            <Chip tone={p.tipo === "novo" ? "brand" : undefined}>{p.tipo === "novo" ? "Primeira vez" : "Diz que já é paciente"}</Chip>
             <Chip tone="outline">{p.pedido}</Chip>
             <span className="tiny muted">Chegou {haQuanto(p.criado_em, agora)}{p.contatado_em ? `, respondido ${haQuanto(p.contatado_em, agora)}` : ""}</span>
           </div>
-          {p.paciente_nome && p.patient_id && <span className="small">Reconhecido pelo WhatsApp: <a href={`/pacientes/${p.patient_id}`} onClick={onLink(`/pacientes/${p.patient_id}`)}>{p.paciente_nome}</a></span>}
+          {ehPaciente && p.patient_id && p.paciente_nome && (
+            <span className="small">O WhatsApp bate com o cadastro de <a href={`/pacientes/${p.patient_id}`} onClick={onLink(`/pacientes/${p.patient_id}`)}>{p.paciente_nome}</a>. Confirme com a pessoa antes.</span>
+          )}
           {p.horario ? (
             <div className="row wrap" style={{ gap: 8 }}>
               <span>Pediu <b>{fixa(p) ? `${fixoTxt(p.horario)}, a partir de ${dm(p.horario)}` : quandoTxt(p.horario)}</b></span>{status}
@@ -68,7 +79,7 @@ function CartaoPedido({ p, agora, aberto, onFeito }: { p: Pedido; agora: string;
           <div className="ag-horas" role="group" aria-label="Opções de horário">
             {p.horario && !p.passou && (
               <button type="button" className={`ag-hora ${inicio === p.horario ? "on" : ""}`} aria-pressed={inicio === p.horario} onClick={() => setInicio(p.horario)}>
-                <b>{quandoTxt(p.horario)}</b><span>O horário pedido</span>
+                <b>{fixa(p) ? `${fixoTxt(p.horario)[0].toUpperCase()}${fixoTxt(p.horario).slice(1)}` : quandoTxt(p.horario)}</b><span>O horário pedido</span>
               </button>
             )}
             {p.alternativas.map((a) => <HorarioBotao key={a.inicio} h={a} on={a.inicio === inicio} rotulo={fixa(p) && a.fixo ? `${a.fixo[0].toUpperCase()}${a.fixo.slice(1)}` : undefined} onClick={() => setInicio(a.inicio)} />)}
@@ -77,13 +88,24 @@ function CartaoPedido({ p, agora, aberto, onFeito }: { p: Pedido; agora: string;
         </div>
       )}
 
-      {precisaQuem && (
-        <Field label="O WhatsApp não bate com nenhum cadastro. Quem é?">
-          <select className="input" value={quem} onChange={(e) => setQuem(Number(e.target.value) || "")}>
+      {ehPaciente && (
+        <Field label={p.patient_id ? `Paciente (escreveu "${p.nome}")` : candidatos.length > 1 ? "O WhatsApp bate com mais de um cadastro. Quem é?" : "O WhatsApp não bate com nenhum cadastro. Quem é?"}>
+          <select className="input" value={quem} onChange={(e) => { setQuem(Number(e.target.value) || ""); setMudar(false); }}>
             <option value="">Escolha o paciente</option>
-            {(pts ?? []).filter((x) => x.status === "ativo").map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}
+            {candidatos.length > 0 && <optgroup label="Com esse WhatsApp">{candidatos.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</optgroup>}
+            {outros.length > 0 && <optgroup label={candidatos.length ? "Outros pacientes" : "Pacientes"}>{outros.map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}</optgroup>}
           </select>
         </Field>
+      )}
+      {mudar && inicio && (
+        <div className="confirm neutro">
+          <span className="small">{first(nomeQuem)} passa a vir <b>{art("nas", fixoTxt(inicio))}</b>, a partir de {dm(inicio)}. As próximas sessões e as cobranças em aberto acompanham, e {first(nomeQuem)} recebe a mensagem com o novo horário. Confirme antes com a pessoa.</span>
+          <div className="row wrap">
+            <button type="button" className="btn sm primary" onClick={confirmar}>Mudar o horário fixo</button>
+            <ZapLink tel={p.telefone} texto={`Oi, ${first(nomeQuem)}. Recebi o seu pedido pela minha página: passar as nossas sessões para ${art("as", fixoTxt(inicio))}, a partir de ${dm(inicio)}. Confirma?`}>Confirmar com {first(nomeQuem)} no WhatsApp</ZapLink>
+            <button type="button" className="btn sm ghost" onClick={() => setMudar(false)}>Voltar</button>
+          </div>
+        </div>
       )}
       {ocupado && branda && (
         <label className="note row small" style={{ gap: 10, alignItems: "flex-start" }}>
@@ -110,7 +132,8 @@ function CartaoPedido({ p, agora, aberto, onFeito }: { p: Pedido; agora: string;
               </select>
             </label>
           ) : null}
-          <button type="button" className="btn sm primary" disabled={!inicio || (precisaQuem && !quem) || (ocupado && (!branda || !forcar))} onClick={confirmar}>
+          <button type="button" className="btn sm primary" disabled={!inicio || (ehPaciente && !quem) || (ocupado && (!branda || !forcar)) || mudar}
+            onClick={() => (mudaFixo ? setMudar(true) : confirmar())}>
             {inicio ? `Confirmar ${quandoTxt(inicio)}` : "Escolha um horário"}</button>
           {p.texto_oferta && (
             <ZapLink tel={p.telefone} texto={p.texto_oferta} onAbrir={() => { api.post(`/agenda/pedidos/${p.id}/oferecer`).then(changed, () => {}); }}>Oferecer outros horários</ZapLink>
@@ -140,7 +163,8 @@ export default function Pedidos() {
       {feito && (
         <div className="note brand row wrap ag-feito" role="status">
           <CheckCircle2 size={18} aria-hidden />
-          <span className="grow">{feito.novo ? <><b>{feito.nome}</b> agora é paciente</> : <>Marcado para <b>{feito.nome}</b></>}, {feito.n > 1 ? `${feito.n} sessões a partir de` : "com a sessão de"} {quandoTxt(feito.quando)}.</span>
+          <span className="grow">{feito.novo ? <><b>{feito.nome}</b> agora é paciente</> : <>Marcado para <b>{feito.nome}</b></>}, {feito.n > 1 ? `${feito.n} sessões a partir de` : "com a sessão de"} {quandoTxt(feito.quando)}.
+            {feito.feriados.length > 0 && ` Atenção: ${feito.feriados.join(", ")} ${feito.feriados.length === 1 ? "é feriado" : "são feriados"}. As sugestões mostram outro horário nessa semana.`}</span>
           {feito.novo && <a className="btn sm primary" href={`/pacientes/${feito.patient_id}?aba=cadastro`} onClick={onLink(`/pacientes/${feito.patient_id}?aba=cadastro`)}>Completar o cadastro</a>}
           <button type="button" className="btn sm ghost" onClick={() => setFeito(null)}>Fechar</button>
         </div>

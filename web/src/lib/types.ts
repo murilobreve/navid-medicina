@@ -559,7 +559,11 @@ export interface Pedido {
   patient_id: number | null; paciente_nome: string | null; horario: string | null; criado_em: string; contatado_em: string | null;
   mensagem: string; preferencia: string; link: string; reserva_ate: string | null; reservado: boolean; passou: boolean;
   livre: boolean | null; motivo: string | null; serie_livre: boolean | null; alternativas?: Horario[]; texto_oferta?: string | null; texto_recusa?: string;
+  /** "Já sou paciente": every record whose WhatsApp matches the number typed (a family may share one); linked only when one does. */
+  candidatos?: { id: number; nome: string }[];
 }
+/** Booking someone from the waiting list (or confirming a request): `novo` false when they were already a patient. */
+export interface MarcadoDaEspera { patient_id: number; ids?: number[]; novo?: boolean; feriados?: { inicio: string; feriado: string }[] }
 export interface Conferencia {
   datas: { inicio: string; tipo: "sessao" | "bloqueio" | "evento" | "pedido" | null; motivo: string | null; firme: boolean; feriado: string | null; fora_do_expediente: boolean }[];
   feriados_fora: boolean;

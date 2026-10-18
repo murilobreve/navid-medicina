@@ -2,9 +2,22 @@
  *  the WhatsApp link that opens the psychologist's own account, and small preferences kept in this browser. */
 import { useState, type ReactNode } from "react";
 import { Info } from "lucide-react";
+import { api } from "../../lib/api";
 import { dm, parse } from "../../lib/format";
+import { navigate } from "../../lib/router";
 import { linkWhatsapp } from "../../components/WhatsApp";
-import type { Horario } from "../../lib/types";
+import type { useAction, useToast } from "../../components/ui";
+import type { Horario, MarcadoDaEspera } from "../../lib/types";
+
+/** Booking someone from the waiting list: a new patient opens their sign-up to complete; someone already in care
+ *  (a request from the page) keeps their own record, and the toast says so. */
+export async function marcarDaEspera(act: ReturnType<typeof useAction>, toast: ReturnType<typeof useToast>, wid: number, inicio: string, repetir?: number) {
+  const r = await act(() => api.post<MarcadoDaEspera>(`/waitlist/${wid}/agendar`, { inicio, repetir }));
+  if (!r) return;
+  if (r.novo === false) { toast("Marcado. Era alguém já em atendimento: o cadastro continua o mesmo."); return; }
+  toast("Marcado. A pessoa agora é paciente.");
+  navigate(`/pacientes/${r.patient_id}?aba=cadastro`);
+}
 
 /** Monday first, as the server counts (Python's weekday()). */
 export const DIAS_SEG = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"];
@@ -22,6 +35,11 @@ export function horaTxt(iso: string): string {
 export const quandoTxt = (iso: string) => `${DIAS_SEG[diaSeg(iso)]}, ${dm(iso)} às ${horaTxt(iso)}`;
 /** terças às 14h. */
 export const fixoTxt = (iso: string) => `${DIAS_SEG_PLURAL[diaSeg(iso)]} às ${horaTxt(iso)}`;
+/** "das terças às 14h", "dos sábados às 14h": the article before a fixed time agrees with its weekday (as agenda.art). */
+export function art(artigo: "das" | "as" | "nas", fixo: string): string {
+  const masc = /^(sábados|domingos)/.test(fixo);
+  return `${masc ? { das: "dos", as: "os", nas: "nos" }[artigo] : artigo} ${fixo}`;
+}
 
 export function reais(v: number): string {
   return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: v % 1 ? 2 : 0 });

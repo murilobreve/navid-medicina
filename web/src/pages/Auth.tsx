@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { MapPin } from "lucide-react";
-import { api } from "../lib/api";
+import { api, type ApiError } from "../lib/api";
 import { baixarTexto, vcard } from "../lib/vcard";
 import { DIAS, DIAS_CURTOS, dm, first, hm, parse } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
@@ -409,7 +409,11 @@ export function Interesse({ m, slug, inicial, onVoltar, onEnviado, semTitulo }: 
     if (m.previa) throw new Error("Na prévia o envio fica desligado. Na página de verdade, o contato chega na sua lista de espera.");
     try {
       await api.post(`/c/${slug}/interesse`, { ...f, mensagem: quem === "novo" ? f.mensagem : "", horario, tipo: quem, frequencia: quem === "novo" ? freqNovo : freqPac });
-    } catch (e) { if (horario) { setHorario(null); recarregar(); } throw e; }  // the time was taken meanwhile: show the ones still free
+    } catch (e) {
+      // the time was taken meanwhile: show the ones still free (any other error keeps the choice, to send again)
+      if (horario && (e as ApiError).status === 409) { setHorario(null); recarregar(); }
+      throw e;
+    }
   }, () => onEnviado(f.nome, horario));
   const psi = first(m.nome) || "o consultório";
   const Psi = psi[0].toUpperCase() + psi.slice(1);

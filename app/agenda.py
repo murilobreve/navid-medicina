@@ -57,6 +57,13 @@ def fixo_txt(dia: int, hora: str) -> str:
     return f"{DIAS_PLURAL[dia]} às {hora_txt(hora)}"
 
 
+def art(artigo: str, fixo: str) -> str:
+    """"das terças às 14h", "dos sábados às 14h": the article before a fixed time (fixo_txt) agrees with its weekday."""
+    if fixo.startswith(("sábados", "domingos")):
+        artigo = {"das": "dos", "as": "os", "nas": "nos", "às": "aos"}.get(artigo, artigo)
+    return f"{artigo} {fixo}"
+
+
 def _horas(td: timedelta) -> str:
     """5 horas, 4h50."""
     m = round(td.total_seconds() / 60)
@@ -195,6 +202,12 @@ def reservas(agora: datetime | None = None) -> list[dict]:
     return out
 
 
+def horizonte(n_oc: int, inicio_dias: int = 28) -> int:
+    """Days a map must cover to check `n_oc` repeats at the longest step (every 4 weeks) of a time starting in the next
+    `inicio_dias`: past the map's end nothing is found, and a taken date would read as free."""
+    return max(26 * 7, inicio_dias + PASSOS["mensal"] * int(n_oc) + 7)
+
+
 class Mapa:
     """Everything that holds time between two days, read once. Sessions and blocks are firm; an event that holds the
     time and a held request can be overridden by the psychologist (never by a patient or the site)."""
@@ -278,25 +291,30 @@ class Mapa:
         return True, fer
 
 
-def _livres_no_mapa(m: Mapa, agora: datetime, dias: int, minimo_horas: float, feriados_fora: bool, **kw) -> list[datetime]:
+def _livres_no_mapa(m: Mapa, agora: datetime, dias: int, minimo_horas: float, feriados_fora: bool, dur: int | None = None,
+                    **kw) -> list[datetime]:
+    """`dur`: a session longer (or shorter) than the usual one: it must fit whole, before the end of the day and the lunch."""
     cedo = agora + timedelta(hours=minimo_horas)
     out = []
     for i in range(dias + 1):
         d = agora.date() + timedelta(days=i)
         if feriados_fora and feriado(d):
             continue
-        out += [t for t in m.exp.inicios(d) if t >= cedo and m.livre(t, **kw)]
+        fim_dia = datetime.combine(d, m.exp.fim)
+        out += [t for t in m.exp.inicios(d) if t >= cedo and m.livre(t, dur, **kw)
+                and (not dur or (t + timedelta(minutes=dur) <= fim_dia and not m.exp.no_almoco(t, dur)))]
     return out
 
 
 def livres(dias: int = 14, minimo_horas: float = 0, ignorar: int | None = None, de: datetime | None = None,
-           feriados: bool = False, ignorar_pedido: int | None = None) -> list[str]:
+           feriados: bool = False, ignorar_pedido: int | None = None, dur: int | None = None) -> list[str]:
     """Every free start in the working hours of the next days (logic.horarios_livres): no session, no block, no event
     that holds the time, no slot held for a request, not at lunch, not sooner than `minimo_horas`. `feriados`: leave
-    the holidays out when the psychologist chose so (the public page and the patients)."""
+    the holidays out when the psychologist chose so (the public page and the patients). `dur`: the length of the
+    session being moved, when it isn't the usual one (a patient moving a 90-minute session)."""
     agora = de or db.now()
     m = Mapa(agora.date(), agora.date() + timedelta(days=dias), agora)
-    ts = _livres_no_mapa(m, agora, dias, minimo_horas, feriados and m.pref["feriados"],
+    ts = _livres_no_mapa(m, agora, dias, minimo_horas, feriados and m.pref["feriados"], dur=dur,
                          ignorar={ignorar} if ignorar else frozenset(), ignorar_pedido=ignorar_pedido)
     return [iso(t) for t in ts]
 
@@ -336,21 +354,38 @@ def conflito(inicio: datetime, dur: int, ignorar: int | None = None, ignorar_ped
 
 
 # ------------------------------------------------------------------ availability
-_DIAS_TXT = [(0, r"segunda|seg\b"), (1, r"ter[çc]a"), (2, r"quarta|qua\b"), (3, r"quinta|qui\b"), (4, r"sexta|sex\b"),
-             (5, r"s[áa]bado|s[áa]b\b"), (6, r"domingo|dom\b")]
+_DIA_RX = r"\b(segunda|seg|ter[çc]a|ter|quarta|qua|quinta|qui|sexta|sex|s[áa]bado|s[áa]b|domingo|dom)(?:s|-feiras?)?\b"
+_HORA_RX = r"(\d{1,2})(?:\s?h(?:\s?\d{2})?|:\d{2})?"
+
+
+def _dia_txt(tok: str) -> int:
+    for pre, d in (("seg", 0), ("ter", 1), ("qua", 2), ("qui", 3), ("sex", 4), ("sáb", 5), ("sab", 5), ("dom", 6)):
+        if tok.startswith(pre):
+            return d
+    return 0
 
 
 def ler_preferencia(texto: str) -> dict[int, set[int]] | None:
-    """What someone wrote ("terça ou quinta, à noite", "depois das 18h") as weekdays and starting hours. None when
-    nothing in it reads as a day or a time: then it says nothing about availability."""
-    s = (texto or "").lower()
+    """What someone wrote ("terça ou quinta, à noite", "de segunda a sexta, das 18h às 21h", "depois das 18h") as
+    weekdays and starting hours. A stretch of days counts every day in it; a stretch of hours, every hour a session can
+    start in it ("das 18h às 21h": 18, 19 and 20). None when nothing in it reads as a day or a time: then it says
+    nothing about availability."""
+    s = re.sub(r"\s+", " ", (texto or "").lower())
     if not s.strip():
         return None
-    dias = {d for d, rx in _DIAS_TXT if re.search(r"\b(?:" + rx + ")", s)}
+    dias: set[int] = set()
+    # "segunda a sexta", "de terça até quinta", "seg-sex" (also round the week: "sexta a segunda")
+    for m in re.finditer(_DIA_RX + r"\s*(?:a|à|ao|até|-)\s*" + _DIA_RX, s):
+        a, b = _dia_txt(m.group(1)), _dia_txt(m.group(2))
+        dias |= {(a + k) % 7 for k in range((b - a) % 7 + 1)}
+    sem_faixas = re.sub(_DIA_RX + r"\s*(?:a|à|ao|até|-)\s*" + _DIA_RX, " ", s)
+    dias |= {_dia_txt(m.group(1)) for m in re.finditer(_DIA_RX, sem_faixas)}
     if re.search(r"fins? de semana|final de semana", s):
         dias |= {5, 6}
-    if re.search(r"dias? (?:de semana|[úu]teis)|durante a semana|qualquer dia", s):
+    if re.search(r"dias? (?:de semana|[úu]teis)|durante a semana", s):
         dias |= {0, 1, 2, 3, 4}
+    if "qualquer dia" in s:
+        dias |= set(range(7))
     horas: set[int] = set()
     if "manh" in s:
         horas |= set(range(6, 12))
@@ -360,13 +395,24 @@ def ler_preferencia(texto: str) -> dict[int, set[int]] | None:
         horas |= set(range(18, 23))
     if "almo" in s:
         horas |= {12, 13}
+    # stretches of hours first: "das 9h às 12h", "entre 14 e 17h", "18h-21h"; their numbers are not loose hours
+    faixas = (r"\bd[ao]s? " + _HORA_RX + r" ?(?:às|as|à|a|até) (?:[àa]s )?" + _HORA_RX,
+              r"\bentre (?:[àa]s )?" + _HORA_RX + r" e (?:[àa]s )?" + _HORA_RX,
+              r"\b(\d{1,2}) ?h? ?- ?(\d{1,2}) ?h\b",
+              r"\b(\d{1,2}) ?h(?: ?\d{2})? (?:às|as|até) (\d{1,2}) ?h")
+    for rx in faixas:
+        for m in re.finditer(rx, s):
+            a, b = int(m.group(1)), int(m.group(2))
+            if a < b <= 24:
+                horas |= set(range(a, b))
+        s = re.sub(rx, " ", s)
     filtro = None
     if m := re.search(r"(?:depois|ap[óo]s|a partir) d?[aeo]?s? ?(\d{1,2})", s):
         filtro = set(range(int(m.group(1)), 23))
     if m := re.search(r"antes d[aeo]s? ?(\d{1,2})", s):
         f = set(range(6, int(m.group(1))))
         filtro = f if filtro is None else filtro & f
-    for m in re.finditer(r"(?<!depois das )(?<!antes das )(?<!partir das )\b(\d{1,2}) ?h\b", s):
+    for m in re.finditer(r"(?<!depois das )(?<!antes das )(?<!partir das )\b(\d{1,2}) ?(?:h(?: ?\d{2})?|:\d{2})(?!\w)", s):
         if not filtro:
             horas.add(int(m.group(1)))
     if filtro is not None:
@@ -411,9 +457,16 @@ def _juntar(itens: list[str]) -> str:
     return itens[0] if len(itens) == 1 else ", ".join(itens[:-1]) + " e " + itens[-1]
 
 
+def _nos_dias(dias: list[int]) -> str:
+    """"às terças e quintas", "aos sábados", "às segundas e aos domingos": the article agrees with each weekday."""
+    fem, masc = [DIAS_PLURAL[d] for d in dias if d < 5], [DIAS_PLURAL[d] for d in dias if d >= 5]
+    return " e ".join(p for p in (("às " + _juntar(fem)) if fem else "", ("aos " + _juntar(masc)) if masc else "") if p)
+
+
 def disp_txt(disp: dict[int, set[int]] | None) -> str:
-    """"às segundas e terças, das 12h às 17h", "qualquer dia, das 18h às 22h": the availability in a short line, the
-    days with the same hours together. Hours are when a session can start."""
+    """"às segundas e terças, das 12h às 18h", "qualquer dia, das 18h às 22h": the availability in a short line, the
+    days with the same hours together. The hours stored are when a session can start; the line says the stretch of
+    time, as the sign-up shows it (starts at 18h and 19h: "das 18h às 20h")."""
     if not disp:
         return ""
     grupos: dict[tuple, list[int]] = {}
@@ -427,10 +480,9 @@ def disp_txt(disp: dict[int, set[int]] | None) -> str:
             j = i
             while j + 1 < len(hs) and hs[j + 1] == hs[j] + 1:
                 j += 1
-            faixas.append(f"das {hs[i]}h às {hs[j]}h" if j > i else f"às {hs[i]}h")
+            faixas.append(f"das {hs[i]}h às {hs[j] + 1}h")
             i = j + 1
-        quando_dias = ("qualquer dia" if len(dias) == 7 else "de segunda a sexta" if dias == [0, 1, 2, 3, 4]
-                       else "às " + _juntar([DIAS_PLURAL[d] for d in dias]))
+        quando_dias = ("qualquer dia" if len(dias) == 7 else "de segunda a sexta" if dias == [0, 1, 2, 3, 4] else _nos_dias(dias))
         partes.append(f"{quando_dias}, {_juntar(faixas)}")
     return "; ".join(partes)
 
@@ -701,7 +753,7 @@ def _destino(m: Mapa, pac: dict, desde: date, n_oc: int, ocupar: set, evitar: tu
 def _passo_mover(pac: dict, mud: dict, de_txt: str, para_txt: str, chave: str, psi: str) -> dict:
     confirmar = not pac["disp"]
     texto = (f"Oi, {primeiro(pac['nome'])}. Aqui é {psi}. Estou reorganizando a agenda: você conseguiria passar as nossas sessões "
-             f"das {de_txt} para as {para_txt}, a partir de {ddmm(mud['para'])}? Se não der, tudo bem, seguimos como está.")
+             f"{art('das', de_txt)} para {art('as', para_txt)}, a partir de {ddmm(mud['para'])}? Se não der, tudo bem, seguimos como está.")
     return {"modo": "serie", "patient_id": pac["id"], "nome": pac["nome"], "telefone": pac["telefone"],
             "de_inicio": iso(mud["de"]), "para_inicio": iso(mud["para"]), "a_partir": mud["de"].date().isoformat(),
             "de_txt": de_txt, "para_txt": para_txt, "confirmar": confirmar, "texto_whatsapp": texto,
@@ -720,7 +772,7 @@ def remanejamentos(disp: dict[int, set[int]] | None, frequencia: str = "semanal"
     pref = preferencias()
     n_oc = max(2, int(pref["ocorrencias"]))
     passo_y = PASSOS.get(frequencia, 7)
-    m = mapa or Mapa(agora.date(), agora.date() + timedelta(weeks=26), agora)
+    m = mapa or Mapa(agora.date(), agora.date() + timedelta(days=horizonte(n_oc)), agora)
     desde = agora.date() + timedelta(days=7)
     pacs = [p for p in moviveis(m) if p["id"] != excluir]
     psi = logic.psicologo()
@@ -748,7 +800,7 @@ def remanejamentos(disp: dict[int, set[int]] | None, frequencia: str = "semanal"
         if dx and livre_para_y(dx["de"], dx["sai"]):
             de_txt, para_txt = fixo_txt(sx["dia"], sx["hora"]), fixo_txt(dx["dia"], dx["hora"])
             opcoes.append({"movimentos": 1, "confirmar": int(not x["disp"]), "pts": dx["pts"],
-                           "titulo": f"Mover {primeiro(x['nome'])} das {de_txt} para as {para_txt} libera as {de_txt} para {quem}",
+                           "titulo": f"Mover {primeiro(x['nome'])} {art('das', de_txt)} para {art('as', para_txt)} libera {art('as', de_txt)} para {quem}",
                            "passos": [_passo_mover(x, dx, de_txt, para_txt, chave, psi)],
                            "destino": {"inicio": iso(dx["de"]), "texto": fixo_txt(sx["dia"], sx["hora"]), "quando": quando(dx["de"])}})
     if not opcoes:
@@ -784,8 +836,8 @@ def remanejamentos(disp: dict[int, set[int]] | None, frequencia: str = "semanal"
                 tz_de, tz_para = fixo_txt(sz["dia"], sz["hora"]), fixo_txt(dz["dia"], dz["hora"])
                 tx_de = fixo_txt(sx["dia"], sx["hora"])
                 opcoes.append({"movimentos": 2, "confirmar": int(not z["disp"]), "pts": dz["pts"],
-                               "titulo": f"Mover {primeiro(z['nome'])} das {tz_de} para as {tz_para}, e {primeiro(x['nome'])} das {tx_de} "
-                                         f"para as {tz_de}, libera as {tx_de} para {quem}",
+                               "titulo": f"Mover {primeiro(z['nome'])} {art('das', tz_de)} para {art('as', tz_para)}, e {primeiro(x['nome'])} {art('das', tx_de)} "
+                                         f"para {art('as', tz_de)}, libera {art('as', tx_de)} para {quem}",
                                "passos": [_passo_mover(z, dz, tz_de, tz_para, chave, psi), _passo_mover(x, mx, tx_de, tz_de, chave, psi)],
                                "destino": {"inicio": iso(mx["de"]), "texto": tx_de, "quando": quando(mx["de"])}})
                 if len(opcoes) >= limite * 3:
@@ -1041,10 +1093,14 @@ def marcos(de: date, ate: date) -> list[dict]:
         pass
     try:
         grupos: dict[tuple, dict] = {}
-        for ch in db.rows("SELECT ch.valor, ch.glosa, ch.vencimento, ch.enviado_em, cv.id cid, cv.nome, cv.prazo_dias FROM charges ch "
-                          "JOIN convenios cv ON cv.id = ch.convenio_id WHERE ch.pago_em IS NULL AND ch.cancelada_em IS NULL"):
-            base = date.fromisoformat((ch["enviado_em"] or ch["vencimento"])[:10])
-            dia = (base + timedelta(days=int(ch["prazo_dias"] or 30))).isoformat()
+        # the charge already keeps the day the plan pays: the session plus the plan's term, and after the batch is sent,
+        # the sending day plus the term (financeiro); the cash flow reads the same date. A missed session or one
+        # cancelled late is never paid by the plan (financeiro keeps it under "Faltas e desmarcadas"): not expected here
+        for ch in db.rows("SELECT ch.valor, ch.glosa, ch.vencimento, cv.id cid, cv.nome FROM charges ch "
+                          "JOIN convenios cv ON cv.id = ch.convenio_id LEFT JOIN appointments a ON a.id = ch.appointment_id "
+                          "WHERE ch.pago_em IS NULL AND ch.cancelada_em IS NULL AND COALESCE(a.status, '') NOT IN ('faltou', 'cancelada') "
+                          "AND substr(ch.vencimento, 1, 10) >= ? AND substr(ch.vencimento, 1, 10) <= ?", de_s, ate_s):
+            dia = ch["vencimento"][:10]
             if de_s <= dia <= ate_s:
                 g = grupos.setdefault((ch["cid"], dia), {"nome": ch["nome"], "n": 0, "valor": 0.0})
                 g["n"] += 1
@@ -1090,17 +1146,23 @@ def _digitos(fone: str) -> str:
     return n[2:] if len(n) in (12, 13) and n.startswith("55") else n
 
 
-def paciente_pelo_telefone(fone: str) -> int | None:
-    """The patient whose WhatsApp is this number (same area code and last 8 digits: with or without the 9 in front).
-    Patients in care first. The answer never leaves the server."""
+def pacientes_pelo_telefone(fone: str) -> list[dict]:
+    """Every patient whose WhatsApp is this number (same area code and last 8 digits: with or without the 9 in front),
+    the ones in care first. A family can share one number (a parent's)."""
     n = _digitos(fone)
     if len(n) < 10:
-        return None
-    for p in db.rows("SELECT id, telefone FROM patients ORDER BY status = 'ativo' DESC, id DESC"):
-        t = _digitos(p["telefone"])
-        if len(t) >= 10 and t[:2] == n[:2] and t[-8:] == n[-8:]:
-            return p["id"]
-    return None
+        return []
+    return [{"id": p["id"], "nome": p["nome"], "status": p["status"]}
+            for p in db.rows("SELECT id, nome, telefone, status FROM patients ORDER BY status = 'ativo' DESC, nome")
+            if len(t := _digitos(p["telefone"])) >= 10 and t[:2] == n[:2] and t[-8:] == n[-8:]]
+
+
+def paciente_pelo_telefone(fone: str) -> int | None:
+    """The one patient whose WhatsApp is this number; None when no record has it or more than one does (then the
+    psychologist says who it is). A number typed on the page points to a record, it never proves who typed it: the
+    screens say so. The answer never leaves the server."""
+    achados = pacientes_pelo_telefone(fone)
+    return achados[0]["id"] if len(achados) == 1 else None
 
 
 def _tipo_pedido(w: dict) -> tuple[str, str]:
@@ -1123,7 +1185,9 @@ def pedidos_pendentes(alternativas: bool = False) -> list[dict]:
              "pedido": txt, "patient_id": w["patient_id"] if w.get("paciente_nome") else None, "paciente_nome": w.get("paciente_nome"),
              "horario": w["horario"], "criado_em": w["criado_em"], "contatado_em": w["contatado_em"], "mensagem": w["mensagem"],
              "preferencia": w["preferencia"], "link": f"/agenda?aba=pedidos&p={w['id']}", "reserva_ate": None, "reservado": False,
-             "passou": bool(w["horario"] and w["horario"] <= iso(agora)), "livre": None, "motivo": None, "serie_livre": None}
+             "passou": bool(w["horario"] and w["horario"] <= iso(agora)), "livre": None, "motivo": None, "serie_livre": None,
+             # who the number matches on record (none, one, or a family sharing it): the psychologist confirms who it is
+             "candidatos": [{"id": c["id"], "nome": c["nome"]} for c in pacientes_pelo_telefone(w["telefone"])] if tipo == "recorrente" else []}
         if w["horario"] and not x["passou"]:
             ate = reserva_ate(w)
             x["reserva_ate"], x["reservado"] = iso(ate), ate > agora
@@ -1132,10 +1196,10 @@ def pedidos_pendentes(alternativas: bool = False) -> list[dict]:
             x["livre"], x["motivo"] = conf is None, conf[0] if conf else None
             recorrente = (w.get("frequencia") or "") in PASSOS
             if x["livre"] and recorrente:
+                n_oc = int(preferencias()["ocorrencias"])
                 if m is None:
-                    m = Mapa(agora.date(), agora.date() + timedelta(weeks=26), agora)
-                ok, _ = m.serie_livre(datetime.fromisoformat(w["horario"]), PASSOS[w["frequencia"]], int(preferencias()["ocorrencias"]),
-                                      ignorar_pedido=w["id"])
+                    m = Mapa(agora.date(), agora.date() + timedelta(days=horizonte(n_oc)), agora)
+                ok, _ = m.serie_livre(datetime.fromisoformat(w["horario"]), PASSOS[w["frequencia"]], n_oc, ignorar_pedido=w["id"])
                 x["serie_livre"] = ok
         if alternativas:
             x["alternativas"] = _alternativas(w, agora)
@@ -1210,22 +1274,26 @@ def confirmar_pedido(wid: int, body: dict = Body(default={})):
         freq = w.get("frequencia") or ""
         repetir = int(body.get("repetir") or (12 if freq in PASSOS else 1))
         return {**main.book_waitlist(wid, {"inicio": inicio, "repetir": repetir, "forcar": forcar}), "novo": True}
-    t = datetime.fromisoformat(str(inicio))
+    try:
+        t = datetime.fromisoformat(str(inicio))
+    except ValueError:
+        raise HTTPException(422, "Confira o dia e a hora da sessão.") from None
     if (w.get("frequencia") or "") == "unica":
         r = main.create_appointment({"patient_id": pid, "inicio": inicio, "waitlist_id": wid, "repetir": 1, "forcar": forcar})
     else:
         fx = horario_fixo(pid)
-        # from the week of the time asked for: the sessions before it stay where they are
+        # from the week of the time asked for, only the sessions still ahead (as mover_serie moves them): the first one
+        # lands exactly on the time asked for; one earlier today that is not closed yet stays where it was
         serie = db.rows("SELECT inicio FROM appointments WHERE patient_id = ? AND status IN ('agendada', 'confirmada') AND inicio >= ? "
-                        "ORDER BY inicio", pid, _semana(t.date()).isoformat())
+                        "AND inicio > ? AND iniciada_em IS NULL ORDER BY inicio", pid, _semana(t.date()).isoformat(), iso(db.now()))
         serie = [s for s in serie if fx and datetime.fromisoformat(s["inicio"]).weekday() == fx["dia"] and s["inicio"][11:16] == fx["hora"]]
         if fx and fx["recorrente"] and serie:
             r = mover_serie({"patient_id": pid, "de_inicio": serie[0]["inicio"], "para_inicio": inicio, "forcar": forcar, "waitlist_id": wid})
             with db.tx() as c:
                 c.execute("DELETE FROM waitlist WHERE id = ?", (wid,))
         else:
-            r = main.create_appointment({"patient_id": pid, "inicio": inicio, "waitlist_id": wid,
-                                         "repetir": int(body.get("repetir") or 12), "forcar": forcar})
+            r = main.create_appointment({"patient_id": pid, "inicio": inicio, "waitlist_id": wid, "repetir": int(body.get("repetir") or 12),
+                                         "forcar": forcar, "pular_feriados": bool(preferencias()["feriados"])})
     with db.tx() as c:
         _resolver_alertas(c, w)
     return {**r, "patient_id": pid, "novo": False}
@@ -1310,12 +1378,16 @@ def mover_serie(body: dict) -> dict:
             # a plan pays after its own term, as when a single session is rescheduled
             c.execute("UPDATE charges SET vencimento = date(vencimento, '+' || (SELECT prazo_dias FROM convenios WHERE id = charges.convenio_id) || ' days') "
                       "WHERE appointment_id = ? AND pago_em IS NULL AND enviado_em IS NULL AND convenio_id IN (SELECT id FROM convenios)", (s["id"],))
-        log(c, "psi", _me(), f"Mudou o horário fixo de {p['nome']} das {de_txt} para as {para_txt}, a partir de {ddmm(primeira)} "
+        log(c, "psi", _me(), f"Mudou o horário fixo de {p['nome']} {art('das', de_txt)} para {art('as', para_txt)}, a partir de {ddmm(primeira)} "
                              f"({len(serie)} {'sessão' if len(serie) == 1 else 'sessões'}).")
         logic.enviar(c, pid, "WhatsApp", "Novo horário das sessões",
-                     f"Oi, {primeiro(p['nome'])}. Combinado: a partir de {quando(primeira)}, as nossas sessões passam para as {para_txt}.", "agenda")
+                     f"Oi, {primeiro(p['nome'])}. Combinado: a partir de {quando(primeira)}, as nossas sessões passam para {art('as', para_txt)}.", "agenda")
         c.execute("DELETE FROM meta WHERE chave LIKE ? ", (f"agenda:proposta:%:{pid}",))
-    return {"movidas": len(serie), "ids": sorted(ids), "primeira": iso(primeira)}
+    # a session that lands on a holiday stays (it can't just vanish from the series): the screen says which, and the
+    # suggestions offer another time that week
+    fer = [{"inicio": iso(novo), "feriado": nome} for s in serie
+           if (nome := feriado((novo := datetime.fromisoformat(s["inicio"]) + delta).date())) and preferencias()["feriados"]]
+    return {"movidas": len(serie), "ids": sorted(ids), "primeira": iso(primeira), "feriados": fer}
 
 
 @router.post("/agenda/mover-serie")
@@ -1363,7 +1435,8 @@ def renovar(body: dict = Body(...)):
     if not fx or not fx.get("ultima"):
         raise HTTPException(409, "Esse paciente não tem uma série marcada para renovar. Marque pela agenda.")
     agora = db.now()
-    m = Mapa(agora.date(), agora.date() + timedelta(days=PASSOS.get(fx["frequencia"], 7) * (n + 2) + 60), agora)
+    ult = max(agora.date(), datetime.fromisoformat(fx["ultima"]).date())
+    m = Mapa(agora.date(), ult + timedelta(days=PASSOS.get(fx["frequencia"], 7) * (n + 1) + 7), agora)
     r = _renovacao(m, pid, fx, n)
     if not r or not r["datas"]:
         raise HTTPException(409, "Nenhuma das próximas datas está livre nesse horário.")
@@ -1456,7 +1529,8 @@ def _calcular_sugestoes() -> dict:
     hoje = agora.date()
     pref = preferencias()
     n_oc = int(pref["ocorrencias"])
-    m = Mapa(hoje, hoje + timedelta(weeks=30), agora)
+    # far enough for every check below: 12 more monthly sessions after a series ending in 3 weeks, n_oc repeats
+    m = Mapa(hoje, hoje + timedelta(days=max(30 * 7, horizonte(n_oc), 21 + PASSOS["mensal"] * 12 + 7)), agora)
     psi = logic.psicologo()
     dur = m.exp.dur
     out: list[dict] = []
@@ -1531,7 +1605,8 @@ def _calcular_sugestoes() -> dict:
                 if t and all(o["inicio"] != iso(t) for o in opcoes):
                     opcoes = [{"inicio": iso(t), "pontos": 999, "motivos": [f"No horário de sempre ({fx['texto']})"], "avisos": [], "texto": quando(t), "fixo": fx["texto"]}] + opcoes[:2]
             dias = (hoje - datetime.fromisoformat(ultima).date()).days if ultima else None
-            texto = ((f"A última sessão foi há {dias} {'dia' if dias == 1 else 'dias'}." + (f" O horário de costume: {fx['texto']}." if fx else ""))
+            foi = "hoje" if dias == 0 else "ontem" if dias == 1 else f"há {dias} dias"
+            texto = ((f"A última sessão foi {foi}." + (f" O horário de costume: {fx['texto']}." if fx else ""))
                      if ultima else "Ainda não tem nenhuma sessão marcada.")
             sug = _sug(f"semproxima:{pid}", "semproxima", f"{primeiro(p['nome'])} está sem próxima sessão", texto,
                        75 if ultima and dias is not None and dias <= 21 else 62, paciente=_pac(p), opcoes=opcoes)
@@ -1539,7 +1614,8 @@ def _calcular_sugestoes() -> dict:
             out.append(sug)
 
     # ---------------------------------------------------------------- the waiting list against fixed times free
-    espera = db.rows("SELECT * FROM waitlist ORDER BY criado_em, id")
+    # someone already in care who asked through the page is not waiting for a first place: Pedidos do site answers them
+    espera = [w for w in db.rows("SELECT * FROM waitlist ORDER BY criado_em, id") if w.get("tipo") != "recorrente" and not w.get("patient_id")]
     reservados = {r["id"] for r in reservas(agora)}
     ofertas: set[tuple] = set()  # (waitlist id, time, weekday) already offered above: a hole there is not suggested again
     for w in espera:
@@ -1561,7 +1637,7 @@ def _calcular_sugestoes() -> dict:
             texto_zap = (f"Oi, {primeiro(w['nome'])}. Aqui é {psi}. Abriu um horário fixo: {fixo_txt(t.weekday(), t.strftime('%H:%M'))}, "
                          f"começando em {ddmm(t)}. Quer ficar com ele?")
             sug = _sug(f"espera:{w['id']}:{t.strftime('%w%H%M')}", "espera", f"Oferecer {DIAS[t.weekday()]} às {hora_txt(t)} para {primeiro(w['nome'])}",
-                       f"{na_lista}. O horário das {fixo_txt(t.weekday(), t.strftime('%H:%M'))} fica livre nas próximas {n_oc} "
+                       f"{na_lista}. O horário {art('das', fixo_txt(t.weekday(), t.strftime('%H:%M')))} fica livre nas próximas {n_oc} "
                        f"{'semanas' if freq == 'semanal' else 'vezes'}.",
                        70 + min(10, dias_lista // 3), espera={"id": w["id"], "nome": w["nome"], "telefone": w["telefone"]}, opcoes=achados)
             sug["acoes"] = [{"tipo": "whatsapp", "rotulo": "Oferecer pelo WhatsApp", "telefone": w["telefone"], "texto": texto_zap, "waitlist_id": w["id"]},
@@ -1625,10 +1701,10 @@ def _calcular_sugestoes() -> dict:
             if k >= 2:
                 opcoes = melhores_horarios(semanas=2, paciente=pid, recorrente=True, frequencia=p["frequencia"] if p["frequencia"] in PASSOS else "semanal",
                                            n=3, mapa=m, minimo_horas=24)
-                texto_zap = (f"Oi, {primeiro(p['nome'])}. Aqui é {psi}. Tenho percebido que o horário das {fixo_txt(wd, hh)} tem ficado difícil. "
+                texto_zap = (f"Oi, {primeiro(p['nome'])}. Aqui é {psi}. Tenho percebido que o horário {art('das', fixo_txt(wd, hh))} tem ficado difícil. "
                              "Quer conversar sobre outro horário fixo?")
                 sug = _sug(f"faltas:{pid}:{wd}{hh.replace(':', '')}", "faltas", f"{primeiro(p['nome'])} faltou {k} das últimas {len(ult6)} sessões",
-                           f"As faltas foram nas {fixo_txt(wd, hh)}. Vale conversar sobre outro horário.", 48 + 4 * k, paciente=_pac(p), opcoes=opcoes)
+                           f"As faltas foram {art('nas', fixo_txt(wd, hh))}. Vale conversar sobre outro horário.", 48 + 4 * k, paciente=_pac(p), opcoes=opcoes)
                 sug["acoes"] = [{"tipo": "whatsapp", "rotulo": "Conversar pelo WhatsApp", "telefone": p["telefone"], "texto": texto_zap}]
                 out.append(sug)
 
@@ -1754,7 +1830,7 @@ def _buraco(m: Mapa, meio: datetime, a: Item, b: Item, toda: bool, moveis: dict,
                 continue
             de_txt, para_txt = fixo_txt(fx["dia"], fx["hora"]), fixo_txt(meio.weekday(), meio.strftime("%H:%M"))
             return _sug(f"buraco:{meio.strftime('%w%H%M')}:p{pac['id']}", "buraco", titulo_base,
-                        f"Mover {primeiro(pac['nome'])} das {de_txt} para as {para_txt} fecha o buraco toda semana, dentro da disponibilidade de {primeiro(pac['nome'])}.",
+                        f"Mover {primeiro(pac['nome'])} {art('das', de_txt)} para {art('as', para_txt)} fecha o buraco toda semana, dentro da disponibilidade de {primeiro(pac['nome'])}.",
                         52, passos=[_passo_mover(pac, mud, de_txt, para_txt, f"buraco:{meio.strftime('%w%H%M')}:p{pac['id']}", psi)])
         if not toda and viz.ini > m.agora + timedelta(days=2):
             return _sug(f"buraco:{meio.strftime('%Y%m%d%H%M')}:s{viz.ref}", "buraco", titulo_base,
@@ -1782,8 +1858,8 @@ def _quinzenais(m: Mapa, a: dict, b: dict, psi: str) -> dict | None:
         return None
     de_txt, para_txt = fixo_txt(sb["dia"], sb["hora"]), fixo_txt(sa["dia"], sa["hora"])
     chave = f"quinzenal:{a['id']}:{b['id']}"
-    return _sug(chave, "quinzenal", f"{primeiro(a['nome'])} e {primeiro(b['nome'])} podem dividir as {para_txt}",
-                f"Os dois vêm a cada 15 dias, em semanas alternadas. Com {primeiro(b['nome'])} nas {para_txt}, as {de_txt} ficam livres toda semana "
+    return _sug(chave, "quinzenal", f"{primeiro(a['nome'])} e {primeiro(b['nome'])} podem dividir {art('as', para_txt)}",
+                f"Os dois vêm a cada 15 dias, em semanas alternadas. Com {primeiro(b['nome'])} {art('nas', para_txt)}, {art('as', de_txt)} ficam livres toda semana "
                 "para um paciente novo.", 42 - (0 if b["disp"] else 6), passos=[_passo_mover(b, mud, de_txt, para_txt, chave, psi)])
 
 
@@ -1828,9 +1904,14 @@ def registrar_proposta(chave: str, body: dict = Body(...)):
 # ------------------------------------------------------------------ where to fit someone
 @router.get("/agenda/melhores")
 def rota_melhores(patient_id: int | None = None, waitlist_id: int | None = None, recorrente: bool = False, frequencia: str = "",
-                  semanas: int = 2, n: int = 5, ignorar: int | None = None):
-    """The best times for a patient, someone on the waiting list or anyone (none of them): with the fixed time first."""
+                  semanas: int = 2, n: int = 5, ignorar: int | None = None, perto: str = ""):
+    """The best times for a patient, someone on the waiting list or anyone (none of them): with the fixed time first.
+    `perto` (a day): from the week of that day on, not from today: a session two weeks ahead moves near its own date."""
     agora = db.now()
+    try:
+        inicio_min = max(agora.date(), _semana(date.fromisoformat(perto[:10]))) if perto else None
+    except ValueError:
+        inicio_min = None
     pref, nome, freq = None, "", frequencia
     fx = None
     if patient_id:
@@ -1847,10 +1928,12 @@ def rota_melhores(patient_id: int | None = None, waitlist_id: int | None = None,
         freq = freq or (dados.get("frequencia") if dados.get("frequencia") in PASSOS else w.get("frequencia") or "semanal")
     freq = freq if freq in PASSOS else "semanal"
     semanas = max(1, min(int(semanas), 6))
-    m = Mapa(agora.date(), agora.date() + timedelta(days=semanas * 7 + PASSOS[freq] * int(preferencias()["ocorrencias"]) + 7), agora)
+    base = inicio_min or agora.date()
+    m = Mapa(agora.date(), base + timedelta(days=semanas * 7 + PASSOS[freq] * int(preferencias()["ocorrencias"]) + 7), agora)
     lista = melhores_horarios(semanas=semanas, preferencia=pref, recorrente=recorrente, frequencia=freq, paciente=patient_id,
-                              n=max(1, min(int(n), 10)), mapa=m, ignorar=ignorar, nome=nome, ignorar_pedido=waitlist_id)
-    prox_fixo = proxima_no_fixo(m, fx, agora, ignorar={ignorar} if ignorar else frozenset()) if fx else None
+                              n=max(1, min(int(n), 10)), mapa=m, ignorar=ignorar, nome=nome, ignorar_pedido=waitlist_id, inicio_min=inicio_min)
+    depois = max(agora, datetime.combine(inicio_min, time())) if inicio_min else agora
+    prox_fixo = proxima_no_fixo(m, fx, depois, ignorar={ignorar} if ignorar else frozenset()) if fx else None
     return {"melhores": lista, "fixo": {**fx, "proxima_livre": iso(prox_fixo) if prox_fixo else None} if fx else None, "frequencia": freq}
 
 
@@ -1874,7 +1957,7 @@ def encaixe(patient_id: int | None = None, waitlist_id: int | None = None, frequ
     if disponibilidade_json:
         disp = disponibilidade(disponibilidade_json) or disp
     freq = freq if freq in PASSOS else "semanal"
-    m = Mapa(agora.date(), agora.date() + timedelta(weeks=26), agora)
+    m = Mapa(agora.date(), agora.date() + timedelta(days=horizonte(preferencias()["ocorrencias"])), agora)
     lista = melhores_horarios(semanas=2, preferencia=disp_json(disp) if disp else None, recorrente=True, frequencia=freq,
                               paciente=None, n=5, mapa=m, estrito=bool(disp), minimo_horas=24, nome="" if nome == "alguém novo" else primeiro(nome))
     ops = remanejamentos(disp, freq, nome, chave, mapa=m, excluir=patient_id) if disp and not lista else []

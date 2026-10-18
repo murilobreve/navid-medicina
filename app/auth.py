@@ -605,15 +605,22 @@ def interesse(slug: str, request: Request, body: dict = Body(...)):
     with _no_consultorio(slug):
         from . import agenda
         pid = agenda.paciente_pelo_telefone(fone) if paciente_ja else None
+        # the time is checked by what the visitor chose only, never by the record the phone matched: otherwise the
+        # answer would tell anyone whether a number belongs to a patient (and how often they come)
         if paciente_ja:
-            freq = "unica" if escolha == "extra" else (db.value("SELECT frequencia FROM patients WHERE id = ?", pid) if pid else "semanal") or "semanal"
+            consulta = "" if escolha == "extra" else (escolha if escolha in agenda.PASSOS else "semanal")
+            real = db.value("SELECT frequencia FROM patients WHERE id = ?", pid) if pid else None
+            freq = "unica" if escolha == "extra" else (real if real in agenda.PASSOS else consulta)  # the psychologist sees the real one
         else:
             freq = escolha if escolha in ("semanal", "quinzenal", "unica") else ""
-        fixa = freq in agenda.PASSOS
-        if horario and horario not in _livres_publicos(freq if fixa else ""):
-            raise HTTPException(409, "Esse horário não fica livre nas próximas semanas. Escolha outro ou deixe sem horário." if fixa and horario in _livres_publicos()
-                                else "Esse horário acabou de ser ocupado. Escolha outro ou deixe sem horário.")
+            consulta = freq if freq in agenda.PASSOS else ""
+        quem = db.value("SELECT nome FROM patients WHERE id = ?", pid) if pid else None
         with db.tx() as c:
+            # checked and held in the same transaction (one lock for the whole process): two visitors sending the same
+            # time at once never both get it; the second one hears it was just taken
+            if horario and horario not in _livres_publicos(consulta):
+                raise HTTPException(409, "Esse horário não fica livre nas próximas semanas. Escolha outro ou deixe sem horário." if consulta and horario in _livres_publicos()
+                                    else "Esse horário acabou de ser ocupado. Escolha outro ou deixe sem horário.")
             c.execute("INSERT INTO waitlist (nome, telefone, preferencia, criado_em, origem, mensagem, horario, tipo, frequencia, patient_id) "
                       "VALUES (?, ?, ?, ?, 'pagina', ?, ?, ?, ?, ?)",
                       (nome, fone, (body.get("preferencia") or "").strip()[:200], iso(db.now()), (body.get("mensagem") or "").strip()[:600], horario,
@@ -624,7 +631,9 @@ def interesse(slug: str, request: Request, body: dict = Body(...)):
             pedido = f" Pediu {logic.dia_hora(horario)}: confirme em Agenda, Pedidos do site, e a sessão fica marcada." if horario else ""
             titulo = (f"{nome} pediu {o_que}" if paciente_ja else f"{nome} quer marcar uma conversa") + (f" ({logic.dia_hora(horario)})" if horario else "")
             logic.alertar(c, "ok", titulo,
-                          ("Chegou pela página do consultório." + (" É seu paciente, reconhecido pelo WhatsApp." if pid else " O WhatsApp não bate com nenhum paciente: confira.")
+                          # the number was typed by whoever filled the form: it points to a record, it doesn't prove who it is
+                          ("Chegou pela página do consultório." + (f" O WhatsApp bate com o cadastro de {quem}: confirme com a pessoa." if pid
+                                                                   else " O WhatsApp não bate com um paciente só: confira quem é.")
                            if paciente_ja else "Chegou pela página do consultório (link na bio). Está na lista de espera com o WhatsApp.") + pedido,
                           pid, "/agenda?aba=pedidos")
             if logic.ligada("pedido"):

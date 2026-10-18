@@ -3,14 +3,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownLeft, CalendarPlus, ChevronLeft, ChevronRight, Flag, Landmark, Lock, Plus, Sparkles, Wallet, X } from "lucide-react";
 import { useApp } from "../../App";
-import { api } from "../../lib/api";
 import { DIAS, DIAS_CURTOS, dm, hm, isoDate, isoMin, monthName, parse, plural } from "../../lib/format";
 import { navigate, onLink } from "../../lib/router";
-import { ErrorBox, Field, Loading, StatusChip, useAction, useData, Vazio } from "../../components/ui";
+import { ErrorBox, Field, Loading, StatusChip, useAction, useData, useToast, Vazio } from "../../components/ui";
 import type { Block, Horario, Marco, Melhores, PatientRow, SemanaAgenda, Waiting } from "../../lib/types";
 import { BlockDrawer, NewSession, SessionDrawer } from "./Sessao";
 import { EventoDrawer, IconeEvento } from "./Evento";
-import { Motivos, quandoTxt, reais, useLocal } from "./comum";
+import { Motivos, marcarDaEspera, quandoTxt, reais, useLocal } from "./comum";
 
 const HOUR = 56;
 const toMin = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
@@ -42,10 +41,19 @@ function ChipMarco({ m }: { m: Marco }) {
 /** "Sessão / Evento / Bloquear" where a free time was clicked. */
 function MenuMarcar({ onEscolher, onFechar, style }: { onEscolher: (o: "sessao" | "evento" | "bloquear") => void; onFechar: () => void; style?: React.CSSProperties }) {
   const ref = useRef<HTMLDivElement>(null);
+  const origem = useRef(document.activeElement as HTMLElement | null);  // the empty time that opened it: the focus goes back there
+  useEffect(() => { ref.current?.querySelector("button")?.focus(); }, []);  // once: a refresh of the week doesn't pull the focus back
   useEffect(() => {
-    ref.current?.querySelector("button")?.focus();
     const fora = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) onFechar(); };
-    const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") onFechar(); };
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { onFechar(); origem.current?.focus(); return; }
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      const itens = [...(ref.current?.querySelectorAll<HTMLButtonElement>("[role=menuitem]") ?? [])];
+      const i = itens.indexOf(document.activeElement as HTMLButtonElement);
+      if (!itens.length) return;
+      e.preventDefault();
+      itens[(i + (e.key === "ArrowDown" ? 1 : itens.length - 1)) % itens.length].focus();
+    };
     document.addEventListener("mousedown", fora);
     document.addEventListener("keydown", tecla);
     return () => { document.removeEventListener("mousedown", fora); document.removeEventListener("keydown", tecla); };
@@ -60,17 +68,18 @@ function MenuMarcar({ onEscolher, onFechar, style }: { onEscolher: (o: "sessao" 
 }
 
 /** "Melhores horários": for a patient, someone on the waiting list or anyone; the five best light up on the grid. */
-function PainelMelhores({ onFechar, onResultado, onMarcar }: { onFechar: () => void; onResultado: (h: Horario[]) => void; onMarcar: (inicio: string, pid?: number, wid?: number) => void }) {
+function PainelMelhores({ semana, onFechar, onResultado, onMarcar }: { semana: string; onFechar: () => void; onResultado: (h: Horario[], passo: number) => void; onMarcar: (inicio: string, pid?: number, wid?: number, repetir?: number) => void }) {
   const { data: pts } = useData<PatientRow[]>("/patients");
-  const { data: fila } = useData<Waiting[]>("/waitlist");
+  const { data: todos } = useData<Waiting[]>("/waitlist");
+  const fila = todos?.filter((w) => w.tipo !== "recorrente");  // someone already in care is answered in Pedidos do site
   const [quem, setQuem] = useState("");
   const [freq, setFreq] = useState<"" | "semanal" | "quinzenal">("");
-  const q = new URLSearchParams({ n: "5" });
+  const q = new URLSearchParams({ n: "5", perto: semana });  // the week on screen (or today, when it is this one)
   if (quem.startsWith("p")) q.set("patient_id", quem.slice(1));
   if (quem.startsWith("w")) q.set("waitlist_id", quem.slice(1));
   if (freq) { q.set("recorrente", "true"); q.set("frequencia", freq); }
   const { data, error } = useData<Melhores>(`/agenda/melhores?${q}`);
-  useEffect(() => { onResultado(data?.melhores ?? []); }, [data]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { onResultado(data?.melhores ?? [], freq === "quinzenal" ? 14 : freq ? 7 : 0); }, [data]);  // eslint-disable-line react-hooks/exhaustive-deps
   const pid = quem.startsWith("p") ? Number(quem.slice(1)) : undefined;
   const wid = quem.startsWith("w") ? Number(quem.slice(1)) : undefined;
   return (
@@ -107,7 +116,7 @@ function PainelMelhores({ onFechar, onResultado, onMarcar }: { onFechar: () => v
                 <b>{freq && h.fixo ? `${h.fixo[0].toUpperCase()}${h.fixo.slice(1)}, a partir de ${dm(h.inicio)}` : quandoTxt(h.inicio)}</b>
                 <Motivos h={h} compacto />
               </div>
-              <button type="button" className="btn sm" onClick={() => onMarcar(h.inicio, pid, wid)}>Marcar</button>
+              <button type="button" className="btn sm" onClick={() => onMarcar(h.inicio, pid, wid, freq ? 12 : undefined)}>Marcar</button>
             </li>
           ))}
         </ol>
@@ -119,6 +128,7 @@ function PainelMelhores({ onFechar, onResultado, onMarcar }: { onFechar: () => v
 export default function Semana({ semanaInicial, sessaoInicial }: { semanaInicial?: string | null; sessaoInicial?: number | null }) {
   const { ov } = useApp();
   const act = useAction();
+  const toast = useToast();
   const now = ov?.agora ?? isoMin(new Date());
   const [start, setStart] = useState(() => monday(parse(semanaInicial || now)));
   const end = new Date(start); end.setDate(end.getDate() + 6);
@@ -130,7 +140,7 @@ export default function Semana({ semanaInicial, sessaoInicial }: { semanaInicial
   const [selBlock, setSelBlock] = useState<Block | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [painel, setPainel] = useState(false);
-  const [destaque, setDestaque] = useState<Horario[]>([]);
+  const [destaque, setDestaque] = useState<{ h: Horario[]; passo: number }>({ h: [], passo: 0 });
   const h = ov?.perfil.horarios;
 
   const eventosVis = useMemo(() => (mostrar.pessoais ? data?.eventos ?? [] : []), [data, mostrar.pessoais]);
@@ -178,17 +188,23 @@ export default function Semana({ semanaInicial, sessaoInicial }: { semanaInicial
     if (o === "evento") setEvento({ inicio: ini });
     else setNovo({ inicio: ini, bloquear: o === "bloquear" });
   };
-  const marcarMelhor = async (inicio: string, pid?: number, wid?: number) => {
-    if (wid) {
-      const r = await act(() => api.post<{ patient_id: number }>(`/waitlist/${wid}/agendar`, { inicio }), "Marcado. A pessoa agora é paciente.");
-      if (r) navigate(`/pacientes/${r.patient_id}?aba=cadastro`);
-    } else setNovo({ inicio, patientId: pid });
+  const marcarMelhor = async (inicio: string, pid?: number, wid?: number, repetir?: number) => {
+    if (wid) await marcarDaEspera(act, toast, wid, inicio, repetir);  // a fixed time: the series (12), as the waiting list books it elsewhere
+    else setNovo({ inicio, patientId: pid });
   };
   const allday = (ds: string) => [...marcosVis.filter((m) => m.data === ds)];
   const alldayEv = (ds: string) => eventosVis.filter((o) => o.dia_todo && o.inicio <= ds && o.fim >= ds);
   const temAllday = days.some((d) => allday(isoDate(d)).length + alldayEv(isoDate(d)).length > 0);
   const selAppt = sel ? data.sessoes.find((s) => s.id === sel) : undefined;
-  const destaqueVis = painel ? destaque.filter((x) => days.some((d) => isoDate(d) === x.inicio.slice(0, 10))) : [];
+  // a fixed time lights up on the weeks it repeats in (checked free for at least the next 4 repeats), not only the first
+  const destaqueVis = !painel ? [] : destaque.h.flatMap((x, i) => {
+    const dia0 = x.inicio.slice(0, 10);
+    const alvo = days.map(isoDate).find((ds) => {
+      const dif = Math.round((new Date(`${ds}T12:00`).getTime() - new Date(`${dia0}T12:00`).getTime()) / 86400000);
+      return dif === 0 || (!!destaque.passo && dif > 0 && dif % destaque.passo === 0 && dif / destaque.passo < 4);
+    });
+    return alvo ? [{ ...x, inicio: `${alvo}T${x.inicio.slice(11, 16)}`, rank: i + 1 }] : [];
+  });
   const mostrarOpc: [keyof Mostrar, string][] = [["sessoes", "Sessões"], ["pessoais", "Eventos"], ["financeiro", "Financeiro"]];
 
   return (
@@ -232,7 +248,7 @@ export default function Semana({ semanaInicial, sessaoInicial }: { semanaInicial
           )}
         </div>
       )}
-      {painel && <PainelMelhores onFechar={() => setPainel(false)} onResultado={setDestaque} onMarcar={marcarMelhor} />}
+      {painel && <PainelMelhores semana={isoDate(start)} onFechar={() => setPainel(false)} onResultado={(h, passo) => setDestaque({ h, passo })} onMarcar={marcarMelhor} />}
       {count === 0 && !eventosVis.length && <section className="card"><Vazio compacto cena="agenda" titulo="Semana sem sessões">Clique num horário livre da grade para marcar uma sessão ou um evento, ou use Nova sessão.</Vazio></section>}
 
       <section className="card flush week-wrap">
@@ -290,7 +306,7 @@ export default function Semana({ semanaInicial, sessaoInicial }: { semanaInicial
                     return (
                       <button key={o.chave} type="button" className={`ev ag-evento ${o.tipo}`} style={{ top: top(a) + 2, height: Math.max(20, ((z - a) / 60) * HOUR - 4) }}
                         onClick={() => setEvento({ id: o.id, dia: o.data })} aria-label={`${o.titulo}, ${hm(o.inicio)} a ${hm(o.fim)}`}>
-                        <b><IconeEvento tipo={o.tipo} size={12} />{o.titulo}</b><span>{hm(o.inicio)} a {hm(o.fim)}</span>
+                        <b><IconeEvento tipo={o.tipo} size={12} /><span className="t">{o.titulo}</span></b><span>{hm(o.inicio)} a {hm(o.fim)}</span>
                       </button>
                     );
                   })}
@@ -313,7 +329,7 @@ export default function Semana({ semanaInicial, sessaoInicial }: { semanaInicial
                     </button>
                   ))}
                   {destaqueVis.filter((x) => x.inicio.slice(0, 10) === ds).map((x) => {
-                    const rank = destaque.indexOf(x) + 1;
+                    const rank = x.rank;
                     return (
                       <button key={`m${x.inicio}`} type="button" className="ev ag-sugerido" style={{ top: top(toMin(hm(x.inicio))) + 2, height: (dur / 60) * HOUR - 4 }}
                         onClick={() => setNovo({ inicio: x.inicio })} title={x.motivos.join(". ")} aria-label={`Melhor horário ${rank}: ${quandoTxt(x.inicio)}. ${x.motivos.join(". ")}`}>
@@ -382,15 +398,15 @@ export default function Semana({ semanaInicial, sessaoInicial }: { semanaInicial
       </div>
 
       <div className="legend">
-        <span><i style={{ background: "var(--graphite)" }} />Confirmada</span>
+        <span><i className="ag-leg-confirmada" />Confirmada</span>
         <span><i style={{ border: "1.5px dashed var(--ink)" }} />A confirmar</span>
         <span><i style={{ background: "var(--brand)" }} />Em andamento</span>
-        <span><i style={{ background: "var(--surface-2)", border: "1px solid var(--line)" }} />Realizada</span>
+        <span><i className="ag-leg-realizada" />Realizada</span>
         <span><i className="ag-leg pessoal" />Pessoal</span>
         <span><i className="ag-leg consultorio" />Do consultório</span>
         <span><i className="ag-leg pedido" />Pedido do site</span>
         {painel && <span><i className="ag-leg sugerido" />Melhor horário</span>}
-        <span><i style={{ background: "repeating-linear-gradient(135deg, var(--line-soft) 0 3px, transparent 3px 6px)", border: "1px solid var(--line)" }} />Fora do horário ou bloqueado</span>
+        <span><i className="ag-leg-fora" />Fora do horário ou bloqueado</span>
       </div>
 
       {novo && <NewSession inicio={novo.inicio} bloquear={novo.bloquear} patientId={novo.patientId} onClose={() => setNovo(null)}

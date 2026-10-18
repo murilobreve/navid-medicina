@@ -8,7 +8,7 @@ import { navigate, onLink } from "../../lib/router";
 import { changed, Chip, ErrorBox, Field, Kpi, Loading, useAction, useData, useToast, Vazio } from "../../components/ui";
 import type { AcaoSugestao, Encaixe, Ocupacao, PassoMudanca, PatientRow, PrefsAgenda, Sugestao, SugestoesAgenda, TipoSugestao, Waiting } from "../../lib/types";
 import { NewSession } from "./Sessao";
-import { DIAS_SEG, DIAS_SEG_CURTOS, HorarioBotao, Motivos, ZapLink, haQuanto, quandoTxt } from "./comum";
+import { DIAS_SEG, DIAS_SEG_CURTOS, HorarioBotao, Motivos, ZapLink, art, haQuanto, marcarDaEspera, quandoTxt } from "./comum";
 
 const GRUPOS: Record<TipoSugestao, [string, string]> = {
   conflito: ["Conflitos", "Sessões num feriado, num evento seu, num horário bloqueado ou em cima de outra."],
@@ -92,10 +92,12 @@ function SessoesPorDia({ oc, titulo }: { oc: Ocupacao; titulo: string }) {
       )}
       <details className="ag-tabela">
         <summary className="small">Ver em tabela</summary>
-        <table className="t">
-          <thead><tr><th>Dia</th><th>Sessões</th><th>Horas ocupadas</th><th>Horas de atendimento</th></tr></thead>
-          <tbody>{dias.map((x) => <tr key={x.data}><td>{DIAS_SEG[x.dia]}, {dm(x.data)}</td><td className="num">{x.sessoes}</td><td className="num">{horasTxt(x.horas)}</td><td className="num">{horasTxt(x.capacidade)}</td></tr>)}</tbody>
-        </table>
+        <div className="table-scroll">
+          <table className="t">
+            <thead><tr><th>Dia</th><th>Sessões</th><th>Ocupadas</th><th>Atendimento</th></tr></thead>
+            <tbody>{dias.map((x) => <tr key={x.data}><td>{DIAS_SEG_CURTOS[x.dia]}, {dm(x.data)}</td><td className="num">{x.sessoes}</td><td className="num">{horasTxt(x.horas)}</td><td className="num">{horasTxt(x.capacidade)}</td></tr>)}</tbody>
+          </table>
+        </div>
       </details>
     </div>
   );
@@ -104,14 +106,28 @@ function SessoesPorDia({ oc, titulo }: { oc: Ocupacao; titulo: string }) {
 /* ---------------------------------------------------------------- moving a patient: propose, then move */
 function Passos({ chave, passos }: { chave: string; passos: PassoMudanca[] }) {
   const { ov } = useApp();
-  const act = useAction();
+  const toast = useToast();
   const [confirma, setConfirma] = useState<number | null>(null);
-  const mover = async (p: PassoMudanca) => {
-    const ok = p.modo === "serie"
-      ? await act(() => api.post("/agenda/mover-serie", { patient_id: p.patient_id, de_inicio: p.de_inicio, para_inicio: p.para_inicio, a_partir: p.a_partir }),
-        `Horário de ${first(p.nome)} mudado. ${first(p.nome)} recebe a mensagem com o novo horário.`)
-      : await act(() => api.patch(`/appointments/${p.appointment_id}`, { inicio: p.para_inicio }), `Sessão de ${first(p.nome)} remarcada. O paciente foi avisado.`);
-    if (ok) setConfirma(null);
+  const [aviso, setAviso] = useState<string | null>(null);  // the new time falls on an event of the psychologist's own: move anyway?
+  const mover = async (p: PassoMudanca, forcar = false) => {
+    try {
+      if (p.modo === "serie") {
+        const r = await api.post<{ feriados?: { inicio: string; feriado: string }[] }>("/agenda/mover-serie",
+          { patient_id: p.patient_id, de_inicio: p.de_inicio, para_inicio: p.para_inicio, a_partir: p.a_partir, forcar });
+        const fer = r.feriados ?? [];
+        toast(`Horário de ${first(p.nome)} mudado. ${first(p.nome)} recebe a mensagem com o novo horário.`
+          + (fer.length ? ` Atenção: ${fer.map((f) => `${dm(f.inicio)} (${f.feriado})`).join(", ")} ${fer.length === 1 ? "é feriado" : "são feriados"}.` : ""), fer.length > 0);
+      } else {
+        await api.patch(`/appointments/${p.appointment_id}`, { inicio: p.para_inicio, forcar });
+        toast(`Sessão de ${first(p.nome)} remarcada. O paciente foi avisado.`);
+      }
+      changed();
+      setConfirma(null);
+      setAviso(null);
+    } catch (e) {
+      const m = (e as Error).message;
+      if (m.includes("mesmo assim")) setAviso(m); else toast(m, true);
+    }
   };
   return (
     <ol className="ag-passos">
@@ -119,7 +135,7 @@ function Passos({ chave, passos }: { chave: string; passos: PassoMudanca[] }) {
         <li key={`${p.patient_id}-${p.de_inicio}`}>
           <span className="n" aria-hidden>{i + 1}</span>
           <div className="col grow" style={{ gap: 6 }}>
-            <span><b>{first(p.nome)}</b>: {p.modo === "serie" ? `das ${p.de_txt} para as ${p.para_txt}, a partir de ${dm(p.para_inicio)}` : `de ${p.de_txt} para ${p.para_txt}`}</span>
+            <span><b>{first(p.nome)}</b>: {p.modo === "serie" ? `${art("das", p.de_txt)} para ${art("as", p.para_txt)}, a partir de ${dm(p.para_inicio)}` : `de ${p.de_txt} para ${p.para_txt}`}</span>
             <div className="row wrap" style={{ gap: 6 }}>
               {p.confirmar && <Chip tone="warn">Sem disponibilidade cadastrada: confirme com {first(p.nome)}</Chip>}
               {p.proposta_em && ov && <Chip tone="outline">Proposto {haQuanto(p.proposta_em, ov.agora)}</Chip>}
@@ -127,14 +143,16 @@ function Passos({ chave, passos }: { chave: string; passos: PassoMudanca[] }) {
             {confirma === i ? (
               <div className="confirm" style={{ borderColor: "var(--line)", background: "var(--surface-2)" }}>
                 <span className="small">{p.modo === "serie" ? `Mudar as sessões de ${first(p.nome)} a partir de ${dm(p.para_inicio)}?` : `Remarcar a sessão de ${first(p.nome)}?`} As cobranças em aberto acompanham e {first(p.nome)} recebe uma mensagem com o novo horário.</span>
-                <div className="row wrap"><button type="button" className="btn sm primary" onClick={() => mover(p)}>Mudar</button>
-                  <button type="button" className="btn sm ghost" onClick={() => setConfirma(null)}>Voltar</button></div>
+                {aviso && <span className="small ag-ruim" role="alert">{aviso}</span>}
+                <div className="row wrap">{aviso ? <button type="button" className="btn sm primary" onClick={() => mover(p, true)}>Mudar mesmo assim</button>
+                  : <button type="button" className="btn sm primary" onClick={() => mover(p)}>Mudar</button>}
+                  <button type="button" className="btn sm ghost" onClick={() => { setConfirma(null); setAviso(null); }}>Voltar</button></div>
               </div>
             ) : (
               <div className="row wrap" style={{ gap: 6 }}>
                 <ZapLink tel={p.telefone} texto={p.texto_whatsapp} onAbrir={() => { if (p.modo === "serie") api.post(`/agenda/sugestoes/${chave}/proposta`, { patient_id: p.patient_id }).then(changed, () => {}); }}>
                   Propor a {first(p.nome)} pelo WhatsApp</ZapLink>
-                <button type="button" className="btn sm" onClick={() => setConfirma(i)}>{first(p.nome)} aceitou: mudar</button>
+                <button type="button" className="btn sm" onClick={() => { setConfirma(i); setAviso(null); }}>{first(p.nome)} aceitou: mudar</button>
               </div>
             )}
           </div>
@@ -157,10 +175,8 @@ function ItemSugestao({ s, onMarcar, aberto }: { s: Sugestao; onMarcar: (pid: nu
       if (r) toast(`${plural(r.ids.length, "sessão marcada", "sessões marcadas")}.${r.fora.length ? ` ${r.fora.length === 1 ? "1 data ficou" : `${r.fora.length} datas ficaram`} de fora.` : ""}`);
     } else if (a.tipo === "perfil") await act(() => api.put("/profile", a.campos), "Pronto. Os horários livres aparecem na sua página.");
     else if (a.tipo === "remarcar") await act(() => api.patch(`/appointments/${a.appointment_id}`, { inicio: a.inicio }), "Sessão remarcada. O paciente foi avisado.");
-    else if (a.tipo === "espera") {
-      const r = await act(() => api.post<{ patient_id: number }>(`/waitlist/${a.waitlist_id}/agendar`, { inicio: a.inicio, repetir: a.repetir }), "Marcado. A pessoa agora é paciente.");
-      if (r) navigate(`/pacientes/${r.patient_id}?aba=cadastro`);
-    } else if (a.tipo === "marcar") onMarcar(a.patient_id, a.inicio);
+    else if (a.tipo === "espera") await marcarDaEspera(act, toast, a.waitlist_id, a.inicio, a.repetir);
+    else if (a.tipo === "marcar") onMarcar(a.patient_id, a.inicio);
   };
   const comOpcoes = (s.tipo === "semproxima" || s.tipo === "faltas") && !!s.opcoes?.length;
   const acoes = s.acoes.filter((a) => !(comOpcoes && a.tipo === "marcar"));
@@ -235,8 +251,11 @@ const PERIODOS: [string, number[]][] = [["Manhã", [7, 8, 9, 10, 11]], ["Tarde",
 
 function Encaixar({ onMarcar }: { onMarcar: (pid: number, inicio: string) => void }) {
   const act = useAction();
+  const { ov } = useApp();  // Sunday only for whoever works on Sundays
+  const toast = useToast();
   const { data: pts } = useData<PatientRow[]>("/patients");
-  const { data: fila } = useData<Waiting[]>("/waitlist");
+  const { data: todos } = useData<Waiting[]>("/waitlist");
+  const fila = todos?.filter((w) => w.tipo !== "recorrente");  // someone already in care is answered in Pedidos do site
   const [quem, setQuem] = useState("novo");
   const [freq, setFreq] = useState<"semanal" | "quinzenal">("semanal");
   const [dias, setDias] = useState<number[]>([1, 3]);
@@ -253,10 +272,7 @@ function Encaixar({ onMarcar }: { onMarcar: (pid: number, inicio: string) => voi
   const alterna = <T,>(lista: T[], v: T) => (lista.includes(v) ? lista.filter((x) => x !== v) : [...lista, v]);
   const marcar = async (inicio: string) => {
     if (quem.startsWith("p")) onMarcar(Number(quem.slice(1)), inicio);
-    else if (quem.startsWith("w")) {
-      const r = await act(() => api.post<{ patient_id: number }>(`/waitlist/${quem.slice(1)}/agendar`, { inicio, repetir: 12 }), "Marcado. A pessoa agora é paciente.");
-      if (r) navigate(`/pacientes/${r.patient_id}?aba=cadastro`);
-    }
+    else if (quem.startsWith("w")) await marcarDaEspera(act, toast, Number(quem.slice(1)), inicio, 12);
   };
   return (
     <section className="card" aria-labelledby="enc-t">
@@ -278,7 +294,7 @@ function Encaixar({ onMarcar }: { onMarcar: (pid: number, inicio: string) => voi
           <>
             <div className="field"><span>Dias que pode</span>
               <div className="ag-dias" role="group" aria-label="Dias que pode">
-                {DIAS_SEG_CURTOS.slice(0, 6).map((n, i) => <button key={n} type="button" aria-pressed={dias.includes(i)} onClick={() => setDias(alterna(dias, i))}>{n}</button>)}
+                {DIAS_SEG_CURTOS.slice(0, ov?.perfil.horarios?.dias?.includes(6) ? 7 : 6).map((n, i) => <button key={n} type="button" aria-pressed={dias.includes(i)} onClick={() => setDias(alterna(dias, i))}>{n}</button>)}
               </div></div>
             <div className="field"><span>Período</span>
               <div className="ag-dias" role="group" aria-label="Período">
@@ -374,10 +390,12 @@ export default function Sugestoes({ aberta }: { aberta: string | null }) {
   return (
     <>
       <div className="kstrip">
-        <Kpi lead label="Ocupação desta semana" value={`${Math.round(data.ocupacao.pct * 100)}%`} sub={`${horasTxt(data.ocupacao.ocupadas)} de ${horasTxt(data.ocupacao.capacidade)} de atendimento`} />
+        {data.ocupacao.capacidade > 0
+          ? <Kpi lead label="Ocupação desta semana" value={`${Math.round(data.ocupacao.pct * 100)}%`} sub={`${horasTxt(data.ocupacao.ocupadas)} de ${horasTxt(data.ocupacao.capacidade)} de atendimento`} />
+          : <Kpi lead label="Ocupação desta semana" value="Encerrada" sub="Sem atendimento até o fim da semana" />}
         <Kpi label="Próxima semana" value={`${Math.round(data.proxima_semana.pct * 100)}%`} sub={plural(data.proxima_semana.por_dia.reduce((t, d) => t + d.sessoes, 0), "sessão marcada", "sessões marcadas")} />
         <Kpi label="Horários fixos livres" value={data.fixos_livres.length} sub={`livres nas próximas ${data.preferencias.ocorrencias} semanas`} />
-        <Kpi label="Sugestões" value={data.sugestoes.length} sub={data.dispensadas ? `${data.dispensadas} dispensadas por 14 dias` : "as mais úteis primeiro"} />
+        <Kpi label="Sugestões" value={data.sugestoes.length} sub={data.dispensadas ? `${plural(data.dispensadas, "dispensada", "dispensadas")} por 14 dias` : "as mais úteis primeiro"} />
       </div>
       <div className="grid g-wide ag-sug-grade">
         <div className="col" style={{ gap: 14 }}>

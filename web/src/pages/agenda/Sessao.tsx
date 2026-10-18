@@ -44,7 +44,8 @@ export function NewSession({ inicio, bloquear, patientId, onClose, onEvento }: {
   const [conf, setConf] = useState<Conferencia | null>(null);
   const ativos = (pts ?? []).filter((p) => p.status === "ativo");
   const p = ativos.find((x) => x.id === pid);
-  const { data: mel } = useData<Melhores>(mode === "sessao" && pid ? `/agenda/melhores?patient_id=${pid}&n=4` : null);
+  // from the week that was open (a time clicked three weeks ahead suggests that week), never before today
+  const { data: mel } = useData<Melhores>(mode === "sessao" && pid ? `/agenda/melhores?patient_id=${pid}&n=4&perto=${inicio.slice(0, 10)}` : null);
   const sug = sugeridos(mel);
   const quando = dia && hora ? `${dia}T${hora}` : "";
 
@@ -77,7 +78,8 @@ export function NewSession({ inicio, bloquear, patientId, onClose, onEvento }: {
         { patient_id: pid, inicio: quando, repetir: rep, forcar, pular_feriados: pular }));
       if (r) {
         const n = r.ids.length;
-        toast(n > 1 ? `${n} sessões marcadas para ${p?.nome}.${r.puladas.length ? ` ${r.puladas.length === 1 ? "1 data ficou" : `${r.puladas.length} datas ficaram`} de fora.` : ""}` : `Sessão marcada para ${p?.nome}.`);
+        const fora = r.puladas.length ? ` ${r.puladas.length === 1 ? "1 data ficou" : `${r.puladas.length} datas ficaram`} de fora.` : "";
+        toast(`${n > 1 ? `${n} sessões marcadas` : "Sessão marcada"} para ${p?.nome}.${fora}`);
         onClose();
       }
     } else {
@@ -172,7 +174,7 @@ export function NewSession({ inicio, bloquear, patientId, onClose, onEvento }: {
               <span>Pular os feriados: {lista(feriados)}.</span>
             </label>
           )}
-          {firmes.length > 0 && <p className="small ag-fora"><b>{firmes.length === 1 ? "Fica de fora" : `Ficam de fora ${firmes.length} datas`}</b>, já ocupadas: {lista(firmes)}.</p>}
+          {firmes.length > 0 && <p className="small ag-fora"><b>{firmes.length === 1 ? "Fica de fora" : `Ficam de fora ${firmes.length} datas`}</b>, já {firmes.length === 1 ? "ocupada" : "ocupadas"}: {lista(firmes)}.</p>}
           {primeira.fora_do_expediente && !primeira.firme && <p className="small muted">Esse horário está fora do seu horário de atendimento.</p>}
           {!primeira.firme && rep > 1 && <p className="small muted">{vaoSer === rep ? `As ${rep} datas estão livres.` : `${vaoSer === 1 ? "Vai ser marcada 1" : `Vão ser marcadas ${vaoSer}`} das ${rep} sessões.`}</p>}
         </div>
@@ -195,7 +197,8 @@ export function SessionDrawer({ appt, now, onClose }: { appt: Appointment; now: 
   const started = appt.inicio <= now;
   const limite = ov?.perfil.antecedencia_cancelamento ?? 24;
   const go = async (fn: () => Promise<unknown>, msg: string) => { if (await act(fn, msg)) onClose(); };
-  const { data: mel } = useData<Melhores>(remarcar ? `/agenda/melhores?patient_id=${appt.patient_id}&ignorar=${appt.id}&n=4` : null);
+  // near the session's own week, not from today: a session two weeks ahead moves within its week
+  const { data: mel } = useData<Melhores>(remarcar ? `/agenda/melhores?patient_id=${appt.patient_id}&ignorar=${appt.id}&n=4&perto=${appt.inicio.slice(0, 10)}` : null);
   // where the session happens (Navid's room or Meet), and the WhatsApp message in place of this window while it is open
   const { data: sala } = useSala(live ? appt.id : null);
   const meet = sala?.sala.tipo === "meet" ? sala.sala.link : null;

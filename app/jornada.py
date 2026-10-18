@@ -71,18 +71,26 @@ def cpf_formatado(cpf: str) -> str:
 
 # ------------------------------------------------------------------ free slots
 @router.get("/livres")
-def livres(dias: int = 14, publico: bool = False):
+def livres(dias: int = 14, publico: bool = False, sessao: int | None = None):
     """The psychologist sees every free slot; a patient (and a post, `publico`) those far enough ahead to take them,
     without the holidays when the psychologist doesn't work on them. Events that hold the time and slots held for
-    requests from the site are taken for everyone."""
+    requests from the site are taken for everyone. `sessao`: the session being moved (a patient's own): the times
+    where it fits whole, at its own length."""
     p = db.row("SELECT duracao, antecedencia_agendamento FROM profile WHERE id = 1") or {}
     de_fora = paciente() is not None or publico
     minimo = max(2, p.get("antecedencia_agendamento") or 24) if de_fora else 0
-    return {"livres": logic.horarios_livres(max(1, min(dias, 28)), minimo, feriados=de_fora), "duracao": p.get("duracao") or 50}
+    dur = ignorar = None
+    if sessao:
+        a = db.row("SELECT id, patient_id, duracao FROM appointments WHERE id = ?", sessao)
+        if a and paciente() in (None, a["patient_id"]):
+            dur, ignorar = a["duracao"], a["id"]
+    return {"livres": logic.horarios_livres(max(1, min(dias, 28)), minimo, feriados=de_fora, dur=dur, ignorar=ignorar),
+            "duracao": dur or p.get("duracao") or 50}
 
 
 def remarcar_pelo_paciente(a: dict, inicio: str) -> None:
-    """A patient moves their own session: within the cancellation rule, to a free slot."""
+    """A patient moves their own session: within the cancellation rule, to a free slot where it fits whole (its own
+    length, which may be longer than the usual one)."""
     agora = db.now()
     p = db.row("SELECT antecedencia_cancelamento, antecedencia_agendamento FROM profile WHERE id = 1") or {}
     limite = p.get("antecedencia_cancelamento") or 0
@@ -90,7 +98,8 @@ def remarcar_pelo_paciente(a: dict, inicio: str) -> None:
         raise HTTPException(409, "Essa sessão não pode mais ser remarcada.")
     if limite and (datetime.fromisoformat(a["inicio"]) - agora).total_seconds() / 3600 < limite:
         raise HTTPException(409, f"Faltam menos de {limite} horas para a sessão. Para remarcar, fale com {_psi()}.")
-    if inicio not in logic.horarios_livres(21, max(2, p.get("antecedencia_agendamento") or 24), ignorar=a["id"], feriados=True):
+    if inicio not in logic.horarios_livres(21, max(2, p.get("antecedencia_agendamento") or 24), ignorar=a["id"], feriados=True,
+                                           dur=a.get("duracao")):
         raise HTTPException(409, "Esse horário não está mais livre. Escolha outro.")
 
 

@@ -1133,11 +1133,17 @@ def create_appointment(body: dict = Body(...)):
     """One session or a series (`repetir`, at the patient's frequency). The first date must be free; a later one with a
     conflict is skipped and comes back in `puladas`, so the screen can say which. `forcar` books over an event or a
     held request; `pular_feriados` skips the repeats that fall on a national holiday."""
-    pid = int(body["patient_id"])
+    try:
+        pid = int(body["patient_id"])
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(422, "Escolha o paciente.") from None
     p = _patient(pid)
-    inicio = datetime.fromisoformat(body["inicio"])
-    dur = int(body.get("duracao") or _profile()["duracao"])
-    repetir = max(1, min(int(body.get("repetir") or 1), 26))
+    try:
+        inicio = datetime.fromisoformat(str(body["inicio"]))
+        dur = int(body.get("duracao") or _profile()["duracao"])
+        repetir = max(1, min(int(body.get("repetir") or 1), 26))
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(422, "Confira o dia, o horário e quantas vezes repetir.") from None
     passo = FREQUENCIAS.get(p["frequencia"], 7)
     conv = financeiro.convenio_do_paciente(p)  # the plan pays: its value, after its payment term
     wid = int(body["waitlist_id"]) if body.get("waitlist_id") else None
@@ -1199,7 +1205,8 @@ def patch_appointment(aid: int, body: dict = Body(...)):
             novo = datetime.fromisoformat(body["inicio"])
             conflito = _conflito(c, novo, a["duracao"], ignorar=aid, forcar=bool(body.get("forcar")) and paciente() is None)
             if conflito:
-                raise HTTPException(409, conflito)
+                # the reason is for the psychologist only: it names another patient, an event of their own, a block
+                raise HTTPException(409, conflito if paciente() is None else "Esse horário não está mais livre. Escolha outro.")
             c.execute("UPDATE appointments SET inicio = ?, status = 'agendada', confirmada_em = NULL WHERE id = ?", (iso(novo), aid))
             # the reminders go out again for the new time
             c.execute("DELETE FROM automation_runs WHERE chave IN (?, ?)", (f"lembrete24:{aid}", f"lembrete1h:{aid}"))
@@ -1300,7 +1307,10 @@ def get_appointment(aid: int):
 def create_block(body: dict = Body(...)):
     """A stretch of time closed (a whole holiday too: `fim` can be days later). The sessions already booked in it stay;
     they come back in `sessoes` so the screen warns, and the agenda's suggestions offer to move them."""
-    ini, fim = datetime.fromisoformat(body["inicio"]), datetime.fromisoformat(body["fim"])
+    try:
+        ini, fim = datetime.fromisoformat(str(body["inicio"])), datetime.fromisoformat(str(body["fim"]))
+    except (KeyError, ValueError):
+        raise HTTPException(422, "Confira o dia e o horário do começo e do fim.") from None
     if fim <= ini:
         raise HTTPException(422, "O fim precisa ser depois do início.")
     with db.tx() as c:
@@ -1870,6 +1880,15 @@ def remove_waitlist(wid: int):
     return waitlist()
 
 
+def _de_paciente(w: dict) -> int | None:
+    """A request from someone already in care ("Já sou paciente" on the page): the record it points to, or 0 when the
+    number matched no single record. None: someone new."""
+    pid = w.get("patient_id")
+    if pid and db.value("SELECT 1 FROM patients WHERE id = ?", pid):
+        return int(pid)
+    return 0 if w.get("tipo") == "recorrente" else None
+
+
 @app.post("/api/waitlist/{wid}/agendar")
 def book_waitlist(wid: int, body: dict = Body(...)):
     w = db.row("SELECT * FROM waitlist WHERE id = ?", wid)
@@ -1878,7 +1897,16 @@ def book_waitlist(wid: int, body: dict = Body(...)):
     body = {**body, "inicio": body.get("inicio") or w.get("horario")}  # the slot they asked for on the page
     if not body["inicio"]:
         raise HTTPException(422, "Escolha o dia e a hora da sessão.")
-    inicio = datetime.fromisoformat(str(body["inicio"]))
+    ja = _de_paciente(w)
+    if ja is not None:
+        # never a second record (and a second series) for someone already in care: their own record, by the request's path
+        if not ja:
+            raise HTTPException(409, f"{w['nome']} disse que já é paciente. Confirme em Agenda, Pedidos do site, e escolha quem é.")
+        return agenda.confirmar_pedido(wid, {"inicio": body["inicio"], "forcar": bool(body.get("forcar")), "repetir": body.get("repetir")})
+    try:
+        inicio = datetime.fromisoformat(str(body["inicio"]))
+    except ValueError:
+        raise HTTPException(422, "Confira o dia e a hora da sessão.") from None
     # a request for a fixed time books the series; a first conversation, one session
     repetir = int(body.get("repetir") or (12 if w.get("frequencia") in FREQUENCIAS else 1))
     forcar = bool(body.get("forcar"))
@@ -1899,7 +1927,7 @@ def book_waitlist(wid: int, body: dict = Body(...)):
     with db.tx() as c:
         c.execute("UPDATE alerts SET resolvido_em = ? WHERE resolvido_em IS NULL AND (titulo = ? OR titulo LIKE ?)",
                   (iso(db.now()), f"Horário oferecido para {w['nome']}", f"{w['nome']} quer marcar%"))
-    return {"patient_id": novo["id"], "ids": r["ids"], "puladas": r["puladas"]}
+    return {"patient_id": novo["id"], "ids": r["ids"], "puladas": r["puladas"], "novo": True}
 
 
 @app.post("/api/waitlist/{wid}/cadastrar")
@@ -1908,6 +1936,8 @@ def start_waitlist(wid: int):
     w = db.row("SELECT * FROM waitlist WHERE id = ?", wid)
     if not w:
         raise HTTPException(404, "Essa pessoa não está mais na lista.")
+    if _de_paciente(w) is not None:
+        raise HTTPException(409, f"{w['nome']} disse que já é paciente: responda em Agenda, Pedidos do site.")
     novo = _novo_paciente(_ficha(w), conferir=False)
     with db.tx() as c:
         c.execute("DELETE FROM waitlist WHERE id = ?", (wid,))

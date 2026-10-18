@@ -272,9 +272,14 @@ function WaitList({ data: todos, q, onNovo }: { data: Waiting[]; q: string; onNo
                   <div className="prio-act">
                     {fone.length >= 10 && <a className="btn sm" href={`https://wa.me/55${fone}?text=${encodeURIComponent(texto)}`} target="_blank" rel="noreferrer"
                       onClick={() => { if (!w.contatado_em) api.post(`/waitlist/${w.id}/contatado`).then(changed, () => {}); }}>Responder no WhatsApp</a>}
-                    {pediu && <button type="button" className="btn sm primary" onClick={async () => { const r = await act(() => api.post<{ patient_id: number }>(`/waitlist/${w.id}/agendar`, {}), `${w.nome} marcada ${when(pediu, ov.agora)} e cadastrada.`); if (r) navigate(`/pacientes/${r.patient_id}`); }}>Confirmar o horário</button>}
-                    <button type="button" className="btn sm" onClick={() => setOpen(open === w.id ? null : w.id)}>{pediu ? "Outro horário" : "Marcar horário"}</button>
-                    <button type="button" className="btn sm" onClick={async () => { const r = await act(() => api.post<{ patient_id: number }>(`/waitlist/${w.id}/cadastrar`, {}), `${w.nome} agora está em atendimento.`); if (r) navigate(`/pacientes/${r.patient_id}`); }}>Começar sem horário</button>
+                    {w.tipo === "recorrente" ? (
+                      // already in care: never a second record; the request is answered (and the patient confirmed) in Pedidos do site
+                      <a className="btn sm primary" href={`/agenda?aba=pedidos&p=${w.id}`} onClick={onLink(`/agenda?aba=pedidos&p=${w.id}`)}>Responder em Pedidos do site</a>
+                    ) : <>
+                      {pediu && <button type="button" className="btn sm primary" onClick={async () => { const r = await act(() => api.post<{ patient_id: number }>(`/waitlist/${w.id}/agendar`, {}), `${w.nome} marcada ${when(pediu, ov.agora)} e cadastrada.`); if (r) navigate(`/pacientes/${r.patient_id}`); }}>Confirmar o horário</button>}
+                      <button type="button" className="btn sm" onClick={() => setOpen(open === w.id ? null : w.id)}>{pediu ? "Outro horário" : "Marcar horário"}</button>
+                      <button type="button" className="btn sm" onClick={async () => { const r = await act(() => api.post<{ patient_id: number }>(`/waitlist/${w.id}/cadastrar`, {}), `${w.nome} agora está em atendimento.`); if (r) navigate(`/pacientes/${r.patient_id}`); }}>Começar sem horário</button>
+                    </>}
                     <button type="button" className="btn sm ghost" onClick={() => act(() => api.del(`/waitlist/${w.id}`), `${w.nome} saiu da lista.`)}>Tirar da lista</button>
                   </div>
                   {open === w.id && (

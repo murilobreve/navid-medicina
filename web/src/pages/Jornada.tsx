@@ -150,7 +150,7 @@ export function SeuDia({ p, now }: { p: Patient; now: string }) {
 
 /* ---------------------------------------------------------------- moving a session */
 export function Remarcar({ a, now, onFim }: { a: Appointment; now: string; onFim: () => void }) {
-  const { data } = useData<Livres>("/livres?dias=21");
+  const { data } = useData<Livres>(`/livres?dias=21&sessao=${a.id}`);  // where this session fits whole, at its own length
   const act = useAction();
   const [dia, setDia] = useState<string | null>(null);
   const [h, setH] = useState<string | null>(null);
