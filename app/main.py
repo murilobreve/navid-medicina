@@ -1005,7 +1005,9 @@ def patch_patient(pid: int, body: dict = Body(...)):
         sets["alta_followup_em"] = None
     if sets.get("nascimento"):
         date.fromisoformat(sets["nascimento"])  # a date that doesn't parse answers 422
-    if "nome" in sets and not (sets["nome"] or "").strip():
+    if "nome" in sets:
+        sets["nome"] = str(sets["nome"] or "").strip()
+    if "nome" in sets and not sets["nome"]:
         raise HTTPException(422, "O nome não pode ficar vazio.")
     if "valor" in sets:
         sets["valor"] = _numero(sets["valor"], "O valor da sessão", 1, 100000)

@@ -277,7 +277,7 @@ function Aparencia({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
               <label className="cor-campo"><input type="color" value={cor} onChange={(e) => set("cor", e.target.value)} /><span><b>Cor de destaque</b><span className="hint">{cor.toUpperCase()}, botões da sala, avisos, marcadores</span></span></label>
               <label className="cor-campo"><input type="color" value={escura} onChange={(e) => set("cor_escura", e.target.value)} /><span><b>Cor do menu</b><span className="hint">{escura.toUpperCase()}, menu lateral e cartões escuros</span></span></label>
             </div>
-            {sobre(escura) === "#0A101B" && <span className="small" style={{ color: "var(--warn)" }}>A cor do menu está clara: o texto do menu é claro e pode ficar difícil de ler. Escolha um tom mais escuro.</span>}
+            {sobre(escura) !== "#FFFFFF" && <span className="small" style={{ color: "var(--warn)" }}>A cor do menu está clara: o texto do menu é claro e pode ficar difícil de ler. Escolha um tom mais escuro.</span>}
           </div>
           <Field label="Apresentação" hint="Na página do consultório e no convite. Quem você atende, como, em que horários.">
             <textarea className="input" rows={4} maxLength={1200} value={f.apresentacao} onChange={(e) => set("apresentacao", e.target.value)}

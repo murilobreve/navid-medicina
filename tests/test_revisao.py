@@ -207,3 +207,90 @@ def test_cfp_nao_corta_o_que_e_permitido(texto):
 def test_cfp_continua_tirando_o_que_nao_pode(texto):
     avisos: list[str] = []
     assert personalizar.revisar("apresentacao", texto, avisos) != texto and avisos
+
+
+# ------------------------------------------------------------------ the second look at the fixes
+def test_dono_com_consultorio_no_email_do_admin_abre_as_duas_portas(app_):
+    # the owner's own consultório under the built-in admin's e-mail, with the same password
+    email = "dono-revisao@exemplo.com.br"
+    central._w("INSERT INTO admins (email, senha, embutido, concedido_por, criado_em) VALUES (?, ?, 1, 'teste', '2026-10-05T13:00')",
+               email, auth.hash_senha(SENHA))
+    _psi(email, "Dono Teste")
+    c = TestClient(main.app)
+    r = c.post("/api/auth/entrar", json={"email": email, "senha": SENHA})
+    assert r.status_code == 200 and r.json()["papel"] == "psi"
+    assert c.get("/api/admin/resumo").status_code == 200 and c.get("/api/auth/estado").json()["admin"] == email
+    central._w("DELETE FROM admins WHERE email = ?", email)
+
+
+def test_cadastros_em_paralelo_respeitam_os_limites(codigos):
+    c = TestClient(main.app)
+    respostas = []
+
+    def tenta(i):
+        respostas.append(c.post("/api/auth/cadastro/iniciar", json=_form(f"rajada{i}@exemplo.com.br", "11987650009")).status_code)
+    ts = [threading.Thread(target=tenta, args=(i,)) for i in range(30)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    sms = central._q("SELECT COUNT(*) FROM codigos WHERE canal = 'celular' AND destino = '11987650009'")[0][0]
+    assert sms <= 8 and respostas.count(200) == sms
+
+
+def test_criar_consultorio_nao_serve_para_procurar_emails(app_, monkeypatch):
+    auth._tentativas.clear()
+    _psi("procurado@exemplo.com.br")
+    c = TestClient(main.app)
+    vistos = [c.post("/api/auth/criar-consultorio", json={"nome": "X", "email": "procurado@exemplo.com.br", "senha": SENHA}).status_code
+              for _ in range(12)]
+    assert vistos[0] == 409 and 429 in vistos
+    auth._tentativas.clear()
+
+
+def test_tirar_creditos_nao_engole_os_dados_depois(app_):
+    _, slug = _psi("creditos2-revisao@exemplo.com.br")
+    central.dar_creditos_ia(slug, 10)
+    for _ in range(13):  # the 5 free ones and 8 of the 10 given
+        central.registrar_ia(slug, "personalizacao", "claude-sonnet-5-5", ok=True)
+    assert central.cota_ia(slug)["restantes"] == 2
+    central.dar_creditos_ia(slug, -5)   # only the 2 not spent can go
+    assert central.cota_ia(slug)["restantes"] == 0
+    central.dar_creditos_ia(slug, 3)
+    assert central.cota_ia(slug)["restantes"] == 3
+
+
+def test_nome_do_paciente_sem_espacos_nas_pontas(app_):
+    c, _ = _psi("nome-revisao@exemplo.com.br")
+    pid = c.post("/api/patients", json={"nome": "Joana Silva", "telefone": "11987654321"}).json()["id"]
+    assert c.patch(f"/api/patients/{pid}", json={"nome": "  Joana Silva "}).status_code == 200
+    assert c.get(f"/api/patients/{pid}").json()["nome"] == "Joana Silva"
+
+
+def test_so_o_site_que_nao_deu_para_ler_nao_gasta_pedido(app_, monkeypatch):
+    import anthropic
+    import httpx2
+    c, slug = _psi("site-revisao@exemplo.com.br")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "teste")
+    erro = anthropic.BadRequestError("ferramenta", response=httpx2.Response(400, request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages")), body=None)
+
+    def recusa(**kw):
+        raise erro
+    monkeypatch.setattr(ia, "_enviar", recusa)
+    antes = central.cota_ia(slug)["restantes"]
+    r = c.post("/api/personalizar/propostas", json={"site": "https://www.exemplo.com.br"})
+    assert r.status_code == 422 and "prints" in r.json()["detail"]
+    assert central.cota_ia(slug)["restantes"] == antes
+
+
+def test_conexao_que_cai_no_meio_da_resposta_vira_mensagem(app_, monkeypatch):
+    import httpx2
+    c, slug = _psi("conexao-revisao@exemplo.com.br")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "teste")
+
+    def cai(**kw):
+        raise httpx2.ReadError("a conexão caiu")
+    monkeypatch.setattr(ia, "_enviar", cai)
+    r = c.post("/api/personalizar/propostas", json={"desejo": "calmo"})
+    assert r.status_code == 504 and "Não deu para falar com a IA" in r.json()["detail"]
+    assert central._q("SELECT ok, erro FROM ia_uso WHERE slug = ? ORDER BY id DESC LIMIT 1", slug)[0][0] == 0

@@ -1412,10 +1412,13 @@ table.t td { padding: 15px 16px; }
 /* ------------------------------------------------------------------ personalização com IA */
 /* the consultório's own pages (its address, the invite): the main button in its colour, not Navid's ink.
    Light: the menu colour (dark enough for white text by construction); dark: the accent, which stands out on the night */
-.bio .btn.primary, .auth-wrap.com-marca .btn.primary { background: var(--graphite); border-color: var(--graphite); color: #fff; }
+.bio .btn.primary, .auth-wrap.com-marca .btn.primary { background: var(--graphite); border-color: var(--graphite); color: var(--on-graphite, #fff); }
+.bio .btn.primary:hover, .auth-wrap.com-marca .btn.primary:hover { background: color-mix(in oklab, var(--graphite) 86%, #fff); border-color: color-mix(in oklab, var(--graphite) 86%, #fff); }
 :root[data-theme="dark"] .bio .btn.primary, :root[data-theme="dark"] .auth-wrap.com-marca .btn.primary { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
+:root[data-theme="dark"] .bio .btn.primary:hover, :root[data-theme="dark"] .auth-wrap.com-marca .btn.primary:hover { background: color-mix(in oklab, var(--brand) 88%, #000); border-color: color-mix(in oklab, var(--brand) 88%, #000); }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .bio .btn.primary, :root:not([data-theme="light"]) .auth-wrap.com-marca .btn.primary { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
+  :root:not([data-theme="light"]) .bio .btn.primary:hover, :root:not([data-theme="light"]) .auth-wrap.com-marca .btn.primary:hover { background: color-mix(in oklab, var(--brand) 88%, #000); border-color: color-mix(in oklab, var(--brand) 88%, #000); }
 }
 /* the cover band (components/Marca.tsx Capa): the consultório's dark colour, a gradient, a photo under a veil, or a texture */
 .capa { background: var(--graphite); }

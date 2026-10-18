@@ -98,7 +98,7 @@ export function WhatsAppDrawer({ pid, sessao, modelo, onClose }: { pid: number; 
     if (await act(() => api.patch(`/patients/${pid}`, { telefone: fone }), "WhatsApp salvo no cadastro.")) reload();
   };
 
-  const nome = d?.primeiro_nome ?? "o paciente";
+  const nome = d?.primeiro_nome || "o paciente";
   const pronto = !!d?.whatsapp && !!texto.trim() && !texto.includes(ESPERA);
   return (
     <Drawer title="Mensagem no WhatsApp" onClose={onClose}
@@ -139,7 +139,7 @@ export function WhatsAppDrawer({ pid, sessao, modelo, onClose }: { pid: number; 
             <div className="row wrap" style={{ gap: 10 }}>
               <button type="button" className="btn sm" onClick={gerarConvite} disabled={gerando}>{gerando ? "Criando o link" : "Gerar o link do convite"}</button>
               <span className="tiny muted">{acessoAntes.current === "convidado"
-                ? `${nome[0].toUpperCase() + nome.slice(1)} já tem um convite. Um link novo cancela o anterior.` : "O link vale por 7 dias e funciona uma vez."}</span>
+                ? `${nome.charAt(0).toUpperCase() + nome.slice(1)} já tem um convite. Um link novo cancela o anterior.` : "O link vale por 7 dias e funciona uma vez."}</span>
             </div>
           )}
           {precisaConvite && (convite || erroConvite) && (

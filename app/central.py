@@ -377,13 +377,19 @@ def cota_ia(slug: str, recurso: str = "personalizacao") -> dict:
     usados_gratis = min(no_mes, IA_GRATIS)
     no_mes_gratis = db.iso(db.now()) < fim
     restantes = (IA_GRATIS - usados_gratis if no_mes_gratis else 0) + max(0, extra - (total - usados_gratis))
-    return {"usados": total, "gratis": IA_GRATIS, "gratis_ate": fim, "no_mes_gratis": no_mes_gratis, "extra": extra, "restantes": restantes}
+    return {"usados": total, "gratis": IA_GRATIS, "gratis_ate": fim, "no_mes_gratis": no_mes_gratis, "extra": extra, "restantes": restantes,
+            "usados_extra": total - usados_gratis}
 
 
 def dar_creditos_ia(slug: str, n: int) -> None:
-    _w("INSERT INTO ia_creditos (slug, extra, atualizado_em) VALUES (?, MAX(0, ?), ?) "
-       "ON CONFLICT(slug) DO UPDATE SET extra = MAX(0, extra + ?), atualizado_em = excluded.atualizado_em",
-       slug, int(n), db.iso(db.now()), int(n))
+    """`extra` is everything the team ever gave. Taking some back never goes below what was already spent of it,
+    so a later gift is never swallowed by an old deficit."""
+    with db._lock:
+        c = cota_ia(slug)
+        novo = c["extra"] + int(n) if n >= 0 else max(c["usados_extra"], c["extra"] + int(n))
+        _w("INSERT INTO ia_creditos (slug, extra, atualizado_em) VALUES (?, ?, ?) "
+           "ON CONFLICT(slug) DO UPDATE SET extra = excluded.extra, atualizado_em = excluded.atualizado_em",
+           slug, max(0, novo), db.iso(db.now()))
 
 
 # ------------------------------------------------------------------ the consultório at a domain of its own

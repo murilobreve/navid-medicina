@@ -88,8 +88,8 @@ const valida = (c: string | undefined, d: string) => (c && /^#[0-9a-fA-F]{6}$/.t
 export function variaveis(cor?: string, escura?: string) {
   const b = valida(cor, PADRAO.cor), g = valida(escura, PADRAO.cor_escura);
   return {
-    claro: `--brand:${b};--on-brand:${sobre(b)};--graphite:${g};--brand-line:color-mix(in oklab, ${b} 82%, #000);--brand-soft:color-mix(in oklab, ${b} 24%, #fff);--brand-ink:color-mix(in oklab, ${b} 40%, #000);--accent-soft:color-mix(in oklab, ${b} 24%, #fff);`,
-    escuro: `--brand:${b};--on-brand:${sobre(b)};--graphite:${g};--brand-line:${b};--brand-soft:color-mix(in oklab, ${b} 22%, #000);--brand-ink:color-mix(in oklab, ${b} 70%, #fff);--accent-soft:color-mix(in oklab, ${b} 22%, #000);`,
+    claro: `--brand:${b};--on-brand:${sobre(b)};--graphite:${g};--on-graphite:${sobre(g)};--brand-line:color-mix(in oklab, ${b} 82%, #000);--brand-soft:color-mix(in oklab, ${b} 24%, #fff);--brand-ink:color-mix(in oklab, ${b} 40%, #000);--accent-soft:color-mix(in oklab, ${b} 24%, #fff);`,
+    escuro: `--brand:${b};--on-brand:${sobre(b)};--graphite:${g};--on-graphite:${sobre(g)};--brand-line:${b};--brand-soft:color-mix(in oklab, ${b} 22%, #000);--brand-ink:color-mix(in oklab, ${b} 70%, #fff);--accent-soft:color-mix(in oklab, ${b} 22%, #000);`,
   };
 }
 

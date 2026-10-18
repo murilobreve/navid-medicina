@@ -9,6 +9,7 @@ import os
 import threading
 
 import anthropic
+import httpx2
 from fastapi import HTTPException
 
 from . import central
@@ -114,7 +115,8 @@ def _gerar(slug, recurso, sistema, conteudo, schema, ferramentas, esforco, max_t
             raise falhou(502, "A IA não aceitou esse pedido. Tente com menos imagens ou outras imagens.", f"pedido: {e}")
         except anthropic.APIStatusError as e:
             raise falhou(502, "A IA está fora do ar agora. Tente de novo daqui a pouco.", f"status {e.status_code}: {e}")
-        except (anthropic.APIConnectionError, anthropic.APITimeoutError) as e:
+        except (anthropic.APIConnectionError, anthropic.APITimeoutError, httpx2.HTTPError) as e:
+            # httpx2: the connection dropped while the stream was being read (the SDK's retries only cover its start)
             raise falhou(504, "Não deu para falar com a IA agora. Tente de novo daqui a pouco.", f"conexao: {e}")
         _somar(total, r.usage)
         if r.stop_reason != "pause_turn":

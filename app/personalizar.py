@@ -151,12 +151,12 @@ def _hex(v, atual: str) -> str:
 CFP: list[tuple[str, str]] = [
     (r"R\$\s?\d|\bpreços?\b|\bvalor(?:es)? (?:da|das|de|do|dos) (?:sess|consult|atendiment)|\bpreço social\b|\bparcel(?:o|amos|amento)\b|"
      r"\bpacotes? de (?:sess|consult)", "falava de preço"),
-    (r"\bgr[áa]tis\b|\bgratuit|\bsem custo\b|\bdescontos?\b|\bpromo[çc](?!(?:ão|ões) (?:d[aeo]s? )?(?:saúde|bem-estar|qualidade de vida|autonomia|cuidado|autocuidado))|\bcupo(?:m|ns)\b|\bsorteio|\bofertas?\b", "oferecia gratuidade, desconto ou promoção"),
-    (r"\bgarant(?!\w* (?:um |o |a )?(?:espaço|ambiente|acolhimento|cuidado|escuta|respeito))|\bcura\b|\bcuras\b|\bcurar\b|\bcurad[oa]s?\b|100\s?%|\bresultados? (?:garantid|imediat|r[áa]pid|certo)|\bem poucas sess|"
+    (r"\bgr[áa]tis\b|\bgratuit|\bsem custo\b|\bdescontos?\b|\bpromo[çc](?!(?:ão|ões)\s+(?:\w+\s+){0,2}(?:saúde|bem-estar|qualidade de vida|autonomia|cuidado|autocuidado))|\bcupo(?:m|ns)\b|\bsorteio|\bofertas?\b", "oferecia gratuidade, desconto ou promoção"),
+    (r"\bgarant(?!\w*\s+(?:\w+\s+){0,3}(?:espaço|ambiente|acolhimento|cuidado|escuta|respeito))|\bcura\b|\bcuras\b|\bcurar\b|\bcurad[oa]s?\b|100\s?%|\bresultados? (?:garantid|imediat|r[áa]pid|certo)|\bem poucas sess|"
      r"\bacabe com (?:a |sua )?(?:ansiedade|depress)|\bliberte-se\b", "prometia resultado"),
     (r"\bdepoimentos?\b|\bavalia[çc](?:ão|ões) de pacientes\b|\bmeus pacientes (?:dizem|contam|afirmam)|\bo que (?:dizem|falam) (?:os|meus) pacientes",
      "trazia depoimento de paciente"),
-    (r"\b(?:o|a|os|as) melhor(?:es)?\b(?! (?:forma|maneira|jeito|caminho|possível|momento|de si|versão|parte|decisão|escolha|abordagem para (?:você|cada)))|\bmelhor (?:psic|consult|cl[íi]nica|terapeuta)|"
+    (r"\b(?:o|a|os|as) melhor(?:es)?\s+(?:\w+\s+){0,2}(?:psic|terapeut|profission|cl[íi]nic|consult|atendiment|tratament|servi[çc]|espe[çc]ialist)|\b(?:o|a) melhor (?:d[aeo]s?|em) (?:cidade|bairro|regi[ãa]o|brasil|s[ãa]o paulo)|\bmelhor (?:psic|consult|cl[íi]nica|terapeuta)|"
      r"\b[úu]nic[oa] (?:psic|consult|cl[íi]nica|m[ée]todo|terapeuta)|\bn[ºo°]\s?1\b|\bnúmero 1\b|\breferência (?:em|no|na) ", "se colocava acima de outros profissionais"),
     (r"\bmilagr|\brevolucion[áa]ri|\bimperd[íi]vel\b|\btransforme (?:a |sua )?vida em\b", "soava sensacionalista"),
     (r"\bDeus\b|\bcrist[ãa](?:o|os|s)?\b|\bb[íi]blic|\bevang[ée]lic|\bcat[óo]lic|\bigreja\b|\bespírita\b|\bora[çc](?:ão|ões)\b", "fazia associação religiosa"),
@@ -166,7 +166,7 @@ CFP: list[tuple[str, str]] = [
 # what a sentence may promise: confidentiality is a duty, not advertising ("garanto o sigilo")
 _SIGILO = re.compile(r"\bsigil|\bprivacidade\b|\bconfidencial|\bsegredo\b", re.IGNORECASE)
 _CFP = [(re.compile(p, re.IGNORECASE), m) for p, m in CFP]
-_DOUTOR = re.compile(r"\b(?:Dra?\.|Doutora?\b)\s*", re.IGNORECASE)  # "doutorado", "doutoranda" are fine
+_DOUTOR = re.compile(r"\b(?:[Dd]ra?\.|[Dd]outora?\b(?=\s+[A-ZÁÉÍÓÚÂÊÔÃÕÇ]))\s*")  # "Dra. Ana", "Doutora Ana"; never "doutora em"
 NOMES_CAMPOS = {"nome_consultorio": "No nome", "frase": "Na frase", "apresentacao": "Na apresentação", "boas_vindas": "Nas boas-vindas", "sobre": "No texto"}
 
 
@@ -857,11 +857,14 @@ def criar_proposta(body: dict = Body(...)):
         # the account): once more without it, and without asking for the site, so nothing is made up from its address
         if not (ferramentas and e.status_code == 502 and str(e.detail).startswith("A IA não aceitou")):
             raise
+        if not (p["material"] or p["logo"] or p["espaco"] or p["desejo"]):
+            # the site was all there was: a request made of nothing would only spend one of the free ones
+            raise HTTPException(422, "Não deu para ler o site antigo pelo endereço. Mande prints das páginas dele (ou o logo) e tente de novo.")
         bruto = ia.gerar_json(slug, "personalizacao", SISTEMA, _conteudo({**p, "site": ""}, lista, ajuste), _schema(), esforco="medium")
         sem_site = True
     dados = validar(bruto, lista)
     if sem_site:
-        dados["avisos"].append("Não deu para ler o site antigo. A proposta usou só as imagens e o que você escreveu.")
+        dados["avisos"].append("Não deu para ler o site antigo pelo endereço. A proposta usou o resto do que você mandou.")
     pedido = {**p, "ajuste": ajuste["pedido"] if ajuste else None, "de": ajuste["de"] if ajuste else None}
     prop = _guardar_proposta(dados, pedido, "ia", ajuste["de"] if ajuste else None)
     return {"proposta": prop, "cota": central.cota_ia(slug)}

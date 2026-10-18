@@ -218,6 +218,17 @@ def _limite_(chave: str) -> None:
         raise HTTPException(429, "Muitas tentativas. Espere 10 minutos e tente de novo.")
 
 
+def _reservar(*chaves: str) -> None:
+    """For what sends an e-mail or an SMS: every limit checked and the attempt counted in one step, so requests
+    in parallel can't all slip in before any of them is counted."""
+    with _tentativas_lock:
+        for k in chaves:
+            _limite_(k)
+        agora = time.time()
+        for k in chaves:
+            _tentativas.setdefault(k, []).append(agora)
+
+
 def _falhou(chave: str) -> None:
     with _tentativas_lock:
         _tentativas.setdefault(chave, []).append(time.time())
@@ -391,6 +402,9 @@ def criar_consultorio(request: Request, response: Response, body: dict = Body(..
     if body.get("abordagens") is not None and not abordagens.valida(body["abordagens"]):
         raise HTTPException(422, "Escolha pelo menos uma abordagem.")
     if central.psi_existe(email):
+        chave = f"cadastro|{_ip(request)}"  # trying e-mails one by one to see which have a consultório counts
+        _limite(chave)
+        _falhou(chave)
         raise HTTPException(409, "Já existe um consultório com esse e-mail. Entre com ele.")
     from . import plano  # the sign-up's codes live there (it imports this module)
     celular = plano.celular_do_cadastro(body, email)  # with the codes on: the e-mail and the phone confirmed
@@ -426,6 +440,13 @@ def entrar(request: Request, response: Response, body: dict = Body(...)):
     if body.get("slug"):
         alvo = central.canonico(str(body["slug"]))  # the login on a consultório's page, also under its old address
         slugs = [s for s in slugs if s == alvo]
+    adm = None if body.get("slug") else central.admin(email)
+    # Navid's team with a password of its own (the built-in admin). Checked first: when the owner also has a
+    # consultório under that e-mail with the same password, the login opens both the consultório and the admin area
+    adm_ok = bool(adm and adm["senha"] and confere_senha(body.get("senha", ""), adm["senha"]))
+    if adm_ok:
+        response.set_cookie(COOKIE_ADMIN, central.nova_sessao_admin(email), max_age=central.ADMIN_SESSAO_HORAS * 3600, httponly=True,
+                            samesite="strict", secure=_https(request), path="/")
     for slug in slugs:
         with _no_consultorio(slug):
             u = db.row("SELECT * FROM users WHERE email = ?", email)
@@ -438,11 +459,7 @@ def entrar(request: Request, response: Response, body: dict = Body(...)):
                 _entrar(response, request, u["id"], slug)
                 acesso_registrado(request, email, slug, u["papel"], True)
                 return {"ok": True, "papel": u["papel"], "slug": slug}
-    adm = None if body.get("slug") else central.admin(email)
-    if adm and adm["senha"] and confere_senha(body.get("senha", ""), adm["senha"]):
-        # Navid's team with a password of its own (the built-in admin): the admin area, no consultório
-        response.set_cookie(COOKIE_ADMIN, central.nova_sessao_admin(email), max_age=central.ADMIN_SESSAO_HORAS * 3600, httponly=True,
-                            samesite="strict", secure=_https(request), path="/")
+    if adm_ok:  # the admin area alone, no consultório
         acesso_registrado(request, email, "", "admin", True)
         return {"ok": True, "papel": "admin", "slug": None}
     if not slugs and not adm:

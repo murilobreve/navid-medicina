@@ -128,6 +128,13 @@ def _conferir(r: dict, codigo, qual: str = "") -> str | None:
     return None
 
 
+def _rede(request: Request) -> str:
+    """The network a request came from: an IPv4 address's /24 (an IPv6 one is already its /64, auth._ip)."""
+    ip = auth._ip(request)
+    partes = ip.split(".")
+    return ".".join(partes[:3]) + ".0/24" if len(partes) == 4 else ip
+
+
 def _cota_destino(canal: str, destino: str) -> None:
     """However the codes are asked for (new sign-ups, resending, logins, from any network), one e-mail or one phone
     gets a few a day: nobody can flood someone's phone with our SMS, nor run up the bill."""
@@ -137,7 +144,7 @@ def _cota_destino(canal: str, destino: str) -> None:
         raise HTTPException(429, "Já mandamos muitos códigos para " + ("esse e-mail" if canal == "email" else "esse celular")
                             + " hoje. Tente de novo amanhã ou fale com a equipe do Navid.")
     if canal == "celular":
-        limite = int(os.environ.get("NAVID_SMS_POR_HORA") or 120)
+        limite = int(os.environ.get("NAVID_SMS_POR_HORA") or 300)
         if central._q("SELECT COUNT(*) FROM codigos WHERE canal = 'celular' AND criado_em > ?", _s(_agora() - timedelta(hours=1)))[0][0] >= limite:
             print(f"[código] limite de {limite} SMS por hora atingido: novos SMS esperam")
             raise HTTPException(429, "Muitos pedidos agora. Tente de novo daqui a pouco.")
@@ -198,17 +205,15 @@ def cadastro_iniciar(request: Request, body: dict = Body(...)):
         raise
     if not envio.dois_fatores():
         return {"dois_fatores": False}
-    chaves = [f"cadastro|{email}", f"cadastro|{cel}", ip]  # each one sends an SMS: limited
-    for k in chaves:
-        auth._limite(k)
-    _cota_destino("email", email)
-    _cota_destino("celular", cel)
+    # each one sends an SMS: limited per e-mail, phone, address and its whole network, counted before anything goes out
+    auth._reservar(f"cadastro|{email}", f"cadastro|{cel}", ip, f"cadastro|{_rede(request)}")
     token = secrets.token_urlsafe(24)
     ref = _h(token)
-    codigos = {"email": _novo_codigo("cadastro", "email", email, ref), "celular": _novo_codigo("cadastro", "celular", cel, ref)}
+    with db._lock:  # the day's count and the new codes together: requests in parallel see each other
+        _cota_destino("email", email)
+        _cota_destino("celular", cel)
+        codigos = {"email": _novo_codigo("cadastro", "email", email, ref), "celular": _novo_codigo("cadastro", "celular", cel, ref)}
     enviado = {"email": _mandar("email", email, codigos["email"], "cadastro"), "sms": _mandar("celular", cel, codigos["celular"], "cadastro")}
-    for k in chaves:
-        auth._falhou(k)
     return {"dois_fatores": True, "cadastro": token, "email": envio.mascara_email(email), "celular": envio.mascara_celular(cel),
             "enviado": enviado, "espera": ESPERA_REENVIO, **({"codigos": codigos} if envio.codigos_na_tela() else {})}
 
@@ -239,17 +244,18 @@ def cadastro_reenviar(request: Request, body: dict = Body(...)):
     ref = _h(str(body.get("cadastro") or ""))
     ultimos = _ultimos(ref, "cadastro")
     _pode_reenviar(ultimos, ref, "cadastro")
+    pendentes = {canal: r for canal, r in ultimos.items() if not r["usado_em"]}  # a confirmed one gets nothing new
+    auth._reservar(f"cadastro|{auth._ip(request)}", f"cadastro|{_rede(request)}", *(f"cadastro|{r['destino']}" for r in pendentes.values()))
     enviado, codigos = {"email": None, "sms": None}, {}
-    for canal, r in ultimos.items():
-        if not r["usado_em"]:
+    with db._lock:
+        _pode_reenviar(_ultimos(ref, "cadastro"), ref, "cadastro")  # again, now that no other request can get in between
+        for canal, r in pendentes.items():
             _cota_destino(canal, r["destino"])
-    for canal, r in ultimos.items():
-        if r["usado_em"]:
-            continue  # already confirmed: nothing new for it
-        _vencer(ref, "cadastro", canal)
-        codigos[canal] = _novo_codigo("cadastro", canal, r["destino"], ref)
+        for canal, r in pendentes.items():
+            _vencer(ref, "cadastro", canal)
+            codigos[canal] = _novo_codigo("cadastro", canal, r["destino"], ref)
+    for canal, r in pendentes.items():
         enviado["email" if canal == "email" else "sms"] = _mandar(canal, r["destino"], codigos[canal], "cadastro")
-    auth._falhou(f"cadastro|{auth._ip(request)}")
     return {"enviado": enviado, "espera": ESPERA_REENVIO, **({"codigos": codigos} if envio.codigos_na_tela() else {})}
 
 
@@ -296,14 +302,13 @@ def segundo_fator(request: Request, email: str) -> dict | None:
     (codes off, or a trusted device); otherwise the answer that asks for it. One code goes to the e-mail and the phone."""
     if not envio.dois_fatores() or aparelho_confiavel(request, email):
         return None
-    chave = f"codigo-entrar|{email}"
-    auth._limite(chave)
-    _cota_destino("email", email)
+    auth._reservar(f"codigo-entrar|{email}")
     cel = celular_do_psi(email)
     token = secrets.token_urlsafe(24)
-    codigo = _novo_codigo("entrar", "email", email, _h(token))
+    with db._lock:
+        _cota_destino("email", email)
+        codigo = _novo_codigo("entrar", "email", email, _h(token))
     enviado = _enviar_entrar(email, cel, codigo)
-    auth._falhou(chave)
     return {"segundo_fator": True, "login": token, "email": envio.mascara_email(email), "celular": envio.mascara_celular(cel) if cel else None,
             "enviado": enviado, "espera": ESPERA_REENVIO, **({"codigo": codigo} if envio.codigos_na_tela() else {})}
 
@@ -348,12 +353,12 @@ def entrar_reenviar(request: Request, body: dict = Body(...)):
     r = ultimos["email"]
     if r["usado_em"] or not (slug := _slug_psi(r["destino"])):
         raise HTTPException(410, "Este código não vale mais. Entre de novo com o e-mail e a senha.")
-    auth._limite(f"codigo-entrar|{r['destino']}")
-    _cota_destino("email", r["destino"])
-    auth._falhou(ip)
-    auth._falhou(f"codigo-entrar|{r['destino']}")
-    _vencer(ref, "entrar", "email")
-    codigo = _novo_codigo("entrar", "email", r["destino"], ref)
+    auth._reservar(ip, f"codigo-entrar|{r['destino']}")
+    with db._lock:
+        _pode_reenviar(_ultimos(ref, "entrar"), ref, "entrar")
+        _cota_destino("email", r["destino"])
+        _vencer(ref, "entrar", "email")
+        codigo = _novo_codigo("entrar", "email", r["destino"], ref)
     with auth._no_consultorio(slug):
         cel = celular_do_psi(r["destino"])
     return {"enviado": _enviar_entrar(r["destino"], cel, codigo), "espera": ESPERA_REENVIO,
