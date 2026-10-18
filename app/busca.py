@@ -58,7 +58,8 @@ def descricao_sugerida(m: dict) -> str:
     partes = [m.get("frase") or "", re.sub(r"\s+", " ", m.get("apresentacao") or "").strip()]
     texto = " ".join(p.strip().rstrip(".") + "." for p in partes if p.strip())
     if not texto:
-        texto = f"{m.get('titulo_prof') or 'Psicologia'}, {m.get('nome') or ''}. Atendimento online" + (" e presencial." if m.get("endereco") else ".")
+        modo = {"presencial": "presencial", "ambos": "online e presencial"}.get(m.get("modalidade") or "", "online")  # meusite.modalidade
+        texto = f"{m.get('titulo_prof') or 'Psicologia'}, {m.get('nome') or ''}. Atendimento {modo}."
     if m.get("crp") and len(texto) < 140:
         texto += f" CRP {m['crp']}."
     if len(texto) > 160:

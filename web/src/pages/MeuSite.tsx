@@ -144,11 +144,18 @@ const SUBS: Record<PassoSite, string> = {
   jeito: "O tom dos textos e como as pessoas falam com você.",
 };
 
-type Editaveis = Pick<CadastroSite, "modalidade" | "cidade" | "end_uf" | "end_cep" | "end_logradouro" | "end_bairro" | "endereco_publico" | "duracao" | "telefone" | "mostrar_whatsapp">;
+type Editaveis = Pick<CadastroSite, "modalidade" | "cidade" | "end_uf" | "end_cep" | "end_logradouro" | "end_bairro" | "endereco_publico" | "mostrar_endereco" | "duracao" | "telefone" | "mostrar_whatsapp">;
 /** The cover and the space's photos, saved as soon as they are chosen (ids of the photo library). */
 type FotosCadastro = { capa?: string; galeria?: string[] };
 const editaveis = (c: CadastroSite): Editaveis => ({ modalidade: c.modalidade, cidade: c.cidade, end_uf: c.end_uf, end_cep: c.end_cep, end_logradouro: c.end_logradouro,
-  end_bairro: c.end_bairro, endereco_publico: c.endereco_publico, duracao: c.duracao, telefone: c.telefone, mostrar_whatsapp: c.mostrar_whatsapp });
+  end_bairro: c.end_bairro, endereco_publico: c.endereco_publico, mostrar_endereco: c.mostrar_endereco, duracao: c.duracao, telefone: c.telefone, mostrar_whatsapp: c.mostrar_whatsapp });
+
+/** Something for the AI to write from (meusite.tem_material): any answer of the wizard, or the profile's presentation.
+ *  Without one, the screen says so before asking (the server refuses it too). */
+const temMaterial = (b: BaseSite, c: CadastroSite, apresentacao: string) => !!(
+  b.sobre_voce.trim() || b.link.trim() || b.formacao.some((f) => f.nome.trim() || f.instituicao.trim()) || b.anos !== null || b.publico.length
+  || b.temas.length || b.idade_min !== null || b.idade_max !== null || b.como_chegar.trim() || b.acessibilidade.length || b.convenios.length
+  || b.reembolso !== null || b.idiomas.length || c.modalidade || c.cidade.trim() || apresentacao.trim());
 
 function Assistente({ e, inicio, onPronto, onVoltar }: { e: SiteEstado; inicio: PassoSite; onPronto: (n: SiteEstado) => void; onVoltar?: (n?: SiteEstado) => void }) {
   const { marca } = useApp();
@@ -163,12 +170,30 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: SiteEstado; inicio: 
   const titulo = useRef<HTMLHeadingElement>(null);
   const restam = useRestam("site");
   const passo = PASSOS[i], ultimo = i === PASSOS.length - 1;
+  const material = temMaterial(b, cad, marca?.apresentacao ?? "");
+  // a step passed shows its check only when something in it was answered (a skipped one keeps its number)
+  const respondido: Record<PassoSite, boolean> = {
+    sobre: !!(b.sobre_voce.trim() || b.link.trim() || b.anos !== null), formacao: b.formacao.some((f) => f.nome.trim() || f.instituicao.trim()),
+    publico: !!(b.publico.length || b.temas.length || b.idade_min !== null || b.idade_max !== null), onde: !!(cad.modalidade || cad.cidade.trim()),
+    visual: !!(b.visual.estilo || b.visual.fonte || b.visual.capa || b.visual.logo || b.visual.cores === "proprias" || cad.capa || cad.galeria.length || marca?.foto_psi),
+    jeito: true,
+  };
   const primeiraVez = !e.rascunho && i === 0;
   const salvar = async (cadastro: Editaveis & FotosCadastro = editaveis(cad)) => {
     const r = await api.put<SiteEstado>("/site/respostas", { base: b, cadastro });
     setFaltas(r.faltas);
     return r;
   };
+  // the answers are kept a moment after each change, so a reload or a closed tab loses nothing (the last step has no
+  // "Continuar"). Over a site already started, the other steps keep "Cancelar" meaning it: they save on leaving the
+  // step. The cadastro goes with the steps, where a wrong phone or CEP can be said
+  const mudouB = useRef(false);
+  useEffect(() => {
+    if (!mudouB.current) { mudouB.current = true; return; }
+    if (e.rascunho && !ultimo) return;
+    const t = window.setTimeout(() => { api.put<SiteEstado>("/site/respostas", { base: b }).then((r) => setFaltas(r.faltas), () => { /* kept again on the next step */ }); }, 1200);
+    return () => window.clearTimeout(t);
+  }, [b]);  // eslint-disable-line react-hooks/exhaustive-deps
   const ir = async (n: number) => {
     setErro(null);
     try { await salvar(); } catch (x) { setErro((x as Error).message); return; }
@@ -212,7 +237,7 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: SiteEstado; inicio: 
           {PASSOS.map((k, n) => (
             <li key={k} className={n === i ? "on" : n < i ? "feito" : ""}>
               <button type="button" onClick={() => n !== i && ir(n)} aria-current={n === i ? "step" : undefined}>
-                {n < i ? <Check size={13} aria-hidden /> : <b>{n + 1}</b>}<span>{e.passos[k]}</span>
+                {n < i && respondido[k] ? <Check size={13} aria-hidden /> : <b>{n + 1}</b>}<span>{e.passos[k]}</span>
               </button>
             </li>
           ))}
@@ -236,6 +261,14 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: SiteEstado; inicio: 
             <button type="button" className="btn sm" onClick={() => ir(PASSOS.indexOf(f.passo))}>Completar</button></li>)}</ul>
         </div>
       )}
+      {ultimo && e.ia && !material && (
+        <div className="note sem-material" role="status">
+          <span className="small">Para a IA escrever o site, responda pelo menos uma pergunta: sobre você, a formação, quem você atende ou como e onde atende. Sem nenhuma, dá para montar sem IA.</span>
+          <span className="row wrap" style={{ gap: 6 }}>
+            {(["sobre", "formacao", "publico", "onde"] as PassoSite[]).map((k) => <button key={k} type="button" className="btn sm" onClick={() => ir(PASSOS.indexOf(k))}>{e.passos[k]}</button>)}
+          </span>
+        </div>
+      )}
       {erro && <p className="note" role="alert" style={{ background: "var(--bad-soft)", borderColor: "transparent", color: "var(--bad)" }}>{erro}</p>}
       <div className="row wrap assistente-acoes">
         {i > 0 ? <button type="button" className="btn" onClick={() => ir(i - 1)}>Voltar</button>
@@ -251,7 +284,7 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: SiteEstado; inicio: 
           <>
             {e.rascunho && <button type="button" className="btn ghost" disabled={!!trabalhando} onClick={voltarAoEditor}>Só salvar as respostas</button>}
             <button type="button" className="btn" disabled={!!trabalhando} onClick={() => montar(false)}>{trabalhando === "modelo" ? "Montando" : "Montar sem IA"}</button>
-            <button type="button" className="btn brand" disabled={!e.ia || restam <= 0 || !!trabalhando} onClick={() => montar(true)}><Sparkles size={16} />Montar meu site com IA</button>
+            <button type="button" className="btn brand" disabled={!e.ia || restam <= 0 || !material || !!trabalhando} onClick={() => montar(true)}><Sparkles size={16} />Montar meu site com IA</button>
           </>
         )}
       </div>
@@ -357,6 +390,7 @@ function OndeCampos({ cad, setCad, b, setB, e, completo }: { cad: CadastroSite; 
   const toast = useToast();
   const [buscando, setBuscando] = useState(false);
   const presencial = cad.modalidade === "presencial" || cad.modalidade === "ambos";
+  const mostrar = !cad.mostrar_endereco ? "cidade" : cad.endereco_publico;
   const cep = async () => {
     const n = cad.end_cep.replace(/\D/g, "");
     if (n.length !== 8) return toast("O CEP tem 8 números.", true);
@@ -369,7 +403,9 @@ function OndeCampos({ cad, setCad, b, setB, e, completo }: { cad: CadastroSite; 
   return (
     <>
       <Grupo titulo="Como você atende?">
-        <Cartoes rotulo="Como você atende" valor={cad.modalidade || ("" as const)} set={(modalidade) => setCad({ ...cad, modalidade })}
+        <Cartoes rotulo="Como você atende" valor={cad.modalidade || ("" as const)}
+          // starting to see people in person: the address shows, until the psychologist says otherwise below
+          set={(modalidade) => setCad({ ...cad, modalidade, mostrar_endereco: presencial ? cad.mostrar_endereco : modalidade !== "online" })}
           opcoes={(Object.entries(e.opcoes.modalidades) as [CadastroSite["modalidade"], string][]).map(([k, l]) => [k, l])} className="modos" />
       </Grupo>
       <Grupo titulo={presencial ? "Onde fica o consultório?" : "De onde você atende?"} dica={presencial ? undefined : "Mesmo atendendo só online, a cidade ajuda quem procura alguém da região."}>
@@ -388,10 +424,11 @@ function OndeCampos({ cad, setCad, b, setB, e, completo }: { cad: CadastroSite; 
       </Grupo>
       {presencial && (
         <>
-          <Grupo titulo="No site, mostrar">
+          <Grupo titulo="No site e no Google, mostrar" dica={mostrar === "cidade" ? "O endereço fica só com você: a página e o Google mostram só a cidade." : undefined}>
             <div className="toggle-row" role="radiogroup" aria-label="Endereço no site">
-              {([["completo", "O endereço completo"], ["bairro", "Só o bairro e a cidade"]] as const).map(([k, l]) => (
-                <button key={k} type="button" role="radio" aria-checked={cad.endereco_publico === k} className={`opt ${cad.endereco_publico === k ? "on" : ""}`} onClick={() => setCad({ ...cad, endereco_publico: k })}>{l}</button>
+              {([["completo", "O endereço completo"], ["bairro", "Só o bairro e a cidade"], ["cidade", "Só a cidade"]] as const).map(([k, l]) => (
+                <button key={k} type="button" role="radio" aria-checked={mostrar === k} className={`opt ${mostrar === k ? "on" : ""}`}
+                  onClick={() => setCad(k === "cidade" ? { ...cad, mostrar_endereco: false } : { ...cad, mostrar_endereco: true, endereco_publico: k })}>{l}</button>
               ))}
             </div>
           </Grupo>
@@ -503,8 +540,9 @@ function PassoVisual({ b, setB, cad, setCad, e, marca, onFotos, onFotoPerfil }: 
           opcoes={([["", "Atual"], ...Object.entries(e.opcoes.capas)] as [VisualSite["capa"], string][]).map(([k, l]) => [k, l, <span className="mini-capa" data-capa={k || "atual"} style={{ ["--c" as string]: cor, ["--e" as string]: escura }} aria-hidden><i /><i /></span>])} />
       </Grupo>
       <Grupo titulo="Logo">
-        <Cartoes rotulo="Logo no site" valor={v.logo} set={(l) => setV({ logo: l })} className="logos"
-          opcoes={([["", "Como está"], ["logo", e.opcoes.logos.logo], ["iniciais", e.opcoes.logos.iniciais], ["nenhum", e.opcoes.logos.nenhum]] as [VisualSite["logo"], string][]).map(([k, l]) => [k, l,
+        {/* "" (never chosen) shows the consultório's picture, like "logo": one card for both */}
+        <Cartoes rotulo="Logo no site" valor={v.logo || "logo"} set={(l) => setV({ logo: l })} className="logos"
+          opcoes={([["logo", temLogo && marca?.foto_tipo !== "logo" ? "A foto do consultório" : e.opcoes.logos.logo], ["iniciais", e.opcoes.logos.iniciais], ["nenhum", e.opcoes.logos.nenhum]] as [VisualSite["logo"], string][]).map(([k, l]) => [k, l,
             <span className="mini-logo" aria-hidden>{k === "nenhum" ? <i className="nada" /> : k === "iniciais" || !temLogo ? <i style={{ background: cor, color: textoSobre(cor) }}>{iniciais(marca?.nome_consultorio || "")}</i> : <img src={marca?.foto} alt="" />}</span>])} />
         <div className="row wrap" style={{ gap: 8 }}>
           <button type="button" className="btn sm" onClick={() => logo.escolher("logo")}>{temLogo && marca?.foto_tipo === "logo" ? "Trocar o logo" : "Enviar um logo"}</button>
@@ -546,6 +584,8 @@ function PassoVisual({ b, setB, cad, setCad, e, marca, onFotos, onFotoPerfil }: 
   );
 }
 
+const EMAIL = /^[^@\s]{1,64}@[^@\s]{1,100}\.[A-Za-z]{2,}$/;  // meusite._email: one the server would drop is said here
+
 function PassoJeito({ b, setB, cad, setCad, e }: { b: BaseSite; setB: (v: BaseSite) => void; cad: CadastroSite; setCad: (c: CadastroSite) => void; e: SiteEstado }) {
   const canal = (k: "whatsapp" | "email") => setB({ ...b, contato: b.contato.includes(k) ? b.contato.filter((x) => x !== k) : [...b.contato, k] });
   const prazos = [2, 12, 24, 48];
@@ -576,7 +616,7 @@ function PassoJeito({ b, setB, cad, setCad, e }: { b: BaseSite; setB: (v: BaseSi
           </div>
         )}
         {b.contato.includes("email") && (
-          <Field label="E-mail para contato">
+          <Field label="E-mail para contato" hint={b.email.trim() && !EMAIL.test(b.email.trim()) ? "Confira o e-mail: falta o @ ou o domínio, como em contato@seusite.com.br. Assim ele não vai para o site." : undefined}>
             <input className="input" type="email" inputMode="email" maxLength={120} value={b.email} onChange={(ev) => setB({ ...b, email: ev.target.value })} placeholder="contato@seusite.com.br" style={{ maxWidth: 360 }} />
           </Field>
         )}
@@ -630,7 +670,7 @@ function resumoSecao(s: SecaoSite, m: Marca | null, e: SiteEstado): string {
     case "onde": {
       const c = e.cadastro;
       if (c.modalidade === "online" || !c.modalidade) return "Só online: não aparece";
-      const lugar = [c.endereco_publico === "completo" ? c.end_logradouro : "", c.end_bairro, c.cidade].filter(Boolean).join(", ");
+      const lugar = (c.mostrar_endereco ? [c.endereco_publico === "completo" ? c.end_logradouro : "", c.end_bairro, c.cidade] : [c.cidade]).filter(Boolean).join(", ");
       return `${c.modalidade === "ambos" ? "Online e presencial" : "Presencial"}${lugar ? `. ${lugar}` : ": falta o endereço"}`;
     }
   }
@@ -1062,15 +1102,20 @@ function EscreverComIA({ inicial, onClose }: { inicial: { ideia: string; pontos:
 }
 
 /* ---------------------------------------------------------------- one article */
+/** What the art cover is drawn from: the title, the first theme, and the site's colours (or the consultório's). */
+const dadosDaArte = (a: Artigo, m: Marca) => ({ titulo: a.titulo, tema: a.temas[0] ?? "", nome_consultorio: m.nome_consultorio, cor: a.cores?.cor || m.cor,
+  cor_escura: a.cores?.cor_escura || m.cor_escura, foto: m.foto, foto_tipo: m.foto_tipo });
+
+/** What the art on the server was drawn for (capa_de): the title and the colours, so either changed draws it again. */
+const chaveArte = (a: Artigo) => (a.cores ? `${a.titulo} | ${a.cores.cor}${a.cores.cor_escura}`.toUpperCase() : a.titulo);
+
 function CapaPrevia({ a, marca, className = "capa-artigo-previa" }: { a: Artigo; marca: Marca | null; className?: string }) {
   const cv = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     if (!cv.current || !marca) return;
-    const t = window.setTimeout(() => {
-      void desenharCapa(cv.current!, { titulo: a.titulo, tema: a.temas[0] ?? "", nome_consultorio: marca.nome_consultorio, cor: marca.cor, cor_escura: marca.cor_escura, foto: marca.foto, foto_tipo: marca.foto_tipo });
-    }, 250);
+    const t = window.setTimeout(() => { void desenharCapa(cv.current!, dadosDaArte(a, marca)); }, 250);
     return () => window.clearTimeout(t);
-  }, [a.titulo, a.temas, marca]);
+  }, [a.titulo, a.temas, a.cores, marca]);  // eslint-disable-line react-hooks/exhaustive-deps
   return <canvas ref={cv} className={className} aria-label="A arte da capa" />;
 }
 
@@ -1095,7 +1140,7 @@ function EditorArtigo({ id }: { id: number }) {
   useEffect(() => () => window.clearTimeout(timer.current), []);
   // an article on the air with the art but no picture of it yet (from before "Sem capa" went away): drawn now
   useEffect(() => {
-    if (!a || !marca || arteFeita.current || a.status !== "publicado" || a.capa_tipo !== "arte" || (a.capa && a.capa_de === a.titulo)) return;
+    if (!a || !marca || arteFeita.current || a.status !== "publicado" || a.capa_tipo !== "arte" || (a.capa && a.capa_de === chaveArte(a))) return;
     arteFeita.current = true;
     void garantirCapa(a).catch(() => { /* tried again on the next save */ });
   });  // eslint-disable-line react-hooks/exhaustive-deps
@@ -1117,13 +1162,12 @@ function EditorArtigo({ id }: { id: number }) {
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => { const x = ultimo.current; if (x) gravar(textos(x)).then(() => setMudou(false), (e: Error) => toast(e.message, true)); }, 900);
   };
-  /** The art cover is drawn again when the title changed since it was made. */
+  /** The art cover is drawn again when the title or the site's colours changed since it was made. */
   async function garantirCapa(x: Artigo) {
-    if (x.capa_tipo !== "arte" || (x.capa && x.capa_de === x.titulo)) return;
-    const m = marca!;
-    const dados = await capaComoImagem({ titulo: x.titulo, tema: x.temas[0] ?? "", nome_consultorio: m.nome_consultorio, cor: m.cor, cor_escura: m.cor_escura, foto: m.foto, foto_tipo: m.foto_tipo });
+    if (x.capa_tipo !== "arte" || (x.capa && x.capa_de === chaveArte(x))) return;
+    const dados = await capaComoImagem(dadosDaArte(x, marca!));
     const img = await api.post<{ id: string }>("/personalizar/imagens", { papel: "artigo", dados });
-    await gravar({ capa: img.id, capa_de: x.titulo });
+    await gravar({ capa: img.id, capa_de: chaveArte(x) });
   }
   const salvarTudo = async () => {
     window.clearTimeout(timer.current);
@@ -1145,7 +1189,11 @@ function EditorArtigo({ id }: { id: number }) {
   };
   const apagar = async () => {
     if (!window.confirm(`Apagar "${a.titulo}"? Não tem como desfazer.`)) return;
-    if (await act(() => api.del(`/artigos/${id}`), "Artigo apagado.") !== null) navigate("/site?aba=artigos");
+    window.clearTimeout(timer.current);
+    // not through useAction: its reload would ask again for the article that is gone (the list loads on its own)
+    try { await api.del(`/artigos/${id}`); } catch (x) { toast((x as Error).message, true); return; }
+    navigate("/site?aba=artigos");
+    toast("Artigo apagado.");
   };
   const revisar = async (p: string) => {
     if (!p.trim()) return;
@@ -1155,7 +1203,7 @@ function EditorArtigo({ id }: { id: number }) {
       await gravar(textos(a));  // the AI starts from the words on the screen
       const r = await api.post<Artigo>(`/artigos/${id}/ia`, { pedido: p });
       setAntes(r.antes ?? null);
-      setA({ ...r, ia: a.ia }); setMudou(false); setPedido("");
+      setA({ ...r, ia: a.ia, cores: a.cores }); setMudou(false); setPedido("");
       changed();
       toast(r.avisos_ia?.length ? r.avisos_ia[0] : "Pronto. Confira o texto revisado; se preferir, volte ao anterior.");
     } catch (e) { toast((e as Error).message, true); } finally { setRevisando(false); }
@@ -1278,7 +1326,7 @@ function EditorArtigo({ id }: { id: number }) {
         <Chip tone={publicado ? "ok" : "outline"} dot>{publicado ? "No ar" : "Rascunho"}</Chip>
         <span className="tiny muted" aria-live="polite">{mudou ? (publicado ? "Alterações não salvas" : "Salvando...") : salvo ? `Salvo às ${salvo}` : ""}</span>
         <div className="grow" />
-        <button type="button" className="btn ghost danger" onClick={apagar}><Trash2 size={15} /><span className="hide-sm">Apagar</span></button>
+        <button type="button" className="btn ghost danger" onClick={apagar} aria-label="Apagar o artigo" title="Apagar o artigo"><Trash2 size={15} /><span className="hide-sm" aria-hidden>Apagar</span></button>
         {publicado && <button type="button" className="btn" onClick={despublicar}>Tirar do ar</button>}
         {publicado ? <button type="button" className="btn brand" disabled={!mudou} onClick={salvarTudo}>Salvar no site</button>
           : <button type="button" className="btn brand" onClick={publicar}>Publicar</button>}

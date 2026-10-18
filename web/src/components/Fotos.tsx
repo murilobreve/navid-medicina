@@ -269,7 +269,7 @@ export function Recorte({ fonte, formato, inicial, titulo = "Ajustar a foto", co
   };
   const onDown = (ev: React.PointerEvent) => {
     if (!img) return;
-    palco.current?.setPointerCapture(ev.pointerId);
+    try { palco.current?.setPointerCapture(ev.pointerId); } catch { /* a pointer already gone: the gesture still works without it */ }
     toques.current.set(ev.pointerId, ponto(ev));
     iniciarGesto(); setArrastando(true);
   };

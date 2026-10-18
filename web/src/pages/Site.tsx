@@ -240,7 +240,8 @@ function OndeSite({ m, titulo }: { m: Marca; titulo?: string }) {
               <div className="row wrap" style={{ gap: 6 }}>{extra.acessibilidade.map((a) => <span key={a} className="chip">{a}</span>)}</div></div></div>
           )}
         </div>
-        {(e || cidade) && <div><a className="btn" href={mapa} target="_blank" rel="noopener noreferrer"><MapPin size={16} />Abrir no mapa</a></div>}
+        {/* the map only with an address: the city alone would point anywhere in it */}
+        {e && <div><a className="btn" href={mapa} target="_blank" rel="noopener noreferrer"><MapPin size={16} />Abrir no mapa</a></div>}
       </div>
     </div>
   );

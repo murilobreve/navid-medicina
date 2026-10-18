@@ -338,6 +338,13 @@ def put_profile(body: dict = Body(...)):
     for k in ("foto", "foto_psi"):
         if sets.get(k) and (not re.fullmatch(r"data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+", sets[k]) or len(sets[k]) > 400_000):
             raise HTTPException(422, "A imagem precisa ser JPG, PNG ou WebP de até 300 KB.")
+    antigo = db.row("SELECT telefone, foto, foto_psi FROM profile WHERE id = 1") or {}
+    if "telefone" in sets:
+        fone = re.sub(r"\D", "", str(sets["telefone"] or ""))
+        # checked when it changes (the site's wizard and the page's WhatsApp button need the area code)
+        if fone and fone != re.sub(r"\D", "", antigo.get("telefone") or "") and not 10 <= len(fone) <= 13:
+            raise HTTPException(422, "Escreva o WhatsApp com DDD, por exemplo (11) 98765-4321.")
+    trocadas = [k for k in ("foto", "foto_psi") if k in sets and (sets[k] or "") != (antigo.get(k) or "")]  # their crops no longer apply
     if "estilo" in body:
         try:
             sets["estilo"] = estilo.valida({**estilo.com_padrao(db.value("SELECT estilo FROM profile WHERE id = 1")), **(body["estilo"] or {})})
@@ -368,14 +375,18 @@ def put_profile(body: dict = Body(...)):
         if not novas:
             raise HTTPException(422, "Escolha pelo menos uma abordagem.")
         sets.pop("abordagem", None)  # the text follows the list
+    soltos: list[str] = []
     if sets or novas:
         with db.tx() as c:
             if sets:
                 c.execute(f"UPDATE profile SET {', '.join(k + ' = ?' for k in sets)} WHERE id = 1", tuple(sets.values()))
+            if trocadas:
+                soltos = meusite.soltar_recortes(c, trocadas)
             if novas and novas != logic.abordagens_do_consultorio():
                 logic.definir_abordagens(c, novas)
                 log(c, "psi", _me(), "Mudou as abordagens do consultório: " + ", ".join(abordagens.ABORDAGENS[k]["curto"] for k in novas) + ".")
             log(c, "psi", _me() if "nome" not in sets else (sets["nome"] or "Psicólogo"), "Atualizou as configurações do consultório.")
+    meusite.descartar_originais(soltos)
     return _profile()
 
 

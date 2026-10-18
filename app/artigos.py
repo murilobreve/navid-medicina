@@ -11,7 +11,7 @@ one, "> " a quote, **double asterisks** make a few words bold and *single ones* 
 blank line (limpar_corpo puts it in when a sentence ends at a single line break). Nothing else: no HTML, no links, no
 images inside.
 
-The cover is the art drawn in the consultório's colours (capa_de: the title it was drawn for) or a banner the
+The cover is the art drawn in the site's colours (capa_de: the title and colours it was drawn for) or a banner the
 psychologist sent, cropped to 1200 x 630 (capa_de empty). "Foto" became "Banner" and "Sem capa" is gone: old articles
 read as the art.
 
@@ -318,9 +318,20 @@ def criar(body: dict = Body(...)):
     return _saida(_artigo(aid))
 
 
+def cores_da_arte() -> dict:
+    """The colours the art cover is drawn in: the site's own, when the psychologist chose some in the wizard (the
+    article shows inside that site), else the consultório's."""
+    from . import meusite as site
+    v = ((site.rascunho() or site.publicado() or {}).get("base") or {}).get("visual") or {}
+    if v.get("cores") == "proprias" and v.get("cor") and v.get("cor_escura"):
+        return {"cor": v["cor"], "cor_escura": v["cor_escura"]}
+    p = db.row("SELECT cor, cor_escura FROM profile WHERE id = 1") or {}
+    return {"cor": p.get("cor") or "", "cor_escura": p.get("cor_escura") or ""}
+
+
 @router.get("/artigos/{aid}")
 def ver(aid: int):
-    return {**_saida(_artigo(aid)), "ia": ia.configurada()}
+    return {**_saida(_artigo(aid)), "ia": ia.configurada(), "cores": cores_da_arte()}
 
 
 @router.patch("/artigos/{aid}")
@@ -348,7 +359,7 @@ def editar(aid: int, body: dict = Body(...)):
         if body["capa"] and not personalizar._imagem(body["capa"], ("artigo",)):
             raise HTTPException(422, "A imagem da capa não existe mais. Envie de novo.")
         sets["capa"] = body["capa"] or None
-        sets["capa_de"] = _linha(body.get("capa_de"), 120)
+        sets["capa_de"] = _linha(body.get("capa_de"), 160)  # the title (and the colours) the art was drawn for
     if sets:
         sets["atualizado_em"] = iso(db.now())
         with db.tx() as c:
@@ -387,7 +398,10 @@ def apagar(aid: int):
     with db.tx() as c:
         c.execute("DELETE FROM artigos WHERE id = ?", (aid,))
         log(c, "psi", logic.psicologo(), f"Apagou o artigo \"{r['titulo']}\".")
-    personalizar._descartar(r["capa"])
+    if r["capa"] and r["capa_de"]:
+        # the art drawn for it goes; a banner stays in the photo library (another article may use it, or it can be
+        # used again), until it is deleted there (meusite.py DELETE /fotos)
+        personalizar._descartar(r["capa"])
     return {"ok": True}
 
 

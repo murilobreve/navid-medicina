@@ -6,6 +6,7 @@ import { api } from "../lib/api";
 import { baixar } from "../lib/desenho";
 import { desenharCartao, imprimirFolha, type DadosCartao } from "../lib/cartao";
 import { enderecoPublico } from "../lib/marca";
+import { onLink } from "../lib/router";
 import { Field, Loading, useAction, useData, useToast } from "../components/ui";
 import { Icone } from "../components/Desenhos";
 import type { Busca, Profile } from "../lib/types";
@@ -109,6 +110,10 @@ export function NoGoogle({ perfil, onSalvo }: { perfil: Profile; onSalvo: () => 
   const [f, setF] = useState({ end_logradouro: perfil.end_logradouro, end_bairro: perfil.end_bairro, cidade: perfil.cidade, end_uf: perfil.end_uf,
     end_cep: perfil.end_cep, mostrar_endereco: !!perfil.mostrar_endereco, seo_titulo: perfil.seo_titulo, seo_descricao: perfil.seo_descricao });
   const [buscandoCep, setBuscandoCep] = useState(false);
+  // how the consultório sees people is answered in Meu site (app/meusite.py). Only online (or not answered), this
+  // switch still means "in person too"; in person, it only says whether the address shows (off: the city only)
+  const modo = (perfil as Profile & { modalidade?: string }).modalidade ?? "";
+  const presencial = modo === "presencial" || modo === "ambos";
   if (!b) return <Loading />;
   const titulo = f.seo_titulo.trim() || b.titulo_sugerido, descricao = f.seo_descricao.trim() || b.descricao_sugerida;
   const cep = async () => {
@@ -149,9 +154,14 @@ export function NoGoogle({ perfil, onSalvo }: { perfil: Profile; onSalvo: () => 
           <b>Onde você atende</b>
           <label className="row" style={{ gap: 10, fontSize: 14 }}>
             <input type="checkbox" className="switch" checked={f.mostrar_endereco} onChange={(e) => setF({ ...f, mostrar_endereco: e.target.checked })} />
-            <span>Atendo também presencialmente, neste endereço<span className="hint" style={{ display: "block" }}>{f.mostrar_endereco
-              ? "O endereço aparece na sua página, com o botão do mapa, e vai para o Google." : "Desligado: a página diz atendimento online, e o endereço fica só com você."}</span></span>
+            <span>{presencial ? "Mostrar o endereço na página e no Google" : "Atendo também presencialmente, neste endereço"}<span className="hint" style={{ display: "block" }}>{f.mostrar_endereco
+              ? "O endereço aparece na sua página, com o botão do mapa, e vai para o Google."
+              : presencial ? "Desligado: a página mostra só a cidade, e o endereço fica só com você." : "Desligado: a página diz atendimento online, e o endereço fica só com você."}</span></span>
           </label>
+          {presencial && (
+            <span className="small muted">Você atende {modo === "presencial" ? "só presencialmente" : "online e presencialmente"}. Para mudar,{" "}
+              <a href="/site?passo=onde" onClick={onLink("/site?passo=onde")}>veja o passo Como e onde</a> do assistente do site.</span>
+          )}
           <div className="form">
             <div className="row" style={{ gap: 8, alignItems: "flex-end" }}>
               <Field label="CEP"><input className="input" inputMode="numeric" maxLength={9} value={f.end_cep} onChange={(e) => setF({ ...f, end_cep: e.target.value })} placeholder="04010000" /></Field>

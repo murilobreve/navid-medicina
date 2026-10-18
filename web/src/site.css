@@ -273,3 +273,14 @@ div.corpo-artigo > :last-child { margin-bottom: 0; }
 @media (max-width: 420px) { div.corpo-artigo { font-size: 16.5px; line-height: 1.7; } }
 .artigo-lead { text-wrap: pretty; }
 canvas.artigo-capa { height: auto; }
+
+/* the article's action bar on a phone: one row (the status chip, delete, take off, save), not two */
+@media (max-width: 520px) {
+  .barra-artigo { gap: 6px; padding: 8px 10px; }
+  .barra-artigo > .tiny:empty { display: none; }
+  .barra-artigo .btn { padding-inline: 11px; font-size: 13.5px; }
+  .barra-artigo .btn.ghost.danger { padding-inline: 8px; }
+}
+
+/* the wizard's last step, nothing answered yet: why the AI waits, and where to answer */
+.note.sem-material { display: flex; flex-direction: column; gap: 8px; }

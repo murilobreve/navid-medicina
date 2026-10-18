@@ -324,6 +324,8 @@ export interface CadastroSite {
   modalidade: "" | ModalidadeSite; cidade: string; end_uf: string; end_cep: string; end_logradouro: string; end_bairro: string;
   endereco_publico: "completo" | "bairro"; duracao: number; capa: string; capa_url: string; galeria: { id: string; url: string }[];
   telefone: string; mostrar_whatsapp: boolean;
+  /** In person: whether the pages show the address at all (off: only the city). */
+  mostrar_endereco: boolean;
 }
 export interface FaltaSite { passo: PassoSite; texto: string }
 export interface Pauta { titulo: string; angulo: string }
@@ -351,8 +353,9 @@ export interface Artigo {
   status: "rascunho" | "publicado"; ia_em: string | null; criado_em: string; atualizado_em: string; publicado_em: string | null; leitura: number;
   corpo?: string; post?: { frase: string; legenda: string }; avisos?: string[];
   avisos_ia?: string[]; antes?: { titulo: string; resumo: string; corpo: string; temas: string[]; post: { frase: string; legenda: string } };
-  /** Only when the article is opened: whether the AI is on in this server. */
+  /** Only when the article is opened: whether the AI is on in this server, and the colours of the art (the site's own, or the consultório's). */
   ia?: boolean;
+  cores?: { cor: string; cor_escura: string };
 }
 export interface ArtigosLista { artigos: Artigo[]; cota: CotaMes; ia: boolean; pautas: Pauta[]; temas: string[] }
 

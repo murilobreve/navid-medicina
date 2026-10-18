@@ -952,12 +952,17 @@ def aplicar(pid: int, body: dict = Body(...)):
     if "estilo" in sets and sets["estilo"].get("capa") == "foto" and not capa_final:
         sets["estilo"]["capa"] = "degrade"  # a photo cover with no photo: the gradient instead
     nomes = {"cores": "cores", "estilo": "estilo", "textos": "textos", "imagens": "imagens"}
+    from . import meusite  # it imports this module: loaded on first use
+    soltos: list[str] = []
     with db.tx() as c:
         _guardar_versao(c, "ia", f"Antes de aplicar: {d['resumo']}", antes)
         _gravar_estado(c, sets)
+        if "foto" in sets and sets["foto"] != antes.get("foto"):
+            soltos = meusite.soltar_recortes(c, ["foto"])  # the logo applied is not the photo the crop was made from
         c.execute("UPDATE propostas SET aplicada_em = ? WHERE id = ?", (db.iso(db.now(seconds=True)), pid))
         db.log(c, "psi", logic.psicologo(), "Aplicou ao consultório uma proposta de aparência feita com IA ("
                + ", ".join(nomes[p] for p in PARTES if p in partes) + ").")
+    meusite.descartar_originais(soltos)
     return {"ok": True, "marca": auth.marca(), "avisos": avisos, "versoes": _versoes(), "proposta": _saida(_proposta(pid))}
 
 
@@ -967,10 +972,17 @@ def restaurar(vid: int):
     if not v:
         raise HTTPException(404, "Versão não encontrada.")
     quando = datetime.fromisoformat(v["criado_em"]).strftime("%d/%m às %H:%M")
+    from . import meusite  # it imports this module: loaded on first use
+    dados = json.loads(v["dados"])
+    soltos: list[str] = []
     with db.tx() as c:
-        _guardar_versao(c, "desfazer", f"Antes de voltar para a versão de {quando}", estado())
-        _gravar_estado(c, json.loads(v["dados"]))
+        antes = estado()
+        _guardar_versao(c, "desfazer", f"Antes de voltar para a versão de {quando}", antes)
+        _gravar_estado(c, dados)
+        if "foto" in dados and dados["foto"] != antes.get("foto"):
+            soltos = meusite.soltar_recortes(c, ["foto"])  # the picture restored is not the one the crop was made from
         db.log(c, "psi", logic.psicologo(), f"Voltou a aparência do consultório para a versão de {quando}.")
+    meusite.descartar_originais(soltos)
     return {"ok": True, "marca": auth.marca(), "versoes": _versoes(), "equipe": _equipe()}
 
 
