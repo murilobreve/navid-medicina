@@ -86,3 +86,5 @@
   body.imprimindo-contrato { background: #FFFFFF !important; }
   #folha-contrato .folha { min-height: 0; }
 }
+/* the same editor for the consultório's messages: a few lines each */
+.msg-ed .ct-ed { min-height: 64px; max-height: 240px; }

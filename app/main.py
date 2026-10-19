@@ -1183,7 +1183,7 @@ def patch_patient(pid: int, request: Request, body: dict = Body(...)):
             elif "anamnese" in sets:
                 log(c, "pac", logic.primeiro_nome(p["nome"]), "Preencheu a anamnese.")
             elif "contrato_aceito_em" in sets:
-                log(c, "pac", logic.primeiro_nome(p["nome"]), "Aceitou o contrato de atendimento online.")
+                log(c, "pac", logic.primeiro_nome(p["nome"]), "Aceitou o contrato.")
             elif paciente() is not None:
                 log(c, "pac", logic.primeiro_nome(p["nome"]), "Atualizou os dados para o recibo.")
             else:
