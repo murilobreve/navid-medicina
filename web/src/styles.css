@@ -2087,3 +2087,6 @@ a.lp-contato:hover { color: var(--ink); }
 .lp-contato.breve::after { content: "em breve"; font-size: 11px; border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; }
 .lp-foot sup { font-size: 9px; }
 .lp-hero h1 { font-size: clamp(30px, 3.7vw, 50px); line-height: 1.08; }
+.lp-recursos .lp-card { align-items: center; text-align: center; padding-top: 24px; }
+.lp-card-ic { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 16px; background: var(--brand-soft, color-mix(in srgb, var(--brand) 12%, transparent)); color: var(--brand); }
+@media (min-width: 901px) { .lp-hero { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); } }
