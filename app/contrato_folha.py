@@ -52,14 +52,15 @@ def _apara(linha: list[dict]) -> list[dict]:
     return [x for x in out if x.get("falta") or x["t"]]
 
 
-def blocos(pecas: list[dict]) -> tuple[str, list[dict], bool]:
+def blocos(pecas: list[dict], titulo_padrao: str = TITULO_PADRAO) -> tuple[str, list[dict], bool]:
     """(title, blocks, has its own date line). A first line that reads as a title is the title; else the default."""
     linhas = [_apara(l) for l in _linhas(pecas)]
     linhas = [l for l in linhas if l]
-    titulo = TITULO_PADRAO
+    titulo = titulo_padrao
     if linhas:
         t = _texto(linhas[0])
-        if len(t) < 120 and not t.endswith(".") and (t == t.upper() or t.lower().startswith("contrato")):
+        if len(t) < 120 and not t.endswith((".", ",", ":")) and re.search(r"[A-Za-zÀ-ÿ]{3}", t) \
+                and (t == t.upper() or t.lower().startswith(titulo_padrao.split(" ")[0].lower())):
             titulo = t.upper()
             linhas = linhas[1:]
     out = []
@@ -75,10 +76,12 @@ def blocos(pecas: list[dict]) -> tuple[str, list[dict], bool]:
     return titulo, out, bool(out and out[-1]["tipo"] == "data")
 
 
-def folha(pecas: list[dict], cab: dict, assinaturas: list[dict], aceite: str = "", data: str = "", nome_arquivo: str = "contrato") -> dict:
+def folha(pecas: list[dict], cab: dict, assinaturas: list[dict], aceite: str = "", data: str = "", nome_arquivo: str = "contrato",
+          titulo_padrao: str = TITULO_PADRAO) -> dict:
     """The sheet. `cab`: consultorio, linha (the psychologist and the CRP), contato. `data`: the city and date line
-    when the text has none. `assinaturas`: [{nome, papel}]."""
-    titulo, bs, tem_data = blocos(pecas)
+    when the text has none. `assinaturas`: [{nome, papel}]. The other documents (app/documentos.py) use the same
+    sheet with a title of their own."""
+    titulo, bs, tem_data = blocos(pecas, titulo_padrao)
     if not tem_data and data:
         bs.append({"tipo": "data", "pecas": [{"t": data}]})
     return {"titulo": titulo, "cabecalho": cab, "blocos": bs, "assinaturas": assinaturas, "aceite": aceite,
@@ -119,20 +122,32 @@ def _runs(pecas: list[dict], negrito: bool = False) -> str:
 
 
 def _assinaturas(lista: list[dict]) -> str:
-    """Side by side, in a table with no borders: the line, the name and who signs."""
+    """Side by side, two to a row, in a table with no borders: the line, the name and who signs (a team's report has
+    more than two)."""
     if not lista:
         return ""
-    larg = 9000 // len(lista)
-    celulas = "".join(
-        f'<w:tc><w:tcPr><w:tcW w:w="{larg}" w:type="dxa"/></w:tcPr>'
-        + _par(_run("_" * 34), "center", 720, 0)
-        + _par(_run(a.get("nome") or " ", True), "center", 40, 0)
-        + _par(_run(a.get("papel") or "", tam=19, cor="595959"), "center", 0, 0)
-        + "</w:tc>" for a in lista)
-    grade = "".join(f'<w:gridCol w:w="{larg}"/>' for _ in lista)
+    por_linha = min(2, len(lista))
+    larg = 9000 // por_linha
+
+    def celula(a: dict | None) -> str:
+        corpo = (_par(_run("_" * 34), "center", 720, 0) + _par(_run(a.get("nome") or " ", True), "center", 40, 0)
+                 + _par(_run(a.get("papel") or "", tam=19, cor="595959"), "center", 0, 0)) if a else _par("", depois=0)
+        return f'<w:tc><w:tcPr><w:tcW w:w="{larg}" w:type="dxa"/></w:tcPr>{corpo}</w:tc>'
+    linhas = ""
+    for i in range(0, len(lista), por_linha):
+        grupo: list = lista[i:i + por_linha]
+        linhas += "<w:tr><w:trPr><w:cantSplit/></w:trPr>" + "".join(celula(a) for a in grupo + [None] * (por_linha - len(grupo))) + "</w:tr>"
+    grade = "".join(f'<w:gridCol w:w="{larg}"/>' for _ in range(por_linha))
     return (f'<w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/><w:jc w:val="center"/><w:tblBorders>'
             + "".join(f'<w:{b} w:val="nil"/>' for b in ("top", "left", "bottom", "right", "insideH", "insideV"))
-            + f'</w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>{grade}</w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr>{celulas}</w:tr></w:tbl>')
+            + f'</w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>{grade}</w:tblGrid>{linhas}</w:tbl>')
+
+
+def _numero(instrucao: str) -> str:
+    """A number Word fills in: the page (PAGE) or how many there are (NUMPAGES)."""
+    pr = '<w:rPr><w:color w:val="7F7F7F"/><w:sz w:val="17"/><w:szCs w:val="17"/></w:rPr>'
+    return (f'<w:r>{pr}<w:fldChar w:fldCharType="begin"/></w:r><w:r>{pr}<w:instrText xml:space="preserve"> {instrucao} </w:instrText></w:r>'
+            f'<w:r>{pr}<w:fldChar w:fldCharType="separate"/></w:r><w:r>{pr}<w:t>1</w:t></w:r><w:r>{pr}<w:fldChar w:fldCharType="end"/></w:r>')
 
 
 def docx(f: dict) -> bytes:
@@ -153,7 +168,9 @@ def docx(f: dict) -> bytes:
     documento = f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document {_W}><w:body>{"".join(corpo)}{sect}</w:body></w:document>'
     topo = (_par(_run(cab.get("consultorio") or "", True, 24), depois=0)
             + _par(_run(cab.get("linha") or "", tam=19, cor="595959"), depois=240, borda=True))
-    rodape = _par(_run(cab.get("contato") or "", tam=17, cor="7F7F7F"), "center", 0, 0)
+    # numbered pages, as the CFP asks of every written document (Resolução CFP 06/2019)
+    rodape = (_par(_run(cab.get("contato") or "", tam=17, cor="7F7F7F"), "center", 0, 40)
+              + _par(_run("Página ", tam=17, cor="7F7F7F") + _numero("PAGE") + _run(" de ", tam=17, cor="7F7F7F") + _numero("NUMPAGES"), "center", 0, 0))
     tipos = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
              '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
              '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'

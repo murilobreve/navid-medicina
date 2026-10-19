@@ -53,6 +53,7 @@ PACIENTE = [
     ("POST", r"/api/patients/\d+/medidas/respostas"),
     ("PUT", r"/api/patients/\d+/plano"),
     ("GET", r"/api/documentos/\d+"),
+    ("GET", r"/api/documentos/\d+/(folha|word)"),   # a document they can see, on paper or in Word
     ("POST", r"/api/patients/\d+/transcricao/consentimento"),
     ("POST", r"/api/patients/\d+/contrato/aceitar"),
     ("GET", r"/api/patients/\d+/contrato/(folha|word)"),   # the contracts accepted and the one waiting, to print or keep

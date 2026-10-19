@@ -615,7 +615,7 @@ def test_safety_plan_is_written_together(api):
 def test_documents_the_patient_sees_and_the_ones_kept(api):
     pac, pid = _paciente_entra(api, "João Pedro Siqueira", "joao@teste.com")
     try:
-        assert api.post(f"/api/patients/{pid}/documentos", json={"tipo": "laudo", "texto": "x"}).status_code == 422
+        assert api.post(f"/api/patients/{pid}/documentos", json={"tipo": "receita", "texto": "x"}).status_code == 422
         assert api.post(f"/api/patients/{pid}/documentos", json={"tipo": "carta", "texto": " "}).status_code == 422
         carta = api.post(f"/api/patients/{pid}/documentos", json={"tipo": "carta", "texto": "Rascunho de encaminhamento."}).json()["id"]
         decl = api.post(f"/api/patients/{pid}/documentos", json={"tipo": "declaracao", "texto": "Declaro que João..."}).json()["id"]

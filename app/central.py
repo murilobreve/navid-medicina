@@ -566,6 +566,8 @@ RECURSOS_IA: dict[str, dict] = {
     "migracao": {"nome": "Importação de dados", "para": "para importar dados", "periodo": "sempre", "gratis": 1, "custo": 0.60,
                  "pacotes": (1, 3)},
     "contrato": {"nome": "Importar contrato", "para": "para importar o contrato", "periodo": "mes", "gratis": 3, "custo": 0.08},
+    # the documents of the Resolução CFP 06/2019: a draft from the patient's record, or the psychologist's own model (app/documentos_ia.py)
+    "documento": {"nome": "Documentos", "para": "para documentos", "periodo": "mes", "gratis": 10, "custo": 0.06},
 }
 OUTROS_IA = {"periodo": "mes", "gratis": 10, "custo": 0.05}
 SEM_COTA_IA = {"migracao_extra"}  # helper calls of a request that already counted: only their cost, in the admin area

@@ -8,7 +8,8 @@ import { ago, dm, first, hm, isoMin, minus, money, parse, plural, scaleMax, when
 import { navigate, onLink, useLocation } from "../lib/router";
 import { Avatar, CHARGE, Chip, Drawer, ErrorBox, Field, Kpi, Loading, StatusChip, useAction, useData } from "../components/ui";
 import { NewSession } from "./Agenda";
-import { AltaForm, TabDocumentos, TabMedidas, TabPlano, TabTarefas } from "./Acompanhamento";
+import { AltaForm, TabMedidas, TabPlano, TabTarefas } from "./Acompanhamento";
+import { TabDocumentos } from "../components/Documentos";
 import type { Appointment, ChaveModelo, Note, Patient, Registro, Scale } from "../lib/types";
 import { MODELOS, WhatsAppDrawer } from "../components/WhatsApp";
 import { TranscricoesDoPaciente } from "../components/Transcricao";
@@ -516,7 +517,7 @@ function emergencia(p: Patient) {
 function Cadastro({ p, onZap }: { p: Patient; onZap: () => void }) {
   const act = useAction();
   const { ov } = useApp();
-  const [f, setF] = useState({ nome: p.nome, telefone: digitos(p.telefone), email: p.email, nascimento: p.nascimento ?? "", demanda: p.demanda, frequencia: p.frequencia, valor: String(p.valor), escala: p.escala, abordagem: p.abordagem,
+  const [f, setF] = useState({ nome: p.nome, nome_social: p.nome_social ?? "", telefone: digitos(p.telefone), email: p.email, nascimento: p.nascimento ?? "", demanda: p.demanda, frequencia: p.frequencia, valor: String(p.valor), escala: p.escala, abordagem: p.abordagem,
     cpf: p.cpf ?? "", responsavel_nome: p.responsavel_nome ?? "", responsavel_cpf: fmtCpf(p.responsavel_cpf),
     cep: p.cep ?? "", rua: p.rua ?? "", numero: p.numero ?? "", complemento: p.complemento ?? "", bairro: p.bairro ?? "", cidade: p.cidade ?? "", uf: p.uf ?? "", pais: p.pais || "Brasil",
     genero: p.genero ?? "", estado_civil: p.estado_civil ?? "", religiao: p.religiao ?? "", religiao_outra: p.religiao_outra ?? "", profissao: p.profissao ?? "", escolaridade: p.escolaridade ?? "",
@@ -532,7 +533,10 @@ function Cadastro({ p, onZap }: { p: Patient; onZap: () => void }) {
       <section className="card">
         <div className="card-h"><h2 className="h3">Dados do paciente</h2></div>
         <div className="form">
-          <Field label="Nome completo"><input className="input" value={f.nome} onChange={set("nome")} /></Field>
+          <div className="two">
+            <Field label="Nome completo"><input className="input" value={f.nome} onChange={set("nome")} /></Field>
+            <Field label="Nome social (se houver)" hint="Os documentos usam este nome."><input className="input" value={f.nome_social} onChange={set("nome_social")} /></Field>
+          </div>
           <div className="tres">
             <Pessoa f={f} set={setC} />
             <Field label="Nascimento"><input className="input" type="date" min="1900-01-01" max={ov?.agora.slice(0, 10)} value={f.nascimento} onChange={set("nascimento")} /></Field>

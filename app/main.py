@@ -20,8 +20,9 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (abordagens, admin, agenda, artigos, auth, busca, central, contrato, contrato_ia, creditos, custos, db, estilo, evolucao, financeiro, gestao, ia, jornada, logic,
-               meusite, migracao, pendencias, personalizar, plano, questionarios, sala, seed, transcricao, tributos, video, wiki)
+from . import (abordagens, admin, agenda, artigos, auth, busca, central, contrato, contrato_ia, creditos, custos, db, documentos, documentos_ia,
+               estilo, evolucao, financeiro, gestao, ia, jornada, logic, meusite, migracao, pendencias, personalizar, plano, questionarios, sala, seed,
+               transcricao, tributos, video, wiki)
 from .auth import own_patient, paciente
 from .db import iso, log
 
@@ -139,6 +140,8 @@ app.include_router(creditos.router)
 app.include_router(pendencias.router)
 app.include_router(contrato.router)
 app.include_router(contrato_ia.router)
+app.include_router(documentos.router)
+app.include_router(documentos_ia.router)
 app.add_exception_handler(ia.SemCota, creditos.sem_cota)  # an AI feature with no requests left: 402 that names it
 
 
@@ -911,7 +914,7 @@ def _cadastro(body: dict) -> dict:
             out[k] = body[k]
     if out.get("religiao", body.get("religiao")) != "Outra" and ("religiao" in out):
         out["religiao_outra"] = ""
-    for k in ("religiao_outra", "profissao", "emergencia_nome", "convenio", "rua", "numero", "complemento", "bairro", "cidade", "pais"):
+    for k in ("religiao_outra", "profissao", "emergencia_nome", "convenio", "rua", "numero", "complemento", "bairro", "cidade", "pais", "nome_social"):
         if k in body:
             out[k] = str(body[k] or "").strip()[:200]
     if body.get("emergencia_telefone"):

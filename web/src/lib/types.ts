@@ -89,7 +89,7 @@ export interface Patient extends Omit<PatientRow, "proxima" | "ultima" | "sessoe
   contato_emergencia: string; contrato_aceito_em: string | null;
   endereco?: string; cep?: string; rua?: string; numero?: string; complemento?: string; bairro?: string; cidade?: string; uf?: string; pais?: string;
   contato_preferido?: "whatsapp" | "ligacao" | "email"; genero?: string; estado_civil?: string; religiao?: string; religiao_outra?: string; profissao?: string; escolaridade?: string;
-  emergencia_nome?: string; emergencia_vinculo?: string; emergencia_telefone?: string;
+  emergencia_nome?: string; emergencia_vinculo?: string; emergencia_telefone?: string; nome_social?: string;
   tipo?: "particular" | "convenio"; convenio?: string; modalidade?: string; disponibilidade?: Record<string, number[]>;
   dia_pagamento?: string; forma_pagamento?: "" | "dinheiro" | "pix" | "debito" | "credito";
   anamnese: Record<string, string>;
@@ -109,7 +109,8 @@ export interface Contato { nome: string; telefone: string }
 export interface PlanoCampos { sinais: string; estrategias: string; distracoes: string; contatos: Contato[]; profissionais: string; ambiente: string; razoes: string }
 export interface Plano { campos: PlanoCampos; atualizado_em: string; atualizado_por: "psi" | "pac"; versao: number }
 export interface Trajetoria { inicio: number; atual: number; semanas: number }
-export type TipoDoc = "declaracao" | "comprovante" | "carta";
+/** The documents of the Resolução CFP 06/2019 and the others (app/documentos.py); the record (prontuário) is issued from Prontuário. */
+export type TipoDoc = "declaracao" | "atestado" | "relatorio" | "multiprofissional" | "laudo" | "parecer" | "encaminhamento" | "comprovante" | "carta" | "prontuario";
 export interface DocResumo { id: number; tipo: TipoDoc; titulo: string; visivel: number; criado_em: string }
 export interface Documento extends DocResumo {
   patient_id: number; texto: string; paciente: string; marca: Marca;
@@ -729,6 +730,21 @@ export interface FolhaContrato {
   blocos: { tipo: "clausula" | "p" | "data"; pecas: { t: string; falta?: boolean }[] }[];
   assinaturas: { nome: string; papel: string }[];
 }
+/* ---------------------------------------------------------------- the documents of the CFP (app/documentos.py) */
+export interface TipoDocumento {
+  chave: Exclude<TipoDoc, "prontuario">; nome: string; titulo: string; ia: boolean; visivel: boolean; equipe: boolean; mes: boolean;
+  campos: { chave: string; rotulo: string; dica: string }[]; modelo: string; padrao: string; proprio: boolean;
+  instrucoes: { resumo: string; itens: string[]; cuidados: string[]; norma: string };
+}
+export interface CatalogoDocumentos {
+  tipos: TipoDocumento[]; gerais: string[]; variaveis: { chave: string; rotulo: string; grupo: string }[];
+  rotulos: Record<string, string>; blocos: Record<string, string>; ia: boolean;
+}
+export interface PreviaDocumento { pecas: PecaContrato[]; faltam: FaltaContrato[]; completar: string[]; menor: boolean }
+export interface MaterialDocumento { evolucoes: number; anamnese: boolean; escalas: number; tarefas: number; transcricoes: number; sessoes: number; fora?: number; demanda?: boolean }
+export interface RascunhoDocumento { texto: string; avisos: string[]; usado: MaterialDocumento }
+export interface ProfissionalEquipe { nome: string; profissao: string; registro: string }
+export interface FolhaDocumento extends FolhaContrato { id: number; tipo: TipoDoc; criado_em: string }
 export interface ContratoImportado { texto: string; avisos: string[]; arquivo: string }
 export interface PreviaContrato { pecas: PecaContrato[]; faltam: FaltaContrato[]; menor: boolean }
 export interface EnvioContrato {

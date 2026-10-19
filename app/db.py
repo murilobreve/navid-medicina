@@ -598,6 +598,13 @@ CREATE TABLE IF NOT EXISTS contratos (
 );
 CREATE INDEX IF NOT EXISTS contratos_patient ON contratos(patient_id);
 
+-- documentos do CFP (app/documentos.py): the psychologist's own model of each kind; no row, the Navid's model
+CREATE TABLE IF NOT EXISTS documento_modelos (
+  tipo TEXT PRIMARY KEY,                        -- declaracao | atestado | relatorio | multiprofissional | laudo | parecer | encaminhamento | comprovante | carta
+  texto TEXT NOT NULL,                          -- with {campos} and [[blocos]], like the contract's
+  atualizado_em TEXT NOT NULL
+);
+
 """
 
 
@@ -836,6 +843,9 @@ COLUNAS_NOVAS = [
     ("profile", "contrato_auto", "INTEGER NOT NULL DEFAULT 0"),         # 1: the contract goes for acceptance along with each new patient
     ("profile", "contrato_versao", "INTEGER NOT NULL DEFAULT 1"),       # the model's number; moves on a change after one was sent
     ("patients", "contrato_texto", "TEXT NOT NULL DEFAULT ''"),         # a contract changed only for this patient; '': the model
+    # documentos do CFP (app/documentos.py)
+    ("patients", "nome_social", "TEXT NOT NULL DEFAULT ''"),            # the name the documents use when there is one (Resolução CFP 06/2019)
+    ("documentos", "extra", "TEXT NOT NULL DEFAULT '{}'"),              # {"equipe": [{nome, profissao, registro}]}: who else signs a team's report
 
 ]
 

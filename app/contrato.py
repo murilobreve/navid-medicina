@@ -265,11 +265,12 @@ def valores(p: dict, pac: dict, campos: dict | None = None) -> dict[str, str]:
     return v
 
 
-def montar(texto: str, v: dict[str, str], pac: dict) -> list[dict]:
-    """The text in pieces: {"t": text} and {"v": campo, "t": value, "falta": bool}. Blocks that do not apply go away."""
+def montar(texto: str, v: dict[str, str], pac: dict, casos: dict[str, bool] | None = None) -> list[dict]:
+    """The text in pieces: {"t": text} and {"v": campo, "t": value, "falta": bool}. Blocks that do not apply go away.
+    `casos`: the blocks of another model (app/documentos.py) and whether each one applies."""
     m = v.get("_modalidade", "online")
     ok = {"online": m in ("online", "ambos"), "presencial": m in ("presencial", "ambos"), "menor": menor(pac), "adulto": not menor(pac),
-          "convenio": pac.get("tipo") == "convenio", "particular": pac.get("tipo") != "convenio"}
+          "convenio": pac.get("tipo") == "convenio", "particular": pac.get("tipo") != "convenio", **(casos or {})}
     t, antes = texto, None
     while t != antes:  # from the inside out: a block inside another one
         antes = t

@@ -4,8 +4,7 @@
 - check-in before a session ("how do you arrive, what do you want to bring") and a short return after it
 - the patient's own questions (medidas), answered on the phone once a day
 - the safety plan (Stanley and Brown's six steps), written together and always on the patient's phone
-- documents on the consultório's letterhead: declaration of attendance (Resolução CFP 06/2019),
-  proof of payment and letters
+- the list of a patient's documents (issued in app/documentos.py)
 - the Receita Saúde list: since 2025 the tax receipt of a self-employed psychologist is issued there
 - pendências: what is left to do today
 - posts sent to the phone, where Instagram is"""
@@ -270,38 +269,7 @@ def salvar_plano(pid: int, body: dict = Body(...)):
 
 
 # ------------------------------------------------------------------ documents
-TIPOS_DOC = {"declaracao": "Declaração", "comprovante": "Comprovante de pagamento", "carta": "Carta", "prontuario": "Prontuário psicológico"}
-
-
-@router.post("/patients/{pid}/documentos")
-def novo_documento(pid: int, body: dict = Body(...)):
-    p = db.row("SELECT nome FROM patients WHERE id = ?", pid)
-    if not p:
-        raise HTTPException(404, "Paciente não encontrado.")
-    tipo = body.get("tipo")
-    if tipo not in TIPOS_DOC:
-        raise HTTPException(422, "Tipo de documento desconhecido.")
-    texto = (body.get("texto") or "").strip()[:400000 if tipo == "prontuario" else 8000]
-    if not texto:
-        raise HTTPException(422, "Escreva o texto do documento.")
-    titulo = (body.get("titulo") or TIPOS_DOC[tipo]).strip()[:120]
-    visivel = int(bool(body.get("visivel", tipo not in ("carta", "prontuario"))))
-    with db.tx() as c:
-        cur = c.execute("INSERT INTO documentos (patient_id, tipo, titulo, texto, visivel, criado_em) VALUES (?, ?, ?, ?, ?, ?)",
-                        (pid, tipo, titulo, texto, visivel, iso(db.now())))
-        log(c, "psi", _psi(), f"Emitiu {TIPOS_DOC[tipo].lower()} para {p['nome']}.")
-    return {"id": cur.lastrowid}
-
-
-@router.get("/documentos/{did}")
-def ver_documento(did: int):
-    d = db.row("SELECT d.*, p.nome paciente FROM documentos d JOIN patients p ON p.id = d.patient_id WHERE d.id = ?", did)
-    if not d or (paciente() is not None and (paciente() != d["patient_id"] or not d["visivel"])):
-        raise HTTPException(404, "Documento não encontrado.")
-    perfil = db.row("SELECT nome, crp, titulo_prof, email, telefone, cidade FROM profile WHERE id = 1") or {}
-    return {**d, "marca": auth.marca(), "assinatura": perfil}
-
-
+# issuing, the models and the paper are in app/documentos.py; this is the list the patient page reads
 def documentos_do_paciente(pid: int) -> list[dict]:
     q = "SELECT id, tipo, titulo, visivel, criado_em FROM documentos WHERE patient_id = ?" + (" AND visivel = 1" if paciente() is not None else "")
     return db.rows(q + " ORDER BY criado_em DESC, id DESC", pid)

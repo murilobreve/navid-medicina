@@ -1,17 +1,17 @@
 /** The psychologist's side of what happens around each session, inside the patient's page: tasks and questionnaires sent
- *  to the app, measures (the results, the daily questions and how each session felt), the safety plan, documents and the
- *  discharge. */
+ *  to the app, measures (the results, the daily questions and how each session felt), the safety plan and the discharge.
+ *  The documents are in components/Documentos.tsx. */
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { Check, ClipboardList, FileText, ListChecks, Pause, Play, Plus, Send, Undo2, X } from "lucide-react";
+import { Check, ClipboardList, ListChecks, Pause, Play, Plus, Send, Undo2, X } from "lucide-react";
 import { useApp } from "../App";
 import { api } from "../lib/api";
 import { enderecoPublico } from "../lib/marca";
-import { ago, dm, first, money, monthName, parse, plural } from "../lib/format";
+import { ago, dm, first, parse, plural } from "../lib/format";
 import { navigate, onLink } from "../lib/router";
 import { Chip, Drawer, Field, Loading, useAction, useData } from "../components/ui";
 import { ScaleChart } from "./Patient";
 import { PLANO_PASSOS, PlanoForm } from "./Jornada";
-import type { Medida, Patient, PlanoCampos, Scale, ScaleDef, Task, TipoDoc } from "../lib/types";
+import type { Medida, Patient, PlanoCampos, Scale, ScaleDef, Task } from "../lib/types";
 import { Vazio } from "../components/ui";
 import { Cena, Icone } from "../components/Desenhos";
 import { linkWhatsapp, numeroWhatsapp } from "../components/WhatsApp";
@@ -570,80 +570,7 @@ export function TabPlano({ p }: { p: Patient }) {
   );
 }
 
-/* ---------------------------------------------------------------- documents */
-const TIPOS: Record<TipoDoc, string> = { declaracao: "Declaração de acompanhamento", comprovante: "Comprovante de pagamento", carta: "Carta" };
-
-export function TabDocumentos({ p }: { p: Patient }) {
-  const { ov } = useApp();
-  const act = useAction();
-  const perfil = ov?.perfil;
-  const pagos = p.cobrancas.filter((c) => c.status === "pago" && c.pago_em);
-  const meses = [...new Set(pagos.map((c) => c.pago_em!.slice(0, 7)))].sort().reverse();
-  const [tipo, setTipo] = useState<TipoDoc>("declaracao");
-  const [finalidade, setFinalidade] = useState("");
-  const [mes, setMes] = useState(meses[0] ?? "");
-  const [texto, setTexto] = useState<string | null>(null);
-  const [visivel, setVisivel] = useState(true);
-  const cpf = p.cpf ? `, CPF ${p.cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4")}` : "";
-  // what the record says about how they meet: a patient who comes in person is not "online"
-  const modo = p.modalidade === "presencial" ? "presencial" : "online";
-  const modelo = (t: TipoDoc): string => {
-    if (t === "declaracao") return `Declaro, para os devidos fins, que ${p.nome}${cpf ? `${cpf},` : ""} está em acompanhamento psicológico comigo desde ${dm(p.desde)}/${p.desde.slice(0, 4)}, com sessões ${p.frequencia === "quinzenal" ? "quinzenais" : p.frequencia === "mensal" ? "mensais" : "semanais"} de ${perfil?.duracao ?? 50} minutos, em atendimento ${modo}.\n\nEsta declaração foi emitida a pedido do(a) interessado(a)${finalidade.trim() ? `, para ${finalidade.trim()}` : ""}.`;
-    if (t === "comprovante") {
-      const doMes = pagos.filter((c) => c.pago_em!.startsWith(mes)).sort((a, b) => a.vencimento.localeCompare(b.vencimento));
-      const total = doMes.reduce((a, c) => a + c.valor, 0);
-      if (!doMes.length) return "";
-      return `Declaro que recebi de ${p.nome}${cpf} a quantia de ${money(total, true)}, referente a ${plural(doMes.length, "sessão", "sessões")} de psicoterapia ${modo}, nos dias ${doMes.map((c) => dm(c.vencimento)).join(", ")} de ${monthName(Number(mes.slice(5)) - 1)} de ${mes.slice(0, 4)}.`;
-    }
-    return `${first(p.nome)},\n\n`;
-  };
-  const atual = texto ?? modelo(tipo);
-  const escolher = (t: TipoDoc) => { setTipo(t); setTexto(null); setVisivel(t !== "carta"); };
-  const emitir = async () => {
-    const r = await act(() => api.post<{ id: number }>(`/patients/${p.id}/documentos`, { tipo, titulo: TIPOS[tipo], texto: atual, visivel }), visivel ? `Documento pronto. ${first(p.nome)} já vê no acesso.` : "Documento guardado.");
-    if (r) { setTexto(null); navigate(`/documento/${r.id}`); }
-  };
-  return (
-    <div className="grid g-wide" style={{ alignItems: "start" }}>
-      <section className="card col" style={{ gap: 12 }}>
-        <h2 className="h3">Novo documento</h2>
-        <div className="toggle-row" role="group" aria-label="Tipo de documento">
-          {(Object.keys(TIPOS) as TipoDoc[]).map((t) => <button key={t} type="button" className={`opt ${tipo === t ? "on" : ""}`} onClick={() => escolher(t)}>{TIPOS[t]}</button>)}
-        </div>
-        {tipo === "declaracao" && <>
-          <Field label="Para que é (opcional)" hint="Fica no fim do texto."><input className="input" value={finalidade} onChange={(e) => { setFinalidade(e.target.value); setTexto(null); }} placeholder="apresentar no trabalho" /></Field>
-          <p className="note small">A declaração registra só o acompanhamento, os dias e os horários. Sintomas, diagnóstico e CID não entram, como pede a Resolução CFP 06/2019.</p>
-        </>}
-        {tipo === "comprovante" && (meses.length === 0 ? <p className="small muted">Nenhum pagamento registrado ainda.</p> : <>
-          <Field label="Mês"><select className="input" value={mes} onChange={(e) => { setMes(e.target.value); setTexto(null); }}>{meses.map((m) => <option key={m} value={m}>{monthName(Number(m.slice(5)) - 1)} de {m.slice(0, 4)}</option>)}</select></Field>
-          <p className="note small">Para o Imposto de Renda, o recibo que vale é o do Receita Saúde (Financeiro, Receita Saúde). Este comprovante serve, por exemplo, para o reembolso do plano de saúde.</p>
-        </>)}
-        {tipo === "carta" && <p className="small muted">Uma carta para {first(p.nome)}, ou de encaminhamento. Começa guardada só com você; marque abaixo se {first(p.nome)} deve ver.</p>}
-        {!p.cpf_ok && tipo !== "carta" && <p className="small muted">Sem CPF no cadastro. Se precisar, inclua na aba Cadastro antes de emitir.</p>}
-        <Field label="Texto" hint="Edite à vontade. O cabeçalho, a data e a assinatura com o CRP entram sozinhos.">
-          <textarea className="input" rows={8} value={atual} onChange={(e) => setTexto(e.target.value)} />
-        </Field>
-        <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={visivel} onChange={(e) => setVisivel(e.target.checked)} />{first(p.nome)} vê este documento no acesso dele(a)</label>
-        <div><button type="button" className="btn primary" disabled={!atual.trim()} onClick={emitir}><FileText size={15} />Emitir e abrir</button></div>
-      </section>
-      <section className="card col" style={{ gap: 10 }}>
-        <h2 className="h3">Emitidos</h2>
-        {p.documentos.length === 0 ? <Vazio compacto cena="documentos" titulo="Nenhum documento ainda">Declarações, comprovantes e cartas emitidos ficam guardados aqui.</Vazio> : (
-          <ul className="list">
-            {p.documentos.map((d) => (
-              <li key={d.id}>
-                <a className="grow" href={`/documento/${d.id}`} onClick={onLink(`/documento/${d.id}`)} style={{ color: "inherit", fontWeight: 500 }}>{d.titulo}</a>
-                <span className="small muted">{dm(d.criado_em)}</span>
-                {!d.visivel && <Chip tone="outline">Só você</Chip>}
-              </li>
-            ))}
-          </ul>
-        )}
-        <p className="tiny muted">Cada documento sai com o nome do consultório, a data, a sua assinatura e o CRP. O paciente imprime ou salva em PDF pelo celular.</p>
-      </section>
-    </div>
-  );
-}
+/* the documents tab lives in components/Documentos.tsx */
 
 /* ---------------------------------------------------------------- discharge */
 export function AltaForm({ p, onVoltar, agora }: { p: Patient; onVoltar: () => void; agora: string }) {

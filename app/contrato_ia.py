@@ -110,14 +110,14 @@ def ler(nome: str, dados: bytes) -> dict:
 _TAG = re.compile(r"\[\[(/?)(\w+)\]\]")
 
 
-def _blocos(t: str) -> str:
+def _blocos(t: str, conhecidos=contrato.BLOCOS) -> str:
     """Only the platform's blocks, each opened and closed: any other [[tag]], or one left open, goes (its text stays)."""
     marcas = list(_TAG.finditer(t))
     fica: set[int] = set()
     pilha: list[tuple[str, int]] = []
     for i, m in enumerate(marcas):
         fecha, nome = m.group(1) == "/", m.group(2).lower()
-        if nome not in contrato.BLOCOS:
+        if nome not in conhecidos:
             continue
         if not fecha:
             pilha.append((nome, i))
@@ -142,9 +142,10 @@ def _blocos(t: str) -> str:
     return t
 
 
-def limpar_modelo(t: str) -> tuple[str, list[str]]:
+def limpar_modelo(t: str, variaveis=contrato.VARIAVEIS, blocos=contrato.BLOCOS, onde: str = "no contrato",
+                  exigir_paciente: bool = True) -> tuple[str, list[str]]:
     """The model as the platform reads it: known {campos} only, known blocks only, tidy lines. Returns the text and
-    the notes about what was changed."""
+    the notes about what was changed. The documents (app/documentos_ia.py) pass their own fields and blocks."""
     avisos: list[str] = []
     t = str(t or "").replace("\r\n", "\n").replace("\r", "\n")
     t = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f​]", "", t)
@@ -153,19 +154,19 @@ def limpar_modelo(t: str) -> tuple[str, list[str]]:
     def campo(m: re.Match) -> str:
         k = re.sub(r"\s+", "_", m.group(1).strip().lower())
         k = contrato.LEGADO.get(k, k)
-        if k in contrato.VARIAVEIS:
+        if k in variaveis:
             return "{" + k + "}"
         desconhecidos.append(m.group(1).strip())
         return "________"
     t = re.sub(r"\{([^{}\n]{1,60})\}", campo, t)
     t = "".join(x if i % 2 else x.replace("{", "").replace("}", "") for i, x in enumerate(re.split(r"(\{\w+\})", t)))  # a brace left alone
-    t = _blocos(t)
+    t = _blocos(t, blocos)
     t = "\n".join(l.strip() for l in t.split("\n"))
     t = re.sub(r"\n{3,}", "\n\n", t).strip()
     if desconhecidos:
         avisos.append("Ficaram em branco, para você completar: " + ", ".join(dict.fromkeys(desconhecidos)) + ".")
-    if "{nome_paciente}" not in t:
-        avisos.append("O nome do paciente não aparece no contrato. Coloque o campo Nome do paciente onde ele deve entrar.")
+    if exigir_paciente and "{nome_paciente}" not in t:
+        avisos.append(f"O nome do paciente não aparece {onde}. Coloque o campo Nome do paciente onde ele deve entrar.")
     return t, avisos
 
 

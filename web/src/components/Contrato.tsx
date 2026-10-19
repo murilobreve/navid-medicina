@@ -35,7 +35,10 @@ export function ContratoTexto({ pecas, texto, rotulos, destacar }: { pecas?: Pec
         if (!txt && !l.some((x) => x.falta)) return null;
         const corpo = l.map((x, j) => x.falta
           ? <mark key={j} className="ct-falta">{rotulos?.[x.v ?? ""] ?? "a preencher"}</mark>
-          : x.v && destacar ? <span key={j} className="ct-v">{x.t}</span> : <Fragment key={j}>{x.t}</Fragment>);
+          : x.v && destacar ? <span key={j} className="ct-v">{x.t}</span>
+          // a document's gap for the psychologist (app/documentos.py), marked like a blank
+          : destacar && /\[completar/i.test(x.t) ? <Fragment key={j}>{x.t.split(/(\[completar[^\]]*\])/i).map((s, k) => (k % 2 ? <mark key={k} className="ct-falta ct-completar">{s}</mark> : s))}</Fragment>
+          : <Fragment key={j}>{x.t}</Fragment>);
         if (i === 0 && txt === txt.toUpperCase() && txt.length < 90) return <h3 key={i} className="ct-titulo">{corpo}</h3>;
         if (/^\d{1,2}\.\s+\S/.test(txt) && txt.length < 80) return <h4 key={i} className="ct-clausula">{corpo}</h4>;
         return <p key={i}>{corpo}</p>;
@@ -49,7 +52,7 @@ export const rotulosDe = (f: FaltaContrato[]) => Object.fromEntries(f.map((x) =>
 /* ---------------------------------------------------------------- on paper: print, PDF and Word */
 /** The contract on the letterhead (app/contrato_folha.py): the title in the middle, the clauses in bold, the text
  *  justified, the city and date, the signature lines and, when it was accepted in the app, when and by whom.
- *  A blank prints as a line to fill by hand. */
+ *  A blank prints as a line to fill by hand. The documents of the CFP (pages/Documento.tsx) use the same sheet. */
 export function FolhaContratoView({ f }: { f: FolhaContrato }) {
   const { marca } = useApp();
   return (
@@ -87,7 +90,7 @@ export function FolhaContratoView({ f }: { f: FolhaContrato }) {
 /** Where the sheet comes from: GET a patient's (`?id=` for one that was sent), or POST the model's draft. */
 export interface FonteFolha { caminho: string; corpo?: unknown }
 
-async function baixarWord(fonte: FonteFolha) {
+export async function baixarWord(fonte: FonteFolha) {
   const url = `/api${fonte.caminho.replace("/folha", "/word")}`;
   let res: Response;
   try {
