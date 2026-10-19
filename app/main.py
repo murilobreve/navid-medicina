@@ -715,9 +715,10 @@ def _registro(r: dict) -> dict:
 def list_patients():
     """The list in a handful of queries, whatever the number of patients (it was 8 per patient)."""
     agora = db.now()
-    hoje = agora.date().isoformat()
+    hoje_d = agora.date()
+    hoje = hoje_d.isoformat()
     pacs = db.rows(
-        "SELECT p.id, p.nome, p.nascimento, p.telefone, p.email, p.demanda, p.frequencia, p.valor, p.escala, p.status, p.desde, p.abordagem, "
+        "SELECT p.id, p.nome, p.nascimento, p.telefone, p.email, p.demanda, p.frequencia, p.valor, p.escala, p.status, p.desde, p.abordagem, p.tipo, p.convenio_id, "
         "(SELECT COUNT(*) FROM registros r WHERE r.patient_id = p.id AND r.lido_em IS NULL AND r.privado = 0) registros_novos, "
         "(SELECT MIN(inicio) FROM appointments a WHERE a.patient_id = p.id AND a.status IN ('agendada', 'confirmada') AND a.inicio > ?) proxima, "
         "(SELECT MAX(inicio) FROM appointments a WHERE a.patient_id = p.id AND a.status = 'realizada') ultima, "
@@ -735,8 +736,13 @@ def list_patients():
     # what is waiting in each patient's app (the list's discreet "2 tarefas pendentes")
     tarefas = {t["patient_id"]: t for t in db.rows("SELECT patient_id, COUNT(*) pendentes, SUM(prazo IS NOT NULL AND prazo < ?) atrasadas "
                                                   "FROM tasks WHERE feita_em IS NULL GROUP BY patient_id", hoje)}
+    convenios = {cv["id"]: cv for cv in db.rows("SELECT * FROM convenios WHERE ativo = 1")}
     for p in pacs:
         p["idade"] = _idade(p["nascimento"])
+        # what each session will charge, and who pays it: a plan pays its own value (financeiro.cobranca_da_sessao)
+        cv = convenios.get(p["convenio_id"]) if p["tipo"] == "convenio" else None
+        p["valor_cobranca"] = financeiro.cobranca_da_sessao(p, hoje_d, cv)[0]
+        p["convenio_nome"] = cv["nome"] if cv else ""
         p["tarefas_pendentes"] = tarefas.get(p["id"], {}).get("pendentes", 0)
         p["tarefas_atrasadas"] = tarefas.get(p["id"], {}).get("atrasadas", 0)
         serie = pontos.get(p["id"], [])

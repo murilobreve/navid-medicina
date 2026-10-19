@@ -582,7 +582,7 @@ export interface Waiting { tipo?: "" | "novo" | "recorrente"; frequencia?: strin
 // these merge into the interfaces above (TypeScript joins declarations of the same name): who marked a task done,
 // and what is waiting in each patient's app, for the list's discreet signal
 export interface Task { feita_por?: "" | "pac" | "psi" }
-export interface PatientRow { tarefas_pendentes?: number; tarefas_atrasadas?: number }
+export interface PatientRow { tarefas_pendentes?: number; tarefas_atrasadas?: number; valor_cobranca?: number; convenio_nome?: string }
 
 // ---- site: perguntas e fotos
 /** The photo manager (app/meusite.py /api/fotos, components/Fotos.tsx). */

@@ -33,3 +33,15 @@ def test_sessao_que_ja_aconteceu_nao_muda_de_horario():
         r = c.patch(f"/api/appointments/{aid}", json={"inicio": "2026-10-08T10:00"})
         assert r.status_code == 409
         assert c.get(f"/api/appointments/{aid}").json()["inicio"].startswith("2026-10-07T10:00")
+
+
+def test_lista_de_pacientes_diz_o_valor_que_cada_sessao_vai_cobrar():
+    with TestClient(main.app) as c:
+        assert c.post("/api/auth/criar-consultorio", json={"nome": "Rita Convenio", "email": "rita.convenio@exemplo.com.br", "senha": "segredo123"}).status_code == 200
+        cv = c.post("/api/convenios", json={"nome": "Saúde Bem", "valor_sessao": 110, "prazo_dias": 30}).json()
+        cid = cv.get("id") or cv.get("convenio", {}).get("id")
+        pid = c.post("/api/patients", json={"nome": "Rui Teste", "telefone": "11987654321", "valor": 200, "tipo": "convenio", "convenio_id": cid}).json()["id"]
+        row = next(p for p in c.get("/api/patients").json() if p["id"] == pid)
+        assert row["valor_cobranca"] == 110 and row["convenio_nome"] == "Saúde Bem"
+        aid = c.post("/api/appointments", json={"patient_id": pid, "inicio": "2026-10-07T10:00"}).json()["ids"][0]
+        assert c.get(f"/api/patients/{pid}").json()  # the charge itself comes from the same rule

@@ -163,7 +163,7 @@ export function GraficoFluxo({ grupos, hoje, previstos, compacto: pequeno, titul
             {tracejada && <path d={tracejada} className="fin-linha proj" />}
             {ultimoReal >= 0 && <circle cx={cx(ultimoReal)} cy={y(saldoDe(ultimoReal))} r={4} className="fin-ponto" />}
             {temProjecao && <circle cx={cx(fim)} cy={y(saldoDe(fim))} r={4} className="fin-ponto proj" />}
-            {(solida || tracejada) && <text x={cx(iRotulo)} y={yRotulo} textAnchor={iRotulo > n / 2 ? "end" : "start"} className="fin-rotulo">{compacto(saldoDe(iRotulo))}</text>}
+            {(solida || tracejada) && <text x={cx(iRotulo) + (iRotulo > n / 2 ? -8 : 8)} y={yRotulo} textAnchor={iRotulo > n / 2 ? "end" : "start"} className="fin-rotulo">{compacto(saldoDe(iRotulo))}</text>}
             {grupos.map((g, i) => (
               <rect key={g.chave} x={esq + banda * i} y={topo} width={banda} height={H - topo - base} fill="transparent" className="g-alvo"
                 tabIndex={0} onPointerMove={mostrar(i)} onPointerLeave={() => setDica(null)} onFocus={mostrar(i)} onBlur={() => setDica(null)}

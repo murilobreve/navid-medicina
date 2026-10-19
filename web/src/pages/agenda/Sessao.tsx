@@ -137,7 +137,7 @@ export function NewSession({ inicio, bloquear, patientId, onClose, onEvento }: {
           <Field label={mode === "sessao" ? "Horário" : "Das"}><input className="input" type="time" step={900} value={hora} onChange={(e) => setHora(e.target.value)} /></Field>
         </div>
         {mode === "sessao" ? (
-          <Field label="Repetir" hint={p ? `${PASSO[p.frequencia] ?? "Toda semana"}, no mesmo horário. Uma cobrança de ${p.valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} por sessão.` : undefined}>
+          <Field label="Repetir" hint={p ? `${PASSO[p.frequencia] ?? "Toda semana"}, no mesmo horário. Uma cobrança de ${(p.valor_cobranca ?? p.valor).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} por sessão${p.convenio_nome ? `, paga pelo convênio ${p.convenio_nome}` : ""}.` : undefined}>
             <select className="input" value={rep} onChange={(e) => setRep(Number(e.target.value))}>
               {REPETIR.map(([n, l]) => <option key={n} value={n}>{l}</option>)}
             </select>
