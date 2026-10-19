@@ -17,10 +17,10 @@ from pathlib import Path
 
 from fastapi import Body, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (abordagens, admin, agenda, artigos, auth, busca, central, contrato, creditos, custos, db, estilo, evolucao, financeiro, gestao, ia, jornada, logic,
+from . import (abordagens, admin, agenda, artigos, auth, autenticador, backup, busca, central, contrato, creditos, custos, db, envio, estilo, evolucao, financeiro, gestao, ia, jornada, logic,
                meusite, migracao, pendencias, personalizar, plano, questionarios, sala, seed, transcricao, tributos, video, wiki)
 from .auth import own_patient, paciente
 from .db import iso, log
@@ -44,9 +44,28 @@ def _minuto() -> None:
                     migracao.limpar()        # files of imports left unfinished for 30 days
         except Exception as e:
             print(f"automações de {slug}:", e)
+    backup.talvez()  # the night's encrypted copy outside Fly, when a bucket is set up
+
+
+def _avisos() -> None:
+    """On Fly, what is missing before patients' data goes in: printed at every start, also listed in the admin area."""
+    if not os.environ.get("FLY_APP_NAME"):
+        return
+    faltas = [
+        ("NAVID_CHAVE_MESTRA", "a chave mestra está no mesmo disco que os bancos (e nas cópias do disco)"),
+        ("NAVID_CODIGO_CADASTRO", "qualquer pessoa cria um consultório"),
+        ("NAVID_ADMIN_SENHA_HASH", "a senha do admin embutido é a que está no código"),
+        ("NAVID_BACKUP_URL", "nenhuma cópia sai do Fly"),
+    ]
+    if envio.dois_fatores():
+        faltas.append(("NAVID_SMTP_HOST", "os códigos por e-mail não saem: ninguém conclui o cadastro nem entra de um aparelho novo"))
+    for var, porque in faltas:
+        if not os.environ.get(var):
+            print(f"[atenção] sem {var}: {porque}.")
 
 
 def _preparar() -> None:
+    _avisos()
     central.garantir_admin_embutido()
     # the single consultório of the first versions becomes the first one in the index, where it is
     if not central.todos() and db.legado().exists():
@@ -118,6 +137,43 @@ async def _tamanho(request: Request, call_next):
     return await call_next(request)
 
 app.add_middleware(GZipMiddleware, minimum_size=1000)  # the screens' script goes out at a third of its size
+
+
+def _endereco_principal(request: Request) -> str | None:
+    """NAVID_HOST_PRINCIPAL (www.navid.com.br): the bare domain and the fly.dev address lead to it, so a login, its cookie
+    and the camera's permission live at one address. Only pages and GETs: the health check and the API's writes stay."""
+    principal = (os.environ.get("NAVID_HOST_PRINCIPAL") or "").strip().lower()
+    if not principal or request.method not in ("GET", "HEAD") or request.url.path == "/api/health":
+        return None
+    host = (request.headers.get("host") or "").split(":")[0].lower()
+    if host == principal or not (host == principal.removeprefix("www.") or host.endswith(".fly.dev")):
+        return None
+    return f"https://{principal}{request.url.path}" + (f"?{request.url.query}" if request.url.query else "")
+
+
+@app.middleware("http")
+async def _seguranca(request: Request, call_next):
+    """The browser's own guards, on every answer: HTTPS from then on, no other site framing the consultório (clickjacking),
+    no guessing of file types, the camera and the microphone for Navid alone, and, on the pages, scripts only from Navid.
+    Invite links carry a token in the path: other sites get the origin only, never the path."""
+    destino = _endereco_principal(request)
+    r = RedirectResponse(destino, status_code=301) if destino else await call_next(request)
+    h = r.headers
+    h.setdefault("X-Content-Type-Options", "nosniff")
+    h.setdefault("X-Frame-Options", "SAMEORIGIN")
+    h.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    h.setdefault("Permissions-Policy", "camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=(), usb=()")
+    if auth._https(request):
+        h.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    if h.get("content-type", "").startswith("text/html"):
+        host = (request.headers.get("host") or "").split(":")[0]
+        ws = f" wss://{host} ws://{host}" if re.fullmatch(r"[a-z0-9.-]+", host or "") else ""
+        h.setdefault("Content-Security-Policy",
+                     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; "
+                     f"font-src 'self' data:; connect-src 'self'{ws}; media-src 'self' blob:; frame-src 'self'; frame-ancestors 'self'; "
+                     "object-src 'none'; base-uri 'self'; form-action 'self'")
+    return r
+
 app.include_router(auth.router)
 app.include_router(jornada.router)
 app.include_router(sala.router)
@@ -126,6 +182,7 @@ app.include_router(personalizar.router)
 app.include_router(video.router)
 app.include_router(admin.router)
 app.include_router(plano.router)
+app.include_router(autenticador.router)
 app.include_router(busca.router)
 app.include_router(busca.api)
 app.include_router(evolucao.router)
@@ -496,7 +553,8 @@ def _nome(pid: int) -> str:
 def config_transcricao():
     return {**transcricao.config(), "versao_atual": transcricao.VERSAO, "termo": transcricao.TERMO_PSI, "termo_paciente": transcricao.TERMO_PACIENTE,
             "retencoes": [{"dias": k, "nome": v} for k, v in transcricao.RETENCOES.items()], "servidor": transcricao.motor_servidor(),
-            "ia_disponivel": ia.configurada(), "ia_por_mes": evolucao.POR_MES}
+            "ia_disponivel": ia.configurada(evolucao.RECURSO), "ia_por_mes": evolucao.POR_MES,
+            "so_no_brasil": db.so_no_brasil()}
 
 
 @app.put("/api/transcricao")

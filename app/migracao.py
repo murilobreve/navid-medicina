@@ -860,14 +860,14 @@ def _slug() -> str:
 
 
 def _ia_estado(m: dict, arquivos: list[dict] | None = None, mapa: dict | None = None) -> dict:
-    cota = central.cota_migracao(_slug()) if ia.configurada() else {"restantes": 0, "gratis": central.MIGRACAO_GRATIS, "usados": 0}
+    cota = central.cota_migracao(_slug()) if ia.configurada("migracao") else {"restantes": 0, "gratis": central.MIGRACAO_GRATIS, "usados": 0}
     arquivos = arquivos if arquivos is not None else _arquivos(m["id"])
     mapa = mapa if mapa is not None else m["mapa"]
     extrair = [a["id"] for a in arquivos if _precisa_extrair(a)]
     duvida = [tid for tid, mp in mapa.items() if mp.get("duvidas") and mp.get("origem") == "sinonimos"]
-    return {"configurada": ia.configurada(), "usada": bool(m["ia_usada"]), "origem": m.get("ia_origem") or "",
+    return {"configurada": ia.configurada("migracao"), "usada": bool(m["ia_usada"]), "origem": m.get("ia_origem") or "",
             "restantes": cota["restantes"], "gratis": cota["gratis"], "usados": cota["usados"],
-            "pode": ia.configurada() and (bool(m["ia_usada"]) or cota["restantes"] > 0),
+            "pode": ia.configurada("migracao") and (bool(m["ia_usada"]) or cota["restantes"] > 0),
             "mapas": m["ia_mapas"], "pode_mapear": m["ia_mapas"] < MAX_MAPAS_IA,
             "leituras": m["ia_leituras"], "max_leituras": MAX_LEITURAS_IA, "pode_ler": m["ia_leituras"] < MAX_LEITURAS_IA,
             "extrair": extrair, "duvidas": duvida, "precisa": bool(extrair or duvida)}
@@ -883,7 +883,7 @@ def _recurso(m: dict) -> str:
 
 
 def _antes_da_ia(m: dict) -> None:
-    if not ia.configurada():
+    if not ia.configurada("migracao"):
         raise HTTPException(503, "A IA ainda não foi ligada neste servidor. Dá para importar sem ela: confira as colunas aqui.")
     if not m["ia_usada"] and central.cota_migracao(_slug())["restantes"] <= 0:
         raise SemCota(MSG_SEM_COTA)
@@ -3113,7 +3113,7 @@ def conferir(mid: int) -> dict:
     previa = _ler_json_cifrado(m["previa"], f"previa:{mid}", None)
     if not previa:
         raise HTTPException(409, "Leia os arquivos antes.")
-    if not ia.configurada() or not m["usar_ia"]:
+    if not ia.configurada("migracao") or not m["usar_ia"]:
         return {}
     h = _hash_agregados(previa)
     if m["conferencia"].get("hash") == h:
@@ -3164,9 +3164,9 @@ def listar():
         out.append({**m, "ia_usada": bool(m["ia_usada"]), "contagem": res.get("contagem", {}), "desfeito": res.get("desfeito"),
                     "arquivos": [{"nome": a["nome"], "tipo": a["tipo"]} for a in db.rows("SELECT nome, tipo FROM migracao_arquivos WHERE migracao_id = ? ORDER BY id", m["id"])],
                     "pode_desfazer": pode, "desfazer_ate": ate})
-    cota = central.cota_migracao(_slug()) if ia.configurada() else {"restantes": 0, "gratis": central.MIGRACAO_GRATIS, "usados": 0}
+    cota = central.cota_migracao(_slug()) if ia.configurada("migracao") else {"restantes": 0, "gratis": central.MIGRACAO_GRATIS, "usados": 0}
     return {"migracoes": out, "aberta": abertas[0]["id"] if abertas else None,
-            "ia": {"configurada": ia.configurada(), "restantes": cota["restantes"], "gratis": cota["gratis"], "usados": cota["usados"]},
+            "ia": {"configurada": ia.configurada("migracao"), "restantes": cota["restantes"], "gratis": cota["gratis"], "usados": cota["usados"]},
             "limites": {"arquivos": MAX_ARQUIVOS, "bytes": MAX_ARQUIVO, "total": MAX_TOTAL, "dias": DIAS}}
 
 
@@ -3303,7 +3303,7 @@ def ler(mid: int, body: dict = Body(default={})):
     escolha = body.get("usar_ia")  # the switch on the screen; without it, the choice made before stays
     _salvar(mid, usar_ia=int(bool(escolha if escolha is not None else (usar or m["usar_ia"]))))
     ler_tudo(mid)
-    if usar and ia.configurada():
+    if usar and ia.configurada("migracao"):
         try:
             for a in _arquivos(mid):
                 if _precisa_extrair(a) and _mig(mid)["ia_leituras"] < MAX_LEITURAS_IA:

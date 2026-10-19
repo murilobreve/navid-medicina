@@ -29,6 +29,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from fastapi import HTTPException
 
 from . import db
 from .db import iso
@@ -138,8 +139,9 @@ def salvar_config(body: dict) -> dict:
     if "ia" in body:
         if body["ia"]:
             from . import ia
-            if not ia.configurada():
-                raise ValueError("A IA ainda não foi ligada neste servidor. Fale com a equipe do Navid.")
+            if not ia.configurada("sessao"):
+                raise ValueError("Neste servidor a IA não lê dados de pacientes: eles não saem do Brasil." if ia.clinica_desligada()
+                                 else "A IA ainda não foi ligada neste servidor. Fale com a equipe do Navid.")
         cfg["ia"] = bool(body["ia"])
     if "ativa" in body:
         if body["ativa"]:
@@ -148,6 +150,9 @@ def salvar_config(body: dict) -> dict:
             if body.get("aceito"):
                 cfg["aceite_em"], cfg["versao"] = iso(db.now()), VERSAO
         cfg["ativa"] = bool(body["ativa"])
+    if cfg["ativa"] and cfg["motor"] == "navegador" and db.so_no_brasil():
+        raise HTTPException(422, "Neste servidor a transcrição não usa o navegador: o Chrome e o Edge mandam o som ao Google ou à Microsoft, "
+                            "fora do Brasil. Escolha o modo servidor.")
     with db.tx() as c:
         c.execute("UPDATE profile SET transcricao = ? WHERE id = 1", (json.dumps(cfg),))
     return cfg
@@ -184,6 +189,8 @@ def pode_transcrever(pid: int, meet: bool = False) -> str | None:
         return "O paciente ainda não autorizou a transcrição (ou retirou a autorização)."
     if meet and not termo_novo(pid):
         return "Para transcrever pelo Google Meet, o paciente precisa renovar a autorização: o termo agora fala do Meet e da IA. O pedido já aparece no app dele."
+    if db.so_no_brasil() and not meet and cfg["motor"] == "navegador":
+        return "Neste servidor a transcrição não usa o navegador (o som iria ao Google ou à Microsoft, fora do Brasil): escolha o modo servidor nas configurações."
     if meet and not motor_servidor():
         return "Pelo Google Meet, a transcrição usa o modo servidor, que ainda não está pronto aqui: falta o faster-whisper ou um serviço de transcrição (veja o README)."
     return None

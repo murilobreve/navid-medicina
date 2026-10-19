@@ -283,6 +283,8 @@ function Geral({ r, ir }: { r: AdminResumo; ir: (aba: string) => void }) {
                   <span className="col" style={{ gap: 0 }}>{s.nome}
                     {s.extra && s.ligado && !s.extra.ligado && <span className="tiny muted">Sem {s.extra.variavel}</span>}
                     {!s.ligado && <span className="tiny muted">{s.variaveis.join(", ")}</span>}
+                    {s.ultima && <span className={`tiny ${s.ultima.ok ? "muted" : ""}`} style={s.ultima.ok ? undefined : { color: "var(--bad)" }}>
+                      {s.ultima.ok ? `Última cópia em ${s.ultima.dia.slice(8, 10)}/${s.ultima.dia.slice(5, 7)}, ${Math.max(1, Math.round(s.ultima.tamanho / 1024))} KB` : `A cópia de ${s.ultima.dia.slice(8, 10)}/${s.ultima.dia.slice(5, 7)} falhou: ${s.ultima.erro}`}</span>}
                   </span>
                   <Chip tone={s.ligado ? "ok" : "outline"} dot={s.ligado}>{s.ligado ? "Ligado" : "Desligado"}</Chip>
                 </li>

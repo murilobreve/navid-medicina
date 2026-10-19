@@ -16,6 +16,7 @@ import { PlanoAba } from "./Plano";
 import PedidosIA from "./PedidosIA";
 import { SalaConfig } from "../components/Meet";
 import ContratoModelo from "./ContratoModelo";
+import { SegurancaAba } from "../components/Seguranca";
 
 const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 
@@ -38,7 +39,7 @@ export default function Settings() {
   const set = <K extends keyof Profile>(k: K, v: Profile[K]) => setF((x) => (x ? { ...x, [k]: v } : x));
   // the contract has its own tab and its own saving: an old copy here must not overwrite it
   const save = (msg = "Configurações salvas.") => act(() => api.put("/profile", { ...f, contrato_texto: undefined }), msg);
-  const tabs: [string, string][] = [["consultorio", "Consultório"], ["personalizar", "Personalizar com IA"], ["aparencia", "Aparência"], ["layout", "Layout"], ["endereco", "Endereço"], ["mensagens", "Mensagens"], ["abordagens", "Abordagens"], ["atendimento", "Atendimento"], ["contrato", "Contrato"], ["transcricao", "Transcrição"], ["pagamentos", "Pagamentos"], ["plano", "Plano"], ["ia", "Pedidos de IA"], ["dados", "Dados"]];
+  const tabs: [string, string][] = [["consultorio", "Consultório"], ["personalizar", "Personalizar com IA"], ["aparencia", "Aparência"], ["layout", "Layout"], ["endereco", "Endereço"], ["mensagens", "Mensagens"], ["abordagens", "Abordagens"], ["atendimento", "Atendimento"], ["contrato", "Contrato"], ["transcricao", "Transcrição"], ["pagamentos", "Pagamentos"], ["plano", "Plano"], ["ia", "Pedidos de IA"], ["seguranca", "Segurança"], ["dados", "Dados"]];
   const intervalo = f.horarios.intervalo.length === 2;
 
   return (
@@ -150,6 +151,7 @@ export default function Settings() {
       {aba === "contrato" && <ContratoModelo />}
       {aba === "transcricao" && <ConfigTranscricao />}
       {aba === "plano" && <PlanoAba />}
+      {aba === "seguranca" && <SegurancaAba />}
       {aba === "ia" && <PedidosIA />}
 
       {aba === "pagamentos" && (

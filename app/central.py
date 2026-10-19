@@ -117,6 +117,13 @@ CREATE TABLE IF NOT EXISTS dispositivos (
   criado_em TEXT NOT NULL,
   expira_em TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS backups (
+  dia TEXT PRIMARY KEY,                    -- the night's copy outside Fly (backup.py)
+  ok INTEGER NOT NULL,
+  tentado_em REAL NOT NULL,                -- unix time of the last try: a failure tries again an hour later
+  tamanho INTEGER NOT NULL DEFAULT 0,
+  erro TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS celulares (
   celular TEXT PRIMARY KEY,                -- one free month per phone: confirmed at sign-up
   email TEXT NOT NULL,
@@ -327,14 +334,17 @@ def novo_slug(nome: str) -> str:
 # The built-in admin. The password is kept only as its scrypt hash (auth.hash_senha's format); NAVID_ADMIN_EMAIL and
 # NAVID_ADMIN_SENHA_HASH replace them on a server of its own. The admin changes the password in the admin area.
 ADMIN_EMAIL = (os.environ.get("NAVID_ADMIN_EMAIL") or "murilo_breve@hotmail.com").strip().lower()
-ADMIN_SENHA_HASH = os.environ.get("NAVID_ADMIN_SENHA_HASH") or \
-    "scrypt$5c7013aa5305d8e0ed92ae2278b0b4ee$3bb1643dd3388f8b08cb69860622cd5f4ca8d2cc31b179bff9bca010026a7992"
+ADMIN_SENHA_CODIGO = "scrypt$5c7013aa5305d8e0ed92ae2278b0b4ee$3bb1643dd3388f8b08cb69860622cd5f4ca8d2cc31b179bff9bca010026a7992"
+ADMIN_SENHA_HASH = os.environ.get("NAVID_ADMIN_SENHA_HASH") or ADMIN_SENHA_CODIGO
 ADMIN_SESSAO_HORAS = 12
 
 
 def garantir_admin_embutido() -> None:
     _w("INSERT OR IGNORE INTO admins (email, senha, embutido, concedido_por, criado_em) VALUES (?, ?, 1, 'Navid', ?)",
        ADMIN_EMAIL, ADMIN_SENHA_HASH, db.iso(db.now()))
+    # a server that started before NAVID_ADMIN_SENHA_HASH was set: the password from the code gives way to it
+    # (a password the admin changed in the admin area stays)
+    _w("UPDATE admins SET senha = ? WHERE email = ? AND embutido = 1 AND senha = ?", ADMIN_SENHA_HASH, ADMIN_EMAIL, ADMIN_SENHA_CODIGO)
 
 
 def admin(email: str) -> dict | None:

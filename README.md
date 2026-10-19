@@ -144,7 +144,7 @@ Receita Saúde (Financeiro, aba Receita Saúde): desde janeiro de 2025 o recibo 
 A chamada é WebRTC: o servidor só apresenta os dois navegadores (por um WebSocket em `/api/sala/<sessão>/ws`) e o vídeo vai criptografado de um aparelho para o outro, sem passar pelo servidor. Um paciente só entra na sala da própria sessão, no dia dela.
 
 - A câmera só funciona em `https` (ou em `localhost`). No Fly e no túnel do Cloudflare isso já vem pronto.
-- Em redes muito fechadas (algumas empresas, alguns planos de celular) os dois aparelhos não se encontram direto e é preciso um servidor TURN para repassar o vídeo. Configure `NAVID_TURN_URL` (por exemplo `turn:turn.seudominio.com:3478`) e, de preferência, `NAVID_TURN_SECRET`, o mesmo `static-auth-secret` do coturn: cada pessoa recebe uma senha que vale 6 horas. Sem o segredo, `NAVID_TURN_USER` e `NAVID_TURN_PASS` dão uma senha fixa.
+- Em redes muito fechadas (algumas empresas, alguns planos de celular com CGNAT) os dois aparelhos não se encontram direto e é preciso um servidor TURN para repassar o vídeo. O mais simples é o TURN da Cloudflare (os primeiros 1.000 GB do mês são grátis): `NAVID_TURN_CLOUDFLARE_ID` e `NAVID_TURN_CLOUDFLARE_TOKEN`, e cada pessoa recebe uma senha que vale 6 horas. Ou um coturn seu: `NAVID_TURN_URL` (por exemplo `turn:turn.seudominio.com:3478`) e, de preferência, `NAVID_TURN_SECRET`, o mesmo `static-auth-secret` do coturn: cada pessoa recebe uma senha que vale 6 horas. Sem o segredo, `NAVID_TURN_USER` e `NAVID_TURN_PASS` dão uma senha fixa.
 - `NAVID_STUN` troca os servidores STUN (o padrão usa os do Google e da Cloudflare).
 
 ## Vários consultórios, cada um com a sua cara
@@ -185,11 +185,14 @@ Cada parte com IA mostra quantos pedidos grátis restam e o caminho para comprar
 
 - Cadastro sem cartão: o psicólogo confirma o e-mail e o celular com dois códigos de 6 números e ganha 30 dias grátis. Depois, **Plano Básico, R$ 49,90 por mês**: sem pagamento confirmado, a área do psicólogo espera na tela do plano (os pacientes continuam entrando). O psicólogo paga pelo Pix do Navid e avisa "Já paguei"; a equipe confirma na área admin e tudo reabre sozinho.
 - Ao entrar de um aparelho novo, o psicólogo digita um código que vai para o e-mail e o celular ("Confiar neste aparelho" por 30 dias).
-- No servidor: e-mail por SMTP (`NAVID_SMTP_HOST`, `NAVID_SMTP_PORT`, `NAVID_SMTP_USER`, `NAVID_SMTP_PASS`, `NAVID_SMTP_FROM`) e SMS pela Twilio (`NAVID_TWILIO_SID`, `NAVID_TWILIO_TOKEN`, `NAVID_TWILIO_FROM`). **Sem eles, os códigos só aparecem no log do servidor e ninguém conclui o cadastro**: configure antes de publicar, ou use `NAVID_2FA=0` (sem códigos). `NAVID_CODIGOS_NA_TELA=1` mostra os códigos na tela, só para servidor de teste. `NAVID_SMS_POR_HORA` (padrão 300) limita os SMS de todos juntos. Pix do Navid: `NAVID_PIX_CHAVE`, `NAVID_PIX_NOME`, `NAVID_PIX_CIDADE`; suporte: `NAVID_SUPORTE_WHATSAPP`.
+- **Aplicativo autenticador** (Configurações, aba Segurança): Google Authenticator, Microsoft Authenticator, 1Password ou Bitwarden. O psicólogo confirma a senha, lê o QR code, digita o primeiro código e guarda 10 códigos de recuperação (cada um vale uma vez, para quem perdeu o celular). Daí em diante, num aparelho novo, o Navid pede o código do aplicativo e não manda nada: não custa nada, funciona sem o e-mail chegar e ninguém recebe o código no lugar dele. Ao ligar, os outros logins da conta e os aparelhos de confiança caem. O segredo fica no banco do próprio consultório, cifrado pela chave mestra; os códigos de recuperação, só como hash; cada código abre um login só. Perdeu o celular e os códigos: `uv run python -m app.trocar_senha email --sem-app` (no Fly, por `fly ssh console`), e o próximo login recebe o código por e-mail.
+- O **admin embutido** também confirma um código no e-mail antes de abrir a área admin (num aparelho novo). Com a mesma senha de um consultório, o mesmo passo abre os dois.
+- `NAVID_SMS=0`: sem SMS (o piloto não precisa da Twilio). O cadastro confirma só o e-mail e os códigos de login vão só por e-mail. Sem SMS, o celular do cadastro não é conferido, então "um mês grátis por celular" não vale: use o código de cadastro.
+- No servidor: e-mail por SMTP (`NAVID_SMTP_HOST`, `NAVID_SMTP_PORT`, `NAVID_SMTP_USER`, `NAVID_SMTP_PASS`, `NAVID_SMTP_FROM`) e SMS pela Twilio (`NAVID_TWILIO_SID`, `NAVID_TWILIO_TOKEN`, `NAVID_TWILIO_FROM`). **Sem o e-mail, ninguém conclui o cadastro nem entra de um aparelho novo** (só quem já ligou o aplicativo autenticador): configure antes de publicar, ou use `NAVID_2FA=0` (sem códigos). No seu computador o código aparece no log do servidor; no Fly, nunca (o log guarda por mais tempo e mais gente lê). `NAVID_CODIGOS_NA_TELA=1` mostra os códigos na tela, só para servidor de teste. `NAVID_SMS_POR_HORA` (padrão 300) limita os SMS de todos juntos. Pix do Navid: `NAVID_PIX_CHAVE`, `NAVID_PIX_NOME`, `NAVID_PIX_CIDADE`; suporte: `NAVID_SUPORTE_WHATSAPP`.
 
 ## Área admin
 
-- `/admin`: consultórios (só números, nada clínico), contas, acessos, custo da IA por dia, por consultório e por recurso (com a venda de pedidos e a margem), pagamentos e compras de pedidos de IA a confirmar, pedidos de domínio, quem é admin. O admin embutido é `murilo_breve@hotmail.com` (`NAVID_ADMIN_EMAIL`), com a senha guardada só como hash (`NAVID_ADMIN_SENHA_HASH` troca); troque a senha em Admins, "Trocar minha senha". Psicólogos podem virar admin pela aba Contas.
+- `/admin`: consultórios (só números, nada clínico), contas, acessos, os serviços do servidor (e o que falta para produção: chave mestra, cópia fora do Fly, código de cadastro, senha do admin em segredo), custo da IA por dia, por consultório e por recurso (com a venda de pedidos e a margem), pagamentos e compras de pedidos de IA a confirmar, pedidos de domínio, quem é admin. O admin embutido é `murilo_breve@hotmail.com` (`NAVID_ADMIN_EMAIL`), com a senha guardada só como hash (`NAVID_ADMIN_SENHA_HASH` troca: gere com `uv run python -m app.trocar_senha --hash`; um servidor que já tinha subido com a senha do código passa para a nova no próximo início); troque a senha em Admins, "Trocar minha senha". Psicólogos podem virar admin pela aba Contas.
 - **Domínio próprio:** em Configurações, Endereço, o psicólogo vê se o domínio está livre (Registro.br para .com.br e .psc.br, RDAP para .com) e pede para a equipe. Ao concluir, a equipe liga o domínio ao consultório no admin e emite o certificado no Fly (`fly certs add consultorio.com.br`, registros A e AAAA no domínio e CNAME no www).
 
 ## Google Meet e WhatsApp
@@ -223,6 +226,107 @@ No menu, **Meu site**: a página do consultório vira um site próprio, com seç
 - **Do artigo ao Instagram:** em Divulgação, "Seus artigos" vira um carrossel (a capa, uma frase e "Leia no site") com a legenda pronta. No Calendário, "Escrever artigo" abre o pedido já com a data.
 - Pedidos de IA: veja Pedidos de IA. O custo de cada um aparece na área admin.
 
+## No ar: o piloto em navid.com.br
+
+O caminho mais barato que ainda é seguro para o piloto (até uns 10 psicólogos com 5 pacientes cada), **com tudo hospedado no Brasil**: **uma máquina no Fly em São Paulo** (`gru`), com **um banco SQLite por psicólogo** no disco criptografado, **cópia cifrada toda noite no Amazon S3 de São Paulo**, e-mail dos códigos pelo **Amazon SES de São Paulo**, **login em duas etapas** e o domínio `www.navid.com.br`. Custo de infraestrutura perto de **US$ 7 por mês** (uns R$ 40), quase tudo a máquina.
+
+| Peça | Serviço | Custo por mês |
+|---|---|---|
+| Servidor (shared-cpu-1x, 512 MB, sempre ligado) | Fly.io, região `gru` | ~US$ 6 (o Fly cobra mais em São Paulo que nos EUA) |
+| Disco de 1 GB + cópias diárias por 30 dias | Fly.io | ~US$ 0,15 (cópias até 10 GB grátis) |
+| Certificados `navid.com.br` e `www` (HTTPS) | Fly.io | grátis (até 10); o curinga `*.navid.com.br` custa US$ 1 |
+| E-mail dos códigos | Amazon SES, São Paulo (`sa-east-1`) | ~US$ 0,10 por 1.000 e-mails: centavos |
+| Cópia da noite, cifrada | Amazon S3, São Paulo (`sa-east-1`) | < US$ 0,10 |
+| Vídeo em redes fechadas (TURN) | Cloudflare Realtime (só repassa, cifrado de ponta a ponta) | grátis até 1.000 GB |
+| Domínio | Registro.br | já pago (R$ 40 por ano) |
+| Segundo fator | aplicativo autenticador | grátis (SMS desligado: `NAVID_SMS=0`) |
+| IA do site e dos artigos | Anthropic (fora do Brasil; não leva dado de paciente) | por uso, e só se ligar `ANTHROPIC_API_KEY` |
+
+**O que fica no Brasil e o que não fica.** Bancos, disco, cópias do disco, cópia da noite e e-mail ficam em São Paulo. `NAVID_DADOS_NO_BRASIL=1` (já no `fly.toml`) desliga o que levaria dado de paciente para fora: a IA que lê transcrições e anotações ou uma importação (o Claude não roda no Brasil, nem pelo Amazon Bedrock de São Paulo, que só oferece o roteamento global) e a transcrição pelo navegador (o Chrome e o Edge mandam o som ao Google ou à Microsoft). A transcrição continua possível no modo servidor, com o faster-whisper na própria máquina (precisa de 2 GB de memória) ou um servidor Whisper seu no Brasil (`NAVID_TRANSCRICAO_URL`). O TURN da Cloudflare só repassa o vídeo, cifrado de aparelho a aparelho (ele não consegue ver nem guarda nada), pelo ponto da Cloudflare mais perto, que no Brasil fica no Brasil; quem quiser nem isso troca por um coturn numa máquina em São Paulo (`NAVID_TURN_URL`). O Fly e a Amazon são empresas americanas com datacenter em São Paulo; se o requisito for empresa brasileira, a mesma configuração roda numa máquina da Magalu Cloud (veja o fim desta seção).
+
+O que protege os dados dos pacientes: cada consultório é um arquivo separado (um psicólogo nunca alcança o de outro); o disco do Fly é criptografado; transcrições e segredos do autenticador são cifrados com a chave mestra, que fica fora do disco (`NAVID_CHAVE_MESTRA`); senhas com scrypt; código num aparelho novo; limites de tentativas; HTTPS obrigatório com HSTS; cabeçalhos que impedem outro site de abrir o Navid dentro dele e de rodar scripts de fora (CSP); a câmera e o microfone só para o próprio Navid; o vídeo vai criptografado de aparelho para aparelho; cópia cifrada fora do Fly.
+
+### 1. A máquina em São Paulo
+
+O app `navid-olattw` nasceu em Amsterdã (`ams`). Os dados de saúde ficam melhor no Brasil, e a sessão de vídeo e as telas ficam mais rápidas. Antes de entrar dado de verdade:
+
+```bash
+fly machine list                                   # o id da máquina atual (ams)
+fly volumes list                                   # o id do volume "dados" atual
+fly volumes snapshots create <id-do-volume>        # uma cópia do disco agora
+fly machine clone <id-da-maquina> --region gru --from-snapshot last   # a mesma máquina em São Paulo, com os dados
+fly machine destroy <id-da-maquina-antiga> --force # depois de conferir que a nova abre
+fly volumes destroy <id-do-volume-antigo>
+```
+
+Se o que está lá é só teste, é mais simples começar do zero: `fly volumes create dados --region gru --size 1`, `fly deploy` e destruir a máquina e o volume de `ams`. O `fly.toml` já pede `gru`, 512 MB, 30 dias de cópias do disco e 30 segundos para desligar com calma.
+
+### 2. O domínio (Registro.br)
+
+```bash
+fly ips list                     # precisa de um IPv4 compartilhado e de um IPv6
+fly ips allocate-v4 --shared     # se faltar o IPv4 (grátis)
+fly ips allocate-v6              # se faltar o IPv6 (grátis)
+fly certs add navid.com.br
+fly certs add www.navid.com.br
+```
+
+No Registro.br, em "Editar zona" (modo avançado):
+
+| Nome | Tipo | Valor |
+|---|---|---|
+| `navid.com.br` | A | o IPv4 do `fly ips list` |
+| `navid.com.br` | AAAA | o IPv6 do `fly ips list` |
+| `www` | CNAME | `navid-olattw.fly.dev` |
+
+Espere `fly certs check www.navid.com.br` dizer que o certificado saiu. Daí descomente `NAVID_HOST_PRINCIPAL = 'www.navid.com.br'` no `fly.toml` e publique: `navid.com.br` e o endereço `.fly.dev` passam a levar para o `www` (antes disso, ligar essa variável deixaria o Navid fora do ar). Um subdomínio para cada consultório (`helena.navid.com.br`) é opcional: `fly certs add "*.navid.com.br"` (US$ 1 por mês), o CNAME `_acme-challenge` que o Fly mostrar, um registro `*` CNAME `navid-olattw.fly.dev` e `NAVID_DOMINIO = 'navid.com.br'`. Se o Registro.br não aceitar o `*`, passe o DNS para a Cloudflare (grátis, com a nuvem cinza: sem proxy).
+
+### 3. E-mail, chaves e segredos
+
+Uma conta na AWS serve para as duas coisas, sempre na região **South America (São Paulo), `sa-east-1`**:
+
+- E-mail (SES): verifique o domínio `navid.com.br` (o SES mostra 3 registros CNAME de DKIM para pôr no Registro.br), crie um TXT de SPF `v=spf1 include:amazonses.com ~all` e um DMARC `_dmarc` TXT `v=DMARC1; p=none; rua=mailto:seu@email`. Peça a saída do sandbox (acesso de produção; sai em até um dia) e crie as credenciais SMTP. Sem os registros, os códigos caem no lixo eletrônico.
+- Cópia da noite (S3): um bucket privado `navid-copias` em `sa-east-1` com criptografia ligada, e um usuário IAM que só pode `s3:PutObject` nele. Regra de ciclo de vida: apagar `diario/` depois de 35 dias e `mensal/` depois de 6 anos.
+
+TURN: na Cloudflare, Realtime, TURN Server, crie uma chave (o id e o token).
+
+Chave mestra: gere uma e **guarde num gerenciador de senhas antes de mandar** (sem ela, as transcrições e as cópias não abrem):
+
+```bash
+python3 -c "import secrets, base64; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())"
+```
+
+Se o servidor já fez transcrições, use a chave que está lá (`fly ssh console -C "cat /data/chave-mestra.key"`) em vez de gerar outra. A senha do admin: `uv run python -m app.trocar_senha --hash`.
+
+```bash
+fly secrets set \
+  NAVID_CHAVE_MESTRA='...' \
+  NAVID_CODIGO_CADASTRO='uma-palavra-para-os-10-psicologos' \
+  NAVID_ADMIN_SENHA_HASH='scrypt$...' \
+  NAVID_SMTP_HOST=email-smtp.sa-east-1.amazonaws.com NAVID_SMTP_PORT=587 NAVID_SMTP_USER='...' NAVID_SMTP_PASS='...' \
+  NAVID_SMTP_FROM='Navid <nao-responda@navid.com.br>' \
+  NAVID_BACKUP_URL='https://navid-copias.s3.sa-east-1.amazonaws.com' NAVID_BACKUP_CHAVE_ID='...' NAVID_BACKUP_SEGREDO='...' \
+  NAVID_TURN_CLOUDFLARE_ID='...' NAVID_TURN_CLOUDFLARE_TOKEN='...'
+```
+
+Opcionais: `ANTHROPIC_API_KEY` (IA), `NAVID_PIX_CHAVE`, `NAVID_PIX_NOME`, `NAVID_PIX_CIDADE` (cobrar o plano), `NAVID_SUPORTE_WHATSAPP`. **Configure o e-mail antes de publicar esta versão**: com `NAVID_2FA=1`, sem e-mail ninguém entra de um aparelho novo (quem já está logado continua). Na área admin, "Serviços do servidor" mostra o que ainda falta; a cada início o log também avisa (`fly logs`).
+
+### 4. Publicar e vigiar
+
+- Publicação sozinha a cada push na `main`: no GitHub, Settings, Secrets, Actions, `FLY_API_TOKEN` com `fly tokens create deploy -x 999999h`. Os testes rodam antes; se um falhar, nada é publicado.
+- Monitor grátis (UptimeRobot ou Better Stack) em `https://www.navid.com.br/api/health`, de 5 em 5 minutos, com aviso por e-mail.
+- Teste a volta da cópia uma vez: baixe um arquivo do bucket e rode `NAVID_BACKUP_CIFRA=... uv run python -m app.backup abrir copia.navid pasta` (ou `NAVID_CHAVE_MESTRA=...`, se não usou uma cifra própria). `uv run python -m app.backup agora` manda uma cópia na hora.
+
+### 5. Antes do primeiro paciente
+
+- Cada psicólogo cria o consultório com o código de cadastro e liga o aplicativo autenticador em Configurações, Segurança.
+- LGPD e CFP (não é parecer jurídico): termos de uso e política de privacidade no site; um contrato com cada psicólogo dizendo que ele é o controlador dos dados dos pacientes e o Navid, o operador; quem responde pelos dados (encarregado) e um plano para incidente (avisar a ANPD e os titulares); o psicólogo cadastrado no e-Psi para atender online; o prontuário guardado por pelo menos 5 anos.
+- Para crescer: com uns 100 consultórios a mesma máquina ainda dá conta (SQLite por arquivo, uma escrita de cada vez por consultório); passe para 1 GB de memória e um disco maior antes de pensar em outra arquitetura.
+
+### Se precisar ser empresa brasileira
+
+O Navid é um contêiner com um disco: roda igual numa máquina virtual da Magalu Cloud (ou outra nuvem brasileira) com Docker, o mesmo `Dockerfile`, o disco em `/data` e um Caddy na frente para o HTTPS automático. O que o Fly faz sozinho passa a ser seu: atualizar o sistema, firewall só com 80 e 443, cópia do disco e reiniciar se cair. A Magalu cobra em reais (confira o preço de uma máquina de 1 GB no painel dela); o trabalho de manter é o que mais pesa. Para o piloto, o Fly em São Paulo é o que menos dá trabalho pelo preço.
+
 ## Na internet de graça (Cloudflare)
 
 Dois cliques em `rodar-na-internet.bat`. Ele instala o `cloudflared` (o programa gratuito do túnel do Cloudflare) se faltar, monta as telas, liga o Navid no seu PC e abre um túnel: o Cloudflare dá um endereço `https://….trycloudflare.com` que qualquer pessoa abre, com câmera e microfone funcionando. O endereço aparece na janela, já vai copiado e o navegador abre nele.
@@ -248,7 +352,7 @@ No Mac ou Linux: `./rodar-local.sh` e `./publicar.sh`.
 
 **O amigo publicando no mesmo app:** quem criou o app roda `fly tokens create deploy -x 999999h` e manda a chave para o amigo por um canal privado. O amigo salva a chave num arquivo `.fly-token` na pasta do Navid. O `publicar.bat` usa esse arquivo, sem precisar de login no Fly. A chave só publica este app, e o `.gitignore` impede que ela vá para o GitHub. O `fly.toml` com o nome do app precisa estar igual nos dois computadores (vai junto pelo GitHub).
 
-Uma máquina só (o banco é um arquivo no disco `dados`, criptografado pelo Fly), sempre ligada para os lembretes rodarem, no horário de Brasília. O Fly tira uma cópia do disco por dia e guarda 5 dias.
+Uma máquina só (o banco é um arquivo no disco `dados`, criptografado pelo Fly), sempre ligada para os lembretes rodarem, no horário de Brasília. O Fly tira uma cópia do disco por dia e guarda 30 dias (`snapshot_retention` no `fly.toml`); a cópia de longo prazo, cifrada e fora do Fly, é a do bucket (veja "No ar").
 
 ## O que tem
 
@@ -269,17 +373,17 @@ Uma máquina só (o banco é um arquivo no disco `dados`, criptografado pelo Fly
 Rodando no seu computador, nada sai dele:
 
 - As mensagens de WhatsApp e e-mail ficam em Automações, Mensagens enviadas, com o texto exato. Para enviar de verdade, falta conectar um número de WhatsApp Business (API oficial ou um serviço como Z-API) e um e-mail.
-- A chamada de vídeo funciona direto entre os navegadores (veja Vídeo). Para pacientes em redes muito fechadas, falta subir um servidor TURN (coturn numa máquina pequena, ou um serviço pago) e configurar as variáveis.
+- A chamada de vídeo funciona direto entre os navegadores (veja Vídeo). Para pacientes em redes muito fechadas, configure o TURN da Cloudflare (grátis até 1.000 GB por mês).
 - O recibo do Receita Saúde é emitido pelo psicólogo no aplicativo da Receita: não existe API para emitir por fora. O Navid prepara os dados e lembra.
 - O Pix copia e cola e o QR code são válidos para a chave cadastrada, mas o pagamento é marcado à mão ("Recebi" ou "Já paguei"). A baixa sozinha precisa da API Pix de um banco ou de um intermediário (Asaas, Mercado Pago).
-- O login é com e-mail e senha (guardada com scrypt, sessão em cookie protegido), e o psicólogo confirma um código num aparelho novo (pacientes e o admin ainda sem esse segundo passo). Antes de pacientes reais pela internet, faltam a criptografia do prontuário no banco, hospedagem própria e os cuidados da LGPD para dados de saúde.
+- O login é com e-mail e senha (guardada com scrypt, sessão em cookie protegido); o psicólogo e o admin confirmam um código (do aplicativo autenticador ou do e-mail) num aparelho novo. Os pacientes ainda entram só com a senha. O prontuário fica no banco do consultório, no disco criptografado do Fly, mas não cifrado campo a campo como as transcrições. Os documentos da LGPD (termos, política de privacidade, contrato de operador com cada psicólogo) não são gerados pelo Navid: veja "No ar".
 - A cobrança do Plano Básico é confirmada à mão pela equipe (Pix e "Já paguei"); a cobrança automática precisa de um intermediário (Asaas, Mercado Pago).
 - A NFS-e (padrão nacional, com certificado digital) e o XML do padrão TISS de cada convênio ainda não são gerados: o Navid calcula os impostos, prepara os dados e a planilha do lote. "Cartão" e "link de pagamento" entram só como a forma registrada do recebimento.
 - A compra de pedidos de IA, como o plano, é confirmada à mão pela equipe.
 
 ## Onde ficam os dados
 
-Tudo na pasta `dados` (SQLite): `navid.db` com o índice das contas e um arquivo por consultório em `dados/consultorios`. As transcrições ficam cifradas dentro do arquivo do consultório, e a chave mestra que as abre fica em `dados/chave-mestra.key` (ou em `NAVID_CHAVE_MESTRA`). Para uma cópia de segurança, copie a pasta com o Navid fechado. O CFP pede que o prontuário seja guardado por pelo menos 5 anos.
+Tudo na pasta `dados` (SQLite): `navid.db` com o índice das contas e um arquivo por consultório em `dados/consultorios`. As transcrições e o segredo do aplicativo autenticador ficam cifrados dentro do arquivo do consultório, e a chave mestra que os abre fica em `dados/chave-mestra.key` (ou em `NAVID_CHAVE_MESTRA`, como deve ser no servidor). Para uma cópia de segurança no seu computador, copie a pasta com o Navid fechado; no servidor, a cópia da noite vai cifrada para um bucket (`app/backup.py`, veja "No ar"). O CFP pede que o prontuário seja guardado por pelo menos 5 anos.
 
 ## Desenvolvimento
 

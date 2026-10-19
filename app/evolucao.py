@@ -108,6 +108,8 @@ def pedido(abordagem: str, notas: list[str], anotacoes: str, corpo: str, meet: b
 def motivo(t: dict) -> str | None:
     """Why this transcript can't have a draft now, or None."""
     cfg = transcricao.config()
+    if ia.clinica_desligada():
+        return "Neste servidor a IA não lê dados de pacientes: eles não saem do Brasil."
     if not ia.configurada():
         return "A IA ainda não foi ligada neste servidor."
     if not cfg["ia"]:
@@ -187,7 +189,7 @@ def pedir_rascunho(tid: int):
 
 def estado(t: dict | None, patient_id: int) -> dict:
     """What a screen needs to offer the draft: whether it can, why not, and how many are left this month."""
-    base = {"ligada": transcricao.config()["ia"] and ia.configurada(), "por_mes": POR_MES,
+    base = {"ligada": transcricao.config()["ia"] and ia.configurada(RECURSO), "por_mes": POR_MES,
             "usados_mes": central.ia_no_mes(auth.slug_atual(), RECURSO)}
     if t:
         return {**base, "motivo": motivo(t), "em": t.get("ia_em")}

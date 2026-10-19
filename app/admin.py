@@ -17,7 +17,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Body, HTTPException, Request
 
-from . import auth, central, db
+from . import auth, backup, central, db
 
 router = APIRouter(prefix="/api")
 
@@ -78,6 +78,11 @@ SERVICOS = [
     ("sms", "SMS", ["NAVID_TWILIO_SID"], None),
     ("google", "Google", ["NAVID_GOOGLE_CLIENT_ID"], None),
     ("pix", "Pix do Navid", ["NAVID_PIX_CHAVE"], None),
+    # production: what keeps patients' data safe (README, "No ar")
+    ("chave", "Chave mestra fora do disco", ["NAVID_CHAVE_MESTRA"], None),
+    ("backup", "Cópia fora do Fly", ["NAVID_BACKUP_URL", "NAVID_BACKUP_CHAVE_ID", "NAVID_BACKUP_SEGREDO"], None),
+    ("cadastro", "Código de cadastro", ["NAVID_CODIGO_CADASTRO"], None),
+    ("senha_admin", "Senha do admin em segredo", ["NAVID_ADMIN_SENHA_HASH"], None),
 ]
 
 
@@ -87,6 +92,8 @@ def _servicos() -> list[dict]:
         item = {"chave": chave, "nome": nome, "ligado": all(bool(os.environ.get(v)) for v in precisa), "variaveis": precisa}
         if extra:
             item["extra"] = {"variavel": extra, "ligado": bool(os.environ.get(extra))}
+        if chave == "backup" and (u := backup.ultima()):
+            item["ultima"] = u
         out.append(item)
     return out
 

@@ -146,7 +146,7 @@ export interface ScaleDef { chave: string; nome: string; sobre: string; pergunta
 export interface User { id: number; email: string; nome: string; papel: "psi" | "pac"; patient_id: number | null; slug: string }
 export interface PublicProfile { nome: string; crp: string; chave_pix: string; cidade: string; antecedencia_cancelamento: number; duracao: number }
 export interface Pub { agora: string; perfil: PublicProfile; marca?: Marca }
-export interface AuthState { user: User | null; agora: string; perfil: PublicProfile | null; marca: Marca | null; codigo?: boolean; host_slug?: string | null; dominio?: string;
+export interface AuthState { user: User | null; agora: string; perfil: PublicProfile | null; marca: Marca | null; codigo?: boolean; sms?: boolean; host_slug?: string | null; dominio?: string;
   admin?: string | null; assinatura?: PlanoNavid | null }
 export interface Metas { receita_mensal?: number; sessoes_semana?: number }
 export interface Gestao {
@@ -236,16 +236,19 @@ export interface PagamentoNavid { id: number; valor: number; meses: number; stat
 export interface PlanoDetalhe extends PlanoNavid { slug: string; pagamentos: PagamentoNavid[]; pix: { chave: string; nome: string; cidade: string } | null;
   meses: number[]; suporte: string }
 export interface Enviado { email: boolean | null; sms: boolean | null }
-export interface CadastroIniciado { dois_fatores: boolean; cadastro?: string; email?: string; celular?: string; enviado?: Enviado; espera?: number;
+export interface CadastroIniciado { dois_fatores: boolean; cadastro?: string; email?: string; celular?: string | null; sms?: boolean; enviado?: Enviado; espera?: number;
   codigos?: { email?: string; celular?: string } }
 export interface Reenviado { enviado: Enviado; espera: number; codigos?: { email?: string; celular?: string }; codigo?: string }
 export interface Entrada { ok?: boolean; papel?: "psi" | "pac" | "admin"; slug?: string | null; segundo_fator?: boolean; login?: string; email?: string;
-  celular?: string | null; enviado?: Enviado; espera?: number; codigo?: string }
+  metodo?: "app" | "email"; celular?: string | null; enviado?: Enviado; espera?: number; codigo?: string }
+/** Configurações, Segurança (app/autenticador.py): the authenticator app, and the recovery codes right after making them. */
+export interface DoisFatores { ativo: boolean; desde: string | null; recuperacao: number; email_codigo?: boolean; codigos?: string[] }
 
 // ------------------------------------------------------------------ admin e domínio (app/admin.py)
 export interface IaTotais { pedidos: number; erros: number; entrada: number; saida: number; cache?: number; custo: number }
 export interface IaDia { dia: string; pedidos: number; erros: number; entrada: number; saida: number; custo: number }
-export interface AdminServico { chave: string; nome: string; ligado: boolean; variaveis: string[]; extra?: { variavel: string; ligado: boolean } }
+export interface AdminServico { chave: string; nome: string; ligado: boolean; variaveis: string[]; extra?: { variavel: string; ligado: boolean };
+  ultima?: { dia: string; ok: number; tamanho: number; erro: string } }  // the night's copy outside Fly (app/backup.py)
 export interface AdminResumo {
   agora: string;
   consultorios: { total: number; novos_30: number };

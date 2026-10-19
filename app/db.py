@@ -832,7 +832,12 @@ COLUNAS_NOVAS = [
     ("profile", "contrato_auto", "INTEGER NOT NULL DEFAULT 0"),         # 1: the contract goes for acceptance along with each new patient
     ("profile", "contrato_versao", "INTEGER NOT NULL DEFAULT 1"),       # the model's number; moves on a change after one was sent
     ("patients", "contrato_texto", "TEXT NOT NULL DEFAULT ''"),         # a contract changed only for this patient; '': the model
-
+    # the authenticator app (autenticador.py): the secret encrypted by the master key, the recovery codes as hashes
+    ("users", "totp_segredo", "TEXT NOT NULL DEFAULT ''"),
+    ("users", "totp_pendente", "TEXT NOT NULL DEFAULT ''"),             # read from the QR code, waiting for its first code
+    ("users", "totp_desde", "TEXT"),
+    ("users", "totp_passo", "INTEGER NOT NULL DEFAULT 0"),              # the last 30-second step used: each code opens one login
+    ("users", "totp_recuperacao", "TEXT NOT NULL DEFAULT '[]'"),
 ]
 
 
@@ -917,6 +922,12 @@ def now(seconds: bool = False) -> datetime:
         return datetime.fromisoformat(fixed)
     t = datetime.now(TZ).replace(tzinfo=None, microsecond=0)
     return t if seconds else t.replace(second=0)
+
+
+def so_no_brasil() -> bool:
+    """NAVID_DADOS_NO_BRASIL=1: nothing of a patient leaves the country through Navid. The AI that reads patients' data
+    (ia.CLINICOS: Claude runs abroad) and the browser's transcription (the sound goes to Google or Microsoft) stay off."""
+    return os.environ.get("NAVID_DADOS_NO_BRASIL") == "1"
 
 
 def iso(d: datetime) -> str:

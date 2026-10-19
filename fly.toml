@@ -1,10 +1,12 @@
-# fly.toml app configuration file generated for navid-olattw on 2026-10-12T19:43:14Z
+# Navid no Fly.io: uma máquina em São Paulo (gru), sempre ligada para os lembretes, com o disco "dados" em /data.
+# Os segredos não ficam aqui: README, "No ar: o piloto em navid.com.br", passo 3 (fly secrets set ...).
 #
 # See https://fly.io/docs/reference/configuration/ for information about how to use this file.
-#
 
 app = 'navid-olattw'
-primary_region = 'ams'
+primary_region = 'gru'   # os dados dos pacientes ficam no Brasil (LGPD) e perto de quem usa
+kill_timeout = 30        # o minuto das automações (ou a cópia da noite) termina antes de os bancos fecharem
+swap_size_mb = 512       # folga para um pico (uma importação grande) sem derrubar a máquina
 
 [build]
   dockerfile = 'Dockerfile'
@@ -12,10 +14,18 @@ primary_region = 'ams'
 [env]
   DIVA_DB = '/data/diva.db'
   DIVA_TZ = 'America/Sao_Paulo'
+  NAVID_2FA = '1'          # código por e-mail num aparelho novo (precisa de NAVID_SMTP_*), ou o aplicativo autenticador
+  NAVID_SMS = '0'          # sem SMS no piloto: nada de Twilio
+  NAVID_DADOS_NO_BRASIL = '1'  # nada de paciente sai do país: sem IA clínica (o Claude roda fora) nem transcrição pelo navegador
+  # Só depois que https://www.navid.com.br abrir com o certificado emitido (fly certs check www.navid.com.br):
+  # NAVID_HOST_PRINCIPAL = 'www.navid.com.br'   # navid.com.br e o .fly.dev passam a levar para o www
+  # Só depois do DNS *.navid.com.br e do certificado curinga (fly certs add "*.navid.com.br"):
+  # NAVID_DOMINIO = 'navid.com.br'              # cada consultório em nome.navid.com.br
 
 [[mounts]]
   source = 'dados'
   destination = '/data'
+  snapshot_retention = 30  # cópias diárias do disco por 30 dias (a cópia de longo prazo é a do bucket, app/backup.py)
 
 [http_service]
   internal_port = 8080
@@ -33,4 +43,4 @@ primary_region = 'ams'
 
 [[vm]]
   size = 'shared-cpu-1x'
-  memory = '256mb'
+  memory = '512mb'         # ~150 MB em uso leve; 256 MB não deixa folga para a IA e as importações

@@ -15,7 +15,7 @@ import anthropic
 import httpx2
 from fastapi import HTTPException
 
-from . import central
+from . import central, db
 
 MODELO = os.environ.get("NAVID_IA_MODELO") or "claude-sonnet-5-5"
 # US$ per million tokens: input, output, cache read, cache write (5 minutes)
@@ -35,7 +35,19 @@ _lock = threading.Lock()
 _andando: set[str] = set()  # one request at a time per consultório: two clicks never spend two requests
 
 
-def configurada() -> bool:
+# what carries patients' data (a session's transcript and notes, an import of the practice's records): off with
+# NAVID_DADOS_NO_BRASIL=1 (db.so_no_brasil), since Claude runs outside the country. The site, the articles and the
+# personalization carry only the psychologist's own material and stay on.
+CLINICOS = {"sessao", "migracao", "migracao_extra"}
+
+
+def clinica_desligada() -> bool:
+    return db.so_no_brasil()
+
+
+def configurada(recurso: str | None = None) -> bool:
+    if recurso in CLINICOS and clinica_desligada():
+        return False
     return bool(os.environ.get("ANTHROPIC_API_KEY"))
 
 
@@ -100,6 +112,8 @@ def gerar_json(slug: str, recurso: str, sistema: str, conteudo: list, schema: di
     its free requests and the ones bought (central.conta_ia), except the helper calls in central.SEM_COTA_IA. `por_mes`:
     the feature's free requests in a calendar month, when the caller sets its own. `se_recusar`: the model that gets
     the same request when the first one declines it (for a model with no server-side fallback)."""
+    if recurso in CLINICOS and clinica_desligada():
+        raise HTTPException(503, "Neste servidor a IA não lê dados de pacientes: eles não saem do Brasil.")
     if not configurada():
         raise HTTPException(503, "A IA ainda não foi ligada neste servidor. Fale com a equipe do Navid.")
     if recurso not in central.SEM_COTA_IA:

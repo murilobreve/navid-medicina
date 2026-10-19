@@ -111,7 +111,7 @@ export default function App() {
     return <Suspense fallback={null}><Admin sozinho sair={sairAdmin} /></Suspense>;
   }
   if (!st.user) {
-    if (loc.path === "/criar") return <Setup onDone={load} codigo={st.codigo} />;
+    if (loc.path === "/criar") return <Setup onDone={load} codigo={st.codigo} sms={st.sms !== false} />;
     if (loc.path === "/entrar" || loc.path === "/admin") return <Login onDone={load} />;  // /admin: an admin login that expired
     return <Suspense fallback={null}><Landing /></Suspense>;
   }

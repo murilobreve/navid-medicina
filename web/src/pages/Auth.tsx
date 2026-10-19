@@ -94,8 +94,9 @@ function Reenviar({ espera, onClick, rotulo }: { espera: { s: number }; onClick:
   return <button type="button" className="btn ghost" disabled={espera.s > 0} onClick={onClick}>{espera.s > 0 ? `${rotulo} em ${espera.s} s` : rotulo}</button>;
 }
 
-/** Sign-up, step 2: the code sent to the e-mail and the one sent by SMS. */
+/** Sign-up, step 2: the code sent to the e-mail and the one sent by SMS (only the e-mail's when the server sends no SMS). */
 function ConfirmarCadastro({ cad, voltar, pronto }: { cad: CadastroIniciado; voltar: () => void; pronto: () => void }) {
+  const sms = cad.sms !== false;
   const [c, setC] = useState({ email: "", celular: "" });
   const [teste, setTeste] = useState(cad.codigos);
   const [enviado, setEnviado] = useState(cad.enviado);
@@ -111,20 +112,20 @@ function ConfirmarCadastro({ cad, voltar, pronto }: { cad: CadastroIniciado; vol
     } catch (e) { setNovo((e as Error).message); }
   };
   return (
-    <Frame title="Confirme o seu e‑mail e o seu celular" sub="Mandamos um código de 6 números para cada um. Eles valem por 15 minutos.">
+    <Frame title={sms ? "Confirme o seu e‑mail e o seu celular" : "Confirme o seu e‑mail"} sub={sms ? "Mandamos um código de 6 números para cada um. Eles valem por 15 minutos." : "Mandamos um código de 6 números para o seu e-mail. Ele vale por 15 minutos."}>
       <form className="form" onSubmit={s.submit}>
-        {teste && <p className="note brand small"><b>Modo de teste.</b> O código do e-mail é {teste.email ?? "o mesmo de antes"} e o do celular é {teste.celular ?? "o mesmo de antes"}.</p>}
+        {teste && <p className="note brand small"><b>Modo de teste.</b> O código do e-mail é {teste.email ?? "o mesmo de antes"}{sms ? ` e o do celular é ${teste.celular ?? "o mesmo de antes"}` : ""}.</p>}
         <Field label={`Código do e-mail, enviado para ${cad.email}`}><CodigoInput label="Código do e-mail" value={c.email} set={(v) => setC({ ...c, email: v })} autoFocus /></Field>
-        <Field label={`Código do SMS, enviado para ${cad.celular}`}><CodigoInput label="Código do SMS" value={c.celular} set={(v) => setC({ ...c, celular: v })} /></Field>
+        {sms && <Field label={`Código do SMS, enviado para ${cad.celular}`}><CodigoInput label="Código do SMS" value={c.celular} set={(v) => setC({ ...c, celular: v })} /></Field>}
         <FalhaEnvio enviado={enviado} teste={!!teste} />
         {novo && <p className="small muted" role="status">{novo}</p>}
         <Err msg={s.err} />
-        <button type="submit" className="btn primary lg" disabled={s.busy || c.email.length < 6 || c.celular.length < 6}>{s.busy ? "Conferindo" : "Confirmar e continuar"}</button>
+        <button type="submit" className="btn primary lg" disabled={s.busy || c.email.length < 6 || (sms && c.celular.length < 6)}>{s.busy ? "Conferindo" : "Confirmar e continuar"}</button>
         <div className="row wrap" style={{ justifyContent: "space-between" }}>
           <button type="button" className="btn ghost" onClick={voltar}>Voltar</button>
-          <Reenviar espera={espera} onClick={reenviar} rotulo="Reenviar os códigos" />
+          <Reenviar espera={espera} onClick={reenviar} rotulo={sms ? "Reenviar os códigos" : "Reenviar o código"} />
         </div>
-        <span className="tiny muted" style={{ textAlign: "center" }}>Passo 2 de 3. Não chegou? Confira o lixo eletrônico e se o celular está certo.</span>
+        <span className="tiny muted" style={{ textAlign: "center" }}>Passo 2 de 3. Não chegou? Confira o lixo eletrônico{sms ? " e se o celular está certo" : ""}.</span>
       </form>
     </Frame>
   );
@@ -132,7 +133,7 @@ function ConfirmarCadastro({ cad, voltar, pronto }: { cad: CadastroIniciado; vol
 
 /** A psychologist's own consultório: the account, the e-mail and the phone confirmed by codes, then the approaches.
  *  The free month starts with it, without a card. */
-export function Setup({ onDone, codigo }: { onDone: () => void; codigo?: boolean }) {
+export function Setup({ onDone, codigo, sms = true }: { onDone: () => void; codigo?: boolean; sms?: boolean }) {
   const previa = useState(lerPrevia)[0];  // what was tried in "Ver como fica o seu", if anything
   const [f, setF] = useState({ nome: "", nome_consultorio: previa?.nome ?? "", crp: "", email: "", celular: "", senha: "", codigo: "" });
   const [abs, setAbs] = useState<string[]>([]);
@@ -189,7 +190,7 @@ export function Setup({ onDone, codigo }: { onDone: () => void; codigo?: boolean
         <Field label="Nome do consultório (opcional)" hint="Como os pacientes vão ver. Sem nome, aparece o seu."><input className="input" value={f.nome_consultorio} onChange={(e) => setF({ ...f, nome_consultorio: e.target.value })} placeholder={f.nome ? `Consultório ${f.nome}` : "Espaço Terapêutico Ipê"} /></Field>
         <Field label="CRP (opcional)" hint="Região e número, por exemplo 06/123456."><input className="input" value={f.crp} onChange={(e) => setF({ ...f, crp: e.target.value })} /></Field>
         <Field label="E-mail"><input className="input" type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete="email" /></Field>
-        <Field label="Celular (WhatsApp)" hint="Com DDD. Mandamos um código por SMS para confirmar."><input className="input" type="tel" inputMode="tel" required value={f.celular} onChange={(e) => setF({ ...f, celular: e.target.value })} autoComplete="tel-national" placeholder="11987654321" /></Field>
+        <Field label="Celular (WhatsApp)" hint={sms ? "Com DDD. Mandamos um código por SMS para confirmar." : "Com DDD."}><input className="input" type="tel" inputMode="tel" required value={f.celular} onChange={(e) => setF({ ...f, celular: e.target.value })} autoComplete="tel-national" placeholder="11987654321" /></Field>
         <Field label="Senha" hint="Pelo menos 8 caracteres."><input className="input" type="password" required minLength={8} value={f.senha} onChange={(e) => setF({ ...f, senha: e.target.value })} autoComplete="new-password" /></Field>
         {codigo && <Field label="Código de cadastro" hint="Este Navid ainda está em teste: peça o código a quem administra."><input className="input" required value={f.codigo} onChange={(e) => setF({ ...f, codigo: e.target.value })} /></Field>}
         <Err msg={ini.err} />
@@ -200,8 +201,11 @@ export function Setup({ onDone, codigo }: { onDone: () => void; codigo?: boolean
   );
 }
 
-/** A psychologist's login from a device not trusted yet: the code sent to the e-mail and the phone. */
+/** A psychologist's login from a device not trusted yet: the authenticator app's code (or a recovery code), or the code
+ *  sent to the e-mail and the phone. */
 function SegundoFator({ fator, voltar, pronto }: { fator: Entrada; voltar: () => void; pronto: () => void }) {
+  const app = fator.metodo === "app";
+  const [rec, setRec] = useState(false);  // a recovery code in place of the app's
   const [codigo, setCodigo] = useState("");
   const [confiar, setConfiar] = useState(false);
   const [teste, setTeste] = useState(fator.codigo);
@@ -217,14 +221,23 @@ function SegundoFator({ fator, voltar, pronto }: { fator: Entrada; voltar: () =>
       setNovo("Mandamos um código novo. O anterior não vale mais.");
     } catch (e) { setNovo((e as Error).message); }
   };
+  const pronto_ = rec ? codigo.replace(/[^a-z0-9]/gi, "").length === 8 : codigo.length === 6;
   return (
     <form className="form" onSubmit={s.submit}>
-      <div className="col" style={{ gap: 4 }}>
-        <p>Digite o código que enviamos para {fator.celular ? "o seu e-mail e o seu celular" : "o seu e-mail"}.</p>
-        <span className="small muted">{fator.email}{fator.celular ? ` e ${fator.celular}` : ""}. É o mesmo código nos dois e vale por 15 minutos.</span>
-      </div>
+      {app ? (
+        <div className="col" style={{ gap: 4 }}>
+          <p>{rec ? "Digite um dos seus códigos de recuperação." : "Abra o aplicativo autenticador e digite o código de 6 números do Navid."}</p>
+          <span className="small muted">{rec ? "Cada código de recuperação funciona uma vez." : "Sem o celular? Use um dos códigos de recuperação que você guardou."}</span>
+        </div>
+      ) : (
+        <div className="col" style={{ gap: 4 }}>
+          <p>Digite o código que enviamos para {fator.celular ? "o seu e-mail e o seu celular" : "o seu e-mail"}.</p>
+          <span className="small muted">{fator.email}{fator.celular ? ` e ${fator.celular}. É o mesmo código nos dois e vale` : ". Ele vale"} por 15 minutos.</span>
+        </div>
+      )}
       {teste && <p className="note brand small"><b>Modo de teste.</b> O código é {teste}.</p>}
-      <Field label="Código"><CodigoInput label="Código" value={codigo} set={setCodigo} autoFocus /></Field>
+      {rec ? <Field label="Código de recuperação"><input className="input" value={codigo} onChange={(e) => setCodigo(e.target.value.slice(0, 9))} autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="abcd-efgh" autoFocus /></Field>
+        : <Field label={app ? "Código do aplicativo" : "Código"}><CodigoInput label={app ? "Código do aplicativo" : "Código"} value={codigo} set={setCodigo} autoFocus /></Field>}
       <label className="row small" style={{ gap: 8 }}>
         <input type="checkbox" checked={confiar} onChange={(e) => setConfiar(e.target.checked)} />
         <span>Confiar neste aparelho por 30 dias</span>
@@ -232,10 +245,11 @@ function SegundoFator({ fator, voltar, pronto }: { fator: Entrada; voltar: () =>
       <FalhaEnvio enviado={enviado} teste={!!teste} />
       {novo && <p className="small muted" role="status">{novo}</p>}
       <Err msg={s.err} />
-      <button type="submit" className="btn primary lg" disabled={s.busy || codigo.length < 6}>{s.busy ? "Entrando" : "Entrar"}</button>
+      <button type="submit" className="btn primary lg" disabled={s.busy || !pronto_}>{s.busy ? "Entrando" : "Entrar"}</button>
       <div className="row wrap" style={{ justifyContent: "space-between" }}>
         <button type="button" className="btn ghost" onClick={voltar}>Voltar</button>
-        <Reenviar espera={espera} onClick={reenviar} rotulo="Reenviar código" />
+        {app ? <button type="button" className="btn ghost" onClick={() => { setRec(!rec); setCodigo(""); }}>{rec ? "Usar o código do aplicativo" : "Usar um código de recuperação"}</button>
+          : <Reenviar espera={espera} onClick={reenviar} rotulo="Reenviar código" />}
       </div>
     </form>
   );

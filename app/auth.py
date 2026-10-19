@@ -24,7 +24,7 @@ from datetime import timedelta
 from fastapi import APIRouter, Body, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
-from . import abordagens, central, db, estilo, logic, seed
+from . import abordagens, central, db, envio, estilo, logic, seed
 from .db import iso
 
 COOKIE = "navid_sessao"
@@ -129,6 +129,12 @@ def _cookie(valor: str | None) -> tuple[str, str, object] | None:
     slug = central.canonico(slug)  # a cookie from before the consultório changed its address still opens it
     arq = central.caminho(slug)
     return (slug, token, arq) if arq else None
+
+
+def cookie_admin(response: Response, request: Request, email: str) -> None:
+    """The admin area's own session (12 hours), once the password and the second step passed."""
+    response.set_cookie(COOKIE_ADMIN, central.nova_sessao_admin(email), max_age=central.ADMIN_SESSAO_HORAS * 3600, httponly=True,
+                        samesite="strict", secure=_https(request), path="/")
 
 
 def renovar_cookie(response: Response, request: Request, slug: str) -> None:
@@ -400,7 +406,7 @@ def estado(request: Request):
                         "admin": adm or (user["email"] if psi and admin_por_conta(user["email"]) else None),
                         "assinatura": central.assinatura(slug) if psi else None}
     return {"user": None, "agora": iso(db.now()), "perfil": None, "marca": None, "admin": adm,
-            "codigo": bool(os.environ.get("NAVID_CODIGO_CADASTRO")), "host_slug": slug_do_endereco(request), "dominio": dominio()}
+            "codigo": bool(os.environ.get("NAVID_CODIGO_CADASTRO")), "sms": envio.sms_ligado(), "host_slug": slug_do_endereco(request), "dominio": dominio()}
 
 
 @router.post("/auth/criar-consultorio")
@@ -460,22 +466,27 @@ def entrar(request: Request, response: Response, body: dict = Body(...)):
     # Navid's team with a password of its own (the built-in admin). Checked first: when the owner also has a
     # consultório under that e-mail with the same password, the login opens both the consultório and the admin area
     adm_ok = bool(adm and adm["senha"] and confere_senha(body.get("senha", ""), adm["senha"]))
-    if adm_ok:
-        response.set_cookie(COOKIE_ADMIN, central.nova_sessao_admin(email), max_age=central.ADMIN_SESSAO_HORAS * 3600, httponly=True,
-                            samesite="strict", secure=_https(request), path="/")
+    from . import plano  # the second step lives there (it imports this module)
     for slug in slugs:
         with _no_consultorio(slug):
             u = db.row("SELECT * FROM users WHERE email = ?", email)
             if u and confere_senha(body.get("senha", ""), u["senha"]):
                 if u["papel"] == "psi":
-                    from . import plano  # the second step lives there (it imports this module)
-                    pede = plano.segundo_fator(request, email)  # a device not trusted yet: a code to the e-mail and the phone
+                    # a device not trusted yet: the authenticator app's code, or a code to the e-mail and the phone.
+                    # The admin area, when the same password is also the admin's, opens after the same step
+                    pede = plano.segundo_fator(request, email, u["id"], admin=adm_ok)
                     if pede:
                         return pede
+                    if adm_ok:
+                        cookie_admin(response, request, email)
                 _entrar(response, request, u["id"], slug)
                 acesso_registrado(request, email, slug, u["papel"], True)
                 return {"ok": True, "papel": u["papel"], "slug": slug}
-    if adm_ok:  # the admin area alone, no consultório
+    if adm_ok:  # the admin area alone, no consultório: a code to the admin's e-mail first
+        pede = plano.segundo_fator(request, email, admin=True)
+        if pede:
+            return pede
+        cookie_admin(response, request, email)
         acesso_registrado(request, email, "", "admin", True)
         return {"ok": True, "papel": "admin", "slug": None}
     if not slugs and not adm:

@@ -5,8 +5,10 @@
 - SMS: NAVID_TWILIO_SID, NAVID_TWILIO_TOKEN and NAVID_TWILIO_FROM (a number like +5511..., or a Messaging Service, MG...).
 - Without them, the message goes to the server's log and the call answers False: on one's own computer the code is read
   there. NAVID_CODIGOS_NA_TELA=1 (a test server only) also shows the codes on the screen.
-- NAVID_2FA=0 turns the codes off (development and the older tests). Every variable is read at call time, so a test can
-  change it with monkeypatch."""
+- NAVID_2FA=0 turns the codes off (development and the older tests). NAVID_SMS=0 turns only the SMS off (a pilot without
+  Twilio): the e-mail carries every code. Every variable is read at call time, so a test can change it with monkeypatch.
+- On Fly (FLY_APP_NAME) a code never goes to the log, even with no e-mail service set up: logs are read by more people
+  and kept longer than a code lives."""
 
 import base64
 import json
@@ -30,6 +32,11 @@ def _env(k: str) -> str:
 def dois_fatores() -> bool:
     """The e-mail and phone codes, on unless NAVID_2FA=0."""
     return _env("NAVID_2FA") != "0"
+
+
+def sms_ligado() -> bool:
+    """Codes by SMS too, unless NAVID_SMS=0."""
+    return _env("NAVID_SMS") != "0"
 
 
 def codigos_na_tela() -> bool:
@@ -59,8 +66,8 @@ def _log(canal: str, para: str, texto: str, motivo: str = "") -> None:
     """The server's log, when a message didn't go out. With no e-mail or SMS service set up (one's own computer, a test
     server) the code itself, so whoever runs it can pass it on. When a service is set up and the sending failed,
     only why: a valid code in the production logs would be a second factor anyone reading them could use."""
-    if motivo:
-        print(f"[código] {canal} para {para} não saiu ({motivo})")
+    if motivo or _env("FLY_APP_NAME"):
+        print(f"[código] {canal} para {para} não saiu ({motivo or 'serviço não configurado'})")
         return
     m = re.search(r"\b\d{6}\b", texto)
     print(f"[código] {canal} para {para}: {m.group(0) if m else ' '.join(texto.split())}")
