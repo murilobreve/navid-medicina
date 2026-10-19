@@ -20,7 +20,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (abordagens, admin, agenda, artigos, auth, autenticador, backup, busca, central, contrato, creditos, custos, db, envio, estilo, evolucao, financeiro, gestao, ia, jornada, logic,
+from . import (abordagens, admin, agenda, artigos, auth, autenticador, backup, busca, calendario, central, contrato, creditos, custos, db, envio, estilo, evolucao, financeiro, gestao, ia, jornada, logic,
                meusite, migracao, pendencias, personalizar, plano, push, questionarios, sala, seed, transcricao, tributos, video, whatsapp, wiki)
 from .auth import own_patient, paciente
 from .db import iso, log
@@ -194,6 +194,7 @@ app.include_router(artigos.router)
 app.include_router(financeiro.router)
 app.include_router(tributos.router)
 app.include_router(agenda.router)
+app.include_router(calendario.router)
 app.include_router(migracao.router)
 app.include_router(creditos.router)
 app.include_router(pendencias.router)

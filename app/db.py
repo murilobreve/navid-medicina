@@ -873,6 +873,8 @@ COLUNAS_NOVAS = [
     ("patients", "wa_autorizado_por", "TEXT NOT NULL DEFAULT ''"),     # paciente, convite or psicologo
     ("patients", "wa_saiu_em", "TEXT"),                                # turned them off (the portal or "SAIR")
     ("profile", "whatsapp_auto", "INTEGER NOT NULL DEFAULT 0"),
+    # the agenda as a calendar subscription (calendario.py); the link's hash is in meta, never in the profile the screens read
+    ("profile", "calendario_titulo", "TEXT NOT NULL DEFAULT 'iniciais'"),  # sessao | iniciais | nome: how a session is named there
 ]
 
 
