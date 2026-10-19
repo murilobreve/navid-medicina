@@ -568,7 +568,21 @@ function Apresentacao({ m }: { m: Marca }) {
 }
 
 /** A patient opens the invite: the consultório first (photo, name, the psychologist's words), then the account. */
-export function Invite({ slug, token, onDone }: { slug: string; token: string; onDone: () => void }) {
+/** Someone already logged in who opens /entrar or /criar: going on as them, or leaving to come in with another account.
+ *  Without it, a psychologist who opened a patient's invite in their own browser could not get back to their area. */
+export function JaConectado({ user, sair }: { user: User; sair: () => void }) {
+  const pac = user.papel === "pac";
+  return (
+    <Frame title="Você já está conectado" sub={`Este navegador está na conta ${pac ? "de paciente" : "do consultório"} de ${user.nome} (${user.email}).`}>
+      <div className="col" style={{ gap: 10 }}>
+        <button type="button" className="btn primary lg" onClick={() => navigate(pac ? "/paciente" : "/", true)}>Continuar como {first(user.nome)}</button>
+        <button type="button" className="btn lg" onClick={sair}>Sair e entrar com outra conta</button>
+      </div>
+    </Frame>
+  );
+}
+
+export function Invite({ slug, token, onDone, logado }: { slug: string; token: string; onDone: () => void; logado?: User | null }) {
   const [inv, setInv] = useState<{ nome: string; email: string; psicologo: string; marca: Marca } | null>(null);
   const [bad, setBad] = useState<string | null>(null);
   const [f, setF] = useState({ email: "", senha: "" });
@@ -581,6 +595,12 @@ export function Invite({ slug, token, onDone }: { slug: string; token: string; o
   if (bad) return <Frame title="Convite vencido" sub={bad}><a className="btn" href={`/c/${slug}`} onClick={onLink(`/c/${slug}`)}>Ir para o consultório</a></Frame>;
   if (!inv) return <Frame title="Abrindo o convite"><p className="muted">Um instante.</p></Frame>;
   const m = inv.marca;
+  // the psychologist checking the link in their own browser: creating the account here would swap their login for the patient's
+  if (logado && logado.papel === "psi") return (
+    <Frame marca={m} title="Este link é do paciente" sub={`Você está conectado como ${logado.nome}. Este convite é para ${inv.nome} criar a conta dele(a), no celular ou computador dele(a). Envie o link em vez de abri-lo aqui.`}>
+      <button type="button" className="btn primary lg" onClick={() => navigate("/", true)}>Voltar ao consultório</button>
+    </Frame>
+  );
   return (
     <Frame marca={m} title={`Olá, ${first(inv.nome)}`} sub={
       <div className="col" style={{ gap: 10 }}>

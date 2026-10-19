@@ -788,6 +788,12 @@ def _nascimento(v) -> str | None:
     return d.isoformat()
 
 
+def _cpf_unico(cpf: str | None, pid: int) -> None:
+    """One record per CPF in the consultório: a second one would split the same person's history in two."""
+    if cpf and (outro := db.value("SELECT nome FROM patients WHERE cpf = ? AND id != ?", cpf, pid)):
+        raise HTTPException(409, f"Esse CPF já está no cadastro de {outro}. Abra o cadastro dele(a) em vez de criar outro.")
+
+
 def _novo_paciente(body: dict, conferir: bool) -> dict:
     """`conferir`: the psychologist's own sign-up, where the mobile number is required; someone coming from the waiting
     list keeps the number they left, to be fixed in their record."""
@@ -813,6 +819,7 @@ def _novo_paciente(body: dict, conferir: bool) -> dict:
              body.get("escala") if body.get("escala") in logic.ESCALAS else "PHQ-9", db.now().date().isoformat(), abord))
         pid = cur.lastrowid
         extra = _cadastro(body)
+        _cpf_unico(extra.get("cpf"), pid)
         if "endereco" in extra:
             extra["endereco"] = _endereco_linha(extra)
         if extra:
@@ -1117,6 +1124,8 @@ def patch_patient(pid: int, request: Request, body: dict = Body(...)):
             sets[k] = re.sub(r"\D", "", str(sets[k] or ""))
             if sets[k] and not jornada.cpf_valido(sets[k]):
                 raise HTTPException(422, "Esse CPF não confere. Confira os números.")
+    if sets.get("cpf") and sets["cpf"] != p.get("cpf"):
+        _cpf_unico(sets["cpf"], pid)
     if "responsavel_nome" in sets:
         sets["responsavel_nome"] = str(sets["responsavel_nome"] or "").strip()[:120]
     desmarcar: list[int] = []

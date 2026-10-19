@@ -45,3 +45,26 @@ def test_lista_de_pacientes_diz_o_valor_que_cada_sessao_vai_cobrar():
         assert row["valor_cobranca"] == 110 and row["convenio_nome"] == "Saúde Bem"
         aid = c.post("/api/appointments", json={"patient_id": pid, "inicio": "2026-10-07T10:00"}).json()["ids"][0]
         assert c.get(f"/api/patients/{pid}").json()  # the charge itself comes from the same rule
+
+
+def test_um_email_uma_conta_e_um_cpf_por_paciente():
+    with TestClient(main.app) as c:
+        assert c.post("/api/auth/criar-consultorio", json={"nome": "Rita Conta Unica", "email": "conta.unica@exemplo.com.br", "senha": "segredo123"}).status_code == 200
+        slug = c.get("/api/auth/estado").json()["user"]["slug"]
+        pid = c.post("/api/patients", json={"nome": "Gustavo Daniel", "telefone": "11987654321", "cpf": "52998224725"}).json()["id"]
+        # the same CPF in a second record, new or edited, is refused
+        r = c.post("/api/patients", json={"nome": "Gustavo D.", "telefone": "11987654322", "cpf": "529.982.247-25"})
+        assert r.status_code == 409 and "Gustavo Daniel" in r.json()["detail"]
+        outro = c.post("/api/patients", json={"nome": "Lia Souto", "telefone": "11987654323"}).json()["id"]
+        assert c.patch(f"/api/patients/{outro}", json={"cpf": "52998224725"}).status_code == 409
+        assert c.patch(f"/api/patients/{pid}", json={"cpf": "52998224725"}).status_code == 200  # its own CPF again
+        token = c.post(f"/api/patients/{pid}/convite", json={}).json()["token"]
+    with TestClient(main.app) as pac:
+        # the psychologist's own e-mail can't become a patient's account
+        r = pac.post(f"/api/c/{slug}/convites/{token}", json={"email": "conta.unica@exemplo.com.br", "senha": "outra-123"})
+        assert r.status_code == 409
+        assert pac.post(f"/api/c/{slug}/convites/{token}", json={"email": "gustavo.daniel@teste.com", "senha": "gustavo-123"}).status_code == 200
+    with TestClient(main.app) as novo:
+        # nor a patient's e-mail a consultório
+        r = novo.post("/api/auth/criar-consultorio", json={"nome": "Gustavo Daniel", "email": "gustavo.daniel@teste.com", "senha": "segredo123"})
+        assert r.status_code == 409

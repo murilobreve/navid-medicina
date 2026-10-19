@@ -8,7 +8,7 @@ import { useData, Loading, ToastHost, Vazio } from "./components/ui";
 import { DIAS, MESES_LONGOS, first, plural } from "./lib/format";
 import { api } from "./lib/api";
 import type { AuthState, Espaco, Overview, PatientRow, PlanoNavid, Pub, User } from "./lib/types";
-import { ConsultorioPage, Invite, Login, Setup } from "./pages/Auth";
+import { ConsultorioPage, Invite, JaConectado, Login, Setup } from "./pages/Auth";
 import { aplicarMarca, aplicarTemaPaciente, type Marca } from "./lib/marca";
 import { FeitoCom, Lockup, Retrato } from "./components/Marca";
 const Landing = lazy(() => import("./pages/Landing"));
@@ -84,7 +84,8 @@ export default function App() {
   const pagina = loc.path.match(/^\/c\/([a-z0-9-]+)\/?$/);
   const artigosC = loc.path.match(/^\/c\/([a-z0-9-]+)\/artigos(?:\/([a-z0-9-]+))?\/?$/);
   const artigosHost = loc.path.match(/^\/artigos(?:\/([a-z0-9-]+))?\/?$/);
-  const publica = loc.path === "/criar" || loc.path === "/entrar" || loc.path === "/sobre";
+  const publica = loc.path === "/sobre";
+  const porta = loc.path === "/criar" || loc.path === "/entrar";  // logged in: a choice between going on and leaving
   // a logged-in person who lands on a public address goes to their consultório
   useEffect(() => { if (st?.user && publica) navigate(st.user.papel === "pac" ? "/paciente" : "/", true); }, [st, publica]);
   if (err && !st) return <div className="auth-wrap"><div className="card" role="alert" style={{ width: "min(520px, 100%)" }}><Vazio cena="sem-conexao" titulo="Não deu para abrir o Navid"
@@ -92,7 +93,11 @@ export default function App() {
   // the posts sent to the phone open without a login (a random link that lasts half an hour)
   if (posts) return <Suspense fallback={null}><PostsCelular token={posts[1]} /></Suspense>;
   if (!st) return null;
-  if (invite) return <Invite slug={invite[1]} token={invite[2]} onDone={load} />;
+  if (invite) return <Invite slug={invite[1]} token={invite[2]} onDone={load} logado={st.user} />;
+  if (st.user && porta) {
+    const trocar = () => { api.post("/auth/sair").catch(() => {}).finally(() => { setSt((x) => x && { ...x, user: null, admin: null, assinatura: null }); navigate("/entrar", true); load(); }); };
+    return <JaConectado user={st.user} sair={trocar} />;
+  }
   // the consultório's page and its articles open for everyone: the psychologist previews them logged in
   if (pagina) return <ConsultorioPage slug={pagina[1]} onDone={load} logado={st.user} />;
   if (artigosC) return <Suspense fallback={null}><PaginaArtigos slug={artigosC[1]} artigo={artigosC[2]} logado={st.user} onDone={load} /></Suspense>;

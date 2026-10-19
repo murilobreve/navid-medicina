@@ -303,6 +303,11 @@ def consultorios_do_email(email: str) -> list[str]:
     return [r[0] for r in _q("SELECT slug FROM contas WHERE email = ? ORDER BY papel = 'psi' DESC", email.lower())]
 
 
+def tem_conta(email: str) -> bool:
+    """Any account under this e-mail, psychologist's or patient's, in any consultório."""
+    return bool(_q("SELECT 1 FROM contas WHERE email = ?", email.lower()))
+
+
 def psi_existe(email: str) -> bool:
     return bool(_q("SELECT 1 FROM contas WHERE email = ? AND papel = 'psi'", email.lower()))
 

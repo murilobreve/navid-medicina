@@ -417,6 +417,11 @@ def criar_consultorio(request: Request, response: Response, body: dict = Body(..
         _limite(chave)
         _falhou(chave)
         raise HTTPException(409, "Já existe um consultório com esse e-mail. Entre com ele.")
+    if central.tem_conta(email):  # a patient's e-mail: the same login would open two areas
+        chave = f"cadastro|{_ip(request)}"
+        _limite(chave)
+        _falhou(chave)
+        raise HTTPException(409, "Esse e-mail já é usado por uma conta de paciente na Navid. Use outro e-mail para o seu consultório.")
     from . import plano  # the sign-up's codes live there (it imports this module)
     celular = plano.celular_do_cadastro(body, email)  # with the codes on: the e-mail and the phone confirmed
     nome_c = (body.get("nome_consultorio") or "").strip()[:80]
@@ -711,6 +716,8 @@ def aceitar_convite(slug: str, token: str, request: Request, response: Response,
         email = _valida(body.get("email", ""), body.get("senha", ""))
         if db.value("SELECT 1 FROM users WHERE email = ?", email):
             raise HTTPException(409, "Já existe uma conta com esse e-mail neste consultório. Entre com ela ou use outro e-mail.")
+        if central.psi_existe(email):  # the psychologist's own e-mail: the same login would open two areas
+            raise HTTPException(409, "Esse e-mail já tem uma conta na Navid. Use outro e-mail para a conta do paciente.")
         with db.tx() as c:
             cur = c.execute("INSERT INTO users (email, nome, senha, papel, patient_id, criado_em) VALUES (?, ?, ?, 'pac', ?, ?)",
                             (email, inv["nome"], hash_senha(body["senha"]), inv["patient_id"], iso(db.now())))
