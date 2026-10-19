@@ -200,6 +200,15 @@ Cada parte com IA mostra quantos pedidos grátis restam e o caminho para comprar
 - Configurações, Atendimento, **Sala da sessão**: a sala do Navid ou o Google Meet (um link fixo, um link colado em cada sessão, ou um Meet criado para cada sessão pela conta Google do psicólogo). Para criar pelo Google: um cliente OAuth no Google Cloud com a API do Meet, o endereço de retorno `https://<seu domínio>/api/google/retorno`, e `NAVID_GOOGLE_CLIENT_ID` e `NAVID_GOOGLE_CLIENT_SECRET` no servidor. Em modo de teste, o Google aceita até 100 contas cadastradas e pede reconexão a cada 7 dias.
 - **Mensagem no WhatsApp:** no paciente (cabeçalho e Cadastro), na Agenda e logo depois de cadastrar, um painel com textos sugeridos (link da sessão, convite para o app, boas-vindas, lembrete) que abre a conversa no WhatsApp do próprio psicólogo, com o texto pronto.
 
+## App no celular e avisos
+
+- **Instalar, sem loja:** no Android (Chrome), menu de três pontos, "Instalar app" ou "Adicionar à tela inicial". No iPhone (Safari), Compartilhar, "Adicionar à Tela de Início". O ícone abre o Navid em tela cheia, já no acesso de quem entrou, psicólogo ou paciente.
+- **Ligar os avisos:** o psicólogo em Configurações, Atendimento, "Avisos neste aparelho"; o paciente no início do acesso, "Receber avisos no celular". Um toque em Ativar, o navegador pede a permissão, e "Enviar um aviso de teste" confere. Vale por aparelho. No iPhone, os avisos só chegam pelo Navid instalado na Tela de Início (iOS 16.4 ou mais novo), e o cartão explica o passo. Bloqueou sem querer: o cartão diz onde liberar.
+- **O que avisa:** o paciente recebe o lembrete da sessão (24 horas e 1 hora antes, quando o lembrete está ligado em Automações), tarefa ou questionário novo, documento novo, contrato para aceitar e pagamento em aberto. O psicólogo recebe quando o paciente entra na sala de espera e ele ainda não está lá (na hora), quando alguém pede horário pela página do consultório e quando um paciente informa um pagamento. Os outros saem em até um minuto.
+- **Nada clínico na tela do celular:** para o paciente, o título é o nome do consultório e o texto é genérico: "Sua sessão é amanhã às 14:00", "Você tem uma tarefa nova", "Há um pagamento em aberto". Nunca o nome da tarefa, do questionário ou do documento, nem diagnóstico. Para o psicólogo, no máximo o primeiro nome do paciente. Cada aviso vai cifrado só para aquele aparelho (RFC 8291 e 8292): o serviço de avisos do navegador (Google, Mozilla, Apple) carrega bytes que não consegue ler. O app no celular não guarda nada em cache: as telas e os dados vêm sempre do servidor.
+- **No servidor:** sem empresa de push no meio e sem dependência nova. Gere as chaves uma vez com `uv run python -m app.push chaves` e ponha nos segredos `NAVID_VAPID_PRIVADA` (a chave privada) e `NAVID_VAPID_CONTATO` (`mailto:` ou `https:`, para o serviço de avisos achar quem opera): `fly secrets set NAVID_VAPID_PRIVADA='...' NAVID_VAPID_CONTATO='mailto:contato@navid.com.br'`. Sem elas, os avisos ficam desligados: a tela do psicólogo diz isso e a do paciente não mostra o cartão. A área admin mostra se está ligado. Trocar a chave desliga os avisos de todos os aparelhos até cada um ativar de novo.
+- **Custo:** grátis. Os serviços de avisos dos navegadores não cobram, e o envio sai do próprio servidor.
+
 ## Divulgação (Instagram)
 
 No menu, Divulgação:
@@ -309,7 +318,7 @@ fly secrets set \
   NAVID_TURN_CLOUDFLARE_ID='...' NAVID_TURN_CLOUDFLARE_TOKEN='...'
 ```
 
-Opcionais: `ANTHROPIC_API_KEY` (IA), `NAVID_PIX_CHAVE`, `NAVID_PIX_NOME`, `NAVID_PIX_CIDADE` (cobrar o plano), `NAVID_SUPORTE_WHATSAPP`. **Configure o e-mail antes de publicar esta versão**: com `NAVID_2FA=1`, sem e-mail ninguém entra de um aparelho novo (quem já está logado continua). Na área admin, "Serviços do servidor" mostra o que ainda falta; a cada início o log também avisa (`fly logs`).
+Opcionais: `ANTHROPIC_API_KEY` (IA), `NAVID_PIX_CHAVE`, `NAVID_PIX_NOME`, `NAVID_PIX_CIDADE` (cobrar o plano), `NAVID_SUPORTE_WHATSAPP`, `NAVID_VAPID_PRIVADA` e `NAVID_VAPID_CONTATO` (avisos no celular, veja "App no celular e avisos"). **Configure o e-mail antes de publicar esta versão**: com `NAVID_2FA=1`, sem e-mail ninguém entra de um aparelho novo (quem já está logado continua). Na área admin, "Serviços do servidor" mostra o que ainda falta; a cada início o log também avisa (`fly logs`).
 
 ### 4. Publicar e vigiar
 

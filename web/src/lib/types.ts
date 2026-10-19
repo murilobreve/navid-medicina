@@ -732,3 +732,5 @@ export interface ContratoAceito { id: number; versao: number; texto: string; env
 // these merge into Patient and Espaco above: the contract waiting in the app, and the ones already accepted
 export interface Patient { contrato_atual: { id: number; versao: number; enviado_em: string; menor: number } | null; contratos_aceitos: ContratoAceito[] }
 export interface Espaco { contrato?: boolean }
+// notices on this phone (app/push.py): the server's public key, null while NAVID_VAPID_* are missing
+export interface PushChave { ligado: boolean; chave: string | null }

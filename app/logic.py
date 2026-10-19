@@ -116,10 +116,15 @@ def assunto(chave: str) -> str:
     return MENSAGENS[chave][0]
 
 
-def enviar(c, patient_id: int | None, canal: str, assunto: str, texto: str, origem: str, para: str = "") -> None:
-    """`para` names who gets it when that person is not a patient yet (someone on the waiting list)."""
+def enviar(c, patient_id: int | None, canal: str, assunto: str, texto: str, origem: str, para: str = "", aviso: dict | None = None) -> None:
+    """`para` names who gets it when that person is not a patient yet (someone on the waiting list).
+    The patient's phone also gets a notice, with a generic text of its own, when they turned notices on (push.py);
+    `aviso` carries what that text needs (the session a reminder is about)."""
     c.execute("INSERT INTO outbox (patient_id, canal, assunto, texto, origem, quando, para) VALUES (?, ?, ?, ?, ?, ?, ?)",
               (patient_id, canal, assunto, texto, origem, iso(db.now()), para))
+    if patient_id is not None:
+        from . import push  # it imports auth, which imports this module
+        push.ao_paciente(c, patient_id, origem, **(aviso or {}))
 
 
 def alertar(c, tipo: str, titulo: str, texto: str, patient_id: int | None = None, link: str = "") -> None:
@@ -186,12 +191,14 @@ def run_automations() -> int:
                 if faltam <= timedelta(minutes=60):
                     if once(c, f"lembrete1h:{a['id']}"):
                         enviar(c, a["pid"], "WhatsApp", assunto("lembrete1h"),
-                               texto("lembrete1h", a["nome"], hora=ini.strftime("%H:%M"), quando=quando_txt(a["inicio"], agora)), "lembrete")
+                               texto("lembrete1h", a["nome"], hora=ini.strftime("%H:%M"), quando=quando_txt(a["inicio"], agora)), "lembrete",
+                               aviso={"inicio": a["inicio"], "aid": a["id"], "em_breve": True})
                         log(c, "auto", MARCA, f"Lembrete de 1 hora enviado para {a['nome']}.")
                         feitos += 1
                 elif once(c, f"lembrete24:{a['id']}"):
                     enviar(c, a["pid"], "WhatsApp", assunto("lembrete24"),
-                           texto("lembrete24", a["nome"], quando=quando_txt(a["inicio"], agora), hora=ini.strftime("%H:%M")), "lembrete")
+                           texto("lembrete24", a["nome"], quando=quando_txt(a["inicio"], agora), hora=ini.strftime("%H:%M")), "lembrete",
+                           aviso={"inicio": a["inicio"], "aid": a["id"]})
                     log(c, "auto", MARCA, f"Lembrete enviado para {a['nome']}: sessão {quando_txt(a['inicio'], agora)}.")
                     feitos += 1
 

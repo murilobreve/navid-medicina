@@ -14,6 +14,7 @@ import { FileText, ShieldCheck } from "lucide-react";
 import type { Campo, Patient, ScaleDef } from "../lib/types";
 import { ConsentimentoPaciente } from "../components/Transcricao";
 import { chegouPeloMeet } from "../components/Meet";
+import { AvisosAparelho } from "../components/Avisos";
 
 function usePatient(pid: number) {
   return useData<Patient>(`/patients/${pid}`, 20000);
@@ -152,6 +153,7 @@ export function PortalHome({ pid }: { pid: number }) {
           <span className="small muted">24 horas, ligação gratuita. Em emergência, SAMU 192.</span>
         </div>
       </div>
+      {!alta && <AvisosAparelho papel="pac" />}
     </>
   );
 }
