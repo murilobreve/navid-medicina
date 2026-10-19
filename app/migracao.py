@@ -1298,6 +1298,9 @@ class Leitor:
                 decimal = {"virgula": ",", "ponto": "."}.get(formato) or L.decimal_da_coluna([r[j] for r in t["linhas"][:2000] if j < len(r)])
             vals = {L.norm(k): v for k, v in (valores.get(c["coluna"]) or {}).items()}
             self.cols[campo] = (j, tipo, formato, decimal, vals)
+        self.formulas: list[tuple[int, str]] = []   # (row, cell) of each text kept with an apostrophe in front, for the warning
+        self._vistas: set = set()
+        self._linha_i: dict[int, int] | None = None
 
     def tem(self, campo: str) -> bool:
         return campo in self.cols
@@ -1326,7 +1329,11 @@ class Leitor:
                 return None, f"não reconheci “{L.texto(v)[:30]}” em {self.mapa_coluna(campo)}"
             return d, None
         if tipo in ("nome", "texto", "texto_longo") and isinstance(v, str) and FORMULA.search(v):
-            return None, f"“{L.texto(v)[:30]}” é uma fórmula de planilha, não um dado"
+            if tipo == "nome":
+                return None, f"“{L.texto(v)[:30]}” é uma fórmula de planilha, não um dado"
+            # a note or a description is kept, as text: the apostrophe is what spreadsheets read as "not a formula"
+            self._formula(linha, campo, v)
+            v = "'" + L.texto(v)
         if tipo in ("nome", "texto"):
             return re.sub(r"\s+", " ", L.texto(v))[:200], None
         if tipo == "texto_longo":
@@ -1375,10 +1382,19 @@ class Leitor:
         j = self.cols[campo][0]
         return self.t["colunas"][j]
 
+    def _formula(self, linha: list, campo: str, v) -> None:
+        if self._linha_i is None:
+            self._linha_i = {id(r): i for i, r in enumerate(self.t["linhas"])}
+        i = self._linha_i.get(id(linha))
+        if i is not None and (i, campo) not in self._vistas:
+            self._vistas.add((i, campo))
+            self.formulas.append((i, L.texto(v)))
 
-# a cell that a spreadsheet would run (=SOMA(...), +cmd|'...'!A0, @SUM(...)): imported as text it would only wait for
-# the next export to run; the CSV exports of the finances also neutralize it
-FORMULA = re.compile(r"^\s*(=|[+\-@]\s*[A-Za-z_][\w.]*\s*[(|])|\|\s*'[^']*'\s*!")
+
+# a cell that a spreadsheet would run: =FUNÇÃO(...), +FUNÇÃO(...) with the sign glued to the name, or a DDE link
+# (cmd|' /C calc'!A0). A note that only starts with a sign is no formula: "- Humor (eutímico)", "+ ansiedade",
+# "-2 pontos", "=)". The CSV exports neutralize any of them anyway; this one is kept as text with an apostrophe
+FORMULA = re.compile(r"^\s*(=\s*[A-Za-z_][\w.]*\(|[+\-@][A-Za-z_][\w.]*\(|[=+\-@][^\n]*?\|\s*'[^']*'\s*!)")
 UFS = {"AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO"}
 UF_NOMES = {"sao paulo": "SP", "rio de janeiro": "RJ", "minas gerais": "MG", "bahia": "BA", "parana": "PR", "rio grande do sul": "RS", "santa catarina": "SC",
             "pernambuco": "PE", "ceara": "CE", "goias": "GO", "distrito federal": "DF", "espirito santo": "ES", "para": "PA", "amazonas": "AM", "maranhao": "MA",
@@ -1404,6 +1420,7 @@ class Indice:
     def __init__(self):
         self.dados: dict = {}
         self.cpf: dict = {}
+        self.cpfs: dict = {}      # CPF -> every patient with it (siblings may come with the guardian's)
         self.tel: dict = {}
         self.tel8: dict = {}
         self.nome: dict = {}
@@ -1413,6 +1430,9 @@ class Indice:
         self.dados[chave] = p
         if p.get("cpf"):
             self.cpf.setdefault(p["cpf"], chave)
+            donos = self.cpfs.setdefault(p["cpf"], [])
+            if chave not in donos:
+                donos.append(chave)
         t = re.sub(r"\D", "", p.get("telefone") or "")
         if len(t) >= 10:
             self.tel.setdefault(t, chave)
@@ -1425,11 +1445,21 @@ class Indice:
             self.nome2.setdefault(_nome2(p["nome"]), set()).add(chave)
 
     def achar(self, cpf=None, tel=None, nome=None, solto: bool = True):
-        """The patient's key, or None. `solto`: first and last name may be enough (for the agenda and payments). A CPF
-        or a phone only finds someone whose first name agrees: children of one family often come with the
-        guardian's phone, and sometimes the guardian's CPF."""
-        if cpf and cpf in self.cpf and self._mesmo_nome(self.cpf[cpf], nome):
-            return self.cpf[cpf]
+        """The patient's key, or None. `solto` (the agenda, the payments, the notes): first and last name may be
+        enough, and the CPF, the strongest key, finds its owner under another name too (a nickname, the social name,
+        "Lopes, Maria"), unless that name alone finds someone else (a child who comes with the guardian's CPF). In
+        the list of patients, and always for a phone, the first names must agree: children of one family often come
+        with the guardian's phone, and sometimes the guardian's CPF."""
+        donos = self.cpfs.get(cpf, []) if cpf else []
+        for k in donos:
+            if self._mesmo_nome(k, nome):
+                return k
+        if donos and solto:
+            outro = self._pelo_nome(nome)
+            if outro is not None:
+                return outro
+            if len(donos) == 1:
+                return donos[0]
         t = re.sub(r"\D", "", tel or "")
         if len(t) >= 10 and t in self.tel and self._mesmo_nome(self.tel[t], nome):
             return self._sem_conflito(self.tel[t], cpf)
@@ -1440,6 +1470,13 @@ class Indice:
             return self._sem_conflito(next(iter(self.nome[n])), cpf)
         if solto and _nome2(nome or "") and len(self.nome2.get(_nome2(nome), ())) == 1:
             return self._sem_conflito(next(iter(self.nome2[_nome2(nome)])), cpf)
+        return None
+
+    def _pelo_nome(self, nome):
+        """The one patient with this whole name, or with this first and last name; None when no one or several."""
+        for indice, k in ((self.nome, L.norm(nome)), (self.nome2, _nome2(nome or ""))):
+            if k and len(indice.get(k, ())) == 1:
+                return next(iter(indice[k]))
         return None
 
     def _mesmo_nome(self, chave, nome) -> bool:
@@ -1569,7 +1606,8 @@ class Plano:
                 d += timedelta(days=1)
         self.db_cob = {}
         self.db_cob_pac: dict[int, list] = {}           # patient id -> charges, to find what a statement's payment pays
-        for r in self._q("SELECT id, patient_id, vencimento, valor, pago_em, cancelada_em, appointment_id FROM charges"):
+        for r in self._q("SELECT ch.id, ch.patient_id, ch.vencimento, ch.valor, ch.pago_em, ch.cancelada_em, ch.appointment_id, a.inicio sessao "
+                         "FROM charges ch LEFT JOIN appointments a ON a.id = ch.appointment_id"):
             self.db_cob.setdefault((r["patient_id"], r["vencimento"]), []).append(r)
             self.db_cob_pac.setdefault(r["patient_id"], []).append(r)
         self.sess_pac: dict = {}                        # patient key -> indexes in self.sessoes
@@ -1582,14 +1620,16 @@ class Plano:
         self.db_notas = {(r["patient_id"], r["data"], r["t"]) for r in self._q("SELECT patient_id, data, substr(texto, 1, 200) t FROM notes")}
         self.regras: list[dict] = []
         self.despesas: list[dict] = []
-        despesas_db = self._q("SELECT data, valor, descricao FROM despesas")
-        self.db_despesas = {(r["data"], round(r["valor"], 2), L.norm(r["descricao"])) for r in despesas_db}
-        self.custo_no_dia = {(r["data"], round(r["valor"], 2)): r["descricao"] for r in despesas_db}   # (day, value) of every cost, whatever its words
+        # every cost and every entry by (day, value): the ones in the consultório and the ones each file of this import
+        # brings. Each stands for one movement and is used up by the one row it is: three Pix of R$ 200 on a day are three
+        self.custo_no_dia: dict[tuple, list] = {}
+        for r in self._q("SELECT data, valor, descricao FROM despesas"):
+            self._movimento(self.custo_no_dia, r["data"], r["valor"], r["descricao"], "db")
         self.db_regras = {L.norm(r["descricao"]): r for r in self._q("SELECT id, descricao FROM custos WHERE fim IS NULL OR fim >= ?", custos.mes_de(self.hoje))}
         self.lancamentos: list[dict] = []
-        entradas_db = self._q("SELECT data, valor, descricao FROM lancamentos WHERE tipo = 'entrada'")
-        self.db_lanc = {(r["data"], round(r["valor"], 2), L.norm(r["descricao"])) for r in entradas_db}
-        self.entrada_no_dia = {(r["data"], round(r["valor"], 2)): r["descricao"] for r in entradas_db}
+        self.entrada_no_dia: dict[tuple, list] = {}
+        for r in self._q("SELECT data, valor, descricao, pagador, patient_id FROM lancamentos WHERE tipo = 'entrada'"):
+            self._movimento(self.entrada_no_dia, r["data"], r["valor"], r["descricao"], "db", _de_quem(r["patient_id"], r["pagador"]))
         self.espera: list[dict] = []
         espera_db = self._q("SELECT nome, telefone FROM waitlist")
         self.espera_nomes = {L.norm(r["nome"]) for r in espera_db}
@@ -1600,6 +1640,7 @@ class Plano:
         self.imagens_ativas = {r["papel"]: r["n"] for r in self._q("SELECT papel, COUNT(*) n FROM imagens WHERE tirada_em IS NULL GROUP BY papel")}
         self.sem_cobranca_passada = 0
         self.criados_de: dict[str, str] = {}
+        self.avisos_cpf: set = set()
 
     def _q(self, sql, *args) -> list[dict]:
         return [dict(r) for r in self.c.execute(sql, args).fetchall()]
@@ -1607,6 +1648,35 @@ class Plano:
     def _q1(self, sql, *args) -> dict | None:
         r = self.c.execute(sql, args).fetchone()
         return dict(r) if r else None
+
+    # -------------------------------------------------------------- money seen twice
+    @staticmethod
+    def _movimento(no_dia: dict, data: str, valor: float, descricao: str, origem, quem=None, de: str = "") -> None:
+        no_dia.setdefault((data, round(valor, 2)), []).append({"origem": origem, "descricao": descricao, "n": L.norm(descricao), "quem": quem,
+                                                               "de": de, "usado": False})
+
+    @staticmethod
+    def _igual_a(no_dia: dict, item: dict, origem, solto: bool, so: str | None = None) -> dict | None:
+        """The movement already counted that this row is, used up by it: in the consultório or in another file of this
+        import (never in the row's own file, whose rows are each their own), with the same words, or with any words
+        when `solto` (a bank statement names things its own way), and never someone else's. `so`: "db" or "import"."""
+        cands = [x for x in no_dia.get((item["data"].isoformat(), round(item["valor"], 2)), [])
+                 if not x["usado"] and x["origem"] != origem and (so is None or (x["origem"] == "db") == (so == "db"))
+                 and (x["quem"] is None or item.get("_quem") is None or x["quem"] == item["_quem"])]
+        n = L.norm(item["descricao"])
+        x = next((x for x in cands if x["n"] == n), None) or (cands[0] if solto and cands else None)
+        if x:
+            x["usado"] = True
+        return x
+
+    @staticmethod
+    def _aviso_igual(t, i, card: Cartao, item: dict, x: dict, o_que: str) -> None:
+        onde, fim = ("já está no Navid", "não entra de novo") if x["origem"] == "db" else (f"já vem de {x['de']}", "entra uma vez só")
+        quanto = f"{o_que} de {_reais(item['valor'])} em {_dmy(item['data'])} (“{item['descricao']}”)"
+        if x["n"] == L.norm(item["descricao"]):
+            card.problema(t, i, f"{quanto} {onde}: {fim}", "aviso")
+        else:
+            card.problema(t, i, f"{quanto} é “{x['descricao']}”, que {onde}: {fim}", "aviso")
 
     # -------------------------------------------------------------- the whole plan
     def montar(self) -> "Plano":
@@ -1642,6 +1712,11 @@ class Plano:
             self._eventos(t, lt)
         for t, i, ev in self._eventos_ics:
             self._evento(t, i, ev)
+        for ent, pares in por_ent.items():  # what changed in a text that was a spreadsheet formula, on its table's card
+            card = self.cartoes[{"caixa": "entradas"}.get(ent, ent)]
+            for t, lt in pares:
+                for i, celula in lt.formulas:
+                    card.problema(t, i, f"“{celula[:30]}” parece uma fórmula de planilha: entra como texto, com um apóstrofo na frente", "aviso")
         self._fotos()
         self._depois()
         return self
@@ -1677,10 +1752,10 @@ class Plano:
                     card.problema(t, i, "sem o nome do paciente: a linha ficou de fora")
                 continue
             campos = self._campos_paciente(d)
-            dono_cpf = self.idx.cpf.get(campos.get("cpf"))
+            donos = list(self.idx.cpfs.get(campos.get("cpf"), [])) if campos.get("cpf") else []
             chave = self.idx.achar(campos.get("cpf"), campos.get("telefone"), nome, solto=False)
-            if dono_cpf is not None and chave != dono_cpf:
-                card.problema(t, i, f"o CPF {_cpf(campos['cpf'])} de {nome} também está no cadastro de {self._nome(dono_cpf)}: confira", "aviso")
+            if donos and chave not in donos:
+                card.problema(t, i, f"o CPF {_cpf(campos['cpf'])} de {nome} também está no cadastro de {self._nome(donos[0])}: confira", "aviso")
             if chave is not None and isinstance(chave, str):
                 # the same person twice in what was sent: the second line completes the first
                 antes = self.novos_pac[chave]
@@ -1768,6 +1843,9 @@ class Plano:
         if t.get("tipo") == "ics" and nome:
             nome = _titulo_paciente(nome)[0]
         chave = self.idx.achar(cpf, tel, nome)
+        donos = self.idx.cpfs.get(cpf, []) if cpf else []
+        if donos and nome and (chave not in donos or not self.idx._mesmo_nome(chave, nome)):
+            self._aviso_cpf(t, i, card, cpf, nome, chave, list(donos))
         if chave is not None:
             return chave, self._nome(chave)
         if not nome:
@@ -1782,6 +1860,20 @@ class Plano:
             self.cartoes["pacientes"].problema(t, i, f"{nome} não estava na lista de pacientes: vai ser cadastrado", "aviso")
             return chave, nome
         return None, nome
+
+    def _aviso_cpf(self, t, i, card: Cartao, cpf: str, nome: str, chave, donos: list) -> None:
+        """A row whose CPF is someone's in the register under another name: where it goes, said once per name."""
+        if (cpf, L.norm(nome)) in self.avisos_cpf:
+            return
+        self.avisos_cpf.add((cpf, L.norm(nome)))
+        if chave in donos:
+            texto_ = f"{nome} veio com o CPF {_cpf(cpf)}, que no cadastro é de {self._nome(chave)}: entra como {self._nome(chave)}. Confira"
+        elif chave is not None:
+            texto_ = (f"o CPF {_cpf(cpf)} de {nome} é de {self._nome(donos[0])} no cadastro, e o nome é de {self._nome(chave)}: "
+                      f"entra como {self._nome(chave)}. Confira")
+        else:
+            texto_ = f"o CPF {_cpf(cpf)} de {nome} já está no cadastro de {self._nome(donos[0])}: confira"
+        card.problema(t, i, texto_, "aviso")
 
     def _nome(self, chave) -> str:
         return (self.novos_pac.get(chave) if isinstance(chave, str) else self.existentes.get(chave) or {}).get("nome", "")
@@ -1978,7 +2070,9 @@ class Plano:
             pago, _ = lt.ler(linha, "pago") if lt.tem("pago") else (None, None)
             pago_em, prob = lt.ler(linha, "pago_em") if lt.tem("pago_em") else (None, None)
             forma, _ = lt.ler(linha, "forma") if lt.tem("forma") else (None, None)
-            obs, _ = lt.ler(linha, "observacoes") if lt.tem("observacoes") else (None, None)
+            obs, prob = lt.ler(linha, "observacoes") if lt.tem("observacoes") else (None, None)
+            if prob:
+                card.problema(t, i, prob + ": a sessão entra sem a observação", "aviso")
             ocorrencias, aviso = self._ocorrencias(t, lt, linha, ini) if ics else ([ini], None)
             if aviso:
                 card.problema(t, i, f"{titulo}: {aviso}", "aviso")
@@ -2125,7 +2219,9 @@ class Plano:
     def _evolucoes(self, t: dict, lt: Leitor) -> None:
         card = self.cartoes["evolucoes"]
         for i, linha in enumerate(t["linhas"]):
-            texto_, _ = lt.ler(linha, "texto")
+            texto_, prob = lt.ler(linha, "texto")
+            if prob:  # never lost in silence: the record is the psychologist's
+                card.problema(t, i, prob + ": a evolução ficou de fora")
             if not texto_ or not texto_.strip():
                 continue
             d, prob = lt.ler(linha, "data") if lt.tem("data") else (None, None)
@@ -2195,17 +2291,13 @@ class Plano:
             self._regra(itens, card)
 
     def _despesa(self, item: dict, card: Cartao, caixa: bool = False) -> None:
-        k = (item["data"].isoformat(), round(item["valor"], 2), L.norm(item["descricao"]))
-        if k in self.db_despesas:
+        t = item["t"]
+        x = self._igual_a(self.custo_no_dia, item, _origem(t), solto=caixa)
+        if x:
             card.iguais += 1
+            self._aviso_igual(t, item["i"], card, item, x, "o custo" if not caixa else "a saída")
             return
-        if caixa and k[:2] in self.custo_no_dia:
-            card.iguais += 1
-            card.problema(item["t"], item["i"], f"a saída de {_reais(item['valor'])} em {_dmy(item['data'])} é o custo “{self.custo_no_dia[k[:2]]}”, "
-                                                "que já vem de outra tabela: entra uma vez só", "aviso")
-            return
-        self.db_despesas.add(k)  # the next row like this one is the same cost
-        self.custo_no_dia.setdefault(k[:2], item["descricao"])
+        self._movimento(self.custo_no_dia, item["data"].isoformat(), item["valor"], item["descricao"], _origem(t), de=f"“{t['arquivo']}”")
         self.despesas.append(item)
         card.novos += 1
         card.mostrar({"Descrição": item["descricao"], "Categoria": custos.NOMES.get(item["categoria"], "Outros"), "Valor": _reais(item["valor"]),
@@ -2226,7 +2318,7 @@ class Plano:
             x = por_mes.get(m)
             if x:
                 meses.append({"mes": m, "data": x["data"], "valor": x["valor"], "paga_em": x["data"] if x["pago"] else None, "pulada": 0})
-                self.custo_no_dia.setdefault((x["data"].isoformat(), round(x["valor"], 2)), ultimo["descricao"])
+                self._movimento(self.custo_no_dia, x["data"].isoformat(), x["valor"], ultimo["descricao"], _origem(x["t"]), de=f"“{x['t']['arquivo']}”")
             elif m < atual:
                 meses.append({"mes": m, "data": date.fromisoformat(custos._dia(m, ultimo["data"].day)), "valor": ultimo["valor"], "paga_em": None, "pulada": 1})
             m = custos.soma(m, 1)
@@ -2239,19 +2331,24 @@ class Plano:
 
     # -------------------------------------------------------------- income
     def _entrada(self, t, i, item: dict, card: Cartao, caixa: bool = False) -> None:
-        k = (item["data"].isoformat(), round(item["valor"], 2), L.norm(item["descricao"]))
-        if k in self.db_lanc:
+        origem, de = _origem(t), f"“{t['arquivo']}”"
+        item["_quem"] = _de_quem(item.get("chave"), item.get("pagador") or item.get("_nome"))  # the payer first: what Navid keeps
+        # money already counted: with the same words, in the consultório or another file; a statement's row with any
+        # words, when another file brought it (before a session takes it as its payment) or, after that, Navid has it
+        x = self._igual_a(self.entrada_no_dia, item, origem, solto=False)
+        if not x and caixa:
+            x = self._igual_a(self.entrada_no_dia, item, origem, solto=True, so="import")
+        if not x and item.get("chave") is not None and self._pagamento_de_sessao(t, i, item, card):
+            # another file may show the same payment again
+            self._movimento(self.entrada_no_dia, item["data"].isoformat(), item["valor"], item["descricao"], origem, item["_quem"], de)
+            return
+        if not x and caixa:
+            x = self._igual_a(self.entrada_no_dia, item, origem, solto=True, so="db")
+        if x:
             card.iguais += 1
+            self._aviso_igual(t, i, card, item, x, "a entrada")
             return
-        if item.get("chave") is not None and self._pagamento_de_sessao(t, i, item, card):
-            return
-        if caixa and k[:2] in self.entrada_no_dia:
-            card.iguais += 1
-            card.problema(t, i, f"a entrada de {_reais(item['valor'])} em {_dmy(item['data'])} é “{self.entrada_no_dia[k[:2]]}”, que já vem de outra tabela: "
-                                "entra uma vez só", "aviso")
-            return
-        self.db_lanc.add(k)
-        self.entrada_no_dia.setdefault(k[:2], item["descricao"])
+        self._movimento(self.entrada_no_dia, item["data"].isoformat(), item["valor"], item["descricao"], origem, item["_quem"], de)
         self.lancamentos.append(item)
         card.novos += 1
         card.mostrar({"Descrição": item["descricao"], "Valor": _reais(item["valor"]), "Data": _dmy(item["data"]),
@@ -2260,36 +2357,46 @@ class Plano:
 
     def _pagamento_de_sessao(self, t, i, item: dict, card: Cartao) -> bool:
         """A patient's money in a statement is the payment of one of their sessions (of this import or already in
-        Navid), within a week of it, with the same value: it marks that charge paid instead of coming in twice."""
+        Navid) with the same value, within a week of it: it marks that charge paid instead of coming in twice. The
+        nearest session wins (the one before the money when two are as near), whatever the order of the rows, and
+        never one still to come: money paid ahead of it is an entry of its own."""
         chave, d, v = item["chave"], item["data"], round(item["valor"], 2)
+        cands = []
         for si in self.sess_pac.get(chave, []):
-            s = self.sessoes[si]
-            cob = s["cobranca"]
-            if cob and ("s", si) not in self.pagamentos_usados and abs(cob["valor"] - v) < 0.01 and abs((s["inicio"].date() - d).days) <= 7:
-                self.pagamentos_usados.add(("s", si))
-                if not cob["pago_em"]:
-                    cob["pago_em"] = d
-                    card.completados += 1
-                else:
-                    card.iguais += 1
-                card.problema(t, i, f"{_reais(v)} em {_dmy(d)} é o pagamento da sessão de {self._nome(chave)} em {_dmy(s['inicio'])}: "
-                                    "entra como pagamento dela, não como outra entrada", "aviso")
-                return True
+            cob, dia = self.sessoes[si]["cobranca"], self.sessoes[si]["inicio"].date()
+            if cob and ("s", si) not in self.pagamentos_usados and abs(cob["valor"] - v) < 0.01 and abs((dia - d).days) <= 7 and dia <= self.hoje:
+                cands.append((abs((dia - d).days), dia > d, bool(cob["pago_em"]), "s", si))
+        cob_db = {}
         if isinstance(chave, int):
             for c in self.db_cob_pac.get(chave, []):
-                if ("c", c["id"]) in self.pagamentos_usados or c["cancelada_em"] or abs(c["valor"] - v) >= 0.01:
+                dia = date.fromisoformat((c["sessao"] or c["vencimento"])[:10])
+                if ("c", c["id"]) in self.pagamentos_usados or c["cancelada_em"] or abs(c["valor"] - v) >= 0.01 or abs((dia - d).days) > 7 or dia > self.hoje:
                     continue
-                if abs((date.fromisoformat(c["vencimento"][:10]) - d).days) <= 7:
-                    self.pagamentos_usados.add(("c", c["id"]))
-                    if not c["pago_em"] and c["id"] not in self.pagar:
-                        self.pagar[c["id"]] = {"pago_em": d.isoformat(), "forma": ""}
-                        card.completados += 1
-                    else:
-                        card.iguais += 1
-                    card.problema(t, i, f"{_reais(v)} em {_dmy(d)} é o pagamento da cobrança de {self._nome(chave)} de {_dmy(_d(c['vencimento']))}, "
-                                        "que já está no Navid: não entra como outra entrada", "aviso")
-                    return True
-        return False
+                cob_db[c["id"]] = c
+                cands.append((abs((dia - d).days), dia > d, bool(c["pago_em"] or c["id"] in self.pagar), "c", c["id"]))
+        if not cands:
+            return False
+        *_, fonte, ref = min(cands)
+        self.pagamentos_usados.add((fonte, ref))
+        if fonte == "s":
+            s = self.sessoes[ref]
+            if not s["cobranca"]["pago_em"]:
+                s["cobranca"]["pago_em"] = d
+                card.completados += 1
+            else:
+                card.iguais += 1
+            card.problema(t, i, f"{_reais(v)} em {_dmy(d)} é o pagamento da sessão de {self._nome(chave)} em {_dmy(s['inicio'])}: "
+                                "entra como pagamento dela, não como outra entrada", "aviso")
+            return True
+        c = cob_db[ref]
+        if not c["pago_em"] and c["id"] not in self.pagar:
+            self.pagar[c["id"]] = {"pago_em": d.isoformat(), "forma": ""}
+            card.completados += 1
+        else:
+            card.iguais += 1
+        card.problema(t, i, f"{_reais(v)} em {_dmy(d)} é o pagamento da cobrança de {self._nome(chave)} de {_dmy(_d(c['vencimento']))}, "
+                            "que já está no Navid: não entra como outra entrada", "aviso")
+        return True
 
     def _entradas(self, t: dict, lt: Leitor) -> None:
         card = self.cartoes["entradas"]
@@ -2319,12 +2426,13 @@ class Plano:
                 self._convenio_citado(conv)
             else:
                 conv = ""
-            chave = None
+            chave, quem = None, ""
             if lt.tem("paciente") and lt.bruto(linha, "paciente"):
-                chave = self.idx.achar(None, None, lt.ler(linha, "paciente")[0])
+                quem = lt.ler(linha, "paciente")[0] or ""
+                chave = self.idx.achar(None, None, quem)
             desc = (lt.ler(linha, "descricao")[0] if lt.tem("descricao") else None) or pagador or conv or "Entrada"
             retido, _ = lt.ler(linha, "retido") if lt.tem("retido") else (None, None)
-            self._entrada(t, i, {"descricao": desc[:200], "valor": valor, "data": d, "pago_em": d if rec else None, "pagador": pagador[:200],
+            self._entrada(t, i, {"descricao": desc[:200], "valor": valor, "data": d, "pago_em": d if rec else None, "pagador": pagador[:200], "_nome": quem,
                                  "pagador_doc": doc or "", "convenio_nome": conv, "chave": chave, "retido": abs(retido or 0),
                                  "categoria": (lt.ler(linha, "categoria")[0] if lt.tem("categoria") else None) or "",
                                  "origem": "convenio" if conv else "paciente" if chave is not None else "externo"}, card)
@@ -2354,7 +2462,7 @@ class Plano:
                 chave = self.idx.achar(None, None, quem) if quem else None
                 texto_ = desc if chave is not None or not quem or L.norm(quem) in L.norm(desc) else f"{desc} ({quem})" if desc else quem
                 self._entrada(t, i, {"descricao": (texto_ or "Entrada")[:200], "valor": abs(entrada), "data": d, "pago_em": d if d <= self.hoje else None,
-                                     "pagador": "" if chave is not None else quem[:200], "pagador_doc": "", "convenio_nome": "", "chave": chave, "retido": 0,
+                                     "pagador": "" if chave is not None else quem[:200], "_nome": quem, "pagador_doc": "", "convenio_nome": "", "chave": chave, "retido": 0,
                                      "categoria": cat_txt[:80], "origem": "paciente" if chave is not None else "externo"}, ent, caixa=True)
             if saida:
                 cat = categoria_de(cat_txt) or categoria_de(desc) or categoria_de(quem) or "outros"
@@ -2550,6 +2658,19 @@ def _mais_um_mes(ini: datetime, n: int) -> datetime:
     k = ini.month - 1 + n
     ano, mes = ini.year + k // 12, k % 12 + 1
     return ini.replace(year=ano, month=mes, day=min(ini.day, calendar.monthrange(ano, mes)[1]))
+
+
+def _origem(t: dict) -> tuple:
+    """The file a table came from (each file inside a zip its own): rows of one file are never copies of each other."""
+    return (t.get("arquivo_id", t.get("id")), t.get("membro") or "")
+
+
+def _de_quem(chave, nome) -> tuple | None:
+    """Whose money a movement is, to tell apart two of the same day and value: the patient, or the payer's name."""
+    if chave is not None:
+        return ("p", chave)
+    n = L.norm(nome)
+    return ("n", n) if n else None
 
 
 def _d(s) -> date | None:

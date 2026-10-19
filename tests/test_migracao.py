@@ -1039,12 +1039,13 @@ def test_formula_de_planilha_nao_vira_dado_e_aviso_honesto(api):
     pac = cartao(e, "pacientes")
     assert [a["Nome"] for a in pac["amostra"]] == ["Ana Clara Souza", "Bruno Teles Faria"]
     textos = [p["texto"] for p in pac["lista_problemas"]]
-    assert any("fórmula de planilha" in x for x in textos)
+    assert any("fórmula de planilha, não um dado" in x for x in textos)          # a name that is a formula is no name
+    assert any("fórmula de planilha" in x and "apóstrofo" in x for x in textos)  # a note that is one is kept as text, and said
     assert any("fixo" in x and "entra assim mesmo" in x for x in textos)  # the landline is kept, and the warning says so
     e = api.post(f"/api/migracoes/{e['id']}/importar", json={}).json()
     with no_consultorio():
         ana = db.row("SELECT * FROM patients WHERE nome = 'Ana Clara Souza'")
-        assert ana["telefone"] == "1134567890" and ana["desde"] == "2025-03-01" and "cmd" not in (ana["demanda"] or "")
+        assert ana["telefone"] == "1134567890" and ana["desde"] == "2025-03-01" and ana["demanda"] == "'=cmd|' /C calc'!A0"
         assert db.value("SELECT demanda FROM patients WHERE nome = 'Bruno Teles Faria'") == "- começou em março"
         assert db.value("SELECT COUNT(*) FROM patients WHERE nome LIKE '=%'") == 0
 
@@ -1164,3 +1165,229 @@ def test_pagamentos_de_meses_passados_vem_com_recibo_emitido(api):
         recibos = {r["vencimento"][:7]: r["receita_em"] for r in db.rows("SELECT vencimento, receita_em FROM charges WHERE patient_id = ?", pid)}
         assert recibos[antes.isoformat()[:7]] is not None  # issued in the old system: not in the queue
         assert recibos[hoje.isoformat()[:7]] is None        # this month's payment still needs its receipt
+
+
+# ------------------------------------------------------------------ final review: money, clinical text, CPFs and many sheets
+def cpf_valido(base: str) -> str:
+    d = [int(x) for x in base]
+    for n in (10, 11):
+        d.append(sum(a * b for a, b in zip(d, range(n, 1, -1))) * 10 % 11 % 10)
+    return "".join(map(str, d))
+
+
+def test_livro_caixa_com_varios_pix_iguais_no_mesmo_dia_entra_inteiro(api):
+    extrato = ("Data;Descrição;Valor\n"
+               "10/07/2026;PIX recebido João Pedro Silva;213,00\n"
+               "10/07/2026;PIX recebido Maria Souza Lima;213,00\n"
+               "10/07/2026;PIX recebido Carla Dias Nunes;213,00\n"
+               "11/07/2026;Material de escritório;-37,40\n"
+               "11/07/2026;Café;-37,40\n"
+               "12/07/2026;Tarifa;-12,30\n").encode()
+    e = nova(api)
+    enviar(api, e["id"], "extrato julho.csv", extrato)
+    e = api.post(f"/api/migracoes/{e['id']}/ler", json={}).json()
+    assert e["tabelas"][0]["mapa"]["entidade"] == "caixa"
+    ent, cus = cartao(e, "entradas"), cartao(e, "custos")
+    assert (ent["novos"], ent["iguais"], cus["novos"], cus["iguais"]) == (3, 0, 3, 0), (ent["lista_problemas"], cus["lista_problemas"])
+    e = api.post(f"/api/migracoes/{e['id']}/importar", json={}).json()
+    assert e["status"] == "importada", e
+    assert conta("SELECT COUNT(*) FROM lancamentos WHERE data = '2026-07-10' AND valor = 213") == 3
+    assert conta("SELECT COUNT(*) FROM despesas WHERE data = '2026-07-11' AND valor = 37.4") == 2
+    # the same statement once more: each row is one already in Navid (one for one), and the card says so
+    e = nova(api)
+    enviar(api, e["id"], "extrato julho.csv", extrato)
+    e = api.post(f"/api/migracoes/{e['id']}/ler", json={}).json()
+    ent, cus = cartao(e, "entradas"), cartao(e, "custos")
+    assert (ent["novos"], ent["iguais"], cus["novos"], cus["iguais"]) == (0, 3, 0, 3)
+    assert sum("já está no Navid" in p["texto"] for p in ent["lista_problemas"]) == 3
+    # a list of payments in another file names one of three Pix of the same value: that one comes in once, the others too
+    e = nova(api)
+    enviar(api, e["id"], "recebidos.csv", "Data;Descrição;Quem pagou;Valor recebido\n14/07/2026;Sessão;Joana Prado Leme;188,00\n".encode())
+    enviar(api, e["id"], "extrato agosto.csv", ("Data;Descrição;Valor\n14/07/2026;PIX recebido Joana Prado Leme;188,00\n"
+                                                "14/07/2026;PIX recebido Otávio Reis;188,00\n14/07/2026;PIX recebido Lúcia Faro;188,00\n"
+                                                "15/07/2026;Tarifa;-9,90\n").encode())
+    e = api.post(f"/api/migracoes/{e['id']}/ler", json={}).json()
+    assert {t["arquivo"]: t["mapa"]["entidade"] for t in e["tabelas"]} == {"recebidos.csv": "entradas", "extrato agosto.csv": "caixa"}
+    ent = cartao(e, "entradas")
+    assert (ent["novos"], ent["iguais"]) == (3, 1)
+    assert any("recebidos.csv" in p["texto"] and "entra uma vez só" in p["texto"] for p in ent["lista_problemas"])
+    api.delete(f"/api/migracoes/{e['id']}")
+
+
+def test_entradas_e_custos_iguais_na_mesma_tabela_sao_movimentos_diferentes(api):
+    empresas = ("Data;Descrição;Quem pagou;Valor recebido;Recebido\n"
+                "10/06/2026;Sessão de psicoterapia;Empresa Alfa Ltda;227,00;Sim\n"
+                "10/06/2026;Sessão de psicoterapia;Empresa Beta Ltda;227,00;Sim\n").encode()
+    pacientes = "Data;Descrição;Paciente;Valor recebido\n11/06/2026;Sessão;Ana Beatriz Moura;229,00\n11/06/2026;Sessão;Bruno César Lima;229,00\n".encode()
+    corridas = "Data;Descrição;Valor\n12/06/2026;Uber;25,30\n12/06/2026;Uber;25,30\n".encode()
+    e = nova(api)
+    enviar(api, e["id"], "entradas empresas.csv", empresas)
+    enviar(api, e["id"], "entradas.csv", pacientes)
+    enviar(api, e["id"], "custos.csv", corridas)
+    e = api.post(f"/api/migracoes/{e['id']}/ler", json={}).json()
+    ent, cus = cartao(e, "entradas"), cartao(e, "custos")
+    assert (ent["novos"], ent["iguais"], cus["novos"], cus["iguais"]) == (4, 0, 2, 0), (ent["lista_problemas"], cus["lista_problemas"])
+    e = api.post(f"/api/migracoes/{e['id']}/importar", json={}).json()
+    assert conta("SELECT COUNT(*) FROM lancamentos WHERE data = '2026-06-10' AND valor = 227") == 2
+    assert conta("SELECT COUNT(*) FROM lancamentos WHERE data = '2026-06-11' AND valor = 229") == 2
+    assert conta("SELECT COUNT(*) FROM despesas WHERE data = '2026-06-12' AND valor = 25.3") == 2
+    # the same entry in two files of one import is one entry, with a warning naming the other file
+    e = nova(api)
+    enviar(api, e["id"], "entradas junho.csv", "Data;Descrição;Quem pagou;Valor recebido\n15/06/2026;Supervisão;Clínica Gama;231,00\n".encode())
+    enviar(api, e["id"], "entradas parcial.csv", ("Data;Descrição;Quem pagou;Valor recebido\n15/06/2026;Supervisão;Clínica Gama;231,00\n"
+                                                      "15/06/2026;Supervisão;Clínica Delta;231,00\n").encode())
+    enviar(api, e["id"], "custos de junho.csv", "Data;Descrição;Valor\n12/06/2026;Uber;25,30\n16/06/2026;Uber;25,30\n".encode())
+    e = api.post(f"/api/migracoes/{e['id']}/ler", json={}).json()
+    ent, cus = cartao(e, "entradas"), cartao(e, "custos")
+    assert (ent["novos"], ent["iguais"]) == (2, 1)
+    assert any("entradas junho.csv" in p["texto"] for p in ent["lista_problemas"])
+    assert (cus["novos"], cus["iguais"]) == (1, 1) and any("já está no Navid" in p["texto"] for p in cus["lista_problemas"])
+    api.delete(f"/api/migracoes/{e['id']}")
+
+
+def test_texto_clinico_que_comeca_com_sinal_entra_e_formula_vira_texto_com_aviso(api):
+    legitimos = ("- Humor (eutímico), sono regular. Relata melhora no trabalho.", "-Ansiedade (relata piora)", "@maria.silva (instagram) foi citada",
+                 "+ ansiedade na semana da prova", "-2 pontos no BAI desde a última aplicação", "=) saiu animada", "= (sem mudanças)", "Maria Lopes")
+    assert all(migracao.FORMULA.search(x) is None for x in legitimos)
+    assert all(migracao.FORMULA.search(x) for x in ('=HYPERLINK("http://x";"y")', "= SOMA(A1:A3)", "=cmd|' /C calc'!A0", "@SUM(1+1)*cmd|' /C calc'!A0",
+                                                    "-2+3+cmd|' /C calc'!A0", '+IMPORTXML("http://x";"//a")'))
+    evo = "Paciente;Data;Evolução\n" + "".join(f"Helena Prates Vidal;{d:02d}/09/2026;{x}\n" for d, x in zip(range(1, 9), legitimos[:6])) \
+        + 'Helena Prates Vidal;09/09/2026;"=HYPERLINK(""http://golpe.exemplo"";""Clique"")"\n'
+    agenda = ("Paciente;Data;Hora;Observações\nHelena Prates Vidal;01/09/2026;04:50;-Ansiedade (relata piora)\n"
+              "Helena Prates Vidal;02/09/2026;04:50;=SOMA(A1:A2)\n")
+    e = nova(api)
+    enviar(api, e["id"], "pacientes.csv", "Nome;Celular\nHelena Prates Vidal;11987650512\n".encode())
+    enviar(api, e["id"], "evolucoes.csv", evo.encode())
+    enviar(api, e["id"], "agenda.csv", agenda.encode())
+    e = api.post(f"/api/migracoes/{e['id']}/ler", json={}).json()
+    evs, ses = cartao(e, "evolucoes"), cartao(e, "sessoes")
+    assert (evs["novos"], evs["problemas"], ses["novos"], ses["problemas"]) == (7, 0, 2, 0), (evs["lista_problemas"], ses["lista_problemas"])
+    avisos = [p["texto"] for p in evs["lista_problemas"] + ses["lista_problemas"]]
+    assert len(avisos) == 2 and all("fórmula de planilha" in x and "apóstrofo" in x for x in avisos), avisos
+    e = api.post(f"/api/migracoes/{e['id']}/importar", json={}).json()
+    with no_consultorio():
+        pid = db.value("SELECT id FROM patients WHERE nome = 'Helena Prates Vidal'")
+        notas = [r["texto"] for r in db.rows("SELECT texto FROM notes WHERE patient_id = ? ORDER BY data", pid)]
+        assert notas == [*legitimos[:6], "'=HYPERLINK(\"http://golpe.exemplo\";\"Clique\")"]
+        assert [r["rascunho"] for r in db.rows("SELECT rascunho FROM appointments WHERE patient_id = ? ORDER BY inicio", pid)] == \
+            ["-Ansiedade (relata piora)", "'=SOMA(A1:A2)"]
+
+
+def test_cpf_igual_com_outro_nome_na_agenda_liga_ao_paciente_e_avisa(api):
+    cpf, cpf_mae = cpf_valido("318470256"), cpf_valido("604127389")
+    pacs = (f"Nome;Celular;CPF\nMaria Eduarda Lopes Viana;11987650613;{cpf}\n"
+            f"Rui Teles Barros;11987650614;{cpf_mae}\nLia Teles Barros;11987650614;{cpf_mae}\n").encode()
+    e = nova(api)
+    enviar(api, e["id"], "pacientes.csv", pacs)
+    api.post(f"/api/migracoes/{e['id']}/ler", json={})
+    assert api.post(f"/api/migracoes/{e['id']}/importar", json={}).json()["status"] == "importada"
+    agenda = ("Paciente;CPF;Celular;Data;Hora;Valor\n"
+              f"Duda Lopes;{cpf};11987650613;01/09/2026;04:40;200\n"
+              f'"Viana, Maria Eduarda Lopes";{cpf};11987650613;08/09/2026;04:40;200\n'
+              f"Lia Teles Barros;{cpf_mae};11987650614;02/09/2026;04:40;200\n").encode()
+    e = nova(api)
+    enviar(api, e["id"], "agenda.csv", agenda)
+    e = api.post(f"/api/migracoes/{e['id']}/ler", json={}).json()
+    ses = cartao(e, "sessoes")
+    assert ses["novos"] == 3 and cartao(e, "pacientes")["novos"] == 0, (ses["lista_problemas"], cartao(e, "pacientes")["lista_problemas"])
+    textos = [p["texto"] for p in ses["lista_problemas"]]
+    assert any(x.startswith("Duda Lopes veio com o CPF") and "Maria Eduarda Lopes Viana" in x for x in textos), textos
+    assert any(x.startswith("Viana, Maria Eduarda Lopes veio com o CPF") for x in textos) and not any("Lia" in x for x in textos)
+    api.post(f"/api/migracoes/{e['id']}/importar", json={})
+    with no_consultorio():
+        assert db.value("SELECT COUNT(*) FROM patients WHERE cpf = ?", cpf) == 1
+        maria = db.value("SELECT id FROM patients WHERE cpf = ?", cpf)
+        assert db.value("SELECT COUNT(*) FROM appointments WHERE patient_id = ?", maria) == 2
+        lia = db.value("SELECT id FROM patients WHERE nome = 'Lia Teles Barros'")
+        assert [r["inicio"] for r in db.rows("SELECT inicio FROM appointments WHERE patient_id = ?", lia)] == ["2026-09-02T04:40"]
+
+
+def test_pagamento_do_extrato_vai_para_a_sessao_mais_proxima_e_nunca_para_uma_futura(api):
+    agenda = ("Paciente;Celular;Data;Hora;Valor\n"
+              "Mariana Alves Couto;11987650715;06/10/2026;04:50;203\n"       # still to happen (today is 05/10)
+              "Mariana Alves Couto;11987650715;29/09/2026;04:50;203\n"
+              "Teodora Lins Prado;11987650716;15/09/2026;04:50;207\n"
+              "Teodora Lins Prado;11987650716;22/09/2026;04:50;207\n"
+              "Vicente Ramos Dias;11987650717;08/10/2026;04:50;209\n").encode()
+    entradas = ("Data;Descrição;Paciente;Valor recebido\n"
+                "30/09/2026;Pix sessão;Mariana Alves Couto;203,00\n"
+                "22/09/2026;Pix sessão;Teodora Lins Prado;207,00\n"            # paid on the day: that session, not the one a week before
+                "05/10/2026;Pix adiantado;Vicente Ramos Dias;209,00\n").encode()
+    e = nova(api)
+    enviar(api, e["id"], "agenda.csv", agenda)
+    enviar(api, e["id"], "entradas.csv", entradas)
+    e = api.post(f"/api/migracoes/{e['id']}/ler", json={}).json()
+    textos = [p["texto"] for p in cartao(e, "entradas")["lista_problemas"]]
+    assert any("Mariana Alves Couto em 29/09/2026" in x for x in textos) and not any("06/10/2026" in x for x in textos), textos
+    e = api.post(f"/api/migracoes/{e['id']}/importar", json={}).json()
+
+    def pagas(nome):
+        return {r["vencimento"][:10]: (r["pago_em"] or "")[:10] for r in db.rows(
+            "SELECT ch.vencimento, ch.pago_em FROM charges ch JOIN patients p ON p.id = ch.patient_id WHERE p.nome = ?", nome)}
+    with no_consultorio():
+        assert pagas("Mariana Alves Couto") == {"2026-09-29": "2026-09-30", "2026-10-06": ""}
+        assert pagas("Teodora Lins Prado") == {"2026-09-15": "", "2026-09-22": "2026-09-22"}
+        assert pagas("Vicente Ramos Dias") == {"2026-10-08": ""}       # money before a session to come is an entry of its own
+        assert db.value("SELECT COUNT(*) FROM lancamentos l JOIN patients p ON p.id = l.patient_id WHERE p.nome = 'Vicente Ramos Dias'") == 1
+    # a later statement: the charge already in Navid nearest to the payment is the one it pays
+    e = nova(api)
+    enviar(api, e["id"], "entradas setembro.csv", "Data;Descrição;Paciente;Valor recebido\n16/09/2026;Pix;Teodora Lins Prado;207,00\n".encode())
+    e = api.post(f"/api/migracoes/{e['id']}/ler", json={}).json()
+    assert cartao(e, "entradas")["completados"] == 1
+    api.post(f"/api/migracoes/{e['id']}/importar", json={})
+    with no_consultorio():
+        assert pagas("Teodora Lins Prado") == {"2026-09-15": "2026-09-16", "2026-09-22": "2026-09-22"}
+
+
+def xlsx_abas(abas: list[tuple[str, list[list]]]) -> bytes:
+    """A workbook of many sheets, the text written in each cell."""
+    def cel(ref, v):
+        if isinstance(v, str):
+            return f'<c r="{ref}" t="inlineStr"><is><t>{v}</t></is></c>'
+        return f'<c r="{ref}"><v>{v}</v></c>'
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr("[Content_Types].xml", "<Types/>")
+        z.writestr("xl/workbook.xml", '<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+                   'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'
+                   + "".join(f'<sheet name="{n}" sheetId="{i}" r:id="rId{i}"/>' for i, (n, _) in enumerate(abas, start=1)) + "</sheets></workbook>")
+        z.writestr("xl/_rels/workbook.xml.rels", '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                   + "".join(f'<Relationship Id="rId{i}" Type="x" Target="worksheets/sheet{i}.xml"/>' for i in range(1, len(abas) + 1)) + "</Relationships>")
+        for i, (_, linhas) in enumerate(abas, start=1):
+            rows = "".join(f'<row r="{r}">' + "".join(cel(f"{chr(65 + j)}{r}", v) for j, v in enumerate(linha)) + "</row>"
+                           for r, linha in enumerate(linhas, start=1))
+            z.writestr(f"xl/worksheets/sheet{i}.xml", '<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                       f"<sheetData>{rows}</sheetData></worksheet>")
+    return b.getvalue()
+
+
+def ods_abas(abas: list[tuple[str, list[list]]]) -> bytes:
+    ns = ('xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" '
+          'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"')
+    cel = lambda v: f'<table:table-cell office:value-type="string"><text:p>{v}</text:p></table:table-cell>'
+    corpo = "".join(f'<table:table table:name="{n}">' + "".join("<table:table-row>" + "".join(cel(v) for v in l) + "</table:table-row>" for l in linhas)
+                    + "</table:table>" for n, linhas in abas)
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr("mimetype", "application/vnd.oasis.opendocument.spreadsheet")
+        z.writestr("content.xml", f"<office:document-content {ns}><office:body><office:spreadsheet>{corpo}</office:spreadsheet></office:body></office:document-content>")
+    return b.getvalue()
+
+
+def test_planilha_com_uma_aba_por_mes_entra_inteira_e_o_corte_diz_o_que_ficou_de_fora(monkeypatch):
+    meses = [f"{m:02d}-{a}" for a in range(2016, 2026) for m in range(1, 13)]           # ten years, one sheet a month: 120
+    aba = lambda mes: (mes, [["Data", "Descrição", "Valor"], [f"10/{mes[:2]}/{mes[3:]}", "Aluguel", 1500], [f"12/{mes[:2]}/{mes[3:]}", "Luz", 180]])
+    vazias = [(f"Rascunho {i}", []) for i in range(8)]                                  # empty sheets don't count
+    r = L.ler("financeiro.xlsx", xlsx_abas(vazias[:4] + [aba(m) for m in meses] + vazias[4:]))
+    assert [t["nome"] for t in r["tabelas"]] == meses and not any("ficaram de fora" in a.lower() for a in r["avisos"])
+    assert len(L.ler("financeiro.ods", ods_abas([aba(m) for m in meses]))["tabelas"]) == 120
+    # past the limit: the warning comes first and names the sheets left out
+    mais = meses + ["01-2026", "02-2026", "03-2026"]
+    for nome, dados in (("x.xlsx", xlsx_abas([aba(m) for m in mais])), ("x.ods", ods_abas([aba(m) for m in mais]))):
+        r = L.ler(nome, dados)
+        assert len(r["tabelas"]) == L.MAX_TABELAS == 120
+        assert "01-2026" in r["avisos"][0] and "03-2026" in r["avisos"][0] and "12-2025" not in r["avisos"][0], r["avisos"]
+    # the memory is held by the cells of the whole file, whatever the number of sheets
+    monkeypatch.setattr(L, "MAX_CELULAS", 6 * 50)                                       # two rows of three cells a sheet
+    r = L.ler("y.xlsx", xlsx_abas([aba(m) for m in meses[:60]]))
+    assert len(r["tabelas"]) == 50 and "grande demais" in r["avisos"][0] and meses[50] in r["avisos"][0]

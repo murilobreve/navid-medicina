@@ -32,7 +32,8 @@ from zoneinfo import ZoneInfo
 MAX_LINHAS = 20_000          # per table: a practice's whole history fits many times over
 MAX_COLUNAS = 60
 MAX_LARGURA = 256            # cells read in one row (the first MAX_COLUNAS used ones are kept): a row of millions is an attack
-MAX_TABELAS = 30             # sheets, tables or files inside one file
+MAX_TABELAS = 120            # sheets, tables or files inside one file: a sheet a month for ten years
+MAX_CELULAS = 2_000_000      # cells kept from one upload, its tables together: what the memory holds, whatever the count
 MAX_DESCOMPACTADO = 50 * 1024 * 1024   # what one member of a zip (xlsx, ods, docx) may unpack to (the machine has 256 MB)
 MAX_ABERTO = 60 * 1024 * 1024          # what all the members read from one upload may unpack to, together
 MAX_XML_INTEIRO = 10 * 1024 * 1024     # an XML part read whole (a workbook's index, its styles, Word's text)
@@ -167,13 +168,13 @@ def ler(nome: str, dados: bytes) -> dict:
     """{tipo, tabelas, avisos, mime?, paginas?}. Raises ErroLeitura with a message for the screen."""
     if getattr(_orcamento, "resta", None) is not None:  # a file inside a zip: the zip's budget goes on
         return _ler(nome, dados, dentro=True)
-    _orcamento.resta = MAX_ABERTO
+    _orcamento.resta, _orcamento.celulas = MAX_ABERTO, MAX_CELULAS
     try:
         return _ler(nome, dados)
     except RecursionError:
         raise ErroLeitura("Esse arquivo tem níveis demais, um dentro do outro. Exporte de novo, mais simples.") from None
     finally:
-        _orcamento.resta = None
+        _orcamento.resta = _orcamento.celulas = None
 
 
 def _ler(nome: str, dados: bytes, dentro: bool = False) -> dict:
@@ -230,9 +231,55 @@ def _ler(nome: str, dados: bytes, dentro: bool = False) -> dict:
     if not tabelas:
         raise ErroLeitura("Não achei dados nesse arquivo. Confira se é o arquivo certo.")
     if len(tabelas) > MAX_TABELAS:
-        avisos.append(f"Só as primeiras {MAX_TABELAS} tabelas entram. Envie o resto em outro arquivo.")
+        avisos.insert(0, f"Só as primeiras {MAX_TABELAS} tabelas entram. Ficaram de fora {_lista([t['nome'] for t in tabelas[MAX_TABELAS:]])}. "
+                         "Envie essas em outro arquivo.")
         tabelas = tabelas[:MAX_TABELAS]
     return {"tipo": tipo, "tabelas": tabelas, "avisos": avisos}
+
+
+def _lista(nomes: list[str]) -> str:
+    """“A”, “B” e “C”; a long list says how many more."""
+    q = [f"“{n}”" for n in nomes[:8]]
+    if len(nomes) > 8:
+        return ", ".join(q) + f" e mais {len(nomes) - 8}"
+    return q[0] if len(q) == 1 else ", ".join(q[:-1]) + " e " + q[-1]
+
+
+class _Juntas:
+    """The tables of one file, kept while there is room: MAX_TABELAS of them with rows, and the cells of the whole upload
+    (a zip's files share them) within MAX_CELULAS. What is left out is named in one warning, the first of the file."""
+
+    def __init__(self, avisos: list[str], o_que: str):
+        self.tabelas: list[dict] = []
+        self.fora: list[str] = []
+        self.cheio = ""          # why the rest stays out: "conta" or "celulas"
+        self.avisos, self.o_que = avisos, o_que
+
+    def guardar(self, t: dict) -> None:
+        if not t["linhas"]:
+            return
+        if not self.cheio and len(self.tabelas) >= MAX_TABELAS:
+            self.cheio = "conta"
+        resta = getattr(_orcamento, "celulas", None)
+        celulas = len(t["linhas"]) * max(1, len(t["colunas"]))
+        if not self.cheio and resta is not None and celulas > resta:
+            self.cheio = "celulas"
+        if self.cheio:
+            self.fora.append(t["nome"])
+            return
+        if resta is not None:
+            _orcamento.celulas = resta - celulas
+        self.tabelas.append(t)
+
+    def fim(self) -> list[dict]:
+        if self.fora:
+            lista = _lista(self.fora)
+            if self.cheio == "celulas":
+                self.avisos.insert(0, f"O arquivo é grande demais para ler inteiro de uma vez: entraram {len(self.tabelas)} {self.o_que}. "
+                                      f"Ficaram de fora {lista}. Envie essas em outro arquivo.")
+            else:
+                self.avisos.insert(0, f"Só as primeiras {MAX_TABELAS} {self.o_que} com dados entram. Ficaram de fora {lista}. Envie essas em outro arquivo.")
+        return self.tabelas
 
 
 # ------------------------------------------------------------------ the grid of cells becomes a table
@@ -551,6 +598,7 @@ def ler_zip(nome: str, dados: bytes, avisos: list[str]) -> list[dict]:
             continue
         for t in r["tabelas"]:
             t["nome"] = f"{base} › {t['nome']}" if t["nome"] not in ("Planilha", "Texto") else base
+            t["membro"] = base  # each file inside is its own source (the import tells two files' copies of one entry apart from a file's own rows)
             tabelas.append(t)
         avisos.extend(f"{base}: {a}" for a in r["avisos"])
     if len(membros) > 30:
@@ -607,7 +655,7 @@ def ler_xlsx(dados: bytes, avisos: list[str]) -> list[dict]:
     fonte = _fluxo(z, "xl/sharedStrings.xml")
     compartilhados = _shared_strings(fonte) if fonte else []
     estilos_data, estilos_hora = _estilos_xlsx(_membro(z, "xl/styles.xml", MAX_XML_INTEIRO, xml=True))
-    tabelas = []
+    juntas = _Juntas(avisos, "abas")
     folhas = 0
     for s in wb.iter():
         if _local(s.tag) != "sheet":
@@ -617,18 +665,16 @@ def ler_xlsx(dados: bytes, avisos: list[str]) -> list[dict]:
             avisos.append(f"A aba oculta “{nome}” ficou de fora.")
             continue
         folhas += 1
-        if folhas > MAX_TABELAS:
-            avisos.append(f"Só as primeiras {MAX_TABELAS} abas entram.")
-            break
+        if juntas.cheio:  # the file is full: the rest is named, not read
+            juntas.fora.append(nome)
+            continue
         caminho = rels.get(s.get(_NS_REL)) or f"xl/worksheets/sheet{folhas}.xml"
         fonte = _fluxo(z, caminho)
         if not fonte:
             continue
         grade, nums = _folha_xlsx(fonte, compartilhados, estilos_data, estilos_hora, de_1904)
-        t = tabela(nome, grade, nums, "planilha", avisos=avisos)
-        if t["linhas"]:
-            tabelas.append(t)
-    return tabelas
+        juntas.guardar(tabela(nome, grade, nums, "planilha", avisos=avisos))
+    return juntas.fim()
 
 
 def _shared_strings(fonte) -> list[str]:
@@ -831,9 +877,10 @@ def ler_ods(dados: bytes, avisos: list[str]) -> list[dict]:
     fonte = _fluxo(z, "content.xml")
     if not fonte:
         raise ErroLeitura("Essa planilha do LibreOffice está incompleta. Salve de novo e envie.")
-    tabelas = []
+    juntas = _Juntas(avisos, "abas")
     nome, grade, nums, n = "Planilha", [], [], 0
     linha, pendentes, nivel = None, 0, 0
+    pular = tem_dado = False   # once the file is full, a sheet is only walked to know whether it had data
     pilha: list = []
     for ev, el in _iterar(fonte):
         tag = el.tag
@@ -843,6 +890,7 @@ def ler_ods(dados: bytes, avisos: list[str]) -> list[dict]:
                 nivel += 1
                 if nivel == 1:
                     nome, grade, nums, n = el.get(_ODS_T + "name") or "Planilha", [], [], 0
+                    pular, tem_dado = bool(juntas.cheio), False
             elif tag == _ODS_T + "table-row" and nivel == 1:
                 linha, pendentes = [], 0
             continue
@@ -860,7 +908,9 @@ def ler_ods(dados: bytes, avisos: list[str]) -> list[dict]:
                 pilha[-1].remove(el)
         elif tag == _ODS_T + "table-row" and nivel == 1:
             rep_linha = max(1, _inteiro(el.get(_ODS_T + "number-rows-repeated")))
-            if linha and any(not vazio(x) for x in linha) and len(grade) <= MAX_LINHAS + 50:
+            cheia = bool(linha) and any(not vazio(x) for x in linha)
+            tem_dado = tem_dado or cheia
+            if cheia and not pular and len(grade) <= MAX_LINHAS + 50:
                 for k in range(min(rep_linha, 1000, MAX_LINHAS + 51 - len(grade))):
                     grade.append(list(linha))
                     nums.append(n + k + 1)
@@ -871,16 +921,15 @@ def ler_ods(dados: bytes, avisos: list[str]) -> list[dict]:
         elif tag == _ODS_T + "table":
             nivel -= 1
             if nivel == 0:
-                t = tabela(nome, grade, nums, "planilha", avisos=avisos)
-                if t["linhas"]:
-                    tabelas.append(t)
+                if pular:
+                    if tem_dado:
+                        juntas.fora.append(nome)
+                else:
+                    juntas.guardar(tabela(nome, grade, nums, "planilha", avisos=avisos))
                 grade, nums = [], []
-                if len(tabelas) >= MAX_TABELAS:
-                    avisos.append(f"Só as primeiras {MAX_TABELAS} abas entram.")
-                    break
             if pilha:
                 pilha[-1].remove(el)
-    return tabelas
+    return juntas.fim()
 
 
 def _inteiro(v, padrao: int = 1) -> int:
@@ -1232,11 +1281,11 @@ def ler_docx(dados: bytes, avisos: list[str]) -> list[dict]:
     z = _zip(dados)
     raiz = _arvore(_membro(z, "word/document.xml", MAX_XML_INTEIRO, xml=True) or b"<x/>")
     corpo = next((x for x in raiz if _local(x.tag) == "body"), raiz)
-    tabelas = []
+    juntas = _Juntas(avisos, "tabelas do documento")
     for i, tbl in enumerate(x for x in corpo.iter(_W + "tbl")):
-        if i >= MAX_TABELAS:
-            avisos.append(f"Só as primeiras {MAX_TABELAS} tabelas do documento entram.")
-            break
+        if juntas.cheio:  # the document is already in memory: the rest is named, not read
+            juntas.fora.append(f"Tabela {i + 1}")
+            continue
         grade = []
         for tr in tbl.findall(_W + "tr")[:MAX_LINHAS + 50]:
             linha = []
@@ -1248,11 +1297,9 @@ def ler_docx(dados: bytes, avisos: list[str]) -> list[dict]:
                 linha.append(_texto_w(tc))
                 linha.extend([None] * (n - 1))
             grade.append(linha)
-        t = tabela(f"Tabela {i + 1}", grade, None, "planilha", avisos=avisos)
-        if t["linhas"]:
-            tabelas.append(t)
-    if tabelas:
-        return tabelas
+        juntas.guardar(tabela(f"Tabela {i + 1}", grade, None, "planilha", avisos=avisos))
+    if juntas.tabelas or juntas.fora:
+        return juntas.fim()
     paragrafos = [_texto_w(p) for p in corpo.iter(_W + "p")]
     paragrafos = [p for p in paragrafos if p.strip()]
     if not paragrafos:
