@@ -9,7 +9,7 @@ from . import db, logic
 # the money that is not a session (lancamentos: what patients and plans paid, with names and CPFs) and the data
 # imports go with the patients, before them
 TABLES = ["push_fila", "contratos", "afazeres", "pendencias_marcas", "questionarios", "nota_versoes", "transcricao_trechos", "transcricoes", "consentimentos", "checkins", "retornos", "medida_respostas", "medidas", "planos", "documentos",
-          "registros", "activity", "outbox", "automation_runs", "alerts", "moods", "scales", "charges", "lancamentos", "tasks", "notes",
+          "registros", "activity", "outbox", "automation_runs", "alerts", "moods", "scales", "notas_fiscais", "charges", "lancamentos", "tasks", "notes",
           "blocks", "eventos", "appointments", "waitlist", "migracao_itens", "migracao_arquivos", "migracoes", "patients", "automations", "profile", "meta"]
 
 HORARIOS = {"dias": [0, 1, 2, 3, 4], "inicio": "08:00", "fim": "20:00", "intervalo": ["12:00", "13:00"]}

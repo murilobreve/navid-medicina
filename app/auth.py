@@ -59,12 +59,14 @@ PACIENTE = [
     ("GET", r"/api/push/chave"),                       # notices on this phone (push.py): the account's own devices only
     ("POST", r"/api/push/(inscricao|teste)"),
     ("DELETE", r"/api/push/inscricao"),
+    ("GET", r"/api/patients/\d+/notas-fiscais"),
 ]
 PUBLICO = [r"/api/health", r"/api/auth/.*", r"/api/abordagens", r"/api/whatsapp/webhook", r"/api/c/[a-z0-9-]+", r"/api/c/[a-z0-9-]+/(foto|interesse|livres)",
            r"/api/c/[a-z0-9-]+/artigos(/[a-z0-9-]+)?",  # the site's published articles
            r"/api/c/[a-z0-9-]+/img/[A-Za-z0-9_-]+",  # the consultório's own images (cover, team, space), by their id
            r"/api/c/[a-z0-9-]+/convites/[A-Za-z0-9_-]+", r"/api/p/[A-Za-z0-9_-]+(/\d+\.png)?",
-           r"/api/agenda/[a-z0-9-]+/[A-Za-z0-9_-]+\.ics"]  # the agenda for Google and the phone's calendar: the token is the key
+           r"/api/agenda/[a-z0-9-]+/[A-Za-z0-9_-]+\.ics",  # the agenda for Google and the phone's calendar: the token is the key
+           r"/api/nfse/aviso/[a-z0-9-]+"]  # Focus NFe's webhook: the secret it carries in a header is checked there (nfse.py)
 
 # what a psychologist whose free month ended (and who hasn't paid) can still call: the plan screen and leaving
 PLANO_LIVRE = [r"/api/me", r"/api/plano(/.*)?", r"/api/profile"]

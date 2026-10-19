@@ -622,6 +622,37 @@ CREATE TABLE IF NOT EXISTS push_fila (
   tentativas INTEGER NOT NULL DEFAULT 0,
   criado_em TEXT NOT NULL
 );
+-- nota fiscal de serviço (app/nfse.py): each NFS-e asked of Focus NFe for a paid charge; a cancelled or refused one stays
+-- as history, and a new one for the same charge gets a new ref
+CREATE TABLE IF NOT EXISTS notas_fiscais (
+  id INTEGER PRIMARY KEY,
+  ref TEXT NOT NULL UNIQUE,                     -- Focus' reference for the DPS
+  charge_id INTEGER REFERENCES charges(id) ON DELETE SET NULL,
+  patient_id INTEGER REFERENCES patients(id) ON DELETE SET NULL,
+  ambiente TEXT NOT NULL,                       -- homologacao | producao, as it was sent
+  status TEXT NOT NULL,                         -- fila | processando | autorizada | erro | cancelada
+  origem TEXT NOT NULL DEFAULT 'manual',        -- manual | automatica (queued by the payment)
+  valor REAL NOT NULL,
+  competencia TEXT NOT NULL,                    -- YYYY-MM
+  tomador_nome TEXT NOT NULL DEFAULT '',        -- who paid, as the note names them
+  numero TEXT NOT NULL DEFAULT '',
+  codigo_verificacao TEXT NOT NULL DEFAULT '',
+  url TEXT NOT NULL DEFAULT '',                 -- the note's public page (nfse.gov.br)
+  pdf TEXT NOT NULL DEFAULT '',                 -- the DANFSe
+  xml TEXT NOT NULL DEFAULT '',
+  erro TEXT NOT NULL DEFAULT '',
+  justificativa TEXT NOT NULL DEFAULT '',       -- why it was cancelled
+  consultas INTEGER NOT NULL DEFAULT 0,
+  criado_em TEXT NOT NULL,
+  enviado_em TEXT,                              -- Focus took it (202)
+  tentado_em TEXT,                              -- the last send or query: the minute loop waits between them
+  autorizada_em TEXT,
+  cancelada_em TEXT,
+  atualizado_em TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS notas_fiscais_charge ON notas_fiscais(charge_id);
+CREATE INDEX IF NOT EXISTS notas_fiscais_status ON notas_fiscais(status);
+CREATE INDEX IF NOT EXISTS notas_fiscais_patient ON notas_fiscais(patient_id);
 
 """
 
@@ -875,6 +906,9 @@ COLUNAS_NOVAS = [
     ("profile", "whatsapp_auto", "INTEGER NOT NULL DEFAULT 0"),
     # the agenda as a calendar subscription (calendario.py); the link's hash is in meta, never in the profile the screens read
     ("profile", "calendario_titulo", "TEXT NOT NULL DEFAULT 'iniciais'"),  # sessao | iniciais | nome: how a session is named there
+    # nota fiscal de serviço (app/nfse.py): the company's data, Focus' company id, the certificate's expiry and the
+    # company's tokens (encrypted by the master key); never the certificate or its password
+    ("profile", "nfse", "TEXT NOT NULL DEFAULT '{}'"),
 ]
 
 

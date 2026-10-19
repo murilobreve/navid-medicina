@@ -661,6 +661,8 @@ def desfazer(c, ch: dict) -> None:
               "recibo_em = NULL, receita_em = NULL WHERE id = ?", (valor, ch["id"]))
     volta = f" Ela volta a valer {logic.reais(valor)}." if abs(valor - ch["valor"]) >= 0.01 else ""
     log(c, "psi", _me(), f"Desfez o recebimento de {logic.reais(ch['valor'])} de {ch['nome']} ({ch['descricao']}).{volta}")
+    from . import nfse  # nfse imports tributos, which imports this module: loaded on first use
+    nfse.ao_desfazer(c, ch)  # a note still queued goes away; an authorized one is announced, to be cancelled
     if ch.get("receita_em"):
         logic.alertar(c, "aviso", "Cancele o recibo no Receita Saúde",
                       f"O recebimento de {logic.reais(ch['valor'])} de {ch['nome']} ({ch['descricao']}) foi desfeito, mas o recibo já tinha sido "

@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 
 from . import (abordagens, admin, agenda, artigos, auth, autenticador, backup, busca, calendario, central, contrato, creditos, custos, db, envio, estilo, evolucao, financeiro, gestao, ia, jornada, logic,
-               meusite, migracao, pendencias, personalizar, plano, push, questionarios, sala, seed, transcricao, tributos, video, whatsapp, wiki)
+               meusite, migracao, nfse, pendencias, personalizar, plano, push, questionarios, sala, seed, transcricao, tributos, video, whatsapp, wiki)
 from .auth import own_patient, paciente
 from .db import iso, log
 
@@ -43,6 +43,7 @@ def _minuto() -> None:
                 if logic.limpeza():          # once a day
                     auth.limpar()
                     migracao.limpar()        # files of imports left unfinished for 30 days
+                nfse.minuto()                # notes queued by a payment, and the ones Focus NFe is still processing
                 push.drenar()                # the phone's notices queued above and by the requests, sent outside any transaction
         except Exception as e:
             print(f"automações de {slug}:", e)
@@ -200,6 +201,7 @@ app.include_router(creditos.router)
 app.include_router(pendencias.router)
 app.include_router(contrato.router)
 app.include_router(push.router)
+app.include_router(nfse.router)
 app.add_exception_handler(ia.SemCota, creditos.sem_cota)  # an AI feature with no requests left: 402 that names it
 
 
