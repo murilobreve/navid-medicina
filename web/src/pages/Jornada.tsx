@@ -8,6 +8,7 @@ import { DIAS, DIAS_CURTOS, dm, first, hm, parse, when } from "../lib/format";
 import { navigate, onLink } from "../lib/router";
 import { Chip, Field, Loading, PageHead, useAction, useData } from "../components/ui";
 import type { Appointment, Checkin, Contato, Livres, Patient, PlanoCampos } from "../lib/types";
+import { ContratosAceitos } from "../components/Contrato";
 
 /* ---------------------------------------------------------------- small pieces */
 /** A 0 to 10 answer. Not inside a <label>: a label would lend its text to the first button. */
@@ -179,22 +180,7 @@ export function Remarcar({ a, now, onFim }: { a: Appointment; now: string; onFim
   );
 }
 
-/* ---------------------------------------------------------------- the contract and the discharge */
-export function NovoContrato({ p }: { p: Patient }) {
-  const act = useAction();
-  const [ok, setOk] = useState(false);
-  if (!p.contrato_pendente || !p.contrato_aceito_em || p.status === "alta") return null;  // the first one is in "Antes da primeira sessão"
-  return (
-    <section className="card col" style={{ gap: 10, borderColor: "var(--brand-line)" }}>
-      <h2 className="h3">O contrato de atendimento mudou</h2>
-      <p className="small muted">Leia a versão nova. O atendimento segue normalmente.</p>
-      <div className="callout small" style={{ whiteSpace: "pre-wrap" }}>{p.contrato_texto}</div>
-      <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} />Li e aceito a versão nova</label>
-      <div><button type="button" className="btn primary" disabled={!ok} onClick={() => act(() => api.patch(`/patients/${p.id}`, { contrato: true }), "Contrato aceito.")}>Enviar</button></div>
-    </section>
-  );
-}
-
+/* ---------------------------------------------------------------- the discharge (the contract is in components/Contrato) */
 export function CartaAlta({ p, psi }: { p: Patient; psi: string }) {
   if (p.status !== "alta") return null;
   return (
@@ -309,7 +295,8 @@ export function PortalDocumentos({ pid }: { pid: number }) {
   return (
     <>
       <PageHead title="Seus documentos" sub="Declarações, comprovantes e cartas do consultório. Abra e salve em PDF pelo botão de imprimir." />
-      {p.documentos.length === 0 ? <div className="card empty"><b>Nenhum documento ainda.</b><span>Precisa de uma declaração de acompanhamento ou de um comprovante? Peça ao seu psicólogo.</span></div> : (
+      <ContratosAceitos lista={p.contratos_aceitos} />
+      {p.documentos.length === 0 ? p.contratos_aceitos.length > 0 ? null : <div className="card empty"><b>Nenhum documento ainda.</b><span>Precisa de uma declaração de acompanhamento ou de um comprovante? Peça ao seu psicólogo.</span></div> : (
         <section className="card flush">
           <ul className="list" style={{ padding: "4px 16px" }}>
             {p.documentos.map((d) => (

@@ -12,6 +12,7 @@ import { AltaForm, TabDocumentos, TabMedidas, TabPlano, TabTarefas } from "./Aco
 import type { Appointment, ChaveModelo, Note, Patient, Registro, Scale } from "../lib/types";
 import { MODELOS, WhatsAppDrawer } from "../components/WhatsApp";
 import { TranscricoesDoPaciente } from "../components/Transcricao";
+import { ContratoCard } from "../components/Contrato";
 import { Celular, Cpf, DICA_CELULAR, digitos, DisponibilidadeCampo, Formacao, Pessoa, Emergencia, Endereco, FREQUENCIAS, ModalidadeCampo, Pagamento, type FormaPagamento, pendencias, PreferenciaContato, TipoPaciente, type Contato, type Disponibilidade, type Modalidade } from "../components/CadastroCampos";
 import { Vazio } from "../components/ui";
 import { AcoesCobranca, nomeForma, reais } from "./financeiro/comum";
@@ -59,7 +60,7 @@ export default function PatientPage({ id }: { id: number }) {
             {/* only what needs attention: nothing shows when all is in order */}
             {p.nascimento && p.nascimento.slice(5, 7) === now.slice(5, 7) && <Chip tone="brand">Faz aniversário este mês, dia {Number(p.nascimento.slice(8, 10))}</Chip>}
             {(() => { const v = p.cobrancas.filter((c) => c.status === "atrasado").reduce((t, c) => t + c.valor, 0); return v > 0 ? <Chip tone="bad">{money(v)} em atraso</Chip> : null; })()}
-            {(!p.contrato_aceito_em || p.contrato_pendente) && p.status !== "alta" && <Chip tone="warn">Contrato a aceitar</Chip>}
+            {p.status !== "alta" && (p.contrato_pendente ? <Chip tone="warn">Contrato a aceitar</Chip> : !p.contrato_aceito_em && <Chip tone="warn">Contrato não enviado</Chip>)}
             {p.status !== "alta" && Object.values(p.anamnese || {}).every((v) => !String(v ?? "").trim()) && <Chip tone="warn">Anamnese a preencher</Chip>}
             {p.status === "alta" && <Chip tone="outline">Alta</Chip>}
           </div>
@@ -573,11 +574,7 @@ function Cadastro({ p, onZap }: { p: Patient; onZap: () => void }) {
             </dl>
           )}
         </div>
-        <div className="crisis">
-          <b>Contrato de atendimento online</b>
-          <span className="small muted">{p.contrato_aceito_em ? `Aceito em ${dm(p.contrato_aceito_em)}/${p.contrato_aceito_em.slice(0, 4)} às ${hm(p.contrato_aceito_em)}.` : "Ainda não aceito."}</span>
-          {p.contrato_pendente && p.contrato_aceito_em && <span className="small" style={{ color: "var(--warn)" }}>O contrato mudou depois disso. A versão nova está no acesso do paciente para aceitar.</span>}
-        </div>
+        <ContratoCard p={p} />
         {p.status === "alta" && (
           <div className="crisis">
             <b>Alta em {p.alta_em ? `${dm(p.alta_em)}/${p.alta_em.slice(0, 4)}` : ""}</b>

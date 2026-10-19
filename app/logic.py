@@ -69,6 +69,8 @@ MENSAGENS = {
                 "Oi, {nome}. Este é o link para criar o seu acesso ao {consultorio}: {link} Ele vale por 7 dias e funciona uma vez."),
     "cadastro": ("Boas-vindas", "Quando um paciente é cadastrado",
                  "Oi, {nome}. Aqui está o seu acesso ao espaço de {psicologo} na Navid Plataforma de Psicologia: a anamnese e o contrato de atendimento online estão lá para você preencher antes da primeira sessão."),
+    "contrato": ("Contrato para aceitar", "Quando você envia o contrato",
+                 "Oi, {nome}. {Psicologo} enviou o contrato de atendimento para você ler e aceitar. Ele está no seu acesso e leva poucos minutos."),
     "marcada": ("Sessão marcada", "Quando você marca uma sessão",
                 "Oi, {nome}. Sua sessão com {psicologo} ficou para {quando}. O link da sala chega no lembrete."),
     "lembrete24": ("Lembrete da sua sessão", "24 horas antes da sessão",
@@ -91,23 +93,6 @@ MENSAGENS = {
 CAMPOS_MSG = {"nome": "primeiro nome do paciente", "psicologo": "seu nome", "consultorio": "nome do consultório",
               "quando": "dia e hora da sessão", "hora": "hora da sessão", "titulo": "nome da tarefa", "questionario": "nome do questionário",
               "descricao": "a cobrança", "pix": "valor e chave Pix", "link": "o link do convite"}
-
-# The consultório's own contract, when the psychologist writes one (Configurações, Atendimento).
-CONTRATO_PADRAO = ("As sessões são por vídeo, com {duracao} minutos, em ambiente reservado dos dois lados. O que é dito fica em sigilo, "
-                   "salvo risco à sua vida ou à de outra pessoa. Desmarcações com menos de {antecedencia} horas de antecedência são cobradas. "
-                   "Seus dados ficam guardados por {psicologo} pelo prazo que o Conselho Federal de Psicologia exige.")
-
-
-def contrato() -> tuple[str, str | None]:
-    """The contract as the patient reads it, and when it last changed (a newer one is accepted again)."""
-    p = db.row("SELECT contrato_texto, contrato_em, duracao, antecedencia_cancelamento FROM profile WHERE id = 1") or {}
-    base = (p.get("contrato_texto") or "").strip() or CONTRATO_PADRAO
-    v = _Lacuna(psicologo=psicologo(), duracao=p.get("duracao") or 50, antecedencia=p.get("antecedencia_cancelamento") or 0)
-    try:
-        return base.format_map(v), p.get("contrato_em")
-    except (ValueError, IndexError):
-        return base, p.get("contrato_em")
-
 
 class _Lacuna(dict):
     def __missing__(self, k):  # a {word} the psychologist made up stays as written

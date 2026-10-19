@@ -8,7 +8,8 @@ import { pixCode } from "../lib/pix";
 import { CHARGE, Chip, Field, Loading, PageHead, useAction, useData } from "../components/ui";
 import { BoasVindas, FaixaConsultorio } from "../components/Marca";
 import { RegistroItem } from "./Patient";
-import { CartaAlta, CheckinFeito, CheckinForm, Escala10, janelaCheckin, NovoContrato, Remarcar, RetornoCard, SeuDia } from "./Jornada";
+import { CartaAlta, CheckinFeito, CheckinForm, Escala10, janelaCheckin, Remarcar, RetornoCard, SeuDia } from "./Jornada";
+import { ContratoPendente } from "../components/Contrato";
 import { FileText, ShieldCheck } from "lucide-react";
 import type { Campo, Patient, ScaleDef } from "../lib/types";
 import { ConsentimentoPaciente } from "../components/Transcricao";
@@ -38,7 +39,7 @@ export function PortalHome({ pid }: { pid: number }) {
   const humorHoje = p.humor.find((m) => m.criado_em.slice(0, 10) === now.slice(0, 10));
   const pendentes = p.tarefas.filter((t) => !t.feita_em);
   const aberto = p.cobrancas.filter((c) => c.status === "pendente" && c.vencimento <= now.slice(0, 10) || c.status === "atrasado");
-  const novo = p.status !== "alta" && (!p.contrato_aceito_em || Object.keys(p.anamnese ?? {}).length === 0);
+  const novo = p.status !== "alta" && Object.keys(p.anamnese ?? {}).length === 0;
   const podeRemarcar = !!prox && prox.status !== "andamento" && !prox.sala_espera_em && (limite === 0 || hoursLeft >= limite);
   const alta = p.status === "alta";
   // 24 hours before, the check-in takes the place of "how are you now": the same question, about the session
@@ -56,8 +57,9 @@ export function PortalHome({ pid }: { pid: number }) {
       </div>
       {marca && p.status !== "alta" && <BoasVindas m={marca} style={{ maxWidth: 720 }} />}
       <CartaAlta p={p} psi={psi} />
+      {/* what the patient has to do comes first: the contract sent for acceptance, then the anamnesis */}
+      <ContratoPendente key={p.contrato_atual?.id ?? 0} p={p} psi={psi} />
       {novo && <Intake p={p} psi={psi} />}
-      <NovoContrato p={p} />
       <RetornoCard p={p} now={now} psi={psi} />
       <div className={`grid ${formCk || (p.config.recursos.humor && !alta) ? "g2" : ""}`} style={{ alignItems: "start" }}>
         <section className="card dark next">
@@ -160,12 +162,11 @@ function Intake({ p, psi }: { p: Patient; psi: string }) {
     queixa: p.anamnese?.queixa ?? "", medicacao: p.anamnese?.medicacao ?? "", acompanhamento: p.anamnese?.acompanhamento ?? "", como_chegou: p.anamnese?.como_chegou ?? "",
     ...Object.fromEntries(p.config.anamnese.map((q) => [q.chave, p.anamnese?.[q.chave] ?? ""])),
   }));
-  const [ok, setOk] = useState(!!p.contrato_aceito_em);
   const [cpf, setCpf] = useState(p.cpf ?? "");
   const done = Object.keys(p.anamnese ?? {}).length > 0;
   return (
     <section className="card col" style={{ gap: 12, borderColor: "var(--brand-line)" }}>
-      <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">Antes da primeira sessão</h2><Chip tone="brand">{done && p.contrato_aceito_em ? "Pronto" : "Leva 3 minutos"}</Chip></div>
+      <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">Antes da primeira sessão</h2><Chip tone="brand">{done ? "Pronto" : "Leva 3 minutos"}</Chip></div>
       {!done && (
         <div className="form">
           <Field label="O que te traz à terapia?"><textarea className="input" rows={3} value={f.queixa} onChange={(e) => setF({ ...f, queixa: e.target.value })} /></Field>
@@ -180,15 +181,8 @@ function Intake({ p, psi }: { p: Patient; psi: string }) {
           </Field>}
         </div>
       )}
-      {!p.contrato_aceito_em && (
-        <div className="callout small col" style={{ gap: 8 }}>
-          <b>Contrato de atendimento online</b>
-          <span style={{ whiteSpace: "pre-wrap" }}>{p.contrato_texto}</span>
-          <label className="row" style={{ gap: 8 }}><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} />Li e aceito</label>
-        </div>
-      )}
-      <div><button type="button" className="btn primary" disabled={(!done && !f.queixa.trim()) || !ok}
-        onClick={() => act(() => api.patch(`/patients/${p.id}`, { ...(done ? {} : { anamnese: f }), ...(p.contrato_aceito_em ? {} : { contrato: true }), ...(cpf.trim() && !p.cpf ? { cpf } : {}) }), "Enviado para o seu psicólogo.")}>Enviar para {first(psi)}</button></div>
+      <div><button type="button" className="btn primary" disabled={!done && !f.queixa.trim()}
+        onClick={() => act(() => api.patch(`/patients/${p.id}`, { ...(done ? {} : { anamnese: f }), ...(cpf.trim() && !p.cpf ? { cpf } : {}) }), "Enviado para o seu psicólogo.")}>Enviar para {first(psi)}</button></div>
     </section>
   );
 }

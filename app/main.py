@@ -20,7 +20,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (abordagens, admin, agenda, artigos, auth, busca, central, creditos, custos, db, estilo, evolucao, financeiro, gestao, ia, jornada, logic,
+from . import (abordagens, admin, agenda, artigos, auth, busca, central, contrato, creditos, custos, db, estilo, evolucao, financeiro, gestao, ia, jornada, logic,
                meusite, migracao, pendencias, personalizar, plano, questionarios, sala, seed, transcricao, tributos, video, wiki)
 from .auth import own_patient, paciente
 from .db import iso, log
@@ -137,6 +137,7 @@ app.include_router(agenda.router)
 app.include_router(migracao.router)
 app.include_router(creditos.router)
 app.include_router(pendencias.router)
+app.include_router(contrato.router)
 app.add_exception_handler(ia.SemCota, creditos.sem_cota)  # an AI feature with no requests left: 402 that names it
 
 
@@ -286,7 +287,7 @@ def _profile() -> dict:
     p["slug"] = auth.slug_atual()
     p["dominio"] = auth.dominio()
     p["modo"] = db.value("SELECT valor FROM meta WHERE chave = 'modo'") or "vazio"
-    p["contrato_padrao"] = logic.CONTRATO_PADRAO
+    p["contrato_padrao"] = contrato.MODELO
     return p
 
 
@@ -315,6 +316,7 @@ def put_profile(body: dict = Body(...)):
             del sets["contrato_texto"]  # unchanged: patients don't need to accept it again
         else:
             sets["contrato_em"] = iso(db.now())
+            sets["contrato_versao"] = contrato.nova_versao(db.row("SELECT contrato_versao FROM profile WHERE id = 1") or {})
     if "antecedencia_agendamento" in sets:
         sets["antecedencia_agendamento"] = int(_numero(sets["antecedencia_agendamento"], "A antecedência para agendar", 2, 168))
     for k, limite in (("end_logradouro", 120), ("end_bairro", 60), ("seo_titulo", 70), ("seo_descricao", 160)):
@@ -385,6 +387,8 @@ def put_profile(body: dict = Body(...)):
                 c.execute(f"UPDATE profile SET {', '.join(k + ' = ?' for k in sets)} WHERE id = 1", tuple(sets.values()))
             if trocadas:
                 soltos = meusite.soltar_recortes(c, trocadas)
+            if "contrato_em" in sets:  # the first screen's text: who had accepted gets the new one, as before
+                contrato.modelo_mudou(c, reenviar=True)
             if novas and novas != logic.abordagens_do_consultorio():
                 logic.definir_abordagens(c, novas)
                 log(c, "psi", _me(), "Mudou as abordagens do consultório: " + ", ".join(abordagens.ABORDAGENS[k]["curto"] for k in novas) + ".")
@@ -815,6 +819,7 @@ def _novo_paciente(body: dict, conferir: bool) -> dict:
             c.execute(f"UPDATE patients SET {', '.join(k + ' = ?' for k in extra)} WHERE id = ?", (*extra.values(), pid))
         log(c, "psi", _me(), f"Cadastrou {nome}.")
         logic.enviar(c, pid, "WhatsApp", logic.assunto("cadastro"), logic.texto("cadastro", nome), "cadastro")
+        contrato.ao_cadastrar(c, pid)
     return {"id": pid}
 
 
@@ -1033,8 +1038,12 @@ def get_patient(pid: int):
     p["medidas"] = jornada.medidas_do_paciente(pid)
     p["plano"] = jornada.plano_do_paciente(pid)
     p["documentos"] = jornada.documentos_do_paciente(pid)
-    p["contrato_texto"], contrato_em = logic.contrato()
-    p["contrato_pendente"] = bool(not p["contrato_aceito_em"] or (contrato_em and p["contrato_aceito_em"] < contrato_em))
+    # what the patient has to accept: the contract sent and still waiting (sending is the psychologist's call)
+    pend = contrato.pendente(pid)
+    p["contrato_pendente"] = bool(pend)
+    p["contrato_atual"] = {k: pend[k] for k in ("id", "versao", "enviado_em", "menor")} if pend else None
+    p["contrato_texto"] = pend["texto"] if pend else contrato.texto_final(contrato.para_paciente(p))
+    p["contratos_aceitos"] = contrato.aceitos(pid)
     serie = [(e["data"], e["pontos"]) for e in p["escalas"] if e["tipo"] == p["escala"]]
     p["trajetoria"] = logic.trajetoria(serie) if p["config"]["recursos"]["questionarios"] else None
     p["cpf_ok"] = jornada.cpf_valido(p["cpf"]) or jornada.cpf_valido(p["responsavel_cpf"])
@@ -1080,12 +1089,14 @@ def patient_space(pid: int):
         "questionarios": len([t for t in pend if t["questionario"]]),
         "tem_tarefas": bool(db.value("SELECT 1 FROM tasks WHERE patient_id = ?", pid)),
         "tem_plano": bool(db.value("SELECT 1 FROM planos WHERE patient_id = ?", pid)),
-        "documentos": db.value("SELECT COUNT(*) FROM documentos WHERE patient_id = ? AND visivel = 1", pid) or 0,
+        "documentos": (db.value("SELECT COUNT(*) FROM documentos WHERE patient_id = ? AND visivel = 1", pid) or 0)
+                      + (db.value("SELECT COUNT(*) FROM contratos WHERE patient_id = ? AND aceito_em IS NOT NULL", pid) or 0),
+        "contrato": bool(contrato.pendente(pid)),
     }
 
 
 @app.patch("/api/patients/{pid}")
-def patch_patient(pid: int, body: dict = Body(...)):
+def patch_patient(pid: int, request: Request, body: dict = Body(...)):
     own_patient(pid)
     if paciente() is not None:
         body = {k: v for k, v in body.items() if k in ("anamnese", "contrato", "cpf", "responsavel_nome", "responsavel_cpf")}
@@ -1140,10 +1151,13 @@ def patch_patient(pid: int, body: dict = Body(...)):
         sets["formulacao"] = json.dumps({str(k): str(v)[:8000] for k, v in body["formulacao"].items()})
     if "anamnese" in body:
         sets["anamnese"] = json.dumps(body["anamnese"])
-    if "contrato" in body and body["contrato"]:
-        sets["contrato_aceito_em"] = db.now(seconds=True).isoformat(timespec="seconds")  # later than an edit made the same minute
+    aceite = bool(body.get("contrato")) and paciente() is not None
+    if aceite:
+        sets["contrato_aceito_em"] = ""  # set below, with the contract it accepts
     if sets:
         with db.tx() as c:
+            if aceite:
+                sets["contrato_aceito_em"] = contrato.aceitar_legado(c, pid, request)
             c.execute(f"UPDATE patients SET {', '.join(k + ' = ?' for k in sets)} WHERE id = ?", (*sets.values(), pid))
             if any(k in sets and sets[k] != p.get(k) for k in ("tipo", "convenio_id")):
                 financeiro.reajustar_cobrancas(c, pid)

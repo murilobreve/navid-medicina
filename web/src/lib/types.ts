@@ -704,3 +704,28 @@ export interface GrupoPendencias { chave: GrupoPendencia; nome: string; itens: I
 export interface Pendencias {
   dia: string; hoje: string; total: number; feitas: number; mais: number; grupos: GrupoPendencias[]; adiados: { chave: string; titulo: string }[];
 }
+
+// ---- contrato com o paciente (app/contrato.py)
+/** A piece of the filled-in contract: plain text, or a {campo} with its value (`falta`: still blank). */
+export interface PecaContrato { t: string; v?: string; falta?: boolean }
+export interface FaltaContrato { chave: string; rotulo: string; grupo: "consultorio" | "campo" | "paciente" | "sistema"; dica: string }
+export interface CampoContrato { chave: string; rotulo: string; dica: string; falta: boolean }
+export interface ModeloContrato {
+  texto: string; padrao: string; proprio: boolean; campos: Record<string, string>; pedir: CampoContrato[]; faltam: string[]; auto: boolean;
+  versao: number; atualizado_em: string | null; variaveis: { chave: string; rotulo: string; grupo: string }[];
+  pacientes: { ativos: number; aceitaram: number; aguardando: number; faltam: number };
+}
+export interface PreviaContrato { pecas: PecaContrato[]; faltam: FaltaContrato[]; menor: boolean }
+export interface EnvioContrato {
+  id: number; versao: number; texto: string; enviado_em: string; via: "manual" | "automatico" | "todos" | "app"; aceito_em: string | null;
+  aceito_por: string; aceito_ip: string; menor: number; ajustado: number; cancelado_em?: string | null;
+}
+export interface ContratoPaciente {
+  pecas: PecaContrato[]; faltam: FaltaContrato[]; faltam_consultorio: FaltaContrato[]; menor: boolean; ajustado: boolean; texto_proprio: string;
+  modelo: string; versao_modelo: number; auto: boolean; historico: EnvioContrato[];
+  situacao: { estado: "nao_enviado" | "enviado" | "aceito" | "aceito_antes"; pendente: EnvioContrato | null; aceito: EnvioContrato | null; antigo_em: string | null; desatualizado: boolean };
+}
+export interface ContratoAceito { id: number; versao: number; texto: string; enviado_em: string; aceito_em: string; aceito_por: string; menor: number }
+// these merge into Patient and Espaco above: the contract waiting in the app, and the ones already accepted
+export interface Patient { contrato_atual: { id: number; versao: number; enviado_em: string; menor: number } | null; contratos_aceitos: ContratoAceito[] }
+export interface Espaco { contrato?: boolean }

@@ -1244,7 +1244,7 @@ def regulatorio() -> dict:
         {"chave": "contrato", "ok": True, "titulo": "Contrato do atendimento online",
          "texto": (f"Seu texto, de {_data_br(contrato_em)}." if (p.get("contrato_texto") or "").strip() and contrato_em
                    else "Vale o texto padrão do Navid. Confira se ele diz o que você combina com os pacientes."),
-         "link": "/configuracoes?aba=atendimento"},
+         "link": "/configuracoes?aba=contrato"},
         {"chave": "aceites", "ok": not sem_contrato, "titulo": "Pacientes com o contrato aceito",
          "texto": (f"Todos os {len(ativos)} pacientes ativos aceitaram a versão atual." if not sem_contrato and ativos else
                    "Nenhum paciente ativo ainda." if not ativos else

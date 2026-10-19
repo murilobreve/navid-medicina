@@ -15,6 +15,7 @@ import Personalizar from "./Personalizar";
 import { PlanoAba } from "./Plano";
 import PedidosIA from "./PedidosIA";
 import { SalaConfig } from "../components/Meet";
+import ContratoModelo from "./ContratoModelo";
 
 const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 
@@ -35,8 +36,9 @@ export default function Settings() {
   useEffect(() => () => { if (salvo.current) aplicarMarca(salvo.current); }, []);
   if (!f) return <Loading />;
   const set = <K extends keyof Profile>(k: K, v: Profile[K]) => setF((x) => (x ? { ...x, [k]: v } : x));
-  const save = (msg = "Configurações salvas.") => act(() => api.put("/profile", f), msg);
-  const tabs: [string, string][] = [["consultorio", "Consultório"], ["personalizar", "Personalizar com IA"], ["aparencia", "Aparência"], ["layout", "Layout"], ["endereco", "Endereço"], ["mensagens", "Mensagens"], ["abordagens", "Abordagens"], ["atendimento", "Atendimento"], ["transcricao", "Transcrição"], ["pagamentos", "Pagamentos"], ["plano", "Plano"], ["ia", "Pedidos de IA"], ["dados", "Dados"]];
+  // the contract has its own tab and its own saving: an old copy here must not overwrite it
+  const save = (msg = "Configurações salvas.") => act(() => api.put("/profile", { ...f, contrato_texto: undefined }), msg);
+  const tabs: [string, string][] = [["consultorio", "Consultório"], ["personalizar", "Personalizar com IA"], ["aparencia", "Aparência"], ["layout", "Layout"], ["endereco", "Endereço"], ["mensagens", "Mensagens"], ["abordagens", "Abordagens"], ["atendimento", "Atendimento"], ["contrato", "Contrato"], ["transcricao", "Transcrição"], ["pagamentos", "Pagamentos"], ["plano", "Plano"], ["ia", "Pedidos de IA"], ["dados", "Dados"]];
   const intervalo = f.horarios.intervalo.length === 2;
 
   return (
@@ -137,10 +139,7 @@ export default function Settings() {
                 <Field label="Até"><input className="input" type="time" value={f.horarios.intervalo[1]} onChange={(e) => set("horarios", { ...f.horarios, intervalo: [f.horarios.intervalo[0] as string, e.target.value] })} /></Field>
               </div>
             )}
-            <Field label="Contrato de atendimento online" hint="O paciente aceita antes da primeira sessão. Se você mudar o texto, quem já aceitou recebe a versão nova para aceitar de novo. {duracao}, {antecedencia} e {psicologo} são preenchidos sozinhos.">
-              <textarea className="input" rows={7} value={f.contrato_texto ?? ""} onChange={(e) => set("contrato_texto", e.target.value)} placeholder={f.contrato_padrao} />
-            </Field>
-            {!f.contrato_texto?.trim() && <p className="tiny muted" style={{ marginTop: -6 }}>Vazio, vale o texto padrão que aparece acima, em cinza.</p>}
+            <p className="small muted">O contrato com o paciente usa a duração e a regra de cancelamento daqui. <a href="/configuracoes?aba=contrato" onClick={onLink("/configuracoes?aba=contrato")}>Ver o contrato</a></p>
             <div><button type="button" className="btn primary" onClick={() => save()}>Salvar</button></div>
           </div>
         </section>
@@ -148,6 +147,7 @@ export default function Settings() {
 
       {aba === "atendimento" && <SalaConfig />}
 
+      {aba === "contrato" && <ContratoModelo />}
       {aba === "transcricao" && <ConfigTranscricao />}
       {aba === "plano" && <PlanoAba />}
       {aba === "ia" && <PedidosIA />}

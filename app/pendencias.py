@@ -323,25 +323,33 @@ def _aniversarios(d: date, agora: datetime) -> list[dict]:
 
 
 def _contratos(d: date, agora: datetime) -> list[dict]:
-    """Who has a session that day or the next and has not accepted the contract (or its newest version)."""
+    """Who has a session that day or the next and has not accepted the contract (or its newest version). The contract
+    goes out by hand unless the psychologist turned on the automatic sending: the item says which step is missing."""
     hoje = agora.date()
     contrato_em = db.value("SELECT contrato_em FROM profile WHERE id = 1")
     desde = iso(agora) if d == hoje else d.isoformat()
     out = []
-    for p in db.rows("SELECT p.id, p.nome, p.contrato_aceito_em, MIN(a.inicio) inicio, EXISTS (SELECT 1 FROM users u WHERE u.patient_id = p.id) acesso "
+    for p in db.rows("SELECT p.id, p.nome, p.contrato_aceito_em, MIN(a.inicio) inicio, EXISTS (SELECT 1 FROM users u WHERE u.patient_id = p.id) acesso, "
+                     "EXISTS (SELECT 1 FROM contratos k WHERE k.patient_id = p.id AND k.aceito_em IS NULL AND k.cancelado_em IS NULL "
+                     "AND (? IS NULL OR k.enviado_em >= ? OR p.contrato_texto != '')) enviado "
                      "FROM appointments a JOIN patients p ON p.id = a.patient_id WHERE a.status IN ('agendada', 'confirmada') AND a.inicio >= ? "
-                     "AND a.inicio < ? AND (p.contrato_aceito_em IS NULL OR (? IS NOT NULL AND p.contrato_aceito_em < ?)) GROUP BY p.id ORDER BY inicio",
-                     desde, (d + 2 * UM_DIA).isoformat(), contrato_em, contrato_em):
+                     "AND a.inicio < ? AND (p.contrato_aceito_em IS NULL OR (? IS NOT NULL AND p.contrato_aceito_em < ? AND p.contrato_texto = '')) "
+                     "GROUP BY p.id ORDER BY inicio",
+                     contrato_em, contrato_em, desde, (d + 2 * UM_DIA).isoformat(), contrato_em, contrato_em):
         ini = datetime.fromisoformat(p["inicio"])
         quando = f"Sessão {_rel(ini.date(), hoje)} às {_hora(p['inicio'])}. "
-        if p["acesso"]:
+        link = f"/pacientes/{p['id']}?aba=cadastro&contrato=1"
+        acao = _link("Abrir contrato", link)
+        if not p["enviado"]:
+            quando += "O contrato ainda não foi enviado"
+            quando += f", e {_primeiro(p['nome'])} ainda não tem acesso ao app: envie o convite também." if not p["acesso"] else "."
+            acao = _post("Enviar contrato", f"/patients/{p['id']}/contrato/enviar", {}, f"Contrato enviado para {_primeiro(p['nome'])}.")
+        elif p["acesso"]:
             quando += f"O contrato está no acesso de {_primeiro(p['nome'])} para aceitar."
         else:
             quando += f"{_primeiro(p['nome'])} ainda não tem acesso ao app: envie o convite para o aceite chegar antes."
-        link = f"/pacientes/{p['id']}?aba=cadastro"
         titulo = f"Contrato de {p['nome']} sem aceite" if not p["contrato_aceito_em"] else f"Contrato novo para {p['nome']} aceitar"
-        out.append(_item(f"contrato:{p['id']}", "pacientes", titulo, quando, link, "alta" if ini.date() == d else "media", None, p["id"],
-                         _link("Abrir cadastro", link)))
+        out.append(_item(f"contrato:{p['id']}", "pacientes", titulo, quando, link, "alta" if ini.date() == d else "media", None, p["id"], acao))
     return out
 
 

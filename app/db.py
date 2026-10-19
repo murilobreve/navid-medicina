@@ -578,6 +578,26 @@ CREATE INDEX IF NOT EXISTS pendencias_marcas_dia ON pendencias_marcas(dia);
 
 -- plano e verificação (app/plano.py)
 
+-- contrato com o paciente (app/contrato.py)
+-- each contract sent for acceptance, with the exact text the patient read; a newer one replaces the one still waiting
+CREATE TABLE IF NOT EXISTS contratos (
+  id INTEGER PRIMARY KEY,
+  patient_id INTEGER NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+  versao INTEGER NOT NULL DEFAULT 1,           -- profile.contrato_versao when it was sent
+  texto TEXT NOT NULL,                          -- filled in, as the patient reads it
+  enviado_em TEXT NOT NULL,
+  via TEXT NOT NULL DEFAULT 'manual',           -- manual | automatico | todos | app (accepted in the first version of the app)
+  menor INTEGER NOT NULL DEFAULT 0,             -- a minor: the legal guardian accepts
+  ajustado INTEGER NOT NULL DEFAULT 0,          -- a text changed only for this patient
+  assinatura TEXT NOT NULL DEFAULT '',          -- contrato.assinatura(): the model and blanks it was made from (a change makes it out of date)
+  aceito_em TEXT,
+  aceito_por TEXT NOT NULL DEFAULT '',
+  aceito_ip TEXT NOT NULL DEFAULT '',
+  aceito_agente TEXT NOT NULL DEFAULT '',       -- the browser, as it named itself
+  cancelado_em TEXT                             -- replaced by a newer one before being accepted
+);
+CREATE INDEX IF NOT EXISTS contratos_patient ON contratos(patient_id);
+
 """
 
 
@@ -806,6 +826,12 @@ COLUNAS_NOVAS = [
 
     # pendências (app/pendencias.py)
     ("pendencias_marcas", "origem", "TEXT"),
+
+    # contrato com o paciente (app/contrato.py)
+    ("profile", "contrato_campos", "TEXT NOT NULL DEFAULT '{}'"),       # the model's own blanks (foro, reajuste...) and what the profile leaves empty
+    ("profile", "contrato_auto", "INTEGER NOT NULL DEFAULT 0"),         # 1: the contract goes for acceptance along with each new patient
+    ("profile", "contrato_versao", "INTEGER NOT NULL DEFAULT 1"),       # the model's number; moves on a change after one was sent
+    ("patients", "contrato_texto", "TEXT NOT NULL DEFAULT ''"),         # a contract changed only for this patient; '': the model
 
 ]
 

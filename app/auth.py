@@ -54,6 +54,7 @@ PACIENTE = [
     ("PUT", r"/api/patients/\d+/plano"),
     ("GET", r"/api/documentos/\d+"),
     ("POST", r"/api/patients/\d+/transcricao/consentimento"),
+    ("POST", r"/api/patients/\d+/contrato/aceitar"),
 ]
 PUBLICO = [r"/api/health", r"/api/auth/.*", r"/api/abordagens", r"/api/c/[a-z0-9-]+", r"/api/c/[a-z0-9-]+/(foto|interesse|livres)",
            r"/api/c/[a-z0-9-]+/artigos(/[a-z0-9-]+)?",  # the site's published articles
@@ -656,6 +657,9 @@ def criar_convite(pid: int):
         c.execute("INSERT INTO invites (token, patient_id, criado_em, expira_em) VALUES (?, ?, ?, ?)",
                   (token, pid, iso(agora), iso(agora + timedelta(days=CONVITE_DIAS))))
         db.log(c, "psi", logic.psicologo(), f"Convidou {p['nome']} para a Navid Plataforma de Psicologia.")
+        from . import contrato  # late: contrato builds on auth
+        if not db.value("SELECT 1 FROM contratos WHERE patient_id = ?", pid):
+            contrato.ao_cadastrar(c, pid)  # with the automatic sending on, an older patient's invite brings it too
     return {"token": token, "slug": slug_atual(), "caminho": f"/c/{slug_atual()}/convite/{token}",
             "expira_em": iso(agora + timedelta(days=CONVITE_DIAS)),
             "mensagem": logic.texto("convite", p["nome"], link="{link}")}
