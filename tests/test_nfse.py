@@ -79,7 +79,7 @@ def focus(monkeypatch):
     monkeypatch.setenv("NAVID_FOCUS_TOKEN", PRINCIPAL)
     monkeypatch.setenv("NAVID_FOCUS_WEBHOOK_SEGREDO", SEGREDO)
     monkeypatch.delenv("NAVID_FOCUS_AMBIENTE", raising=False)
-    monkeypatch.delenv("NAVID_HOST_PRINCIPAL", raising=False)
+    monkeypatch.setenv("NAVID_HOST_PRINCIPAL", "www.navid.com.br")  # the hook goes to the configured address only
     f = Focus()
     monkeypatch.setattr(nfse, "_http", f)
     auth._tentativas.clear()
@@ -118,8 +118,9 @@ def _nota(c: TestClient, cid: int) -> dict | None:
     return c.get(f"/api/nfse/cobrancas?ids={cid}").json()["notas"].get(str(cid))
 
 
-def _aviso(slug: str, corpo: dict, segredo: str = SEGREDO):
-    return TestClient(main.app).post(f"/api/nfse/aviso/{slug}", json=corpo, headers={nfse.CABECALHO_AVISO: segredo})
+def _aviso(slug: str, corpo: dict, segredo: str | None = None):
+    """Focus' notice, with the consultório's own secret unless another is given."""
+    return TestClient(main.app).post(f"/api/nfse/aviso/{slug}", json=corpo, headers={nfse.CABECALHO_AVISO: segredo or nfse._segredo(slug)})
 
 
 def test_dados_de_teste_validos():
@@ -173,8 +174,9 @@ def test_cadastro_da_empresa_nao_guarda_o_certificado(focus):
     # the hook, at the environment's own address, with the company's token and the secret in a header
     metodo, url, cab, corpo = focus.chamadas[1]
     assert (metodo, url) == ("POST", f"{HOM}/v2/hooks") and cab["Authorization"] == basic(TOKEN_HOM)
-    assert corpo == {"cnpj": CNPJ, "event": "nfsen", "url": f"https://testserver/api/nfse/aviso/{slug}", "authorization": SEGREDO,
+    assert corpo == {"cnpj": CNPJ, "event": "nfsen", "url": f"https://www.navid.com.br/api/nfse/aviso/{slug}", "authorization": nfse._segredo(slug),
                      "authorization_header": "X-Navid-Segredo"}
+    assert corpo["authorization"] != SEGREDO  # the consultório's own secret, never the server's
 
     # a change Focus keeps goes to Focus first; a new certificate keeps the company's tokens
     focus.chamadas.clear()

@@ -223,6 +223,9 @@ def acesso_registrado(request: Request, email: str, slug: str, papel: str, ok: b
     central.registrar_acesso(email, slug, papel, ok, _ip_curto(request), request.headers.get("user-agent") or "")
 
 
+POR_ENDERECO = 30  # failed logins from one address, any e-mail, in the same window (a clinic behind one router stays well below)
+
+
 def _limite(chave: str) -> None:
     with _tentativas_lock:
         _limite_(chave)
@@ -234,7 +237,7 @@ def _limite_(chave: str) -> None:
     lista = [t for t in _tentativas.get(chave, []) if agora - t < JANELA]
     if lista:
         _tentativas[chave] = lista
-    if len(lista) >= 10:
+    if len(lista) >= (POR_ENDERECO if chave.startswith("ip|") else 10):
         raise HTTPException(429, "Muitas tentativas. Espere 10 minutos e tente de novo.")
 
 
@@ -268,9 +271,9 @@ async def gate(request: Request, call_next):
     path = request.url.path
     if not path.startswith("/api/") or any(re.fullmatch(p, path) for p in PUBLICO):
         return await call_next(request)
-    tipo = request.headers.get("content-type", "")
+    tipo = request.headers.get("content-type", "").split(";")[0].strip().lower()
     som = tipo.startswith("audio/") and re.fullmatch(r"/api/transcricoes/\d+/audio", path)
-    if request.method in ("POST", "PUT", "PATCH") and "application/json" not in tipo and not som:
+    if request.method in ("POST", "PUT", "PATCH") and tipo != "application/json" and not som:
         # a form on another site cannot send JSON (nor audio) without the browser asking first
         return JSONResponse({"detail": "Envie os dados como JSON."}, status_code=415)
     ck = _cookie(request.cookies.get(COOKIE))
@@ -468,8 +471,9 @@ def criar_consultorio(request: Request, response: Response, body: dict = Body(..
 def entrar(request: Request, response: Response, body: dict = Body(...)):
     """E-mail and password; the e-mail says which consultório (or consultórios: a patient of two)."""
     email = (body.get("email") or "").strip().lower()
-    chave = f"{email}|{_ip(request)}"
+    chave, endereco = f"{email}|{_ip(request)}", f"ip|{_ip(request)}"
     _limite(chave)
+    _limite(endereco)
     slugs = central.consultorios_do_email(email)
     if body.get("slug"):
         alvo = central.canonico(str(body["slug"]))  # the login on a consultório's page, also under its old address
@@ -505,6 +509,7 @@ def entrar(request: Request, response: Response, body: dict = Body(...)):
         confere_senha(body.get("senha", ""), hash_senha("x" * 12))  # same time whether the e-mail exists or not
     acesso_registrado(request, email, slugs[0] if len(slugs) == 1 else "", "", False)
     _falhou(chave)
+    _falhou(endereco)
     raise HTTPException(401, "E-mail ou senha não conferem.")
 
 

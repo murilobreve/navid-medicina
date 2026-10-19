@@ -6,8 +6,9 @@ import tarfile
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
-from app import backup, central, main
+from app import asaas, auth, backup, central, main, nfse
 
 CIFRA = base64.urlsafe_b64encode(bytes(range(32))).decode()
 
@@ -180,3 +181,52 @@ def test_no_brasil_a_ia_ainda_le_planilha_mascarada(monkeypatch):
     assert chamadas == ["migracao"]
     with pytest.raises(Exception):
         ia.gerar_json("x", "migracao_extra", "", [], {})  # a whole photo or PDF: not on this server
+
+
+def test_escrita_so_com_json_de_verdade(app_):
+    """A form or a fetch of another site can send text/plain without asking first, even with "application/json" further
+    down the header: the gate looks at the media type itself."""
+    app_ = TestClient(main.app)  # no login: the refusal comes before it
+    for tipo in ("text/plain", "text/plain; application/json", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x"):
+        assert app_.post("/api/alerts/1/resolver", content=b"{}", headers={"content-type": tipo}).status_code == 415, tipo
+    assert app_.post("/api/alerts/1/resolver", content=b"{}", headers={"content-type": "Application/JSON; charset=utf-8"}).status_code == 401
+
+
+def test_login_tem_limite_por_endereco(app_):
+    """A few passwords on every e-mail from one machine: the address has a limit of its own."""
+    auth._tentativas.clear()
+    try:
+        for i in range(auth.POR_ENDERECO):
+            assert app_.post("/api/auth/entrar", json={"email": f"tentativa{i}@exemplo.com.br", "senha": "errada-123"}).status_code == 401
+        assert app_.post("/api/auth/entrar", json={"email": "mais-um@exemplo.com.br", "senha": "errada-123"}).status_code == 429
+    finally:
+        auth._tentativas.clear()
+
+
+def test_sala_so_abre_pela_pagina_do_navid(app_):
+    app_ = TestClient(main.app)  # no login: the Origin is checked before it
+    with app_.websocket_connect("/api/sala/1/ws", headers={"origin": "https://outro-site.com.br"}) as ws, pytest.raises(WebSocketDisconnect) as e:
+        ws.receive_json()
+    assert e.value.code == 4403
+    # Navid's own page: on to the login check
+    with app_.websocket_connect("/api/sala/1/ws", headers={"origin": "http://testserver"}) as ws, pytest.raises(WebSocketDisconnect) as e:
+        ws.receive_json()
+    assert e.value.code == 4401
+
+
+def test_avisos_de_fora_com_segredo_de_cada_consultorio(app_, monkeypatch):
+    """The Focus hook of one consultório carries its own secret: neither the server's nor another consultório's opens it,
+    and the addresses given to Focus and Asaas come from the configuration, never from a request's Host."""
+    monkeypatch.setenv("NAVID_FOCUS_WEBHOOK_SEGREDO", "segredo-do-servidor")
+    auth._tentativas.clear()
+
+    def aviso(slug, segredo):
+        return app_.post(f"/api/nfse/aviso/{slug}", json={}, headers={nfse.CABECALHO_AVISO: segredo})
+    assert aviso("helena", "segredo-do-servidor").status_code == 401
+    assert aviso("helena", nfse._segredo("outro")).status_code == 401
+    assert aviso("helena", nfse._segredo("helena")).status_code == 200
+    auth._tentativas.clear()
+    monkeypatch.delenv("NAVID_HOST_PRINCIPAL", raising=False)
+    assert nfse._origem() == "" and asaas._endereco_webhook(None, "helena") == ""
+    monkeypatch.setenv("NAVID_HOST_PRINCIPAL", "www.navid.com.br")
+    assert asaas._endereco_webhook(None, "helena") == "https://www.navid.com.br/api/asaas/webhook/helena"

@@ -119,7 +119,9 @@ async def lifespan(_app):
         _rodando.release()
 
 
-app = FastAPI(title="Navid", lifespan=lifespan)
+# the route map (/docs, /redoc, /openapi.json) only on one's own computer: on the server it would hand out every route
+_NO_SERVIDOR = bool(os.environ.get("FLY_APP_NAME"))
+app = FastAPI(title="Navid", lifespan=lifespan, **({"docs_url": None, "redoc_url": None, "openapi_url": None} if _NO_SERVIDOR else {}))
 app.middleware("http")(auth.gate)
 
 

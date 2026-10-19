@@ -91,8 +91,12 @@ def ambiente_servidor() -> str:
     return "producao" if v == "producao" else "homologacao"
 
 
-def _segredo() -> str:
-    return (os.environ.get("NAVID_FOCUS_WEBHOOK_SEGREDO") or "").strip()
+def _segredo(slug: str | None = None) -> str:
+    """The server's secret; with a slug, that consultório's own, derived from it (what its hook at Focus carries)."""
+    base = (os.environ.get("NAVID_FOCUS_WEBHOOK_SEGREDO") or "").strip()
+    if not base or slug is None:
+        return base
+    return hmac.new(base.encode(), f"nfse-aviso:{slug}".encode(), "sha256").hexdigest()
 
 
 def _cab(token: str) -> dict:
@@ -588,19 +592,17 @@ def _aviso_certificado(salvo: dict) -> None:
 
 
 # ------------------------------------------------------------------ the webhook at Focus
-def _origem(request: Request | None) -> str:
+def _origem(request: Request | None = None) -> str:
+    """Navid's main address, from the configuration only: a request's Host is whatever the caller wrote, and the hook
+    carries a secret. Without NAVID_HOST_PRINCIPAL there is no hook, and the minute loop asks Focus instead."""
     principal = (os.environ.get("NAVID_HOST_PRINCIPAL") or "").strip().lower()
-    if principal:
-        return f"https://{principal}"
-    if request is None:
-        return ""
-    return f"{'https' if auth._https(request) else 'http'}://{request.headers.get('host') or ''}"
+    return f"https://{principal}" if principal else ""
 
 
 def _garantir_gatilho(request: Request | None) -> None:
     """The company's hook for this environment at Focus, once: Focus posts each note's news to /api/nfse/aviso/<slug>
     with the secret in a header. Only on an https address (Focus can't reach one's own computer); without it, polling."""
-    segredo, origem = _segredo(), _origem(request)
+    segredo, origem = _segredo(auth.slug_atual()), _origem(request)
     if not segredo or not origem.startswith("https://"):
         return
     salvo, cfg = _salvo(), config()
@@ -843,7 +845,7 @@ def do_paciente(pid: int):
 @router.post("/nfse/aviso/{slug}")
 async def aviso(slug: str, request: Request):
     """Focus' webhook: public, with the secret in the header. Applies the note's news and answers at once."""
-    segredo = _segredo()
+    segredo = _segredo(slug)  # derived from the address the hook was registered with, an old one included
     if not segredo:
         raise HTTPException(404, "Não encontrado.")
     chave = f"nfse-aviso|{auth._ip(request)}"

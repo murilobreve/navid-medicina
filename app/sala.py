@@ -14,6 +14,7 @@ import hmac
 import json
 import os
 import time
+import urllib.parse
 import urllib.request
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -93,6 +94,10 @@ async def _recusar(ws: WebSocket, codigo: int) -> None:
 @router.websocket("/api/sala/{aid}/ws")
 async def sala(ws: WebSocket, aid: int):
     # a refusal is sent after accepting: closed during the handshake, the browser only sees 1006 and keeps retrying
+    origem = urllib.parse.urlsplit(ws.headers.get("origin") or "").netloc
+    if origem and origem != ws.headers.get("host"):
+        await _recusar(ws, 4403)  # only Navid's own page, at the address it was opened on, opens the room
+        return
     ck = auth._cookie(ws.cookies.get(auth.COOKIE))
     if not ck:
         await _recusar(ws, 4401)

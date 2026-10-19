@@ -23,7 +23,6 @@ import re
 import secrets
 import threading
 import urllib.error
-import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
 
@@ -201,12 +200,10 @@ def _publico(host: str) -> bool:
 
 
 def _endereco_webhook(request: Request, slug: str) -> str:
-    """Where Asaas sends its notices: Navid's main address when there is one, else the one the screen was opened at.
-    '' on one's own computer, which Asaas cannot reach."""
+    """Where Asaas sends its notices: Navid's main address (NAVID_HOST_PRINCIPAL), never a request's Host, which the
+    caller writes and which may be an old address that only redirects. '' without it: the minute loop asks instead."""
     principal = (os.environ.get("NAVID_HOST_PRINCIPAL") or "").strip().lower()
-    origem = f"https://{principal}" if principal else f"{'https' if auth._https(request) else 'http'}://{request.headers.get('host') or ''}"
-    host = urllib.parse.urlsplit(origem).hostname or ""
-    return f"{origem}/api/asaas/webhook/{slug}" if _publico(host) else ""
+    return f"https://{principal}/api/asaas/webhook/{slug}" if principal and _publico(principal) else ""
 
 
 def _email() -> str:
