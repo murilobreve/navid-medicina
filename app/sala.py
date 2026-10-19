@@ -18,7 +18,7 @@ import urllib.request
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from . import auth, db
+from . import auth, db, push
 
 router = APIRouter()
 
@@ -118,6 +118,8 @@ async def sala(ws: WebSocket, aid: int):
             await velho.close(code=4000)
         except Exception:
             pass
+    if papel == "pac" and not presente:
+        push.sala_espera(slug, arq, aid)  # the psychologist's phone, from a thread: the socket doesn't wait for it
     ice = await asyncio.to_thread(ice_servers, f"{slug}-{papel}")  # Cloudflare's TURN is a call over the network
     await _enviar(ws, {"tipo": "estado", "papel": papel, "outro": presente, "ice": ice})
     if presente:

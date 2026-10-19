@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 
 from . import (abordagens, admin, agenda, artigos, auth, autenticador, backup, busca, central, contrato, creditos, custos, db, envio, estilo, evolucao, financeiro, gestao, ia, jornada, logic,
-               meusite, migracao, pendencias, personalizar, plano, questionarios, sala, seed, transcricao, tributos, video, whatsapp, wiki)
+               meusite, migracao, pendencias, personalizar, plano, push, questionarios, sala, seed, transcricao, tributos, video, whatsapp, wiki)
 from .auth import own_patient, paciente
 from .db import iso, log
 
@@ -43,6 +43,7 @@ def _minuto() -> None:
                 if logic.limpeza():          # once a day
                     auth.limpar()
                     migracao.limpar()        # files of imports left unfinished for 30 days
+                push.drenar()                # the phone's notices queued above and by the requests, sent outside any transaction
         except Exception as e:
             print(f"automações de {slug}:", e)
     backup.talvez()  # the night's encrypted copy outside Fly, when a bucket is set up
@@ -197,6 +198,7 @@ app.include_router(migracao.router)
 app.include_router(creditos.router)
 app.include_router(pendencias.router)
 app.include_router(contrato.router)
+app.include_router(push.router)
 app.add_exception_handler(ia.SemCota, creditos.sem_cota)  # an AI feature with no requests left: 402 that names it
 
 
@@ -1933,6 +1935,9 @@ def charge_action(cid: int, acao: str, body: dict = Body(default={})):
                 + (f" de {ch['nome']}." if quem == "psi" else "."))
             if ch["convenio_id"] is None:  # the plan's payment is no receipt for the patient
                 logic.depois_do_pagamento(c, cid)
+            if quem == "pac":  # one notice per patient: "Já paguei" informs each open charge in turn, the newest replaces the others
+                push.ao_psicologo(c, "Pagamento informado", f"{logic.primeiro_nome(ch['nome'])} informou que pagou pelo Pix. Confira no banco.",
+                                  "/financeiro", f"pagamento-{ch['patient_id']}")
         elif acao == "desfazer":
             if not ch["pago_em"]:
                 raise HTTPException(409, "Essa cobrança não está paga.")
@@ -2182,11 +2187,17 @@ def _com_previa(index: Path, slug: str, request: Request, lista: bool = False, a
     return HTMLResponse(pagina, headers={"Cache-Control": "no-cache"}) if pagina else None
 
 
+# the installable app (web/public): their own types, and checked again on every visit so a new worker or icon reaches the phones
+PWA = {"sw.js": "text/javascript; charset=utf-8", "manifest.webmanifest": "application/manifest+json"}
+
+
 @app.get("/{path:path}", include_in_schema=False)
 def spa(path: str, request: Request):
     if path.startswith("api/"):
         raise HTTPException(404, "Rota desconhecida.")
     f = DIST / path
+    if path in PWA and f.is_file():
+        return FileResponse(f, media_type=PWA[path], headers={"Cache-Control": "no-cache"})
     if path and f.is_file() and DIST in f.resolve().parents:
         return FileResponse(f)
     index = DIST / "index.html"

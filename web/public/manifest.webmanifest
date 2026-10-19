@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "Navid",
+  "short_name": "Navid",
+  "description": "Navid Plataforma de Psicologia: sessões, tarefas, pagamentos e avisos do consultório no celular.",
+  "lang": "pt-BR",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#152035",
+  "background_color": "#EEF2F8",
+  "icons": [
+    { "src": "/icones/icone-app-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icones/icone-app-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icones/icone-app-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icones/icone-app-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

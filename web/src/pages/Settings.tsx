@@ -18,6 +18,7 @@ import { SalaConfig } from "../components/Meet";
 import ContratoModelo from "./ContratoModelo";
 import { SegurancaAba } from "../components/Seguranca";
 import { LembretesConfig } from "../components/Lembretes";
+import { AvisosAparelho } from "../components/Avisos";
 
 const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 
@@ -149,6 +150,7 @@ export default function Settings() {
       )}
 
       {aba === "atendimento" && <SalaConfig />}
+      {aba === "atendimento" && <AvisosAparelho papel="psi" />}
 
       {aba === "contrato" && <ContratoModelo />}
       {aba === "transcricao" && <ConfigTranscricao />}

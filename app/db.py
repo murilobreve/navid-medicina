@@ -598,6 +598,31 @@ CREATE TABLE IF NOT EXISTS contratos (
 );
 CREATE INDEX IF NOT EXISTS contratos_patient ON contratos(patient_id);
 
+-- avisos no celular (app/push.py): each device that turned them on, and what waits for the minute loop to send
+CREATE TABLE IF NOT EXISTS push_inscricoes (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  endpoint TEXT NOT NULL UNIQUE,                -- the address at the browser's own push service
+  p256dh TEXT NOT NULL,                         -- the device's public key, base64url
+  auth TEXT NOT NULL,                           -- the device's 16-byte secret, base64url
+  criado_em TEXT NOT NULL,
+  ultimo_ok TEXT,                               -- the last notice the push service took
+  falhas INTEGER NOT NULL DEFAULT 0             -- failures in a row (a 404 or 410 deletes the row at once)
+);
+CREATE INDEX IF NOT EXISTS push_inscricoes_user ON push_inscricoes(user_id);
+CREATE TABLE IF NOT EXISTS push_fila (
+  id INTEGER PRIMARY KEY,
+  inscricao_id INTEGER NOT NULL REFERENCES push_inscricoes(id) ON DELETE CASCADE,
+  titulo TEXT NOT NULL,                         -- what the lock screen shows: never anything clinical
+  corpo TEXT NOT NULL,
+  url TEXT NOT NULL DEFAULT '/',
+  tag TEXT NOT NULL DEFAULT '',                 -- a newer notice with the same tag replaces this one
+  ttl INTEGER NOT NULL DEFAULT 86400,           -- seconds it is still worth delivering
+  urgencia TEXT NOT NULL DEFAULT 'normal',      -- very-low | low | normal | high (RFC 8030)
+  tentativas INTEGER NOT NULL DEFAULT 0,
+  criado_em TEXT NOT NULL
+);
+
 """
 
 

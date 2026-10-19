@@ -79,6 +79,7 @@ SERVICOS = [
     ("google", "Google", ["NAVID_GOOGLE_CLIENT_ID"], None),
     ("pix", "Pix do Navid", ["NAVID_PIX_CHAVE"], None),
     ("whatsapp", "WhatsApp automático", ["NAVID_WHATSAPP_TOKEN", "NAVID_WHATSAPP_NUMERO_ID"], "NAVID_WHATSAPP_SEGREDO"),
+    ("push", "Avisos no celular", ["NAVID_VAPID_PRIVADA", "NAVID_VAPID_CONTATO"], None),  # push.py; `python -m app.push chaves`
     # production: what keeps patients' data safe (README, "No ar")
     ("chave", "Chave mestra fora do disco", ["NAVID_CHAVE_MESTRA"], None),
     ("backup", "Cópia fora do Fly", ["NAVID_BACKUP_URL", "NAVID_BACKUP_CHAVE_ID", "NAVID_BACKUP_SEGREDO"], None),

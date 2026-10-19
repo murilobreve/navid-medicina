@@ -56,6 +56,9 @@ PACIENTE = [
     ("POST", r"/api/patients/\d+/transcricao/consentimento"),
     ("POST", r"/api/patients/\d+/contrato/aceitar"),
     ("POST", r"/api/patients/\d+/whatsapp"),  # the patient turns the WhatsApp reminders on or off
+    ("GET", r"/api/push/chave"),                       # notices on this phone (push.py): the account's own devices only
+    ("POST", r"/api/push/(inscricao|teste)"),
+    ("DELETE", r"/api/push/inscricao"),
 ]
 PUBLICO = [r"/api/health", r"/api/auth/.*", r"/api/abordagens", r"/api/whatsapp/webhook", r"/api/c/[a-z0-9-]+", r"/api/c/[a-z0-9-]+/(foto|interesse|livres)",
            r"/api/c/[a-z0-9-]+/artigos(/[a-z0-9-]+)?",  # the site's published articles
@@ -639,10 +642,10 @@ def interesse(slug: str, request: Request, body: dict = Body(...)):
             if horario and horario not in _livres_publicos(consulta):
                 raise HTTPException(409, "Esse horário não fica livre nas próximas semanas. Escolha outro ou deixe sem horário." if consulta and horario in _livres_publicos()
                                     else "Esse horário acabou de ser ocupado. Escolha outro ou deixe sem horário.")
-            c.execute("INSERT INTO waitlist (nome, telefone, preferencia, criado_em, origem, mensagem, horario, tipo, frequencia, patient_id) "
-                      "VALUES (?, ?, ?, ?, 'pagina', ?, ?, ?, ?, ?)",
-                      (nome, fone, (body.get("preferencia") or "").strip()[:200], iso(db.now()), (body.get("mensagem") or "").strip()[:600], horario,
-                       "recorrente" if paciente_ja else "novo", freq, pid))
+            cur = c.execute("INSERT INTO waitlist (nome, telefone, preferencia, criado_em, origem, mensagem, horario, tipo, frequencia, patient_id) "
+                            "VALUES (?, ?, ?, ?, 'pagina', ?, ?, ?, ?, ?)",
+                            (nome, fone, (body.get("preferencia") or "").strip()[:200], iso(db.now()), (body.get("mensagem") or "").strip()[:600], horario,
+                             "recorrente" if paciente_ja else "novo", freq, pid))
             o_que = ("uma sessão extra" if freq == "unica" else "um novo horário fixo") if paciente_ja else "uma conversa"
             db.log(c, "pac", logic.primeiro_nome(nome), ("Pediu " + o_que + " pela página do consultório" if paciente_ja else "Deixou o contato pela página do consultório")
                    + (f" ({logic.dia_hora(horario)})." if horario else "."))
@@ -654,6 +657,9 @@ def interesse(slug: str, request: Request, body: dict = Body(...)):
                                                                    else " O WhatsApp não bate com um paciente só: confira quem é.")
                            if paciente_ja else "Chegou pela página do consultório (link na bio). Está na lista de espera com o WhatsApp.") + pedido,
                           pid, "/agenda?aba=pedidos")
+            from . import push  # it imports this module
+            push.ao_psicologo(c, "Pedido pela sua página", f"{logic.primeiro_nome(nome)} " + (f"pediu {o_que}." if paciente_ja else "quer marcar uma conversa."),
+                              "/agenda?aba=pedidos", f"pedido-{cur.lastrowid}")
             if logic.ligada("pedido"):
                 logic.enviar(c, None, "WhatsApp", logic.assunto("pedido"), logic.texto("pedido", nome), "pedido", para=nome)
     _falhou(chave)  # counts towards the limit: 10 in 10 minutes from one address

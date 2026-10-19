@@ -20,7 +20,7 @@ from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Body, HTTPException, Response
 
-from . import auth, db, logic
+from . import auth, db, logic, push
 from .auth import own_patient, paciente
 from .db import iso, log
 
@@ -290,6 +290,8 @@ def novo_documento(pid: int, body: dict = Body(...)):
         cur = c.execute("INSERT INTO documentos (patient_id, tipo, titulo, texto, visivel, criado_em) VALUES (?, ?, ?, ?, ?, ?)",
                         (pid, tipo, titulo, texto, visivel, iso(db.now())))
         log(c, "psi", _psi(), f"Emitiu {TIPOS_DOC[tipo].lower()} para {p['nome']}.")
+        if visivel:  # only what the patient can open: the notice never names the document
+            push.ao_paciente(c, pid, "documento")
     return {"id": cur.lastrowid}
 
 
