@@ -6,7 +6,8 @@ import { pixCode } from "../lib/pix";
 import { Chip, Field, Loading, PageHead, useAction, useData } from "../components/ui";
 import { AbordagensPicker, MUDA } from "../components/Abordagens";
 import { aplicarMarca, enderecoPublico, ESTILO_PADRAO, PADRAO, PALETAS, sobre, type Estilo } from "../lib/marca";
-import { useApp } from "../App";
+import { useAcesso, useApp } from "../App";
+import type { Permissao } from "../lib/types";
 import { useFotoPerfil } from "../components/Fotos";
 import { BoasVindas, Retrato, tema } from "../components/Marca";
 import type { AbordagemResumo, ConfirmarQuando, MensagemPadrao, PatientRow, PedidoDominio, Profile, SituacaoDominio, StatusPedido, VerificacaoDominio } from "../lib/types";
@@ -18,12 +19,21 @@ import { SalaConfig } from "../components/Meet";
 import ContratoModelo from "./ContratoModelo";
 import { EditorContrato, type EditorContratoApi } from "../components/EditorContrato";
 import "../contrato.css";
+import Equipe from "./Equipe";
 
 const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 
+// the tabs a member of the team reaches, by the switch that covers each (app/equipe.py); the others are the master's
+const ABA_EQUIPE: Record<string, Permissao> = { personalizar: "site", aparencia: "site", layout: "site", mensagens: "mensagens", atendimento: "configuracoes",
+  contrato: "configuracoes", pagamentos: "configuracoes" };
+
 export default function Settings() {
   const loc = useLocation();
-  const aba = loc.params.get("aba") ?? "consultorio";
+  const acesso = useAcesso();
+  const podeAba = (k: string) => !acesso.membro || (k in ABA_EQUIPE && acesso.pode(ABA_EQUIPE[k]));
+  const pedida = loc.params.get("aba") ?? "consultorio";
+  const primeira = Object.keys(ABA_EQUIPE).find((k) => acesso.pode(ABA_EQUIPE[k])) ?? "atendimento";
+  const aba = podeAba(pedida) ? pedida : primeira;
   const { data } = useData<Profile>("/profile");
   const act = useAction();
   const [f, setF] = useState<Profile | null>(null);
@@ -40,7 +50,8 @@ export default function Settings() {
   const set = <K extends keyof Profile>(k: K, v: Profile[K]) => setF((x) => (x ? { ...x, [k]: v } : x));
   // the contract has its own tab and its own saving: an old copy here must not overwrite it
   const save = (msg = "Configurações salvas.") => act(() => api.put("/profile", { ...f, contrato_texto: undefined }), msg);
-  const tabs: [string, string][] = [["consultorio", "Consultório"], ["personalizar", "Personalizar com IA"], ["aparencia", "Aparência"], ["layout", "Layout"], ["endereco", "Endereço"], ["mensagens", "Mensagens"], ["abordagens", "Abordagens"], ["atendimento", "Atendimento"], ["contrato", "Contrato"], ["transcricao", "Transcrição"], ["pagamentos", "Pagamentos"], ["plano", "Plano"], ["ia", "Pedidos de IA"], ["dados", "Dados"]];
+  const tabs = ([["consultorio", "Consultório"], ["personalizar", "Personalizar com IA"], ["aparencia", "Aparência"], ["layout", "Layout"], ["endereco", "Endereço"], ["mensagens", "Mensagens"], ["abordagens", "Abordagens"], ["atendimento", "Atendimento"], ["contrato", "Contrato"], ["transcricao", "Transcrição"], ["pagamentos", "Pagamentos"], ["equipe", "Equipe"], ["plano", "Plano"], ["ia", "Pedidos de IA"], ["dados", "Dados"]] as [string, string][])
+    .filter(([k]) => podeAba(k));
   const intervalo = f.horarios.intervalo.length === 2;
 
   return (
@@ -152,6 +163,7 @@ export default function Settings() {
       {aba === "contrato" && <ContratoModelo />}
       {aba === "transcricao" && <ConfigTranscricao />}
       {aba === "plano" && <PlanoAba />}
+      {aba === "equipe" && <Equipe />}
       {aba === "ia" && <PedidosIA />}
 
       {aba === "pagamentos" && (

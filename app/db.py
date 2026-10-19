@@ -187,7 +187,7 @@ CREATE TABLE IF NOT EXISTS users (
   email TEXT NOT NULL UNIQUE COLLATE NOCASE,
   nome TEXT NOT NULL,
   senha TEXT NOT NULL,
-  papel TEXT NOT NULL CHECK (papel IN ('psi', 'pac')),
+  papel TEXT NOT NULL CHECK (papel IN ('psi', 'pac', 'equipe')),
   patient_id INTEGER UNIQUE REFERENCES patients(id) ON DELETE CASCADE,
   criado_em TEXT NOT NULL,
   ultimo_acesso TEXT
@@ -605,6 +605,42 @@ CREATE TABLE IF NOT EXISTS documento_modelos (
   atualizado_em TEXT NOT NULL
 );
 
+-- a equipe do consultório (app/equipe.py): each member is a user with papel 'equipe' and this row. The psychologist
+-- (papel 'psi') is the master and the only one who manages it
+CREATE TABLE IF NOT EXISTS colaboradores (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  funcao TEXT NOT NULL,                         -- recepcionista | secretario | assistente | estagiario | financeiro | outro
+  funcao_outra TEXT NOT NULL DEFAULT '',        -- what "Outro(a)" is, typed in
+  telefone TEXT NOT NULL DEFAULT '',            -- the member's own mobile: the invite on WhatsApp, the login code by SMS
+  permissoes TEXT NOT NULL DEFAULT '[]',        -- the switches on (equipe.PERMISSOES)
+  clinico TEXT NOT NULL DEFAULT '',             -- '': no clinical data; 'todos': every patient; 'alguns': the ones in pacientes
+  pacientes TEXT NOT NULL DEFAULT '[]',         -- patients.id with clinical access when clinico = 'alguns'
+  clinico_em TEXT,                              -- when the psychologist turned it on (and confirmed the responsibility)
+  ativo INTEGER NOT NULL DEFAULT 1,             -- 0: deactivated, keeps the history, cannot log in
+  desativado_em TEXT,
+  convite TEXT,                                 -- sha256 of the invite token while the person has not set a password
+  convite_expira TEXT,
+  convidado_em TEXT NOT NULL,
+  termo_versao INTEGER NOT NULL DEFAULT 0,      -- the confidentiality term accepted (equipe.TERMO_VERSAO), when and from where
+  termo_em TEXT,
+  termo_ip TEXT NOT NULL DEFAULT ''
+);
+-- who did what and when, for the psychologist (Configurações, Equipe, Histórico): logins, clinical data opened,
+-- changes. Keeps the name: a member removed later still shows in the history
+CREATE TABLE IF NOT EXISTS historico (
+  id INTEGER PRIMARY KEY,
+  quando TEXT NOT NULL,
+  user_id INTEGER,
+  nome TEXT NOT NULL,
+  papel TEXT NOT NULL,                          -- psi | equipe
+  acao TEXT NOT NULL,                           -- entrou | saiu | clinico | alteracao | equipe | termo
+  texto TEXT NOT NULL,
+  patient_id INTEGER,
+  ip TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS historico_quando ON historico(quando);
+CREATE INDEX IF NOT EXISTS historico_user ON historico(user_id, quando);
+
 """
 
 
@@ -667,6 +703,7 @@ def connect() -> sqlite3.Connection:
             return c
         c = abrir(Path(chave))
         _migrar(c)               # an older file: its tables get the newer columns first
+        _users_com_equipe(c)     # an older file: users takes papel 'equipe' too
         c.executescript(SCHEMA)
         _migrar(c)               # a new file: the tables just created get them too
         _conns[chave] = c
@@ -864,6 +901,33 @@ def _retido_antigo(c: sqlite3.Connection) -> None:
 PREENCHER = {("charges", "retido"): _retido_antigo}
 
 
+def _users_com_equipe(c: sqlite3.Connection) -> None:
+    """users was created with CHECK (papel IN ('psi', 'pac')): SQLite cannot change a CHECK, so the table is rebuilt
+    with the same rows (the 12 steps of sqlite.org/lang_altertable.html). The foreign keys are off meanwhile, so the
+    sessions that point at users are not deleted with the old table."""
+    r = c.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").fetchone()
+    if not r or "'equipe'" in r[0]:
+        return
+    c.execute("PRAGMA foreign_keys = OFF")
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            cols = [x[1] for x in c.execute("PRAGMA table_info(users)")]
+            c.execute(r[0].replace("CREATE TABLE users", "CREATE TABLE users_novo", 1).replace("CREATE TABLE \"users\"", "CREATE TABLE users_novo", 1)
+                      .replace("('psi', 'pac')", "('psi', 'pac', 'equipe')", 1))
+            c.execute(f"INSERT INTO users_novo ({', '.join(cols)}) SELECT {', '.join(cols)} FROM users")
+            c.execute("DROP TABLE users")
+            c.execute("ALTER TABLE users_novo RENAME TO users")
+            if c.execute("PRAGMA foreign_key_check").fetchone():
+                raise sqlite3.IntegrityError("users: chaves estrangeiras quebradas na migração")
+            c.execute("COMMIT")
+        except BaseException:
+            c.execute("ROLLBACK")
+            raise
+    finally:
+        c.execute("PRAGMA foreign_keys = ON")
+
+
 def _migrar(c: sqlite3.Connection) -> None:
     for tabela, coluna, tipo in COLUNAS_NOVAS:
         cols = [r[1] for r in c.execute(f"PRAGMA table_info({tabela})")]
@@ -937,10 +1001,22 @@ def iso(d: datetime) -> str:
     return d.replace(microsecond=0).isoformat(timespec="minutes")
 
 
+# who is doing what this request does (auth.gate sets it): {user_id, nome, papel, ip}. A member of the team's changes
+# go to the activity under their own name, and every change by a person goes to the history (equipe.py)
+quem: contextvars.ContextVar[dict | None] = contextvars.ContextVar("navid_quem", default=None)
+
+
 def log(c: sqlite3.Connection, tipo: str, autor: str, texto: str, quando: datetime | None = None) -> None:
-    """The day's record: tipo is auto (the platform), psi (the psychologist) or pac (a patient)."""
+    """The day's record: tipo is auto (the platform), psi (the psychologist), equipe (a member of the team, by name)
+    or pac (a patient)."""
+    q = quem.get()
+    if q and tipo == "psi" and q["papel"] == "equipe":
+        tipo, autor = "equipe", q["nome"]
     c.execute("INSERT INTO activity (quando, tipo, autor, texto) VALUES (?, ?, ?, ?)",
               (iso(quando or now()), tipo, autor, texto))
+    if q and tipo in ("psi", "equipe") and q["papel"] in ("psi", "equipe"):
+        c.execute("INSERT INTO historico (quando, user_id, nome, papel, acao, texto, ip) VALUES (?, ?, ?, ?, 'alteracao', ?, ?)",
+                  (now(seconds=True).isoformat(timespec="seconds"), q["user_id"], q["nome"], q["papel"], texto, q.get("ip", "")))
 
 
 def loads(s: str | None, default):

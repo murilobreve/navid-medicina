@@ -1162,9 +1162,15 @@ def marcos(de: date, ate: date) -> list[dict]:
     return sorted(out, key=lambda x: (x["data"], ordem.get(x["tipo"], 9), x["titulo"]))
 
 
+def _marcos_visiveis(lista: list[dict]) -> list[dict]:
+    """The money's dates only for a member of the team with the cash switch (equipe.py); the holidays for everyone."""
+    from . import equipe
+    return lista if equipe.pode("financeiro_caixa") else [m for m in lista if not (m.get("link") or "").startswith("/financeiro")]
+
+
 @router.get("/agenda/marcos")
 def rota_marcos(de: str, ate: str):
-    return marcos(date.fromisoformat(de[:10]), date.fromisoformat(ate[:10]))
+    return _marcos_visiveis(marcos(date.fromisoformat(de[:10]), date.fromisoformat(ate[:10])))
 
 
 # ------------------------------------------------------------------ requests from the site
@@ -2054,7 +2060,7 @@ def semana(inicio: str, fim: str):
     except Exception as e:  # noqa: BLE001 - the week still shows if a suggestion breaks
         print("sugestões da agenda:", repr(e))
         sug = []
-    return {**base, "eventos": ocorrencias(de, ate), "marcos": marcos(de, ate), "reservas": res,
+    return {**base, "eventos": ocorrencias(de, ate), "marcos": _marcos_visiveis(marcos(de, ate)), "reservas": res,
             "resumo": {"pedidos": pend, "sugestoes": len(sug), "top": [{"chave": s["chave"], "titulo": s["titulo"]} for s in sug[:3]]}}
 
 

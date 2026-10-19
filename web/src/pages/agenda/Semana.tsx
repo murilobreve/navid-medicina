@@ -2,7 +2,7 @@
  *  "dia todo" strip with the money's dates (bills, entries, taxes) and holidays. Refreshes itself every 15 seconds. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownLeft, CalendarPlus, ChevronLeft, ChevronRight, Flag, Landmark, Lock, Plus, Sparkles, Wallet, X } from "lucide-react";
-import { useApp } from "../../App";
+import { useAcesso, useApp } from "../../App";
 import { DIAS, DIAS_CURTOS, dm, hm, isoDate, isoMin, monthName, parse, plural } from "../../lib/format";
 import { navigate, onLink } from "../../lib/router";
 import { ErrorBox, Field, Loading, StatusChip, useAction, useData, useToast, Vazio } from "../../components/ui";
@@ -127,6 +127,7 @@ function PainelMelhores({ semana, onFechar, onResultado, onMarcar }: { semana: s
 
 export default function Semana({ semanaInicial, sessaoInicial }: { semanaInicial?: string | null; sessaoInicial?: number | null }) {
   const { ov } = useApp();
+  const editar = useAcesso().pode("agenda_editar");  // a member of the team who only sees the agenda doesn't book
   const act = useAction();
   const toast = useToast();
   const now = ov?.agora ?? isoMin(new Date());
@@ -218,10 +219,12 @@ export default function Semana({ semanaInicial, sessaoInicial }: { semanaInicial
           <span className="small muted">{plural(count, "sessão", "sessões")}</span>
         </div>
         <div className="row wrap ag-acoes">
+          {editar && <>
           <button type="button" className={`btn ${painel ? "on" : ""}`} aria-pressed={painel} onClick={() => setPainel(!painel)}><Sparkles size={15} />Melhores horários</button>
           <button type="button" className="btn" onClick={() => setEvento({ inicio: proximo })}><CalendarPlus size={15} />Novo evento</button>
           <button type="button" className="btn" onClick={() => setNovo({ inicio: proximo, bloquear: true })}><Lock size={15} />Bloquear horário</button>
           <button type="button" className="btn primary" onClick={() => setNovo({ inicio: proximo })}><Plus size={16} />Nova sessão</button>
+          </>}
         </div>
       </div>
       <div className="row wrap ag-filtro" role="group" aria-label="Mostrar na agenda">
@@ -290,7 +293,7 @@ export default function Semana({ semanaInicial, sessaoInicial }: { semanaInicial
                   {working && toMin(h.inicio) > first && <div className="off" style={{ top: 0, height: top(toMin(h.inicio)) }} />}
                   {working && toMin(h.fim) < last && <div className="off" style={{ top: top(toMin(h.fim)), height: top(last) - top(toMin(h.fim)) }} />}
                   {working && h.intervalo.length === 2 && <div className="off" style={{ top: top(toMin(h.intervalo[0])), height: ((toMin(h.intervalo[1]) - toMin(h.intervalo[0])) / 60) * HOUR }} />}
-                  {hours.map((hr) => (
+                  {editar && hours.map((hr) => (
                     <button key={hr} type="button" className="slot" style={{ top: (hr * 60 - first) / 60 * HOUR, height: HOUR }} aria-haspopup="menu"
                       data-label={`Marcar ${hr}h`} aria-label={`Marcar ${DIAS[d.getDay()]} ${dm(ds)} às ${hr}h`} onClick={() => setMenu({ ds, hr, onde: "grade" })} />
                   ))}

@@ -1,4 +1,4 @@
-import { useApp } from "../App";
+import { useAcesso, useApp } from "../App";
 import { isoDate, isoMin } from "../lib/format";
 import { navigate, useLocation } from "../lib/router";
 import { Loading, PageHead, useData } from "../components/ui";
@@ -24,18 +24,21 @@ const SUB: Record<Aba, string> = {
 export default function Agenda() {
   const loc = useLocation();
   const { ov } = useApp();
+  // a member of the team: the week with agenda_ver, the site's requests with espera
+  const acesso = useAcesso();
+  const abas = ABAS.filter(([k]) => (k === "pedidos" ? acesso.pode("espera") : acesso.pode("agenda_ver")));
   const pedida = loc.params.get("aba");
-  const aba: Aba = ABAS.find(([k]) => k === pedida)?.[0] ?? "semana";
+  const aba: Aba = abas.find(([k]) => k === pedida)?.[0] ?? abas[0]?.[0] ?? "semana";
   const hoje = (ov?.agora ?? isoMin(new Date())).slice(0, 10);
   // the counts on the tabs: today's summary (the suggestions are cached on the server, so this is cheap)
-  const { data: res } = useData<SemanaAgenda>(ov ? `/agenda/semana?inicio=${hoje}&fim=${hoje}` : null, 15000, true);
+  const { data: res } = useData<SemanaAgenda>(ov && acesso.pode("agenda_ver") ? `/agenda/semana?inicio=${hoje}&fim=${hoje}` : null, 15000, true);
   const cont: Partial<Record<Aba, number>> = { pedidos: res?.resumo.pedidos, sugestoes: res?.resumo.sugestoes };
   if (!ov) return <Loading />;  // the week starts from the server's clock, never the browser's
   return (
     <>
       <PageHead title="Agenda" sub={SUB[aba]} />
       <div className="toggle-row ag-abas" role="tablist" aria-label="Agenda">
-        {ABAS.map(([k, l]) => (
+        {abas.map(([k, l]) => (
           <button key={k} type="button" role="tab" aria-selected={aba === k} className={`opt ${aba === k ? "on" : ""}`}
             onClick={() => navigate(`/agenda${k === "semana" ? "" : `?aba=${k}`}`, true)}>
             {l}{cont[k] ? <span className="ag-conta num">{cont[k]}</span> : null}

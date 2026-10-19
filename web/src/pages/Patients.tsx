@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Plus, Search } from "lucide-react";
-import { useApp } from "../App";
+import { useAcesso, useApp } from "../App";
 import { api } from "../lib/api";
 import { ago, faixa, money, when } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
@@ -16,22 +16,27 @@ type Aba = "ativo" | "espera" | "alta" | "todos";
 export default function Patients() {
   const loc = useLocation();
   const { ov } = useApp();
+  const acesso = useAcesso();
+  const veEspera = acesso.pode("espera");
   const pedida = loc.params.get("aba");
-  const aba: Aba = pedida === "espera" || pedida === "alta" || pedida === "todos" ? pedida : "ativo";
+  const aba: Aba = (pedida === "espera" && veEspera) || pedida === "alta" || pedida === "todos" ? pedida : "ativo";
   const { data } = useData<PatientRow[]>("/patients");
-  const { data: fila } = useData<Waiting[]>("/waitlist");
+  const { data: fila0 } = useData<Waiting[]>(veEspera ? "/waitlist" : null);
+  const fila = veEspera ? fila0 : [];
   const [novo, setNovo] = useState<null | "agora" | "espera">(null);
   const [q, setQ] = useState("");
   if (!data || !fila || !ov) return <Loading />;
   const ativos = data.filter((p) => p.status === "ativo").length;
   const altas = data.length - ativos;
-  const abas: [Aba, string, number][] = [["ativo", "Em atendimento", ativos], ["espera", "Em espera", fila.length], ["alta", "Alta", altas], ["todos", "Todos", data.length]];
+  const abas = ([["ativo", "Em atendimento", ativos], ["espera", "Em espera", fila.length], ["alta", "Alta", altas], ["todos", "Todos", data.length]] as [Aba, string, number][])
+    .filter(([k]) => k !== "espera" || veEspera);
+  const podeNovo = aba === "espera" ? veEspera : acesso.pode("pacientes_editar");
   return (
     <>
       <PageHead title="Pacientes" sub={aba === "espera" ? "Quem quer começar e ainda não tem horário." : "O vínculo começa pelo cuidado com cada detalhe."} />
       <div className="toolbar-p">
-        <div className="search"><Search size={15} /><input className="input" type="search" placeholder={aba === "espera" ? "Buscar na lista de espera" : "Buscar por nome ou demanda"} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar" /></div>
-        <button type="button" className="btn primary" onClick={() => setNovo(aba === "espera" ? "espera" : "agora")}><Plus size={16} />{aba === "espera" ? "Pôr na lista de espera" : "Novo paciente"}</button>
+        <div className="search"><Search size={15} /><input className="input" type="search" placeholder={aba === "espera" ? "Buscar na lista de espera" : acesso.algumClinico ? "Buscar por nome ou demanda" : "Buscar por nome"} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar" /></div>
+        {podeNovo && <button type="button" className="btn primary" onClick={() => setNovo(aba === "espera" ? "espera" : "agora")}><Plus size={16} />{aba === "espera" ? "Pôr na lista de espera" : "Novo paciente"}</button>}
       </div>
       <section className="card">
         <div className="toggle-row" role="tablist" aria-label="Pacientes" style={{ justifyContent: "flex-start", marginBottom: 6 }}>
@@ -64,6 +69,9 @@ function Jornada() {
 function PatientList({ data, st, q, limpar, onNovo }: { data: PatientRow[]; st: Exclude<Aba, "espera">; q: string; limpar: () => void; onNovo: () => void }) {
   const { ov } = useApp();
   const ab = useAbordagens();
+  // a member of the team: the questionnaire column with some clinical access, the money with its switch
+  const acesso = useAcesso();
+  const colQuest = acesso.algumClinico, colAtraso = acesso.pode("financeiro_ver");
   if (!ov) return <Loading />;
   const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   const list = data.filter((p) => (st === "todos" || p.status === st) && (!q || norm(p.nome + " " + p.demanda).includes(norm(q))));
@@ -79,7 +87,7 @@ function PatientList({ data, st, q, limpar, onNovo }: { data: PatientRow[]; st: 
         ) : (
           <div className="table-scroll lista-pac">
             <table className="t">
-              <thead><tr><th>Paciente</th><th>Próxima sessão</th><th>Questionário</th><th className="r">Em atraso</th><th className="hide-sm">Última</th><th><span className="sr-only">Ficha</span></th></tr></thead>
+              <thead><tr><th>Paciente</th><th>Próxima sessão</th>{colQuest && <th>Questionário</th>}{colAtraso && <th className="r">Em atraso</th>}<th className="hide-sm">Última</th><th><span className="sr-only">Ficha</span></th></tr></thead>
               <tbody>
                 {list.map((p) => (
                   <tr key={p.id} className="click" onClick={() => navigate(`/pacientes/${p.id}`)}>
@@ -103,18 +111,20 @@ function PatientList({ data, st, q, limpar, onNovo }: { data: PatientRow[]; st: 
                               </a>
                             )}
                           </span>
-                          <span className="sub ellipsis" style={{ maxWidth: 300 }}>{ab.varias && <b style={{ fontWeight: 500, marginRight: 8 }}>{ab.nome(p.abordagem)}</b>}{p.demanda || "Demanda a definir"}</span>
+                          <span className="sub ellipsis" style={{ maxWidth: 300 }}>{acesso.clinico(p.id)
+                            ? <>{ab.varias && <b style={{ fontWeight: 500, marginRight: 8 }}>{ab.nome(p.abordagem)}</b>}{p.demanda || "Demanda a definir"}</>
+                            : p.telefone}</span>
                         </div>
                       </div>
                     </td>
                     <td className="num" style={{ whiteSpace: "nowrap" }}>{p.proxima ? when(p.proxima, ov.agora) : <span className="faint">Nada marcado</span>}</td>
-                    <td>
-                      <div className="row" style={{ gap: 8 }}>
+                    {colQuest && <td>
+                      {acesso.clinico(p.id) && <div className="row" style={{ gap: 8 }}>
                         {p.pontos.length === 0 && !ab.lista?.find((a) => a.chave === p.abordagem)?.recursos.questionarios ? <span className="tiny faint">não usa</span> : <Spark points={p.pontos} tipo={p.escala} />}
                         {p.pontos.length > 0 && <span className="small" style={{ whiteSpace: "nowrap" }}><b className="num">{p.pontos[p.pontos.length - 1]}</b> <span className="muted">{p.escala}, {faixa(p.escala, p.pontos[p.pontos.length - 1])}</span></span>}
-                      </div>
-                    </td>
-                    <td className="r num">{p.em_aberto > 0 ? <span style={{ color: "var(--bad)", fontWeight: 600 }}>{money(p.em_aberto)}</span> : <span className="faint">0</span>}</td>
+                      </div>}
+                    </td>}
+                    {colAtraso && <td className="r num">{p.em_aberto > 0 ? <span style={{ color: "var(--bad)", fontWeight: 600 }}>{money(p.em_aberto)}</span> : <span className="faint">0</span>}</td>}
                     <td className="hide-sm small muted" style={{ whiteSpace: "nowrap" }}>{p.ultima ? ago(p.ultima, ov.agora) : "ainda não veio"}</td>
                     <td className="r"><a className="btn sm" href={`/pacientes/${p.id}`} onClick={(e) => { e.stopPropagation(); onLink(`/pacientes/${p.id}`)(e); }}>Abrir ficha</a></td>
                   </tr>
@@ -135,6 +145,7 @@ function NewPatient({ inicial, onClose, valor, dias }: { inicial: "agora" | "esp
   const act = useAction();
   const ab = useAbordagens();
   const { ov } = useApp();
+  const acesso = useAcesso();
   const modo = inicial;  // where it was opened from: Pacientes (a patient) or Em espera (the waiting list)
   const [etapa, setEtapa] = useState(0);
   const [f, setF] = useState({ nome: "", telefone: "", cpf: "", email: "", nascimento: "", demanda: "", frequencia: "semanal", valor: String(valor), escala: "PHQ-9", abordagem: "", preferencia: "", modalidade: "" as Modalidade, disponibilidade: {} as Disponibilidade, ...CONTATO_VAZIO });
@@ -205,7 +216,7 @@ function NewPatient({ inicial, onClose, valor, dias }: { inicial: "agora" | "esp
         </>}
         {etapa === 2 && <>
           <p className="etapa-t">Como vai ser o atendimento</p>
-          <Field label="Demanda inicial"><textarea className="input" rows={2} value={f.demanda} onChange={set("demanda")} autoFocus /></Field>
+          {(acesso.clinico() || espera) && <Field label="Demanda inicial"><textarea className="input" rows={2} value={f.demanda} onChange={set("demanda")} autoFocus /></Field>}
           <TipoPaciente f={f} set={setC} />
           <ModalidadeCampo value={f.modalidade} onChange={(v) => setF((x) => ({ ...x, modalidade: v }))} />
           <DisponibilidadeCampo value={f.disponibilidade} dias={dias} onChange={(v) => setF((x) => ({ ...x, disponibilidade: v }))} />

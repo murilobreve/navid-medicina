@@ -312,6 +312,11 @@ def psi_existe(email: str) -> bool:
     return bool(_q("SELECT 1 FROM contas WHERE email = ? AND papel = 'psi'", email.lower()))
 
 
+def equipe_existe(email: str) -> bool:
+    """A member of some consultório's team (equipe.py): that e-mail is theirs only."""
+    return bool(_q("SELECT 1 FROM contas WHERE email = ? AND papel = 'equipe'", email.lower()))
+
+
 def novo_slug(nome: str) -> str:
     """"Consultório Helena Duarte" -> "helena-duarte"; a number at the end when it is taken."""
     base = unicodedata.normalize("NFKD", nome).encode("ascii", "ignore").decode().lower()

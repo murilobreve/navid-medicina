@@ -6,7 +6,9 @@
   creates the patient's account in it.
 - A login is "<consultório>.<random token>" in an HttpOnly cookie (30 days). Passwords are scrypt hashes.
 - A patient's session reaches only their own records: the routes they may call are listed in PACIENTE,
-  and each of those routes checks the ids it touches (main.py: own_*)."""
+  and each of those routes checks the ids it touches (main.py: own_*).
+- A member of the psychologist's team (papel 'equipe': recepcionista, secretário(a)...) reaches only what their
+  switches allow: every route is classified in equipe.ROTAS, and one that isn't answers 403."""
 
 import base64
 import contextvars
@@ -61,7 +63,8 @@ PACIENTE = [
 PUBLICO = [r"/api/health", r"/api/auth/.*", r"/api/abordagens", r"/api/c/[a-z0-9-]+", r"/api/c/[a-z0-9-]+/(foto|interesse|livres)",
            r"/api/c/[a-z0-9-]+/artigos(/[a-z0-9-]+)?",  # the site's published articles
            r"/api/c/[a-z0-9-]+/img/[A-Za-z0-9_-]+",  # the consultório's own images (cover, team, space), by their id
-           r"/api/c/[a-z0-9-]+/convites/[A-Za-z0-9_-]+", r"/api/p/[A-Za-z0-9_-]+(/\d+\.png)?"]
+           r"/api/c/[a-z0-9-]+/convites/[A-Za-z0-9_-]+", r"/api/p/[A-Za-z0-9_-]+(/\d+\.png)?",
+           r"/api/c/[a-z0-9-]+/equipe/[A-Za-z0-9_-]+"]  # the invite of a member of the team (equipe.py)
 
 # what a psychologist whose free month ended (and who hasn't paid) can still call: the plan screen and leaving
 PLANO_LIVRE = [r"/api/me", r"/api/plano(/.*)?", r"/api/profile"]
@@ -156,6 +159,15 @@ def slug_do_endereco(request: Request) -> str | None:
             if "." not in sub:
                 return central.canonico(sub)
     return central.slug_do_dominio(host) if "." in host else None
+
+
+def historico_entrada(request: Request, user_id: int, acao: str = "entrou", texto: str = "Entrou no Navid.") -> None:
+    """A login (or a logout) of the psychologist or of a member of the team, for the history in Configurações, Equipe."""
+    u = db.row("SELECT nome, papel FROM users WHERE id = ?", user_id)
+    if u and u["papel"] in ("psi", "equipe"):
+        with db.tx() as c:
+            c.execute("INSERT INTO historico (quando, user_id, nome, papel, acao, texto, ip) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                      (db.now(seconds=True).isoformat(timespec="seconds"), user_id, u["nome"], u["papel"], acao, texto, _ip_curto(request)))
 
 
 def user_da_sessao(token: str | None) -> dict | None:
@@ -275,10 +287,34 @@ async def gate(request: Request, call_next):
             # the patients keep coming in; the psychologist's own area waits for the plan
             return JSONResponse({"detail": "O seu mês grátis acabou. Para continuar, ative o Plano Básico.", "plano": "bloqueado"},
                                 status_code=402)
+        visto = None  # a patient whose clinical data a member is opening (the history keeps it)
+        if user["papel"] == "equipe":
+            from . import equipe  # it builds on this module
+            membro = equipe.colaborador(user["id"])
+            if not membro or not membro["ativo"]:
+                return JSONResponse({"detail": "Seu acesso a este consultório foi desativado."}, status_code=401)
+            if path != "/api/me" and central.assinatura(slug)["status"] == "bloqueado":
+                return JSONResponse({"detail": "O acesso ao consultório está pausado. Fale com o(a) responsável.", "plano": "bloqueado"}, status_code=402)
+            if membro["termo_versao"] < equipe.TERMO_VERSAO and not equipe.sem_termo(request.method, path):
+                return JSONResponse({"detail": "Leia e aceite o termo de confidencialidade para continuar.", "termo": True}, status_code=403)
+            user = {**user, "equipe": equipe.publico(membro)}
+            tok_eu = current.set({**user, "slug": slug})  # the rules read the member's switches
+            try:
+                ok, visto = equipe.permitido(request.method, path)
+            finally:
+                current.reset(tok_eu)
+            if not ok:
+                return JSONResponse({"detail": "Seu acesso não inclui essa área. Peça ao(à) responsável pelo consultório."}, status_code=403)
         tok = current.set({**user, "slug": slug})
+        tok_quem = db.quem.set({"user_id": user["id"], "nome": user["nome"], "papel": user["papel"], "ip": _ip_curto(request)}
+                               if user["papel"] in ("psi", "equipe") else None)
         try:
-            return await call_next(request)
+            resposta = await call_next(request)
+            if visto and resposta.status_code == 200:
+                equipe.registrar_visto(visto, request.method, path)
+            return resposta
         finally:
+            db.quem.reset(tok_quem)
             current.reset(tok)
     finally:
         db.sair(tok_db)
@@ -395,12 +431,18 @@ def estado(request: Request):
         slug, token, arq = ck
         with db.usar(arq):
             user = user_da_sessao(token)
+            if user and user["papel"] == "equipe":
+                from . import equipe
+                membro = equipe.colaborador(user["id"])
+                user = {**user, "equipe": equipe.publico(membro)} if membro and membro["ativo"] else None
             if user:
                 psi = user["papel"] == "psi"
+                # a member of the team sees only whether the consultório is paused, never the plan itself
+                ass = central.assinatura(slug) if psi else {"status": central.assinatura(slug)["status"]} if user["papel"] == "equipe" else None
                 return {"user": {**user, "slug": slug}, "agora": iso(db.now()), "perfil": _perfil_publico(), "marca": marca(),
                         "dominio": dominio(), "host_slug": slug_do_endereco(request),
                         "admin": adm or (user["email"] if psi and admin_por_conta(user["email"]) else None),
-                        "assinatura": central.assinatura(slug) if psi else None}
+                        "assinatura": ass}
     return {"user": None, "agora": iso(db.now()), "perfil": None, "marca": None, "admin": adm,
             "codigo": bool(os.environ.get("NAVID_CODIGO_CADASTRO")), "host_slug": slug_do_endereco(request), "dominio": dominio()}
 
@@ -469,12 +511,17 @@ def entrar(request: Request, response: Response, body: dict = Body(...)):
         with _no_consultorio(slug):
             u = db.row("SELECT * FROM users WHERE email = ?", email)
             if u and confere_senha(body.get("senha", ""), u["senha"]):
-                if u["papel"] == "psi":
+                if u["papel"] == "equipe":
+                    from . import equipe
+                    equipe.pode_entrar(u["id"])  # deactivated: says so (the password matched, so nothing leaks)
+                if u["papel"] in ("psi", "equipe"):
                     from . import plano  # the second step lives there (it imports this module)
-                    pede = plano.segundo_fator(request, email)  # a device not trusted yet: a code to the e-mail and the phone
+                    # a device not trusted yet: a code to the e-mail and the phone. The team follows the psychologist's rule
+                    pede = plano.segundo_fator(request, email)
                     if pede:
                         return pede
                 _entrar(response, request, u["id"], slug)
+                historico_entrada(request, u["id"])
                 acesso_registrado(request, email, slug, u["papel"], True)
                 return {"ok": True, "papel": u["papel"], "slug": slug}
     if adm_ok:  # the admin area alone, no consultório
@@ -492,8 +539,12 @@ def sair(request: Request, response: Response):
     ck = _cookie(request.cookies.get(COOKIE))
     if ck:  # the old login stops working on the server too, not only in this browser
         slug, token, arq = ck
-        with db.usar(arq), db.tx() as c:
-            c.execute("DELETE FROM auth_sessions WHERE token = ?", (hashlib.sha256(token.encode()).hexdigest(),))
+        with db.usar(arq):
+            u = user_da_sessao(token)
+            with db.tx() as c:
+                c.execute("DELETE FROM auth_sessions WHERE token = ?", (hashlib.sha256(token.encode()).hexdigest(),))
+            if u:
+                historico_entrada(request, u["id"], "saiu", "Saiu do Navid.")
     central.sair_admin(request.cookies.get(COOKIE_ADMIN))
     response.delete_cookie(COOKIE, path="/")
     response.delete_cookie(COOKIE_ADMIN, path="/")
@@ -718,7 +769,7 @@ def aceitar_convite(slug: str, token: str, request: Request, response: Response,
         email = _valida(body.get("email", ""), body.get("senha", ""))
         if db.value("SELECT 1 FROM users WHERE email = ?", email):
             raise HTTPException(409, "Já existe uma conta com esse e-mail neste consultório. Entre com ela ou use outro e-mail.")
-        if central.psi_existe(email):  # the psychologist's own e-mail: the same login would open two areas
+        if central.psi_existe(email) or central.equipe_existe(email):  # a psychologist's or a team's e-mail: one login would open two areas
             raise HTTPException(409, "Esse e-mail já tem uma conta na Navid. Use outro e-mail para a conta do paciente.")
         with db.tx() as c:
             cur = c.execute("INSERT INTO users (email, nome, senha, papel, patient_id, criado_em) VALUES (?, ?, ?, 'pac', ?, ?)",

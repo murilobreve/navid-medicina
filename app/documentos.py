@@ -18,7 +18,7 @@ from datetime import date, datetime
 from fastapi import APIRouter, Body, HTTPException
 from fastapi.responses import Response
 
-from . import abordagens, auth, contrato, contrato_folha, db, ia, logic
+from . import abordagens, auth, contrato, contrato_folha, db, equipe, ia, logic
 from .auth import paciente
 from .db import iso, log
 
@@ -445,6 +445,7 @@ def put_modelo(tipo: str, body: dict = Body(...)):
 # ------------------------------------------------------------------ endpoints: one patient
 @router.post("/patients/{pid}/documentos/previa")
 def previa(pid: int, body: dict = Body(...)):
+    equipe.exigir_documento(str(body.get("tipo") or ""), pid)
     _, pac, texto, v, _ = _rascunho(pid, body)
     pecas = montar(texto, v, pac)
     return {"pecas": pecas, "faltam": faltam(pecas), "completar": a_completar(contrato.texto_final(pecas)), "menor": contrato.menor(pac)}
@@ -471,6 +472,7 @@ def novo_documento(pid: int, body: dict = Body(...)):
     tipo = body.get("tipo")
     if tipo not in TIPOS and tipo not in LEGADOS:
         raise HTTPException(422, "Tipo de documento desconhecido.")
+    equipe.exigir_documento(tipo, pid)  # a member: the declaration and the receipt with their switch, the rest clinical
     eq: list = []
     if "modelo" in body and tipo in TIPOS:
         _, pac, texto, v, eq = _rascunho(pid, {**body, "texto": body.get("modelo")})

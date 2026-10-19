@@ -11,6 +11,7 @@ import { Cena, Icone } from "./Desenhos";
 import { linkWhatsapp, numeroWhatsapp } from "./WhatsApp";
 import type { AcaoPendencia, Afazer, Alert, GrupoPendencias, ItemPendencia, PatientRow, Pendencias as PendenciasT, RepeteAfazer } from "../lib/types";
 import "../pendencias.css";
+import { useAcesso } from "../App";
 
 const REPETE: [RepeteAfazer, string][] = [["", "Não repete"], ["diaria", "Todo dia"], ["semanal", "Toda semana"], ["mensal", "Todo mês"]];
 const GUARDA = "navid:pendencias:recolhidos";
@@ -43,6 +44,8 @@ export default function Pendencias({ agora, alertas }: { agora: string; alertas:
   const certo = data && data.dia === dia ? data : null;   // the other day's answer, while this one loads, is not shown as this one
   const grupos = certo ? certo.grupos.filter((g) => g.total > 0) : [];
   const tudoFeito = !!certo && certo.total > 0 && certo.feitas === certo.total;
+  // a member of the team sees the lines of their areas only (the server leaves the others out); the own items are the psychologist's
+  const acesso = useAcesso();
 
   return (
     <section className="card pend" aria-labelledby="pend-h">
@@ -61,7 +64,7 @@ export default function Pendencias({ agora, alertas }: { agora: string; alertas:
 
       {qual === "hoje" && <Alertas alertas={alertas} />}
 
-      {certo && <QuandoConfirmar c={certo.confirmar} temConfirmacao={grupos.some((g) => g.itens.some((i) => i.chave.startsWith("sessao:") && !!i.acao2))} reload={reload} />}
+      {certo && (acesso.master || acesso.pode("mensagens") || acesso.pode("configuracoes")) && <QuandoConfirmar c={certo.confirmar} temConfirmacao={grupos.some((g) => g.itens.some((i) => i.chave.startsWith("sessao:") && !!i.acao2))} reload={reload} />}
 
       {error && !certo ? <ErrorBox msg={error} retry={reload} /> : !certo ? (
         <div className="pend-carregando" aria-busy="true" aria-label="Carregando a lista"><i /><i /><i /></div>
@@ -83,7 +86,7 @@ export default function Pendencias({ agora, alertas }: { agora: string; alertas:
 
       {certo && certo.adiados.length > 0 && <Adiados adiados={certo.adiados} dia={dia} hoje={qual === "hoje"} />}
 
-      <NovoItem dia={dia} hoje={hoje} />
+      {acesso.master && <NovoItem dia={dia} hoje={hoje} />}
       {editar && <EditarItem af={editar} hoje={hoje} onClose={() => setEditar(null)} />}
     </section>
   );
