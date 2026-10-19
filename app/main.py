@@ -20,7 +20,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (abordagens, admin, agenda, artigos, auth, autenticador, backup, busca, calendario, central, contrato, creditos, custos, db, envio, estilo, evolucao, financeiro, gestao, ia, jornada, logic,
+from . import (abordagens, admin, agenda, artigos, asaas, auth, autenticador, backup, busca, calendario, central, contrato, creditos, custos, db, envio, estilo, evolucao, financeiro, gestao, ia, jornada, logic,
                meusite, migracao, nfse, pendencias, personalizar, plano, push, questionarios, sala, seed, transcricao, tributos, video, whatsapp, wiki)
 from .auth import own_patient, paciente
 from .db import iso, log
@@ -39,6 +39,7 @@ def _minuto() -> None:
         try:
             with db.usar(arq):
                 logic.run_automations()
+                asaas.vigiar()               # the Pix automático's safety net under the webhook
                 whatsapp.enviar_fila(slug)   # the reminders just queued, by WhatsApp to the patients who agreed
                 if logic.limpeza():          # once a day
                     auth.limpar()
@@ -202,6 +203,7 @@ app.include_router(pendencias.router)
 app.include_router(contrato.router)
 app.include_router(push.router)
 app.include_router(nfse.router)
+app.include_router(asaas.router)
 app.add_exception_handler(ia.SemCota, creditos.sem_cota)  # an AI feature with no requests left: 402 that names it
 
 
@@ -352,6 +354,7 @@ def _profile() -> dict:
     p["dominio"] = auth.dominio()
     p["modo"] = db.value("SELECT valor FROM meta WHERE chave = 'modo'") or "vazio"
     p["contrato_padrao"] = contrato.MODELO
+    p.pop("asaas", None)  # the Asaas key, encrypted: only asaas.py reads it, and GET /api/asaas tells the screen what it needs
     return p
 
 
@@ -1120,6 +1123,7 @@ def get_patient(pid: int):
     serie = [(e["data"], e["pontos"]) for e in p["escalas"] if e["tipo"] == p["escala"]]
     p["trajetoria"] = logic.trajetoria(serie) if p["config"]["recursos"]["questionarios"] else None
     p["cpf_ok"] = jornada.cpf_valido(p["cpf"]) or jornada.cpf_valido(p["responsavel_cpf"])
+    p["pix_automatico"] = asaas.ligado()  # the portal shows each charge's own Pix (asaas.py) instead of the static one
     p["transcricao"] = _transcricao_do_paciente(pid)
     p["disponibilidade"] = db.loads(p.get("disponibilidade"), {})
     if paciente() is not None:
@@ -1924,6 +1928,8 @@ def charge_action(cid: int, acao: str, body: dict = Body(default={})):
         if ch["convenio_id"] is not None:
             raise HTTPException(403, "Essa sessão é paga pelo convênio.")
         body = {"por": "pac"}
+    # the message of "cobrar" carries the charge's own Pix when Asaas is on (asaas.py): asked before the write, never inside it
+    pix = asaas.pix_texto(ch) if acao == "cobrar" else None
     with db.tx() as c:
         if acao == "pagar":
             if ch["pago_em"]:
@@ -1931,13 +1937,7 @@ def charge_action(cid: int, acao: str, body: dict = Body(default={})):
             if ch["cancelada_em"]:
                 raise HTTPException(409, "Essa cobrança foi cancelada.")
             quem = body.get("por", "psi")
-            financeiro.pagar(c, ch, body, quem)
-            como = financeiro.FORMAS.get(c.execute("SELECT forma FROM charges WHERE id = ?", (cid,)).fetchone()[0], "")
-            log(c, quem, logic.primeiro_nome(ch["nome"]) if quem == "pac" else _me(),
-                f"{'Pagou' if quem == 'pac' else 'Registrou o pagamento de'} {logic.reais(ch['valor'])}" + (f" via {como.lower()}" if como else "")
-                + (f" de {ch['nome']}." if quem == "psi" else "."))
-            if ch["convenio_id"] is None:  # the plan's payment is no receipt for the patient
-                logic.depois_do_pagamento(c, cid)
+            financeiro.receber(c, ch, body, quem, logic.primeiro_nome(ch["nome"]) if quem == "pac" else _me())
             if quem == "pac":  # one notice per patient: "Já paguei" informs each open charge in turn, the newest replaces the others
                 push.ao_psicologo(c, "Pagamento informado", f"{logic.primeiro_nome(ch['nome'])} informou que pagou pelo Pix. Confira no banco.",
                                   "/financeiro", f"pagamento-{ch['patient_id']}")
@@ -1954,7 +1954,7 @@ def charge_action(cid: int, acao: str, body: dict = Body(default={})):
                 raise HTTPException(409, "Essa cobrança não está em aberto.")
             c.execute("UPDATE charges SET cobrado_em = ? WHERE id = ?", (iso(db.now()), cid))
             logic.enviar(c, ch["patient_id"], "WhatsApp", logic.assunto("cobranca"),
-                         logic.texto("cobranca", ch["nome"], descricao=ch["descricao"].lower(), pix=logic.pix_texto(ch["valor"])), "cobranca",
+                         logic.texto("cobranca", ch["nome"], descricao=ch["descricao"].lower(), pix=pix or logic.pix_texto(ch["valor"])), "cobranca",
                          dados={"modelo": "navid_pagamento", "charge_id": cid})
             log(c, "psi", _me(), f"Enviou cobrança Pix para {ch['nome']} ({logic.reais(ch['valor'])}).")
         elif acao == "recibo":
@@ -1966,6 +1966,7 @@ def charge_action(cid: int, acao: str, body: dict = Body(default={})):
             log(c, "psi", _me(), f"Cancelou a cobrança de {ch['nome']} ({ch['descricao']}).")
         else:
             raise HTTPException(404, "Ação desconhecida.")
+    asaas.depois_da_acao(cid, acao)  # paid by hand or cancelled: the pending Pix automático goes (best effort)
     return _charge(db.row("SELECT ch.*, p.nome FROM charges ch JOIN patients p ON p.id = ch.patient_id WHERE ch.id = ?", cid))
 
 

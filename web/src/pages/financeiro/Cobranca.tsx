@@ -114,6 +114,7 @@ function Painel({ abas, inicial }: { abas: ReactNode; inicial: FiltroCobranca })
                   <td className="r num" data-rotulo="Valor">{reais(c.valor)}{c.glosa ? <span className="tiny muted fin-sub-linha">glosa {reais(c.glosa)}</span> : null}</td>
                   <td data-rotulo="Situação"><Chip tone={CHARGE[c.status][1]}>{CHARGE[c.status][0]}</Chip>
                     {c.status === "pago" && c.pago_em && <span className="tiny muted"> {dm(c.pago_em)}{c.forma ? `, ${nomeForma(c.forma)}` : ""}</span>}
+                    {c.status === "pago" && c.pago_via === "asaas" && <> <Chip tone="brand">Pix automático</Chip></>}
                     {c.cobrado_em && c.status !== "pago" && c.status !== "cancelada" && <span className="tiny muted"> cobrado {dm(c.cobrado_em)}</span>}
                     {nf && !c.convenio_id && <NotaDaCobranca c={c} nf={nf} />}</td>
                   <td className="r" data-rotulo=""><AcoesCobranca c={c} /></td>

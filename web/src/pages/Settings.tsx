@@ -21,6 +21,7 @@ import { SegurancaAba } from "../components/Seguranca";
 import { LembretesConfig } from "../components/Lembretes";
 import { AvisosAparelho } from "../components/Avisos";
 import { ConfigNotaFiscal } from "../components/NotaFiscal";
+import { AsaasConfig } from "../components/PixAsaas";
 
 const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 
@@ -176,6 +177,7 @@ export default function Settings() {
           </div>
         </section>
       )}
+      {aba === "pagamentos" && <AsaasConfig />}
 
       {aba === "dados" && (
         <section className="card col" style={{ maxWidth: 720, gap: 14 }}>

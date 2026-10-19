@@ -52,6 +52,18 @@ No menu, **Financeiro**, com cinco abas: Visão geral, Fluxo de caixa, Cobrança
 - **Cobrança:** em aberto, atrasadas, pagas e todas, com busca; quem está devendo, com "Cobrar tudo" pelo WhatsApp; "Recebi" com a forma (Pix, dinheiro, débito, crédito, transferência, link), desfazer e cancelar; a nota fiscal de cada pagamento, para quem tem CNPJ (veja Nota fiscal); pacote de sessões; relatório para reembolso, pronto para imprimir.
 - **Convênios:** o cadastro (valor por sessão, prazo, retenção), o paciente de convênio com a carteirinha, as cobranças que vão para o convênio e não para o Pix do paciente, o faturamento por lote com guias, a planilha do lote, o pagamento com glosas, e as faltas que viram cobrança particular ou são canceladas. O XML do padrão TISS de cada operadora ainda não.
 
+## Pix automático (Asaas)
+
+Sem nada ligado, o Pix do paciente é o da chave do psicólogo (o mesmo código para tudo) e cada pagamento é confirmado à mão ("Recebi" ou "Já paguei"). Com o Asaas, cada cobrança ganha um Pix só dela, feito na conta do próprio psicólogo, e o Navid marca como paga sozinho em alguns segundos: o comprovante sai, o dia registra e a cobrança aparece em Financeiro com "Pix automático".
+
+- **Ligar:** o psicólogo abre uma conta grátis em asaas.com (CPF ou CNPJ), gera uma chave em Integrações, Chaves de API, e cola em Configurações, Pagamentos, "Receber pelo Asaas". O Navid confere a chave com uma leitura que não muda nada, guarda cifrada com a chave mestra (como o token do Google) e cria na conta do Asaas um aviso de pagamento (webhook) para `/api/asaas/webhook/<consultório>`, com um token aleatório também cifrado. "Desconectar" apaga o aviso e os Pix ainda em aberto no Asaas, e esquece a chave.
+- **Preço:** o Asaas cobra R$ 1,99 por Pix recebido (R$ 0,99 nos 3 primeiros meses da conta), sem mensalidade nem adesão, segundo asaas.com/precos-e-taxas em 19/10/2026. O valor cai na conta do Asaas já sem a taxa.
+- **Chave Pix no Asaas:** cadastre uma chave Pix na conta do Asaas. Sem ela, o código do Pix vale só até o fim do dia (o Navid gera outro quando vence).
+- **Testar:** uma conta em sandbox.asaas.com dá uma chave `$aact_hmlg_...`. O Navid reconhece o sandbox pela chave, mostra "Sandbox" nas Configurações e "Teste" no Pix do paciente, e nenhum dinheiro de verdade entra. A chave de produção começa com `$aact_prod_`.
+- **Como confirma:** o aviso do Asaas marca a cobrança paga na hora (uma vez só, mesmo que o aviso chegue repetido). Enquanto o paciente espera na tela, ela confere a cada 4 segundos por até 5 minutos; e o minuto das automações pergunta ao Asaas, a cada 10 minutos, pelos Pix feitos nos últimos 3 dias. No seu computador o Asaas não alcança o Navid e não há aviso: valem a tela e o minuto. No ar, o endereço do aviso usa `NAVID_HOST_PRINCIPAL`.
+- **O que muda nas cobranças:** o Pix nasce quando o paciente abre a cobrança para pagar ou quando o psicólogo usa "Cobrar" (a mensagem leva o copia e cola dela). "Recebi" à mão, cancelar ou mudar o valor apaga o Pix pendente no Asaas. Desfazer um recebimento faz a cobrança esquecer aquele Pix.
+- **Privacidade:** o Asaas recebe o nome e o CPF de quem paga (o paciente, ou o responsável de um menor), porque o banco exige o CPF para gerar o Pix; sem CPF no cadastro, o app do paciente pede o CPF ou deixa pagar pela chave, como antes. Não vão e-mail, telefone nem nada das sessões: a descrição é sempre "Sessões de psicologia", e os avisos do próprio Asaas para o paciente ficam desligados.
+
 ## Tributos
 
 Em **Financeiro, aba Tributos**, o que vale hoje e o que vem para quem atende pelo CPF ou tem CNPJ, com as contas do próprio consultório. Tudo é estimativa para planejar: confirme com o seu contador.

@@ -778,3 +778,18 @@ export interface EstadoNfse {
 }
 export interface NotasDasCobrancas { servidor: boolean; pronta: boolean; perfil_pj: boolean; ambiente: AmbienteNfse; notas: Record<string, NotaFiscal> }
 export interface NotaPaciente { charge_id: number; numero: string; pdf: string; url: string; competencia: string; valor: number; teste: boolean }
+
+/* ---------------------------------------------------------------- Pix automático pelo Asaas (app/asaas.py) */
+export interface AsaasEstado {
+  conectado: boolean; reconectar: boolean; ambiente: "" | "sandbox" | "producao"; conectado_em: string | null;
+  situacao: string; aviso_automatico: boolean; aviso: string; confirmados_mes: number; taxa: string; taxa_em: string;
+}
+export type EstadoPix = "aguardando" | "pago" | "sem_cpf" | "erro" | "expirado" | "novo" | "cancelada";
+export interface PixCobranca {
+  modo: "asaas" | "estatico"; estado?: EstadoPix; ambiente?: "" | "sandbox" | "producao"; valor?: number; charge_id?: number;
+  imagem?: string; copia_cola?: string; expira_em?: string | null; pagador?: string; campo?: "cpf" | "responsavel_cpf";
+  mensagem?: string; pago_em?: string; automatico?: boolean;
+}
+// these merge into Charge and Patient above: a charge the Pix automático confirmed, and the portal's switch
+export interface Charge { pago_via?: string; asaas_status?: string }
+export interface Patient { pix_automatico?: boolean }

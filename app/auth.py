@@ -48,6 +48,8 @@ PACIENTE = [
     ("PATCH", r"/api/appointments/\d+"),
     ("PATCH", r"/api/tasks/\d+"),
     ("POST", r"/api/charges/\d+/pagar"),
+    ("POST", r"/api/charges/\d+/pix"),   # the charge's own Pix from the psychologist's Asaas account (asaas.py)
+    ("GET", r"/api/charges/\d+/pix"),
     ("GET", r"/api/livres"),
     ("POST", r"/api/appointments/\d+/(checkin|retorno)"),
     ("POST", r"/api/patients/\d+/medidas/respostas"),
@@ -66,7 +68,8 @@ PUBLICO = [r"/api/health", r"/api/auth/.*", r"/api/abordagens", r"/api/whatsapp/
            r"/api/c/[a-z0-9-]+/img/[A-Za-z0-9_-]+",  # the consultório's own images (cover, team, space), by their id
            r"/api/c/[a-z0-9-]+/convites/[A-Za-z0-9_-]+", r"/api/p/[A-Za-z0-9_-]+(/\d+\.png)?",
            r"/api/agenda/[a-z0-9-]+/[A-Za-z0-9_-]+\.ics",  # the agenda for Google and the phone's calendar: the token is the key
-           r"/api/nfse/aviso/[a-z0-9-]+"]  # Focus NFe's webhook: the secret it carries in a header is checked there (nfse.py)
+           r"/api/nfse/aviso/[a-z0-9-]+",  # Focus NFe's webhook: the secret it carries in a header is checked there (nfse.py)
+           r"/api/asaas/webhook/[a-z0-9-]+"]  # Asaas's notices: the consultório's own token checks them (asaas.py)
 
 # what a psychologist whose free month ended (and who hasn't paid) can still call: the plan screen and leaving
 PLANO_LIVRE = [r"/api/me", r"/api/plano(/.*)?", r"/api/profile"]
