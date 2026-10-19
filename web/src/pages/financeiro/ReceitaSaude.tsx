@@ -74,7 +74,7 @@ function LoteMes({ mes }: { mes: string }) {
         </div>
       )}
       <div className="row wrap" style={{ gap: 8 }}>
-        <button type="button" className="btn" disabled={!lote.cpf || !lote.itens.length} onClick={baixar}><Download size={14} />Baixar arquivo do mês para o Carnê-Leão Web</button>
+        <button type="button" className="btn" style={{ whiteSpace: "normal", textAlign: "left", height: "auto", maxWidth: "100%" }} disabled={!lote.cpf || !lote.itens.length} onClick={baixar}><Download size={14} style={{ flexShrink: 0 }} />Baixar arquivo do mês para o Carnê-Leão Web</button>
       </div>
       {feito && (
         <div className="note small col" style={{ gap: 8 }} role="status">

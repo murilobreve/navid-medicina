@@ -76,3 +76,17 @@ def test_paciente_que_desmarca_avisa_o_psicologo():
         assert pac.post(f"/api/c/{slug}/convites/{tok}", json={"email": "ivo.lemos@exemplo.com.br", "senha": SENHA}).status_code == 200
         assert pac.patch(f"/api/appointments/{aid}", json={"status": "cancelada"}).status_code == 200
         assert any("Ivo desmarcou a sessão" == a["titulo"] for a in c.get("/api/alerts").json())
+
+
+def test_configuracoes_recusam_chave_pix_crp_e_email_que_nao_servem():
+    """What goes on documents and into the patients' Pix code is checked when saved."""
+    with TestClient(main.app):
+        c, _, _ = _consultorio("nina.perfil@exemplo.com.br")
+        for campo, ruim in (("chave_pix", "???"), ("chave_pix", "12345"), ("crp", "abc"), ("email", "nina@")):
+            assert c.put("/api/profile", json={campo: ruim}).status_code == 422, (campo, ruim)
+        for chave in ("529.982.247-25", "(11) 98765-4321", "+55 11 98765-4321", "12.345.678/0001-95", "nina@exemplo.com.br",
+                      "123e4567-e89b-12d3-a456-426614174000"):
+            assert c.put("/api/profile", json={"chave_pix": chave}).status_code == 200, chave
+        assert c.put("/api/profile", json={"crp": "06/123456", "email": "Nina@Exemplo.com.br"}).status_code == 200
+        perfil = c.get("/api/profile").json()
+        assert perfil["crp"] == "06/123456" and perfil["email"] == "nina@exemplo.com.br"

@@ -374,6 +374,19 @@ def get_profile():
     return _profile()
 
 
+def _chave_pix_ok(chave: str) -> bool:
+    """A key the Banco Central would take: CPF or CNPJ (with or without punctuation), e-mail, a phone with its area code
+    (+55 or not) or a random key. web/src/lib/pix.ts writes it the bank's way in the code."""
+    if "@" in chave:
+        return bool(re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", chave)) and len(chave) <= 77
+    if re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", chave):
+        return True
+    if not re.fullmatch(r"[+\d\s().\-/]+", chave):
+        return False
+    d = re.sub(r"\D", "", chave)
+    return (len(d) == 11 and (jornada.cpf_valido(d) or d[2] == "9")) or len(d) == 14 or len(d) == 10 or (len(d) in (12, 13) and d.startswith("55"))
+
+
 @app.put("/api/profile")
 def put_profile(body: dict = Body(...)):
     campos = ["nome", "crp", "abordagem", "email", "telefone", "valor_sessao", "duracao", "chave_pix", "cidade", "antecedencia_cancelamento",
@@ -384,6 +397,19 @@ def put_profile(body: dict = Body(...)):
     for k, limite in (("nome_consultorio", 80), ("apresentacao", 1200), ("boas_vindas", 600)):
         if k in sets:
             sets[k] = str(sets[k] or "").strip()[:limite]
+    # what goes on documents and into the patients' Pix code is checked here, not discovered by a patient's bank
+    if "email" in sets:
+        sets["email"] = str(sets["email"] or "").strip().lower()
+        if sets["email"] and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", sets["email"]):
+            raise HTTPException(422, "Esse e-mail não parece certo. Confira.")
+    if "crp" in sets:
+        sets["crp"] = str(sets["crp"] or "").strip().upper()
+        if sets["crp"] and not re.fullmatch(r"\d{2}\s*/\s*\d{3,6}(-?[A-Z])?", sets["crp"]):
+            raise HTTPException(422, "Escreva o CRP com a região e o número, por exemplo 06/123456.")
+    if "chave_pix" in sets:
+        sets["chave_pix"] = str(sets["chave_pix"] or "").strip()
+        if sets["chave_pix"] and not _chave_pix_ok(sets["chave_pix"]):
+            raise HTTPException(422, "Essa chave Pix não parece certa. Use o CPF, o CNPJ, o e-mail, o celular com DDD ou a chave aleatória.")
     if "instagram" in sets:
         sets["instagram"] = str(sets["instagram"] or "").strip().lstrip("@").split("/")[-1][:30]
         if sets["instagram"] and not re.fullmatch(r"[A-Za-z0-9._]{1,30}", sets["instagram"]):

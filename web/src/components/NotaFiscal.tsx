@@ -58,7 +58,7 @@ export function ConfigNotaFiscal() {
             : d.pronta ? <span className="row" style={{ gap: 6 }}>{teste && <Chip tone="outline">Notas de teste</Chip>}<Chip tone="ok">Pronta para emitir</Chip></span>
             : <Chip tone="warn">Falta configurar</Chip>}
         </div>
-        <p className="small">Para quem atende com CNPJ. Desde 1º de novembro de 2026, quem está no Simples Nacional emite a NFS-e só no padrão nacional. O Navid emite a nota de cada pagamento pela Focus NFe, que guarda o certificado digital da sua empresa e fala com a Receita.</p>
+        <p className="small">Para quem atende com CNPJ. A partir de 1º de novembro de 2026, quem está no Simples Nacional emite a NFS-e só no padrão nacional. O Navid emite a nota de cada pagamento pela Focus NFe, que guarda o certificado digital da sua empresa e fala com a Receita.</p>
         {!d.perfil_pj && (
           <div className="note brand small">No seu perfil fiscal você atende pelo CPF. Quem atende pelo CPF não emite NFS-e: o recibo é o do Receita Saúde. Se você tem CNPJ, mude o perfil em <a href="/financeiro?aba=tributos" onClick={onLink("/financeiro?aba=tributos")}>Financeiro, Tributos</a>.</div>
         )}

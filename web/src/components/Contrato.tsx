@@ -13,8 +13,8 @@ import "../contrato.css";
 
 const data = (s: string) => `${dm(s)}/${s.slice(0, 4)}`;
 const quando = (s: string) => `${data(s)} às ${hm(s)}`;
-// "Foro (comarca)" reads "foro (comarca)" in a sentence; "CPF do paciente" keeps its capitals
-const minuscula = (r: string) => (r.split(" ")[0] === r.split(" ")[0].toUpperCase() ? r : r[0].toLowerCase() + r.slice(1));
+// "Foro (comarca)" reads "foro (comarca)" in a sentence; "CPF do paciente" and "WhatsApp do consultório" keep their capitals
+const minuscula = (r: string) => { const w = r.split(" ")[0]; return w === w.toUpperCase() || /[A-Z]/.test(w.slice(1)) ? r : r[0].toLowerCase() + r.slice(1); };
 const VIA: Record<string, string> = { manual: "enviado por você", automatico: "enviado junto com o cadastro", todos: "enviado para todos", app: "aceito no app" };
 
 /** The contract as text: one paragraph per line, the numbered clauses as headings. In the psychologist's preview the

@@ -73,7 +73,7 @@ export default function PatientPage({ id }: { id: number }) {
           <button type="button" className="btn" onClick={() => setMarcar(true)}><CalendarPlus size={16} />Marcar sessão</button>
           <button type="button" className="btn" onClick={() => setTab("tarefas")}><Icone nome="tarefas-e-questionarios" size={16} />Tarefas e questionários</button>
           <button type="button" className={`btn ${p.acesso.estado === "sem" ? "primary" : ""}`} onClick={() => setConvite(true)}>
-            <KeyRound size={15} />{p.acesso.estado === "ativo" ? "Acesso ativo" : p.acesso.estado === "convidado" ? "Convite enviado" : "Convidar para o consultório"}</button>
+            <KeyRound size={15} />{p.acesso.estado === "ativo" ? "Acesso ativo" : p.acesso.estado === "convidado" ? "Convite gerado" : "Convidar para o consultório"}</button>
         </div>
       </div>
       <AbasPaciente p={p} tab={tab} setTab={setTab} />
@@ -187,7 +187,7 @@ function Resumo({ p, now }: { p: Patient; now: string }) {
             </div>
           )}
           <div>
-            <h3 style={{ fontSize: 16, marginBottom: 6 }}>Mensagens enviadas</h3>
+            <h3 style={{ fontSize: 16, marginBottom: 6 }}>Mensagens</h3>
             {p.mensagens.length === 0 ? <p className="small muted">Nenhuma.</p> : (
               <ul className="feed" style={{ maxHeight: 200 }}>
                 {p.mensagens.slice(0, 6).map((m) => (

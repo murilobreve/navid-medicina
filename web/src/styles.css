@@ -1274,7 +1274,7 @@ table.t td { padding: 15px 16px; }
   .disp .periodo .cena { display: none; }
 }
 @media (max-width: 520px) {
-  .heroi-sessao .cena { width: 118px; bottom: 96px; }
+  .heroi-sessao .cena { display: none; }  /* on a phone the text takes the full width: the drawing would sit on top of it */
   .heroi-sessao .conteudo { max-width: 100%; }
   .primeiros { grid-template-columns: minmax(0, 1fr); }
   .kpi .v { font-size: 24px; }

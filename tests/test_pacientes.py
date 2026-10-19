@@ -200,8 +200,8 @@ def test_o_nome_da_plataforma_nao_volta():
 def test_mensagens_com_o_nome_da_plataforma(api):
     pid = api.post("/api/patients", json={"nome": "Bruno Tavares", "telefone": "11987654321"}).json()["id"]
     cadastro = next(m for m in api.get("/api/outbox").json() if m["patient_id"] == pid and m["origem"] == "cadastro")
-    assert cadastro["texto"] == ("Oi, Bruno. Aqui está o seu acesso ao espaço de Clara Moura na Navid Plataforma de Psicologia: a anamnese "
-                                 "e o contrato estão lá para você preencher antes da primeira sessão.")
+    assert cadastro["texto"] == ("Oi, Bruno. Boas-vindas ao espaço de Clara Moura na Navid Plataforma de Psicologia. Em seguida mando o link "
+                                 "para você criar o seu acesso, com a anamnese e o contrato para preencher antes da primeira sessão.")
     conv = api.post(f"/api/patients/{pid}/convite", json={}).json()
     assert f"o seu acesso ao espaço de Clara Moura na {NOME}:" in conv["mensagem"]
     assert ultima_atividade(api)["texto"] == f"Convidou Bruno Tavares para a {NOME}."
@@ -221,4 +221,12 @@ def test_texto_padrao_antigo_salvo_vira_o_novo(api):
         msgs = db.loads(db.value("SELECT mensagens FROM profile WHERE id = 1"), {})
     assert msgs == {"cadastro": logic.MENSAGENS["cadastro"][2], "tarefa": proprio}
     assert NOME in msgs["cadastro"]
+    # the welcome that promised a link it didn't carry, saved as it was, follows the new one too
+    sem_link = ("Oi, {nome}. Aqui está o seu acesso ao espaço de {psicologo} na Navid Plataforma de Psicologia: a anamnese e o contrato "
+                "estão lá para você preencher antes da primeira sessão.")
+    with consultorio(), db.tx() as c:
+        c.execute("UPDATE profile SET mensagens = ? WHERE id = 1", (json.dumps({"cadastro": sem_link}),))
+    with consultorio():
+        seed.ensure()
+        assert db.loads(db.value("SELECT mensagens FROM profile WHERE id = 1"), {})["cadastro"] == logic.MENSAGENS["cadastro"][2]
     api.put("/api/profile", json={"mensagens": {}})

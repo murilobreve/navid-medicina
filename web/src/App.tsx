@@ -288,7 +288,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
                 {nav("/automacoes", "Automações", "automacoes", seg[0] === "automacoes", null,
                   <nav className="subnav" aria-label="Automações">
                     {subLink("/automacoes", "Regras", !aba)}
-                    {subLink("/automacoes?aba=mensagens", "Mensagens enviadas", aba === "mensagens")}
+                    {subLink("/automacoes?aba=mensagens", "Mensagens", aba === "mensagens")}
                     {subLink("/automacoes?aba=registro", "Registro de atividade", aba === "registro")}
                   </nav>)}
                 {nav("/divulgacao", "Divulgação", "divulgacao", seg[0] === "divulgacao", null,

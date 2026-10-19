@@ -154,7 +154,7 @@ export function AvisosAparelho({ papel }: { papel: "psi" | "pac" }) {
       )}
 
       {estado === "servidor" && (
-        <p className="small">Os avisos no celular ainda não estão ligados neste servidor. Quem administra o Navid cria as chaves uma vez, como explica o README em "App no celular e avisos", e este cartão passa a oferecer a ativação.</p>
+        <p className="small">Os avisos no celular ainda não estão ligados neste servidor. Quando a equipe do Navid ligar, este cartão passa a oferecer a ativação.</p>
       )}
 
       {estado === "bloqueado" && (

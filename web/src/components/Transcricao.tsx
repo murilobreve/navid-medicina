@@ -64,7 +64,7 @@ export function ConfigTranscricao() {
               <label className="row small escolha-motor"><input type="radio" name="motor" checked={cfg.motor === "navegador"} onChange={() => salvar({ motor: "navegador" }, "Modo navegador.")} />
                 <span><b>No navegador</b>, sem instalar nada. O Chrome ou o Edge transcrevem o que o seu microfone ouve (o som vai ao serviço de voz do Google ou da Microsoft). Melhor para sessões presenciais.{!navegadorTranscreve && <b style={{ color: "var(--bad)" }}> Este navegador não tem esse recurso.</b>}</span></label>
               <label className="row small escolha-motor"><input type="radio" name="motor" checked={cfg.motor === "servidor"} disabled={!cfg.servidor} onChange={() => salvar({ motor: "servidor" }, "Modo servidor.")} />
-                <span><b>No servidor</b>, separando a sua fala e a do paciente. {cfg.servidor === "local" ? "Roda neste computador (faster-whisper): o som não sai daqui." : cfg.servidor === "api" ? "Usa o serviço de transcrição configurado." : "Precisa do faster-whisper instalado ou de um serviço configurado (veja o README)."} As sessões pelo Google Meet usam sempre este modo.</span></label>
+                <span><b>No servidor</b>, separando a sua fala e a do paciente. {cfg.servidor === "local" ? "Roda neste computador (faster-whisper): o som não sai daqui." : cfg.servidor === "api" ? "Usa o serviço de transcrição configurado." : "Ainda não está disponível neste servidor: fale com a equipe do Navid."} As sessões pelo Google Meet usam sempre este modo.</span></label>
             </fieldset>
             <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
               <span style={{ color: "var(--muted)" }}>Rascunho da evolução com IA</span>

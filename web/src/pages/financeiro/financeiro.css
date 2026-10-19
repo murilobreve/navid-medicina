@@ -52,9 +52,10 @@
 /* ---------------------------------------------------------------- where the money comes from and goes */
 .fin-onde-sec { container-type: inline-size; }
 .fin-onde { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
-@container (min-width: 600px) { .fin-onde { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; } }
+@container (min-width: 760px) { .fin-onde { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; } }
 .fin-barras { display: flex; flex-direction: column; gap: 10px; }
-.fin-barra { display: grid; grid-template-columns: minmax(96px, 170px) minmax(0, 1fr) auto; gap: 10px; align-items: center; font-size: 13px; }
+.fin-barra { display: grid; grid-template-columns: minmax(72px, min(170px, 34%)) minmax(64px, 1fr) minmax(0, max-content); gap: 10px; align-items: center; font-size: 13px; }
+.fin-barra > .num { text-align: right; }
 .fin-barra .nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fin-barra .trilho { display: flex; gap: 2px; height: 14px; min-width: 0; }
 .fin-barra .trilho i { display: block; height: 100%; min-width: 2px; }

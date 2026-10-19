@@ -185,7 +185,7 @@ export default function Settings() {
         <section className="card col" style={{ maxWidth: 720, gap: 14 }}>
           <div>
             <h2 className="h3" style={{ marginBottom: 6 }}>Onde ficam os dados</h2>
-            <p className="small">Os pacientes, prontuários e pagamentos deste consultório ficam num arquivo só dele, separado dos outros consultórios do Navid: <code>dados/consultorios/{f.slug}.db</code> no computador, ou no disco criptografado do Fly quando está publicado (o Fly guarda uma cópia por dia). No computador, para uma cópia de segurança, copie a pasta <code>dados</code> com o Navid fechado.</p>
+            <p className="small">Os pacientes, prontuários e pagamentos deste consultório ficam num arquivo só dele, separado dos outros consultórios do Navid, num disco criptografado em São Paulo, com uma cópia por dia e uma cópia cifrada toda noite fora dele.</p>
           </div>
           <div>
             <h2 className="h3" style={{ marginBottom: 6 }}>Começar de novo</h2>

@@ -192,7 +192,7 @@ function EnviarTarefa({ p, now }: { p: Patient; now: string }) {
   // a template renamed is a task of one's own: its form no longer marks it done
   const mudarTitulo = (v: string) => { setTitulo(v); if (mod >= 0 && v !== modelos[mod].titulo) setMod(-1); };
   const enviar = async () => {
-    const r = await act(() => api.post("/tasks", { patient_id: p.id, titulo, descricao: desc, prazo: prazo || null }), `Tarefa enviada. Já aparece no app de ${first(p.nome)}.`);
+    const r = await act(() => api.post("/tasks", { patient_id: p.id, titulo, descricao: desc, prazo: prazo || null }), p.acesso.estado === "ativo" ? `Tarefa enviada. Já aparece no app de ${first(p.nome)}.` : `Tarefa guardada. Aparece no app quando ${first(p.nome)} criar o acesso.`);
     if (r !== null) { escolher(modelos.length ? 0 : -1); setPrazo(""); }  // a clean form: the same task is not sent twice by mistake
   };
   return (
@@ -303,7 +303,7 @@ function PerguntasDoDia({ p }: { p: Patient }) {
   const nome = first(p.nome);
   const ativas = p.medidas.filter((m) => m.ativa);
   const sugestoes = p.config.medidas.filter((s) => !p.medidas.some((m) => m.pergunta === s.pergunta));
-  const criar = async (x: typeof f) => { if (await act(() => api.post(`/patients/${p.id}/medidas`, x), `Pergunta criada. Já aparece no app de ${nome}.`)) setF(VAZIA); };
+  const criar = async (x: typeof f) => { if (await act(() => api.post(`/patients/${p.id}/medidas`, x), p.acesso.estado === "ativo" ? `Pergunta criada. Já aparece no app de ${nome}.` : `Pergunta criada. Aparece no app quando ${nome} criar o acesso.`)) setF(VAZIA); };
   return (
     <section className="card col" style={{ gap: 12 }} aria-labelledby="perguntas-dia">
       <div className="card-h" style={{ marginBottom: 0 }}>

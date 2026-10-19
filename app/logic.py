@@ -86,7 +86,7 @@ MENSAGENS = {
     "convite": ("Convite para a Navid Plataforma de Psicologia", "Quando você gera o link de acesso de um paciente",
                 "Oi, {nome}. Este é o link para criar o seu acesso ao {consultorio}: {link} Ele vale por 7 dias e funciona uma vez."),
     "cadastro": ("Boas-vindas", "Quando um paciente é cadastrado",
-                 "Oi, {nome}. Aqui está o seu acesso ao espaço de {psicologo} na Navid Plataforma de Psicologia: a anamnese e o contrato estão lá para você preencher antes da primeira sessão."),
+                 "Oi, {nome}. Boas-vindas ao espaço de {psicologo} na Navid Plataforma de Psicologia. Em seguida mando o link para você criar o seu acesso, com a anamnese e o contrato para preencher antes da primeira sessão."),
     "contrato": ("Contrato para aceitar", "Quando você envia o contrato",
                  "Oi, {nome}. {Psicologo} enviou o contrato de atendimento para você ler e aceitar. Ele está no seu acesso e leva poucos minutos."),
     "marcada": ("Sessão marcada", "Quando você marca uma sessão",
@@ -214,13 +214,13 @@ def run_automations() -> int:
                         enviar(c, a["pid"], "WhatsApp", assunto("lembrete1h"),
                                texto("lembrete1h", a["nome"], hora=ini.strftime("%H:%M"), quando=quando_txt(a["inicio"], agora)), "lembrete",
                                dados={"modelo": "navid_lembrete_1h", "aid": a["id"]}, aviso={"inicio": a["inicio"], "aid": a["id"], "em_breve": True})
-                        log(c, "auto", MARCA, f"Lembrete de 1 hora enviado para {a['nome']}.")
+                        log(c, "auto", MARCA, f"Lembrete de 1 hora para {a['nome']}.")
                         feitos += 1
                 elif once(c, f"lembrete24:{a['id']}"):
                     enviar(c, a["pid"], "WhatsApp", assunto("lembrete24"),
                            texto("lembrete24", a["nome"], quando=quando_txt(a["inicio"], agora), hora=ini.strftime("%H:%M")), "lembrete",
                            dados={"modelo": "navid_lembrete_24h", "aid": a["id"]}, aviso={"inicio": a["inicio"], "aid": a["id"]})
-                    log(c, "auto", MARCA, f"Lembrete enviado para {a['nome']}: sessão {quando_txt(a['inicio'], agora)}.")
+                    log(c, "auto", MARCA, f"Lembrete para {a['nome']}: sessão {quando_txt(a['inicio'], agora)}.")
                     feitos += 1
 
         if ligada("cobranca"):
@@ -234,7 +234,7 @@ def run_automations() -> int:
                 enviar(c, ch["pid"], "WhatsApp", assunto("cobranca"),
                        texto("cobranca", ch["nome"], descricao=ch["descricao"].lower(), pix=pix_texto(ch["valor"])), "cobranca",
                        dados={"modelo": "navid_pagamento", "charge_id": ch["id"]})
-                log(c, "auto", MARCA, f"Cobrança com Pix enviada para {ch['nome']}: {reais(ch['valor'])}, vencida em {fmt_dia(ch['vencimento'])}.")
+                log(c, "auto", MARCA, f"Cobrança com Pix para {ch['nome']}: {reais(ch['valor'])}, vencida em {fmt_dia(ch['vencimento'])}.")
                 feitos += 1
 
         if ligada("followup"):
@@ -249,9 +249,9 @@ def run_automations() -> int:
                 if once(c, f"followup:{p['id']}:{p['ultima'][:10]}"):
                     dias = (agora - datetime.fromisoformat(p["ultima"])).days
                     enviar(c, p["id"], "WhatsApp", assunto("followup"), texto("followup", p["nome"]), "followup")
-                    log(c, "auto", MARCA, f"Follow-up enviado para {p['nome']}, sem sessão há {dias} dias.")
+                    log(c, "auto", MARCA, f"Follow-up para {p['nome']}, sem sessão há {dias} dias.")
                     alertar(c, "aviso", f"{p['nome']} está sem sessão há {dias} dias",
-                            "O follow-up foi enviado. Se a pessoa responder, marque um horário na agenda.", p["id"], f"/pacientes/{p['id']}")
+                            "A mensagem de follow-up está pronta: envie pelas Pendências do dia. Se a pessoa responder, marque um horário na agenda.", p["id"], f"/pacientes/{p['id']}")
                     feitos += 1
 
         if ligada("questionario"):
@@ -293,8 +293,8 @@ def run_automations() -> int:
                                (agora.date().isoformat(),)).fetchall():
                 if once(c, f"alta:{p['id']}"):
                     enviar(c, p["id"], "WhatsApp", assunto("alta"), texto("alta", p["nome"]), "alta")
-                    log(c, "auto", MARCA, f"Mensagem de 3 meses depois da alta enviada para {p['nome']}.")
-                    alertar(c, "ok", f"Três meses da alta de {p['nome']}", "A mensagem perguntando como a pessoa está foi enviada.", p["id"], f"/pacientes/{p['id']}")
+                    log(c, "auto", MARCA, f"Mensagem de 3 meses depois da alta para {p['nome']}.")
+                    alertar(c, "ok", f"Três meses da alta de {p['nome']}", "A mensagem perguntando como a pessoa está ficou pronta: envie pelas Pendências do dia.", p["id"], f"/pacientes/{p['id']}")
                     feitos += 1
 
         if ligada("receita"):

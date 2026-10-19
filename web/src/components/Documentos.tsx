@@ -87,7 +87,7 @@ function Documentos({ p, cat, reload }: { p: Patient; cat: CatalogoDocumentos; r
 
   const emitir = async () => {
     const r = await act(() => api.post<{ id: number }>(`/patients/${p.id}/documentos`, { tipo: chave, modelo: texto, campos, mes, equipe: t.equipe ? equipe : [], visivel: ver }),
-      ver ? `Documento emitido. ${nome} já vê no acesso.` : "Documento emitido e guardado.");
+      !ver ? "Documento emitido e guardado." : p.acesso.estado === "ativo" ? `Documento emitido. ${nome} já vê no acesso.` : `Documento emitido. ${nome} vê quando criar o acesso.`);
     if (r) {
       setTextos((x) => { const y = { ...x }; delete y[chave]; return y; });
       setOrigem((x) => { const y = { ...x }; delete y[chave]; return y; });

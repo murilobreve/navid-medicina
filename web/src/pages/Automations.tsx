@@ -12,7 +12,7 @@ import { Vazio } from "../components/ui";
 export default function Automations() {
   const loc = useLocation();
   const aba = loc.params.get("aba") ?? "regras";
-  const tabs: [string, string][] = [["regras", "Regras"], ["mensagens", "Mensagens enviadas"], ["registro", "Registro de atividade"]];
+  const tabs: [string, string][] = [["regras", "Regras"], ["mensagens", "Mensagens"], ["registro", "Registro de atividade"]];
   return (
     <>
       <PageHead eyebrow="Consultório" title="Automações" sub="O que a plataforma faz sozinha, e tudo o que ela já mandou." />
@@ -39,7 +39,7 @@ function Rules() {
               <b style={{ fontWeight: 600 }}>{a.titulo}</b>
               <span className="small muted">{a.descricao}</span>
             </label>
-            <span className="small muted hide-sm" style={{ whiteSpace: "nowrap" }}>{a.envios_30d ? plural(a.envios_30d, "envio", "envios") + " em 30 dias" : ""}</span>
+            <span className="small muted hide-sm" style={{ whiteSpace: "nowrap" }}>{a.envios_30d ? plural(a.envios_30d, "mensagem", "mensagens") + " em 30 dias" : ""}</span>
             <input id={`r-${a.chave}`} className="switch" type="checkbox" checked={a.ligada}
               onChange={(e) => act(() => api.patch(`/automations/${a.chave}`, { ligada: e.target.checked }), `${a.titulo}: ${e.target.checked ? "ligada" : "desligada"}.`)} />
           </li>
