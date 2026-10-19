@@ -221,6 +221,11 @@ export interface SalaSessao { tipo: "navid" | "meet"; link: string; origem: "nav
 export interface GoogleConta { disponivel: boolean; conectado: boolean; expirado: boolean; email: string; conectado_em: string | null }
 export interface VideoConfig { video: "navid" | "meet"; meet_link: string; google: GoogleConta }
 export interface SalaDaSessao { id: number; sala: SalaSessao; video: "navid" | "meet"; google: GoogleConta }
+
+// ------------------------------------------------------------------ a agenda no Google Agenda e no celular (app/calendario.py)
+export type TituloCalendario = "sessao" | "iniciais" | "nome";
+/** The private calendar link: whether there is one and how sessions are named. `caminho` only in the answer that made it. */
+export interface CalendarioEstado { ativo: boolean; criado_em: string | null; titulo: TituloCalendario; caminho?: string }
 export type ChaveModelo = "proxima" | "convite" | "boas-vindas" | "lembrete" | "livre";
 export interface ModeloWhatsapp { chave: ChaveModelo; nome: string; texto: string; indisponivel: string }
 export interface MensagemWhatsapp {
@@ -446,6 +451,7 @@ export interface Reembolso {
 export type PerfilFiscalTipo = "pf" | "pf_2027" | "simples" | "presumido";
 export interface PerfilFiscal {
   perfil: PerfilFiscalTipo; municipio: string; uf: string; cnpj: string; desconto: "auto" | "livro_caixa" | "simplificado"; folha_mensal: number;
+  cpf: string; registro: string;  // the psychologist's own, for the Receita Saúde file of the Carnê-Leão Web
   iss: { modo: "isento" | "fixo" | "percentual"; valor: number; periodo: "mes" | "ano"; dia: number; mes: number };
   inss: { plano: "20" | "11" | "nenhum"; base: number };
   simples: { dentro_das: boolean };
@@ -499,6 +505,10 @@ export interface LinhaReceita {
 }
 export interface ReceitaMes { mes: string; linhas: LinhaReceita[]; faltam: number; sem_cpf: number }
 export interface ReceitaPendentes { total: number; valor: number; meses: Record<string, number>; linhas: LinhaReceita[]; sem_cpf: number }
+/** A payment in the month's file for the Carnê-Leão Web, or one left out with why and how to fix it (tributos._lote). */
+export interface ItemLote { fonte: "cobranca" | "lancamento"; id: number; patient_id: number; nome: string; pagador_nome: string; valor: number; pago_em: string }
+export interface ForaLote extends ItemLote { motivo: string; como: string; link: string }
+export interface ReceitaLote { mes: string; itens: ItemLote[]; fora: ForaLote[]; total: number; cpf: string; registro: string; chave: string; limite: number }
 export interface Recebimento { data: string; descricao: string; paciente: string; pagador: string; doc: string; tipo: "PF" | "PJ" | "Exterior"; valor: number; glosa: number; retido: number; origem: string }
 export interface LivroCaixaMes {
   mes: string; carne_leao: CarneLeaoMes; recebimentos: Recebimento[];

@@ -15,6 +15,7 @@ import Personalizar from "./Personalizar";
 import { PlanoAba } from "./Plano";
 import PedidosIA from "./PedidosIA";
 import { SalaConfig } from "../components/Meet";
+import { CalendarioConfig } from "../components/Calendario";
 import ContratoModelo from "./ContratoModelo";
 import { SegurancaAba } from "../components/Seguranca";
 
@@ -147,6 +148,7 @@ export default function Settings() {
       )}
 
       {aba === "atendimento" && <SalaConfig />}
+      {aba === "atendimento" && <CalendarioConfig />}
 
       {aba === "contrato" && <ContratoModelo />}
       {aba === "transcricao" && <ConfigTranscricao />}

@@ -838,6 +838,8 @@ COLUNAS_NOVAS = [
     ("users", "totp_desde", "TEXT"),
     ("users", "totp_passo", "INTEGER NOT NULL DEFAULT 0"),              # the last 30-second step used: each code opens one login
     ("users", "totp_recuperacao", "TEXT NOT NULL DEFAULT '[]'"),
+    # the agenda as a calendar subscription (calendario.py); the link's hash is in meta, never in the profile the screens read
+    ("profile", "calendario_titulo", "TEXT NOT NULL DEFAULT 'iniciais'"),  # sessao | iniciais | nome: how a session is named there
 ]
 
 

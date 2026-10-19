@@ -11,10 +11,12 @@ deductible bills paid in the month (cash basis), plus the deductible costs worke
 
 import calendar
 import csv
+import hashlib
 import io
 import json
 import math
 import re
+import unicodedata
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from functools import lru_cache
@@ -289,7 +291,9 @@ def _nome_mes(m: str, ref: str) -> str:
 # ------------------------------------------------------------------ the fiscal profile
 PERFIS = {"pf": "Pessoa física (CPF)", "pf_2027": "Pessoa física, contribuinte de IBS e CBS a partir de 2027",
           "simples": "Empresa no Simples Nacional", "presumido": "Empresa no Lucro Presumido"}
-PADRAO = {"perfil": "pf", "municipio": "", "uf": "", "cnpj": "", "desconto": "auto", "folha_mensal": 0.0,
+# cpf and registro: the psychologist's own, for the Receita Saúde file (the CPF that enters the Carnê-Leão; the council
+# registration only matters with more than one active there)
+PADRAO = {"perfil": "pf", "municipio": "", "uf": "", "cnpj": "", "cpf": "", "registro": "", "desconto": "auto", "folha_mensal": 0.0,
           "iss": {"modo": "isento", "valor": 0.0, "periodo": "mes", "dia": 10, "mes": 2},
           "inss": {"plano": "20", "base": SALARIO_MINIMO},
           "simples": {"dentro_das": True}}
@@ -372,6 +376,18 @@ def valida_perfil(body: dict) -> dict:
         if cnpj and not cnpj_valido(cnpj):
             raise HTTPException(422, "Esse CNPJ não confere. Confira os números.")
         f["cnpj"] = cnpj
+    if "cpf" in body:
+        cpf = re.sub(r"\D", "", str(body["cpf"] or ""))
+        if cpf and not jornada.cpf_valido(cpf):
+            raise HTTPException(422, "Esse CPF não confere. Confira os números.")
+        f["cpf"] = cpf
+    if "registro" in body:
+        reg = str(body["registro"] or "").strip()
+        if len(reg) > 15:
+            raise HTTPException(422, "O registro profissional tem no máximo 15 caracteres.")
+        if reg and not re.fullmatch(r"[A-Za-z0-9/.-]+", reg):
+            raise HTTPException(422, "No registro profissional, use só letras, números, barra, ponto e hífen.")
+        f["registro"] = reg
     if "desconto" in body:
         if body["desconto"] not in ("auto", "livro_caixa", "simplificado"):
             raise HTTPException(422, "Escolha como deduzir no Carnê-Leão.")
@@ -1267,6 +1283,85 @@ def regulatorio() -> dict:
     return {"itens": itens, "pendentes": len([i for i in itens if not i["ok"]])}
 
 
+# ------------------------------------------------------------------ Receita Saúde: the month's file for the Carnê-Leão Web
+# Many receipts at once: Carnê-Leão Web, Escrituração, Importar Escrituração. The layout is the Receita Federal's own
+# (manual do Receita Saúde 2.1, question 24; the "Formato do arquivo de Escrituração" page of the Carnê-Leão manual;
+# the model file in escrituracao-carne-leao.zip, October 2025): one line per receipt, 16 fields separated by
+# semicolons, no header, up to 1,000 lines, every payment in the same year. The model files are ISO-8859-1 with CRLF
+# between lines and none after the last, so this one is too. The Carnê-Leão adds every line it is given (the same file
+# twice issues every receipt twice): only payments not marked as issued go in.
+LOTE_MAX = 1000
+LOTE_RENDIMENTO = "R01.001.001"     # income from self-employed work: fixed for receipts
+LOTE_OCUPACAO = "255"               # psicólogo, in the Carnê-Leão's table of occupations
+_SO_LATIN1 = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-", "\u2026": "..."})
+
+
+def _so_digitos(s) -> str:
+    return re.sub(r"\D", "", str(s or ""))
+
+
+def _latin1(s: str) -> str:
+    """Only what ISO-8859-1 prints: "ã" stays, a curly quote turns straight, an emoji or a line break goes."""
+    out = []
+    for ch in re.sub(r"\s+", " ", str(s or "")).translate(_SO_LATIN1):
+        o = ord(ch)
+        if 32 <= o < 127 or 160 <= o < 256:
+            out.append(ch)
+        else:
+            out.append("".join(b for b in unicodedata.normalize("NFKD", ch) if 32 <= ord(b) < 127))
+    return "".join(out)
+
+
+def _lote_descricao(x: dict, sessoes: dict[int, str]) -> str:
+    """What the receipt says was paid for: the session and its day, as in the Receita's own example, or the payment's
+    description. At most 255 characters, and never a semicolon (it would move every field after it)."""
+    dia = sessoes.get(x["id"]) if x["fonte"] == "cobranca" else None
+    texto = f"Sessão de psicoterapia de {_data_br(dia)}" if dia else \
+        re.sub(r"^sess[aã]o\b", "Sessão de psicoterapia", (x["descricao"] or "").strip(), flags=re.I) or "Atendimento psicológico"
+    return re.sub(r" {2,}", " ", _latin1(texto).replace(";", ",")).strip()[:255]
+
+
+def _lote(mes: str) -> tuple[dict, str]:
+    """Month m's file: the payments in it, those that can't go yet with how to fix each, and a key of the file's
+    content, so the screen downloads exactly what it showed and marks afterwards exactly what was downloaded."""
+    f = perfil()
+    cpf_prof, registro = _so_digitos(f.get("cpf")), f.get("registro") or ""
+    sessoes = {r["id"]: r["inicio"][:10] for r in db.rows(
+        "SELECT ch.id, a.inicio FROM charges ch JOIN appointments a ON a.id = ch.appointment_id WHERE substr(ch.pago_em, 1, 7) = ?", mes)}
+    itens, fora, linhas = [], [], []
+    for x in receita_linhas(mes, pendentes=True):
+        pag, ben = _so_digitos(x["pagador_cpf"]), _so_digitos(x["beneficiario_cpf"])
+        cadastro = f"/pacientes/{x['patient_id']}?aba=cadastro"
+        do_paciente = pag in (_so_digitos(x["cpf"]), _so_digitos(x["responsavel_cpf"]))
+        item = {"fonte": x["fonte"], "id": x["id"], "patient_id": x["patient_id"], "nome": x["beneficiario_nome"],
+                "pagador_nome": x["pagador_nome"], "valor": x["valor"], "pago_em": x["pago_em"]}
+        if not pag:
+            erro = ("Falta o CPF de quem pagou.", "No cadastro, preencha o CPF do paciente ou, se outra pessoa paga, o nome e o CPF do responsável.", cadastro)
+        elif not jornada.cpf_valido(pag):
+            erro = ("O CPF de quem pagou não confere.", "Confira os números." if do_paciente else "Confira o CPF de quem pagou no lançamento do fluxo de caixa.",
+                    cadastro if do_paciente else "/financeiro?aba=fluxo")
+        elif not ben:
+            erro = ("Falta o CPF de quem foi atendido.", "A Receita pede o CPF do paciente mesmo quando outra pessoa paga. Preencha no cadastro dele.", cadastro)
+        elif not jornada.cpf_valido(ben):
+            erro = ("O CPF de quem foi atendido não confere.", "Confira os números no cadastro do paciente.", cadastro)
+        elif _c(x["valor"]) <= 0:
+            erro = ("Pagamento sem valor.", "O recibo precisa de um valor maior que zero. Confira a cobrança.", "/financeiro?aba=cobranca")
+        elif len(itens) >= LOTE_MAX:
+            erro = ("Passou de 1.000 linhas, o limite de um arquivo.", "Importe este arquivo, marque como emitidos e baixe de novo: os que faltam vêm no próximo.", "")
+        else:
+            erro = None
+        if erro:
+            fora.append({**item, "motivo": erro[0], "como": erro[1], "link": erro[2]})
+            continue
+        itens.append(item)
+        linhas.append(";".join([_data_br(x["pago_em"]), LOTE_RENDIMENTO, LOTE_OCUPACAO, f"{_c(x['valor']):.2f}".replace(".", ","), "",
+                                _lote_descricao(x, sessoes), "PF", pag, ben, "", "", "", "", "S", cpf_prof, registro]))
+    conteudo = "\r\n".join(linhas)
+    chave = hashlib.sha256(conteudo.encode("latin-1")).hexdigest()[:16] if linhas else ""
+    return ({"mes": mes, "itens": itens, "fora": fora, "total": _c(sum(i["valor"] for i in itens)), "cpf": cpf_prof, "registro": registro,
+             "chave": chave, "limite": LOTE_MAX}, conteudo)
+
+
 # ------------------------------------------------------------------ routes
 def _mes_param(mes: str | None) -> str | None:
     if mes is None or mes == "":
@@ -1531,6 +1626,50 @@ def receita_pendentes_csv():
                                                        "CPF do paciente", "Descrição"],
                 [[_data_br(x["pago_em"]), x["valor"], x["pagador_nome"], x["pagador_cpf"] or "Falta o CPF", x["beneficiario_nome"], x["beneficiario_cpf"],
                   x["descricao"]] for x in receita_linhas(pendentes=True)])
+
+
+@router.get("/tributos/receita-lote")
+def ver_receita_lote(mes: str | None = None):
+    return _lote(_mes_param(mes) or custos.atual())[0]
+
+
+@router.get("/tributos/receita-lote.csv")
+def receita_lote_csv(mes: str | None = None, chave: str = ""):
+    """The file to import in the Carnê-Leão Web. `chave`: the one the screen showed; a list that changed meanwhile is
+    refused, so the payments marked afterwards are the ones in the file."""
+    m = _mes_param(mes) or custos.atual()
+    lote, conteudo = _lote(m)
+    if not lote["cpf"]:
+        raise HTTPException(409, "Preencha o seu CPF, o mesmo que você usa para entrar no Carnê-Leão. Ele vai em cada linha do arquivo.")
+    if not lote["itens"]:
+        raise HTTPException(409, f"Nenhum pagamento de {_nome_mes(m, custos.atual())} pronto para o arquivo.")
+    if chave and chave != lote["chave"]:
+        raise HTTPException(409, "A lista mudou desde que a tela abriu. Confira de novo e baixe outra vez.")
+    return Response(conteudo.encode("latin-1"), media_type="text/csv; charset=iso-8859-1",
+                    headers={"Content-Disposition": f'attachment; filename="receita-saude-{m}.csv"', "Cache-Control": "no-store"})
+
+
+@router.post("/tributos/receita-lote/emitidos")
+def marcar_lote(body: dict = Body(...)):
+    """After the import: the payments that were in the file, marked as issued, so the next file doesn't carry them
+    again. Only those still waiting in that month's file are touched."""
+    m = _mes_param(body.get("mes"))
+    if not m:
+        raise HTTPException(422, "Mês inválido. Use o formato AAAA-MM.")
+    try:
+        pedidos = {(str(i["fonte"]), int(i["id"])) for i in body.get("itens") or []}
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(422, "A lista de pagamentos veio num formato inesperado.") from None
+    marcar = [(i["fonte"], i["id"]) for i in _lote(m)[0]["itens"] if (i["fonte"], i["id"]) in pedidos]
+    agora = iso(db.now())
+    with db.tx() as c:
+        for fonte, i in marcar:
+            c.execute(f"UPDATE {'charges' if fonte == 'cobranca' else 'lancamentos'} SET receita_em = ? WHERE id = ? AND receita_em IS NULL", (agora, i))
+        if marcar:
+            log(c, "psi", (db.value("SELECT nome FROM profile WHERE id = 1") or "").strip() or "Psicólogo",
+                f"Marcou {len(marcar)} {'recibo' if len(marcar) == 1 else 'recibos'} do Receita Saúde de {_nome_mes(m, custos.atual())} "
+                f"como {'emitido' if len(marcar) == 1 else 'emitidos'} pelo arquivo do Carnê-Leão.")
+    return {"marcados": len(marcar)}
 
 
 @router.patch("/tributos/lancamentos/{lid}/receita")
