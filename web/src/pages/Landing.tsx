@@ -55,7 +55,7 @@ const AREAS: { titulo: string; icone: NomeIcone; cards: [LucideIcon, string, str
     [Scale, "Desenvolvido para a Psicologia", "Funcionalidades concebidas considerando normas e exigências éticas do CFP."],
     [Lock, "Sigilo levado a sério", "Proteja informações sensíveis com criptografia e mecanismos avançados de segurança."],
     [Archive, "Registros preservados com cuidado", "Armazene documentos e prontuários respeitando os prazos legais aplicáveis."],
-    [KeyRound, "Cada acesso no seu devido lugar", "Controle permissões e restrinja o acesso a informações clínicas sigilosas."],
+    [KeyRound, "Cada acesso no seu devido lugar", "Defina quem pode ver cada informação e mantenha os dados clínicos sob sigilo."],
     [Headset, "Suporte de verdade", "Receba orientações e atendimento pelo WhatsApp."],
     [DatabaseBackup, "Seus dados, sempre protegidos", "Conte com rotinas de backup e recursos de exportação para preservar e transportar seus registros."],
     [History, "Transparência em cada acesso", "Consulte o histórico de acessos e alterações para acompanhar a utilização dos dados."],
