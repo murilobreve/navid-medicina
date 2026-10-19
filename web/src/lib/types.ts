@@ -632,6 +632,7 @@ export interface MigOpcoes { cobrancas_das_sessoes: boolean; criar_citados: bool
 export interface MigIa {
   configurada: boolean; usada: boolean; origem: "" | "gratis" | "compra"; restantes: number; gratis: number; usados: number; pode: boolean;
   mapas: number; pode_mapear: boolean; leituras: number; max_leituras: number; pode_ler: boolean; extrair: number[]; duvidas: string[]; precisa: boolean;
+  so_brasil?: boolean;  // the server keeps patients' data in Brazil: the AI maps masked columns but reads no photo, PDF or loose text
 }
 export interface MigCatalogo {
   entidades: { chave: EntidadeMig; nome: string }[]; campos: Record<string, { chave: string; rotulo: string; tipo: string }[]>;
@@ -653,7 +654,7 @@ export interface MigracaoResumo {
   pode_desfazer: boolean; desfazer_ate: string | null;
 }
 export interface MigracoesLista {
-  migracoes: MigracaoResumo[]; aberta: number | null; ia: { configurada: boolean; restantes: number; gratis: number; usados: number };
+  migracoes: MigracaoResumo[]; aberta: number | null; ia: { configurada: boolean; so_brasil?: boolean; restantes: number; gratis: number; usados: number };
   limites: { arquivos: number; bytes: number; total: number; dias: number };
 }
 

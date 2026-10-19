@@ -13,7 +13,7 @@ const ICONES = { planilha: FileSpreadsheet, texto: FileText, imagem: ImageIcon, 
 
 /** Step 1: the files (dragged, chosen or photographed), each read by the server as soon as it arrives. */
 export function Enviar({ m, limites, iaLista, garantir, setM, usarIa, setUsarIa, onLer, inicio }: {
-  m: Migracao | null; limites: { arquivos: number; bytes: number; dias: number }; iaLista: { configurada: boolean; restantes: number; gratis: number };
+  m: Migracao | null; limites: { arquivos: number; bytes: number; dias: number }; iaLista: { configurada: boolean; so_brasil?: boolean; restantes: number; gratis: number };
   garantir: () => Promise<Migracao>; setM: (m: Migracao) => void; usarIa: boolean; setUsarIa: (v: boolean) => void; onLer: () => void; inicio: boolean;
 }) {
   const toast = useToast();
@@ -25,7 +25,7 @@ export function Enviar({ m, limites, iaLista, garantir, setM, usarIa, setUsarIa,
   const fila = useRef<Promise<void>>(Promise.resolve());
   const arquivos = m?.arquivos ?? [];
   const enviando = envios.some((e) => !e.erro);
-  const ia = m?.ia ?? { configurada: iaLista.configurada, restantes: iaLista.restantes, gratis: iaLista.gratis, usada: false };
+  const ia = m?.ia ?? { configurada: iaLista.configurada, so_brasil: iaLista.so_brasil, restantes: iaLista.restantes, gratis: iaLista.gratis, usada: false };
   const precisaIa = arquivos.some((a) => ["imagem", "pdf", "texto"].includes(a.tipo));
 
   const atualizar = (chave: string, d: Partial<Envio>) => setEnvios((xs) => xs.map((x) => (x.chave === chave ? { ...x, ...d } : x)));
@@ -141,7 +141,8 @@ export function Enviar({ m, limites, iaLista, garantir, setM, usarIa, setUsarIa,
           <input id="mig-usar-ia" className="switch" type="checkbox" checked={usarIa && ia.configurada} disabled={!ia.configurada} onChange={(e) => setUsarIa(e.target.checked)} />
         </label>
         <p className="small">{textoIa}{ia.configurada && (ia.usada || ia.restantes > 0) ? " Planilhas com títulos claros entram sem gastar nada." : ""}</p>
-        {precisaIa && !(usarIa && ia.configurada) && <p className="small mig-aviso">Fotos, PDFs e textos soltos só entram com a IA. Sem ela, uma foto pode virar foto do consultório.</p>}
+        {precisaIa && ia.so_brasil && <p className="small mig-aviso">Neste servidor os dados dos pacientes não saem do Brasil, então a IA não lê fotos, PDFs nem textos soltos (iriam inteiros). Ela só olha as colunas das planilhas, mascaradas. Mande a agenda como planilha ou exportação.</p>}
+        {precisaIa && !ia.so_brasil && !(usarIa && ia.configurada) && <p className="small mig-aviso">Fotos, PDFs e textos soltos só entram com a IA. Sem ela, uma foto pode virar foto do consultório.</p>}
         <CotaIA recurso="migracao" compacto />
       </section>
 

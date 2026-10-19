@@ -37,7 +37,8 @@ _andando: set[str] = set()  # one request at a time per consultório: two clicks
 
 # what carries patients' data (a session's transcript and notes, an import of the practice's records): off with
 # NAVID_DADOS_NO_BRASIL=1 (db.so_no_brasil), since Claude runs outside the country. The site, the articles and the
-# personalization carry only the psychologist's own material and stay on.
+# personalization carry only the psychologist's own material and stay on, and so do the calls that send only masked
+# data (`mascarado`: the column titles and a few rows with initials and scrambled digits of an import, or its counts).
 CLINICOS = {"sessao", "migracao", "migracao_extra"}
 
 
@@ -45,8 +46,8 @@ def clinica_desligada() -> bool:
     return db.so_no_brasil()
 
 
-def configurada(recurso: str | None = None) -> bool:
-    if recurso in CLINICOS and clinica_desligada():
+def configurada(recurso: str | None = None, mascarado: bool = False) -> bool:
+    if recurso in CLINICOS and not mascarado and clinica_desligada():
         return False
     return bool(os.environ.get("ANTHROPIC_API_KEY"))
 
@@ -106,13 +107,13 @@ class _Uso:
 
 def gerar_json(slug: str, recurso: str, sistema: str, conteudo: list, schema: dict, *, ferramentas: list | None = None,
                esforco: str = "medium", max_tokens: int = 16000, modelo: str | None = None, por_mes: int | None = None,
-               se_recusar: str | None = None, esforco_reserva: str | None = None) -> dict:
+               se_recusar: str | None = None, esforco_reserva: str | None = None, mascarado: bool = False) -> dict:
     """Ask the model for one JSON object that follows `schema` (structured outputs). Raises HTTPException with a
     message for the screen when it can't; a request that fails does not count against the quota. Every feature has
     its free requests and the ones bought (central.conta_ia), except the helper calls in central.SEM_COTA_IA. `por_mes`:
     the feature's free requests in a calendar month, when the caller sets its own. `se_recusar`: the model that gets
     the same request when the first one declines it (for a model with no server-side fallback)."""
-    if recurso in CLINICOS and clinica_desligada():
+    if recurso in CLINICOS and not mascarado and clinica_desligada():
         raise HTTPException(503, "Neste servidor a IA não lê dados de pacientes: eles não saem do Brasil.")
     if not configurada():
         raise HTTPException(503, "A IA ainda não foi ligada neste servidor. Fale com a equipe do Navid.")

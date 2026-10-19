@@ -165,3 +165,18 @@ def test_dados_no_brasil_desliga_o_que_sai_do_pais(app_, monkeypatch):
     r = c.put("/api/transcricao", json={"ativa": True, "aceito": True})
     assert r.status_code == 422 and "Brasil" in r.json()["detail"]
     assert c.get("/api/transcricao").json()["so_no_brasil"] is True
+
+
+def test_no_brasil_a_ia_ainda_le_planilha_mascarada(monkeypatch):
+    from app import ia
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-teste")
+    monkeypatch.setenv("NAVID_DADOS_NO_BRASIL", "1")
+    assert ia.configurada("migracao", mascarado=True) and not ia.configurada("migracao")
+    chamadas = []
+    monkeypatch.setattr(ia, "_gerar", lambda *a, **k: chamadas.append(a[1]) or {"ok": True})
+    monkeypatch.setattr(ia.central, "conta_ia", lambda *a, **k: {"restantes": 1, "gratis": 1, "periodo": "sempre", "para": ""})
+    monkeypatch.setattr(ia.central, "fixar_gratis_ia", lambda *a, **k: None)
+    assert ia.gerar_json("x", "migracao", "", [], {}, mascarado=True) == {"ok": True}  # columns and masked rows only
+    assert chamadas == ["migracao"]
+    with pytest.raises(Exception):
+        ia.gerar_json("x", "migracao_extra", "", [], {})  # a whole photo or PDF: not on this server

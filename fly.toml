@@ -16,7 +16,9 @@ swap_size_mb = 512       # folga para um pico (uma importação grande) sem derr
   DIVA_TZ = 'America/Sao_Paulo'
   NAVID_2FA = '1'          # código por e-mail num aparelho novo (precisa de NAVID_SMTP_*), ou o aplicativo autenticador
   NAVID_SMS = '0'          # sem SMS no piloto: nada de Twilio
-  NAVID_DADOS_NO_BRASIL = '1'  # nada de paciente sai do país: sem IA clínica (o Claude roda fora) nem transcrição pelo navegador
+  # IA ligada em tudo: o texto de cada pedido vai à Anthropic (fora do Brasil), que não treina com ele. Com '1', nada de
+  # paciente sai do país: a IA só lê planilhas mascaradas, sem rascunho da evolução, fotos, PDFs nem transcrição pelo navegador
+  NAVID_DADOS_NO_BRASIL = '0'
   # Só depois que https://www.navid.com.br abrir com o certificado emitido (fly certs check www.navid.com.br):
   # NAVID_HOST_PRINCIPAL = 'www.navid.com.br'   # navid.com.br e o .fly.dev passam a levar para o www
   # Só depois do DNS *.navid.com.br e do certificado curinga (fly certs add "*.navid.com.br"):

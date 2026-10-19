@@ -860,16 +860,19 @@ def _slug() -> str:
 
 
 def _ia_estado(m: dict, arquivos: list[dict] | None = None, mapa: dict | None = None) -> dict:
-    cota = central.cota_migracao(_slug()) if ia.configurada("migracao") else {"restantes": 0, "gratis": central.MIGRACAO_GRATIS, "usados": 0}
+    cota = central.cota_migracao(_slug()) if ia.configurada("migracao", mascarado=True) else {"restantes": 0, "gratis": central.MIGRACAO_GRATIS, "usados": 0}
     arquivos = arquivos if arquivos is not None else _arquivos(m["id"])
     mapa = mapa if mapa is not None else m["mapa"]
-    extrair = [a["id"] for a in arquivos if _precisa_extrair(a)]
+    # pictures, PDFs and loose text go whole to the AI: not on a server that keeps patients' data in Brazil
+    ler = ia.configurada("migracao")
+    extrair = [a["id"] for a in arquivos if _precisa_extrair(a)] if ler else []
     duvida = [tid for tid, mp in mapa.items() if mp.get("duvidas") and mp.get("origem") == "sinonimos"]
-    return {"configurada": ia.configurada("migracao"), "usada": bool(m["ia_usada"]), "origem": m.get("ia_origem") or "",
+    return {"configurada": ia.configurada("migracao", mascarado=True), "so_brasil": not ler and ia.clinica_desligada(),
+            "usada": bool(m["ia_usada"]), "origem": m.get("ia_origem") or "",
             "restantes": cota["restantes"], "gratis": cota["gratis"], "usados": cota["usados"],
-            "pode": ia.configurada("migracao") and (bool(m["ia_usada"]) or cota["restantes"] > 0),
+            "pode": ia.configurada("migracao", mascarado=True) and (bool(m["ia_usada"]) or cota["restantes"] > 0),
             "mapas": m["ia_mapas"], "pode_mapear": m["ia_mapas"] < MAX_MAPAS_IA,
-            "leituras": m["ia_leituras"], "max_leituras": MAX_LEITURAS_IA, "pode_ler": m["ia_leituras"] < MAX_LEITURAS_IA,
+            "leituras": m["ia_leituras"], "max_leituras": MAX_LEITURAS_IA, "pode_ler": ler and m["ia_leituras"] < MAX_LEITURAS_IA,
             "extrair": extrair, "duvidas": duvida, "precisa": bool(extrair or duvida)}
 
 
@@ -882,8 +885,11 @@ def _recurso(m: dict) -> str:
     return "migracao_extra" if m["ia_usada"] else "migracao"
 
 
-def _antes_da_ia(m: dict) -> None:
-    if not ia.configurada("migracao"):
+def _antes_da_ia(m: dict, mascarado: bool = False) -> None:
+    if not ia.configurada("migracao", mascarado=mascarado):
+        if ia.configurada("migracao", mascarado=True):  # only the whole-file reading is off: the data stay in Brazil
+            raise HTTPException(503, "Neste servidor a IA não lê fotos, PDFs nem textos soltos: eles iriam inteiros para fora do Brasil. "
+                                     "Envie uma planilha ou confira as colunas aqui.")
         raise HTTPException(503, "A IA ainda não foi ligada neste servidor. Dá para importar sem ela: confira as colunas aqui.")
     if not m["ia_usada"] and central.cota_migracao(_slug())["restantes"] <= 0:
         raise SemCota(MSG_SEM_COTA)
@@ -904,7 +910,7 @@ def _reservar(mid: int, coluna: str, teto: int) -> bool:
 
 
 def _gerar(m: dict, sistema: str, conteudo: list, schema: dict, contador: tuple[str, int, str], *, modelo: str | None = None,
-           recurso: str | None = None, esforco: str = "medium", max_tokens: int = 16000) -> dict:
+           recurso: str | None = None, esforco: str = "medium", max_tokens: int = 16000, mascarado: bool = False) -> dict:
     """One call through app/ia.py; the first that works marks the import's request as spent (free or bought). Every
     attempt that reaches the model counts against `contador`, also when it fails: a failure still costs."""
     coluna, teto, msg = contador
@@ -915,7 +921,8 @@ def _gerar(m: dict, sistema: str, conteudo: list, schema: dict, contador: tuple[
     gratis = gasta and central.cota_migracao(_slug())["usados"] < central.MIGRACAO_GRATIS
     chamou = False
     try:
-        r = ia.gerar_json(_slug(), recurso, sistema, conteudo, schema, esforco=esforco, max_tokens=max_tokens, modelo=modelo or ia.MODELO)
+        r = ia.gerar_json(_slug(), recurso, sistema, conteudo, schema, esforco=esforco, max_tokens=max_tokens, modelo=modelo or ia.MODELO,
+                          mascarado=mascarado)
         chamou = True
     except ia.SemCota as e:
         detalhe = getattr(e, "detail", None)
@@ -1273,7 +1280,7 @@ def conferir_ia(m: dict, agregados: dict) -> dict:
     schema = {"type": "object", "additionalProperties": False, "required": ["resumo", "alertas"],
               "properties": {"resumo": {"type": "string"}, "alertas": {"type": "array", "items": {"type": "string"}}}}
     r = _gerar(m, SISTEMA_CONFERIR, [{"type": "text", "text": json.dumps(agregados, ensure_ascii=False, default=str)}], schema,
-               CONFERENCIAS, modelo=MODELO_CONFERENCIA, recurso="migracao_extra", esforco="low", max_tokens=1500)
+               CONFERENCIAS, modelo=MODELO_CONFERENCIA, recurso="migracao_extra", esforco="low", max_tokens=1500, mascarado=True)  # counts only
     return {"resumo": _limpa_texto(r.get("resumo"), 400), "alertas": [_limpa_texto(x, 200) for x in (r.get("alertas") or [])[:5] if str(x).strip()],
             "por": "ia", "em": iso(db.now())}
 
@@ -3093,9 +3100,9 @@ def mapear_com_ia(mid: int) -> None:
     if not em_duvida:
         return
     em_duvida = em_duvida[:MAX_TABELAS_IA]  # one request stays small; the rest is mapped by hand or in the next one
-    _antes_da_ia(m)
-    conteudo, nomes = conteudo_mapa(tabelas, estats, mapa, em_duvida)
-    r = _gerar(m, SISTEMA_MAPA, [{"type": "text", "text": conteudo}], _schema_mapa(), MAPAS)
+    _antes_da_ia(m, mascarado=True)
+    conteudo, nomes = conteudo_mapa(tabelas, estats, mapa, em_duvida)  # titles, statistics and masked rows (amostra_mascarada)
+    r = _gerar(m, SISTEMA_MAPA, [{"type": "text", "text": conteudo}], _schema_mapa(), MAPAS, mascarado=True)
     por_id = {t["id"]: t for t in tabelas}
     novas = aplicar_mapa_ia(_desapelidar(r, nomes), por_id, estats, mapa, em_duvida)
     perguntas = [q for q in m["perguntas"] if q.get("por") != "ia"] + novas
@@ -3113,7 +3120,7 @@ def conferir(mid: int) -> dict:
     previa = _ler_json_cifrado(m["previa"], f"previa:{mid}", None)
     if not previa:
         raise HTTPException(409, "Leia os arquivos antes.")
-    if not ia.configurada("migracao") or not m["usar_ia"]:
+    if not ia.configurada("migracao", mascarado=True) or not m["usar_ia"]:
         return {}
     h = _hash_agregados(previa)
     if m["conferencia"].get("hash") == h:
@@ -3164,9 +3171,10 @@ def listar():
         out.append({**m, "ia_usada": bool(m["ia_usada"]), "contagem": res.get("contagem", {}), "desfeito": res.get("desfeito"),
                     "arquivos": [{"nome": a["nome"], "tipo": a["tipo"]} for a in db.rows("SELECT nome, tipo FROM migracao_arquivos WHERE migracao_id = ? ORDER BY id", m["id"])],
                     "pode_desfazer": pode, "desfazer_ate": ate})
-    cota = central.cota_migracao(_slug()) if ia.configurada("migracao") else {"restantes": 0, "gratis": central.MIGRACAO_GRATIS, "usados": 0}
+    cota = central.cota_migracao(_slug()) if ia.configurada("migracao", mascarado=True) else {"restantes": 0, "gratis": central.MIGRACAO_GRATIS, "usados": 0}
     return {"migracoes": out, "aberta": abertas[0]["id"] if abertas else None,
-            "ia": {"configurada": ia.configurada("migracao"), "restantes": cota["restantes"], "gratis": cota["gratis"], "usados": cota["usados"]},
+            "ia": {"configurada": ia.configurada("migracao", mascarado=True), "so_brasil": ia.clinica_desligada(),
+                   "restantes": cota["restantes"], "gratis": cota["gratis"], "usados": cota["usados"]},
             "limites": {"arquivos": MAX_ARQUIVOS, "bytes": MAX_ARQUIVO, "total": MAX_TOTAL, "dias": DIAS}}
 
 
@@ -3303,7 +3311,7 @@ def ler(mid: int, body: dict = Body(default={})):
     escolha = body.get("usar_ia")  # the switch on the screen; without it, the choice made before stays
     _salvar(mid, usar_ia=int(bool(escolha if escolha is not None else (usar or m["usar_ia"]))))
     ler_tudo(mid)
-    if usar and ia.configurada("migracao"):
+    if usar and ia.configurada("migracao", mascarado=True):
         try:
             for a in _arquivos(mid):
                 if _precisa_extrair(a) and _mig(mid)["ia_leituras"] < MAX_LEITURAS_IA:
