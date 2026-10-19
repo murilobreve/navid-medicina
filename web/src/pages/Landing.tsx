@@ -1,25 +1,96 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { CircleHelp, Headset, Mail } from "lucide-react";
 import { api } from "../lib/api";
 import { onLink } from "../lib/router";
-import { aplicarMarca, guardarPrevia, lerPrevia, PALETAS, prepararFoto, sobre } from "../lib/marca";
-import { Assinatura, Cena, Emblema, Icone, Simbolo, temEmblema } from "../components/Desenhos";
-import { BoasVindas, Retrato, tema } from "../components/Marca";
+import { aplicarMarca } from "../lib/marca";
+import { Assinatura, Cena, Emblema, Icone, Simbolo, temEmblema, type NomeIcone } from "../components/Desenhos";
 import type { AbordagemResumo } from "../lib/types";
 import { Inclui, PRECO_BASICO, reais } from "./Plano";
 
-/** Navid's public page: what a psychologist gets, a consultório repainted live, and the patient's door. */
+/** Where the footer's contact links go. Empty: the link shows as "em breve" until the address is decided. */
+const CONTATO = { duvidas: "", whatsapp: "", email: "", instagram: "", suporte: "" };
+
+/** What the platform does, by area: the cards of Navid's public page. */
+const AREAS: { titulo: string; icone: NomeIcone; cards: [string, string][] }[] = [
+  { titulo: "Gestão inteligente da clínica", icone: "agenda", cards: [
+    ["Sua agenda, sob controle", "Organize consultas, visualize horários e acompanhe sua rotina em uma agenda inteligente."],
+    ["Tudo em um só lugar", "Centralize pacientes, atendimentos, finanças e atividades em um único ambiente."],
+    ["Menos tarefas repetitivas", "Automatize lembretes, confirmações e rotinas administrativas."],
+    ["Sua equipe, organizada", "Gerencie secretários e colaboradores com funções e permissões específicas."],
+    ["Mude sem começar do zero", "Importe dados clínicos e financeiros de outros sistemas para facilitar sua migração."],
+    ["Lista de espera inteligente", "Organize pacientes em espera e facilite o preenchimento de horários liberados por cancelamentos."],
+  ] },
+  { titulo: "Gestão financeira e tributária", icone: "financeiro", cards: [
+    ["Finanças sem complicação", "Centralize receitas, despesas, pagamentos e cobranças."],
+    ["Seu fluxo de caixa, mais claro", "Acompanhe entradas, saídas e resultados para planejar suas finanças com segurança."],
+    ["Tributos sem mistério", "Acesse orientações fiscais e tributárias, inclusive para quem está começando a carreira."],
+    ["Recibos mais simples", "Organize recibos e informações relacionadas às obrigações do Receita Saúde."],
+    ["Pagamentos facilitados", "Receba pagamentos via Pix e acompanhe os recebimentos de sua clínica."],
+    ["Sua clínica em números", "Visualize indicadores de faturamento, atendimentos, cancelamentos e desempenho financeiro."],
+  ] },
+  { titulo: "Prática clínica e acompanhamento psicológico", icone: "prontuario", cards: [
+    ["Prontuários sempre organizados", "Registre evoluções, anexe documentos e acompanhe o histórico clínico de cada paciente."],
+    ["Sua abordagem, seu jeito de trabalhar", "Personalize registros e acompanhamento conforme sua abordagem psicológica."],
+    ["Avaliações em um só lugar", "Organize escalas, instrumentos e questionários psicológicos autorizados."],
+    ["Documentos sem começar do zero", "Elabore declarações, relatórios, laudos e outros documentos com modelos estruturados."],
+    ["Seus documentos, do seu jeito", "Exporte documentos em Word ou PDF e compartilhe versões autorizadas com seus pacientes."],
+  ] },
+  { titulo: "Inteligência artificial e produtividade", icone: "automacoes", cards: [
+    ["Inteligência que trabalha com você", "Utilize um assistente de IA para simplificar tarefas administrativas e documentais."],
+    ["Da evolução ao documento", "Transforme registros selecionados em rascunhos de documentos, sujeitos à sua revisão."],
+    ["Modelos prontos, com sua identidade", "Personalize documentos e contratos conforme sua prática profissional."],
+    ["Contratos sem burocracia", "Prepare, encaminhe e organize contratos com assinatura eletrônica."],
+    ["Seu tempo de volta", "Reduza tarefas operacionais e dedique mais tempo à sua atuação profissional."],
+  ] },
+  { titulo: "Experiência personalizada do paciente", icone: "meu-site", cards: [
+    ["Um site com a sua identidade", "Apresente seu trabalho em uma página com suas cores, logo e domínio personalizado."],
+    ["Uma plataforma para seus pacientes", "Ofereça um ambiente exclusivo com login individual para cada paciente."],
+    ["Confirmações sem complicação", "Permita que pacientes visualizem e confirmem sessões pelo próprio ambiente digital."],
+    ["Conexão além da sessão", "Compartilhe orientações e mantenha a comunicação profissional organizada."],
+    ["Cada paciente, uma experiência", "Disponibilize materiais, atividades e documentos autorizados em um espaço individualizado."],
+  ] },
+  { titulo: "Segurança, ética e suporte", icone: "plano-de-seguranca", cards: [
+    ["Desenvolvido para a Psicologia", "Funcionalidades concebidas considerando normas e exigências éticas do CFP."],
+    ["Sigilo levado a sério", "Proteja informações sensíveis com criptografia e mecanismos avançados de segurança."],
+    ["Registros preservados com cuidado", "Armazene documentos e prontuários respeitando os prazos legais aplicáveis."],
+    ["Cada acesso no seu devido lugar", "Controle permissões e restrinja o acesso a informações clínicas sigilosas."],
+    ["Suporte de verdade", "Receba orientações e atendimento pelo WhatsApp."],
+    ["Seus dados, sempre protegidos", "Conte com rotinas de backup e recursos de exportação para preservar e transportar seus registros."],
+    ["Transparência em cada acesso", "Consulte o histórico de acessos e alterações para acompanhar a utilização dos dados."],
+  ] },
+  { titulo: "Gestão de clínicas e equipes multiprofissionais", icone: "pacientes", cards: [
+    ["Uma clínica, vários profissionais", "Gerencie múltiplos psicólogos, agendas e permissões em uma estrutura centralizada, preservando o sigilo dos atendimentos."],
+  ] },
+];
+
+function InstagramIcone() {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="2" y="2" width="20" height="20" rx="5" /><circle cx="12" cy="12" r="4.2" /><circle cx="17.6" cy="6.4" r="0.6" fill="currentColor" />
+    </svg>
+  );
+}
+
+/** A footer link; with no address yet it stays visible, marked "em breve". */
+function Contato({ href, rotulo, children }: { href: string; rotulo: string; children: ReactNode }) {
+  if (!href) return <span className="lp-contato breve" title="Em breve" aria-label={`${rotulo}, em breve`}>{children}<span>{rotulo}</span></span>;
+  return <a className="lp-contato" href={href} target="_blank" rel="noopener noreferrer" aria-label={rotulo}>{children}<span>{rotulo}</span></a>;
+}
+
+/** Navid's public page: what a psychologist gets, by area, the approaches, the price and the way in. */
 export default function Landing() {
   useEffect(() => { aplicarMarca(null); document.title = "Navid Plataforma de Psicologia"; }, []);
   const [cat, setCat] = useState<AbordagemResumo[]>([]);
   useEffect(() => { api.get<AbordagemResumo[]>("/abordagens").then(setCat, () => {}); }, []);
+  let n = 0;
 
   return (
     <div className="lp">
       <header className="lp-top">
         <a className="lp-logo" href="/" onClick={onLink("/")} aria-label="Navid, página inicial"><Assinatura largura={130} /></a>
         <nav className="row" style={{ gap: 6 }}>
+          <a className="btn ghost lp-largo" href="#recursos">Recursos</a>
           <a className="btn ghost lp-largo" href="#preco">Preço</a>
-          <a className="btn ghost lp-largo" href="#paciente">Sou paciente</a>
           <a className="btn ghost" href="/entrar" onClick={onLink("/entrar")}><span className="hide-sm">Já tenho consultório</span><span className="so-cel">Entrar</span></a>
           <a className="btn primary" href="/criar" onClick={onLink("/criar")}>Criar consultório</a>
         </nav>
@@ -27,27 +98,30 @@ export default function Landing() {
 
       <section className="lp-hero">
         <div className="lp-hero-t">
-          <span className="contexto">Navid Plataforma de Psicologia, para o seu consultório</span>
-          <h1>Mais espaço para a escuta.</h1>
-          <p className="lp-lead">Agenda, sala de vídeo, prontuário e recebimentos no mesmo lugar, com o nome, as cores e as palavras de cada psicólogo. Para cuidar do consultório com mais tranquilidade.</p>
+          <span className="contexto">NAVID PLATAFORMA DE TECNOLOGIA PARA PSICÓLOGOS</span>
+          <h1>Gestão ágil e inteligente.<br />Experiência personalizada para os pacientes.</h1>
+          <p className="lp-lead">Tenha tudo o que precisa para gerir sua clínica em um só lugar: agenda inteligente, controle financeiro e tributário e uma página exclusiva com a sua identidade, para oferecer uma experiência mais próxima e personalizada aos seus pacientes.</p>
           <div className="row wrap" style={{ gap: 10 }}>
             <a className="btn primary lg" href="/criar" onClick={onLink("/criar")}>Criar meu consultório</a>
-            <a className="btn lg" href="#seu">Ver como fica o seu</a>
           </div>
-          <p className="small muted"><b className="selo-gratis">30 dias grátis, sem cartão.</b> Com a sua marca e o seu jeito de trabalhar. O consultório começa vazio: você cadastra os seus pacientes e convida cada um pelo link.</p>
+          <p className="small muted"><b className="selo-gratis">30 dias grátis, sem cartão.</b></p>
         </div>
         <Cena nome="consultorio-noite" className="lp-cena" />
       </section>
 
-      <section className="lp-sec" style={{ paddingTop: 0 }}>
-        <div className="lp-recursos">
-          <div className="card"><Icone nome="agenda" size={28} aceso /><h3>Seu dia de relance</h3><p>Veja os horários, quem está na sala de espera e abra a sala de atendimento sem procurar.</p></div>
-          <div className="card"><Icone nome="prontuario" size={28} aceso /><h3>Cada história em seu lugar</h3><p>Evoluções, registros, tarefas e questionários de cada pessoa, juntos e só com você.</p></div>
-          <div className="card"><Icone nome="automacoes" size={28} aceso /><h3>Menos tarefas repetidas</h3><p>Lembretes, cobranças com Pix e mensagens saem sozinhos. Você só confere.</p></div>
-        </div>
+      <section className="lp-sec lp-areas" id="recursos" style={{ paddingTop: 0 }}>
+        {AREAS.map((a, i) => (
+          <div key={a.titulo} className="lp-area">
+            <h2 className="row" style={{ gap: 12 }}><Icone nome={a.icone} size={30} aceso /><span><span className="lp-area-n">{i + 1}.</span> {a.titulo}</span></h2>
+            <div className="lp-recursos">
+              {a.cards.map(([t, d]) => {
+                n += 1;
+                return <div key={t} className="card"><span className="lp-card-n num">{String(n).padStart(2, "0")}</span><h3>{t}</h3><p>{d}</p></div>;
+              })}
+            </div>
+          </div>
+        ))}
       </section>
-
-      <Demo />
 
       <section className="lp-sec lp-semana">
         <h2>O que acontece em volta de cada sessão</h2>
@@ -69,7 +143,7 @@ export default function Landing() {
           </div>
           <ul>
             {cat.map((a) => (
-              <li key={a.chave} className="lp-ab">{temEmblema(a.chave) && <Emblema chave={a.chave} largura={52} />}<div className="col" style={{ gap: 2 }}><b>{a.curto}</b><span>{a.resumo}</span></div></li>
+              <li key={a.chave} className="lp-ab">{temEmblema(a.chave) ? <Emblema chave={a.chave} largura={52} /> : <span style={{ width: 52, flex: "none" }} aria-hidden />}<b>{a.nome}</b></li>
             ))}
           </ul>
         </section>
@@ -92,88 +166,26 @@ export default function Landing() {
         </div>
       </section>
 
-      <section className="lp-sec lp-pac" id="paciente">
-        <div>
-          <h2>Sou paciente</h2>
-          <p>Seu psicólogo manda um link de convite pelo WhatsApp. Ao abrir, você vê o consultório dele e cria a sua conta com e-mail e senha. Pelo celular você entra na sessão por vídeo, remarca quando precisa, faz as tarefas, guarda o seu plano de segurança e paga pelo Pix.</p>
-          <p className="small" style={{ opacity: 0.75 }}>As anotações que ele faz sobre as sessões ficam só com ele.</p>
-        </div>
-        <div className="lp-pac-a">
-          <a className="btn primary lg" href="/entrar" onClick={onLink("/entrar")}>Já tenho conta, entrar</a>
-          <span className="small" style={{ opacity: 0.75 }}>Ainda sem convite? Peça o link ao seu psicólogo.</span>
-        </div>
-      </section>
-
       <footer className="lp-foot">
-        <span className="row" style={{ gap: 8 }}><Simbolo largura={34} /><span>Navid Plataforma de Psicologia</span></span>
-        <span className="row" style={{ gap: 14 }}>
-          <a href="/entrar" onClick={onLink("/entrar")}>Entrar</a>
-          <a href="/criar" onClick={onLink("/criar")}>Criar consultório</a>
-        </span>
+        <div className="lp-foot-col">
+          <span className="row" style={{ gap: 8 }}><Simbolo largura={34} /><span>Desenvolvido por Navid Plataforma de Tecnologia<sup>®</sup></span></span>
+          <span>© {new Date().getFullYear()} Navid Plataforma de Tecnologia. Todos os direitos reservados.</span>
+        </div>
+        <div className="lp-foot-col">
+          <b>Dúvidas</b>
+          <Contato href={CONTATO.duvidas} rotulo="Perguntas frequentes"><CircleHelp size={16} aria-hidden /></Contato>
+        </div>
+        <div className="lp-foot-col">
+          <b>Contato</b>
+          <Contato href={CONTATO.whatsapp} rotulo="WhatsApp"><Icone nome="contato-whatsapp" size={16} /></Contato>
+          <Contato href={CONTATO.email} rotulo="E-mail"><Mail size={16} aria-hidden /></Contato>
+          <Contato href={CONTATO.instagram} rotulo="Instagram"><InstagramIcone /></Contato>
+        </div>
+        <div className="lp-foot-col">
+          <b>Suporte</b>
+          <Contato href={CONTATO.suporte} rotulo="Falar com o suporte"><Headset size={16} aria-hidden /></Contato>
+        </div>
       </footer>
     </div>
-  );
-}
-
-/** The one interactive moment: pick a name, colours, an icon and a photo, the patient's invite repaints. What was
- * tried here goes into the consultório created next. */
-function Demo() {
-  const salva = useRef(lerPrevia()).current;
-  const [nome, setNome] = useState(salva?.nome ?? "Espaço Ipê, Helena Duarte");
-  const [p, setP] = useState(salva && PALETAS[salva.paleta] ? salva.paleta : 2);
-  const [logo, setLogo] = useState(salva?.logo ?? "");
-  const [fotoPsi, setFotoPsi] = useState(salva?.foto_psi ?? "");
-  const [mexeu, setMexeu] = useState(!!salva);
-  const [erro, setErro] = useState<string | null>(null);
-  const arqLogo = useRef<HTMLInputElement>(null), arqFoto = useRef<HTMLInputElement>(null);
-  const cor = PALETAS[p];
-  useEffect(() => { if (mexeu) guardarPrevia({ nome, paleta: p, logo, foto_psi: fotoPsi }); }, [mexeu, nome, p, logo, fotoPsi]);
-  const enviar = (tipo: "logo" | "foto", guardar: (v: string) => void) => async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const a = e.target.files?.[0];
-    e.target.value = "";
-    if (!a) return;
-    try { guardar(await prepararFoto(a, tipo)); setMexeu(true); setErro(null); } catch (x) { setErro((x as Error).message); }
-  };
-  return (
-    <section className="lp-sec lp-demo" id="seu">
-      <div className="lp-demo-t">
-        <h2>Cada consultório com a cara do seu psicólogo</h2>
-        <p className="muted">Nome, foto, cores, uma apresentação e o texto de cada mensagem que sai no WhatsApp. O Navid aparece só numa linha pequena no rodapé.</p>
-        <label className="field" style={{ marginTop: 6 }}>
-          <span>Nome do consultório</span>
-          <input className="input" value={nome} maxLength={60} onChange={(e) => { setNome(e.target.value); setMexeu(true); }} />
-        </label>
-        <div className="lp-swatches" role="radiogroup" aria-label="Cores">
-          {PALETAS.map((x, i) => (
-            <button key={x.nome} type="button" role="radio" aria-checked={i === p} title={x.nome} onClick={() => { setP(i); setMexeu(true); }}
-              style={{ background: `linear-gradient(135deg, ${x.cor} 0 55%, ${x.cor_escura} 55% 100%)` }}><span className="sr-only">{x.nome}</span></button>
-          ))}
-        </div>
-        <span className="small muted">{cor.nome}</span>
-        <div className="row wrap" style={{ gap: 8 }}>
-          <button type="button" className="btn" onClick={() => arqLogo.current?.click()}>{logo ? "Trocar o ícone" : "Enviar ícone ou logo"}</button>
-          <button type="button" className="btn" onClick={() => arqFoto.current?.click()}>{fotoPsi ? "Trocar a sua foto" : "Enviar a sua foto"}</button>
-          <input ref={arqLogo} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={enviar("logo", setLogo)} />
-          <input ref={arqFoto} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={enviar("foto", setFotoPsi)} />
-        </div>
-        {erro && <span className="small" style={{ color: "var(--bad)" }}>{erro}</span>}
-        <span className="small muted">As imagens ficam só neste navegador até você criar o consultório.</span>
-        {mexeu && <a className="btn primary" style={{ alignSelf: "flex-start" }} href="/criar" onClick={onLink("/criar")}>Criar meu consultório com esta cara</a>}
-      </div>
-      <div className="lp-phone-mock" style={tema(cor)} aria-label="Como o paciente vê o convite">
-        <div className="lp-pm-head">
-          <Retrato m={{ foto: logo, foto_tipo: "logo", nome_consultorio: nome }} size={40} />
-          <b>{nome || "Seu consultório"}</b>
-        </div>
-        <div className="lp-pm-card">
-          <b style={{ fontFamily: "var(--font-display)", fontSize: 22, fontWeight: 500 }}>Olá, Marina</b>
-          <p className="small">Helena convidou você para a Navid Plataforma de Psicologia.</p>
-          <BoasVindas m={{ boas_vindas: "Que bom que você chegou. Aqui ficam nossas sessões e o que combinarmos entre elas.", nome: "Helena Duarte", foto_psi: fotoPsi }} style={{ fontSize: 14 }} />
-          <span className="lp-pm-input">marina@email.com</span>
-          <span className="lp-pm-btn" style={{ background: cor.cor_escura, color: sobre(cor.cor_escura) }}>Criar conta e entrar</span>
-        </div>
-        <span className="lp-pm-foot">Navid Plataforma de Psicologia</span>
-      </div>
-    </section>
   );
 }

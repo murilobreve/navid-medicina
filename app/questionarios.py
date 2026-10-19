@@ -156,6 +156,7 @@ POR_ABORDAGEM = {
     "gestalt": [],
     "psicanalise": [],
     "junguiana": [],
+    "socio_historica": [],
 }
 
 # the answer scales the psychologist can pick for a questionnaire of their own

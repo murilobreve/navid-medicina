@@ -95,6 +95,8 @@ EXPLICA = {
     "junguiana": "Na psicologia analítica, de Jung, sonhos, imagens e símbolos ajudam a entender o que se passa por dentro.",
     "comportamental": "Na análise do comportamento, entendemos juntos o que acontece antes e depois dos comportamentos que você quer mudar e "
                       "planejamos mudanças possíveis, passo a passo.",
+    "socio_historica": "Na psicologia sócio-histórica, olhamos para você na sua história e nas suas relações: o que vive em casa, no trabalho, "
+                       "na escola e na sua comunidade, e os sentidos que dá a tudo isso.",
 }
 
 
