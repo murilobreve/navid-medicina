@@ -55,6 +55,7 @@ PACIENTE = [
     ("POST", r"/api/patients/\d+/medidas/respostas"),
     ("PUT", r"/api/patients/\d+/plano"),
     ("GET", r"/api/documentos/\d+"),
+    ("GET", r"/api/documentos/\d+/(folha|word)"),   # a document they can see, on paper or in Word
     ("POST", r"/api/patients/\d+/transcricao/consentimento"),
     ("POST", r"/api/patients/\d+/contrato/aceitar"),
     ("POST", r"/api/patients/\d+/whatsapp"),  # the patient turns the WhatsApp reminders on or off
@@ -62,6 +63,7 @@ PACIENTE = [
     ("POST", r"/api/push/(inscricao|teste)"),
     ("DELETE", r"/api/push/inscricao"),
     ("GET", r"/api/patients/\d+/notas-fiscais"),
+    ("GET", r"/api/patients/\d+/contrato/(folha|word)"),   # the contracts accepted and the one waiting, to print or keep
 ]
 PUBLICO = [r"/api/health", r"/api/auth/.*", r"/api/abordagens", r"/api/whatsapp/webhook", r"/api/c/[a-z0-9-]+", r"/api/c/[a-z0-9-]+/(foto|interesse|livres)",
            r"/api/c/[a-z0-9-]+/artigos(/[a-z0-9-]+)?",  # the site's published articles

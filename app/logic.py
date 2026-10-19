@@ -24,6 +24,24 @@ def faixa(tipo: str, pontos: int) -> str:
     return questionarios.faixa(tipo, pontos)
 
 
+# ------------------------------------------------------------------ confirming the sessions by hand
+# When the psychologist sends the confirmation from the day's list: on the day, the day before, or the day before only
+# for morning sessions (before noon), so nobody gets the message at 7am for an 8am session.
+CONFIRMAR = {"dia": "No dia da sessão", "vespera": "Um dia antes", "manha": "Sessões da manhã um dia antes, as outras no dia"}
+CONFIRMAR_PADRAO = "manha"
+
+
+def confirmar_quando() -> str:
+    v = db.value("SELECT confirmar_quando FROM profile WHERE id = 1")
+    return v if v in CONFIRMAR else CONFIRMAR_PADRAO
+
+
+def confirma_na_vespera(inicio: str, regra: str | None = None) -> bool:
+    """Whether the session starting at `inicio` is confirmed the day before."""
+    regra = regra or confirmar_quando()
+    return regra == "vespera" or (regra == "manha" and int(inicio[11:13]) < 12)
+
+
 # ------------------------------------------------------------------ automations
 AUTOMACOES = [
     ("lembrete", "Lembrete antes da sessão", "WhatsApp 24 horas e 1 hora antes, com o link da sala e o botão para confirmar."),
@@ -68,7 +86,7 @@ MENSAGENS = {
     "convite": ("Convite para a Navid Plataforma de Psicologia", "Quando você gera o link de acesso de um paciente",
                 "Oi, {nome}. Este é o link para criar o seu acesso ao {consultorio}: {link} Ele vale por 7 dias e funciona uma vez."),
     "cadastro": ("Boas-vindas", "Quando um paciente é cadastrado",
-                 "Oi, {nome}. Aqui está o seu acesso ao espaço de {psicologo} na Navid Plataforma de Psicologia: a anamnese e o contrato de atendimento online estão lá para você preencher antes da primeira sessão."),
+                 "Oi, {nome}. Aqui está o seu acesso ao espaço de {psicologo} na Navid Plataforma de Psicologia: a anamnese e o contrato estão lá para você preencher antes da primeira sessão."),
     "contrato": ("Contrato para aceitar", "Quando você envia o contrato",
                  "Oi, {nome}. {Psicologo} enviou o contrato de atendimento para você ler e aceitar. Ele está no seu acesso e leva poucos minutos."),
     "marcada": ("Sessão marcada", "Quando você marca uma sessão",

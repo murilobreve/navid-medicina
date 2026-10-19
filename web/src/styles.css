@@ -2040,6 +2040,8 @@ table.t.adm-mini th { background: none; }
 .medida-tabela li { display: flex; justify-content: space-between; gap: 6px; font-size: 13px; padding: 4px 8px; border-radius: 6px; background: var(--surface-2); }
 .medida-tabela li span { color: var(--muted); font-variant-numeric: tabular-nums; }
 /* the patient's tabs: on a wide screen they wrap instead of hiding the last ones past the edge */
+/* relative: the screen readers' words inside a tab stay inside the scroller instead of widening the page on a phone */
+.tabs.tabs-pac { position: relative; }
 @media (min-width: 761px) { .tabs.tabs-pac { flex-wrap: wrap; row-gap: 4px; } .tabs.tabs-pac button { padding: 7px 8px; } }
 .tabs .tab-n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 6px; border-radius: 9px;
   font-size: 11px; font-weight: 600; line-height: 1; background: var(--surface-2); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); font-variant-numeric: tabular-nums; vertical-align: 1px; }
@@ -2087,3 +2089,6 @@ a.lp-contato:hover { color: var(--ink); }
 .lp-contato.breve::after { content: "em breve"; font-size: 11px; border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; }
 .lp-foot sup { font-size: 9px; }
 .lp-hero h1 { font-size: clamp(30px, 3.7vw, 50px); line-height: 1.08; }
+.lp-recursos .lp-card { align-items: center; text-align: center; padding-top: 24px; }
+.lp-card-ic { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 16px; background: var(--brand-soft, color-mix(in srgb, var(--brand) 12%, transparent)); color: var(--brand); }
+@media (min-width: 901px) { .lp-hero { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); } }

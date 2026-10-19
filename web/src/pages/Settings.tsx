@@ -9,7 +9,7 @@ import { aplicarMarca, enderecoPublico, ESTILO_PADRAO, PADRAO, PALETAS, sobre, t
 import { useApp } from "../App";
 import { useFotoPerfil } from "../components/Fotos";
 import { BoasVindas, Retrato, tema } from "../components/Marca";
-import type { AbordagemResumo, MensagemPadrao, PatientRow, PedidoDominio, Profile, SituacaoDominio, StatusPedido, VerificacaoDominio } from "../lib/types";
+import type { AbordagemResumo, ConfirmarQuando, MensagemPadrao, PatientRow, PedidoDominio, Profile, SituacaoDominio, StatusPedido, VerificacaoDominio } from "../lib/types";
 import { ConfigTranscricao } from "../components/Transcricao";
 import Personalizar from "./Personalizar";
 import { PlanoAba } from "./Plano";
@@ -22,6 +22,8 @@ import { LembretesConfig } from "../components/Lembretes";
 import { AvisosAparelho } from "../components/Avisos";
 import { ConfigNotaFiscal } from "../components/NotaFiscal";
 import { AsaasConfig } from "../components/PixAsaas";
+import { EditorContrato, type EditorContratoApi } from "../components/EditorContrato";
+import "../contrato.css";
 
 const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 
@@ -614,9 +616,12 @@ function DominioProprio({ f, atual }: { f: Profile; atual: string }) {
   );
 }
 
+const CONFIRMAR: Record<ConfirmarQuando, string> = { dia: "No dia da sessão", vespera: "Um dia antes", manha: "Sessões da manhã um dia antes, as outras no dia" };
+
 function Mensagens({ f, set, save }: { f: Profile; set: SetF; save: (msg?: string) => void }) {
+  const act = useAction();
   const { data } = useData<{ mensagens: MensagemPadrao[]; campos: Record<string, string> }>("/mensagens");
-  const refs = useRef<Record<string, HTMLTextAreaElement | null>>({});
+  const refs = useRef<Record<string, EditorContratoApi | null>>({});
   if (!data) return <Loading />;
   const psi = f.nome || "seu psicólogo";
   const exemplo: Record<string, string> = {
@@ -625,31 +630,51 @@ function Mensagens({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
     pix: `Pix de ${money(f.valor_sessao)}${f.chave_pix ? ` para a chave ${f.chave_pix}` : ""}.`, link: enderecoPublico(f.slug, f.dominio, `/c/${f.slug}/convite/...`),
   };
   const preencher = (t: string) => t.replace(/\{(\w+)\}/g, (m, k: string) => exemplo[k] ?? m);
-  const mudar = (k: string, v: string) => set("mensagens", { ...f.mensagens, [k]: v });
-  const inserir = (k: string, campo: string, atual: string) => {
-    const el = refs.current[k];
-    const pos = el?.selectionStart ?? atual.length;
-    mudar(k, atual.slice(0, pos) + `{${campo}}` + atual.slice(pos));
+  // a text equal to the standard one is kept empty, so a better standard text later reaches this consultório too
+  const mudar = (k: string, v: string, padrao: string) => set("mensagens", { ...f.mensagens, [k]: v.trim() === padrao.trim() ? "" : v });
+  const rotulos: Record<string, string> = Object.fromEntries(Object.entries({ ...data.campos, Psicologo: data.campos.psicologo ?? "seu nome" })
+    .map(([k, v]) => [k, v[0].toUpperCase() + v.slice(1)]));
+  const quando = f.confirmar_quando ?? "manha";
+  const confirmar = async (q: ConfirmarQuando) => {
+    set("confirmar_quando", q);
+    await act(() => api.put("/profile", { confirmar_quando: q }), "Pronto. As confirmações seguem essa regra.");
   };
   return (
+    <>
+    <section className="card col" style={{ gap: 10 }}>
+      <div className="col" style={{ gap: 4 }}>
+        <h2 className="h3">Como as mensagens chegam ao paciente</h2>
+        <p className="small muted">Por enquanto, as mensagens saem do seu próprio WhatsApp. Cada dia, as que precisam ir aparecem nas Pendências da Visão geral com o botão Enviar pelo WhatsApp: ele abre a conversa com o texto pronto e você só aperta enviar.</p>
+      </div>
+      <div className="col" style={{ gap: 6 }} role="radiogroup" aria-label="Quando mandar a confirmação das sessões">
+        <b className="small">Quando mandar a confirmação das sessões</b>
+        {(Object.entries(CONFIRMAR) as [ConfirmarQuando, string][]).map(([k, nome]) => (
+          <label key={k} className="row" style={{ gap: 8, fontSize: 14 }}>
+            <input type="radio" name="confirmar_quando" checked={quando === k} onChange={() => confirmar(k)} />
+            <span>{nome}{k === "manha" && <span className="small muted"> (sugerido: quem atende às 8h recebe a mensagem na véspera)</span>}</span>
+          </label>
+        ))}
+      </div>
+    </section>
     <section className="card col" style={{ gap: 6 }}>
       <div className="col" style={{ gap: 4, marginBottom: 6 }}>
         <h2 className="h3">As mensagens do consultório</h2>
-        <p className="small muted">Escreva do seu jeito. As palavras entre chaves são trocadas para cada paciente: clique numa delas para pôr no texto. Em branco, vale o texto padrão.</p>
+        <p className="small muted">Os textos que o Navid prepara para cada paciente. As etiquetas, como Nome do paciente, viram os dados de cada um. Mude o que quiser ou deixe como está.</p>
       </div>
       {data.mensagens.map((m) => {
         const atual = f.mensagens[m.chave] ?? "";
-        const usados = Object.keys(data.campos).filter((c) => m.padrao.includes(`{${c}}`));
+        const usados = Object.keys(rotulos).filter((c) => m.padrao.includes(`{${c}}`));
         return (
           <div key={m.chave} className="msg-ed">
             <div className="row wrap" style={{ justifyContent: "space-between", gap: 8 }}>
               <span><b>{m.assunto}</b> <span className="small muted">{m.quando}</span></span>
-              {atual && <button type="button" className="btn sm ghost" onClick={() => mudar(m.chave, "")}>Usar o texto padrão</button>}
+              {atual && <button type="button" className="btn sm ghost" onClick={() => mudar(m.chave, "", m.padrao)}>Voltar ao texto padrão</button>}
             </div>
-            <label className="sr-only" htmlFor={`msg-${m.chave}`}>{m.assunto}</label>
-            <textarea id={`msg-${m.chave}`} ref={(el) => { refs.current[m.chave] = el; }} className="input" rows={3} value={atual} placeholder={m.padrao} onChange={(e) => mudar(m.chave, e.target.value)} />
+            <EditorContrato ref={(el) => { refs.current[m.chave] = el; }} valor={atual || m.padrao} onChange={(t) => mudar(m.chave, t, m.padrao)}
+              campos={rotulos} blocos={{}} rotulo={m.assunto} />
             <div className="row wrap" style={{ gap: 6 }}>
-              {usados.map((c) => <button key={c} type="button" className="chip outline" style={{ cursor: "pointer" }} title={data.campos[c]} onClick={() => inserir(m.chave, c, atual || m.padrao)}>{`{${c}}`}</button>)}
+              <span className="tiny muted">Pôr no texto:</span>
+              {usados.map((c) => <button key={c} type="button" className="chip outline" style={{ cursor: "pointer" }} onClick={() => refs.current[m.chave]?.inserir(c)}>{rotulos[c]}</button>)}
             </div>
             <p className="msg-prev"><span className="tiny muted">Marina recebe:</span> {preencher(atual || m.padrao)}</p>
           </div>
@@ -657,5 +682,6 @@ function Mensagens({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
       })}
       <div style={{ marginTop: 8 }}><button type="button" className="btn primary" onClick={() => save("Mensagens salvas.")}>Salvar mensagens</button></div>
     </section>
+    </>
   );
 }

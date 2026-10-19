@@ -167,3 +167,18 @@ def test_desligado_sem_servidor(monkeypatch, app_):
     assert c.put("/api/whatsapp", json={"ligado": True}).status_code == 409
     assert whatsapp.telefone("11987654321") == "5511987654321" and whatsapp.telefone("+351 912 345 678") == "351912345678"
     assert whatsapp.telefone("1234") is None and whatsapp._chave("5511987654321") == whatsapp._chave("551187654321")
+
+
+def test_pendencias_nao_pedem_o_que_o_whatsapp_ja_mandou(meta):
+    c, slug, pid, aid = _consultorio("zap-pendencias@exemplo.com.br")
+    c.post(f"/api/patients/{pid}/whatsapp", json={"autorizado": True})
+    with db.usar(central.caminho(slug)), db.tx() as cx:
+        cx.execute("UPDATE profile SET confirmar_quando = 'vespera' WHERE id = 1")  # tomorrow's session is confirmed today
+        logic.enviar(cx, pid, "WhatsApp", "Lembrete", "texto", "lembrete", dados={"modelo": "navid_lembrete_24h", "aid": aid})
+    _minuto(slug)  # the reminder and the "horário marcado" both go by Navid's number
+    itens = [i for g in c.get("/api/pendencias", params={"todos": True}).json()["grupos"] for i in g["itens"]]
+    sessao = next(i for i in itens if i["chave"] == f"sessao:{aid}")
+    assert "Lembrete enviado pelo WhatsApp do Navid" in sessao["texto"]
+    with db.usar(central.caminho(slug)):
+        marcada = db.value("SELECT id FROM outbox WHERE origem = 'agenda' AND wa_status = 'enviado'")
+    assert marcada and not any(i["chave"] == f"mensagem:{marcada}" for i in itens)  # nothing to send by hand again

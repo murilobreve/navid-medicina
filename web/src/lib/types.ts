@@ -32,6 +32,7 @@ export interface Espaco { abordagem: string; recursos: Recursos; registros: stri
 export type Status = "agendada" | "confirmada" | "andamento" | "realizada" | "cancelada" | "faltou";
 
 export interface Profile {
+  confirmar_quando?: ConfirmarQuando | null;
   nome: string; crp: string; abordagem: string; email: string; telefone: string;
   valor_sessao: number; duracao: number; chave_pix: string; cidade: string; antecedencia_cancelamento: number;
   horarios: { dias: number[]; inicio: string; fim: string; intervalo: [string, string] | [] };
@@ -98,7 +99,7 @@ export interface Patient extends Omit<PatientRow, "proxima" | "ultima" | "sessoe
   contato_emergencia: string; contrato_aceito_em: string | null;
   endereco?: string; cep?: string; rua?: string; numero?: string; complemento?: string; bairro?: string; cidade?: string; uf?: string; pais?: string;
   contato_preferido?: "whatsapp" | "ligacao" | "email"; genero?: string; estado_civil?: string; religiao?: string; religiao_outra?: string; profissao?: string; escolaridade?: string;
-  emergencia_nome?: string; emergencia_vinculo?: string; emergencia_telefone?: string;
+  emergencia_nome?: string; emergencia_vinculo?: string; emergencia_telefone?: string; nome_social?: string;
   tipo?: "particular" | "convenio"; convenio?: string; modalidade?: string; disponibilidade?: Record<string, number[]>;
   dia_pagamento?: string; forma_pagamento?: "" | "dinheiro" | "pix" | "debito" | "credito";
   anamnese: Record<string, string>;
@@ -119,7 +120,8 @@ export interface Contato { nome: string; telefone: string }
 export interface PlanoCampos { sinais: string; estrategias: string; distracoes: string; contatos: Contato[]; profissionais: string; ambiente: string; razoes: string }
 export interface Plano { campos: PlanoCampos; atualizado_em: string; atualizado_por: "psi" | "pac"; versao: number }
 export interface Trajetoria { inicio: number; atual: number; semanas: number }
-export type TipoDoc = "declaracao" | "comprovante" | "carta";
+/** The documents of the Resolução CFP 06/2019 and the others (app/documentos.py); the record (prontuário) is issued from Prontuário. */
+export type TipoDoc = "declaracao" | "atestado" | "relatorio" | "multiprofissional" | "laudo" | "parecer" | "encaminhamento" | "comprovante" | "carta" | "prontuario";
 export interface DocResumo { id: number; tipo: TipoDoc; titulo: string; visivel: number; criado_em: string }
 export interface Documento extends DocResumo {
   patient_id: number; texto: string; paciente: string; marca: Marca;
@@ -722,13 +724,17 @@ export interface Afazer {
 export interface ItemPendencia {
   chave: string; grupo: GrupoPendencia; titulo: string; texto: string; link: string; prioridade: "alta" | "media" | "baixa";
   hora: string | null; patient_id: number | null; acao: AcaoPendencia | null; auto: boolean; feita: boolean; sozinha: boolean;
+  acao2?: AcaoPendencia | null;   // a second button: "Já confirmou" beside "Enviar confirmação"
   paciente?: string | null; afazer?: Afazer;
   origem?: string;   // put off on an earlier day: the day it belongs to (sent back with "Adiar")
 }
 export interface GrupoPendencias { chave: GrupoPendencia; nome: string; itens: ItemPendencia[]; total: number; feitas: number; mais: number; link: string }
 export interface Pendencias {
   dia: string; hoje: string; total: number; feitas: number; mais: number; grupos: GrupoPendencias[]; adiados: { chave: string; titulo: string }[];
+  confirmar: { quando: ConfirmarQuando; escolhido: boolean; opcoes: { chave: ConfirmarQuando; nome: string }[] };
 }
+/** When the session confirmations are sent by hand (logic.CONFIRMAR). */
+export type ConfirmarQuando = "dia" | "vespera" | "manha";
 
 // ---- contrato com o paciente (app/contrato.py)
 /** A piece of the filled-in contract: plain text, or a {campo} with its value (`falta`: still blank). */
@@ -739,7 +745,32 @@ export interface ModeloContrato {
   texto: string; padrao: string; proprio: boolean; campos: Record<string, string>; pedir: CampoContrato[]; faltam: string[]; auto: boolean;
   versao: number; atualizado_em: string | null; variaveis: { chave: string; rotulo: string; grupo: string }[];
   pacientes: { ativos: number; aceitaram: number; aguardando: number; faltam: number };
+  /** what the editor shows instead of {campo} and [[bloco]] (components/EditorContrato) */
+  rotulos: Record<string, string>; blocos: Record<string, string>; ia: boolean;
 }
+/** The contract on paper (app/contrato_folha.py): printed by the browser, or the same sheet in Word. */
+export interface FolhaContrato {
+  titulo: string; arquivo: string; aceite: string;
+  cabecalho: { consultorio: string; linha: string; contato: string };
+  blocos: { tipo: "clausula" | "p" | "data"; pecas: { t: string; falta?: boolean }[] }[];
+  assinaturas: { nome: string; papel: string }[];
+}
+/* ---------------------------------------------------------------- the documents of the CFP (app/documentos.py) */
+export interface TipoDocumento {
+  chave: Exclude<TipoDoc, "prontuario">; nome: string; titulo: string; ia: boolean; visivel: boolean; equipe: boolean; mes: boolean;
+  campos: { chave: string; rotulo: string; dica: string }[]; modelo: string; padrao: string; proprio: boolean;
+  instrucoes: { resumo: string; itens: string[]; cuidados: string[]; norma: string };
+}
+export interface CatalogoDocumentos {
+  tipos: TipoDocumento[]; gerais: string[]; variaveis: { chave: string; rotulo: string; grupo: string }[];
+  rotulos: Record<string, string>; blocos: Record<string, string>; ia: boolean;
+}
+export interface PreviaDocumento { pecas: PecaContrato[]; faltam: FaltaContrato[]; completar: string[]; menor: boolean }
+export interface MaterialDocumento { evolucoes: number; anamnese: boolean; escalas: number; tarefas: number; transcricoes: number; sessoes: number; fora?: number; demanda?: boolean }
+export interface RascunhoDocumento { texto: string; avisos: string[]; usado: MaterialDocumento }
+export interface ProfissionalEquipe { nome: string; profissao: string; registro: string }
+export interface FolhaDocumento extends FolhaContrato { id: number; tipo: TipoDoc; criado_em: string }
+export interface ContratoImportado { texto: string; avisos: string[]; arquivo: string }
 export interface PreviaContrato { pecas: PecaContrato[]; faltam: FaltaContrato[]; menor: boolean }
 export interface EnvioContrato {
   id: number; versao: number; texto: string; enviado_em: string; via: "manual" | "automatico" | "todos" | "app"; aceito_em: string | null;
@@ -747,7 +778,7 @@ export interface EnvioContrato {
 }
 export interface ContratoPaciente {
   pecas: PecaContrato[]; faltam: FaltaContrato[]; faltam_consultorio: FaltaContrato[]; menor: boolean; ajustado: boolean; texto_proprio: string;
-  modelo: string; versao_modelo: number; auto: boolean; historico: EnvioContrato[];
+  modelo: string; versao_modelo: number; auto: boolean; historico: EnvioContrato[]; rotulos: Record<string, string>; blocos: Record<string, string>;
   situacao: { estado: "nao_enviado" | "enviado" | "aceito" | "aceito_antes"; pendente: EnvioContrato | null; aceito: EnvioContrato | null; antigo_em: string | null; desatualizado: boolean };
 }
 export interface ContratoAceito { id: number; versao: number; texto: string; enviado_em: string; aceito_em: string; aceito_por: string; menor: number }

@@ -1,0 +1,55 @@
+/* ---- the documents of the CFP, in the patient's Documentos tab (components/Documentos.tsx) */
+/* the kinds: they wrap on a wide screen and scroll sideways on a phone, never squeezed */
+.doc-abas { display: flex; flex-wrap: wrap; gap: 6px; }
+.doc-abas button { font: 500 13px/1.25 var(--font-body); color: var(--muted); background: var(--surface-2); border: 1px solid var(--line); border-radius: 99px;
+  padding: 7px 13px; cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.doc-abas button:hover:not(.on) { color: var(--ink); border-color: var(--brand-line); }
+.doc-abas button.on { background: var(--brand-soft); color: var(--brand-ink); border-color: color-mix(in srgb, var(--brand-line) 70%, transparent); font-weight: 600; }
+.doc-abas button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.doc-aba-ponto { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+@media (max-width: 640px) {
+  .doc-abas { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px; padding: 2px 16px 8px; scroll-snap-type: x proximity; scrollbar-width: thin; }
+  .doc-abas button { scroll-snap-align: start; flex: none; }
+}
+
+.doc-como { border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+.doc-como summary { cursor: pointer; padding: 10px 14px; font-weight: 600; font-size: 13.5px; display: flex; align-items: center; gap: 8px; list-style: none; }
+.doc-como summary::-webkit-details-marker { display: none; }
+.doc-como summary::after { content: "Abrir"; margin-left: auto; font-weight: 400; font-size: 12.5px; color: var(--muted); text-decoration: underline; text-underline-offset: 2px; }
+.doc-como[open] summary::after { content: "Fechar"; }
+.doc-como-corpo { padding: 0 14px 14px; display: grid; gap: 12px; font-size: 13.5px; line-height: 1.55; }
+.doc-como-corpo ol, .doc-como-corpo ul { margin: 0; padding-left: 20px; display: grid; gap: 3px; }
+
+.doc-campos { gap: 12px; }
+.doc-equipe { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px 12px; margin: 0; display: grid; gap: 8px; min-width: 0; }
+.doc-equipe legend { padding: 0 4px; }
+.doc-membro { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+@media (max-width: 640px) { .doc-membro { grid-template-columns: minmax(0, 1fr) auto; } .doc-membro .input:not(:first-child) { grid-column: 1; } .doc-membro button { grid-row: 1; grid-column: 2; } }
+
+.doc-ia { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--brand-line) 55%, var(--line)); border-radius: 10px;
+  background: color-mix(in srgb, var(--brand-soft) 45%, var(--surface)); }
+.doc-ia-op .field { min-width: 180px; flex: 0 1 220px; }
+.doc-fontes { display: flex; flex-wrap: wrap; gap: 6px; }
+.doc-fontes label { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; border: 1px solid var(--line); background: var(--surface); border-radius: 99px;
+  padding: 4px 10px 4px 8px; cursor: pointer; color: var(--muted); }
+.doc-fontes label.on { color: var(--ink); border-color: var(--brand-line); }
+.doc-fontes input { margin: 0; }
+
+.doc-modelo { display: grid; gap: 8px; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 10px; background: var(--surface-2); }
+.doc-previa summary { cursor: pointer; font-weight: 600; font-size: 13.5px; margin-bottom: 8px; }
+.doc-previa .ct-folha { max-height: 520px; overflow-y: auto; }
+.doc-emitir { border-top: 1px solid var(--line); padding-top: 12px; }
+@media (max-width: 520px) {
+  .doc-ia, .doc-modelo { padding: 12px; }
+  .doc-modelo .btn { flex: 1 1 auto; justify-content: center; }
+}
+
+/* the issued document (pages/Documento.tsx): page numbers on paper */
+@media print {
+  @page doc { margin: 16mm 16mm 20mm; @bottom-center { content: "Página " counter(page) " de " counter(pages); font: 9pt Arial, sans-serif; color: #5B5F66; } }
+  .doc-papel { page: doc; }
+  .doc-papel .folha { min-height: 0; }
+}
+.ct-falta.ct-completar { white-space: normal; font-weight: 500; }
+/* the place and date stay on the page of the signature */
+@media print { .doc-papel .ct-imp-texto .folha-data { break-after: avoid; page-break-after: avoid; } .doc-papel .ct-imp-texto { break-after: avoid; } }

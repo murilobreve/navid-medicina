@@ -99,14 +99,39 @@ def _whatsapp(rotulo: str, telefone: str, texto: str, url: str = "", corpo: dict
 
 
 # ------------------------------------------------------------------ agenda
+def _confirmar(a: dict, d: date, agora: datetime) -> dict:
+    """A session to confirm: the message goes from the psychologist's own WhatsApp, and "Já confirmou" marks it."""
+    hoje = agora.date()
+    ini = datetime.fromisoformat(a["inicio"])
+    hora, nome = ini.strftime("%H:%M"), a["nome"]
+    dia_sessao = ini.date()
+    perto = dia_sessao == hoje and ini - agora <= timedelta(hours=3)
+    enviada = bool(a["lembrete_enviado_em"] or a["wa_enviado"])
+    texto = ("Primeira consulta, " if a["primeira"] else "Sessão ") + f"{_rel(dia_sessao, hoje)} às {_hora(hora)}. " + \
+        ("Lembrete enviado pelo WhatsApp do Navid, falta a resposta." if a["wa_enviado"] and not a["lembrete_enviado_em"]
+         else "Mensagem enviada, falta a resposta." if enviada else "Ainda sem confirmação.")
+    msg = logic.texto("lembrete24", nome, quando=logic.quando_txt(a["inicio"], agora), hora=hora)
+    na_agenda = f"/agenda?semana={_segunda(dia_sessao).isoformat()}&sessao={a['id']}"
+    return _item(f"sessao:{a['id']}", "agenda", f"Confirmar a sessão de {nome}", texto, na_agenda, "alta" if perto else "media",
+                 hora if dia_sessao == d else None, a["patient_id"],
+                 _whatsapp("Enviar de novo" if enviada else "Enviar confirmação", a["telefone"], msg, f"/appointments/{a['id']}/lembrete"),
+                 acao2=_post("Já confirmou", f"/appointments/{a['id']}", {"status": "confirmada"}, "Sessão confirmada.", "PATCH"))
+
+
+SQL_SESSOES = ("SELECT a.id, a.patient_id, a.inicio, a.duracao, a.status, a.primeira, a.iniciada_em, a.lembrete_enviado_em, p.nome, p.telefone, "
+               "EXISTS (SELECT 1 FROM outbox o WHERE json_extract(o.dados, '$.aid') = a.id AND o.wa_status IN ('enviado', 'entregue', 'lido')) wa_enviado "
+               "FROM appointments a JOIN patients p ON p.id = a.patient_id WHERE a.inicio >= ? AND a.inicio < ? "
+               "AND a.status IN ('agendada', 'confirmada') ORDER BY a.inicio")
+
+
 def _sessoes(d: date, agora: datetime) -> list[dict]:
     """The day's sessions that ask for something: a confirmation, a first consultation to prepare, or a time that
-    passed with nothing recorded."""
+    passed with nothing recorded. The next day's sessions confirmed the day before (logic.confirma_na_vespera) are
+    confirmed from this list too."""
     hoje = agora.date()
+    regra = logic.confirmar_quando()
     out = []
-    for a in db.rows("SELECT a.id, a.patient_id, a.inicio, a.duracao, a.status, a.primeira, a.iniciada_em, p.nome FROM appointments a "
-                     "JOIN patients p ON p.id = a.patient_id WHERE a.inicio >= ? AND a.inicio < ? AND a.status IN ('agendada', 'confirmada') "
-                     "ORDER BY a.inicio", d.isoformat(), (d + UM_DIA).isoformat()):
+    for a in db.rows(SQL_SESSOES, d.isoformat(), (d + UM_DIA).isoformat()):
         if a["iniciada_em"]:
             continue  # in the room now: the session card handles it
         ini = datetime.fromisoformat(a["inicio"])
@@ -120,15 +145,30 @@ def _sessoes(d: date, agora: datetime) -> list[dict]:
         elif ini <= agora:
             continue  # starting now
         elif a["status"] == "agendada":
-            perto = d == hoje and ini - agora <= timedelta(hours=3)
-            texto = ("Primeira consulta, " if a["primeira"] else "Sessão ") + f"{_rel(d, hoje)} às {_hora(hora)}. Ainda sem confirmação."
-            out.append(_item(chave, "agenda", f"Confirmar a sessão de {nome}", texto, na_agenda, "alta" if perto else "media", hora, pid,
-                             _post("Confirmar", f"/appointments/{a['id']}", {"status": "confirmada"}, "Sessão confirmada.", "PATCH")))
+            out.append(_confirmar(a, d, agora))  # due today, or late when it was for yesterday
         elif a["primeira"]:
             cad = f"/pacientes/{pid}?aba=cadastro"
             out.append(_item(chave, "agenda", f"Primeira consulta de {nome}",
                              f"{_rel(d, hoje).capitalize()} às {_hora(hora)}. Vale ler o cadastro antes de começar.", cad, "media", hora, pid,
                              _link("Ver cadastro", cad)))
+    for a in db.rows(SQL_SESSOES, (d + UM_DIA).isoformat(), (d + 2 * UM_DIA).isoformat()):
+        if a["status"] == "agendada" and logic.confirma_na_vespera(a["inicio"], regra):
+            out.append(_confirmar(a, d, agora))
+    return out
+
+
+def _mensagens(d: date, agora: datetime) -> list[dict]:
+    """What the automations wrote for a patient and nobody sent yet: each goes from the psychologist's own WhatsApp.
+    The reminders and the bills have lines of their own (the confirmation, Cobrar); what Navid's WhatsApp sent or is
+    sending (whatsapp.py) is not asked again."""
+    out = []
+    for m in db.rows("SELECT o.id, o.patient_id, o.assunto, o.texto, p.nome, p.telefone FROM outbox o JOIN patients p ON p.id = o.patient_id "
+                     "WHERE o.canal = 'WhatsApp' AND o.enviada_em IS NULL AND o.origem NOT IN ('lembrete', 'cobranca', 'pedido') "
+                     "AND o.wa_status NOT IN ('enviando', 'enviado', 'entregue', 'lido') "
+                     "AND o.quando >= ? ORDER BY o.quando, o.id", iso(agora - timedelta(days=3))):
+        resumo = m["texto"] if len(m["texto"]) <= 140 else m["texto"][:137].rstrip() + "..."
+        out.append(_item(f"mensagem:{m['id']}", "pacientes", f"Mandar para {m['nome']}: {_minus(m['assunto'])}", resumo, "", "media", None,
+                         m["patient_id"], _whatsapp("Enviar pelo WhatsApp", m["telefone"], m["texto"], f"/outbox/{m['id']}/enviada")))
     return out
 
 
@@ -542,7 +582,7 @@ def _lotes(d: date, agora: datetime) -> list[dict]:
 
 # today's list has everything; a day ahead (planning) only what belongs to that day
 FONTES_DO_DIA = [_sessoes, _eventos, _aniversarios, _contratos, _contas, _entradas, _impostos]
-FONTES_DE_HOJE = [_pedidos, _sugestoes, _evolucoes, _registros, _tarefas, _escalas, _cpfs, _cobrancas, _receita, _lotes]
+FONTES_DE_HOJE = [_mensagens, _pedidos, _sugestoes, _evolucoes, _registros, _tarefas, _escalas, _cpfs, _cobrancas, _receita, _lotes]
 
 
 def _trazidos(d: date, agora: datetime, ja: set[str]) -> list[dict]:
@@ -718,8 +758,11 @@ def do_dia(dia: date | None = None, todos: bool = False) -> dict:
         todos_g = [i for i in lista if i["grupo"] == g]
         grupos.append({"chave": g, "nome": nome, "itens": [i for i in todos_g if id(i) in ids], "total": len(todos_g),
                        "feitas": sum(1 for i in todos_g if i["feita"]), "mais": sum(1 for i in todos_g if id(i) not in ids), "link": LINK_GRUPO[g]})
+    escolhido = db.value("SELECT confirmar_quando FROM profile WHERE id = 1") in logic.CONFIRMAR
     return {"dia": d.isoformat(), "hoje": hoje.isoformat(), "total": len(lista), "feitas": sum(1 for i in lista if i["feita"]),
-            "mais": len(lista) - len(mostrar), "grupos": grupos, "adiados": adiados}
+            "mais": len(lista) - len(mostrar), "grupos": grupos, "adiados": adiados,
+            "confirmar": {"quando": logic.confirmar_quando(), "escolhido": escolhido,
+                          "opcoes": [{"chave": k, "nome": v} for k, v in logic.CONFIRMAR.items()]}}
 
 
 def contagem(dia: date | None = None) -> dict:
@@ -934,4 +977,24 @@ def apagar_afazer(aid: int):
     with db.tx() as c:
         c.execute("DELETE FROM afazeres WHERE id = ?", (aid,))
         c.execute("DELETE FROM pendencias_marcas WHERE chave = ? OR chave LIKE ?", (f"afazer:{aid}", f"afazer:{aid}:%"))
+    return {"ok": True}
+
+
+@router.post("/appointments/{aid}/lembrete")
+def lembrete_enviado(aid: int):
+    """The confirmation went from the psychologist's WhatsApp: the line says it is waiting for the answer."""
+    a = db.row("SELECT a.id, p.nome FROM appointments a JOIN patients p ON p.id = a.patient_id WHERE a.id = ?", aid)
+    if not a:
+        raise HTTPException(404, "Sessão não encontrada.")
+    with db.tx() as c:
+        c.execute("UPDATE appointments SET lembrete_enviado_em = ? WHERE id = ?", (iso(db.now()), aid))
+    return {"ok": True}
+
+
+@router.post("/outbox/{oid}/enviada")
+def mensagem_enviada(oid: int):
+    if not db.value("SELECT 1 FROM outbox WHERE id = ?", oid):
+        raise HTTPException(404, "Mensagem não encontrada.")
+    with db.tx() as c:
+        c.execute("UPDATE outbox SET enviada_em = COALESCE(enviada_em, ?) WHERE id = ?", (iso(db.now()), oid))
     return {"ok": True}

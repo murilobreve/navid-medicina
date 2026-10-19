@@ -1,43 +1,34 @@
-/** A document on the consultório's letterhead, ready to print or save as PDF (the browser's own print). */
-import { Printer } from "lucide-react";
-import { MESES_LONGOS } from "../lib/format";
-import { ErrorBox, Loading, useData } from "../components/ui";
-import { Retrato } from "../components/Marca";
-import type { Documento as DocT } from "../lib/types";
+/** A document on the consultório's letterhead (app/documentos.py): the title in the middle, the numbered items as
+ *  headings, the place and date and the signatures with the CRP. Printed by the browser (or saved as PDF there), or
+ *  downloaded in Word. */
+import { useState } from "react";
+import { FileDown, Printer } from "lucide-react";
+import { ErrorBox, Loading, useData, useToast } from "../components/ui";
+import { baixarWord, FolhaContratoView } from "../components/Contrato";
+import type { FolhaDocumento } from "../lib/types";
+import "../contrato.css";
+import "../documentos.css";
 
 export default function Documento({ id, voltar }: { id: number; voltar: () => void }) {
-  const { data: d, error, reload } = useData<DocT>(`/documentos/${id}`);
+  const toast = useToast();
+  const { data: f, error, reload } = useData<FolhaDocumento>(`/documentos/${id}/folha`);
+  const [baixando, setBaixando] = useState(false);
   if (error) return <ErrorBox msg={error} retry={reload} />;
-  if (!d) return <Loading />;
-  const s = d.assinatura, m = d.marca;
-  const data = new Date(d.criado_em);
-  const dataTxt = `${s.cidade ? `${s.cidade}, ` : ""}${data.getDate()} de ${MESES_LONGOS[data.getMonth()]} de ${data.getFullYear()}`;
+  if (!f) return <Loading />;
+  const word = async () => {
+    setBaixando(true);
+    try { await baixarWord({ caminho: `/documentos/${id}/folha` }); } catch (e) { toast((e as Error).message, true); } finally { setBaixando(false); }
+  };
   return (
     <>
-      <div className="row wrap no-print" style={{ justifyContent: "space-between" }}>
+      <div className="row wrap no-print" style={{ justifyContent: "space-between", gap: 8 }}>
         <button type="button" className="btn ghost" onClick={voltar}>Voltar</button>
-        <button type="button" className="btn primary" onClick={() => window.print()}><Printer size={16} />Imprimir ou salvar em PDF</button>
-      </div>
-      <article className="folha" aria-label={d.titulo}>
-        <header className="folha-topo">
-          <Retrato m={m} size={52} />
-          <div className="col" style={{ gap: 0 }}>
-            <b>{m.nome_consultorio}</b>
-            <span className="small muted">{m.nome_consultorio === s.nome ? (s.titulo_prof || "Psicologia") : `${s.titulo_prof ? `${s.titulo_prof} ` : ""}${s.nome}`}{s.crp ? `, CRP ${s.crp}` : ""}</span>
-          </div>
-        </header>
-        <h1>{d.titulo}</h1>
-        <div className="folha-texto">{d.texto}</div>
-        <p className="folha-data">{dataTxt}.</p>
-        <div className="folha-assina">
-          <span className="linha" aria-hidden />
-          <b>{s.nome || "Assinatura"}</b>
-          <span>{s.titulo_prof || "Psicólogo(a)"}{s.crp ? `, CRP ${s.crp}` : ""}</span>
+        <div className="row wrap" style={{ gap: 8 }}>
+          <button type="button" className="btn" disabled={baixando} onClick={word}><FileDown size={16} aria-hidden />{baixando ? "Gerando..." : "Baixar em Word"}</button>
+          <button type="button" className="btn primary" onClick={() => window.print()}><Printer size={16} aria-hidden />Imprimir ou salvar em PDF</button>
         </div>
-        <footer className="folha-rodape">
-          {[s.email, s.telefone, s.cidade].filter(Boolean).join("   ")}
-        </footer>
-      </article>
+      </div>
+      <div className="doc-papel"><FolhaContratoView f={f} /></div>
     </>
   );
 }

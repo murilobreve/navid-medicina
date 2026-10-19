@@ -677,6 +677,12 @@ CREATE TABLE IF NOT EXISTS asaas_eventos (
   id TEXT PRIMARY KEY,
   recebido_em TEXT NOT NULL
 );
+-- documentos do CFP (app/documentos.py): the psychologist's own model of each kind; no row, the Navid's model
+CREATE TABLE IF NOT EXISTS documento_modelos (
+  tipo TEXT PRIMARY KEY,                        -- declaracao | atestado | relatorio | multiprofissional | laudo | parecer | encaminhamento | comprovante | carta
+  texto TEXT NOT NULL,                          -- with {campos} and [[blocos]], like the contract's
+  atualizado_em TEXT NOT NULL
+);
 
 """
 
@@ -820,6 +826,10 @@ COLUNAS_NOVAS = [
     ("profile", "contrato_em", "TEXT"),
     ("profile", "mostrar_horarios", "INTEGER NOT NULL DEFAULT 0"),
     ("profile", "antecedencia_agendamento", "INTEGER NOT NULL DEFAULT 24"),
+    # the messages sent by hand from the day's list (app/pendencias.py): when to confirm a session, and what went out
+    ("profile", "confirmar_quando", "TEXT"),                       # NULL: not chosen yet (logic.CONFIRMAR_PADRAO)
+    ("appointments", "lembrete_enviado_em", "TEXT"),
+    ("outbox", "enviada_em", "TEXT"),
     # personalização com IA (app/personalizar.py)
     ("profile", "frase", "TEXT NOT NULL DEFAULT ''"),              # one line under the name on the public page
     ("profile", "capa", "TEXT NOT NULL DEFAULT ''"),               # the cover photo (imagens.id)
@@ -938,6 +948,9 @@ COLUNAS_NOVAS = [
     ("charges", "asaas_id", "TEXT NOT NULL DEFAULT ''"),              # the charge's Asaas payment (pay_...)
     ("charges", "asaas_status", "TEXT NOT NULL DEFAULT ''"),          # as Asaas last said: PENDING, OVERDUE, RECEIVED, DELETED...
     ("charges", "pago_via", "TEXT NOT NULL DEFAULT ''"),              # 'asaas': the Pix automático confirmed it, nobody marked it
+    # documentos do CFP (app/documentos.py)
+    ("patients", "nome_social", "TEXT NOT NULL DEFAULT ''"),            # the name the documents use when there is one (Resolução CFP 06/2019)
+    ("documentos", "extra", "TEXT NOT NULL DEFAULT '{}'"),              # {"equipe": [{nome, profissao, registro}]}: who else signs a team's report
 ]
 
 

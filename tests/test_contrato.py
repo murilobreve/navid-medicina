@@ -1,10 +1,17 @@
 """The contract with the patient (app/contrato.py): the CFP model filled in with the consultório's and the patient's
 data, the few blanks the psychologist fills, sending by hand (the default) or on sign-up, the patient's acceptance
 with date, time, version and address, the legal guardian of a minor, and the day's checklist."""
+import base64
+import io
+import json
+import re
+import zipfile
+from types import SimpleNamespace
+
 import pytest
 from fastapi.testclient import TestClient
 
-from app import central, contrato, db, main
+from app import central, contrato, contrato_folha, db, ia, main
 
 SLUG: dict[str, str] = {}
 CAMPOS = {"foro": "São Paulo/SP", "reajuste": "uma vez por ano, em janeiro, pelo IPCA", "aviso_encerramento": "15 dias",
@@ -198,3 +205,155 @@ def test_pendencia_do_dia_diz_o_passo_que_falta(api):
     assert api.post(item["acao"]["url"].join(["/api", ""]), json={}).status_code == 200
     item = {i["chave"]: i for g in api.get("/api/pendencias").json()["grupos"] for i in g["itens"]}[f"contrato:{pid}"]
     assert "ainda não tem acesso ao app" in item["texto"] and item["acao"]["tipo"] == "link"
+
+
+# ------------------------------------------------------------------ on paper: print, PDF and Word
+def _docx(r) -> dict[str, str]:
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"] == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    z = zipfile.ZipFile(io.BytesIO(r.content))
+    assert z.testzip() is None and {"[Content_Types].xml", "_rels/.rels", "word/document.xml", "word/styles.xml"} <= set(z.namelist())
+    return {n: z.read(n).decode() for n in z.namelist()}
+
+
+def _so_texto(xml: str) -> str:
+    return "".join(re.findall(r"<w:t[^>]*>([^<]*)</w:t>", xml))
+
+
+def test_folha_para_imprimir_e_word(api):
+    api.put("/api/contrato", json={"campos": CAMPOS})
+    pid = paciente(api, "Ana Beatriz Lima", cpf="11144477735", frequencia="semanal")
+    f = api.get(f"/api/patients/{pid}/contrato/folha").json()
+    assert f["titulo"] == "CONTRATO DE PRESTAÇÃO DE SERVIÇOS PSICOLÓGICOS" and f["arquivo"] == "contrato-ana-beatriz-lima.docx"
+    assert f["cabecalho"]["consultorio"] == "Espaço Lívia Prado" and "CRP 06/123456" in f["cabecalho"]["linha"]
+    tipos = [b["tipo"] for b in f["blocos"]]
+    assert tipos[-1] == "data" and [b["pecas"][0]["t"] for b in f["blocos"] if b["tipo"] == "clausula"][:2] == ["1. As partes", "2. O que é contratado"]
+    assert [a["nome"] for a in f["assinaturas"]] == ["Lívia Prado", "Ana Beatriz Lima"] and f["assinaturas"][1]["papel"] == "Paciente, CPF 111.444.777-35"
+    assert f["aceite"] == "" and any(p.get("falta") for b in f["blocos"] for p in b["pecas"])   # the address: a line to fill by hand
+    r = api.get(f"/api/patients/{pid}/contrato/word")
+    assert 'filename="contrato-ana-beatriz-lima.docx"' in r.headers["content-disposition"]
+    partes = _docx(r)
+    doc = partes["word/document.xml"]
+    titulo = re.search(r"<w:p>((?:(?!</w:p>).)*CONTRATO DE PRESTAÇÃO DE SERVIÇOS PSICOLÓGICOS(?:(?!</w:p>).)*)</w:p>", doc).group(1)
+    assert '<w:jc w:val="center"/>' in titulo and "<w:b/>" in titulo
+    texto = _so_texto(doc)
+    assert "Ana Beatriz Lima" in texto and "{" not in texto and "[[" not in texto and "não informado" not in texto and "____" in texto
+    assert '<w:jc w:val="both"/>' in doc and "Espaço Lívia Prado" in _so_texto(partes["word/header1.xml"])
+
+    # accepted in the app: the version accepted, with the line that says when, and the patient keeps it
+    api.post(f"/api/patients/{pid}/contrato/enviar", json={})
+    pac = entra(api, pid, "ana.beatriz@teste.com")
+    cid = pac.get(f"/api/patients/{pid}").json()["contrato_atual"]["id"]
+    assert pac.get(f"/api/patients/{pid}/contrato/folha?id={cid}").status_code == 200   # the one waiting, to read on paper
+    assert pac.get(f"/api/patients/{pid}/contrato/folha").status_code == 404           # today's draft is the psychologist's
+    pac.post(f"/api/patients/{pid}/contrato/aceitar", json={"id": cid})
+    f = pac.get(f"/api/patients/{pid}/contrato/folha?id={cid}").json()
+    assert f["aceite"].startswith("Aceito eletronicamente no aplicativo do consultório por Ana Beatriz Lima, em 05/10/2026 às 13:00, versão")
+    assert "Endereço: não informado." in "".join(p["t"] for b in f["blocos"] for p in b["pecas"])   # exactly the text accepted
+    texto = _so_texto(_docx(pac.get(f"/api/patients/{pid}/contrato/word?id={cid}"))["word/document.xml"])
+    assert "Aceito eletronicamente" in texto and "Ana Beatriz Lima" in texto
+    outro = paciente(api, "Outro Paciente")
+    assert pac.get(f"/api/patients/{outro}/contrato/word").status_code == 403
+
+    # the model's preview, unsaved, with a minor: the guardian signs; a made-up {word} is a blank, never a code
+    f = api.post("/api/contrato/folha", json={"texto": "Contrato simples\nPaciente: {nome_paciente}. Escola: {escola}.", "exemplo": "menor"}).json()
+    assert f["titulo"] == "CONTRATO SIMPLES" and f["blocos"][-1]["tipo"] == "data" and f["assinaturas"][1] == {
+        "nome": "Carla Alves", "papel": "Responsável legal por Pedro Henrique Alves, CPF 529.982.247-25"}
+    texto = _so_texto(_docx(api.post("/api/contrato/word", json={"texto": "Paciente: {nome_paciente}. Escola: {escola}. [[menor]]Só menor.[[/menor]]"}))["word/document.xml"])
+    assert "Ana Clara Ribeiro" in texto and "{" not in texto and "Só menor" not in texto and "CONTRATO DE PRESTAÇÃO DE SERVIÇOS PSICOLÓGICOS" in texto
+
+
+def test_bloco_dentro_de_outro():
+    t = "A[[menor]] B[[online]] C[[/online]][[/menor]]."
+    assert contrato.texto_final(contrato.montar(t, {"_modalidade": "online"}, contrato.EXEMPLOS["menor"])) == "A B C."
+    assert contrato.texto_final(contrato.montar(t, {"_modalidade": "online"}, contrato.EXEMPLOS["adulto"])) == "A."
+
+
+# ------------------------------------------------------------------ importing the psychologist's own contract
+@pytest.fixture
+def ia_falsa(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "teste")
+    pedidos: list[dict] = []
+    resposta: dict = {}
+
+    def enviar(**kw):
+        pedidos.append(kw)
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text=json.dumps(resposta, ensure_ascii=False))], stop_reason="end_turn",
+                               model=kw["model"], usage=SimpleNamespace(input_tokens=4000, output_tokens=3000, cache_read_input_tokens=0,
+                                                                        cache_creation_input_tokens=0))
+    monkeypatch.setattr(ia, "_enviar", enviar)
+    return SimpleNamespace(pedidos=pedidos, resposta=resposta)
+
+
+def _b64(b: bytes) -> str:
+    return base64.b64encode(b).decode()
+
+
+MEU = ("CONTRATO TERAPÊUTICO\n\n1. Partes\nEu, {nome_psicologo}, CRP {crp}, atendo {nome_paciente}, CPF {cpf_paciente}, mãe {nome_da_mae}.\n"
+       "[[menor]]O responsável {responsavel_nome} acompanha.[[/menor]]\n[[foo]]Texto de um bloco que não existe.[[/foo]]\n"
+       "[[online]]Sessões por vídeo, sem fim.\n\n2. Valor\nCada sessão custa {valor_sessao}, pago {dia_pagamento}. {psicologo} reajusta todo ano. "
+       "Faltas sem aviso de {antecedencia_cancelamento} são cobradas. [[particular]][[/particular]]\n\n\n\n{cidade}, {data_hoje}.")
+
+
+def test_importar_meu_contrato_com_ia(api, ia_falsa):
+    cota = lambda: api.get("/api/ia/cotas").json()["recursos"]["contrato"]
+    c = cota()
+    assert c["gratis"] == 3 and c["periodo"] == "mes" and c["para"] == "para importar o contrato"
+    antes = c["restantes"]
+    ia_falsa.resposta.update({"encontrou": True, "modelo": MEU, "avisos": ["Falta a cláusula de sigilo — veja o modelo do Navid.", ""]})
+    # a Word file of their own (written here with the same Word writer)
+    meu_word = contrato_folha.docx(contrato_folha.folha([{"t": "Contrato\nEu, Marta Silva, CRP 06/1, atendo João.\nValor: R$ 200,00."}], {}, []))
+    r = api.post("/api/contrato/ia/importar", json={"nome": "meu contrato.docx", "dados": _b64(meu_word)})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    lido = ia_falsa.pedidos[-1]["messages"][0]["content"]
+    assert lido[1]["type"] == "document" and lido[1]["source"]["type"] == "text" and "Marta Silva, CRP 06/1" in lido[1]["source"]["data"]
+    assert "{nome_paciente}" in lido[0]["text"] and "{responsavel_cpf}" in lido[0]["text"]   # the fields it may use
+    t = d["texto"]
+    assert "{nome_paciente}" in t and "{cpf_paciente}" in t and "{psicologo}" not in t and "{nome_psicologo} reajusta" in t   # the old word, the new name
+    assert "{nome_da_mae}" not in t and "mãe ________." in t                     # an unknown field becomes a blank
+    assert "[[menor]]O responsável {responsavel_nome} acompanha.[[/menor]]" in t
+    assert "[[foo]]" not in t and "Texto de um bloco que não existe." in t       # an unknown block: its text stays
+    assert "[[online]]" not in t and "Sessões por vídeo" in t                     # one left open
+    assert "[[particular]]" not in t and "\n\n\n" not in t
+    assert d["avisos"][0] == "Falta a cláusula de sigilo, veja o modelo do Navid." and any("nome_da_mae" in a for a in d["avisos"])
+    assert all("—" not in a for a in d["avisos"])
+    assert cota()["restantes"] == antes - 1
+    # nothing saved: it is a draft for the editor; the preview reads it
+    assert api.get("/api/contrato").json()["texto"] != t
+    p = api.post("/api/contrato/previa", json={"texto": t, "exemplo": "menor"}).json()
+    assert "O responsável Carla Alves acompanha." in "".join(x["t"] for x in p["pecas"])
+
+    # what is not a contract does not spend a request
+    ia_falsa.resposta.update({"encontrou": False, "modelo": "", "avisos": ["É uma receita de bolo."]})
+    r = api.post("/api/contrato/ia/importar", json={"nome": "bolo.txt", "dados": _b64("Receita de bolo de cenoura com cobertura.".encode() * 3)})
+    assert r.status_code == 422 and r.json()["detail"] == "Não achei um contrato nesse arquivo. É uma receita de bolo."
+    assert cota()["restantes"] == antes - 1
+
+    # a photo goes as an image, a PDF as a document
+    ia_falsa.resposta.update({"encontrou": True, "modelo": MEU, "avisos": []})
+    png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 100
+    assert api.post("/api/contrato/ia/importar", json={"nome": "foto.png", "dados": _b64(png)}).status_code == 200
+    assert ia_falsa.pedidos[-1]["messages"][0]["content"][1]["source"]["media_type"] == "image/png"
+    pdf = b"%PDF-1.4\n1 0 obj << /Type /Page >> endobj\ntrailer << >>\n%%EOF"
+    assert api.post("/api/contrato/ia/importar", json={"nome": "c.pdf", "dados": "data:application/pdf;base64," + _b64(pdf)}).status_code == 200
+    assert ia_falsa.pedidos[-1]["messages"][0]["content"][1]["source"]["media_type"] == "application/pdf"
+    assert cota()["restantes"] == antes - 3
+    if antes == 3:  # the month's free ones are gone: the screen offers to buy more
+        r = api.post("/api/contrato/ia/importar", json={"nome": "a.txt", "dados": _b64(MEU.encode())})
+        assert r.status_code == 402 and r.json()["cota"] == "contrato"
+
+
+def test_importar_erros(api, ia_falsa, monkeypatch):
+    n = len(ia_falsa.pedidos)
+    r = api.post("/api/contrato/ia/importar", json={"nome": "x.bin", "dados": _b64(b"\x00\x01\x02" * 50)})
+    assert r.status_code == 422 and "foto (JPG, PNG ou WEBP)" in r.json()["detail"]
+    r = api.post("/api/contrato/ia/importar", json={"nome": "antigo.doc", "dados": _b64(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 50)})
+    assert r.status_code == 422 and "Word antigo (.doc)" in r.json()["detail"]
+    assert api.post("/api/contrato/ia/importar", json={"nome": "x.txt", "dados": "não é base64!"}).status_code == 422
+    assert api.post("/api/contrato/ia/importar", json={"nome": "x.txt", "dados": ""}).json()["detail"] == "O arquivo está vazio."
+    assert len(ia_falsa.pedidos) == n   # none of them reached the AI
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    assert api.get("/api/contrato").json()["ia"] is False
+    r = api.post("/api/contrato/ia/importar", json={"nome": "a.txt", "dados": _b64(MEU.encode())})
+    assert r.status_code == 503 and "A IA ainda não foi ligada" in r.json()["detail"]

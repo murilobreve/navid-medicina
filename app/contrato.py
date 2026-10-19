@@ -16,8 +16,9 @@ import re
 from datetime import date
 
 from fastapi import APIRouter, Body, HTTPException, Request
+from fastapi.responses import Response
 
-from . import auth, db, jornada, logic
+from . import auth, contrato_folha, db, ia, jornada, logic
 from .auth import own_patient, paciente
 from .db import iso, log
 
@@ -114,6 +115,10 @@ CAMPOS = [k for k, v in VARIAVEIS.items() if v[1] == "campo"]
 SUPRE = ("nome_psicologo", "crp", "nome_consultorio", "endereco_consultorio", "telefone_psicologo", "email_psicologo", "cidade")
 LEGADO = {"duracao": "duracao_sessao", "psicologo": "nome_psicologo"}  # the words of the first, short contract
 BLOCOS = ("online", "presencial", "menor", "adulto", "convenio", "particular")
+# how the editor names each block (pages/ContratoModelo.tsx): the psychologist never sees the [[codes]]
+ROTULOS_BLOCOS = {"menor": "Só para paciente menor de idade", "adulto": "Só para paciente maior de idade",
+                  "online": "Só no atendimento online", "presencial": "Só no atendimento presencial",
+                  "particular": "Só para paciente particular", "convenio": "Só para paciente de convênio"}
 NAO_INFORMADO = "não informado"
 MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
 FREQ = {"semanal": "semanal", "quinzenal": "quinzenal", "mensal": "mensal (a cada 4 semanas)"}
@@ -260,12 +265,16 @@ def valores(p: dict, pac: dict, campos: dict | None = None) -> dict[str, str]:
     return v
 
 
-def montar(texto: str, v: dict[str, str], pac: dict) -> list[dict]:
-    """The text in pieces: {"t": text} and {"v": campo, "t": value, "falta": bool}. Blocks that do not apply go away."""
+def montar(texto: str, v: dict[str, str], pac: dict, casos: dict[str, bool] | None = None) -> list[dict]:
+    """The text in pieces: {"t": text} and {"v": campo, "t": value, "falta": bool}. Blocks that do not apply go away.
+    `casos`: the blocks of another model (app/documentos.py) and whether each one applies."""
     m = v.get("_modalidade", "online")
     ok = {"online": m in ("online", "ambos"), "presencial": m in ("presencial", "ambos"), "menor": menor(pac), "adulto": not menor(pac),
-          "convenio": pac.get("tipo") == "convenio", "particular": pac.get("tipo") != "convenio"}
-    t = re.sub(r"\[\[(\w+)\]\](.*?)\[\[/\1\]\]", lambda x: x.group(2) if ok.get(x.group(1), True) else "", texto, flags=re.S)
+          "convenio": pac.get("tipo") == "convenio", "particular": pac.get("tipo") != "convenio", **(casos or {})}
+    t, antes = texto, None
+    while t != antes:  # from the inside out: a block inside another one
+        antes = t
+        t = re.sub(r"\[\[(\w+)\]\]((?:(?!\[\[\w+\]\]).)*?)\[\[/\1\]\]", lambda x: x.group(2) if ok.get(x.group(1), True) else "", t, flags=re.S)
     t = re.sub(r"[ \t]+\n", "\n", t)
     t = re.sub(r"\n{3,}", "\n\n", t).strip()
     out: list[dict] = []
@@ -481,6 +490,7 @@ def estado_modelo() -> dict:
             "faltam": sorted(falta, key=list(VARIAVEIS).index), "auto": bool(int(p.get("contrato_auto") or 0)),
             "versao": int(p.get("contrato_versao") or 1), "atualizado_em": p.get("contrato_em"),
             "variaveis": [{"chave": k, "rotulo": r, "grupo": g} for k, (r, g, _) in VARIAVEIS.items()],
+            **rotulos(), "ia": ia.configurada(),
             "pacientes": _resumo_pacientes(p)}
 
 
@@ -529,9 +539,9 @@ def put_contrato(body: dict = Body(...)):
     return estado_modelo()
 
 
-@router.post("/contrato/previa")
-def previa(body: dict = Body(...)):
-    """The contract as it would read, with what is not saved yet: for one of the examples or a real patient."""
+def _rascunho(body: dict) -> tuple[dict, dict, str, dict]:
+    """(profile, patient, text, blanks) of the contract as it would read with what is not saved yet: for one of the
+    examples or a real patient."""
     p = _perfil()
     texto = str(body.get("texto") or "").strip() or modelo(p)
     if len(texto) > MAX_TEXTO:
@@ -543,8 +553,27 @@ def previa(body: dict = Body(...)):
             texto = pac["contrato_texto"]
     else:
         pac = EXEMPLOS["menor" if body.get("exemplo") == "menor" else "adulto"]
+    return p, pac, texto, campos
+
+
+@router.post("/contrato/previa")
+def previa(body: dict = Body(...)):
+    p, pac, texto, campos = _rascunho(body)
     pecas = montar(texto, valores(p, pac, campos), pac)
     return {"pecas": pecas, "faltam": faltam(pecas), "menor": menor(pac)}
+
+
+@router.post("/contrato/folha")
+def folha_rascunho(body: dict = Body(...)):
+    """The model's preview on paper, to print or save as PDF (what is not saved yet included)."""
+    p, pac, texto, campos = _rascunho(body)
+    v = valores(p, pac, campos)
+    return _folha(montar(texto, v, pac), v, p, pac)
+
+
+@router.post("/contrato/word")
+def word_rascunho(body: dict = Body(...)):
+    return _word(folha_rascunho(body))
 
 
 @router.post("/contrato/enviar-todos")
@@ -569,6 +598,12 @@ def enviar_todos():
 
 
 # ------------------------------------------------------------------ endpoints: one patient
+def rotulos() -> dict:
+    """The names the editor shows instead of the codes: every {campo} (the first contract's words too) and every block."""
+    return {"rotulos": {**{k: v[0] for k, v in VARIAVEIS.items()}, "duracao": "Duração da sessão", "psicologo": "Seu nome",
+                        "antecedencia": "Horas de antecedência para desmarcar"}, "blocos": ROTULOS_BLOCOS}
+
+
 def _do_paciente(pid: int) -> dict:
     p = _perfil()
     pac = _paciente(pid)
@@ -578,7 +613,7 @@ def _do_paciente(pid: int) -> dict:
     return {"pecas": pecas, "faltam": faltam(pecas), "faltam_consultorio": _do_consultorio(faltam(pecas)), "menor": menor(pac),
             "ajustado": bool((pac.get("contrato_texto") or "").strip()), "texto_proprio": pac.get("contrato_texto") or "", "modelo": modelo(p),
             "versao_modelo": int(p.get("contrato_versao") or 1), "situacao": situacao(pac, p), "historico": lista,
-            "auto": bool(int(p.get("contrato_auto") or 0))}
+            "auto": bool(int(p.get("contrato_auto") or 0)), **rotulos()}
 
 
 @router.get("/patients/{pid}/contrato")
@@ -641,3 +676,72 @@ def aceitar(pid: int, request: Request, body: dict = Body(...)):
         log(c, "pac", logic.primeiro_nome(pac["nome"]), "Aceitou o contrato de atendimento." if not pend["menor"]
             else "O responsável aceitou o contrato de atendimento.")
     return {"ok": True, "aceito_em": quando}
+
+
+# ------------------------------------------------------------------ on paper: print, PDF and Word (app/contrato_folha.py)
+def _cabecalho(v: dict, p: dict) -> dict:
+    nome, crp = v.get("nome_psicologo") or "", v.get("crp") or ""
+    prof = (p.get("titulo_prof") or "").strip()
+    quem = f"{prof} {nome}".strip() if prof and nome and not nome.lower().startswith(prof.lower()) else nome
+    consultorio = v.get("nome_consultorio") or nome or "Consultório"
+    return {"consultorio": consultorio,
+            "linha": ", ".join(x for x in (quem if nome != consultorio else prof or "Psicologia", f"CRP {crp}" if crp else "") if x),
+            "contato": "   ".join(x for x in (v.get("email_psicologo"), v.get("telefone_psicologo"), v.get("endereco_consultorio") or v.get("cidade")) if x)}
+
+
+def _assinaturas(v: dict, p: dict, pac: dict, de_menor: bool, aceito_por: str = "") -> list[dict]:
+    crp = v.get("crp") or ""
+    psi = {"nome": v.get("nome_psicologo") or "", "papel": ", ".join(x for x in ((p.get("titulo_prof") or "").strip() or "Psicólogo(a)", f"CRP {crp}" if crp else "") if x)}
+    nome = (pac.get("nome") or "").strip()
+    if de_menor:
+        resp = aceito_por.replace(" (responsável legal)", "") if aceito_por else (pac.get("responsavel_nome") or "").strip()
+        cpf = jornada.cpf_formatado(pac.get("responsavel_cpf") or "")
+        return [psi, {"nome": resp, "papel": f"Responsável legal por {nome}" + (f", CPF {cpf}" if cpf else "")}]
+    cpf = jornada.cpf_formatado(pac.get("cpf") or "")
+    return [psi, {"nome": nome, "papel": "Paciente" + (f", CPF {cpf}" if cpf else "")}]
+
+
+def _folha(pecas: list[dict], v: dict, p: dict, pac: dict, row: dict | None = None) -> dict:
+    aceite, quando = "", db.now().date()
+    if row:
+        quando = date.fromisoformat(row["enviado_em"][:10])
+        if row.get("aceito_em"):
+            ip = row.get("aceito_ip") or ""
+            aceite = (f"Aceito eletronicamente no aplicativo do consultório por {row['aceito_por']}, em {_data(row['aceito_em'])} às "
+                      f"{row['aceito_em'][11:16]}, versão {row['versao']} do contrato{f', do endereço de rede {ip}' if ip else ''}.")
+    cidade = v.get("cidade") or ""
+    data = f"{cidade + ', ' if cidade else ''}{quando.day} de {MESES[quando.month - 1]} de {quando.year}."
+    de_menor = bool(row["menor"]) if row else menor(pac)
+    return contrato_folha.folha(pecas, _cabecalho(v, p), _assinaturas(v, p, pac, de_menor, (row or {}).get("aceito_por") or ""), aceite, data,
+                                f"contrato {pac.get('nome')}" if pac.get("id") else "contrato modelo")
+
+
+def _folha_paciente(pid: int, cid: int | None) -> dict:
+    """The patient's contract as it reads today (only the psychologist) or one that was sent: the patient reads the
+    ones they accepted and the one waiting for them."""
+    own_patient(pid)
+    p, pac = _perfil(), _paciente(pid)
+    v = valores(p, pac)
+    if cid is None:
+        if paciente() is not None:
+            raise HTTPException(404, "Contrato não encontrado.")
+        return _folha(para_paciente(pac, p), v, p, pac)
+    row = db.row("SELECT * FROM contratos WHERE id = ? AND patient_id = ?", cid, pid)
+    if not row or (paciente() is not None and not (row["aceito_em"] or not row["cancelado_em"])):
+        raise HTTPException(404, "Contrato não encontrado.")
+    return _folha([{"t": row["texto"]}], v, p, pac, row)
+
+
+def _word(f: dict) -> Response:
+    return Response(contrato_folha.docx(f), media_type=contrato_folha.MIME,
+                    headers={"Content-Disposition": f'attachment; filename="{f["arquivo"]}"', "Cache-Control": "no-store"})
+
+
+@router.get("/patients/{pid}/contrato/folha")
+def folha_paciente(pid: int, id: int | None = None):
+    return _folha_paciente(pid, id)
+
+
+@router.get("/patients/{pid}/contrato/word")
+def word_paciente(pid: int, id: int | None = None):
+    return _word(_folha_paciente(pid, id))

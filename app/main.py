@@ -20,8 +20,9 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (abordagens, admin, agenda, artigos, asaas, auth, autenticador, backup, busca, calendario, central, contrato, creditos, custos, db, envio, estilo, evolucao, financeiro, gestao, ia, jornada, logic,
-               meusite, migracao, nfse, pendencias, personalizar, plano, push, questionarios, sala, seed, transcricao, tributos, video, whatsapp, wiki)
+from . import (abordagens, admin, agenda, artigos, asaas, auth, autenticador, backup, busca, calendario, central, contrato, contrato_ia, creditos, custos, db,
+               documentos, documentos_ia, envio, estilo, evolucao, financeiro, gestao, ia, jornada, logic, meusite, migracao, nfse, pendencias, personalizar,
+               plano, push, questionarios, sala, seed, transcricao, tributos, video, whatsapp, wiki)
 from .auth import own_patient, paciente
 from .db import iso, log
 
@@ -127,8 +128,8 @@ async def _tamanho(request: Request, call_next):
     """Refuse a body larger than the screens ever send before it is read: the photo of the consultório is
     under 400 KB and only the posts sent to the phone (up to ten images) are larger. The machine has 256 MB."""
     limite = 24 * 1024 * 1024 if request.url.path == "/api/posts/celular" else 2 * 1024 * 1024  # a stretch of audio is ~100 KB
-    if migracao.ENVIO.fullmatch(request.url.path):
-        limite = migracao.MAX_CORPO  # one file of a data import (up to 10 MB), in base64
+    if migracao.ENVIO.fullmatch(request.url.path) or request.url.path == contrato_ia.ROTA:
+        limite = migracao.MAX_CORPO  # one file of a data import, or the contract to import (up to 10 MB), in base64
     if request.headers.get("content-length") is None and "chunked" in request.headers.get("transfer-encoding", "").lower():
         # a body sent in pieces would get past the size check: the screens always say how big it is
         return JSONResponse({"detail": "Envie o tamanho do conteúdo."}, status_code=411)
@@ -204,6 +205,9 @@ app.include_router(contrato.router)
 app.include_router(push.router)
 app.include_router(nfse.router)
 app.include_router(asaas.router)
+app.include_router(contrato_ia.router)
+app.include_router(documentos.router)
+app.include_router(documentos_ia.router)
 app.add_exception_handler(ia.SemCota, creditos.sem_cota)  # an AI feature with no requests left: 402 that names it
 
 
@@ -367,7 +371,7 @@ def get_profile():
 def put_profile(body: dict = Body(...)):
     campos = ["nome", "crp", "abordagem", "email", "telefone", "valor_sessao", "duracao", "chave_pix", "cidade", "antecedencia_cancelamento",
               "nome_consultorio", "apresentacao", "boas_vindas", "cor", "cor_escura", "foto", "foto_tipo", "foto_psi", "instagram", "aceitando", "mostrar_whatsapp", "titulo_prof",
-              "contrato_texto", "mostrar_horarios", "antecedencia_agendamento",
+              "contrato_texto", "mostrar_horarios", "antecedencia_agendamento", "confirmar_quando",
               "end_logradouro", "end_bairro", "end_uf", "end_cep", "mostrar_endereco", "seo_titulo", "seo_descricao"]
     sets = {k: body[k] for k in campos if k in body}
     for k, limite in (("nome_consultorio", 80), ("apresentacao", 1200), ("boas_vindas", 600)):
@@ -384,6 +388,10 @@ def put_profile(body: dict = Body(...)):
         else:
             sets["contrato_em"] = iso(db.now())
             sets["contrato_versao"] = contrato.nova_versao(db.row("SELECT contrato_versao FROM profile WHERE id = 1") or {})
+    if "confirmar_quando" in sets and not sets["confirmar_quando"]:
+        del sets["confirmar_quando"]  # the whole profile sent back before a choice: nothing chosen yet
+    if "confirmar_quando" in sets and sets["confirmar_quando"] not in logic.CONFIRMAR:
+        raise HTTPException(422, "Escolha quando confirmar as sessões.")
     if "antecedencia_agendamento" in sets:
         sets["antecedencia_agendamento"] = int(_numero(sets["antecedencia_agendamento"], "A antecedência para agendar", 2, 168))
     for k, limite in (("end_logradouro", 120), ("end_bairro", 60), ("seo_titulo", 70), ("seo_descricao", 160)):
@@ -974,7 +982,7 @@ def _cadastro(body: dict) -> dict:
             out[k] = body[k]
     if out.get("religiao", body.get("religiao")) != "Outra" and ("religiao" in out):
         out["religiao_outra"] = ""
-    for k in ("religiao_outra", "profissao", "emergencia_nome", "convenio", "rua", "numero", "complemento", "bairro", "cidade", "pais"):
+    for k in ("religiao_outra", "profissao", "emergencia_nome", "convenio", "rua", "numero", "complemento", "bairro", "cidade", "pais", "nome_social"):
         if k in body:
             out[k] = str(body[k] or "").strip()[:200]
     if body.get("emergencia_telefone"):
@@ -1252,7 +1260,7 @@ def patch_patient(pid: int, request: Request, body: dict = Body(...)):
             elif "anamnese" in sets:
                 log(c, "pac", logic.primeiro_nome(p["nome"]), "Preencheu a anamnese.")
             elif "contrato_aceito_em" in sets:
-                log(c, "pac", logic.primeiro_nome(p["nome"]), "Aceitou o contrato de atendimento online.")
+                log(c, "pac", logic.primeiro_nome(p["nome"]), "Aceitou o contrato.")
             elif paciente() is not None:
                 log(c, "pac", logic.primeiro_nome(p["nome"]), "Atualizou os dados para o recibo.")
             else:
@@ -1362,7 +1370,7 @@ def patch_appointment(aid: int, body: dict = Body(...)):
             if conflito:
                 # the reason is for the psychologist only: it names another patient, an event of their own, a block
                 raise HTTPException(409, conflito if paciente() is None else "Esse horário não está mais livre. Escolha outro.")
-            c.execute("UPDATE appointments SET inicio = ?, status = 'agendada', confirmada_em = NULL WHERE id = ?", (iso(novo), aid))
+            c.execute("UPDATE appointments SET inicio = ?, status = 'agendada', confirmada_em = NULL, lembrete_enviado_em = NULL WHERE id = ?", (iso(novo), aid))
             # the reminders go out again for the new time
             c.execute("DELETE FROM automation_runs WHERE chave IN (?, ?)", (f"lembrete24:{aid}", f"lembrete1h:{aid}"))
             c.execute("UPDATE charges SET descricao = ? WHERE appointment_id = ? AND pago_em IS NULL", (f"Sessão de {novo.strftime('%d/%m')}", aid))

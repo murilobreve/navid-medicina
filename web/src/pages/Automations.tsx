@@ -59,10 +59,8 @@ function Messages() {
   return (
     <>
       <div className="callout">{zap?.ligado
-        ? "Os lembretes, os avisos de horário e as cobranças saem sozinhos pelo WhatsApp do Navid para quem aceitou: a etiqueta ao lado mostra se chegou. As outras mensagens ficam aqui, com o texto pronto para você mandar pelo seu WhatsApp."
-        : zap?.servidor
-          ? "Cada mensagem fica guardada aqui, com o texto exato que o paciente receberia. Para os lembretes saírem sozinhos pelo WhatsApp, ligue em Configurações, Mensagens."
-          : "Neste servidor nenhuma mensagem sai sozinha pelo WhatsApp: cada uma fica guardada aqui, com o texto exato que o paciente receberia."}</div>
+        ? "Os lembretes, os avisos de horário e as cobranças saem sozinhos pelo WhatsApp do Navid para quem aceitou: a etiqueta ao lado mostra se chegou. As outras mensagens ficam aqui e nas Pendências do dia, com o botão Enviar pelo WhatsApp, que abre a conversa no seu WhatsApp com o texto pronto."
+        : `Por enquanto, nenhuma mensagem sai sozinha. Cada uma fica guardada aqui, com o texto exato, e aparece nas Pendências do dia com o botão Enviar pelo WhatsApp, que abre a conversa no seu WhatsApp com o texto pronto.${zap?.servidor ? " Para os lembretes saírem sozinhos, ligue em Configurações, Mensagens." : ""}`}</div>
       <section className="card flush">
         {data.length === 0 ? <Vazio cena="automacoes" titulo="Nenhuma mensagem ainda">Os lembretes, as cobranças e os questionários que o consultório enviar sozinho aparecem aqui.</Vazio> : (
           <div className="table-scroll">

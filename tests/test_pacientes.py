@@ -201,7 +201,7 @@ def test_mensagens_com_o_nome_da_plataforma(api):
     pid = api.post("/api/patients", json={"nome": "Bruno Tavares", "telefone": "11987654321"}).json()["id"]
     cadastro = next(m for m in api.get("/api/outbox").json() if m["patient_id"] == pid and m["origem"] == "cadastro")
     assert cadastro["texto"] == ("Oi, Bruno. Aqui está o seu acesso ao espaço de Clara Moura na Navid Plataforma de Psicologia: a anamnese "
-                                 "e o contrato de atendimento online estão lá para você preencher antes da primeira sessão.")
+                                 "e o contrato estão lá para você preencher antes da primeira sessão.")
     conv = api.post(f"/api/patients/{pid}/convite", json={}).json()
     assert f"o seu acesso ao espaço de Clara Moura na {NOME}:" in conv["mensagem"]
     assert ultima_atividade(api)["texto"] == f"Convidou Bruno Tavares para a {NOME}."
