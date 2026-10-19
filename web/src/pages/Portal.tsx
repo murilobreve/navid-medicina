@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 import { dm, first, hm, money, parse, until, when } from "../lib/format";
 import { onLink, useLocation } from "../lib/router";
 import { pixCode } from "../lib/pix";
+import { PixAutomatico } from "../components/PixAsaas";
 import { CHARGE, Chip, Field, Loading, PageHead, useAction, useData } from "../components/ui";
 import { BoasVindas, FaixaConsultorio } from "../components/Marca";
 import { RegistroItem } from "./Patient";
@@ -322,6 +323,22 @@ export function PortalPay({ pid }: { pid: number }) {
     catch { const el = document.getElementById("pix-code"); if (el) { const r = document.createRange(); r.selectNodeContents(el); getSelection()?.removeAllRanges(); getSelection()?.addRange(r); } }
   };
 
+  // the consultório's static Pix (BR Code for its key): the whole flow when Asaas is off, the way out when it fails
+  const estatico = chave ? (
+    <div className="pix-box">
+      {qr ? <img src={qr} alt="QR code do Pix" /> : <div style={{ width: 180, height: 180 }} />}
+      <div className="col" style={{ gap: 8 }}>
+        <b>Pix copia e cola</b>
+        <div className="code" id="pix-code">{code}</div>
+        <div className="row wrap">
+          <button type="button" className="btn" onClick={copy}>{copied ? "Código copiado" : "Copiar código"}</button>
+          <button type="button" className="btn primary" onClick={() => act(async () => { for (const c of aberto) await api.post(`/charges/${c.id}/pagar`, { por: "pac" }); return true; }, "Pagamento informado. O recibo chega no seu e-mail.")}>Já paguei</button>
+        </div>
+        <span className="tiny muted">O valor vai para {ov.perfil.nome || "o consultório"}, chave {chave}.</span>
+      </div>
+    </div>
+  ) : <p className="note small">O consultório ainda não cadastrou a chave Pix. Combine o pagamento direto com seu psicólogo.</p>;
+
   return (
     <>
       <PageHead title="Pagamentos" sub="Pague pelo Pix do consultório. O recibo chega no seu e-mail." />
@@ -331,20 +348,7 @@ export function PortalPay({ pid }: { pid: number }) {
         <section className="card col" style={{ gap: 14, maxWidth: 820 }}>
           <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">Em aberto</h2><b className="num" style={{ fontSize: 20 }}>{money(total)}</b></div>
           <ul className="list">{aberto.map((c) => <li key={c.id}><span className="grow">{c.descricao}</span><Chip tone={CHARGE[c.status][1]}>{c.status === "atrasado" ? "Atrasado" : `Vence ${dm(c.vencimento)}`}</Chip><span className="num strong">{money(c.valor)}</span></li>)}</ul>
-          {chave ? (
-            <div className="pix-box">
-              {qr ? <img src={qr} alt="QR code do Pix" /> : <div style={{ width: 180, height: 180 }} />}
-              <div className="col" style={{ gap: 8 }}>
-                <b>Pix copia e cola</b>
-                <div className="code" id="pix-code">{code}</div>
-                <div className="row wrap">
-                  <button type="button" className="btn" onClick={copy}>{copied ? "Código copiado" : "Copiar código"}</button>
-                  <button type="button" className="btn primary" onClick={() => act(async () => { for (const c of aberto) await api.post(`/charges/${c.id}/pagar`, { por: "pac" }); return true; }, "Pagamento informado. O recibo chega no seu e-mail.")}>Já paguei</button>
-                </div>
-                <span className="tiny muted">O valor vai para {ov.perfil.nome || "o consultório"}, chave {chave}.</span>
-              </div>
-            </div>
-          ) : <p className="note small">O consultório ainda não cadastrou a chave Pix. Combine o pagamento direto com seu psicólogo.</p>}
+          {p.pix_automatico ? <PixAutomatico pid={pid} cobrancas={aberto} temChave={!!chave} estatico={estatico} /> : estatico}
         </section>
       )}
       {pagos.length > 0 && (

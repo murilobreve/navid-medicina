@@ -598,6 +598,31 @@ CREATE TABLE IF NOT EXISTS contratos (
 );
 CREATE INDEX IF NOT EXISTS contratos_patient ON contratos(patient_id);
 
+-- Pix automático (app/asaas.py)
+-- each charge's Pix from the psychologist's Asaas account: its QR code, kept apart so the lists of charges stay light
+CREATE TABLE IF NOT EXISTS asaas_pix (
+  charge_id INTEGER PRIMARY KEY REFERENCES charges(id) ON DELETE CASCADE,
+  pagamento TEXT NOT NULL,                      -- the Asaas payment (pay_...), the same as charges.asaas_id while it is current
+  valor REAL NOT NULL,                          -- what it charges: a charge whose value changed gets a new one
+  imagem TEXT NOT NULL DEFAULT '',              -- the QR code as Asaas draws it (PNG in base64)
+  copia_cola TEXT NOT NULL DEFAULT '',
+  expira_em TEXT,                               -- YYYY-MM-DDTHH:MM
+  criado_em TEXT NOT NULL,
+  visto_em TEXT NOT NULL                        -- the last time Asaas was asked about it (the minute loop waits 10 minutes)
+);
+-- the payer's customer in the Asaas account, once per patient and CPF
+CREATE TABLE IF NOT EXISTS asaas_clientes (
+  patient_id INTEGER PRIMARY KEY REFERENCES patients(id) ON DELETE CASCADE,
+  cpf TEXT NOT NULL,
+  cliente TEXT NOT NULL,                        -- cus_...
+  criado_em TEXT NOT NULL
+);
+-- the webhook's notices already handled: Asaas may send one more than once
+CREATE TABLE IF NOT EXISTS asaas_eventos (
+  id TEXT PRIMARY KEY,
+  recebido_em TEXT NOT NULL
+);
+
 """
 
 
@@ -838,6 +863,11 @@ COLUNAS_NOVAS = [
     ("users", "totp_desde", "TEXT"),
     ("users", "totp_passo", "INTEGER NOT NULL DEFAULT 0"),              # the last 30-second step used: each code opens one login
     ("users", "totp_recuperacao", "TEXT NOT NULL DEFAULT '[]'"),
+    # Pix automático pelo Asaas (app/asaas.py)
+    ("profile", "asaas", "TEXT NOT NULL DEFAULT '{}'"),               # the connected account; its API key and webhook token encrypted
+    ("charges", "asaas_id", "TEXT NOT NULL DEFAULT ''"),              # the charge's Asaas payment (pay_...)
+    ("charges", "asaas_status", "TEXT NOT NULL DEFAULT ''"),          # as Asaas last said: PENDING, OVERDUE, RECEIVED, DELETED...
+    ("charges", "pago_via", "TEXT NOT NULL DEFAULT ''"),              # 'asaas': the Pix automático confirmed it, nobody marked it
 ]
 
 

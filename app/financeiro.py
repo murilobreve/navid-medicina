@@ -653,6 +653,21 @@ def pagar(c, ch: dict, body: dict, quem: str = "psi") -> None:
               (quando, f, glosa, motivo, retido_hoje(c, ch, glosa), ch["id"]))
 
 
+def receber(c, ch: dict, body: dict, quem: str, autor: str) -> None:
+    """A charge paid, with the day's record and the receipt: the psychologist's "Recebi" and the patient's "Já paguei"
+    (main.charge_action), and the Pix automático (asaas.py, quem 'auto'). Each payment comes through here once."""
+    pagar(c, ch, body, quem)
+    if quem == "auto":
+        texto = f"Recebeu {logic.reais(ch['valor'])} de {ch['nome']} pelo Pix automático."
+    else:
+        como = FORMAS.get(c.execute("SELECT forma FROM charges WHERE id = ?", (ch["id"],)).fetchone()[0], "")
+        texto = (f"{'Pagou' if quem == 'pac' else 'Registrou o pagamento de'} {logic.reais(ch['valor'])}" + (f" via {como.lower()}" if como else "")
+                 + (f" de {ch['nome']}." if quem == "psi" else "."))
+    log(c, quem, autor, texto)
+    if ch["convenio_id"] is None:  # the plan's payment is no receipt for the patient
+        logic.depois_do_pagamento(c, ch["id"])
+
+
 def desfazer(c, ch: dict) -> None:
     """A payment registered by mistake: the charge is open again, with its value from before a package split it, without
     a plan's refusal and without the receipts of that payment (the real one gets its own)."""

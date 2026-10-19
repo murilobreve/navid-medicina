@@ -17,6 +17,7 @@ import PedidosIA from "./PedidosIA";
 import { SalaConfig } from "../components/Meet";
 import ContratoModelo from "./ContratoModelo";
 import { SegurancaAba } from "../components/Seguranca";
+import { AsaasConfig } from "../components/PixAsaas";
 
 const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 
@@ -168,6 +169,7 @@ export default function Settings() {
           </div>
         </section>
       )}
+      {aba === "pagamentos" && <AsaasConfig />}
 
       {aba === "dados" && (
         <section className="card col" style={{ maxWidth: 720, gap: 14 }}>
