@@ -21,8 +21,8 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 
 from . import (abordagens, admin, agenda, artigos, asaas, auth, autenticador, backup, busca, calendario, central, contrato, contrato_ia, creditos, custos, db,
-               documentos, documentos_ia, envio, estilo, evolucao, financeiro, gestao, ia, jornada, logic, meusite, migracao, nfse, pendencias, personalizar,
-               plano, push, questionarios, sala, seed, transcricao, tributos, video, whatsapp, wiki)
+               documentos, documentos_ia, envio, equipe, estilo, evolucao, financeiro, gestao, ia, jornada, logic, meusite, migracao, nfse, pendencias,
+               personalizar, plano, push, questionarios, sala, seed, transcricao, tributos, video, whatsapp, wiki)
 from .auth import own_patient, paciente
 from .db import iso, log
 
@@ -210,6 +210,7 @@ app.include_router(asaas.router)
 app.include_router(contrato_ia.router)
 app.include_router(documentos.router)
 app.include_router(documentos_ia.router)
+app.include_router(equipe.router)
 app.add_exception_handler(ia.SemCota, creditos.sem_cota)  # an AI feature with no requests left: 402 that names it
 
 
@@ -323,13 +324,25 @@ def overview():
     semana_fim = (agora.date() + timedelta(days=7)).isoformat()
     semana = db.value("SELECT COUNT(*) FROM appointments WHERE status IN ('agendada', 'confirmada') AND inicio > ? AND substr(inicio, 1, 10) < ?",
                       iso(agora), semana_fim)
-    alertas = db.rows("SELECT * FROM alerts WHERE resolvido_em IS NULL ORDER BY CASE tipo WHEN 'risco' THEN 0 WHEN 'aviso' THEN 1 ELSE 2 END, criado_em DESC")
+    alertas = equipe.filtrar_alertas(db.rows("SELECT * FROM alerts WHERE resolvido_em IS NULL ORDER BY CASE tipo WHEN 'risco' THEN 0 WHEN 'aviso' THEN 1 ELSE 2 END, criado_em DESC"))
     tarefas_pend = db.value("SELECT COUNT(*) FROM tasks WHERE feita_em IS NULL")
     tarefas_feitas = db.value("SELECT COUNT(*) FROM tasks WHERE feita_em >= ?", iso(agora - timedelta(days=7)))
     espera = db.value("SELECT COUNT(*) FROM waitlist")
+    if equipe.eh_membro():
+        # a member of the team sees the day by their switches: the agenda without what is clinical, the money with its switch
+        sessoes = equipe.filtrar_sessoes(sessoes) if equipe.pode("agenda_ver") else []
+        vivas = [a for a in sessoes if a["status"] in ("agendada", "confirmada", "andamento")
+                 and datetime.fromisoformat(a["inicio"]) + timedelta(minutes=a["duracao"]) > agora]
+        proxima = vivas[0] if vivas else None
+        if not equipe.pode("financeiro_ver"):
+            recebido = recebido_ant = a_receber = atrasado = 0
+        if not equipe.ve_clinico(None):
+            tarefas_pend = tarefas_feitas = 0
+        if not equipe.pode("espera"):
+            espera = 0
     return {
         "agora": iso(agora),
-        "perfil": _profile(),
+        "perfil": equipe.filtrar_perfil(_profile()),
         "sessoes": sessoes,
         "proxima": proxima,
         "kpis": {
@@ -342,9 +355,11 @@ def overview():
         "alertas": alertas,
         "tarefas": {"pendentes": tarefas_pend, "feitas_7_dias": tarefas_feitas},
         "espera": espera,
-        "atividade": db.rows("SELECT * FROM activity WHERE quando >= ? AND quando < ? ORDER BY quando DESC, id DESC LIMIT 200", *_dia(hoje)),
+        # the day's record names what each patient did (a questionnaire, a mood): for clinical access to everyone only
+        "atividade": db.rows("SELECT * FROM activity WHERE quando >= ? AND quando < ? ORDER BY quando DESC, id DESC LIMIT 200", *_dia(hoje))
+                     if equipe.ve_clinico(None) else [],
         "sala_espera": [a for a in sessoes if a.get("sala_espera_em") and a["status"] in ("agendada", "confirmada")],
-        "pendencias": jornada.pendencias(),
+        "pendencias": [i for i in jornada.pendencias() if equipe.pendencia_visivel(i["chave"])],
     }
 
 
@@ -371,7 +386,7 @@ def _profile() -> dict:
 
 @app.get("/api/profile")
 def get_profile():
-    return _profile()
+    return equipe.filtrar_perfil(_profile())
 
 
 def _chave_pix_ok(chave: str) -> bool:
@@ -389,6 +404,7 @@ def _chave_pix_ok(chave: str) -> bool:
 
 @app.put("/api/profile")
 def put_profile(body: dict = Body(...)):
+    body = equipe.corpo_do_perfil(body)  # a member changes only what their switches cover
     campos = ["nome", "crp", "abordagem", "email", "telefone", "valor_sessao", "duracao", "chave_pix", "cidade", "antecedencia_cancelamento",
               "nome_consultorio", "apresentacao", "boas_vindas", "cor", "cor_escura", "foto", "foto_tipo", "foto_psi", "instagram", "aceitando", "mostrar_whatsapp", "titulo_prof",
               "contrato_texto", "mostrar_horarios", "antecedencia_agendamento", "confirmar_quando",
@@ -502,7 +518,7 @@ def put_profile(body: dict = Body(...)):
                 log(c, "psi", _me(), "Mudou as abordagens do consultório: " + ", ".join(abordagens.ABORDAGENS[k]["curto"] for k in novas) + ".")
             log(c, "psi", _me() if "nome" not in sets else (sets["nome"] or "Psicólogo"), "Atualizou as configurações do consultório.")
     meusite.descartar_originais(soltos)
-    return _profile()
+    return equipe.filtrar_perfil(_profile())
 
 
 @app.get("/api/gestao")
@@ -863,7 +879,7 @@ def list_patients():
         p["fora_trajetoria"] = bool(p["status"] == "ativo" and p["abordagem"] in mede and logic.trajetoria(serie))
     # SQLite orders by bytes, which puts Ângela and Ítalo after Zélia: order as people read names
     pacs.sort(key=lambda p: (p["status"] != "ativo", _sem_acento(p["nome"])))
-    return pacs
+    return equipe.filtrar_lista(pacs)
 
 
 def _sem_acento(nome: str) -> str:
@@ -872,7 +888,7 @@ def _sem_acento(nome: str) -> str:
 
 @app.post("/api/patients")
 def create_patient(body: dict = Body(...)):
-    return _novo_paciente(body, conferir=True)
+    return _novo_paciente(equipe.corpo_do_paciente(None, body), conferir=True)
 
 
 def _email_paciente(v) -> str:
@@ -1178,7 +1194,8 @@ def get_patient(pid: int):
         p["formulacao"] = {}
         p["trajetoria"] = None
         p["alta_followup_em"] = None
-    return p
+        return p
+    return equipe.filtrar_paciente(p)  # a member of the team: the clinical part only with clinical access to this patient
 
 
 def _transcricao_do_paciente(pid: int) -> dict:
@@ -1219,6 +1236,8 @@ def patch_patient(pid: int, request: Request, body: dict = Body(...)):
     own_patient(pid)
     if paciente() is not None:
         body = {k: v for k, v in body.items() if k in ("anamnese", "contrato", "cpf", "responsavel_nome", "responsavel_cpf")}
+    else:
+        body = equipe.corpo_do_paciente(pid, body)  # a member: the sign-up with its switch, the care with clinical access
     p = _patient(pid)
     campos = ["nome", "nascimento", "telefone", "email", "contato_emergencia", "demanda", "frequencia", "valor", "escala", "status",
               "cpf", "responsavel_nome", "responsavel_cpf"]
@@ -1306,9 +1325,9 @@ def patch_patient(pid: int, request: Request, body: dict = Body(...)):
 @app.get("/api/appointments")
 def list_appointments(inicio: str, fim: str):
     return {
-        "sessoes": [_status_vivo(a) for a in db.rows(
+        "sessoes": equipe.filtrar_sessoes([_status_vivo(a) for a in db.rows(
             "SELECT a.*, p.nome, p.status pstatus FROM appointments a JOIN patients p ON p.id = a.patient_id "
-            "WHERE a.inicio >= ? AND a.inicio < ? ORDER BY a.inicio", inicio[:10], _dia(fim[:10])[1])],
+            "WHERE a.inicio >= ? AND a.inicio < ? ORDER BY a.inicio", inicio[:10], _dia(fim[:10])[1])]),
         "bloqueios": db.rows("SELECT * FROM blocks WHERE substr(inicio, 1, 10) <= ? AND substr(fim, 1, 10) >= ? ORDER BY inicio", fim, inicio),
     }
 
@@ -1391,6 +1410,14 @@ def patch_appointment(aid: int, body: dict = Body(...)):
             body = {"status": body["status"], "por": "pac"}
         else:
             raise HTTPException(403, "Pelo seu acesso dá para confirmar, remarcar, entrar na sala de espera ou desmarcar.")
+    elif equipe.eh_membro():
+        # a member of the team: the room's notes are clinical; moving or cancelling needs the agenda's switch
+        if "rascunho" in body:
+            equipe.exigir_clinico(a["patient_id"])
+        if "inicio" in body or body.get("status") in ("cancelada", "faltou"):
+            equipe.exigir("agenda_editar")
+        elif body.get("status") in ("confirmada", "sala_espera") and not equipe.pode("agenda_editar"):
+            equipe.exigir("agenda_confirmar")
     agora = db.now()
     with db.tx() as c:
         if "rascunho" in body:
@@ -1539,7 +1566,7 @@ def get_appointment(aid: int):
                         "id": t["id"] if t else None, "ativa": bool(t and t["ativa"]), "servidor": transcricao.motor_servidor(),
                         "trechos": db.value("SELECT COUNT(*) FROM transcricao_trechos WHERE transcricao_id = ?", t["id"]) if t else 0,
                         "ia": evolucao.estado(t, a["patient_id"])}
-    return a
+    return equipe.filtrar_sessao(a)
 
 
 # ------------------------------------------------------------------ blocks
@@ -1734,6 +1761,7 @@ def create_task(body: dict = Body(...)):
         p = _patient(int(body.get("patient_id")))
     except (TypeError, ValueError):
         raise HTTPException(422, "Escolha o paciente.") from None
+    equipe.exigir_clinico(p["id"])
     titulo = str(body.get("titulo") or "").strip()[:200]
     if not titulo:
         raise HTTPException(422, "Dê um nome para a tarefa.")
@@ -2036,7 +2064,7 @@ def charge_action(cid: int, acao: str, body: dict = Body(default={})):
 # ------------------------------------------------------------------ alerts, automations, log
 @app.get("/api/alerts")
 def list_alerts():
-    return db.rows("SELECT * FROM alerts WHERE resolvido_em IS NULL ORDER BY criado_em DESC")
+    return equipe.filtrar_alertas(db.rows("SELECT * FROM alerts WHERE resolvido_em IS NULL ORDER BY criado_em DESC"))
 
 
 @app.post("/api/alerts/{aid}/resolver")

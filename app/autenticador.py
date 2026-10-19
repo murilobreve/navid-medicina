@@ -144,8 +144,8 @@ def desligar(uid: int) -> None:
 # ------------------------------------------------------------------ routes (the psychologist, logged in)
 def _eu() -> dict:
     u = auth.eu()
-    if not u or u["papel"] != "psi":
-        raise HTTPException(403, "Essa área é só do psicólogo.")
+    if not u or u["papel"] not in ("psi", "equipe"):  # the psychologist and the team (equipe.py), whose login also asks for it
+        raise HTTPException(403, "Essa área é só do psicólogo e da equipe.")
     return u
 
 

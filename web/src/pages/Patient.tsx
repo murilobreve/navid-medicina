@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Icone } from "../components/Desenhos";
 import { CalendarPlus, ClipboardList, KeyRound, Phone } from "lucide-react";
-import { useApp } from "../App";
+import { useAcesso, useApp } from "../App";
+import type { Acesso } from "../lib/acesso";
 import { enderecoPublico } from "../lib/marca";
 import { api } from "../lib/api";
 import { ago, dm, first, hm, isoMin, minus, money, parse, plural, scaleMax, when } from "../lib/format";
@@ -27,13 +28,22 @@ type Tab = typeof TABS[number][0];
 // older links: ?aba=questionarios opens the tab with the questionnaires to send; an unknown one falls back to the summary
 const ALIAS: Record<string, Tab> = { questionarios: "tarefas", questionario: "tarefas" };
 const qualAba = (aba: string | null): Tab => (TABS.some(([k]) => k === aba) ? aba as Tab : (aba && ALIAS[aba]) || "resumo");
+const CLINICAS: Tab[] = ["prontuario", "formulacao", "registros", "medidas", "tarefas", "plano"];
+/** The tabs a member of the team sees: the clinical ones only with clinical access to this patient (the server sends
+ *  them empty otherwise), the money and the sign-up with their switches. The psychologist sees them all. */
+function abasDe(p: Patient, a: Acesso): Tab[] {
+  const clin = p.acesso_clinico !== false;
+  return TABS.map(([k]) => k).filter((k) => !a.membro || (CLINICAS.includes(k) ? clin
+    : k === "documentos" ? clin || a.pode("documentos_adm") : k === "financeiro" ? a.pode("financeiro_ver") : k === "cadastro" ? a.pode("pacientes_ver") : true));
+}
 
 export default function PatientPage({ id }: { id: number }) {
   const loc = useLocation();
   const { ov } = useApp();
+  const acesso = useAcesso();
   const { data: p, error, reload } = useData<Patient>(`/patients/${id}`);
   const aba = loc.params.get("aba");
-  const tab = qualAba(aba);
+  const pedida = qualAba(aba);
   const [marcar, setMarcar] = useState(false);
   const [convite, setConvite] = useState(false);
   // "Mensagem no WhatsApp": from the header, the Cadastro tab, or ?whatsapp=boas-vindas right after the sign-up
@@ -42,6 +52,9 @@ export default function PatientPage({ id }: { id: number }) {
   if (error) return <ErrorBox msg={error} retry={reload} />;
   if (!p || !ov) return <Loading />;
   const now = ov.agora;
+  const abas = abasDe(p, acesso);
+  const tab: Tab = abas.includes(pedida) ? pedida : "resumo";
+  const clin = p.acesso_clinico !== false;
   // the next session that hasn't ended yet (one from this morning that is over doesn't count)
   const agoraMs = parse(now).getTime();
   const prox = p.sessoes.filter((s) => s.status === "andamento" || (["agendada", "confirmada"].includes(s.status) && parse(s.inicio).getTime() + s.duracao * 60000 > agoraMs))
@@ -63,21 +76,23 @@ export default function PatientPage({ id }: { id: number }) {
             {p.nascimento && p.nascimento.slice(5, 7) === now.slice(5, 7) && <Chip tone="brand">Faz aniversário este mês, dia {Number(p.nascimento.slice(8, 10))}</Chip>}
             {(() => { const v = p.cobrancas.filter((c) => c.status === "atrasado").reduce((t, c) => t + c.valor, 0); return v > 0 ? <Chip tone="bad">{money(v)} em atraso</Chip> : null; })()}
             {p.status !== "alta" && (p.contrato_pendente ? <Chip tone="warn">Contrato a aceitar</Chip> : !p.contrato_aceito_em && <Chip tone="warn">Contrato não enviado</Chip>)}
-            {p.status !== "alta" && Object.values(p.anamnese || {}).every((v) => !String(v ?? "").trim()) && <Chip tone="warn">Anamnese a preencher</Chip>}
+            {clin && p.status !== "alta" && Object.values(p.anamnese || {}).every((v) => !String(v ?? "").trim()) && <Chip tone="warn">Anamnese a preencher</Chip>}
+            {!clin && <Chip tone="outline">Sem acesso clínico</Chip>}
             {p.status === "alta" && <Chip tone="outline">Alta</Chip>}
           </div>
         </div>
         <div className="row wrap">
-          {prox && prox.inicio.slice(0, 10) === now.slice(0, 10) && <button type="button" className="btn primary" onClick={() => navigate(`/sala/${prox.id}`)}>Entrar na sala</button>}
-          <button type="button" className="btn" onClick={() => setZap("")} title="Mensagem pelo seu WhatsApp, com o texto pronto"><Icone nome="contato-whatsapp" size={16} />WhatsApp</button>
-          <button type="button" className="btn" onClick={() => setMarcar(true)}><CalendarPlus size={16} />Marcar sessão</button>
-          <button type="button" className="btn" onClick={() => setTab("tarefas")}><Icone nome="tarefas-e-questionarios" size={16} />Tarefas e questionários</button>
-          <button type="button" className={`btn ${p.acesso.estado === "sem" ? "primary" : ""}`} onClick={() => setConvite(true)}>
-            <KeyRound size={15} />{p.acesso.estado === "ativo" ? "Acesso ativo" : p.acesso.estado === "convidado" ? "Convite gerado" : "Convidar para o consultório"}</button>
+          {clin && prox && prox.inicio.slice(0, 10) === now.slice(0, 10) && <button type="button" className="btn primary" onClick={() => navigate(`/sala/${prox.id}`)}>Entrar na sala</button>}
+          {(acesso.pode("pacientes_ver") || acesso.pode("agenda_confirmar") || acesso.pode("financeiro_cobrar")) &&
+            <button type="button" className="btn" onClick={() => setZap("")} title="Mensagem pelo seu WhatsApp, com o texto pronto"><Icone nome="contato-whatsapp" size={16} />WhatsApp</button>}
+          {acesso.pode("agenda_editar") && <button type="button" className="btn" onClick={() => setMarcar(true)}><CalendarPlus size={16} />Marcar sessão</button>}
+          {clin && <button type="button" className="btn" onClick={() => setTab("tarefas")}><Icone nome="tarefas-e-questionarios" size={16} />Tarefas e questionários</button>}
+          {acesso.pode("pacientes_editar") && <button type="button" className={`btn ${p.acesso.estado === "sem" ? "primary" : ""}`} onClick={() => setConvite(true)}>
+            <KeyRound size={15} />{p.acesso.estado === "ativo" ? "Acesso ativo" : p.acesso.estado === "convidado" ? "Convite gerado" : "Convidar para o consultório"}</button>}
         </div>
       </div>
-      <AbasPaciente p={p} tab={tab} setTab={setTab} />
-      {tab === "resumo" && <Resumo p={p} now={now} />}
+      <AbasPaciente p={p} tab={tab} setTab={setTab} abas={abas} />
+      {tab === "resumo" && (clin ? <Resumo p={p} now={now} /> : <ResumoAdm p={p} now={now} />)}
       {tab === "prontuario" && <Prontuario p={p} now={now} />}
       {tab === "formulacao" && <Formulacao p={p} />}
       {tab === "registros" && <Registros p={p} now={now} />}
@@ -86,7 +101,7 @@ export default function PatientPage({ id }: { id: number }) {
       {tab === "documentos" && <TabDocumentos p={p} />}
       {tab === "tarefas" && <TabTarefas key={aba ?? ""} p={p} now={now} modoInicial={aba?.startsWith("questionario") ? "questionario" : "tarefa"} />}
       {tab === "financeiro" && <Financeiro p={p} />}
-      {tab === "cadastro" && <Cadastro p={p} onZap={() => setZap("")} />}
+      {tab === "cadastro" && <Cadastro p={p} onZap={() => setZap("")} clin={clin} editar={acesso.pode("pacientes_editar")} />}
       {convite && <AccessDrawer p={p} now={now} onClose={() => setConvite(false)} />}
       {marcar && <NewSession inicio={sugestao} patientId={p.id} onClose={() => setMarcar(false)} />}
       {(zap !== null || pedidoZap) && <WhatsAppDrawer pid={p.id} modelo={zap || pedidoZap || undefined}
@@ -96,7 +111,7 @@ export default function PatientPage({ id }: { id: number }) {
 }
 
 /** The tabs. On a phone they scroll sideways: the open one comes into view, and a fade at the edge says there are more. */
-function AbasPaciente({ p, tab, setTab }: { p: Patient; tab: Tab; setTab: (t: Tab) => void }) {
+function AbasPaciente({ p, tab, setTab, abas }: { p: Patient; tab: Tab; setTab: (t: Tab) => void; abas: Tab[] }) {
   const ref = useRef<HTMLDivElement>(null);
   const [lados, setLados] = useState({ esq: false, dir: false });
   const medir = () => {
@@ -112,7 +127,7 @@ function AbasPaciente({ p, tab, setTab }: { p: Patient; tab: Tab; setTab: (t: Ta
   useEffect(() => { window.addEventListener("resize", medir); return () => window.removeEventListener("resize", medir); }, []);
   return (
     <div className={`tabs tabs-pac ${lados.esq ? "mais-esq" : ""} ${lados.dir ? "mais-dir" : ""}`} role="tablist" ref={ref} onScroll={medir}>
-      {TABS.map(([k, l]) => (
+      {TABS.filter(([k]) => abas.includes(k)).map(([k, l]) => (
         <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
           {l}<MarcaAba k={k} p={p} />
         </button>
@@ -224,6 +239,50 @@ function Resumo({ p, now }: { p: Patient; now: string }) {
         </div>
       </section>
       {ev && <Evolucao p={p} nota={ev.nota} sessao={ev.sessao} onClose={() => setEv(null)} />}
+    </>
+  );
+}
+
+/** The summary for a member of the team without clinical access: the sessions, the contact and the money (with its
+ *  switch). Nothing about the care: no evolutions, questionnaires, records or alerts about the patient. */
+function ResumoAdm({ p, now }: { p: Patient; now: string }) {
+  const acesso = useAcesso();
+  const real = p.sessoes.filter((s) => s.status === "realizada");
+  const futuras = p.sessoes.filter((s) => ["agendada", "confirmada", "andamento"].includes(s.status) && s.inicio >= now.slice(0, 16)).sort((a, b) => a.inicio.localeCompare(b.inicio));
+  const faltas = p.sessoes.filter((s) => s.status === "faltou").length;
+  const atraso = p.cobrancas.filter((c) => c.status === "atrasado").reduce((a, c) => a + c.valor, 0);
+  return (
+    <>
+      {p.alertas.map((a) => <div key={a.id} className="note"><b>{a.titulo}.</b> {a.texto}</div>)}
+      <div className="kstrip">
+        <Kpi lead label="Próxima sessão" value={futuras[0] ? when(futuras[0].inicio, now).replace(" às ", ", ") : "Nada marcado"} sub={futuras.length > 1 ? `e mais ${plural(futuras.length - 1, "marcada", "marcadas")}` : futuras[0] ? <StatusChip s={futuras[0].status} /> : undefined} />
+        <Kpi label="Sessões realizadas" value={real.length} sub={faltas ? plural(faltas, "falta", "faltas") : real[0] ? `a última ${ago(real[0].inicio, now)}` : "primeira ainda por vir"} />
+        {acesso.pode("financeiro_ver") && <Kpi label="Em atraso" value={money(atraso)} bad={atraso > 0} sub={atraso > 0 ? "veja na aba Financeiro" : "tudo em dia"} />}
+      </div>
+      <div className="grid g-wide2" style={{ alignItems: "start" }}>
+        <section className="card flush">
+          <div className="card-h" style={{ padding: "16px 20px 0" }}><h2 className="h3">Sessões</h2></div>
+          <div className="table-scroll" style={{ maxHeight: 360 }}>
+            <table className="t">
+              <thead><tr><th>Data</th><th>Situação</th></tr></thead>
+              <tbody>
+                {p.sessoes.slice(0, 40).map((s) => (
+                  <tr key={s.id}><td className="num" style={{ whiteSpace: "nowrap" }}>{dm(s.inicio)}/{s.inicio.slice(0, 4)}, {hm(s.inicio)}</td><td><StatusChip s={s.status} /></td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section className="card col" style={{ gap: 12 }}>
+          <h2 className="h3">Contato</h2>
+          <dl className="mini-facts" style={{ gridTemplateColumns: "1fr" }}>
+            <div><dt>WhatsApp</dt><dd>{p.telefone || "Não cadastrado"}</dd></div>
+            {p.email && <div><dt>E-mail</dt><dd>{p.email}</dd></div>}
+            {p.contato_emergencia && <div><dt>Contato de emergência</dt><dd>{p.contato_emergencia}</dd></div>}
+          </dl>
+          <p className="tiny muted">O prontuário, as evoluções, os questionários e os registros de {first(p.nome)} ficam com o(a) psicólogo(a). Se precisar deles para o seu trabalho, peça ao(à) responsável pelo consultório.</p>
+        </section>
+      </div>
     </>
   );
 }
@@ -516,7 +575,7 @@ function emergencia(p: Patient) {
   return m ? { emergencia_nome: m[1].trim(), emergencia_vinculo: "", emergencia_telefone: m[2].trim() } : { emergencia_nome: p.contato_emergencia || "", emergencia_vinculo: "", emergencia_telefone: "" };
 }
 
-function Cadastro({ p, onZap }: { p: Patient; onZap: () => void }) {
+function Cadastro({ p, onZap, clin = true, editar = true }: { p: Patient; onZap: () => void; clin?: boolean; editar?: boolean }) {
   const act = useAction();
   const { ov } = useApp();
   const [f, setF] = useState({ nome: p.nome, nome_social: p.nome_social ?? "", telefone: digitos(p.telefone), email: p.email, nascimento: p.nascimento ?? "", demanda: p.demanda, frequencia: p.frequencia, valor: String(p.valor), escala: p.escala, abordagem: p.abordagem,
@@ -557,7 +616,7 @@ function Cadastro({ p, onZap }: { p: Patient; onZap: () => void }) {
             <Field label="Quem paga, se não for o paciente" hint="Responsável de menor de idade, por exemplo."><input className="input" value={f.responsavel_nome} onChange={set("responsavel_nome")} /></Field>
             <Field label="CPF de quem paga"><input className="input" inputMode="numeric" maxLength={14} value={f.responsavel_cpf} onChange={set("responsavel_cpf")} /></Field>
           </div>
-          <Field label="Demanda"><textarea className="input" rows={2} value={f.demanda} onChange={set("demanda")} /></Field>
+          {clin && <Field label="Demanda"><textarea className="input" rows={2} value={f.demanda} onChange={set("demanda")} /></Field>}
           <Emergencia f={f} set={setC} />
           <TipoPaciente f={f} set={setC} />
           <ModalidadeCampo value={f.modalidade} onChange={(v) => setF((x) => ({ ...x, modalidade: v }))} />
@@ -565,15 +624,17 @@ function Cadastro({ p, onZap }: { p: Patient; onZap: () => void }) {
           <Pagamento f={f} set={setC}
             frequencia={<Field label="Frequência"><select className="input" value={f.frequencia} onChange={set("frequencia")}>{FREQUENCIAS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>}
             valor={<Field label="Valor por sessão (R$)"><input className="input" inputMode="decimal" value={f.valor} onChange={set("valor")} /></Field>} />
-          <Field label="Questionário"><select className="input" value={f.escala} onChange={set("escala")}><option value="PHQ-9">PHQ-9 (depressão)</option><option value="GAD-7">GAD-7 (ansiedade)</option></select></Field>
-          <div className="row wrap" style={{ gap: 10 }}>
-            <button type="button" className="btn primary" disabled={!!pendencias(f)} onClick={() => act(() => api.patch(`/patients/${p.id}`, { ...f, nascimento: f.nascimento || null }), "Cadastro salvo.")}>Salvar cadastro</button>
-            {pendencias(f) && <span className="small muted">{pendencias(f)}</span>}
-          </div>
+          {clin && <Field label="Questionário"><select className="input" value={f.escala} onChange={set("escala")}><option value="PHQ-9">PHQ-9 (depressão)</option><option value="GAD-7">GAD-7 (ansiedade)</option></select></Field>}
+          {editar ? (
+            <div className="row wrap" style={{ gap: 10 }}>
+              <button type="button" className="btn primary" disabled={!!pendencias(f)} onClick={() => act(() => api.patch(`/patients/${p.id}`, { ...f, nascimento: f.nascimento || null }), "Cadastro salvo.")}>Salvar cadastro</button>
+              {pendencias(f) && <span className="small muted">{pendencias(f)}</span>}
+            </div>
+          ) : <p className="small muted">Pelo seu acesso, o cadastro é só para consulta.</p>}
         </div>
       </section>
       <section className="card col" style={{ gap: 14 }}>
-        <div>
+        {clin && <div>
           <h2 className="h3" style={{ marginBottom: 8 }}>Anamnese</h2>
           {Object.keys(an).length === 0 ? <p className="small muted">Ainda não preenchida. O paciente preenche no acesso dele.</p> : (
             <dl className="mini-facts" style={{ gridTemplateColumns: "1fr" }}>
@@ -581,7 +642,7 @@ function Cadastro({ p, onZap }: { p: Patient; onZap: () => void }) {
                 ?? p.config.anamnese.find((q) => q.chave === k)?.rotulo ?? k}</dt><dd style={{ fontWeight: 400, fontSize: 14 }}>{v}</dd></div>)}
             </dl>
           )}
-        </div>
+        </div>}
         <ContratoCard p={p} />
         {p.status === "alta" && (
           <div className="crisis">
@@ -590,8 +651,8 @@ function Cadastro({ p, onZap }: { p: Patient; onZap: () => void }) {
             <span className="small muted">{p.alta_followup_em ? `A mensagem de acompanhamento sai em ${dm(p.alta_followup_em)}/${p.alta_followup_em.slice(0, 4)}.` : "Sem mensagem de acompanhamento."}</span>
           </div>
         )}
-        {p.status === "ativo" ? (!alta ? <button type="button" className="btn" onClick={() => setAlta(true)}>Dar alta</button> : <AltaForm p={p} agora={ov?.agora ?? ""} onVoltar={() => setAlta(false)} />)
-          : <button type="button" className="btn" onClick={() => act(() => api.patch(`/patients/${p.id}`, { status: "ativo" }), "Paciente de volta ao atendimento.")}>Retomar atendimento</button>}
+        {clin && (p.status === "ativo" ? (!alta ? <button type="button" className="btn" onClick={() => setAlta(true)}>Dar alta</button> : <AltaForm p={p} agora={ov?.agora ?? ""} onVoltar={() => setAlta(false)} />)
+          : <button type="button" className="btn" onClick={() => act(() => api.patch(`/patients/${p.id}`, { status: "ativo" }), "Paciente de volta ao atendimento.")}>Retomar atendimento</button>)}
         <p className="tiny muted">Registro aberto em {parse(p.desde).toLocaleDateString("pt-BR")}.</p>
       </section>
     </div>

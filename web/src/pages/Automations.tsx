@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useApp } from "../App";
+import { useAcesso, useApp } from "../App";
 import { api } from "../lib/api";
 import { ago, dm, hm, plural } from "../lib/format";
 import { navigate, useLocation } from "../lib/router";
@@ -11,8 +11,11 @@ import { Vazio } from "../components/ui";
 
 export default function Automations() {
   const loc = useLocation();
-  const aba = loc.params.get("aba") ?? "regras";
-  const tabs: [string, string][] = [["regras", "Regras"], ["mensagens", "Mensagens"], ["registro", "Registro de atividade"]];
+  // the activity record names what each patient did: for clinical access to every patient (app/equipe.py)
+  const registro = useAcesso().clinico();
+  const pedida = loc.params.get("aba") ?? "regras";
+  const aba = pedida === "registro" && !registro ? "regras" : pedida;
+  const tabs = ([["regras", "Regras"], ["mensagens", "Mensagens"], ["registro", "Registro de atividade"]] as [string, string][]).filter(([k]) => k !== "registro" || registro);
   return (
     <>
       <PageHead eyebrow="Consultório" title="Automações" sub="O que a plataforma faz sozinha, e tudo o que ela já mandou." />

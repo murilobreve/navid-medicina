@@ -180,3 +180,31 @@ def test_paciente_nao_recebe_o_que_e_do_psicologo(mundo):
         assert r.status_code == 200, r.text
         assert marca not in r.text, r.url
     assert marca in mundo["psi_a"].get("/api/patients/1").text  # the psychologist does see them
+
+
+def test_membro_da_equipe_sem_permissao_nao_ve_paciente(mundo):
+    """A member of the team with every switch off and no clinical access: only their own account answers, and no
+    screen they can open names a patient."""
+    psi = mundo["psi_a"]
+    r = psi.post("/api/colaboradores", json={"nome": "Téo Sem Acesso", "email": "teo.equipe@exemplo.com.br", "funcao": "outro",
+                                             "permissoes": [], "clinico": ""})
+    assert r.status_code == 200, r.text
+    tok = r.json()["token"]
+    membro = TestClient(main.app)
+    assert membro.post(f"/api/c/{mundo['slug_a']}/equipe/{tok}", json={"senha": SENHA, "termo": True}).status_code == 200
+    assert membro.get("/api/conta/2fa").status_code == 200  # their own authenticator app
+    erros, abertas = [], 0
+    for metodo, path in _rotas():
+        url = _url(path, 2, mundo["slug_a"])
+        if _publica(path) or FORA.search(path) or url.startswith("/api/admin/"):
+            continue
+        r = membro.request(metodo, url, json={} if metodo != "GET" else None)
+        if r.status_code >= 500 and r.status_code != 503:  # 503: a service off on this server (push), said in words
+            erros.append(f"{metodo} {path}: {r.status_code}")
+        elif r.status_code < 400:
+            abertas += 1
+            vazou = [n for n in mundo["nomes_a"] if n in r.text]
+            if vazou:
+                erros.append(f"{metodo} {path}: {vazou[:2]}")
+    assert not erros, erros
+    assert abertas < 40  # the handful every member has (who they are, their account, the day's list without patients)

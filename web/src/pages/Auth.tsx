@@ -319,7 +319,7 @@ export function LoginForm({ onDone, slug, onFator }: { onDone: () => void; slug?
 export function Login({ onDone }: { onDone: () => void }) {
   const [codigo, setCodigo] = useState(false);
   return (
-    <Frame title={codigo ? "Confirme que é você" : "Entrar no seu consultório"} sub={codigo ? undefined : "Psicólogo ou paciente: o e-mail leva você ao seu consultório."}>
+    <Frame title={codigo ? "Confirme que é você" : "Entrar no seu consultório"} sub={codigo ? undefined : "Psicólogo(a), equipe ou paciente: o e-mail leva você ao seu consultório."}>
       <LoginForm onDone={onDone} onFator={setCodigo} />
       {!codigo && <p className="small muted" style={{ marginTop: 14 }}>Paciente sem conta ainda? Use o link de convite que o seu psicólogo enviou. Psicólogo sem consultório? <a href="/criar" onClick={onLink("/criar")}>Criar o seu</a>, com 30 dias grátis.</p>}
     </Frame>
@@ -679,6 +679,96 @@ export function Invite({ slug, token, onDone, logado }: { slug: string; token: s
         <button type="submit" className="btn primary lg" disabled={s.busy}>{s.busy ? "Criando" : "Criar conta e entrar"}</button>
         <p className="tiny muted">Só você e {first(m.nome) || "o seu psicólogo"} veem o que fica aqui. As anotações das sessões não aparecem para você.</p>
       </form>
+    </Frame>
+  );
+}
+
+
+/* ---------------------------------------------------------------- the team (app/equipe.py) */
+interface ConviteEquipeInfo { nome: string; email: string; funcao: string; psicologo: string; marca: Marca; senha_nova: boolean; termo: { versao: number; texto: string[] }; termo_aceito: boolean }
+
+/** The confidentiality term, numbered, with the box to accept it. */
+function Termo({ texto, aceito, setAceito }: { texto: string[]; aceito: boolean; setAceito: (v: boolean) => void }) {
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      <ol className="termo">{texto.map((t) => <li key={t}>{t}</li>)}</ol>
+      <label className="row small" style={{ gap: 8, alignItems: "flex-start" }}>
+        <input type="checkbox" checked={aceito} onChange={(e) => setAceito(e.target.checked)} style={{ marginTop: 3 }} />
+        <span>Li e aceito o termo de confidencialidade.</span>
+      </label>
+    </div>
+  );
+}
+
+/** A member of the team opens the link the psychologist sent: the consultório, the função, the term and the password. */
+export function ConviteEquipe({ slug, token, onDone, logado }: { slug: string; token: string; onDone: () => void; logado?: User | null }) {
+  const [inv, setInv] = useState<ConviteEquipeInfo | null>(null);
+  const [bad, setBad] = useState<string | null>(null);
+  const [senha, setSenha] = useState("");
+  const [aceito, setAceito] = useState(false);
+  useEffect(() => {
+    api.get<ConviteEquipeInfo>(`/c/${slug}/equipe/${token}`).then((d) => { setInv(d); setAceito(d.termo_aceito); }, (e: Error) => setBad(e.message));
+  }, [slug, token]);
+  const s = useSubmit(() => api.post(`/c/${slug}/equipe/${token}`, { senha, termo: aceito }), () => { navigate("/", true); onDone(); });
+  if (bad) return <Frame title="Link vencido" sub={bad}><a className="btn" href="/entrar" onClick={onLink("/entrar")}>Ir para a entrada</a></Frame>;
+  if (!inv) return <Frame title="Abrindo o link"><p className="muted">Um instante.</p></Frame>;
+  // someone else logged in on this browser: creating the password here would swap their login
+  if (logado && logado.email.toLowerCase() !== inv.email.toLowerCase()) return (
+    <Frame marca={inv.marca} title="Este link é de outra pessoa" sub={`Você está conectado(a) como ${logado.nome}. Este link é para ${inv.nome} criar a senha, no aparelho dele(a).`}>
+      <button type="button" className="btn primary lg" onClick={() => navigate("/", true)}>Voltar ao consultório</button>
+    </Frame>
+  );
+  return (
+    <Frame marca={inv.marca} wide title={`Olá, ${first(inv.nome)}`} sub={
+      <p>{inv.psicologo} chamou você para a equipe de {inv.marca.nome_consultorio}, como {inv.funcao}. {inv.senha_nova ? "Crie uma senha nova para entrar." : "Leia o termo e crie a sua senha."}</p>
+    }>
+      <form className="form" onSubmit={s.submit}>
+        <Field label="Seu e-mail de acesso"><input className="input" type="email" value={inv.email} readOnly /></Field>
+        <Field label={inv.senha_nova ? "Senha nova" : "Crie uma senha"} hint="Pelo menos 8 caracteres. Ela é só sua: não empreste.">
+          <input className="input" type="password" required minLength={8} value={senha} onChange={(e) => setSenha(e.target.value)} autoComplete="new-password" autoFocus />
+        </Field>
+        {!inv.termo_aceito && (
+          <div className="col" style={{ gap: 6 }}>
+            <h2 className="h3">Termo de confidencialidade</h2>
+            <Termo texto={inv.termo.texto} aceito={aceito} setAceito={setAceito} />
+          </div>
+        )}
+        <Err msg={s.err} />
+        <button type="submit" className="btn primary lg" disabled={s.busy || !aceito || senha.length < 8}>{s.busy ? "Entrando" : "Criar senha e entrar"}</button>
+        <p className="tiny muted">Depois, você entra pela página de entrada do Navid com este e-mail e vê só o que a sua função permite. Os dados clínicos dos pacientes ficam com o(a) psicólogo(a).</p>
+      </form>
+    </Frame>
+  );
+}
+
+/** The term changed after the member accepted it (or was never accepted): nothing else opens before it. */
+export function TermoEquipe({ user, marca, onDone, sair }: { user: User; marca: Marca | null; onDone: () => void; sair: () => void }) {
+  const [termo, setTermo] = useState<string[] | null>(null);
+  const [aceito, setAceito] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { api.get<{ termo: { texto: string[] } }>("/meu-acesso").then((d) => setTermo(d.termo.texto), (e: Error) => setErr(e.message)); }, []);
+  const s = useSubmit(() => api.post("/meu-acesso/termo", { aceito: true }), onDone);
+  return (
+    <Frame marca={marca} wide title="Termo de confidencialidade" sub={`${first(user.nome)}, antes de continuar, leia e aceite o termo de sigilo do consultório. Ele vale para o seu acesso como ${user.equipe?.funcao_nome ?? "membro da equipe"}.`}>
+      {!termo ? <p className="muted">{err ?? "Um instante."}</p> : (
+        <form className="form" onSubmit={s.submit}>
+          <Termo texto={termo} aceito={aceito} setAceito={setAceito} />
+          <Err msg={s.err} />
+          <div className="row wrap">
+            <button type="submit" className="btn primary lg" disabled={s.busy || !aceito}>{s.busy ? "Salvando" : "Aceitar e continuar"}</button>
+            <button type="button" className="btn lg ghost" onClick={sair}>Sair</button>
+          </div>
+        </form>
+      )}
+    </Frame>
+  );
+}
+
+/** The consultório's plan is paused: a member can't do anything about it, only the psychologist. */
+export function EquipePausada({ user, psicologo, sair }: { user: User; psicologo: string; sair: () => void }) {
+  return (
+    <Frame title="O acesso ao consultório está pausado" sub={`${first(user.nome)}, o consultório de ${psicologo || "quem chamou você"} está com o plano pausado. Assim que ele(a) reativar, o seu acesso volta como estava.`}>
+      <button type="button" className="btn lg" onClick={sair}>Sair</button>
     </Frame>
   );
 }

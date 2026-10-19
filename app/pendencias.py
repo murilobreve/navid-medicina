@@ -14,7 +14,7 @@ from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Body, HTTPException
 
-from . import agenda, custos, db, financeiro, logic, questionarios, tributos, whatsapp
+from . import agenda, custos, db, equipe, financeiro, logic, questionarios, tributos, whatsapp
 from .db import iso
 
 router = APIRouter(prefix="/api")
@@ -600,6 +600,23 @@ def _lotes(d: date, agora: datetime) -> list[dict]:
 # today's list has everything; a day ahead (planning) only what belongs to that day
 FONTES_DO_DIA = [_sessoes, _eventos, _aniversarios, _contratos, _contas, _entradas, _impostos]
 FONTES_DE_HOJE = [_mensagens, _pedidos, _sugestoes, _evolucoes, _registros, _tarefas, _escalas, _cpfs, _cobrancas, _receita, _lotes]
+# what a member of the team sees of the day (equipe.py): each source by the switch of its area. The clinical ones
+# (None) only with clinical access, and then only the lines of the patients it covers
+PERMISSAO = {_sessoes: "agenda_confirmar", _mensagens: "agenda_confirmar", _eventos: "agenda_ver", _sugestoes: "agenda_ver",
+             _pedidos: "espera", _aniversarios: "pacientes_ver", _contratos: "pacientes_ver", _cpfs: "pacientes_ver",
+             _cobrancas: "financeiro_cobrar", _lotes: "financeiro_cobrar", _contas: "financeiro_caixa", _entradas: "financeiro_caixa",
+             _impostos: "financeiro_caixa", _receita: "financeiro_caixa",
+             _evolucoes: None, _registros: None, _tarefas: None, _escalas: None}
+
+
+def _fontes(lista: list) -> list:
+    if not equipe.eh_membro():
+        return lista
+    return [f for f in lista if (equipe.algum_clinico() if PERMISSAO[f] is None else equipe.pode(PERMISSAO[f]))]
+
+
+def _visivel(fonte, i: dict) -> bool:
+    return PERMISSAO.get(fonte, "") is not None or equipe.ve_clinico(i.get("patient_id"))
 
 
 def _trazidos(d: date, agora: datetime, ja: set[str]) -> list[dict]:
@@ -619,9 +636,9 @@ def _trazidos(d: date, agora: datetime, ja: set[str]) -> list[dict]:
             por_dia.setdefault(o, set()).add(r["chave"])
     out = []
     for o, chaves in por_dia.items():
-        for fonte in FONTES_DO_DIA + (FONTES_DE_HOJE if o == hoje else []):
+        for fonte in _fontes(FONTES_DO_DIA + (FONTES_DE_HOJE if o == hoje else [])):
             try:
-                itens = fonte(o, agora)
+                itens = [i for i in fonte(o, agora) if _visivel(fonte, i)]
             except Exception as e:  # noqa: BLE001 - as in do_dia
                 print(f"pendências: {fonte.__name__} falhou: {e!r}")
                 continue
@@ -738,11 +755,11 @@ def do_dia(dia: date | None = None, todos: bool = False) -> dict:
     agora = db.now()
     hoje = agora.date()
     d = dia or hoje
-    fontes = FONTES_DO_DIA + (FONTES_DE_HOJE if d == hoje else [])
+    fontes = _fontes(FONTES_DO_DIA + (FONTES_DE_HOJE if d == hoje else []))
     itens: list[dict] = []
     for fonte in fontes:
         try:
-            itens += fonte(d, agora)
+            itens += [i for i in fonte(d, agora) if _visivel(fonte, i)]
         except Exception as e:  # noqa: BLE001 - one part of the app failing leaves its lines out, never the whole list
             print(f"pendências: {fonte.__name__} falhou: {e!r}")
     itens += _trazidos(d, agora, {i["chave"] for i in itens})
@@ -766,7 +783,8 @@ def do_dia(dia: date | None = None, todos: bool = False) -> dict:
         if estado == "feita":
             i["feita"] = True
         lista.append(i)
-    lista += _meus(d, hoje, adiados)
+    if not equipe.eh_membro():  # the psychologist's own items stay theirs
+        lista += _meus(d, hoje, adiados)
     lista.sort(key=_ordem)
     mostrar = lista if todos else lista[:LIMITE]
     ids = {id(i) for i in mostrar}

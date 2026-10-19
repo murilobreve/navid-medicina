@@ -8,7 +8,8 @@ import { useData, Loading, ToastHost, Vazio } from "./components/ui";
 import { DIAS, MESES_LONGOS, first, plural } from "./lib/format";
 import { api } from "./lib/api";
 import type { AuthState, Espaco, Overview, PatientRow, PlanoNavid, Pub, User } from "./lib/types";
-import { ConsultorioPage, Invite, JaConectado, Login, Setup } from "./pages/Auth";
+import { ConsultorioPage, ConviteEquipe, EquipePausada, Invite, JaConectado, Login, Setup, TermoEquipe } from "./pages/Auth";
+import { acessoDe, areaPermitida } from "./lib/acesso";
 import { aplicarMarca, aplicarTemaPaciente, type Marca } from "./lib/marca";
 import { FeitoCom, Lockup, Retrato } from "./components/Marca";
 const Landing = lazy(() => import("./pages/Landing"));
@@ -43,6 +44,8 @@ const Migracao = lazy(() => import("./pages/Migracao"));
 interface Ctx { ov: Overview | null; pub: Pub | null; user: User | null; reloadOv: () => void; patientId: number | null; setPatientId: (id: number) => void; marca: Marca | null }
 const AppCtx = createContext<Ctx>({ ov: null, pub: null, user: null, reloadOv: () => {}, patientId: null, setPatientId: () => {}, marca: null });
 export const useApp = () => useContext(AppCtx);
+/** What the person logged in may see: everything for the psychologist, the switches for a member of the team. */
+export const useAcesso = () => acessoDe(useContext(AppCtx).user);
 
 const store = {
   get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } },
@@ -80,6 +83,7 @@ export default function App() {
     return () => window.removeEventListener("diva:auth", load);
   }, [load]);
   const invite = loc.path.match(/^\/c\/([a-z0-9-]+)\/convite\/([A-Za-z0-9_-]+)/);
+  const conviteEquipe = loc.path.match(/^\/c\/([a-z0-9-]+)\/equipe\/([A-Za-z0-9_-]+)/);
   const posts = loc.path.match(/^\/p\/([A-Za-z0-9_-]+)\/?$/);
   const pagina = loc.path.match(/^\/c\/([a-z0-9-]+)\/?$/);
   const artigosC = loc.path.match(/^\/c\/([a-z0-9-]+)\/artigos(?:\/([a-z0-9-]+))?\/?$/);
@@ -94,6 +98,7 @@ export default function App() {
   if (posts) return <Suspense fallback={null}><PostsCelular token={posts[1]} /></Suspense>;
   if (!st) return null;
   if (invite) return <Invite slug={invite[1]} token={invite[2]} onDone={load} logado={st.user} />;
+  if (conviteEquipe) return <ConviteEquipe slug={conviteEquipe[1]} token={conviteEquipe[2]} onDone={load} logado={st.user} />;
   if (st.user && porta) {
     const trocar = () => { api.post("/auth/sair").catch(() => {}).finally(() => { setSt((x) => x && { ...x, user: null, admin: null, assinatura: null }); navigate("/entrar", true); load(); }); };
     return <JaConectado user={st.user} sair={trocar} />;
@@ -124,14 +129,21 @@ export default function App() {
     if (st.admin && loc.path.startsWith("/admin")) return <Suspense fallback={null}><Admin sozinho sair={logout} /></Suspense>;
     return <PlanoBloqueado assinatura={st.assinatura} sair={logout} admin={!!st.admin} />;
   }
+  // a member of the team: the consultório paused, or the confidentiality term to accept before anything else
+  if (st.user.papel === "equipe" && st.assinatura?.status === "bloqueado") return <EquipePausada user={st.user} psicologo={st.perfil?.nome ?? ""} sair={logout} />;
+  if (st.user.papel === "equipe" && st.user.equipe?.termo_pendente) return <TermoEquipe user={st.user} marca={st.marca} onDone={load} sair={logout} />;
   return <Shell key={st.user.id} user={st.user} logout={logout} inicial={st.marca} admin={st.admin ?? null} assinatura={st.assinatura ?? null} />;
 }
 
 function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logout: () => void; inicial: Marca | null; admin: string | null; assinatura: PlanoNavid | null }) {
   const loc = useLocation();
   const isPac = user.papel === "pac";
+  const acesso = acessoDe(user);
+  const pode = acesso.pode;
+  // the list of patients answers a member only with an area that shows names (app/equipe.py)
+  const veLista = !acesso.membro || pode("pacientes_ver") || pode("agenda_ver") || pode("financeiro_ver") || pode("espera");
   const { data: ov, reload: reloadOv } = useData<Overview>(isPac ? null : "/overview", 30000);
-  const { data: patients } = useData<PatientRow[]>(isPac ? null : "/patients");
+  const { data: patients } = useData<PatientRow[]>(isPac || !veLista ? null : "/patients");
   const { data: mine } = useData<Pub>(isPac ? "/me" : null, 30000);
   const pub: Pub | null = isPac ? mine : ov ? { agora: ov.agora, perfil: ov.perfil } : null;
   // the consultório's own name, photo and colours, kept fresh as the psychologist edits them
@@ -180,7 +192,11 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
 
   let page: ReactNode;
   const seg = loc.path.split("/").filter(Boolean);
-  if (portal) {
+  if (!portal && !areaPermitida(acesso, seg[0] ?? "")) page = (
+    <div className="card"><Vazio cena="pagina-nao-encontrada" titulo="Essa área não faz parte do seu acesso"
+      acao={<a className="btn primary" href="/" onClick={onLink("/")}>Ir para a visão geral</a>}>Se precisar dela para o seu trabalho, peça ao(à) responsável pelo consultório.</Vazio></div>
+  );
+  else if (portal) {
     if (!pid) page = <div className="card empty"><b>Nenhum paciente ativo.</b><span>Cadastre um paciente para ver o acesso dele.</span></div>;
     // keyed by patient: switching "Ver como" to another patient starts their screens clean
     else if (seg[1] === "tarefas") page = <PortalTasks key={pid} pid={pid} />;
@@ -203,7 +219,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
   else if (seg[0] === "gestao") page = <Gestao />;
   else if (seg[0] === "automacoes") page = <Automations />;
   else if (seg[0] === "configuracoes") page = <Settings />;
-  else if (seg[0] === "admin" && admin) page = <Admin />;
+  else if (seg[0] === "admin" && admin && !acesso.membro) page = <Admin />;
   else if (seg[0] === "abordagens" && seg[1]) page = <Wiki key={seg[1]} chave={seg[1]} />;
   else if (seg[0] === "divulgacao") page = <Divulgacao />;
   else if (seg[0] === "site") page = <MeuSite />;
@@ -264,52 +280,57 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
             ) : (
               <>
                 {nav("/", "Visão geral", "visao-geral", seg.length === 0, alertas > 0 ? <span className="count bad" aria-label={plural(alertas, "alerta", "alertas")}>{alertas}</span> : null)}
-                {nav("/agenda", "Agenda", "agenda", seg[0] === "agenda" || seg[0] === "sala", waiting.length ? <span className="dot" aria-label="Paciente na sala de espera" /> : null,
+                {(pode("agenda_ver") || pode("espera")) && nav(pode("agenda_ver") ? "/agenda" : "/agenda?aba=pedidos", "Agenda", "agenda", seg[0] === "agenda" || seg[0] === "sala", waiting.length ? <span className="dot" aria-label="Paciente na sala de espera" /> : null,
                   <nav className="subnav" aria-label="Agenda">
-                    {subLink("/agenda", "Semana", seg[0] === "agenda" && !aba)}
-                    {subLink("/agenda?aba=pedidos", "Pedidos do site", aba === "pedidos")}
-                    {subLink("/agenda?aba=sugestoes", "Sugestões", aba === "sugestoes")}
+                    {pode("agenda_ver") && subLink("/agenda", "Semana", seg[0] === "agenda" && !aba)}
+                    {pode("espera") && subLink("/agenda?aba=pedidos", "Pedidos do site", aba === "pedidos")}
+                    {pode("agenda_ver") && subLink("/agenda?aba=sugestoes", "Sugestões", aba === "sugestoes")}
                   </nav>)}
-                {nav("/pacientes", "Pacientes", "pacientes", seg[0] === "pacientes", null,
+                {(pode("pacientes_ver") || pode("espera") || acesso.algumClinico) && nav(pode("pacientes_ver") || acesso.algumClinico ? "/pacientes" : "/pacientes?aba=espera", "Pacientes", "pacientes", seg[0] === "pacientes", null,
                   <nav className="subnav" aria-label="Pacientes">
-                    {subLink("/pacientes", "Em atendimento", seg[0] === "pacientes" && aba !== "espera" && !seg[1])}
-                    {subLink("/pacientes?aba=espera", `Em espera${ov?.espera ? ` (${ov.espera})` : ""}`, aba === "espera")}
+                    {(pode("pacientes_ver") || acesso.algumClinico) && subLink("/pacientes", "Em atendimento", seg[0] === "pacientes" && aba !== "espera" && !seg[1])}
+                    {pode("espera") && subLink("/pacientes?aba=espera", `Em espera${ov?.espera ? ` (${ov.espera})` : ""}`, aba === "espera")}
                   </nav>)}
-                {nav("/financeiro", "Financeiro", "financeiro", seg[0] === "financeiro", ov && ov.kpis.atrasado > 0 ? <span className="dot" style={{ background: "#EF8A80" }} aria-label="Pagamento atrasado" /> : null,
+                {pode("financeiro_ver") && nav("/financeiro", "Financeiro", "financeiro", seg[0] === "financeiro", ov && ov.kpis.atrasado > 0 ? <span className="dot" style={{ background: "#EF8A80" }} aria-label="Pagamento atrasado" /> : null,
                   <nav className="subnav" aria-label="Financeiro">
                     {subLink("/financeiro", "Visão geral", seg[0] === "financeiro" && !aba)}
-                    {subLink("/financeiro?aba=fluxo", "Fluxo de caixa", aba === "fluxo")}
+                    {pode("financeiro_caixa") && subLink("/financeiro?aba=fluxo", "Fluxo de caixa", aba === "fluxo")}
                     {subLink("/financeiro?aba=cobranca", "Cobrança", aba === "cobranca")}
-                    {subLink("/financeiro?aba=custos", "Custos", aba === "custos")}
-                    {subLink("/financeiro?aba=tributos", "Tributos", aba === "tributos" || aba === "receita")}
+                    {pode("financeiro_caixa") && subLink("/financeiro?aba=custos", "Custos", aba === "custos")}
+                    {pode("financeiro_caixa") && subLink("/financeiro?aba=tributos", "Tributos", aba === "tributos" || aba === "receita")}
                   </nav>)}
-                {nav("/gestao", "Gestão", "gestao", seg[0] === "gestao")}
-                <div className="group">Consultório</div>
-                {nav("/automacoes", "Automações", "automacoes", seg[0] === "automacoes", null,
+                {pode("financeiro_caixa") && nav("/gestao", "Gestão", "gestao", seg[0] === "gestao")}
+                {(!acesso.membro || pode("mensagens") || pode("site") || pode("configuracoes")) && <div className="group">Consultório</div>}
+                {pode("mensagens") && nav("/automacoes", "Automações", "automacoes", seg[0] === "automacoes", null,
                   <nav className="subnav" aria-label="Automações">
                     {subLink("/automacoes", "Regras", !aba)}
                     {subLink("/automacoes?aba=mensagens", "Mensagens", aba === "mensagens")}
-                    {subLink("/automacoes?aba=registro", "Registro de atividade", aba === "registro")}
+                    {acesso.clinico() && subLink("/automacoes?aba=registro", "Registro de atividade", aba === "registro")}
                   </nav>)}
-                {nav("/divulgacao", "Divulgação", "divulgacao", seg[0] === "divulgacao", null,
+                {pode("site") && nav("/divulgacao", "Divulgação", "divulgacao", seg[0] === "divulgacao", null,
                   <nav className="subnav" aria-label="Divulgação">
                     {subLink("/divulgacao", "Posts", !aba)}
                     {subLink("/divulgacao?aba=bio", "Link na bio", aba === "bio")}
                     {subLink("/divulgacao?aba=calendario", "Calendário", aba === "calendario")}
                   </nav>)}
-                {nav("/site", "Meu site", "meu-site", seg[0] === "site", null,
+                {pode("site") && nav("/site", "Meu site", "meu-site", seg[0] === "site", null,
                   <nav className="subnav" aria-label="Meu site">
                     {subLink("/site", "Site", seg[0] === "site" && aba !== "artigos" && !seg[1])}
                     {subLink("/site?aba=artigos", "Artigos", aba === "artigos" || seg[1] === "artigos")}
                   </nav>)}
-                {nav("/importar", "Importar dados", <FolderInput size={18} strokeWidth={1.6} />, seg[0] === "importar")}
-                {nav("/configuracoes", "Configurações", "configuracoes", seg[0] === "configuracoes")}
-                {admin && nav("/admin", "Admin", <ShieldCheck size={18} />, seg[0] === "admin")}
+                {acesso.master && nav("/importar", "Importar dados", <FolderInput size={18} strokeWidth={1.6} />, seg[0] === "importar")}
+                {(!acesso.membro || pode("configuracoes") || pode("site") || pode("mensagens")) && nav("/configuracoes", "Configurações", "configuracoes", seg[0] === "configuracoes")}
+                {admin && !acesso.membro && nav("/admin", "Admin", <ShieldCheck size={18} />, seg[0] === "admin")}
               </>
             )}
             <div className="spacer" />
             <div className="who">
-              {isPac ? <div className="col grow" style={{ gap: 0 }}><b>{user.nome}</b><span>{user.email}</span></div> : (
+              {isPac ? <div className="col grow" style={{ gap: 0 }}><b>{user.nome}</b><span>{user.email}</span></div> : acesso.membro ? (
+                <>
+                  <span className="retrato ini" style={{ width: 34, height: 34, fontSize: 14 }} aria-hidden>{(user.nome || "?")[0].toUpperCase()}</span>
+                  <div className="col grow" style={{ gap: 0, minWidth: 0 }}><b className="ellipsis">{user.nome}</b><span className="ellipsis">{user.equipe?.funcao_nome}</span></div>
+                </>
+              ) : (
                 <>
                   {marca && <Retrato m={{ foto: marca.foto_psi || "", foto_tipo: "foto", nome_consultorio: ov?.perfil.nome || user.nome }} size={34} />}
                   <div className="col grow" style={{ gap: 0, minWidth: 0 }}><b className="ellipsis">{ov?.perfil.nome || user.nome}</b><span>Meu consultório</span></div>
@@ -344,13 +365,16 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
               <button type="button" className="icon-btn" onClick={theme.toggle} aria-label={theme.dark ? "Acender a luz: tema claro" : "Apagar a luz: tema escuro"} title={theme.dark ? "Tema claro" : "Tema escuro"}>
                 <Icone nome={theme.dark ? "abajur-apagado" : "abajur-aceso"} size={20} aceso={!theme.dark} />
               </button>
-              {!portal && ov && marca && (
+              {!portal && acesso.membro && (
+                <span className="eu-equipe" title={`${user.nome}, ${user.equipe?.funcao_nome ?? ""}`}><b>{first(user.nome)}</b><span>{user.equipe?.funcao_nome}</span></span>
+              )}
+              {!portal && !acesso.membro && ov && marca && (
                 <a className="eu" href="/configuracoes" onClick={onLink("/configuracoes")} aria-label="Seus dados e o consultório" title="Configurações">
                   <Retrato m={{ foto: marca.foto_psi || "", foto_tipo: "foto", nome_consultorio: ov.perfil.nome || user.nome }} size={34} />
                 </a>
               )}
             </header>
-            <main className="content" id="conteudo" tabIndex={-1}>{!portal && <AvisoPlano assinatura={assinatura} />}<Suspense fallback={<Loading />}>{page}</Suspense></main>
+            <main className="content" id="conteudo" tabIndex={-1}>{!portal && !acesso.membro && <AvisoPlano assinatura={assinatura} />}<Suspense fallback={<Loading />}>{page}</Suspense></main>
           </div>
         </div>
         {!(portal && seg[1] === "sessao") && <nav className="bottom-nav" aria-label="Atalhos">
@@ -359,6 +383,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
               comTarefas ? ["/paciente/tarefas", "Tarefas", <ListChecks size={20} />] : comQuest ? ["/paciente/questionarios", "Questionários", <ClipboardCheck size={20} />] : null,
               ["/paciente/pagamentos", "Pagar", <CreditCard size={20} />]].filter((x) => x !== null) as [string, string, ReactNode][]
             : ([["/", "Início", "visao-geral"], ["/agenda", "Agenda", "agenda"], ["/pacientes", "Pacientes", "pacientes"], ["/financeiro", "Financeiro", "financeiro"]] as const)
+              .filter(([to]) => areaPermitida(acesso, to.slice(1)) && (to !== "/agenda" || pode("agenda_ver")) && (to !== "/pacientes" || pode("pacientes_ver") || acesso.algumClinico))
               .map(([to, label, nome]) => [to, label, <Icone nome={nome} size={20} />] as [string, string, ReactNode])
           ).map(([to, label, icon]) => {
             const on = to === "/" || to === "/paciente" ? loc.path === to : loc.path.startsWith(to);

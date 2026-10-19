@@ -57,7 +57,7 @@ export interface Block { id: number; inicio: string; fim: string; motivo: string
 
 export interface Alert { id: number; tipo: "risco" | "aviso" | "ok"; titulo: string; texto: string; patient_id: number | null; link: string; criado_em: string }
 
-export interface Activity { id: number; quando: string; tipo: "auto" | "psi" | "pac"; autor: string; texto: string }
+export interface Activity { id: number; quando: string; tipo: "auto" | "psi" | "pac" | "equipe"; autor: string; texto: string }
 
 export interface Overview {
   agora: string; perfil: Profile; sessoes: Appointment[]; proxima: Appointment | null;
@@ -156,7 +156,7 @@ export interface OpcaoQ { rotulo: string; valor: number }
 export interface ScaleDef { chave: string; nome: string; sobre: string; pergunta: string; itens: { texto: string; opcoes: OpcaoQ[] | null }[]; max: number;
   faixas: [number, string][]; menor_melhor: boolean; fonte: string; proprio: boolean; arquivado: boolean; escala?: string }
 
-export interface User { id: number; email: string; nome: string; papel: "psi" | "pac"; patient_id: number | null; slug: string }
+export interface User { id: number; email: string; nome: string; papel: "psi" | "pac" | "equipe"; patient_id: number | null; slug: string; equipe?: AcessoEquipe }
 export interface PublicProfile { nome: string; crp: string; chave_pix: string; cidade: string; antecedencia_cancelamento: number; duracao: number }
 export interface Pub { agora: string; perfil: PublicProfile; marca?: Marca }
 export interface AuthState { user: User | null; agora: string; perfil: PublicProfile | null; marca: Marca | null; codigo?: boolean; sms?: boolean; host_slug?: string | null; dominio?: string;
@@ -824,3 +824,28 @@ export interface PixCobranca {
 // these merge into Charge and Patient above: a charge the Pix automático confirmed, and the portal's switch
 export interface Charge { pago_via?: string; asaas_status?: string }
 export interface Patient { pix_automatico?: boolean }
+
+/* ---------------------------------------------------------------- a equipe do consultório (app/equipe.py) */
+export type Permissao = "agenda_ver" | "agenda_editar" | "agenda_confirmar" | "pacientes_ver" | "pacientes_editar" | "espera" | "financeiro_ver"
+  | "financeiro_cobrar" | "financeiro_caixa" | "documentos_adm" | "mensagens" | "site" | "configuracoes";
+export type Clinico = "" | "todos" | "alguns";
+/** What a member of the team may do, as their session says (the server checks every request anyway). */
+export interface AcessoEquipe { funcao: string; funcao_nome: string; permissoes: Permissao[]; clinico: Clinico; pacientes: number[]; termo_pendente: boolean }
+// merges into Patient: whether the clinical part came (false: a member of the team without clinical access to this patient)
+export interface Patient { acesso_clinico?: boolean }
+export interface Colaborador {
+  id: number; nome: string; email: string; funcao: string; funcao_outra: string; funcao_nome: string; telefone: string; permissoes: Permissao[];
+  clinico: Clinico; pacientes: number[]; clinico_em: string | null; status: "ativo" | "convite" | "desativado"; ultimo_acesso: string | null;
+  convidado_em: string; convite_expira: string | null; desativado_em: string | null; termo_em: string | null; sessoes: number;
+}
+export interface CatalogoEquipe {
+  funcoes: { chave: string; nome: string; padrao: Permissao[] }[];
+  areas: { chave: string; nome: string; itens: { chave: Permissao; rotulo: string; dica: string }[] }[];
+  depende: Partial<Record<Permissao, Permissao>>;
+  clinico: { texto: string; aviso: string };
+  termo: { versao: number; texto: string[] };
+}
+export interface EquipeLista extends CatalogoEquipe { membros: Colaborador[]; pacientes: { id: number; nome: string; status: string }[] }
+export interface ConviteEquipe { id: number; token: string; slug: string; caminho: string; expira_em: string; mensagem: string }
+export interface HistoricoItem { id: number; quando: string; user_id: number | null; nome: string; papel: "psi" | "equipe"; acao: string; texto: string; patient_id: number | null; ip: string }
+export interface Historico { itens: HistoricoItem[]; mais: boolean; pessoas: { user_id: number; nome: string; papel: string; ultimo: string }[] }

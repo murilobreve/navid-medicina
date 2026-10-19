@@ -77,13 +77,18 @@ def celular_usado(c: str) -> bool:
 
 def celular_do_psi(email: str) -> str | None:
     """Where the login code goes by SMS: the phone confirmed at sign-up, else the consultório's WhatsApp
-    (consultórios from before the codes). Inside the consultório's file."""
+    (consultórios from before the codes). A member of the team: their own mobile, if the psychologist wrote it,
+    never the consultório's (that one is the psychologist's). Inside the consultório's file."""
+    membro = db.row("SELECT c.telefone FROM users u JOIN colaboradores c ON c.user_id = u.id WHERE u.email = ? AND u.papel = 'equipe'", email)
+    if membro is not None:
+        return celular(membro["telefone"])
     r = central._q("SELECT celular FROM celulares WHERE email = ? ORDER BY verificado_em DESC LIMIT 1", email.lower())
     return r[0][0] if r else celular(db.value("SELECT telefone FROM profile WHERE id = 1"))
 
 
 def _slug_psi(email: str) -> str | None:
-    r = central._q("SELECT slug FROM contas WHERE email = ? AND papel = 'psi'", email.lower())
+    """The consultório of whoever logs in with a code: the psychologist, or a member of a team (equipe.py)."""
+    r = central._q("SELECT slug FROM contas WHERE email = ? AND papel IN ('psi', 'equipe') ORDER BY papel = 'psi' DESC", email.lower())
     return r[0][0] if r else None
 
 
@@ -366,7 +371,7 @@ def _conferir_app(r: dict, slug: str, codigo) -> str | None:
                       r["id"], MAX_TENTATIVAS):
         return "Muitas tentativas com o código. Entre de novo com o e-mail e a senha."
     with auth._no_consultorio(slug):
-        uid = db.value("SELECT id FROM users WHERE email = ? AND papel = 'psi'", r["destino"])
+        uid = db.value("SELECT id FROM users WHERE email = ? AND papel IN ('psi', 'equipe')", r["destino"])
         ok = bool(uid) and autenticador.conferir(uid, codigo)
     if not ok:
         if r["tentativas"] + 1 >= MAX_TENTATIVAS:
@@ -395,11 +400,15 @@ def entrar_codigo(request: Request, response: Response, body: dict = Body(...)):
         raise HTTPException(422, erro)
     if slug:
         with auth._no_consultorio(slug):
-            u = db.row("SELECT id FROM users WHERE email = ? AND papel = 'psi'", email)
+            u = db.row("SELECT id, papel FROM users WHERE email = ? AND papel IN ('psi', 'equipe')", email)
             if not u:
                 raise HTTPException(410, "Este código não vale mais. Entre de novo com o e-mail e a senha.")
+            if u["papel"] == "equipe":
+                from . import equipe  # it imports auth, which imports this module
+                equipe.pode_entrar(u["id"])
             auth._entrar(response, request, u["id"], slug)
-        auth.acesso_registrado(request, email, slug, "psi", True)
+            auth.historico_entrada(request, u["id"])
+        auth.acesso_registrado(request, email, slug, u["papel"], True)
     if admin:
         central._w("UPDATE codigos SET usado_em = ? WHERE ref = ? AND finalidade = 'admin' AND canal = 'marca'", _s(_agora()), ref)
         auth.cookie_admin(response, request, email)
@@ -412,7 +421,7 @@ def entrar_codigo(request: Request, response: Response, body: dict = Body(...)):
                    _h(token), email.lower(), db.iso(agora), db.iso(agora + timedelta(days=APARELHO_DIAS)))
         response.set_cookie(COOKIE_APARELHO, token, max_age=APARELHO_DIAS * 86400, httponly=True, samesite="lax",
                             secure=auth._https(request), path="/")
-    return {"ok": True, "papel": "psi" if slug else "admin", "slug": slug}
+    return {"ok": True, "papel": u["papel"] if slug else "admin", "slug": slug}
 
 
 # ------------------------------------------------------------------ a forgotten password

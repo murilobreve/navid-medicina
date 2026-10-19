@@ -40,7 +40,9 @@ export function TabDocumentos({ p }: { p: Patient }) {
   const { data: cat, error, reload } = useData<CatalogoDocumentos>("/documentos/tipos");
   if (error) return <ErrorBox msg={error} retry={reload} />;
   if (!cat) return <Loading />;
-  return <Documentos p={p} cat={cat} reload={reload} />;
+  // a member of the team without clinical access: only the declaration and the receipt, and no draft from the record
+  const adm = p.acesso_clinico === false;
+  return <Documentos p={p} cat={adm ? { ...cat, ia: false, tipos: cat.tipos.filter((x) => x.chave === "declaracao" || x.chave === "comprovante") } : cat} reload={reload} />;
 }
 
 function Documentos({ p, cat, reload }: { p: Patient; cat: CatalogoDocumentos; reload: () => void }) {

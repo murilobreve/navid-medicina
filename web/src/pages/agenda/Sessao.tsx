@@ -2,7 +2,7 @@
  *  a booked session, and a blocked time. Agenda.tsx re-exports NewSession and SessionDrawer (Patient.tsx uses them). */
 import { useEffect, useState } from "react";
 import { ExternalLink } from "lucide-react";
-import { useApp } from "../../App";
+import { useAcesso, useApp } from "../../App";
 import { api } from "../../lib/api";
 import { dm, hm, isoMin, when } from "../../lib/format";
 import { navigate, onLink } from "../../lib/router";
@@ -195,6 +195,10 @@ export function SessionDrawer({ appt, now, onClose }: { appt: Appointment; now: 
   const [aviso, setAviso] = useState<string | null>(null);
   const live = ["agendada", "confirmada", "andamento"].includes(appt.status);
   const started = appt.inicio <= now;
+  // a member of the team: the room only with clinical access; moving and cancelling with the agenda's switch
+  const acesso = useAcesso();
+  const clin = acesso.clinico(appt.patient_id), editar = acesso.pode("agenda_editar"), confirmar = editar || acesso.pode("agenda_confirmar");
+  const verPac = acesso.pode("pacientes_ver") || clin;
   const limite = ov?.perfil.antecedencia_cancelamento ?? 24;
   const go = async (fn: () => Promise<unknown>, msg: string) => { if (await act(fn, msg)) onClose(); };
   // near the session's own week, not from today: a session two weeks ahead moves within its week
@@ -220,13 +224,13 @@ export function SessionDrawer({ appt, now, onClose }: { appt: Appointment; now: 
 
   return (
     <Drawer title={appt.nome} sub={`${when(appt.inicio, now)}, ${appt.duracao} min`} onClose={onClose}
-      footer={<a className="btn" href={`/pacientes/${appt.patient_id}`} onClick={onLink(`/pacientes/${appt.patient_id}`)}>Abrir prontuário</a>}>
+      footer={verPac ? <a className="btn" href={`/pacientes/${appt.patient_id}`} onClick={onLink(`/pacientes/${appt.patient_id}`)}>{clin ? "Abrir prontuário" : "Abrir cadastro"}</a> : undefined}>
       <div className="row wrap"><StatusChip s={appt.status} primeira={appt.primeira} />
         {appt.sala_espera_em && live && <span className="chip brand"><i className="d" />Na sala de espera desde {hm(appt.sala_espera_em)}</span>}
         {appt.confirmada_em && <span className="small muted">Confirmada {when(appt.confirmada_em, now)}</span>}</div>
       {live && (
         <div className="col" style={{ gap: 8 }}>
-          {appt.inicio.slice(0, 10) === now.slice(0, 10) && (meet ? (
+          {clin && appt.inicio.slice(0, 10) === now.slice(0, 10) && (meet ? (
             <div className="row wrap" style={{ gap: 8 }}>
               <a className="btn primary lg grow" href={meet} target="_blank" rel="noopener noreferrer"><ExternalLink size={16} />Abrir o Meet</a>
               <button type="button" className="btn lg grow" onClick={() => navigate(`/sala/${appt.id}`)}>{appt.status === "andamento" ? "Voltar para as anotações" : "Anotações da sessão"}</button>
@@ -235,12 +239,12 @@ export function SessionDrawer({ appt, now, onClose }: { appt: Appointment; now: 
             <button type="button" className="btn primary lg" onClick={() => navigate(`/sala/${appt.id}`)}>{appt.status === "andamento" ? "Voltar para a sala" : "Entrar na sala"}</button>
           ))}
           {sala && <MeetDaSessao s={sala} onWhatsapp={() => setZap(true)} />}
-          {appt.inicio.slice(0, 10) === now.slice(0, 10) && !appt.iniciada_em && appt.status !== "andamento" && (
+          {clin && appt.inicio.slice(0, 10) === now.slice(0, 10) && !appt.iniciada_em && appt.status !== "andamento" && (
             <button type="button" className="btn" onClick={() => go(() => api.post(`/appointments/${appt.id}/iniciar`), "Sessão iniciada. A evolução dela já está aberta no prontuário.")}>Iniciar sessão, sem a sala de vídeo</button>
           )}
-          {!meet && <button type="button" className="btn" onClick={() => setZap(true)}><Icone nome="contato-whatsapp" size={16} />Enviar mensagem no WhatsApp</button>}
-          {appt.status === "agendada" && <button type="button" className="btn" onClick={() => go(() => api.patch(`/appointments/${appt.id}`, { status: "confirmada" }), "Sessão confirmada.")}>Marcar como confirmada</button>}
-          {!remarcar ? <button type="button" className="btn" onClick={() => setRemarcar(true)}>Remarcar</button> : (
+          {!meet && (confirmar || acesso.pode("pacientes_ver")) && <button type="button" className="btn" onClick={() => setZap(true)}><Icone nome="contato-whatsapp" size={16} />Enviar mensagem no WhatsApp</button>}
+          {appt.status === "agendada" && confirmar && <button type="button" className="btn" onClick={() => go(() => api.patch(`/appointments/${appt.id}`, { status: "confirmada" }), "Sessão confirmada.")}>Marcar como confirmada</button>}
+          {!editar ? null : !remarcar ? <button type="button" className="btn" onClick={() => setRemarcar(true)}>Remarcar</button> : (
             <div className="card col" style={{ gap: 10 }}>
               {sug.length > 0 && (
                 <div className="field">
@@ -261,8 +265,8 @@ export function SessionDrawer({ appt, now, onClose }: { appt: Appointment; now: 
                 <button type="button" className="btn ghost sm" onClick={() => { setRemarcar(false); setAviso(null); }}>Cancelar</button></div>
             </div>
           )}
-          {started && appt.status !== "andamento" && <button type="button" className="btn" onClick={() => go(() => api.patch(`/appointments/${appt.id}`, { status: "faltou" }), "Falta registrada.")}>Registrar falta</button>}
-          {!desmarcar ? <button type="button" className="btn danger" onClick={() => setDesmarcar(true)}>Desmarcar</button> : (
+          {editar && started && appt.status !== "andamento" && <button type="button" className="btn" onClick={() => go(() => api.patch(`/appointments/${appt.id}`, { status: "faltou" }), "Falta registrada.")}>Registrar falta</button>}
+          {!editar ? null : !desmarcar ? <button type="button" className="btn danger" onClick={() => setDesmarcar(true)}>Desmarcar</button> : (
             <div className="confirm">
               <span className="small">Desmarcar a sessão de {appt.nome}? A cobrança dela é cancelada. Se a lista de espera estiver ligada, o horário é oferecido para a próxima pessoa.</span>
               <div className="row"><button type="button" className="btn sm danger" onClick={() => go(() => api.patch(`/appointments/${appt.id}`, { status: "cancelada", por: "psi" }), "Sessão desmarcada.")}>Desmarcar sessão</button>
@@ -272,7 +276,7 @@ export function SessionDrawer({ appt, now, onClose }: { appt: Appointment; now: 
           <p className="tiny muted">Pela sua regra, quando o paciente desmarca com menos de {limite} horas a sessão continua cobrada.</p>
         </div>
       )}
-      {appt.status === "realizada" && <p className="muted small">Sessão realizada{appt.encerrada_em ? `, encerrada às ${hm(appt.encerrada_em)}` : ""}. A evolução está no prontuário.</p>}
+      {appt.status === "realizada" && <p className="muted small">Sessão realizada{appt.encerrada_em ? `, encerrada às ${hm(appt.encerrada_em)}` : ""}.{clin ? " A evolução está no prontuário." : ""}</p>}
       {appt.status === "cancelada" && <p className="muted small">Sessão desmarcada.</p>}
     </Drawer>
   );
