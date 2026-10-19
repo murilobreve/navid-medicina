@@ -20,7 +20,7 @@ from . import central, db
 MODELO = os.environ.get("NAVID_IA_MODELO") or "claude-sonnet-5-5"
 # US$ per million tokens: input, output, cache read, cache write (5 minutes)
 PRECOS = {
-    "claude-sonnet-5-5": (2.00, 10.00, 0.10, 2.50),
+    "claude-sonnet-5-5": (2.00, 10.00, 0.20, 2.50),
     "claude-opus-5-5": (4.00, 20.00, 0.20, 5.00),
     "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125),
 }
