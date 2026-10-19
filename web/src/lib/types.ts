@@ -714,7 +714,17 @@ export interface ModeloContrato {
   texto: string; padrao: string; proprio: boolean; campos: Record<string, string>; pedir: CampoContrato[]; faltam: string[]; auto: boolean;
   versao: number; atualizado_em: string | null; variaveis: { chave: string; rotulo: string; grupo: string }[];
   pacientes: { ativos: number; aceitaram: number; aguardando: number; faltam: number };
+  /** what the editor shows instead of {campo} and [[bloco]] (components/EditorContrato) */
+  rotulos: Record<string, string>; blocos: Record<string, string>; ia: boolean;
 }
+/** The contract on paper (app/contrato_folha.py): printed by the browser, or the same sheet in Word. */
+export interface FolhaContrato {
+  titulo: string; arquivo: string; aceite: string;
+  cabecalho: { consultorio: string; linha: string; contato: string };
+  blocos: { tipo: "clausula" | "p" | "data"; pecas: { t: string; falta?: boolean }[] }[];
+  assinaturas: { nome: string; papel: string }[];
+}
+export interface ContratoImportado { texto: string; avisos: string[]; arquivo: string }
 export interface PreviaContrato { pecas: PecaContrato[]; faltam: FaltaContrato[]; menor: boolean }
 export interface EnvioContrato {
   id: number; versao: number; texto: string; enviado_em: string; via: "manual" | "automatico" | "todos" | "app"; aceito_em: string | null;
@@ -722,7 +732,7 @@ export interface EnvioContrato {
 }
 export interface ContratoPaciente {
   pecas: PecaContrato[]; faltam: FaltaContrato[]; faltam_consultorio: FaltaContrato[]; menor: boolean; ajustado: boolean; texto_proprio: string;
-  modelo: string; versao_modelo: number; auto: boolean; historico: EnvioContrato[];
+  modelo: string; versao_modelo: number; auto: boolean; historico: EnvioContrato[]; rotulos: Record<string, string>; blocos: Record<string, string>;
   situacao: { estado: "nao_enviado" | "enviado" | "aceito" | "aceito_antes"; pendente: EnvioContrato | null; aceito: EnvioContrato | null; antigo_em: string | null; desatualizado: boolean };
 }
 export interface ContratoAceito { id: number; versao: number; texto: string; enviado_em: string; aceito_em: string; aceito_por: string; menor: number }

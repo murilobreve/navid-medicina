@@ -295,7 +295,7 @@ export function PortalDocumentos({ pid }: { pid: number }) {
   return (
     <>
       <PageHead title="Seus documentos" sub="Declarações, comprovantes e cartas do consultório. Abra e salve em PDF pelo botão de imprimir." />
-      <ContratosAceitos lista={p.contratos_aceitos} />
+      <ContratosAceitos lista={p.contratos_aceitos} pid={p.id} />
       {p.documentos.length === 0 ? p.contratos_aceitos.length > 0 ? null : <div className="card empty"><b>Nenhum documento ainda.</b><span>Precisa de uma declaração de acompanhamento ou de um comprovante? Peça ao seu psicólogo.</span></div> : (
         <section className="card flush">
           <ul className="list" style={{ padding: "4px 16px" }}>

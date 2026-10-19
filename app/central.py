@@ -565,6 +565,7 @@ RECURSOS_IA: dict[str, dict] = {
                "env": "NAVID_IA_SESSOES_MES", "custo": 0.01},
     "migracao": {"nome": "Importação de dados", "para": "para importar dados", "periodo": "sempre", "gratis": 1, "custo": 0.60,
                  "pacotes": (1, 3)},
+    "contrato": {"nome": "Importar contrato", "para": "para importar o contrato", "periodo": "mes", "gratis": 3, "custo": 0.08},
 }
 OUTROS_IA = {"periodo": "mes", "gratis": 10, "custo": 0.05}
 SEM_COTA_IA = {"migracao_extra"}  # helper calls of a request that already counted: only their cost, in the admin area

@@ -24,7 +24,7 @@ const tokens = (n: number) =>
 const sem = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const PAPEL: Record<string, string> = { psi: "Psicólogo(a)", pac: "Paciente", admin: "Admin" };
 const RECURSO: Record<string, string> = { personalizacao: "Personalização", transcricao: "Transcrição", sessao: "Rascunho da evolução", site: "Site", artigo: "Artigos",
-  migracao: "Importação de dados", migracao_extra: "Importação de dados (apoio)" };
+  migracao: "Importação de dados", migracao_extra: "Importação de dados (apoio)", contrato: "Importar contrato" };
 const recurso = (r: string) => RECURSO[r] ?? r.charAt(0).toUpperCase() + r.slice(1);
 const PLANO: Record<string, [string, Tom]> = { gratis: ["Mês grátis", "brand"], ativo: ["Ativo", "ok"], bloqueado: ["Bloqueado", "bad"] };
 const PEDIDO: Record<StatusPedido, [string, Tom]> = {

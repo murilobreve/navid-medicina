@@ -1,15 +1,21 @@
 import { useEffect, useRef, useState } from "react";
+import { UploadCloud } from "lucide-react";
 import { api } from "../lib/api";
 import { dm } from "../lib/format";
 import { Chip, ErrorBox, Field, Loading, useAction, useData } from "../components/ui";
-import { ContratoTexto, rotulosDe } from "../components/Contrato";
-import type { ModeloContrato, PatientRow, PreviaContrato } from "../lib/types";
+import { CamposParaInserir, ContratoTexto, ExportarContrato, rotulosDe } from "../components/Contrato";
+import { EditorContrato, type EditorContratoApi } from "../components/EditorContrato";
+import { CotaIA, useCotaIA } from "../components/CotaIA";
+import { preparar } from "./migracao/comum";
+import type { ContratoImportado, ModeloContrato, PatientRow, PreviaContrato } from "../lib/types";
 import "../contrato.css";
 
-const GRUPOS: [string, string][] = [["consultorio", "Do consultório"], ["paciente", "Do paciente"], ["campo", "Você preenche"], ["sistema", "Automático"]];
+const ACEITA = ".jpg,.jpeg,.png,.webp,.heic,.docx,.pdf,.txt,image/jpeg,image/png,image/webp,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const MAX_ARQUIVO = 10 * 1024 * 1024;
 
 /** Configurações, Contrato: the model that follows the CFP, the few blanks only the psychologist can fill, the
- *  preview with an example or a real patient, and how the contract is sent. */
+ *  preview with an example or a real patient, and how the contract is sent. The text is edited without codes
+ *  (components/EditorContrato), or brought from the psychologist's own contract (app/contrato_ia.py). */
 export default function ContratoModelo() {
   const act = useAction();
   const { data: m, error, reload } = useData<ModeloContrato>("/contrato");
@@ -21,10 +27,15 @@ export default function ContratoModelo() {
   const [erroPrevia, setErroPrevia] = useState("");
   const [todos, setTodos] = useState(false);
   const [auto, setAuto] = useState<boolean | null>(null);  // the switch moves at once; the server confirms
-  const area = useRef<HTMLTextAreaElement>(null);
+  const [importando, setImportando] = useState(false);
+  const [importado, setImportado] = useState<ContratoImportado | null>(null);
+  const [erroImport, setErroImport] = useState("");
+  const editor = useRef<EditorContratoApi>(null);
+  const arquivo = useRef<HTMLInputElement>(null);
+  const cota = useCotaIA("contrato");
   // only when what is saved changes: another save on the screen (the switch) must not wipe what is being typed
   const salvoTexto = m?.texto, salvoCampos = JSON.stringify(m?.campos ?? null);
-  useEffect(() => { if (m) { setTexto(m.texto); setCampos(m.campos); } }, [salvoTexto, salvoCampos]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (m) { setTexto(m.texto); setCampos(m.campos); setImportado(null); } }, [salvoTexto, salvoCampos]);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setAuto(null); }, [m?.auto]);
   // the preview follows what is being typed, a moment after the typing stops
   useEffect(() => {
@@ -43,16 +54,26 @@ export default function ContratoModelo() {
   const sujo = mudouTexto || mudouCampos;
   const salvar = () => act(() => api.put("/contrato", { texto, campos }), "Contrato salvo.");
   const faltamPsi = (previa?.faltam ?? []).filter((f) => f.grupo === "consultorio" || f.grupo === "campo");
-  const inserir = (chave: string) => {
-    const el = area.current;
-    const v = `{${chave}}`;
-    if (!el) { setTexto(texto + v); return; }
-    const [a, b] = [el.selectionStart, el.selectionEnd];
-    setTexto(texto.slice(0, a) + v + texto.slice(b));
-    window.requestAnimationFrame(() => { el.focus(); el.setSelectionRange(a + v.length, a + v.length); });
-  };
   const ativos = (pts ?? []).filter((p) => p.status === "ativo");
   const r = m.pacientes;
+  const semPedidos = !!cota && cota.restantes <= 0;
+
+  const importar = async (f: File) => {
+    setErroImport("");
+    setImportando(true);
+    try {
+      const a = await preparar(f);
+      if (a.bytes > MAX_ARQUIVO) throw new Error("O arquivo passou de 10 MB. Envie um arquivo menor ou só as páginas do contrato.");
+      const x = await api.post<ContratoImportado>("/contrato/ia/importar", { nome: a.nome, dados: a.dados });
+      setTexto(x.texto);
+      setImportado(x);
+    } catch (e) {
+      setErroImport((e as Error).message);
+    } finally {
+      setImportando(false);
+      if (arquivo.current) arquivo.current.value = "";
+    }
+  };
 
   return (
     <div className="grid g-wide2" style={{ alignItems: "start" }}>
@@ -117,28 +138,41 @@ export default function ContratoModelo() {
             <h2 className="h3">Texto do modelo</h2>
             <span className="tiny muted">Versão {m.versao}{m.atualizado_em ? `, de ${dm(m.atualizado_em)}/${m.atualizado_em.slice(0, 4)}` : ""}</span>
           </div>
-          <p className="small muted">Pronto conforme o Código de Ética, as Resoluções CFP 01/2009, 06/2019 e 09/2024, o ECA e a LGPD. Ajuste o que quiser: as palavras entre chaves são preenchidas para cada paciente.</p>
-          <Field label="Contrato">
-            <textarea ref={area} className="input ct-editor" rows={18} value={texto} onChange={(e) => setTexto(e.target.value)} spellCheck />
-          </Field>
-          <details className="small">
-            <summary style={{ cursor: "pointer" }}>Campos e trechos que você pode usar</summary>
-            <div className="col" style={{ gap: 10, marginTop: 10 }}>
-              {GRUPOS.map(([g, nome]) => (
-                <div key={g} className="col" style={{ gap: 6 }}>
-                  <span className="tiny muted">{nome}</span>
-                  <div className="ct-vars">{m.variaveis.filter((v) => v.grupo === g).map((v) => (
-                    <button key={v.chave} type="button" title={`Inserir {${v.chave}}`} onClick={() => inserir(v.chave)}>{v.rotulo}</button>
-                  ))}</div>
-                </div>
-              ))}
-              <p className="tiny muted">Trechos entre [[menor]] e [[/menor]] só aparecem para paciente menor de idade, e [[adulto]] para maior. Também valem [[online]], [[presencial]], [[convenio]] e [[particular]].</p>
+          <p className="small muted">Pronto conforme o Código de Ética, as Resoluções CFP 01/2009, 06/2019 e 09/2024, o ECA e a LGPD. Clique no texto para mudar o que quiser. Os campos destacados são preenchidos para cada paciente, e os trechos com moldura só aparecem quando valem.</p>
+
+          <div className="ct-importar">
+            <div className="col" style={{ gap: 4, minWidth: 0 }}>
+              <b className="small">Já tem um contrato seu?</b>
+              <span className="small muted">Envie uma foto, o arquivo do Word, um PDF ou um texto. A IA mantém as suas cláusulas e troca os dados do paciente pelos campos. Nada é salvo antes de você revisar.</span>
+              {m.ia && <CotaIA recurso="contrato" />}
             </div>
-          </details>
+            <input ref={arquivo} type="file" accept={ACEITA} hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) importar(f); }} />
+            <button type="button" className="btn" disabled={!m.ia || importando || semPedidos} onClick={() => arquivo.current?.click()}>
+              <UploadCloud size={16} aria-hidden />{importando ? "Lendo o seu contrato..." : "Importar o meu modelo"}</button>
+            {!m.ia && <span className="tiny muted">A IA ainda não foi ligada neste servidor. Você pode colar o texto do seu contrato no editor.</span>}
+          </div>
+          {importando && <p className="small muted" aria-live="polite">Lendo o seu contrato. Pode levar até um minuto.</p>}
+          {erroImport && <ErrorBox msg={erroImport} />}
+          {importado && texto === importado.texto && (
+            <div className="note brand col" style={{ gap: 6 }} aria-live="polite">
+              <b>Seu contrato entrou no editor. Revise e salve.</b>
+              <span>Confira os dados que viraram campos e os trechos com moldura. Até salvar, o modelo de antes continua valendo.</span>
+              {importado.avisos.length > 0 && <>
+                <span>Pontos para conferir:</span>
+                <ul className="ct-avisos">{importado.avisos.map((a, i) => <li key={i}>{a}</li>)}</ul>
+              </>}
+            </div>
+          )}
+
+          <div className="field">
+            <span>Contrato</span>
+            <EditorContrato ref={editor} valor={texto} onChange={setTexto} campos={m.rotulos} blocos={m.blocos} />
+          </div>
+          <CamposParaInserir variaveis={m.variaveis} blocos={m.blocos} editor={editor} aberto />
           <div className="row wrap" style={{ gap: 8 }}>
             <button type="button" className="btn primary" disabled={!sujo} onClick={salvar}>Salvar o modelo</button>
-            {texto.trim() !== m.padrao.trim() && <button type="button" className="btn" onClick={() => setTexto(m.padrao)}>Voltar ao modelo do Navid</button>}
-            {sujo && <button type="button" className="btn ghost" onClick={() => { setTexto(m.texto); setCampos(m.campos); }}>Desfazer</button>}
+            {texto.trim() !== m.padrao.trim() && <button type="button" className="btn" onClick={() => { setTexto(m.padrao); setImportado(null); }}>Voltar ao modelo do Navid</button>}
+            {sujo && <button type="button" className="btn ghost" onClick={() => { setTexto(m.texto); setCampos(m.campos); setImportado(null); }}>Desfazer</button>}
           </div>
           {r.aceitaram > 0 && sujo && <p className="small muted">Quem já aceitou continua com a versão que aceitou. Depois de salvar, use "Enviar para todos" para mandar a versão nova.</p>}
         </section>
@@ -156,6 +190,7 @@ export default function ContratoModelo() {
             {ativos.length > 0 && <optgroup label="Seus pacientes">{ativos.map((p) => <option key={p.id} value={String(p.id)}>{p.nome}</option>)}</optgroup>}
           </select>
         </Field>
+        <ExportarContrato sm fonte={() => ({ caminho: "/contrato/folha", corpo: { texto, campos, ...(/^\d+$/.test(ver) ? { patient_id: Number(ver) } : { exemplo: ver }) } })} />
         <p className="tiny muted">Sublinhado, o que o Navid preencheu sozinho. Em destaque, o que ainda falta.</p>
         {erroPrevia ? <ErrorBox msg={erroPrevia} /> : !previa ? <Loading /> : (
           <div className="ct-folha" tabIndex={0} role="region" aria-label="Prévia do contrato"><ContratoTexto pecas={previa.pecas} rotulos={rotulosDe(previa.faltam)} destacar /></div>

@@ -20,7 +20,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (abordagens, admin, agenda, artigos, auth, busca, central, contrato, creditos, custos, db, estilo, evolucao, financeiro, gestao, ia, jornada, logic,
+from . import (abordagens, admin, agenda, artigos, auth, busca, central, contrato, contrato_ia, creditos, custos, db, estilo, evolucao, financeiro, gestao, ia, jornada, logic,
                meusite, migracao, pendencias, personalizar, plano, questionarios, sala, seed, transcricao, tributos, video, wiki)
 from .auth import own_patient, paciente
 from .db import iso, log
@@ -104,8 +104,8 @@ async def _tamanho(request: Request, call_next):
     """Refuse a body larger than the screens ever send before it is read: the photo of the consultório is
     under 400 KB and only the posts sent to the phone (up to ten images) are larger. The machine has 256 MB."""
     limite = 24 * 1024 * 1024 if request.url.path == "/api/posts/celular" else 2 * 1024 * 1024  # a stretch of audio is ~100 KB
-    if migracao.ENVIO.fullmatch(request.url.path):
-        limite = migracao.MAX_CORPO  # one file of a data import (up to 10 MB), in base64
+    if migracao.ENVIO.fullmatch(request.url.path) or request.url.path == contrato_ia.ROTA:
+        limite = migracao.MAX_CORPO  # one file of a data import, or the contract to import (up to 10 MB), in base64
     if request.headers.get("content-length") is None and "chunked" in request.headers.get("transfer-encoding", "").lower():
         # a body sent in pieces would get past the size check: the screens always say how big it is
         return JSONResponse({"detail": "Envie o tamanho do conteúdo."}, status_code=411)
@@ -138,6 +138,7 @@ app.include_router(migracao.router)
 app.include_router(creditos.router)
 app.include_router(pendencias.router)
 app.include_router(contrato.router)
+app.include_router(contrato_ia.router)
 app.add_exception_handler(ia.SemCota, creditos.sem_cota)  # an AI feature with no requests left: 402 that names it
 
 
