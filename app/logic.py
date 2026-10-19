@@ -388,6 +388,8 @@ def depois_do_pagamento(c, charge_id: int) -> None:
     ch = c.execute("SELECT ch.*, p.nome FROM charges ch JOIN patients p ON p.id = ch.patient_id WHERE ch.id = ?", (charge_id,)).fetchone()
     if ch and ligada("recibo") and not ch["recibo_em"]:
         emitir_recibo(c, ch, "auto")
+    from . import nfse  # it imports this module: loaded on first use
+    nfse.na_fila(c, charge_id)  # with "emitir sozinha" on: queued here, sent by the minute loop (no network call in this transaction)
 
 
 def emitir_recibo(c, ch, tipo: str) -> None:

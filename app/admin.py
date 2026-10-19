@@ -78,6 +78,7 @@ SERVICOS = [
     ("sms", "SMS", ["NAVID_TWILIO_SID"], None),
     ("google", "Google", ["NAVID_GOOGLE_CLIENT_ID"], None),
     ("pix", "Pix do Navid", ["NAVID_PIX_CHAVE"], None),
+    ("nfse", "NFS-e (Focus NFe)", ["NAVID_FOCUS_TOKEN"], "NAVID_FOCUS_WEBHOOK_SEGREDO"),
     # production: what keeps patients' data safe (README, "No ar")
     ("chave", "Chave mestra fora do disco", ["NAVID_CHAVE_MESTRA"], None),
     ("backup", "Cópia fora do Fly", ["NAVID_BACKUP_URL", "NAVID_BACKUP_CHAVE_ID", "NAVID_BACKUP_SEGREDO"], None),

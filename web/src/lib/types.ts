@@ -732,3 +732,25 @@ export interface ContratoAceito { id: number; versao: number; texto: string; env
 // these merge into Patient and Espaco above: the contract waiting in the app, and the ones already accepted
 export interface Patient { contrato_atual: { id: number; versao: number; enviado_em: string; menor: number } | null; contratos_aceitos: ContratoAceito[] }
 export interface Espaco { contrato?: boolean }
+
+// ---- nota fiscal de serviço (app/nfse.py)
+export type StatusNota = "fila" | "processando" | "autorizada" | "erro" | "cancelada";
+export type AmbienteNfse = "homologacao" | "producao";
+export interface NotaFiscal {
+  id: number; charge_id: number | null; patient_id: number | null; status: StatusNota; origem: "manual" | "automatica"; ambiente: AmbienteNfse;
+  valor: number; competencia: string; tomador_nome: string; numero: string; url: string; pdf: string; xml: string; erro: string;
+  criado_em: string; autorizada_em: string | null; cancelada_em: string | null;
+}
+export interface ConfigNfse {
+  cnpj: string; cnpj_formatado?: string; razao_social: string; inscricao_municipal: string; cep: string; logradouro: string; numero: string;
+  complemento: string; bairro: string; municipio: string; uf: string; codigo_municipio: string; regime: "simples" | "presumido";
+  iss_no_das: boolean; aliquota: string; ambiente: AmbienteNfse; automatica: boolean;
+}
+export interface EstadoNfse {
+  servidor: boolean; ambiente_servidor: AmbienteNfse; aviso_por_gatilho: boolean; perfil_pj: boolean;
+  config: ConfigNfse; falta: string[]; ambiente: AmbienteNfse; pronta: boolean;
+  empresa: { cadastrada: boolean; cnpj_mudou: boolean; certificado_ate: string | null; dias: number | null; cadastrada_em: string | null };
+  regimes: [string, string][]; notas: NotaFiscal[];
+}
+export interface NotasDasCobrancas { servidor: boolean; pronta: boolean; perfil_pj: boolean; ambiente: AmbienteNfse; notas: Record<string, NotaFiscal> }
+export interface NotaPaciente { charge_id: number; numero: string; pdf: string; url: string; competencia: string; valor: number; teste: boolean }

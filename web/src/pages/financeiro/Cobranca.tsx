@@ -4,6 +4,7 @@ import { dm, plural } from "../../lib/format";
 import { onLink, useLocation } from "../../lib/router";
 import { CHARGE, Chip, ErrorBox, Kpi, Loading, PageHead, Vazio, useData } from "../../components/ui";
 import type { Cobrancas as CobrancasT, Devedor, FiltroCobranca } from "../../lib/types";
+import { AvisoNotaFiscal, NotaDaCobranca, useNotasDasCobrancas } from "../../components/NotaFiscal";
 import { AcoesCobranca, CobrarTudo, NotaSessao, nomeForma, reais, Secao } from "./comum";
 import Convenios from "./Convenios";
 import { EscolherReembolso, RelatorioReembolso } from "./Reembolso";
@@ -16,11 +17,12 @@ export default function Cobranca({ abas }: { abas: ReactNode }) {
   const loc = useLocation();
   const reembolso = Number(loc.params.get("reembolso")) || 0;
   if (reembolso) return <RelatorioReembolso pid={reembolso} de={loc.params.get("de") ?? ""} ate={loc.params.get("ate") ?? ""} />;
-  return <Painel abas={abas} />;
+  const pedido = loc.params.get("filtro");
+  return <Painel abas={abas} inicial={FILTROS.find(([f]) => f === pedido)?.[0] ?? "aberto"} />;
 }
 
-function Painel({ abas }: { abas: ReactNode }) {
-  const [filtro, setFiltro] = useState<FiltroCobranca>("aberto");
+function Painel({ abas, inicial }: { abas: ReactNode; inicial: FiltroCobranca }) {
+  const [filtro, setFiltro] = useState<FiltroCobranca>(inicial);
   const [busca, setBusca] = useState("");
   const [q, setQ] = useState("");             // the search sent, a moment after typing stops
   const [limite, setLimite] = useState(PASSO);
@@ -29,6 +31,9 @@ function Painel({ abas }: { abas: ReactNode }) {
   useEffect(() => { const t = window.setTimeout(() => setQ(busca.trim()), 250); return () => window.clearTimeout(t); }, [busca]);
   useEffect(() => setLimite(PASSO), [filtro, q]);
   const { data, error, reload } = useData<CobrancasT>(`/cobrancas?filtro=${filtro}&busca=${encodeURIComponent(q)}&limite=${limite}`, 0, true);
+  // the NFS-e of each private charge on the screen (components/NotaFiscal.tsx): issued on paid ones, and still shown on
+  // one whose payment was undone, so it can be cancelled
+  const nf = useNotasDasCobrancas((data?.linhas ?? []).filter((c) => !c.convenio_id).map((c) => c.id));
   const cabeca = (
     <PageHead title="Cobrança" sub="Cada sessão vira uma cobrança. Aqui você vê quem pagou, quem deve e o que o convênio ainda vai pagar.">
       <button type="button" className="btn" onClick={() => setReembolso(true)}><FileText size={15} />Relatório para reembolso</button>
@@ -74,6 +79,8 @@ function Painel({ abas }: { abas: ReactNode }) {
         </Secao>
       )}
 
+      {nf && (filtro === "pagas" || filtro === "todas") && <AvisoNotaFiscal nf={nf} />}
+
       <section className="card fin-secao" aria-label="Cobranças">
         <div className="fin-secao-h">
           <div className="toggle-row wrap" role="group" aria-label="Filtro">
@@ -107,7 +114,8 @@ function Painel({ abas }: { abas: ReactNode }) {
                   <td className="r num" data-rotulo="Valor">{reais(c.valor)}{c.glosa ? <span className="tiny muted fin-sub-linha">glosa {reais(c.glosa)}</span> : null}</td>
                   <td data-rotulo="Situação"><Chip tone={CHARGE[c.status][1]}>{CHARGE[c.status][0]}</Chip>
                     {c.status === "pago" && c.pago_em && <span className="tiny muted"> {dm(c.pago_em)}{c.forma ? `, ${nomeForma(c.forma)}` : ""}</span>}
-                    {c.cobrado_em && c.status !== "pago" && c.status !== "cancelada" && <span className="tiny muted"> cobrado {dm(c.cobrado_em)}</span>}</td>
+                    {c.cobrado_em && c.status !== "pago" && c.status !== "cancelada" && <span className="tiny muted"> cobrado {dm(c.cobrado_em)}</span>}
+                    {nf && !c.convenio_id && <NotaDaCobranca c={c} nf={nf} />}</td>
                   <td className="r" data-rotulo=""><AcoesCobranca c={c} /></td>
                 </tr>
               ))}

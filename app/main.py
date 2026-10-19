@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 
 from . import (abordagens, admin, agenda, artigos, auth, autenticador, backup, busca, central, contrato, creditos, custos, db, envio, estilo, evolucao, financeiro, gestao, ia, jornada, logic,
-               meusite, migracao, pendencias, personalizar, plano, questionarios, sala, seed, transcricao, tributos, video, wiki)
+               meusite, migracao, nfse, pendencias, personalizar, plano, questionarios, sala, seed, transcricao, tributos, video, wiki)
 from .auth import own_patient, paciente
 from .db import iso, log
 
@@ -42,6 +42,7 @@ def _minuto() -> None:
                 if logic.limpeza():          # once a day
                     auth.limpar()
                     migracao.limpar()        # files of imports left unfinished for 30 days
+                nfse.minuto()                # notes queued by a payment, and the ones Focus NFe is still processing
         except Exception as e:
             print(f"automações de {slug}:", e)
     backup.talvez()  # the night's encrypted copy outside Fly, when a bucket is set up
@@ -195,6 +196,7 @@ app.include_router(migracao.router)
 app.include_router(creditos.router)
 app.include_router(pendencias.router)
 app.include_router(contrato.router)
+app.include_router(nfse.router)
 app.add_exception_handler(ia.SemCota, creditos.sem_cota)  # an AI feature with no requests left: 402 that names it
 
 

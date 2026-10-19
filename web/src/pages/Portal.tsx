@@ -14,6 +14,7 @@ import { FileText, ShieldCheck } from "lucide-react";
 import type { Campo, Patient, ScaleDef } from "../lib/types";
 import { ConsentimentoPaciente } from "../components/Transcricao";
 import { chegouPeloMeet } from "../components/Meet";
+import { LinkNotaFiscal, useNotasDoPaciente } from "../components/NotaFiscal";
 
 function usePatient(pid: number) {
   return useData<Patient>(`/patients/${pid}`, 20000);
@@ -305,6 +306,7 @@ export function PortalPay({ pid }: { pid: number }) {
   const act = useAction();
   const [qr, setQr] = useState<string>("");
   const [copied, setCopied] = useState(false);
+  const notas = useNotasDoPaciente(pid);
   const hoje = ov?.agora.slice(0, 10) ?? "";
   const aberto = (p?.cobrancas ?? []).filter((c) => (c.status === "pendente" && c.vencimento <= hoje) || c.status === "atrasado").sort((a, b) => a.vencimento.localeCompare(b.vencimento));
   const total = aberto.reduce((a, c) => a + c.valor, 0);
@@ -350,7 +352,10 @@ export function PortalPay({ pid }: { pid: number }) {
       {pagos.length > 0 && (
         <section className="card" style={{ maxWidth: 820 }}>
           <div className="card-h"><h2 className="h3">Pagos</h2></div>
-          <ul className="list">{pagos.map((c) => <li key={c.id}><span className="grow">{c.descricao}</span><span className="small muted">{c.recibo_em ? "recibo enviado" : ""}</span><span className="num">{money(c.valor)}</span></li>)}</ul>
+          <ul className="list">{pagos.map((c) => {
+            const nota = notas?.find((n) => n.charge_id === c.id);
+            return <li key={c.id} style={{ flexWrap: "wrap" }}><span className="grow">{c.descricao}</span>{nota ? <LinkNotaFiscal n={nota} /> : <span className="small muted">{c.recibo_em ? "recibo enviado" : ""}</span>}<span className="num">{money(c.valor)}</span></li>;
+          })}</ul>
         </section>
       )}
     </>
