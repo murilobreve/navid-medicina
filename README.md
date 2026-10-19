@@ -199,6 +199,7 @@ Cada parte com IA mostra quantos pedidos grátis restam e o caminho para comprar
 
 - Configurações, Atendimento, **Sala da sessão**: a sala do Navid ou o Google Meet (um link fixo, um link colado em cada sessão, ou um Meet criado para cada sessão pela conta Google do psicólogo). Para criar pelo Google: um cliente OAuth no Google Cloud com a API do Meet, o endereço de retorno `https://<seu domínio>/api/google/retorno`, e `NAVID_GOOGLE_CLIENT_ID` e `NAVID_GOOGLE_CLIENT_SECRET` no servidor. Em modo de teste, o Google aceita até 100 contas cadastradas e pede reconexão a cada 7 dias.
 - **Mensagem no WhatsApp:** no paciente (cabeçalho e Cadastro), na Agenda e logo depois de cadastrar, um painel com textos sugeridos (link da sessão, convite para o app, boas-vindas, lembrete) que abre a conversa no WhatsApp do próprio psicólogo, com o texto pronto.
+- **Lembretes automáticos no WhatsApp:** pela API oficial da Meta, de um número só do Navid, em nome do consultório. Saem o lembrete 24 horas antes (com os botões Confirmar e Preciso remarcar), o de 1 hora antes (com o link), o aviso de horário marcado ou remarcado e o de pagamento em aberto. Só para quem aceitou: o paciente marca no convite ou liga no próprio acesso, ou o psicólogo registra no Cadastro que ele aceitou pessoalmente; responder SAIR desliga em todos os consultórios. Os textos são modelos aprovados pela Meta e não falam de terapia nem de saúde (aparecem na tela bloqueada): só o primeiro nome, o consultório, o horário e o link. "Confirmar" confirma a sessão na agenda; "Preciso remarcar" e qualquer resposta escrita viram um aviso para o psicólogo (e o paciente recebe, uma vez por dia, a resposta de que o número só envia lembretes e a mensagem foi repassada, com o CVV 188 e o SAMU 192). Um lembrete de sessão desmarcada, que já passou ou de cobrança paga não sai. Cada consultório liga em Configurações, Mensagens; em Automações, cada mensagem mostra se saiu, chegou ou foi lida. Para ligar no servidor: "No ar", "WhatsApp automático".
 
 ## Divulgação (Instagram)
 
@@ -317,6 +318,30 @@ Opcionais: `ANTHROPIC_API_KEY` (IA), `NAVID_PIX_CHAVE`, `NAVID_PIX_NOME`, `NAVID
 - Monitor grátis (UptimeRobot ou Better Stack) em `https://www.navid.com.br/api/health`, de 5 em 5 minutos, com aviso por e-mail.
 - Teste a volta da cópia uma vez: baixe um arquivo do bucket e rode `NAVID_BACKUP_CIFRA=... uv run python -m app.backup abrir copia.navid pasta` (ou `NAVID_CHAVE_MESTRA=...`, se não usou uma cifra própria). `uv run python -m app.backup agora` manda uma cópia na hora.
 
+### WhatsApp automático (opcional)
+
+Os lembretes saem pela WhatsApp Cloud API, da própria Meta, de um número só do Navid. Custo: **R$ 0,035 por mensagem** (modelo de utilidade, cobrado em reais); as respostas na janela de 24 horas depois que o paciente escreve são grátis. No piloto (10 psicólogos, 5 pacientes, 2 lembretes por sessão e um aviso de pagamento) dá uns R$ 16 por mês. As mensagens ficam guardadas no Brasil (armazenamento local da Cloud API, pedido ao registrar o número); a Meta ainda as processa fora por até 60 minutos para entregar.
+
+1. No Meta Business (business.facebook.com), com o CNPJ do Navid: verificar a empresa (de 7 a 10 dias), criar a conta do WhatsApp Business, pôr um número que não esteja no aplicativo do WhatsApp, com o nome "Navid", e um cartão para o faturamento em reais.
+2. Em developers.facebook.com, um app do tipo Empresa com o produto WhatsApp. Um usuário do sistema com token permanente e as permissões `whatsapp_business_messaging` e `whatsapp_business_management`. Anote o id do número, o id da conta do WhatsApp Business e a chave secreta do app (Configurações, Básico).
+3. Os segredos, com uma palavra qualquer para a verificação do webhook:
+
+```bash
+fly secrets set NAVID_WHATSAPP_TOKEN='...' NAVID_WHATSAPP_NUMERO_ID='...' NAVID_WHATSAPP_WABA_ID='...' \
+  NAVID_WHATSAPP_SEGREDO='a chave secreta do app' NAVID_WHATSAPP_VERIFICACAO='uma-palavra'
+```
+
+4. Registrar o número com as mensagens guardadas no Brasil e criar os 5 modelos (a Meta aprova em minutos ou em até 24 horas):
+
+```bash
+fly ssh console -C "/app/.venv/bin/python -m app.whatsapp registrar 123456"   # 123456: o PIN de 6 dígitos que você escolher para o número
+fly ssh console -C "/app/.venv/bin/python -m app.whatsapp modelos"
+```
+
+5. No app da Meta, WhatsApp, Configuração: webhook `https://www.navid.com.br/api/whatsapp/webhook`, o token de verificação igual a `NAVID_WHATSAPP_VERIFICACAO`, e assinar o campo `messages`. Cada chamada vem assinada com a chave secreta do app; sem a assinatura certa, o Navid recusa.
+
+Na área admin, "Serviços do servidor" mostra se falta alguma peça. Cada psicólogo liga em Configurações, Mensagens. No começo a Meta deixa mandar para 250 pessoas diferentes por dia, bem acima do piloto. Se a Meta reclassificar um modelo como marketing, ele passa a custar R$ 0,32: por isso os textos são só o lembrete, sem oferta nem saudação longa.
+
 ### 5. Antes do primeiro paciente
 
 - Cada psicólogo cria o consultório com o código de cadastro e liga o aplicativo autenticador em Configurações, Segurança.
@@ -372,7 +397,7 @@ Uma máquina só (o banco é um arquivo no disco `dados`, criptografado pelo Fly
 
 Rodando no seu computador, nada sai dele:
 
-- As mensagens de WhatsApp e e-mail ficam em Automações, Mensagens enviadas, com o texto exato. Para enviar de verdade, falta conectar um número de WhatsApp Business (API oficial ou um serviço como Z-API) e um e-mail.
+- As mensagens de WhatsApp e e-mail ficam em Automações, Mensagens enviadas, com o texto exato. Com a API oficial do WhatsApp configurada no servidor ("No ar", "WhatsApp automático"), os lembretes, os avisos de horário e as cobranças saem sozinhos para quem aceitou; as outras mensagens continuam prontas para o psicólogo mandar do próprio WhatsApp.
 - A chamada de vídeo funciona direto entre os navegadores (veja Vídeo). Para pacientes em redes muito fechadas, configure o TURN da Cloudflare (grátis até 1.000 GB por mês).
 - O recibo do Receita Saúde é emitido pelo psicólogo no aplicativo da Receita: não existe API para emitir por fora. O Navid prepara os dados e lembra.
 - O Pix copia e cola e o QR code são válidos para a chave cadastrada, mas o pagamento é marcado à mão ("Recebi" ou "Já paguei"). A baixa sozinha precisa da API Pix de um banco ou de um intermediário (Asaas, Mercado Pago).

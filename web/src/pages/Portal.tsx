@@ -13,6 +13,7 @@ import { ContratoPendente } from "../components/Contrato";
 import { FileText, ShieldCheck } from "lucide-react";
 import type { Campo, Patient, ScaleDef } from "../lib/types";
 import { ConsentimentoPaciente } from "../components/Transcricao";
+import { LembretesPortal } from "../components/Lembretes";
 import { chegouPeloMeet } from "../components/Meet";
 
 function usePatient(pid: number) {
@@ -115,6 +116,7 @@ export function PortalHome({ pid }: { pid: number }) {
       </div>
       {!alta && <SeuDia p={p} now={now} />}
       {!alta && <ConsentimentoPaciente pid={pid} t={p.transcricao} psi={first(psi)} />}
+      {!alta && <LembretesPortal pid={pid} w={p.whatsapp} psi={first(psi)} />}
       {(p.plano || p.documentos.length > 0) && (
         <div className="grid g2">
           {p.plano && (

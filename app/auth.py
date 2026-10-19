@@ -55,8 +55,9 @@ PACIENTE = [
     ("GET", r"/api/documentos/\d+"),
     ("POST", r"/api/patients/\d+/transcricao/consentimento"),
     ("POST", r"/api/patients/\d+/contrato/aceitar"),
+    ("POST", r"/api/patients/\d+/whatsapp"),  # the patient turns the WhatsApp reminders on or off
 ]
-PUBLICO = [r"/api/health", r"/api/auth/.*", r"/api/abordagens", r"/api/c/[a-z0-9-]+", r"/api/c/[a-z0-9-]+/(foto|interesse|livres)",
+PUBLICO = [r"/api/health", r"/api/auth/.*", r"/api/abordagens", r"/api/whatsapp/webhook", r"/api/c/[a-z0-9-]+", r"/api/c/[a-z0-9-]+/(foto|interesse|livres)",
            r"/api/c/[a-z0-9-]+/artigos(/[a-z0-9-]+)?",  # the site's published articles
            r"/api/c/[a-z0-9-]+/img/[A-Za-z0-9_-]+",  # the consultório's own images (cover, team, space), by their id
            r"/api/c/[a-z0-9-]+/convites/[A-Za-z0-9_-]+", r"/api/p/[A-Za-z0-9_-]+(/\d+\.png)?"]
@@ -716,8 +717,10 @@ def _convite(token: str) -> dict:
 def ver_convite(slug: str, token: str):
     with _no_consultorio(slug):
         inv = _convite(token)
+        from . import whatsapp
+        fone = db.value("SELECT telefone FROM patients WHERE id = ?", inv["patient_id"])
         return {"nome": inv["nome"], "email": inv["email"], "psicologo": logic.psicologo(), "expira_em": inv["expira_em"],
-                "marca": marca()}
+                "marca": marca(), "whatsapp": whatsapp.ligado() and bool(whatsapp.telefone(fone))}
 
 
 @router.post("/c/{slug}/convites/{token}")
@@ -734,6 +737,9 @@ def aceitar_convite(slug: str, token: str, request: Request, response: Response,
                             (email, inv["nome"], hash_senha(body["senha"]), inv["patient_id"], iso(db.now())))
             c.execute("UPDATE invites SET usado_em = ? WHERE token = ?", (iso(db.now()), token))
             c.execute("UPDATE patients SET email = COALESCE(NULLIF(email, ''), ?) WHERE id = ?", (email, inv["patient_id"]))
+            if body.get("whatsapp"):  # the box on the invite: reminders by WhatsApp, sent by Navid for the consultório
+                from . import whatsapp
+                whatsapp.autorizar(c, inv["patient_id"], True, "convite")
             db.log(c, "pac", logic.primeiro_nome(inv["nome"]), "Criou a conta e entrou na Navid Plataforma de Psicologia.")
         central.conta(email, slug, "pac")
         _entrar(response, request, cur.lastrowid, slug)

@@ -116,10 +116,12 @@ def assunto(chave: str) -> str:
     return MENSAGENS[chave][0]
 
 
-def enviar(c, patient_id: int | None, canal: str, assunto: str, texto: str, origem: str, para: str = "") -> None:
-    """`para` names who gets it when that person is not a patient yet (someone on the waiting list)."""
-    c.execute("INSERT INTO outbox (patient_id, canal, assunto, texto, origem, quando, para) VALUES (?, ?, ?, ?, ?, ?, ?)",
-              (patient_id, canal, assunto, texto, origem, iso(db.now()), para))
+def enviar(c, patient_id: int | None, canal: str, assunto: str, texto: str, origem: str, para: str = "", dados: dict | None = None) -> None:
+    """`para` names who gets it when that person is not a patient yet (someone on the waiting list). `dados` names the
+    WhatsApp template and what it is about ({"modelo": ..., "aid": ...}): whatsapp.py sends it by itself when the
+    consultório turned that on and the patient agreed; the text here stays for the manual link."""
+    c.execute("INSERT INTO outbox (patient_id, canal, assunto, texto, origem, quando, para, dados) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+              (patient_id, canal, assunto, texto, origem, iso(db.now()), para, json.dumps(dados or {})))
 
 
 def alertar(c, tipo: str, titulo: str, texto: str, patient_id: int | None = None, link: str = "") -> None:
@@ -186,12 +188,14 @@ def run_automations() -> int:
                 if faltam <= timedelta(minutes=60):
                     if once(c, f"lembrete1h:{a['id']}"):
                         enviar(c, a["pid"], "WhatsApp", assunto("lembrete1h"),
-                               texto("lembrete1h", a["nome"], hora=ini.strftime("%H:%M"), quando=quando_txt(a["inicio"], agora)), "lembrete")
+                               texto("lembrete1h", a["nome"], hora=ini.strftime("%H:%M"), quando=quando_txt(a["inicio"], agora)), "lembrete",
+                               dados={"modelo": "navid_lembrete_1h", "aid": a["id"]})
                         log(c, "auto", MARCA, f"Lembrete de 1 hora enviado para {a['nome']}.")
                         feitos += 1
                 elif once(c, f"lembrete24:{a['id']}"):
                     enviar(c, a["pid"], "WhatsApp", assunto("lembrete24"),
-                           texto("lembrete24", a["nome"], quando=quando_txt(a["inicio"], agora), hora=ini.strftime("%H:%M")), "lembrete")
+                           texto("lembrete24", a["nome"], quando=quando_txt(a["inicio"], agora), hora=ini.strftime("%H:%M")), "lembrete",
+                           dados={"modelo": "navid_lembrete_24h", "aid": a["id"]})
                     log(c, "auto", MARCA, f"Lembrete enviado para {a['nome']}: sessão {quando_txt(a['inicio'], agora)}.")
                     feitos += 1
 
@@ -204,7 +208,8 @@ def run_automations() -> int:
             ).fetchall():
                 c.execute("UPDATE charges SET cobrado_em = ? WHERE id = ?", (iso(agora), ch["id"]))
                 enviar(c, ch["pid"], "WhatsApp", assunto("cobranca"),
-                       texto("cobranca", ch["nome"], descricao=ch["descricao"].lower(), pix=pix_texto(ch["valor"])), "cobranca")
+                       texto("cobranca", ch["nome"], descricao=ch["descricao"].lower(), pix=pix_texto(ch["valor"])), "cobranca",
+                       dados={"modelo": "navid_pagamento", "charge_id": ch["id"]})
                 log(c, "auto", MARCA, f"Cobrança com Pix enviada para {ch['nome']}: {reais(ch['valor'])}, vencida em {fmt_dia(ch['vencimento'])}.")
                 feitos += 1
 

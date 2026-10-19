@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 
 from . import (abordagens, admin, agenda, artigos, auth, autenticador, backup, busca, central, contrato, creditos, custos, db, envio, estilo, evolucao, financeiro, gestao, ia, jornada, logic,
-               meusite, migracao, pendencias, personalizar, plano, questionarios, sala, seed, transcricao, tributos, video, wiki)
+               meusite, migracao, pendencias, personalizar, plano, questionarios, sala, seed, transcricao, tributos, video, whatsapp, wiki)
 from .auth import own_patient, paciente
 from .db import iso, log
 
@@ -39,6 +39,7 @@ def _minuto() -> None:
         try:
             with db.usar(arq):
                 logic.run_automations()
+                whatsapp.enviar_fila(slug)   # the reminders just queued, by WhatsApp to the patients who agreed
                 if logic.limpeza():          # once a day
                     auth.limpar()
                     migracao.limpar()        # files of imports left unfinished for 30 days
@@ -183,6 +184,7 @@ app.include_router(video.router)
 app.include_router(admin.router)
 app.include_router(plano.router)
 app.include_router(autenticador.router)
+app.include_router(whatsapp.router)
 app.include_router(busca.router)
 app.include_router(busca.api)
 app.include_router(evolucao.router)
@@ -1087,6 +1089,7 @@ def get_patient(pid: int):
     p["alertas"] = db.rows("SELECT * FROM alerts WHERE patient_id = ? AND resolvido_em IS NULL", pid)
     p["mensagens"] = db.rows("SELECT * FROM outbox WHERE patient_id = ? ORDER BY quando DESC, id DESC LIMIT 20", pid)
     p["acesso"] = auth.acesso(pid)
+    p["whatsapp"] = whatsapp.estado_paciente(p)
     lista = logic.abordagens_do_consultorio()
     p["abordagem"] = p["abordagem"] if p["abordagem"] in lista else lista[0]
     p["config"] = abordagens.config(p["abordagem"])
@@ -1311,7 +1314,8 @@ def create_appointment(body: dict = Body(...)):
         mais = len(criadas) - 1
         log(c, "psi", _me(), f"Marcou {p['nome']} {quando}" + (f" e mais {mais} {'sessão' if mais == 1 else 'sessões'}" if mais else "")
             + (f", {len(puladas)} {'data ficou' if len(puladas) == 1 else 'datas ficaram'} de fora." if puladas else "."))
-        logic.enviar(c, pid, "WhatsApp", logic.assunto("marcada"), logic.texto("marcada", p["nome"], quando=quando, hora=inicio.strftime("%H:%M")), "agenda")
+        logic.enviar(c, pid, "WhatsApp", logic.assunto("marcada"), logic.texto("marcada", p["nome"], quando=quando, hora=inicio.strftime("%H:%M")), "agenda",
+                     dados={"modelo": "navid_horario_marcado", "aid": criadas[0]} if criadas else None)
     video.depois_de_marcar(criadas, pid, p["nome"])  # the Meet room, when Google creates one per session (after the commit: no lock held on the network)
     return {"ids": criadas, "puladas": puladas}
 
@@ -1362,7 +1366,8 @@ def patch_appointment(aid: int, body: dict = Body(...)):
                 f"Remarcou a sessão de {a['nome']} de {logic.quando_txt(a['inicio'])} para {logic.quando_txt(iso(novo))}.")
             if quem == "psi":
                 logic.enviar(c, a["patient_id"], "WhatsApp", "Sessão remarcada",
-                             f"Oi, {logic.primeiro_nome(a['nome'])}. Sua sessão foi remarcada para {logic.quando_txt(iso(novo))}.", "agenda")
+                             f"Oi, {logic.primeiro_nome(a['nome'])}. Sua sessão foi remarcada para {logic.quando_txt(iso(novo))}.", "agenda",
+                             dados={"modelo": "navid_horario_remarcado", "aid": aid})
             else:
                 logic.alertar(c, "ok", f"{logic.primeiro_nome(a['nome'])} remarcou a sessão",
                               f"De {logic.quando_txt(a['inicio'])} para {logic.quando_txt(iso(novo))}, pelo celular, dentro da regra de antecedência.",
@@ -1941,7 +1946,8 @@ def charge_action(cid: int, acao: str, body: dict = Body(default={})):
                 raise HTTPException(409, "Essa cobrança não está em aberto.")
             c.execute("UPDATE charges SET cobrado_em = ? WHERE id = ?", (iso(db.now()), cid))
             logic.enviar(c, ch["patient_id"], "WhatsApp", logic.assunto("cobranca"),
-                         logic.texto("cobranca", ch["nome"], descricao=ch["descricao"].lower(), pix=logic.pix_texto(ch["valor"])), "cobranca")
+                         logic.texto("cobranca", ch["nome"], descricao=ch["descricao"].lower(), pix=logic.pix_texto(ch["valor"])), "cobranca",
+                         dados={"modelo": "navid_pagamento", "charge_id": cid})
             log(c, "psi", _me(), f"Enviou cobrança Pix para {ch['nome']} ({logic.reais(ch['valor'])}).")
         elif acao == "recibo":
             logic.emitir_recibo(c, ch, "psi")

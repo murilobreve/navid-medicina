@@ -12,6 +12,7 @@ import { AltaForm, TabDocumentos, TabMedidas, TabPlano, TabTarefas } from "./Aco
 import type { Appointment, ChaveModelo, Note, Patient, Registro, Scale } from "../lib/types";
 import { MODELOS, WhatsAppDrawer } from "../components/WhatsApp";
 import { TranscricoesDoPaciente } from "../components/Transcricao";
+import { LembretesPaciente } from "../components/Lembretes";
 import { ContratoCard } from "../components/Contrato";
 import { Celular, Cpf, DICA_CELULAR, digitos, DisponibilidadeCampo, Formacao, Pessoa, Emergencia, Endereco, FREQUENCIAS, ModalidadeCampo, Pagamento, type FormaPagamento, pendencias, PreferenciaContato, TipoPaciente, type Contato, type Disponibilidade, type Modalidade } from "../components/CadastroCampos";
 import { Vazio } from "../components/ui";
@@ -544,6 +545,7 @@ function Cadastro({ p, onZap }: { p: Patient; onZap: () => void }) {
             <Cpf value={f.cpf} onChange={(v) => setF((x) => ({ ...x, cpf: v }))} />
           </div>
           <div><button type="button" className="btn sm" onClick={onZap}><Icone nome="contato-whatsapp" size={15} />Enviar mensagem no WhatsApp</button></div>
+          <LembretesPaciente p={p} />
           <PreferenciaContato f={f} set={setC} />
           <Endereco f={f} set={setC} />
           <div className="two">

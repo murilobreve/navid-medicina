@@ -597,11 +597,11 @@ export function JaConectado({ user, sair }: { user: User; sair: () => void }) {
 }
 
 export function Invite({ slug, token, onDone, logado }: { slug: string; token: string; onDone: () => void; logado?: User | null }) {
-  const [inv, setInv] = useState<{ nome: string; email: string; psicologo: string; marca: Marca } | null>(null);
+  const [inv, setInv] = useState<{ nome: string; email: string; psicologo: string; marca: Marca; whatsapp?: boolean } | null>(null);
   const [bad, setBad] = useState<string | null>(null);
-  const [f, setF] = useState({ email: "", senha: "" });
+  const [f, setF] = useState({ email: "", senha: "", whatsapp: false });
   useEffect(() => {
-    api.get<{ nome: string; email: string; psicologo: string; marca: Marca }>(`/c/${slug}/convites/${token}`).then(
+    api.get<{ nome: string; email: string; psicologo: string; marca: Marca; whatsapp?: boolean }>(`/c/${slug}/convites/${token}`).then(
       (d) => { setInv(d); aplicarTemaPaciente(d.marca.estilo); setF((x) => ({ ...x, email: d.email && !d.email.endsWith("@exemplo.com.br") ? d.email : "" })); },
       (e: Error) => setBad(e.message));
   }, [slug, token]);
@@ -626,6 +626,12 @@ export function Invite({ slug, token, onDone, logado }: { slug: string; token: s
       <form className="form" onSubmit={s.submit}>
         <Field label="Seu e-mail"><input className="input" type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete="email" autoFocus /></Field>
         <Field label="Crie uma senha" hint="Pelo menos 8 caracteres."><input className="input" type="password" required minLength={8} value={f.senha} onChange={(e) => setF({ ...f, senha: e.target.value })} autoComplete="new-password" /></Field>
+        {inv.whatsapp && (
+          <label className="row small" style={{ gap: 8, alignItems: "flex-start" }}>
+            <input type="checkbox" checked={f.whatsapp} onChange={(e) => setF({ ...f, whatsapp: e.target.checked })} style={{ marginTop: 3 }} />
+            <span>Quero receber os lembretes das sessões no WhatsApp, com um botão para confirmar. Dá para desligar quando quiser.</span>
+          </label>
+        )}
         <Err msg={s.err} />
         <button type="submit" className="btn primary lg" disabled={s.busy}>{s.busy ? "Criando" : "Criar conta e entrar"}</button>
         <p className="tiny muted">Só você e {first(m.nome) || "o seu psicólogo"} veem o que fica aqui. As anotações das sessões não aparecem para você.</p>

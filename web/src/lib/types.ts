@@ -79,7 +79,17 @@ export interface Task { id: number; patient_id: number; nome?: string; titulo: s
 export interface Charge { id: number; patient_id: number; nome?: string; appointment_id: number | null; descricao: string; valor: number; vencimento: string; pago_em: string | null; cancelada_em: string | null; cobrado_em: string | null; recibo_em: string | null; status: "pendente" | "pago" | "atrasado" | "cancelada" }
 export interface Scale { id: number; tipo: string; pontos: number; respostas: (number | string)[]; data: string; faixa: string; subescalas: { nome: string; pontos: number; faixa: string }[] }
 export interface Mood { id: number; valor: number; texto: string; criado_em: string }
-export interface Message { id: number; patient_id: number | null; nome?: string | null; canal: string; assunto: string; texto: string; origem: string; quando: string; para?: string }
+export interface Message { id: number; patient_id: number | null; nome?: string | null; canal: string; assunto: string; texto: string; origem: string; quando: string; para?: string;
+  wa_status?: WaStatus; wa_erro?: string }
+/** What happened to a message sent by Navid's own WhatsApp number ('' when it never went that way). */
+export type WaStatus = "" | "sem_autorizacao" | "falhou" | "vencido" | "enviando" | "enviado" | "entregue" | "lido";
+/** The patient's agreement to the automatic reminders. por: who recorded it. */
+export interface WhatsappPaciente { disponivel: boolean; autorizado: boolean; autorizado_em: string | null; por: "" | "paciente" | "psicologo" | "convite"; saiu_em: string | null }
+/** Configurações, Mensagens: whether the server can send (servidor), whether this consultório does (ligado), this month. */
+export interface WhatsappConfig {
+  servidor: boolean; ligado: boolean; mes: Partial<Record<WaStatus, number>>; pacientes: number; autorizados: number;
+  modelos: { nome: string; quando: string; previa: string; botoes: string[] }[];
+}
 
 export interface Access { estado: "sem" | "convidado" | "ativo"; email?: string; criado_em?: string; ultimo_acesso?: string | null; expira_em?: string }
 
@@ -93,6 +103,7 @@ export interface Patient extends Omit<PatientRow, "proxima" | "ultima" | "sessoe
   dia_pagamento?: string; forma_pagamento?: "" | "dinheiro" | "pix" | "debito" | "credito";
   anamnese: Record<string, string>;
   sessoes: Appointment[]; notas: Note[]; tarefas: Task[]; cobrancas: Charge[]; escalas: Scale[]; humor: Mood[]; alertas: Alert[]; mensagens: Message[];
+  whatsapp: WhatsappPaciente;
   cpf: string; responsavel_nome: string; responsavel_cpf: string; cpf_ok: boolean;
   alta_em: string | null; alta_mensagem: string; alta_followup_em: string | null;
   checkins: Checkin[]; retornos: Retorno[]; medidas: Medida[]; plano: Plano | null; documentos: DocResumo[];

@@ -117,6 +117,18 @@ CREATE TABLE IF NOT EXISTS dispositivos (
   criado_em TEXT NOT NULL,
   expira_em TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS whatsapp_msgs (
+  wamid TEXT PRIMARY KEY,                  -- a template sent by whatsapp.py: the answers and statuses find their consultório
+  slug TEXT NOT NULL,
+  outbox_id INTEGER NOT NULL,
+  chave TEXT NOT NULL,                     -- the patient's number, the same with or without the ninth digit
+  criado_em TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS whatsapp_msgs_chave ON whatsapp_msgs(chave, criado_em);
+CREATE TABLE IF NOT EXISTS whatsapp_contatos (
+  chave TEXT PRIMARY KEY,                  -- the "this number only sends reminders" answer, once a day per number
+  respondido_em TEXT
+);
 CREATE TABLE IF NOT EXISTS backups (
   dia TEXT PRIMARY KEY,                    -- the night's copy outside Fly (backup.py)
   ok INTEGER NOT NULL,
@@ -407,6 +419,7 @@ def limpar_central() -> None:
     _w("DELETE FROM codigos WHERE expira_em <= ?", db.iso(agora - timedelta(days=1)))
     _w("DELETE FROM dispositivos WHERE expira_em <= ?", db.iso(agora))
     _w("DELETE FROM acessos WHERE quando < ?", db.iso(agora - timedelta(days=365)))
+    _w("DELETE FROM whatsapp_msgs WHERE criado_em < ?", db.iso(agora - timedelta(days=60)))  # answers come within days
 
 
 # ------------------------------------------------------------------ who came in, and when

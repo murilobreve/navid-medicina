@@ -838,6 +838,16 @@ COLUNAS_NOVAS = [
     ("users", "totp_desde", "TEXT"),
     ("users", "totp_passo", "INTEGER NOT NULL DEFAULT 0"),              # the last 30-second step used: each code opens one login
     ("users", "totp_recuperacao", "TEXT NOT NULL DEFAULT '[]'"),
+    # automatic WhatsApp (whatsapp.py): what a queued message needs for its template, and where it went
+    ("outbox", "dados", "TEXT NOT NULL DEFAULT '{}'"),
+    ("outbox", "wa_status", "TEXT NOT NULL DEFAULT ''"),               # '', enviando, enviado, entregue, lido, falhou, sem_autorizacao, vencido
+    ("outbox", "wa_id", "TEXT"),
+    ("outbox", "wa_erro", "TEXT NOT NULL DEFAULT ''"),
+    ("outbox", "wa_em", "TEXT"),
+    ("patients", "wa_autorizado_em", "TEXT"),                          # the patient agreed to reminders by WhatsApp
+    ("patients", "wa_autorizado_por", "TEXT NOT NULL DEFAULT ''"),     # paciente, convite or psicologo
+    ("patients", "wa_saiu_em", "TEXT"),                                # turned them off (the portal or "SAIR")
+    ("profile", "whatsapp_auto", "INTEGER NOT NULL DEFAULT 0"),
 ]
 
 

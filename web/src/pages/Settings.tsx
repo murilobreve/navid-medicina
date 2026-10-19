@@ -17,6 +17,7 @@ import PedidosIA from "./PedidosIA";
 import { SalaConfig } from "../components/Meet";
 import ContratoModelo from "./ContratoModelo";
 import { SegurancaAba } from "../components/Seguranca";
+import { LembretesConfig } from "../components/Lembretes";
 
 const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 
@@ -73,6 +74,7 @@ export default function Settings() {
       {aba === "aparencia" && <Aparencia f={f} set={set} save={save} />}
       {aba === "layout" && <Layout f={f} set={set} save={save} />}
       {aba === "endereco" && <Endereco f={f} onTrocado={(p) => setF(p)} />}
+      {aba === "mensagens" && <LembretesConfig />}
       {aba === "mensagens" && <Mensagens f={f} set={set} save={save} />}
 
       {aba === "abordagens" && (() => {

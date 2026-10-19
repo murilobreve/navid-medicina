@@ -5,7 +5,8 @@ import { ago, dm, hm, plural } from "../lib/format";
 import { navigate, useLocation } from "../lib/router";
 import { Chip, Loading, PageHead, useAction, useData } from "../components/ui";
 import { Feed } from "./Home";
-import type { Activity, Automation, Message } from "../lib/types";
+import type { Activity, Automation, Message, WhatsappConfig } from "../lib/types";
+import { StatusWhatsapp } from "../components/Lembretes";
 import { Vazio } from "../components/ui";
 
 export default function Automations() {
@@ -52,11 +53,16 @@ function Rules() {
 function Messages() {
   const { ov } = useApp();
   const { data } = useData<Message[]>("/outbox");
+  const { data: zap } = useData<WhatsappConfig>("/whatsapp");
   const [open, setOpen] = useState<number | null>(null);
   if (!data || !ov) return <Loading />;
   return (
     <>
-      <div className="callout">Neste computador nenhuma mensagem sai de verdade: cada uma fica guardada aqui, com o texto exato que o paciente receberia. Ao conectar um número de WhatsApp Business e um e-mail, os mesmos textos passam a ser enviados.</div>
+      <div className="callout">{zap?.ligado
+        ? "Os lembretes, os avisos de horário e as cobranças saem sozinhos pelo WhatsApp do Navid para quem aceitou: a etiqueta ao lado mostra se chegou. As outras mensagens ficam aqui, com o texto pronto para você mandar pelo seu WhatsApp."
+        : zap?.servidor
+          ? "Cada mensagem fica guardada aqui, com o texto exato que o paciente receberia. Para os lembretes saírem sozinhos pelo WhatsApp, ligue em Configurações, Mensagens."
+          : "Neste servidor nenhuma mensagem sai sozinha pelo WhatsApp: cada uma fica guardada aqui, com o texto exato que o paciente receberia."}</div>
       <section className="card flush">
         {data.length === 0 ? <Vazio cena="automacoes" titulo="Nenhuma mensagem ainda">Os lembretes, as cobranças e os questionários que o consultório enviar sozinho aparecem aqui.</Vazio> : (
           <div className="table-scroll">
@@ -67,7 +73,7 @@ function Messages() {
                   <tr key={m.id} className="click" onClick={() => setOpen(open === m.id ? null : m.id)} aria-expanded={open === m.id}>
                     <td className="num small" style={{ whiteSpace: "nowrap" }}>{m.quando.slice(0, 10) === ov.agora.slice(0, 10) ? `hoje ${hm(m.quando)}` : `${dm(m.quando)} ${hm(m.quando)}`}</td>
                     <td style={{ whiteSpace: "nowrap", fontWeight: 500 }}>{m.nome ?? "Lista de espera"}</td>
-                    <td><Chip tone={m.canal === "WhatsApp" ? "ok" : "outline"}>{m.canal}</Chip></td>
+                    <td><div className="row wrap" style={{ gap: 4 }}><Chip tone={m.canal === "WhatsApp" ? "ok" : "outline"}>{m.canal}</Chip><StatusWhatsapp m={m} /></div></td>
                     <td><b style={{ fontWeight: 500 }}>{m.assunto}</b>
                       <div className={`small muted ${open === m.id ? "" : "ellipsis"}`} style={{ maxWidth: open === m.id ? 640 : 460 }}>{m.texto}</div></td>
                   </tr>
