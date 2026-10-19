@@ -8,7 +8,6 @@ requests and reais; tokens and dollars stay in the admin area. The payment is th
 
 import os
 import re
-from datetime import timedelta
 
 from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -67,18 +66,20 @@ def comprar(body: dict = Body(...)):
     valor = round(qtd * central.preco_ia(recurso), 2)
     obs = str(body.get("observacao") or "").strip()
     if body.get("valor") is not None:
-        # the Pix was made with the price on the screen. It holds still all day (one that changed at midnight still
-        # counts), but a new exchange rate or margin changes it at once: whoever already paid is not turned away. The
-        # value paid is kept, with a note for the team to check in the statement. Only a value no screen showed is refused
+        # the Pix was made with the price on the screen. It holds still all day, but midnight or a new exchange rate
+        # or margin changes it at once: whoever already paid is not turned away, when this consultório's screen really
+        # showed that price in the last days (central.cota keeps them). The value paid is kept, with a note for the team
+        # to check in the statement. A value no screen showed is refused
         try:
             visto = round(float(body["valor"]), 2)
         except (TypeError, ValueError, OverflowError):
             visto = -1.0
-        ontem = round(qtd * central.preco_ia(recurso, db.now() - timedelta(days=1)), 2)
-        if all(abs(visto - v) >= 0.005 for v in (valor, ontem)):
-            if not valor / 2 <= visto <= valor * 2:
+        if abs(visto - valor) >= 0.005:
+            dia = central.preco_visto_ia(slug, recurso, qtd, visto)
+            if not dia:
                 raise HTTPException(409, f"O preço desse pacote agora é {reais(valor)}. Confira o valor antes de pagar.")
-            obs = f"Pago pelo preço que estava na tela. Na hora do aviso, o pacote custava {reais(valor)}. {obs}".strip()
+            obs = (f"Pago pelo preço que a tela mostrou em {dia[8:10]}/{dia[5:7]}. Na hora do aviso, o pacote custava {reais(valor)}. "
+                   f"{obs}").strip()
         valor = visto
     if central.compra_pendente_ia(slug, recurso) or central.informar_compra_ia(slug, recurso, qtd, valor, obs) is None:
         raise HTTPException(409, "Você já avisou uma compra desses pedidos. A equipe confirma em até 1 dia útil.")

@@ -23,9 +23,11 @@ function CartaoPedido({ p, agora, aberto, onFeito }: { p: Pedido; agora: string;
   const [recusar, setRecusar] = useState(false);
   const [mudar, setMudar] = useState(false);
   // "Já sou paciente": the number typed points to a record, it doesn't prove who typed it. The psychologist always
-  // sees (and may change) who it is; the request is linked by itself only when one record has that number
+  // sees (and may change) who it is; the request is linked by itself only when one record has that number. With no
+  // record linked, it may also be someone new (a slip on the page, a relative): then it is a first time like any other
   const ehPaciente = p.tipo === "recorrente";
-  const [quem, setQuem] = useState<number | "">(p.patient_id ?? "");
+  const [quem, setQuem] = useState<number | "" | "nova">(p.patient_id ?? "");
+  const comoNova = ehPaciente && quem === "nova";
   const { data: pts } = useData<PatientRow[]>(ehPaciente ? "/patients" : null);
   const candidatos = p.candidatos ?? [];
   const outros = (pts ?? []).filter((x) => x.status === "ativo" && !candidatos.some((c) => c.id === x.id));
@@ -37,12 +39,13 @@ function CartaoPedido({ p, agora, aberto, onFeito }: { p: Pedido; agora: string;
   const confirmar = async () => {
     if (!inicio) return;
     const r = await act(() => api.post<MarcadoDaEspera>(`/agenda/pedidos/${p.id}/confirmar`,
-      { inicio, repetir: p.tipo === "novo" ? rep : undefined, forcar, patient_id: ehPaciente && quem ? quem : undefined }));
-    if (r) onFeito({ nome: ehPaciente ? nomeQuem : p.nome, patient_id: r.patient_id, novo: r.novo !== false, quando: inicio, n: r.ids?.length ?? 1,
+      { inicio, repetir: p.tipo === "novo" || comoNova ? rep : undefined, forcar, patient_id: ehPaciente && typeof quem === "number" ? quem : undefined,
+        novo: comoNova || undefined }));
+    if (r) onFeito({ nome: ehPaciente && !comoNova ? nomeQuem : p.nome, patient_id: r.patient_id, novo: r.novo !== false, quando: inicio, n: r.ids?.length ?? 1,
       feriados: (r.feriados ?? []).map((f) => `${dm(f.inicio)} (${f.feriado})`) });
   };
   // a patient's new fixed time moves their whole series: said out loud, and confirmed with the person first
-  const mudaFixo = ehPaciente && fixa(p);
+  const mudaFixo = ehPaciente && fixa(p) && !comoNova;
   const status = p.passou ? <Chip tone="outline">O horário pedido já passou</Chip>
     : p.horario && p.livre === false ? <Chip tone="bad">Não está mais livre</Chip>
     : p.horario && p.reservado ? <Chip tone="ok"><Clock size={12} aria-hidden />Reservado até {quandoTxt(p.reserva_ate!)}</Chip>
@@ -90,13 +93,15 @@ function CartaoPedido({ p, agora, aberto, onFeito }: { p: Pedido; agora: string;
 
       {ehPaciente && (
         <Field label={p.patient_id ? `Paciente (escreveu "${p.nome}")` : candidatos.length > 1 ? "O WhatsApp bate com mais de um cadastro. Quem é?" : "O WhatsApp não bate com nenhum cadastro. Quem é?"}>
-          <select className="input" value={quem} onChange={(e) => { setQuem(Number(e.target.value) || ""); setMudar(false); }}>
+          <select className="input" value={quem} onChange={(e) => { setQuem(e.target.value === "nova" ? "nova" : Number(e.target.value) || ""); setMudar(false); }}>
             <option value="">Escolha o paciente</option>
+            {!p.patient_id && <option value="nova">É uma pessoa nova: cadastrar</option>}
             {candidatos.length > 0 && <optgroup label="Com esse WhatsApp">{candidatos.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</optgroup>}
             {outros.length > 0 && <optgroup label={candidatos.length ? "Outros pacientes" : "Pacientes"}>{outros.map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}</optgroup>}
           </select>
         </Field>
       )}
+      {comoNova && <span className="small muted">{first(p.nome)} ganha um cadastro novo, com o nome e o WhatsApp do pedido. Depois é só completar.</span>}
       {mudar && inicio && (
         <div className="confirm neutro">
           <span className="small">{first(nomeQuem)} passa a vir <b>{art("nas", fixoTxt(inicio))}</b>, a partir de {dm(inicio)}. As próximas sessões e as cobranças em aberto acompanham, e {first(nomeQuem)} recebe a mensagem com o novo horário. Confirme antes com a pessoa.</span>
@@ -124,7 +129,7 @@ function CartaoPedido({ p, agora, aberto, onFeito }: { p: Pedido; agora: string;
         </div>
       ) : (
         <div className="row wrap ag-pedido-acoes">
-          {p.tipo === "novo" ? (
+          {p.tipo === "novo" || comoNova ? (
             <label className="row small" style={{ gap: 6 }}>
               <span className="muted">Marcar</span>
               <select className="input" style={{ width: "auto" }} value={rep} onChange={(e) => setRep(Number(e.target.value))} aria-label="Quantas sessões marcar">

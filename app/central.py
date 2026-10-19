@@ -166,14 +166,23 @@ CREATE TABLE IF NOT EXISTS ia_dados (
 );
 CREATE INDEX IF NOT EXISTS ia_dados_slug ON ia_dados(slug, recurso);
 CREATE INDEX IF NOT EXISTS ia_uso_recurso ON ia_uso(recurso, quando);  -- the average cost per feature (the price)
--- the free requests that held in each period of a feature: a later change of NAVID_IA_*_MES never rewrites a month
--- that is over (nor takes back, or gives back, the bought requests it spent)
+-- the free requests that held in each period of a feature (where its bought ones begin), kept at each request: a later
+-- change of NAVID_IA_*_MES never rewrites a month, over or not, nor takes back or gives back the bought requests it spent
 CREATE TABLE IF NOT EXISTS ia_gratis (
   slug TEXT NOT NULL,
   recurso TEXT NOT NULL,
   periodo TEXT NOT NULL,                   -- 2026-10, or 'sempre'
   gratis INTEGER NOT NULL,
   PRIMARY KEY (slug, recurso, periodo)
+);
+-- the prices per request each consultório's screens showed, by day: "Já paguei" with a price that changed meanwhile is
+-- taken only when the screen really offered it
+CREATE TABLE IF NOT EXISTS ia_precos_vistos (
+  slug TEXT NOT NULL,
+  recurso TEXT NOT NULL,
+  preco REAL NOT NULL,                     -- R$ per request
+  dia TEXT NOT NULL,                       -- 2026-10-19
+  PRIMARY KEY (slug, recurso, preco, dia)
 );
 
 -- migração (app/migracao.py)
@@ -265,7 +274,7 @@ def renomear(antigo: str, novo: str) -> None:
             c.execute("UPDATE apelidos SET slug = ? WHERE slug = ?", (novo, antigo))
             c.execute("UPDATE dominios SET slug = ? WHERE slug = ?", (novo, antigo))
             for t in ("ia_uso", "ia_creditos", "pedidos_dominio", "assinaturas", "pagamentos", "celulares", "acessos",
-                      "ia_compras", "ia_dados", "ia_gratis"):  # its history, plan and credits follow it
+                      "ia_compras", "ia_dados", "ia_gratis", "ia_precos_vistos"):  # its history, plan and credits follow it
                 c.execute(f"UPDATE {t} SET slug = ? WHERE slug = ?", (novo, antigo))
             c.execute("INSERT OR REPLACE INTO apelidos (antigo, slug) VALUES (?, ?)", (antigo, novo))
             c.execute("COMMIT")
@@ -598,26 +607,41 @@ def _periodo(quando: str, periodo: str) -> str:
     return quando[:7] if periodo == "mes" else "sempre"
 
 
-def _gratis_por_periodo(slug: str, recurso: str, gratis: int, periodo: str) -> tuple[str, dict[str, int]]:
-    """The current period and the free count of each one: a month that is over keeps the one it had (ia_gratis); the
-    current month takes today's, so a change made now counts now. A feature given once for good never gives less
-    than it already gave (a smaller free count set later is for the consultórios that come next)."""
+def _gratis_do_mes(fixo: int | None, gratis: int, usados: int) -> int:
+    """Where the current month's free requests end and the bought ones begin, when the setting is `gratis` now and the
+    month's last request was made under `fixo`. A lower setting counts from the next request on (the requests already
+    made stay free); a higher one counts while the month has spent no bought request. Either way a change of the
+    setting never takes a bought request away, nor gives one back, and the month closes as the screen showed it."""
+    if fixo is None:
+        return gratis
+    if gratis >= fixo:
+        return gratis if usados <= fixo else fixo
+    return max(gratis, min(fixo, usados))
+
+
+def _gratis_por_periodo(slug: str, recurso: str, gratis: int, periodo: str, usados: int | None = None) -> tuple[str, dict[str, int], int]:
+    """The current period, the free count of each one (where its bought requests begin) and the free count the screen
+    shows now. A month that is over keeps the one it had (ia_gratis); the current month follows a change of the
+    setting as _gratis_do_mes says. A feature given once for good never gives less than it already gave (a smaller
+    free count set later is for the consultórios that come next)."""
     atual = _periodo(db.iso(db.now()), periodo)
     fixos = dict(_q("SELECT periodo, gratis FROM ia_gratis WHERE slug = ? AND recurso = ?", slug, recurso))
     if periodo == "sempre":
         fixos[atual] = max(fixos.get(atual, 0), gratis)
-    else:
-        fixos[atual] = gratis
-    return atual, fixos
+        return atual, fixos, fixos[atual]
+    if usados is None:
+        usados = _q("SELECT COUNT(*) FROM ia_uso WHERE slug = ? AND recurso = ? AND ok = 1 AND substr(quando, 1, 7) = ?", slug, recurso, atual)[0][0]
+    fixos[atual] = _gratis_do_mes(fixos.get(atual), gratis, usados)
+    return atual, fixos, min(gratis, fixos[atual])
 
 
 def fixar_gratis_ia(slug: str, recurso: str, gratis: int | None = None) -> None:
     """A request goes out under this period's free count (ia.gerar_json): it is kept, so a later change of the env var
-    never rewrites this month once it is over. The months from before ia_gratis existed keep the count they were read
-    with until now."""
+    never rewrites this month once it is over, nor moves its bought requests (_gratis_do_mes). The months from before
+    ia_gratis existed keep the count they were read with until now."""
     r = recurso_ia(recurso)
     g = r["gratis"] if gratis is None else max(0, int(gratis))
-    atual, fixos = _gratis_por_periodo(slug, recurso, g, r["periodo"])
+    atual, fixos, _ = _gratis_por_periodo(slug, recurso, g, r["periodo"])
     with db._lock:
         c = _c()
         if r["periodo"] == "mes":
@@ -631,9 +655,9 @@ def _contas_ia(slug: str, recurso: str, gratis: int, periodo: str) -> dict:
     """Computed from the history alone, never from a counter that can drift: period by period, the requests beyond the
     free ones of that period spend what was bought or given until then. A period that went over with nothing to spend
     takes nothing from a later purchase."""
-    atual, fixos = _gratis_por_periodo(slug, recurso, gratis, periodo)
     chave = "substr(quando, 1, 7)" if periodo == "mes" else "'sempre'"
     uso = dict(_q(f"SELECT {chave}, COUNT(*) FROM ia_uso WHERE slug = ? AND recurso = ? AND ok = 1 GROUP BY 1", slug, recurso))
+    atual, fixos, mostrado = _gratis_por_periodo(slug, recurso, gratis, periodo, uso.get(_periodo(db.iso(db.now()), periodo), 0))
     comprados: dict[str, int] = {}
     dados: dict[str, int] = {}
     for quando, qtd in _q("SELECT resolvido_em, qtd FROM ia_compras WHERE slug = ? AND recurso = ? AND status = 'confirmado'", slug, recurso):
@@ -650,7 +674,7 @@ def _contas_ia(slug: str, recurso: str, gratis: int, periodo: str) -> dict:
         saldo = max(0, saldo + comprados.get(p, 0) + dados.get(p, 0))
         g = min(saldo, max(0, uso.get(p, 0) - fixos.get(p, gratis)))
         saldo, gastos = saldo - g, gastos + g
-    return {"usados": uso.get(atual, 0), "gratis": fixos[atual], "creditos": saldo, "comprados": sum(comprados.values()),
+    return {"usados": uso.get(atual, 0), "gratis": mostrado, "creditos": saldo, "comprados": sum(comprados.values()),
             "dados": sum(dados.values()), "gastos": gastos}
 
 
@@ -703,8 +727,20 @@ def cota(slug: str, recurso: str, gratis: int | None = None) -> dict:
     of one request, the packages and a purchase waiting for the team."""
     c = conta_ia(slug, recurso, gratis)
     preco = preco_ia(recurso)
+    _w("INSERT OR IGNORE INTO ia_precos_vistos (slug, recurso, preco, dia) VALUES (?, ?, ?, ?)", slug, recurso, preco, db.iso(db.now())[:10])
     return {**c, "preco": preco, "pacotes": [{"qtd": q, "preco": round(q * preco, 2)} for q in recurso_ia(recurso)["pacotes"]],
             "compra_pendente": compra_pendente_ia(slug, recurso)}
+
+
+def preco_visto_ia(slug: str, recurso: str, qtd: int, valor: float, dias: int = 2) -> str | None:
+    """The last day (in the last `dias`) this consultório's screen showed `valor` for a package of `qtd` requests
+    (cota keeps every price it shows); None when no screen showed it."""
+    desde = (db.now().date() - timedelta(days=dias)).isoformat()
+    for preco, dia in _q("SELECT preco, MAX(dia) FROM ia_precos_vistos WHERE slug = ? AND recurso = ? AND dia >= ? GROUP BY preco ORDER BY 2 DESC",
+                         slug, recurso, desde):
+        if abs(round(qtd * preco, 2) - valor) < 0.005:
+            return dia
+    return None
 
 
 def informar_compra_ia(slug: str, recurso: str, qtd: int, valor: float, observacao: str = "") -> int | None:

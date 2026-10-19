@@ -341,13 +341,13 @@ def test_mudar_o_gratis_nao_reescreve_os_meses_que_passaram(claude, monkeypatch)
     c = central.conta_ia(slug, "site")
     assert (c["gratis"], c["creditos"], c["restantes"]) == (20, 25, 45)  # this month already has the new 20
 
-    # the current month takes a change at once
+    # the current month takes a lower count at once for the free ones; the 8 made under 10 spent no bought one
     monkeypatch.setenv("NAVID_IA_SITE_MES", "10")
     for _ in range(8):
         pedir(slug, "site")
     monkeypatch.setenv("NAVID_IA_SITE_MES", "5")
     c = central.conta_ia(slug, "site")
-    assert (c["gratis"], c["usados"], c["restantes_gratis"], c["creditos"]) == (5, 8, 0, 22)
+    assert (c["gratis"], c["usados"], c["restantes_gratis"], c["creditos"]) == (5, 8, 0, 25)
 
 
 def test_meses_de_antes_ficam_com_o_gratis_da_primeira_conta(claude, monkeypatch):

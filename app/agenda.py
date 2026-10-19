@@ -356,6 +356,30 @@ def conflito(inicio: datetime, dur: int, ignorar: int | None = None, ignorar_ped
 # ------------------------------------------------------------------ availability
 _DIA_RX = r"\b(segunda|seg|ter[çc]a|ter|quarta|qua|quinta|qui|sexta|sex|s[áa]bado|s[áa]b|domingo|dom)(?:s|-feiras?)?\b"
 _HORA_RX = r"(\d{1,2})(?:\s?h(?:\s?\d{2})?|:\d{2})?"
+# "ter" and "dom" are also words ("para não ter que sair", "o dom"): they read as days only beside another day, in a
+# list ("ter e quinta", "seg, ter", "ter-sex") or next to another short one ("ter qui", "ter a qui")
+_DIA_AMBIGUO = {"ter", "dom"}
+_LISTA_RX = r"\.?\s*(?:[-/]|,?\s*(?:e|ou)\b|,)\s*"
+_JUNTO_RX = r"\.?\s*(?:(?:a|à|ao|até)\b)?\s*"
+# the period written right after a stretch of hours: "das 8 às 10 da noite"
+_PERIODO_RX = r"(?:,? (?:da|de|à|a|na|pela) (noite|tarde|manh[ãa]))?"
+
+
+def _sem_falsos_dias(s: str) -> str:
+    """The text with the "ter" (the verb) and "dom" that are not days blanked out: a loose one, with no day next to
+    it. "ter a quinta" and "ter quinta" are "to have Thursday": only a short day joins it without a comma or "e"."""
+    ms = list(re.finditer(_DIA_RX, s))
+    fora = []
+    for i, m in enumerate(ms):
+        if m.group(1) not in _DIA_AMBIGUO:
+            continue
+        vizinhos = [(ms[i - 1], s[ms[i - 1].end():m.start()])] if i else []
+        vizinhos += [(ms[i + 1], s[m.end():ms[i + 1].start()])] if i + 1 < len(ms) else []
+        if not any(re.fullmatch(_LISTA_RX, entre) or (re.fullmatch(_JUNTO_RX, entre) and len(v.group(1)) == 3) for v, entre in vizinhos):
+            fora.append(m)
+    for m in reversed(fora):
+        s = s[:m.start()] + "_" * (m.end() - m.start()) + s[m.end():]
+    return s
 
 
 def _dia_txt(tok: str) -> int:
@@ -370,7 +394,7 @@ def ler_preferencia(texto: str) -> dict[int, set[int]] | None:
     weekdays and starting hours. A stretch of days counts every day in it; a stretch of hours, every hour a session can
     start in it ("das 18h às 21h": 18, 19 and 20). None when nothing in it reads as a day or a time: then it says
     nothing about availability."""
-    s = re.sub(r"\s+", " ", (texto or "").lower())
+    s = _sem_falsos_dias(re.sub(r"\s+", " ", (texto or "").lower()))
     if not s.strip():
         return None
     dias: set[int] = set()
@@ -387,6 +411,25 @@ def ler_preferencia(texto: str) -> dict[int, set[int]] | None:
     if "qualquer dia" in s:
         dias |= set(range(7))
     horas: set[int] = set()
+    # stretches of hours first: "das 9h às 12h", "entre 14 e 17h", "18h-21h"; their numbers are not loose hours. With
+    # the evening or the afternoon ("das 8 às 10 da noite", or "à noite, entre 7 e 9"), small numbers are p.m.
+    so_tarde = bool(re.search(r"noite|tarde", s)) and "manh" not in s
+    faixas = (r"\bd[ao]s? " + _HORA_RX + r" ?(?:às|as|à|a|até) (?:[àa]s )?" + _HORA_RX,
+              r"\bentre (?:[àa]s )?" + _HORA_RX + r" e (?:[àa]s )?" + _HORA_RX,
+              r"\b(\d{1,2}) ?h? ?- ?(\d{1,2}) ?h\b",
+              r"\b(\d{1,2}) ?h(?: ?\d{2})? (?:às|as|até) (\d{1,2}) ?h")
+    for rx in faixas:
+        rx += _PERIODO_RX  # the period that comes with the stretch is the stretch's, not a whole evening
+        for m in re.finditer(rx, s):
+            a, b = int(m.group(1)), int(m.group(2))
+            per = m.group(3)
+            sem_h = not re.search(r"\d ?(?:h|:)", m.group(0))
+            if b <= 12 and (per in ("noite", "tarde") or (not per and so_tarde and sem_h)):
+                a = a + 12 if a < 12 else a
+                b = b + 12 if b < 12 or a > 12 else b  # "das 8 às 12 da noite": until midnight
+            if a < b <= 24:
+                horas |= set(range(a, b))
+        s = re.sub(rx, " ", s)
     if "manh" in s:
         horas |= set(range(6, 12))
     if "tarde" in s:
@@ -395,17 +438,6 @@ def ler_preferencia(texto: str) -> dict[int, set[int]] | None:
         horas |= set(range(18, 23))
     if "almo" in s:
         horas |= {12, 13}
-    # stretches of hours first: "das 9h às 12h", "entre 14 e 17h", "18h-21h"; their numbers are not loose hours
-    faixas = (r"\bd[ao]s? " + _HORA_RX + r" ?(?:às|as|à|a|até) (?:[àa]s )?" + _HORA_RX,
-              r"\bentre (?:[àa]s )?" + _HORA_RX + r" e (?:[àa]s )?" + _HORA_RX,
-              r"\b(\d{1,2}) ?h? ?- ?(\d{1,2}) ?h\b",
-              r"\b(\d{1,2}) ?h(?: ?\d{2})? (?:às|as|até) (\d{1,2}) ?h")
-    for rx in faixas:
-        for m in re.finditer(rx, s):
-            a, b = int(m.group(1)), int(m.group(2))
-            if a < b <= 24:
-                horas |= set(range(a, b))
-        s = re.sub(rx, " ", s)
     filtro = None
     if m := re.search(r"(?:depois|ap[óo]s|a partir) d?[aeo]?s? ?(\d{1,2})", s):
         filtro = set(range(int(m.group(1)), 23))
@@ -1268,12 +1300,18 @@ def confirmar_pedido(wid: int, body: dict = Body(default={})):
     forcar = bool(body.get("forcar"))
     pid = body.get("patient_id") or w.get("patient_id")  # "Já sou paciente" with a number on no record: the psychologist says who
     pid = int(pid) if pid and db.value("SELECT 1 FROM patients WHERE id = ?", int(pid)) else None
-    if not pid and w.get("tipo") == "recorrente":
-        raise HTTPException(409, f"{w['nome']} disse que já é paciente, mas o WhatsApp não bate com nenhum cadastro. Escolha quem é antes de confirmar.")
+    # or says it is someone new after all (a slip on the page, a relative with no record): signed up like a first time
+    novo = bool(body.get("novo")) and not pid and w.get("tipo") == "recorrente"
+    if not pid and w.get("tipo") == "recorrente" and not novo:
+        raise HTTPException(409, f"{w['nome']} disse que já é paciente, mas o WhatsApp não bate com nenhum cadastro. "
+                                 "Escolha quem é, ou cadastre como pessoa nova, antes de confirmar.")
     if not pid:
         freq = w.get("frequencia") or ""
         repetir = int(body.get("repetir") or (12 if freq in PASSOS else 1))
-        return {**main.book_waitlist(wid, {"inicio": inicio, "repetir": repetir, "forcar": forcar}), "novo": True}
+        r = main.book_waitlist(wid, {"inicio": inicio, "repetir": repetir, "forcar": forcar, "novo": novo})
+        with db.tx() as c:
+            _resolver_alertas(c, w)
+        return {**r, "novo": True}
     try:
         t = datetime.fromisoformat(str(inicio))
     except ValueError:

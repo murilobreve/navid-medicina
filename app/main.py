@@ -1930,6 +1930,10 @@ def _ficha(w: dict) -> dict:
         lida = agenda.disponibilidade(w["preferencia"])
         if lida:
             ficha["disponibilidade"] = agenda.disp_json(lida)
+    # a plan deleted while the person waited: found by its name, if one has it now, instead of blocking the sign-up
+    cid = str(ficha.get("convenio_id") or "")
+    if cid and not (cid.isdigit() and db.value("SELECT 1 FROM convenios WHERE id = ?", int(cid))):
+        ficha.pop("convenio_id")
     return ficha
 
 
@@ -1943,6 +1947,8 @@ def add_waitlist(body: dict = Body(...)):
     if "disponibilidade" in dados:
         dados["disponibilidade"] = json.dumps(disponibilidade(dados["disponibilidade"]))
     dados = {k: str(dados[k])[:2000] for k in CAMPOS_ESPERA if dados.get(k) not in (None, "", "{}")}
+    if "convenio_id" in dados and not (dados["convenio_id"].isdigit() and db.value("SELECT 1 FROM convenios WHERE id = ?", int(dados["convenio_id"]))):
+        raise HTTPException(422, "Esse convênio não está cadastrado.")
     with db.tx() as c:
         c.execute("INSERT INTO waitlist (nome, telefone, preferencia, criado_em, dados) VALUES (?, ?, ?, ?, ?)",
                   (nome, telefone, body.get("preferencia", ""), iso(db.now()), json.dumps(dados)))
@@ -1982,6 +1988,8 @@ def book_waitlist(wid: int, body: dict = Body(...)):
     if not body["inicio"]:
         raise HTTPException(422, "Escolha o dia e a hora da sessão.")
     ja = _de_paciente(w)
+    if ja == 0 and body.get("novo"):  # "Já sou paciente" with a number on no record, and the psychologist says it is someone new
+        ja = None
     if ja is not None:
         # never a second record (and a second series) for someone already in care: their own record, by the request's path
         if not ja:
