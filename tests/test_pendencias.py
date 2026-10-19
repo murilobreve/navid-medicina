@@ -23,11 +23,11 @@ def limpar() -> None:
     """The consultório back to nothing: no patients, money, events, requests, own items or marks."""
     with consultorio():
         with db.tx() as c:
-            for t in ("pendencias_marcas", "afazeres", "notes", "registros", "scales", "tasks", "charges", "appointments", "eventos", "waitlist",
+            for t in ("pendencias_marcas", "outbox", "afazeres", "notes", "registros", "scales", "tasks", "charges", "appointments", "eventos", "waitlist",
                       "alerts", "despesas", "custos", "lancamentos", "convenios", "patients"):
                 c.execute(f"DELETE FROM {t}")
             c.execute("DELETE FROM meta WHERE chave LIKE 'agenda:%'")
-            c.execute("UPDATE profile SET contrato_em = NULL, contrato_texto = '' WHERE id = 1")
+            c.execute("UPDATE profile SET contrato_em = NULL, contrato_texto = '', confirmar_quando = NULL WHERE id = 1")
     agenda._cache.clear()
 
 
@@ -105,12 +105,24 @@ def test_sessoes_eventos_pedidos_e_sugestoes_da_agenda(api):
     assert x["grupo"] == "agenda" and x["titulo"] == "Confirmar a sessão de Ana Souza" and x["hora"] == "15:00"
     assert x["prioridade"] == "alta" and x["auto"] is True and x["feita"] is False and x["patient_id"] == ana
     assert x["texto"] == "Sessão hoje às 15h. Ainda sem confirmação."
-    assert x["acao"] == {"rotulo": "Confirmar", "tipo": "post", "url": f"/appointments/{a1}", "corpo": {"status": "confirmada"},
-                         "metodo": "PATCH", "ok": "Sessão confirmada."}
+    # the message goes from the psychologist's own WhatsApp; "Já confirmou" marks it
+    assert x["acao"]["tipo"] == "whatsapp" and x["acao"]["rotulo"] == "Enviar confirmação" and x["acao"]["url"] == f"/appointments/{a1}/lembrete"
+    assert x["acao"]["texto"].startswith("Oi, Ana. Lembrete da sua sessão") and "hoje às 15:00" in x["acao"]["texto"]
+    assert x["acao2"] == {"rotulo": "Já confirmou", "tipo": "post", "url": f"/appointments/{a1}", "corpo": {"status": "confirmada"},
+                          "metodo": "PATCH", "ok": "Sessão confirmada."}
     assert x["link"] == f"/agenda?semana=2026-10-05&sessao={a1}"
     assert it[f"sessao:{a2}"]["titulo"] == "Primeira consulta de Bia Lima" and it[f"sessao:{a2}"]["acao"]["url"] == f"/pacientes/{bia}?aba=cadastro"
     assert it[f"sessao:{a3}"]["titulo"] == "Registrar a sessão de Caio Reis" and "faltou" in it[f"sessao:{a3}"]["texto"]
-    assert f"sessao:{a4}" not in it                                           # tomorrow's is on tomorrow's list
+    # tomorrow at 9h: a morning session, confirmed the day before by default; with "no dia", only on tomorrow's list
+    assert it[f"sessao:{a4}"]["texto"] == "Sessão amanhã às 9h. Ainda sem confirmação." and it[f"sessao:{a4}"]["hora"] is None
+    assert d["confirmar"]["quando"] == "manha" and d["confirmar"]["escolhido"] is False
+    assert api.put("/api/profile", json={"confirmar_quando": "dia"}).status_code == 200
+    d, it = lista(api)
+    assert f"sessao:{a4}" not in it and d["confirmar"] == {**d["confirmar"], "quando": "dia", "escolhido": True}
+    assert api.put("/api/profile", json={"confirmar_quando": "toda hora"}).status_code == 422
+    # sent: the line waits for the answer
+    assert api.post(f"/api/appointments/{a1}/lembrete", json={}).status_code == 200
+    assert lista(api)[1][f"sessao:{a1}"]["texto"] == "Sessão hoje às 15h. Mensagem enviada, falta a resposta."
     _, am = lista(api, AMANHA)
     assert am[f"sessao:{a4}"]["texto"] == "Sessão amanhã às 9h. Ainda sem confirmação." and am[f"sessao:{a4}"]["prioridade"] == "media"
     # confirming it, as the agenda does, solves it
@@ -557,3 +569,14 @@ def test_com_o_consultorio_de_exemplo():
         plano = sorted((i for g in todos["grupos"] for i in g["itens"]), key=pendencias._ordem)
         prios = [i["prioridade"] == "alta" for i in plano]
         assert prios == sorted(prios, reverse=True)
+
+
+def test_mensagens_do_dia_saem_pelo_whatsapp_do_psicologo(api):
+    limpar()
+    ana = paciente(api, "Ana Souza")                                           # the welcome message is written on sign-up
+    _, it = lista(api)
+    m = next(i for k, i in it.items() if k.startswith("mensagem:"))
+    assert m["titulo"] == "Mandar para Ana Souza: boas-vindas" and m["patient_id"] == ana and m["grupo"] == "pacientes"
+    assert m["acao"]["tipo"] == "whatsapp" and m["acao"]["texto"].startswith("Oi, Ana.")
+    assert api.post("/api/" + m["acao"]["url"].lstrip("/"), json={}).status_code == 200
+    assert m["chave"] not in lista(api)[1]                                     # sent: off the list

@@ -24,6 +24,24 @@ def faixa(tipo: str, pontos: int) -> str:
     return questionarios.faixa(tipo, pontos)
 
 
+# ------------------------------------------------------------------ confirming the sessions by hand
+# When the psychologist sends the confirmation from the day's list: on the day, the day before, or the day before only
+# for morning sessions (before noon), so nobody gets the message at 7am for an 8am session.
+CONFIRMAR = {"dia": "No dia da sessão", "vespera": "Um dia antes", "manha": "Sessões da manhã um dia antes, as outras no dia"}
+CONFIRMAR_PADRAO = "manha"
+
+
+def confirmar_quando() -> str:
+    v = db.value("SELECT confirmar_quando FROM profile WHERE id = 1")
+    return v if v in CONFIRMAR else CONFIRMAR_PADRAO
+
+
+def confirma_na_vespera(inicio: str, regra: str | None = None) -> bool:
+    """Whether the session starting at `inicio` is confirmed the day before."""
+    regra = regra or confirmar_quando()
+    return regra == "vespera" or (regra == "manha" and int(inicio[11:13]) < 12)
+
+
 # ------------------------------------------------------------------ automations
 AUTOMACOES = [
     ("lembrete", "Lembrete antes da sessão", "WhatsApp 24 horas e 1 hora antes, com o link da sala e o botão para confirmar."),

@@ -116,3 +116,8 @@
 .pend-novo .icon-btn[aria-expanded="true"] { background: var(--surface-2); color: var(--ink); }
 .pend-opcoes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
 .pend-dica { grid-column: 1 / -1; margin-top: -2px; }
+
+/* when the confirmations go out: asked once, then a quiet line */
+.pend-confirmar { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; margin: 4px 0 10px; border-radius: 12px;
+  background: var(--brand-soft); border: 1px solid var(--brand-line, var(--line)); }
+.pend-confirmar-linha { margin: 0 0 8px; }

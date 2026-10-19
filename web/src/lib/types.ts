@@ -32,6 +32,7 @@ export interface Espaco { abordagem: string; recursos: Recursos; registros: stri
 export type Status = "agendada" | "confirmada" | "andamento" | "realizada" | "cancelada" | "faltou";
 
 export interface Profile {
+  confirmar_quando?: ConfirmarQuando | null;
   nome: string; crp: string; abordagem: string; email: string; telefone: string;
   valor_sessao: number; duracao: number; chave_pix: string; cidade: string; antecedencia_cancelamento: number;
   horarios: { dias: number[]; inicio: string; fim: string; intervalo: [string, string] | [] };
@@ -697,13 +698,17 @@ export interface Afazer {
 export interface ItemPendencia {
   chave: string; grupo: GrupoPendencia; titulo: string; texto: string; link: string; prioridade: "alta" | "media" | "baixa";
   hora: string | null; patient_id: number | null; acao: AcaoPendencia | null; auto: boolean; feita: boolean; sozinha: boolean;
+  acao2?: AcaoPendencia | null;   // a second button: "Já confirmou" beside "Enviar confirmação"
   paciente?: string | null; afazer?: Afazer;
   origem?: string;   // put off on an earlier day: the day it belongs to (sent back with "Adiar")
 }
 export interface GrupoPendencias { chave: GrupoPendencia; nome: string; itens: ItemPendencia[]; total: number; feitas: number; mais: number; link: string }
 export interface Pendencias {
   dia: string; hoje: string; total: number; feitas: number; mais: number; grupos: GrupoPendencias[]; adiados: { chave: string; titulo: string }[];
+  confirmar: { quando: ConfirmarQuando; escolhido: boolean; opcoes: { chave: ConfirmarQuando; nome: string }[] };
 }
+/** When the session confirmations are sent by hand (logic.CONFIRMAR). */
+export type ConfirmarQuando = "dia" | "vespera" | "manha";
 
 // ---- contrato com o paciente (app/contrato.py)
 /** A piece of the filled-in contract: plain text, or a {campo} with its value (`falta`: still blank). */

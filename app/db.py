@@ -740,6 +740,10 @@ COLUNAS_NOVAS = [
     ("profile", "contrato_em", "TEXT"),
     ("profile", "mostrar_horarios", "INTEGER NOT NULL DEFAULT 0"),
     ("profile", "antecedencia_agendamento", "INTEGER NOT NULL DEFAULT 24"),
+    # the messages sent by hand from the day's list (app/pendencias.py): when to confirm a session, and what went out
+    ("profile", "confirmar_quando", "TEXT"),                       # NULL: not chosen yet (logic.CONFIRMAR_PADRAO)
+    ("appointments", "lembrete_enviado_em", "TEXT"),
+    ("outbox", "enviada_em", "TEXT"),
     # personalização com IA (app/personalizar.py)
     ("profile", "frase", "TEXT NOT NULL DEFAULT ''"),              # one line under the name on the public page
     ("profile", "capa", "TEXT NOT NULL DEFAULT ''"),               # the cover photo (imagens.id)

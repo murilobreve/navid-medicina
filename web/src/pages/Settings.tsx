@@ -9,7 +9,7 @@ import { aplicarMarca, enderecoPublico, ESTILO_PADRAO, PADRAO, PALETAS, sobre, t
 import { useApp } from "../App";
 import { useFotoPerfil } from "../components/Fotos";
 import { BoasVindas, Retrato, tema } from "../components/Marca";
-import type { AbordagemResumo, MensagemPadrao, PatientRow, PedidoDominio, Profile, SituacaoDominio, StatusPedido, VerificacaoDominio } from "../lib/types";
+import type { AbordagemResumo, ConfirmarQuando, MensagemPadrao, PatientRow, PedidoDominio, Profile, SituacaoDominio, StatusPedido, VerificacaoDominio } from "../lib/types";
 import { ConfigTranscricao } from "../components/Transcricao";
 import Personalizar from "./Personalizar";
 import { PlanoAba } from "./Plano";
@@ -604,7 +604,10 @@ function DominioProprio({ f, atual }: { f: Profile; atual: string }) {
   );
 }
 
+const CONFIRMAR: Record<ConfirmarQuando, string> = { dia: "No dia da sessão", vespera: "Um dia antes", manha: "Sessões da manhã um dia antes, as outras no dia" };
+
 function Mensagens({ f, set, save }: { f: Profile; set: SetF; save: (msg?: string) => void }) {
+  const act = useAction();
   const { data } = useData<{ mensagens: MensagemPadrao[]; campos: Record<string, string> }>("/mensagens");
   const refs = useRef<Record<string, EditorContratoApi | null>>({});
   if (!data) return <Loading />;
@@ -619,7 +622,28 @@ function Mensagens({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
   const mudar = (k: string, v: string, padrao: string) => set("mensagens", { ...f.mensagens, [k]: v.trim() === padrao.trim() ? "" : v });
   const rotulos: Record<string, string> = Object.fromEntries(Object.entries({ ...data.campos, Psicologo: data.campos.psicologo ?? "seu nome" })
     .map(([k, v]) => [k, v[0].toUpperCase() + v.slice(1)]));
+  const quando = f.confirmar_quando ?? "manha";
+  const confirmar = async (q: ConfirmarQuando) => {
+    set("confirmar_quando", q);
+    await act(() => api.put("/profile", { confirmar_quando: q }), "Pronto. As confirmações seguem essa regra.");
+  };
   return (
+    <>
+    <section className="card col" style={{ gap: 10 }}>
+      <div className="col" style={{ gap: 4 }}>
+        <h2 className="h3">Como as mensagens chegam ao paciente</h2>
+        <p className="small muted">Por enquanto, as mensagens saem do seu próprio WhatsApp. Cada dia, as que precisam ir aparecem nas Pendências da Visão geral com o botão Enviar pelo WhatsApp: ele abre a conversa com o texto pronto e você só aperta enviar.</p>
+      </div>
+      <div className="col" style={{ gap: 6 }} role="radiogroup" aria-label="Quando mandar a confirmação das sessões">
+        <b className="small">Quando mandar a confirmação das sessões</b>
+        {(Object.entries(CONFIRMAR) as [ConfirmarQuando, string][]).map(([k, nome]) => (
+          <label key={k} className="row" style={{ gap: 8, fontSize: 14 }}>
+            <input type="radio" name="confirmar_quando" checked={quando === k} onChange={() => confirmar(k)} />
+            <span>{nome}{k === "manha" && <span className="small muted"> (sugerido: quem atende às 8h recebe a mensagem na véspera)</span>}</span>
+          </label>
+        ))}
+      </div>
+    </section>
     <section className="card col" style={{ gap: 6 }}>
       <div className="col" style={{ gap: 4, marginBottom: 6 }}>
         <h2 className="h3">As mensagens do consultório</h2>
@@ -646,5 +670,6 @@ function Mensagens({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
       })}
       <div style={{ marginTop: 8 }}><button type="button" className="btn primary" onClick={() => save("Mensagens salvas.")}>Salvar mensagens</button></div>
     </section>
+    </>
   );
 }

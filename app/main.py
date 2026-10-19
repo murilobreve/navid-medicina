@@ -301,7 +301,7 @@ def get_profile():
 def put_profile(body: dict = Body(...)):
     campos = ["nome", "crp", "abordagem", "email", "telefone", "valor_sessao", "duracao", "chave_pix", "cidade", "antecedencia_cancelamento",
               "nome_consultorio", "apresentacao", "boas_vindas", "cor", "cor_escura", "foto", "foto_tipo", "foto_psi", "instagram", "aceitando", "mostrar_whatsapp", "titulo_prof",
-              "contrato_texto", "mostrar_horarios", "antecedencia_agendamento",
+              "contrato_texto", "mostrar_horarios", "antecedencia_agendamento", "confirmar_quando",
               "end_logradouro", "end_bairro", "end_uf", "end_cep", "mostrar_endereco", "seo_titulo", "seo_descricao"]
     sets = {k: body[k] for k in campos if k in body}
     for k, limite in (("nome_consultorio", 80), ("apresentacao", 1200), ("boas_vindas", 600)):
@@ -318,6 +318,10 @@ def put_profile(body: dict = Body(...)):
         else:
             sets["contrato_em"] = iso(db.now())
             sets["contrato_versao"] = contrato.nova_versao(db.row("SELECT contrato_versao FROM profile WHERE id = 1") or {})
+    if "confirmar_quando" in sets and not sets["confirmar_quando"]:
+        del sets["confirmar_quando"]  # the whole profile sent back before a choice: nothing chosen yet
+    if "confirmar_quando" in sets and sets["confirmar_quando"] not in logic.CONFIRMAR:
+        raise HTTPException(422, "Escolha quando confirmar as sessões.")
     if "antecedencia_agendamento" in sets:
         sets["antecedencia_agendamento"] = int(_numero(sets["antecedencia_agendamento"], "A antecedência para agendar", 2, 168))
     for k, limite in (("end_logradouro", 120), ("end_bairro", 60), ("seo_titulo", 70), ("seo_descricao", 160)):
@@ -1292,7 +1296,7 @@ def patch_appointment(aid: int, body: dict = Body(...)):
             if conflito:
                 # the reason is for the psychologist only: it names another patient, an event of their own, a block
                 raise HTTPException(409, conflito if paciente() is None else "Esse horário não está mais livre. Escolha outro.")
-            c.execute("UPDATE appointments SET inicio = ?, status = 'agendada', confirmada_em = NULL WHERE id = ?", (iso(novo), aid))
+            c.execute("UPDATE appointments SET inicio = ?, status = 'agendada', confirmada_em = NULL, lembrete_enviado_em = NULL WHERE id = ?", (iso(novo), aid))
             # the reminders go out again for the new time
             c.execute("DELETE FROM automation_runs WHERE chave IN (?, ?)", (f"lembrete24:{aid}", f"lembrete1h:{aid}"))
             c.execute("UPDATE charges SET descricao = ? WHERE appointment_id = ? AND pago_em IS NULL", (f"Sessão de {novo.strftime('%d/%m')}", aid))

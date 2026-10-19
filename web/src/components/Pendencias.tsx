@@ -61,6 +61,8 @@ export default function Pendencias({ agora, alertas }: { agora: string; alertas:
 
       {qual === "hoje" && <Alertas alertas={alertas} />}
 
+      {certo && <QuandoConfirmar c={certo.confirmar} temConfirmacao={grupos.some((g) => g.itens.some((i) => i.chave.startsWith("sessao:") && !!i.acao2))} reload={reload} />}
+
       {error && !certo ? <ErrorBox msg={error} retry={reload} /> : !certo ? (
         <div className="pend-carregando" aria-busy="true" aria-label="Carregando a lista"><i /><i /><i /></div>
       ) : certo.total === 0 ? (
@@ -84,6 +86,33 @@ export default function Pendencias({ agora, alertas }: { agora: string; alertas:
       <NovoItem dia={dia} hoje={hoje} />
       {editar && <EditarItem af={editar} hoje={hoje} onClose={() => setEditar(null)} />}
     </section>
+  );
+}
+
+/* ---------------------------------------------------------------- when the confirmations go out */
+/** The first time there is a session to confirm, the list asks when the psychologist prefers to send it; afterwards
+ *  one quiet line says the choice, which changes here or in Configurações, Mensagens. */
+function QuandoConfirmar({ c, temConfirmacao, reload }: { c: PendenciasT["confirmar"]; temConfirmacao: boolean; reload: () => void }) {
+  const act = useAction();
+  const [mudar, setMudar] = useState(false);
+  if (!temConfirmacao) return null;
+  const escolher = async (q: string) => { if (await act(() => api.put("/profile", { confirmar_quando: q }), "Pronto. As confirmações seguem essa regra.")) { setMudar(false); reload(); } };
+  if (c.escolhido && !mudar) {
+    const nome = c.opcoes.find((o) => o.chave === c.quando)?.nome ?? "";
+    return <p className="small muted pend-confirmar-linha">Confirmação das sessões: {nome.charAt(0).toLowerCase() + nome.slice(1)}. <button type="button" className="linkbtn" onClick={() => setMudar(true)}>Mudar</button></p>;
+  }
+  return (
+    <div className="pend-confirmar">
+      <b>Quando você prefere mandar a confirmação das sessões?</b>
+      <span className="small muted">A mensagem sai do seu WhatsApp, com o texto pronto. Para sessões cedo, um dia antes evita mandar a mensagem em cima da hora.</span>
+      <div className="row wrap" style={{ gap: 8 }}>
+        {c.opcoes.map((o) => (
+          <button key={o.chave} type="button" className={`btn sm ${c.escolhido && c.quando === o.chave ? "primary" : ""}`} onClick={() => escolher(o.chave)}>
+            {o.nome}{o.chave === "manha" && !c.escolhido ? " (sugerido)" : ""}</button>
+        ))}
+        {c.escolhido && <button type="button" className="btn sm ghost" onClick={() => setMudar(false)}>Cancelar</button>}
+      </div>
+    </div>
   );
 }
 
@@ -207,6 +236,7 @@ function Item({ it, dia, hoje, editar }: { it: ItemPendencia; dia: string; hoje:
         {!feita && (
           <div className="acoes pend-acoes">
             {a && <Acao a={a} it={it} dia={dia} />}
+            {it.acao2 && <Acao a={it.acao2} it={it} dia={dia} />}
             {abrir && <a className="linkbtn" href={abrir} onClick={onLink(abrir)}>Abrir</a>}
             {it.afazer && <button type="button" className="linkbtn" onClick={() => editar(it.afazer!)}><Pencil size={13} aria-hidden />Editar</button>}
             <button type="button" className="linkbtn mudo" onClick={adiar} title="Sai da lista e volta no dia seguinte"><CalendarClock size={13} aria-hidden />Adiar</button>

@@ -56,7 +56,7 @@ function Messages() {
   if (!data || !ov) return <Loading />;
   return (
     <>
-      <div className="callout">Neste computador nenhuma mensagem sai de verdade: cada uma fica guardada aqui, com o texto exato que o paciente receberia. Ao conectar um número de WhatsApp Business e um e-mail, os mesmos textos passam a ser enviados.</div>
+      <div className="callout">Por enquanto, nenhuma mensagem sai sozinha. Cada uma fica guardada aqui, com o texto exato, e aparece nas Pendências do dia com o botão Enviar pelo WhatsApp, que abre a conversa no seu WhatsApp com o texto pronto.</div>
       <section className="card flush">
         {data.length === 0 ? <Vazio cena="automacoes" titulo="Nenhuma mensagem ainda">Os lembretes, as cobranças e os questionários que o consultório enviar sozinho aparecem aqui.</Vazio> : (
           <div className="table-scroll">
