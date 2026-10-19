@@ -24,6 +24,9 @@ function cnpjOk(s: string): boolean {
   return dv(12) === Number(d[12]) && dv(13) === Number(d[13]);
 }
 const docOk = (s: string) => { const d = digitos(s); return !d || (d.length === 11 ? cpfOk(d) : d.length === 14 && cnpjOk(d)); };
+/** The month before a day's: the usual competence of a tax paid that day (the DARF, the INSS and the DAS of a month fall due in the next). */
+const mesAntes = (d: string) => { const y = Number(d.slice(0, 4)), m = Number(d.slice(5, 7)); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`; };
+const DICA_COMPETENCIA = "O mês a que o imposto se refere, como está na guia. Com ele, Tributos sabe qual vencimento ficou pago.";
 
 function Repetir({ on, meses, set }: { on: boolean; meses: string; set: (on: boolean, meses: string) => void }) {
   return (
@@ -149,7 +152,8 @@ export function NovaSaida({ hoje, onClose }: { hoje: string; onClose: () => void
   const act = useAction();
   const [origem, setOrigem] = useState<OrigemSaida>("conta");
   const [f, setF] = useState({ categoria: "", imposto: "carne_leao", tipo: "avulsa" as TipoCusto, descricao: "", valor: "", data: hoje, dia: String(Number(hoje.slice(8, 10))),
-    inicio: hoje.slice(0, 7), parcelas: "10", pago: true, fluxo: true, dedutivel: null as boolean | null, repetir: false, meses: "12", observacao: "", comprovante: null as string | null });
+    inicio: hoje.slice(0, 7), parcelas: "10", pago: true, fluxo: true, dedutivel: null as boolean | null, repetir: false, meses: "12", observacao: "", comprovante: null as string | null,
+    competencia: null as string | null });
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   if (error) return <Drawer title="Nova saída" onClose={onClose}><ErrorBox msg={error} retry={reload} /></Drawer>;
   const valor = numero(f.valor), meses = Number(f.meses);
@@ -157,6 +161,9 @@ export function NovaSaida({ hoje, onClose }: { hoje: string; onClose: () => void
   const regra = conta && f.tipo !== "avulsa";
   const catCusto = cat?.custos.find((c) => c.chave === f.categoria);
   const catImposto = cat?.saidas.imposto.find((c) => c.chave === f.imposto);
+  // a monthly tax says which month it pays; the ISS falls due in its own month in some cities, so it is not guessed
+  const pedeMes = origem === "imposto" && !!catImposto?.competencia;
+  const competencia = f.competencia ?? (f.imposto === "iss" || !f.data ? "" : mesAntes(f.data));
   const dedutivelPadrao = conta ? !!catCusto?.dedutivel : origem === "imposto" ? !!catImposto?.dedutivel : false;
   const dedutivel = f.dedutivel ?? dedutivelPadrao;
   const descricaoPadrao = conta ? catCusto?.nome ?? "" : origem === "imposto" ? catImposto?.nome ?? "" : origem === "retirada" ? "Retirada para mim" : "Outra saída";
@@ -176,7 +183,7 @@ export function NovaSaida({ hoje, onClose }: { hoje: string; onClose: () => void
       return;
     }
     const body = { tipo: "saida", origem, categoria: origem === "imposto" ? f.imposto : origem, descricao, valor, data: f.data, pago_em: f.pago ? f.data : null,
-      dedutivel, observacao: f.observacao, repetir: f.repetir ? meses : 1, comprovante: f.comprovante };
+      dedutivel, observacao: f.observacao, repetir: f.repetir ? meses : 1, comprovante: f.comprovante, competencia: pedeMes ? competencia : "" };
     if (await act(() => api.post("/lancamentos", body), "Saída registrada.") !== null) onClose();
   };
   const grupos = cat ? [...new Set(cat.custos.map((c) => c.grupo))] : [];
@@ -199,9 +206,12 @@ export function NovaSaida({ hoje, onClose }: { hoje: string; onClose: () => void
             </>
           )}
           {origem === "imposto" && (
-            <Field label="Qual">
-              <select className="input" value={f.imposto} onChange={(e) => setF((x) => ({ ...x, imposto: e.target.value, dedutivel: null }))}>{cat.saidas.imposto.map((c) => <option key={c.chave} value={c.chave}>{c.nome}</option>)}</select>
-            </Field>
+            <div className={pedeMes ? "two" : undefined}>
+              <Field label="Qual">
+                <select className="input" value={f.imposto} onChange={(e) => setF((x) => ({ ...x, imposto: e.target.value, dedutivel: null, competencia: null }))}>{cat.saidas.imposto.map((c) => <option key={c.chave} value={c.chave}>{c.nome}</option>)}</select>
+              </Field>
+              {pedeMes && <Field label="Mês de competência" hint={DICA_COMPETENCIA}><input className="input" type="month" value={competencia} onChange={(e) => set("competencia", e.target.value)} /></Field>}
+            </div>
           )}
           <Field label="Descrição"><input className="input" value={f.descricao} maxLength={120} placeholder={descricaoPadrao || "Ex.: conta de luz de outubro"} onChange={(e) => set("descricao", e.target.value)} /></Field>
           <div className="two">
@@ -243,7 +253,7 @@ function FormLancamento({ l, hoje, onClose }: { l: Lancamento; hoje: string; onC
   const [f, setF] = useState({ descricao: l.descricao, valor: String(l.valor).replace(".", ","), data: l.data, pago: !!l.pago_em, pago_em: l.pago_em ?? hoje,
     pagador: l.pagador, doc: l.pagador_doc_fmt || l.pagador_doc, retido: l.retido ? String(l.retido).replace(".", ",") : "", dedutivel: l.dedutivel,
     pj: l.pagador_tipo === "pj" || digitos(l.pagador_doc).length === 14 || l.retido > 0,
-    observacao: l.observacao, comprovante: l.comprovante });
+    observacao: l.observacao, comprovante: l.comprovante, competencia: l.competencia });
   const [escopo, setEscopo] = useState<"este" | "proximos">("este");
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   const externo = entrada && l.origem === "externo";
@@ -255,7 +265,8 @@ function FormLancamento({ l, hoje, onClose }: { l: Lancamento; hoje: string; onC
   const serie = l.na_serie > 1 && l.depois > 0;
   const salvar = async () => {
     const body = { descricao: f.descricao, valor, data: f.data, pago_em: f.pago ? f.pago_em : null, observacao: f.observacao, comprovante: f.comprovante,
-      ...(entrada ? { pagador: f.pagador, pagador_doc: digitos(f.doc), retido, ...(externo ? { pagador_tipo: f.pj ? "pj" : "pf" } : {}) } : { dedutivel: f.dedutivel }) };
+      ...(entrada ? { pagador: f.pagador, pagador_doc: digitos(f.doc), retido, ...(externo ? { pagador_tipo: f.pj ? "pj" : "pf" } : {}) } : { dedutivel: f.dedutivel }),
+      ...(l.pede_competencia ? { competencia: f.competencia } : {}) };
     if (await act(() => api.put(`/lancamentos/${l.id}?escopo=${escopo}`, body), "Lançamento atualizado.") !== null) onClose();
   };
   const apagar = async () => {
@@ -272,6 +283,7 @@ function FormLancamento({ l, hoje, onClose }: { l: Lancamento; hoje: string; onC
           <Field label="Valor (R$)"><input className="input" inputMode="decimal" value={f.valor} onChange={(e) => set("valor", e.target.value)} /></Field>
           <Field label={entrada ? "Previsto para" : "Vence em"}><input className="input" type="date" value={f.data} onChange={(e) => set("data", e.target.value)} /></Field>
         </div>
+        {l.pede_competencia && <Field label="Mês de competência" hint={DICA_COMPETENCIA}><input className="input" type="month" value={f.competencia} onChange={(e) => set("competencia", e.target.value)} /></Field>}
         <div className="row wrap" style={{ gap: 12 }}>
           <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.pago} onChange={(e) => set("pago", e.target.checked)} />{entrada ? "Recebido" : "Pago"}</label>
           {f.pago && <input className="input" type="date" style={{ width: "auto" }} value={f.pago_em} max={hoje} aria-label={entrada ? "Recebido em" : "Pago em"} onChange={(e) => set("pago_em", e.target.value)} />}

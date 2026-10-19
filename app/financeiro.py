@@ -44,6 +44,9 @@ SAIDAS = {
     "retirada": {"retirada": ("Retirada para mim", False)},
     "outro": {"outro": ("Outra saída", False)},
 }
+# taxes of one month each: one typed by hand says which month it pays (lancamentos.competencia), so the tax calendar
+# marks that due date as paid, never the next one because the payment came late (tributos._marcar_lancados)
+COM_COMPETENCIA = {"carne_leao", "inss", "das", "iss"}
 ORIGENS = {"paciente": "Pacientes", "convenio": "Convênios", "externo": "Outras fontes",
            "custo": "Custos do consultório", "imposto": "Impostos e taxas", "retirada": "Retiradas", "outro": "Outras saídas"}
 PERIODOS = ("dia", "semana", "mes")
@@ -180,6 +183,16 @@ def retencao(liquido: float, pct: float | None) -> float:
     return _r(max(0.0, liquido) * (pct or 0) / 100)
 
 
+def retido_hoje(c, ch: dict, glosa: float = 0.0) -> float:
+    """What the plan withholds of this charge paid now, at its rate today (nothing for a patient's charge). It is kept on
+    the charge (charges.retido) when the payment is registered: a later change of the rate leaves past payments, and
+    the bank balance, alone."""
+    if not ch.get("convenio_id"):
+        return 0.0
+    cv = c.execute("SELECT retencao FROM convenios WHERE id = ?", (ch["convenio_id"],)).fetchone()
+    return retencao(ch["valor"] - glosa, cv[0] if cv else 0)
+
+
 def _situacao(pago: bool, data: str, hoje: str) -> str:
     return "realizado" if pago else ("atrasado" if data < hoje else "previsto")
 
@@ -204,8 +217,9 @@ def movimentos(de: date, ate: date, todos: bool = False) -> list[dict]:
         data = ch["pago_em"][:10] if pago else ch["vencimento"]
         conv = ch["convenio_id"] is not None
         glosa = ch["glosa"] if pago and conv else 0
-        # what the plan keeps (a tax withheld) never reaches the bank, as with a company's entry
-        retido = retencao(ch["valor"] - glosa, ch["retencao"]) if conv else 0
+        # what the plan keeps (a tax withheld) never reaches the bank, as with a company's entry: a payment keeps what
+        # was withheld on its day (a later change of the plan's rate leaves it alone), an open one expects today's rate
+        retido = (ch["retido"] if pago else retencao(ch["valor"], ch["retencao"])) if conv else 0
         nota = _nota_sessao(ch["sessao_status"])
         out.append({"id": f"c{ch['id']}", "fonte": "cobranca", "ref": ch["id"], "tipo": "entrada", "origem": "convenio" if conv else "paciente",
                     "categoria": "sessao" if ch["appointment_id"] else "avulsa",
@@ -431,6 +445,57 @@ def linha_cobranca(ch: dict, hoje: str | None = None) -> dict:
     return ch
 
 
+# ------------------------------------------------------------------ the numbers other screens show
+# The Visão geral, the Gestão, the agenda and the day's list read the charges' money from here, so a plan's refusal
+# (glosa), what it withholds or a session it will not pay (_SEM_CONVENIO) never counts in one screen and not in another.
+_ABERTA = f"ch.pago_em IS NULL AND ch.cancelada_em IS NULL AND NOT {_SEM_CONVENIO}"
+_COM_SESSAO = "FROM charges ch LEFT JOIN appointments ap ON ap.id = ch.appointment_id "
+
+
+def recebido(de: str, ate: str) -> float:
+    """What the charges paid from day `de` to day `ate` (both included) brought in: what a plan refused (glosa) never
+    came. What a plan withholds is a tax paid for the psychologist: it counts, as in Cobrança."""
+    return _r(db.value("SELECT COALESCE(SUM(valor - glosa), 0) FROM charges WHERE cancelada_em IS NULL AND substr(pago_em, 1, 10) BETWEEN ? AND ?",
+                       de, ate) or 0)
+
+
+def previsto(de: str, ate: str) -> float:
+    """What the charges due from `de` to `ate` (days, both included) were to bring, paid or not: none cancelled, and no
+    plan's session the plan will not pay."""
+    return _r(db.value(f"SELECT COALESCE(SUM(ch.valor), 0) {_COM_SESSAO}WHERE ch.cancelada_em IS NULL AND NOT {_SEM_CONVENIO} "
+                       "AND ch.vencimento BETWEEN ? AND ?", de, ate) or 0)
+
+
+def em_aberto(ate: str, de: str = "") -> float:
+    """The open charges due up to `ate` (from `de` when given; days, both included), as Cobrança bills them: neither
+    paid nor cancelled, and no plan's session the plan will not pay."""
+    return _r(db.value(f"SELECT COALESCE(SUM(ch.valor), 0) {_COM_SESSAO}WHERE {_ABERTA} AND ch.vencimento BETWEEN ? AND ?", de, ate) or 0)
+
+
+def a_receber(hoje: str) -> dict:
+    """What is to come in up to `hoje` and, of it, what is late, as it will reach the bank: the open charges less what
+    each plan withholds, and the entries of the fluxo not received yet. The "A receber" of the Financeiro and of the
+    Visão geral: {a_receber, atrasado}."""
+    abertas = db.rows(f"SELECT ch.valor, ch.vencimento, cv.retencao {_COM_SESSAO}LEFT JOIN convenios cv ON cv.id = ch.convenio_id "
+                      f"WHERE {_ABERTA} AND ch.vencimento <= ?", hoje)
+    liquido = [(c["vencimento"], c["valor"] - retencao(c["valor"], c["retencao"])) for c in abertas]  # as movimentos() expects them
+    l = db.row("SELECT COALESCE(SUM(CASE WHEN data <= ? THEN valor - retido END), 0) a_receber, COALESCE(SUM(CASE WHEN data < ? THEN valor - retido END), 0) atrasado "
+               "FROM lancamentos WHERE tipo = 'entrada' AND pago_em IS NULL AND no_fluxo = 1", hoje, hoje)
+    return {"a_receber": _r(sum(v for _, v in liquido) + l["a_receber"]), "atrasado": _r(sum(v for d, v in liquido if d < hoje) + l["atrasado"])}
+
+
+def convenio_esperado(enviados: bool = False) -> list[dict]:
+    """The plans' charges still to be paid by them: open, and no session the plan will not pay. Each with its plan
+    (convenio_id, nome, prazo_dias) and `liquido`, what will reach the bank (less what the plan withholds at today's
+    rate, the fluxo's number). `enviados`: only the ones in a batch already sent."""
+    out = db.rows(f"SELECT ch.id, ch.valor, ch.vencimento, ch.enviado_em, cv.id convenio_id, cv.nome, cv.prazo_dias, cv.retencao {_COM_SESSAO}"
+                  f"JOIN convenios cv ON cv.id = ch.convenio_id WHERE {_ABERTA}" + (" AND ch.enviado_em IS NOT NULL" if enviados else "")
+                  + " ORDER BY ch.vencimento, ch.id")
+    for ch in out:
+        ch["liquido"] = _r(ch["valor"] - retencao(ch["valor"], ch["retencao"]))
+    return out
+
+
 @router.get("/financeiro/resumo")
 def resumo(periodo: str = "mes", data: str = ""):
     """Everything the Financeiro overview shows, for a day, a week or a month."""
@@ -439,17 +504,13 @@ def resumo(periodo: str = "mes", data: str = ""):
     agora = db.now()
     hoje = agora.date().isoformat()
     semana = (agora.date() + timedelta(days=7)).isoformat()
-    # the charges as they are billed (the Cobrança card) and, for the numbers beside the fluxo's, what will reach the bank
-    liquido = "ch.valor - CASE WHEN ch.convenio_id IS NOT NULL THEN ROUND(ch.valor * COALESCE(cv.retencao, 0) / 100, 2) ELSE 0 END"
+    # the charges as they are billed (the Cobrança card); beside the fluxo's numbers, what will reach the bank (a_receber)
     abertas = db.row(
-        f"SELECT COALESCE(SUM(CASE WHEN ch.vencimento <= ? THEN {liquido} END), 0) a_receber, COALESCE(SUM(CASE WHEN ch.vencimento < ? THEN {liquido} END), 0) atrasado_liq, "
-        "COALESCE(SUM(CASE WHEN ch.vencimento < ? THEN ch.valor END), 0) atrasado, COUNT(CASE WHEN ch.vencimento < ? THEN 1 END) n_atrasadas, "
+        "SELECT COALESCE(SUM(CASE WHEN ch.vencimento < ? THEN ch.valor END), 0) atrasado, COUNT(CASE WHEN ch.vencimento < ? THEN 1 END) n_atrasadas, "
         "COALESCE(SUM(CASE WHEN ch.vencimento > ? AND ch.vencimento <= ? THEN ch.valor END), 0) proximos, "
-        "COUNT(CASE WHEN ch.vencimento > ? AND ch.vencimento <= ? THEN 1 END) n_proximos FROM charges ch LEFT JOIN convenios cv ON cv.id = ch.convenio_id "
-        f"LEFT JOIN appointments ap ON ap.id = ch.appointment_id WHERE ch.pago_em IS NULL AND ch.cancelada_em IS NULL AND NOT {_SEM_CONVENIO}",
-        hoje, hoje, hoje, hoje, hoje, semana, hoje, semana)
-    extra = db.row("SELECT COALESCE(SUM(CASE WHEN data <= ? THEN valor - retido END), 0) a_receber, COALESCE(SUM(CASE WHEN data < ? THEN valor - retido END), 0) atrasado "
-                   "FROM lancamentos WHERE tipo = 'entrada' AND pago_em IS NULL AND no_fluxo = 1", hoje, hoje)
+        f"COUNT(CASE WHEN ch.vencimento > ? AND ch.vencimento <= ? THEN 1 END) n_proximos {_COM_SESSAO}WHERE {_ABERTA}",
+        hoje, hoje, hoje, semana, hoje, semana)
+    receber = a_receber(hoje)
     antigas = [linha_cobranca(c, hoje) for c in db.rows(
         _cobranca_sql() + f"WHERE ch.pago_em IS NULL AND ch.cancelada_em IS NULL AND ch.vencimento < ? AND NOT {_SEM_CONVENIO} ORDER BY ch.vencimento, ch.id LIMIT 3", hoje)]
     for c in antigas:
@@ -465,7 +526,7 @@ def resumo(periodo: str = "mes", data: str = ""):
         "periodo": periodo, "data": dia.isoformat(), "de": f["de"], "ate": f["ate"], "hoje": hoje,
         "kpis": {"entrou": t["entrou"], "previsto_entrar": _r(t["entrou"] + t["previsto_entrar"]), "saiu": t["saiu"],
                  "previsto_sair": _r(t["saiu"] + t["previsto_sair"]), "sobrou": t["resultado"],
-                 "a_receber": _r(abertas["a_receber"] + extra["a_receber"]), "atrasado": _r(abertas["atrasado_liq"] + extra["atrasado"])},
+                 "a_receber": receber["a_receber"], "atrasado": receber["atrasado"]},
         "grafico": {"dias": f["dias"], "semanas": f["semanas"], "totais": t, "tem_dados": bool(f["movimentos"])},
         "tem_cadastro": f["tem_cadastro"], "tem_saldo": f["tem_saldo"],
         "saldo_hoje": saldo(agora.date()) if f["tem_saldo"] else None,
@@ -588,14 +649,15 @@ def pagar(c, ch: dict, body: dict, quem: str = "psi") -> None:
     if ch.get("convenio_id") and body.get("glosa") not in (None, "", 0, "0"):
         glosa = _valor(body.get("glosa"), "A glosa", 0, ch["valor"])
         motivo = _texto(body.get("glosa_motivo"), 200)
-    c.execute("UPDATE charges SET pago_em = ?, forma = ?, glosa = ?, glosa_motivo = ? WHERE id = ?", (quando, f, glosa, motivo, ch["id"]))
+    c.execute("UPDATE charges SET pago_em = ?, forma = ?, glosa = ?, glosa_motivo = ?, retido = ? WHERE id = ?",
+              (quando, f, glosa, motivo, retido_hoje(c, ch, glosa), ch["id"]))
 
 
 def desfazer(c, ch: dict) -> None:
     """A payment registered by mistake: the charge is open again, with its value from before a package split it, without
     a plan's refusal and without the receipts of that payment (the real one gets its own)."""
     valor = ch.get("valor_original") if ch.get("valor_original") is not None else ch["valor"]
-    c.execute("UPDATE charges SET pago_em = NULL, forma = '', glosa = 0, glosa_motivo = '', valor = ?, valor_original = NULL, "
+    c.execute("UPDATE charges SET pago_em = NULL, forma = '', glosa = 0, glosa_motivo = '', retido = 0, valor = ?, valor_original = NULL, "
               "recibo_em = NULL, receita_em = NULL WHERE id = ?", (valor, ch["id"]))
     volta = f" Ela volta a valer {logic.reais(valor)}." if abs(valor - ch["valor"]) >= 0.01 else ""
     log(c, "psi", _me(), f"Desfez o recebimento de {logic.reais(ch['valor'])} de {ch['nome']} ({ch['descricao']}).{volta}")
@@ -759,6 +821,11 @@ def _campos_lancamento(body: dict, atual: dict | None = None) -> dict:
         if pt == "pf" and (len(out["pagador_doc"]) == 14 or out["retido"] > 0):
             _erro("CNPJ e imposto retido são de empresa. Marque que quem pagou foi uma empresa.")
     out["pagador_tipo"] = pt
+    out["competencia"] = ""
+    if tipo == "saida" and origem == "imposto" and categoria in COM_COMPETENCIA:
+        out["competencia"] = str(base.get("competencia") or "").strip()
+        if out["competencia"] and not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", out["competencia"]):
+            _erro("Mês de competência: escolha um mês válido.")
     padrao = SAIDAS[origem][categoria][1] if tipo == "saida" else False
     out["dedutivel"] = int(bool(base.get("dedutivel", padrao))) if tipo == "saida" and origem != "retirada" else 0
     out["no_fluxo"] = int(bool(base.get("no_fluxo", True)))
@@ -778,6 +845,7 @@ def _pago_em_dia(v) -> str | None:
 
 def _lancamento_saida(l: dict) -> dict:
     return {**l, "dedutivel": bool(l["dedutivel"]), "no_fluxo": bool(l["no_fluxo"]), "nome_categoria": nome_categoria(l["tipo"], l["origem"], l["categoria"]),
+            "pede_competencia": l["tipo"] == "saida" and l["origem"] == "imposto" and l["categoria"] in COM_COMPETENCIA and not l["tributo"],
             "pagador_doc_fmt": doc_formatado(l["pagador_doc"]),
             "na_serie": db.value("SELECT COUNT(*) FROM lancamentos WHERE serie = ? AND serie != ''", l["serie"]) or 1,
             "depois": db.value("SELECT COUNT(*) FROM lancamentos WHERE serie = ? AND serie != '' AND (data > ? OR (data = ? AND id > ?))",
@@ -800,7 +868,7 @@ def criar_lancamento(body: dict = Body(...)):
     with db.tx() as c:
         for i in range(n):
             linha = {**d, "data": _mais_meses(date.fromisoformat(d["data"]), i).isoformat(), "pago_em": pago_em if i == 0 else None,
-                     "serie": serie, "criado_em": iso(db.now())}
+                     "serie": serie, "criado_em": iso(db.now()), "competencia": custos.soma(d["competencia"], i) if d["competencia"] else ""}
             cur = c.execute(f"INSERT INTO lancamentos ({', '.join(linha)}) VALUES ({', '.join('?' * len(linha))})", tuple(linha.values()))
             ids.append(cur.lastrowid)
         log(c, "psi", _me(), f"Registrou {'uma entrada' if d['tipo'] == 'entrada' else 'uma saída'} no fluxo de caixa: {d['descricao']}, "
@@ -819,7 +887,7 @@ def editar_lancamento(lid: int, body: dict = Body(...), escopo: str = "este"):
         c.execute(f"UPDATE lancamentos SET {', '.join(k + ' = ?' for k in d)}, pago_em = ? WHERE id = ?", (*d.values(), pago_em, lid))
         n = 0
         if escopo == "proximos" and l["serie"]:
-            comum = {k: v for k, v in d.items() if k not in ("data", "comprovante")}
+            comum = {k: v for k, v in d.items() if k not in ("data", "comprovante", "competencia")}  # each month keeps its own
             cur = c.execute(f"UPDATE lancamentos SET {', '.join(k + ' = ?' for k in comum)} WHERE serie = ? AND (data > ? OR (data = ? AND id > ?))",
                             (*comum.values(), l["serie"], l["data"], l["data"], lid))
             n = cur.rowcount
@@ -860,7 +928,8 @@ def catalogo():
     """What the entry and outgoing forms offer."""
     return {
         "entradas": [{"chave": k, "nome": v} for k, v in ENTRADAS.items()],
-        "saidas": {o: [{"chave": k, "nome": n, "dedutivel": d} for k, (n, d) in cats.items()] for o, cats in SAIDAS.items()},
+        "saidas": {o: [{"chave": k, "nome": n, "dedutivel": d, "competencia": o == "imposto" and k in COM_COMPETENCIA} for k, (n, d) in cats.items()]
+                   for o, cats in SAIDAS.items()},
         "custos": custos.catalogo(), "tipos_custo": [{"chave": k, "nome": v} for k, v in custos.TIPOS.items() if k not in ("por_sessao", "percentual")],
         "formas": [{"chave": k, "nome": v} for k, v in FORMAS.items() if k != "convenio"],
         "convenios": convenios(),
@@ -1111,8 +1180,8 @@ def faturamento(mes: str = ""):
                     "por_vir": len(grupo(lambda x: not _faturavel(x, agora) and x["sessao_status"] in ("agendada", "confirmada"))),
                     "glosas": [x for x in pagos if x["glosa"] > 0],
                     "total_a_enviar": _r(sum(x["valor"] for x in a_enviar)), "total_enviado": _r(sum(x["valor"] for x in enviados)),
-                    "total_pago": _r(sum(x["valor"] - x["glosa"] - retencao(x["valor"] - x["glosa"], cv["retencao"]) for x in pagos)),
-                    "total_retido": _r(sum(retencao(x["valor"] - x["glosa"], cv["retencao"]) for x in pagos)),
+                    "total_pago": _r(sum(x["valor"] - x["glosa"] - x["retido"] for x in pagos)),
+                    "total_retido": _r(sum(x["retido"] for x in pagos)),
                     "total_glosa": _r(sum(x["glosa"] for x in pagos))})
     # months with something still to do, so an older batch (or a missed session nobody decided on) is not forgotten
     pend = db.rows("SELECT substr(COALESCE(ap.inicio, ch.vencimento), 1, 7) mes, "
@@ -1172,9 +1241,9 @@ def pagamento_convenio(cid: int, body: dict = Body(...)):
             motivo = _texto(i.get("motivo") or i.get("glosa_motivo"), 200)
             if glosa > 0 and not motivo:
                 _erro("Escreva o motivo de cada glosa: ele ajuda no recurso ao convênio.")
-            c.execute("UPDATE charges SET pago_em = ?, forma = 'convenio', glosa = ?, glosa_motivo = ?, enviado_em = COALESCE(enviado_em, ?) WHERE id = ?",
-                      (quando, glosa, motivo, iso(db.now()), ch["id"]))
             r = retencao(ch["valor"] - glosa, cv["retencao"])
+            c.execute("UPDATE charges SET pago_em = ?, forma = 'convenio', glosa = ?, glosa_motivo = ?, retido = ?, enviado_em = COALESCE(enviado_em, ?) "
+                      "WHERE id = ?", (quando, glosa, motivo, r, iso(db.now()), ch["id"]))
             total += ch["valor"] - glosa - r  # what reached the bank
             glosado += glosa
             retido += r

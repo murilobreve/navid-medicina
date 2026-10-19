@@ -3,6 +3,7 @@
 Run with `uv run uvicorn app.main:app --port 8000` (or the rodar-local script)."""
 
 import asyncio
+import difflib
 import html
 import json
 import sqlite3
@@ -233,15 +234,13 @@ def overview():
     vivas = [a for a in sessoes if a["status"] in ("agendada", "confirmada", "andamento")
              and datetime.fromisoformat(a["inicio"]) + timedelta(minutes=a["duracao"]) > agora]
     proxima = vivas[0] if vivas else None
-    mes = hoje[:7]
-    # summed by SQLite: no need to bring every charge of every year into memory
-    din = db.row(
-        "SELECT COALESCE(SUM(CASE WHEN substr(pago_em, 1, 7) = ? THEN valor END), 0) recebido, "
-        "COALESCE(SUM(CASE WHEN substr(pago_em, 1, 7) = ? AND substr(pago_em, 9, 2) <= ? THEN valor END), 0) recebido_ant, "
-        "COALESCE(SUM(CASE WHEN pago_em IS NULL AND cancelada_em IS NULL AND vencimento <= ? THEN valor END), 0) a_receber, "
-        "COALESCE(SUM(CASE WHEN pago_em IS NULL AND cancelada_em IS NULL AND vencimento < ? THEN valor END), 0) atrasado "
-        "FROM charges", mes, _mes_anterior(mes), hoje[8:10], hoje, hoje)
-    recebido, recebido_ant, a_receber, atrasado = din["recebido"], din["recebido_ant"], din["a_receber"], din["atrasado"]
+    mes, ant = hoje[:7], _mes_anterior(hoje[:7])
+    # the Financeiro's own numbers (app/financeiro.py): what a plan refused never came in, a plan's session it will not
+    # pay is not to receive, and "A receber" is the same as the Financeiro's card it opens
+    recebido = financeiro.recebido(f"{mes}-01", hoje)
+    recebido_ant = financeiro.recebido(f"{ant}-01", f"{ant}-{hoje[8:10]}")  # up to the same day (as text, the 31st of a shorter month too)
+    receber = financeiro.a_receber(hoje)
+    a_receber, atrasado = receber["a_receber"], receber["atrasado"]
     ativos = db.value("SELECT COUNT(*) FROM patients WHERE status = 'ativo'")
     semana_fim = (agora.date() + timedelta(days=7)).isoformat()
     semana = db.value("SELECT COUNT(*) FROM appointments WHERE status IN ('agendada', 'confirmada') AND inicio > ? AND substr(inicio, 1, 10) < ?",
@@ -1317,6 +1316,18 @@ def start_appointment(aid: int):
     return _status_vivo(_appt(aid))
 
 
+def _novo_na_sala(copiado: str, sala: str) -> str:
+    """What the room's notes have beyond `copiado`, the part already in the evolution: what was typed after it, or, when
+    the room's earlier lines changed too, the lines added or changed (never the whole text again)."""
+    if not copiado:
+        return sala
+    if sala.startswith(copiado):
+        return sala[len(copiado):].strip()
+    antes, depois = copiado.splitlines(), sala.splitlines()
+    partes = difflib.SequenceMatcher(None, antes, depois, autojunk=False).get_opcodes()
+    return "\n".join(l for op, _, _, j0, j1 in partes if op in ("insert", "replace") for l in depois[j0:j1]).strip()
+
+
 @app.post("/api/appointments/{aid}/encerrar")
 def finish_appointment(aid: int, body: dict = Body(default={})):
     a = _appt(aid)
@@ -1324,16 +1335,22 @@ def finish_appointment(aid: int, body: dict = Body(default={})):
     texto = ((body["nota"] if "nota" in body else a["rascunho"]) or "").strip()
     agora = iso(db.now())
     with db.tx() as c:
-        c.execute("UPDATE appointments SET status = 'realizada', encerrada_em = ?, iniciada_em = COALESCE(iniciada_em, ?), rascunho = '' WHERE id = ?",
-                  (agora, agora, aid))
+        copiado = (c.execute("SELECT rascunho_copiado FROM appointments WHERE id = ?", (aid,)).fetchone()[0] or "").strip()
+        # from now on all of the room's notes are in the evolution: closing again adds nothing
+        c.execute("UPDATE appointments SET status = 'realizada', encerrada_em = ?, iniciada_em = COALESCE(iniciada_em, ?), rascunho = '', "
+                  "rascunho_copiado = CASE WHEN ? != '' THEN ? ELSE rascunho_copiado END WHERE id = ?", (agora, agora, texto, texto, aid))
         ja = c.execute("SELECT id, texto, rascunho, finalizada_em, editada_em, criada_em FROM notes WHERE appointment_id = ? ORDER BY id LIMIT 1", (aid,)).fetchone()
+        atual = (ja["texto"] or "").strip() if ja else ""
+        # the evolution was already opened in the prontuário during the session (from the room's notes, `copiado`): only
+        # what the room has beyond that joins it, however the evolution was edited since
+        novo = _novo_na_sala(copiado, texto) if ja else texto
         if texto and not ja:
             c.execute("INSERT INTO notes (patient_id, appointment_id, data, texto, criada_em, finalizada_em) VALUES (?, ?, ?, ?, ?, ?)",
                       (a["patient_id"], aid, a["inicio"][:10], texto, agora, agora))
-        elif texto and texto not in (ja["texto"] or ""):
-            # the evolution was already opened in the prontuário during the session: the room's notes join it, never a
-            # second evolution for the same session (a finished one keeps its previous text in the history)
-            junto = f"{ja['texto'].rstrip()}\n\n{texto}" if (ja["texto"] or "").strip() else texto
+        elif novo and novo not in atual:
+            # never a second evolution for the same session; a finished one keeps its previous text in the history.
+            # Untouched since it came from the room, it simply becomes the room's notes as they are now
+            junto = texto if copiado and atual == copiado else f"{atual}\n\n{novo}" if atual else novo
             if ja["rascunho"]:
                 c.execute("UPDATE notes SET texto = ? WHERE id = ?", (junto, ja["id"]))
             else:
@@ -1422,12 +1439,17 @@ def create_note(pid: int, body: dict = Body(...)):
         if not (a["iniciada_em"] or a["status"] in ("andamento", "realizada", "faltou") or a["inicio"] <= db.now().isoformat(timespec="minutes")):
             raise HTTPException(409, "A evolução abre quando a sessão começa.")
         data = a["inicio"][:10]
-        texto = texto or (a["rascunho"] or "").strip()  # what was noted in the room starts the draft
     agora = iso(db.now())
     with db.tx() as c:
         # checked here, in the transaction: two clicks (or the room closing at the same time) make one evolution
         if aid and c.execute("SELECT 1 FROM notes WHERE appointment_id = ?", (aid,)).fetchone():
             raise HTTPException(409, "Esta sessão já tem evolução. Abra a que existe para continuar ou editar.")
+        copiado = ""
+        if aid and not texto:
+            # what was noted in the room starts the draft; kept, so closing the room adds only what comes after it
+            copiado = texto = (c.execute("SELECT rascunho FROM appointments WHERE id = ?", (aid,)).fetchone()[0] or "").strip()
+        if aid:
+            c.execute("UPDATE appointments SET rascunho_copiado = ? WHERE id = ?", (copiado, aid))
         cur = c.execute("INSERT INTO notes (patient_id, appointment_id, data, texto, criada_em, rascunho, finalizada_em, avulsa) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                         (pid, aid, data, texto, agora, int(rascunho), None if rascunho else agora, int(bool(body.get("avulsa")) and not aid)))
         if not rascunho:
@@ -1769,15 +1791,11 @@ def finance():
             mm += 12
             yy -= 1
         chaves.append(f"{yy}-{mm:02d}")
-    # six months summed by SQLite instead of every charge ever made loaded into Python
-    rec = {r["m"]: r["v"] for r in db.rows("SELECT substr(pago_em, 1, 7) m, SUM(valor - COALESCE(glosa, 0)) v FROM charges WHERE pago_em >= ? GROUP BY m", chaves[0])}
-    prev = {r["m"]: r["v"] for r in db.rows("SELECT substr(vencimento, 1, 7) m, SUM(valor) v FROM charges WHERE vencimento >= ? AND cancelada_em IS NULL GROUP BY m", chaves[0])}
-    meses = [{"mes": k, "recebido": rec.get(k, 0), "previsto": prev.get(k, 0)} for k in chaves]
-    t = db.row(
-        "SELECT COALESCE(SUM(CASE WHEN vencimento <= ? THEN valor END), 0) a_receber, "
-        "COALESCE(SUM(CASE WHEN vencimento < ? THEN valor END), 0) atrasado, "
-        "COALESCE(SUM(CASE WHEN vencimento > ? AND vencimento <= ? THEN valor END), 0) agendado "
-        "FROM charges WHERE pago_em IS NULL AND cancelada_em IS NULL", hoje, hoje, hoje, semana)
+    # the Financeiro's rules (app/financeiro.py), month by month: what a plan refused never came, and a plan's session
+    # it will not pay is neither expected nor owed
+    meses = [{"mes": k, "recebido": financeiro.recebido(f"{k}-01", f"{k}-31"), "previsto": financeiro.previsto(f"{k}-01", f"{k}-31")} for k in chaves]
+    ontem, amanha = (agora.date() - timedelta(days=1)).isoformat(), (agora.date() + timedelta(days=1)).isoformat()
+    t = {"a_receber": financeiro.em_aberto(hoje), "atrasado": financeiro.em_aberto(ontem), "agendado": financeiro.em_aberto(semana, amanha)}
     st = {r["status"]: r["n"] for r in db.rows(
         "SELECT status, COUNT(*) n FROM appointments WHERE inicio >= ? AND inicio <= ? GROUP BY status", hoje[:7] + "-01", iso(agora))}
     # every open charge (oldest first), then the most recent paid or cancelled ones

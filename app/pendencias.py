@@ -458,15 +458,16 @@ def _entradas(d: date, agora: datetime) -> list[dict]:
         out.append(_item(f"entrada:{l['id']}", "financeiro", f"Conferir se entrou: {l['descricao']}", texto, "/financeiro?aba=fluxo",
                          "media" if dia < hoje else "baixa", acao=_post("Recebi", f"/lancamentos/{l['id']}/pagar", {}, "Entrada marcada como recebida.")))
     grupos: dict[tuple[int, date], dict] = {}
-    for ch in db.rows("SELECT ch.valor, ch.glosa, ch.vencimento, ch.enviado_em, cv.id cid, cv.nome, cv.prazo_dias FROM charges ch "
-                      "JOIN convenios cv ON cv.id = ch.convenio_id WHERE ch.pago_em IS NULL AND ch.cancelada_em IS NULL AND ch.enviado_em IS NOT NULL"):
+    # what the fluxo de caixa expects from the plans (financeiro.convenio_esperado): no missed session, which the plan
+    # does not pay, and what reaches the bank, less what the plan withholds
+    for ch in financeiro.convenio_esperado(enviados=True):
         # the same date the agenda shows (agenda.marcos): the batch sent, plus the plan's payment term. Today's list
         # keeps a payment expected on an earlier day and not registered yet: it is still to check
         dia = date.fromisoformat(ch["enviado_em"][:10]) + timedelta(days=int(ch["prazo_dias"] or 30))
         if de <= dia <= d:
-            g = grupos.setdefault((ch["cid"], dia), {"nome": ch["nome"], "n": 0, "valor": 0.0})
+            g = grupos.setdefault((ch["convenio_id"], dia), {"nome": ch["nome"], "n": 0, "valor": 0.0})
             g["n"] += 1
-            g["valor"] += (ch["valor"] or 0) - (ch["glosa"] or 0)
+            g["valor"] += ch["liquido"]
     for (cid, dia), g in sorted(grupos.items(), key=lambda kv: (kv[0][1], kv[1]["nome"])):
         out.append(_item(f"convenio:{cid}:{dia.isoformat()}", "financeiro", f"Conferir o pagamento do convênio {g['nome']}",
                          f"{_plural(g['n'], 'sessão', 'sessões')}, {logic.reais(g['valor'])} previstos para {_rel(dia, hoje)}.", "/financeiro?aba=cobranca",

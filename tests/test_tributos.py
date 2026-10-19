@@ -181,8 +181,9 @@ def test_empresas_e_convenios_ficam_fora_do_carne_leao(api):
         pid = db.value("SELECT id FROM patients WHERE nome = 'Marina Lopes'")
         with db.tx() as c:
             cv = c.execute("INSERT INTO convenios (nome, cnpj, retencao, criado_em) VALUES ('Saúde Mais', '11222333000181', 1.5, '2026-01-01T00:00')").lastrowid
-            c.execute("INSERT INTO charges (patient_id, descricao, valor, vencimento, pago_em, convenio_id, glosa) VALUES (?, 'Sessão de 03/07', 120, "
-                      "'2026-07-03', '2026-07-20T10:00', ?, 20)", (pid, cv))
+            # paid: what the plan withheld (1,5% of the R$ 100 it paid) is kept on the payment, as financeiro.pagar does
+            c.execute("INSERT INTO charges (patient_id, descricao, valor, vencimento, pago_em, convenio_id, glosa, retido) VALUES (?, 'Sessão de 03/07', 120, "
+                      "'2026-07-03', '2026-07-20T10:00', ?, 20, 1.5)", (pid, cv))
         _lancar("entrada", 2000, "2026-07-10", pagador_doc="11222333000181", retido=30)       # a company: CNPJ
         _lancar("entrada", 500, "2026-07-11", pagador_doc="52998224725")                       # a person: CPF
         _lancar("entrada", 300, "2026-07-12")                                                  # no payer: a person

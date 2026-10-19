@@ -771,12 +771,14 @@ COLUNAS_NOVAS = [
     ("profile", "saldo_inicial_em", "TEXT"),                       # YYYY-MM-DD; NULL: the fluxo shows only each period's result
     ("patients", "carteirinha", "TEXT NOT NULL DEFAULT ''"),       # the health plan's card number
     ("charges", "valor_original", "REAL"),                         # the value before a package split it (undoing the payment brings it back)
+    ("charges", "retido", "REAL NOT NULL DEFAULT 0"),              # what the plan withheld of this payment, at its rate on that day
 
     # tributos (app/tributos.py)
     ("profile", "fiscal", "TEXT NOT NULL DEFAULT '{}'"),          # the fiscal profile: CPF or CNPJ, regime, city, ISS, INSS, deductions
     ("lancamentos", "receita_em", "TEXT"),                         # a patient's payment outside the charges: its Receita Saúde receipt was issued
     ("lancamentos", "pagador_tipo", "TEXT NOT NULL DEFAULT ''"),   # income: 'pf' (a person) or 'pj' (a company, already taxed at source); '': not said
     ("lancamentos", "tributo", "TEXT NOT NULL DEFAULT ''"),        # a tax put in the fluxo by the tax calendar: "categoria:competencia:due date"
+    ("lancamentos", "competencia", "TEXT NOT NULL DEFAULT ''"),    # a monthly tax typed by hand: the month it pays (YYYY-MM); '': not said
 
     # agenda inteligente (app/agenda.py)
     ("waitlist", "tipo", "TEXT NOT NULL DEFAULT ''"),              # a request from the site: novo (first time) or recorrente (already a patient)
@@ -787,6 +789,7 @@ COLUNAS_NOVAS = [
 
     # pacientes: tarefas e questionários
     ("tasks", "feita_por", "TEXT NOT NULL DEFAULT ''"),               # 'psi' when the psychologist marked it done; '' or 'pac': the patient
+    ("appointments", "rascunho_copiado", "TEXT NOT NULL DEFAULT ''"), # the room's notes already in the evolution (copied when it opened, or joined at the end)
 
     # site: perguntas e fotos (app/meusite.py)
     ("profile", "modalidade", "TEXT NOT NULL DEFAULT ''"),               # online | presencial | ambos ('': not answered yet)
@@ -807,11 +810,36 @@ COLUNAS_NOVAS = [
 ]
 
 
+def _retido_antigo(c: sqlite3.Connection) -> None:
+    """The plans' payments made before charges.retido existed: what each plan withheld, at its rate on the day the
+    column came (as financeiro.retencao counts it). From then on each payment keeps its own, whatever the rate becomes."""
+    if not c.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'convenios'").fetchone():
+        return  # no plans yet, so no plan's payment either
+    for r in c.execute("SELECT ch.id, ch.valor, ch.glosa, cv.retencao FROM charges ch JOIN convenios cv ON cv.id = ch.convenio_id "
+                       "WHERE ch.pago_em IS NOT NULL AND cv.retencao > 0").fetchall():
+        c.execute("UPDATE charges SET retido = ? WHERE id = ?", (round(max(0.0, r[1] - (r[2] or 0)) * r[3] / 100 + 0.0, 2), r[0]))
+
+
+# a column filled once, in a file that already had rows when it came
+PREENCHER = {("charges", "retido"): _retido_antigo}
+
+
 def _migrar(c: sqlite3.Connection) -> None:
     for tabela, coluna, tipo in COLUNAS_NOVAS:
         cols = [r[1] for r in c.execute(f"PRAGMA table_info({tabela})")]
         if cols and coluna not in cols:
-            c.execute(f"ALTER TABLE {tabela} ADD COLUMN {coluna} {tipo}")
+            if (tabela, coluna) not in PREENCHER:
+                c.execute(f"ALTER TABLE {tabela} ADD COLUMN {coluna} {tipo}")
+                continue
+            c.execute("SAVEPOINT coluna")  # the column and its first values come together, or not at all
+            try:
+                c.execute(f"ALTER TABLE {tabela} ADD COLUMN {coluna} {tipo}")
+                PREENCHER[(tabela, coluna)](c)
+            except BaseException:
+                c.execute("ROLLBACK TO coluna")
+                c.execute("RELEASE coluna")
+                raise
+            c.execute("RELEASE coluna")
 
 
 def close() -> None:

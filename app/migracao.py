@@ -35,7 +35,7 @@ from datetime import date, datetime, time, timedelta
 from fastapi import APIRouter, Body, HTTPException
 from fastapi.responses import JSONResponse, Response
 
-from . import auth, central, custos, db, ia, migracao_ler as L, personalizar, transcricao
+from . import auth, central, custos, db, financeiro, ia, migracao_ler as L, personalizar, transcricao
 from .db import iso, log
 
 router = APIRouter(prefix="/api")
@@ -2785,6 +2785,8 @@ def aplicar(c, plano: Plano, mid: int) -> dict:
                   "forma": cob["forma"] or "", "convenio_id": cid}
             if not ch["pago_em"] and not cid and cob["vencimento"] < plano.hoje and not plano.op.get("cobrar_antigas"):
                 ch["cobrado_em"] = agora  # an old open charge does not go out as a collection message by itself
+            if ch["pago_em"] and cid:
+                ch["retido"] = financeiro.retido_hoje(c, ch)  # what the plan withheld stays with the payment, as in the Financeiro
             _recibo_antigo(plano, ch)
             _inserir(c, mid, "charges", ch)
             contagem["cobrancas"] += 1
@@ -2797,9 +2799,10 @@ def aplicar(c, plano: Plano, mid: int) -> dict:
         _inserir(c, mid, "charges", ch)
         contagem["cobrancas"] += 1
     for cid, pg in plano.pagar.items():
-        atual = dict(c.execute("SELECT pago_em, forma FROM charges WHERE id = ?", (cid,)).fetchone())
-        fill = {"pago_em": iso(datetime.combine(date.fromisoformat(pg["pago_em"]), time(12))), "forma": pg["forma"] or atual["forma"]}
-        c.execute("UPDATE charges SET pago_em = ?, forma = ? WHERE id = ? AND pago_em IS NULL", (fill["pago_em"], fill["forma"], cid))
+        atual = dict(c.execute("SELECT pago_em, forma, retido FROM charges WHERE id = ?", (cid,)).fetchone())
+        fill = {"pago_em": iso(datetime.combine(date.fromisoformat(pg["pago_em"]), time(12))), "forma": pg["forma"] or atual["forma"],
+                "retido": financeiro.retido_hoje(c, dict(c.execute("SELECT valor, convenio_id FROM charges WHERE id = ?", (cid,)).fetchone()))}
+        c.execute("UPDATE charges SET pago_em = ?, forma = ?, retido = ? WHERE id = ? AND pago_em IS NULL", (fill["pago_em"], fill["forma"], fill["retido"], cid))
         _registrar(c, mid, "charges", cid, fill, atual)
         contagem["pagas"] += 1
     if plano.op.get("importar_evolucoes"):

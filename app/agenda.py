@@ -16,7 +16,7 @@ from functools import lru_cache
 
 from fastapi import APIRouter, Body, HTTPException
 
-from . import db, logic
+from . import db, financeiro, logic
 from .db import iso, log
 
 router = APIRouter(prefix="/api")
@@ -1126,17 +1126,15 @@ def marcos(de: date, ate: date) -> list[dict]:
     try:
         grupos: dict[tuple, dict] = {}
         # the charge already keeps the day the plan pays: the session plus the plan's term, and after the batch is sent,
-        # the sending day plus the term (financeiro); the cash flow reads the same date. A missed session or one
-        # cancelled late is never paid by the plan (financeiro keeps it under "Faltas e desmarcadas"): not expected here
-        for ch in db.rows("SELECT ch.valor, ch.glosa, ch.vencimento, cv.id cid, cv.nome FROM charges ch "
-                          "JOIN convenios cv ON cv.id = ch.convenio_id LEFT JOIN appointments a ON a.id = ch.appointment_id "
-                          "WHERE ch.pago_em IS NULL AND ch.cancelada_em IS NULL AND COALESCE(a.status, '') NOT IN ('faltou', 'cancelada') "
-                          "AND substr(ch.vencimento, 1, 10) >= ? AND substr(ch.vencimento, 1, 10) <= ?", de_s, ate_s):
+        # the sending day plus the term (financeiro); the cash flow reads the same date and the same value, less what
+        # the plan withholds. A missed session or one cancelled late is never paid by the plan (financeiro keeps it
+        # under "Faltas e desmarcadas"): not expected here
+        for ch in financeiro.convenio_esperado():
             dia = ch["vencimento"][:10]
             if de_s <= dia <= ate_s:
-                g = grupos.setdefault((ch["cid"], dia), {"nome": ch["nome"], "n": 0, "valor": 0.0})
+                g = grupos.setdefault((ch["convenio_id"], dia), {"nome": ch["nome"], "n": 0, "valor": 0.0})
                 g["n"] += 1
-                g["valor"] += (ch["valor"] or 0) - (ch["glosa"] or 0)
+                g["valor"] += ch["liquido"]
         for (cid, dia), g in grupos.items():
             out.append({"data": dia, "tipo": "entrada", "titulo": f"Convênio {g['nome']}: {g['n']} {'sessão' if g['n'] == 1 else 'sessões'}",
                         "valor": round(g["valor"], 2), "detalhe": "Pagamento previsto do convênio", "link": "/financeiro?aba=cobranca",

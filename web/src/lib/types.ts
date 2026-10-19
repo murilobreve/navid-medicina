@@ -424,9 +424,11 @@ export interface Lancamento {
   id: number; tipo: "entrada" | "saida"; origem: string; categoria: string; nome_categoria: string; descricao: string; valor: number; data: string;
   pago_em: string | null; patient_id: number | null; convenio_id: number | null; pagador: string; pagador_doc: string; pagador_doc_fmt: string;
   pagador_tipo: "pf" | "pj" | ""; retido: number; dedutivel: boolean; no_fluxo: boolean; serie: string; comprovante: string | null; observacao: string; na_serie: number; depois: number;
+  /** a monthly tax typed by hand: the month it pays (YYYY-MM, "" when not said), and whether the form asks for it */
+  competencia: string; pede_competencia: boolean;
 }
 export interface CatalogoFinanceiro {
-  entradas: { chave: string; nome: string }[]; saidas: Record<"imposto" | "retirada" | "outro", { chave: string; nome: string; dedutivel: boolean }[]>;
+  entradas: { chave: string; nome: string }[]; saidas: Record<"imposto" | "retirada" | "outro", { chave: string; nome: string; dedutivel: boolean; competencia: boolean }[]>;
   custos: CategoriaCusto[]; tipos_custo: { chave: TipoCusto; nome: string }[]; formas: { chave: FormaPg; nome: string }[];
   convenios: Convenio[]; pacientes: { id: number; nome: string; tipo: string; convenio_id: number | null }[];
 }

@@ -426,11 +426,10 @@ def mes_fiscal(m: str, previsto: bool = False) -> dict:
     pf = db.value("SELECT COALESCE(SUM(valor), 0) FROM charges WHERE substr(pago_em, 1, 7) = ? AND cancelada_em IS NULL "
                   "AND convenio_id IS NULL", m)
     pj = retido = exterior = 0.0
-    for r in db.rows("SELECT ch.valor, ch.glosa, cv.retencao FROM charges ch LEFT JOIN convenios cv ON cv.id = ch.convenio_id "
-                     "WHERE substr(ch.pago_em, 1, 7) = ? AND ch.cancelada_em IS NULL AND ch.convenio_id IS NOT NULL", m):
-        v = max(0.0, r["valor"] - (r["glosa"] or 0))
-        pj += v
-        retido += v * (r["retencao"] or 0) / 100
+    # what each plan withheld is kept on the payment (financeiro.retido_hoje): a later change of its rate changes no past month
+    for r in db.rows("SELECT valor, glosa, retido FROM charges WHERE substr(pago_em, 1, 7) = ? AND cancelada_em IS NULL AND convenio_id IS NOT NULL", m):
+        pj += max(0.0, r["valor"] - (r["glosa"] or 0))
+        retido += r["retido"] or 0
     for l in db.rows("SELECT valor, origem, categoria, pagador_doc, pagador_tipo, convenio_id, retido FROM lancamentos "
                      "WHERE tipo = 'entrada' AND substr(pago_em, 1, 7) = ?", m):
         if l["categoria"] == "exterior":
@@ -469,16 +468,17 @@ def receitas_por_mes(de: str, ate: str) -> dict[str, float]:
     return {k: _c(v) for k, v in out.items()}
 
 
-def _registrados(categoria: str) -> dict[str, dict]:
-    """Taxes of a category already in the fluxo de caixa (or among the costs), by the month they fall due."""
-    out: dict[str, dict] = {}
-    for r in db.rows("SELECT data, pago_em FROM lancamentos WHERE tipo = 'saida' AND origem = 'imposto' AND categoria IN (?, ?)",
-                     categoria, NO_FLUXO.get(categoria, categoria)):
-        o = out.setdefault(r["data"][:7], {"lancado": True, "pago": False})
-        o["pago"] = o["pago"] or bool(r["pago_em"])
+def _registrados(categoria: str, vencimentos: dict[str, str]) -> dict[str, dict]:
+    """Taxes of a category already in the fluxo de caixa (or among the costs), by competence. `vencimentos`:
+    {competencia: due day}. An outgoing of the fluxo is tied to its tax as the calendar ties it (_marcar_lancados); a
+    bill in Custos, by the month of its due day."""
+    itens = _marcar_lancados([{"categoria": categoria, "competencia": m, "data": d} for m, d in vencimentos.items()])
+    out = {i["competencia"]: {"lancado": i["lancado"], "pago": i["pago"]} for i in itens}
+    do_mes = {d[:7]: m for m, d in vencimentos.items()}
     for r in db.rows("SELECT data, paga_em FROM despesas WHERE pulada = 0 AND categoria = ?", categoria):
-        o = out.setdefault(r["data"][:7], {"lancado": True, "pago": False})
-        o["pago"] = o["pago"] or bool(r["paga_em"])
+        if r["data"][:7] in do_mes:
+            o = out[do_mes[r["data"][:7]]]
+            o["lancado"], o["pago"] = True, o["pago"] or bool(r["paga_em"])
     return out
 
 
@@ -491,7 +491,7 @@ def carne_leao(ano: int, f: dict | None = None) -> dict:
     f = f or perfil()
     hoje = db.now().date()
     atual = custos.mes_de(hoje)
-    registros = _registrados("carne_leao")
+    registros = _registrados("carne_leao", {f"{ano}-{i:02d}": ultimo_dia_util(*_seguinte(f"{ano}-{i:02d}")).isoformat() for i in range(1, 13)})
     plano = inss_autonomo(f["inss"]["plano"], f["inss"]["base"], ano)
     sobra_lc = acumulado = 0.0
     meses = []
@@ -511,7 +511,7 @@ def carne_leao(ano: int, f: dict | None = None) -> dict:
         a_pagar = _c(cl["imposto"] + acumulado)
         darf = a_pagar if a_pagar >= DARF_MINIMO else 0.0
         anterior, acumulado = acumulado, (0.0 if darf else a_pagar)
-        reg = registros.get(custos.mes_de(venc), {})
+        reg = registros.get(m, {})
         if m == atual:
             situacao = "em_andamento"
         elif darf:
@@ -909,9 +909,19 @@ def resumo(mes: str | None = None) -> dict:
         p = presumido(recebido, float(f["iss"]["valor"]) if percentual else 0.0, ano)
         if not percentual:
             p["iss"] = iss_mes(f["iss"], recebido)
-            p["total"] = _c(sum(v for k, v in p.items() if k != "total"))
+        # the IRPJ's additional is worked out over the quarter, as the calendar does (above R$ 60 mil of the three months'
+        # base): each month carries its share of it, by what came in, so the three months add up to the quarter's DARF
+        inicio = custos.soma(m, -((int(m[5:]) - 1) % 3))  # the quarter's first month
+        trimestre = [custos.soma(inicio, k) for k in range(3)]
+        est = _Estimativas(f)
+        receitas = [recebido if x == m else est.receita(x) for x in trimestre]
+        soma = sum(receitas)
+        p["adicional"] = _c(presumido(soma, 0, ano, meses=3)["adicional"] * recebido / soma) if soma > 0 else 0.0
+        p["total"] = _c(sum(v for k, v in p.items() if k != "total"))
         extra["presumido"] = p
-        itens.append({"chave": "irpj", "nome": "IRPJ e CSLL", "valor": _c(p["irpj"] + p["adicional"] + p["csll"]), "detalhe": "Sobre 32% da receita"})
+        itens.append({"chave": "irpj", "nome": "IRPJ e CSLL", "valor": _c(p["irpj"] + p["adicional"] + p["csll"]),
+                      "detalhe": "Sobre 32% da receita. O adicional é do trimestre, dividido pelo que entrou em cada mês" if p["adicional"]
+                      else "Sobre 32% da receita"})
         if p["cbs_ibs"]:
             itens.append({"chave": "cbs_ibs", "nome": "CBS e IBS", "valor": p["cbs_ibs"], "detalhe": "No lugar de PIS e Cofins, antes de créditos"})
         else:
@@ -942,22 +952,25 @@ def chave_tributo(categoria: str, competencia: str, data: str) -> str:
     return f"{categoria}:{competencia}:{data}"
 
 
-# fluxo categories that name a single tax: an outgoing of one of these typed by hand in the month a tax of it falls
-# due is that tax ("Encargos" and "Outro imposto" could be anything, so only the calendar's own count there)
-UM_SO = {"carne_leao", "inss", "das", "iss"}
+# fluxo categories that name a single tax of one month: an outgoing of one of these typed by hand is the tax of the month
+# it says (lancamentos.competencia) or, without one, the tax due on its very day ("Encargos" and "Outro imposto" could be
+# anything, so only the calendar's own count there)
+UM_SO = financeiro.COM_COMPETENCIA
 
 
 def _marcar_lancados(itens: list[dict]) -> list[dict]:
     """Each due date says whether it is already in the fluxo de caixa (and paid), and with what value: the outgoing
-    the calendar put there (proprio: launching again updates it), or one of the same single tax typed by hand in the
-    same month."""
+    the calendar put there (proprio: launching again updates it), or one of the same single tax typed by hand for the
+    same competence, or (without one) on the due day itself. Never by the month of its date alone: August's DARF paid
+    late in October is not September's, which still falls due."""
     proprios: dict[str, dict] = {}
     manuais: dict[tuple, dict] = {}
-    for r in db.rows("SELECT categoria, data, valor, pago_em, tributo FROM lancamentos WHERE tipo = 'saida' AND origem = 'imposto'"):
+    for r in db.rows("SELECT categoria, data, valor, pago_em, tributo, competencia FROM lancamentos WHERE tipo = 'saida' AND origem = 'imposto'"):
         if r["tributo"]:
             o = proprios.setdefault(r["tributo"], {"pago": False, "valor": 0.0})
         elif r["categoria"] in UM_SO:
-            o = manuais.setdefault((r["categoria"], r["data"][:7]), {"pago": False, "valor": 0.0})
+            # (category, "YYYY-MM") when the month was said, else (category, "YYYY-MM-DD"): the two never collide
+            o = manuais.setdefault((r["categoria"], r["competencia"] or r["data"][:10]), {"pago": False, "valor": 0.0})
         else:
             continue
         o["pago"] = o["pago"] or bool(r["pago_em"])
@@ -970,7 +983,8 @@ def _marcar_lancados(itens: list[dict]) -> list[dict]:
         cat = NO_FLUXO.get(i["categoria"], i["categoria"])
         o = proprios.get(chave_tributo(i["categoria"], i.get("competencia") or "", i["data"]))
         i["proprio"] = o is not None
-        o = o or (manuais.get((cat, i["data"][:7])) if cat in UM_SO else None)
+        if not o and cat in UM_SO:
+            o = (manuais.get((cat, i["competencia"])) if i.get("competencia") else None) or manuais.get((cat, i["data"]))
         if o:
             i["lancado"], i["pago"], i["valor_lancado"] = True, o["pago"], _c(o["valor"])
     return itens
@@ -1149,12 +1163,11 @@ def _periodo(de: str | None, ate: str | None) -> tuple[str, str]:
 
 def _recebimentos(de: str, ate: str) -> list[dict]:
     out = []
-    for r in db.rows("SELECT ch.*, p.nome, p.cpf, p.responsavel_nome, p.responsavel_cpf, cv.nome convenio_nome, cv.cnpj convenio_cnpj, cv.retencao "
+    for r in db.rows("SELECT ch.*, p.nome, p.cpf, p.responsavel_nome, p.responsavel_cpf, cv.nome convenio_nome, cv.cnpj convenio_cnpj "
                      "FROM charges ch JOIN patients p ON p.id = ch.patient_id LEFT JOIN convenios cv ON cv.id = ch.convenio_id "
                      "WHERE ch.cancelada_em IS NULL AND substr(ch.pago_em, 1, 10) BETWEEN ? AND ? ORDER BY ch.pago_em, ch.id", de, ate):
         if r["convenio_id"]:
-            liquido = max(0.0, r["valor"] - (r["glosa"] or 0))
-            pagador, doc, tipo, retido = r["convenio_nome"] or "Convênio", cnpj_formatado(r["convenio_cnpj"]), "PJ", liquido * (r["retencao"] or 0) / 100
+            pagador, doc, tipo, retido = r["convenio_nome"] or "Convênio", cnpj_formatado(r["convenio_cnpj"]), "PJ", r["retido"] or 0.0
         else:
             resp = jornada.cpf_formatado(r["responsavel_cpf"])
             pagador = (r["responsavel_nome"] or "Responsável") if resp else r["nome"]
