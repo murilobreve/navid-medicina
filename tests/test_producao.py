@@ -230,3 +230,28 @@ def test_avisos_de_fora_com_segredo_de_cada_consultorio(app_, monkeypatch):
     assert nfse._origem() == "" and asaas._endereco_webhook(None, "helena") == ""
     monkeypatch.setenv("NAVID_HOST_PRINCIPAL", "www.navid.com.br")
     assert asaas._endereco_webhook(None, "helena") == "https://www.navid.com.br/api/asaas/webhook/helena"
+
+
+def test_sair_da_sala_de_espera(monkeypatch):
+    """The patient who leaves before the session starts stops showing as waiting, on both screens."""
+    with TestClient(main.app) as psi:
+        assert psi.post("/api/auth/criar-consultorio", json={"nome": "Ana Espera", "email": "ana.espera@exemplo.com.br", "senha": "senha-espera-1"}).status_code == 200
+        slug = psi.get("/api/auth/estado").json()["user"]["slug"]
+        pid = psi.post("/api/patients", json={"nome": "Rui Espera", "telefone": "11987650002"}).json()["id"]
+        aid = psi.post("/api/appointments", json={"patient_id": pid, "inicio": "2026-10-05T16:00"}).json()["ids"][0]
+        tok = psi.post(f"/api/patients/{pid}/convite", json={}).json()["token"]
+        pac = TestClient(main.app)
+        assert pac.post(f"/api/c/{slug}/convites/{tok}", json={"email": "rui.espera@exemplo.com.br", "senha": "senha-espera-1"}).status_code == 200
+        assert pac.patch(f"/api/appointments/{aid}", json={"status": "sala_espera"}).json()["sala_espera_em"]
+        assert pac.patch(f"/api/appointments/{aid}", json={"status": "saiu_espera"}).json()["sala_espera_em"] is None
+        assert psi.get(f"/api/appointments/{aid}").json()["sala_espera_em"] is None
+
+
+def test_sms_no_servidor_so_com_twilio(monkeypatch):
+    from app import envio
+    monkeypatch.delenv("NAVID_SMS", raising=False)
+    monkeypatch.delenv("NAVID_TWILIO_SID", raising=False)
+    monkeypatch.setenv("FLY_APP_NAME", "navid")
+    assert envio.sms_ligado() is False  # the sign-up never promises an SMS that can't go out
+    monkeypatch.setenv("NAVID_TWILIO_SID", "AC123")
+    assert envio.sms_ligado() is True

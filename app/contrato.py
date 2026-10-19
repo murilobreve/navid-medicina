@@ -290,8 +290,13 @@ def montar(texto: str, v: dict[str, str], pac: dict, casos: dict[str, bool] | No
     return out
 
 
+# what a blank reads like in the text the patient accepts, where "não informado" would break the sentence
+# ("pago por {forma_pagamento}, {dia_pagamento}."); the screen still lists them as missing
+SEM_VALOR = {"forma_pagamento": "forma a combinar", "dia_pagamento": "em data a combinar"}
+
+
 def texto_final(pecas: list[dict]) -> str:
-    return "".join(x["t"] if not x.get("falta") else NAO_INFORMADO for x in pecas)
+    return "".join(x["t"] if not x.get("falta") else SEM_VALOR.get(x.get("v", ""), NAO_INFORMADO) for x in pecas)
 
 
 def faltam(pecas: list[dict]) -> list[dict]:
@@ -403,9 +408,9 @@ def enviar(c, pid: int, via: str = "manual", avisar: bool = True) -> dict:
 
 
 def _minuscula(rotulo: str) -> str:
-    """"Foro (comarca)" -> "foro (comarca)", but "CRP" and "CPF do paciente" stay."""
+    """"Foro (comarca)" -> "foro (comarca)", but "CRP", "CPF do paciente" and "WhatsApp do consultório" stay."""
     w = rotulo.split(" ")[0]
-    return rotulo if w.isupper() else rotulo[:1].lower() + rotulo[1:]
+    return rotulo if w.isupper() or any(ch.isupper() for ch in w[1:]) else rotulo[:1].lower() + rotulo[1:]
 
 
 def ao_cadastrar(c, pid: int) -> bool:

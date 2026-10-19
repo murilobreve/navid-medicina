@@ -618,6 +618,8 @@ def cobrar_tudo(body: dict = Body(...)):
     total = _r(sum(c["valor"] for c in abertas))
     with db.tx() as c:
         c.executemany("UPDATE charges SET cobrado_em = ? WHERE id = ?", [(iso(db.now()), x["id"]) for x in abertas])
+        # the charge messages the automations left for this patient are covered by this one (Pendências stops asking)
+        c.execute("UPDATE outbox SET enviada_em = COALESCE(enviada_em, ?) WHERE patient_id = ? AND origem = 'cobranca'", (iso(db.now()), pid))
         log(c, "psi", _me(), f"Cobrou de {p['nome']} tudo o que estava em atraso ({logic.reais(total)}) pelo WhatsApp.")
     return {"total": total, "n": len(abertas), "telefone": p["telefone"],
             "mensagem": mensagem_devedor(p["nome"], len(abertas), total, abertas[0]["vencimento"], db.value("SELECT chave_pix FROM profile WHERE id = 1") or "")}

@@ -162,3 +162,21 @@ def test_um_consultorio_nunca_ve_o_outro(mundo):
             if vazou:
                 erros.append(f"{path} ({n}): {vazou[:2]}")
     assert not erros, erros
+
+
+def test_paciente_nao_recebe_o_que_e_do_psicologo(mundo):
+    """Text of the psychologist's planted in every private place: none of it reaches the patient's phone, not even in
+    data the screen doesn't show (the room's notes, the copy already in the evolution, the demand, notes, formulation)."""
+    marca = "MARCA-PRIVADA-7Q"
+    with db.usar(central.caminho(mundo["slug_a"])), db.tx() as c:
+        aid = c.execute("SELECT id FROM appointments WHERE patient_id = 1 AND status IN ('agendada', 'confirmada') ORDER BY inicio DESC").fetchone()[0]
+        c.execute("UPDATE appointments SET rascunho = ?, rascunho_copiado = ? WHERE patient_id = 1", (marca + " rascunho", marca + " copiado"))
+        c.execute("UPDATE patients SET demanda = ? WHERE id = 1", (marca + " demanda",))  # (their own emergency contact is in their contract)
+        c.execute("INSERT INTO notes (patient_id, data, texto, criada_em) VALUES (1, '2026-10-01', ?, '2026-10-01T10:00')", (marca + " nota",))
+    mundo["psi_a"].put("/api/patients/1/formulacao", json={"problemas": marca + " formulacao"})
+    pac = mundo["pac"]
+    for r in (pac.get("/api/patients/1"), pac.get("/api/patients/1/espaco"), pac.get("/api/me"),
+              pac.patch(f"/api/appointments/{aid}", json={"status": "confirmada"})):
+        assert r.status_code == 200, r.text
+        assert marca not in r.text, r.url
+    assert marca in mundo["psi_a"].get("/api/patients/1").text  # the psychologist does see them

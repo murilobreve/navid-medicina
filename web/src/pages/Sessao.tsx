@@ -46,12 +46,21 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
     if (!a.sala_espera_em && a.status !== "andamento") await act(() => api.patch(`/appointments/${a.id}`, { status: "sala_espera" }));
     setDentro(true);
   };
-  const sair = () => { setDentro(false); midia.desligar(); navigate("/paciente"); };
+  const sair = () => {
+    setDentro(false); midia.desligar();
+    // left before the session began: the home and the psychologist stop showing them as waiting
+    if (!previa && a.sala_espera_em && a.status !== "andamento") api.patch(`/appointments/${a.id}`, { status: "saiu_espera" }).catch(() => { /* the next visit fixes it */ });
+    navigate("/paciente");
+  };
   const retirar = async () => {
     if (!window.confirm(`Parar a transcrição e retirar a autorização? ${first(psi)} recebe o aviso, e nenhuma sessão nova é transcrita.`)) return;
     await act(() => api.post(`/patients/${pid}/transcricao/consentimento`, { aceito: false }), "Autorização retirada. A transcrição parou.");
   };
 
+  if (a.status === "cancelada" || a.status === "faltou") return (
+    <div className="card empty"><b>{a.status === "cancelada" ? "Esta sessão foi desmarcada." : "Esta sessão já passou."}</b>
+      <button type="button" className="btn" onClick={() => navigate("/paciente")}>Voltar</button></div>
+  );
   if (acabou) return (
     <div className="col" style={{ gap: 14, maxWidth: 720 }}>
       <section className="card col" style={{ gap: 6 }}>

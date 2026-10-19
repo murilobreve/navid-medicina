@@ -424,8 +424,8 @@ def trocar_senha(request: Request, body: dict = Body(...)):
     if not auth.confere_senha(str(body.get("atual") or ""), a["senha"]):
         raise HTTPException(422, "A senha atual não confere.")
     nova = str(body.get("nova") or "")
-    if len(nova) < 8:
-        raise HTTPException(422, "A senha nova precisa ter pelo menos 8 caracteres.")
+    if len(nova) < 12:  # the same rule as app/trocar_senha.py for the admin
+        raise HTTPException(422, "A senha nova precisa ter pelo menos 12 caracteres.")
     if len(nova) > 200:
         raise HTTPException(422, "A senha pode ter no máximo 200 caracteres.")
     central.senha_admin(eu, auth.hash_senha(nova))

@@ -438,7 +438,8 @@ def depois_do_cancelamento(c, appt) -> None:
     if not w:
         return
     enviar(c, None, "WhatsApp", "Abriu um horário",
-           f"Oi, {primeiro_nome(w['nome'])}. Abriu um horário {quando_txt(appt['inicio'])} com {psicologo()}. Quer ficar com ele?", "espera")
+           f"Oi, {primeiro_nome(w['nome'])}. Abriu um horário {quando_txt(appt['inicio'])} com {psicologo()}. Quer ficar com ele?", "espera",
+           para=w["nome"])
     log(c, "auto", MARCA, f"Ofereceu o horário de {quando_txt(appt['inicio'])} para {w['nome']}, da lista de espera.")
     alertar(c, "ok", f"Horário oferecido para {w['nome']}",
             f"Abriu {quando_txt(appt['inicio'])}. Se a pessoa aceitar, marque pela lista de espera.", None, f"/pacientes?aba=espera&w={w['id']}&h={appt['inicio']}")

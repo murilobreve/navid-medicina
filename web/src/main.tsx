@@ -1,13 +1,17 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import { Falha, recarregarUmaVez } from "./components/Falha";
 import { markIcon } from "./lib/mark";
 import "./styles.css";
 
 const icon = document.querySelector<HTMLLinkElement>("link[rel=icon]");
 if (icon) icon.href = markIcon();
 
-createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);
+// a piece of the previous version that no longer exists on the server (a new version went up): reload once
+window.addEventListener("vite:preloadError", (e) => { if (recarregarUmaVez()) e.preventDefault(); });
+
+createRoot(document.getElementById("root")!).render(<StrictMode><Falha><App /></Falha></StrictMode>);
 
 // the phone's notices (public/sw.js, which caches nothing). Only in the built app: `npm run dev` registers it on the
 // first "Ativar" instead (components/Avisos.tsx)

@@ -35,8 +35,9 @@ def dois_fatores() -> bool:
 
 
 def sms_ligado() -> bool:
-    """Codes by SMS too, unless NAVID_SMS=0."""
-    return _env("NAVID_SMS") != "0"
+    """Codes by SMS too, unless NAVID_SMS=0. On the server only with Twilio set up: the sign-up never promises an SMS
+    that can't go out (on one's own computer the code shows in the log)."""
+    return _env("NAVID_SMS") != "0" and (bool(_env("NAVID_TWILIO_SID")) or not _env("FLY_APP_NAME"))
 
 
 def codigos_na_tela() -> bool:

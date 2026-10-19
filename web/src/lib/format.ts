@@ -5,8 +5,10 @@ export const DIAS_CURTOS = ["dom.", "seg.", "ter.", "qua.", "qui.", "sex.", "sá
 
 export const parse = (s: string) => new Date(s.length === 10 ? `${s}T00:00` : s);
 
+/** R$ 180 for a round value, R$ 137,50 when there are cents (never rounded away: the Pix charges the cents). `dec`: always the cents. */
 export function money(v: number, dec = false): string {
-  return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: dec ? 2 : 0, maximumFractionDigits: dec ? 2 : 0 });
+  const casas = dec || Math.round(v * 100) % 100 !== 0 ? 2 : 0;
+  return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: casas, maximumFractionDigits: casas });
 }
 
 export const hm = (s: string) => s.slice(11, 16);

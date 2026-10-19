@@ -14,7 +14,7 @@ from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Body, HTTPException
 
-from . import agenda, custos, db, financeiro, logic, questionarios, tributos
+from . import agenda, custos, db, financeiro, logic, questionarios, tributos, whatsapp
 from .db import iso
 
 router = APIRouter(prefix="/api")
@@ -159,13 +159,19 @@ def _sessoes(d: date, agora: datetime) -> list[dict]:
 
 def _mensagens(d: date, agora: datetime) -> list[dict]:
     """What the automations wrote for a patient and nobody sent yet: each goes from the psychologist's own WhatsApp.
-    The reminders and the bills have lines of their own (the confirmation, Cobrar); what Navid's WhatsApp sent or is
-    sending (whatsapp.py) is not asked again."""
+    The reminders have lines of their own (the confirmation); what Navid's WhatsApp sent or is sending (whatsapp.py) is
+    not asked again, nor what no longer holds (a session that was called off or has passed, a task already done)."""
     out = []
     for m in db.rows("SELECT o.id, o.patient_id, o.assunto, o.texto, p.nome, p.telefone FROM outbox o JOIN patients p ON p.id = o.patient_id "
-                     "WHERE o.canal = 'WhatsApp' AND o.enviada_em IS NULL AND o.origem NOT IN ('lembrete', 'cobranca', 'pedido') "
+                     "WHERE o.canal = 'WhatsApp' AND o.enviada_em IS NULL AND o.origem NOT IN ('lembrete', 'pedido') "
                      "AND o.wa_status NOT IN ('enviando', 'enviado', 'entregue', 'lido') "
-                     "AND o.quando >= ? ORDER BY o.quando, o.id", iso(agora - timedelta(days=3))):
+                     "AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.id = json_extract(o.dados, '$.aid') "
+                     "                AND (a.status NOT IN ('agendada', 'confirmada') OR a.inicio <= ?)) "
+                     "AND NOT EXISTS (SELECT 1 FROM charges ch WHERE ch.id = json_extract(o.dados, '$.charge_id') "
+                     "                AND (ch.pago_em IS NOT NULL OR ch.cancelada_em IS NOT NULL)) "
+                     "AND (o.origem NOT IN ('tarefa', 'questionario') OR EXISTS (SELECT 1 FROM tasks t WHERE t.patient_id = o.patient_id "
+                     "                AND t.feita_em IS NULL)) "
+                     "AND o.quando >= ? ORDER BY o.quando, o.id", iso(agora), iso(agora - timedelta(days=3))):
         resumo = m["texto"] if len(m["texto"]) <= 140 else m["texto"][:137].rstrip() + "..."
         out.append(_item(f"mensagem:{m['id']}", "pacientes", f"Mandar para {m['nome']}: {_minus(m['assunto'])}", resumo, "", "media", None,
                          m["patient_id"], _whatsapp("Enviar pelo WhatsApp", m["telefone"], m["texto"], f"/outbox/{m['id']}/enviada")))
@@ -416,14 +422,16 @@ def _cpfs(d: date, agora: datetime) -> list[dict]:
 # ------------------------------------------------------------------ money
 def _cobrancas(d: date, agora: datetime) -> list[dict]:
     """Patients with sessions past due, one line each: how much, how many, since when. Charged today (by the
-    psychologist or the automatic reminder), the line is done for the day."""
+    psychologist, or the automatic reminder once it really went out), the line is done for the day."""
     hoje = agora.date()
     por: dict[int, dict] = {}
-    for ch in db.rows("SELECT ch.id, ch.valor, ch.vencimento, ch.cobrado_em, ch.appointment_id, p.id pid, p.nome, p.telefone FROM charges ch "
+    for ch in db.rows("SELECT ch.id, ch.valor, ch.descricao, ch.vencimento, ch.cobrado_em, ch.appointment_id, p.id pid, p.nome, p.telefone, "
+                      "p.wa_autorizado_em, p.wa_saiu_em FROM charges ch "
                       "JOIN patients p ON p.id = ch.patient_id WHERE ch.pago_em IS NULL AND ch.cancelada_em IS NULL AND ch.convenio_id IS NULL "
                       "AND ch.vencimento < ? ORDER BY ch.vencimento, ch.id", hoje.isoformat()):
         g = por.setdefault(ch["pid"], {"nome": ch["nome"], "telefone": ch["telefone"], "ids": [], "total": 0.0, "desde": ch["vencimento"],
-                                       "cobrado": "", "sessoes": True})
+                                       "cobrado": "", "sessoes": True, "descricao": ch["descricao"],
+                                       "zap_auto": whatsapp.ligado() and whatsapp.autorizado(ch) and bool(whatsapp.telefone(ch["telefone"]))})
         g["ids"].append(ch["id"])
         g["total"] += ch["valor"]
         g["cobrado"] = max(g["cobrado"], ch["cobrado_em"] or "")
@@ -435,15 +443,24 @@ def _cobrancas(d: date, agora: datetime) -> list[dict]:
         n = len(g["ids"])
         dias = (hoje - date.fromisoformat(g["desde"])).days
         coisa = _plural(n, "sessão", "sessões") if g["sessoes"] else _plural(n, "cobrança", "cobranças")
-        hoje_cobrado = g["cobrado"][:10] == hoje.isoformat()
+        # the automatic reminder writes the message; until someone sends it (or Navid's WhatsApp did), it isn't charged
+        falta_enviar = bool(db.value("SELECT 1 FROM outbox WHERE patient_id = ? AND origem = 'cobranca' AND enviada_em IS NULL "
+                                     "AND wa_status NOT IN ('enviando', 'enviado', 'entregue', 'lido') AND quando >= ?", pid, hoje.isoformat()))
+        hoje_cobrado = g["cobrado"][:10] == hoje.isoformat() and not falta_enviar
         texto = f"Em atraso desde {_ddmm(g['desde'])}, há {_plural(dias, 'dia', 'dias')}."
-        if hoje_cobrado:
+        if falta_enviar:
+            texto += " A mensagem de cobrança está pronta: falta enviar."
+        elif hoje_cobrado:
             texto += " Cobrança enviada hoje."
         elif g["cobrado"]:
             texto += f" Cobrado em {_ddmm(g['cobrado'])}."
         primeiro = _primeiro(g["nome"])
-        if n == 1:
+        if n == 1 and g["zap_auto"]:  # Navid's WhatsApp sends it (whatsapp.py)
             acao = _post("Cobrar via Pix", f"/charges/{g['ids'][0]}/cobrar", {}, f"Cobrança enviada para {primeiro}.")
+        elif n == 1 and g["telefone"]:  # from the psychologist's own WhatsApp, with the message the charge would send
+            acao = _whatsapp("Cobrar via Pix", g["telefone"], logic.texto("cobranca", g["nome"], descricao=(g["descricao"] or "").lower(),
+                                                                          pix=logic.pix_texto(round(g["total"], 2))),
+                             f"/charges/{g['ids'][0]}/cobrar", {"manual": True})
         elif g["telefone"]:
             acao = _whatsapp("Cobrar tudo", g["telefone"], financeiro.mensagem_devedor(g["nome"], n, round(g["total"], 2), g["desde"], pix),
                              "/cobrancas/cobrar-tudo", {"patient_id": pid})

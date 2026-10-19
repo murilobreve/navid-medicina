@@ -577,7 +577,8 @@ function Cadastro({ p, onZap }: { p: Patient; onZap: () => void }) {
           <h2 className="h3" style={{ marginBottom: 8 }}>Anamnese</h2>
           {Object.keys(an).length === 0 ? <p className="small muted">Ainda não preenchida. O paciente preenche no acesso dele.</p> : (
             <dl className="mini-facts" style={{ gridTemplateColumns: "1fr" }}>
-              {Object.entries(an).map(([k, v]) => <div key={k}><dt>{({ queixa: "O que traz", medicacao: "Medicação", acompanhamento: "Outro acompanhamento", como_chegou: "Como chegou" } as Record<string, string>)[k] ?? k}</dt><dd style={{ fontWeight: 400, fontSize: 14 }}>{v}</dd></div>)}
+              {Object.entries(an).map(([k, v]) => <div key={k}><dt>{({ queixa: "O que traz", medicacao: "Medicação", acompanhamento: "Outro acompanhamento", como_chegou: "Como chegou" } as Record<string, string>)[k]
+                ?? p.config.anamnese.find((q) => q.chave === k)?.rotulo ?? k}</dt><dd style={{ fontWeight: 400, fontSize: 14 }}>{v}</dd></div>)}
             </dl>
           )}
         </div>

@@ -177,6 +177,24 @@ export const nomeForma = (f?: string) => ({ pix: "Pix", dinheiro: "dinheiro", de
 
 type Cobravel = Pick<Charge, "id" | "descricao" | "valor" | "vencimento" | "convenio_id"> & { nome?: string; sem_convenio?: boolean };
 
+type RespostaCobrar = Charge & { cobranca?: { automatico: boolean; texto: string; telefone: string } };
+
+/** "Cobrar via Pix": Navid's WhatsApp sends it by itself when it can (whatsapp.py); otherwise the psychologist's own
+ *  WhatsApp opens with the message. The tab is opened on the click itself: one opened after the answer is blocked. */
+export async function cobrarPix(act: ReturnType<typeof useAction>, toast: ReturnType<typeof useToast>, c: Pick<Charge, "id">, primeiro: string) {
+  const aba = window.open("", "_blank");
+  const r = await act(() => api.post<RespostaCobrar>(`/charges/${c.id}/cobrar`, { manual: true }));
+  const cb = r?.cobranca;
+  if (!r || !cb || cb.automatico || !numeroWhatsapp(cb.telefone)) {
+    aba?.close();
+    if (r) toast(cb?.automatico ? `Cobrança enviada pelo WhatsApp para ${primeiro}.` : `Cobrança registrada. Falta o WhatsApp de ${primeiro} no cadastro para enviar.`);
+    return;
+  }
+  if (aba) aba.location.href = linkWhatsapp(cb.telefone, cb.texto);
+  else window.location.href = linkWhatsapp(cb.telefone, cb.texto);
+  toast(`Mensagem de cobrança pronta no seu WhatsApp para ${primeiro}.`);
+}
+
 /** A plan's session that did not happen (missed, called off too late) charged to the patient: a private charge with
  *  the patient's price and the Pix. */
 export function cobrarDoPaciente(act: ReturnType<typeof useAction>, c: Cobravel) {
@@ -226,6 +244,7 @@ export function ReceberDrawer({ c, onClose }: { c: Cobravel; onClose: () => void
  *  undo a payment registered by mistake). */
 export function AcoesCobranca({ c }: { c: Cobravel & Pick<Charge, "status" | "cobrado_em" | "recibo_em" | "pago_em" | "valor_original"> }) {
   const act = useAction();
+  const toast = useToast();
   const [receber, setReceber] = useState(false);
   const primeiro = c.nome?.split(" ")[0] ?? "o paciente";
   const conv = !!c.convenio_id;
@@ -255,7 +274,7 @@ export function AcoesCobranca({ c }: { c: Cobravel & Pick<Charge, "status" | "co
   );
   return (
     <span className="fin-acoes">
-      {!conv && <button type="button" className="btn sm" onClick={() => act(() => api.post(`/charges/${c.id}/cobrar`, {}), `Cobrança enviada para ${primeiro}.`)}>{c.cobrado_em ? "Cobrar de novo" : "Cobrar via Pix"}</button>}
+      {!conv && <button type="button" className="btn sm" onClick={() => cobrarPix(act, toast, c, primeiro)}>{c.cobrado_em ? "Cobrar de novo" : "Cobrar via Pix"}</button>}
       <button type="button" className="btn sm" onClick={() => setReceber(true)}>Recebi</button>
       <Menu rotulo={`Mais ações: ${c.descricao}`} itens={[{ texto: "Cancelar cobrança", perigo: true, fazer: cancelar }]} />
       {receber && <ReceberDrawer c={c} onClose={() => setReceber(false)} />}

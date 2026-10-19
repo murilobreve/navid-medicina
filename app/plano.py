@@ -415,6 +415,55 @@ def entrar_codigo(request: Request, response: Response, body: dict = Body(...)):
     return {"ok": True, "papel": "psi" if slug else "admin", "slug": slug}
 
 
+# ------------------------------------------------------------------ a forgotten password
+@router.post("/auth/senha/pedir")
+def senha_pedir(request: Request, body: dict = Body(...)):
+    """"Esqueci a senha": a code to the e-mail. The answer is the same whether the e-mail has an account or not, so the
+    screen never tells who is a patient where."""
+    email = (body.get("email") or "").strip().lower()
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise HTTPException(422, "Escreva o seu e-mail.")
+    auth._reservar(f"senha|{email}", f"senha-ip|{auth._ip(request)}")
+    token = secrets.token_urlsafe(24)
+    resposta = {"ok": True, "pedido": token, "email": envio.mascara_email(email), "minutos": CODIGO_MINUTOS, "espera": ESPERA_REENVIO}
+    if central.tem_conta(email):
+        with db._lock:
+            _cota_destino("email", email)
+            codigo = _novo_codigo("senha", "email", email, _h(token))
+        envio.email(email, "Código para criar uma senha nova",
+                    f"Seu código para criar uma senha nova na Navid Plataforma de Psicologia é {codigo}. Ele vale por {CODIGO_MINUTOS} minutos.\n\n"
+                    "Se não foi você que pediu, ignore este e-mail: a sua senha continua a mesma.")
+        if envio.codigos_na_tela():
+            resposta["codigo"] = codigo
+    return resposta
+
+
+@router.post("/auth/senha/trocar")
+def senha_trocar(request: Request, body: dict = Body(...)):
+    """The code and the new password: the password changes in every consultório of that e-mail, every login of the
+    person ends and the trusted devices are forgotten. A second step (the app, a code) still applies to the next login."""
+    chave = f"senha-codigo|{auth._ip(request)}"
+    auth._limite(chave)
+    r = _ultimos(_h(str(body.get("pedido") or "")), "senha").get("email")
+    if not r or r["usado_em"]:  # _conferir lets a used code through (the login checks it first): so does this
+        auth._falhou(chave)
+        raise HTTPException(410, "Este pedido não vale mais. Peça um código novo.")
+    senha = body.get("senha") or ""
+    email = auth._valida(r["destino"], senha)  # a weak password is refused before the code is spent
+    erro = _conferir(r, body.get("codigo"))
+    if erro:
+        _falhou_se_errou(chave, [erro])
+        raise HTTPException(422, erro)
+    novo = auth.hash_senha(senha)
+    for slug in central.consultorios_do_email(email):
+        with auth._no_consultorio(slug), db.tx() as c:
+            ids = [x[0] for x in c.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchall()]
+            c.execute("UPDATE users SET senha = ? WHERE email = ?", (novo, email))
+            c.executemany("DELETE FROM auth_sessions WHERE user_id = ?", [(i,) for i in ids])
+    central._w("DELETE FROM dispositivos WHERE email = ?", email)
+    return {"ok": True}
+
+
 @router.post("/auth/entrar/reenviar")
 def entrar_reenviar(request: Request, body: dict = Body(...)):
     ip = f"codigo-reenviar|{auth._ip(request)}"

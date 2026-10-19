@@ -255,21 +255,63 @@ function SegundoFator({ fator, voltar, pronto }: { fator: Entrada; voltar: () =>
   );
 }
 
+type PedidoSenha = { pedido: string; email: string; minutos: number; espera: number; codigo?: string };
+
+/** "Esqueci a senha": the e-mail, then the code that went to it and the new password. The same for psychologists and
+ *  patients; the password changes in every consultório of that e-mail. */
+function EsqueciSenha({ email: inicial, voltar }: { email: string; voltar: (email: string, aviso?: string) => void }) {
+  const [email, setEmail] = useState(inicial);
+  const [p, setP] = useState<PedidoSenha | null>(null);
+  const [f, setF] = useState({ codigo: "", senha: "" });
+  const espera = useEspera(0);
+  const pedir = useSubmit(async () => {
+    const r = await api.post<PedidoSenha>("/auth/senha/pedir", { email });
+    setP(r); setF({ codigo: "", senha: "" }); espera.reiniciar(r.espera);
+  }, () => {});
+  const trocar = useSubmit(() => api.post("/auth/senha/trocar", { pedido: p?.pedido, codigo: f.codigo, senha: f.senha }),
+    () => voltar(email, "Senha nova criada. Entre com ela."));
+  if (!p) return (
+    <form className="form" onSubmit={pedir.submit}>
+      <p className="small muted" style={{ margin: 0 }}>Escreva o e-mail da sua conta. Mandamos um código para você criar uma senha nova.</p>
+      <Field label="E-mail"><input className="input" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" autoFocus /></Field>
+      <Err msg={pedir.err} />
+      <button type="submit" className="btn primary lg" disabled={pedir.busy}>{pedir.busy ? "Enviando" : "Enviar o código"}</button>
+      <button type="button" className="btn ghost" onClick={() => voltar(email)}>Voltar para entrar</button>
+    </form>
+  );
+  return (
+    <form className="form" onSubmit={trocar.submit}>
+      <p className="small muted" style={{ margin: 0 }}>Se houver uma conta com {p.email}, o código chegou nesse e-mail. Ele vale por {p.minutos} minutos. Confira também o lixo eletrônico.</p>
+      {p.codigo && <p className="note brand small"><b>Modo de teste.</b> O código é {p.codigo}.</p>}
+      <Field label="Código"><CodigoInput label="Código" value={f.codigo} set={(v) => setF({ ...f, codigo: v })} autoFocus /></Field>
+      <Field label="Senha nova" hint="Pelo menos 8 caracteres."><input className="input" type="password" required minLength={8} value={f.senha} onChange={(e) => setF({ ...f, senha: e.target.value })} autoComplete="new-password" /></Field>
+      <Err msg={trocar.err} />
+      <button type="submit" className="btn primary lg" disabled={trocar.busy || f.codigo.length !== 6}>{trocar.busy ? "Trocando" : "Criar a senha nova"}</button>
+      <Reenviar espera={espera} rotulo="Pedir outro código" onClick={() => pedir.submit({ preventDefault() {} } as FormEvent)} />
+    </form>
+  );
+}
+
 export function LoginForm({ onDone, slug, onFator }: { onDone: () => void; slug?: string; onFator?: (pedindo: boolean) => void }) {
   const [f, setF] = useState({ email: "", senha: "" });
   const [fator, setFator] = useState<Entrada | null>(null);
+  const [esqueci, setEsqueci] = useState(false);
+  const [aviso, setAviso] = useState("");
   const pronto = () => { navigate("/", true); onDone(); };
   const s = useSubmit(async () => {
     const r = await api.post<Entrada>("/auth/entrar", { ...f, slug });
     if (r.segundo_fator) { setFator(r); onFator?.(true); } else pronto();
   }, () => {});
   if (fator) return <SegundoFator fator={fator} voltar={() => { setFator(null); onFator?.(false); }} pronto={pronto} />;
+  if (esqueci) return <EsqueciSenha email={f.email} voltar={(email, a) => { setEsqueci(false); setF({ email, senha: "" }); setAviso(a ?? ""); }} />;
   return (
     <form className="form" onSubmit={s.submit}>
+      {aviso && <p className="note small" role="status" style={{ margin: 0 }}>{aviso}</p>}
       <Field label="E-mail"><input className="input" type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete="email" autoFocus /></Field>
       <Field label="Senha"><input className="input" type="password" required value={f.senha} onChange={(e) => setF({ ...f, senha: e.target.value })} autoComplete="current-password" /></Field>
       <Err msg={s.err} />
       <button type="submit" className="btn primary lg" disabled={s.busy}>{s.busy ? "Entrando" : "Entrar"}</button>
+      <button type="button" className="btn ghost" onClick={() => { setEsqueci(true); setAviso(""); }}>Esqueci a senha</button>
     </form>
   );
 }
@@ -279,7 +321,7 @@ export function Login({ onDone }: { onDone: () => void }) {
   return (
     <Frame title={codigo ? "Confirme que é você" : "Entrar no seu consultório"} sub={codigo ? undefined : "Psicólogo ou paciente: o e-mail leva você ao seu consultório."}>
       <LoginForm onDone={onDone} onFator={setCodigo} />
-      {!codigo && <p className="small muted" style={{ marginTop: 14 }}>Paciente sem conta ainda? Use o link de convite que o seu psicólogo enviou. Esqueceu a senha? Peça um convite novo a ele. Psicólogo sem consultório? <a href="/criar" onClick={onLink("/criar")}>Criar o seu</a>, com 30 dias grátis.</p>}
+      {!codigo && <p className="small muted" style={{ marginTop: 14 }}>Paciente sem conta ainda? Use o link de convite que o seu psicólogo enviou. Psicólogo sem consultório? <a href="/criar" onClick={onLink("/criar")}>Criar o seu</a>, com 30 dias grátis.</p>}
     </Frame>
   );
 }
@@ -624,6 +666,7 @@ export function Invite({ slug, token, onDone, logado }: { slug: string; token: s
       </div>
     }>
       <form className="form" onSubmit={s.submit}>
+        {logado?.papel === "pac" && <p className="note small" role="status" style={{ margin: 0 }}>Você está conectado como {logado.nome}. Criar esta conta troca o acesso deste aparelho para a conta de {first(inv.nome)}.</p>}
         <Field label="Seu e-mail"><input className="input" type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete="email" autoFocus /></Field>
         <Field label="Crie uma senha" hint="Pelo menos 8 caracteres."><input className="input" type="password" required minLength={8} value={f.senha} onChange={(e) => setF({ ...f, senha: e.target.value })} autoComplete="new-password" /></Field>
         {inv.whatsapp && (

@@ -171,7 +171,8 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
   useEffect(() => {
     const titles: [string, string][] = [["/agenda", "Agenda"], ["/pacientes", "Pacientes"], ["/sala", "Sala de atendimento"], ["/importar", "Importar dados"],
       ["/financeiro", "Financeiro"], ["/gestao", "Gestão"], ["/automacoes", "Automações"], ["/configuracoes", "Configurações"], ["/admin", "Admin"], ["/abordagens", "Wiki das abordagens"], ["/divulgacao", "Divulgação"], ["/site", "Meu site"], ["/documento", "Documento"],
-      ["/paciente/registros", "Registros"], ["/paciente/sessao", "Sessão"], ["/paciente/plano", "Plano de segurança"], ["/paciente/documentos", "Documentos"], ["/paciente", "Acesso do paciente"]];
+      ["/paciente/registros", "Registros"], ["/paciente/sessao", "Sessão"], ["/paciente/plano", "Plano de segurança"], ["/paciente/documentos", "Documentos"],
+      ["/paciente/tarefas", "Tarefas"], ["/paciente/questionarios", "Questionários"], ["/paciente/pagamentos", "Pagamentos"], ["/paciente", "Início"]];
     const t = titles.find(([p]) => loc.path.startsWith(p))?.[1] ?? "Visão geral";
     document.title = `${t} | ${marca?.nome_consultorio ?? "Navid"}`;
   }, [loc.path, marca?.nome_consultorio]);

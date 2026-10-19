@@ -280,10 +280,15 @@ def _idade(nasc: str | None) -> int | None:
     return h.year - n.year - ((h.month, h.day) < (n.month, n.day))
 
 
+# the session's columns a patient sees; the notes of the room (rascunho, rascunho_copiado), the psychologist's reading of
+# the case and the Meet bookkeeping never leave the server for the patient's phone
+PARA_PACIENTE = ("id", "patient_id", "inicio", "duracao", "status", "primeira", "confirmada_em", "sala_espera_em", "iniciada_em", "encerrada_em")
+
+
 def _para_paciente(a: dict, cfg: dict | None = None) -> dict:
     """An appointment as the patient may see it: without the notes the psychologist is typing in the room,
     and with where it happens (Navid's room or the Meet link: video.link_da_sessao)."""
-    out = {k: v for k, v in a.items() if k not in ("rascunho", "contato_emergencia", "demanda", "meet_espaco")}
+    out = {k: a[k] for k in PARA_PACIENTE if k in a}  # what it may see, named: a new column stays out until it's added here
     out["sala"] = video.link_da_sessao(a, cfg)
     return out
 
@@ -1143,6 +1148,7 @@ def get_patient(pid: int):
         cfg_video = video.config()  # read once for every session
         p["sessoes"] = [_para_paciente(a, cfg_video) for a in p["sessoes"]]
         p["contato_emergencia"] = ""
+        p["demanda"] = ""  # the psychologist's own words for why the patient came
         p["formulacao"] = {}
         p["trajetoria"] = None
         p["alta_followup_em"] = None
@@ -1347,14 +1353,14 @@ def patch_appointment(aid: int, body: dict = Body(...)):
         if "inicio" in body:
             jornada.remarcar_pelo_paciente(a, str(body["inicio"]))
             body = {"inicio": body["inicio"], "por": "pac"}
-        elif body.get("status") in ("confirmada", "sala_espera", "cancelada"):
+        elif body.get("status") in ("confirmada", "sala_espera", "saiu_espera", "cancelada"):
             # only a session still to happen: one that is over, missed or cancelled stays as it is
             fim = datetime.fromisoformat(a["inicio"]) + timedelta(minutes=a["duracao"])
             if a["status"] not in ("agendada", "confirmada") or a.get("encerrada_em") or fim <= db.now():
                 raise HTTPException(409, "Essa sessão não pode mais ser mudada pelo seu acesso.")
             if body["status"] == "cancelada" and a.get("iniciada_em"):
                 raise HTTPException(409, "A sessão já começou.")
-            if body["status"] == "sala_espera" and a["inicio"][:10] != db.now().date().isoformat():
+            if body["status"] in ("sala_espera", "saiu_espera") and a["inicio"][:10] != db.now().date().isoformat():
                 raise HTTPException(409, "A sala de espera abre no dia da sessão.")
             body = {"status": body["status"], "por": "pac"}
         else:
@@ -1398,6 +1404,9 @@ def patch_appointment(aid: int, body: dict = Body(...)):
         elif st == "sala_espera":
             c.execute("UPDATE appointments SET sala_espera_em = ? WHERE id = ?", (iso(agora), aid))
             log(c, "pac", logic.primeiro_nome(a["nome"]), "Entrou na sala de espera.")
+        elif st == "saiu_espera":  # left before the session began: no longer waiting, on both screens
+            c.execute("UPDATE appointments SET sala_espera_em = NULL WHERE id = ? AND iniciada_em IS NULL", (aid,))
+            log(c, "pac", logic.primeiro_nome(a["nome"]), "Saiu da sala de espera.")
         elif st == "cancelada":
             quem = body.get("por", "psi")
             antecedencia = (datetime.fromisoformat(a["inicio"]) - agora).total_seconds() / 3600
@@ -1409,6 +1418,15 @@ def patch_appointment(aid: int, body: dict = Body(...)):
             autor = _me() if quem == "psi" else logic.primeiro_nome(a["nome"])
             log(c, quem, autor, f"Desmarcou a sessão de {a['nome']} de {logic.quando_txt(a['inicio'])}."
                 + (f" Menos de {limite} horas antes: a sessão continua cobrada." if cobra else ""))
+            if datetime.fromisoformat(a["inicio"]) > agora:
+                if quem == "psi":  # in Pendências and Automações, for the psychologist's WhatsApp
+                    logic.enviar(c, a["patient_id"], "WhatsApp", "Sessão desmarcada",
+                                 f"Oi, {logic.primeiro_nome(a['nome'])}. A sua sessão de {logic.quando_txt(a['inicio'])} foi desmarcada. "
+                                 f"{logic.psicologo()} vai combinar um novo horário com você.", "agenda")
+                else:  # the patient's screen says the psychologist was told: this is how
+                    logic.alertar(c, "aviso", f"{logic.primeiro_nome(a['nome'])} desmarcou a sessão",
+                                  f"A sessão de {logic.quando_txt(a['inicio'])} foi desmarcada pelo celular."
+                                  + (f" Menos de {limite} horas antes: continua cobrada." if cobra else ""), a["patient_id"], "/agenda")
             if datetime.fromisoformat(a["inicio"]) > agora:
                 logic.depois_do_cancelamento(c, a)
         elif st == "faltou":
@@ -1940,6 +1958,9 @@ def charge_action(cid: int, acao: str, body: dict = Body(default={})):
         body = {"por": "pac"}
     # the message of "cobrar" carries the charge's own Pix when Asaas is on (asaas.py): asked before the write, never inside it
     pix = asaas.pix_texto(ch) if acao == "cobrar" else None
+    # and who sends it: Navid's WhatsApp by itself (whatsapp.py), or the psychologist, whose WhatsApp the screen opens
+    pac = db.row("SELECT * FROM patients WHERE id = ?", ch["patient_id"]) if acao == "cobrar" else None
+    zap_auto = bool(pac) and whatsapp.ligado() and whatsapp.autorizado(pac) and bool(whatsapp.telefone(pac["telefone"]))
     with db.tx() as c:
         if acao == "pagar":
             if ch["pago_em"]:
@@ -1963,9 +1984,12 @@ def charge_action(cid: int, acao: str, body: dict = Body(default={})):
             if ch["pago_em"] or ch["cancelada_em"]:
                 raise HTTPException(409, "Essa cobrança não está em aberto.")
             c.execute("UPDATE charges SET cobrado_em = ? WHERE id = ?", (iso(db.now()), cid))
-            logic.enviar(c, ch["patient_id"], "WhatsApp", logic.assunto("cobranca"),
-                         logic.texto("cobranca", ch["nome"], descricao=ch["descricao"].lower(), pix=pix or logic.pix_texto(ch["valor"])), "cobranca",
+            texto_cobranca = logic.texto("cobranca", ch["nome"], descricao=ch["descricao"].lower(), pix=pix or logic.pix_texto(ch["valor"]))
+            logic.enviar(c, ch["patient_id"], "WhatsApp", logic.assunto("cobranca"), texto_cobranca, "cobranca",
                          dados={"modelo": "navid_pagamento", "charge_id": cid})
+            if body.get("manual") and not zap_auto:  # going out now from the psychologist's WhatsApp, with the older ones it covers
+                c.execute("UPDATE outbox SET enviada_em = COALESCE(enviada_em, ?) WHERE patient_id = ? AND origem = 'cobranca'",
+                          (iso(db.now()), ch["patient_id"]))
             log(c, "psi", _me(), f"Enviou cobrança Pix para {ch['nome']} ({logic.reais(ch['valor'])}).")
         elif acao == "recibo":
             logic.emitir_recibo(c, ch, "psi")
@@ -1977,7 +2001,10 @@ def charge_action(cid: int, acao: str, body: dict = Body(default={})):
         else:
             raise HTTPException(404, "Ação desconhecida.")
     asaas.depois_da_acao(cid, acao)  # paid by hand or cancelled: the pending Pix automático goes (best effort)
-    return _charge(db.row("SELECT ch.*, p.nome FROM charges ch JOIN patients p ON p.id = ch.patient_id WHERE ch.id = ?", cid))
+    out = _charge(db.row("SELECT ch.*, p.nome FROM charges ch JOIN patients p ON p.id = ch.patient_id WHERE ch.id = ?", cid))
+    if acao == "cobrar":
+        out["cobranca"] = {"automatico": zap_auto, "texto": texto_cobranca, "telefone": pac["telefone"] or ""}
+    return out
 
 
 # ------------------------------------------------------------------ alerts, automations, log
@@ -2049,7 +2076,7 @@ def _ficha(w: dict) -> dict:
     brings the frequency asked for and, when the preference names days or times, the availability read from it."""
     d = db.loads(w.get("dados"), {})
     ficha = {**{k: d[k] for k in CAMPOS_ESPERA if d.get(k) not in (None, "")}, "nome": w["nome"], "telefone": w["telefone"],
-             "demanda": d.get("demanda") or "A definir na triagem"}
+             "demanda": d.get("demanda") or (w.get("mensagem") or "").strip() or "A definir na triagem"}
     try:
         ficha["telefone"] = celular(w["telefone"])  # the number as the WhatsApp button needs it, when it reads as a mobile
     except HTTPException:

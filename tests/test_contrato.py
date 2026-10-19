@@ -357,3 +357,14 @@ def test_importar_erros(api, ia_falsa, monkeypatch):
     assert api.get("/api/contrato").json()["ia"] is False
     r = api.post("/api/contrato/ia/importar", json={"nome": "a.txt", "dados": _b64(MEU.encode())})
     assert r.status_code == 503 and "A IA ainda não foi ligada" in r.json()["detail"]
+
+
+def test_pagamento_em_branco_nao_quebra_a_frase(api):
+    """A patient without the payment terms yet: the text reads "a combinar", not "pago por não informado, não informado",
+    and the screen still lists them as missing."""
+    api.put("/api/contrato", json={"campos": CAMPOS})
+    pid = paciente(api, "Davi Branco", cpf="39053344705")
+    d = api.post(f"/api/patients/{pid}/contrato/enviar", json={}).json()
+    texto = d["situacao"]["pendente"]["texto"]
+    assert "pago por forma a combinar, em data a combinar." in texto and "pago por não informado" not in texto
+    assert {"forma_pagamento", "dia_pagamento"} <= {f["chave"] for f in api.get(f"/api/patients/{pid}/contrato").json()["faltam"]}

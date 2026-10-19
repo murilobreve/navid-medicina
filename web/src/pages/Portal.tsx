@@ -90,7 +90,7 @@ export function PortalHome({ pid }: { pid: number }) {
               {remarcar && <div className="next-acao" style={{ borderTop: "1px solid #2A3650", paddingTop: 10 }}><Remarcar a={prox} now={now} onFim={() => setRemarcar(false)} /></div>}
               {desmarcar && (
                 <div className="col next-acao" style={{ gap: 8, borderTop: "1px solid #2A3650", paddingTop: 10 }}>
-                  <span className="small">{hoursLeft < limite && limite > 0 ? `Faltam menos de ${limite} horas: pela regra combinada, a sessão continua cobrada.` : "Sem custo: faltam mais de " + limite + " horas."}</span>
+                  <span className="small">{hoursLeft < limite && limite > 0 ? `Faltam menos de ${limite} horas: pela regra combinada, a sessão continua cobrada.` : (limite > 0 ? `Sem custo: faltam mais de ${limite} horas.` : "Sem custo.")}</span>
                   <div className="row"><button type="button" className="btn sm primary" onClick={async () => { if (await act(() => api.patch(`/appointments/${prox.id}`, { status: "cancelada", por: "pac" }), "Sessão desmarcada. Seu psicólogo foi avisado.")) setDesmarcar(false); }}>Desmarcar sessão</button>
                     <button type="button" className="btn sm" onClick={() => setDesmarcar(false)}>Voltar</button></div>
                 </div>
@@ -316,7 +316,7 @@ export function PortalPay({ pid }: { pid: number }) {
   const aberto = (p?.cobrancas ?? []).filter((c) => (c.status === "pendente" && c.vencimento <= hoje) || c.status === "atrasado").sort((a, b) => a.vencimento.localeCompare(b.vencimento));
   const total = aberto.reduce((a, c) => a + c.valor, 0);
   const chave = ov?.perfil.chave_pix ?? "";
-  const code = chave && total > 0 ? pixCode({ chave, nome: ov!.perfil.nome, cidade: ov!.perfil.cidade, valor: total, txid: `DIVA${pid}` }) : "";
+  const code = chave && total > 0 ? pixCode({ chave, nome: ov!.perfil.nome, cidade: ov!.perfil.cidade, valor: total, txid: `NAVID${pid}` }) : "";
   useEffect(() => {
     if (!code) { setQr(""); return; }
     QRCode.toDataURL(code, { margin: 1, width: 360, color: { dark: "#0A101B", light: "#FFFFFF" } }).then(setQr, () => setQr(""));

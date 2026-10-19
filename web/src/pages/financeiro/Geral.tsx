@@ -1,12 +1,11 @@
 import { useState, type ReactNode } from "react";
 import { ArrowRight, Plus } from "lucide-react";
 import { useApp } from "../../App";
-import { api } from "../../lib/api";
 import { dm, plural } from "../../lib/format";
 import { navigate, onLink } from "../../lib/router";
-import { ErrorBox, Kpi, Loading, PageHead, useAction, useData } from "../../components/ui";
+import { ErrorBox, Kpi, Loading, PageHead, useAction, useData, useToast } from "../../components/ui";
 import type { ResumoFinanceiro } from "../../lib/types";
-import { Barras, diaCurto, reais, rotuloPeriodo, SeletorPeriodo, tituloFinanceiro, usePeriodo, type ItemBarra } from "./comum";
+import { Barras, cobrarPix, diaCurto, reais, rotuloPeriodo, SeletorPeriodo, tituloFinanceiro, usePeriodo, type ItemBarra } from "./comum";
 import { GraficoFluxo, gruposDias, gruposSemanas } from "./Grafico";
 import { LinhaMovimento } from "./Fluxo";
 
@@ -93,6 +92,7 @@ function ListaDia({ data, hoje, link }: { data: ResumoFinanceiro; hoje: string; 
 
 function CobrancaConcisa({ data }: { data: ResumoFinanceiro }) {
   const act = useAction();
+  const toast = useToast();
   const c = data.cobranca;
   return (
     <section className="card fin-secao fin-concisa">
@@ -108,7 +108,7 @@ function CobrancaConcisa({ data }: { data: ResumoFinanceiro }) {
                   <span className="tiny muted">{plural(x.dias ?? 0, "dia", "dias")} de atraso{x.convenio_nome ? `, ${x.convenio_nome}` : ""}</span>
                 </span>
                 <b className="num">{reais(x.valor)}</b>
-                {!x.convenio_id && <button type="button" className="btn sm" onClick={() => act(() => api.post(`/charges/${x.id}/cobrar`, {}), `Cobrança enviada para ${x.nome.split(" ")[0]}.`)}>{x.cobrado_em ? "Cobrar de novo" : "Cobrar via Pix"}</button>}
+                {!x.convenio_id && <button type="button" className="btn sm" onClick={() => cobrarPix(act, toast, x, x.nome.split(" ")[0])}>{x.cobrado_em ? "Cobrar de novo" : "Cobrar via Pix"}</button>}
               </li>
             ))}
           </ul>

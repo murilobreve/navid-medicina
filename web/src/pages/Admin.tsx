@@ -954,7 +954,7 @@ function TrocarSenha() {
       <h2 className="h3">Trocar minha senha</h2>
       <form className="form" onSubmit={enviar}>
         <Field label="Senha atual"><input className="input" type="password" autoComplete="current-password" value={atual} onChange={(e) => setAtual(e.target.value)} required /></Field>
-        <Field label="Senha nova" hint="Pelo menos 8 caracteres."><input className="input" type="password" autoComplete="new-password" minLength={8} value={nova} onChange={(e) => setNova(e.target.value)} required /></Field>
+        <Field label="Senha nova" hint="Pelo menos 12 caracteres."><input className="input" type="password" autoComplete="new-password" minLength={12} value={nova} onChange={(e) => setNova(e.target.value)} required /></Field>
         <Field label="Repita a senha nova"><input className="input" type="password" autoComplete="new-password" value={repete} onChange={(e) => setRepete(e.target.value)} required /></Field>
         {erro && <span className="small" role="alert" style={{ color: "var(--bad)" }}>{erro}</span>}
         <div><button type="submit" className="btn primary">Trocar senha</button></div>

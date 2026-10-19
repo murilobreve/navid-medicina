@@ -16,8 +16,29 @@ function crc16(s: string) {
   return crc.toString(16).toUpperCase().padStart(4, "0");
 }
 
+function cpfValido(d: string) {
+  if (d.length !== 11 || /^(\d)\1+$/.test(d)) return false;
+  const dv = (n: number) => { let s = 0; for (let i = 0; i < n; i++) s += Number(d[i]) * (n + 1 - i); const r = (s * 10) % 11; return r === 10 ? 0 : r; };
+  return dv(9) === Number(d[9]) && dv(10) === Number(d[10]);
+}
+
+/** The key as the Banco Central writes it in the code: CPF and CNPJ in digits, a phone as +55 and the digits, e-mail and
+ *  random key in lower case. A key typed with dots, dashes or the phone's parentheses still makes a code the bank accepts. */
+export function chavePix(chave: string): string {
+  const t = chave.trim();
+  if (t.includes("@") || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(t)) return t.toLowerCase();
+  const d = t.replace(/\D/g, "");
+  if (t.startsWith("+")) return `+${d}`;
+  if (d.length === 14) return d;                                                    // CNPJ
+  const pareceFone = /[()\s]/.test(t) || (t.includes("-") && !t.includes("."));     // (11) 98765-4321, not 529.982.247-25
+  if (d.length === 11 && cpfValido(d) && !pareceFone) return d;                     // CPF
+  if (d.length === 10 || d.length === 11) return `+55${d}`;                         // a phone with its area code
+  if ((d.length === 12 || d.length === 13) && d.startsWith("55")) return `+${d}`;
+  return t;
+}
+
 export function pixCode({ chave, nome, cidade, valor, txid = "***" }: { chave: string; nome: string; cidade: string; valor: number; txid?: string }) {
-  const conta = f("00", "br.gov.bcb.pix") + f("01", chave.trim());
+  const conta = f("00", "br.gov.bcb.pix") + f("01", chavePix(chave));
   const payload =
     f("00", "01") +
     f("26", conta) +
