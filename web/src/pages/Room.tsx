@@ -1,14 +1,22 @@
 import { useEffect, useRef, useState } from "react";
-import { Mic, MicOff, PhoneOff, Video, VideoOff } from "lucide-react";
+import { Copy, ExternalLink, Mic, MicOff, PhoneOff, Sparkles, Video, VideoOff } from "lucide-react";
 import { api } from "../lib/api";
 import { dm, faixa, fimDe, first, hm, parse } from "../lib/format";
 import { navigate, onLink } from "../lib/router";
 import { useChamada, useMidia } from "../lib/chamada";
-import { useTranscritor } from "../lib/transcrever";
+import { capturarAbaDoMeet, compartilhaAba, useTranscritor } from "../lib/transcrever";
 import { ErrorBox, Loading, useAction, useData, useToast } from "../components/ui";
 import { Tela } from "../components/Tela";
-import type { QuemFala, Room as RoomT } from "../lib/types";
+import type { QuemFala, RascunhoIA, Room as RoomT } from "../lib/types";
 import { Cena } from "../components/Desenhos";
+import { MeetDaSessao, useSala } from "../components/Meet";
+import { WhatsAppDrawer } from "../components/WhatsApp";
+import { RascunhoDrawer, useRascunho } from "../components/Transcricao";
+import { CotaIA, useCotaIA } from "../components/CotaIA";
+
+/** What the psychologist pastes in Meet's chat: the patient in Meet does not see this room's notice. */
+const AVISO_CHAT = "Aviso do Navid: esta sessão está sendo transcrita em texto, com a sua autorização. Nenhum áudio é gravado. "
+  + "Se quiser parar, é só me dizer ou tocar em Parar na página da sessão no Navid.";
 
 export default function Room({ id }: { id: number }) {
   const { data: a, error, reload } = useData<RoomT>(`/appointments/${id}`, 15000);
@@ -19,13 +27,25 @@ export default function Room({ id }: { id: number }) {
   const [tick, setTick] = useState(Date.now());
   const [feito, setFeito] = useState<number[]>([]);
   const [naChamada, setNaChamada] = useState(false);
+  // a session on Google Meet: the call happens in Meet's own tab, this page keeps the notes, the script and the check-in
+  const { data: sd } = useSala(id);
+  const [zap, setZap] = useState(false);
   const midia = useMidia();
   const ch = useChamada(id, "psi", naChamada && !!a && a.status !== "realizada", midia.stream);
   // the transcript: on only with the psychologist's and the patient's acceptance (the server checks both)
   const [tr, setTr] = useState<{ id: number; inicio: number } | null>(null);
   const [micSala, setMicSala] = useState<MediaStream | null>(null);  // in-person, with no call: just the microphone
+  // on Google Meet: the shared Meet tab (its sound is the patient) and the microphone (the psychologist)
+  const ehMeet = sd?.sala.tipo === "meet";
+  const [abaMeet, setAbaMeet] = useState<MediaStream | null>(null);
+  const [abaParou, setAbaParou] = useState(false);
+  const [rasc, setRasc] = useState<RascunhoIA | null>(null);
+  const ia = useRascunho();
+  const cotaIA = useCotaIA("sessao");
   const conectadoAgora = !!ch.remoto && (ch.estado === "conectada" || ch.estado === "instavel");
-  const fontes: { quem: QuemFala; stream: MediaStream }[] = conectadoAgora && midia.stream
+  const fontes: { quem: QuemFala; stream: MediaStream }[] = tr && ehMeet && micSala
+    ? [{ quem: "psi", stream: micSala }, ...(abaMeet ? [{ quem: "pac" as const, stream: abaMeet }] : [])]
+    : conectadoAgora && midia.stream
     ? [{ quem: "psi", stream: midia.stream }, { quem: "pac", stream: ch.remoto! }]
     : midia.stream ? [{ quem: naChamada ? "psi" : "sala", stream: midia.stream }] : micSala ? [{ quem: "sala", stream: micSala }] : [];
   const pararTranscricao = async (aviso?: string) => {
@@ -34,6 +54,9 @@ export default function Room({ id }: { id: number }) {
     ch.avisarTranscricao(false);
     micSala?.getTracks().forEach((t) => t.stop());
     setMicSala(null);
+    abaMeet?.getTracks().forEach((t) => t.stop());
+    setAbaMeet(null);
+    setAbaParou(false);
     await api.post(`/appointments/${id}/transcricao`, { parar: true }).catch(() => {});
     if (aviso) toast(aviso, true);
     reload();
@@ -42,6 +65,14 @@ export default function Room({ id }: { id: number }) {
   // the patient (re)entering the room learns at once that the session is being transcribed
   useEffect(() => { if (tr && (ch.estado === "conectada" || ch.estado === "ligando")) ch.avisarTranscricao(true); }, [ch.estado, tr]);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { micSala?.getTracks().forEach((t) => t.stop()); }, [micSala]);
+  useEffect(() => {
+    if (!abaMeet) return;
+    // "Parar de compartilhar" in the browser's bar: the patient's side stops, the psychologist's goes on
+    const faixa = abaMeet.getAudioTracks()[0];
+    const parou = () => { setAbaMeet(null); setAbaParou(true); toast("A aba do Meet parou de ser compartilhada: só a sua voz está sendo transcrita.", true); };
+    faixa?.addEventListener("ended", parou);
+    return () => { faixa?.removeEventListener("ended", parou); abaMeet.getTracks().forEach((t) => t.stop()); };
+  }, [abaMeet]);  // eslint-disable-line react-hooks/exhaustive-deps
   // a transcript left running by a closed tab hears nothing: it is paused, so the patient's screen does not say otherwise
   const sobrou = useRef(false);
   useEffect(() => {
@@ -94,9 +125,43 @@ export default function Room({ id }: { id: number }) {
     setTr({ id: r.id, inicio: Date.now() });
     ch.avisarTranscricao(true);
   };
+  // the tab first: the browser only opens its picker straight from the click
+  const transcreverMeet = async () => {
+    let aba: MediaStream, mic: MediaStream;
+    try { aba = await capturarAbaDoMeet(); } catch (e) { toast((e as Error).message, true); return; }
+    try { mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+    catch { aba.getTracks().forEach((t) => t.stop()); toast("O navegador não deixou usar o microfone.", true); return; }
+    const r = await act(() => api.post<{ id: number; iniciada_em: string }>(`/appointments/${a.id}/transcricao`, { meet: true }),
+      "Transcrição ligada. Avise o paciente e cole o aviso no chat do Meet.");
+    if (!r) { aba.getTracks().forEach((t) => t.stop()); mic.getTracks().forEach((t) => t.stop()); return; }
+    setMicSala(mic); setAbaMeet(aba); setAbaParou(false);
+    setTr({ id: r.id, inicio: Date.now() });
+  };
+  const compartilharDeNovo = async () => {
+    try { setAbaMeet(await capturarAbaDoMeet()); setAbaParou(false); } catch (e) { toast((e as Error).message, true); }
+  };
+  const copiarAviso = async () => {
+    try { await navigator.clipboard.writeText(AVISO_CHAT); toast("Aviso copiado. Cole no chat do Meet."); }
+    catch { toast("Não deu para copiar.", true); }
+  };
+  const rascunhar = async () => {
+    const tid = tr?.id ?? a.transcricao.id;
+    if (!tid) return;
+    const r = await ia.pedir(tid);
+    if (r) setRasc(r);
+  };
+  const usarRascunho = (juntar: boolean) => {
+    if (!rasc) return;
+    onText(juntar && txt?.trim() ? `${txt.trimEnd()}\n\n${rasc.evolucao}` : rasc.evolucao);
+    setRasc(null);
+    toast(juntar ? "Rascunho juntado às anotações. Revise antes de encerrar." : "Rascunho nas anotações. Revise antes de encerrar.");
+  };
   const comecar = async () => {
     if (await act(() => api.post(`/appointments/${a.id}/iniciar`), `Sessão com ${nome} começou.`)) await entrar();
   };
+  const meet = sd?.sala.tipo === "meet" ? sd.sala.link : null;
+  const motivoAqui = meet ? a.transcricao.motivo_meet : a.transcricao.motivo;
+  const comecarMeet = () => act(() => api.post(`/appointments/${a.id}/iniciar`), `Sessão com ${nome} começou. O tempo e as anotações contam a partir de agora.`);
   const end = async () => {
     window.clearTimeout(saveT.current);
     if (tr) { setTr(null); ch.avisarTranscricao(false); }  // the last stretch still goes; the server closes the transcript
@@ -120,10 +185,24 @@ export default function Room({ id }: { id: number }) {
         </div>
         <a className="btn" href={`/pacientes/${a.patient_id}`} onClick={onLink(`/pacientes/${a.patient_id}`)}>Abrir prontuário</a>
       </div>
-      <section className="room" aria-label="Sala de atendimento">
+      <section className={`room ${meet ? "meet" : ""}`} aria-label="Sala de atendimento">
         <div className="stage">
           <div className="remote">
-            {conectado ? <Tela stream={ch.remoto} className="remoto" rotulo={`Vídeo de ${a.nome}`} /> : (
+            {meet && !conectado ? (
+              <div className="cena-sala meet-palco">
+                <Cena nome={a.status === "realizada" ? "sessao-encerrada" : "aguardando-paciente"} />
+                <b>{a.status === "realizada" ? "Sessão encerrada" : "Sessão pelo Google Meet"}</b>
+                {a.status === "realizada" ? <p>Sessão encerrada às {a.encerrada_em ? hm(a.encerrada_em) : ""}.</p> : <>
+                  <p aria-live="polite">{a.sala_espera_em ? `${nome} abriu o link às ${hm(a.sala_espera_em)}. Aceite o pedido para entrar quando ele aparecer no Meet.`
+                    : `${nome} entra pelo link do Meet e pede para entrar. Aceite quando o pedido aparecer.`}</p>
+                  <div className="row wrap meet-acoes">
+                    <a className="btn primary lg" href={meet} target="_blank" rel="noopener noreferrer"><ExternalLink size={16} />{started ? "Voltar para o Meet" : "Abrir o Meet"}</a>
+                    {!started && <button type="button" className="btn lg" onClick={comecarMeet}>Começar a sessão</button>}
+                  </div>
+                  <p className="tiny">O Meet abre em outra aba. As anotações, o roteiro e o check-in ficam aqui.</p>
+                </>}
+              </div>
+            ) : conectado ? <Tela stream={ch.remoto} className="remoto" rotulo={`Vídeo de ${a.nome}`} /> : (
               <div className="cena-sala">
                 <Cena nome={a.status === "realizada" ? "sessao-encerrada" : "aguardando-paciente"} />
                 <b>{a.status === "realizada" ? "Sessão encerrada" : started ? a.nome : "Tudo pronto para receber"}</b>
@@ -145,16 +224,17 @@ export default function Room({ id }: { id: number }) {
           </div>
           {tr && <div className="transcrevendo" role="status"><i />Transcrevendo</div>}
           {started && a.status !== "realizada" && <div className={`timer ${late ? "late" : ""}`} aria-live="off">{String(mm).padStart(2, "0")}:{String(ss).padStart(2, "0")}{avisa ? ` de ${a.duracao}:00` : ""}{late && mm < a.duracao ? ", hora de começar a fechar" : avisa && mm >= a.duracao ? ", tempo esgotado" : ""}</div>}
-          <div className="self">{midia.stream && midia.cam ? <Tela stream={midia.stream} muted rotulo="Sua câmera" /> : <span>{midia.erro ? "Câmera bloqueada" : "Câmera desligada"}</span>}</div>
-          {a.status !== "realizada" && (
+          {!meet && <div className="self">{midia.stream && midia.cam ? <Tela stream={midia.stream} muted rotulo="Sua câmera" /> : <span>{midia.erro ? "Câmera bloqueada" : "Câmera desligada"}</span>}</div>}
+          {a.status !== "realizada" && (!meet || started) && (
             <div className="bar">
-              <button type="button" aria-pressed={!!midia.stream && midia.cam} onClick={() => (midia.stream ? ch.avisarMidia(midia.alternarCam(), midia.mic) : midia.ligar())}>{midia.stream && midia.cam ? <Video size={17} /> : <VideoOff size={17} />}{midia.stream && midia.cam ? "Desligar câmera" : "Ligar câmera"}</button>
-              <button type="button" aria-pressed={!midia.mic} onClick={() => ch.avisarMidia(midia.cam, midia.alternarMic())} disabled={!midia.stream}>{midia.mic ? <Mic size={17} /> : <MicOff size={17} />}{midia.mic ? "Silenciar" : "Microfone silenciado"}</button>
+              {!meet && <button type="button" aria-pressed={!!midia.stream && midia.cam} onClick={() => (midia.stream ? ch.avisarMidia(midia.alternarCam(), midia.mic) : midia.ligar())}>{midia.stream && midia.cam ? <Video size={17} /> : <VideoOff size={17} />}{midia.stream && midia.cam ? "Desligar câmera" : "Ligar câmera"}</button>}
+              {!meet && <button type="button" aria-pressed={!midia.mic} onClick={() => ch.avisarMidia(midia.cam, midia.alternarMic())} disabled={!midia.stream}>{midia.mic ? <Mic size={17} /> : <MicOff size={17} />}{midia.mic ? "Silenciar" : "Microfone silenciado"}</button>}
               {started && <button type="button" className="end" onClick={end}><PhoneOff size={17} />Encerrar sessão</button>}
             </div>
           )}
         </div>
         <div className="side-p">
+          {sd && a.status !== "realizada" && (meet || sd.video === "meet") && <MeetDaSessao s={sd} onWhatsapp={() => setZap(true)} />}
           {a.checkin && (
             <div className="checkin-p">
               <b>Check-in de {nome}</b>
@@ -177,10 +257,18 @@ export default function Room({ id }: { id: number }) {
           {midia.erro && <p className="small" style={{ color: "#EF8A80" }}>{midia.erro}</p>}
           {a.status !== "realizada" && a.transcricao.motivo !== "A transcrição está desligada nas configurações." && (
             <div className="prev col transcricao-p" style={{ gap: 6 }}>
-              <b>Transcrição</b>
-              {a.transcricao.motivo ? <span className="small">{a.transcricao.motivo}</span> : tr ? (
+              <b>Transcrição{meet ? " pelo Google Meet" : ""}</b>
+              {motivoAqui ? <span className="small">{motivoAqui}</span> : tr ? (
                 <>
-                  <span className="small">{a.transcricao.motor === "servidor" ? "Os trechos chegam a cada 15 segundos, com quem falou." : "O navegador transcreve o que o seu microfone ouve."} Só o texto fica guardado, cifrado.</span>
+                  <span className="small">{meet ? (abaMeet ? `Ouvindo a aba do Meet (a voz de ${nome}) e o seu microfone. Os trechos chegam a cada 15 segundos.` : "Ouvindo só o seu microfone.")
+                    : a.transcricao.motor === "servidor" ? "Os trechos chegam a cada 15 segundos, com quem falou." : "O navegador transcreve o que o seu microfone ouve."} Só o texto fica guardado, cifrado.</span>
+                  {meet && abaParou && (
+                    <>
+                      <span className="small" style={{ color: "#EF8A80" }}>A aba do Meet parou de ser compartilhada: a voz de {nome} não está sendo transcrita.</span>
+                      <button type="button" className="btn sm" onClick={compartilharDeNovo}>Compartilhar a aba de novo</button>
+                    </>
+                  )}
+                  {meet && <button type="button" className="btn sm ghost" onClick={copiarAviso}><Copy size={14} />Copiar o aviso para o chat do Meet</button>}
                   {transcritor.linhas.length > 0 && (
                     <div className="ao-vivo" aria-live="polite">
                       {transcritor.linhas.map((l, i) => <p key={i} className={l.provisoria ? "prov" : ""}><b>{l.quem === "pac" ? nome : l.quem === "psi" ? "Você" : "Sala"}:</b> {l.texto}</p>)}
@@ -189,6 +277,14 @@ export default function Room({ id }: { id: number }) {
                   {transcritor.erro && <span className="small" style={{ color: "#EF8A80" }}>{transcritor.erro}</span>}
                   <button type="button" className="btn sm" onClick={() => pararTranscricao()}>Pausar a transcrição</button>
                 </>
+              ) : meet ? (
+                <>
+                  <span className="small">{nome} autorizou. Ao começar, o navegador pede uma aba: escolha a do Meet e deixe marcado "Compartilhar o áudio da guia". Use fone de ouvido, porque sem ele o microfone também ouve {nome}.</span>
+                  <span className="small">Avise {nome} em voz alta antes. Dentro do Meet, {nome} não vê o aviso do Navid: cole o aviso no chat da chamada.</span>
+                  {!compartilhaAba && <span className="small" style={{ color: "#EF8A80" }}>Este navegador não compartilha o som de outra aba. Use o Chrome ou o Edge, no computador.</span>}
+                  <button type="button" className="btn sm" disabled={!started || !compartilhaAba} onClick={transcreverMeet}>{a.transcricao.id ? "Continuar a transcrição" : "Transcrever pelo Meet"}</button>
+                  {!started && <span className="tiny muted">Comece a sessão para transcrever.</span>}
+                </>
               ) : (
                 <>
                   <span className="small">{nome} autorizou. Avise antes de começar: a tela de {nome} mostra o aviso durante toda a transcrição.</span>
@@ -196,6 +292,12 @@ export default function Room({ id }: { id: number }) {
                   {!started && <span className="tiny muted">Comece a sessão para transcrever.</span>}
                 </>
               )}
+              {a.transcricao.ia.ligada && (tr || a.transcricao.trechos > 0) && (a.transcricao.ia.motivo
+                ? (motivoAqui ? null : <span className="tiny muted">{a.transcricao.ia.motivo}</span>)
+                : <>
+                  <button type="button" className="btn sm" disabled={ia.pensando || (!!cotaIA && cotaIA.restantes <= 0)} onClick={rascunhar}><Sparkles size={14} />{ia.pensando ? "A IA está escrevendo o rascunho..." : "Rascunhar a evolução com IA"}</button>
+                  <CotaIA recurso="sessao" compacto />
+                </>)}
             </div>
           )}
           {a.abordagem.roteiro.length > 0 && a.status !== "realizada" && (
@@ -240,6 +342,15 @@ export default function Room({ id }: { id: number }) {
           )}
         </div>
       </section>
+      {zap && <WhatsAppDrawer pid={a.patient_id} sessao={a.id} onClose={() => setZap(false)} />}
+      {rasc && (
+        <RascunhoDrawer r={rasc} onClose={() => setRasc(null)} acoes={txt.trim() ? (
+          <>
+            <button type="button" className="btn" onClick={() => usarRascunho(false)}>Substituir as anotações</button>
+            <button type="button" className="btn primary" onClick={() => usarRascunho(true)}>Juntar às anotações</button>
+          </>
+        ) : <button type="button" className="btn primary" onClick={() => usarRascunho(false)}>Usar nas anotações</button>} />
+      )}
     </>
   );
 }

@@ -2,7 +2,10 @@ import { useState } from "react";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { api } from "../lib/api";
 import { dm, money, monthName, plural } from "../lib/format";
-import { Chip, Drawer, Field, Hint, Kpi, Loading, PageHead, useAction, useData } from "../components/ui";
+import { useLocation } from "../lib/router";
+import { useApp } from "../App";
+import { Chip, Drawer, ErrorBox, Field, Hint, Kpi, Loading, PageHead, useAction, useData } from "../components/ui";
+import { Comprovante, Opcoes, reais } from "./financeiro/comum";
 import type { CategoriaCusto, ContaMes, Custos as CustosT, RegraCusto, TipoCusto } from "../lib/types";
 import { Vazio } from "../components/ui";
 
@@ -12,6 +15,7 @@ const COMO: Record<TipoCusto, string> = {
 /** The costs nearly every psychologist has: one tap fills the form. */
 const RAPIDOS = ["aluguel", "condominio", "crp", "supervisao", "internet", "contador", "sublocacao", "taxas_pagamento", "inss", "terapia_pessoal"];
 const DEDUTIVEL = "Sugestão comum para quem declara como pessoa física pelo carnê-leão (livro-caixa). Confirme com o seu contador.";
+const FLUXO = "Desligado, o custo continua aqui e na Gestão, mas o fluxo de caixa não conta. Serve para o que você paga de uma conta pessoal, por exemplo.";
 
 const somaMes = (m: string, n: number) => {
   const k = Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7)) - 1 + n;
@@ -23,14 +27,16 @@ const numero = (s: string) => Number((s.includes(",") ? s.replace(/\./g, "").rep
 const valorTxt = (tipo: TipoCusto, v: number) => (tipo === "percentual" ? `${v.toLocaleString("pt-BR")}%` : money(v, v % 1 !== 0));
 
 export default function Custos({ abas }: { abas: React.ReactNode }) {
-  const [escolhido, setMes] = useState<string | null>(null);
-  const { data } = useData<CustosT>(escolhido ? `/custos?mes=${escolhido}` : "/custos", 0, true);
+  const loc = useLocation();
+  // a link from the fluxo de caixa or the overview opens the bill's month (&mes=YYYY-MM)
+  const [escolhido, setMes] = useState<string | null>(() => (/^\d{4}-\d{2}$/.test(loc.params.get("mes") ?? "") ? loc.params.get("mes") : null));
+  const { data, error, reload } = useData<CustosT>(escolhido ? `/custos?mes=${escolhido}` : "/custos", 0, true);
   const act = useAction();
   const [novo, setNovo] = useState<string | null>(null);         // the category picked to start with ("" = none)
   const [regra, setRegra] = useState<RegraCusto | null>(null);
   const [conta, setConta] = useState<ContaMes | null>(null);
   const [encerrados, setEncerrados] = useState(false);
-  if (!data) return <Loading />;
+  if (!data) return <><PageHead title="Custos" />{abas}{error ? <ErrorBox msg={error} retry={reload} /> : <Loading />}</>;
   const mes = data.mes, atual = data.atual;
   const sobra = data.recebido - data.total;
   const ativas = data.regras.filter((r) => r.ativa), paradas = data.regras.filter((r) => !r.ativa);
@@ -39,7 +45,7 @@ export default function Custos({ abas }: { abas: React.ReactNode }) {
 
   return (
     <>
-      <PageHead eyebrow="Financeiro" title={`Custos de ${nomeMes(mes, mes.slice(0, 4) !== atual.slice(0, 4))}`}
+      <PageHead title={`Custos de ${nomeMes(mes, mes.slice(0, 4) !== atual.slice(0, 4))}`}
         sub="Tudo o que o consultório gasta. O que se repete entra sozinho todo mês: você só ajusta quando o valor muda.">
         <button type="button" className="btn primary" onClick={() => setNovo("")}><Plus size={15} />Novo custo</button>
       </PageHead>
@@ -47,19 +53,20 @@ export default function Custos({ abas }: { abas: React.ReactNode }) {
       <div className="row wrap" style={{ justifyContent: "space-between" }}>
         <div className="row" style={{ gap: 6 }} role="group" aria-label="Mês">
           <button type="button" className="icon-btn" aria-label="Mês anterior" onClick={() => setMes(somaMes(mes, -1))}><ChevronLeft size={18} /></button>
-          <b style={{ minWidth: 150, textAlign: "center" }}>{nomeMes(mes)}</b>
+          <b style={{ minWidth: 150, textAlign: "center" }}>{nomeMes(mes).replace(/^./, (l) => l.toUpperCase())}</b>
           <button type="button" className="icon-btn" aria-label="Próximo mês" disabled={mes >= somaMes(atual, 12)} onClick={() => setMes(somaMes(mes, 1))}><ChevronRight size={18} /></button>
           {mes !== atual && <button type="button" className="btn sm ghost" onClick={() => setMes(atual)}>Voltar para este mês</button>}
         </div>
-        {data.a_pagar > 0 && <span className="small muted">{money(data.a_pagar)} ainda a pagar{data.vencido > 0 && <>, <b style={{ color: "var(--bad)" }}>{money(data.vencido)} vencido</b></>}.</span>}
+        {data.a_pagar > 0 && <span className="small muted">{reais(data.a_pagar)} ainda a pagar{data.vencido > 0 && <>, <b style={{ color: "var(--bad)" }}>{reais(data.vencido)} vencido</b></>}.</span>}
       </div>
 
+      {/* the cents too: these numbers are checked against the table and the bank statement */}
       <div className="kstrip">
-        <Kpi lead label={mes > atual ? "Custos previstos" : "Custos do mês"} value={money(data.total)}
-          sub={data.total_anterior ? `${diff === 0 ? "igual a" : `${money(Math.abs(diff))} ${diff > 0 ? "a mais que" : "a menos que"}`} ${nomeMes(somaMes(mes, -1), false)}` : "tudo o que o mês custou"} />
-        <Kpi label="Recebido no mês" value={money(data.recebido)} sub={plural(data.realizadas, "sessão feita", "sessões feitas")} />
-        <Kpi label={sobra >= 0 ? "Sobrou" : "Faltou"} value={money(Math.abs(sobra))} bad={sobra < 0} sub="recebido menos os custos" />
-        <Kpi label="Dedutível no livro-caixa" value={money(data.dedutivel)} hint={DEDUTIVEL} sub="o que costuma abater do carnê-leão" />
+        <Kpi lead label={mes > atual ? "Custos previstos" : "Custos do mês"} value={reais(data.total)}
+          sub={data.total_anterior ? `${Math.abs(diff) < 0.005 ? "igual a" : `${reais(Math.abs(diff))} ${diff > 0 ? "a mais que" : "a menos que"}`} ${nomeMes(somaMes(mes, -1), false)}` : "tudo o que o mês custou"} />
+        <Kpi label="Recebido no mês" value={reais(data.recebido)} sub={plural(data.realizadas, "sessão feita", "sessões feitas")} />
+        <Kpi label={sobra >= 0 ? "Sobrou" : "Faltou"} value={reais(Math.abs(sobra))} bad={sobra < 0} sub="recebido menos os custos" />
+        <Kpi label="Dedutível no livro-caixa" value={reais(data.dedutivel)} hint={DEDUTIVEL} sub="o que costuma abater do carnê-leão" />
       </div>
 
       {vazio ? (
@@ -84,7 +91,7 @@ export default function Custos({ abas }: { abas: React.ReactNode }) {
                   {data.lancadas.map((d) => (
                     <tr key={d.id} className="clicavel" onClick={() => setConta(d)}>
                       <td className="num">{dm(d.data)}</td>
-                      <td><b className="strong">{d.descricao}</b>{d.parcela && <Chip tone="outline">{d.parcela}</Chip>}<span className="tiny muted c-sub">{d.nome_categoria}{d.dedutivel ? " · dedutível" : ""}</span></td>
+                      <td><b className="strong">{d.descricao}</b>{d.parcela && <Chip tone="outline">{d.parcela}</Chip>}{d.no_fluxo === false && <Chip tone="outline">fora do fluxo</Chip>}<span className="tiny muted c-sub">{d.nome_categoria}{d.dedutivel ? " · dedutível" : ""}</span></td>
                       <td className="small muted">{COMO[d.tipo]}</td>
                       <td className="r num">{money(d.valor, true)}</td>
                       <td onClick={(e) => e.stopPropagation()}>
@@ -98,7 +105,7 @@ export default function Custos({ abas }: { abas: React.ReactNode }) {
                   {data.calculados.map((c) => (
                     <tr key={`c${c.custo_id}`} className="clicavel" onClick={() => setRegra(data.regras.find((r) => r.id === c.custo_id) ?? null)}>
                       <td className="muted">mês</td>
-                      <td><b className="strong">{c.descricao}</b><span className="tiny muted c-sub">{c.nome_categoria} · {c.base}</span></td>
+                      <td><b className="strong">{c.descricao}</b>{c.no_fluxo === false && <Chip tone="outline">fora do fluxo</Chip>}<span className="tiny muted c-sub">{c.nome_categoria} · {c.base}</span></td>
                       <td className="small muted">{COMO[c.tipo]}</td>
                       <td className="r num">{money(c.valor, true)}</td>
                       <td className="tiny muted">calculado</td>
@@ -124,7 +131,7 @@ export default function Custos({ abas }: { abas: React.ReactNode }) {
                 <button type="button" className="regra" onClick={() => setRegra(r)}>
                   <span className="col" style={{ gap: 2, minWidth: 0 }}>
                     <b>{r.descricao}</b>
-                    <span className="tiny muted">{r.nome_categoria} · {r.tipo === "parcelada" ? `${r.parcelas} parcelas, de ${nomeMes(r.inicio)} a ${nomeMes(r.fim!)}` : r.fim ? `até ${nomeMes(r.fim)}` : `desde ${nomeMes(r.inicio)}`}</span>
+                    <span className="tiny muted">{r.nome_categoria} · {r.tipo === "parcelada" ? `${r.parcelas} parcelas, de ${nomeMes(r.inicio)} a ${nomeMes(r.fim!)}` : r.fim ? `até ${nomeMes(r.fim)}` : `desde ${nomeMes(r.inicio)}`}{r.no_fluxo === false ? " · fora do fluxo" : ""}</span>
                   </span>
                   <span className="r col" style={{ gap: 2 }}>
                     <b className="num">{valorTxt(r.tipo, r.valor)}</b>
@@ -159,13 +166,14 @@ function Categorias({ catalogo, value, onChange }: { catalogo: CategoriaCusto[];
 /** A new cost (a one-off or a rule), or a rule's changes, ending and deleting. */
 function FormCusto({ data, inicial, regra, onClose }: { data: CustosT; inicial?: string; regra?: RegraCusto; onClose: () => void }) {
   const act = useAction();
+  const hoje = useApp().ov?.agora.slice(0, 10) ?? "";  // the consultório's day, not the browser's (nor UTC's)
   const cat = (k: string) => data.catalogo.find((c) => c.chave === k);
   const comeco = cat(inicial ?? "");
   const [f, setF] = useState(() => regra
     ? { categoria: regra.categoria, descricao: regra.descricao, tipo: regra.tipo, valor: String(regra.valor).replace(".", ","), dia: String(regra.dia),
-        inicio: regra.inicio, parcelas: String(regra.parcelas ?? 10), data: "", paga: true, passados: true, dedutivel: regra.dedutivel }
+        inicio: regra.inicio, parcelas: String(regra.parcelas ?? 10), data: "", paga: true, passados: true, dedutivel: regra.dedutivel, fluxo: regra.no_fluxo !== false }
     : { categoria: comeco?.chave ?? "", descricao: comeco?.nome ?? "", tipo: (comeco?.tipo ?? "mensal") as TipoCusto, valor: "", dia: "10",
-        inicio: data.atual, parcelas: "10", data: new Date().toISOString().slice(0, 10), paga: true, passados: true, dedutivel: comeco?.dedutivel ?? false });
+        inicio: data.atual, parcelas: "10", data: hoje, paga: true, passados: true, dedutivel: comeco?.dedutivel ?? false, fluxo: true });
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   const escolher = (k: string) => {
     const c = cat(k)!;
@@ -178,7 +186,7 @@ function FormCusto({ data, inicial, regra, onClose }: { data: CustosT; inicial?:
   const ok = f.categoria && f.descricao.trim() && valor > 0 && (!pct || valor <= 100);
 
   const salvar = async () => {
-    const corpo: Record<string, unknown> = { descricao: f.descricao, categoria: f.categoria, valor, dedutivel: f.dedutivel };
+    const corpo: Record<string, unknown> = { descricao: f.descricao, categoria: f.categoria, valor, dedutivel: f.dedutivel, no_fluxo: f.fluxo };
     if (repete) corpo.dia = Number(f.dia) || 10;
     if (f.tipo === "parcelada") corpo.parcelas = Number(f.parcelas);
     if (f.tipo !== "avulsa") corpo.inicio = f.inicio;
@@ -209,13 +217,7 @@ function FormCusto({ data, inicial, regra, onClose }: { data: CustosT; inicial?:
         )}
         <Field label="Categoria"><Categorias catalogo={data.catalogo} value={f.categoria} onChange={escolher} /></Field>
         <Field label="Descrição" hint="Como aparece na lista. Ex.: Aluguel da sala 3, Supervisão com a Ana."><input className="input" value={f.descricao} maxLength={120} onChange={(e) => set("descricao", e.target.value)} /></Field>
-        {!regra && (
-          <Field label="Como se repete">
-            <div className="toggle-row wrap" role="radiogroup">
-              {data.tipos.map((t) => <button key={t.chave} type="button" role="radio" aria-checked={f.tipo === t.chave} className={`opt ${f.tipo === t.chave ? "on" : ""}`} onClick={() => set("tipo", t.chave)}>{t.nome}</button>)}
-            </div>
-          </Field>
-        )}
+        {!regra && <Opcoes rotulo="Como se repete" opcoes={data.tipos.map((t) => [t.chave, t.nome] as const)} value={f.tipo} onChange={(v) => set("tipo", v)} />}
         <div className="two">
           <Field label={pct ? "Porcentagem (%)" : f.tipo === "parcelada" ? "Valor de cada parcela (R$)" : f.tipo === "por_sessao" ? "Valor por sessão (R$)" : "Valor (R$)"}
             hint={f.tipo === "mensal" ? "Muda todo mês? Use uma média e ajuste quando a conta chegar." : pct ? "Calculado sobre o que você recebe no mês." : f.tipo === "por_sessao" ? "Multiplicado pelas sessões feitas no mês." : undefined}>
@@ -239,6 +241,7 @@ function FormCusto({ data, inicial, regra, onClose }: { data: CustosT; inicial?:
           <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.paga} onChange={(e) => set("paga", e.target.checked)} />Já paguei</label>
         )}
         <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.dedutivel} onChange={(e) => set("dedutivel", e.target.checked)} />Dedutível no livro-caixa<Hint text={DEDUTIVEL} /></label>
+        <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.fluxo} onChange={(e) => set("fluxo", e.target.checked)} />Lançar no fluxo de caixa<Hint text={FLUXO} /></label>
         {regra && regra.ativa && (
           <div className="col callout small" style={{ gap: 8 }}>
             <b>Parou de pagar?</b>
@@ -259,7 +262,7 @@ function FormCusto({ data, inicial, regra, onClose }: { data: CustosT; inicial?:
 function FormConta({ conta, catalogo, onClose }: { conta: ContaMes; catalogo: CategoriaCusto[]; onClose: () => void }) {
   const act = useAction();
   const [f, setF] = useState({ descricao: conta.descricao, categoria: conta.categoria, valor: String(conta.valor).replace(".", ","), data: conta.data,
-    paga: conta.paga, dedutivel: conta.dedutivel });
+    paga: conta.paga, dedutivel: conta.dedutivel, no_fluxo: conta.no_fluxo !== false, comprovante: conta.comprovante ?? null });
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   const valor = numero(f.valor);
   const salvar = async () => {
@@ -280,6 +283,8 @@ function FormConta({ conta, catalogo, onClose }: { conta: ContaMes; catalogo: Ca
         </div>
         <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.paga} onChange={(e) => set("paga", e.target.checked)} />Paga</label>
         <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.dedutivel} onChange={(e) => set("dedutivel", e.target.checked)} />Dedutível no livro-caixa<Hint text={DEDUTIVEL} /></label>
+        <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.no_fluxo} onChange={(e) => set("no_fluxo", e.target.checked)} />Lançar no fluxo de caixa<Hint text={FLUXO} /></label>
+        <Comprovante value={f.comprovante} onChange={(v) => set("comprovante", v)} />
         <button type="button" className="btn sm ghost danger" style={{ alignSelf: "flex-start" }} onClick={remover}>{conta.custo_id ? "Não houve neste mês" : "Apagar este gasto"}</button>
       </div>
     </Drawer>

@@ -306,6 +306,29 @@ ABORDAGENS = {
         ],
         "recursos": {"questionarios": True, "humor": True, "tarefas": True, "followup": True, "aviso_tempo": True, "checkin": True, "retorno": True},
     },
+    "socio_historica": {
+        "nome": "Psicologia Sócio-Histórica",
+        "curto": "Sócio-Histórica",
+        "resumo": "A pessoa na sua história e nas suas relações sociais: sentidos, atividade e condições de vida.",
+        "notas": ["Contexto e condições de vida: ", "Sentidos e significados trazidos: ", "Atividade e relações: ",
+                  "Mediações trabalhadas: ", "Movimentos do processo: "],
+        "formulacao": [
+            ("historia", "História de vida e inserção social", "Família, trabalho, escola, território, classe, gênero e raça."),
+            ("sentidos", "Sentidos e significados", "Como a pessoa significa o que vive."),
+            ("atividade", "Atividade e relações", "O que faz no dia a dia e com quem."),
+            ("mediacoes", "Mediações e contradições", ""),
+            ("direcao", "Direção do trabalho", ""),
+        ],
+        "tarefas": [
+            ("Linha da vida", "Escreva os momentos que marcaram a sua história e o que acontecia em volta.", None),
+            ("Registro livre da semana", "Anote uma situação que mexeu com você e o que ela teve a ver com o lugar onde vive, trabalha ou estuda.", "livre"),
+        ],
+        "registros": ["livre"],
+        "roteiro": [],
+        "anamnese": [("ab_contexto", "Como é o seu dia a dia hoje: casa, trabalho ou estudo, e as pessoas com quem convive?")],
+        "medidas": [],
+        "recursos": {"questionarios": False, "humor": True, "tarefas": True, "followup": True, "aviso_tempo": False, "checkin": True, "retorno": True},
+    },
 }
 
 PADRAO = "tcc"

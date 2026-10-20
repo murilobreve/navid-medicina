@@ -1,17 +1,21 @@
 import { useState } from "react";
-import { useApp } from "../App";
+import { useAcesso, useApp } from "../App";
 import { api } from "../lib/api";
 import { ago, dm, hm, plural } from "../lib/format";
 import { navigate, useLocation } from "../lib/router";
 import { Chip, Loading, PageHead, useAction, useData } from "../components/ui";
 import { Feed } from "./Home";
-import type { Activity, Automation, Message } from "../lib/types";
+import type { Activity, Automation, Message, WhatsappConfig } from "../lib/types";
+import { StatusWhatsapp } from "../components/Lembretes";
 import { Vazio } from "../components/ui";
 
 export default function Automations() {
   const loc = useLocation();
-  const aba = loc.params.get("aba") ?? "regras";
-  const tabs: [string, string][] = [["regras", "Regras"], ["mensagens", "Mensagens enviadas"], ["registro", "Registro de atividade"]];
+  // the activity record names what each patient did: for clinical access to every patient (app/equipe.py)
+  const registro = useAcesso().clinico();
+  const pedida = loc.params.get("aba") ?? "regras";
+  const aba = pedida === "registro" && !registro ? "regras" : pedida;
+  const tabs = ([["regras", "Regras"], ["mensagens", "Mensagens"], ["registro", "Registro de atividade"]] as [string, string][]).filter(([k]) => k !== "registro" || registro);
   return (
     <>
       <PageHead eyebrow="Consultório" title="Automações" sub="O que a plataforma faz sozinha, e tudo o que ela já mandou." />
@@ -38,7 +42,7 @@ function Rules() {
               <b style={{ fontWeight: 600 }}>{a.titulo}</b>
               <span className="small muted">{a.descricao}</span>
             </label>
-            <span className="small muted hide-sm" style={{ whiteSpace: "nowrap" }}>{a.envios_30d ? plural(a.envios_30d, "envio", "envios") + " em 30 dias" : ""}</span>
+            <span className="small muted hide-sm" style={{ whiteSpace: "nowrap" }}>{a.envios_30d ? plural(a.envios_30d, "mensagem", "mensagens") + " em 30 dias" : ""}</span>
             <input id={`r-${a.chave}`} className="switch" type="checkbox" checked={a.ligada}
               onChange={(e) => act(() => api.patch(`/automations/${a.chave}`, { ligada: e.target.checked }), `${a.titulo}: ${e.target.checked ? "ligada" : "desligada"}.`)} />
           </li>
@@ -52,11 +56,14 @@ function Rules() {
 function Messages() {
   const { ov } = useApp();
   const { data } = useData<Message[]>("/outbox");
+  const { data: zap } = useData<WhatsappConfig>("/whatsapp");
   const [open, setOpen] = useState<number | null>(null);
   if (!data || !ov) return <Loading />;
   return (
     <>
-      <div className="callout">Neste computador nenhuma mensagem sai de verdade: cada uma fica guardada aqui, com o texto exato que o paciente receberia. Ao conectar um número de WhatsApp Business e um e-mail, os mesmos textos passam a ser enviados.</div>
+      <div className="callout">{zap?.ligado
+        ? "Os lembretes, os avisos de horário e as cobranças saem sozinhos pelo WhatsApp do Navid para quem aceitou: a etiqueta ao lado mostra se chegou. As outras mensagens ficam aqui e nas Pendências do dia, com o botão Enviar pelo WhatsApp, que abre a conversa no seu WhatsApp com o texto pronto."
+        : `Por enquanto, nenhuma mensagem sai sozinha. Cada uma fica guardada aqui, com o texto exato, e aparece nas Pendências do dia com o botão Enviar pelo WhatsApp, que abre a conversa no seu WhatsApp com o texto pronto.${zap?.servidor ? " Para os lembretes saírem sozinhos, ligue em Configurações, Mensagens." : ""}`}</div>
       <section className="card flush">
         {data.length === 0 ? <Vazio cena="automacoes" titulo="Nenhuma mensagem ainda">Os lembretes, as cobranças e os questionários que o consultório enviar sozinho aparecem aqui.</Vazio> : (
           <div className="table-scroll">
@@ -67,7 +74,7 @@ function Messages() {
                   <tr key={m.id} className="click" onClick={() => setOpen(open === m.id ? null : m.id)} aria-expanded={open === m.id}>
                     <td className="num small" style={{ whiteSpace: "nowrap" }}>{m.quando.slice(0, 10) === ov.agora.slice(0, 10) ? `hoje ${hm(m.quando)}` : `${dm(m.quando)} ${hm(m.quando)}`}</td>
                     <td style={{ whiteSpace: "nowrap", fontWeight: 500 }}>{m.nome ?? "Lista de espera"}</td>
-                    <td><Chip tone={m.canal === "WhatsApp" ? "ok" : "outline"}>{m.canal}</Chip></td>
+                    <td><div className="row wrap" style={{ gap: 4 }}><Chip tone={m.canal === "WhatsApp" ? "ok" : "outline"}>{m.canal}</Chip><StatusWhatsapp m={m} /></div></td>
                     <td><b style={{ fontWeight: 500 }}>{m.assunto}</b>
                       <div className={`small muted ${open === m.id ? "" : "ellipsis"}`} style={{ maxWidth: open === m.id ? 640 : 460 }}>{m.texto}</div></td>
                   </tr>

@@ -1,0 +1,123 @@
+/* ---- pendências: the day's checklist (components/Pendencias.tsx) and the Visão geral's layout around it */
+
+/* the next session and the list side by side; the numbers, the day's agenda and the activity under the session */
+.inicio-grade {
+  display: grid; gap: 14px; align-items: start;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  grid-template-areas: "heroi pend" "kpis pend" "agenda pend" "cuidando pend";
+  grid-template-rows: auto auto auto 1fr;
+}
+.inicio-heroi { grid-area: heroi; }
+.inicio-grade > .pend { grid-area: pend; }
+.inicio-grade > .kstrip.inicio-kpis { grid-area: kpis; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.inicio-grade > .inicio-kpis .kpi:nth-child(3) { border-left: 0; }
+.inicio-grade > .inicio-kpis .kpi:nth-child(n+3) { border-top: 1px solid var(--line); }
+.inicio-agenda { grid-area: agenda; }
+.inicio-cuidando { grid-area: cuidando; }
+@media (max-width: 860px) {
+  .inicio-grade { grid-template-columns: minmax(0, 1fr); grid-template-areas: "heroi" "pend" "kpis" "agenda" "cuidando"; grid-template-rows: none; }
+}
+/* a new consultório on the phone: each first step is a short row (its scene small, beside the words), so the day
+   comes right after them instead of five screens below */
+@media (max-width: 520px) {
+  .primeiros .primeiro { display: grid; grid-template-columns: 72px minmax(0, 1fr); column-gap: 14px; row-gap: 3px; align-items: start; }
+  .primeiros .primeiro .cena { grid-row: 1 / span 4; width: 72px; max-width: 72px; margin: 2px 0 0; }
+  .primeiros .primeiro > :not(.cena) { grid-column: 2; justify-self: start; }
+  .primeiros .primeiro p { margin-bottom: 4px; }
+}
+
+/* the card */
+.pend { display: flex; flex-direction: column; gap: 14px; }
+.pend-cab { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px 12px; flex-wrap: wrap; }
+.pend-cab h2 { font-size: 17px; }
+.pend-cab .small { text-transform: none; }
+.pend-dias { flex: none; }
+.pend-dias .opt { padding: 6px 11px; }
+
+/* how much is done: a meter, brand over a lighter step of the same blue */
+.pend-progresso { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.pend-progresso .trilho { flex: 1; min-width: 60px; height: 8px; border-radius: 4px; background: var(--brand-soft); overflow: hidden; }
+.pend-progresso .trilho i { display: block; height: 100%; border-radius: 4px; background: var(--brand); transition: width .35s ease; }
+.pend-progresso > span { color: var(--muted); display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.pend-progresso b { color: var(--ink); font-weight: 600; }
+.pend-progresso.tudo .trilho { background: var(--ok-soft); flex-basis: 100%; }   /* the full bar, the words under it */
+.pend-progresso.tudo .trilho i { background: var(--ok); }
+.pend-progresso.tudo > span { color: var(--ok); white-space: normal; animation: pend-feito .5s ease-out; }
+.pend-progresso.tudo b { color: var(--ok); }
+@keyframes pend-feito { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+
+/* the alerts stay on top */
+.pend-alertas { border: 1px solid var(--line); border-radius: 10px; padding: 2px 14px 8px; background: var(--surface-2); }
+.pend-alertas .atencao li { padding: 11px 0; border-top-color: var(--line); }
+.pend-alertas .atencao li:first-child { padding-top: 10px; }
+.pend-alertas .atencao p { margin-bottom: 4px; }
+.pend-mais-avisos { margin: 0 0 2px 19px; }
+
+/* groups */
+.pend-grupos { display: flex; flex-direction: column; margin-top: -4px; }
+.pend-grupo { border-top: 1px solid var(--line); }
+.pend-grupo:first-child { border-top: 0; }
+.pend-grupo-h { margin: 0; font: inherit; letter-spacing: normal; }
+.pend-grupo-h button { width: 100%; display: flex; align-items: center; gap: 8px; background: none; border: 0; padding: 12px 0 10px; cursor: pointer;
+  color: var(--ink); text-align: left; font: 600 11.5px/1.2 var(--font-body); letter-spacing: .08em; text-transform: uppercase; min-height: 40px; }
+.pend-grupo-h .nome { flex: 1; }
+.pend-grupo-h .n { font: 500 12px/1.2 var(--font-body); letter-spacing: 0; text-transform: none; color: var(--muted); display: inline-flex; gap: 3px; align-items: center; }
+.pend-grupo.completo .pend-grupo-h .n { color: var(--ok); }
+.pend-grupo-h .seta { color: var(--muted); flex: none; transition: transform .15s; }
+.pend-grupo-h button[aria-expanded="false"] .seta { transform: rotate(-90deg); }
+.pend-grupo-h button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 4px; }
+
+/* lines */
+.pend-lista { list-style: none; margin: 0 0 8px; padding: 0; }
+.pend-item { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 12px; padding: 11px 0; border-top: 1px solid var(--line-soft); }
+.pend-item:first-child { border-top: 0; padding-top: 2px; }
+.pend-check { appearance: none; -webkit-appearance: none; width: 20px; height: 20px; margin: 0; border: 1.5px solid var(--silver); border-radius: 6px;
+  background: var(--surface); cursor: pointer; display: grid; place-content: center; transition: background-color .12s, border-color .12s; }
+.pend-check::after { content: ""; width: 10px; height: 5px; border: 2px solid var(--on-brand); border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); opacity: 0; }
+.pend-check:checked { background: var(--brand); border-color: var(--brand); }
+.pend-check:checked::after { opacity: 1; }
+.pend-check:hover:not(:disabled) { border-color: var(--brand); }
+.pend-check:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.pend-check:disabled { cursor: default; }
+.pend-check:disabled:checked { background: var(--ok); border-color: var(--ok); }
+.pend-item .grow { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; align-items: baseline; }
+.pend-titulo { font-size: 13.5px; font-weight: 600; line-height: 1.35; cursor: pointer; overflow-wrap: anywhere; }
+.pend-alta { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); margin: 0 7px 1px 0; vertical-align: middle; }
+.pend-hora { grid-column: 2; grid-row: 1; font: 400 12px var(--font-mono); color: var(--muted); }
+.pend-texto, .pend-acoes { grid-column: 1 / -1; }
+.pend-texto { font-size: 12.5px; color: var(--muted); margin: 3px 0 0; overflow-wrap: anywhere; }
+.pend-pac { margin-right: 6px; padding: 0 6px; font-size: 11px; vertical-align: 1px; }
+.pend-acoes { margin-top: 9px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.pend-acoes .linkbtn { display: inline-flex; align-items: center; gap: 4px; }
+.pend-acoes .btn .ico { flex: none; }
+.pend-item.feita .pend-titulo { color: var(--muted); font-weight: 500; text-decoration: line-through; text-decoration-color: var(--silver); }
+.pend-item.feita .pend-texto { color: var(--faint); }
+.pend-item.feita .pend-hora { color: var(--faint); }
+.pend-mais { margin: -2px 0 12px 32px; }
+
+/* waiting for a day to load: still blocks */
+.pend-carregando { display: grid; gap: 10px; padding: 4px 0; }
+.pend-carregando i { display: block; height: 44px; border-radius: 8px; background: var(--surface-2); }
+.pend-vazio .cena { width: 150px; }
+
+/* put off for tomorrow */
+.pend-adiados { font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 12px; }
+.pend-adiados summary { cursor: pointer; width: fit-content; }
+.pend-adiados summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 3px; }
+.pend-adiados ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.pend-adiados li { display: flex; gap: 10px; align-items: baseline; }
+
+/* a new item */
+.pend-novo { border-top: 1px solid var(--line); padding-top: 14px; display: grid; gap: 12px; }
+.pend-novo .linha { display: flex; align-items: center; gap: 6px; position: relative; }
+.pend-novo .linha .mais { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.pend-novo .linha .input { flex: 1; padding-left: 34px; }
+.pend-novo .icon-btn { min-width: 38px; min-height: 38px; align-items: center; justify-content: center; }
+.pend-novo .icon-btn[aria-expanded="true"] { background: var(--surface-2); color: var(--ink); }
+.pend-opcoes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+.pend-dica { grid-column: 1 / -1; margin-top: -2px; }
+
+/* when the confirmations go out: asked once, then a quiet line */
+.pend-confirmar { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; margin: 4px 0 10px; border-radius: 12px;
+  background: var(--brand-soft); border: 1px solid var(--brand-line, var(--line)); }
+.pend-confirmar-linha { margin: 0 0 8px; }

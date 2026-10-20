@@ -5,7 +5,10 @@ in) or a one-off entry. Monthly, yearly and installment rules become one bill pe
 the month's sessions and payments.
 
 `dedutivel` marks what usually goes into the livro-caixa of a psychologist who works as an individual (carnê-leão).
-It is only a starting suggestion per category: the psychologist (and their accountant) decides."""
+It is only a starting suggestion per category: the psychologist (and their accountant) decides.
+
+`no_fluxo` (on by default) puts the cost in the fluxo de caixa (app/financeiro.py). Off, it stays here, in the month's
+total and in Gestão, but the cash flow leaves it out: a cost paid from a personal account, for instance."""
 
 import calendar
 import math
@@ -137,9 +140,9 @@ def gerar(ate: str | None = None) -> None:
             fim = min(r["fim"] or ate, ate)
             while m <= fim:
                 if r["tipo"] != "anual" or m[5:] == r["inicio"][5:]:
-                    c.execute("INSERT OR IGNORE INTO despesas (descricao, categoria, valor, data, custo_id, mes, dedutivel, criado_em) "
-                              "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                              (r["descricao"], r["categoria"], r["valor"], _dia(m, r["dia"]), r["id"], m, r["dedutivel"], agora))
+                    c.execute("INSERT OR IGNORE INTO despesas (descricao, categoria, valor, data, custo_id, mes, dedutivel, no_fluxo, criado_em) "
+                              "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                              (r["descricao"], r["categoria"], r["valor"], _dia(m, r["dia"]), r["id"], m, r["dedutivel"], r["no_fluxo"], agora))
                 m = _prox(m)
 
 
@@ -148,7 +151,8 @@ def _brl(v: float) -> str:
 
 
 def _recebido(m: str) -> float:
-    return db.value("SELECT COALESCE(SUM(valor), 0) FROM charges WHERE substr(pago_em, 1, 7) = ?", m)
+    """What the month's charges brought in: what a health plan refused (glosa) never came."""
+    return db.value("SELECT COALESCE(SUM(valor - COALESCE(glosa, 0)), 0) FROM charges WHERE substr(pago_em, 1, 7) = ? AND cancelada_em IS NULL", m)
 
 
 def _realizadas(m: str) -> int:
@@ -170,7 +174,7 @@ def calculados(m: str) -> list[dict]:
             valor, base = r["valor"] / 100 * recebido, f"{r['valor']:g}".replace(".", ",") + f"% de {_brl(recebido)}"
         out.append({"custo_id": r["id"], "descricao": r["descricao"], "categoria": r["categoria"], "tipo": r["tipo"],
                     "nome_categoria": NOMES.get(r["categoria"], r["categoria"]),
-                    "valor": round(valor, 2), "base": base, "dedutivel": bool(r["dedutivel"])})
+                    "valor": round(valor, 2), "base": base, "dedutivel": bool(r["dedutivel"]), "no_fluxo": bool(r["no_fluxo"])})
     return out
 
 
@@ -199,6 +203,7 @@ def do_mes(m: str) -> dict:
     for d in _lancadas(m):
         r = regras.get(d["custo_id"])
         lancadas.append({**d, "tipo": r["tipo"] if r else "avulsa", "dedutivel": bool(d["dedutivel"]), "paga": bool(d["paga_em"]),
+                         "no_fluxo": bool(d["no_fluxo"]) and (not r or bool(r["no_fluxo"])),
                          "vencida": not d["paga_em"] and d["data"] < hoje, "parcela": _parcela(r, d["mes"]),
                          "nome_categoria": NOMES.get(d["categoria"], d["categoria"])})
     calc = calculados(m)
@@ -284,6 +289,8 @@ def limpa(body: dict, parcial: bool = False) -> dict:
         out["data"] = d
     if "dedutivel" in body:
         out["dedutivel"] = int(bool(body["dedutivel"]))
+    if "no_fluxo" in body:
+        out["no_fluxo"] = int(bool(body["no_fluxo"]))
     return out
 
 
@@ -292,7 +299,7 @@ def regras() -> list[dict]:
     agora = atual()
     out = []
     for r in db.rows("SELECT * FROM custos ORDER BY descricao COLLATE NOCASE"):
-        out.append({**r, "dedutivel": bool(r["dedutivel"]), "ativa": not r["fim"] or r["fim"] >= agora,
+        out.append({**r, "dedutivel": bool(r["dedutivel"]), "no_fluxo": bool(r["no_fluxo"]), "ativa": not r["fim"] or r["fim"] >= agora,
                     "nome_categoria": NOMES.get(r["categoria"], r["categoria"]), "grupo": GRUPO.get(r["categoria"], "Outros"),
                     "parcelas": _n(r["fim"]) - _n(r["inicio"]) + 1 if r["tipo"] == "parcelada" and r["fim"] else None})
     return sorted(out, key=lambda r: (not r["ativa"], r["grupo"], r["descricao"].lower()))
@@ -315,20 +322,25 @@ def criar(body: dict) -> dict:
     d = limpa(body)
     padrao = next(c[3] for c in CATEGORIAS if c[1] == d["categoria"])
     dedutivel = d.get("dedutivel", int(padrao))
+    no_fluxo = d.get("no_fluxo", 1)
     agora, hoje = iso(db.now()), db.now().date().isoformat()
     if d["tipo"] == "avulsa":
         data = d.get("data") or hoje
         paga = bool(body.get("paga", data <= hoje))
+        # a past one-off written down as paid was paid on its day (the fluxo puts it there), unless the screen says when
+        paga_em = (_paga_em(body, data) if body.get("paga_em") or data >= hoje else data) if paga else None
         with db.tx() as c:
-            cur = c.execute("INSERT INTO despesas (descricao, categoria, valor, data, paga_em, dedutivel, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                            (d["descricao"], d["categoria"], d["valor"], data, agora if paga else None, dedutivel, agora))
+            cur = c.execute("INSERT INTO despesas (descricao, categoria, valor, data, paga_em, dedutivel, no_fluxo, comprovante, criado_em) "
+                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            (d["descricao"], d["categoria"], d["valor"], data, paga_em, dedutivel, no_fluxo,
+                             body.get("comprovante") or None, agora))
         return {"despesa_id": cur.lastrowid}
     inicio = _inicio(d.get("inicio") or atual())
     fim = soma(inicio, _parcelas(body) - 1) if d["tipo"] == "parcelada" else None
     with db.tx() as c:
-        cur = c.execute("INSERT INTO custos (descricao, categoria, tipo, valor, dia, inicio, fim, dedutivel, criado_em) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                        (d["descricao"], d["categoria"], d["tipo"], d["valor"], d.get("dia", 10), inicio, fim, dedutivel, agora))
+        cur = c.execute("INSERT INTO custos (descricao, categoria, tipo, valor, dia, inicio, fim, dedutivel, no_fluxo, criado_em) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (d["descricao"], d["categoria"], d["tipo"], d["valor"], d.get("dia", 10), inicio, fim, dedutivel, no_fluxo, agora))
         cid = cur.lastrowid
     gerar()
     if body.get("passados_pagos"):
@@ -349,8 +361,10 @@ def editar(r: dict, body: dict) -> None:
         novo["fim"] = soma(novo["inicio"], n - 1)
     agora = atual()
     with db.tx() as c:
-        c.execute("UPDATE custos SET descricao = ?, categoria = ?, valor = ?, dia = ?, inicio = ?, fim = ?, dedutivel = ? WHERE id = ?",
-                  (novo["descricao"], novo["categoria"], novo["valor"], novo["dia"], novo["inicio"], novo["fim"], novo["dedutivel"], r["id"]))
+        c.execute("UPDATE custos SET descricao = ?, categoria = ?, valor = ?, dia = ?, inicio = ?, fim = ?, dedutivel = ?, no_fluxo = ? WHERE id = ?",
+                  (novo["descricao"], novo["categoria"], novo["valor"], novo["dia"], novo["inicio"], novo["fim"], novo["dedutivel"], novo["no_fluxo"], r["id"]))
+        if novo["no_fluxo"] != r["no_fluxo"]:  # in or out of the cash flow is about the cost itself: every month follows
+            c.execute("UPDATE despesas SET no_fluxo = ? WHERE custo_id = ?", (novo["no_fluxo"], r["id"]))
         c.execute("UPDATE despesas SET descricao = ?, categoria = ?, dedutivel = ? WHERE custo_id = ? AND paga_em IS NULL AND mes >= ?",
                   (novo["descricao"], novo["categoria"], novo["dedutivel"], r["id"], agora))
         c.execute("UPDATE despesas SET valor = ? WHERE custo_id = ? AND paga_em IS NULL AND mes >= ? AND valor = ?",
@@ -383,11 +397,28 @@ def apagar(r: dict, so_abertas: bool = False) -> None:
         c.execute("DELETE FROM custos WHERE id = ?", (r["id"],))
 
 
+def _paga_em(body: dict, data: str) -> str:
+    """When a bill was paid: the day the screen says (`paga_em`, never ahead of today), else now."""
+    agora = db.now()
+    dia = str(body.get("paga_em") or "")[:10]
+    try:
+        quando = date.fromisoformat(dia) if dia else None
+    except ValueError:
+        raise ValueError("Data do pagamento inválida.")
+    if quando is None or quando == agora.date():
+        return iso(agora)
+    if quando > agora.date():
+        raise ValueError("A data do pagamento não pode ser depois de hoje.")
+    return quando.isoformat()
+
+
 def editar_despesa(d: dict, body: dict) -> None:
-    campos = limpa({k: v for k, v in body.items() if k in ("descricao", "categoria", "valor", "data", "dedutivel")} | {"_tipo": "avulsa"},
+    campos = limpa({k: v for k, v in body.items() if k in ("descricao", "categoria", "valor", "data", "dedutivel", "no_fluxo")} | {"_tipo": "avulsa"},
                    parcial=True)
     if "paga" in body:
-        campos["paga_em"] = (d["paga_em"] or iso(db.now())) if body["paga"] else None
+        campos["paga_em"] = (d["paga_em"] or _paga_em(body, d["data"])) if body["paga"] else None
+    if "comprovante" in body:
+        campos["comprovante"] = body["comprovante"] or None
     if campos:
         with db.tx() as c:
             c.execute(f"UPDATE despesas SET {', '.join(f'{k} = ?' for k in campos)} WHERE id = ?", (*campos.values(), d["id"]))

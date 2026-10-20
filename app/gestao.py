@@ -5,7 +5,7 @@ from outside data."""
 import json
 from datetime import date, datetime, time, timedelta
 
-from . import custos, db
+from . import custos, db, financeiro
 from .db import iso
 
 PERIODOS = {"3": 3, "6": 6, "12": 12}
@@ -74,16 +74,16 @@ def painel(periodo: str = "6") -> dict:
     limite = int(metas.get("sessoes_semana") or LIMITE_SEMANA)
 
     # ---------------------------------------------------------------- money
-    recebido = db.value("SELECT COALESCE(SUM(valor), 0) FROM charges WHERE pago_em >= ? AND pago_em <= ?", de_s, agora_s)
+    # the Financeiro's rules (app/financeiro.py): what a health plan refused (glosa) never came in, and a plan's session
+    # that did not happen is neither expected nor late (it waits in Cobrança, under the plan's missed sessions)
+    hoje_s, ontem_s = hoje.isoformat(), (hoje - timedelta(days=1)).isoformat()
+    recebido = financeiro.recebido(de_s, hoje_s)
     pagas = db.value("SELECT COUNT(*) FROM charges WHERE pago_em >= ? AND pago_em <= ?", de_s, agora_s)
-    previsto = db.value("SELECT COALESCE(SUM(valor), 0) FROM charges WHERE vencimento >= ? AND vencimento <= ? AND cancelada_em IS NULL",
-                        de_s, ate.isoformat())
-    atrasado = db.value("SELECT COALESCE(SUM(valor), 0) FROM charges WHERE pago_em IS NULL AND cancelada_em IS NULL AND vencimento < ?",
-                        hoje.isoformat())
+    previsto = financeiro.previsto(de_s, ate.isoformat())
+    atrasado = financeiro.em_aberto(ontem_s)
     mes0 = hoje.replace(day=1).isoformat()
-    recebido_mes = db.value("SELECT COALESCE(SUM(valor), 0) FROM charges WHERE pago_em >= ?", mes0)
-    a_receber_mes = db.value("SELECT COALESCE(SUM(valor), 0) FROM charges WHERE pago_em IS NULL AND cancelada_em IS NULL "
-                             "AND vencimento >= ? AND vencimento <= ?", mes0, ate.isoformat())
+    recebido_mes = financeiro.recebido(mes0, hoje_s)
+    a_receber_mes = financeiro.em_aberto(ate.isoformat(), mes0)
 
     # ---------------------------------------------------------------- sessions
     st = {r["status"]: r["n"] for r in db.rows(
@@ -124,9 +124,7 @@ def painel(periodo: str = "6") -> dict:
             "SELECT status, COUNT(*) n FROM appointments WHERE inicio >= ? AND inicio <= ? GROUP BY status", k0, min(k1, agora_s))}
         serie.append({
             "mes": k0[:7],
-            "recebido": db.value("SELECT COALESCE(SUM(valor), 0) FROM charges WHERE pago_em >= ? AND pago_em <= ?", k0, k1),
-            "previsto": db.value("SELECT COALESCE(SUM(valor), 0) FROM charges WHERE vencimento >= ? AND vencimento <= ? AND cancelada_em IS NULL",
-                                 k0, m1.isoformat()),
+            "recebido": financeiro.recebido(k0, m1.isoformat()), "previsto": financeiro.previsto(k0, m1.isoformat()),
             "realizadas": s.get("realizada", 0), "faltas": s.get("faltou", 0),
             "custos": custos.total_mes(k0[:7]),
             "novos": db.value("SELECT COUNT(*) FROM patients WHERE desde >= ? AND desde <= ?", k0, k1),

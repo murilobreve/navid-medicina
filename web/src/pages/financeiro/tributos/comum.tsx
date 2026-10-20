@@ -1,0 +1,239 @@
+import { useEffect, useState } from "react";
+import { Check } from "lucide-react";
+import { api } from "../../../lib/api";
+import { DIAS, MESES_LONGOS, money, parse } from "../../../lib/format";
+import { onLink } from "../../../lib/router";
+import { Chip, Drawer, Field, Loading, useAction, useData } from "../../../components/ui";
+import type { PerfilFiscal, PerfilFiscalResposta, PerfilFiscalTipo, TipoVencimento, Vencimento } from "../../../lib/types";
+
+export const SECOES = [
+  ["resumo", "Resumo"], ["receita", "Receita Saúde"], ["carne-leao", "Carnê-Leão e livro-caixa"], ["simulador", "Simulador"],
+  ["calendario", "Calendário"], ["contador", "Para o contador"], ["entenda", "Entenda os tributos"], ["regulatorio", "CFP e LGPD"],
+] as const;
+export type Secao = (typeof SECOES)[number][0];
+export const linkSecao = (s: Secao) => `/financeiro?aba=tributos${s === "resumo" ? "" : `&secao=${s}`}`;
+
+/** Money always with cents here: taxes are read to the cent. */
+export const brl = (v: number) => money(v, true);
+/** 0.0368 -> "3,68%" */
+export const pct = (v: number, casas = 2) => `${(v * 100).toLocaleString("pt-BR", { maximumFractionDigits: casas })}%`;
+export const mesNome = (m: string) => MESES_LONGOS[Number(m.slice(5, 7)) - 1];
+export const mesAno = (m: string, ref?: string) => `${mesNome(m)}${!ref || m.slice(0, 4) !== ref.slice(0, 4) ? ` de ${m.slice(0, 4)}` : ""}`;
+export const dataBr = (s: string) => `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`;
+export const diaMes = (s: string) => `${Number(s.slice(8, 10))} de ${MESES_LONGOS[Number(s.slice(5, 7)) - 1]}`;
+
+/** Whole days from today to a date, by the server's clock. */
+export function dias(data: string, hoje: string): number {
+  return Math.round((parse(data.slice(0, 10)).getTime() - parse(hoje.slice(0, 10)).getTime()) / 86400000);
+}
+/** "hoje", "amanhã", "em 12 dias", "ontem", "há 3 dias": always worked out, never written by hand. */
+export function quando(data: string, hoje: string): string {
+  const n = dias(data, hoje);
+  if (n === 0) return "hoje";
+  if (n === 1) return "amanhã";
+  if (n === -1) return "ontem";
+  return n > 0 ? `em ${n} dias` : `há ${-n} dias`;
+}
+/** "daqui a 12 dias" / "foi há 3 dias" / "é hoje", for the dates inside the text. */
+export function daqui(data: string, hoje: string): string {
+  const n = dias(data, hoje);
+  if (n === 0) return "é hoje";
+  if (n === 1) return "é amanhã";
+  return n > 0 ? `daqui a ${n} dias` : n === -1 ? "foi ontem" : `foi há ${-n} dias`;
+}
+
+export const TIPO: Record<TipoVencimento, string> = {
+  darf: "DARF", inss: "INSS", das: "DAS", iss: "ISS", dmed: "DMED", irpf: "Declaração", reforma: "Reforma", receita_saude: "Receita Saúde",
+};
+
+/** A number field that takes "1.234,56" and keeps what is typed while typing. */
+export function Dinheiro({ valor, onChange, id, min, max, step = 0.01, sufixo, label }: {
+  valor: number | ""; onChange: (v: number | "") => void; id?: string; min?: number; max?: number; step?: number; sufixo?: string; label?: string;
+}) {
+  return (
+    <span className={`trib-num ${sufixo ? "suf" : ""}`}>
+      {!sufixo && <i aria-hidden>R$</i>}
+      <input id={id} className="input num" type="number" inputMode="decimal" min={min} max={max} step={step} value={valor} aria-label={label}
+        onChange={(e) => onChange(e.target.value === "" ? "" : Number(e.target.value))} />
+      {sufixo && <i aria-hidden className="suf">{sufixo}</i>}
+    </span>
+  );
+}
+
+/** One line of the fiscal profile: "Pessoa física (CPF), São Paulo/SP, ISS isento, INSS 20% sobre R$ 1.621,00". */
+export function descricaoPerfil(f: PerfilFiscal, nomes?: Record<PerfilFiscalTipo, string>): string[] {
+  const pf = f.perfil === "pf" || f.perfil === "pf_2027";
+  const out = [nomes?.[f.perfil] ?? (pf ? "Pessoa física (CPF)" : f.perfil === "simples" ? "Empresa no Simples Nacional" : "Empresa no Lucro Presumido")];
+  if (f.municipio) out.push(`${f.municipio}${f.uf ? `/${f.uf}` : ""}`);
+  out.push(f.iss.modo === "isento" ? "ISS isento" : f.iss.modo === "fixo" ? `ISS fixo de ${brl(f.iss.valor)} por ${f.iss.periodo === "ano" ? "ano" : "mês"}`
+    : `ISS de ${f.iss.valor.toLocaleString("pt-BR")}%`);
+  if (pf) {
+    out.push(f.inss.plano === "nenhum" ? "sem INSS de autônomo" : f.inss.plano === "11" ? "INSS de 11% do mínimo" : `INSS de 20% sobre ${brl(f.inss.base)}`);
+    out.push(f.desconto === "auto" ? "dedução automática" : f.desconto === "livro_caixa" ? "dedução pelo livro-caixa" : "desconto simplificado");
+  } else if (f.folha_mensal > 0) out.push(`pró-labore e salários de ${brl(f.folha_mensal)}`);
+  return out;
+}
+
+/** "Seu perfil fiscal": a few plain questions, saved in the consultório's profile. */
+export function PerfilFiscalDrawer({ onClose }: { onClose: () => void }) {
+  const { data } = useData<PerfilFiscalResposta>("/tributos/perfil");
+  const act = useAction();
+  const [f, setF] = useState<PerfilFiscal | null>(null);
+  const [cnpj, setCnpj] = useState("");
+  useEffect(() => { if (data && !f) { setF(data.perfil); setCnpj(data.cnpj_formatado); } }, [data, f]);
+  if (!data || !f) return <Drawer title="Seu perfil fiscal" onClose={onClose}><Loading /></Drawer>;
+  const pf = f.perfil === "pf" || f.perfil === "pf_2027";
+  const set = <K extends keyof PerfilFiscal>(k: K, v: PerfilFiscal[K]) => setF({ ...f, [k]: v });
+  const salvar = async () => {
+    if (await act(() => api.put("/tributos/perfil", { ...f, cnpj }), "Perfil fiscal salvo.")) onClose();
+  };
+  const opcoes = <T extends string>(nome: string, atual: T, lista: [T, string][], mudar: (v: T) => void) => (
+    <div className="toggle-row" role="radiogroup" aria-label={nome}>
+      {lista.map(([k, l]) => (
+        <button key={k} type="button" role="radio" aria-checked={atual === k} className={`opt ${atual === k ? "on" : ""}`} onClick={() => mudar(k)}>{l}</button>
+      ))}
+    </div>
+  );
+  return (
+    <Drawer title="Seu perfil fiscal" sub="Com ele as contas e o calendário seguem o seu caso." onClose={onClose}
+      footer={<><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" onClick={salvar}>Salvar</button></>}>
+      <div className="form">
+        <fieldset className="field trib-fs">
+          <legend>Você atende como pessoa física (CPF) ou tem empresa (CNPJ)?</legend>
+          {opcoes("Pessoa física ou empresa", pf ? "pf" : "pj", [["pf", "Pessoa física (CPF)"], ["pj", "Empresa (CNPJ)"]],
+            (v) => set("perfil", v === "pf" ? "pf" : (f.perfil === "presumido" ? "presumido" : "simples")))}
+        </fieldset>
+        {pf ? (
+          <label className="row trib-check-l">
+            <input type="checkbox" checked={f.perfil === "pf_2027"} onChange={(e) => set("perfil", e.target.checked ? "pf_2027" : "pf")} />
+            <span>Incluir a CBS e o IBS a partir de 2027, como pessoa física contribuinte</span>
+          </label>
+        ) : (
+          <>
+            <fieldset className="field trib-fs">
+              <legend>Qual o regime da empresa?</legend>
+              {opcoes("Regime", f.perfil as "simples" | "presumido", [["simples", "Simples Nacional"], ["presumido", "Lucro Presumido"]], (v) => set("perfil", v))}
+            </fieldset>
+            <Field label="CNPJ"><input className="input" value={cnpj} onChange={(e) => setCnpj(e.target.value.toUpperCase())} placeholder="00.000.000/0000-00" autoComplete="off" /></Field>
+            <Field label="Pró-labore e salários por mês" hint="Entra no Fator R do Simples e no INSS da empresa.">
+              <Dinheiro valor={f.folha_mensal} onChange={(v) => set("folha_mensal", v === "" ? 0 : v)} min={0} label="Pró-labore e salários por mês" />
+            </Field>
+            {f.perfil === "simples" && (
+              <fieldset className="field trib-fs">
+                <legend>Em 2027, IBS e CBS da empresa</legend>
+                {opcoes("IBS e CBS em 2027", f.simples.dentro_das ? "dentro" : "fora", [["dentro", "Dentro do DAS"], ["fora", "Fora do DAS"]],
+                  (v) => set("simples", { dentro_das: v === "dentro" }))}
+              </fieldset>
+            )}
+          </>
+        )}
+        <div className="two">
+          <Field label="Cidade onde você atende"><input className="input" value={f.municipio} onChange={(e) => set("municipio", e.target.value)} placeholder="São Paulo" /></Field>
+          <Field label="Estado"><input className="input" value={f.uf} maxLength={2} onChange={(e) => set("uf", e.target.value.toUpperCase())} placeholder="SP" /></Field>
+        </div>
+        <fieldset className="field trib-fs">
+          <legend>Como a prefeitura cobra o seu ISS?</legend>
+          {opcoes("ISS", f.iss.modo, [["isento", "Isento"], ["fixo", "Valor fixo"], ["percentual", "Percentual"]],
+            (v) => set("iss", { ...f.iss, modo: v, valor: v === "percentual" ? Math.min(5, Math.max(2, f.iss.valor || 2)) : v === "fixo" ? f.iss.valor : 0 }))}
+        </fieldset>
+        {f.iss.modo === "fixo" && (
+          <div className="two">
+            <Field label="Valor do ISS"><Dinheiro valor={f.iss.valor} onChange={(v) => set("iss", { ...f.iss, valor: v === "" ? 0 : v })} min={0} label="Valor do ISS" /></Field>
+            <Field label="Cobrado">
+              <select className="input" value={f.iss.periodo} onChange={(e) => set("iss", { ...f.iss, periodo: e.target.value as "mes" | "ano" })}>
+                <option value="mes">Todo mês</option><option value="ano">Uma vez por ano</option>
+              </select>
+            </Field>
+          </div>
+        )}
+        {f.iss.modo === "percentual" && (
+          <Field label="Alíquota do ISS" hint="Entre 2% e 5%, conforme a prefeitura.">
+            <Dinheiro valor={f.iss.valor} onChange={(v) => set("iss", { ...f.iss, valor: v === "" ? 0 : v })} min={2} max={5} step={0.5} sufixo="%" label="Alíquota do ISS" />
+          </Field>
+        )}
+        {f.iss.modo !== "isento" && (
+          <div className="two">
+            <Field label="Dia do vencimento"><input className="input" type="number" min={1} max={31} value={f.iss.dia} onChange={(e) => set("iss", { ...f.iss, dia: Number(e.target.value) })} /></Field>
+            {f.iss.modo === "fixo" && f.iss.periodo === "ano" ? (
+              <Field label="Mês do vencimento">
+                <select className="input" value={f.iss.mes} onChange={(e) => set("iss", { ...f.iss, mes: Number(e.target.value) })}>
+                  {MESES_LONGOS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+                </select>
+              </Field>
+            ) : <span />}
+          </div>
+        )}
+        {pf && (
+          <>
+            <fieldset className="field trib-fs">
+              <legend>Como você contribui para o INSS?</legend>
+              {opcoes("INSS", f.inss.plano, [["20", "20%"], ["11", "11% do mínimo"], ["nenhum", "Não contribuo"]], (v) => set("inss", { ...f.inss, plano: v }))}
+              <span className="hint">{f.inss.plano === "11" ? `${brl(data.salario_minimo * 0.11)} por mês. Só garante aposentadoria por idade de um salário mínimo.`
+                : f.inss.plano === "20" ? `Sobre um valor entre ${brl(data.salario_minimo)} e ${brl(data.teto_inss)}.` : "Sem a guia de autônomo."}</span>
+            </fieldset>
+            {f.inss.plano === "20" && (
+              <Field label="Sobre quanto você contribui por mês?" hint={`De ${brl(data.salario_minimo * 0.2)} a ${brl(data.teto_inss * 0.2)} de INSS.`}>
+                <Dinheiro valor={f.inss.base} onChange={(v) => set("inss", { ...f.inss, base: v === "" ? 0 : v })} min={data.salario_minimo} max={data.teto_inss} label="Base do INSS" />
+              </Field>
+            )}
+            <fieldset className="field trib-fs">
+              <legend>No Carnê-Leão, deduzir</legend>
+              {opcoes("Dedução", f.desconto, [["auto", "O que for melhor"], ["livro_caixa", "Livro-caixa"], ["simplificado", "Desconto simplificado"]], (v) => set("desconto", v))}
+              <span className="hint">{`O desconto simplificado é de ${brl(data.desconto_simplificado)} por mês e substitui o livro-caixa e o INSS.`}</span>
+            </fieldset>
+          </>
+        )}
+      </div>
+    </Drawer>
+  );
+}
+
+/** The due dates, with how far each one is, its estimated value and the way into the fluxo de caixa. */
+export function ListaDatas({ itens, hoje, compacta }: { itens: Vencimento[]; hoje: string; compacta?: boolean }) {
+  const act = useAction();
+  const lancar = (v: Vencimento) => act(() => api.post("/tributos/lancar", { data: v.data, titulo: v.titulo, valor: v.valor, categoria: v.categoria, competencia: v.competencia }),
+    v.lancado ? "Valor atualizado no fluxo de caixa." : "Lançado no fluxo de caixa como saída prevista.");
+  return (
+    <ol className={`trib-datas ${compacta ? "compacta" : ""}`}>
+      {itens.map((v) => {
+        const d = parse(v.data);
+        const n = dias(v.data, hoje);
+        return (
+          <li key={`${v.data}-${v.tipo}-${v.titulo}`}>
+            <span className="dia" aria-hidden>
+              <b>{v.aproximada ? MESES_LONGOS[d.getMonth()].slice(0, 3) : d.getDate()}</b>
+              <span>{v.aproximada ? "sem dia" : `${MESES_LONGOS[d.getMonth()].slice(0, 3)}, ${DIAS[d.getDay()].slice(0, 3)}`}</span>
+            </span>
+            <span className="txt">
+              <span className="t">{v.titulo}</span>
+              {!compacta && <span className="small muted">{v.detalhe}</span>}
+              <span className="tiny muted">
+                <span className="sr-only">{v.aproximada ? `${MESES_LONGOS[d.getMonth()]} de ${d.getFullYear()}` : dataBr(v.data)}, </span>
+                {v.aproximada ? "data a confirmar" : n >= 0 && n <= 7 ? <b className={n <= 2 ? "perto" : ""}>{quando(v.data, hoje)}</b> : quando(v.data, hoje)}
+                {!compacta && <>{" · "}{TIPO[v.tipo]}</>}
+              </span>
+            </span>
+            <span className="fim">
+              {v.valor !== null && <b className="num">{brl(v.valor)}</b>}
+              {v.valor === null && (v.tipo === "darf" || v.tipo === "das") && <span className="tiny muted">valor a confirmar</span>}
+              {v.pago ? <Chip tone="ok">Pago</Chip>
+                : v.lancado ? <Chip tone="brand"><Check size={12} />No fluxo de caixa</Chip>
+                  : !compacta && v.categoria && v.valor ? <button type="button" className="btn sm" onClick={() => lancar(v)}>Lançar no fluxo de caixa</button> : null}
+              {/* the estimate moved since it went to the fluxo: say with what value it is there, and offer the new one */}
+              {!compacta && v.lancado && v.valor_lancado != null && v.valor !== null && Math.abs(v.valor_lancado - v.valor) >= 0.01 && (
+                <span className="tiny muted">{v.pago ? "pago" : "lançado"} com {brl(v.valor_lancado)}</span>
+              )}
+              {!compacta && v.lancado && !v.pago && v.proprio && v.valor && v.valor_lancado != null && Math.abs(v.valor_lancado - v.valor) >= 0.01 && (
+                <button type="button" className="btn sm ghost" onClick={() => lancar(v)}>Atualizar para {brl(v.valor)}</button>
+              )}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+export function LinkSecao({ secao, children, className = "btn sm" }: { secao: Secao; children: React.ReactNode; className?: string }) {
+  return <a className={className} href={linkSecao(secao)} onClick={onLink(linkSecao(secao))}>{children}</a>;
+}

@@ -1,12 +1,12 @@
-from datetime import timedelta
 """The consultório's rules, end to end through the API, on an invented consultório (tests/exemplo.py)."""
 import os
 import tempfile
+from datetime import timedelta
 
 import pytest
 
-os.environ["DIVA_DB"] = os.path.join(tempfile.mkdtemp(), "teste.db")
-os.environ["DIVA_NOW"] = "2026-10-05T13:00"
+os.environ.setdefault("DIVA_DB", os.path.join(tempfile.mkdtemp(), "teste.db"))  # tests/conftest.py sets them first
+os.environ.setdefault("DIVA_NOW", "2026-10-05T13:00")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -615,7 +615,7 @@ def test_safety_plan_is_written_together(api):
 def test_documents_the_patient_sees_and_the_ones_kept(api):
     pac, pid = _paciente_entra(api, "João Pedro Siqueira", "joao@teste.com")
     try:
-        assert api.post(f"/api/patients/{pid}/documentos", json={"tipo": "laudo", "texto": "x"}).status_code == 422
+        assert api.post(f"/api/patients/{pid}/documentos", json={"tipo": "receita", "texto": "x"}).status_code == 422
         assert api.post(f"/api/patients/{pid}/documentos", json={"tipo": "carta", "texto": " "}).status_code == 422
         carta = api.post(f"/api/patients/{pid}/documentos", json={"tipo": "carta", "texto": "Rascunho de encaminhamento."}).json()["id"]
         decl = api.post(f"/api/patients/{pid}/documentos", json={"tipo": "declaracao", "texto": "Declaro que João..."}).json()["id"]

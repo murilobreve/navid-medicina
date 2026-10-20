@@ -1,34 +1,60 @@
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Icone } from "../components/Desenhos";
-import { CalendarPlus, ClipboardList, KeyRound, Phone, Send } from "lucide-react";
-import { useApp } from "../App";
+import { CalendarPlus, ClipboardList, KeyRound, Phone } from "lucide-react";
+import { useAcesso, useApp } from "../App";
+import type { Acesso } from "../lib/acesso";
 import { enderecoPublico } from "../lib/marca";
 import { api } from "../lib/api";
 import { ago, dm, first, hm, isoMin, minus, money, parse, plural, scaleMax, when } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
 import { Avatar, CHARGE, Chip, Drawer, ErrorBox, Field, Kpi, Loading, StatusChip, useAction, useData } from "../components/ui";
 import { NewSession } from "./Agenda";
-import { AltaForm, TabDocumentos, TabMedidas, TabPlano } from "./Acompanhamento";
-import type { Appointment, Note, Patient, Registro, Scale } from "../lib/types";
+import { AltaForm, TabMedidas, TabPlano, TabTarefas } from "./Acompanhamento";
+import { TabDocumentos } from "../components/Documentos";
+import type { Appointment, ChaveModelo, Note, Patient, Registro, Scale } from "../lib/types";
+import { MODELOS, WhatsAppDrawer } from "../components/WhatsApp";
 import { TranscricoesDoPaciente } from "../components/Transcricao";
-import { Celular, Cpf, digitos, DisponibilidadeCampo, Formacao, Pessoa, Emergencia, Endereco, FREQUENCIAS, ModalidadeCampo, Pagamento, type FormaPagamento, pendencias, PreferenciaContato, TipoPaciente, type Contato, type Disponibilidade, type Modalidade } from "../components/CadastroCampos";
+import { LembretesPaciente } from "../components/Lembretes";
+import { ContratoCard } from "../components/Contrato";
+import { Celular, Cpf, DICA_CELULAR, digitos, DisponibilidadeCampo, Formacao, Pessoa, Emergencia, Endereco, FREQUENCIAS, ModalidadeCampo, Pagamento, type FormaPagamento, pendencias, PreferenciaContato, TipoPaciente, type Contato, type Disponibilidade, type Modalidade } from "../components/CadastroCampos";
 import { Vazio } from "../components/ui";
+import { AcoesCobranca, nomeForma, reais } from "./financeiro/comum";
+import { RegistrarPacote } from "./financeiro/Pacote";
+import { EscolherReembolso } from "./financeiro/Reembolso";
 
-const TABS = [["resumo", "Resumo"], ["prontuario", "Prontuário"], ["formulacao", "Formulação do caso"], ["registros", "Registros"], ["medidas", "Medidas"], ["tarefas", "Tarefas"],
-  ["plano", "Plano de segurança"], ["documentos", "Documentos"], ["financeiro", "Financeiro"], ["cadastro", "Cadastro"]] as const;
+const TABS = [["resumo", "Resumo"], ["prontuario", "Prontuário"], ["formulacao", "Formulação do caso"], ["registros", "Registros"], ["medidas", "Medidas"],
+  ["tarefas", "Tarefas e questionários"], ["plano", "Plano de segurança"], ["documentos", "Documentos"], ["financeiro", "Financeiro"], ["cadastro", "Cadastro"]] as const;
 type Tab = typeof TABS[number][0];
+// older links: ?aba=questionarios opens the tab with the questionnaires to send; an unknown one falls back to the summary
+const ALIAS: Record<string, Tab> = { questionarios: "tarefas", questionario: "tarefas" };
+const qualAba = (aba: string | null): Tab => (TABS.some(([k]) => k === aba) ? aba as Tab : (aba && ALIAS[aba]) || "resumo");
+const CLINICAS: Tab[] = ["prontuario", "formulacao", "registros", "medidas", "tarefas", "plano"];
+/** The tabs a member of the team sees: the clinical ones only with clinical access to this patient (the server sends
+ *  them empty otherwise), the money and the sign-up with their switches. The psychologist sees them all. */
+function abasDe(p: Patient, a: Acesso): Tab[] {
+  const clin = p.acesso_clinico !== false;
+  return TABS.map(([k]) => k).filter((k) => !a.membro || (CLINICAS.includes(k) ? clin
+    : k === "documentos" ? clin || a.pode("documentos_adm") : k === "financeiro" ? a.pode("financeiro_ver") : k === "cadastro" ? a.pode("pacientes_ver") : true));
+}
 
 export default function PatientPage({ id }: { id: number }) {
   const loc = useLocation();
   const { ov } = useApp();
+  const acesso = useAcesso();
   const { data: p, error, reload } = useData<Patient>(`/patients/${id}`);
   const aba = loc.params.get("aba");
-  const tab = (aba === "questionarios" ? "medidas" : aba as Tab) || "resumo";  // questionários now live in Medidas
+  const pedida = qualAba(aba);
   const [marcar, setMarcar] = useState(false);
   const [convite, setConvite] = useState(false);
+  // "Mensagem no WhatsApp": from the header, the Cadastro tab, or ?whatsapp=boas-vindas right after the sign-up
+  const [zap, setZap] = useState<ChaveModelo | "" | null>(null);
+  const pedidoZap = MODELOS.find((m) => m === loc.params.get("whatsapp")) ?? null;
   if (error) return <ErrorBox msg={error} retry={reload} />;
   if (!p || !ov) return <Loading />;
   const now = ov.agora;
+  const abas = abasDe(p, acesso);
+  const tab: Tab = abas.includes(pedida) ? pedida : "resumo";
+  const clin = p.acesso_clinico !== false;
   // the next session that hasn't ended yet (one from this morning that is over doesn't count)
   const agoraMs = parse(now).getTime();
   const prox = p.sessoes.filter((s) => s.status === "andamento" || (["agendada", "confirmada"].includes(s.status) && parse(s.inicio).getTime() + s.duracao * 60000 > agoraMs))
@@ -49,41 +75,77 @@ export default function PatientPage({ id }: { id: number }) {
             {/* only what needs attention: nothing shows when all is in order */}
             {p.nascimento && p.nascimento.slice(5, 7) === now.slice(5, 7) && <Chip tone="brand">Faz aniversário este mês, dia {Number(p.nascimento.slice(8, 10))}</Chip>}
             {(() => { const v = p.cobrancas.filter((c) => c.status === "atrasado").reduce((t, c) => t + c.valor, 0); return v > 0 ? <Chip tone="bad">{money(v)} em atraso</Chip> : null; })()}
-            {(!p.contrato_aceito_em || p.contrato_pendente) && p.status !== "alta" && <Chip tone="warn">Contrato a aceitar</Chip>}
-            {p.status !== "alta" && Object.values(p.anamnese || {}).every((v) => !String(v ?? "").trim()) && <Chip tone="warn">Anamnese a preencher</Chip>}
+            {p.status !== "alta" && (p.contrato_pendente ? <Chip tone="warn">Contrato a aceitar</Chip> : !p.contrato_aceito_em && <Chip tone="warn">Contrato não enviado</Chip>)}
+            {clin && p.status !== "alta" && Object.values(p.anamnese || {}).every((v) => !String(v ?? "").trim()) && <Chip tone="warn">Anamnese a preencher</Chip>}
+            {!clin && <Chip tone="outline">Sem acesso clínico</Chip>}
             {p.status === "alta" && <Chip tone="outline">Alta</Chip>}
           </div>
         </div>
         <div className="row wrap">
-          {prox && prox.inicio.slice(0, 10) === now.slice(0, 10) && <button type="button" className="btn primary" onClick={() => navigate(`/sala/${prox.id}`)}>Entrar na sala</button>}
-          {p.telefone && <a className="btn" href={linkWhatsapp(p.telefone)} target="_blank" rel="noopener noreferrer" title="Abre a conversa no WhatsApp"><Icone nome="contato-whatsapp" size={16} />WhatsApp</a>}
-          <button type="button" className="btn" onClick={() => setMarcar(true)}><CalendarPlus size={16} />Marcar sessão</button>
-          <button type="button" className="btn" onClick={() => setTab("tarefas")}><Send size={15} />Enviar tarefa</button>
-          <button type="button" className={`btn ${p.acesso.estado === "sem" ? "primary" : ""}`} onClick={() => setConvite(true)}>
-            <KeyRound size={15} />{p.acesso.estado === "ativo" ? "Acesso ativo" : p.acesso.estado === "convidado" ? "Convite enviado" : "Convidar para o consultório"}</button>
+          {clin && prox && prox.inicio.slice(0, 10) === now.slice(0, 10) && <button type="button" className="btn primary" onClick={() => navigate(`/sala/${prox.id}`)}>Entrar na sala</button>}
+          {(acesso.pode("pacientes_ver") || acesso.pode("agenda_confirmar") || acesso.pode("financeiro_cobrar")) &&
+            <button type="button" className="btn" onClick={() => setZap("")} title="Mensagem pelo seu WhatsApp, com o texto pronto"><Icone nome="contato-whatsapp" size={16} />WhatsApp</button>}
+          {acesso.pode("agenda_editar") && <button type="button" className="btn" onClick={() => setMarcar(true)}><CalendarPlus size={16} />Marcar sessão</button>}
+          {clin && <button type="button" className="btn" onClick={() => setTab("tarefas")}><Icone nome="tarefas-e-questionarios" size={16} />Tarefas e questionários</button>}
+          {acesso.pode("pacientes_editar") && <button type="button" className={`btn ${p.acesso.estado === "sem" ? "primary" : ""}`} onClick={() => setConvite(true)}>
+            <KeyRound size={15} />{p.acesso.estado === "ativo" ? "Acesso ativo" : p.acesso.estado === "convidado" ? "Convite gerado" : "Convidar para o consultório"}</button>}
         </div>
       </div>
-      <div className="tabs" role="tablist">
-        {TABS.map(([k, l]) => (
-          <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
-            {l}{k === "medidas" && p.trajetoria ? " (atenção)" : ""}{k === "prontuario" && p.notas.some((n) => !n.rascunho) ? ` (${p.notas.filter((n) => !n.rascunho).length})` : ""}{k === "registros" && p.registros.some((r) => !r.lido_em) ? ` (${p.registros.filter((r) => !r.lido_em).length} novos)` : ""}{k === "tarefas" && p.tarefas.filter((t) => !t.feita_em).length ? ` (${p.tarefas.filter((t) => !t.feita_em).length})` : ""}
-          </button>
-        ))}
-      </div>
-      {tab === "resumo" && <Resumo p={p} now={now} />}
+      <AbasPaciente p={p} tab={tab} setTab={setTab} abas={abas} />
+      {tab === "resumo" && (clin ? <Resumo p={p} now={now} /> : <ResumoAdm p={p} now={now} />)}
       {tab === "prontuario" && <Prontuario p={p} now={now} />}
       {tab === "formulacao" && <Formulacao p={p} />}
       {tab === "registros" && <Registros p={p} now={now} />}
       {tab === "medidas" && <TabMedidas p={p} />}
       {tab === "plano" && <TabPlano key={p.plano?.atualizado_em ?? "novo"} p={p} />}
       {tab === "documentos" && <TabDocumentos p={p} />}
-      {tab === "tarefas" && <Tarefas p={p} now={now} />}
+      {tab === "tarefas" && <TabTarefas key={aba ?? ""} p={p} now={now} modoInicial={aba?.startsWith("questionario") ? "questionario" : "tarefa"} />}
       {tab === "financeiro" && <Financeiro p={p} />}
-      {tab === "cadastro" && <Cadastro p={p} />}
+      {tab === "cadastro" && <Cadastro p={p} onZap={() => setZap("")} clin={clin} editar={acesso.pode("pacientes_editar")} />}
       {convite && <AccessDrawer p={p} now={now} onClose={() => setConvite(false)} />}
       {marcar && <NewSession inicio={sugestao} patientId={p.id} onClose={() => setMarcar(false)} />}
+      {(zap !== null || pedidoZap) && <WhatsAppDrawer pid={p.id} modelo={zap || pedidoZap || undefined}
+        onClose={() => { setZap(null); if (pedidoZap) navigate(`/pacientes/${id}${tab === "resumo" ? "" : `?aba=${tab}`}`, true); }} />}
     </>
   );
+}
+
+/** The tabs. On a phone they scroll sideways: the open one comes into view, and a fade at the edge says there are more. */
+function AbasPaciente({ p, tab, setTab, abas }: { p: Patient; tab: Tab; setTab: (t: Tab) => void; abas: Tab[] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [lados, setLados] = useState({ esq: false, dir: false });
+  const medir = () => {
+    const el = ref.current;
+    if (el) setLados({ esq: el.scrollLeft > 4, dir: el.scrollLeft + el.clientWidth < el.scrollWidth - 4 });
+  };
+  useEffect(() => {
+    const el = ref.current, on = el?.querySelector<HTMLElement>('[aria-selected="true"]');
+    // only the bar scrolls, never the page
+    if (el && on && el.scrollWidth > el.clientWidth) el.scrollLeft += on.getBoundingClientRect().left - el.getBoundingClientRect().left - (el.clientWidth - on.offsetWidth) / 2;
+    medir();
+  }, [tab]);
+  useEffect(() => { window.addEventListener("resize", medir); return () => window.removeEventListener("resize", medir); }, []);
+  return (
+    <div className={`tabs tabs-pac ${lados.esq ? "mais-esq" : ""} ${lados.dir ? "mais-dir" : ""}`} role="tablist" ref={ref} onScroll={medir}>
+      {TABS.filter(([k]) => abas.includes(k)).map(([k, l]) => (
+        <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
+          {l}<MarcaAba k={k} p={p} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** What a tab has waiting, small beside its name (the bar fits on one line): the finished evolutions, the new records,
+ *  what is pending in the app, and a dot when the measures ask for attention. The words are there for screen readers. */
+function MarcaAba({ k, p }: { k: Tab; p: Patient }) {
+  const n = k === "prontuario" ? p.notas.filter((x) => !x.rascunho).length
+    : k === "registros" ? p.registros.filter((r) => !r.lido_em).length
+    : k === "tarefas" ? p.tarefas.filter((t) => !t.feita_em).length : 0;
+  if (k === "medidas" && p.trajetoria) return <span className="tab-ponto" title="Pede atenção"><span className="sr-only">, pede atenção</span></span>;
+  if (!n) return null;
+  const nome = k === "prontuario" ? (n === 1 ? "evolução" : "evoluções") : k === "registros" ? (n === 1 ? "novo" : "novos") : (n === 1 ? "pendente" : "pendentes");
+  return <span className={`tab-n ${k === "registros" ? "novo" : ""}`}>{n}<span className="sr-only"> {nome}</span></span>;
 }
 
 function Resumo({ p, now }: { p: Patient; now: string }) {
@@ -108,7 +170,7 @@ function Resumo({ p, now }: { p: Patient; now: string }) {
       <div className="kstrip">
         <Kpi lead label="Próxima sessão" value={futuras[0] ? when(futuras[0].inicio, now).replace(" às ", ", ") : "Nada marcado"} sub={futuras.length > 1 ? `e mais ${plural(futuras.length - 1, "marcada", "marcadas")}` : futuras[0] ? <StatusChip s={futuras[0].status} /> : undefined} />
         <Kpi label="Sessões realizadas" value={real.length} sub={faltas ? plural(faltas, "falta", "faltas") : real[0] ? `a última ${ago(real[0].inicio, now)}` : "primeira ainda por vir"} />
-        {mede ? <Kpi label={p.escala} value={esc.length ? esc[esc.length - 1].pontos : "Sem resposta"} sub={esc.length ? `${esc[esc.length - 1].faixa}, ${ago(esc[esc.length - 1].data + "T12:00", now)}` : "o questionário sai com a primeira sessão"} />
+        {mede ? <Kpi label={p.escala} value={esc.length ? esc[esc.length - 1].pontos : "Sem resposta"} sub={esc.length ? `${esc[esc.length - 1].faixa}, ${esc[esc.length - 1].data === now.slice(0, 10) ? "hoje" : ago(esc[esc.length - 1].data + "T12:00", now)}` : "o questionário sai com a primeira sessão"} />
           : <Kpi label="Registros do paciente" value={p.registros.length} sub={p.registros[0] ? `o último ${ago(p.registros[0].criado_em, now)}` : p.config.registros.map((r) => minus(r.nome)).join(", ")} />}
         <Kpi label="Em atraso" value={money(atraso)} bad={atraso > 0} sub={atraso > 0 ? "cobrança enviada no WhatsApp" : "tudo em dia"} />
       </div>
@@ -140,7 +202,7 @@ function Resumo({ p, now }: { p: Patient; now: string }) {
             </div>
           )}
           <div>
-            <h3 style={{ fontSize: 16, marginBottom: 6 }}>Mensagens enviadas</h3>
+            <h3 style={{ fontSize: 16, marginBottom: 6 }}>Mensagens</h3>
             {p.mensagens.length === 0 ? <p className="small muted">Nenhuma.</p> : (
               <ul className="feed" style={{ maxHeight: 200 }}>
                 {p.mensagens.slice(0, 6).map((m) => (
@@ -181,6 +243,50 @@ function Resumo({ p, now }: { p: Patient; now: string }) {
   );
 }
 
+/** The summary for a member of the team without clinical access: the sessions, the contact and the money (with its
+ *  switch). Nothing about the care: no evolutions, questionnaires, records or alerts about the patient. */
+function ResumoAdm({ p, now }: { p: Patient; now: string }) {
+  const acesso = useAcesso();
+  const real = p.sessoes.filter((s) => s.status === "realizada");
+  const futuras = p.sessoes.filter((s) => ["agendada", "confirmada", "andamento"].includes(s.status) && s.inicio >= now.slice(0, 16)).sort((a, b) => a.inicio.localeCompare(b.inicio));
+  const faltas = p.sessoes.filter((s) => s.status === "faltou").length;
+  const atraso = p.cobrancas.filter((c) => c.status === "atrasado").reduce((a, c) => a + c.valor, 0);
+  return (
+    <>
+      {p.alertas.map((a) => <div key={a.id} className="note"><b>{a.titulo}.</b> {a.texto}</div>)}
+      <div className="kstrip">
+        <Kpi lead label="Próxima sessão" value={futuras[0] ? when(futuras[0].inicio, now).replace(" às ", ", ") : "Nada marcado"} sub={futuras.length > 1 ? `e mais ${plural(futuras.length - 1, "marcada", "marcadas")}` : futuras[0] ? <StatusChip s={futuras[0].status} /> : undefined} />
+        <Kpi label="Sessões realizadas" value={real.length} sub={faltas ? plural(faltas, "falta", "faltas") : real[0] ? `a última ${ago(real[0].inicio, now)}` : "primeira ainda por vir"} />
+        {acesso.pode("financeiro_ver") && <Kpi label="Em atraso" value={money(atraso)} bad={atraso > 0} sub={atraso > 0 ? "veja na aba Financeiro" : "tudo em dia"} />}
+      </div>
+      <div className="grid g-wide2" style={{ alignItems: "start" }}>
+        <section className="card flush">
+          <div className="card-h" style={{ padding: "16px 20px 0" }}><h2 className="h3">Sessões</h2></div>
+          <div className="table-scroll" style={{ maxHeight: 360 }}>
+            <table className="t">
+              <thead><tr><th>Data</th><th>Situação</th></tr></thead>
+              <tbody>
+                {p.sessoes.slice(0, 40).map((s) => (
+                  <tr key={s.id}><td className="num" style={{ whiteSpace: "nowrap" }}>{dm(s.inicio)}/{s.inicio.slice(0, 4)}, {hm(s.inicio)}</td><td><StatusChip s={s.status} /></td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section className="card col" style={{ gap: 12 }}>
+          <h2 className="h3">Contato</h2>
+          <dl className="mini-facts" style={{ gridTemplateColumns: "1fr" }}>
+            <div><dt>WhatsApp</dt><dd>{p.telefone || "Não cadastrado"}</dd></div>
+            {p.email && <div><dt>E-mail</dt><dd>{p.email}</dd></div>}
+            {p.contato_emergencia && <div><dt>Contato de emergência</dt><dd>{p.contato_emergencia}</dd></div>}
+          </dl>
+          <p className="tiny muted">O prontuário, as evoluções, os questionários e os registros de {first(p.nome)} ficam com o(a) psicólogo(a). Se precisar deles para o seu trabalho, peça ao(à) responsável pelo consultório.</p>
+        </section>
+      </div>
+    </>
+  );
+}
+
 /** One session's evolution in a window: read it, and correct or complete it right there. */
 function Evolucao({ p, nota, sessao, onClose }: { p: Patient; nota: Note | null; sessao: Appointment; onClose: () => void }) {
   const act = useAction();
@@ -203,14 +309,6 @@ function Evolucao({ p, nota, sessao, onClose }: { p: Patient; nota: Note | null;
         : <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.7 }}>{nota?.texto}</p>}
     </Drawer>
   );
-}
-
-/** Opens the conversation with the patient: WhatsApp Web on a computer, the app on a phone. Only a plain conversation goes
- *  this way; anything the patient has to do (a questionnaire, a task, a document) reaches them as a pending item in the app. */
-function linkWhatsapp(tel: string): string {
-  const n = tel.startsWith("+") ? tel.replace(/\D/g, "") : `55${tel.replace(/\D/g, "")}`;
-  const celular = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
-  return celular ? `https://wa.me/${n}` : `https://web.whatsapp.com/send?phone=${n}`;
 }
 
 export function ScaleChart({ list, tipo, teto }: { list: Scale[]; tipo: string; teto?: number }) {
@@ -423,71 +521,46 @@ function GerarProntuario({ p, onClose }: { p: Patient; onClose: () => void }) {
   );
 }
 
-function Tarefas({ p, now }: { p: Patient; now: string }) {
-  const act = useAction();
-  const modelos = p.config.tarefas;
-  const [mod, setMod] = useState(0);
-  const [titulo, setTitulo] = useState(modelos[0]?.titulo ?? "");
-  const [desc, setDesc] = useState(modelos[0]?.descricao ?? "");
-  const form = mod >= 0 ? p.config.registros.find((r) => r.chave === modelos[mod]?.registro) : undefined;
-  return (
-    <div className="grid g-wide" style={{ alignItems: "start" }}>
-      <section className="card">
-        <div className="card-h"><h2 className="h3">Tarefas</h2><span className="small muted">{p.tarefas.filter((t) => t.feita_em).length} de {p.tarefas.length} feitas</span></div>
-        {p.tarefas.length === 0 ? <Vazio compacto cena="tarefas" titulo="Nenhuma tarefa enviada">O que ficar combinado na sessão vai para o celular do paciente.</Vazio> : (
-          <ul className="list">
-            {p.tarefas.map((t) => (
-              <li key={t.id} className={t.feita_em ? "done" : ""}>
-                <div className="col grow" style={{ gap: 1 }}><b style={{ fontWeight: 500 }}>{t.titulo}</b><span className="small muted">{t.descricao}</span>{t.resposta && <span className="small">Resposta: {t.resposta}</span>}</div>
-                <span className="small muted" style={{ whiteSpace: "nowrap" }}>enviada {ago(t.enviada_em, now)}</span>
-                <Chip tone={t.feita_em ? "ok" : "outline"}>{t.feita_em ? "Feita" : "Pendente"}</Chip>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-      <section className="card col" style={{ gap: 10 }}>
-        <h2 className="h3">Enviar tarefa</h2>
-        {!p.config.recursos.tarefas && <p className="small muted">Em {p.config.curto} não há tarefas por padrão. Envie só se fizer sentido no processo.</p>}
-        <div className="form">
-          <Field label={`Modelo de ${p.config.curto}`} hint={form ? `No celular, abre o formulário "${form.nome}". A tarefa conta como feita quando ele envia.` : undefined}>
-            <select className="input" value={mod} onChange={(e) => { const i = Number(e.target.value); setMod(i); if (i >= 0) { setTitulo(modelos[i].titulo); setDesc(modelos[i].descricao); } else { setTitulo(""); setDesc(""); } }}>
-              {modelos.map((t, i) => <option key={t.titulo} value={i}>{t.titulo}</option>)}
-              <option value={-1}>Outra tarefa</option>
-            </select>
-          </Field>
-          <Field label="Título"><input className="input" value={titulo} onChange={(e) => setTitulo(e.target.value)} /></Field>
-          <Field label="Como fazer"><textarea className="input" rows={3} value={desc} onChange={(e) => setDesc(e.target.value)} /></Field>
-          <div><button type="button" className="btn primary" disabled={!titulo.trim()} onClick={() => act(() => api.post("/tasks", { patient_id: p.id, titulo, descricao: desc }), `Tarefa enviada para ${p.nome.split(" ")[0]}.`)}><Send size={15} />Enviar para o celular</button></div>
-        </div>
-      </section>
-    </div>
-  );
-}
-
 function Financeiro({ p }: { p: Patient }) {
-  const act = useAction();
-  const pago = p.cobrancas.filter((c) => c.status === "pago").reduce((a, c) => a + c.valor, 0);
+  const [pacote, setPacote] = useState(false);
+  const [reembolso, setReembolso] = useState(false);
+  const pago = p.cobrancas.filter((c) => c.status === "pago").reduce((a, c) => a + c.valor - (c.glosa ?? 0), 0);
+  const sessao = new Map(p.sessoes.map((s) => [s.id, s.status]));
+  const nota = (aid: number | null) => ({ faltou: "falta", cancelada: "desmarcada em cima da hora" } as Record<string, string>)[sessao.get(aid ?? 0) ?? ""] ?? "";
+  const abertas = p.cobrancas.filter((c) => (c.status === "pendente" || c.status === "atrasado") && !c.convenio_id);
+  const convenio = p.tipo === "convenio";
   return (
-    <section className="card flush">
-      <div className="card-h" style={{ padding: "16px 20px 0" }}><h2 className="h3">Cobranças</h2><span className="small muted">{money(pago)} recebidos desde o início</span></div>
-      <div className="table-scroll">
-        <table className="t">
-          <thead><tr><th>Referente a</th><th>Vencimento</th><th className="r">Valor</th><th>Situação</th><th /></tr></thead>
+    <section className="card fin-secao">
+      <div className="fin-secao-h">
+        <div className="col" style={{ gap: 2 }}><h2 className="h3">Cobranças</h2><span className="small muted">{money(pago)} recebidos desde o início</span></div>
+        <div className="row wrap" style={{ gap: 8 }}>
+          {abertas.length > 1 && <button type="button" className="btn sm" onClick={() => setPacote(true)}>Registrar pacote</button>}
+          {!convenio && <button type="button" className="btn sm" onClick={() => setReembolso(true)}>Relatório para reembolso</button>}
+        </div>
+      </div>
+      {convenio && <p className="small muted" style={{ margin: 0 }}>Atendimento pelo convênio {p.convenio || "ainda não escolhido"}{p.carteirinha ? `, carteirinha ${p.carteirinha}` : ""}. O convênio paga as sessões; o faturamento fica em Financeiro, Cobrança.</p>}
+      {p.cobrancas.length === 0 ? <p className="small muted">Nenhuma cobrança ainda. Cada sessão marcada vira uma, com o Pix junto.</p> : (
+        <table className="t fin-t fin-t-pac">
+          <thead><tr><th>Referente a</th><th>Vencimento</th><th className="r">Valor</th><th>Situação</th><th><span className="sr-only">Ações</span></th></tr></thead>
           <tbody>
             {p.cobrancas.map((c) => (
               <tr key={c.id}>
-                <td>{c.descricao}</td><td className="num">{dm(c.vencimento)}/{c.vencimento.slice(2, 4)}</td><td className="r num">{money(c.valor)}</td>
-                <td><Chip tone={CHARGE[c.status][1]}>{CHARGE[c.status][0]}</Chip>{c.cobrado_em && c.status !== "pago" && <span className="tiny muted"> cobrado {dm(c.cobrado_em)}</span>}</td>
-                <td className="r">{c.status === "pago" ? (c.recibo_em ? <span className="tiny muted">recibo {dm(c.recibo_em)}</span> : <button type="button" className="btn sm" onClick={() => act(() => api.post(`/charges/${c.id}/recibo`), "Recibo enviado.")}>Enviar recibo</button>)
-                  : c.status !== "cancelada" ? <span className="row" style={{ justifyContent: "flex-end", gap: 6 }}>
-                    <button type="button" className="btn sm" onClick={() => act(() => api.post(`/charges/${c.id}/cobrar`), "Cobrança enviada no WhatsApp.")}>Cobrar via Pix</button>
-                    <button type="button" className="btn sm" onClick={() => act(() => api.post(`/charges/${c.id}/pagar`), "Pagamento registrado.")}>Recebi</button></span> : null}</td>
+                <td data-rotulo="">{c.descricao}{nota(c.appointment_id) && c.status !== "cancelada" && <span className="fin-nota">{nota(c.appointment_id)}</span>}
+                  {c.convenio_id && <span className="tiny muted fin-sub-linha">pelo convênio{c.guia ? `, guia ${c.guia}` : ""}</span>}</td>
+                <td className="num" data-rotulo="Vencimento">{dm(c.vencimento)}/{c.vencimento.slice(2, 4)}</td>
+                <td className="r num" data-rotulo="Valor">{reais(c.valor)}{c.glosa ? <span className="tiny muted fin-sub-linha">glosa {reais(c.glosa)}</span> : null}</td>
+                <td data-rotulo="Situação"><Chip tone={CHARGE[c.status][1]}>{CHARGE[c.status][0]}</Chip>
+                  {c.status === "pago" && c.pago_em && <span className="tiny muted"> {dm(c.pago_em)}{c.forma ? `, ${nomeForma(c.forma)}` : ""}</span>}
+                  {c.status === "pago" && c.pago_via === "asaas" && <> <Chip tone="brand">Pix automático</Chip></>}
+                  {c.cobrado_em && c.status !== "pago" && c.status !== "cancelada" && <span className="tiny muted"> cobrado {dm(c.cobrado_em)}</span>}</td>
+                <td className="r" data-rotulo=""><AcoesCobranca c={{ ...c, nome: p.nome, sem_convenio: !!c.convenio_id && !!nota(c.appointment_id) }} /></td>
               </tr>
             ))}
           </tbody>
         </table>
-      </div>
+      )}
+      {pacote && <RegistrarPacote p={p} onClose={() => setPacote(false)} />}
+      {reembolso && <EscolherReembolso pid={p.id} onClose={() => setReembolso(false)} />}
     </section>
   );
 }
@@ -502,14 +575,15 @@ function emergencia(p: Patient) {
   return m ? { emergencia_nome: m[1].trim(), emergencia_vinculo: "", emergencia_telefone: m[2].trim() } : { emergencia_nome: p.contato_emergencia || "", emergencia_vinculo: "", emergencia_telefone: "" };
 }
 
-function Cadastro({ p }: { p: Patient }) {
+function Cadastro({ p, onZap, clin = true, editar = true }: { p: Patient; onZap: () => void; clin?: boolean; editar?: boolean }) {
   const act = useAction();
   const { ov } = useApp();
-  const [f, setF] = useState({ nome: p.nome, telefone: digitos(p.telefone), email: p.email, nascimento: p.nascimento ?? "", demanda: p.demanda, frequencia: p.frequencia, valor: String(p.valor), escala: p.escala, abordagem: p.abordagem,
+  const [f, setF] = useState({ nome: p.nome, nome_social: p.nome_social ?? "", telefone: digitos(p.telefone), email: p.email, nascimento: p.nascimento ?? "", demanda: p.demanda, frequencia: p.frequencia, valor: String(p.valor), escala: p.escala, abordagem: p.abordagem,
     cpf: p.cpf ?? "", responsavel_nome: p.responsavel_nome ?? "", responsavel_cpf: fmtCpf(p.responsavel_cpf),
     cep: p.cep ?? "", rua: p.rua ?? "", numero: p.numero ?? "", complemento: p.complemento ?? "", bairro: p.bairro ?? "", cidade: p.cidade ?? "", uf: p.uf ?? "", pais: p.pais || "Brasil",
     genero: p.genero ?? "", estado_civil: p.estado_civil ?? "", religiao: p.religiao ?? "", religiao_outra: p.religiao_outra ?? "", profissao: p.profissao ?? "", escolaridade: p.escolaridade ?? "",
     contato_preferido: p.contato_preferido ?? "whatsapp", dia_pagamento: p.dia_pagamento ?? "", forma_pagamento: (p.forma_pagamento ?? "") as FormaPagamento, modalidade: (p.modalidade ?? "") as Modalidade, disponibilidade: (p.disponibilidade ?? {}) as Disponibilidade, tipo: p.tipo ?? "particular", convenio: p.convenio ?? "",
+    convenio_id: p.convenio_id ?? null, carteirinha: p.carteirinha ?? "",
     ...emergencia(p) });
   const setC = <K extends keyof Contato>(k: K, v: Contato[K]) => setF((x) => ({ ...x, [k]: v }));
   const [alta, setAlta] = useState(false);
@@ -520,24 +594,29 @@ function Cadastro({ p }: { p: Patient }) {
       <section className="card">
         <div className="card-h"><h2 className="h3">Dados do paciente</h2></div>
         <div className="form">
-          <Field label="Nome completo"><input className="input" value={f.nome} onChange={set("nome")} /></Field>
+          <div className="two">
+            <Field label="Nome completo"><input className="input" value={f.nome} onChange={set("nome")} /></Field>
+            <Field label="Nome social (se houver)" hint="Os documentos usam este nome."><input className="input" value={f.nome_social} onChange={set("nome_social")} /></Field>
+          </div>
           <div className="tres">
             <Pessoa f={f} set={setC} />
-            <Field label="Nascimento"><input className="input" type="date" value={f.nascimento} onChange={set("nascimento")} /></Field>
+            <Field label="Nascimento"><input className="input" type="date" min="1900-01-01" max={ov?.agora.slice(0, 10)} value={f.nascimento} onChange={set("nascimento")} /></Field>
           </div>
           <Formacao f={f} set={setC} />
           <div className="tres">
-            <Celular label="WhatsApp" value={f.telefone} onChange={(v) => setF((x) => ({ ...x, telefone: v }))} />
+            <Celular label="WhatsApp" hint={DICA_CELULAR} value={f.telefone} onChange={(v) => setF((x) => ({ ...x, telefone: v }))} />
             <Field label="E-mail"><input className="input" type="email" value={f.email} onChange={set("email")} /></Field>
             <Cpf value={f.cpf} onChange={(v) => setF((x) => ({ ...x, cpf: v }))} />
           </div>
+          <div><button type="button" className="btn sm" onClick={onZap}><Icone nome="contato-whatsapp" size={15} />Enviar mensagem no WhatsApp</button></div>
+          <LembretesPaciente p={p} />
           <PreferenciaContato f={f} set={setC} />
           <Endereco f={f} set={setC} />
           <div className="two">
             <Field label="Quem paga, se não for o paciente" hint="Responsável de menor de idade, por exemplo."><input className="input" value={f.responsavel_nome} onChange={set("responsavel_nome")} /></Field>
             <Field label="CPF de quem paga"><input className="input" inputMode="numeric" maxLength={14} value={f.responsavel_cpf} onChange={set("responsavel_cpf")} /></Field>
           </div>
-          <Field label="Demanda"><textarea className="input" rows={2} value={f.demanda} onChange={set("demanda")} /></Field>
+          {clin && <Field label="Demanda"><textarea className="input" rows={2} value={f.demanda} onChange={set("demanda")} /></Field>}
           <Emergencia f={f} set={setC} />
           <TipoPaciente f={f} set={setC} />
           <ModalidadeCampo value={f.modalidade} onChange={(v) => setF((x) => ({ ...x, modalidade: v }))} />
@@ -545,27 +624,26 @@ function Cadastro({ p }: { p: Patient }) {
           <Pagamento f={f} set={setC}
             frequencia={<Field label="Frequência"><select className="input" value={f.frequencia} onChange={set("frequencia")}>{FREQUENCIAS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>}
             valor={<Field label="Valor por sessão (R$)"><input className="input" inputMode="decimal" value={f.valor} onChange={set("valor")} /></Field>} />
-          <Field label="Questionário"><select className="input" value={f.escala} onChange={set("escala")}><option value="PHQ-9">PHQ-9 (depressão)</option><option value="GAD-7">GAD-7 (ansiedade)</option></select></Field>
-          <div className="row wrap" style={{ gap: 10 }}>
-            <button type="button" className="btn primary" disabled={!!pendencias(f)} onClick={() => act(() => api.patch(`/patients/${p.id}`, { ...f, nascimento: f.nascimento || null }), "Cadastro salvo.")}>Salvar cadastro</button>
-            {pendencias(f) && <span className="small muted">{pendencias(f)}</span>}
-          </div>
+          {clin && <Field label="Questionário"><select className="input" value={f.escala} onChange={set("escala")}><option value="PHQ-9">PHQ-9 (depressão)</option><option value="GAD-7">GAD-7 (ansiedade)</option></select></Field>}
+          {editar ? (
+            <div className="row wrap" style={{ gap: 10 }}>
+              <button type="button" className="btn primary" disabled={!!pendencias(f)} onClick={() => act(() => api.patch(`/patients/${p.id}`, { ...f, nascimento: f.nascimento || null }), "Cadastro salvo.")}>Salvar cadastro</button>
+              {pendencias(f) && <span className="small muted">{pendencias(f)}</span>}
+            </div>
+          ) : <p className="small muted">Pelo seu acesso, o cadastro é só para consulta.</p>}
         </div>
       </section>
       <section className="card col" style={{ gap: 14 }}>
-        <div>
+        {clin && <div>
           <h2 className="h3" style={{ marginBottom: 8 }}>Anamnese</h2>
           {Object.keys(an).length === 0 ? <p className="small muted">Ainda não preenchida. O paciente preenche no acesso dele.</p> : (
             <dl className="mini-facts" style={{ gridTemplateColumns: "1fr" }}>
-              {Object.entries(an).map(([k, v]) => <div key={k}><dt>{({ queixa: "O que traz", medicacao: "Medicação", acompanhamento: "Outro acompanhamento", como_chegou: "Como chegou" } as Record<string, string>)[k] ?? k}</dt><dd style={{ fontWeight: 400, fontSize: 14 }}>{v}</dd></div>)}
+              {Object.entries(an).map(([k, v]) => <div key={k}><dt>{({ queixa: "O que traz", medicacao: "Medicação", acompanhamento: "Outro acompanhamento", como_chegou: "Como chegou" } as Record<string, string>)[k]
+                ?? p.config.anamnese.find((q) => q.chave === k)?.rotulo ?? k}</dt><dd style={{ fontWeight: 400, fontSize: 14 }}>{v}</dd></div>)}
             </dl>
           )}
-        </div>
-        <div className="crisis">
-          <b>Contrato de atendimento online</b>
-          <span className="small muted">{p.contrato_aceito_em ? `Aceito em ${dm(p.contrato_aceito_em)}/${p.contrato_aceito_em.slice(0, 4)} às ${hm(p.contrato_aceito_em)}.` : "Ainda não aceito."}</span>
-          {p.contrato_pendente && p.contrato_aceito_em && <span className="small" style={{ color: "var(--warn)" }}>O contrato mudou depois disso. A versão nova está no acesso do paciente para aceitar.</span>}
-        </div>
+        </div>}
+        <ContratoCard p={p} />
         {p.status === "alta" && (
           <div className="crisis">
             <b>Alta em {p.alta_em ? `${dm(p.alta_em)}/${p.alta_em.slice(0, 4)}` : ""}</b>
@@ -573,8 +651,8 @@ function Cadastro({ p }: { p: Patient }) {
             <span className="small muted">{p.alta_followup_em ? `A mensagem de acompanhamento sai em ${dm(p.alta_followup_em)}/${p.alta_followup_em.slice(0, 4)}.` : "Sem mensagem de acompanhamento."}</span>
           </div>
         )}
-        {p.status === "ativo" ? (!alta ? <button type="button" className="btn" onClick={() => setAlta(true)}>Dar alta</button> : <AltaForm p={p} agora={ov?.agora ?? ""} onVoltar={() => setAlta(false)} />)
-          : <button type="button" className="btn" onClick={() => act(() => api.patch(`/patients/${p.id}`, { status: "ativo" }), "Paciente de volta ao atendimento.")}>Retomar atendimento</button>}
+        {clin && (p.status === "ativo" ? (!alta ? <button type="button" className="btn" onClick={() => setAlta(true)}>Dar alta</button> : <AltaForm p={p} agora={ov?.agora ?? ""} onVoltar={() => setAlta(false)} />)
+          : <button type="button" className="btn" onClick={() => act(() => api.patch(`/patients/${p.id}`, { status: "ativo" }), "Paciente de volta ao atendimento.")}>Retomar atendimento</button>)}
         <p className="tiny muted">Registro aberto em {parse(p.desde).toLocaleDateString("pt-BR")}.</p>
       </section>
     </div>
@@ -718,7 +796,7 @@ function Registros({ p, now }: { p: Patient; now: string }) {
         <h2 className="h3">Como funciona</h2>
         <p className="small">Aqui aparece tudo o que {first(p.nome)} escreve no diário, pelo app no celular: os registros, o humor do dia e os comentários, na ordem em que chegaram, com as sessões marcadas entre eles.</p>
         <p className="small muted">O que {first(p.nome)} guardar só para si não chega aqui.</p>
-        <p className="small muted">Quer algo específico? Envie uma tarefa na <a href={`/pacientes/${p.id}?aba=tarefas`} onClick={onLink(`/pacientes/${p.id}?aba=tarefas`)}>aba Tarefas</a>.</p>
+        <p className="small muted">Quer algo específico? Envie uma tarefa na aba <a href={`/pacientes/${p.id}?aba=tarefas`} onClick={onLink(`/pacientes/${p.id}?aba=tarefas`)}>Tarefas e questionários</a>.</p>
       </section>
     </div>
   );

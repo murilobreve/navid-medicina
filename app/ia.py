@@ -1,0 +1,206 @@
+"""Claude inside Navid. One place calls the model: it sends the request, keeps what each call cost (central.ia_uso,
+shown in the admin area), holds each feature's requests (free and bought, central.conta_ia) and turns the API's
+failures into words a psychologist reads.
+
+ANTHROPIC_API_KEY turns it on. ANTHROPIC_WORKSPACE_ID is needed when the key is not tied to one workspace.
+NAVID_IA_MODELO changes the model (Claude Sonnet 5.5 by default); a feature may ask for another one (app/evolucao.py).
+On the models that have it, a request the model declines for safety is re-run by the API on a fallback model it picks
+(server-side fallback, "default"): the psychologist gets an answer instead of an error."""
+
+import json
+import os
+import threading
+
+import anthropic
+import httpx2
+from fastapi import HTTPException
+
+from . import central, db
+
+MODELO = os.environ.get("NAVID_IA_MODELO") or "claude-sonnet-5-5"
+# US$ per million tokens: input, output, cache read, cache write (5 minutes)
+PRECOS = {
+    "claude-sonnet-5-5": (2.00, 10.00, 0.20, 2.50),
+    "claude-opus-5-5": (4.00, 20.00, 0.20, 5.00),
+    "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125),
+}
+# Haiku 5.5 has a second price card for prompts over 100,000 tokens
+PRECOS_LONGOS = {"claude-haiku-5-5": (100_000, (0.50, 2.50, 0.05, 0.625))}
+# the models that take the server-side fallback on a refusal ("default": the API picks the fallback by category)
+COM_FALLBACK = {"claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-5", "claude-fable-5-1"}
+BETA_FALLBACK = "server-side-fallback-2026-07-01"
+
+_cliente: anthropic.Anthropic | None = None
+_lock = threading.Lock()
+_andando: set[str] = set()  # one request at a time per consultório: two clicks never spend two requests
+
+
+# what carries patients' data (a session's transcript and notes, an import of the practice's records): off with
+# NAVID_DADOS_NO_BRASIL=1 (db.so_no_brasil), since Claude runs outside the country. The site, the articles and the
+# personalization carry only the psychologist's own material and stay on, and so do the calls that send only masked
+# data (`mascarado`: the column titles and a few rows with initials and scrambled digits of an import, or its counts).
+CLINICOS = {"sessao", "migracao", "migracao_extra"}
+
+
+def clinica_desligada() -> bool:
+    return db.so_no_brasil()
+
+
+def configurada(recurso: str | None = None, mascarado: bool = False) -> bool:
+    if recurso in CLINICOS and not mascarado and clinica_desligada():
+        return False
+    return bool(os.environ.get("ANTHROPIC_API_KEY"))
+
+
+def _client() -> anthropic.Anthropic:
+    global _cliente
+    with _lock:
+        if _cliente is None:
+            # streamed (below), so a long answer never hits a read timeout; a retry only before anything came back
+            _cliente = anthropic.Anthropic(timeout=anthropic.Timeout(600.0, connect=10.0), max_retries=2)
+        return _cliente
+
+
+def _enviar(**kw):
+    """The one call to the API (tests replace it). Streamed: with images, thinking and reading the old site, one
+    answer can take minutes, and a stream keeps the connection busy instead of waiting in silence."""
+    if kw.get("model") in COM_FALLBACK:
+        with _client().beta.messages.stream(**kw, betas=[BETA_FALLBACK], fallbacks="default") as s:
+            return s.get_final_message()
+    with _client().messages.stream(**kw) as s:
+        return s.get_final_message()
+
+
+def custo(modelo: str, uso) -> float:
+    p = PRECOS.get(modelo, PRECOS["claude-sonnet-5-5"])
+    n = lambda k: int(getattr(uso, k, 0) or 0)
+    if modelo in PRECOS_LONGOS:
+        limite, longo = PRECOS_LONGOS[modelo]
+        if n("input_tokens") + n("cache_read_input_tokens") + n("cache_creation_input_tokens") > limite:
+            p = longo
+    return (n("input_tokens") * p[0] + n("output_tokens") * p[1] + n("cache_read_input_tokens") * p[2]
+            + n("cache_creation_input_tokens") * p[3]) / 1_000_000
+
+
+def _somar(total: dict, uso) -> None:
+    for k in ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"):
+        total[k] = total.get(k, 0) + int(getattr(uso, k, 0) or 0)
+
+
+class Recusou(HTTPException):
+    """The model declined the request for safety (stop_reason "refusal"), even after any server-side fallback."""
+
+
+class SemCota(HTTPException):
+    """No requests left of a feature: a 402 that names it ({"detail", "cota"}: app/creditos.py), so the screen offers
+    to buy more instead of asking again who is logged in (the plan's 402)."""
+
+    def __init__(self, recurso: str, mensagem: str):
+        super().__init__(402, mensagem)
+        self.recurso = recurso
+
+
+class _Uso:
+    def __init__(self, d: dict):
+        self.__dict__.update(d)
+
+
+def gerar_json(slug: str, recurso: str, sistema: str, conteudo: list, schema: dict, *, ferramentas: list | None = None,
+               esforco: str = "medium", max_tokens: int = 16000, modelo: str | None = None, por_mes: int | None = None,
+               se_recusar: str | None = None, esforco_reserva: str | None = None, mascarado: bool = False) -> dict:
+    """Ask the model for one JSON object that follows `schema` (structured outputs). Raises HTTPException with a
+    message for the screen when it can't; a request that fails does not count against the quota. Every feature has
+    its free requests and the ones bought (central.conta_ia), except the helper calls in central.SEM_COTA_IA. `por_mes`:
+    the feature's free requests in a calendar month, when the caller sets its own. `se_recusar`: the model that gets
+    the same request when the first one declines it (for a model with no server-side fallback)."""
+    if recurso in CLINICOS and not mascarado and clinica_desligada():
+        raise HTTPException(503, "Neste servidor a IA não lê dados de pacientes: eles não saem do Brasil.")
+    if not configurada():
+        raise HTTPException(503, "A IA ainda não foi ligada neste servidor. Fale com a equipe do Navid.")
+    if recurso not in central.SEM_COTA_IA:
+        c = central.conta_ia(slug, recurso, por_mes)
+        if c["restantes"] <= 0:
+            quando = "deste mês " if c["periodo"] == "mes" else ""
+            raise SemCota(recurso, f"Os pedidos de IA {quando}{c['para']} acabaram. Compre mais em Configurações, Pedidos de IA.")
+        central.fixar_gratis_ia(slug, recurso, c["gratis"])  # this month keeps its free count when the setting changes later
+    chave = f"{slug}:{recurso}"
+    with _lock:
+        if chave in _andando:
+            raise HTTPException(409, "Já tem um pedido sendo feito. Espere ele terminar.")
+        _andando.add(chave)
+    try:
+        try:
+            return _gerar(slug, recurso, sistema, conteudo, schema, ferramentas, esforco, max_tokens, modelo or MODELO)
+        except Recusou:
+            if not se_recusar or se_recusar == (modelo or MODELO):
+                raise
+            return _gerar(slug, recurso, sistema, conteudo, schema, ferramentas, esforco_reserva or esforco, max_tokens, se_recusar)
+    finally:
+        with _lock:
+            _andando.discard(chave)
+
+
+def montar(modelo: str, sistema: str, schema: dict, esforco: str, max_tokens: int, ferramentas: list | None = None) -> dict:
+    """The request's fixed part, without the messages (also used by ferramentas/comparar_rascunhos.py)."""
+    kw = {"model": modelo, "max_tokens": max_tokens, "system": sistema,
+          "output_config": {"effort": esforco, "format": {"type": "json_schema", "schema": schema}}}
+    if os.environ.get("ANTHROPIC_WORKSPACE_ID"):
+        kw["workspace_id"] = os.environ["ANTHROPIC_WORKSPACE_ID"]
+    if ferramentas:
+        kw["tools"] = ferramentas
+    return kw
+
+
+def _gerar(slug, recurso, sistema, conteudo, schema, ferramentas, esforco, max_tokens, modelo) -> dict:
+    kw = montar(modelo, sistema, schema, esforco, max_tokens, ferramentas)
+    mensagens = [{"role": "user", "content": conteudo}]
+    total: dict = {}
+
+    servido = [modelo]  # the model that answered: another one when the fallback ran
+
+    def falhou(status: int, msg: str, erro: str, tipo=HTTPException):
+        central.registrar_ia(slug, recurso, servido[0], total.get("input_tokens", 0), total.get("output_tokens", 0),
+                             total.get("cache_read_input_tokens", 0), total.get("cache_creation_input_tokens", 0),
+                             custo(servido[0], _Uso(total)), ok=False, erro=erro)
+        return tipo(status, msg)
+
+    r = None
+    for _ in range(4):  # a server tool (reading the old site) may pause the turn: send it back to continue
+        try:
+            r = _enviar(**kw, messages=mensagens)
+        except anthropic.AuthenticationError as e:
+            raise falhou(502, "A chave da IA foi recusada. Avise a equipe do Navid.", f"auth: {e}")
+        except anthropic.PermissionDeniedError as e:
+            raise falhou(502, "A chave da IA não tem permissão para esse pedido. Avise a equipe do Navid.", f"permissao: {e}")
+        except anthropic.RateLimitError as e:
+            raise falhou(429, "A IA está com muitos pedidos agora. Tente de novo em um minuto.", f"limite: {e}")
+        except anthropic.BadRequestError as e:
+            raise falhou(502, "A IA não aceitou esse pedido. Tente com menos imagens ou outras imagens.", f"pedido: {e}")
+        except anthropic.APIStatusError as e:
+            raise falhou(502, "A IA está fora do ar agora. Tente de novo daqui a pouco.", f"status {e.status_code}: {e}")
+        except (anthropic.APIConnectionError, anthropic.APITimeoutError, httpx2.HTTPError) as e:
+            # httpx2: the connection dropped while the stream was being read (the SDK's retries only cover its start)
+            raise falhou(504, "Não deu para falar com a IA agora. Tente de novo daqui a pouco.", f"conexao: {e}")
+        _somar(total, r.usage)
+        servido[0] = getattr(r, "model", None) or modelo
+        if r.stop_reason != "pause_turn":
+            break
+        mensagens = mensagens + [{"role": "assistant", "content": r.content}]
+    if r.stop_reason == "refusal":
+        categoria = getattr(getattr(r, "stop_details", None), "category", None)
+        raise falhou(422, "A IA não quis seguir com esse material. " + ("Tente com outras imagens ou outro texto." if recurso == "personalizacao"
+                                                                        else "Desta vez, escreva sem o rascunho."),
+                     f"recusa: {categoria}" if categoria else "recusa", Recusou)
+    if r.stop_reason == "max_tokens":
+        raise falhou(502, "A resposta da IA ficou longa demais. Tente de novo com menos material.", "max_tokens")
+    textos = [b.text for b in r.content if getattr(b, "type", "") == "text"]
+    try:
+        dados = json.loads(textos[-1])
+        if not isinstance(dados, dict):
+            raise ValueError("não é um objeto")
+    except (IndexError, ValueError) as e:
+        raise falhou(502, "A IA respondeu num formato que não deu para ler. Tente de novo.", f"json: {e}")
+    central.registrar_ia(slug, recurso, servido[0], total.get("input_tokens", 0), total.get("output_tokens", 0),
+                         total.get("cache_read_input_tokens", 0), total.get("cache_creation_input_tokens", 0),
+                         custo(servido[0], _Uso(total)), ok=True)
+    return dados

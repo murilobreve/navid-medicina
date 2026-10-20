@@ -18,13 +18,13 @@ export function carregarFontes() {
   return fontes;
 }
 
-const imagens = new Map<string, Promise<HTMLImageElement | null>>();
-function imagem(src: string) {
+export const imagens = new Map<string, Promise<HTMLImageElement | null>>();
+export function imagem(src: string) {
   if (!imagens.has(src)) imagens.set(src, new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; }));
   return imagens.get(src)!;
 }
 
-function linhas(ctx: CanvasRenderingContext2D, texto: string, larg: number): string[] {
+export function linhas(ctx: CanvasRenderingContext2D, texto: string, larg: number): string[] {
   const out: string[] = [];
   for (const par of texto.split("\n")) {
     let atual = "";
@@ -38,7 +38,7 @@ function linhas(ctx: CanvasRenderingContext2D, texto: string, larg: number): str
 }
 
 /** The largest size from `max` down that fits `texto` in `larg` x `alt`. */
-function caber(ctx: CanvasRenderingContext2D, texto: string, fonte: (s: number) => string, larg: number, alt: number, max: number, min: number, lh: number) {
+export function caber(ctx: CanvasRenderingContext2D, texto: string, fonte: (s: number) => string, larg: number, alt: number, max: number, min: number, lh: number) {
   for (let s = max; s >= min; s -= 2) {
     ctx.font = fonte(s);
     const ls = linhas(ctx, texto, larg);
@@ -49,7 +49,7 @@ function caber(ctx: CanvasRenderingContext2D, texto: string, fonte: (s: number) 
 }
 
 /** a + (b - a) * t, colour by colour: the light background and light ink take a little of the consultório's colour */
-function mistura(a: string, b: string, t: number) {
+export function mistura(a: string, b: string, t: number) {
   const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
   const ch = [16, 8, 0].map((k) => Math.round(((pa >> k) & 255) + ((((pb >> k) & 255) - ((pa >> k) & 255)) * t)));
   return "#" + ch.map((x) => x.toString(16).padStart(2, "0")).join("");

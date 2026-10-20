@@ -1,13 +1,17 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { api } from "../lib/api";
+import { lazy, Suspense, useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { MapPin } from "lucide-react";
+import { api, type ApiError } from "../lib/api";
+import { baixarTexto, vcard } from "../lib/vcard";
 import { DIAS, DIAS_CURTOS, dm, first, hm, parse } from "../lib/format";
-import { navigate, onLink } from "../lib/router";
-import { aplicarMarca, aplicarTemaPaciente, lerPrevia, limparPrevia, PALETAS, type Marca } from "../lib/marca";
+import { navigate, onLink, useLocation } from "../lib/router";
+import { aplicarMarca, aplicarTemaPaciente, lerPrevia, limparPrevia, PALETAS, textoModalidade, type Marca } from "../lib/marca";
 import { Field } from "../components/ui";
 import { Assinatura, Cena } from "../components/Desenhos";
 import { AbordagensPicker } from "../components/Abordagens";
-import { BoasVindas, FeitoCom, Retrato } from "../components/Marca";
-import type { AbordagemResumo, Livres, User } from "../lib/types";
+import { BoasVindas, Capa, FeitoCom, Galeria, QuemAtende, Retrato } from "../components/Marca";
+import type { AbordagemResumo, CadastroIniciado, Entrada, Enviado, LivresPublicos, Reenviado, User } from "../lib/types";
+// the consultório's own site, when it has one published: loaded only then
+const SitePublico = lazy(() => import("./Site").then((m) => ({ default: m.SitePublico })));
 
 /** Navid's own doors (entrar, criar): the consultório at night on the left, the form on the right. A patient's
  *  door (the invite) keeps the consultório's own name and colours on one card, and the wide steps too. */
@@ -30,8 +34,10 @@ function Frame({ title, sub, children, wide, marca }: { title: string; sub?: Rea
       </main>
     </div>
   );
+  const comCapa = !!marca && marca.estilo?.pagina !== "simples";
   return (
-    <div className="auth-wrap">
+    <div className={`auth-wrap ${comCapa ? "com-capa" : ""} ${marca ? "com-marca" : ""}`}>
+      {comCapa && marca && <Capa m={marca} className="auth-capa" />}
       {marca ? (
         <div className="auth-lockup c"><Retrato m={marca} size={44} /><span className="col" style={{ gap: 0 }}><b>{marca.nome_consultorio}</b>{marca.crp && <span className="tiny muted">{marca.nome}, CRP {marca.crp}</span>}</span></div>
       ) : (
@@ -62,71 +68,260 @@ function useSubmit(fn: () => Promise<unknown>, done: () => void) {
 
 const Err = ({ msg }: { msg: string | null }) => msg ? <p className="note" role="alert" style={{ background: "var(--bad-soft)", borderColor: "transparent", color: "var(--bad)" }}>{msg}</p> : null;
 
-/** A psychologist's own consultório: the account, then the approaches. */
-export function Setup({ onDone, codigo }: { onDone: () => void; codigo?: boolean }) {
+/** Six digits from an e-mail or an SMS: the phone's keyboard of numbers, and the code from the SMS offered above it. */
+function CodigoInput({ value, set, label, autoFocus }: { value: string; set: (v: string) => void; label: string; autoFocus?: boolean }) {
+  return <input className="input codigo" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]*" aria-label={label} placeholder="000000"
+    value={value} onChange={(e) => set(e.target.value.replace(/\D/g, "").slice(0, 6))} autoFocus={autoFocus} />;
+}
+
+/** The seconds left before new codes can be asked for. */
+function useEspera(inicial: number) {
+  const [fim, setFim] = useState(() => Date.now() + inicial * 1000);
+  const [, tick] = useState(0);
+  useEffect(() => { const t = window.setInterval(() => tick((x) => x + 1), 1000); return () => window.clearInterval(t); }, []);
+  return { s: Math.max(0, Math.ceil((fim - Date.now()) / 1000)), reiniciar: (seg: number) => setFim(Date.now() + seg * 1000) };
+}
+
+/** A code that didn't go out (the server's e-mail or SMS isn't set up, or failed): say so instead of leaving them waiting. */
+function FalhaEnvio({ enviado, teste }: { enviado?: Enviado; teste: boolean }) {
+  if (teste || !enviado) return null;
+  const falhou = [enviado.email === false && "o e-mail", enviado.sms === false && "o SMS"].filter(Boolean);
+  if (!falhou.length) return null;
+  return <p className="note small">Não conseguimos mandar {falhou.join(" e ")} agora. Tente reenviar daqui a pouco. Se continuar, fale com a equipe do Navid.</p>;
+}
+
+function Reenviar({ espera, onClick, rotulo }: { espera: { s: number }; onClick: () => void; rotulo: string }) {
+  return <button type="button" className="btn ghost" disabled={espera.s > 0} onClick={onClick}>{espera.s > 0 ? `${rotulo} em ${espera.s} s` : rotulo}</button>;
+}
+
+/** Sign-up, step 2: the code sent to the e-mail and the one sent by SMS (only the e-mail's when the server sends no SMS). */
+function ConfirmarCadastro({ cad, voltar, pronto }: { cad: CadastroIniciado; voltar: () => void; pronto: () => void }) {
+  const sms = cad.sms !== false;
+  const [c, setC] = useState({ email: "", celular: "" });
+  const [teste, setTeste] = useState(cad.codigos);
+  const [enviado, setEnviado] = useState(cad.enviado);
+  const [novo, setNovo] = useState<string | null>(null);
+  const espera = useEspera(cad.espera ?? 60);
+  const s = useSubmit(() => api.post("/auth/cadastro/confirmar", { cadastro: cad.cadastro, codigo_email: c.email, codigo_celular: c.celular }), pronto);
+  const reenviar = async () => {
+    setNovo(null);
+    try {
+      const r = await api.post<Reenviado>("/auth/cadastro/reenviar", { cadastro: cad.cadastro });
+      setEnviado(r.enviado); setTeste(r.codigos && { ...teste, ...r.codigos }); espera.reiniciar(r.espera);
+      setNovo("Mandamos códigos novos. Os anteriores não valem mais.");
+    } catch (e) { setNovo((e as Error).message); }
+  };
+  return (
+    <Frame title={sms ? "Confirme o seu e‑mail e o seu celular" : "Confirme o seu e‑mail"} sub={sms ? "Mandamos um código de 6 números para cada um. Eles valem por 15 minutos." : "Mandamos um código de 6 números para o seu e-mail. Ele vale por 15 minutos."}>
+      <form className="form" onSubmit={s.submit}>
+        {teste && <p className="note brand small"><b>Modo de teste.</b> O código do e-mail é {teste.email ?? "o mesmo de antes"}{sms ? ` e o do celular é ${teste.celular ?? "o mesmo de antes"}` : ""}.</p>}
+        <Field label={`Código do e-mail, enviado para ${cad.email}`}><CodigoInput label="Código do e-mail" value={c.email} set={(v) => setC({ ...c, email: v })} autoFocus /></Field>
+        {sms && <Field label={`Código do SMS, enviado para ${cad.celular}`}><CodigoInput label="Código do SMS" value={c.celular} set={(v) => setC({ ...c, celular: v })} /></Field>}
+        <FalhaEnvio enviado={enviado} teste={!!teste} />
+        {novo && <p className="small muted" role="status">{novo}</p>}
+        <Err msg={s.err} />
+        <button type="submit" className="btn primary lg" disabled={s.busy || c.email.length < 6 || (sms && c.celular.length < 6)}>{s.busy ? "Conferindo" : "Confirmar e continuar"}</button>
+        <div className="row wrap" style={{ justifyContent: "space-between" }}>
+          <button type="button" className="btn ghost" onClick={voltar}>Voltar</button>
+          <Reenviar espera={espera} onClick={reenviar} rotulo={sms ? "Reenviar os códigos" : "Reenviar o código"} />
+        </div>
+        <span className="tiny muted" style={{ textAlign: "center" }}>Passo 2 de 3. Não chegou? Confira o lixo eletrônico{sms ? " e se o celular está certo" : ""}.</span>
+      </form>
+    </Frame>
+  );
+}
+
+/** A psychologist's own consultório: the account, the e-mail and the phone confirmed by codes, then the approaches.
+ *  The free month starts with it, without a card. */
+export function Setup({ onDone, codigo, sms = true }: { onDone: () => void; codigo?: boolean; sms?: boolean }) {
   const previa = useState(lerPrevia)[0];  // what was tried in "Ver como fica o seu", if anything
-  const [f, setF] = useState({ nome: "", nome_consultorio: previa?.nome ?? "", crp: "", email: "", senha: "", codigo: "" });
+  const [f, setF] = useState({ nome: "", nome_consultorio: previa?.nome ?? "", crp: "", email: "", celular: "", senha: "", codigo: "" });
   const [abs, setAbs] = useState<string[]>([]);
   const [cat, setCat] = useState<AbordagemResumo[] | null>(null);
-  const [passo, setPasso] = useState<1 | 2>(1);
+  const [passo, setPasso] = useState<1 | 2 | 3>(1);
+  const [cad, setCad] = useState<CadastroIniciado | null>(null);
+  // the e-mail and the phone already confirmed: going back to fix the name doesn't send new codes
+  const [confirmado, setConfirmado] = useState<{ email: string; celular: string } | null>(null);
+  // patients and agenda in another system: the consultório opens on Importar dados (the first import is free)
+  const [trazer, setTrazer] = useState(false);
+  const total = cad && !cad.dois_fatores ? 2 : 3;
   useEffect(() => { api.get<AbordagemResumo[]>("/abordagens").then(setCat, () => setCat([])); }, []);
+  const ini = useSubmit(async () => {
+    if (confirmado && confirmado.email === f.email && confirmado.celular === f.celular) { setPasso(3); return; }
+    const r = await api.post<CadastroIniciado>("/auth/cadastro/iniciar", f);
+    setCad(r); setConfirmado(null); setPasso(r.dois_fatores ? 2 : 3);
+  }, () => {});
   const s = useSubmit(async () => {
-    await api.post("/auth/criar-consultorio", { ...f, abordagens: abs });
+    await api.post("/auth/criar-consultorio", { ...f, abordagens: abs, cadastro: cad?.cadastro });
     const cor = previa && PALETAS[previa.paleta];
     if (previa) {
       await api.put("/profile", { ...(cor ? { cor: cor.cor, cor_escura: cor.cor_escura } : {}),
         ...(previa.logo ? { foto: previa.logo, foto_tipo: "logo" } : {}), ...(previa.foto_psi ? { foto_psi: previa.foto_psi } : {}) });
       limparPrevia();
     }
-  }, () => { navigate("/", true); onDone(); });
-  if (passo === 2) return (
+  }, () => { navigate(trazer ? "/importar?inicio=1" : "/", true); onDone(); });
+  if (passo === 2 && cad) return <ConfirmarCadastro cad={cad} voltar={() => setPasso(1)} pronto={() => { setConfirmado({ email: f.email, celular: f.celular }); setPasso(3); }} />;
+  if (passo === 3) return (
     <Frame wide title="Como você atende?" sub="Escolha uma ou mais abordagens. O consultório se ajusta a cada uma: modelos do prontuário, formulação do caso, roteiro da sessão, tarefas e o que o paciente preenche no celular.">
       <form className="form" onSubmit={s.submit}>
         {cat ? <AbordagensPicker catalogo={cat} value={abs} onChange={setAbs} /> : <p className="muted">Carregando as abordagens.</p>}
         <p className="small muted">{abs.length === 0 ? "Escolha pelo menos uma." : abs.length === 1 ? "Todos os pacientes ficam nessa abordagem." : "A principal é a que os pacientes novos recebem. Em cada paciente você escolhe a dele."}</p>
+        <label className="trazer-dados">
+          <input type="checkbox" checked={trazer} onChange={(e) => setTrazer(e.target.checked)} />
+          <span className="col" style={{ gap: 2 }}>
+            <b>Já tenho pacientes e agenda em outro sistema ou planilha</b>
+            <span className="small muted">Depois de criar, você traz tudo de uma vez: planilhas, exportações, fotos da agenda. A primeira importação é grátis.</span>
+          </span>
+        </label>
         <Err msg={s.err} />
         <div className="row wrap">
           <button type="button" className="btn lg" onClick={() => setPasso(1)}>Voltar</button>
-          <button type="submit" className="btn primary lg" disabled={s.busy || abs.length === 0}>{s.busy ? "Criando" : "Criar consultório"}</button>
+          <button type="submit" className="btn primary lg" disabled={s.busy || abs.length === 0}>{s.busy ? "Criando" : "Criar consultório e começar o mês grátis"}</button>
         </div>
+        <span className="tiny muted">Passo {total} de {total}.</span>
       </form>
     </Frame>
   );
   return (
-    <Frame title="Seu consultório começa aqui" sub="Primeiro, o essencial. Cada psicólogo tem o seu, com os próprios pacientes, cores e mensagens.">
-      <form className="form" onSubmit={(e) => { e.preventDefault(); setPasso(2); }}>
+    <Frame title="Seu consultório começa aqui" sub={<><b className="selo-gratis">30 dias grátis, sem cartão.</b> Depois, Plano Básico por R$ 49,90 por mês.</>}>
+      <form className="form" onSubmit={ini.submit}>
         {previa && <p className="note small">O consultório vai nascer com o nome, as cores{previa.logo ? ", o ícone" : ""}{previa.foto_psi ? " e a sua foto" : ""} que você montou na prévia. Dá para mudar depois em Configurações, Aparência.</p>}
         <Field label="Seu nome profissional"><input className="input" required value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} autoComplete="name" autoFocus /></Field>
         <Field label="Nome do consultório (opcional)" hint="Como os pacientes vão ver. Sem nome, aparece o seu."><input className="input" value={f.nome_consultorio} onChange={(e) => setF({ ...f, nome_consultorio: e.target.value })} placeholder={f.nome ? `Consultório ${f.nome}` : "Espaço Terapêutico Ipê"} /></Field>
         <Field label="CRP (opcional)" hint="Região e número, por exemplo 06/123456."><input className="input" value={f.crp} onChange={(e) => setF({ ...f, crp: e.target.value })} /></Field>
         <Field label="E-mail"><input className="input" type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete="email" /></Field>
+        <Field label="Celular (WhatsApp)" hint={sms ? "Com DDD. Mandamos um código por SMS para confirmar." : "Com DDD."}><input className="input" type="tel" inputMode="tel" required value={f.celular} onChange={(e) => setF({ ...f, celular: e.target.value })} autoComplete="tel-national" placeholder="11987654321" /></Field>
         <Field label="Senha" hint="Pelo menos 8 caracteres."><input className="input" type="password" required minLength={8} value={f.senha} onChange={(e) => setF({ ...f, senha: e.target.value })} autoComplete="new-password" /></Field>
         {codigo && <Field label="Código de cadastro" hint="Este Navid ainda está em teste: peça o código a quem administra."><input className="input" required value={f.codigo} onChange={(e) => setF({ ...f, codigo: e.target.value })} /></Field>}
-        <button type="submit" className="btn primary lg">Continuar: abordagens</button>
-        <span className="tiny muted" style={{ textAlign: "center" }}>Passo 1 de 2. Já tem consultório? <a href="/entrar" onClick={onLink("/entrar")}>Entrar</a></span>
+        <Err msg={ini.err} />
+        <button type="submit" className="btn primary lg" disabled={ini.busy}>{ini.busy ? "Enviando os códigos" : "Continuar"}</button>
+        <span className="tiny muted" style={{ textAlign: "center" }}>Passo 1 de {total}. Já tem consultório? <a href="/entrar" onClick={onLink("/entrar")}>Entrar</a></span>
       </form>
     </Frame>
   );
 }
 
-function LoginForm({ onDone, slug }: { onDone: () => void; slug?: string }) {
-  const [f, setF] = useState({ email: "", senha: "" });
-  const s = useSubmit(() => api.post("/auth/entrar", { ...f, slug }), () => { navigate("/", true); onDone(); });
+/** A psychologist's login from a device not trusted yet: the authenticator app's code (or a recovery code), or the code
+ *  sent to the e-mail and the phone. */
+function SegundoFator({ fator, voltar, pronto }: { fator: Entrada; voltar: () => void; pronto: () => void }) {
+  const app = fator.metodo === "app";
+  const [rec, setRec] = useState(false);  // a recovery code in place of the app's
+  const [codigo, setCodigo] = useState("");
+  const [confiar, setConfiar] = useState(false);
+  const [teste, setTeste] = useState(fator.codigo);
+  const [enviado, setEnviado] = useState(fator.enviado);
+  const [novo, setNovo] = useState<string | null>(null);
+  const espera = useEspera(fator.espera ?? 60);
+  const s = useSubmit(() => api.post("/auth/entrar/codigo", { login: fator.login, codigo, confiar }), pronto);
+  const reenviar = async () => {
+    setNovo(null);
+    try {
+      const r = await api.post<Reenviado>("/auth/entrar/reenviar", { login: fator.login });
+      setEnviado(r.enviado); setTeste(r.codigo); espera.reiniciar(r.espera);
+      setNovo("Mandamos um código novo. O anterior não vale mais.");
+    } catch (e) { setNovo((e as Error).message); }
+  };
+  const pronto_ = rec ? codigo.replace(/[^a-z0-9]/gi, "").length === 8 : codigo.length === 6;
   return (
     <form className="form" onSubmit={s.submit}>
+      {app ? (
+        <div className="col" style={{ gap: 4 }}>
+          <p>{rec ? "Digite um dos seus códigos de recuperação." : "Abra o aplicativo autenticador e digite o código de 6 números do Navid."}</p>
+          <span className="small muted">{rec ? "Cada código de recuperação funciona uma vez." : "Sem o celular? Use um dos códigos de recuperação que você guardou."}</span>
+        </div>
+      ) : (
+        <div className="col" style={{ gap: 4 }}>
+          <p>Digite o código que enviamos para {fator.celular ? "o seu e-mail e o seu celular" : "o seu e-mail"}.</p>
+          <span className="small muted">{fator.email}{fator.celular ? ` e ${fator.celular}. É o mesmo código nos dois e vale` : ". Ele vale"} por 15 minutos.</span>
+        </div>
+      )}
+      {teste && <p className="note brand small"><b>Modo de teste.</b> O código é {teste}.</p>}
+      {rec ? <Field label="Código de recuperação"><input className="input" value={codigo} onChange={(e) => setCodigo(e.target.value.slice(0, 9))} autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="abcd-efgh" autoFocus /></Field>
+        : <Field label={app ? "Código do aplicativo" : "Código"}><CodigoInput label={app ? "Código do aplicativo" : "Código"} value={codigo} set={setCodigo} autoFocus /></Field>}
+      <label className="row small" style={{ gap: 8 }}>
+        <input type="checkbox" checked={confiar} onChange={(e) => setConfiar(e.target.checked)} />
+        <span>Confiar neste aparelho por 30 dias</span>
+      </label>
+      <FalhaEnvio enviado={enviado} teste={!!teste} />
+      {novo && <p className="small muted" role="status">{novo}</p>}
+      <Err msg={s.err} />
+      <button type="submit" className="btn primary lg" disabled={s.busy || !pronto_}>{s.busy ? "Entrando" : "Entrar"}</button>
+      <div className="row wrap" style={{ justifyContent: "space-between" }}>
+        <button type="button" className="btn ghost" onClick={voltar}>Voltar</button>
+        {app ? <button type="button" className="btn ghost" onClick={() => { setRec(!rec); setCodigo(""); }}>{rec ? "Usar o código do aplicativo" : "Usar um código de recuperação"}</button>
+          : <Reenviar espera={espera} onClick={reenviar} rotulo="Reenviar código" />}
+      </div>
+    </form>
+  );
+}
+
+type PedidoSenha = { pedido: string; email: string; minutos: number; espera: number; codigo?: string };
+
+/** "Esqueci a senha": the e-mail, then the code that went to it and the new password. The same for psychologists and
+ *  patients; the password changes in every consultório of that e-mail. */
+function EsqueciSenha({ email: inicial, voltar }: { email: string; voltar: (email: string, aviso?: string) => void }) {
+  const [email, setEmail] = useState(inicial);
+  const [p, setP] = useState<PedidoSenha | null>(null);
+  const [f, setF] = useState({ codigo: "", senha: "" });
+  const espera = useEspera(0);
+  const pedir = useSubmit(async () => {
+    const r = await api.post<PedidoSenha>("/auth/senha/pedir", { email });
+    setP(r); setF({ codigo: "", senha: "" }); espera.reiniciar(r.espera);
+  }, () => {});
+  const trocar = useSubmit(() => api.post("/auth/senha/trocar", { pedido: p?.pedido, codigo: f.codigo, senha: f.senha }),
+    () => voltar(email, "Senha nova criada. Entre com ela."));
+  if (!p) return (
+    <form className="form" onSubmit={pedir.submit}>
+      <p className="small muted" style={{ margin: 0 }}>Escreva o e-mail da sua conta. Mandamos um código para você criar uma senha nova.</p>
+      <Field label="E-mail"><input className="input" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" autoFocus /></Field>
+      <Err msg={pedir.err} />
+      <button type="submit" className="btn primary lg" disabled={pedir.busy}>{pedir.busy ? "Enviando" : "Enviar o código"}</button>
+      <button type="button" className="btn ghost" onClick={() => voltar(email)}>Voltar para entrar</button>
+    </form>
+  );
+  return (
+    <form className="form" onSubmit={trocar.submit}>
+      <p className="small muted" style={{ margin: 0 }}>Se houver uma conta com {p.email}, o código chegou nesse e-mail. Ele vale por {p.minutos} minutos. Confira também o lixo eletrônico.</p>
+      {p.codigo && <p className="note brand small"><b>Modo de teste.</b> O código é {p.codigo}.</p>}
+      <Field label="Código"><CodigoInput label="Código" value={f.codigo} set={(v) => setF({ ...f, codigo: v })} autoFocus /></Field>
+      <Field label="Senha nova" hint="Pelo menos 8 caracteres."><input className="input" type="password" required minLength={8} value={f.senha} onChange={(e) => setF({ ...f, senha: e.target.value })} autoComplete="new-password" /></Field>
+      <Err msg={trocar.err} />
+      <button type="submit" className="btn primary lg" disabled={trocar.busy || f.codigo.length !== 6}>{trocar.busy ? "Trocando" : "Criar a senha nova"}</button>
+      <Reenviar espera={espera} rotulo="Pedir outro código" onClick={() => pedir.submit({ preventDefault() {} } as FormEvent)} />
+    </form>
+  );
+}
+
+export function LoginForm({ onDone, slug, onFator }: { onDone: () => void; slug?: string; onFator?: (pedindo: boolean) => void }) {
+  const [f, setF] = useState({ email: "", senha: "" });
+  const [fator, setFator] = useState<Entrada | null>(null);
+  const [esqueci, setEsqueci] = useState(false);
+  const [aviso, setAviso] = useState("");
+  const pronto = () => { navigate("/", true); onDone(); };
+  const s = useSubmit(async () => {
+    const r = await api.post<Entrada>("/auth/entrar", { ...f, slug });
+    if (r.segundo_fator) { setFator(r); onFator?.(true); } else pronto();
+  }, () => {});
+  if (fator) return <SegundoFator fator={fator} voltar={() => { setFator(null); onFator?.(false); }} pronto={pronto} />;
+  if (esqueci) return <EsqueciSenha email={f.email} voltar={(email, a) => { setEsqueci(false); setF({ email, senha: "" }); setAviso(a ?? ""); }} />;
+  return (
+    <form className="form" onSubmit={s.submit}>
+      {aviso && <p className="note small" role="status" style={{ margin: 0 }}>{aviso}</p>}
       <Field label="E-mail"><input className="input" type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete="email" autoFocus /></Field>
       <Field label="Senha"><input className="input" type="password" required value={f.senha} onChange={(e) => setF({ ...f, senha: e.target.value })} autoComplete="current-password" /></Field>
       <Err msg={s.err} />
       <button type="submit" className="btn primary lg" disabled={s.busy}>{s.busy ? "Entrando" : "Entrar"}</button>
+      <button type="button" className="btn ghost" onClick={() => { setEsqueci(true); setAviso(""); }}>Esqueci a senha</button>
     </form>
   );
 }
 
 export function Login({ onDone }: { onDone: () => void }) {
+  const [codigo, setCodigo] = useState(false);
   return (
-    <Frame title="Entrar no seu consultório" sub="Psicólogo ou paciente: o e-mail leva você ao seu consultório.">
-      <LoginForm onDone={onDone} />
-      <p className="small muted" style={{ marginTop: 14 }}>Paciente sem conta ainda? Use o link de convite que o seu psicólogo enviou. Esqueceu a senha? Peça um convite novo a ele. Psicólogo sem consultório? <a href="/criar" onClick={onLink("/criar")}>Criar o seu</a>.</p>
+    <Frame title={codigo ? "Confirme que é você" : "Entrar no seu consultório"} sub={codigo ? undefined : "Psicólogo(a), equipe ou paciente: o e-mail leva você ao seu consultório."}>
+      <LoginForm onDone={onDone} onFator={setCodigo} />
+      {!codigo && <p className="small muted" style={{ marginTop: 14 }}>Paciente sem conta ainda? Use o link de convite que o seu psicólogo enviou. Psicólogo sem consultório? <a href="/criar" onClick={onLink("/criar")}>Criar o seu</a>, com 30 dias grátis.</p>}
     </Frame>
   );
 }
@@ -139,45 +334,68 @@ export function ConsultorioPage({ slug, onDone, logado }: { slug: string; onDone
   const [modo, setModo] = useState<"inicio" | "conversa" | "enviado" | "entrar">("inicio");
   const [quem, setQuem] = useState("");
   const [pedido, setPedido] = useState<string | null>(null);
-  useEffect(() => { api.get<Marca>(`/c/${slug}`).then(setM, (e: Error) => setBad(e.message)); }, [slug]);
+  const [escolhido, setEscolhido] = useState<string | null>(null);  // a time picked on the page itself
+  // ?previa=<token>: the page as a proposal of Personalizar com IA would make it (only the parts in ?partes=)
+  const params = useLocation().params;
+  const previa = params.get("previa"), partes = params.get("partes"), temaPrevia = params.get("tema");
+  // ?site=rascunho: the site's draft, in the psychologist's preview (the server shows it only to them)
+  const site = params.get("site");
+  useEffect(() => {
+    const q = new URLSearchParams();
+    if (previa) q.set("previa", previa);
+    if (previa && partes) q.set("partes", partes);
+    if (site) q.set("site", site);
+    api.get<Marca>(`/c/${slug}${q.toString() ? `?${q}` : ""}`).then(setM, (e: Error) => setBad(e.message));
+  }, [slug, previa, partes, site]);
   useEffect(() => {
     if (!m) return;
     aplicarMarca(m);
     aplicarTemaPaciente(m.estilo);
+    if (m.previa) {  // the preview shows the theme chosen beside it, unless the proposal fixes one for the patient
+      const t = m.estilo?.tema_paciente;
+      document.documentElement.dataset.theme = t === "claro" ? "light" : t === "escuro" ? "dark" : temaPrevia === "escuro" ? "dark" : "light";
+    }
     document.title = m.nome_consultorio;
     // an old address (the consultório changed it): show the new one in the address bar
-    if (m.slug && m.slug !== slug && location.pathname.startsWith(`/c/${slug}`)) navigate(`/c/${m.slug}`, true);
-  }, [m, slug]);
+    if (!m.previa && m.slug && m.slug !== slug && location.pathname.startsWith(`/c/${slug}`)) navigate(`/c/${m.slug}`, true);
+  }, [m, slug, temaPrevia]);
   if (bad) return <Frame title="Consultório não encontrado" sub={bad}><a className="btn" href="/" onClick={onLink("/")}>Ir para o Navid</a></Frame>;
   if (!m) return <div className="auth-wrap"><p className="muted">Um instante.</p></div>;
+  if (m.site) return <Suspense fallback={<div className="auth-wrap"><p className="muted">Um instante.</p></div>}><SitePublico m={m} slug={slug} logado={logado} onDone={onDone} /></Suspense>;
   const psi = first(m.nome) || "o consultório";
   const zap = m.whatsapp ? `https://wa.me/${m.whatsapp.length <= 11 ? "55" : ""}${m.whatsapp}?text=${encodeURIComponent(`Oi, ${psi}. Vi a sua página e queria saber sobre o atendimento.`)}` : "";
   return (
     <div className={`bio ${m.estilo?.pagina === "simples" ? "simples" : ""}`}>
-      <div className="bio-capa" aria-hidden />
+      {m.previa && <div className="previa-faixa" role="status"><i aria-hidden />Prévia: ainda não está no ar</div>}
+      <Capa m={m} className="bio-capa" />
       <main className="bio-corpo" id="conteudo">
         <header className="bio-topo">
           <Retrato m={m} size={104} />
           <h1>{m.nome_consultorio}</h1>
+          {m.frase && <p className="bio-frase">{m.frase}</p>}
           <span className="muted row" style={{ gap: 8, justifyContent: "center" }}>
             {m.foto_psi && <img className="retrato" src={m.foto_psi} alt="" width={28} height={28} />}
             {m.nome_consultorio === m.nome ? (m.titulo_prof || "Psicologia") : m.titulo_prof ? `${m.titulo_prof} ${m.nome}` : m.nome}{m.crp ? `, CRP ${m.crp}` : ""}
           </span>
-          <span className="small muted">Atendimento online{m.cidade ? `, de ${m.cidade}` : ""}</span>
+          <span className="small muted">{textoModalidade(m)}</span>
         </header>
         {m.apresentacao && <p className="bio-texto">{m.apresentacao}</p>}
         {m.abordagens.length > 0 && <div className="row wrap" style={{ gap: 6, justifyContent: "center" }}>{m.abordagens.map((a) => <span key={a} className="chip brand">{a}</span>)}</div>}
 
         {modo === "inicio" && (
           <div className="bio-acoes">
-            <button type="button" className="btn primary lg" onClick={() => setModo("conversa")}>{m.aceitando === false || m.aceitando === 0 ? "Entrar na lista de espera" : "Quero marcar uma conversa"}</button>
+            <button type="button" className="btn primary lg" onClick={() => { setEscolhido(null); setModo("conversa"); }}>{m.aceitando === false || m.aceitando === 0 ? "Entrar na lista de espera" : "Quero marcar uma conversa"}</button>
             {zap && <a className="btn lg" href={zap} target="_blank" rel="noreferrer">Conversar no WhatsApp</a>}
             {m.instagram && <a className="btn lg" href={`https://instagram.com/${m.instagram}`} target="_blank" rel="noreferrer">@{m.instagram} no Instagram</a>}
-            {logado ? <a className="btn lg ghost" href="/" onClick={onLink(logado.papel === "pac" ? "/paciente" : "/")}>Voltar ao consultório</a>
+            {logado && !m.previa ? <a className="btn lg ghost" href="/" onClick={onLink(logado.papel === "pac" ? "/paciente" : "/")}>Voltar ao consultório</a>
               : <button type="button" className="btn lg ghost" onClick={() => setModo("entrar")}>Já sou paciente, entrar</button>}
           </div>
         )}
-        {modo === "conversa" && <Interesse m={m} slug={slug} onVoltar={() => setModo("inicio")} onEnviado={(n, h) => { setQuem(n); setPedido(h); setModo("enviado"); }} />}
+        {modo === "inicio" && m.mostrar_horarios && (m.aceitando ?? true) && <HorariosNaPagina slug={slug} psi={psi} onEscolher={(h) => { setEscolhido(h); setModo("conversa"); }} />}
+        {modo === "inicio" && <OndeAtendo m={m} />}
+        {modo === "inicio" && <QuemAtende m={m} />}
+        {modo === "inicio" && <Galeria m={m} />}
+        {modo === "conversa" && <Interesse m={m} slug={slug} inicial={escolhido} onVoltar={() => setModo("inicio")} onEnviado={(n, h) => { setQuem(n); setPedido(h); setModo("enviado"); }} />}
         {modo === "enviado" && (
           <div className="card col" style={{ gap: 8 }}>
             <h2 className="h3">Pronto, {first(quem)}.</h2>
@@ -193,6 +411,7 @@ export function ConsultorioPage({ slug, onDone, logado }: { slug: string; onDone
             <div><button type="button" className="btn ghost" onClick={() => setModo("inicio")}>Voltar</button></div>
           </div>
         )}
+        {modo === "inicio" && !m.previa && <div style={{ textAlign: "center" }}><button type="button" className="linkbtn small" onClick={() => salvarContato(m)}>Salvar o contato no celular</button></div>}
         <p className="tiny muted" style={{ textAlign: "center" }}>Em emergência, ligue 188 (CVV, 24 horas) ou 192 (SAMU).</p>
         <div style={{ textAlign: "center" }}><FeitoCom /></div>
       </main>
@@ -200,26 +419,90 @@ export function ConsultorioPage({ slug, onDone, logado }: { slug: string; onDone
   );
 }
 
-function Interesse({ m, slug, onVoltar, onEnviado }: { m: Marca; slug: string; onVoltar: () => void; onEnviado: (nome: string, horario: string | null) => void }) {
+/** The site's free times, kept fresh: every 30 seconds while the page is visible, and as soon as it comes back.
+ *  `frequencia` (semanal, quinzenal): only the times free at the next weeks too. */
+function useLivresPublicos(slug: string, ativo: boolean, frequencia: string) {
+  const [dados, setDados] = useState<LivresPublicos | null>(null);
+  const q = frequencia ? `?frequencia=${frequencia}` : "";
+  const recarregar = useCallback(() => {
+    if (!ativo) return;
+    api.get<LivresPublicos>(`/c/${slug}/livres${q}`).then(setDados,
+      () => setDados((x) => x ?? { livres: [], sugeridos: [], duracao: 50, frequencia: "", agora: "" }));
+  }, [slug, ativo, q]);
+  useEffect(() => {
+    recarregar();
+    const t = window.setInterval(() => { if (!document.hidden) recarregar(); }, 30000);
+    const volta = () => { if (!document.hidden) recarregar(); };
+    document.addEventListener("visibilitychange", volta);
+    return () => { window.clearInterval(t); document.removeEventListener("visibilitychange", volta); };
+  }, [recarregar]);
+  return { dados: ativo ? dados : null, recarregar };
+}
+
+type QuemPede = "novo" | "paciente";
+type FreqNovo = "unica" | "semanal" | "quinzenal";
+type FreqPaciente = "extra" | "fixo";
+
+export function Interesse({ m, slug, inicial, onVoltar, onEnviado, semTitulo }: { m: Marca; slug: string; inicial?: string | null; onVoltar: () => void; onEnviado: (nome: string, horario: string | null) => void; semTitulo?: boolean }) {
   const [f, setF] = useState({ nome: "", telefone: "", preferencia: "", mensagem: "", aceite: false, site: "" });
-  const [horario, setHorario] = useState<string | null>(null);
-  const [livres, setLivres] = useState<string[] | null>(null);
-  const carregar = () => { if (m.mostrar_horarios) api.get<Livres>(`/c/${slug}/livres`).then((d) => setLivres(d.livres), () => setLivres([])); };
-  useEffect(carregar, [slug, m.mostrar_horarios]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const [quem, setQuem] = useState<QuemPede>("novo");
+  const [freqNovo, setFreqNovo] = useState<FreqNovo>("unica");
+  const [freqPac, setFreqPac] = useState<FreqPaciente>("extra");
+  const fixa = quem === "novo" ? freqNovo !== "unica" : freqPac === "fixo";
+  const consulta = quem === "novo" ? (freqNovo === "unica" ? "" : freqNovo) : freqPac === "fixo" ? "semanal" : "";
+  const [horario, setHorario] = useState<string | null>(inicial ?? null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const { dados, recarregar } = useLivresPublicos(slug, !!m.mostrar_horarios, consulta);
+  const livres = dados?.livres ?? null;
+  // the time picked is no longer on the list (taken meanwhile, or not free every week): say so, keep what was typed
+  useEffect(() => {
+    if (horario && livres && !livres.includes(horario)) {
+      setHorario(null);
+      setAviso(fixa ? "Esse horário não fica livre nas próximas semanas. Escolha outro." : "O horário que você escolheu acabou de ser ocupado. Escolha outro.");
+    }
+  }, [livres]);  // eslint-disable-line react-hooks/exhaustive-deps
   const s = useSubmit(async () => {
-    try { await api.post(`/c/${slug}/interesse`, { ...f, horario }); }
-    catch (e) { if (horario) { setHorario(null); carregar(); } throw e; }  // the time was taken meanwhile: show the ones still free
+    if (m.previa) throw new Error("Na prévia o envio fica desligado. Na página de verdade, o contato chega na sua lista de espera.");
+    try {
+      await api.post(`/c/${slug}/interesse`, { ...f, mensagem: quem === "novo" ? f.mensagem : "", horario, tipo: quem, frequencia: quem === "novo" ? freqNovo : freqPac });
+    } catch (e) {
+      // the time was taken meanwhile: show the ones still free (any other error keeps the choice, to send again)
+      if (horario && (e as ApiError).status === 409) { setHorario(null); recarregar(); }
+      throw e;
+    }
   }, () => onEnviado(f.nome, horario));
   const psi = first(m.nome) || "o consultório";
+  const Psi = psi[0].toUpperCase() + psi.slice(1);
+  const escolher = (h: string | null) => { setHorario(h); setAviso(null); };
   return (
-    <form className="card form" onSubmit={s.submit}>
-      <h2 className="h3">{m.aceitando === false || m.aceitando === 0 ? "Lista de espera" : "Marcar uma conversa"}</h2>
-      <p className="small muted">Deixe o seu contato: {psi} responde pelo WhatsApp para combinar um horário.</p>
+    <form className={semTitulo ? "form" : "card form"} onSubmit={s.submit}>
+      {!semTitulo && <h2 className="h3">{m.aceitando === false || m.aceitando === 0 ? "Lista de espera" : "Marcar uma conversa"}</h2>}
+      <div className="toggle-row interesse-quem" role="radiogroup" aria-label="Você já é paciente?">
+        {([["novo", "É a primeira vez"], ["paciente", "Já sou paciente"]] as const).map(([k, l]) => (
+          <button key={k} type="button" role="radio" aria-checked={quem === k} className={`opt ${quem === k ? "on" : ""}`} onClick={() => setQuem(k)}>{l}</button>
+        ))}
+      </div>
+      <p className="small muted">{quem === "novo" ? `Deixe o seu contato: ${psi} responde pelo WhatsApp para combinar um horário.`
+        : `Use o mesmo WhatsApp do seu cadastro. ${Psi} confirma por lá.`}</p>
       <Field label="Seu nome"><input className="input" required maxLength={80} value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} autoComplete="name" autoFocus /></Field>
-      <Field label="WhatsApp, com DDD"><input className="input" required inputMode="tel" maxLength={30} value={f.telefone} onChange={(e) => setF({ ...f, telefone: e.target.value })} autoComplete="tel" placeholder="(11) 99999-0000" /></Field>
-      {livres && livres.length > 0 ? <EscolherHorario livres={livres} valor={horario} set={setHorario} psi={psi} />
+      <Field label="WhatsApp, com DDD"><input className="input" required inputMode="tel" maxLength={30} value={f.telefone} onChange={(e) => setF({ ...f, telefone: e.target.value })} autoComplete="tel" placeholder="(11) 98765-4321" /></Field>
+      <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
+        <span>{quem === "novo" ? "Como você quer começar?" : "O que você precisa?"}</span>
+        <div className="toggle-row interesse-freq" role="radiogroup" aria-label={quem === "novo" ? "Como você quer começar?" : "O que você precisa?"}>
+          {quem === "novo"
+            ? ([["semanal", "Horário fixo toda semana"], ["quinzenal", "A cada 15 dias"], ["unica", "Só a primeira conversa"]] as const).map(([k, l]) => (
+              <button key={k} type="button" role="radio" aria-checked={freqNovo === k} className={`opt ${freqNovo === k ? "on" : ""}`} onClick={() => setFreqNovo(k)}>{l}</button>))
+            : ([["extra", "Uma sessão extra"], ["fixo", "Um novo horário fixo"]] as const).map(([k, l]) => (
+              <button key={k} type="button" role="radio" aria-checked={freqPac === k} className={`opt ${freqPac === k ? "on" : ""}`} onClick={() => setFreqPac(k)}>{l}</button>))}
+        </div>
+      </fieldset>
+      {m.mostrar_horarios && livres === null ? <p className="small muted">Carregando os horários livres.</p>
+        : livres && livres.length > 0 ? <EscolherHorario livres={livres} sugeridos={dados?.sugeridos ?? []} valor={horario} set={escolher} psi={psi} fixa={fixa}
+          rotulo={fixa ? "Escolha o horário fixo (opcional)" : quem === "novo" ? "Escolha um horário para a primeira conversa (opcional)" : "Escolha o horário da sessão (opcional)"}
+          quinzenal={quem === "novo" && freqNovo === "quinzenal"} />
         : <Field label="Dias e horários que servem (opcional)"><input className="input" maxLength={200} value={f.preferencia} onChange={(e) => setF({ ...f, preferencia: e.target.value })} placeholder="Terça ou quinta, à noite" /></Field>}
-      <Field label="Quer contar algo? (opcional)" hint="Não precisa detalhar. Só o que quiser."><textarea className="input" rows={3} maxLength={500} value={f.mensagem} onChange={(e) => setF({ ...f, mensagem: e.target.value })} /></Field>
+      {aviso && <p className="note small" role="status" style={{ margin: 0 }}>{aviso}</p>}
+      {quem === "novo" && <Field label="Quer contar algo? (opcional)" hint="Não precisa detalhar. Só o que quiser."><textarea className="input" rows={3} maxLength={500} value={f.mensagem} onChange={(e) => setF({ ...f, mensagem: e.target.value })} /></Field>}
       <input className="campo-robo" tabIndex={-1} autoComplete="off" aria-hidden name="site" value={f.site} onChange={(e) => setF({ ...f, site: e.target.value })} />
       <label className="row small" style={{ gap: 8, alignItems: "flex-start" }}>
         <input type="checkbox" required checked={f.aceite} onChange={(e) => setF({ ...f, aceite: e.target.checked })} style={{ marginTop: 3 }} />
@@ -234,42 +517,133 @@ function Interesse({ m, slug, onVoltar, onEnviado }: { m: Marca; slug: string; o
   );
 }
 
-/** The free times of the next two weeks, by day. Choosing one is optional: the psychologist confirms it. */
-function EscolherHorario({ livres, valor, set, psi }: { livres: string[]; valor: string | null; set: (h: string | null) => void; psi: string }) {
+/** The free times of the next two weeks, by day, the suggested ones first. Choosing one is optional: the psychologist
+ *  confirms it. `fixa`: the times listed stay free at the next weeks (a fixed time). */
+function EscolherHorario({ livres, sugeridos, valor, set, psi, fixa, quinzenal, rotulo }: { livres: string[]; sugeridos: string[]; valor: string | null; set: (h: string | null) => void;
+  psi: string; fixa: boolean; quinzenal: boolean; rotulo: string }) {
   const porDia = new Map<string, string[]>();
   for (const x of livres) porDia.set(x.slice(0, 10), [...(porDia.get(x.slice(0, 10)) ?? []), x]);
   const dias = [...porDia.keys()].slice(0, 10);
-  const [dia, setDia] = useState(dias[0]);
+  const [dia, setDia] = useState(valor && porDia.has(valor.slice(0, 10)) ? valor.slice(0, 10) : dias[0]);
+  const atual = dia && porDia.has(dia) ? dia : dias[0];
+  const sug = sugeridos.filter((x) => livres.includes(x));
+  const pedir = (x: string) => fixa ? `${quinzenal ? "a cada 15 dias" : "toda semana"}, ${DIAS[parse(x).getDay()]} às ${hm(x)}, começando em ${dm(x)}` : `${DIAS[parse(x).getDay()]}, ${dm(x)} às ${hm(x)}`;
   return (
     <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
-      <span>Escolha um horário para a primeira conversa (opcional)</span>
+      <span>{rotulo}</span>
+      {sug.length > 0 && (
+        <div className="slots sugeridos" role="group" aria-label="Sugeridos">
+          <span className="tiny muted">Sugeridos</span>
+          {sug.map((x) => <button key={x} type="button" className="sug" aria-pressed={x === valor} onClick={() => { set(x === valor ? null : x); setDia(x.slice(0, 10)); }}
+            aria-label={`Sugerido: ${DIAS[parse(x).getDay()]}, ${dm(x)} às ${hm(x)}`}><b>{DIAS_CURTOS[parse(x).getDay()]} {dm(x)}</b> {hm(x)}</button>)}
+        </div>
+      )}
       <div className="dias-livres" role="group" aria-label="Dia">
-        {dias.map((x) => <button key={x} type="button" aria-pressed={x === dia} onClick={() => setDia(x)}><b>{DIAS_CURTOS[parse(x).getDay()]}</b>{dm(x)}</button>)}
+        {dias.map((x) => <button key={x} type="button" aria-pressed={x === atual} onClick={() => setDia(x)}><b>{DIAS_CURTOS[parse(x).getDay()]}</b>{dm(x)}</button>)}
       </div>
       <div className="slots" role="group" aria-label="Horário">
-        {(porDia.get(dia) ?? []).map((x) => <button key={x} type="button" aria-pressed={x === valor} onClick={() => set(x === valor ? null : x)}>{hm(x)}</button>)}
+        {(porDia.get(atual) ?? []).map((x) => <button key={x} type="button" aria-pressed={x === valor} className={sug.includes(x) ? "sug" : undefined}
+          onClick={() => set(x === valor ? null : x)}>{hm(x)}</button>)}
       </div>
-      <span className="hint">{valor ? `Você vai pedir ${DIAS[parse(valor).getDay()]}, ${dm(valor)} às ${hm(valor)}. A sessão fica marcada quando ${psi} confirmar pelo WhatsApp.` : "Online, por vídeo. Se nenhum servir, envie sem escolher e combine pelo WhatsApp."}</span>
+      <span className="hint">{valor ? `Você vai pedir ${pedir(valor)}. A sessão fica marcada quando ${psi} confirmar pelo WhatsApp.`
+        : fixa ? "Esses horários ficam livres nas próximas semanas. Se nenhum servir, envie sem escolher e combine pelo WhatsApp."
+          : "Online, por vídeo. Se nenhum servir, envie sem escolher e combine pelo WhatsApp."}</span>
     </fieldset>
   );
+}
+
+/** The free times right on the page, kept fresh: choosing one opens the short form with it already picked. The time
+ *  is held for whoever asks first, until the psychologist confirms (72 hours without an answer). */
+export function HorariosNaPagina({ slug, psi, onEscolher, titulo = "Horários livres" }: { slug: string; psi: string; onEscolher: (h: string) => void; titulo?: string }) {
+  const { dados } = useLivresPublicos(slug, true, "");
+  const [dia, setDia] = useState<string | null>(null);
+  const livres = dados?.livres;
+  if (!livres || livres.length === 0) return null;
+  const sug = new Set(dados?.sugeridos ?? []);
+  const porDia = new Map<string, string[]>();
+  for (const x of livres) porDia.set(x.slice(0, 10), [...(porDia.get(x.slice(0, 10)) ?? []), x]);
+  const dias = [...porDia.keys()].slice(0, 10);
+  const atual = dia && porDia.has(dia) ? dia : dias[0];
+  return (
+    <section className="card col bio-horarios" aria-labelledby="horarios-t">
+      <div className="col" style={{ gap: 2 }}>
+        <h2 className="h3" id="horarios-t">{titulo}</h2>
+        <span className="small muted">Escolha um horário para a primeira conversa. {psi[0].toUpperCase() + psi.slice(1)} confirma pelo WhatsApp.</span>
+      </div>
+      <div className="dias-livres" role="group" aria-label="Dia">
+        {dias.map((x) => <button key={x} type="button" aria-pressed={x === atual} onClick={() => setDia(x)}><b>{DIAS_CURTOS[parse(x).getDay()]}</b>{dm(x)}</button>)}
+      </div>
+      <div className="slots" role="group" aria-label="Horário">
+        {(porDia.get(atual) ?? []).map((x) => <button key={x} type="button" className={sug.has(x) ? "sug" : undefined} onClick={() => onEscolher(x)}
+          aria-label={`${DIAS[parse(x).getDay()]}, ${dm(x)} às ${hm(x)}${sug.has(x) ? ", sugerido" : ""}`}>{hm(x)}</button>)}
+      </div>
+      {sug.size > 0 && <span className="tiny muted slots-legenda"><i aria-hidden />Sugeridos</span>}
+    </section>
+  );
+}
+
+/** Where the consultório sees people in person, with the map. Nothing when it is online only (the header says so). */
+export function OndeAtendo({ m, titulo = "Onde atendo" }: { m: Marca; titulo?: string }) {
+  const e = m.endereco;
+  if (!e) return null;
+  const linha = [e.logradouro, e.bairro].filter(Boolean).join(", "), cidade = [e.cidade, e.uf].filter(Boolean).join(", ");
+  const mapa = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([e.logradouro, e.bairro, e.cidade, e.uf].filter(Boolean).join(", "))}`;
+  return (
+    <section className="card col bio-onde" aria-labelledby="onde-t">
+      <h2 className="h3" id="onde-t">{titulo}</h2>
+      <div className="row" style={{ gap: 12, alignItems: "flex-start" }}>
+        <MapPin size={20} aria-hidden style={{ flex: "none", marginTop: 2, color: "var(--brand-ink)" }} />
+        <div className="col" style={{ gap: 2 }}>
+          <span>{linha}</span>
+          <span className="small muted">{cidade}{e.cep ? `, CEP ${e.cep.replace(/^(\d{5})(\d{3})$/, "$1-$2")}` : ""}</span>
+          {m.modalidade !== "presencial" && <span className="small muted">E também online, por vídeo.</span>}
+        </div>
+      </div>
+      <div><a className="btn" href={mapa} target="_blank" rel="noopener noreferrer">Abrir no mapa</a></div>
+    </section>
+  );
+}
+
+/** "Salvar o contato no celular": the consultório as a contact card (only what the page itself shows). */
+export function salvarContato(m: Marca) {
+  const url = `${location.origin}${location.pathname}`;
+  baixarTexto(vcard({ nome_consultorio: m.nome_consultorio, nome: m.nome, titulo: m.titulo_prof || "", crp: m.crp, whatsapp: m.whatsapp || "",
+    url, instagram: m.instagram || "", frase: m.frase || "", endereco: m.endereco }), `${m.slug || "consultorio"}.vcf`, "text/vcard");
 }
 
 function Apresentacao({ m }: { m: Marca }) {
   return (
     <div className="col" style={{ gap: 8 }}>
+      {m.frase && <p className="bio-frase" style={{ fontSize: 15, margin: 0 }}>{m.frase}</p>}
       {m.apresentacao && <p style={{ whiteSpace: "pre-wrap" }}>{m.apresentacao}</p>}
       {m.abordagens.length > 0 && <div className="row wrap" style={{ gap: 6 }}>{m.abordagens.map((a) => <span key={a} className="chip brand">{a}</span>)}</div>}
+      <QuemAtende m={m} compacto />
+      <Galeria m={m} />
     </div>
   );
 }
 
 /** A patient opens the invite: the consultório first (photo, name, the psychologist's words), then the account. */
-export function Invite({ slug, token, onDone }: { slug: string; token: string; onDone: () => void }) {
-  const [inv, setInv] = useState<{ nome: string; email: string; psicologo: string; marca: Marca } | null>(null);
+/** Someone already logged in who opens /entrar or /criar: going on as them, or leaving to come in with another account.
+ *  Without it, a psychologist who opened a patient's invite in their own browser could not get back to their area. */
+export function JaConectado({ user, sair }: { user: User; sair: () => void }) {
+  const pac = user.papel === "pac";
+  return (
+    <Frame title="Você já está conectado" sub={`Este navegador está na conta ${pac ? "de paciente" : "do consultório"} de ${user.nome} (${user.email}).`}>
+      <div className="col" style={{ gap: 10 }}>
+        <button type="button" className="btn primary lg" onClick={() => navigate(pac ? "/paciente" : "/", true)}>Continuar como {first(user.nome)}</button>
+        <button type="button" className="btn lg" onClick={sair}>Sair e entrar com outra conta</button>
+      </div>
+    </Frame>
+  );
+}
+
+export function Invite({ slug, token, onDone, logado }: { slug: string; token: string; onDone: () => void; logado?: User | null }) {
+  const [inv, setInv] = useState<{ nome: string; email: string; psicologo: string; marca: Marca; whatsapp?: boolean } | null>(null);
   const [bad, setBad] = useState<string | null>(null);
-  const [f, setF] = useState({ email: "", senha: "" });
+  const [f, setF] = useState({ email: "", senha: "", whatsapp: false });
   useEffect(() => {
-    api.get<{ nome: string; email: string; psicologo: string; marca: Marca }>(`/c/${slug}/convites/${token}`).then(
+    api.get<{ nome: string; email: string; psicologo: string; marca: Marca; whatsapp?: boolean }>(`/c/${slug}/convites/${token}`).then(
       (d) => { setInv(d); aplicarTemaPaciente(d.marca.estilo); setF((x) => ({ ...x, email: d.email && !d.email.endsWith("@exemplo.com.br") ? d.email : "" })); },
       (e: Error) => setBad(e.message));
   }, [slug, token]);
@@ -277,21 +651,124 @@ export function Invite({ slug, token, onDone }: { slug: string; token: string; o
   if (bad) return <Frame title="Convite vencido" sub={bad}><a className="btn" href={`/c/${slug}`} onClick={onLink(`/c/${slug}`)}>Ir para o consultório</a></Frame>;
   if (!inv) return <Frame title="Abrindo o convite"><p className="muted">Um instante.</p></Frame>;
   const m = inv.marca;
+  // the psychologist checking the link in their own browser: creating the account here would swap their login for the patient's
+  if (logado && logado.papel === "psi") return (
+    <Frame marca={m} title="Este link é do paciente" sub={`Você está conectado como ${logado.nome}. Este convite é para ${inv.nome} criar a conta dele(a), no celular ou computador dele(a). Envie o link em vez de abri-lo aqui.`}>
+      <button type="button" className="btn primary lg" onClick={() => navigate("/", true)}>Voltar ao consultório</button>
+    </Frame>
+  );
   return (
     <Frame marca={m} title={`Olá, ${first(inv.nome)}`} sub={
       <div className="col" style={{ gap: 10 }}>
-        <p>{inv.psicologo[0].toUpperCase() + inv.psicologo.slice(1)} convidou você para o {m.nome_consultorio === m.nome ? "consultório online" : m.nome_consultorio}. Com a sua conta você vê as sessões, entra na sala de espera, faz as tarefas e paga pelo Pix.</p>
+        <p>{inv.psicologo[0].toUpperCase() + inv.psicologo.slice(1)} convidou você para a Navid Plataforma de Psicologia. Com a sua conta você vê as sessões, entra na sala de espera, faz as tarefas e paga pelo Pix.</p>
         <BoasVindas m={m} />
         <Apresentacao m={m} />
       </div>
     }>
       <form className="form" onSubmit={s.submit}>
+        {logado?.papel === "pac" && <p className="note small" role="status" style={{ margin: 0 }}>Você está conectado como {logado.nome}. Criar esta conta troca o acesso deste aparelho para a conta de {first(inv.nome)}.</p>}
         <Field label="Seu e-mail"><input className="input" type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete="email" autoFocus /></Field>
         <Field label="Crie uma senha" hint="Pelo menos 8 caracteres."><input className="input" type="password" required minLength={8} value={f.senha} onChange={(e) => setF({ ...f, senha: e.target.value })} autoComplete="new-password" /></Field>
+        {inv.whatsapp && (
+          <label className="row small" style={{ gap: 8, alignItems: "flex-start" }}>
+            <input type="checkbox" checked={f.whatsapp} onChange={(e) => setF({ ...f, whatsapp: e.target.checked })} style={{ marginTop: 3 }} />
+            <span>Quero receber os lembretes das sessões no WhatsApp, com um botão para confirmar. Dá para desligar quando quiser.</span>
+          </label>
+        )}
         <Err msg={s.err} />
         <button type="submit" className="btn primary lg" disabled={s.busy}>{s.busy ? "Criando" : "Criar conta e entrar"}</button>
         <p className="tiny muted">Só você e {first(m.nome) || "o seu psicólogo"} veem o que fica aqui. As anotações das sessões não aparecem para você.</p>
       </form>
+    </Frame>
+  );
+}
+
+
+/* ---------------------------------------------------------------- the team (app/equipe.py) */
+interface ConviteEquipeInfo { nome: string; email: string; funcao: string; psicologo: string; marca: Marca; senha_nova: boolean; termo: { versao: number; texto: string[] }; termo_aceito: boolean }
+
+/** The confidentiality term, numbered, with the box to accept it. */
+function Termo({ texto, aceito, setAceito }: { texto: string[]; aceito: boolean; setAceito: (v: boolean) => void }) {
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      <ol className="termo">{texto.map((t) => <li key={t}>{t}</li>)}</ol>
+      <label className="row small" style={{ gap: 8, alignItems: "flex-start" }}>
+        <input type="checkbox" checked={aceito} onChange={(e) => setAceito(e.target.checked)} style={{ marginTop: 3 }} />
+        <span>Li e aceito o termo de confidencialidade.</span>
+      </label>
+    </div>
+  );
+}
+
+/** A member of the team opens the link the psychologist sent: the consultório, the função, the term and the password. */
+export function ConviteEquipe({ slug, token, onDone, logado }: { slug: string; token: string; onDone: () => void; logado?: User | null }) {
+  const [inv, setInv] = useState<ConviteEquipeInfo | null>(null);
+  const [bad, setBad] = useState<string | null>(null);
+  const [senha, setSenha] = useState("");
+  const [aceito, setAceito] = useState(false);
+  useEffect(() => {
+    api.get<ConviteEquipeInfo>(`/c/${slug}/equipe/${token}`).then((d) => { setInv(d); setAceito(d.termo_aceito); }, (e: Error) => setBad(e.message));
+  }, [slug, token]);
+  const s = useSubmit(() => api.post(`/c/${slug}/equipe/${token}`, { senha, termo: aceito }), () => { navigate("/", true); onDone(); });
+  if (bad) return <Frame title="Link vencido" sub={bad}><a className="btn" href="/entrar" onClick={onLink("/entrar")}>Ir para a entrada</a></Frame>;
+  if (!inv) return <Frame title="Abrindo o link"><p className="muted">Um instante.</p></Frame>;
+  // someone else logged in on this browser: creating the password here would swap their login
+  if (logado && logado.email.toLowerCase() !== inv.email.toLowerCase()) return (
+    <Frame marca={inv.marca} title="Este link é de outra pessoa" sub={`Você está conectado(a) como ${logado.nome}. Este link é para ${inv.nome} criar a senha, no aparelho dele(a).`}>
+      <button type="button" className="btn primary lg" onClick={() => navigate("/", true)}>Voltar ao consultório</button>
+    </Frame>
+  );
+  return (
+    <Frame marca={inv.marca} wide title={`Olá, ${first(inv.nome)}`} sub={
+      <p>{inv.psicologo} chamou você para a equipe de {inv.marca.nome_consultorio}, como {inv.funcao}. {inv.senha_nova ? "Crie uma senha nova para entrar." : "Leia o termo e crie a sua senha."}</p>
+    }>
+      <form className="form" onSubmit={s.submit}>
+        <Field label="Seu e-mail de acesso"><input className="input" type="email" value={inv.email} readOnly /></Field>
+        <Field label={inv.senha_nova ? "Senha nova" : "Crie uma senha"} hint="Pelo menos 8 caracteres. Ela é só sua: não empreste.">
+          <input className="input" type="password" required minLength={8} value={senha} onChange={(e) => setSenha(e.target.value)} autoComplete="new-password" autoFocus />
+        </Field>
+        {!inv.termo_aceito && (
+          <div className="col" style={{ gap: 6 }}>
+            <h2 className="h3">Termo de confidencialidade</h2>
+            <Termo texto={inv.termo.texto} aceito={aceito} setAceito={setAceito} />
+          </div>
+        )}
+        <Err msg={s.err} />
+        <button type="submit" className="btn primary lg" disabled={s.busy || !aceito || senha.length < 8}>{s.busy ? "Entrando" : "Criar senha e entrar"}</button>
+        <p className="tiny muted">Depois, você entra pela página de entrada do Navid com este e-mail e vê só o que a sua função permite. Os dados clínicos dos pacientes ficam com o(a) psicólogo(a).</p>
+      </form>
+    </Frame>
+  );
+}
+
+/** The term changed after the member accepted it (or was never accepted): nothing else opens before it. */
+export function TermoEquipe({ user, marca, onDone, sair }: { user: User; marca: Marca | null; onDone: () => void; sair: () => void }) {
+  const [termo, setTermo] = useState<string[] | null>(null);
+  const [aceito, setAceito] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { api.get<{ termo: { texto: string[] } }>("/meu-acesso").then((d) => setTermo(d.termo.texto), (e: Error) => setErr(e.message)); }, []);
+  const s = useSubmit(() => api.post("/meu-acesso/termo", { aceito: true }), onDone);
+  return (
+    <Frame marca={marca} wide title="Termo de confidencialidade" sub={`${first(user.nome)}, antes de continuar, leia e aceite o termo de sigilo do consultório. Ele vale para o seu acesso como ${user.equipe?.funcao_nome ?? "membro da equipe"}.`}>
+      {!termo ? <p className="muted">{err ?? "Um instante."}</p> : (
+        <form className="form" onSubmit={s.submit}>
+          <Termo texto={termo} aceito={aceito} setAceito={setAceito} />
+          <Err msg={s.err} />
+          <div className="row wrap">
+            <button type="submit" className="btn primary lg" disabled={s.busy || !aceito}>{s.busy ? "Salvando" : "Aceitar e continuar"}</button>
+            <button type="button" className="btn lg ghost" onClick={sair}>Sair</button>
+          </div>
+        </form>
+      )}
+    </Frame>
+  );
+}
+
+/** The consultório's plan is paused: a member can't do anything about it, only the psychologist. */
+export function EquipePausada({ user, psicologo, sair }: { user: User; psicologo: string; sair: () => void }) {
+  return (
+    <Frame title="O acesso ao consultório está pausado" sub={`${first(user.nome)}, o consultório de ${psicologo || "quem chamou você"} está com o plano pausado. Assim que ele(a) reativar, o seu acesso volta como estava.`}>
+      <button type="button" className="btn lg" onClick={sair}>Sair</button>
     </Frame>
   );
 }

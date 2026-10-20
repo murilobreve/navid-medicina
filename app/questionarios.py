@@ -156,6 +156,7 @@ POR_ABORDAGEM = {
     "gestalt": [],
     "psicanalise": [],
     "junguiana": [],
+    "socio_historica": [],
 }
 
 # the answer scales the psychologist can pick for a questionnaire of their own
@@ -243,10 +244,6 @@ def validar(d: dict, bruto: list) -> list:
     return out
 
 
-def pendente(pid: int, chave: str):
-    return db.row("SELECT id FROM tasks WHERE patient_id = ? AND feita_em IS NULL AND (questionario = ? OR titulo = ?)", pid, chave, f"Responder {chave}")
-
-
 # ------------------------------------------------------------------ the psychologist's own questionnaires
 def _ler_proprio(body: dict) -> dict:
     titulo = str(body.get("titulo") or "").strip()[:120]
@@ -298,17 +295,23 @@ def mudar(qid: int, body: dict = Body(...)):
 
 @router.post("/patients/{pid}/questionarios")
 def enviar(pid: int, body: dict = Body(...)):
-    """The questionnaire goes to the patient's app as a pending item."""
+    """The questionnaire goes to the patient's app as a pending item, with the same notice a task gets."""
+    from . import logic  # logic imports this module
     from .db import log
-    from .logic import primeiro_nome
     p = db.row("SELECT id, nome FROM patients WHERE id = ?", pid)
     d = definicao(str(body.get("chave") or ""))
     if not p or not d or d["arquivado"]:
         raise HTTPException(404, "Questionário não encontrado.")
-    if pendente(pid, d["chave"]):
-        raise HTTPException(409, f"O {d['nome']} já está esperando resposta.")
+    # one's own questionnaire has a name of its own ("Como foi a semana"): "o questionário ..." reads right either way
+    o_nome = f"o questionário \"{d['nome']}\"" if d.get("proprio") else f"o {d['nome']}"
+    n = len(d["itens"])
     with db.tx() as c:
+        # checked in the transaction: two quick clicks send it once
+        if c.execute("SELECT 1 FROM tasks WHERE patient_id = ? AND feita_em IS NULL AND questionario = ?", (pid, d["chave"])).fetchone():
+            raise HTTPException(409, f"{o_nome[0].upper()}{o_nome[1:]} já está esperando resposta.")
         cur = c.execute("INSERT INTO tasks (patient_id, titulo, descricao, enviada_em, questionario) VALUES (?, ?, ?, ?, ?)",
-                        (pid, f"Responder {d['nome']}", (d["sobre"] + ". " if d["sobre"] else "") + f"{len(d['itens'])} perguntas.", iso(db.now()), d["chave"]))
-        log(c, "psi", (db.value("SELECT nome FROM profile WHERE id = 1") or "").strip() or "Psicólogo", f"Enviou o {d['nome']} para {primeiro_nome(p['nome'])}.")
+                        (pid, f"Responder {d['nome']}", (d["sobre"] + ". " if d["sobre"] else "") + (f"{n} perguntas." if n != 1 else "1 pergunta."),
+                         iso(db.now()), d["chave"]))
+        log(c, "psi", (db.value("SELECT nome FROM profile WHERE id = 1") or "").strip() or "Psicólogo", f"Enviou {o_nome} para {logic.primeiro_nome(p['nome'])}.")
+        logic.enviar(c, pid, "WhatsApp", logic.assunto("questionario"), logic.texto("questionario", p["nome"], questionario=d["nome"]), "questionario")
     return {"id": cur.lastrowid}

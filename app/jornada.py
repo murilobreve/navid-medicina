@@ -4,8 +4,7 @@
 - check-in before a session ("how do you arrive, what do you want to bring") and a short return after it
 - the patient's own questions (medidas), answered on the phone once a day
 - the safety plan (Stanley and Brown's six steps), written together and always on the patient's phone
-- documents on the consultório's letterhead: declaration of attendance (Resolução CFP 06/2019),
-  proof of payment and letters
+- the list of a patient's documents (issued in app/documentos.py)
 - the Receita Saúde list: since 2025 the tax receipt of a self-employed psychologist is issued there
 - pendências: what is left to do today
 - posts sent to the phone, where Instagram is"""
@@ -71,15 +70,26 @@ def cpf_formatado(cpf: str) -> str:
 
 # ------------------------------------------------------------------ free slots
 @router.get("/livres")
-def livres(dias: int = 14, publico: bool = False):
-    """The psychologist sees every free slot; a patient (and a post, `publico`) those far enough ahead to take them."""
+def livres(dias: int = 14, publico: bool = False, sessao: int | None = None):
+    """The psychologist sees every free slot; a patient (and a post, `publico`) those far enough ahead to take them,
+    without the holidays when the psychologist doesn't work on them. Events that hold the time and slots held for
+    requests from the site are taken for everyone. `sessao`: the session being moved (a patient's own): the times
+    where it fits whole, at its own length."""
     p = db.row("SELECT duracao, antecedencia_agendamento FROM profile WHERE id = 1") or {}
-    minimo = 0 if paciente() is None and not publico else max(2, p.get("antecedencia_agendamento") or 24)
-    return {"livres": logic.horarios_livres(max(1, min(dias, 28)), minimo), "duracao": p.get("duracao") or 50}
+    de_fora = paciente() is not None or publico
+    minimo = max(2, p.get("antecedencia_agendamento") or 24) if de_fora else 0
+    dur = ignorar = None
+    if sessao:
+        a = db.row("SELECT id, patient_id, duracao FROM appointments WHERE id = ?", sessao)
+        if a and paciente() in (None, a["patient_id"]):
+            dur, ignorar = a["duracao"], a["id"]
+    return {"livres": logic.horarios_livres(max(1, min(dias, 28)), minimo, feriados=de_fora, dur=dur, ignorar=ignorar),
+            "duracao": dur or p.get("duracao") or 50}
 
 
 def remarcar_pelo_paciente(a: dict, inicio: str) -> None:
-    """A patient moves their own session: within the cancellation rule, to a free slot."""
+    """A patient moves their own session: within the cancellation rule, to a free slot where it fits whole (its own
+    length, which may be longer than the usual one)."""
     agora = db.now()
     p = db.row("SELECT antecedencia_cancelamento, antecedencia_agendamento FROM profile WHERE id = 1") or {}
     limite = p.get("antecedencia_cancelamento") or 0
@@ -87,7 +97,8 @@ def remarcar_pelo_paciente(a: dict, inicio: str) -> None:
         raise HTTPException(409, "Essa sessão não pode mais ser remarcada.")
     if limite and (datetime.fromisoformat(a["inicio"]) - agora).total_seconds() / 3600 < limite:
         raise HTTPException(409, f"Faltam menos de {limite} horas para a sessão. Para remarcar, fale com {_psi()}.")
-    if inicio not in logic.horarios_livres(21, max(2, p.get("antecedencia_agendamento") or 24), ignorar=a["id"]):
+    if inicio not in logic.horarios_livres(21, max(2, p.get("antecedencia_agendamento") or 24), ignorar=a["id"], feriados=True,
+                                           dur=a.get("duracao")):
         raise HTTPException(409, "Esse horário não está mais livre. Escolha outro.")
 
 
@@ -153,9 +164,10 @@ def nova_medida(pid: int, body: dict = Body(...)):
     pergunta = (body.get("pergunta") or "").strip()[:160]
     if not pergunta:
         raise HTTPException(422, "Escreva a pergunta.")
-    if db.value("SELECT COUNT(*) FROM medidas WHERE patient_id = ? AND ativa = 1", pid) >= 3:
-        raise HTTPException(409, "Até 3 perguntas ativas por paciente: responder precisa levar só alguns segundos.")
     with db.tx() as c:
+        # counted in the transaction: two quick clicks don't make a fourth one
+        if c.execute("SELECT COUNT(*) FROM medidas WHERE patient_id = ? AND ativa = 1", (pid,)).fetchone()[0] >= 3:
+            raise HTTPException(409, "Até 3 perguntas ativas por paciente: responder precisa levar só alguns segundos.")
         cur = c.execute("INSERT INTO medidas (patient_id, pergunta, rotulo_min, rotulo_max, criada_em) VALUES (?, ?, ?, ?, ?)",
                         (pid, pergunta, (body.get("rotulo_min") or "").strip()[:30], (body.get("rotulo_max") or "").strip()[:30], iso(db.now())))
         log(c, "psi", _psi(), f"Criou a pergunta diária \"{pergunta}\" para {p['nome']}.")
@@ -169,8 +181,6 @@ def mudar_medida(mid: int, body: dict = Body(...)):
         raise HTTPException(404, "Pergunta não encontrada.")
     sets = {}
     if "ativa" in body:
-        if body["ativa"] and not m["ativa"] and db.value("SELECT COUNT(*) FROM medidas WHERE patient_id = ? AND ativa = 1", m["patient_id"]) >= 3:
-            raise HTTPException(409, "Até 3 perguntas ativas por paciente.")
         sets["ativa"] = int(bool(body["ativa"]))
     for k, lim in (("pergunta", 160), ("rotulo_min", 30), ("rotulo_max", 30)):
         if k in body:
@@ -179,6 +189,9 @@ def mudar_medida(mid: int, body: dict = Body(...)):
         raise HTTPException(422, "Escreva a pergunta.")
     if sets:
         with db.tx() as c:
+            if sets.get("ativa") and c.execute("SELECT COUNT(*) FROM medidas WHERE patient_id = ? AND ativa = 1 AND id != ?",
+                                               (m["patient_id"], mid)).fetchone()[0] >= 3:
+                raise HTTPException(409, "Até 3 perguntas ativas por paciente.")
             c.execute(f"UPDATE medidas SET {', '.join(k + ' = ?' for k in sets)} WHERE id = ?", (*sets.values(), mid))
     return {"ok": True}
 
@@ -256,38 +269,7 @@ def salvar_plano(pid: int, body: dict = Body(...)):
 
 
 # ------------------------------------------------------------------ documents
-TIPOS_DOC = {"declaracao": "Declaração", "comprovante": "Comprovante de pagamento", "carta": "Carta", "prontuario": "Prontuário psicológico"}
-
-
-@router.post("/patients/{pid}/documentos")
-def novo_documento(pid: int, body: dict = Body(...)):
-    p = db.row("SELECT nome FROM patients WHERE id = ?", pid)
-    if not p:
-        raise HTTPException(404, "Paciente não encontrado.")
-    tipo = body.get("tipo")
-    if tipo not in TIPOS_DOC:
-        raise HTTPException(422, "Tipo de documento desconhecido.")
-    texto = (body.get("texto") or "").strip()[:400000 if tipo == "prontuario" else 8000]
-    if not texto:
-        raise HTTPException(422, "Escreva o texto do documento.")
-    titulo = (body.get("titulo") or TIPOS_DOC[tipo]).strip()[:120]
-    visivel = int(bool(body.get("visivel", tipo not in ("carta", "prontuario"))))
-    with db.tx() as c:
-        cur = c.execute("INSERT INTO documentos (patient_id, tipo, titulo, texto, visivel, criado_em) VALUES (?, ?, ?, ?, ?, ?)",
-                        (pid, tipo, titulo, texto, visivel, iso(db.now())))
-        log(c, "psi", _psi(), f"Emitiu {TIPOS_DOC[tipo].lower()} para {p['nome']}.")
-    return {"id": cur.lastrowid}
-
-
-@router.get("/documentos/{did}")
-def ver_documento(did: int):
-    d = db.row("SELECT d.*, p.nome paciente FROM documentos d JOIN patients p ON p.id = d.patient_id WHERE d.id = ?", did)
-    if not d or (paciente() is not None and (paciente() != d["patient_id"] or not d["visivel"])):
-        raise HTTPException(404, "Documento não encontrado.")
-    perfil = db.row("SELECT nome, crp, titulo_prof, email, telefone, cidade FROM profile WHERE id = 1") or {}
-    return {**d, "marca": auth.marca(), "assinatura": perfil}
-
-
+# issuing, the models and the paper are in app/documentos.py; this is the list the patient page reads
 def documentos_do_paciente(pid: int) -> list[dict]:
     q = "SELECT id, tipo, titulo, visivel, criado_em FROM documentos WHERE patient_id = ?" + (" AND visivel = 1" if paciente() is not None else "")
     return db.rows(q + " ORDER BY criado_em DESC, id DESC", pid)
@@ -299,7 +281,7 @@ def receita(mes: str | None = None):
     """Paid sessions of a month with what the Receita Saúde form asks: payer, beneficiary, value, date."""
     mes = mes if mes and re.fullmatch(r"\d{4}-\d{2}", mes) else db.now().date().isoformat()[:7]
     linhas = db.rows("SELECT ch.id, ch.valor, ch.descricao, ch.pago_em, ch.receita_em, p.id patient_id, p.nome, p.cpf, p.responsavel_nome, p.responsavel_cpf "
-                     "FROM charges ch JOIN patients p ON p.id = ch.patient_id WHERE substr(ch.pago_em, 1, 7) = ? AND ch.cancelada_em IS NULL "
+                     "FROM charges ch JOIN patients p ON p.id = ch.patient_id WHERE substr(ch.pago_em, 1, 7) = ? AND ch.cancelada_em IS NULL AND ch.convenio_id IS NULL "
                      "ORDER BY ch.pago_em, ch.id", mes)
     for r in linhas:
         r["cpf"] = cpf_formatado(r["cpf"])
@@ -331,7 +313,7 @@ def pendencias() -> list[dict]:
         out.append({"chave": "evolucoes", "n": len(sem_nota), "titulo": f"{len(sem_nota)} {'evolução' if len(sem_nota) == 1 else 'evoluções'} para escrever",
                     "texto": f"Sessões da última semana sem registro no prontuário: {nomes}.", "link": f"/pacientes/{sem_nota[0]['patient_id']}?aba=prontuario",
                     "itens": [{"nome": r["nome"], "inicio": r["inicio"], "link": f"/pacientes/{r['patient_id']}?aba=prontuario"} for r in sem_nota[:6]]})
-    rec = db.value("SELECT COUNT(*) FROM charges WHERE pago_em IS NOT NULL AND receita_em IS NULL AND cancelada_em IS NULL AND pago_em >= ?",
+    rec = db.value("SELECT COUNT(*) FROM charges WHERE pago_em IS NOT NULL AND receita_em IS NULL AND cancelada_em IS NULL AND convenio_id IS NULL AND pago_em >= ?",
                    iso(agora - timedelta(days=62)))
     if rec:
         out.append({"chave": "receita", "n": rec, "titulo": f"{rec} {'recibo' if rec == 1 else 'recibos'} para emitir no Receita Saúde",
@@ -339,7 +321,7 @@ def pendencias() -> list[dict]:
     pedidos = db.value("SELECT COUNT(*) FROM waitlist WHERE origem = 'pagina' AND contatado_em IS NULL")
     if pedidos:
         out.append({"chave": "pedidos", "n": pedidos, "titulo": f"{pedidos} {'pessoa' if pedidos == 1 else 'pessoas'} pela sua página esperando resposta",
-                    "texto": "Responda pelo WhatsApp e confirme o horário que pediram.", "link": "/pacientes?aba=espera"})
+                    "texto": "Responda pelo WhatsApp e confirme o horário que pediram.", "link": "/agenda?aba=pedidos"})
     regs = db.value("SELECT COUNT(*) FROM registros WHERE lido_em IS NULL AND privado = 0")
     if regs:
         out.append({"chave": "registros", "n": regs, "titulo": f"{regs} {'registro novo' if regs == 1 else 'registros novos'} de pacientes",

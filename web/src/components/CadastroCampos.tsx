@@ -4,7 +4,9 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { api } from "../lib/api";
-import { Field } from "./ui";
+import { Field, useData } from "./ui";
+import { ConvenioRapido } from "./Convenio";
+import type { Convenio } from "../lib/types";
 
 export interface Contato {
   cep: string; rua: string; numero: string; complemento: string; bairro: string; cidade: string; uf: string; pais: string;
@@ -12,6 +14,7 @@ export interface Contato {
   genero: string; estado_civil: string; religiao: string; religiao_outra: string; profissao: string; escolaridade: string;
   emergencia_nome: string; emergencia_vinculo: string; emergencia_telefone: string; tipo: "particular" | "convenio"; convenio: string;
   dia_pagamento: string; forma_pagamento: FormaPagamento;
+  convenio_id?: number | null; carteirinha?: string;  // the registered plan (Financeiro, Cobrança) and the card number
 }
 export type FormaPagamento = "" | "dinheiro" | "pix" | "debito" | "credito";
 export const CONTATO_VAZIO: Contato = {
@@ -60,7 +63,10 @@ function useLocalidades() {
 }
 
 /* ---------------------------------------------------------------- fields */
-/** A mobile number typed as digits only, with the area code. Saving waits until it is right. */
+export const DICA_CELULAR = "Com DDD, só números. De fora do Brasil, comece com +.";
+
+/** A mobile number typed as digits only, with the area code. Saving waits until it is right. No hint unless one is
+ *  passed (the NOVO PACIENTE window has none): a wrong number says what is missing. */
 export function Celular({ label, value, onChange, obrigatorio = true, hint }: { label: string; value: string; onChange: (v: string) => void; obrigatorio?: boolean; hint?: string }) {
   const [tocado, setTocado] = useState(false);
   const fora = exterior(value);
@@ -72,7 +78,7 @@ export function Celular({ label, value, onChange, obrigatorio = true, hint }: { 
   // only digits; a + at the start is a number from abroad
   const limpa = (v: string) => { const t = v.trim(); return t.startsWith("+") ? "+" + digitos(t).slice(0, 15) : digitos(t).slice(0, 11); };
   return (
-    <Field label={label} hint={erro || hint || "DDD e número, só números. Ex.: 11987654321. De fora do Brasil, comece com + e o código do país."}>
+    <Field label={label} hint={erro || hint}>
       <input className={`input ${erro ? "erro" : ""}`} inputMode="tel" autoComplete="tel" maxLength={16} placeholder="11987654321"
         value={fora ? value : n} onChange={(e) => onChange(limpa(e.target.value))} onBlur={() => setTocado(true)} aria-invalid={!!erro} />
     </Field>
@@ -200,15 +206,20 @@ export function Formacao({ f, set }: { f: Contato; set: SetC }) {
   );
 }
 
+/** A row of options under its name. Not a <label>: one around buttons would name only the first one with all the text. */
+function Grupo({ label, children }: { label: string; children: ReactNode }) {
+  return <div className="field"><span>{label}</span>{children}</div>;
+}
+
 export function PreferenciaContato({ f, set }: { f: Contato; set: SetC }) {
   return (
-    <Field label="Prefere ser contatado por">
-      <div className="toggle-row" role="radiogroup" aria-label="Forma de contato preferida">
+    <Grupo label="Prefere ser contatado por">
+      <div className="toggle-row" role="radiogroup" aria-label="Prefere ser contatado por">
         {([["whatsapp", "WhatsApp"], ["ligacao", "Ligação"], ["email", "E-mail"]] as const).map(([k, l]) => (
           <button key={k} type="button" role="radio" aria-checked={f.contato_preferido === k} className={`opt ${f.contato_preferido === k ? "on" : ""}`} onClick={() => set("contato_preferido", k)}>{l}</button>
         ))}
       </div>
-    </Field>
+    </Grupo>
   );
 }
 
@@ -235,21 +246,51 @@ export function Emergencia({ f, set }: { f: Contato; set: SetC }) {
 export function TipoPaciente({ f, set }: { f: Contato; set: SetC }) {
   return (
     <>
-      <Field label="Tipo de atendimento">
+      <Grupo label="Tipo de atendimento">
         <div className="toggle-row" role="radiogroup" aria-label="Tipo de atendimento">
           {([["particular", "Particular"], ["convenio", "Convênio"]] as const).map(([k, l]) => (
             <button key={k} type="button" role="radio" aria-checked={f.tipo === k} className={`opt ${f.tipo === k ? "on" : ""}`} onClick={() => set("tipo", k)}>{l}</button>
           ))}
         </div>
-      </Field>
-      {f.tipo === "convenio" && (
-        <Field label="Convênio" hint="Os convênios que você atende vão ser cadastrados numa área própria, e aparecem aqui para escolher.">
-          <select className="input" value={f.convenio} onChange={(e) => set("convenio", e.target.value)} disabled>
-            <option value="">Nenhum convênio cadastrado ainda</option>
-          </select>
-        </Field>
-      )}
+      </Grupo>
+      {f.tipo === "convenio" && <ConvenioDoPaciente f={f} set={set} />}
     </>
+  );
+}
+
+/** The plan, chosen among the ones registered (or registered right here), and the patient's card number. */
+function ConvenioDoPaciente({ f, set }: { f: Contato; set: SetC }) {
+  const { data: lista, reload } = useData<Convenio[]>("/convenios");
+  const [novo, setNovo] = useState(false);
+  const ativos = (lista ?? []).filter((c) => c.ativo || c.id === f.convenio_id);
+  // an older record has only the plan's name: it is found by it
+  const atual = f.convenio_id ?? ativos.find((c) => c.nome.toLowerCase() === f.convenio.trim().toLowerCase())?.id ?? null;
+  const escolher = (id: number | null, nome: string) => { set("convenio_id", id); set("convenio", nome); };
+  if (!lista) return null;
+  if (novo || ativos.length === 0) {
+    return (
+      <div className="col" style={{ gap: 8 }}>
+        {ativos.length === 0 && !novo ? (
+          <p className="small muted" style={{ margin: 0 }}>Nenhum convênio cadastrado ainda. <button type="button" className="linkish" onClick={() => setNovo(true)}>Cadastrar convênio</button></p>
+        ) : <ConvenioRapido onCriado={(id, nome) => { escolher(id, nome); setNovo(false); reload(); }} onCancelar={() => setNovo(false)} />}
+      </div>
+    );
+  }
+  return (
+    <div className="two">
+      <Field label="Convênio">
+        <select className="input" value={atual ?? ""} onChange={(e) => {
+          if (e.target.value === "novo") { setNovo(true); return; }
+          const c = ativos.find((x) => x.id === Number(e.target.value));
+          escolher(c ? c.id : null, c ? c.nome : "");
+        }}>
+          <option value="">Escolha</option>
+          {ativos.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+          <option value="novo">Cadastrar outro convênio</option>
+        </select>
+      </Field>
+      <Field label="Carteirinha"><input className="input" value={f.carteirinha ?? ""} maxLength={40} onChange={(e) => set("carteirinha", e.target.value)} /></Field>
+    </div>
   );
 }
 
@@ -270,14 +311,14 @@ export function Pagamento({ f, set, frequencia, valor }: { f: Contato; set: SetC
           </select>
         </Field>
       </div>
-      <Field label="Forma de pagamento">
+      <Grupo label="Forma de pagamento">
         <div className="toggle-row" role="radiogroup" aria-label="Forma de pagamento">
           {FORMAS_PAGAMENTO.map(([k, l]) => (
             <button key={k} type="button" role="radio" aria-checked={f.forma_pagamento === k} className={`opt ${f.forma_pagamento === k ? "on" : ""}`}
               onClick={() => set("forma_pagamento", f.forma_pagamento === k ? "" : k)}>{l}</button>
           ))}
         </div>
-      </Field>
+      </Grupo>
     </>
   );
 }
@@ -305,7 +346,7 @@ export function resumoDisponibilidade(d: Disponibilidade | undefined | null): st
     while (i < hs.length) {
       let j = i;
       while (j + 1 < hs.length && hs[j + 1] === hs[j] + 1) j++;
-      out.push(`${DIAS_CURTOS[dia]} ${hs[i]}h–${hs[j] + 1}h`);
+      out.push(`${DIAS_CURTOS[dia]} ${hs[i]}h às ${hs[j] + 1}h`);
       i = j + 1;
     }
   }
@@ -314,13 +355,13 @@ export function resumoDisponibilidade(d: Disponibilidade | undefined | null): st
 
 export function ModalidadeCampo({ value, onChange }: { value: Modalidade; onChange: (v: Modalidade) => void }) {
   return (
-    <Field label="Modalidade que prefere">
+    <Grupo label="Modalidade que prefere">
       <div className="toggle-row" role="radiogroup" aria-label="Modalidade que prefere">
         {([["online", "Online"], ["presencial", "Presencial"], ["tanto_faz", "Tanto faz"]] as const).map(([k, l]) => (
           <button key={k} type="button" role="radio" aria-checked={value === k} className={`opt ${value === k ? "on" : ""}`} onClick={() => onChange(value === k ? "" : k)}>{l}</button>
         ))}
       </div>
-    </Field>
+    </Grupo>
   );
 }
 

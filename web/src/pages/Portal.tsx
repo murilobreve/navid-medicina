@@ -5,13 +5,19 @@ import { api } from "../lib/api";
 import { dm, first, hm, money, parse, until, when } from "../lib/format";
 import { onLink, useLocation } from "../lib/router";
 import { pixCode } from "../lib/pix";
+import { PixAutomatico } from "../components/PixAsaas";
 import { CHARGE, Chip, Field, Loading, PageHead, useAction, useData } from "../components/ui";
-import { BoasVindas } from "../components/Marca";
+import { BoasVindas, FaixaConsultorio } from "../components/Marca";
 import { RegistroItem } from "./Patient";
-import { CartaAlta, CheckinFeito, CheckinForm, Escala10, janelaCheckin, NovoContrato, Remarcar, RetornoCard, SeuDia } from "./Jornada";
+import { CartaAlta, CheckinFeito, CheckinForm, Escala10, janelaCheckin, Remarcar, RetornoCard, SeuDia } from "./Jornada";
+import { ContratoPendente } from "../components/Contrato";
 import { FileText, ShieldCheck } from "lucide-react";
 import type { Campo, Patient, ScaleDef } from "../lib/types";
 import { ConsentimentoPaciente } from "../components/Transcricao";
+import { LembretesPortal } from "../components/Lembretes";
+import { chegouPeloMeet } from "../components/Meet";
+import { AvisosAparelho } from "../components/Avisos";
+import { LinkNotaFiscal, useNotasDoPaciente } from "../components/NotaFiscal";
 
 function usePatient(pid: number) {
   return useData<Patient>(`/patients/${pid}`, 20000);
@@ -37,23 +43,27 @@ export function PortalHome({ pid }: { pid: number }) {
   const humorHoje = p.humor.find((m) => m.criado_em.slice(0, 10) === now.slice(0, 10));
   const pendentes = p.tarefas.filter((t) => !t.feita_em);
   const aberto = p.cobrancas.filter((c) => c.status === "pendente" && c.vencimento <= now.slice(0, 10) || c.status === "atrasado");
-  const novo = p.status !== "alta" && (!p.contrato_aceito_em || Object.keys(p.anamnese ?? {}).length === 0);
+  const novo = p.status !== "alta" && Object.keys(p.anamnese ?? {}).length === 0;
   const podeRemarcar = !!prox && prox.status !== "andamento" && !prox.sala_espera_em && (limite === 0 || hoursLeft >= limite);
   const alta = p.status === "alta";
   // 24 hours before, the check-in takes the place of "how are you now": the same question, about the session
   const ck = janelaCheckin(p, prox, now);
   const formCk = ck.aberta && (!ck.feito || mudarCk);
+  // a session on Google Meet: the patient opens the link (a new tab) and asks to join; opening it counts as arriving
+  const meetProx = prox?.sala?.tipo === "meet" ? prox.sala.link : null;
 
   return (
     <>
+      <FaixaConsultorio m={marca} />
       <div className="portal-hello">
         <span className="contexto">Seu espaço com {psi}</span>
         <h1>Olá, {first(p.nome)}</h1>
       </div>
       {marca && p.status !== "alta" && <BoasVindas m={marca} style={{ maxWidth: 720 }} />}
       <CartaAlta p={p} psi={psi} />
+      {/* what the patient has to do comes first: the contract sent for acceptance, then the anamnesis */}
+      <ContratoPendente key={p.contrato_atual?.id ?? 0} p={p} psi={psi} />
       {novo && <Intake p={p} psi={psi} />}
-      <NovoContrato p={p} />
       <RetornoCard p={p} now={now} psi={psi} />
       <div className={`grid ${formCk || (p.config.recursos.humor && !alta) ? "g2" : ""}`} style={{ alignItems: "start" }}>
         <section className="card dark next">
@@ -61,22 +71,26 @@ export function PortalHome({ pid }: { pid: number }) {
           {prox ? (
             <>
               <span className="when">{hm(prox.inicio)}</span>
-              <span className="who">{when(prox.inicio, now).replace(/ às.*/, "")}, por vídeo</span>
-              {prox.status === "andamento" ? <span className="wait"><i />{first(psi)} está com você na sala</span>
+              <span className="who">{when(prox.inicio, now).replace(/ às.*/, "")}, {meetProx ? "pelo Google Meet" : "por vídeo"}</span>
+              {meetProx ? <span className="small muted">{pode || prox.status === "andamento" ? `O link já está aberto. Você vai pedir para entrar e ${first(psi)} aceita.` : `O link abre às ${hm(abre)}, ${until(abre, now)}.`}</span>
+                : prox.status === "andamento" ? <span className="wait"><i />{first(psi)} está com você na sala</span>
                 : prox.sala_espera_em ? <span className="wait"><i />Você está na sala de espera. {psi} entra em instantes.</span>
                 : <span className="small muted">{pode ? "A sala de espera já está aberta." : `A sala de espera abre às ${hm(abre)}, ${until(abre, now)}.`}</span>}
               {ck.aberta && ck.feito && !mudarCk && <CheckinFeito c={ck.feito} psi={psi} onMudar={() => setMudarCk(true)} />}
               <div className="row wrap" style={{ marginTop: 4 }}>
-                {prox.inicio.slice(0, 10) === now.slice(0, 10) && <a className="btn primary" href={`/paciente/sessao/${prox.id}`} onClick={onLink(`/paciente/sessao/${prox.id}`)}>
+                {prox.inicio.slice(0, 10) === now.slice(0, 10) && meetProx ? <>
+                  {(pode || prox.status === "andamento") && <a className="btn primary" href={meetProx} target="_blank" rel="noopener noreferrer" onClick={() => chegouPeloMeet(prox)}>Entrar pelo Google Meet</a>}
+                  <a className="btn" href={`/paciente/sessao/${prox.id}`} onClick={onLink(`/paciente/sessao/${prox.id}`)}>Preparar a sessão</a>
+                </> : prox.inicio.slice(0, 10) === now.slice(0, 10) && <a className="btn primary" href={`/paciente/sessao/${prox.id}`} onClick={onLink(`/paciente/sessao/${prox.id}`)}>
                   {prox.status === "andamento" ? "Entrar na sessão" : pode ? "Entrar na sala de espera" : "Preparar a sessão"}</a>}
                 {prox.status === "agendada" && <button type="button" className="btn" onClick={() => act(() => api.patch(`/appointments/${prox.id}`, { status: "confirmada" }), "Presença confirmada.")}>Confirmar presença</button>}
                 {podeRemarcar && !alta && !remarcar && !desmarcar && <button type="button" className="btn" onClick={() => setRemarcar(true)}>Remarcar</button>}
                 {prox.status !== "andamento" && !desmarcar && !remarcar && <button type="button" className="btn" onClick={() => setDesmarcar(true)}>Desmarcar</button>}
               </div>
-              {remarcar && <div style={{ borderTop: "1px solid #2A3650", paddingTop: 10 }}><Remarcar a={prox} now={now} onFim={() => setRemarcar(false)} /></div>}
+              {remarcar && <div className="next-acao" style={{ borderTop: "1px solid #2A3650", paddingTop: 10 }}><Remarcar a={prox} now={now} onFim={() => setRemarcar(false)} /></div>}
               {desmarcar && (
-                <div className="col" style={{ gap: 8, borderTop: "1px solid #2A3650", paddingTop: 10 }}>
-                  <span className="small">{hoursLeft < limite && limite > 0 ? `Faltam menos de ${limite} horas: pela regra combinada, a sessão continua cobrada.` : "Sem custo: faltam mais de " + limite + " horas."}</span>
+                <div className="col next-acao" style={{ gap: 8, borderTop: "1px solid #2A3650", paddingTop: 10 }}>
+                  <span className="small">{hoursLeft < limite && limite > 0 ? `Faltam menos de ${limite} horas: pela regra combinada, a sessão continua cobrada.` : (limite > 0 ? `Sem custo: faltam mais de ${limite} horas.` : "Sem custo.")}</span>
                   <div className="row"><button type="button" className="btn sm primary" onClick={async () => { if (await act(() => api.patch(`/appointments/${prox.id}`, { status: "cancelada", por: "pac" }), "Sessão desmarcada. Seu psicólogo foi avisado.")) setDesmarcar(false); }}>Desmarcar sessão</button>
                     <button type="button" className="btn sm" onClick={() => setDesmarcar(false)}>Voltar</button></div>
                 </div>
@@ -105,6 +119,7 @@ export function PortalHome({ pid }: { pid: number }) {
       </div>
       {!alta && <SeuDia p={p} now={now} />}
       {!alta && <ConsentimentoPaciente pid={pid} t={p.transcricao} psi={first(psi)} />}
+      {!alta && <LembretesPortal pid={pid} w={p.whatsapp} psi={first(psi)} />}
       {(p.plano || p.documentos.length > 0) && (
         <div className="grid g2">
           {p.plano && (
@@ -142,6 +157,7 @@ export function PortalHome({ pid }: { pid: number }) {
           <span className="small muted">24 horas, ligação gratuita. Em emergência, SAMU 192.</span>
         </div>
       </div>
+      {!alta && <AvisosAparelho papel="pac" />}
     </>
   );
 }
@@ -152,12 +168,11 @@ function Intake({ p, psi }: { p: Patient; psi: string }) {
     queixa: p.anamnese?.queixa ?? "", medicacao: p.anamnese?.medicacao ?? "", acompanhamento: p.anamnese?.acompanhamento ?? "", como_chegou: p.anamnese?.como_chegou ?? "",
     ...Object.fromEntries(p.config.anamnese.map((q) => [q.chave, p.anamnese?.[q.chave] ?? ""])),
   }));
-  const [ok, setOk] = useState(!!p.contrato_aceito_em);
   const [cpf, setCpf] = useState(p.cpf ?? "");
   const done = Object.keys(p.anamnese ?? {}).length > 0;
   return (
     <section className="card col" style={{ gap: 12, borderColor: "var(--brand-line)" }}>
-      <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">Antes da primeira sessão</h2><Chip tone="brand">{done && p.contrato_aceito_em ? "Pronto" : "Leva 3 minutos"}</Chip></div>
+      <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">Antes da primeira sessão</h2><Chip tone="brand">{done ? "Pronto" : "Leva 3 minutos"}</Chip></div>
       {!done && (
         <div className="form">
           <Field label="O que te traz à terapia?"><textarea className="input" rows={3} value={f.queixa} onChange={(e) => setF({ ...f, queixa: e.target.value })} /></Field>
@@ -172,15 +187,8 @@ function Intake({ p, psi }: { p: Patient; psi: string }) {
           </Field>}
         </div>
       )}
-      {!p.contrato_aceito_em && (
-        <div className="callout small col" style={{ gap: 8 }}>
-          <b>Contrato de atendimento online</b>
-          <span style={{ whiteSpace: "pre-wrap" }}>{p.contrato_texto}</span>
-          <label className="row" style={{ gap: 8 }}><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} />Li e aceito</label>
-        </div>
-      )}
-      <div><button type="button" className="btn primary" disabled={(!done && !f.queixa.trim()) || !ok}
-        onClick={() => act(() => api.patch(`/patients/${p.id}`, { ...(done ? {} : { anamnese: f }), ...(p.contrato_aceito_em ? {} : { contrato: true }), ...(cpf.trim() && !p.cpf ? { cpf } : {}) }), "Enviado para o seu psicólogo.")}>Enviar para {first(psi)}</button></div>
+      <div><button type="button" className="btn primary" disabled={!done && !f.queixa.trim()}
+        onClick={() => act(() => api.patch(`/patients/${p.id}`, { ...(done ? {} : { anamnese: f }), ...(cpf.trim() && !p.cpf ? { cpf } : {}) }), "Enviado para o seu psicólogo.")}>Enviar para {first(psi)}</button></div>
     </section>
   );
 }
@@ -191,7 +199,9 @@ export function PortalTasks({ pid }: { pid: number }) {
   const act = useAction();
   const [resp, setResp] = useState<Record<number, string>>({});
   if (!p || !ov) return <Loading />;
-  const pend = p.tarefas.filter((t) => !t.feita_em);
+  const hoje = ov.agora.slice(0, 10);
+  // what is closest to its deadline first, then the newest
+  const pend = p.tarefas.filter((t) => !t.feita_em).sort((a, b) => (a.prazo ?? "9").localeCompare(b.prazo ?? "9") || b.enviada_em.localeCompare(a.enviada_em));
   const feitas = p.tarefas.filter((t) => t.feita_em);
   // a task made from a template that has a form opens that form
   const form = (titulo: string) => p.config.tarefas.find((x) => x.titulo === titulo)?.registro ?? null;
@@ -202,10 +212,12 @@ export function PortalTasks({ pid }: { pid: number }) {
       <div className="grid g2">
         {pend.map((t) => (
           <section key={t.id} className="card col" style={{ gap: 10 }}>
-            <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">{t.titulo}</h2><span className="tiny muted">recebida {dm(t.enviada_em)}</span></div>
-            <p className="small muted">{t.descricao}</p>
-            {t.questionario || t.titulo.startsWith("Responder ") ? (() => { const u = `/paciente/questionarios?q=${encodeURIComponent(t.questionario || t.titulo.replace("Responder ", ""))}`; return <a className="btn primary" href={u} onClick={onLink(u)}>Responder agora</a>; })()
-              : form(t.titulo) ? <a className="btn primary" href={`/paciente/registros?tipo=${form(t.titulo)}`} onClick={onLink(`/paciente/registros?tipo=${form(t.titulo)}`)}>Preencher o registro</a> : (
+            <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">{t.titulo}</h2>
+              <span className="tiny muted">recebida {dm(t.enviada_em)}{t.prazo ? `, prazo até ${dm(t.prazo)}` : ""}</span>
+              {t.prazo && t.prazo < hoje ? <Chip tone="bad">Prazo passou</Chip> : t.prazo === hoje ? <Chip tone="warn">Vence hoje</Chip> : null}</div>
+            {t.descricao && <p className="small muted">{t.descricao}</p>}
+            {t.questionario ? (() => { const u = `/paciente/questionarios?q=${encodeURIComponent(t.questionario)}`; return <div><a className="btn primary" href={u} onClick={onLink(u)}>Responder agora</a></div>; })()
+              : form(t.titulo) ? <div><a className="btn primary" href={`/paciente/registros?tipo=${form(t.titulo)}`} onClick={onLink(`/paciente/registros?tipo=${form(t.titulo)}`)}>Preencher o registro</a></div> : (
               <>
                 <label className="sr-only" htmlFor={`r${t.id}`}>Comentário</label>
                 <textarea id={`r${t.id}`} className="input" rows={2} placeholder="Quer deixar um comentário? (opcional)" value={resp[t.id] ?? ""} onChange={(e) => setResp({ ...resp, [t.id]: e.target.value })} />
@@ -234,8 +246,7 @@ export function PortalScales({ pid }: { pid: number }) {
   const [resp, setResp] = useState<(number | string | null)[]>([]);
   const [res, setRes] = useState<{ pontos: number; faixa: string; item9: boolean } | null>(null);
   // what the psychologist sent and is waiting, then the patient's usual one
-  const pendentes = (p?.tarefas ?? []).filter((x) => !x.feita_em && (x.questionario || x.titulo.startsWith("Responder ")))
-    .map((x) => x.questionario || x.titulo.replace("Responder ", "")).filter((k) => cat?.[k]);
+  const pendentes = (p?.tarefas ?? []).filter((x) => !x.feita_em && x.questionario).map((x) => x.questionario!).filter((k) => cat?.[k]);
   const abas = [...new Set([...pendentes, p?.escala ?? "PHQ-9"])];
   const t = tipo && cat?.[tipo] ? tipo : abas[0];
   if (tipo && cat?.[tipo] && !abas.includes(tipo)) abas.unshift(tipo);
@@ -300,11 +311,12 @@ export function PortalPay({ pid }: { pid: number }) {
   const act = useAction();
   const [qr, setQr] = useState<string>("");
   const [copied, setCopied] = useState(false);
+  const notas = useNotasDoPaciente(pid);
   const hoje = ov?.agora.slice(0, 10) ?? "";
   const aberto = (p?.cobrancas ?? []).filter((c) => (c.status === "pendente" && c.vencimento <= hoje) || c.status === "atrasado").sort((a, b) => a.vencimento.localeCompare(b.vencimento));
   const total = aberto.reduce((a, c) => a + c.valor, 0);
   const chave = ov?.perfil.chave_pix ?? "";
-  const code = chave && total > 0 ? pixCode({ chave, nome: ov!.perfil.nome, cidade: ov!.perfil.cidade, valor: total, txid: `DIVA${pid}` }) : "";
+  const code = chave && total > 0 ? pixCode({ chave, nome: ov!.perfil.nome, cidade: ov!.perfil.cidade, valor: total, txid: `NAVID${pid}` }) : "";
   useEffect(() => {
     if (!code) { setQr(""); return; }
     QRCode.toDataURL(code, { margin: 1, width: 360, color: { dark: "#0A101B", light: "#FFFFFF" } }).then(setQr, () => setQr(""));
@@ -317,6 +329,22 @@ export function PortalPay({ pid }: { pid: number }) {
     catch { const el = document.getElementById("pix-code"); if (el) { const r = document.createRange(); r.selectNodeContents(el); getSelection()?.removeAllRanges(); getSelection()?.addRange(r); } }
   };
 
+  // the consultório's static Pix (BR Code for its key): the whole flow when Asaas is off, the way out when it fails
+  const estatico = chave ? (
+    <div className="pix-box">
+      {qr ? <img src={qr} alt="QR code do Pix" /> : <div style={{ width: 180, height: 180 }} />}
+      <div className="col" style={{ gap: 8 }}>
+        <b>Pix copia e cola</b>
+        <div className="code" id="pix-code">{code}</div>
+        <div className="row wrap">
+          <button type="button" className="btn" onClick={copy}>{copied ? "Código copiado" : "Copiar código"}</button>
+          <button type="button" className="btn primary" onClick={() => act(async () => { for (const c of aberto) await api.post(`/charges/${c.id}/pagar`, { por: "pac" }); return true; }, "Pagamento informado. O recibo chega no seu e-mail.")}>Já paguei</button>
+        </div>
+        <span className="tiny muted">O valor vai para {ov.perfil.nome || "o consultório"}, chave {chave}.</span>
+      </div>
+    </div>
+  ) : <p className="note small">O consultório ainda não cadastrou a chave Pix. Combine o pagamento direto com seu psicólogo.</p>;
+
   return (
     <>
       <PageHead title="Pagamentos" sub="Pague pelo Pix do consultório. O recibo chega no seu e-mail." />
@@ -326,26 +354,16 @@ export function PortalPay({ pid }: { pid: number }) {
         <section className="card col" style={{ gap: 14, maxWidth: 820 }}>
           <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">Em aberto</h2><b className="num" style={{ fontSize: 20 }}>{money(total)}</b></div>
           <ul className="list">{aberto.map((c) => <li key={c.id}><span className="grow">{c.descricao}</span><Chip tone={CHARGE[c.status][1]}>{c.status === "atrasado" ? "Atrasado" : `Vence ${dm(c.vencimento)}`}</Chip><span className="num strong">{money(c.valor)}</span></li>)}</ul>
-          {chave ? (
-            <div className="pix-box">
-              {qr ? <img src={qr} alt="QR code do Pix" /> : <div style={{ width: 180, height: 180 }} />}
-              <div className="col" style={{ gap: 8 }}>
-                <b>Pix copia e cola</b>
-                <div className="code" id="pix-code">{code}</div>
-                <div className="row wrap">
-                  <button type="button" className="btn" onClick={copy}>{copied ? "Código copiado" : "Copiar código"}</button>
-                  <button type="button" className="btn primary" onClick={() => act(async () => { for (const c of aberto) await api.post(`/charges/${c.id}/pagar`, { por: "pac" }); return true; }, "Pagamento informado. O recibo chega no seu e-mail.")}>Já paguei</button>
-                </div>
-                <span className="tiny muted">O valor vai para {ov.perfil.nome || "o consultório"}, chave {chave}.</span>
-              </div>
-            </div>
-          ) : <p className="note small">O consultório ainda não cadastrou a chave Pix. Combine o pagamento direto com seu psicólogo.</p>}
+          {p.pix_automatico ? <PixAutomatico pid={pid} cobrancas={aberto} temChave={!!chave} estatico={estatico} /> : estatico}
         </section>
       )}
       {pagos.length > 0 && (
         <section className="card" style={{ maxWidth: 820 }}>
           <div className="card-h"><h2 className="h3">Pagos</h2></div>
-          <ul className="list">{pagos.map((c) => <li key={c.id}><span className="grow">{c.descricao}</span><span className="small muted">{c.recibo_em ? "recibo enviado" : ""}</span><span className="num">{money(c.valor)}</span></li>)}</ul>
+          <ul className="list">{pagos.map((c) => {
+            const nota = notas?.find((n) => n.charge_id === c.id);
+            return <li key={c.id} style={{ flexWrap: "wrap" }}><span className="grow">{c.descricao}</span>{nota ? <LinkNotaFiscal n={nota} /> : <span className="small muted">{c.recibo_em ? "recibo enviado" : ""}</span>}<span className="num">{money(c.valor)}</span></li>;
+          })}</ul>
         </section>
       )}
     </>

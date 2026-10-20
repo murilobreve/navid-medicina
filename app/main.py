@@ -3,22 +3,26 @@
 Run with `uv run uvicorn app.main:app --port 8000` (or the rodar-local script)."""
 
 import asyncio
+import difflib
 import html
 import json
 import sqlite3
 import os
 import re
 import threading
+import unicodedata
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from fastapi import Body, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import abordagens, auth, central, custos, db, estilo, gestao, jornada, logic, questionarios, sala, seed, transcricao, wiki
+from . import (abordagens, admin, agenda, artigos, asaas, auth, autenticador, backup, busca, calendario, central, contrato, contrato_ia, creditos, custos, db,
+               documentos, documentos_ia, envio, equipe, estilo, evolucao, financeiro, gestao, ia, jornada, logic, meusite, migracao, nfse, pendencias,
+               personalizar, plano, push, questionarios, sala, seed, transcricao, tributos, video, whatsapp, wiki)
 from .auth import own_patient, paciente
 from .db import iso, log
 
@@ -36,13 +40,38 @@ def _minuto() -> None:
         try:
             with db.usar(arq):
                 logic.run_automations()
+                asaas.vigiar()               # the Pix automático's safety net under the webhook
+                whatsapp.enviar_fila(slug)   # the reminders just queued, by WhatsApp to the patients who agreed
                 if logic.limpeza():          # once a day
                     auth.limpar()
+                    migracao.limpar()        # files of imports left unfinished for 30 days
+                nfse.minuto()                # notes queued by a payment, and the ones Focus NFe is still processing
+                push.drenar()                # the phone's notices queued above and by the requests, sent outside any transaction
         except Exception as e:
             print(f"automações de {slug}:", e)
+    backup.talvez()  # the night's encrypted copy outside Fly, when a bucket is set up
+
+
+def _avisos() -> None:
+    """On Fly, what is missing before patients' data goes in: printed at every start, also listed in the admin area."""
+    if not os.environ.get("FLY_APP_NAME"):
+        return
+    faltas = [
+        ("NAVID_CHAVE_MESTRA", "a chave mestra está no mesmo disco que os bancos (e nas cópias do disco)"),
+        ("NAVID_CODIGO_CADASTRO", "qualquer pessoa cria um consultório"),
+        ("NAVID_ADMIN_SENHA_HASH", "a senha do admin embutido é a que está no código"),
+        ("NAVID_BACKUP_URL", "nenhuma cópia sai do Fly"),
+    ]
+    if envio.dois_fatores():
+        faltas.append(("NAVID_SMTP_HOST", "os códigos por e-mail não saem: ninguém conclui o cadastro nem entra de um aparelho novo"))
+    for var, porque in faltas:
+        if not os.environ.get(var):
+            print(f"[atenção] sem {var}: {porque}.")
 
 
 def _preparar() -> None:
+    _avisos()
+    central.garantir_admin_embutido()
     # the single consultório of the first versions becomes the first one in the index, where it is
     if not central.todos() and db.legado().exists():
         with db.usar(db.legado()):
@@ -90,7 +119,9 @@ async def lifespan(_app):
         _rodando.release()
 
 
-app = FastAPI(title="Navid", lifespan=lifespan)
+# the route map (/docs, /redoc, /openapi.json) only on one's own computer: on the server it would hand out every route
+_NO_SERVIDOR = bool(os.environ.get("FLY_APP_NAME"))
+app = FastAPI(title="Navid", lifespan=lifespan, **({"docs_url": None, "redoc_url": None, "openapi_url": None} if _NO_SERVIDOR else {}))
 app.middleware("http")(auth.gate)
 
 
@@ -99,19 +130,88 @@ async def _tamanho(request: Request, call_next):
     """Refuse a body larger than the screens ever send before it is read: the photo of the consultório is
     under 400 KB and only the posts sent to the phone (up to ten images) are larger. The machine has 256 MB."""
     limite = 24 * 1024 * 1024 if request.url.path == "/api/posts/celular" else 2 * 1024 * 1024  # a stretch of audio is ~100 KB
+    if migracao.ENVIO.fullmatch(request.url.path) or request.url.path == contrato_ia.ROTA:
+        limite = migracao.MAX_CORPO  # one file of a data import, or the contract to import (up to 10 MB), in base64
+    if request.headers.get("content-length") is None and "chunked" in request.headers.get("transfer-encoding", "").lower():
+        # a body sent in pieces would get past the size check: the screens always say how big it is
+        return JSONResponse({"detail": "Envie o tamanho do conteúdo."}, status_code=411)
     try:
         n = int(request.headers.get("content-length") or 0)
     except ValueError:
-        n = 0
+        return JSONResponse({"detail": "Tamanho do conteúdo inválido."}, status_code=400)
     if n > limite:
         return JSONResponse({"detail": "Arquivo grande demais."}, status_code=413)
     return await call_next(request)
 
 app.add_middleware(GZipMiddleware, minimum_size=1000)  # the screens' script goes out at a third of its size
+
+
+def _endereco_principal(request: Request) -> str | None:
+    """NAVID_HOST_PRINCIPAL (www.navid.com.br): the bare domain and the fly.dev address lead to it, so a login, its cookie
+    and the camera's permission live at one address. Only pages and GETs: the health check and the API's writes stay."""
+    principal = (os.environ.get("NAVID_HOST_PRINCIPAL") or "").strip().lower()
+    if not principal or request.method not in ("GET", "HEAD") or request.url.path == "/api/health":
+        return None
+    host = (request.headers.get("host") or "").split(":")[0].lower()
+    if host == principal or not (host == principal.removeprefix("www.") or host.endswith(".fly.dev")):
+        return None
+    return f"https://{principal}{request.url.path}" + (f"?{request.url.query}" if request.url.query else "")
+
+
+@app.middleware("http")
+async def _seguranca(request: Request, call_next):
+    """The browser's own guards, on every answer: HTTPS from then on, no other site framing the consultório (clickjacking),
+    no guessing of file types, the camera and the microphone for Navid alone, and, on the pages, scripts only from Navid.
+    Invite links carry a token in the path: other sites get the origin only, never the path."""
+    destino = _endereco_principal(request)
+    r = RedirectResponse(destino, status_code=301) if destino else await call_next(request)
+    h = r.headers
+    h.setdefault("X-Content-Type-Options", "nosniff")
+    h.setdefault("X-Frame-Options", "SAMEORIGIN")
+    h.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    h.setdefault("Permissions-Policy", "camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=(), usb=()")
+    if auth._https(request):
+        h.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    if h.get("content-type", "").startswith("text/html"):
+        host = (request.headers.get("host") or "").split(":")[0]
+        ws = f" wss://{host} ws://{host}" if re.fullmatch(r"[a-z0-9.-]+", host or "") else ""
+        h.setdefault("Content-Security-Policy",
+                     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; "
+                     f"font-src 'self' data:; connect-src 'self'{ws}; media-src 'self' blob:; frame-src 'self'; frame-ancestors 'self'; "
+                     "object-src 'none'; base-uri 'self'; form-action 'self'")
+    return r
+
 app.include_router(auth.router)
 app.include_router(jornada.router)
 app.include_router(sala.router)
 app.include_router(questionarios.router)
+app.include_router(personalizar.router)
+app.include_router(video.router)
+app.include_router(admin.router)
+app.include_router(plano.router)
+app.include_router(autenticador.router)
+app.include_router(whatsapp.router)
+app.include_router(busca.router)
+app.include_router(busca.api)
+app.include_router(evolucao.router)
+app.include_router(meusite.router)
+app.include_router(artigos.router)
+app.include_router(financeiro.router)
+app.include_router(tributos.router)
+app.include_router(agenda.router)
+app.include_router(calendario.router)
+app.include_router(migracao.router)
+app.include_router(creditos.router)
+app.include_router(pendencias.router)
+app.include_router(contrato.router)
+app.include_router(push.router)
+app.include_router(nfse.router)
+app.include_router(asaas.router)
+app.include_router(contrato_ia.router)
+app.include_router(documentos.router)
+app.include_router(documentos_ia.router)
+app.include_router(equipe.router)
+app.add_exception_handler(ia.SemCota, creditos.sem_cota)  # an AI feature with no requests left: 402 that names it
 
 
 @app.exception_handler(ValueError)
@@ -181,9 +281,17 @@ def _idade(nasc: str | None) -> int | None:
     return h.year - n.year - ((h.month, h.day) < (n.month, n.day))
 
 
-def _para_paciente(a: dict) -> dict:
-    """An appointment as the patient may see it: without the notes the psychologist is typing in the room."""
-    return {k: v for k, v in a.items() if k not in ("rascunho", "contato_emergencia", "demanda")}
+# the session's columns a patient sees; the notes of the room (rascunho, rascunho_copiado), the psychologist's reading of
+# the case and the Meet bookkeeping never leave the server for the patient's phone
+PARA_PACIENTE = ("id", "patient_id", "inicio", "duracao", "status", "primeira", "confirmada_em", "sala_espera_em", "iniciada_em", "encerrada_em")
+
+
+def _para_paciente(a: dict, cfg: dict | None = None) -> dict:
+    """An appointment as the patient may see it: without the notes the psychologist is typing in the room,
+    and with where it happens (Navid's room or the Meet link: video.link_da_sessao)."""
+    out = {k: a[k] for k in PARA_PACIENTE if k in a}  # what it may see, named: a new column stays out until it's added here
+    out["sala"] = video.link_da_sessao(a, cfg)
+    return out
 
 
 def _status_vivo(a: dict) -> dict:
@@ -205,26 +313,36 @@ def overview():
     vivas = [a for a in sessoes if a["status"] in ("agendada", "confirmada", "andamento")
              and datetime.fromisoformat(a["inicio"]) + timedelta(minutes=a["duracao"]) > agora]
     proxima = vivas[0] if vivas else None
-    mes = hoje[:7]
-    # summed by SQLite: no need to bring every charge of every year into memory
-    din = db.row(
-        "SELECT COALESCE(SUM(CASE WHEN substr(pago_em, 1, 7) = ? THEN valor END), 0) recebido, "
-        "COALESCE(SUM(CASE WHEN substr(pago_em, 1, 7) = ? AND substr(pago_em, 9, 2) <= ? THEN valor END), 0) recebido_ant, "
-        "COALESCE(SUM(CASE WHEN pago_em IS NULL AND cancelada_em IS NULL AND vencimento <= ? THEN valor END), 0) a_receber, "
-        "COALESCE(SUM(CASE WHEN pago_em IS NULL AND cancelada_em IS NULL AND vencimento < ? THEN valor END), 0) atrasado "
-        "FROM charges", mes, _mes_anterior(mes), hoje[8:10], hoje, hoje)
-    recebido, recebido_ant, a_receber, atrasado = din["recebido"], din["recebido_ant"], din["a_receber"], din["atrasado"]
+    mes, ant = hoje[:7], _mes_anterior(hoje[:7])
+    # the Financeiro's own numbers (app/financeiro.py): what a plan refused never came in, a plan's session it will not
+    # pay is not to receive, and "A receber" is the same as the Financeiro's card it opens
+    recebido = financeiro.recebido(f"{mes}-01", hoje)
+    recebido_ant = financeiro.recebido(f"{ant}-01", f"{ant}-{hoje[8:10]}")  # up to the same day (as text, the 31st of a shorter month too)
+    receber = financeiro.a_receber(hoje)
+    a_receber, atrasado = receber["a_receber"], receber["atrasado"]
     ativos = db.value("SELECT COUNT(*) FROM patients WHERE status = 'ativo'")
     semana_fim = (agora.date() + timedelta(days=7)).isoformat()
     semana = db.value("SELECT COUNT(*) FROM appointments WHERE status IN ('agendada', 'confirmada') AND inicio > ? AND substr(inicio, 1, 10) < ?",
                       iso(agora), semana_fim)
-    alertas = db.rows("SELECT * FROM alerts WHERE resolvido_em IS NULL ORDER BY CASE tipo WHEN 'risco' THEN 0 WHEN 'aviso' THEN 1 ELSE 2 END, criado_em DESC")
+    alertas = equipe.filtrar_alertas(db.rows("SELECT * FROM alerts WHERE resolvido_em IS NULL ORDER BY CASE tipo WHEN 'risco' THEN 0 WHEN 'aviso' THEN 1 ELSE 2 END, criado_em DESC"))
     tarefas_pend = db.value("SELECT COUNT(*) FROM tasks WHERE feita_em IS NULL")
     tarefas_feitas = db.value("SELECT COUNT(*) FROM tasks WHERE feita_em >= ?", iso(agora - timedelta(days=7)))
     espera = db.value("SELECT COUNT(*) FROM waitlist")
+    if equipe.eh_membro():
+        # a member of the team sees the day by their switches: the agenda without what is clinical, the money with its switch
+        sessoes = equipe.filtrar_sessoes(sessoes) if equipe.pode("agenda_ver") else []
+        vivas = [a for a in sessoes if a["status"] in ("agendada", "confirmada", "andamento")
+                 and datetime.fromisoformat(a["inicio"]) + timedelta(minutes=a["duracao"]) > agora]
+        proxima = vivas[0] if vivas else None
+        if not equipe.pode("financeiro_ver"):
+            recebido = recebido_ant = a_receber = atrasado = 0
+        if not equipe.ve_clinico(None):
+            tarefas_pend = tarefas_feitas = 0
+        if not equipe.pode("espera"):
+            espera = 0
     return {
         "agora": iso(agora),
-        "perfil": _profile(),
+        "perfil": equipe.filtrar_perfil(_profile()),
         "sessoes": sessoes,
         "proxima": proxima,
         "kpis": {
@@ -237,9 +355,11 @@ def overview():
         "alertas": alertas,
         "tarefas": {"pendentes": tarefas_pend, "feitas_7_dias": tarefas_feitas},
         "espera": espera,
-        "atividade": db.rows("SELECT * FROM activity WHERE quando >= ? AND quando < ? ORDER BY quando DESC, id DESC LIMIT 200", *_dia(hoje)),
+        # the day's record names what each patient did (a questionnaire, a mood): for clinical access to everyone only
+        "atividade": db.rows("SELECT * FROM activity WHERE quando >= ? AND quando < ? ORDER BY quando DESC, id DESC LIMIT 200", *_dia(hoje))
+                     if equipe.ve_clinico(None) else [],
         "sala_espera": [a for a in sessoes if a.get("sala_espera_em") and a["status"] in ("agendada", "confirmada")],
-        "pendencias": jornada.pendencias(),
+        "pendencias": [i for i in jornada.pendencias() if equipe.pendencia_visivel(i["chave"])],
     }
 
 
@@ -259,24 +379,53 @@ def _profile() -> dict:
     p["slug"] = auth.slug_atual()
     p["dominio"] = auth.dominio()
     p["modo"] = db.value("SELECT valor FROM meta WHERE chave = 'modo'") or "vazio"
-    p["contrato_padrao"] = logic.CONTRATO_PADRAO
+    p["contrato_padrao"] = contrato.MODELO
+    p.pop("asaas", None)  # the Asaas key, encrypted: only asaas.py reads it, and GET /api/asaas tells the screen what it needs
     return p
 
 
 @app.get("/api/profile")
 def get_profile():
-    return _profile()
+    return equipe.filtrar_perfil(_profile())
+
+
+def _chave_pix_ok(chave: str) -> bool:
+    """A key the Banco Central would take: CPF or CNPJ (with or without punctuation), e-mail, a phone with its area code
+    (+55 or not) or a random key. web/src/lib/pix.ts writes it the bank's way in the code."""
+    if "@" in chave:
+        return bool(re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", chave)) and len(chave) <= 77
+    if re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", chave):
+        return True
+    if not re.fullmatch(r"[+\d\s().\-/]+", chave):
+        return False
+    d = re.sub(r"\D", "", chave)
+    return (len(d) == 11 and (jornada.cpf_valido(d) or d[2] == "9")) or len(d) == 14 or len(d) == 10 or (len(d) in (12, 13) and d.startswith("55"))
 
 
 @app.put("/api/profile")
 def put_profile(body: dict = Body(...)):
+    body = equipe.corpo_do_perfil(body)  # a member changes only what their switches cover
     campos = ["nome", "crp", "abordagem", "email", "telefone", "valor_sessao", "duracao", "chave_pix", "cidade", "antecedencia_cancelamento",
               "nome_consultorio", "apresentacao", "boas_vindas", "cor", "cor_escura", "foto", "foto_tipo", "foto_psi", "instagram", "aceitando", "mostrar_whatsapp", "titulo_prof",
-              "contrato_texto", "mostrar_horarios", "antecedencia_agendamento"]
+              "contrato_texto", "mostrar_horarios", "antecedencia_agendamento", "confirmar_quando",
+              "end_logradouro", "end_bairro", "end_uf", "end_cep", "mostrar_endereco", "seo_titulo", "seo_descricao"]
     sets = {k: body[k] for k in campos if k in body}
     for k, limite in (("nome_consultorio", 80), ("apresentacao", 1200), ("boas_vindas", 600)):
         if k in sets:
             sets[k] = str(sets[k] or "").strip()[:limite]
+    # what goes on documents and into the patients' Pix code is checked here, not discovered by a patient's bank
+    if "email" in sets:
+        sets["email"] = str(sets["email"] or "").strip().lower()
+        if sets["email"] and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", sets["email"]):
+            raise HTTPException(422, "Esse e-mail não parece certo. Confira.")
+    if "crp" in sets:
+        sets["crp"] = str(sets["crp"] or "").strip().upper()
+        if sets["crp"] and not re.fullmatch(r"\d{2}\s*/\s*\d{3,6}(-?[A-Z])?", sets["crp"]):
+            raise HTTPException(422, "Escreva o CRP com a região e o número, por exemplo 06/123456.")
+    if "chave_pix" in sets:
+        sets["chave_pix"] = str(sets["chave_pix"] or "").strip()
+        if sets["chave_pix"] and not _chave_pix_ok(sets["chave_pix"]):
+            raise HTTPException(422, "Essa chave Pix não parece certa. Use o CPF, o CNPJ, o e-mail, o celular com DDD ou a chave aleatória.")
     if "instagram" in sets:
         sets["instagram"] = str(sets["instagram"] or "").strip().lstrip("@").split("/")[-1][:30]
         if sets["instagram"] and not re.fullmatch(r"[A-Za-z0-9._]{1,30}", sets["instagram"]):
@@ -287,9 +436,25 @@ def put_profile(body: dict = Body(...)):
             del sets["contrato_texto"]  # unchanged: patients don't need to accept it again
         else:
             sets["contrato_em"] = iso(db.now())
+            sets["contrato_versao"] = contrato.nova_versao(db.row("SELECT contrato_versao FROM profile WHERE id = 1") or {})
+    if "confirmar_quando" in sets and not sets["confirmar_quando"]:
+        del sets["confirmar_quando"]  # the whole profile sent back before a choice: nothing chosen yet
+    if "confirmar_quando" in sets and sets["confirmar_quando"] not in logic.CONFIRMAR:
+        raise HTTPException(422, "Escolha quando confirmar as sessões.")
     if "antecedencia_agendamento" in sets:
         sets["antecedencia_agendamento"] = int(_numero(sets["antecedencia_agendamento"], "A antecedência para agendar", 2, 168))
-    for k in ("aceitando", "mostrar_whatsapp", "mostrar_horarios"):
+    for k, limite in (("end_logradouro", 120), ("end_bairro", 60), ("seo_titulo", 70), ("seo_descricao", 160)):
+        if k in sets:
+            sets[k] = re.sub(r"\s+", " ", str(sets[k] or "")).strip()[:limite]
+    if "end_uf" in sets:
+        sets["end_uf"] = str(sets["end_uf"] or "").strip().upper()
+        if sets["end_uf"] and not re.fullmatch(r"[A-Z]{2}", sets["end_uf"]):
+            raise HTTPException(422, "O estado é a sigla de duas letras, por exemplo SP.")
+    if "end_cep" in sets:
+        sets["end_cep"] = re.sub(r"\D", "", str(sets["end_cep"] or ""))
+        if sets["end_cep"] and len(sets["end_cep"]) != 8:
+            raise HTTPException(422, "O CEP tem 8 números.")
+    for k in ("aceitando", "mostrar_whatsapp", "mostrar_horarios", "mostrar_endereco"):
         if k in sets:
             sets[k] = int(bool(sets[k]))
     if "titulo_prof" in sets and sets["titulo_prof"] not in ("", "Psicóloga", "Psicólogo"):
@@ -302,6 +467,13 @@ def put_profile(body: dict = Body(...)):
     for k in ("foto", "foto_psi"):
         if sets.get(k) and (not re.fullmatch(r"data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+", sets[k]) or len(sets[k]) > 400_000):
             raise HTTPException(422, "A imagem precisa ser JPG, PNG ou WebP de até 300 KB.")
+    antigo = db.row("SELECT telefone, foto, foto_psi FROM profile WHERE id = 1") or {}
+    if "telefone" in sets:
+        fone = re.sub(r"\D", "", str(sets["telefone"] or ""))
+        # checked when it changes (the site's wizard and the page's WhatsApp button need the area code)
+        if fone and fone != re.sub(r"\D", "", antigo.get("telefone") or "") and not 10 <= len(fone) <= 13:
+            raise HTTPException(422, "Escreva o WhatsApp com DDD, por exemplo (11) 98765-4321.")
+    trocadas = [k for k in ("foto", "foto_psi") if k in sets and (sets[k] or "") != (antigo.get(k) or "")]  # their crops no longer apply
     if "estilo" in body:
         try:
             sets["estilo"] = estilo.valida({**estilo.com_padrao(db.value("SELECT estilo FROM profile WHERE id = 1")), **(body["estilo"] or {})})
@@ -332,15 +504,21 @@ def put_profile(body: dict = Body(...)):
         if not novas:
             raise HTTPException(422, "Escolha pelo menos uma abordagem.")
         sets.pop("abordagem", None)  # the text follows the list
+    soltos: list[str] = []
     if sets or novas:
         with db.tx() as c:
             if sets:
                 c.execute(f"UPDATE profile SET {', '.join(k + ' = ?' for k in sets)} WHERE id = 1", tuple(sets.values()))
+            if trocadas:
+                soltos = meusite.soltar_recortes(c, trocadas)
+            if "contrato_em" in sets:  # the first screen's text: who had accepted gets the new one, as before
+                contrato.modelo_mudou(c, reenviar=True)
             if novas and novas != logic.abordagens_do_consultorio():
                 logic.definir_abordagens(c, novas)
                 log(c, "psi", _me(), "Mudou as abordagens do consultório: " + ", ".join(abordagens.ABORDAGENS[k]["curto"] for k in novas) + ".")
             log(c, "psi", _me() if "nome" not in sets else (sets["nome"] or "Psicólogo"), "Atualizou as configurações do consultório.")
-    return _profile()
+    meusite.descartar_originais(soltos)
+    return equipe.filtrar_perfil(_profile())
 
 
 @app.get("/api/gestao")
@@ -364,18 +542,32 @@ def _despesa(did: int) -> dict:
     return d
 
 
+def _custos(fn, *args):
+    """custos.py says what is wrong with a ValueError; the screen gets that message, not the generic one."""
+    try:
+        return fn(*args)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
+
+
+def _comprovante_existe(body: dict) -> None:
+    if body.get("comprovante") and not db.value("SELECT 1 FROM imagens WHERE id = ? AND papel = 'comprovante'", str(body["comprovante"])):
+        raise HTTPException(422, "O comprovante não foi encontrado. Envie de novo.")
+
+
 @app.get("/api/custos")
 def listar_custos(mes: str = ""):
     """A month's costs: the bills (from rules and one-offs), what was worked out from sessions and payments, and
     every rule, with the catalog of categories for the form."""
-    m = custos.valida_mes(mes) if mes else custos.atual()
+    m = _custos(custos.valida_mes, mes) if mes else custos.atual()
     return {**custos.do_mes(m), "atual": custos.atual(), "regras": custos.regras(), "catalogo": custos.catalogo(),
             "tipos": [{"chave": k, "nome": v} for k, v in custos.TIPOS.items()]}
 
 
 @app.post("/api/custos")
 def criar_custo(body: dict = Body(...)):
-    out = custos.criar(body)
+    _comprovante_existe(body)
+    out = _custos(custos.criar, body)
     with db.tx() as c:
         log(c, "psi", _me(), f"Registrou um custo: {body.get('descricao', '').strip()[:60]}.")
     return out
@@ -383,13 +575,13 @@ def criar_custo(body: dict = Body(...)):
 
 @app.put("/api/custos/{cid}")
 def editar_custo(cid: int, body: dict = Body(...)):
-    custos.editar(_custo(cid), body)
+    _custos(custos.editar, _custo(cid), body)
     return {"ok": True}
 
 
 @app.post("/api/custos/{cid}/encerrar")
 def encerrar_custo(cid: int, body: dict = Body(...)):
-    custos.encerrar(_custo(cid), str(body.get("ultimo_mes") or ""))
+    _custos(custos.encerrar, _custo(cid), str(body.get("ultimo_mes") or ""))
     return {"ok": True}
 
 
@@ -401,7 +593,8 @@ def apagar_custo(cid: int):
 
 @app.put("/api/despesas/{did}")
 def editar_despesa(did: int, body: dict = Body(...)):
-    custos.editar_despesa(_despesa(did), body)
+    _comprovante_existe(body)
+    _custos(custos.editar_despesa, _despesa(did), body)
     return {"ok": True}
 
 
@@ -426,7 +619,9 @@ def _nome(pid: int) -> str:
 @app.get("/api/transcricao")
 def config_transcricao():
     return {**transcricao.config(), "versao_atual": transcricao.VERSAO, "termo": transcricao.TERMO_PSI, "termo_paciente": transcricao.TERMO_PACIENTE,
-            "retencoes": [{"dias": k, "nome": v} for k, v in transcricao.RETENCOES.items()], "servidor": transcricao.motor_servidor()}
+            "retencoes": [{"dias": k, "nome": v} for k, v in transcricao.RETENCOES.items()], "servidor": transcricao.motor_servidor(),
+            "ia_disponivel": ia.configurada(evolucao.RECURSO), "ia_por_mes": evolucao.POR_MES,
+            "so_no_brasil": db.so_no_brasil()}
 
 
 @app.put("/api/transcricao")
@@ -436,6 +631,9 @@ def salvar_transcricao(body: dict = Body(...)):
     if cfg["ativa"] != antes["ativa"] or cfg["aceite_em"] != antes["aceite_em"]:
         with db.tx() as c:
             log(c, "psi", _me(), "Ligou a transcrição das sessões e aceitou o termo." if cfg["ativa"] else "Desligou a transcrição das sessões.")
+    if cfg["ia"] != antes["ia"]:
+        with db.tx() as c:
+            log(c, "psi", _me(), "Ligou o rascunho da evolução com IA." if cfg["ia"] else "Desligou o rascunho da evolução com IA.")
     return config_transcricao()
 
 
@@ -467,8 +665,10 @@ def consentir_transcricao(pid: int, body: dict = Body(...)):
 
 @app.post("/api/appointments/{aid}/transcricao")
 def transcrever_sessao(aid: int, body: dict = Body(default={})):
-    """Start (or resume) the transcript of a session, or pause it (`parar`)."""
+    """Start (or resume) the transcript of a session, or pause it (`parar`). `meet`: the session is on Google Meet and
+    the sound comes from Meet's tab (the patient) and the microphone, always transcribed on the server."""
     a = _appt(aid)
+    meet = bool(body.get("meet"))
     t = db.row("SELECT * FROM transcricoes WHERE appointment_id = ?", aid)
     agora = iso(db.now())
     if body.get("parar"):
@@ -478,18 +678,22 @@ def transcrever_sessao(aid: int, body: dict = Body(default={})):
         return {"ativa": False, "id": t["id"] if t else None}
     if a["status"] in ("cancelada", "faltou"):
         raise HTTPException(409, "Essa sessão não aconteceu.")
-    motivo = transcricao.pode_transcrever(a["patient_id"])
+    motivo = transcricao.pode_transcrever(a["patient_id"], meet=meet)
     if motivo:
         raise HTTPException(409, motivo)
     cfg = transcricao.config()
+    motor = "servidor" if meet else cfg["motor"]
     with db.tx() as c:
         if t:
-            c.execute("UPDATE transcricoes SET ativa = 1, encerrada_em = NULL WHERE id = ?", (t["id"],))
+            if meet:
+                c.execute("UPDATE transcricoes SET ativa = 1, encerrada_em = NULL, motor = 'servidor', via = 'meet' WHERE id = ?", (t["id"],))
+            else:
+                c.execute("UPDATE transcricoes SET ativa = 1, encerrada_em = NULL WHERE id = ?", (t["id"],))
             tid = t["id"]
         else:
-            tid = c.execute("INSERT INTO transcricoes (appointment_id, patient_id, motor, iniciada_em, apagar_em, criado_em) VALUES (?, ?, ?, ?, ?, ?)",
-                            (aid, a["patient_id"], cfg["motor"], agora, transcricao.apagar_em(cfg["retencao_dias"]), agora)).lastrowid
-            log(c, "psi", _me(), f"Começou a transcrever a sessão de {_nome(a['patient_id'])}.")
+            tid = c.execute("INSERT INTO transcricoes (appointment_id, patient_id, motor, via, iniciada_em, apagar_em, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                            (aid, a["patient_id"], motor, "meet" if meet else "", agora, transcricao.apagar_em(cfg["retencao_dias"]), agora)).lastrowid
+            log(c, "psi", _me(), f"Começou a transcrever a sessão de {_nome(a['patient_id'])}" + (" pelo Google Meet." if meet else "."))
     t = _transcricao(tid)
     return {"ativa": True, "id": tid, "motor": t["motor"], "iniciada_em": t["iniciada_em"]}
 
@@ -549,7 +753,8 @@ def ler_transcricao(tid: int):
     trechos = transcricao.ler(t)
     with db.tx() as c:
         log(c, "psi", _me(), f"Abriu a transcrição da sessão de {_nome(t['patient_id'])}.")
-    return {**transcricao.resumo(t), "nome": _nome(t["patient_id"]), "trechos": trechos, "quem": transcricao.QUEM}
+    return {**transcricao.resumo(t), "nome": _nome(t["patient_id"]), "trechos": trechos, "quem": transcricao.QUEM,
+            "ia": evolucao.guardado(t), "ia_estado": evolucao.estado(t, t["patient_id"])}
 
 
 @app.delete("/api/transcricoes/{tid}")
@@ -639,9 +844,10 @@ def _registro(r: dict) -> dict:
 def list_patients():
     """The list in a handful of queries, whatever the number of patients (it was 8 per patient)."""
     agora = db.now()
-    hoje = agora.date().isoformat()
+    hoje_d = agora.date()
+    hoje = hoje_d.isoformat()
     pacs = db.rows(
-        "SELECT p.id, p.nome, p.nascimento, p.telefone, p.email, p.demanda, p.frequencia, p.valor, p.escala, p.status, p.desde, p.abordagem, "
+        "SELECT p.id, p.nome, p.nascimento, p.telefone, p.email, p.demanda, p.frequencia, p.valor, p.escala, p.status, p.desde, p.abordagem, p.tipo, p.convenio_id, "
         "(SELECT COUNT(*) FROM registros r WHERE r.patient_id = p.id AND r.lido_em IS NULL AND r.privado = 0) registros_novos, "
         "(SELECT MIN(inicio) FROM appointments a WHERE a.patient_id = p.id AND a.status IN ('agendada', 'confirmada') AND a.inicio > ?) proxima, "
         "(SELECT MAX(inicio) FROM appointments a WHERE a.patient_id = p.id AND a.status = 'realizada') ultima, "
@@ -656,44 +862,96 @@ def list_patients():
     for e in db.rows("SELECT s.patient_id, s.pontos, s.data FROM scales s JOIN patients p ON p.id = s.patient_id AND p.escala = s.tipo ORDER BY s.data, s.id"):
         pontos.setdefault(e["patient_id"], []).append((e["data"], e["pontos"]))
     mede = set(abordagens.com_recurso("questionarios"))
+    # what is waiting in each patient's app (the list's discreet "2 tarefas pendentes")
+    tarefas = {t["patient_id"]: t for t in db.rows("SELECT patient_id, COUNT(*) pendentes, SUM(prazo IS NOT NULL AND prazo < ?) atrasadas "
+                                                  "FROM tasks WHERE feita_em IS NULL GROUP BY patient_id", hoje)}
+    convenios = {cv["id"]: cv for cv in db.rows("SELECT * FROM convenios WHERE ativo = 1")}
     for p in pacs:
         p["idade"] = _idade(p["nascimento"])
+        # what each session will charge, and who pays it: a plan pays its own value (financeiro.cobranca_da_sessao)
+        cv = convenios.get(p["convenio_id"]) if p["tipo"] == "convenio" else None
+        p["valor_cobranca"] = financeiro.cobranca_da_sessao(p, hoje_d, cv)[0]
+        p["convenio_nome"] = cv["nome"] if cv else ""
+        p["tarefas_pendentes"] = tarefas.get(p["id"], {}).get("pendentes", 0)
+        p["tarefas_atrasadas"] = tarefas.get(p["id"], {}).get("atrasadas", 0)
         serie = pontos.get(p["id"], [])
         p["pontos"] = [x for _, x in serie]
         p["fora_trajetoria"] = bool(p["status"] == "ativo" and p["abordagem"] in mede and logic.trajetoria(serie))
-    return pacs
+    # SQLite orders by bytes, which puts Ângela and Ítalo after Zélia: order as people read names
+    pacs.sort(key=lambda p: (p["status"] != "ativo", _sem_acento(p["nome"])))
+    return equipe.filtrar_lista(pacs)
+
+
+def _sem_acento(nome: str) -> str:
+    return "".join(ch for ch in unicodedata.normalize("NFD", nome or "") if unicodedata.category(ch) != "Mn").casefold()
 
 
 @app.post("/api/patients")
 def create_patient(body: dict = Body(...)):
-    return _novo_paciente(body, conferir=True)
+    return _novo_paciente(equipe.corpo_do_paciente(None, body), conferir=True)
+
+
+def _email_paciente(v) -> str:
+    """The patient's e-mail, optional: when there is one, it has to look like an e-mail (the invite uses it)."""
+    s = str(v or "").strip()
+    if s and (len(s) > 200 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", s)):
+        raise HTTPException(422, "Confira o e-mail do paciente.")
+    return s
+
+
+def _nascimento(v) -> str | None:
+    """A birth date: a real day, not in the future and not before 1900. Empty means unknown."""
+    s = str(v or "").strip()[:10]
+    if not s:
+        return None
+    try:
+        d = date.fromisoformat(s)
+    except ValueError:
+        raise HTTPException(422, "Confira a data de nascimento.") from None
+    if d > db.now().date() or d.year < 1900:
+        raise HTTPException(422, "A data de nascimento precisa ser um dia que já passou.")
+    return d.isoformat()
+
+
+def _cpf_unico(cpf: str | None, pid: int) -> None:
+    """One record per CPF in the consultório: a second one would split the same person's history in two."""
+    if cpf and (outro := db.value("SELECT nome FROM patients WHERE cpf = ? AND id != ?", cpf, pid)):
+        raise HTTPException(409, f"Esse CPF já está no cadastro de {outro}. Abra o cadastro dele(a) em vez de criar outro.")
 
 
 def _novo_paciente(body: dict, conferir: bool) -> dict:
     """`conferir`: the psychologist's own sign-up, where the mobile number is required; someone coming from the waiting
     list keeps the number they left, to be fixed in their record."""
-    nome = (body.get("nome") or "").strip()
+    nome = (body.get("nome") or "").strip()[:120]
     if not nome:
         raise HTTPException(422, "Escreva o nome do paciente.")
     if conferir:
-        body = {**body, "telefone": celular(body.get("telefone"))}
+        body = {**body, "telefone": celular(body.get("telefone")), "email": _email_paciente(body.get("email"))}
+        nascimento = _nascimento(body.get("nascimento"))
+    else:  # what the waiting list kept is fixed later in the record: a date that does not hold is left out
+        try:
+            nascimento = _nascimento(body.get("nascimento"))
+        except HTTPException:
+            nascimento = None
     perfil = _profile()
     abord = _abordagem(body.get("abordagem"))
     with db.tx() as c:
         cur = c.execute(
             "INSERT INTO patients (nome, nascimento, telefone, email, contato_emergencia, demanda, frequencia, valor, escala, status, desde, abordagem) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ativo', ?, ?)",
-            (nome, body.get("nascimento") or None, body.get("telefone", ""), body.get("email", ""), body.get("contato_emergencia", ""),
-             body.get("demanda", ""), body.get("frequencia", "semanal"), _numero(body.get("valor") or perfil["valor_sessao"], "O valor da sessão", 1, 100000),
+            (nome, nascimento, body.get("telefone", ""), str(body.get("email") or "").strip()[:200], body.get("contato_emergencia", ""),
+             str(body.get("demanda") or "").strip()[:4000], body.get("frequencia", "semanal"), _numero(body.get("valor") or perfil["valor_sessao"], "O valor da sessão", 1, 100000),
              body.get("escala") if body.get("escala") in logic.ESCALAS else "PHQ-9", db.now().date().isoformat(), abord))
         pid = cur.lastrowid
         extra = _cadastro(body)
+        _cpf_unico(extra.get("cpf"), pid)
         if "endereco" in extra:
             extra["endereco"] = _endereco_linha(extra)
         if extra:
             c.execute(f"UPDATE patients SET {', '.join(k + ' = ?' for k in extra)} WHERE id = ?", (*extra.values(), pid))
         log(c, "psi", _me(), f"Cadastrou {nome}.")
         logic.enviar(c, pid, "WhatsApp", logic.assunto("cadastro"), logic.texto("cadastro", nome), "cadastro")
+        contrato.ao_cadastrar(c, pid)
     return {"id": pid}
 
 
@@ -773,7 +1031,7 @@ def _cadastro(body: dict) -> dict:
             out[k] = body[k]
     if out.get("religiao", body.get("religiao")) != "Outra" and ("religiao" in out):
         out["religiao_outra"] = ""
-    for k in ("religiao_outra", "profissao", "emergencia_nome", "convenio", "rua", "numero", "complemento", "bairro", "cidade", "pais"):
+    for k in ("religiao_outra", "profissao", "emergencia_nome", "convenio", "rua", "numero", "complemento", "bairro", "cidade", "pais", "nome_social"):
         if k in body:
             out[k] = str(body[k] or "").strip()[:200]
     if body.get("emergencia_telefone"):
@@ -832,6 +1090,7 @@ def _cadastro(body: dict) -> dict:
         if body["emergencia_vinculo"] not in ("", *VINCULOS):
             raise HTTPException(422, "Vínculo: pai, mãe, filho, amigo ou outros.")
         out["emergencia_vinculo"] = body["emergencia_vinculo"]
+    out.update(financeiro.cadastro_convenio(body, out))
     if "emergencia_nome" in out or "emergencia_telefone" in out or "emergencia_vinculo" in out:
         nome = out.get("emergencia_nome", body.get("emergencia_nome") or "")
         vinc = out.get("emergencia_vinculo", "")
@@ -895,6 +1154,7 @@ def get_patient(pid: int):
     p["alertas"] = db.rows("SELECT * FROM alerts WHERE patient_id = ? AND resolvido_em IS NULL", pid)
     p["mensagens"] = db.rows("SELECT * FROM outbox WHERE patient_id = ? ORDER BY quando DESC, id DESC LIMIT 20", pid)
     p["acesso"] = auth.acesso(pid)
+    p["whatsapp"] = whatsapp.estado_paciente(p)
     lista = logic.abordagens_do_consultorio()
     p["abordagem"] = p["abordagem"] if p["abordagem"] in lista else lista[0]
     p["config"] = abordagens.config(p["abordagem"])
@@ -911,22 +1171,31 @@ def get_patient(pid: int):
     p["medidas"] = jornada.medidas_do_paciente(pid)
     p["plano"] = jornada.plano_do_paciente(pid)
     p["documentos"] = jornada.documentos_do_paciente(pid)
-    p["contrato_texto"], contrato_em = logic.contrato()
-    p["contrato_pendente"] = bool(not p["contrato_aceito_em"] or (contrato_em and p["contrato_aceito_em"] < contrato_em))
+    # what the patient has to accept: the contract sent and still waiting (sending is the psychologist's call)
+    pend = contrato.pendente(pid)
+    p["contrato_pendente"] = bool(pend)
+    p["contrato_atual"] = {k: pend[k] for k in ("id", "versao", "enviado_em", "menor")} if pend else None
+    p["contrato_texto"] = pend["texto"] if pend else contrato.texto_final(contrato.para_paciente(p))
+    p["contratos_aceitos"] = contrato.aceitos(pid)
     serie = [(e["data"], e["pontos"]) for e in p["escalas"] if e["tipo"] == p["escala"]]
     p["trajetoria"] = logic.trajetoria(serie) if p["config"]["recursos"]["questionarios"] else None
     p["cpf_ok"] = jornada.cpf_valido(p["cpf"]) or jornada.cpf_valido(p["responsavel_cpf"])
+    p["pix_automatico"] = asaas.ligado()  # the portal shows each charge's own Pix (asaas.py) instead of the static one
     p["transcricao"] = _transcricao_do_paciente(pid)
     p["disponibilidade"] = db.loads(p.get("disponibilidade"), {})
     if paciente() is not None:
         # the patient's own space: never the psychologist's notes, case formulation, alerts, emergency contact or readings of progress
         p["notas"], p["alertas"], p["mensagens"] = [], [], []
-        p["sessoes"] = [_para_paciente(a) for a in p["sessoes"]]
+        p["cobrancas"] = [c for c in p["cobrancas"] if c.get("convenio_id") is None]  # the plan pays those
+        cfg_video = video.config()  # read once for every session
+        p["sessoes"] = [_para_paciente(a, cfg_video) for a in p["sessoes"]]
         p["contato_emergencia"] = ""
+        p["demanda"] = ""  # the psychologist's own words for why the patient came
         p["formulacao"] = {}
         p["trajetoria"] = None
         p["alta_followup_em"] = None
-    return p
+        return p
+    return equipe.filtrar_paciente(p)  # a member of the team: the clinical part only with clinical access to this patient
 
 
 def _transcricao_do_paciente(pid: int) -> dict:
@@ -935,6 +1204,7 @@ def _transcricao_do_paciente(pid: int) -> dict:
     cfg = transcricao.config()
     ok = transcricao.consentimento(pid)
     out = {"disponivel": cfg["ativa"], "autorizada": bool(ok), "autorizada_em": ok["aceito_em"] if ok else None, "via": ok["via"] if ok else None,
+           "termo_novo": transcricao.termo_novo(pid),
            "termo": transcricao.TERMO_PACIENTE, "agora": [r["appointment_id"] for r in db.rows(
                "SELECT appointment_id FROM transcricoes WHERE patient_id = ? AND ativa = 1", pid)]}
     if paciente() is None:
@@ -948,22 +1218,26 @@ def patient_space(pid: int):
     own_patient(pid)
     p = _patient(pid)
     cfg = abordagens.config(p["abordagem"])
-    pend = db.rows("SELECT titulo FROM tasks WHERE patient_id = ? AND feita_em IS NULL", pid)
+    pend = db.rows("SELECT questionario FROM tasks WHERE patient_id = ? AND feita_em IS NULL", pid)
     return {
         "abordagem": cfg["chave"], "recursos": cfg["recursos"], "registros": [r["nome"] for r in cfg["registros"]],
-        "tarefas": len([t for t in pend if not t["titulo"].startswith("Responder ")]),
-        "questionarios": len([t for t in pend if t["titulo"].startswith("Responder ")]),
+        "tarefas": len([t for t in pend if not t["questionario"]]),
+        "questionarios": len([t for t in pend if t["questionario"]]),
         "tem_tarefas": bool(db.value("SELECT 1 FROM tasks WHERE patient_id = ?", pid)),
         "tem_plano": bool(db.value("SELECT 1 FROM planos WHERE patient_id = ?", pid)),
-        "documentos": db.value("SELECT COUNT(*) FROM documentos WHERE patient_id = ? AND visivel = 1", pid) or 0,
+        "documentos": (db.value("SELECT COUNT(*) FROM documentos WHERE patient_id = ? AND visivel = 1", pid) or 0)
+                      + (db.value("SELECT COUNT(*) FROM contratos WHERE patient_id = ? AND aceito_em IS NOT NULL", pid) or 0),
+        "contrato": bool(contrato.pendente(pid)),
     }
 
 
 @app.patch("/api/patients/{pid}")
-def patch_patient(pid: int, body: dict = Body(...)):
+def patch_patient(pid: int, request: Request, body: dict = Body(...)):
     own_patient(pid)
     if paciente() is not None:
         body = {k: v for k, v in body.items() if k in ("anamnese", "contrato", "cpf", "responsavel_nome", "responsavel_cpf")}
+    else:
+        body = equipe.corpo_do_paciente(pid, body)  # a member: the sign-up with its switch, the care with clinical access
     p = _patient(pid)
     campos = ["nome", "nascimento", "telefone", "email", "contato_emergencia", "demanda", "frequencia", "valor", "escala", "status",
               "cpf", "responsavel_nome", "responsavel_cpf"]
@@ -981,6 +1255,8 @@ def patch_patient(pid: int, body: dict = Body(...)):
             sets[k] = re.sub(r"\D", "", str(sets[k] or ""))
             if sets[k] and not jornada.cpf_valido(sets[k]):
                 raise HTTPException(422, "Esse CPF não confere. Confira os números.")
+    if sets.get("cpf") and sets["cpf"] != p.get("cpf"):
+        _cpf_unico(sets["cpf"], pid)
     if "responsavel_nome" in sets:
         sets["responsavel_nome"] = str(sets["responsavel_nome"] or "").strip()[:120]
     desmarcar: list[int] = []
@@ -993,9 +1269,15 @@ def patch_patient(pid: int, body: dict = Body(...)):
                                                   pid, iso(db.now()))]
     elif sets.get("status") == "ativo" and p["status"] == "alta":
         sets["alta_followup_em"] = None
-    if sets.get("nascimento"):
-        date.fromisoformat(sets["nascimento"])  # a date that doesn't parse answers 422
-    if "nome" in sets and not (sets["nome"] or "").strip():
+    if "nascimento" in sets:
+        sets["nascimento"] = _nascimento(sets["nascimento"])
+    if "nome" in sets:
+        sets["nome"] = str(sets["nome"] or "").strip()[:120]
+    if "email" in sets:
+        sets["email"] = _email_paciente(sets["email"])
+    if "demanda" in sets:
+        sets["demanda"] = str(sets["demanda"] or "").strip()[:4000]
+    if "nome" in sets and not sets["nome"]:
         raise HTTPException(422, "O nome não pode ficar vazio.")
     if "valor" in sets:
         sets["valor"] = _numero(sets["valor"], "O valor da sessão", 1, 100000)
@@ -1009,11 +1291,16 @@ def patch_patient(pid: int, body: dict = Body(...)):
         sets["formulacao"] = json.dumps({str(k): str(v)[:8000] for k, v in body["formulacao"].items()})
     if "anamnese" in body:
         sets["anamnese"] = json.dumps(body["anamnese"])
-    if "contrato" in body and body["contrato"]:
-        sets["contrato_aceito_em"] = db.now(seconds=True).isoformat(timespec="seconds")  # later than an edit made the same minute
+    aceite = bool(body.get("contrato")) and paciente() is not None
+    if aceite:
+        sets["contrato_aceito_em"] = ""  # set below, with the contract it accepts
     if sets:
         with db.tx() as c:
+            if aceite:
+                sets["contrato_aceito_em"] = contrato.aceitar_legado(c, pid, request)
             c.execute(f"UPDATE patients SET {', '.join(k + ' = ?' for k in sets)} WHERE id = ?", (*sets.values(), pid))
+            if any(k in sets and sets[k] != p.get(k) for k in ("tipo", "convenio_id")):
+                financeiro.reajustar_cobrancas(c, pid)
             if sets.get("status") == "alta":
                 for aid in desmarcar:
                     c.execute("UPDATE appointments SET status = 'cancelada' WHERE id = ?", (aid,))
@@ -1026,7 +1313,7 @@ def patch_patient(pid: int, body: dict = Body(...)):
             elif "anamnese" in sets:
                 log(c, "pac", logic.primeiro_nome(p["nome"]), "Preencheu a anamnese.")
             elif "contrato_aceito_em" in sets:
-                log(c, "pac", logic.primeiro_nome(p["nome"]), "Aceitou o contrato de atendimento online.")
+                log(c, "pac", logic.primeiro_nome(p["nome"]), "Aceitou o contrato.")
             elif paciente() is not None:
                 log(c, "pac", logic.primeiro_nome(p["nome"]), "Atualizou os dados para o recibo.")
             else:
@@ -1038,59 +1325,69 @@ def patch_patient(pid: int, body: dict = Body(...)):
 @app.get("/api/appointments")
 def list_appointments(inicio: str, fim: str):
     return {
-        "sessoes": [_status_vivo(a) for a in db.rows(
+        "sessoes": equipe.filtrar_sessoes([_status_vivo(a) for a in db.rows(
             "SELECT a.*, p.nome, p.status pstatus FROM appointments a JOIN patients p ON p.id = a.patient_id "
-            "WHERE a.inicio >= ? AND a.inicio < ? ORDER BY a.inicio", inicio[:10], _dia(fim[:10])[1])],
+            "WHERE a.inicio >= ? AND a.inicio < ? ORDER BY a.inicio", inicio[:10], _dia(fim[:10])[1])]),
         "bloqueios": db.rows("SELECT * FROM blocks WHERE substr(inicio, 1, 10) <= ? AND substr(fim, 1, 10) >= ? ORDER BY inicio", fim, inicio),
     }
 
 
-def _conflito(c, inicio: datetime, dur: int, ignorar: int | None = None) -> str | None:
-    fim = inicio + timedelta(minutes=dur)
-    for a in c.execute("SELECT a.id, a.inicio, a.duracao, p.nome FROM appointments a JOIN patients p ON p.id = a.patient_id "
-                       "WHERE a.status IN ('agendada', 'confirmada', 'realizada') AND a.inicio >= ? AND a.inicio < ?",
-                       _dia(inicio.date().isoformat())).fetchall():
-        if a["id"] == ignorar:
-            continue
-        ai = datetime.fromisoformat(a["inicio"])
-        if ai < fim and inicio < ai + timedelta(minutes=a["duracao"]):
-            return f"Já existe sessão com {a['nome']} às {ai.strftime('%H:%M')}."
-    for b in c.execute("SELECT * FROM blocks WHERE substr(inicio, 1, 10) <= ? AND substr(fim, 1, 10) >= ?",
-                       (inicio.date().isoformat(), inicio.date().isoformat())).fetchall():
-        if datetime.fromisoformat(b["inicio"]) < fim and inicio < datetime.fromisoformat(b["fim"]):
-            return f"O horário está bloqueado ({b['motivo'] or 'bloqueio'})."
-    return None
+def _conflito(c, inicio: datetime, dur: int, ignorar: int | None = None, ignorar_pedido: int | None = None, forcar: bool = False) -> str | None:
+    """Why a session can't go there: another session or a block (always), an event that holds the time or a slot held
+    for a request from the site (unless `forcar`: the psychologist chose to book over it). agenda.conflito reads it all;
+    inside a transaction it sees what this one already wrote (same connection)."""
+    r = agenda.conflito(inicio, dur, ignorar=ignorar, ignorar_pedido=ignorar_pedido, forcar=forcar)
+    return r[0] if r else None
 
 
 @app.post("/api/appointments")
 def create_appointment(body: dict = Body(...)):
-    pid = int(body["patient_id"])
+    """One session or a series (`repetir`, at the patient's frequency). The first date must be free; a later one with a
+    conflict is skipped and comes back in `puladas`, so the screen can say which. `forcar` books over an event or a
+    held request; `pular_feriados` skips the repeats that fall on a national holiday."""
+    try:
+        pid = int(body["patient_id"])
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(422, "Escolha o paciente.") from None
     p = _patient(pid)
-    inicio = datetime.fromisoformat(body["inicio"])
-    dur = int(body.get("duracao") or _profile()["duracao"])
-    repetir = max(1, min(int(body.get("repetir") or 1), 26))
+    try:
+        inicio = datetime.fromisoformat(str(body["inicio"]))
+        dur = int(body.get("duracao") or _profile()["duracao"])
+        repetir = max(1, min(int(body.get("repetir") or 1), 26))
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(422, "Confira o dia, o horário e quantas vezes repetir.") from None
     passo = FREQUENCIAS.get(p["frequencia"], 7)
-    criadas = []
+    conv = financeiro.convenio_do_paciente(p)  # the plan pays: its value, after its payment term
+    wid = int(body["waitlist_id"]) if body.get("waitlist_id") else None
+    forcar, pular_feriados = bool(body.get("forcar")), bool(body.get("pular_feriados"))
+    criadas, puladas = [], []
     with db.tx() as c:
         for i in range(repetir):
             ini = inicio + timedelta(days=passo * i)
-            conflito = _conflito(c, ini, dur)
+            nome_feriado = agenda.feriado(ini.date()) if i and pular_feriados else None
+            conflito = f"Feriado ({nome_feriado})." if nome_feriado else _conflito(c, ini, dur, ignorar_pedido=wid, forcar=forcar)
             if conflito:
                 if i == 0:
                     raise HTTPException(409, conflito)
+                puladas.append({"inicio": iso(ini), "motivo": conflito})
                 continue
             primeira = not c.execute("SELECT 1 FROM appointments WHERE patient_id = ? AND status = 'realizada'", (pid,)).fetchone() and i == 0
             cur = c.execute("INSERT INTO appointments (patient_id, inicio, duracao, status, primeira) VALUES (?, ?, ?, 'agendada', ?)",
                             (pid, iso(ini), dur, int(primeira)))
-            c.execute("INSERT INTO charges (patient_id, appointment_id, descricao, valor, vencimento) VALUES (?, ?, ?, ?, ?)",
-                      (pid, cur.lastrowid, f"Sessão de {ini.strftime('%d/%m')}", p["valor"], ini.date().isoformat()))
+            valor, vencimento, convenio_id = financeiro.cobranca_da_sessao(p, ini.date(), conv)
+            c.execute("INSERT INTO charges (patient_id, appointment_id, descricao, valor, vencimento, convenio_id) VALUES (?, ?, ?, ?, ?, ?)",
+                      (pid, cur.lastrowid, f"Sessão de {ini.strftime('%d/%m')}", valor, vencimento, convenio_id))
             criadas.append(cur.lastrowid)
-        if body.get("waitlist_id"):
-            c.execute("DELETE FROM waitlist WHERE id = ?", (int(body["waitlist_id"]),))
+        if wid:
+            c.execute("DELETE FROM waitlist WHERE id = ?", (wid,))
         quando = logic.quando_txt(iso(inicio))
-        log(c, "psi", _me(), f"Marcou {p['nome']} {quando}" + (f" e mais {len(criadas) - 1} semanas." if len(criadas) > 1 else "."))
-        logic.enviar(c, pid, "WhatsApp", logic.assunto("marcada"), logic.texto("marcada", p["nome"], quando=quando, hora=inicio.strftime("%H:%M")), "agenda")
-    return {"ids": criadas}
+        mais = len(criadas) - 1
+        log(c, "psi", _me(), f"Marcou {p['nome']} {quando}" + (f" e mais {mais} {'sessão' if mais == 1 else 'sessões'}" if mais else "")
+            + (f", {len(puladas)} {'data ficou' if len(puladas) == 1 else 'datas ficaram'} de fora." if puladas else "."))
+        logic.enviar(c, pid, "WhatsApp", logic.assunto("marcada"), logic.texto("marcada", p["nome"], quando=quando, hora=inicio.strftime("%H:%M")), "agenda",
+                     dados={"modelo": "navid_horario_marcado", "aid": criadas[0]} if criadas else None)
+    video.depois_de_marcar(criadas, pid, p["nome"])  # the Meet room, when Google creates one per session (after the commit: no lock held on the network)
+    return {"ids": criadas, "puladas": puladas}
 
 
 @app.patch("/api/appointments/{aid}")
@@ -1101,38 +1398,54 @@ def patch_appointment(aid: int, body: dict = Body(...)):
         if "inicio" in body:
             jornada.remarcar_pelo_paciente(a, str(body["inicio"]))
             body = {"inicio": body["inicio"], "por": "pac"}
-        elif body.get("status") in ("confirmada", "sala_espera", "cancelada"):
+        elif body.get("status") in ("confirmada", "sala_espera", "saiu_espera", "cancelada"):
             # only a session still to happen: one that is over, missed or cancelled stays as it is
             fim = datetime.fromisoformat(a["inicio"]) + timedelta(minutes=a["duracao"])
             if a["status"] not in ("agendada", "confirmada") or a.get("encerrada_em") or fim <= db.now():
                 raise HTTPException(409, "Essa sessão não pode mais ser mudada pelo seu acesso.")
             if body["status"] == "cancelada" and a.get("iniciada_em"):
                 raise HTTPException(409, "A sessão já começou.")
-            if body["status"] == "sala_espera" and a["inicio"][:10] != db.now().date().isoformat():
+            if body["status"] in ("sala_espera", "saiu_espera") and a["inicio"][:10] != db.now().date().isoformat():
                 raise HTTPException(409, "A sala de espera abre no dia da sessão.")
             body = {"status": body["status"], "por": "pac"}
         else:
             raise HTTPException(403, "Pelo seu acesso dá para confirmar, remarcar, entrar na sala de espera ou desmarcar.")
+    elif equipe.eh_membro():
+        # a member of the team: the room's notes are clinical; moving or cancelling needs the agenda's switch
+        if "rascunho" in body:
+            equipe.exigir_clinico(a["patient_id"])
+        if "inicio" in body or body.get("status") in ("cancelada", "faltou"):
+            equipe.exigir("agenda_editar")
+        elif body.get("status") in ("confirmada", "sala_espera") and not equipe.pode("agenda_editar"):
+            equipe.exigir("agenda_confirmar")
     agora = db.now()
     with db.tx() as c:
         if "rascunho" in body:
             c.execute("UPDATE appointments SET rascunho = ? WHERE id = ?", (body["rascunho"], aid))
         if "inicio" in body:
+            if a["status"] in ("realizada", "faltou", "cancelada"):
+                # its note, its charge and the patient's history belong to that day: a new time is a new session
+                raise HTTPException(409, "Essa sessão já aconteceu ou foi desmarcada. Para outro horário, marque uma sessão nova.")
             novo = datetime.fromisoformat(body["inicio"])
-            conflito = _conflito(c, novo, a["duracao"], ignorar=aid)
+            conflito = _conflito(c, novo, a["duracao"], ignorar=aid, forcar=bool(body.get("forcar")) and paciente() is None)
             if conflito:
-                raise HTTPException(409, conflito)
-            c.execute("UPDATE appointments SET inicio = ?, status = 'agendada', confirmada_em = NULL WHERE id = ?", (iso(novo), aid))
+                # the reason is for the psychologist only: it names another patient, an event of their own, a block
+                raise HTTPException(409, conflito if paciente() is None else "Esse horário não está mais livre. Escolha outro.")
+            c.execute("UPDATE appointments SET inicio = ?, status = 'agendada', confirmada_em = NULL, lembrete_enviado_em = NULL WHERE id = ?", (iso(novo), aid))
             # the reminders go out again for the new time
             c.execute("DELETE FROM automation_runs WHERE chave IN (?, ?)", (f"lembrete24:{aid}", f"lembrete1h:{aid}"))
-            c.execute("UPDATE charges SET vencimento = ?, descricao = ? WHERE appointment_id = ? AND pago_em IS NULL",
-                      (novo.date().isoformat(), f"Sessão de {novo.strftime('%d/%m')}", aid))
+            c.execute("UPDATE charges SET descricao = ? WHERE appointment_id = ? AND pago_em IS NULL", (f"Sessão de {novo.strftime('%d/%m')}", aid))
+            # a charge already billed to the plan keeps the batch's due day
+            c.execute("UPDATE charges SET vencimento = ? WHERE appointment_id = ? AND pago_em IS NULL AND enviado_em IS NULL", (novo.date().isoformat(), aid))
+            c.execute("UPDATE charges SET vencimento = date(vencimento, '+' || (SELECT prazo_dias FROM convenios WHERE id = charges.convenio_id) || ' days') "
+                      "WHERE appointment_id = ? AND pago_em IS NULL AND enviado_em IS NULL AND convenio_id IN (SELECT id FROM convenios)", (aid,))
             quem = body.get("por", "psi")
             log(c, quem, _me() if quem == "psi" else logic.primeiro_nome(a["nome"]),
                 f"Remarcou a sessão de {a['nome']} de {logic.quando_txt(a['inicio'])} para {logic.quando_txt(iso(novo))}.")
             if quem == "psi":
                 logic.enviar(c, a["patient_id"], "WhatsApp", "Sessão remarcada",
-                             f"Oi, {logic.primeiro_nome(a['nome'])}. Sua sessão foi remarcada para {logic.quando_txt(iso(novo))}.", "agenda")
+                             f"Oi, {logic.primeiro_nome(a['nome'])}. Sua sessão foi remarcada para {logic.quando_txt(iso(novo))}.", "agenda",
+                             dados={"modelo": "navid_horario_remarcado", "aid": aid})
             else:
                 logic.alertar(c, "ok", f"{logic.primeiro_nome(a['nome'])} remarcou a sessão",
                               f"De {logic.quando_txt(a['inicio'])} para {logic.quando_txt(iso(novo))}, pelo celular, dentro da regra de antecedência.",
@@ -1144,6 +1457,9 @@ def patch_appointment(aid: int, body: dict = Body(...)):
         elif st == "sala_espera":
             c.execute("UPDATE appointments SET sala_espera_em = ? WHERE id = ?", (iso(agora), aid))
             log(c, "pac", logic.primeiro_nome(a["nome"]), "Entrou na sala de espera.")
+        elif st == "saiu_espera":  # left before the session began: no longer waiting, on both screens
+            c.execute("UPDATE appointments SET sala_espera_em = NULL WHERE id = ? AND iniciada_em IS NULL", (aid,))
+            log(c, "pac", logic.primeiro_nome(a["nome"]), "Saiu da sala de espera.")
         elif st == "cancelada":
             quem = body.get("por", "psi")
             antecedencia = (datetime.fromisoformat(a["inicio"]) - agora).total_seconds() / 3600
@@ -1155,6 +1471,15 @@ def patch_appointment(aid: int, body: dict = Body(...)):
             autor = _me() if quem == "psi" else logic.primeiro_nome(a["nome"])
             log(c, quem, autor, f"Desmarcou a sessão de {a['nome']} de {logic.quando_txt(a['inicio'])}."
                 + (f" Menos de {limite} horas antes: a sessão continua cobrada." if cobra else ""))
+            if datetime.fromisoformat(a["inicio"]) > agora:
+                if quem == "psi":  # in Pendências and Automações, for the psychologist's WhatsApp
+                    logic.enviar(c, a["patient_id"], "WhatsApp", "Sessão desmarcada",
+                                 f"Oi, {logic.primeiro_nome(a['nome'])}. A sua sessão de {logic.quando_txt(a['inicio'])} foi desmarcada. "
+                                 f"{logic.psicologo()} vai combinar um novo horário com você.", "agenda")
+                else:  # the patient's screen says the psychologist was told: this is how
+                    logic.alertar(c, "aviso", f"{logic.primeiro_nome(a['nome'])} desmarcou a sessão",
+                                  f"A sessão de {logic.quando_txt(a['inicio'])} foi desmarcada pelo celular."
+                                  + (f" Menos de {limite} horas antes: continua cobrada." if cobra else ""), a["patient_id"], "/agenda")
             if datetime.fromisoformat(a["inicio"]) > agora:
                 logic.depois_do_cancelamento(c, a)
         elif st == "faltou":
@@ -1173,18 +1498,48 @@ def start_appointment(aid: int):
     return _status_vivo(_appt(aid))
 
 
+def _novo_na_sala(copiado: str, sala: str) -> str:
+    """What the room's notes have beyond `copiado`, the part already in the evolution: what was typed after it, or, when
+    the room's earlier lines changed too, the lines added or changed (never the whole text again)."""
+    if not copiado:
+        return sala
+    if sala.startswith(copiado):
+        return sala[len(copiado):].strip()
+    antes, depois = copiado.splitlines(), sala.splitlines()
+    partes = difflib.SequenceMatcher(None, antes, depois, autojunk=False).get_opcodes()
+    return "\n".join(l for op, _, _, j0, j1 in partes if op in ("insert", "replace") for l in depois[j0:j1]).strip()
+
+
 @app.post("/api/appointments/{aid}/encerrar")
 def finish_appointment(aid: int, body: dict = Body(default={})):
     a = _appt(aid)
     # what the screen sends is final, even empty (the notes were cleared); no body: the saved draft
     texto = ((body["nota"] if "nota" in body else a["rascunho"]) or "").strip()
+    agora = iso(db.now())
     with db.tx() as c:
-        c.execute("UPDATE appointments SET status = 'realizada', encerrada_em = ?, iniciada_em = COALESCE(iniciada_em, ?), rascunho = '' WHERE id = ?",
-                  (iso(db.now()), iso(db.now()), aid))
-        if texto:
-            c.execute("INSERT INTO notes (patient_id, appointment_id, data, texto, criada_em) VALUES (?, ?, ?, ?, ?)",
-                      (a["patient_id"], aid, a["inicio"][:10], texto, iso(db.now())))
-        c.execute("UPDATE transcricoes SET ativa = 0, encerrada_em = ? WHERE appointment_id = ? AND ativa = 1", (iso(db.now()), aid))
+        copiado = (c.execute("SELECT rascunho_copiado FROM appointments WHERE id = ?", (aid,)).fetchone()[0] or "").strip()
+        # from now on all of the room's notes are in the evolution: closing again adds nothing
+        c.execute("UPDATE appointments SET status = 'realizada', encerrada_em = ?, iniciada_em = COALESCE(iniciada_em, ?), rascunho = '', "
+                  "rascunho_copiado = CASE WHEN ? != '' THEN ? ELSE rascunho_copiado END WHERE id = ?", (agora, agora, texto, texto, aid))
+        ja = c.execute("SELECT id, texto, rascunho, finalizada_em, editada_em, criada_em FROM notes WHERE appointment_id = ? ORDER BY id LIMIT 1", (aid,)).fetchone()
+        atual = (ja["texto"] or "").strip() if ja else ""
+        # the evolution was already opened in the prontuário during the session (from the room's notes, `copiado`): only
+        # what the room has beyond that joins it, however the evolution was edited since
+        novo = _novo_na_sala(copiado, texto) if ja else texto
+        if texto and not ja:
+            c.execute("INSERT INTO notes (patient_id, appointment_id, data, texto, criada_em, finalizada_em) VALUES (?, ?, ?, ?, ?, ?)",
+                      (a["patient_id"], aid, a["inicio"][:10], texto, agora, agora))
+        elif novo and novo not in atual:
+            # never a second evolution for the same session; a finished one keeps its previous text in the history.
+            # Untouched since it came from the room, it simply becomes the room's notes as they are now
+            junto = texto if copiado and atual == copiado else f"{atual}\n\n{novo}" if atual else novo
+            if ja["rascunho"]:
+                c.execute("UPDATE notes SET texto = ? WHERE id = ?", (junto, ja["id"]))
+            else:
+                c.execute("INSERT INTO nota_versoes (note_id, texto, salva_em) VALUES (?, ?, ?)",
+                          (ja["id"], ja["texto"], ja["editada_em"] or ja["finalizada_em"] or ja["criada_em"]))
+                c.execute("UPDATE notes SET texto = ?, editada_em = ? WHERE id = ?", (junto, agora, ja["id"]))
+        c.execute("UPDATE transcricoes SET ativa = 0, encerrada_em = ? WHERE appointment_id = ? AND ativa = 1", (agora, aid))
         log(c, "psi", _me(), f"Encerrou a sessão com {a['nome']}." + (" Evolução salva no prontuário." if texto else ""))
     return {"ok": True, "nota": bool(texto)}
 
@@ -1205,22 +1560,35 @@ def get_appointment(aid: int):
                                  "WHERE r.patient_id = ? ORDER BY a.inicio DESC LIMIT 1", a["patient_id"])
     a["medidas"] = [m for m in jornada.medidas_do_paciente(a["patient_id"], 14) if m["ativa"]]
     a["tem_plano"] = bool(db.value("SELECT 1 FROM planos WHERE patient_id = ?", a["patient_id"]))
-    t = db.row("SELECT id, ativa, motor FROM transcricoes WHERE appointment_id = ?", aid)
-    a["transcricao"] = {"motivo": transcricao.pode_transcrever(a["patient_id"]), "motor": t["motor"] if t else transcricao.config()["motor"],
-                        "id": t["id"] if t else None, "ativa": bool(t and t["ativa"]), "servidor": transcricao.motor_servidor()}
-    return a
+    t = db.row("SELECT * FROM transcricoes WHERE appointment_id = ?", aid)
+    a["transcricao"] = {"motivo": transcricao.pode_transcrever(a["patient_id"]), "motivo_meet": transcricao.pode_transcrever(a["patient_id"], meet=True),
+                        "motor": t["motor"] if t else transcricao.config()["motor"], "via": t["via"] if t else "",
+                        "id": t["id"] if t else None, "ativa": bool(t and t["ativa"]), "servidor": transcricao.motor_servidor(),
+                        "trechos": db.value("SELECT COUNT(*) FROM transcricao_trechos WHERE transcricao_id = ?", t["id"]) if t else 0,
+                        "ia": evolucao.estado(t, a["patient_id"])}
+    return equipe.filtrar_sessao(a)
 
 
 # ------------------------------------------------------------------ blocks
 @app.post("/api/blocks")
 def create_block(body: dict = Body(...)):
-    ini, fim = datetime.fromisoformat(body["inicio"]), datetime.fromisoformat(body["fim"])
+    """A stretch of time closed (a whole holiday too: `fim` can be days later). The sessions already booked in it stay;
+    they come back in `sessoes` so the screen warns, and the agenda's suggestions offer to move them."""
+    try:
+        ini, fim = datetime.fromisoformat(str(body["inicio"])), datetime.fromisoformat(str(body["fim"]))
+    except (KeyError, ValueError):
+        raise HTTPException(422, "Confira o dia e o horário do começo e do fim.") from None
     if fim <= ini:
         raise HTTPException(422, "O fim precisa ser depois do início.")
     with db.tx() as c:
-        cur = c.execute("INSERT INTO blocks (inicio, fim, motivo) VALUES (?, ?, ?)", (iso(ini), iso(fim), body.get("motivo", "")))
-        log(c, "psi", _me(), f"Bloqueou {logic.quando_txt(iso(ini))} até {fim.strftime('%H:%M')}.")
-    return {"id": cur.lastrowid}
+        cur = c.execute("INSERT INTO blocks (inicio, fim, motivo) VALUES (?, ?, ?)", (iso(ini), iso(fim), str(body.get("motivo") or "").strip()[:120]))
+        log(c, "psi", _me(), f"Bloqueou {logic.quando_txt(iso(ini))} até " + (fim.strftime('%H:%M') if fim.date() == ini.date() else logic.dia_hora(iso(fim))) + ".")
+    sob = [{"id": a["id"], "inicio": a["inicio"], "nome": a["nome"]} for a in db.rows(
+        "SELECT a.id, a.inicio, a.duracao, p.nome FROM appointments a JOIN patients p ON p.id = a.patient_id "
+        "WHERE a.status IN ('agendada', 'confirmada') AND a.inicio >= ? AND a.inicio < ? ORDER BY a.inicio",
+        iso(ini - timedelta(hours=4)), iso(fim))
+        if datetime.fromisoformat(a["inicio"]) + timedelta(minutes=a["duracao"]) > ini]
+    return {"id": cur.lastrowid, "sessoes": sob}
 
 
 @app.delete("/api/blocks/{bid}")
@@ -1252,13 +1620,18 @@ def create_note(pid: int, body: dict = Body(...)):
             raise HTTPException(404, "Sessão não encontrada.")
         if not (a["iniciada_em"] or a["status"] in ("andamento", "realizada", "faltou") or a["inicio"] <= db.now().isoformat(timespec="minutes")):
             raise HTTPException(409, "A evolução abre quando a sessão começa.")
-        ja = db.row("SELECT id FROM notes WHERE appointment_id = ?", aid)
-        if ja:
-            raise HTTPException(409, "Esta sessão já tem evolução. Abra a que existe para continuar ou editar.")
         data = a["inicio"][:10]
-        texto = texto or (a["rascunho"] or "").strip()  # what was noted in the room starts the draft
     agora = iso(db.now())
     with db.tx() as c:
+        # checked here, in the transaction: two clicks (or the room closing at the same time) make one evolution
+        if aid and c.execute("SELECT 1 FROM notes WHERE appointment_id = ?", (aid,)).fetchone():
+            raise HTTPException(409, "Esta sessão já tem evolução. Abra a que existe para continuar ou editar.")
+        copiado = ""
+        if aid and not texto:
+            # what was noted in the room starts the draft; kept, so closing the room adds only what comes after it
+            copiado = texto = (c.execute("SELECT rascunho FROM appointments WHERE id = ?", (aid,)).fetchone()[0] or "").strip()
+        if aid:
+            c.execute("UPDATE appointments SET rascunho_copiado = ? WHERE id = ?", (copiado, aid))
         cur = c.execute("INSERT INTO notes (patient_id, appointment_id, data, texto, criada_em, rascunho, finalizada_em, avulsa) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                         (pid, aid, data, texto, agora, int(rascunho), None if rascunho else agora, int(bool(body.get("avulsa")) and not aid)))
         if not rascunho:
@@ -1368,36 +1741,102 @@ def list_tasks():
     return db.rows("SELECT t.*, p.nome FROM tasks t JOIN patients p ON p.id = t.patient_id ORDER BY t.feita_em IS NOT NULL, t.enviada_em DESC")
 
 
+def _prazo(v) -> str | None:
+    """A task's deadline: a day, today or later. Empty means none."""
+    s = str(v or "").strip()
+    if not s:
+        return None
+    try:
+        d = date.fromisoformat(s[:10])
+    except ValueError:
+        raise HTTPException(422, "Escolha uma data válida para o prazo.") from None
+    if d < db.now().date():
+        raise HTTPException(422, "O prazo precisa ser hoje ou depois.")
+    return d.isoformat()
+
+
 @app.post("/api/tasks")
 def create_task(body: dict = Body(...)):
-    p = _patient(int(body["patient_id"]))
-    titulo = (body.get("titulo") or "").strip()
+    try:
+        p = _patient(int(body.get("patient_id")))
+    except (TypeError, ValueError):
+        raise HTTPException(422, "Escolha o paciente.") from None
+    equipe.exigir_clinico(p["id"])
+    titulo = str(body.get("titulo") or "").strip()[:200]
     if not titulo:
         raise HTTPException(422, "Dê um nome para a tarefa.")
+    prazo = _prazo(body.get("prazo"))
     with db.tx() as c:
         cur = c.execute("INSERT INTO tasks (patient_id, titulo, descricao, enviada_em, prazo) VALUES (?, ?, ?, ?, ?)",
-                        (p["id"], titulo, body.get("descricao", ""), iso(db.now()), body.get("prazo")))
+                        (p["id"], titulo, str(body.get("descricao") or "").strip()[:4000], iso(db.now()), prazo))
         log(c, "psi", _me(), f"Enviou \"{titulo}\" para {p['nome']}.")
         logic.enviar(c, p["id"], "WhatsApp", logic.assunto("tarefa"), logic.texto("tarefa", p["nome"], titulo=titulo), "tarefa")
     return {"id": cur.lastrowid}
 
 
+def _tarefa(tid: int) -> dict:
+    t = db.row("SELECT t.*, p.nome FROM tasks t JOIN patients p ON p.id = t.patient_id WHERE t.id = ?", tid)
+    if not t:  # a patient with an old screen open: the psychologist cancelled it meanwhile
+        raise HTTPException(404, "Esta tarefa não está mais na sua lista." if paciente() is not None else "Tarefa não encontrada.")
+    return t
+
+
 @app.patch("/api/tasks/{tid}")
 def patch_task(tid: int, body: dict = Body(...)):
-    t = db.row("SELECT t.*, p.nome FROM tasks t JOIN patients p ON p.id = t.patient_id WHERE t.id = ?", tid)
-    if not t:
-        raise HTTPException(404, "Tarefa não encontrada.")
-    if paciente() is not None:
+    """The patient marks their own task done, with a comment. The psychologist can also mark it done (it is recorded as
+    theirs, never as the patient's), undo that, or change the deadline. A questionnaire is done only by its answers
+    (POST /api/patients/{pid}/scales). Each change is checked against the row as it is inside the transaction: the
+    other side may have just changed it."""
+    t = _tarefa(tid)
+    pac = paciente() is not None
+    if pac:
         own_patient(t["patient_id"])
         body = {k: v for k, v in body.items() if k in ("feita", "resposta")}
+    elif body.get("apagar"):
+        return cancelar_tarefa(tid)
+    if "feita" in body and t["questionario"]:
+        raise HTTPException(409, "Responda o questionário para concluir." if pac
+                            else "Um questionário fica feito quando é respondido. Para tirar do app, cancele.")
+    nome = logic.primeiro_nome(t["nome"])
+    agora = iso(db.now())
     with db.tx() as c:
         if "feita" in body:
-            c.execute("UPDATE tasks SET feita_em = ?, resposta = ? WHERE id = ?",
-                      (iso(db.now()) if body["feita"] else None, body.get("resposta", t["resposta"]), tid))
-            if body["feita"]:
-                log(c, "pac", logic.primeiro_nome(t["nome"]), f"Concluiu a tarefa \"{t['titulo']}\".")
-        if body.get("apagar"):
-            c.execute("DELETE FROM tasks WHERE id = ?", (tid,))
+            feita = bool(body["feita"])
+            if pac and feita:
+                resposta = str(body.get("resposta", t["resposta"]) or "")[:4000]
+                if c.execute("UPDATE tasks SET feita_em = ?, resposta = ?, feita_por = 'pac' WHERE id = ? AND feita_em IS NULL",
+                             (agora, resposta, tid)).rowcount:
+                    log(c, "pac", nome, f"Concluiu a tarefa \"{t['titulo']}\".")
+                elif "resposta" in body:  # already done (perhaps marked by the psychologist): the comment still arrives
+                    c.execute("UPDATE tasks SET resposta = ? WHERE id = ?", (resposta, tid))
+            elif pac:
+                # only what the patient did can be undone by them; the psychologist's mark stays theirs
+                if not c.execute("UPDATE tasks SET feita_em = NULL, feita_por = '' WHERE id = ? AND feita_por IN ('pac', '')", (tid,)).rowcount:
+                    raise HTTPException(409, "Seu psicólogo marcou esta tarefa como feita. Ela fica como está.")
+            elif feita:
+                if c.execute("UPDATE tasks SET feita_em = ?, feita_por = 'psi' WHERE id = ? AND feita_em IS NULL", (agora, tid)).rowcount:
+                    log(c, "psi", _me(), f"Marcou \"{t['titulo']}\" de {t['nome']} como feita.")
+            elif c.execute("UPDATE tasks SET feita_em = NULL, feita_por = '' WHERE id = ? AND feita_em IS NOT NULL AND feita_por = 'psi'", (tid,)).rowcount:
+                log(c, "psi", _me(), f"Voltou \"{t['titulo']}\" de {t['nome']} para pendente.")
+            elif c.execute("SELECT 1 FROM tasks WHERE id = ? AND feita_em IS NOT NULL", (tid,)).fetchone():
+                # what the patient did stays theirs: only a mark the psychologist made can be undone
+                raise HTTPException(409, f"{nome} fez esta tarefa. Ela fica como está.")
+        if "prazo" in body and not pac:
+            c.execute("UPDATE tasks SET prazo = ? WHERE id = ?", (_prazo(body["prazo"]), tid))
+    return {"ok": True}
+
+
+@app.delete("/api/tasks/{tid}")
+def cancelar_tarefa(tid: int):
+    """Cancel what was sent and is not done yet: it leaves the patient's app at once. A done one stays as history,
+    even one the patient finished a moment ago (the delete itself checks it)."""
+    t = _tarefa(tid)
+    with db.tx() as c:
+        if not c.execute("DELETE FROM tasks WHERE id = ? AND feita_em IS NULL", (tid,)).rowcount:
+            if c.execute("SELECT 1 FROM tasks WHERE id = ?", (tid,)).fetchone():
+                raise HTTPException(409, "Esta tarefa já foi feita e fica no histórico.")
+            return {"ok": True}  # cancelled meanwhile, by another click
+        log(c, "psi", _me(), f"Cancelou \"{t['titulo']}\", que estava com {t['nome']}.")
     return {"ok": True}
 
 
@@ -1419,8 +1858,8 @@ def answer_scale(pid: int, body: dict = Body(...)):
     with db.tx() as c:
         c.execute("INSERT INTO scales (patient_id, tipo, pontos, respostas, data) VALUES (?, ?, ?, ?, ?)",
                   (pid, tipo, pontos, json.dumps(resp, ensure_ascii=False), db.now().date().isoformat()))
-        c.execute("UPDATE tasks SET feita_em = ? WHERE patient_id = ? AND feita_em IS NULL AND (questionario = ? OR titulo = ?)",
-                  (iso(db.now()), pid, tipo, f"Responder {tipo}"))
+        c.execute("UPDATE tasks SET feita_em = ?, feita_por = 'pac' WHERE patient_id = ? AND feita_em IS NULL AND questionario = ?",
+                  (iso(db.now()), pid, tipo))
         log(c, "pac", logic.primeiro_nome(p["nome"]), f"Respondeu o {d['nome']}" + (f": {pontos} pontos." if d["max"] else "."))
         if tipo in logic.ESCALAS:
             logic.depois_da_escala(c, pid, p["nome"], tipo, pontos, resp)
@@ -1437,7 +1876,8 @@ def add_mood(pid: int, body: dict = Body(...)):
         raise HTTPException(422, "Escolha um valor de 0 a 10.")
     with db.tx() as c:
         c.execute("INSERT INTO moods (patient_id, valor, texto, criado_em) VALUES (?, ?, ?, ?)", (pid, v, body.get("texto", ""), iso(db.now())))
-        c.execute("UPDATE tasks SET feita_em = ? WHERE patient_id = ? AND feita_em IS NULL AND titulo = 'Diário de humor' AND enviada_em < ?",
+        c.execute("UPDATE tasks SET feita_em = ?, feita_por = 'pac' WHERE patient_id = ? AND feita_em IS NULL AND questionario = '' "
+                  "AND titulo = 'Diário de humor' AND enviada_em < ?",
                   (iso(db.now()), pid, iso(db.now() - timedelta(days=6))))
         log(c, "pac", logic.primeiro_nome(p["nome"]), f"Registrou humor {v} de 10.")
         logic.depois_do_humor(c, pid, p["nome"], v)
@@ -1469,7 +1909,8 @@ def _registro_enviado(c, p: dict, tipo: str) -> None:
     nome = abordagens.REGISTROS[tipo]["nome"]
     ligadas = [t for t, _, r in abordagens.ABORDAGENS[p["abordagem"]]["tarefas"] if r == tipo]
     if ligadas:
-        c.execute(f"UPDATE tasks SET feita_em = ? WHERE patient_id = ? AND feita_em IS NULL AND titulo IN ({', '.join('?' * len(ligadas))})",
+        c.execute(f"UPDATE tasks SET feita_em = ?, feita_por = 'pac' WHERE patient_id = ? AND feita_em IS NULL AND questionario = '' "
+                  f"AND titulo IN ({', '.join('?' * len(ligadas))})",
                   (iso(db.now()), p["id"], *ligadas))
     log(c, "pac", logic.primeiro_nome(p["nome"]), f"Enviou um registro: {nome[0].lower() + nome[1:]}.")
 
@@ -1533,15 +1974,11 @@ def finance():
             mm += 12
             yy -= 1
         chaves.append(f"{yy}-{mm:02d}")
-    # six months summed by SQLite instead of every charge ever made loaded into Python
-    rec = {r["m"]: r["v"] for r in db.rows("SELECT substr(pago_em, 1, 7) m, SUM(valor) v FROM charges WHERE pago_em >= ? GROUP BY m", chaves[0])}
-    prev = {r["m"]: r["v"] for r in db.rows("SELECT substr(vencimento, 1, 7) m, SUM(valor) v FROM charges WHERE vencimento >= ? AND cancelada_em IS NULL GROUP BY m", chaves[0])}
-    meses = [{"mes": k, "recebido": rec.get(k, 0), "previsto": prev.get(k, 0)} for k in chaves]
-    t = db.row(
-        "SELECT COALESCE(SUM(CASE WHEN vencimento <= ? THEN valor END), 0) a_receber, "
-        "COALESCE(SUM(CASE WHEN vencimento < ? THEN valor END), 0) atrasado, "
-        "COALESCE(SUM(CASE WHEN vencimento > ? AND vencimento <= ? THEN valor END), 0) agendado "
-        "FROM charges WHERE pago_em IS NULL AND cancelada_em IS NULL", hoje, hoje, hoje, semana)
+    # the Financeiro's rules (app/financeiro.py), month by month: what a plan refused never came, and a plan's session
+    # it will not pay is neither expected nor owed
+    meses = [{"mes": k, "recebido": financeiro.recebido(f"{k}-01", f"{k}-31"), "previsto": financeiro.previsto(f"{k}-01", f"{k}-31")} for k in chaves]
+    ontem, amanha = (agora.date() - timedelta(days=1)).isoformat(), (agora.date() + timedelta(days=1)).isoformat()
+    t = {"a_receber": financeiro.em_aberto(hoje), "atrasado": financeiro.em_aberto(ontem), "agendado": financeiro.em_aberto(semana, amanha)}
     st = {r["status"]: r["n"] for r in db.rows(
         "SELECT status, COUNT(*) n FROM appointments WHERE inicio >= ? AND inicio <= ? GROUP BY status", hoje[:7] + "-01", iso(agora))}
     # every open charge (oldest first), then the most recent paid or cancelled ones
@@ -1563,41 +2000,71 @@ def finance():
 
 @app.post("/api/charges/{cid}/{acao}")
 def charge_action(cid: int, acao: str, body: dict = Body(default={})):
+    """pagar (with forma, pago_em and, for a plan's session, glosa), cobrar, recibo, cancelar (not a paid one),
+    desfazer (a payment registered by mistake) and particular (a plan's session the plan won't pay, charged to the patient)."""
     ch = db.row("SELECT ch.*, p.nome FROM charges ch JOIN patients p ON p.id = ch.patient_id WHERE ch.id = ?", cid)
     if not ch:
         raise HTTPException(404, "Cobrança não encontrada.")
     if paciente() is not None:
         own_patient(ch["patient_id"])
+        if ch["convenio_id"] is not None:
+            raise HTTPException(403, "Essa sessão é paga pelo convênio.")
         body = {"por": "pac"}
+    # the message of "cobrar" carries the charge's own Pix when Asaas is on (asaas.py): asked before the write, never inside it
+    pix = asaas.pix_texto(ch) if acao == "cobrar" else None
+    # and who sends it: Navid's WhatsApp by itself (whatsapp.py), or the psychologist, whose WhatsApp the screen opens
+    pac = db.row("SELECT * FROM patients WHERE id = ?", ch["patient_id"]) if acao == "cobrar" else None
+    zap_auto = bool(pac) and whatsapp.ligado() and whatsapp.autorizado(pac) and bool(whatsapp.telefone(pac["telefone"]))
     with db.tx() as c:
         if acao == "pagar":
             if ch["pago_em"]:
                 return _charge(ch)
-            c.execute("UPDATE charges SET pago_em = ? WHERE id = ?", (iso(db.now()), cid))
+            if ch["cancelada_em"]:
+                raise HTTPException(409, "Essa cobrança foi cancelada.")
             quem = body.get("por", "psi")
-            log(c, quem, logic.primeiro_nome(ch["nome"]) if quem == "pac" else _me(),
-                f"{'Pagou' if quem == 'pac' else 'Registrou o pagamento de'} {logic.reais(ch['valor'])} via {body.get('metodo', 'Pix')}"
-                + (f" de {ch['nome']}." if quem == "psi" else "."))
-            logic.depois_do_pagamento(c, cid)
+            financeiro.receber(c, ch, body, quem, logic.primeiro_nome(ch["nome"]) if quem == "pac" else _me())
+            if quem == "pac":  # one notice per patient: "Já paguei" informs each open charge in turn, the newest replaces the others
+                push.ao_psicologo(c, "Pagamento informado", f"{logic.primeiro_nome(ch['nome'])} informou que pagou pelo Pix. Confira no banco.",
+                                  "/financeiro", f"pagamento-{ch['patient_id']}")
+        elif acao == "desfazer":
+            if not ch["pago_em"]:
+                raise HTTPException(409, "Essa cobrança não está paga.")
+            financeiro.desfazer(c, ch)
+        elif acao == "particular":
+            financeiro.para_o_paciente(c, ch)
         elif acao == "cobrar":
+            if ch["convenio_id"] is not None:
+                raise HTTPException(409, "Essa sessão é paga pelo convênio: o pagamento vem pelo faturamento, não por Pix.")
+            if ch["pago_em"] or ch["cancelada_em"]:
+                raise HTTPException(409, "Essa cobrança não está em aberto.")
             c.execute("UPDATE charges SET cobrado_em = ? WHERE id = ?", (iso(db.now()), cid))
-            logic.enviar(c, ch["patient_id"], "WhatsApp", logic.assunto("cobranca"),
-                         logic.texto("cobranca", ch["nome"], descricao=ch["descricao"].lower(), pix=logic.pix_texto(ch["valor"])), "cobranca")
+            texto_cobranca = logic.texto("cobranca", ch["nome"], descricao=ch["descricao"].lower(), pix=pix or logic.pix_texto(ch["valor"]))
+            logic.enviar(c, ch["patient_id"], "WhatsApp", logic.assunto("cobranca"), texto_cobranca, "cobranca",
+                         dados={"modelo": "navid_pagamento", "charge_id": cid})
+            if body.get("manual") and not zap_auto:  # going out now from the psychologist's WhatsApp, with the older ones it covers
+                c.execute("UPDATE outbox SET enviada_em = COALESCE(enviada_em, ?) WHERE patient_id = ? AND origem = 'cobranca'",
+                          (iso(db.now()), ch["patient_id"]))
             log(c, "psi", _me(), f"Enviou cobrança Pix para {ch['nome']} ({logic.reais(ch['valor'])}).")
         elif acao == "recibo":
             logic.emitir_recibo(c, ch, "psi")
         elif acao == "cancelar":
-            c.execute("UPDATE charges SET cancelada_em = ? WHERE id = ?", (iso(db.now()), cid))
+            if ch["pago_em"]:
+                raise HTTPException(409, "Essa cobrança já foi paga. Desfaça o recebimento antes de cancelar.")
+            c.execute("UPDATE charges SET cancelada_em = COALESCE(cancelada_em, ?) WHERE id = ?", (iso(db.now()), cid))
             log(c, "psi", _me(), f"Cancelou a cobrança de {ch['nome']} ({ch['descricao']}).")
         else:
             raise HTTPException(404, "Ação desconhecida.")
-    return _charge(db.row("SELECT ch.*, p.nome FROM charges ch JOIN patients p ON p.id = ch.patient_id WHERE ch.id = ?", cid))
+    asaas.depois_da_acao(cid, acao)  # paid by hand or cancelled: the pending Pix automático goes (best effort)
+    out = _charge(db.row("SELECT ch.*, p.nome FROM charges ch JOIN patients p ON p.id = ch.patient_id WHERE ch.id = ?", cid))
+    if acao == "cobrar":
+        out["cobranca"] = {"automatico": zap_auto, "texto": texto_cobranca, "telefone": pac["telefone"] or ""}
+    return out
 
 
 # ------------------------------------------------------------------ alerts, automations, log
 @app.get("/api/alerts")
 def list_alerts():
-    return db.rows("SELECT * FROM alerts WHERE resolvido_em IS NULL ORDER BY criado_em DESC")
+    return equipe.filtrar_alertas(db.rows("SELECT * FROM alerts WHERE resolvido_em IS NULL ORDER BY criado_em DESC"))
 
 
 @app.post("/api/alerts/{aid}/resolver")
@@ -1644,7 +2111,7 @@ def activity(limit: int = 200):
 
 
 # ------------------------------------------------------------------ waiting list
-CAMPOS_ESPERA = ("email", "nascimento", "demanda", "contato_emergencia", "frequencia", "valor", "escala", "abordagem", *CADASTRO)
+CAMPOS_ESPERA = ("email", "nascimento", "demanda", "contato_emergencia", "frequencia", "valor", "escala", "abordagem", "convenio_id", "carteirinha", *CADASTRO)
 
 
 @app.get("/api/waitlist")
@@ -1659,10 +2126,26 @@ def waitlist():
 
 
 def _ficha(w: dict) -> dict:
-    """The patient a waiting-list entry becomes: what was filled in when they joined the list."""
+    """The patient a waiting-list entry becomes: what was filled in when they joined the list. A request from the site
+    brings the frequency asked for and, when the preference names days or times, the availability read from it."""
     d = db.loads(w.get("dados"), {})
-    return {**{k: d[k] for k in CAMPOS_ESPERA if d.get(k) not in (None, "")}, "nome": w["nome"], "telefone": w["telefone"],
-            "demanda": d.get("demanda") or "A definir na triagem"}
+    ficha = {**{k: d[k] for k in CAMPOS_ESPERA if d.get(k) not in (None, "")}, "nome": w["nome"], "telefone": w["telefone"],
+             "demanda": d.get("demanda") or (w.get("mensagem") or "").strip() or "A definir na triagem"}
+    try:
+        ficha["telefone"] = celular(w["telefone"])  # the number as the WhatsApp button needs it, when it reads as a mobile
+    except HTTPException:
+        pass
+    if "frequencia" not in ficha and w.get("frequencia") in FREQUENCIAS:
+        ficha["frequencia"] = w["frequencia"]
+    if "disponibilidade" not in ficha and (w.get("preferencia") or "").strip():
+        lida = agenda.disponibilidade(w["preferencia"])
+        if lida:
+            ficha["disponibilidade"] = agenda.disp_json(lida)
+    # a plan deleted while the person waited: found by its name, if one has it now, instead of blocking the sign-up
+    cid = str(ficha.get("convenio_id") or "")
+    if cid and not (cid.isdigit() and db.value("SELECT 1 FROM convenios WHERE id = ?", int(cid))):
+        ficha.pop("convenio_id")
+    return ficha
 
 
 @app.post("/api/waitlist")
@@ -1675,6 +2158,8 @@ def add_waitlist(body: dict = Body(...)):
     if "disponibilidade" in dados:
         dados["disponibilidade"] = json.dumps(disponibilidade(dados["disponibilidade"]))
     dados = {k: str(dados[k])[:2000] for k in CAMPOS_ESPERA if dados.get(k) not in (None, "", "{}")}
+    if "convenio_id" in dados and not (dados["convenio_id"].isdigit() and db.value("SELECT 1 FROM convenios WHERE id = ?", int(dados["convenio_id"]))):
+        raise HTTPException(422, "Esse convênio não está cadastrado.")
     with db.tx() as c:
         c.execute("INSERT INTO waitlist (nome, telefone, preferencia, criado_em, dados) VALUES (?, ?, ?, ?, ?)",
                   (nome, telefone, body.get("preferencia", ""), iso(db.now()), json.dumps(dados)))
@@ -1696,6 +2181,15 @@ def remove_waitlist(wid: int):
     return waitlist()
 
 
+def _de_paciente(w: dict) -> int | None:
+    """A request from someone already in care ("Já sou paciente" on the page): the record it points to, or 0 when the
+    number matched no single record. None: someone new."""
+    pid = w.get("patient_id")
+    if pid and db.value("SELECT 1 FROM patients WHERE id = ?", pid):
+        return int(pid)
+    return 0 if w.get("tipo") == "recorrente" else None
+
+
 @app.post("/api/waitlist/{wid}/agendar")
 def book_waitlist(wid: int, body: dict = Body(...)):
     w = db.row("SELECT * FROM waitlist WHERE id = ?", wid)
@@ -1704,24 +2198,39 @@ def book_waitlist(wid: int, body: dict = Body(...)):
     body = {**body, "inicio": body.get("inicio") or w.get("horario")}  # the slot they asked for on the page
     if not body["inicio"]:
         raise HTTPException(422, "Escolha o dia e a hora da sessão.")
-    inicio = datetime.fromisoformat(str(body["inicio"]))
-    repetir = int(body.get("repetir", 1))
-    # the slot first: a taken slot must not leave a new patient behind (and one more on every retry)
+    ja = _de_paciente(w)
+    if ja == 0 and body.get("novo"):  # "Já sou paciente" with a number on no record, and the psychologist says it is someone new
+        ja = None
+    if ja is not None:
+        # never a second record (and a second series) for someone already in care: their own record, by the request's path
+        if not ja:
+            raise HTTPException(409, f"{w['nome']} disse que já é paciente. Confirme em Agenda, Pedidos do site, e escolha quem é.")
+        return agenda.confirmar_pedido(wid, {"inicio": body["inicio"], "forcar": bool(body.get("forcar")), "repetir": body.get("repetir")})
+    try:
+        inicio = datetime.fromisoformat(str(body["inicio"]))
+    except ValueError:
+        raise HTTPException(422, "Confira o dia e a hora da sessão.") from None
+    # a request for a fixed time books the series; a first conversation, one session
+    repetir = int(body.get("repetir") or (12 if w.get("frequencia") in FREQUENCIAS else 1))
+    forcar = bool(body.get("forcar"))
+    # the slot first: a taken slot must not leave a new patient behind (and one more on every retry); its own hold doesn't count
     with db.tx() as c:
-        conflito = _conflito(c, inicio, int(_profile()["duracao"]))
+        conflito = _conflito(c, inicio, int(_profile()["duracao"]), ignorar_pedido=wid, forcar=forcar)
     if conflito:
         raise HTTPException(409, conflito)
     novo = _novo_paciente(_ficha(w), conferir=False)
     try:
-        create_appointment({"patient_id": novo["id"], "inicio": body["inicio"], "waitlist_id": wid, "repetir": repetir})
+        r = create_appointment({"patient_id": novo["id"], "inicio": body["inicio"], "waitlist_id": wid, "repetir": repetir, "forcar": forcar,
+                                "pular_feriados": agenda.preferencias()["feriados"]})
     except Exception:
         with db.tx() as c:  # the slot was taken meanwhile: the patient just created goes away with its welcome message
             c.execute("DELETE FROM outbox WHERE patient_id = ?", (novo["id"],))
             c.execute("DELETE FROM patients WHERE id = ?", (novo["id"],))
         raise
     with db.tx() as c:
-        c.execute("UPDATE alerts SET resolvido_em = ? WHERE resolvido_em IS NULL AND titulo = ?", (iso(db.now()), f"Horário oferecido para {w['nome']}"))
-    return {"patient_id": novo["id"]}
+        c.execute("UPDATE alerts SET resolvido_em = ? WHERE resolvido_em IS NULL AND (titulo = ? OR titulo LIKE ?)",
+                  (iso(db.now()), f"Horário oferecido para {w['nome']}", f"{w['nome']} quer marcar%"))
+    return {"patient_id": novo["id"], "ids": r["ids"], "puladas": r["puladas"], "novo": True}
 
 
 @app.post("/api/waitlist/{wid}/cadastrar")
@@ -1730,6 +2239,8 @@ def start_waitlist(wid: int):
     w = db.row("SELECT * FROM waitlist WHERE id = ?", wid)
     if not w:
         raise HTTPException(404, "Essa pessoa não está mais na lista.")
+    if _de_paciente(w) is not None:
+        raise HTTPException(409, f"{w['nome']} disse que já é paciente: responda em Agenda, Pedidos do site.")
     novo = _novo_paciente(_ficha(w), conferir=False)
     with db.tx() as c:
         c.execute("DELETE FROM waitlist WHERE id = ?", (wid,))
@@ -1764,27 +2275,15 @@ if (DIST / "assets").exists():
     app.mount("/assets", _Assets(directory=DIST / "assets"), name="assets")
 
 
-def _com_previa(index: Path, slug: str, request: Request) -> HTMLResponse | None:
-    """The consultório's page with its own title, text and photo in the link preview (Instagram, WhatsApp)."""
-    arq = central.caminho(slug)
-    if not arq:
-        return None
-    with db.usar(arq):
-        m = auth.marca()
-    esc = lambda s: html.escape(s, quote=True)
-    base = str(request.base_url).rstrip("/")
-    titulo = m["nome_consultorio"]
-    quem = f"{m['titulo_prof'] or 'Psicologia'}, {m['nome']}" + (f", CRP {m['crp']}" if m["crp"] else "")
-    desc = (m["apresentacao"] or "").replace("\n", " ").strip()[:180] or f"{quem}. Atendimento online."
-    meta = [f'<meta property="og:title" content="{esc(titulo)}" />', f'<meta property="og:description" content="{esc(desc)}" />',
-            '<meta property="og:type" content="website" />', f'<meta property="og:url" content="{esc(base + "/c/" + slug)}" />',
-            '<meta name="twitter:card" content="summary" />']
-    if m["foto"]:
-        meta.append(f'<meta property="og:image" content="{esc(base + "/api/c/" + slug + "/foto")}" />')
-    pagina = index.read_text(encoding="utf-8")
-    pagina = re.sub(r"<title>.*?</title>", f"<title>{esc(titulo)}</title>", pagina, count=1)
-    pagina = re.sub(r'<meta name="description" content="[^"]*" />', f'<meta name="description" content="{esc(desc)}" />', pagina, count=1)
-    return HTMLResponse(pagina.replace("</head>", "    " + "\n    ".join(meta) + "\n  </head>", 1), headers={"Cache-Control": "no-cache"})
+def _com_previa(index: Path, slug: str, request: Request, lista: bool = False, artigo: str | None = None) -> HTMLResponse | None:
+    """The consultório's page (or its articles, or one of them) with its own title, description, link preview
+    (Instagram, WhatsApp) and the data Google reads (busca.py)."""
+    pagina = busca.cabecalho(index.read_text(encoding="utf-8"), slug, request, lista, artigo)
+    return HTMLResponse(pagina, headers={"Cache-Control": "no-cache"}) if pagina else None
+
+
+# the installable app (web/public): their own types, and checked again on every visit so a new worker or icon reaches the phones
+PWA = {"sw.js": "text/javascript; charset=utf-8", "manifest.webmanifest": "application/manifest+json"}
 
 
 @app.get("/{path:path}", include_in_schema=False)
@@ -1792,14 +2291,20 @@ def spa(path: str, request: Request):
     if path.startswith("api/"):
         raise HTTPException(404, "Rota desconhecida.")
     f = DIST / path
+    if path in PWA and f.is_file():
+        return FileResponse(f, media_type=PWA[path], headers={"Cache-Control": "no-cache"})
     if path and f.is_file() and DIST in f.resolve().parents:
         return FileResponse(f)
     index = DIST / "index.html"
     if index.exists():
-        c = re.fullmatch(r"c/([a-z0-9-]+)/?", path)
-        if c and (r := _com_previa(index, c.group(1), request)):
+        # the consultório's page and its articles: at /c/slug..., or at the root of its own address (subdomain or a domain of its own)
+        rota = busca.ROTA.fullmatch(path)
+        slug = (rota["slug"] or auth.slug_do_endereco(request)) if rota else None
+        if slug and (r := _com_previa(index, slug, request, bool(rota["lista"]), rota["artigo"])):
             return r
-        return FileResponse(index, headers={"Cache-Control": "no-cache"})
+        # the app's screens (and invites) stay out of search engines; the front page and the consultórios' pages don't
+        cab = {"Cache-Control": "no-cache"} | ({} if busca.PUBLICAS.fullmatch(path) else {"X-Robots-Tag": "noindex"})
+        return FileResponse(index, headers=cab)
     return HTMLResponse("<p style='font:16px system-ui;padding:40px'>As telas ainda não foram montadas. "
                         "Rode <code>npm --prefix web install</code> e <code>npm --prefix web run build</code>, "
                         "ou use o arquivo rodar-local.</p>", status_code=503)

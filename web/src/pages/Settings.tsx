@@ -1,20 +1,46 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { money } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
 import { pixCode } from "../lib/pix";
-import { Field, Loading, PageHead, useAction, useData } from "../components/ui";
+import { Chip, Field, Loading, PageHead, useAction, useData } from "../components/ui";
 import { AbordagensPicker, MUDA } from "../components/Abordagens";
-import { aplicarMarca, enderecoPublico, ESTILO_PADRAO, PADRAO, PALETAS, prepararFoto, sobre, type Estilo, type FotoTipo } from "../lib/marca";
+import { aplicarMarca, enderecoPublico, ESTILO_PADRAO, PADRAO, PALETAS, sobre, type Estilo } from "../lib/marca";
+import { useAcesso, useApp } from "../App";
+import type { Permissao } from "../lib/types";
+import { useFotoPerfil } from "../components/Fotos";
 import { BoasVindas, Retrato, tema } from "../components/Marca";
-import type { AbordagemResumo, MensagemPadrao, PatientRow, Profile } from "../lib/types";
+import type { AbordagemResumo, ConfirmarQuando, MensagemPadrao, PatientRow, PedidoDominio, Profile, SituacaoDominio, StatusPedido, VerificacaoDominio } from "../lib/types";
 import { ConfigTranscricao } from "../components/Transcricao";
+import Personalizar from "./Personalizar";
+import { PlanoAba } from "./Plano";
+import PedidosIA from "./PedidosIA";
+import { SalaConfig } from "../components/Meet";
+import { CalendarioConfig } from "../components/Calendario";
+import ContratoModelo from "./ContratoModelo";
+import { SegurancaAba } from "../components/Seguranca";
+import { LembretesConfig } from "../components/Lembretes";
+import { AvisosAparelho } from "../components/Avisos";
+import { ConfigNotaFiscal } from "../components/NotaFiscal";
+import { AsaasConfig } from "../components/PixAsaas";
+import { EditorContrato, type EditorContratoApi } from "../components/EditorContrato";
+import "../contrato.css";
+import Equipe from "./Equipe";
 
 const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 
+// the tabs a member of the team reaches, by the switch that covers each (app/equipe.py); the others are the master's
+const ABA_EQUIPE: Record<string, Permissao> = { personalizar: "site", aparencia: "site", layout: "site", mensagens: "mensagens", atendimento: "configuracoes",
+  contrato: "configuracoes", pagamentos: "configuracoes" };
+
 export default function Settings() {
   const loc = useLocation();
-  const aba = loc.params.get("aba") ?? "consultorio";
+  const acesso = useAcesso();
+  // Segurança is the member's own account (the authenticator app): every member has it
+  const podeAba = (k: string) => !acesso.membro || k === "seguranca" || (k in ABA_EQUIPE && acesso.pode(ABA_EQUIPE[k]));
+  const pedida = loc.params.get("aba") ?? "consultorio";
+  const primeira = acesso.membro ? Object.keys(ABA_EQUIPE).find((k) => acesso.pode(ABA_EQUIPE[k])) ?? "seguranca" : "consultorio";
+  const aba = podeAba(pedida) ? pedida : primeira;
   const { data } = useData<Profile>("/profile");
   const act = useAction();
   const [f, setF] = useState<Profile | null>(null);
@@ -29,8 +55,10 @@ export default function Settings() {
   useEffect(() => () => { if (salvo.current) aplicarMarca(salvo.current); }, []);
   if (!f) return <Loading />;
   const set = <K extends keyof Profile>(k: K, v: Profile[K]) => setF((x) => (x ? { ...x, [k]: v } : x));
-  const save = (msg = "Configurações salvas.") => act(() => api.put("/profile", f), msg);
-  const tabs: [string, string][] = [["consultorio", "Consultório"], ["aparencia", "Aparência"], ["layout", "Layout"], ["endereco", "Endereço"], ["mensagens", "Mensagens"], ["abordagens", "Abordagens"], ["atendimento", "Atendimento"], ["transcricao", "Transcrição"], ["pagamentos", "Pagamentos"], ["dados", "Dados"]];
+  // the contract has its own tab and its own saving: an old copy here must not overwrite it
+  const save = (msg = "Configurações salvas.") => act(() => api.put("/profile", { ...f, contrato_texto: undefined }), msg);
+  const tabs = ([["consultorio", "Consultório"], ["personalizar", "Personalizar com IA"], ["aparencia", "Aparência"], ["layout", "Layout"], ["endereco", "Endereço"], ["mensagens", "Mensagens"], ["abordagens", "Abordagens"], ["atendimento", "Atendimento"], ["contrato", "Contrato"], ["transcricao", "Transcrição"], ["pagamentos", "Pagamentos"], ["nota-fiscal", "Nota fiscal"], ["equipe", "Equipe"], ["plano", "Plano"], ["ia", "Pedidos de IA"], ["seguranca", "Segurança"], ["dados", "Dados"]] as [string, string][])
+    .filter(([k]) => podeAba(k));
   const intervalo = f.horarios.intervalo.length === 2;
 
   return (
@@ -60,9 +88,11 @@ export default function Settings() {
         </section>
       )}
 
+      {aba === "personalizar" && <Personalizar />}
       {aba === "aparencia" && <Aparencia f={f} set={set} save={save} />}
       {aba === "layout" && <Layout f={f} set={set} save={save} />}
       {aba === "endereco" && <Endereco f={f} onTrocado={(p) => setF(p)} />}
+      {aba === "mensagens" && <LembretesConfig />}
       {aba === "mensagens" && <Mensagens f={f} set={set} save={save} />}
 
       {aba === "abordagens" && (() => {
@@ -130,16 +160,23 @@ export default function Settings() {
                 <Field label="Até"><input className="input" type="time" value={f.horarios.intervalo[1]} onChange={(e) => set("horarios", { ...f.horarios, intervalo: [f.horarios.intervalo[0] as string, e.target.value] })} /></Field>
               </div>
             )}
-            <Field label="Contrato de atendimento online" hint="O paciente aceita antes da primeira sessão. Se você mudar o texto, quem já aceitou recebe a versão nova para aceitar de novo. {duracao}, {antecedencia} e {psicologo} são preenchidos sozinhos.">
-              <textarea className="input" rows={7} value={f.contrato_texto ?? ""} onChange={(e) => set("contrato_texto", e.target.value)} placeholder={f.contrato_padrao} />
-            </Field>
-            {!f.contrato_texto?.trim() && <p className="tiny muted" style={{ marginTop: -6 }}>Vazio, vale o texto padrão que aparece acima, em cinza.</p>}
+            <p className="small muted">O contrato com o paciente usa a duração e a regra de cancelamento daqui. <a href="/configuracoes?aba=contrato" onClick={onLink("/configuracoes?aba=contrato")}>Ver o contrato</a></p>
             <div><button type="button" className="btn primary" onClick={() => save()}>Salvar</button></div>
           </div>
         </section>
       )}
 
+      {aba === "atendimento" && <SalaConfig />}
+      {aba === "atendimento" && <AvisosAparelho papel="psi" />}
+      {aba === "atendimento" && acesso.master && <CalendarioConfig />}
+
+      {aba === "contrato" && <ContratoModelo />}
       {aba === "transcricao" && <ConfigTranscricao />}
+      {aba === "plano" && <PlanoAba />}
+      {aba === "seguranca" && <SegurancaAba />}
+      {aba === "nota-fiscal" && <ConfigNotaFiscal />}
+      {aba === "equipe" && <Equipe />}
+      {aba === "ia" && <PedidosIA />}
 
       {aba === "pagamentos" && (
         <section className="card" style={{ maxWidth: 720 }}>
@@ -155,16 +192,17 @@ export default function Settings() {
           </div>
         </section>
       )}
+      {aba === "pagamentos" && acesso.master && <AsaasConfig />}
 
       {aba === "dados" && (
         <section className="card col" style={{ maxWidth: 720, gap: 14 }}>
           <div>
             <h2 className="h3" style={{ marginBottom: 6 }}>Onde ficam os dados</h2>
-            <p className="small">Os pacientes, prontuários e pagamentos deste consultório ficam num arquivo só dele, separado dos outros consultórios do Navid: <code>dados/consultorios/{f.slug}.db</code> no computador, ou no disco criptografado do Fly quando está publicado (o Fly guarda uma cópia por dia). No computador, para uma cópia de segurança, copie a pasta <code>dados</code> com o Navid fechado.</p>
+            <p className="small">Os pacientes, prontuários e pagamentos deste consultório ficam num arquivo só dele, separado dos outros consultórios do Navid, num disco criptografado em São Paulo, com uma cópia por dia e uma cópia cifrada toda noite fora dele.</p>
           </div>
           <div>
             <h2 className="h3" style={{ marginBottom: 6 }}>Começar de novo</h2>
-            <p className="small muted">Apaga os pacientes, sessões, prontuários, tarefas e pagamentos, e os acessos dos pacientes. O seu nome, CRP, foto, cores, mensagens e horários ficam.</p>
+            <p className="small muted">Apaga os pacientes, sessões, prontuários, tarefas, pagamentos e lançamentos do fluxo de caixa, as importações de dados e os acessos dos pacientes. O seu nome, CRP, foto, cores, mensagens, horários e custos ficam.</p>
           </div>
           {!apagar ? (
             <div className="row wrap">
@@ -190,28 +228,23 @@ type SetF = <K extends keyof Profile>(k: K, v: Profile[K]) => void;
 
 /** Name, photo, colours and words: what turns the platform into this psychologist's consultório. */
 function Aparencia({ f, set, save }: { f: Profile; set: SetF; save: (msg?: string) => void }) {
-  const arquivo = useRef<HTMLInputElement>(null);
-  const arquivoPsi = useRef<HTMLInputElement>(null);
-  const tipo = useRef<FotoTipo>("foto");
-  const [erro, setErro] = useState<string | null>(null);
+  const { reloadOv } = useApp();
   const [copiado, setCopiado] = useState(false);
   const link = enderecoPublico(f.slug, f.dominio);
   const nomeC = f.nome_consultorio.trim() || f.nome || "Seu consultório";
   const cor = f.cor || PADRAO.cor, escura = f.cor_escura || PADRAO.cor_escura;
-  const foto = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const a = e.target.files?.[0];
-    e.target.value = "";
-    if (!a) return;
-    try { set("foto", await prepararFoto(a, tipo.current)); set("foto_tipo", tipo.current); setErro(null); } catch (x) { setErro((x as Error).message); }
-  };
-  const escolher = (t: FotoTipo) => { tipo.current = t; arquivo.current?.click(); };
-  const fotoPsi = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const a = e.target.files?.[0];
-    e.target.value = "";
-    if (!a) return;
-    try { set("foto_psi", await prepararFoto(a)); setErro(null); } catch (x) { setErro((x as Error).message); }
-  };
+  // each picture is cropped (components/Fotos.tsx) and saved at once; the form keeps the same value, so "Salvar" never undoes it
+  const icone = useFotoPerfil("foto", (dados, t) => { set("foto", dados); if (dados) set("foto_tipo", t); reloadOv(); }, [cor, escura]);
+  const psi = useFotoPerfil("foto_psi", (dados) => { set("foto_psi", dados); reloadOv(); }, [cor, escura]);
   return (
+    <>
+    <section className="card ia-convite" aria-label="Personalizar com IA">
+      <div className="col" style={{ gap: 4 }}>
+        <h2 className="h3">Montar com IA a partir do seu site antigo</h2>
+        <p className="small muted">Mande prints do site ou dos posts, o logo e fotos do espaço. A IA propõe cores, letras, capa e textos, e você vê a prévia antes de aplicar.</p>
+      </div>
+      <button type="button" className="btn primary" onClick={() => navigate("/configuracoes?aba=personalizar", true)}>Personalizar com IA</button>
+    </section>
     <div className="grid g-wide" style={{ alignItems: "start" }}>
       <section className="card col" style={{ gap: 18 }}>
         <div className="form">
@@ -224,29 +257,30 @@ function Aparencia({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
               <Retrato m={{ foto: f.foto, foto_tipo: f.foto_tipo, nome_consultorio: nomeC }} size={72} />
               <div className="col" style={{ gap: 6 }}>
                 <div className="row wrap">
-                  <button type="button" className="btn" onClick={() => escolher("foto")}>{f.foto && f.foto_tipo !== "logo" ? "Trocar foto" : "Enviar foto"}</button>
-                  <button type="button" className="btn" onClick={() => escolher("logo")}>{f.foto && f.foto_tipo === "logo" ? "Trocar logo" : "Enviar logo"}</button>
-                  {f.foto && <button type="button" className="btn ghost" onClick={() => set("foto", "")}>Tirar</button>}
+                  <button type="button" className="btn" onClick={() => icone.escolher("foto")}>{f.foto && f.foto_tipo !== "logo" ? "Trocar foto" : "Enviar foto"}</button>
+                  <button type="button" className="btn" onClick={() => icone.escolher("logo")}>{f.foto && f.foto_tipo === "logo" ? "Trocar logo" : "Enviar logo"}</button>
+                  {f.foto && icone.podeAjustar && <button type="button" className="btn" onClick={() => icone.ajustar(f.foto_tipo === "logo" ? "logo" : "foto")}>Ajustar o recorte</button>}
+                  {f.foto && <button type="button" className="btn ghost" onClick={icone.tirar}>Tirar</button>}
                 </div>
-                <span className="hint">Aparece no menu, no convite e na página do consultório. Logo: a imagem inteira num quadrado de cantos arredondados, com o fundo transparente do PNG. Foto: o centro vira um círculo. Sem imagem, aparecem as iniciais.</span>
+                <span className="hint">Aparece no menu, no convite e na página do consultório. Antes de salvar, você posiciona e dá zoom. Logo: um quadrado de 512 px com o fundo transparente. Foto: vira um círculo. Sem imagem, aparecem as iniciais.</span>
               </div>
-              <input ref={arquivo} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={foto} />
+              {icone.elemento}
             </div>
           </div>
           <div className="field">
             <span>Sua foto</span>
             <div className="row wrap" style={{ gap: 14 }}>
-              {f.foto_psi ? <img className="retrato" src={f.foto_psi} alt="" width={72} height={72} /> : <span className="retrato ini" style={{ width: 72, height: 72, fontSize: 27 }} aria-hidden>{(f.nome || "?")[0].toUpperCase()}</span>}
+              {f.foto_psi ? <img className="foto-psi-mini" src={f.foto_psi} alt="A sua foto" style={{ width: 72 }} /> : <span className="retrato ini" style={{ width: 72, height: 72, fontSize: 27 }} aria-hidden>{(f.nome || "?")[0].toUpperCase()}</span>}
               <div className="col" style={{ gap: 6 }}>
                 <div className="row wrap">
-                  <button type="button" className="btn" onClick={() => arquivoPsi.current?.click()}>{f.foto_psi ? "Trocar a sua foto" : "Enviar a sua foto"}</button>
-                  {f.foto_psi && <button type="button" className="btn ghost" onClick={() => set("foto_psi", "")}>Tirar</button>}
+                  <button type="button" className="btn" onClick={() => psi.escolher()}>{f.foto_psi ? "Trocar a sua foto" : "Enviar a sua foto"}</button>
+                  {f.foto_psi && psi.podeAjustar && <button type="button" className="btn" onClick={() => psi.ajustar()}>Ajustar o recorte</button>}
+                  {f.foto_psi && <button type="button" className="btn ghost" onClick={psi.tirar}>Tirar</button>}
                 </div>
-                <span className="hint">O paciente vê o seu rosto ao lado do seu nome: no convite, na mensagem de boas-vindas e na página do consultório. Salve para aplicar.</span>
+                <span className="hint">O paciente vê o seu rosto ao lado do seu nome: no convite, na mensagem de boas-vindas, na página e no site. Retrato 4:5, em 800 × 1000. Fica salva na hora.</span>
               </div>
-              <input ref={arquivoPsi} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={fotoPsi} />
+              {psi.elemento}
             </div>
-            {erro && <span className="small" style={{ color: "var(--bad)" }}>{erro}</span>}
           </div>
           <div className="field">
             <span>Cores</span>
@@ -262,7 +296,7 @@ function Aparencia({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
               <label className="cor-campo"><input type="color" value={cor} onChange={(e) => set("cor", e.target.value)} /><span><b>Cor de destaque</b><span className="hint">{cor.toUpperCase()}, botões da sala, avisos, marcadores</span></span></label>
               <label className="cor-campo"><input type="color" value={escura} onChange={(e) => set("cor_escura", e.target.value)} /><span><b>Cor do menu</b><span className="hint">{escura.toUpperCase()}, menu lateral e cartões escuros</span></span></label>
             </div>
-            {sobre(escura) === "#0A101B" && <span className="small" style={{ color: "var(--warn)" }}>A cor do menu está clara: o texto do menu é claro e pode ficar difícil de ler. Escolha um tom mais escuro.</span>}
+            {sobre(escura) !== "#FFFFFF" && <span className="small" style={{ color: "var(--warn)" }}>A cor do menu está clara: o texto do menu é claro e pode ficar difícil de ler. Escolha um tom mais escuro.</span>}
           </div>
           <Field label="Apresentação" hint="Na página do consultório e no convite. Quem você atende, como, em que horários.">
             <textarea className="input" rows={4} maxLength={1200} value={f.apresentacao} onChange={(e) => set("apresentacao", e.target.value)}
@@ -292,15 +326,16 @@ function Aparencia({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
           <div className="lp-pm-head"><Retrato m={{ foto: f.foto, foto_tipo: f.foto_tipo, nome_consultorio: nomeC }} size={40} /><b>{nomeC}</b></div>
           <div className="lp-pm-card">
             <b style={{ fontFamily: "var(--font-display)", fontSize: 21, fontWeight: 500 }}>Olá, Marina</b>
-            <p className="small">{f.nome || "Você"} convidou você para o consultório online.</p>
+            <p className="small">{f.nome || "Você"} convidou você para a Navid Plataforma de Psicologia.</p>
             <BoasVindas m={f} style={{ fontSize: 14 }} />
             {f.apresentacao && <p className="small muted" style={{ whiteSpace: "pre-wrap" }}>{f.apresentacao.slice(0, 220)}{f.apresentacao.length > 220 ? " (continua)" : ""}</p>}
             <span className="lp-pm-btn" style={{ background: escura, color: sobre(escura) }}>Criar conta e entrar</span>
           </div>
-          <span className="lp-pm-foot">Consultório online pelo Navid</span>
+          <span className="lp-pm-foot">Navid Plataforma de Psicologia</span>
         </div>
       </section>
     </div>
+    </>
   );
 }
 
@@ -414,7 +449,8 @@ function Endereco({ f, onTrocado }: { f: Profile; onTrocado: (p: Profile) => voi
     try { await navigator.clipboard.writeText(atual); setCopiado(true); window.setTimeout(() => setCopiado(false), 2000); } catch { /* the address stays selectable on screen */ }
   };
   return (
-    <section className="card col" style={{ gap: 18, maxWidth: 720 }}>
+    <div className="col" style={{ gap: 18, maxWidth: 720 }}>
+    <section className="card col" style={{ gap: 18 }}>
       <div className="col" style={{ gap: 4 }}>
         <h2 className="h3">O endereço do seu consultório</h2>
         <p className="small muted">É o link da bio do Instagram, do cartão e de cada convite. Os pacientes entram por ele.</p>
@@ -439,45 +475,219 @@ function Endereco({ f, onTrocado }: { f: Profile; onTrocado: (p: Profile) => voi
       {!f.dominio && <p className="note brand small">Quando o Navid estiver no domínio próprio (por exemplo navid.com.br), este mesmo nome vira o seu subdomínio: <b>{limpo || f.slug}.navid.com.br</b>.</p>}
       <div><button type="button" className="btn primary" disabled={limpo === f.slug || !check?.livre} onClick={trocar}>Trocar endereço</button></div>
     </section>
+    <DominioProprio f={f} atual={atual} />
+    </div>
   );
 }
 
+const SITUACAO: Record<SituacaoDominio, [string, "ok" | "bad" | "warn"]> = { livre: ["Livre", "ok"], ocupado: ["Já tem dono", "bad"], incerto: ["Não deu para ver agora", "warn"] };
+const PEDIDO_PSI: Record<StatusPedido, [string, "ok" | "bad" | "warn" | "brand" | "outline"]> = {
+  novo: ["Recebido", "brand"], andamento: ["Em andamento", "warn"], concluido: ["Concluído", "ok"], recusado: ["Não deu certo", "bad"], cancelado: ["Cancelado", "outline"],
+};
+
+/** Ready-made names from the psychologist's own: helena.psc.br, consultoriohelena.com.br, helenapsicologia.com.br... */
+function sugestoesDominio(nome: string, consultorio: string): string[] {
+  const palavras = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 1 && !["de", "da", "do", "das", "dos", "dra", "dr", "psi", "psicologa", "psicologo", "consultorio", "clinica", "espaco"].includes(w));
+  const p = palavras(nome), c = palavras(consultorio);
+  const [primeiro, ultimo] = [p[0], p.length > 1 ? p[p.length - 1] : ""];
+  if (!primeiro) return [];
+  const ideias = [`${primeiro}.psc.br`, `consultorio${primeiro}.com.br`, `${primeiro}psicologia.com.br`, ultimo && `${primeiro}${ultimo}.com.br`,
+    ultimo && `${primeiro}${ultimo}.psc.br`, c.length > 0 && `${c.join("")}.com.br`];
+  return [...new Set(ideias.filter((x): x is string => !!x && x.split(".")[0].length <= 26))].slice(0, 5);
+}
+
+/** A domain of their own: see whether it is free, and ask Navid's team to buy it or to point the one they have. */
+function DominioProprio({ f, atual }: { f: Profile; atual: string }) {
+  const act = useAction();
+  const { data, error } = useData<{ pedidos: PedidoDominio[]; ligados: string[] }>("/dominio/pedidos");
+  const [nome, setNome] = useState("");
+  const [vistos, setVistos] = useState<Record<string, VerificacaoDominio>>({});
+  const [vendo, setVendo] = useState<string | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [tipo, setTipo] = useState<"comprar" | "apontar">("comprar");
+  const [outras, setOutras] = useState("");
+  const [contato, setContato] = useState(f.telefone || "");
+  const [obs, setObs] = useState("");
+  const [outro, setOutro] = useState(false);
+  const sugestoes = useMemo(() => sugestoesDominio(f.nome, f.nome_consultorio), [f.nome, f.nome_consultorio]);
+  const r = vistos[nome.trim().toLowerCase()];
+  const ver = async (alvo: string) => {
+    if (!alvo.trim()) { setErro("Escreva o domínio que você quer."); return; }
+    setVendo(alvo); setErro(null);
+    try {
+      const v = await api.get<VerificacaoDominio>(`/dominio/verificar?nome=${encodeURIComponent(alvo.trim())}`);
+      setVistos((x) => ({ ...x, [v.dominio]: v }));
+      setNome(v.dominio);
+    } catch (e) { setErro((e as Error).message); } finally { setVendo(null); }
+  };
+  const pedir = async () => {
+    if (!nome.trim()) { setErro("Escreva o domínio que você quer."); return; }
+    const ok = await act(() => api.post("/dominio/pedidos", { dominio: nome.trim(), tipo, alternativas: outras.split(/[\s,;]+/).filter(Boolean), contato, observacao: obs }),
+      "Pedido enviado. A equipe do Navid vai falar com você pelo WhatsApp.");
+    if (ok) { setNome(""); setOutras(""); setObs(""); setErro(null); }
+  };
+  const ligados = data?.ligados ?? [];
+  const pedidos = data?.pedidos ?? [];
+  return (
+    <section className="card col" style={{ gap: 18 }}>
+      <div className="col" style={{ gap: 4 }}>
+        <h2 className="h3">Domínio próprio</h2>
+        <p className="small muted">O endereço <b>{atual.replace(/^https?:\/\//, "")}</b> continua funcionando. Com um domínio próprio, os pacientes também entram por um endereço só seu, como <b>consultoriohelena.com.br</b>.</p>
+      </div>
+      {ligados.length > 0 && (
+        <ul className="dom-no-ar">
+          {ligados.map((h) => <li key={h}><Chip tone="ok" dot>No ar</Chip><a href={`https://${h}`} target="_blank" rel="noreferrer">{h}</a></li>)}
+        </ul>
+      )}
+      {ligados.length > 0 && !outro ? (
+        <div><button type="button" className="btn" onClick={() => setOutro(true)}>Pedir outro domínio</button></div>
+      ) : <>
+      <div className="field">
+        <span id="dom-rotulo">Domínio que você quer</span>
+        <form className="dom-busca" onSubmit={(e) => { e.preventDefault(); ver(nome); }}>
+          <input className="input" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="consultoriohelena.com.br" aria-labelledby="dom-rotulo"
+            spellCheck={false} autoCapitalize="none" autoComplete="off" />
+          <button type="submit" className="btn" disabled={!!vendo}>{vendo && vendo === nome ? "Vendo..." : "Ver se está livre"}</button>
+        </form>
+        {erro && <span className="hint end-erro" role="alert">{erro}</span>}
+      </div>
+      {r && (
+        <div className="dom-resultado" role="status">
+          <span className="row wrap" style={{ gap: 8 }}><code>{r.dominio}</code><Chip tone={SITUACAO[r.situacao][1]} dot>{SITUACAO[r.situacao][0]}</Chip></span>
+          <span className="small">{r.motivo}</span>
+          <span className="tiny muted">Preço de referência: {r.preco}{r.preco.endsWith(".") ? "" : "."} {r.aviso}</span>
+        </div>
+      )}
+      {sugestoes.length > 0 && (
+        <div className="col" style={{ gap: 8 }}>
+          <span className="small strong">Ideias a partir do seu nome</span>
+          <ul className="dom-sugestoes">
+            {sugestoes.map((s) => {
+              const v = vistos[s];
+              return (
+                <li key={s}>
+                  <code>{s}</code>
+                  {v && <Chip tone={SITUACAO[v.situacao][1]}>{SITUACAO[v.situacao][0]}</Chip>}
+                  <button type="button" className="btn sm" disabled={!!vendo} onClick={() => ver(s)}>{vendo === s ? "Vendo..." : "Ver"}</button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      <fieldset className="dom-tipo">
+        <legend className="sr-only">Como você quer o domínio</legend>
+        <label>
+          <input type="radio" name="dom-tipo" checked={tipo === "comprar"} onChange={() => setTipo("comprar")} />
+          <span className="col" style={{ gap: 2 }}><b>Quero que o Navid compre para mim</b><span className="tiny muted">A equipe registra no seu nome e liga ao consultório.</span></span>
+        </label>
+        <label>
+          <input type="radio" name="dom-tipo" checked={tipo === "apontar"} onChange={() => setTipo("apontar")} />
+          <span className="col" style={{ gap: 2 }}><b>Já tenho esse domínio</b><span className="tiny muted">A equipe só aponta o domínio para o seu consultório no Navid.</span></span>
+        </label>
+      </fieldset>
+      {tipo === "comprar" && (
+        <div className="dom-precos">
+          <span className="small strong">Quanto custa e de quem fica</span>
+          <ul className="g-lista">
+            <li><span>.com.br e .psc.br</span><b>R$ 40 por ano no Registro.br</b></li>
+            <li><span>.com</span><b>Em torno de R$ 60 a R$ 90 por ano</b></li>
+          </ul>
+          <p className="tiny muted">O domínio fica no seu nome, com o seu CPF: ele é seu, mesmo se um dia você sair do Navid. O .psc.br é só para psicólogos.</p>
+        </div>
+      )}
+      <div className="form">
+        <div className="two">
+          <Field label="WhatsApp para a equipe falar com você"><input className="input" inputMode="tel" value={contato} onChange={(e) => setContato(e.target.value)} placeholder="11987654321" /></Field>
+          <Field label="Outras opções, se essa não der"><input className="input" value={outras} onChange={(e) => setOutras(e.target.value)} placeholder={sugestoes.slice(0, 2).join(", ") || "helena.psc.br"} spellCheck={false} autoCapitalize="none" /></Field>
+        </div>
+        <Field label="Observação">
+          <textarea className="input" rows={2} maxLength={600} value={obs} onChange={(e) => setObs(e.target.value)}
+            placeholder={tipo === "apontar" ? "Onde o domínio está registrado e se ele já tem e-mail funcionando." : "Alguma preferência? Conte aqui."} />
+        </Field>
+        <div><button type="button" className="btn primary" onClick={pedir}>Pedir para a equipe do Navid</button></div>
+      </div>
+      </>}
+      {error && !data && <p className="small muted">Não deu para carregar os seus pedidos agora.</p>}
+      {pedidos.length > 0 && (
+        <div className="col" style={{ gap: 8 }}>
+          <h3 className="small strong">Seus pedidos</h3>
+          <ul className="dom-pedidos">
+            {pedidos.map((p) => (
+              <li key={p.id}>
+                <span className="row wrap" style={{ gap: 8 }}><code>{p.dominio}</code><Chip tone={PEDIDO_PSI[p.status][1]}>{PEDIDO_PSI[p.status][0]}</Chip></span>
+                <span className="tiny muted">{p.tipo === "comprar" ? "O Navid compra para você" : "Apontar o domínio que você já tem"}. Pedido em {p.criado_em.slice(8, 10)}/{p.criado_em.slice(5, 7)}/{p.criado_em.slice(0, 4)}.</span>
+                {p.resposta && <p className="callout small"><b>Recado da equipe:</b> {p.resposta}</p>}
+                {p.status === "novo" && <div><button type="button" className="btn sm ghost" onClick={() => act(() => api.del(`/dominio/pedidos/${p.id}`), "Pedido cancelado.")}>Cancelar pedido</button></div>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
+const CONFIRMAR: Record<ConfirmarQuando, string> = { dia: "No dia da sessão", vespera: "Um dia antes", manha: "Sessões da manhã um dia antes, as outras no dia" };
+
 function Mensagens({ f, set, save }: { f: Profile; set: SetF; save: (msg?: string) => void }) {
+  const act = useAction();
   const { data } = useData<{ mensagens: MensagemPadrao[]; campos: Record<string, string> }>("/mensagens");
-  const refs = useRef<Record<string, HTMLTextAreaElement | null>>({});
+  const refs = useRef<Record<string, EditorContratoApi | null>>({});
   if (!data) return <Loading />;
   const psi = f.nome || "seu psicólogo";
   const exemplo: Record<string, string> = {
-    nome: "Marina", psicologo: psi, Psicologo: psi, consultorio: f.nome_consultorio.trim() || `consultório online de ${psi}`,
+    nome: "Marina", psicologo: psi, Psicologo: psi, consultorio: f.nome_consultorio.trim() || `espaço de ${psi} na Navid Plataforma de Psicologia`, questionario: "PHQ-9",
     quando: "amanhã às 14:00", hora: "14:00", titulo: "Registro de pensamentos", descricao: "sessão de 05/10",
     pix: `Pix de ${money(f.valor_sessao)}${f.chave_pix ? ` para a chave ${f.chave_pix}` : ""}.`, link: enderecoPublico(f.slug, f.dominio, `/c/${f.slug}/convite/...`),
   };
   const preencher = (t: string) => t.replace(/\{(\w+)\}/g, (m, k: string) => exemplo[k] ?? m);
-  const mudar = (k: string, v: string) => set("mensagens", { ...f.mensagens, [k]: v });
-  const inserir = (k: string, campo: string, atual: string) => {
-    const el = refs.current[k];
-    const pos = el?.selectionStart ?? atual.length;
-    mudar(k, atual.slice(0, pos) + `{${campo}}` + atual.slice(pos));
+  // a text equal to the standard one is kept empty, so a better standard text later reaches this consultório too
+  const mudar = (k: string, v: string, padrao: string) => set("mensagens", { ...f.mensagens, [k]: v.trim() === padrao.trim() ? "" : v });
+  const rotulos: Record<string, string> = Object.fromEntries(Object.entries({ ...data.campos, Psicologo: data.campos.psicologo ?? "seu nome" })
+    .map(([k, v]) => [k, v[0].toUpperCase() + v.slice(1)]));
+  const quando = f.confirmar_quando ?? "manha";
+  const confirmar = async (q: ConfirmarQuando) => {
+    set("confirmar_quando", q);
+    await act(() => api.put("/profile", { confirmar_quando: q }), "Pronto. As confirmações seguem essa regra.");
   };
   return (
+    <>
+    <section className="card col" style={{ gap: 10 }}>
+      <div className="col" style={{ gap: 4 }}>
+        <h2 className="h3">Como as mensagens chegam ao paciente</h2>
+        <p className="small muted">Por enquanto, as mensagens saem do seu próprio WhatsApp. Cada dia, as que precisam ir aparecem nas Pendências da Visão geral com o botão Enviar pelo WhatsApp: ele abre a conversa com o texto pronto e você só aperta enviar.</p>
+      </div>
+      <div className="col" style={{ gap: 6 }} role="radiogroup" aria-label="Quando mandar a confirmação das sessões">
+        <b className="small">Quando mandar a confirmação das sessões</b>
+        {(Object.entries(CONFIRMAR) as [ConfirmarQuando, string][]).map(([k, nome]) => (
+          <label key={k} className="row" style={{ gap: 8, fontSize: 14 }}>
+            <input type="radio" name="confirmar_quando" checked={quando === k} onChange={() => confirmar(k)} />
+            <span>{nome}{k === "manha" && <span className="small muted"> (sugerido: quem atende às 8h recebe a mensagem na véspera)</span>}</span>
+          </label>
+        ))}
+      </div>
+    </section>
     <section className="card col" style={{ gap: 6 }}>
       <div className="col" style={{ gap: 4, marginBottom: 6 }}>
         <h2 className="h3">As mensagens do consultório</h2>
-        <p className="small muted">Escreva do seu jeito. As palavras entre chaves são trocadas para cada paciente: clique numa delas para pôr no texto. Em branco, vale o texto padrão.</p>
+        <p className="small muted">Os textos que o Navid prepara para cada paciente. As etiquetas, como Nome do paciente, viram os dados de cada um. Mude o que quiser ou deixe como está.</p>
       </div>
       {data.mensagens.map((m) => {
         const atual = f.mensagens[m.chave] ?? "";
-        const usados = Object.keys(data.campos).filter((c) => m.padrao.includes(`{${c}}`));
+        const usados = Object.keys(rotulos).filter((c) => m.padrao.includes(`{${c}}`));
         return (
           <div key={m.chave} className="msg-ed">
             <div className="row wrap" style={{ justifyContent: "space-between", gap: 8 }}>
               <span><b>{m.assunto}</b> <span className="small muted">{m.quando}</span></span>
-              {atual && <button type="button" className="btn sm ghost" onClick={() => mudar(m.chave, "")}>Usar o texto padrão</button>}
+              {atual && <button type="button" className="btn sm ghost" onClick={() => mudar(m.chave, "", m.padrao)}>Voltar ao texto padrão</button>}
             </div>
-            <label className="sr-only" htmlFor={`msg-${m.chave}`}>{m.assunto}</label>
-            <textarea id={`msg-${m.chave}`} ref={(el) => { refs.current[m.chave] = el; }} className="input" rows={3} value={atual} placeholder={m.padrao} onChange={(e) => mudar(m.chave, e.target.value)} />
+            <EditorContrato ref={(el) => { refs.current[m.chave] = el; }} valor={atual || m.padrao} onChange={(t) => mudar(m.chave, t, m.padrao)}
+              campos={rotulos} blocos={{}} rotulo={m.assunto} />
             <div className="row wrap" style={{ gap: 6 }}>
-              {usados.map((c) => <button key={c} type="button" className="chip outline" style={{ cursor: "pointer" }} title={data.campos[c]} onClick={() => inserir(m.chave, c, atual || m.padrao)}>{`{${c}}`}</button>)}
+              <span className="tiny muted">Pôr no texto:</span>
+              {usados.map((c) => <button key={c} type="button" className="chip outline" style={{ cursor: "pointer" }} onClick={() => refs.current[m.chave]?.inserir(c)}>{rotulos[c]}</button>)}
             </div>
             <p className="msg-prev"><span className="tiny muted">Marina recebe:</span> {preencher(atual || m.padrao)}</p>
           </div>
@@ -485,5 +695,6 @@ function Mensagens({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
       })}
       <div style={{ marginTop: 8 }}><button type="button" className="btn primary" onClick={() => save("Mensagens salvas.")}>Salvar mensagens</button></div>
     </section>
+    </>
   );
 }
