@@ -34,6 +34,7 @@ export default function Settings() {
   const pedida = loc.params.get("aba") ?? "consultorio";
   const primeira = Object.keys(ABA_EQUIPE).find((k) => acesso.pode(ABA_EQUIPE[k])) ?? "atendimento";
   const aba = podeAba(pedida) ? pedida : primeira;
+  const { cobranca } = useApp();
   const { data } = useData<Profile>("/profile");
   const act = useAction();
   const [f, setF] = useState<Profile | null>(null);
@@ -50,7 +51,7 @@ export default function Settings() {
   const set = <K extends keyof Profile>(k: K, v: Profile[K]) => setF((x) => (x ? { ...x, [k]: v } : x));
   // the contract has its own tab and its own saving: an old copy here must not overwrite it
   const save = (msg = "Configurações salvas.") => act(() => api.put("/profile", { ...f, contrato_texto: undefined }), msg);
-  const tabs = ([["consultorio", "Clínica"], ["personalizar", "Personalizar com IA"], ["aparencia", "Aparência"], ["layout", "Layout"], ["endereco", "Endereço"], ["mensagens", "Mensagens"], ["abordagens", "Abordagens"], ["atendimento", "Atendimento"], ["contrato", "Contrato"], ["transcricao", "Transcrição"], ["pagamentos", "Pagamentos"], ["equipe", "Equipe"], ["plano", "Plano"], ["ia", "Pedidos de IA"], ["dados", "Dados"]] as [string, string][])
+  const tabs = ([["consultorio", "Clínica"], ["personalizar", "Personalizar com IA"], ["aparencia", "Aparência"], ["layout", "Layout"], ["endereco", "Endereço"], ["mensagens", "Mensagens"], ["abordagens", "Abordagens"], ["atendimento", "Atendimento"], ["contrato", "Contrato"], ["transcricao", "Transcrição"], ["pagamentos", "Pagamentos"], ["equipe", "Equipe"], ...(cobranca ? [["plano", "Plano"]] : []), ["ia", "Pedidos de IA"], ["dados", "Dados"]] as [string, string][])
     .filter(([k]) => podeAba(k));
   const intervalo = f.horarios.intervalo.length === 2;
 
@@ -162,7 +163,7 @@ export default function Settings() {
 
       {aba === "contrato" && <ContratoModelo />}
       {aba === "transcricao" && <ConfigTranscricao />}
-      {aba === "plano" && <PlanoAba />}
+      {aba === "plano" && cobranca && <PlanoAba />}
       {aba === "equipe" && <Equipe />}
       {aba === "ia" && <PedidosIA />}
 

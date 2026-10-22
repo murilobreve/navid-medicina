@@ -196,7 +196,7 @@ export interface Transcricao extends Omit<TranscricaoResumo, "trechos"> { nome: 
   ia: RascunhoIA | null; ia_estado: IaSessaoEstado }
 
 // ------------------------------------------------------------------ Navid's plan (app/central.py: assinatura)
-export interface PlanoNavid { plano: string; nome: string; preco: number; status: "gratis" | "ativo" | "bloqueado"; gratis_ate: string; pago_ate: string | null;
+export interface PlanoNavid { cobranca?: boolean; plano: string; nome: string; preco: number; status: "gratis" | "ativo" | "bloqueado"; gratis_ate: string; pago_ate: string | null;
   isento: boolean; ate: string | null; dias: number | null; pagamento_informado: { id: number; informado_em: string } | null }
 
 // ------------------------------------------------------------------ personalização com IA (app/personalizar.py)

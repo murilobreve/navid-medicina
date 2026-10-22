@@ -182,7 +182,7 @@ export function Setup({ onDone, codigo }: { onDone: () => void; codigo?: boolean
     </Frame>
   );
   return (
-    <Frame title="Sua clínica começa aqui" sub={<><b className="selo-gratis">30 dias grátis, sem cartão.</b> Depois, Plano Básico por R$ 49,90 por mês.</>}>
+    <Frame title="Sua clínica começa aqui" sub={<><b className="selo-gratis">30 dias grátis, sem cartão.</b></>}>
       <form className="form" onSubmit={ini.submit}>
         {previa && <p className="note small">A clínica vai nascer com o nome, as cores{previa.logo ? ", o ícone" : ""}{previa.foto_psi ? " e a sua foto" : ""} que você montou na prévia. Dá para mudar depois em Configurações, Aparência.</p>}
         <Field label="Seu nome profissional"><input className="input" required value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} autoComplete="name" autoFocus /></Field>

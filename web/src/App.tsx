@@ -41,7 +41,8 @@ const PaginaArtigos = lazy(() => import("./pages/Site").then((m) => ({ default: 
 const MeuSite = lazy(() => import("./pages/MeuSite"));
 const Migracao = lazy(() => import("./pages/Migracao"));
 
-interface Ctx { ov: Overview | null; pub: Pub | null; user: User | null; reloadOv: () => void; patientId: number | null; setPatientId: (id: number) => void; marca: Marca | null }
+interface Ctx { ov: Overview | null; pub: Pub | null; user: User | null; reloadOv: () => void; patientId: number | null; setPatientId: (id: number) => void; marca: Marca | null;
+  cobranca?: boolean }   // the plan is charged (off in the test phase: no Plano tab)
 const AppCtx = createContext<Ctx>({ ov: null, pub: null, user: null, reloadOv: () => {}, patientId: null, setPatientId: () => {}, marca: null });
 export const useApp = () => useContext(AppCtx);
 /** What the person logged in may see: everything for the psychologist, the switches for a member of the team. */
@@ -246,7 +247,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
   const aba = loc.params.get("aba");
 
   return (
-    <AppCtx.Provider value={{ ov, pub, user, reloadOv, patientId: pid, setPatientId, marca }}>
+    <AppCtx.Provider value={{ ov, pub, user, reloadOv, patientId: pid, setPatientId, marca, cobranca: !!assinatura?.cobranca }}>
       <ToastHost>
         <a className="skip" href="#conteudo">Pular para o conteúdo</a>
         <div className={`shell ${collapsed ? "collapsed" : ""}`}>
