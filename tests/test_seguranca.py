@@ -85,3 +85,6 @@ def test_fase_de_teste_sem_cobranca_nunca_bloqueia(monkeypatch):
         a = central.assinatura(slug)
         assert a["status"] == "ativo" and a["cobranca"] is False and a["isento"] is True
         assert c.get("/api/overview").status_code == 200
+        assert c.get("/api/ia/cotas").json()["compra"] is False
+        assert c.post("/api/ia/compras", json={"recurso": "site", "qtd": 5}).status_code == 403
+        assert c.get("/api/auth/estado").json()["user"] is not None

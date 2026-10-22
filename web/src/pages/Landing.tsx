@@ -79,7 +79,7 @@ function Contato({ href, rotulo, children }: { href: string; rotulo: string; chi
 }
 
 /** Navid's public page: what a psychologist gets, by area, the approaches, the price and the way in. */
-export default function Landing() {
+export default function Landing({ cobranca = false }: { cobranca?: boolean }) {
   useEffect(() => { aplicarMarca(null); document.title = "Navid Plataforma de Psicologia"; }, []);
   const [cat, setCat] = useState<AbordagemResumo[]>([]);
   useEffect(() => { api.get<AbordagemResumo[]>("/abordagens").then(setCat, () => {}); }, []);
@@ -103,7 +103,7 @@ export default function Landing() {
           <div className="row wrap" style={{ gap: 10 }}>
             <a className="btn primary lg" href="/criar" onClick={onLink("/criar")}>Criar minha clínica</a>
           </div>
-          <p className="small muted"><b className="selo-gratis">30 dias grátis, sem cartão.</b></p>
+          <p className="small muted"><b className="selo-gratis">{cobranca ? "30 dias grátis, sem cartão." : "Gratuito durante a fase de testes."}</b></p>
         </div>
         <Cena nome="consultorio-noite" className="lp-cena" />
       </section>

@@ -444,7 +444,7 @@ def estado(request: Request):
                         "admin": adm or (user["email"] if psi and admin_por_conta(user["email"]) else None),
                         "assinatura": ass}
     return {"user": None, "agora": iso(db.now()), "perfil": None, "marca": None, "admin": adm,
-            "codigo": bool(os.environ.get("NAVID_CODIGO_CADASTRO")), "host_slug": slug_do_endereco(request), "dominio": dominio()}
+            "codigo": bool(os.environ.get("NAVID_CODIGO_CADASTRO")), "cobranca": central.cobranca(), "host_slug": slug_do_endereco(request), "dominio": dominio()}
 
 
 @router.post("/auth/criar-consultorio")

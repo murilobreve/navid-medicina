@@ -117,9 +117,9 @@ export default function App() {
     return <Suspense fallback={null}><Admin sozinho sair={sairAdmin} /></Suspense>;
   }
   if (!st.user) {
-    if (loc.path === "/criar") return <Setup onDone={load} codigo={st.codigo} />;
-    if (loc.path === "/entrar" || loc.path === "/admin") return <Login onDone={load} />;  // /admin: an admin login that expired
-    return <Suspense fallback={null}><Landing /></Suspense>;
+    if (loc.path === "/criar") return <Setup onDone={load} codigo={st.codigo} cobranca={!!st.cobranca} />;
+    if (loc.path === "/entrar" || loc.path === "/admin") return <Login onDone={load} cobranca={!!st.cobranca} />;  // /admin: an admin login that expired
+    return <Suspense fallback={null}><Landing cobranca={!!st.cobranca} /></Suspense>;
   }
   // a patient goes back to the consultório's own door; the psychologist to Navid's page
   const sairPara = st.user.papel === "pac" ? `/c/${st.user.slug}` : "/";

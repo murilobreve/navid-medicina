@@ -123,10 +123,11 @@ export function CotaIA({ recurso, compacto }: { recurso: string; compacto?: bool
       {!compacto && <Sparkles size={15} aria-hidden className="cota-ia-i" />}
       <span className="cota-ia-t">
         {acabou && !compacto ? <b>{textoCotaIA(c)}</b> : textoCotaIA(c)}
-        {acabou && !p && !compacto && <> {c.periodo === "mes" ? "Eles voltam no dia 1º. Para usar antes, compre mais." : "Para continuar, compre mais."}</>}
+        {acabou && !p && !compacto && <> {data.compra === false ? (c.periodo === "mes" ? "Eles voltam no dia 1º." : "Para liberar mais, fale com a equipe do Navid.")
+          : c.periodo === "mes" ? "Eles voltam no dia 1º. Para usar antes, compre mais." : "Para continuar, compre mais."}</>}
         {p && <span className="cota-ia-espera"> Compra de {nPedidos(p.qtd)} esperando confirmação.</span>}
       </span>
-      {acabou && !p && !compacto
+      {data.compra === false && !p ? null : acabou && !p && !compacto
         ? <button type="button" className="btn sm primary" onClick={() => abrir(recurso)}>Comprar mais pedidos</button>
         : <button type="button" className="linkish cota-ia-link" onClick={() => abrir(recurso)}>{p ? "Ver a compra" : "Comprar mais pedidos"}</button>}
       {janela}
@@ -138,6 +139,10 @@ export function CotaIA({ recurso, compacto }: { recurso: string; compacto?: bool
 /** The purchase of one feature's requests: the package, Navid's Pix (QR code and "copia e cola") and "Já paguei".
  *  Then it waits for the team. In a portal: a line inside a blurred bar or a label would trap the window. */
 export function CompraIA({ recurso, fechar }: { recurso: string; fechar: () => void }) {
+  if (dados?.compra === false) return createPortal(
+    <Drawer title="Pedidos de IA" onClose={fechar}>
+      <p className="small">Os pedidos grátis desta parte acabaram. Na fase de testes não há compra de pedidos: para liberar mais, fale com a equipe do Navid.</p>
+    </Drawer>, document.body);
   const { data } = useCotasIA();
   const c = data?.recursos[recurso];
   // a click in the window is not a click on what holds the line it opened from (keys still reach the Drawer's Escape)

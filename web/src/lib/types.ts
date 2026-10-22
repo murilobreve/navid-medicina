@@ -148,7 +148,7 @@ export interface ScaleDef { chave: string; nome: string; sobre: string; pergunta
 export interface User { id: number; email: string; nome: string; papel: "psi" | "pac" | "equipe"; patient_id: number | null; slug: string; equipe?: AcessoEquipe }
 export interface PublicProfile { nome: string; crp: string; chave_pix: string; cidade: string; antecedencia_cancelamento: number; duracao: number }
 export interface Pub { agora: string; perfil: PublicProfile; marca?: Marca }
-export interface AuthState { user: User | null; agora: string; perfil: PublicProfile | null; marca: Marca | null; codigo?: boolean; host_slug?: string | null; dominio?: string;
+export interface AuthState { user: User | null; agora: string; perfil: PublicProfile | null; marca: Marca | null; codigo?: boolean; cobranca?: boolean; host_slug?: string | null; dominio?: string;
   admin?: string | null; assinatura?: PlanoNavid | null }
 export interface Metas { receita_mensal?: number; sessoes_semana?: number }
 export interface Gestao {
@@ -665,7 +665,7 @@ export interface CotaRecurso {
   compra_pendente: { id: number; qtd: number; valor: number; informado_em: string } | null;
   para: string; comprados: number; dados: number; gastos: number;
 }
-export interface CotasIA { ia: boolean; recursos: Record<string, CotaRecurso>; pix: { chave: string; nome: string; cidade: string } | null;
+export interface CotasIA { ia: boolean; compra?: boolean; recursos: Record<string, CotaRecurso>; pix: { chave: string; nome: string; cidade: string } | null;
   suporte: string; slug: string }
 export interface CompraIA { id: number; recurso: string; nome: string; qtd: number; valor: number; status: "informado" | "confirmado" | "recusado";
   informado_em: string; resolvido_em: string | null; observacao: string }

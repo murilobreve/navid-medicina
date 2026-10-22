@@ -132,7 +132,7 @@ function ConfirmarCadastro({ cad, voltar, pronto }: { cad: CadastroIniciado; vol
 
 /** A psychologist's own consultório: the account, the e-mail and the phone confirmed by codes, then the approaches.
  *  The free month starts with it, without a card. */
-export function Setup({ onDone, codigo }: { onDone: () => void; codigo?: boolean }) {
+export function Setup({ onDone, codigo, cobranca = false }: { onDone: () => void; codigo?: boolean; cobranca?: boolean }) {
   const previa = useState(lerPrevia)[0];  // what was tried in "Ver como fica o seu", if anything
   const [f, setF] = useState({ nome: "", nome_consultorio: previa?.nome ?? "", crp: "", email: "", celular: "", senha: "", codigo: "" });
   const [abs, setAbs] = useState<string[]>([]);
@@ -182,7 +182,7 @@ export function Setup({ onDone, codigo }: { onDone: () => void; codigo?: boolean
     </Frame>
   );
   return (
-    <Frame title="Sua clínica começa aqui" sub={<><b className="selo-gratis">30 dias grátis, sem cartão.</b></>}>
+    <Frame title="Sua clínica começa aqui" sub={<><b className="selo-gratis">{cobranca ? "30 dias grátis, sem cartão." : "Gratuito durante a fase de testes."}</b></>}>
       <form className="form" onSubmit={ini.submit}>
         {previa && <p className="note small">A clínica vai nascer com o nome, as cores{previa.logo ? ", o ícone" : ""}{previa.foto_psi ? " e a sua foto" : ""} que você montou na prévia. Dá para mudar depois em Configurações, Aparência.</p>}
         <Field label="Seu nome profissional"><input className="input" required value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} autoComplete="name" autoFocus /></Field>
@@ -260,12 +260,12 @@ export function LoginForm({ onDone, slug, onFator }: { onDone: () => void; slug?
   );
 }
 
-export function Login({ onDone }: { onDone: () => void }) {
+export function Login({ onDone, cobranca = false }: { onDone: () => void; cobranca?: boolean }) {
   const [codigo, setCodigo] = useState(false);
   return (
     <Frame title={codigo ? "Confirme que é você" : "Entrar na sua clínica"} sub={codigo ? undefined : "Psicólogo(a), equipe ou paciente: o e-mail leva você à sua clínica."}>
       <LoginForm onDone={onDone} onFator={setCodigo} />
-      {!codigo && <p className="small muted" style={{ marginTop: 14 }}>Paciente sem conta ainda? Use o link de convite que o seu psicólogo enviou. Esqueceu a senha? Peça um convite novo a ele. Psicólogo sem clínica? <a href="/criar" onClick={onLink("/criar")}>Criar a sua</a>, com 30 dias grátis.</p>}
+      {!codigo && <p className="small muted" style={{ marginTop: 14 }}>Paciente sem conta ainda? Use o link de convite que o seu psicólogo enviou. Esqueceu a senha? Peça um convite novo a ele. Psicólogo sem clínica? <a href="/criar" onClick={onLink("/criar")}>Criar a sua</a>{cobranca ? ", com 30 dias grátis" : ", de graça durante a fase de testes"}.</p>}
     </Frame>
   );
 }
