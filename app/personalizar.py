@@ -439,7 +439,7 @@ def criar_membro(body: dict = Body(...)):
         ordem = (c.execute("SELECT MAX(ordem) FROM equipe").fetchone()[0] or 0) + 1
         cur = c.execute("INSERT INTO equipe (nome, titulo, crp, sobre, foto, ordem, autorizou_imagem_em, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                         (d["nome"], d["titulo"], d["crp"], d["sobre"], d["foto"], ordem, d["autorizou_imagem_em"], db.iso(db.now())))
-        db.log(c, "psi", logic.psicologo(), f"Pôs {d['nome']} na equipe do consultório.")
+        db.log(c, "psi", logic.psicologo(), f"Pôs {d['nome']} na equipe da clínica.")
     m = db.row("SELECT id, nome, titulo, crp, sobre, foto, ordem, autorizou_imagem_em FROM equipe WHERE id = ?", cur.lastrowid)
     return {**_membro_saida(m), "avisos": avisos}
 
@@ -466,7 +466,7 @@ def tirar_membro(mid: int):
         raise HTTPException(404, "Pessoa não encontrada.")
     with db.tx() as c:
         c.execute("DELETE FROM equipe WHERE id = ?", (mid,))
-        db.log(c, "psi", logic.psicologo(), f"Tirou {atual['nome']} da equipe do consultório.")
+        db.log(c, "psi", logic.psicologo(), f"Tirou {atual['nome']} da equipe da clínica.")
     _esquecer_foto(atual["foto"])
     return {"ok": True}
 
@@ -523,7 +523,7 @@ def _versoes() -> list[dict]:
 
 
 # ------------------------------------------------------------------ the request to the model
-SISTEMA = """You are the brand designer inside Navid, a Brazilian platform where psychologists run their online practice (the "Navid Plataforma de Psicologia"). A psychologist sent you what they already have: screenshots of an old website or posts, a logo, photos of the practice, the team, and their own words. You choose how their consultório looks INSIDE Navid's fixed structure.
+SISTEMA = """You are the brand designer inside Navid, a Brazilian platform where psychologists run their online practice (the "Navid Plataforma de Psicologia"). A psychologist sent you what they already have: screenshots of an old website or posts, a logo, photos of the practice, the team, and their own words. You choose how their clínica looks INSIDE Navid's fixed structure. In the words you write, call the place where the psychologist sees people "clínica" (feminine: "a clínica", "na clínica"), never "consultório".
 
 FIXED (you cannot change it): the page structure, the components, the layout, the order of the sections, the buttons and their labels. Navid draws the public page (the link in the Instagram bio), the invite page and the patient's area from your choices.
 
@@ -666,12 +666,12 @@ def _dados_consultorio(cidade: bool = True) -> str:
     abords = ", ".join(abordagens.ABORDAGENS[k]["curto"] for k in logic.abordagens_do_consultorio()) or "(não informadas)"
     equipe = db.rows("SELECT nome, titulo, crp, sobre FROM equipe ORDER BY ordem, id")
     linhas = [
-        "DADOS DO CONSULTÓRIO (cadastrados no Navid pelo psicólogo)",
+        "DADOS DA CLÍNICA (cadastrados no Navid pelo psicólogo)",
         f"Nome profissional: {p.get('nome') or '(não informado)'}",
         f"Assina como: {p.get('titulo_prof') or '(não informado)'}",
         f"CRP: {p.get('crp') or '(não informado)'}",
         f"Cidade: {p.get('cidade') or '(não informada)'}",
-        f"Nome do consultório hoje: {(p.get('nome_consultorio') or '').strip() or p.get('nome') or '(sem nome)'}",
+        f"Nome da clínica hoje: {(p.get('nome_consultorio') or '').strip() or p.get('nome') or '(sem nome)'}",
         f"Abordagens: {abords}",
         f"Frase hoje: {p.get('frase') or '(vazia)'}",
         f"Apresentação hoje: {p.get('apresentacao') or '(vazia)'}",
@@ -770,7 +770,7 @@ def validar(bruto: dict, lista: list[str], atual: dict | None = None) -> dict:
     if est["capa"] == "foto" and not imagens["capa"] and not atual["capa"]:
         est["capa"] = "degrade"  # a photo cover with no photo: the gradient instead
     porque = {k: limpar(obj("porque").get(k), 300) for k in PARTES}
-    resumo = limpar(bruto.get("resumo"), 160, linha=True) or "Proposta para o consultório"
+    resumo = limpar(bruto.get("resumo"), 160, linha=True) or "Proposta para a clínica"
     return {"resumo": resumo, "cores": cores, "estilo": est, "textos": textos, "imagens": imagens, "porque": porque, "avisos": avisos}
 
 
@@ -960,7 +960,7 @@ def aplicar(pid: int, body: dict = Body(...)):
         if "foto" in sets and sets["foto"] != antes.get("foto"):
             soltos = meusite.soltar_recortes(c, ["foto"])  # the logo applied is not the photo the crop was made from
         c.execute("UPDATE propostas SET aplicada_em = ? WHERE id = ?", (db.iso(db.now(seconds=True)), pid))
-        db.log(c, "psi", logic.psicologo(), "Aplicou ao consultório uma proposta de aparência feita com IA ("
+        db.log(c, "psi", logic.psicologo(), "Aplicou à clínica uma proposta de aparência feita com IA ("
                + ", ".join(nomes[p] for p in PARTES if p in partes) + ").")
     meusite.descartar_originais(soltos)
     return {"ok": True, "marca": auth.marca(), "avisos": avisos, "versoes": _versoes(), "proposta": _saida(_proposta(pid))}
@@ -981,7 +981,7 @@ def restaurar(vid: int):
         _gravar_estado(c, dados)
         if "foto" in dados and dados["foto"] != antes.get("foto"):
             soltos = meusite.soltar_recortes(c, ["foto"])  # the picture restored is not the one the crop was made from
-        db.log(c, "psi", logic.psicologo(), f"Voltou a aparência do consultório para a versão de {quando}.")
+        db.log(c, "psi", logic.psicologo(), f"Voltou a aparência da clínica para a versão de {quando}.")
     meusite.descartar_originais(soltos)
     return {"ok": True, "marca": auth.marca(), "versoes": _versoes(), "equipe": _equipe()}
 

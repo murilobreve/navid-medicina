@@ -9,7 +9,7 @@ import { Drawer, Field, Loading, useAction, useData, useToast } from "../../comp
 import type { EventoSalvo, Repete, TipoEvento } from "../../lib/types";
 import { DIAS_SEG, diaSeg } from "./comum";
 
-export const TIPOS: [TipoEvento, string][] = [["pessoal", "Pessoal"], ["consultorio", "Do consultório"], ["lembrete", "Lembrete"]];
+export const TIPOS: [TipoEvento, string][] = [["pessoal", "Pessoal"], ["consultorio", "Da clínica"], ["lembrete", "Lembrete"]];
 const REPETE: [Repete, string][] = [["", "Não repete"], ["semanal", "Toda semana"], ["quinzenal", "A cada 15 dias"], ["mensal", "Todo mês"]];
 
 export function IconeEvento({ tipo, size = 13 }: { tipo: TipoEvento; size?: number }) {

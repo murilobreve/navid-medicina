@@ -257,7 +257,7 @@ def disponivel(slug: str, de: str | None = None) -> str | None:
         return "Esse endereço é reservado. Escolha outro."
     dono = canonico(slug)
     if dono and dono != de:
-        return "Esse endereço já é de outro consultório."
+        return "Esse endereço já é de outra clínica."
     return None
 
 

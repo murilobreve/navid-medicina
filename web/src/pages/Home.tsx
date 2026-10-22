@@ -29,9 +29,9 @@ export default function Home() {
 
   return (
     <>
-      {acesso.membro ? <PageHead title={`Bom trabalho, ${first(user?.nome ?? "")}`} sub={`O dia do consultório pelo seu acesso de ${user?.equipe?.funcao_nome ?? "equipe"}.`} />
+      {acesso.membro ? <PageHead title={`Bom trabalho, ${first(user?.nome ?? "")}`} sub={`O dia da clínica pelo seu acesso de ${user?.equipe?.funcao_nome ?? "equipe"}.`} />
         : novo
-        ? <PageHead title="Seu consultório começa aqui" sub="Um passo de cada vez. Deixe o essencial pronto para atender." />
+        ? <PageHead title="Sua clínica começa aqui" sub="Um passo de cada vez. Deixe o essencial pronto para atender." />
         : <PageHead title="Seu dia, com mais espaço" sub="O próximo atendimento e o que precisa de você agora." />}
 
       {novo && <PrimeirosPassos ov={ov} />}
@@ -98,7 +98,7 @@ export default function Home() {
         </section>}
 
         {acesso.clinico() && <section className="card inicio-cuidando" aria-labelledby="feed-h">
-          <div className="cab-card" style={{ flexDirection: "column", alignItems: "flex-start", gap: 4 }}><h2 id="feed-h">O consultório está cuidando</h2>
+          <div className="cab-card" style={{ flexDirection: "column", alignItems: "flex-start", gap: 4 }}><h2 id="feed-h">A clínica está cuidando</h2>
             <span className="small muted">O que já aconteceu hoje, sem tirar o seu tempo.</span></div>
           <Cuidando items={ov.atividade.slice(0, 6)} />
           <a className="linkbtn" href="/automacoes?aba=registro" onClick={onLink("/automacoes?aba=registro")}>Ver todo o registro</a>
@@ -114,7 +114,7 @@ function PrimeirosPassos({ ov }: { ov: Overview }) {
   const { data: importacoes } = useData<MigracoesLista>("/migracoes");
   const importou = !!importacoes?.migracoes.some((x) => x.status === "importada");
   const passos: { cena: NomeCena; titulo: string; texto: string; link: string; feito: boolean; acao?: string }[] = [
-    { cena: "inicio-endereco", titulo: "Seu endereço", texto: "Nome, CRP e o link do seu consultório.", link: "/configuracoes", feito: !!(ov.perfil.nome && ov.perfil.crp) },
+    { cena: "inicio-endereco", titulo: "Seu endereço", texto: "Nome, CRP e o link da sua clínica.", link: "/configuracoes", feito: !!(ov.perfil.nome && ov.perfil.crp) },
     { cena: "documentos", titulo: "Trazer seus dados", texto: "Pacientes, agenda e finanças de outro sistema ou planilha. A primeira importação é grátis.",
       link: "/importar?inicio=1", feito: importou, acao: "Importar" },
     { cena: "inicio-paciente", titulo: "Primeiro paciente", texto: "Guarde o que importa sobre cada pessoa.", link: "/pacientes", feito: ov.kpis.ativos > 0 },

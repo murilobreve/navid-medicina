@@ -1262,7 +1262,7 @@ def regulatorio() -> dict:
          "texto": "O texto das sessões é cifrado (AES-256) antes de ser guardado e se apaga no prazo que você escolher.",
          "link": "/configuracoes?aba=transcricao"},
         {"chave": "registro", "ok": True, "titulo": "Registro de atividade",
-         "texto": "O que acontece no consultório fica registrado, com dia e hora.", "link": "/automacoes?aba=registro"},
+         "texto": "O que acontece na clínica fica registrado, com dia e hora.", "link": "/automacoes?aba=registro"},
     ]
     return {"itens": itens, "pendentes": len([i for i in itens if not i["ok"]])}
 

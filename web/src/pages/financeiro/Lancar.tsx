@@ -12,7 +12,7 @@ import { Comprovante, FORMAS, numero, Opcoes, reais } from "./comum";
 
 const DEDUTIVEL = "Sugestão comum para quem declara como pessoa física pelo carnê-leão (livro-caixa). Confirme com o seu contador.";
 const ORIGEM_ENTRADA = [["paciente", "Paciente"], ["convenio", "Convênio"], ["externo", "Outra fonte"]] as const;
-const ORIGEM_SAIDA = [["conta", "Conta do consultório"], ["imposto", "Imposto ou taxa"], ["retirada", "Retirada para mim"], ["outro", "Outra saída"]] as const;
+const ORIGEM_SAIDA = [["conta", "Conta da clínica"], ["imposto", "Imposto ou taxa"], ["retirada", "Retirada para mim"], ["outro", "Outra saída"]] as const;
 const DO_PACIENTE = ["Sessão avulsa", "Pacote de sessões", "Avaliação ou laudo", "Outro pagamento"];
 type OrigemEntrada = (typeof ORIGEM_ENTRADA)[number][0];
 type OrigemSaida = (typeof ORIGEM_SAIDA)[number][0];
@@ -327,7 +327,7 @@ export function SaldoInicial({ atual, hoje, onClose }: { atual: { valor: number;
           <Field label="No começo do dia"><input className="input" type="date" value={em} max={hoje} onChange={(e) => setEm(e.target.value)} /></Field>
           <Field label="Havia em caixa (R$)"><input className="input" inputMode="decimal" value={valor} placeholder="0,00" onChange={(e) => setValor(e.target.value)} autoFocus /></Field>
         </div>
-        <p className="small muted">Some o que o consultório tinha na conta e em dinheiro nesse dia, antes do que entrou e saiu nele. Um extrato do banco ajuda.</p>
+        <p className="small muted">Some o que a clínica tinha na conta e em dinheiro nesse dia, antes do que entrou e saiu nele. Um extrato do banco ajuda.</p>
         {atual && <button type="button" className="btn sm ghost danger" style={{ alignSelf: "flex-start" }} onClick={esquecer}>Apagar o saldo informado</button>}
       </div>
     </Drawer>

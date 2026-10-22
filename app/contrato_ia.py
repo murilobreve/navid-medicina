@@ -42,7 +42,7 @@ SCHEMA = {"type": "object", "additionalProperties": False, "required": ["encontr
 def _catalogo() -> str:
     linhas = ["THE FIELDS (write them as {field}):"]
     for k, (rotulo, grupo, dica) in contrato.VARIAVEIS.items():
-        de = {"consultorio": "from the consultório's profile", "campo": "typed once by the psychologist", "paciente": "from the patient's record",
+        de = {"consultorio": "from the clínica's profile", "campo": "typed once by the psychologist", "paciente": "from the patient's record",
               "sistema": "worked out by the platform"}[grupo]
         linhas.append(f"- {{{k}}}: {rotulo} ({de}{', for example ' + dica if dica else ''})")
     linhas.append("{modalidade} reads like \"online, por vídeo\" or \"presenciais\"; {duracao_sessao} is only the number of minutes; "

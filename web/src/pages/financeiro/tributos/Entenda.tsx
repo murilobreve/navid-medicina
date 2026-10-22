@@ -109,7 +109,7 @@ export default function Entenda() {
           <ul>
             <li>Com a Lei 15.270/2025, rendimento de até R$ 5 mil por mês fica sem imposto, e entre R$ 5.000,01 e R$ 7.350 há redução decrescente.</li>
             <li>O DARF tem código 0190 e vence no último dia útil do mês seguinte.</li>
-            <li>O livro-caixa segue permitindo deduzir despesas como aluguel do consultório.</li>
+            <li>O livro-caixa segue permitindo deduzir despesas como aluguel da clínica.</li>
           </ul>
           <a className="small" href={linkSecao("carne-leao")} onClick={onLink(linkSecao("carne-leao"))}>Ver o seu ano mês a mês</a>
         </Sanfona>
@@ -215,19 +215,19 @@ export default function Entenda() {
       <section id="regulatorio" aria-labelledby="h-reg">
         <h2 id="h-reg">Regulatório (CFP e LGPD)</h2>
         <ul className="trib-oferta">
-          <Oferta s="parte" titulo="Prontuário" link="/pacientes" rotulo="Ver os pacientes">O registro documental é obrigatório pela Resolução CFP 01/2009, com guarda mínima de 5 anos e exportação caso o consultório feche. No Navid, o prontuário de cada paciente é montado no formato da resolução e fica guardado; exportar o consultório inteiro de uma vez ainda não. <span className="trib-fontes-in">Fonte: Conselho Federal de Psicologia.</span></Oferta>
-          <Oferta s="sim" titulo="Documentos" link="/pacientes" rotulo="Ver os pacientes">Modelos conforme a Resolução CFP 06/2019, cuja assinatura é ato exclusivo do psicólogo: declaração, comprovante e carta no papel do consultório. <span className="trib-fontes-in">Fonte: PsiNota.</span></Oferta>
+          <Oferta s="parte" titulo="Prontuário" link="/pacientes" rotulo="Ver os pacientes">O registro documental é obrigatório pela Resolução CFP 01/2009, com guarda mínima de 5 anos e exportação caso a clínica feche. No Navid, o prontuário de cada paciente é montado no formato da resolução e fica guardado; exportar a clínica inteira de uma vez ainda não. <span className="trib-fontes-in">Fonte: Conselho Federal de Psicologia.</span></Oferta>
+          <Oferta s="sim" titulo="Documentos" link="/pacientes" rotulo="Ver os pacientes">Modelos conforme a Resolução CFP 06/2019, cuja assinatura é ato exclusivo do psicólogo: declaração, comprovante e carta no papel da clínica. <span className="trib-fontes-in">Fonte: PsiNota.</span></Oferta>
           <Oferta s="sim" titulo="Atendimento online" link="/configuracoes?aba=contrato" rotulo="Ver o contrato">A Resolução CFP 09/2024 acabou com o cadastro no e-Psi e exige contrato de prestação de serviços. Tudo o que for feito deve ser registrado no prontuário. No Navid, o paciente aceita o contrato antes da primeira sessão. <span className="trib-fontes-in">Fontes: Conselho Regional de Psicologia de Santa Catarina, Atos Oficiais.</span></Oferta>
         </ul>
         <h3>LGPD: dado de saúde é sensível</h3>
         <ul className="trib-oferta">
           <Oferta s="sim" titulo="Criptografia" link="/configuracoes?aba=transcricao" rotulo="Ver a transcrição">As transcrições das sessões são cifradas antes de serem guardadas.</Oferta>
           <Oferta s="sim" titulo="Autenticação em dois fatores">Um código por e-mail e celular ao entrar de um aparelho novo.</Oferta>
-          <Oferta s="sim" titulo="Trilha de auditoria" link="/automacoes?aba=registro" rotulo="Ver o registro de atividade">O registro de atividade guarda o que acontece no consultório.</Oferta>
+          <Oferta s="sim" titulo="Trilha de auditoria" link="/automacoes?aba=registro" rotulo="Ver o registro de atividade">O registro de atividade guarda o que acontece na clínica.</Oferta>
           <Oferta s="breve" titulo="Secretária sem acesso ao prontuário">Hoje o Navid tem só a conta do psicólogo. Não compartilhe a sua senha: para os recibos, baixe a lista no Receita Saúde.</Oferta>
           <Oferta s="breve" titulo="Contrato de operador e plano para incidentes" />
         </ul>
-        <a className="small" href={linkSecao("regulatorio")} onClick={onLink(linkSecao("regulatorio"))}>Conferir o checklist do seu consultório</a>
+        <a className="small" href={linkSecao("regulatorio")} onClick={onLink(linkSecao("regulatorio"))}>Conferir o checklist da sua clínica</a>
       </section>
     </article>
   );

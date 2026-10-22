@@ -415,8 +415,8 @@ def put_profile(body: dict = Body(...)):
                 contrato.modelo_mudou(c, reenviar=True)
             if novas and novas != logic.abordagens_do_consultorio():
                 logic.definir_abordagens(c, novas)
-                log(c, "psi", _me(), "Mudou as abordagens do consultório: " + ", ".join(abordagens.ABORDAGENS[k]["curto"] for k in novas) + ".")
-            log(c, "psi", _me() if "nome" not in sets else (sets["nome"] or "Psicólogo"), "Atualizou as configurações do consultório.")
+                log(c, "psi", _me(), "Mudou as abordagens da clínica: " + ", ".join(abordagens.ABORDAGENS[k]["curto"] for k in novas) + ".")
+            log(c, "psi", _me() if "nome" not in sets else (sets["nome"] or "Psicólogo"), "Atualizou as configurações da clínica.")
     meusite.descartar_originais(soltos)
     return equipe.filtrar_perfil(_profile())
 
@@ -545,7 +545,7 @@ def consentir_transcricao(pid: int, body: dict = Body(...)):
     aceito = bool(body.get("aceito"))
     pelo_paciente = paciente() is not None
     if aceito and not transcricao.config()["ativa"]:
-        raise HTTPException(409, "A transcrição não está ligada neste consultório.")
+        raise HTTPException(409, "A transcrição não está ligada nesta clínica.")
     nome = _nome(pid)
     with db.tx() as c:
         transcricao.consentir(c, pid, aceito, "app" if pelo_paciente else "termo assinado", nome if pelo_paciente else _me())
@@ -686,7 +686,7 @@ def trocar_endereco(request: Request, response: Response, body: dict = Body(...)
     central.renomear(atual, novo)
     with db.tx() as c:
         c.execute("UPDATE meta SET valor = ? WHERE chave = 'slug'", (novo,))
-        log(c, "psi", _me(), f"Mudou o endereço do consultório de {atual} para {novo}.")
+        log(c, "psi", _me(), f"Mudou o endereço da clínica de {atual} para {novo}.")
     auth.renovar_cookie(response, request, novo)
     return _profile()
 
@@ -725,7 +725,7 @@ def _abordagem(valor, padrao: str | None = None) -> str:
     if valor in lista:
         return valor
     if valor:
-        raise HTTPException(422, "Essa abordagem não está entre as do consultório. Inclua em Configurações, Abordagens.")
+        raise HTTPException(422, "Essa abordagem não está entre as da clínica. Inclua em Configurações, Abordagens.")
     return padrao if padrao in lista else lista[0]
 
 

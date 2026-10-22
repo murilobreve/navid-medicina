@@ -28,7 +28,7 @@ TIPOS = {
 
 # (group, key, name, usually deductible in the livro-caixa, how it usually repeats)
 CATEGORIAS: list[tuple[str, str, str, bool, str]] = [
-    ("Espaço", "aluguel", "Aluguel do consultório", True, "mensal"),
+    ("Espaço", "aluguel", "Aluguel da clínica", True, "mensal"),
     ("Espaço", "sublocacao", "Sala por hora ou turno", True, "por_sessao"),
     ("Espaço", "condominio", "Condomínio", True, "mensal"),
     ("Espaço", "iptu", "IPTU", True, "anual"),
@@ -39,7 +39,7 @@ CATEGORIAS: list[tuple[str, str, str, bool, str]] = [
     ("Espaço", "limpeza", "Limpeza e higiene", True, "mensal"),
     ("Espaço", "manutencao", "Manutenção e pequenos reparos", True, "avulsa"),
     ("Espaço", "mobilia", "Móveis, decoração e reforma", False, "avulsa"),
-    ("Espaço", "seguro_imovel", "Seguro do consultório", True, "anual"),
+    ("Espaço", "seguro_imovel", "Seguro da clínica", True, "anual"),
     ("Profissão", "crp", "Anuidade do CRP", True, "anual"),
     ("Profissão", "supervisao", "Supervisão clínica", False, "mensal"),
     ("Profissão", "terapia_pessoal", "Terapia ou análise pessoal", False, "mensal"),

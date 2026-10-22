@@ -108,7 +108,7 @@ MENSAGENS = {
     "alta": ("Como você está?", "3 meses depois da alta, para quem aceitou",
              "Oi, {nome}. Faz três meses que encerramos o nosso processo e queria saber como você está. Se quiser conversar, é só responder."),
 }
-CAMPOS_MSG = {"nome": "primeiro nome do paciente", "psicologo": "seu nome", "consultorio": "nome do consultório",
+CAMPOS_MSG = {"nome": "primeiro nome do paciente", "psicologo": "seu nome", "consultorio": "nome da clínica",
               "quando": "dia e hora da sessão", "hora": "hora da sessão", "titulo": "nome da tarefa", "questionario": "nome do questionário",
               "descricao": "a cobrança", "pix": "valor e chave Pix", "link": "o link do convite"}
 

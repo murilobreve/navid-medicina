@@ -192,9 +192,9 @@ def _form_cadastro(body: dict) -> tuple[str, str]:
     email = auth._valida(body.get("email", ""), body.get("senha", ""), (body.get("nome") or "").strip())
     cel = _celular_valido(body.get("celular"))
     if central.psi_existe(email):
-        raise HTTPException(409, "Já existe um consultório com esse e-mail. Entre com ele.")
+        raise HTTPException(409, "Já existe uma clínica com esse e-mail. Entre com ela.")
     if celular_usado(cel):
-        raise HTTPException(409, "Este celular já foi usado no mês grátis de outro consultório. Entre com a sua conta ou fale com a equipe do Navid.")
+        raise HTTPException(409, "Este celular já foi usado no mês grátis de outra clínica. Entre com a sua conta ou fale com a equipe do Navid.")
     return email, cel
 
 
@@ -278,9 +278,9 @@ def celular_do_cadastro(body: dict, email: str) -> str | None:
         "AND ((canal = 'email' AND destino = ?) OR (canal = 'celular' AND destino = ?))",
         _h(str(body.get("cadastro") or "")), _s(_agora() - timedelta(hours=CADASTRO_HORAS)), email, cel)}
     if confirmados != {"email", "celular"}:
-        raise HTTPException(403, "Confirme o seu e-mail e o seu celular antes de criar o consultório.")
+        raise HTTPException(403, "Confirme o seu e-mail e o seu celular antes de criar a clínica.")
     if celular_usado(cel):
-        raise HTTPException(409, "Este celular já foi usado no mês grátis de outro consultório. Entre com a sua conta ou fale com a equipe do Navid.")
+        raise HTTPException(409, "Este celular já foi usado no mês grátis de outra clínica. Entre com a sua conta ou fale com a equipe do Navid.")
     return cel
 
 
@@ -404,7 +404,7 @@ def paguei(body: dict = Body(...)):
         raise HTTPException(422, "Escolha 1, 3, 6 ou 12 meses.")
     a = central.assinatura(slug)
     if a["isento"]:
-        raise HTTPException(409, "Este consultório não paga o plano. Nada a fazer aqui.")
+        raise HTTPException(409, "Esta clínica não paga o plano. Nada a fazer aqui.")
     if a["pagamento_informado"] or central.informar_pagamento(slug, meses, (body.get("observacao") or "").strip()) is None:
         raise HTTPException(409, "Você já avisou um pagamento. A equipe confirma em até 1 dia útil.")
     with db.tx() as c:

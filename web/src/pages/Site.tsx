@@ -57,7 +57,7 @@ function MarcaSite({ m, v, size }: { m: Marca; v?: VisualSite; size: number }) {
 
 function linkZap(m: Marca): string {
   if (!m.whatsapp) return "";
-  const psi = first(m.nome) || "o consultório";
+  const psi = first(m.nome) || "a clínica";
   return `https://wa.me/${m.whatsapp.length <= 11 ? "55" : ""}${m.whatsapp}?text=${encodeURIComponent(`Oi, ${psi}. Vi o seu site e queria saber sobre o atendimento.`)}`;
 }
 
@@ -67,7 +67,7 @@ type Janela = null | { tipo: "marcar"; horario: string | null } | { tipo: "envia
 function useJanelas(m: Marca | null, slug: string, onDone: () => void) {
   const [j, setJ] = useState<Janela>(null);
   const fechar = () => setJ(null);
-  const psi = m ? first(m.nome) || "o consultório" : "";
+  const psi = m ? first(m.nome) || "a clínica" : "";
   const elemento = !m || !j ? null : j.tipo === "marcar" ? (
     <Drawer title={cheia(m) ? "Lista de espera" : "Marcar uma conversa"} onClose={fechar}>
       <Interesse m={m} slug={slug} inicial={j.horario} semTitulo onVoltar={fechar} onEnviado={(nome, horario) => setJ({ tipo: "enviado", nome, horario })} />
@@ -81,7 +81,7 @@ function useJanelas(m: Marca | null, slug: string, onDone: () => void) {
       </div>
     </Drawer>
   ) : (
-    <Drawer title="Entrar no consultório" onClose={fechar}>
+    <Drawer title="Entrar na clínica" onClose={fechar}>
       <div className="col" style={{ gap: 12 }}>
         <LoginForm onDone={onDone} slug={slug} />
         <p className="small muted" style={{ margin: 0 }}>Primeira vez? A conta é criada pelo link de convite que {psi} envia no WhatsApp.</p>
@@ -138,7 +138,7 @@ function RodapeSite({ m, raiz, logado, onEntrar }: { m: Marca; raiz: string; log
         <nav className="site-rodape-links" aria-label="Mais">
           {!!m.artigos?.length && <a href={`${raiz}/artigos`} onClick={onLink(`${raiz}/artigos`)}>Artigos</a>}
           {m.instagram && <a href={`https://instagram.com/${m.instagram}`} target="_blank" rel="noreferrer">Instagram</a>}
-          {logado && !m.previa ? <a href="/" onClick={onLink(logado.papel === "pac" ? "/paciente" : "/")}>Voltar ao consultório</a>
+          {logado && !m.previa ? <a href="/" onClick={onLink(logado.papel === "pac" ? "/paciente" : "/")}>Voltar à clínica</a>
             : <button type="button" className="linkbtn" onClick={onEntrar}>Já sou paciente, entrar</button>}
           {!m.previa && <button type="button" className="linkbtn" onClick={() => salvarContato(m)}>Salvar o contato no celular</button>}
         </nav>
@@ -197,7 +197,7 @@ function Heroi({ s, m, v, onMarcar }: { s: SecaoSite; m: Marca; v?: VisualSite; 
     <section className="site-heroi lado" id="inicio">
       <div className="site-wrap site-heroi-lado">
         <div className="site-heroi-texto"><MarcaSite m={m} v={v} size={56} />{textos}</div>
-        <img className={`site-heroi-foto ${m.foto_psi ? "" : "espaco"}`} src={foto} alt={m.foto_psi ? `Foto de ${m.nome}` : "Foto do consultório"} />
+        <img className={`site-heroi-foto ${m.foto_psi ? "" : "espaco"}`} src={foto} alt={m.foto_psi ? `Foto de ${m.nome}` : "Foto da clínica"} />
       </div>
     </section>
   );
@@ -229,7 +229,7 @@ function OndeSite({ m, titulo }: { m: Marca; titulo?: string }) {
         <div className="col" style={{ gap: 14 }}>
           <div className="site-onde-linha"><MapPin size={20} aria-hidden />
             <div className="col" style={{ gap: 2 }}>
-              <b>{linha || (cidade ? `Consultório ${naCidade(cidade)}` : "Consultório")}</b>
+              <b>{linha || (cidade ? `Clínica ${naCidade(cidade)}` : "Clínica")}</b>
               {(linha && local) && <span className="muted">{local}{e?.cep ? `, CEP ${e.cep.replace(/^(\d{5})(\d{3})$/, "$1-$2")}` : ""}</span>}
               <span className="small muted">{m.modalidade === "presencial" ? "Atendimento presencial." : "Atendimento presencial e também online, por vídeo."}</span>
             </div>
@@ -248,7 +248,7 @@ function OndeSite({ m, titulo }: { m: Marca; titulo?: string }) {
 }
 
 function Secao({ s, m, v, slug, raiz, onMarcar }: { s: SecaoSite; m: Marca; v?: VisualSite; slug: string; raiz: string; onMarcar: (h?: string | null) => void }) {
-  const psi = first(m.nome) || "o consultório";
+  const psi = first(m.nome) || "a clínica";
   const zap = linkZap(m);
   const contato = m.site?.contato;
   switch (s.tipo) {
@@ -363,7 +363,7 @@ export function PaginaArtigos({ slug, artigo, logado, onDone }: { slug: string; 
   useEffect(() => { api.get<Marca>(`/c/${slug}`).then(setM, (e: Error) => setBad(e.message)); }, [slug]);
   useEffect(() => { if (m) { aplicarMarca(m); aplicarTemaPaciente(m.estilo); } }, [m]);
   const j = useJanelas(m, slug, onDone);
-  if (bad) return <div className="auth-wrap"><div className="card col" style={{ gap: 10 }}><b>Consultório não encontrado.</b><span className="muted">{bad}</span></div></div>;
+  if (bad) return <div className="auth-wrap"><div className="card col" style={{ gap: 10 }}><b>Clínica não encontrada.</b><span className="muted">{bad}</span></div></div>;
   if (!m) return <div className="auth-wrap"><p className="muted">Um instante.</p></div>;
   return <PaginaArtigosCom m={m} slug={slug} artigo={artigo} logado={logado} j={j} />;
 }
@@ -451,7 +451,7 @@ function UmArtigo({ m, slug, a, raiz, onMarcar }: { m: Marca; slug: string; a: s
             {sobre && <p className="small" style={{ margin: 0 }}>{sobre.length > 280 ? `${sobre.slice(0, 277).replace(/\s+\S*$/, "")}...` : sobre}</p>}
             <div className="row wrap" style={{ gap: 8, marginTop: 4 }}>
               <button type="button" className="btn brand sm" onClick={onMarcar}>{cheia(m) ? "Entrar na lista de espera" : "Marcar uma conversa"}</button>
-              <a className="btn sm" href={raiz || "/"} onClick={onLink(raiz || "/")}>Conhecer o consultório</a>
+              <a className="btn sm" href={raiz || "/"} onClick={onLink(raiz || "/")}>Conhecer a clínica</a>
             </div>
           </div>
         </aside>

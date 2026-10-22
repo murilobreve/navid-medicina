@@ -1004,7 +1004,7 @@ def test_extrato_com_sinal_vira_livro_caixa_e_saida_nao_vira_entrada(api):
     assert mapa["entidade"] == "caixa" and not mapa["duvidas"]
     assert cartao(e, "entradas")["novos"] == 2 and cartao(e, "custos")["novos"] == 2
     custos_ = {a["Descrição"]: a["Categoria"] for a in cartao(e, "custos")["amostra"]}   # the details name who was paid
-    assert custos_["PAGTO ALUGUEL SALA 12 (IMOBILIARIA BOA VISTA)"] == "Aluguel do consultório"
+    assert custos_["PAGTO ALUGUEL SALA 12 (IMOBILIARIA BOA VISTA)"] == "Aluguel da clínica"
     assert custos_["DEB AUTOMATICO ENEL (CONTA DE LUZ)"] == "Energia elétrica"
     # chosen as income by hand, a negative value is left out and says why
     e = api.put(f"/api/migracoes/{e['id']}/mapa", json={"tabelas": {e["tabelas"][0]["id"]: {"entidade": "entradas"}}}).json()

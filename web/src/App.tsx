@@ -148,7 +148,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
   const pub: Pub | null = isPac ? mine : ov ? { agora: ov.agora, perfil: ov.perfil } : null;
   // the consultório's own name, photo and colours, kept fresh as the psychologist edits them
   const marca: Marca | null = isPac ? mine?.marca ?? inicial : ov ? { ...(inicial ?? {} as Marca), ...ov.perfil,
-    nome_consultorio: ov.perfil.nome_consultorio?.trim() || ov.perfil.nome || "Consultório", abordagens: inicial?.abordagens ?? [] } : inicial;
+    nome_consultorio: ov.perfil.nome_consultorio?.trim() || ov.perfil.nome || "Clínica", abordagens: inicial?.abordagens ?? [] } : inicial;
   const estiloKey = JSON.stringify(marca?.estilo ?? null);
   useEffect(() => { aplicarMarca(marca); }, [marca?.cor, marca?.cor_escura, estiloKey]);  // eslint-disable-line react-hooks/exhaustive-deps
   // the patient sees the theme their psychologist chose, unless they picked one themselves
@@ -193,7 +193,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
   const seg = loc.path.split("/").filter(Boolean);
   if (!portal && !areaPermitida(acesso, seg[0] ?? "")) page = (
     <div className="card"><Vazio cena="pagina-nao-encontrada" titulo="Essa área não faz parte do seu acesso"
-      acao={<a className="btn primary" href="/" onClick={onLink("/")}>Ir para a visão geral</a>}>Se precisar dela para o seu trabalho, peça ao(à) responsável pelo consultório.</Vazio></div>
+      acao={<a className="btn primary" href="/" onClick={onLink("/")}>Ir para a visão geral</a>}>Se precisar dela para o seu trabalho, peça ao(à) responsável pela clínica.</Vazio></div>
   );
   else if (portal) {
     if (!pid) page = <div className="card empty"><b>Nenhum paciente ativo.</b><span>Cadastre um paciente para ver o acesso dele.</span></div>;
@@ -227,7 +227,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
   else if (seg.length === 0) page = <Home />;
   else page = (
     <div className="card"><Vazio cena="pagina-nao-encontrada" titulo="Esta página não existe"
-      acao={<a className="btn primary" href="/" onClick={onLink("/")}>Ir para a visão geral</a>}>O endereço pode ter mudado. Tudo do consultório continua no menu.</Vazio></div>
+      acao={<a className="btn primary" href="/" onClick={onLink("/")}>Ir para a visão geral</a>}>O endereço pode ter mudado. Tudo da clínica continua no menu.</Vazio></div>
   );
 
   const alertas = ov?.alertas.length ?? 0;
@@ -257,7 +257,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
               <>
                 <a className="logo" href="/" onClick={onLink("/")} aria-label="Navid, visão geral"><Assinatura /><Simbolo /></a>
                 <div className="workspace">
-                  <b>{marca?.nome_consultorio ?? "Consultório"}</b>
+                  <b>{marca?.nome_consultorio ?? "Clínica"}</b>
                   {(() => {
                     const nome = ov?.perfil.nome && ov.perfil.nome !== marca?.nome_consultorio ? ov.perfil.nome : "";
                     const linha = [nome, ov?.perfil.crp ? `CRP ${ov.perfil.crp}` : ""].filter(Boolean).join(", ");
@@ -299,7 +299,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
                     {pode("financeiro_caixa") && subLink("/financeiro?aba=tributos", "Tributos", aba === "tributos" || aba === "receita")}
                   </nav>)}
                 {pode("financeiro_caixa") && nav("/gestao", "Gestão", "gestao", seg[0] === "gestao")}
-                {(!acesso.membro || pode("mensagens") || pode("site") || pode("configuracoes")) && <div className="group">Consultório</div>}
+                {(!acesso.membro || pode("mensagens") || pode("site") || pode("configuracoes")) && <div className="group">Clínica</div>}
                 {pode("mensagens") && nav("/automacoes", "Automações", "automacoes", seg[0] === "automacoes", null,
                   <nav className="subnav" aria-label="Automações">
                     {subLink("/automacoes", "Regras", !aba)}
@@ -332,7 +332,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
               ) : (
                 <>
                   {marca && <Retrato m={{ foto: marca.foto_psi || "", foto_tipo: "foto", nome_consultorio: ov?.perfil.nome || user.nome }} size={34} />}
-                  <div className="col grow" style={{ gap: 0, minWidth: 0 }}><b className="ellipsis">{ov?.perfil.nome || user.nome}</b><span>Meu consultório</span></div>
+                  <div className="col grow" style={{ gap: 0, minWidth: 0 }}><b className="ellipsis">{ov?.perfil.nome || user.nome}</b><span>Minha clínica</span></div>
                 </>
               )}
               <button type="button" className="icon-btn sair" onClick={logout} title="Sair" aria-label="Sair"><LogOut size={16} /></button>
@@ -360,7 +360,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
                   <i aria-hidden />{first(w.nome)} na sala de espera
                 </a>
               ))}
-              {!portal && <span className="ritmo">Seu consultório, no seu ritmo.</span>}
+              {!portal && <span className="ritmo">Sua clínica, no seu ritmo.</span>}
               <button type="button" className="icon-btn" onClick={theme.toggle} aria-label={theme.dark ? "Acender a luz: tema claro" : "Apagar a luz: tema escuro"} title={theme.dark ? "Tema claro" : "Tema escuro"}>
                 <Icone nome={theme.dark ? "abajur-apagado" : "abajur-aceso"} size={20} aceso={!theme.dark} />
               </button>
@@ -368,7 +368,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
                 <span className="eu-equipe" title={`${user.nome}, ${user.equipe?.funcao_nome ?? ""}`}><b>{first(user.nome)}</b><span>{user.equipe?.funcao_nome}</span></span>
               )}
               {!portal && !acesso.membro && ov && marca && (
-                <a className="eu" href="/configuracoes" onClick={onLink("/configuracoes")} aria-label="Seus dados e o consultório" title="Configurações">
+                <a className="eu" href="/configuracoes" onClick={onLink("/configuracoes")} aria-label="Seus dados e a clínica" title="Configurações">
                   <Retrato m={{ foto: marca.foto_psi || "", foto_tipo: "foto", nome_consultorio: ov.perfil.nome || user.nome }} size={34} />
                 </a>
               )}

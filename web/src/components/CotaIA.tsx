@@ -189,7 +189,7 @@ function Compra({ d, c, fechar }: { d: CotasIA; c: CotaRecurso; fechar: () => vo
       buscar();  // a purchase already waiting, or a package that changed: the window shows what holds now
     } finally { setBusy(false); }
   };
-  const zap = d.suporte ? linkWhatsapp(d.suporte, `Oi, equipe do Navid. Quero comprar ${nPedidos(pacote?.qtd ?? 0)} de IA ${c.para} do consultório ${d.slug}.`) : "";
+  const zap = d.suporte ? linkWhatsapp(d.suporte, `Oi, equipe do Navid. Quero comprar ${nPedidos(pacote?.qtd ?? 0)} de IA ${c.para} da clínica ${d.slug}.`) : "";
   const falar = zap ? <a className="btn" href={zap} target="_blank" rel="noreferrer">Fale com a equipe</a> : null;
   const p = c.compra_pendente ?? avisada;
 

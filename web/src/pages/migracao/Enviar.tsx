@@ -103,7 +103,7 @@ export function Enviar({ m, limites, iaLista, garantir, setM, usarIa, setUsarIa,
                     <b className="ellipsis">{a.nome}</b>
                     <span className="tiny muted">{a.tipo_nome} · {tamanho(a.bytes)}</span>
                     <span className="small">{resumoArquivo(a, usarIa && ia.configurada)}</span>
-                    {a.repetido && <span className="small mig-aviso">Esse arquivo já foi importado em {dataCurta(a.repetido.quando)}. O que já está no consultório não se repete.</span>}
+                    {a.repetido && <span className="small mig-aviso">Esse arquivo já foi importado em {dataCurta(a.repetido.quando)}. O que já está na clínica não se repete.</span>}
                     {a.avisos.map((x) => <span key={x} className="tiny muted">{x}</span>)}
                   </div>
                   <button type="button" className="icon-btn" onClick={() => tirar(a)} disabled={tirando === a.id} aria-label={`Tirar ${a.nome}`}><Trash2 size={16} /></button>
@@ -141,7 +141,7 @@ export function Enviar({ m, limites, iaLista, garantir, setM, usarIa, setUsarIa,
           <input id="mig-usar-ia" className="switch" type="checkbox" checked={usarIa && ia.configurada} disabled={!ia.configurada} onChange={(e) => setUsarIa(e.target.checked)} />
         </label>
         <p className="small">{textoIa}{ia.configurada && (ia.usada || ia.restantes > 0) ? " Planilhas com títulos claros entram sem gastar nada." : ""}</p>
-        {precisaIa && !(usarIa && ia.configurada) && <p className="small mig-aviso">Fotos, PDFs e textos soltos só entram com a IA. Sem ela, uma foto pode virar foto do consultório.</p>}
+        {precisaIa && !(usarIa && ia.configurada) && <p className="small mig-aviso">Fotos, PDFs e textos soltos só entram com a IA. Sem ela, uma foto pode virar foto da clínica.</p>}
         <CotaIA recurso="migracao" compacto />
       </section>
 
@@ -164,7 +164,7 @@ export function Enviar({ m, limites, iaLista, garantir, setM, usarIa, setUsarIa,
 }
 
 function resumoArquivo(a: MigArquivo, comIa: boolean): string {
-  if (a.tipo === "imagem") return a.extraido ? "Foto lida pela IA." : comIa ? "Foto: a IA lê no próximo passo." : "Foto: sem a IA, pode virar foto do consultório.";
+  if (a.tipo === "imagem") return a.extraido ? "Foto lida pela IA." : comIa ? "Foto: a IA lê no próximo passo." : "Foto: sem a IA, pode virar foto da clínica.";
   if (a.tipo === "pdf") return a.extraido ? "PDF lido pela IA." : comIa ? `PDF${a.paginas ? ` de ${plural(a.paginas, "página", "páginas")}` : ""}: a IA lê no próximo passo.` : "PDF: só entra com a IA.";
   if (a.tipo === "texto") return a.extraido ? "Texto organizado pela IA." : comIa ? "Texto solto: a IA organiza no próximo passo." : "Texto solto: só entra com a IA.";
   const linhas = a.tabelas.reduce((s, t) => s + t.linhas, 0);

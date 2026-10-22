@@ -17,7 +17,7 @@ export default function Automations() {
   const tabs = ([["regras", "Regras"], ["mensagens", "Mensagens enviadas"], ["registro", "Registro de atividade"]] as [string, string][]).filter(([k]) => k !== "registro" || registro);
   return (
     <>
-      <PageHead eyebrow="Consultório" title="Automações" sub="O que a plataforma faz sozinha, e tudo o que ela já mandou." />
+      <PageHead eyebrow="Clínica" title="Automações" sub="O que a plataforma faz sozinha, e tudo o que ela já mandou." />
       <div className="tabs" role="tablist">
         {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={aba === k} className={aba === k ? "on" : ""} onClick={() => navigate(`/automacoes${k === "regras" ? "" : `?aba=${k}`}`, true)}>{l}</button>)}
       </div>
@@ -61,7 +61,7 @@ function Messages() {
     <>
       <div className="callout">Por enquanto, nenhuma mensagem sai sozinha. Cada uma fica guardada aqui, com o texto exato, e aparece nas Pendências do dia com o botão Enviar pelo WhatsApp, que abre a conversa no seu WhatsApp com o texto pronto.</div>
       <section className="card flush">
-        {data.length === 0 ? <Vazio cena="automacoes" titulo="Nenhuma mensagem ainda">Os lembretes, as cobranças e os questionários que o consultório enviar sozinho aparecem aqui.</Vazio> : (
+        {data.length === 0 ? <Vazio cena="automacoes" titulo="Nenhuma mensagem ainda">Os lembretes, as cobranças e os questionários que a clínica enviar sozinha aparecem aqui.</Vazio> : (
           <div className="table-scroll">
             <table className="t">
               <thead><tr><th>Quando</th><th>Para</th><th>Canal</th><th>Mensagem</th></tr></thead>

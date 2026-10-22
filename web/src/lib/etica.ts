@@ -23,7 +23,7 @@ const REGRAS: [RegExp, boolean, string][] = [
 
 export function verificar(texto: string, perfil: { crp: string; titulo_prof: string; nome: string }): Aviso[] {
   const out: Aviso[] = [];
-  if (!perfil.crp.trim()) out.push({ grave: true, texto: "Sem CRP: toda divulgação leva o nome completo e o número do CRP (art. 20, a). Preencha em Configurações, Consultório." });
+  if (!perfil.crp.trim()) out.push({ grave: true, texto: "Sem CRP: toda divulgação leva o nome completo e o número do CRP (art. 20, a). Preencha em Configurações, Clínica." });
   if (!perfil.titulo_prof) out.push({ grave: false, texto: "Escolha como assinar, psicóloga ou psicólogo, na aba Link na bio: a Resolução CFP 03/2007 pede a palavra junto do CRP." });
   for (const [re, grave, msg] of REGRAS) if (re.test(texto)) out.push({ grave, texto: msg });
   if (/suic[íi]d/i.test(texto) && !/188/.test(texto)) out.push({ grave: false, texto: "Ao falar de suicídio, inclua onde buscar ajuda: CVV 188, gratuito, 24 horas." });

@@ -13,9 +13,9 @@ export default function Regulatorio() {
     <>
       <div className="callout small col" style={{ gap: 6 }}>
         <span>O prontuário é obrigatório (Resolução CFP 01/2009), com guarda mínima de 5 anos. Os documentos seguem a Resolução CFP 06/2019, e a assinatura é ato exclusivo do psicólogo. No atendimento online, a Resolução CFP 09/2024 exige contrato de prestação de serviços. E dado de saúde é sensível para a LGPD.</span>
-        <span>{data.pendentes ? `${data.pendentes === 1 ? "Um ponto pede" : `${data.pendentes} pontos pedem`} atenção no seu consultório.` : "Tudo em ordem no seu consultório."}</span>
+        <span>{data.pendentes ? `${data.pendentes === 1 ? "Um ponto pede" : `${data.pendentes} pontos pedem`} atenção na sua clínica.` : "Tudo em ordem na sua clínica."}</span>
       </div>
-      <section className="card flush" aria-label="Checklist do consultório">
+      <section className="card flush" aria-label="Checklist da clínica">
         <ul className="trib-checklist">
           {data.itens.map((i) => (
             <li key={i.chave} className={i.ok ? "ok" : "pendente"}>

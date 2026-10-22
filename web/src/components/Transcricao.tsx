@@ -31,7 +31,7 @@ export function ConfigTranscricao() {
         <p className="small">O que é dito na sessão vira texto, para apoiar o seu registro. Só funciona com o seu aceite aqui e a autorização de cada paciente, e o paciente vê na tela quando a sessão está sendo transcrita.</p>
         <div className="col callout small" style={{ gap: 6 }}>
           <b className="row" style={{ gap: 6 }}><Lock size={14} />Como fica guardado</b>
-          <span>Nenhum áudio é guardado: o som existe só enquanto vira texto. O texto é cifrado (AES-256) antes de entrar no banco, com uma chave do seu consultório que fica, ela mesma, cifrada por uma chave mestra fora do banco. Uma cópia do banco sozinha não abre nenhuma transcrição.</span>
+          <span>Nenhum áudio é guardado: o som existe só enquanto vira texto. O texto é cifrado (AES-256) antes de entrar no banco, com uma chave da sua clínica que fica, ela mesma, cifrada por uma chave mestra fora do banco. Uma cópia do banco sozinha não abre nenhuma transcrição.</span>
           <span>Só você lê, e cada leitura fica registrada na atividade. A transcrição se apaga sozinha no prazo que você escolher, ou na hora, com um clique.</span>
         </div>
         {!cfg.ativa && (

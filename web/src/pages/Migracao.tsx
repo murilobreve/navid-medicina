@@ -149,7 +149,7 @@ export default function Migracao() {
   };
 
   const desfazer = async (mid: number, ate: string | null) => {
-    if (!window.confirm(`Desfazer esta importação? O que ela criou sai do consultório e o que ela completou volta a ser como era. O que você mexeu depois fica.${ate ? ` Dá para desfazer até ${dataCurta(ate)}.` : ""}`)) return;
+    if (!window.confirm(`Desfazer esta importação? O que ela criou sai da clínica e o que ela completou volta a ser como era. O que você mexeu depois fica.${ate ? ` Dá para desfazer até ${dataCurta(ate)}.` : ""}`)) return;
     setOcupado(true);
     try {
       const x = await api.post<MigracaoT>(`/migracoes/${mid}/desfazer`, {});
@@ -168,7 +168,7 @@ export default function Migracao() {
 
   const descartar = async () => {
     const atual = mRef.current;
-    if (!atual || !window.confirm("Descartar esta importação? Os arquivos enviados são apagados agora e nada entra no consultório.")) return;
+    if (!atual || !window.confirm("Descartar esta importação? Os arquivos enviados são apagados agora e nada entra na clínica.")) return;
     try {
       await api.del(`/migracoes/${atual.id}`);
       recomecar();
@@ -194,7 +194,7 @@ export default function Migracao() {
 
   return (
     <div className="mig">
-      <PageHead eyebrow="Consultório" title="Importar dados" sub="Traga pacientes, agenda e finanças de outro sistema ou de planilhas. Você confere tudo antes de entrar." />
+      <PageHead eyebrow="Clínica" title="Importar dados" sub="Traga pacientes, agenda e finanças de outro sistema ou de planilhas. Você confere tudo antes de entrar." />
       <ol className="mig-passos" aria-label="Etapas da importação">
         {PASSOS.map((p, i) => (
           <li key={p} className={i < idx ? "feita" : i === idx ? "on" : ""} aria-current={i === idx ? "step" : undefined}>

@@ -23,7 +23,7 @@ export default function Equipe() {
       <section className="card col" style={{ gap: 14 }}>
         <div className="row wrap" style={{ justifyContent: "space-between", gap: 12 }}>
           <div className="col" style={{ gap: 4, maxWidth: 620 }}>
-            <h2 className="h3">Equipe do consultório</h2>
+            <h2 className="h3">Equipe da clínica</h2>
             <p className="small muted">Recepção, secretaria, estágio e financeiro: cada pessoa entra com o próprio e-mail e vê só o que a função permite. Os dados clínicos ficam fechados até você liberar.</p>
           </div>
           <div className="toggle-row" role="tablist" aria-label="Equipe">
@@ -177,7 +177,7 @@ function LinkConvite({ convite, nome, telefone, onClose }: { convite: ConviteEqu
           <button type="button" className="btn primary" onClick={copiar}>{copiado ? "Mensagem copiada" : "Copiar mensagem"}</button>
           {fone.length >= 10 && <a className="btn" href={`https://wa.me/55${fone}?text=${encodeURIComponent(msg)}`} target="_blank" rel="noreferrer">Abrir no WhatsApp</a>}
         </div>
-        <p className="tiny muted">Ao abrir, {first(nome)} vê o seu consultório, lê o termo de confidencialidade e cria a senha. Depois entra pela página de entrada do Navid, com o e-mail.</p>
+        <p className="tiny muted">Ao abrir, {first(nome)} vê a sua clínica, lê o termo de confidencialidade e cria a senha. Depois entra pela página de entrada do Navid, com o e-mail.</p>
       </div>
     </Drawer>
   );
@@ -216,7 +216,7 @@ function Editar({ m, cat, pacientes, onClose, onConvite }: { m: Colaborador; cat
             <ShieldAlert size={22} aria-hidden />
             <div className="col" style={{ gap: 6 }}>
               <h3 id="clin-h" className="h3">Liberar acesso clínico para {first(m.nome)}?</h3>
-              <p className="small">{clin === "todos" ? "Vale para todos os pacientes do consultório." : `Vale para ${plural(pacs.length, "paciente", "pacientes")}: ${pacientes.filter((p) => pacs.includes(p.id)).map((p) => p.nome).join(", ")}.`}</p>
+              <p className="small">{clin === "todos" ? "Vale para todos os pacientes da clínica." : `Vale para ${plural(pacs.length, "paciente", "pacientes")}: ${pacientes.filter((p) => pacs.includes(p.id)).map((p) => p.nome).join(", ")}.`}</p>
               <p className="small"><b>O que abre:</b> {cat.clinico.texto}</p>
               <p className="small">{cat.clinico.aviso}</p>
               <p className="small muted">Cada vez que {first(m.nome)} abrir dados clínicos de um paciente, fica registrado no Histórico.</p>

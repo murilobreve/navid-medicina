@@ -26,7 +26,7 @@ FUTURAS = ("agendada", "confirmada")
 PASSOS = {"semanal": 7, "quinzenal": 14, "mensal": 28}    # the same steps as the sessions' "repetir" (main.FREQUENCIAS)
 RESERVA_HORAS = 72                                       # a time asked for on the site is held this long without an answer
 PREF_PADRAO = {"max_dia": 8, "pausa_horas": 4, "feriados": True, "ocorrencias": 6}
-TIPOS_EVENTO = {"pessoal": "Pessoal", "consultorio": "Do consultório", "lembrete": "Lembrete"}
+TIPOS_EVENTO = {"pessoal": "Pessoal", "consultorio": "Da clínica", "lembrete": "Lembrete"}
 REPETE = {"": "Não repete", "semanal": "Toda semana", "quinzenal": "A cada 15 dias", "mensal": "Todo mês"}
 DIAS = logic.DIAS
 DIAS_PLURAL = ["segundas", "terças", "quartas", "quintas", "sextas", "sábados", "domingos"]
@@ -972,7 +972,7 @@ def _evento(body: dict) -> dict:
         raise HTTPException(422, "Dê um nome ao evento.")
     tipo = body.get("tipo") or "pessoal"
     if tipo not in TIPOS_EVENTO:
-        raise HTTPException(422, "Tipo de evento: pessoal, do consultório ou lembrete.")
+        raise HTTPException(422, "Tipo de evento: pessoal, da clínica ou lembrete.")
     dia_todo = bool(body.get("dia_todo"))
     try:
         if dia_todo:

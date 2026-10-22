@@ -57,13 +57,13 @@ O que é dito nas sessões é sigiloso, como determinam os artigos 9º e 10 do C
 O(a) psicólogo(a) mantém o registro documental dos atendimentos (prontuário), conforme as Resoluções CFP 01/2009 e 06/2019, guardado com sigilo por no mínimo 5 anos. O(a) paciente tem direito de acesso às informações do seu registro e pode pedir declarações, atestados, relatórios ou laudos, emitidos conforme as normas do CFP.
 
 9. Comunicação entre as sessões
-O WhatsApp {telefone_psicologo} e o aplicativo do consultório servem para assuntos administrativos: horários, pagamentos e documentos. As mensagens são respondidas {prazo_resposta}. Os assuntos da terapia são tratados nas sessões.
+O WhatsApp {telefone_psicologo} e o aplicativo da clínica servem para assuntos administrativos: horários, pagamentos e documentos. As mensagens são respondidas {prazo_resposta}. Os assuntos da terapia são tratados nas sessões.
 
 10. Situações de crise e emergência
 A psicoterapia não é um serviço de urgência. Numa crise ou situação de risco, procure ajuda imediata: CVV, ligue 188 (24 horas, ligação gratuita); SAMU, ligue 192; ou vá ao pronto-socorro mais próximo. Contato de emergência informado pelo(a) paciente: {contato_emergencia}.
 
 11. Proteção de dados (LGPD)
-Os dados pessoais e de saúde do(a) paciente são dados sensíveis, protegidos pela Lei Geral de Proteção de Dados (Lei 13.709/2018). Eles são usados só para prestar o atendimento, emitir recibos e cumprir obrigações legais e éticas, e ficam guardados com segurança pelo prazo exigido. O consultório usa a Navid Plataforma de Psicologia para agenda, prontuário, pagamentos e sessões online; a plataforma trata os dados como operadora, com acesso restrito e criptografia. Transcrição de sessões e ferramentas de inteligência artificial só são usadas com um consentimento específico do(a) paciente, que pode ser retirado a qualquer momento. O(a) paciente pode pedir acesso, correção ou informações sobre os seus dados, e revogar consentimentos, falando com o(a) psicólogo(a).
+Os dados pessoais e de saúde do(a) paciente são dados sensíveis, protegidos pela Lei Geral de Proteção de Dados (Lei 13.709/2018). Eles são usados só para prestar o atendimento, emitir recibos e cumprir obrigações legais e éticas, e ficam guardados com segurança pelo prazo exigido. A clínica usa a Navid Plataforma de Psicologia para agenda, prontuário, pagamentos e sessões online; a plataforma trata os dados como operadora, com acesso restrito e criptografia. Transcrição de sessões e ferramentas de inteligência artificial só são usadas com um consentimento específico do(a) paciente, que pode ser retirado a qualquer momento. O(a) paciente pode pedir acesso, correção ou informações sobre os seus dados, e revogar consentimentos, falando com o(a) psicólogo(a).
 
 12. Encerramento
 O(a) paciente pode encerrar o atendimento quando quiser, de preferência conversando sobre isso numa sessão. O(a) psicólogo(a) pode encerrar quando entender que o trabalho não está sendo útil ou por outro motivo justo, avisando com {aviso_encerramento} de antecedência sempre que possível e indicando outros profissionais quando for o caso. Sessões feitas e não pagas continuam devidas.
@@ -72,18 +72,26 @@ O(a) paciente pode encerrar o atendimento quando quiser, de preferência convers
 Este contrato vale a partir do aceite e por tempo indeterminado, enquanto durar o atendimento. Mudanças nas condições são feitas numa versão nova, enviada para aceite. Fica eleito o foro da comarca de {foro} para resolver qualquer questão sobre este contrato.
 
 14. Aceite eletrônico
-[[adulto]]O(a) paciente declara que leu, entendeu e aceita este contrato.[[/adulto]][[menor]]O(a) responsável legal declara que leu, entendeu e aceita este contrato em nome do(a) paciente.[[/menor]] O aceite feito no aplicativo do consultório fica registrado com data, hora, versão do contrato e o endereço de rede (IP) de onde foi feito, e vale como assinatura eletrônica (Lei 14.063/2020).
+[[adulto]]O(a) paciente declara que leu, entendeu e aceita este contrato.[[/adulto]][[menor]]O(a) responsável legal declara que leu, entendeu e aceita este contrato em nome do(a) paciente.[[/menor]] O aceite feito no aplicativo da clínica fica registrado com data, hora, versão do contrato e o endereço de rede (IP) de onde foi feito, e vale como assinatura eletrônica (Lei 14.063/2020).
 
 {cidade}, {data_hoje}."""
+# The model's earlier wordings, the same clauses: a text equal to one of them is the model itself, and a contract
+# sent with it is not out of date only because the model was reworded (no new acceptance asked for that).
+MODELOS_ANTES = (MODELO.replace("aplicativo da clínica", "aplicativo do consultório").replace("A clínica usa a Navid", "O consultório usa a Navid"),)
+
+
+def e_o_modelo(texto: str) -> bool:
+    t = (texto or "").strip()
+    return t == MODELO.strip() or any(t == m.strip() for m in MODELOS_ANTES)
 
 # chave: (rótulo, grupo, dica). grupo "consultorio" comes from the profile, "campo" is typed in Configurações,
 # "paciente" from the patient's record, "sistema" is worked out.
 VARIAVEIS: dict[str, tuple[str, str, str]] = {
     "nome_psicologo": ("Seu nome", "consultorio", ""),
     "crp": ("CRP", "consultorio", "Região e número, por exemplo 06/123456"),
-    "nome_consultorio": ("Nome do consultório", "consultorio", ""),
-    "endereco_consultorio": ("Endereço do consultório", "consultorio", "Rua, número, bairro, cidade e estado"),
-    "telefone_psicologo": ("WhatsApp do consultório", "consultorio", "(11) 98765-4321"),
+    "nome_consultorio": ("Nome da clínica", "consultorio", ""),
+    "endereco_consultorio": ("Endereço da clínica", "consultorio", "Rua, número, bairro, cidade e estado"),
+    "telefone_psicologo": ("WhatsApp da clínica", "consultorio", "(11) 98765-4321"),
     "email_psicologo": ("E-mail profissional", "consultorio", ""),
     "cidade": ("Cidade", "consultorio", "São Paulo"),
     "modalidade": ("Modalidade", "consultorio", ""),
@@ -150,7 +158,8 @@ def campos_salvos(p: dict | None = None) -> dict:
 
 def modelo(p: dict | None = None) -> str:
     p = p if p is not None else _perfil()
-    return (p.get("contrato_texto") or "").strip() or MODELO
+    t = (p.get("contrato_texto") or "").strip()
+    return MODELO if not t or e_o_modelo(t) else t
 
 
 def _modalidade_consultorio(p: dict) -> str:
@@ -191,7 +200,7 @@ def _data(d: str | None) -> str:
 def _plataforma() -> str:
     from . import video
     if video.config()["video"] == "meet":
-        return "Google Meet, com o link enviado pelo aplicativo do consultório"
+        return "Google Meet, com o link enviado pelo aplicativo da clínica"
     return "sala de vídeo da Navid Plataforma de Psicologia, aberta pelo navegador, com conexão criptografada"
 
 
@@ -226,7 +235,7 @@ def valores(p: dict, pac: dict, campos: dict | None = None) -> dict[str, str]:
     v = {
         "nome_psicologo": nome,
         "crp": (p.get("crp") or "").strip(),
-        "nome_consultorio": (p.get("nome_consultorio") or "").strip() or (f"consultório de {nome}" if nome else ""),
+        "nome_consultorio": (p.get("nome_consultorio") or "").strip() or (f"clínica de {nome}" if nome else ""),
         "endereco_consultorio": _endereco_consultorio(p),
         "telefone_psicologo": _telefone(p.get("telefone") or ""),
         "email_psicologo": (p.get("email") or "").strip(),
@@ -316,7 +325,7 @@ def _paciente(pid: int) -> dict:
 
 def para_paciente(pac: dict, p: dict | None = None) -> list[dict]:
     p = p if p is not None else _perfil()
-    texto = (pac.get("contrato_texto") or "").strip() or modelo(p)
+    texto = _texto_base(pac, p)
     return montar(texto, valores(p, pac), pac)
 
 
@@ -334,10 +343,15 @@ def _ultimo(pid: int) -> dict | None:
     return db.row("SELECT * FROM contratos WHERE patient_id = ? AND cancelado_em IS NULL ORDER BY id DESC LIMIT 1", pid)
 
 
-def assinatura(pac: dict, p: dict) -> str:
+def _texto_base(pac: dict, p: dict) -> str:
+    t = (pac.get("contrato_texto") or "").strip()
+    return MODELO if t and e_o_modelo(t) else t or modelo(p)
+
+
+def assinatura(pac: dict, p: dict, texto: str | None = None) -> str:
     """What this patient's contract is made of (the text it starts from and the blanks typed in Configurações):
     a contract sent with another one is out of date. The patient's own data changing doesn't count."""
-    texto = (pac.get("contrato_texto") or "").strip() or modelo(p)
+    texto = texto if texto is not None else _texto_base(pac, p)
     usados = set(re.findall(r"\{(\w+)\}", texto))
     campos = {k: v for k, v in campos_salvos(p).items() if k in usados}
     return hashlib.sha256((texto + "\x00" + json.dumps(campos, sort_keys=True)).encode()).hexdigest()[:32]
@@ -348,7 +362,10 @@ def desatualizado(row: dict | None, pac: dict, p: dict) -> bool:
     if not row:
         return False
     if row.get("assinatura"):
-        return row["assinatura"] != assinatura(pac, p)
+        if row["assinatura"] == assinatura(pac, p):
+            return False
+        # sent with an earlier wording of the model, the model still in use: the same contract
+        return not (_texto_base(pac, p) == MODELO and row["assinatura"] in {assinatura(pac, p, m) for m in MODELOS_ANTES})
     return int(row.get("versao") or 1) < int(p.get("contrato_versao") or 1)
 
 
@@ -485,7 +502,7 @@ def estado_modelo() -> dict:
     falta = {f["chave"] for f in _do_consultorio(faltam(pecas))}
     # the short form: the contract's own blanks, and what the profile leaves empty (asked only while missing, or once typed here)
     pedir = [k for k in CAMPOS] + [k for k in SUPRE if k in falta or campos.get(k)]
-    return {"texto": modelo(p), "padrao": MODELO, "proprio": bool((p.get("contrato_texto") or "").strip()), "campos": campos,
+    return {"texto": modelo(p), "padrao": MODELO, "proprio": modelo(p) != MODELO, "campos": campos,
             "pedir": [{"chave": k, "rotulo": VARIAVEIS[k][0], "dica": VARIAVEIS[k][2], "falta": k in falta} for k in pedir],
             "faltam": sorted(falta, key=list(VARIAVEIS).index), "auto": bool(int(p.get("contrato_auto") or 0)),
             "versao": int(p.get("contrato_versao") or 1), "atualizado_em": p.get("contrato_em"),
@@ -514,8 +531,8 @@ def put_contrato(body: dict = Body(...)):
         t = str(body["texto"] or "").strip()
         if len(t) > MAX_TEXTO:
             raise HTTPException(422, "O contrato ficou longo demais. Tente encurtar algumas cláusulas.")
-        if t == MODELO.strip():
-            t = ""  # the model itself: it follows the Navid's updates
+        if e_o_modelo(t):
+            t = ""  # the model itself (or an earlier wording of it): it follows the Navid's updates
         if t != (p.get("contrato_texto") or "").strip():
             sets["contrato_texto"] = t
     if "campos" in body:
@@ -683,7 +700,7 @@ def _cabecalho(v: dict, p: dict) -> dict:
     nome, crp = v.get("nome_psicologo") or "", v.get("crp") or ""
     prof = (p.get("titulo_prof") or "").strip()
     quem = f"{prof} {nome}".strip() if prof and nome and not nome.lower().startswith(prof.lower()) else nome
-    consultorio = v.get("nome_consultorio") or nome or "Consultório"
+    consultorio = v.get("nome_consultorio") or nome or "Clínica"
     return {"consultorio": consultorio,
             "linha": ", ".join(x for x in (quem if nome != consultorio else prof or "Psicologia", f"CRP {crp}" if crp else "") if x),
             "contato": "   ".join(x for x in (v.get("email_psicologo"), v.get("telefone_psicologo"), v.get("endereco_consultorio") or v.get("cidade")) if x)}
@@ -707,7 +724,7 @@ def _folha(pecas: list[dict], v: dict, p: dict, pac: dict, row: dict | None = No
         quando = date.fromisoformat(row["enviado_em"][:10])
         if row.get("aceito_em"):
             ip = row.get("aceito_ip") or ""
-            aceite = (f"Aceito eletronicamente no aplicativo do consultório por {row['aceito_por']}, em {_data(row['aceito_em'])} às "
+            aceite = (f"Aceito eletronicamente no aplicativo da clínica por {row['aceito_por']}, em {_data(row['aceito_em'])} às "
                       f"{row['aceito_em'][11:16]}, versão {row['versao']} do contrato{f', do endereço de rede {ip}' if ip else ''}.")
     cidade = v.get("cidade") or ""
     data = f"{cidade + ', ' if cidade else ''}{quando.day} de {MESES[quando.month - 1]} de {quando.year}."

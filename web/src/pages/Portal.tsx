@@ -324,7 +324,7 @@ export function PortalPay({ pid }: { pid: number }) {
 
   return (
     <>
-      <PageHead title="Pagamentos" sub="Pague pelo Pix do consultório. O recibo chega no seu e-mail." />
+      <PageHead title="Pagamentos" sub="Pague pelo Pix da clínica. O recibo chega no seu e-mail." />
       {aberto.length === 0 ? (
         <div className="card empty"><b>Tudo em dia.</b><span>Nenhum pagamento em aberto.</span></div>
       ) : (
@@ -341,10 +341,10 @@ export function PortalPay({ pid }: { pid: number }) {
                   <button type="button" className="btn" onClick={copy}>{copied ? "Código copiado" : "Copiar código"}</button>
                   <button type="button" className="btn primary" onClick={() => act(async () => { for (const c of aberto) await api.post(`/charges/${c.id}/pagar`, { por: "pac" }); return true; }, "Pagamento informado. O recibo chega no seu e-mail.")}>Já paguei</button>
                 </div>
-                <span className="tiny muted">O valor vai para {ov.perfil.nome || "o consultório"}, chave {chave}.</span>
+                <span className="tiny muted">O valor vai para {ov.perfil.nome || "a clínica"}, chave {chave}.</span>
               </div>
             </div>
-          ) : <p className="note small">O consultório ainda não cadastrou a chave Pix. Combine o pagamento direto com seu psicólogo.</p>}
+          ) : <p className="note small">A clínica ainda não cadastrou a chave Pix. Combine o pagamento direto com seu psicólogo.</p>}
         </section>
       )}
       {pagos.length > 0 && (

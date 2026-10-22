@@ -324,7 +324,7 @@ function ContratoDrawer({ p, d, onClose, onEnviar, rotulo }: { p: Patient; d: Co
 }
 
 /* ---------------------------------------------------------------- the editor's buttons */
-const GRUPOS: [string, string][] = [["consultorio", "Do consultório"], ["paciente", "Do paciente"], ["campo", "Você preenche"], ["sistema", "Automático"]];
+const GRUPOS: [string, string][] = [["consultorio", "Da clínica"], ["paciente", "Do paciente"], ["campo", "Você preenche"], ["sistema", "Automático"]];
 const LEGADO = ["duracao", "psicologo", "antecedencia"];   // the first contract's words: shown, never offered
 
 /** The fields that fill themselves, put where the cursor is, and the passages that show only in some cases. */

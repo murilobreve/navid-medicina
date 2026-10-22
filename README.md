@@ -1,6 +1,6 @@
 # Navid
 
-Navid Plataforma de Psicologia: agenda inteligente, sala de vídeo e Google Meet, prontuário com transcrição, o que acontece antes, durante e depois de cada sessão, tarefas e questionários para o paciente, pendências do dia, financeiro com fluxo de caixa, cobrança, convênios e tributos, o site do consultório com artigos, e a importação dos dados de outro sistema. As telas seguem o layout do Veraxo (menu escuro, "Ver como", barra de cima, números do dia em faixa, cartões), com os azuis do Navid (Noite azul).
+Navid Plataforma de Psicologia: agenda inteligente, sala de vídeo e Google Meet, prontuário com transcrição, o que acontece antes, durante e depois de cada sessão, tarefas e questionários para o paciente, pendências do dia, financeiro com fluxo de caixa, cobrança, convênios e tributos, o site da clínica com artigos, e a importação dos dados de outro sistema. As telas seguem o layout do Veraxo (menu escuro, "Ver como", barra de cima, números do dia em faixa, cartões), com os azuis do Navid (Noite azul).
 
 ## Rodar no seu computador
 
@@ -15,16 +15,16 @@ O script instala o que falta, monta as telas e abre http://localhost:8000.
 
 Para testar tudo no seu computador:
 
-1. Em http://localhost:8000, "Ver como fica o seu": o nome, as cores, o ícone ou logo do consultório e a sua foto. Depois, "Criar meu consultório com esta cara" (nome, e-mail, senha e abordagens). O consultório começa vazio, já com o que você montou na prévia.
-2. Para trocar depois: Configurações, aba Aparência. "Ícone do consultório" (logo inteiro, com o fundo transparente do PNG, ou foto recortada em círculo) e "Sua foto", que aparece ao lado do seu nome no convite, nas boas-vindas e na página do consultório. Salve.
-3. Pacientes, "Novo paciente". Abra o paciente, "Convidar para o consultório" e "Gerar link de convite".
+1. Em http://localhost:8000, "Ver como fica o seu": o nome, as cores, o ícone ou logo da clínica e a sua foto. Depois, "Criar minha clínica com esta cara" (nome, e-mail, senha e abordagens). A clínica começa vazia, já com o que você montou na prévia.
+2. Para trocar depois: Configurações, aba Aparência. "Ícone da clínica" (logo inteiro, com o fundo transparente do PNG, ou foto recortada em círculo) e "Sua foto", que aparece ao lado do seu nome no convite, nas boas-vindas e na página da clínica. Salve.
+3. Pacientes, "Novo paciente". Abra o paciente, "Convidar para a clínica" e "Gerar link de convite".
 4. Abra o link numa janela anônima ou em outro navegador (o login do psicólogo e o do paciente não cabem no mesmo navegador) e crie a conta do paciente.
 
-Para apagar os pacientes e começar de novo: Configurações, aba Dados, "Apagar todos os pacientes". O seu nome, CRP, foto, cores e mensagens ficam. Um consultório criado por uma versão antiga com pacientes de exemplo fica vazio sozinho na próxima vez que o Navid abre.
+Para apagar os pacientes e começar de novo: Configurações, aba Dados, "Apagar todos os pacientes". O seu nome, CRP, foto, cores e mensagens ficam. Uma clínica criada por uma versão antiga com pacientes de exemplo fica vazia sozinha na próxima vez que o Navid abre.
 
 ## Gestão
 
-No menu, **Gestão**: o consultório como negócio, com os números do próprio consultório.
+No menu, **Gestão**: a clínica como negócio, com os números da própria clínica.
 
 - **Este mês:** recebido, previsão até o fim do mês e a meta de receita; as sessões da semana contra o limite que você definir (padrão 25), com aviso quando passa; quanto sobrou depois dos custos e quantas sessões pagam os custos do mês; o valor em atraso.
 - **Período (3, 6 ou 12 meses):** recebido e previsto, custos, quanto sobrou, valor médio e custo por sessão, sessões realizadas, taxa de faltas, quanto da agenda foi ocupada e pacientes ativos, novos e altas.
@@ -33,7 +33,7 @@ No menu, **Gestão**: o consultório como negócio, com os números do próprio 
 
 ## Custos
 
-Em **Financeiro, aba Custos**, qualquer gasto do consultório, em 45 categorias: espaço (aluguel, sala por hora, condomínio, IPTU, luz, água, internet, limpeza...), profissão (anuidade do CRP, supervisão, terapia pessoal, cursos, testes, material lúdico, seguro), tecnologia, pessoas (secretária, encargos, contador), impostos e taxas (carnê-leão, INSS, ISS, Simples, maquininha e Pix, banco, alvará), divulgação, deslocamento e outros.
+Em **Financeiro, aba Custos**, qualquer gasto da clínica, em 45 categorias: espaço (aluguel, sala por hora, condomínio, IPTU, luz, água, internet, limpeza...), profissão (anuidade do CRP, supervisão, terapia pessoal, cursos, testes, material lúdico, seguro), tecnologia, pessoas (secretária, encargos, contador), impostos e taxas (carnê-leão, INSS, ISS, Simples, maquininha e Pix, banco, alvará), divulgação, deslocamento e outros.
 
 - **Como se repete:** todo mês, uma vez por ano, em parcelas (o notebook em 10x), só uma vez, por sessão atendida (a sala alugada por hora) ou uma porcentagem do que você recebe (a maquininha, o Simples).
 - O que se repete vira uma conta por mês sozinho. Cada conta pode ter o valor do mês ajustado (a conta de luz), ser marcada como paga ou tirada daquele mês. Mudar um custo vale deste mês em diante e não mexe nas contas já pagas.
@@ -48,13 +48,13 @@ Em **Financeiro, aba Custos**, qualquer gasto do consultório, em 45 categorias:
 No menu, **Financeiro**, com cinco abas: Visão geral, Fluxo de caixa, Cobrança, Custos e Tributos.
 
 - **Visão geral ("Financeiro de outubro"):** por dia, semana ou mês. Entrou, a receber (com o atraso), saiu e sobrou; o gráfico de entradas, saídas e saldo (quando há custos ou lançamentos); de onde vem e para onde vai o dinheiro; a cobrança em resumo (as mais atrasadas, com "Cobrar via Pix") e as próximas contas.
-- **Fluxo de caixa:** tudo o que entrou e saiu, dia a dia: as sessões dos pacientes, os convênios (já sem glosa e retenção), outras fontes (palestra, supervisão, aula, laudo, sublocação) e as saídas (custos do consultório, impostos, retiradas). Saldo inicial ("quanto havia em caixa em tal dia"), o que está previsto e o que atrasou, "Recebi" e "Paguei" na própria lista, lançamentos que se repetem ("este e os próximos"), pessoa física ou empresa com CPF ou CNPJ e o imposto retido, e a planilha para exportar.
+- **Fluxo de caixa:** tudo o que entrou e saiu, dia a dia: as sessões dos pacientes, os convênios (já sem glosa e retenção), outras fontes (palestra, supervisão, aula, laudo, sublocação) e as saídas (custos da clínica, impostos, retiradas). Saldo inicial ("quanto havia em caixa em tal dia"), o que está previsto e o que atrasou, "Recebi" e "Paguei" na própria lista, lançamentos que se repetem ("este e os próximos"), pessoa física ou empresa com CPF ou CNPJ e o imposto retido, e a planilha para exportar.
 - **Cobrança:** em aberto, atrasadas, pagas e todas, com busca; quem está devendo, com "Cobrar tudo" pelo WhatsApp; "Recebi" com a forma (Pix, dinheiro, débito, crédito, transferência, link), desfazer e cancelar; pacote de sessões; relatório para reembolso, pronto para imprimir.
 - **Convênios:** o cadastro (valor por sessão, prazo, retenção), o paciente de convênio com a carteirinha, as cobranças que vão para o convênio e não para o Pix do paciente, o faturamento por lote com guias, a planilha do lote, o pagamento com glosas, e as faltas que viram cobrança particular ou são canceladas. O XML do padrão TISS de cada operadora ainda não.
 
 ## Tributos
 
-Em **Financeiro, aba Tributos**, o que vale hoje e o que vem para quem atende pelo CPF ou tem CNPJ, com as contas do próprio consultório. Tudo é estimativa para planejar: confirme com o seu contador.
+Em **Financeiro, aba Tributos**, o que vale hoje e o que vem para quem atende pelo CPF ou tem CNPJ, com as contas da própria clínica. Tudo é estimativa para planejar: confirme com o seu contador.
 
 - **Perfil fiscal:** pessoa física, pessoa física contribuinte em 2027, Simples (dentro ou fora do DAS) ou Lucro Presumido; ISS do município (isento, fixo ou percentual) e INSS (20%, 11% ou nenhum).
 - **Receita Saúde:** a fila de pagos sem recibo, com os dois CPFs (quem pagou e quem foi atendido), uma emissão por pagamento e o passo a passo para a secretária emitir por procuração. Não existe API oficial para emitir: o Navid prepara os dados.
@@ -65,8 +65,8 @@ Em **Financeiro, aba Tributos**, o que vale hoje e o que vem para quem atende pe
 
 ## Agenda inteligente
 
-- **Tudo numa grade:** sessões, bloqueios, eventos pessoais e do consultório (com repetição) e uma faixa por dia com as contas a vencer, as entradas previstas, os convênios, os impostos e os feriados.
-- **Pedidos do site em tempo real:** a página do consultório mostra os melhores horários e se atualiza sozinha. Quem pede diz se é a primeira vez ou se já é paciente (reconhecido pelo telefone, sem revelar nada na página) e se quer horário fixo. O horário fica reservado por 72 horas e chega na aba **Pedidos do site** para confirmar (o cadastro sai do próprio pedido), oferecer outros horários ou recusar.
+- **Tudo numa grade:** sessões, bloqueios, eventos pessoais e da clínica (com repetição) e uma faixa por dia com as contas a vencer, as entradas previstas, os convênios, os impostos e os feriados.
+- **Pedidos do site em tempo real:** a página da clínica mostra os melhores horários e se atualiza sozinha. Quem pede diz se é a primeira vez ou se já é paciente (reconhecido pelo telefone, sem revelar nada na página) e se quer horário fixo. O horário fica reservado por 72 horas e chega na aba **Pedidos do site** para confirmar (o cadastro sai do próprio pedido), oferecer outros horários ou recusar.
 - **Sugestões, sem IA:** cada horário livre ganha uma nota e o motivo ("logo depois da sessão das 14h, sem deixar buraco", "livre nas próximas 8 semanas", "dentro da disponibilidade da pessoa"). Para encaixar alguém com horário fixo, o Navid propõe mudar o horário de um paciente atual (um movimento ou em cadeia), com a mensagem pronta para combinar com ele. Também avisa de série acabando, paciente sem próxima sessão, buracos no dia, dia cheio ou sem pausa, lista de espera com horário que serve, quinzenais que podem dividir um horário e faltas no mesmo horário.
 
 ## Pendências do dia
@@ -75,7 +75,7 @@ Na Visão geral, **Pendências de hoje**: um checklist com barra de progresso. A
 
 ## Importar dados
 
-No menu, **Importar dados** (também oferecido na criação do consultório): pacientes, agenda, cobranças, custos, entradas, convênios, evoluções, lista de espera e eventos de outro sistema ou planilha.
+No menu, **Importar dados** (também oferecido na criação da clínica): pacientes, agenda, cobranças, custos, entradas, convênios, evoluções, lista de espera e eventos de outro sistema ou planilha.
 
 - Aceita CSV, Excel (XLSX e os "XLS" que são HTML), ODS, HTML, XML, JSON, Word, PDF, fotos, contatos (VCF), calendário (ICS do Google, Outlook, iCloud) e ZIP.
 - O código lê cada arquivo e tenta primeiro um mapa por sinônimos, de graça. Só quando sobra dúvida a IA mapeia as colunas, e ela vê os títulos e uma amostra com nomes, CPFs, telefones e e-mails mascarados, nunca a planilha. Fotos e PDFs são lidos pela IA. A conferência final é barata e vê só números.
@@ -90,24 +90,24 @@ Desligada até o psicólogo ligar. Em **Configurações, aba Transcrição**, el
 - **Como vira texto:**
   - *No navegador* (padrão, sem instalar nada): o Chrome ou o Edge transcrevem o que o microfone do psicólogo ouve. O som vai ao serviço de voz do Google ou da Microsoft. Serve melhor para sessão presencial.
   - *No servidor*: a sala grava trechos de 15 segundos da fala do psicólogo e da do paciente, separados, e o servidor transcreve cada um dizendo quem falou. Com `pip install faster-whisper` (ou `uv add faster-whisper`) roda no próprio computador e o som não sai dele (`NAVID_WHISPER_MODELO`, padrão `small`). Ou um serviço compatível com o Whisper: `NAVID_TRANSCRICAO_URL` (padrão o da OpenAI), `NAVID_TRANSCRICAO_CHAVE` e `NAVID_TRANSCRICAO_MODELO` (padrão `whisper-1`; serve Groq ou um servidor whisper seu).
-- **Como fica guardado:** nunca o áudio. O som de cada trecho só existe enquanto vira texto. O texto é cifrado com AES-256-GCM antes de entrar no banco, com uma chave própria de cada consultório. Essa chave fica no banco, cifrada por uma chave mestra que fica fora dele: `NAVID_CHAVE_MESTRA` (32 bytes em base64) ou o arquivo `dados/chave-mestra.key`, criado na primeira transcrição. Sem a chave mestra, uma cópia do banco não abre nenhuma transcrição. **Guarde a chave mestra separada das cópias do banco e não a perca:** sem ela, as transcrições não abrem mais. No Fly, use `fly secrets set NAVID_CHAVE_MESTRA=...`.
+- **Como fica guardado:** nunca o áudio. O som de cada trecho só existe enquanto vira texto. O texto é cifrado com AES-256-GCM antes de entrar no banco, com uma chave própria de cada clínica. Essa chave fica no banco, cifrada por uma chave mestra que fica fora dele: `NAVID_CHAVE_MESTRA` (32 bytes em base64) ou o arquivo `dados/chave-mestra.key`, criado na primeira transcrição. Sem a chave mestra, uma cópia do banco não abre nenhuma transcrição. **Guarde a chave mestra separada das cópias do banco e não a perca:** sem ela, as transcrições não abrem mais. No Fly, use `fly secrets set NAVID_CHAVE_MESTRA=...`.
 - **Pelo Google Meet:** a chamada acontece na aba do Meet, então a sala do Navid ouve essa aba. Ao clicar em "Transcrever pelo Meet", o navegador pede uma aba: o psicólogo escolhe a do Meet e deixa marcado "Compartilhar o áudio da guia". O som da aba é a voz do paciente (o Meet não devolve a própria voz) e o microfone é a do psicólogo, então o "quem falou" sai certo. Usa sempre o modo servidor, mesmo que o padrão seja o navegador, e só funciona no Chrome ou no Edge, no computador. Com fone de ouvido fica melhor: sem ele, o microfone também ouve o paciente. Como o paciente não vê a tela do Navid dentro do Meet, a sala tem um botão para copiar o aviso e colar no chat da chamada, e a página da sessão do paciente no Navid mostra o aviso com o botão Parar. Se o compartilhamento parar (o botão "Parar de compartilhar" do navegador), a sala avisa e oferece compartilhar de novo.
 - **Termo novo:** o termo de 18/10/2026 fala do Meet e da IA. O psicólogo aceita de novo em Configurações. A autorização antiga do paciente continua valendo para a Sala do Navid e o presencial; para o Meet e para a IA, o paciente renova no app (o pedido aparece lá) ou o psicólogo registra o termo novo assinado no prontuário.
-- **Rascunho da evolução com IA:** ligado em Configurações, Transcrição. Na sala ("Rascunhar a evolução com IA") ou no prontuário, a IA (Claude, da Anthropic) lê a transcrição, as anotações da sessão e os tópicos da abordagem e devolve a evolução sugerida nesses tópicos, os temas, o que retomar, os combinados e as falas que pedem atenção (risco dito com clareza, sem avaliar). O psicólogo junta às anotações ou substitui, revisa e encerra. Vão só o texto e as anotações: nunca o nome ou o cadastro do paciente. O rascunho fica cifrado junto da transcrição e some com ela. O modelo é o Claude Haiku 5.5 com esforço alto (`NAVID_IA_MODELO_SESSAO`, padrão `claude-haiku-5-5`): uns décimos de centavo de dólar por sessão. Se ele recusar o pedido (o filtro de segurança dele pode barrar sessões que falam de suicídio, violência ou abuso, e ele não tem retomada automática), o mesmo pedido vai na hora para o Claude Sonnet 5.5 (`NAVID_IA_MODELO_SESSAO_RECUSA`). `NAVID_IA_SESSOES_MES` é o limite por consultório no mês (padrão 100). O custo de cada rascunho, e de cada recusa, aparece na área admin.
+- **Rascunho da evolução com IA:** ligado em Configurações, Transcrição. Na sala ("Rascunhar a evolução com IA") ou no prontuário, a IA (Claude, da Anthropic) lê a transcrição, as anotações da sessão e os tópicos da abordagem e devolve a evolução sugerida nesses tópicos, os temas, o que retomar, os combinados e as falas que pedem atenção (risco dito com clareza, sem avaliar). O psicólogo junta às anotações ou substitui, revisa e encerra. Vão só o texto e as anotações: nunca o nome ou o cadastro do paciente. O rascunho fica cifrado junto da transcrição e some com ela. O modelo é o Claude Haiku 5.5 com esforço alto (`NAVID_IA_MODELO_SESSAO`, padrão `claude-haiku-5-5`): uns décimos de centavo de dólar por sessão. Se ele recusar o pedido (o filtro de segurança dele pode barrar sessões que falam de suicídio, violência ou abuso, e ele não tem retomada automática), o mesmo pedido vai na hora para o Claude Sonnet 5.5 (`NAVID_IA_MODELO_SESSAO_RECUSA`). `NAVID_IA_SESSOES_MES` é o limite por clínica no mês (padrão 100). O custo de cada rascunho, e de cada recusa, aparece na área admin.
 - **Comparar modelos:** `comparar-rascunhos-ia.bat` (ou `uv run python ferramentas/comparar_rascunhos.py`) manda oito sessões inventadas (`ferramentas/sessoes_ficticias.json`, com e sem falas de risco, uma só com um lado da conversa, uma com nome de terceiro) para o Haiku, o Sonnet e o Opus, confere sozinho se seguiram os tópicos, se pegaram as falas de risco, se deixaram o nome de fora e se avisaram do lado faltando, e abre um relatório lado a lado com o custo de cada um. Mostra a estimativa e pergunta antes de gastar. O Claude não recebe áudio: a voz vira texto antes, pelo Whisper.
 - **Ler e apagar:** no prontuário do paciente, em Transcrições, só o psicólogo lê, com busca e botão de copiar (para levar à evolução só o necessário). Cada leitura entra na atividade. A transcrição se apaga sozinha no prazo, ou na hora pelo botão Apagar. "Apagar todos os pacientes" também apaga as transcrições.
 - A transcrição apoia o registro, mas não substitui a evolução no prontuário. Dados de saúde são dado sensível na LGPD (art. 11), e o sigilo segue o Código de Ética (art. 9º).
 
 ## Personalização
 
-- **Aparência:** nome do consultório, ícone ou logo, a sua foto, as cores, a apresentação e a mensagem de boas-vindas.
-- **Layout:** letra dos títulos (editorial, moderna, clássica ou a do aparelho), cantos (suaves, retos ou redondos), espaçamento (confortável ou compacto), menu (escuro na sua cor ou claro), página do consultório (com capa ou simples) e o tema que o paciente vê (do aparelho, sempre claro ou sempre escuro). Muda na hora, para você ver, e vale para o painel, o celular do paciente, o convite e a página.
-- **Endereço:** o nome do link do consultório (`/c/gustavodaniel`), de 3 a 40 letras minúsculas, números e hífen. Ao trocar, o endereço antigo continua funcionando e leva ao novo, e ninguém mais pode pegá-lo. Alguns nomes são reservados (`www`, `app`, `api`, `admin`...).
-- **Subdomínio:** com `NAVID_DOMINIO=navid.com.br` (e o DNS `*.navid.com.br` apontando para o Navid), cada consultório abre em `gustavodaniel.navid.com.br`, e os links de convite e da bio saem nesse endereço. No seu computador, `gustavodaniel.localhost:8000` já funciona sem configurar nada.
+- **Aparência:** nome da clínica, ícone ou logo, a sua foto, as cores, a apresentação e a mensagem de boas-vindas.
+- **Layout:** letra dos títulos (editorial, moderna, clássica ou a do aparelho), cantos (suaves, retos ou redondos), espaçamento (confortável ou compacto), menu (escuro na sua cor ou claro), página da clínica (com capa ou simples) e o tema que o paciente vê (do aparelho, sempre claro ou sempre escuro). Muda na hora, para você ver, e vale para o painel, o celular do paciente, o convite e a página.
+- **Endereço:** o nome do link da clínica (`/c/gustavodaniel`), de 3 a 40 letras minúsculas, números e hífen. Ao trocar, o endereço antigo continua funcionando e leva ao novo, e ninguém mais pode pegá-lo. Alguns nomes são reservados (`www`, `app`, `api`, `admin`...).
+- **Subdomínio:** com `NAVID_DOMINIO=navid.com.br` (e o DNS `*.navid.com.br` apontando para o Navid), cada clínica abre em `gustavodaniel.navid.com.br`, e os links de convite e da bio saem nesse endereço. No seu computador, `gustavodaniel.localhost:8000` já funciona sem configurar nada.
 
 ## Abordagens
 
-Na criação do consultório o psicólogo escolhe uma ou mais abordagens: TCC, Psicanálise, Humanista, Sistêmica, Gestalt, ACT e DBT, Junguiana, Análise do Comportamento. A primeira é a principal, que os pacientes novos recebem. Cada paciente fica numa delas (Cadastro do paciente), e a dele decide:
+Na criação da clínica o psicólogo escolhe uma ou mais abordagens: TCC, Psicanálise, Humanista, Sistêmica, Gestalt, ACT e DBT, Junguiana, Análise do Comportamento. A primeira é a principal, que os pacientes novos recebem. Cada paciente fica numa delas (Cadastro do paciente), e a dele decide:
 
 | Onde | O que muda |
 |---|---|
@@ -135,7 +135,7 @@ Tudo é ponto de partida: qualquer modelo pode ser reescrito, e um questionário
 
 Na visão geral, "Para fechar o dia" junta o que ficou: evoluções sem registro na última semana, recibos do Receita Saúde por emitir, pessoas da página esperando resposta e registros novos.
 
-Documentos (aba Documentos do paciente): declaração de acompanhamento no texto que a Resolução CFP 06/2019 permite (sem sintomas, diagnóstico ou CID), comprovante de pagamento do mês e carta. Saem no papel timbrado do consultório, com data, assinatura e CRP; o paciente abre no celular e salva em PDF.
+Documentos (aba Documentos do paciente): declaração de acompanhamento no texto que a Resolução CFP 06/2019 permite (sem sintomas, diagnóstico ou CID), comprovante de pagamento do mês e carta. Saem no papel timbrado da clínica, com data, assinatura e CRP; o paciente abre no celular e salva em PDF.
 
 Receita Saúde (Financeiro, aba Receita Saúde): desde janeiro de 2025 o recibo de quem atende como pessoa física sai pelo Receita Saúde, no aplicativo Receita Federal ou no Carnê-Leão Web. Não há como emitir por fora, então o Navid lista os pagamentos do mês com quem pagou, CPF, valor e data prontos para copiar, marca o que foi emitido e avisa no começo do mês o que faltou.
 
@@ -147,21 +147,21 @@ A chamada é WebRTC: o servidor só apresenta os dois navegadores (por um WebSoc
 - Em redes muito fechadas (algumas empresas, alguns planos de celular) os dois aparelhos não se encontram direto e é preciso um servidor TURN para repassar o vídeo. Configure `NAVID_TURN_URL` (por exemplo `turn:turn.seudominio.com:3478`) e, de preferência, `NAVID_TURN_SECRET`, o mesmo `static-auth-secret` do coturn: cada pessoa recebe uma senha que vale 6 horas. Sem o segredo, `NAVID_TURN_USER` e `NAVID_TURN_PASS` dão uma senha fixa.
 - `NAVID_STUN` troca os servidores STUN (o padrão usa os do Google e da Cloudflare).
 
-## Vários consultórios, cada um com a sua cara
+## Várias clínicas, cada uma com a sua cara
 
-- A primeira página (`/`) apresenta o Navid. Dali o psicólogo cria o consultório dele em `/criar` (nome, nome do consultório, CRP, e-mail, senha e abordagens) e qualquer pessoa entra em `/entrar` só com e-mail e senha: o e-mail diz de qual consultório ela é.
-- Cada consultório é um arquivo separado em `dados/consultorios/` (no Fly, `/data/consultorios/`). Um psicólogo nunca alcança os pacientes de outro, e o índice `dados/navid.db` guarda só quem é de qual consultório.
-- Configurações, aba Aparência: nome do consultório, foto ou logo, as duas cores (destaque e menu), a apresentação e a mensagem de boas-vindas. O app inteiro, o convite e o celular do paciente mudam para essas cores. O Navid aparece só numa linha pequena no rodapé.
+- A primeira página (`/`) apresenta o Navid. Dali o psicólogo cria a clínica dele em `/criar` (nome, nome da clínica, CRP, e-mail, senha e abordagens) e qualquer pessoa entra em `/entrar` só com e-mail e senha: o e-mail diz de qual clínica ela é.
+- Cada clínica é um arquivo separado em `dados/consultorios/` (no Fly, `/data/consultorios/`). Um psicólogo nunca alcança os pacientes de outro, e o índice `dados/navid.db` guarda só quem é de qual clínica.
+- Configurações, aba Aparência: nome da clínica, foto ou logo, as duas cores (destaque e menu), a apresentação e a mensagem de boas-vindas. O app inteiro, o convite e o celular do paciente mudam para essas cores. O Navid aparece só numa linha pequena no rodapé.
 - Configurações, aba Mensagens: o texto de cada mensagem que sai no WhatsApp ou e-mail (convite, boas-vindas, sessão marcada, lembretes de 24 h e 1 h, tarefa, cobrança, follow-up), com as palavras entre chaves trocadas para cada paciente e a prévia ao lado.
-- Cada consultório tem uma página própria, `/c/nome-do-consultorio`, para pôr na bio ou no cartão: os pacientes entram por ela.
-- Para dar acesso a um paciente: abra o paciente e clique em "Convidar para o consultório". O link vale 7 dias e funciona uma vez. Ao abrir, o paciente vê o consultório (foto, nome, cores, boas-vindas, apresentação e abordagens) e cria a conta ali. Ele não vê as anotações do prontuário, a formulação do caso, os alertas nem os outros pacientes.
+- Cada clínica tem uma página própria, `/c/nome-do-consultorio`, para pôr na bio ou no cartão: os pacientes entram por ela.
+- Para dar acesso a um paciente: abra o paciente e clique em "Convidar para a clínica". O link vale 7 dias e funciona uma vez. Ao abrir, o paciente vê a clínica (foto, nome, cores, boas-vindas, apresentação e abordagens) e cria a conta ali. Ele não vê as anotações do prontuário, a formulação do caso, os alertas nem os outros pacientes.
 - Paciente esqueceu a senha: "Acesso ativo", "Remover acesso" e um convite novo. Psicólogo esqueceu a senha: com o Navid fechado, `uv run python -m app.trocar_senha seu@email.com`.
-- Servidor de teste aberto na internet: defina um código (`fly secrets set NAVID_CODIGO_CADASTRO=uma-palavra`) e só cria consultório quem souber. Sem o código, o cadastro fica aberto.
-- Quem já usava a versão de um consultório só: o `diva.db` antigo vira o primeiro consultório do índice na primeira vez que o Navid abre, com tudo dentro.
+- Servidor de teste aberto na internet: defina um código (`fly secrets set NAVID_CODIGO_CADASTRO=uma-palavra`) e só cria clínica quem souber. Sem o código, o cadastro fica aberto.
+- Quem já usava a versão de uma clínica só: o `diva.db` antigo vira a primeira clínica do índice na primeira vez que o Navid abre, com tudo dentro.
 
 ## Personalizar com IA
 
-- Configurações, aba **Personalizar com IA**: o psicólogo manda prints do site antigo ou de posts, o logo, fotos do espaço e a equipe (nome, CRP, uma frase e a foto, com a autorização por escrito marcada), e diz como quer que fique. O Claude Sonnet 5.5 escolhe, só entre as opções que o Navid sabe desenhar, as cores, a letra, os cantos, o menu, a capa da página, os textos e quais imagens usar. O servidor confere tudo antes de guardar (cores com contraste, opções conhecidas, tamanhos, as regras de publicidade do CFP) e avisa o que tirou. Nada chega aos pacientes antes da prévia (a página de verdade, no celular e no computador) e do "Aplicar ao consultório", que pode ser só em partes. Cada aplicação guarda a aparência anterior em **Versões**. "Mais calmo", "Mais contraste", "Mais claro" e "Mais escuro" variam a proposta sem gastar pedido.
+- Configurações, aba **Personalizar com IA**: o psicólogo manda prints do site antigo ou de posts, o logo, fotos do espaço e a equipe (nome, CRP, uma frase e a foto, com a autorização por escrito marcada), e diz como quer que fique. O Claude Sonnet 5.5 escolhe, só entre as opções que o Navid sabe desenhar, as cores, a letra, os cantos, o menu, a capa da página, os textos e quais imagens usar. O servidor confere tudo antes de guardar (cores com contraste, opções conhecidas, tamanhos, as regras de publicidade do CFP) e avisa o que tirou. Nada chega aos pacientes antes da prévia (a página de verdade, no celular e no computador) e do "Aplicar à clínica", que pode ser só em partes. Cada aplicação guarda a aparência anterior em **Versões**. "Mais calmo", "Mais contraste", "Mais claro" e "Mais escuro" variam a proposta sem gastar pedido.
 - São **5 pedidos grátis** (não vencem); pedido que falha não conta. Depois, os pedidos comprados (veja Pedidos de IA) ou os que a equipe der pela área admin.
 - No servidor: `ANTHROPIC_API_KEY` e, quando a chave não é de um workspace, `ANTHROPIC_WORKSPACE_ID` (`wrkspc_...`). `NAVID_IA_MODELO` troca o modelo (padrão `claude-sonnet-5-5`). As imagens e o site antigo vão para a Anthropic só para montar a proposta.
 
@@ -189,8 +189,8 @@ Cada parte com IA mostra quantos pedidos grátis restam e o caminho para comprar
 
 ## Área admin
 
-- `/admin`: consultórios (só números, nada clínico), contas, acessos, custo da IA por dia, por consultório e por recurso (com a venda de pedidos e a margem), pagamentos e compras de pedidos de IA a confirmar, pedidos de domínio, quem é admin. O admin embutido é `murilo_breve@hotmail.com` (`NAVID_ADMIN_EMAIL`), com a senha guardada só como hash (`NAVID_ADMIN_SENHA_HASH` troca); troque a senha em Admins, "Trocar minha senha". Psicólogos podem virar admin pela aba Contas.
-- **Domínio próprio:** em Configurações, Endereço, o psicólogo vê se o domínio está livre (Registro.br para .com.br e .psc.br, RDAP para .com) e pede para a equipe. Ao concluir, a equipe liga o domínio ao consultório no admin e emite o certificado no Fly (`fly certs add consultorio.com.br`, registros A e AAAA no domínio e CNAME no www).
+- `/admin`: clínicas (só números, nada clínico), contas, acessos, custo da IA por dia, por clínica e por recurso (com a venda de pedidos e a margem), pagamentos e compras de pedidos de IA a confirmar, pedidos de domínio, quem é admin. O admin embutido é `murilo_breve@hotmail.com` (`NAVID_ADMIN_EMAIL`), com a senha guardada só como hash (`NAVID_ADMIN_SENHA_HASH` troca); troque a senha em Admins, "Trocar minha senha". Psicólogos podem virar admin pela aba Contas.
+- **Domínio próprio:** em Configurações, Endereço, o psicólogo vê se o domínio está livre (Registro.br para .com.br e .psc.br, RDAP para .com) e pede para a equipe. Ao concluir, a equipe liga o domínio à clínica no admin e emite o certificado no Fly (`fly certs add consultorio.com.br`, registros A e AAAA no domínio e CNAME no www).
 
 ## Google Meet e WhatsApp
 
@@ -201,9 +201,9 @@ Cada parte com IA mostra quantos pedidos grátis restam e o caminho para comprar
 
 No menu, Divulgação:
 
-- Posts: modelos prontos para o feed (1080 x 1350), quadrado e stories (1080 x 1920), em fundo claro, na cor do consultório ou escuro, com a foto, o nome, "Psicóloga" ou "Psicólogo", o CRP e o @ em cada imagem. Há modelos para se apresentar, explicar a terapia online e a primeira sessão, informação geral, agenda aberta, caixinha de perguntas, um por abordagem do consultório e um para cada data de saúde mental. Edite o texto, baixe o PNG (o carrossel baixa todas as imagens na ordem) e copie a legenda, que já vem assinada com o CRP.
+- Posts: modelos prontos para o feed (1080 x 1350), quadrado e stories (1080 x 1920), em fundo claro, na cor da clínica ou escuro, com a foto, o nome, "Psicóloga" ou "Psicólogo", o CRP e o @ em cada imagem. Há modelos para se apresentar, explicar a terapia online e a primeira sessão, informação geral, agenda aberta, caixinha de perguntas, um por abordagem da clínica e um para cada data de saúde mental. Edite o texto, baixe o PNG (o carrossel baixa todas as imagens na ordem) e copie a legenda, que já vem assinada com o CRP.
 - Ao editar, um aviso lê o texto pelas regras de publicidade do CFP (Código de Ética, art. 20; Resoluções 03/2007 e 07/2023): preço ou sessão grátis, promessa de resultado, depoimento ou caso de paciente, comparação com colegas, tom sensacionalista, práticas fora da psicologia, Dr. sem doutorado, referência religiosa e falta do CRP. É uma leitura de palavras, não substitui o julgamento de quem publica.
-- Link na bio: a página `/c/nome-do-consultorio` vira a página do Instagram. Quem toca vê o consultório, deixa nome e WhatsApp e, se você ligar "Mostrar os horários livres", escolhe um horário das próximas duas semanas. A pessoa entra na lista de espera com o horário pedido, recebe a mensagem "Recebi o seu contato", aparece um aviso na visão geral, e você confirma com um clique (ela vira paciente com a sessão marcada). Dá para mostrar um botão do WhatsApp e o @ do Instagram, dizer se há horários para novos pacientes, e baixar o QR code da página. O link mostra a foto, o nome e a apresentação na prévia do Instagram e do WhatsApp.
+- Link na bio: a página `/c/nome-do-consultorio` vira a página do Instagram. Quem toca vê a clínica, deixa nome e WhatsApp e, se você ligar "Mostrar os horários livres", escolhe um horário das próximas duas semanas. A pessoa entra na lista de espera com o horário pedido, recebe a mensagem "Recebi o seu contato", aparece um aviso na visão geral, e você confirma com um clique (ela vira paciente com a sessão marcada). Dá para mostrar um botão do WhatsApp e o @ do Instagram, dizer se há horários para novos pacientes, e baixar o QR code da página. O link mostra a foto, o nome e a apresentação na prévia do Instagram e do WhatsApp.
 - Calendário: Janeiro Branco, autismo (2/4), Luta Antimanicomial (18/5), Dia da Psicóloga e do Psicólogo (27/8), Setembro Amarelo, Saúde Mental (10/10), Outubro Rosa e Novembro Azul, as próximas primeiro, cada uma com o seu post.
 - Nos posts de agenda aberta, "Usar os horários livres da agenda" escreve os dias e horas livres de verdade, já com a antecedência mínima.
 - "Mandar para o celular" mostra um QR code: no celular abrem as imagens e a legenda, prontas para salvar ou compartilhar direto no Instagram. O link vale 30 minutos e não pede login.
@@ -211,7 +211,7 @@ No menu, Divulgação:
 
 ## Meu site e artigos
 
-No menu, **Meu site**: a página do consultório vira um site próprio, com seções, no mesmo endereço (`/c/nome-do-consultorio` ou o domínio próprio). E os artigos, que levam o site ao Google.
+No menu, **Meu site**: a página da clínica vira um site próprio, com seções, no mesmo endereço (`/c/nome-do-consultorio` ou o domínio próprio). E os artigos, que levam o site ao Google.
 
 - **A base pela IA, em 6 passos, todos opcionais:** sobre você (e o site antigo, que a IA lê), formação (graduação, especializações, pós, outras formações), quem você atende, como e onde (online, presencial ou os dois, endereço com busca por CEP, o que mostrar no site, como chegar, acessibilidade, convênios ou recibo para reembolso, idiomas), o visual (estilo, cores, fonte dos títulos, capa, logo e fotos) e o tom. O Claude Sonnet 5.5 escreve as seções com essas respostas e com o cadastro; o que ficou em branco vira um "Completar" no passo certo, sem avisos de "não informou". "Montar sem IA" usa as mesmas respostas, sem gastar pedido.
 - **Fotos:** o gestor de fotos recorta em cada formato (retrato, capa, banner do artigo, espaço, logo), aproxima e afasta (roda do mouse, pinça, botões e teclado), gira e guarda o original para ajustar o recorte depois.
@@ -228,7 +228,7 @@ No menu, **Meu site**: a página do consultório vira um site próprio, com seç
 Dois cliques em `rodar-na-internet.bat`. Ele instala o `cloudflared` (o programa gratuito do túnel do Cloudflare) se faltar, monta as telas, liga o Navid no seu PC e abre um túnel: o Cloudflare dá um endereço `https://….trycloudflare.com` que qualquer pessoa abre, com câmera e microfone funcionando. O endereço aparece na janela, já vai copiado e o navegador abre nele.
 
 - Não precisa de conta no Cloudflare nem de cartão. O Navid continua rodando no seu PC: ele precisa ficar ligado, com a janela aberta. Fechar a janela desliga o servidor e o túnel juntos.
-- Com o endereço aberto na internet, só cria consultório quem souber o **código de cadastro**. Ele é gerado na primeira vez, aparece na janela e fica em `dados/codigo-cadastro.txt`. Os pacientes não precisam dele: entram pelo link de convite.
+- Com o endereço aberto na internet, só cria clínica quem souber o **código de cadastro**. Ele é gerado na primeira vez, aparece na janela e fica em `dados/codigo-cadastro.txt`. Os pacientes não precisam dele: entram pelo link de convite.
 - O endereço muda cada vez que você abre o arquivo. Abra o Navid pelo endereço novo e gere os convites a partir dele (as contas já criadas continuam valendo).
 - Para um endereço fixo (por exemplo `app.seudominio.com.br`), o túnel continua grátis, mas precisa de uma conta gratuita no Cloudflare e de um domínio seu apontado para ele.
 - O Navid não roda dentro do Cloudflare (Workers ou Pages): o servidor em Python, os arquivos SQLite e as automações de cada minuto precisariam ser reescritos para isso.
@@ -259,7 +259,7 @@ Uma máquina só (o banco é um arquivo no disco `dados`, criptografado pelo Fly
 | Sala | Começar a sessão e a chamada de vídeo com o paciente, cronômetro com aviso aos 40 minutos, check-in do paciente, anotações que se guardam sozinhas e viram evolução ao encerrar, plano de crise, o retorno e a nota da última sessão, as perguntas do dia |
 | Pacientes | Busca, questionário com a curva, próxima sessão, atraso, tarefas pendentes, fora da trajetória; prontuário com modelos de texto e transcrição; Medidas (perguntas do dia, retornos das sessões, questionários com a resposta de cada item); **Tarefas e questionários** (enviar tarefa com prazo, enviar e criar questionário, marcar como feita, lembrar, cancelar); plano de segurança; documentos; cobranças, pacote e relatório para reembolso; cadastro com CPF, responsável e convênio, anamnese, contrato e alta com carta; lista de espera com o horário pedido |
 | Financeiro | Visão geral por dia, semana ou mês, fluxo de caixa, cobrança e convênios, custos e tributos (Carnê-Leão, Receita Saúde, simulador, calendário, contador) |
-| Meu site | O site do consultório montado pela IA a partir de 6 passos opcionais, o visual e as fotos com recorte, as seções com prévia no celular e no computador, publicar e tirar do ar; os artigos com arte ou banner, revisão pela IA e a página de cada um no Google |
+| Meu site | O site da clínica montado pela IA a partir de 6 passos opcionais, o visual e as fotos com recorte, as seções com prévia no celular e no computador, publicar e tirar do ar; os artigos com arte ou banner, revisão pela IA e a página de cada um no Google |
 | Importar dados | Planilhas, exportações, páginas, fotos, contatos e calendários de outro sistema, mapeados com ou sem IA, conferidos antes de entrar e com desfazer |
 | Automações | Lembrete 24 h e 1 h antes, aviso de piora, questionário a cada 4 semanas, cobrança de atraso, recibo, lista de espera, follow-up; as mensagens enviadas e o registro de tudo |
 | Ver como paciente | O acesso do paciente: próxima sessão, a página da sessão, confirmar, remarcar ou desmarcar, check-in, retorno, humor e perguntas do dia, anamnese, CPF e contrato (de novo quando ele muda), tarefas, PHQ-9 e GAD-7, plano de segurança, documentos, carta de alta, Pix com QR code e copia e cola |
@@ -279,14 +279,14 @@ Rodando no seu computador, nada sai dele:
 
 ## Onde ficam os dados
 
-Tudo na pasta `dados` (SQLite): `navid.db` com o índice das contas e um arquivo por consultório em `dados/consultorios`. As transcrições ficam cifradas dentro do arquivo do consultório, e a chave mestra que as abre fica em `dados/chave-mestra.key` (ou em `NAVID_CHAVE_MESTRA`). Para uma cópia de segurança, copie a pasta com o Navid fechado. O CFP pede que o prontuário seja guardado por pelo menos 5 anos.
+Tudo na pasta `dados` (SQLite): `navid.db` com o índice das contas e um arquivo por clínica em `dados/consultorios`. As transcrições ficam cifradas dentro do arquivo da clínica, e a chave mestra que as abre fica em `dados/chave-mestra.key` (ou em `NAVID_CHAVE_MESTRA`). Para uma cópia de segurança, copie a pasta com o Navid fechado. O CFP pede que o prontuário seja guardado por pelo menos 5 anos.
 
 ## Desenvolvimento
 
 ```bash
 uv sync && uv run uvicorn app.main:app --reload       # servidor em :8000
 npm --prefix web install && npm --prefix web run dev  # telas em :5173, com a API do :8000
-uv run pytest -q                                      # regras do consultório, de ponta a ponta, num consultório inventado (tests/exemplo.py)
+uv run pytest -q                                      # regras da clínica, de ponta a ponta, numa clínica inventada (tests/exemplo.py)
 DIVA_NOW=2026-10-05T13:20 uv run uvicorn app.main:app # relógio fixo, para demonstrar sempre o mesmo dia
 ```
 

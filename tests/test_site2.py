@@ -161,7 +161,7 @@ def test_the_site_without_the_ai_follows_the_modality(api):
     assert "Presencial" in itens and "Online, por vídeo" not in itens
     faq = {i["pergunta"]: i["resposta"] for i in secao(r, "perguntas")["itens"]}
     assert "Como funciona a terapia online?" not in faq
-    assert "Rua Domingos de Morais, 100" in faq["Onde fica o consultório?"] and "metrô Ana Rosa" in faq["Onde fica o consultório?"]
+    assert "Rua Domingos de Morais, 100" in faq["Onde fica a clínica?"] and "metrô Ana Rosa" in faq["Onde fica a clínica?"]
     assert faq["Atende pelo plano de saúde?"].startswith("Atendo pelo plano Bradesco Saúde.") and "recibo" in faq["Atende pelo plano de saúde?"]
     assert "em até 24 horas" in faq["Como marco a primeira conversa?"] and secao(r, "onde")["ligada"]
     # both ways
@@ -171,7 +171,7 @@ def test_the_site_without_the_ai_follows_the_modality(api):
     # online only: nothing about an office
     r = api.post("/api/site/padrao", json={"base": base, "cadastro": {"modalidade": "online"}}).json()["rascunho"]
     assert "Presencial" not in json.dumps(secao(r, "como"), ensure_ascii=False) and not secao(r, "onde")["ligada"]
-    assert "Onde fica o consultório?" not in [i["pergunta"] for i in secao(r, "perguntas")["itens"]]
+    assert "Onde fica a clínica?" not in [i["pergunta"] for i in secao(r, "perguntas")["itens"]]
     pub = api.get(f"/api/c/{SLUG['s']}?site=rascunho").json()
     assert pub["modalidade"] == "online" and pub["site"]["contato"]["resposta_horas"] == 24
     assert pub["site"]["onde"]["como_chegar"] == "A duas quadras do metrô Ana Rosa."
@@ -185,8 +185,8 @@ def test_the_prompt_reads_every_answer(api, claude):
             "email": "contato@marinasouto.com.br", "resposta_horas": 24, "tom": "leve"}
     d = api.post("/api/site/ia", json={"base": base}).json()
     texto = "\n".join(b["text"] for b in claude.chamadas[-1]["messages"][0]["content"] if b["type"] == "text")
-    for trecho in ("Modalidade: online, por vídeo, e presencial, no consultório", "Cidade de onde atende: São Paulo, SP",
-                   "Bairro do consultório: Vila Mariana", "o site mostra só o bairro e a cidade (não escreva a rua)", "Como chegar: Perto do metrô.",
+    for trecho in ("Modalidade: online, por vídeo, e presencial, na clínica", "Cidade de onde atende: São Paulo, SP",
+                   "Bairro da clínica: Vila Mariana", "o site mostra só o bairro e a cidade (não escreva a rua)", "Como chegar: Perto do metrô.",
                    "- Graduação em Psicologia, UNICIVE (2014)", "- Especialização em Ansiedade e depressão", "Anos de experiência: 10",
                    "Públicos: Adultos", f"Idade: {meusite.PULOU}", "Temas com que trabalha: Ansiedade", "Estilo: Acolhedor",
                    "Letra dos títulos: Clássica serifada", "Capa: Foto ao lado", "Contato preferido: WhatsApp, E-mail", "Responde em até: 24 horas",

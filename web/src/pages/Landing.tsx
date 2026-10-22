@@ -92,8 +92,8 @@ export default function Landing() {
         <nav className="row" style={{ gap: 6 }}>
           <a className="btn ghost lp-largo" href="#recursos">Recursos</a>
           <a className="btn ghost lp-largo" href="#preco">Preço</a>
-          <a className="btn ghost" href="/entrar" onClick={onLink("/entrar")}><span className="hide-sm">Já tenho consultório</span><span className="so-cel">Entrar</span></a>
-          <a className="btn primary" href="/criar" onClick={onLink("/criar")}>Criar consultório</a>
+          <a className="btn ghost" href="/entrar" onClick={onLink("/entrar")}><span className="hide-sm">Já tenho clínica</span><span className="so-cel">Entrar</span></a>
+          <a className="btn primary" href="/criar" onClick={onLink("/criar")}>Criar clínica</a>
         </nav>
       </header>
 
@@ -103,7 +103,7 @@ export default function Landing() {
           <h1>Gestão ágil e inteligente.<br />Experiência personalizada<br />para seus pacientes.</h1>
           <p className="lp-lead">Tenha tudo o que precisa para gerir sua clínica em um só lugar: agenda inteligente, controle financeiro e tributário e uma página exclusiva com a sua identidade, para oferecer uma experiência mais próxima e personalizada aos seus pacientes.</p>
           <div className="row wrap" style={{ gap: 10 }}>
-            <a className="btn primary lg" href="/criar" onClick={onLink("/criar")}>Criar meu consultório</a>
+            <a className="btn primary lg" href="/criar" onClick={onLink("/criar")}>Criar minha clínica</a>
           </div>
           <p className="small muted"><b className="selo-gratis">30 dias grátis, sem cartão.</b></p>
         </div>

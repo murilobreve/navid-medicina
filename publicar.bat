@@ -1,5 +1,5 @@
 @echo off
-rem Publica a versao desta pasta no Fly.io. Os dados do consultorio continuam.
+rem Publica a versao desta pasta no Fly.io. Os dados da clinica continuam.
 rem Quem nao tem login no Fly (o amigo) pode deixar a chave de deploy num arquivo .fly-token nesta pasta.
 cd /d "%~dp0"
 

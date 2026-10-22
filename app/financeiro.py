@@ -48,7 +48,7 @@ SAIDAS = {
 # marks that due date as paid, never the next one because the payment came late (tributos._marcar_lancados)
 COM_COMPETENCIA = {"carne_leao", "inss", "das", "iss"}
 ORIGENS = {"paciente": "Pacientes", "convenio": "Convênios", "externo": "Outras fontes",
-           "custo": "Custos do consultório", "imposto": "Impostos e taxas", "retirada": "Retiradas", "outro": "Outras saídas"}
+           "custo": "Custos da clínica", "imposto": "Impostos e taxas", "retirada": "Retiradas", "outro": "Outras saídas"}
 PERIODOS = ("dia", "semana", "mes")
 REPETIR_MAX = 24
 

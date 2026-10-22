@@ -87,7 +87,7 @@ export default function PatientPage({ id }: { id: number }) {
           {acesso.pode("agenda_editar") && <button type="button" className="btn" onClick={() => setMarcar(true)}><CalendarPlus size={16} />Marcar sessão</button>}
           {clin && <button type="button" className="btn" onClick={() => setTab("tarefas")}><Icone nome="tarefas-e-questionarios" size={16} />Tarefas e questionários</button>}
           {acesso.pode("pacientes_editar") && <button type="button" className={`btn ${p.acesso.estado === "sem" ? "primary" : ""}`} onClick={() => setConvite(true)}>
-            <KeyRound size={15} />{p.acesso.estado === "ativo" ? "Acesso ativo" : p.acesso.estado === "convidado" ? "Convite enviado" : "Convidar para o consultório"}</button>}
+            <KeyRound size={15} />{p.acesso.estado === "ativo" ? "Acesso ativo" : p.acesso.estado === "convidado" ? "Convite enviado" : "Convidar para a clínica"}</button>}
         </div>
       </div>
       <AbasPaciente p={p} tab={tab} setTab={setTab} abas={abas} />
@@ -279,7 +279,7 @@ function ResumoAdm({ p, now }: { p: Patient; now: string }) {
             {p.email && <div><dt>E-mail</dt><dd>{p.email}</dd></div>}
             {p.contato_emergencia && <div><dt>Contato de emergência</dt><dd>{p.contato_emergencia}</dd></div>}
           </dl>
-          <p className="tiny muted">O prontuário, as evoluções, os questionários e os registros de {first(p.nome)} ficam com o(a) psicólogo(a). Se precisar deles para o seu trabalho, peça ao(à) responsável pelo consultório.</p>
+          <p className="tiny muted">O prontuário, as evoluções, os questionários e os registros de {first(p.nome)} ficam com o(a) psicólogo(a). Se precisar deles para o seu trabalho, peça ao(à) responsável pela clínica.</p>
         </section>
       </div>
     </>
@@ -489,7 +489,7 @@ function GerarProntuario({ p, onClose }: { p: Patient; onClose: () => void }) {
     if (r) { onClose(); navigate(`/documento/${r.id}`); }
   };
   return (
-    <Drawer centro title="Gerar prontuário" sub={first(p.nome) + ", no papel timbrado do consultório"} onClose={onClose}
+    <Drawer centro title="Gerar prontuário" sub={first(p.nome) + ", no papel timbrado da clínica"} onClose={onClose}
       footer={modo ? <>
         <button type="button" className="btn" onClick={() => setModo(null)}>Voltar</button>
         <button type="button" className="btn primary" disabled={!txt.trim()} onClick={salvar}>Salvar e abrir</button>
@@ -676,7 +676,7 @@ function AccessDrawer({ p, now, onClose }: { p: Patient; now: string; onClose: (
     catch { const el = document.getElementById("convite-msg"); if (el) { const r = document.createRange(); r.selectNodeContents(el); getSelection()?.removeAllRanges(); getSelection()?.addRange(r); } }
   };
   return (
-    <Drawer title={`Acesso de ${p.nome}`} sub="O paciente entra com e-mail e senha e vê só o próprio consultório: sessões, sala de espera, tarefas, questionários e Pix." onClose={onClose}>
+    <Drawer title={`Acesso de ${p.nome}`} sub="O paciente entra com e-mail e senha e vê só a própria clínica: sessões, sala de espera, tarefas, questionários e Pix." onClose={onClose}>
       {a.estado === "ativo" ? (
         <>
           <div className="crisis">
@@ -702,7 +702,7 @@ function AccessDrawer({ p, now, onClose }: { p: Patient; now: string; onClose: (
                 <button type="button" className="btn primary" onClick={copy}>{copied ? "Mensagem copiada" : "Copiar mensagem"}</button>
                 {fone.length >= 10 && <a className="btn" href={`https://wa.me/55${fone}?text=${encodeURIComponent(msg)}`} target="_blank" rel="noreferrer">Abrir no WhatsApp</a>}
               </div>
-              <p className="tiny muted">Ao abrir, {p.nome.split(" ")[0]} vê o seu consultório (nome, foto, cores e a sua mensagem de boas-vindas) antes de criar a conta. O texto da mensagem muda em Configurações, Mensagens. O link usa o endereço aberto agora ({location.host}).</p>
+              <p className="tiny muted">Ao abrir, {p.nome.split(" ")[0]} vê a sua clínica (nome, foto, cores e a sua mensagem de boas-vindas) antes de criar a conta. O texto da mensagem muda em Configurações, Mensagens. O link usa o endereço aberto agora ({location.host}).</p>
             </div>
           )}
         </>

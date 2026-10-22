@@ -143,7 +143,7 @@ export function WhatsAppDrawer({ pid, sessao, modelo, onClose }: { pid: number; 
             </div>
           )}
           {precisaConvite && (convite || erroConvite) && (
-            <p className="tiny muted" role="status">{erroConvite ? `${erroConvite} No lugar do convite vai o endereço do consultório.`
+            <p className="tiny muted" role="status">{erroConvite ? `${erroConvite} No lugar do convite vai o endereço da clínica.`
               : `O link do convite vale por 7 dias e funciona uma vez.${acessoAntes.current === "convidado" ? " Ele substitui o convite anterior." : ""}`}</p>
           )}
           <p className="small muted">A conversa abre no seu WhatsApp, com o texto pronto. Você confere e envia de lá.</p>

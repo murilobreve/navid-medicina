@@ -70,7 +70,7 @@ export default function Geral({ abas }: { abas: ReactNode }) {
 function Convite() {
   return (
     <div className="fin-convite">
-      <p className="small">Cadastre as contas do consultório (aluguel, energia, internet) e o que entra além das sessões. Aqui aparece um gráfico do que entra, do que sai e do saldo.</p>
+      <p className="small">Cadastre as contas da clínica (aluguel, energia, internet) e o que entra além das sessões. Aqui aparece um gráfico do que entra, do que sai e do saldo.</p>
       <div className="row wrap" style={{ gap: 8, justifyContent: "center" }}>
         <a className="btn sm primary" href="/financeiro?aba=custos" onClick={onLink("/financeiro?aba=custos")}><Plus size={14} />Cadastrar custos</a>
         <a className="btn sm" href="/financeiro?aba=fluxo&novo=entrada" onClick={onLink("/financeiro?aba=fluxo&novo=entrada")}><Plus size={14} />Lançar uma entrada</a>

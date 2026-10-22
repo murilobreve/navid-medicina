@@ -47,7 +47,7 @@ function useDepois<T>(v: T, ms = 300): T {
 }
 
 /* ---------------------------------------------------------------- the page */
-const ABAS: [string, string][] = [["geral", "Visão geral"], ["consultorios", "Consultórios"], ["contas", "Contas"], ["acessos", "Acessos"], ["ia", "IA"],
+const ABAS: [string, string][] = [["geral", "Visão geral"], ["consultorios", "Clínicas"], ["contas", "Contas"], ["acessos", "Acessos"], ["ia", "IA"],
   ["pagamentos", "Pagamentos"], ["dominios", "Domínios"], ["admins", "Admins"]];
 
 /** The admin area: Navid's own team. Opens alone (an admin login of its own) or inside a psychologist's menu. */
@@ -64,7 +64,7 @@ export default function Admin({ sozinho, sair }: { sozinho?: boolean; sair?: () 
 
   const conteudo = (
     <>
-      <PageHead eyebrow="Equipe do Navid" title="Admin" sub="Consultórios, acessos, uso da IA, planos e pedidos de domínio. Só números: nada do que acontece nas sessões." />
+      <PageHead eyebrow="Equipe do Navid" title="Admin" sub="Clínicas, acessos, uso da IA, planos e pedidos de domínio. Só números: nada do que acontece nas sessões." />
       <div className="toggle-row" role="tablist">
         {ABAS.map(([k, l]) => (
           <button key={k} type="button" role="tab" aria-selected={aba === k} className={`opt ${aba === k ? "on" : ""}`} onClick={() => ir(k)}>
@@ -233,7 +233,7 @@ function Geral({ r, ir }: { r: AdminResumo; ir: (aba: string) => void }) {
   return (
     <>
       <div className="kstrip">
-        <Kpi lead label="Consultórios" value={num(r.consultorios.total)} sub={`${plural(r.consultorios.novos_30, "novo", "novos")} nos últimos 30 dias`} {...vai("consultorios")} />
+        <Kpi lead label="Clínicas" value={num(r.consultorios.total)} sub={`${plural(r.consultorios.novos_30, "nova", "novas")} nos últimos 30 dias`} {...vai("consultorios")} />
         <Kpi label="Psicólogos" value={num(r.contas.psi)} sub={`${plural(r.contas.pac, "paciente", "pacientes")} com conta`} {...vai("contas")} />
         <Kpi label="Acessos em 24 h" value={num(a24.certos)} bad={a24.errados > a24.certos && a24.errados > 5}
           sub={a24.errados ? plural(a24.errados, "tentativa errada", "tentativas erradas") : "Nenhuma tentativa errada"} {...vai("acessos")} />
@@ -319,18 +319,18 @@ function Consultorios() {
   return (
     <>
       <div className="toolbar">
-        <div className="search adm-busca"><Search size={15} /><input className="input" type="search" placeholder="Buscar por nome, endereço ou e-mail" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar consultório" /></div>
-        <span className="small muted">{plural(lista.length, "consultório", "consultórios")}</span>
+        <div className="search adm-busca"><Search size={15} /><input className="input" type="search" placeholder="Buscar por nome, endereço ou e-mail" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar clínica" /></div>
+        <span className="small muted">{plural(lista.length, "clínica", "clínicas")}</span>
       </div>
       <section className="card flush">
         {lista.length === 0 ? (
-          <Vazio compacto cena="pagina-nao-encontrada" titulo={data.length ? "Nenhum consultório com esse nome" : "Nenhum consultório ainda"}>
-            {data.length ? "Confira o que foi digitado na busca." : "Quando um psicólogo criar a conta, o consultório aparece aqui."}
+          <Vazio compacto cena="pagina-nao-encontrada" titulo={data.length ? "Nenhuma clínica com esse nome" : "Nenhuma clínica ainda"}>
+            {data.length ? "Confira o que foi digitado na busca." : "Quando um psicólogo criar a conta, a clínica aparece aqui."}
           </Vazio>
         ) : (
           <div className="table-scroll">
             <table className="t adm-tab">
-              <thead><tr><th>Consultório</th><th>Plano</th><th className="r">Pacientes ativos</th><th className="r">Sessões em 30 dias</th><th>Último acesso</th><th>Pedidos de IA</th><th>Domínio próprio</th><th><span className="sr-only">Ações</span></th></tr></thead>
+              <thead><tr><th>Clínica</th><th>Plano</th><th className="r">Pacientes ativos</th><th className="r">Sessões em 30 dias</th><th>Último acesso</th><th>Pedidos de IA</th><th>Domínio próprio</th><th><span className="sr-only">Ações</span></th></tr></thead>
               <tbody>
                 {lista.map((c) => (
                   <tr key={c.slug}>
@@ -363,7 +363,7 @@ function PassosFly({ host }: { host: string }) {
         <li>No terminal do Navid, peça os certificados:<pre className="code">{`fly certs add ${host}\nfly certs add www.${host}`}</pre></li>
         <li>No DNS do domínio (no painel do Registro.br, se ele usa os servidores do Registro.br): registros <b>A</b> e <b>AAAA</b> em {host} com os
           IPs do app (<code>fly ips list</code>) e um <b>CNAME</b> em www.{host} para o endereço que o <code>fly certs setup {host}</code> mostrar.</li>
-        <li>Confira com <code>fly certs check {host}</code>. Ligue o domínio ao consultório aqui: quando o certificado sair, os pacientes já entram por ele.</li>
+        <li>Confira com <code>fly certs check {host}</code>. Ligue o domínio à clínica aqui: quando o certificado sair, os pacientes já entram por ele.</li>
       </ol>
     </details>
   );
@@ -375,7 +375,7 @@ function Gerenciar({ c, fechar }: { c: AdminConsultorio; fechar: () => void }) {
   const [meses, setMeses] = useState(1);
   const [host, setHost] = useState("");
   const plano = (acao: string, msg: string, corpo: object = {}) => act(() => api.post(`/admin/consultorios/${c.slug}/plano`, { acao, ...corpo }), msg);
-  const ligar = async () => { if (await act(() => api.post(`/admin/consultorios/${c.slug}/dominios`, { host }), "Domínio ligado ao consultório.")) setHost(""); };
+  const ligar = async () => { if (await act(() => api.post(`/admin/consultorios/${c.slug}/dominios`, { host }), "Domínio ligado à clínica.")) setHost(""); };
   const limpo = host.trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/^www\./, "").split(/[/?#]/)[0];
   const status = c.plano.isento ? "Isento: nunca é bloqueado." : c.plano.status === "gratis" ? `No mês grátis até ${dataBR(c.plano.ate)}.`
     : c.plano.status === "ativo" ? `Pago até ${dataBR(c.plano.ate)}.` : "Bloqueado: o mês grátis acabou e não há pagamento confirmado.";
@@ -405,7 +405,7 @@ function Gerenciar({ c, fechar }: { c: AdminConsultorio; fechar: () => void }) {
         <div className="adm-acao">
           {c.plano.isento
             ? <button type="button" className="btn sm" onClick={() => plano("tirar_isencao", "Isenção tirada.")}>Tirar a isenção</button>
-            : <button type="button" className="btn sm" onClick={() => plano("isentar", "Consultório isento do plano.")}>Isentar do plano</button>}
+            : <button type="button" className="btn sm" onClick={() => plano("isentar", "Clínica isenta do plano.")}>Isentar do plano</button>}
           <span className="tiny muted">Para a equipe e contas de teste.</span>
         </div>
       </section>
@@ -426,7 +426,7 @@ function Gerenciar({ c, fechar }: { c: AdminConsultorio; fechar: () => void }) {
         ) : <p className="small muted">Os pacientes entram pelo endereço do Navid.</p>}
         <div className="adm-acao">
           <input className="input adm-grow" value={host} onChange={(e) => setHost(e.target.value)} placeholder="consultoriohelena.com.br" aria-label="Domínio para ligar" spellCheck={false} autoCapitalize="none" />
-          <button type="button" className="btn sm" disabled={!limpo} onClick={ligar}>Ligar ao consultório</button>
+          <button type="button" className="btn sm" disabled={!limpo} onClick={ligar}>Ligar à clínica</button>
         </div>
         <PassosFly host={limpo || c.dominios[0] || "consultoriohelena.com.br"} />
       </section>
@@ -490,7 +490,7 @@ function Contas({ eu }: { eu: string }) {
   return (
     <>
       <div className="toolbar">
-        <div className="search"><Search size={15} /><input className="input" type="search" placeholder="Buscar por e-mail ou consultório" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar conta" /></div>
+        <div className="search"><Search size={15} /><input className="input" type="search" placeholder="Buscar por e-mail ou clínica" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar conta" /></div>
         {data && <span className="small muted">{plural(data.length, "conta", "contas")}{data.length >= 300 ? ", mostrando as primeiras" : ""}</span>}
       </div>
       {caixa}
@@ -500,12 +500,12 @@ function Contas({ eu }: { eu: string }) {
         ) : (
           <div className="table-scroll">
             <table className="t adm-tab">
-              <thead><tr><th>E-mail</th><th>Consultório</th><th>Papel</th><th>Último acesso</th><th className="r">Erros em 7 dias</th><th>Admin</th></tr></thead>
+              <thead><tr><th>E-mail</th><th>Clínica</th><th>Papel</th><th>Último acesso</th><th className="r">Erros em 7 dias</th><th>Admin</th></tr></thead>
               <tbody>
                 {data.map((c) => (
                   <tr key={`${c.email}|${c.slug}`}>
                     <td className="cheia"><b className="adm-host">{c.email}</b></td>
-                    <td data-r="Consultório">{c.slug}</td>
+                    <td data-r="Clínica">{c.slug}</td>
                     <td data-r="Papel">{PAPEL[c.papel] ?? c.papel}</td>
                     <td data-r="Último acesso" className="adm-nw">{c.ultimo_acesso ? dataHora(c.ultimo_acesso) : <span className="muted">Nunca</span>}</td>
                     <td data-r="Erros em 7 dias" className="r num">{c.falhas_7d ? <Chip tone={c.falhas_7d >= 5 ? "bad" : "warn"}>{c.falhas_7d}</Chip> : <span className="muted">0</span>}</td>
@@ -538,7 +538,7 @@ function Acessos() {
     <>
       <div className="adm-filtros">
         <Field label="E-mail"><input className="input" type="search" value={email} onChange={(x) => setEmail(x.target.value)} placeholder="nome@exemplo.com.br" /></Field>
-        <Field label="Consultório"><input className="input" type="search" value={slug} onChange={(x) => setSlug(x.target.value)} placeholder="endereço do consultório" /></Field>
+        <Field label="Clínica"><input className="input" type="search" value={slug} onChange={(x) => setSlug(x.target.value)} placeholder="endereço da clínica" /></Field>
         <label className="adm-check"><input type="checkbox" className="switch" checked={falhas} onChange={(x) => setFalhas(x.target.checked)} />Só quem não entrou</label>
       </div>
       <section className="card flush">
@@ -547,13 +547,13 @@ function Acessos() {
         ) : (
           <div className="table-scroll">
             <table className="t adm-tab">
-              <thead><tr><th>Quando</th><th>E-mail</th><th>Consultório</th><th>Papel</th><th>Resultado</th><th>Rede</th><th>Navegador</th></tr></thead>
+              <thead><tr><th>Quando</th><th>E-mail</th><th>Clínica</th><th>Papel</th><th>Resultado</th><th>Rede</th><th>Navegador</th></tr></thead>
               <tbody>
                 {data.map((a) => (
                   <tr key={a.id}>
                     <td className="cheia num adm-nw">{dataHora(a.quando)}</td>
                     <td data-r="E-mail" className="cheia"><span className="adm-host">{a.email}</span></td>
-                    <td data-r="Consultório">{a.slug || <span className="muted">Nenhum</span>}</td>
+                    <td data-r="Clínica">{a.slug || <span className="muted">Nenhuma</span>}</td>
                     <td data-r="Papel">{PAPEL[a.papel] ?? <span className="muted">Não identificado</span>}</td>
                     <td data-r="Resultado"><Chip tone={a.ok ? "ok" : "bad"}>{a.ok ? "Entrou" : "Não entrou"}</Chip></td>
                     <td data-r="Rede" className="num">{a.ip || <span className="muted">Não informada</span>}</td>
@@ -604,11 +604,11 @@ function Ia() {
           </section>
           <div className="grid g2" style={{ alignItems: "start" }}>
             <section className="card flush">
-              <div className="adm-card-h"><h2 className="h3">Por consultório</h2></div>
-              {data.por_consultorio.length === 0 ? <p className="small muted adm-pad">Nenhum consultório usou a IA nesse período.</p> : (
+              <div className="adm-card-h"><h2 className="h3">Por clínica</h2></div>
+              {data.por_consultorio.length === 0 ? <p className="small muted adm-pad">Nenhuma clínica usou a IA nesse período.</p> : (
                 <div className="table-scroll">
                   <table className="t adm-tab">
-                    <thead><tr><th>Consultório</th>{cab}</tr></thead>
+                    <thead><tr><th>Clínica</th>{cab}</tr></thead>
                     <tbody>{data.por_consultorio.map((c) => <tr key={c.slug || "-"}><td className="cheia"><span className="col" style={{ gap: 1 }}><b>{c.consultorio}</b>{c.slug && <span className="tiny muted">{c.slug}</span>}</span></td>{linha(c)}</tr>)}</tbody>
                   </table>
                 </div>
@@ -634,7 +634,7 @@ function Ia() {
                 {data.erros.map((x, i) => (
                   <li key={i}>
                     <span className="tiny muted num">{dataHora(x.quando)}</span>
-                    <span className="small"><b>{x.consultorio || "Sem consultório"}</b> · {recurso(x.recurso)}</span>
+                    <span className="small"><b>{x.consultorio || "Sem clínica"}</b> · {recurso(x.recurso)}</span>
                     <code className="adm-erro">{x.erro || "Sem detalhe"}</code>
                   </li>
                 ))}
@@ -718,7 +718,7 @@ function Pagamentos() {
         <section className="card flush">
           <div className="table-scroll">
             <table className="t adm-tab">
-              <thead><tr><th>Consultório</th><th>Tipo</th><th>Avisou em</th><th className="r">Valor</th><th>Status</th><th>Resolvido em</th><th>Por</th><th>Observação</th></tr></thead>
+              <thead><tr><th>Clínica</th><th>Tipo</th><th>Avisou em</th><th className="r">Valor</th><th>Status</th><th>Resolvido em</th><th>Por</th><th>Observação</th></tr></thead>
               <tbody>
                 {itens.map(({ k, plano: p, compra: c }) => {
                   const x = (p ?? c)!;
@@ -836,7 +836,7 @@ function PedidoCard({ p }: { p: PedidoDominioAdmin }) {
   useEffect(() => { setStatus(p.status); setResposta(p.resposta); }, [p.status, p.resposta]);
   const noAr = p.ligados.includes(p.dominio);
   const salvar = () => act(() => api.patch(`/admin/dominios/${p.id}`, { status, resposta, ligar: status === "concluido" && ligar && !noAr }),
-    status === "concluido" && ligar && !noAr ? "Pedido concluído e domínio ligado ao consultório." : "Pedido atualizado. O psicólogo já vê o recado.");
+    status === "concluido" && ligar && !noAr ? "Pedido concluído e domínio ligado à clínica." : "Pedido atualizado. O psicólogo já vê o recado.");
   const disp: [string, Tom] = p.disponivel === "sim" ? ["Estava livre", "ok"] : p.disponivel === "nao" ? ["Já tinha dono", "bad"] : ["Não verificado", "outline"];
   return (
     <article className="card col adm-pedido">
@@ -853,7 +853,7 @@ function PedidoCard({ p }: { p: PedidoDominioAdmin }) {
         <span className="tiny muted">Pedido em {dataHora(p.criado_em)}</span>
       </div>
       <dl className="mini-facts">
-        <div><dt>Consultório</dt><dd>{p.consultorio}<span className="tiny muted adm-bloco-l">{p.slug}</span></dd></div>
+        <div><dt>Clínica</dt><dd>{p.consultorio}<span className="tiny muted adm-bloco-l">{p.slug}</span></dd></div>
         <div><dt>Psicólogo</dt><dd>{p.psicologo || "Sem nome"}<span className="tiny muted adm-bloco-l">{p.email}</span></dd></div>
         <div><dt>WhatsApp</dt><dd><a href={linkWhatsapp(p.contato)} target="_blank" rel="noreferrer">{p.contato}</a></dd></div>
         {p.alternativas.length > 0 && <div><dt>Outras opções</dt><dd className="row wrap" style={{ gap: 6 }}>{p.alternativas.map((a) => (
@@ -870,7 +870,7 @@ function PedidoCard({ p }: { p: PedidoDominioAdmin }) {
               </select>
             </Field>
             {status === "concluido" && !noAr && (
-              <label className="adm-check adm-ligar"><input type="checkbox" checked={ligar} onChange={(e) => setLigar(e.target.checked)} />Ligar {p.dominio} ao consultório agora</label>
+              <label className="adm-check adm-ligar"><input type="checkbox" checked={ligar} onChange={(e) => setLigar(e.target.checked)} />Ligar {p.dominio} à clínica agora</label>
             )}
           </div>
           <Field label="Recado para o psicólogo">
@@ -912,7 +912,7 @@ function Admins({ eu }: { eu: AdminEu | null }) {
                   {a.embutido && <Chip tone="brand">Embutido</Chip>}
                 </span>
                 <span className="tiny muted">
-                  {a.embutido ? "Admin do Navid desde sempre. Entra com uma senha própria, sem consultório." : `Dado por ${a.concedido_por || "alguém da equipe"} em ${dataBR(a.criado_em)}. Entra com a senha do consultório.`}
+                  {a.embutido ? "Admin do Navid desde sempre. Entra com uma senha própria, sem clínica." : `Dado por ${a.concedido_por || "alguém da equipe"} em ${dataBR(a.criado_em)}. Entra com a senha da clínica.`}
                 </span>
               </span>
               {!a.embutido && <button type="button" className="btn sm ghost danger" onClick={() => pedir(a.email)}>Tirar</button>}
@@ -923,7 +923,7 @@ function Admins({ eu }: { eu: AdminEu | null }) {
       <div className="col" style={{ gap: 14 }}>
         <section className="card col" style={{ gap: 12 }}>
           <h2 className="h3">Dar admin</h2>
-          <p className="small muted">Para uma conta de psicólogo que já existe. A pessoa vê o Admin no menu dela, com a senha do próprio consultório.</p>
+          <p className="small muted">Para uma conta de psicólogo que já existe. A pessoa vê o Admin no menu dela, com a senha da própria clínica.</p>
           <form className="adm-acao" onSubmit={dar}>
             <input className="input adm-grow" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="nome@exemplo.com.br" aria-label="E-mail da conta" required />
             <button type="submit" className="btn primary">Dar admin</button>
