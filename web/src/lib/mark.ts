@@ -1,12 +1,11 @@
-/** The mark: Navid is "divan" read backwards, so the divã (a chaise with one raised end) is drawn
- *  mirrored, the raised end on the right, with the cushion in the consultório's colour.
- *  The designer's refined drawing ("Noite azul"), in a 160 x 96 box; the micro version (16 x 16)
- *  drops the feet and grows the dot for the browser tab. */
-export const COUCH = "M12 69V59Q12 49 22 49H106V30Q106 15 120 11L136 7Q148 4 148 17V69Z M20 69H27V81H20Z M132 69H139V81H132Z";
-export const CUSHION = { cx: 87, cy: 35, r: 11 };
+/** The mark: the divã of the logo the right way up (in the logo it lies upside down over "navid", its backrest
+ *  the d's stem and the patient the i's dot): the inclined head on the left, the backrest on the right, the patient
+ *  in the consultório's colour. In a 160 x 96 box; the micro version (16 x 16) drops the feet and grows the dot. */
+export const COUCH = "M19 71L9.6 45Q8.4 39 14 39H20Q24 39 25.4 43L31 57H131Q136 57 136 52V18Q136 12 142 12H144Q150 12 150 18V71Z M23 70H32V84H23Z M137 70H146V84H137Z";
+export const CUSHION = { cx: 113, cy: 45, r: 11 };
 export const VIEWBOX = "0 0 160 96";
 
-const MICRO = '<path d="M2 12V10Q2 9 3 9H10V5Q10 3 12 2L13 1.5Q14 1 14 3V12Z"/><circle cx="7.5" cy="6" r="1.8"/>';
+const MICRO = '<path d="M2.2 13L0.7 8.6Q0.5 7.6 1.5 7.6H2.6Q3.2 7.6 3.5 8.2L4.6 10H11.4V4Q11.4 3 12.4 3H13.4Q14.4 3 14.4 4V13Z"/><circle cx="9.4" cy="7.9" r="1.75"/>';
 
 /** The tab icon: the micro mark, dark on a light tab and light on a dark one. */
 export function markSvg(): string {

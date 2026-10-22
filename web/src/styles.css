@@ -2122,3 +2122,8 @@ a.lp-contato:hover { color: var(--ink); }
 .hist-tag.clinico { background: var(--warn-soft); color: var(--ink); }
 .hist-tag.entrou, .hist-tag.saiu { background: color-mix(in srgb, var(--muted) 14%, transparent); color: var(--ink); }
 @media (max-width: 520px) { .historico li { grid-template-columns: 1fr; gap: 2px; } }
+
+/* the mark with the divã over "navid" is taller than the old one: a little narrower keeps the same weight */
+.lp-logo svg.assinatura, .lp-top .assinatura { width: 112px; height: auto; }
+.side .logo .assinatura { width: 108px; }
+@media (max-width: 640px) { .lp-logo svg.assinatura, .lp-top .assinatura { width: 92px; } }
