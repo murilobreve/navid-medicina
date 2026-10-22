@@ -41,6 +41,11 @@ const PaginaArtigos = lazy(() => import("./pages/Site").then((m) => ({ default: 
 const MeuSite = lazy(() => import("./pages/MeuSite"));
 const Migracao = lazy(() => import("./pages/Migracao"));
 
+/** The clinic of the patient who used this browser, so their login is always their clinic's page, not Navid's. */
+const CLINICA_PACIENTE = "navid:clinica-paciente";
+function lembrarClinicaDoPaciente(slug: string) { try { localStorage.setItem(CLINICA_PACIENTE, slug); } catch { /* private window */ } }
+function clinicaDoPaciente(): string | null { try { return localStorage.getItem(CLINICA_PACIENTE); } catch { return null; } }
+
 interface Ctx { ov: Overview | null; pub: Pub | null; user: User | null; reloadOv: () => void; patientId: number | null; setPatientId: (id: number) => void; marca: Marca | null;
   cobranca?: boolean }   // the plan is charged (off in the test phase: no Plano tab)
 const AppCtx = createContext<Ctx>({ ov: null, pub: null, user: null, reloadOv: () => {}, patientId: null, setPatientId: () => {}, marca: null });
@@ -92,6 +97,7 @@ export default function App() {
   const artigosHost = loc.path.match(/^\/artigos(?:\/([a-z0-9-]+))?\/?$/);
   const publica = loc.path === "/sobre";
   const porta = loc.path === "/criar" || loc.path === "/entrar";  // logged in: a choice between going on and leaving
+  useEffect(() => { if (st?.user?.papel === "pac") lembrarClinicaDoPaciente(st.user.slug); }, [st?.user?.papel, st?.user?.slug]);
   // a logged-in person who lands on a public address goes to their consultório
   useEffect(() => { if (st?.user && publica) navigate(st.user.papel === "pac" ? "/paciente" : "/", true); }, [st, publica]);
   if (err && !st) return <div className="auth-wrap"><div className="card" role="alert" style={{ width: "min(520px, 100%)" }}><Vazio cena="sem-conexao" titulo="Não deu para abrir o Navid"
@@ -124,12 +130,15 @@ export default function App() {
     return <Suspense fallback={null}><Admin sozinho sair={sairAdmin} /></Suspense>;
   }
   if (!st.user) {
+    // a patient whose session ended (or who logged out) never sees Navid's door: back to their clinic's login
+    const clinica = clinicaDoPaciente();
+    if (clinica && (loc.path === "/paciente" || loc.path.startsWith("/paciente/"))) return <Redirecionar para={`/c/${clinica}/entrar`} />;
     if (loc.path === "/criar") return <Setup onDone={load} codigo={st.codigo} cobranca={!!st.cobranca} />;
     if (loc.path === "/entrar" || loc.path === "/admin") return <Login onDone={load} cobranca={!!st.cobranca} />;  // /admin: an admin login that expired
     return <Suspense fallback={null}><Landing cobranca={!!st.cobranca} /></Suspense>;
   }
   // a patient goes back to the consultório's own door; the psychologist to Navid's page
-  const sairPara = st.user.papel === "pac" ? `/c/${st.user.slug}` : "/";
+  const sairPara = st.user.papel === "pac" ? `/c/${st.user.slug}/entrar` : "/";
   const logout = () => { api.post("/auth/sair").catch(() => {}).finally(() => { setSt((x) => x && { ...x, user: null, admin: null, assinatura: null }); navigate(sairPara, true); load(); }); };
   // the free month ended without a payment: the psychologist's area waits for the plan (patients keep coming in).
   // A team member whose own consultório is blocked still reaches the admin area

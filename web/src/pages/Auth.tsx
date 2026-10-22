@@ -263,9 +263,9 @@ export function LoginForm({ onDone, slug, onFator }: { onDone: () => void; slug?
 export function Login({ onDone, cobranca = false }: { onDone: () => void; cobranca?: boolean }) {
   const [codigo, setCodigo] = useState(false);
   return (
-    <Frame title={codigo ? "Confirme que é você" : "Entrar na sua clínica"} sub={codigo ? undefined : "Psicólogo(a), equipe ou paciente: o e-mail leva você à sua clínica."}>
+    <Frame title={codigo ? "Confirme que é você" : "Entrar na sua clínica"} sub={codigo ? undefined : "Para psicólogos e equipes. O e-mail leva você à sua clínica."}>
       <LoginForm onDone={onDone} onFator={setCodigo} />
-      {!codigo && <p className="small muted" style={{ marginTop: 14 }}>Paciente sem conta ainda? Use o link de convite que o seu psicólogo enviou. Esqueceu a senha? Peça um convite novo a ele. Psicólogo sem clínica? <a href="/criar" onClick={onLink("/criar")}>Criar a sua</a>{cobranca ? ", com 30 dias grátis" : ", de graça durante a fase de testes"}.</p>}
+      {!codigo && <p className="small muted" style={{ marginTop: 14 }}>Paciente? Entre pela página da sua clínica, pelo link que o seu psicólogo envia. Psicólogo sem clínica? <a href="/criar" onClick={onLink("/criar")}>Criar a sua</a>{cobranca ? ", com 30 dias grátis" : ", de graça durante a fase de testes"}.</p>}
     </Frame>
   );
 }
