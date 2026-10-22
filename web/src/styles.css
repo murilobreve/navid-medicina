@@ -2127,3 +2127,5 @@ a.lp-contato:hover { color: var(--ink); }
 .lp-logo svg.assinatura, .lp-top .assinatura { width: 112px; height: auto; }
 .side .logo .assinatura { width: 108px; }
 @media (max-width: 640px) { .lp-logo svg.assinatura, .lp-top .assinatura { width: 92px; } }
+/* the headline's two halves tied by "para você" / "para seus pacientes" */
+.lp-hero h1 .lp-para { color: var(--brand); }

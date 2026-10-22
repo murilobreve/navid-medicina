@@ -98,7 +98,7 @@ export default function Landing({ cobranca = false }: { cobranca?: boolean }) {
       <section className="lp-hero">
         <div className="lp-hero-t">
           <span className="contexto">NAVID PLATAFORMA DE TECNOLOGIA PARA PSICÓLOGOS</span>
-          <h1>Gestão ágil e inteligente.<br />Experiência personalizada<br />para seus pacientes.</h1>
+          <h1>Gestão ágil e inteligente<br /><span className="lp-para">para você.</span><br />Experiência personalizada<br /><span className="lp-para">para seus pacientes.</span></h1>
           <p className="lp-lead">Tenha tudo o que precisa para gerir sua clínica em um só lugar: agenda inteligente, controle financeiro e tributário e uma página exclusiva com a sua identidade, para oferecer uma experiência mais próxima e personalizada aos seus pacientes.</p>
           <div className="row wrap" style={{ gap: 10 }}>
             <a className="btn primary lg" href="/criar" onClick={onLink("/criar")}>Criar minha clínica</a>
