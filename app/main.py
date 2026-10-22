@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import (abordagens, admin, agenda, artigos, auth, busca, central, contrato, contrato_ia, creditos, custos, db, documentos, documentos_ia,
-               equipe, estilo, evolucao, financeiro, gestao, ia, jornada, logic, meusite, migracao, pendencias, personalizar, plano, questionarios, sala, seed,
+               equipe, estilo, evolucao, financeiro, gestao, ia, jornada, logic, meusite, migracao, pendencias, personalizar, plano, questionario_inicial, questionarios, sala, seed,
                transcricao, tributos, video, wiki)
 from .auth import own_patient, paciente
 from .db import iso, log
@@ -123,6 +123,7 @@ app.include_router(auth.router)
 app.include_router(jornada.router)
 app.include_router(sala.router)
 app.include_router(questionarios.router)
+app.include_router(questionario_inicial.router)
 app.include_router(personalizar.router)
 app.include_router(video.router)
 app.include_router(admin.router)
@@ -694,7 +695,7 @@ def trocar_endereco(request: Request, response: Response, body: dict = Body(...)
 @app.get("/api/mensagens")
 def mensagens_padrao():
     """Each message the consultório sends: when it goes out, the default text and the words that fill it."""
-    return {"mensagens": [{"chave": k, "assunto": a, "quando": q, "padrao": t} for k, (a, q, t) in logic.MENSAGENS.items()],
+    return {"mensagens": [{"chave": k, "assunto": a, "quando": q, "padrao": logic.padrao_msg(k)} for k, (a, q, t) in logic.MENSAGENS.items()],
             "campos": logic.CAMPOS_MSG}
 
 
@@ -755,6 +756,7 @@ def list_patients():
         "(SELECT COALESCE(SUM(valor), 0) FROM charges ch WHERE ch.patient_id = p.id AND ch.pago_em IS NULL AND ch.cancelada_em IS NULL AND ch.vencimento < ?) em_aberto, "
         "CASE WHEN EXISTS (SELECT 1 FROM users u WHERE u.patient_id = p.id) THEN 'ativo' "
         "     WHEN EXISTS (SELECT 1 FROM invites i WHERE i.patient_id = p.id AND i.usado_em IS NULL AND i.expira_em > ?) THEN 'convidado' "
+        "     WHEN EXISTS (SELECT 1 FROM invites i WHERE i.patient_id = p.id AND i.usado_em IS NULL) THEN 'vencido' "
         "     ELSE 'sem' END acesso "
         "FROM patients p ORDER BY p.status = 'ativo' DESC, p.nome", iso(agora), hoje, iso(agora))
     pontos: dict[int, list] = {}
@@ -1061,6 +1063,8 @@ def get_patient(pid: int):
         p["config"] = {**p["config"], "recursos": {**p["config"]["recursos"], "retorno": False}}
     p["questionarios_sugeridos"] = questionarios.POR_ABORDAGEM.get(p["abordagem"], [])
     p["formulacao"] = db.loads(p["formulacao"], {})
+    p["questionario_inicial"] = questionario_inicial.do_paciente_api(p)
+    p.pop("anamnese_perguntas", None)
     # what the patient kept "só para mim" reaches only the patient
     so_enviados = "" if paciente() is not None else " AND privado = 0"
     p["registros"] = [_registro(r) for r in db.rows(f"SELECT * FROM registros WHERE patient_id = ?{so_enviados} ORDER BY criado_em DESC, id DESC LIMIT 100", pid)]
@@ -1186,7 +1190,12 @@ def patch_patient(pid: int, request: Request, body: dict = Body(...)):
             raise HTTPException(422, "A formulação do caso veio num formato inesperado.")
         sets["formulacao"] = json.dumps({str(k): str(v)[:8000] for k, v in body["formulacao"].items()})
     if "anamnese" in body:
-        sets["anamnese"] = json.dumps(body["anamnese"])
+        if paciente() is not None:  # the questionário inicial: only its questions, with the wording the patient saw
+            sets["anamnese"], sets["anamnese_perguntas"] = questionario_inicial.resposta_do_paciente(p, body["anamnese"])
+        else:
+            if not isinstance(body["anamnese"], dict):
+                raise HTTPException(422, "A anamnese veio num formato inesperado.")
+            sets["anamnese"] = json.dumps({str(k)[:40]: str(v or "")[:4000] for k, v in body["anamnese"].items()}, ensure_ascii=False)
     aceite = bool(body.get("contrato")) and paciente() is not None
     if aceite:
         sets["contrato_aceito_em"] = ""  # set below, with the contract it accepts
@@ -1207,7 +1216,7 @@ def patch_patient(pid: int, request: Request, body: dict = Body(...)):
             elif "abordagem" in sets and sets["abordagem"] != p["abordagem"]:
                 log(c, "psi", _me(), f"Passou {p['nome']} para {abordagens.ABORDAGENS[sets['abordagem']]['curto']}.")
             elif "anamnese" in sets:
-                log(c, "pac", logic.primeiro_nome(p["nome"]), "Preencheu a anamnese.")
+                log(c, "pac", logic.primeiro_nome(p["nome"]), "Respondeu o questionário inicial (anamnese).")
             elif "contrato_aceito_em" in sets:
                 log(c, "pac", logic.primeiro_nome(p["nome"]), "Aceitou o contrato.")
             elif paciente() is not None:

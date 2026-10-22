@@ -39,7 +39,8 @@ export function PortalHome({ pid }: { pid: number }) {
   const humorHoje = p.humor.find((m) => m.criado_em.slice(0, 10) === now.slice(0, 10));
   const pendentes = p.tarefas.filter((t) => !t.feita_em);
   const aberto = p.cobrancas.filter((c) => c.status === "pendente" && c.vencimento <= now.slice(0, 10) || c.status === "atrasado");
-  const novo = p.status !== "alta" && Object.keys(p.anamnese ?? {}).length === 0;
+  // the questionário inicial, while it waits (the psychologist may have switched it off)
+  const novo = p.status !== "alta" && !!p.questionario_inicial?.ativo && p.questionario_inicial.perguntas.length > 0 && Object.keys(p.anamnese ?? {}).length === 0;
   const podeRemarcar = !!prox && prox.status !== "andamento" && !prox.sala_espera_em && (limite === 0 || hoursLeft >= limite);
   const alta = p.status === "alta";
   // 24 hours before, the check-in takes the place of "how are you now": the same question, about the session
@@ -57,7 +58,7 @@ export function PortalHome({ pid }: { pid: number }) {
       </div>
       {marca && p.status !== "alta" && <BoasVindas m={marca} style={{ maxWidth: 720 }} />}
       <CartaAlta p={p} psi={psi} />
-      {/* what the patient has to do comes first: the contract sent for acceptance, then the anamnesis */}
+      {/* what the patient has to do comes first: the contract sent for acceptance, then the questionário inicial */}
       <ContratoPendente key={p.contrato_atual?.id ?? 0} p={p} psi={psi} />
       {novo && <Intake p={p} psi={psi} />}
       <RetornoCard p={p} now={now} psi={psi} />
@@ -156,32 +157,38 @@ export function PortalHome({ pid }: { pid: number }) {
   );
 }
 
+/** The questionário inicial: the psychologist's questions (Configurações, Questionário inicial), before the first session. */
 function Intake({ p, psi }: { p: Patient; psi: string }) {
   const act = useAction();
-  const [f, setF] = useState<Record<string, string>>(() => ({
-    queixa: p.anamnese?.queixa ?? "", medicacao: p.anamnese?.medicacao ?? "", acompanhamento: p.anamnese?.acompanhamento ?? "", como_chegou: p.anamnese?.como_chegou ?? "",
-    ...Object.fromEntries(p.config.anamnese.map((q) => [q.chave, p.anamnese?.[q.chave] ?? ""])),
-  }));
+  const perguntas = p.questionario_inicial.perguntas;
+  const [f, setF] = useState<Record<string, string>>(() => Object.fromEntries(perguntas.map((q) => [q.chave, p.anamnese?.[q.chave] ?? ""])));
   const [cpf, setCpf] = useState(p.cpf ?? "");
   const done = Object.keys(p.anamnese ?? {}).length > 0;
+  const falta = perguntas.some((q) => q.obrigatoria && !(f[q.chave] ?? "").trim());
+  const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
   return (
     <section className="card col" style={{ gap: 12, borderColor: "var(--brand-line)" }}>
-      <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">Antes da primeira sessão</h2><Chip tone="brand">{done ? "Pronto" : "Leva 3 minutos"}</Chip></div>
+      <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">Questionário inicial</h2><Chip tone="brand">{done ? "Pronto" : "Leva poucos minutos"}</Chip></div>
+      {!done && <p className="small muted" style={{ marginTop: -4 }}>Antes da primeira sessão, para {first(psi)} conhecer um pouco de você. Responda do seu jeito.</p>}
       {!done && (
         <div className="form">
-          <Field label="O que te traz à terapia?"><textarea className="input" rows={3} value={f.queixa} onChange={(e) => setF({ ...f, queixa: e.target.value })} /></Field>
-          <div className="two">
-            <Field label="Usa alguma medicação?"><input className="input" value={f.medicacao} onChange={(e) => setF({ ...f, medicacao: e.target.value })} placeholder="Qual e a dose, ou Nenhuma" /></Field>
-            <Field label="Faz outro acompanhamento?"><input className="input" value={f.acompanhamento} onChange={(e) => setF({ ...f, acompanhamento: e.target.value })} placeholder="Psiquiatra, nutricionista, nenhum" /></Field>
-          </div>
-          {p.config.anamnese.map((q) => <Field key={q.chave} label={q.rotulo}><textarea className="input" rows={2} value={f[q.chave]} onChange={(e) => setF({ ...f, [q.chave]: e.target.value })} /></Field>)}
-          <Field label="Como chegou até aqui?"><input className="input" value={f.como_chegou} onChange={(e) => setF({ ...f, como_chegou: e.target.value })} /></Field>
+          {perguntas.map((q) => (
+            <Field key={q.chave} label={q.obrigatoria ? q.rotulo : `${q.rotulo} (opcional)`}>
+              {q.tipo === "escolha" ? (
+                <div className="toggle-row" role="radiogroup" aria-label={q.rotulo} style={{ flexWrap: "wrap" }}>
+                  {q.opcoes.map((o) => <button key={o} type="button" role="radio" aria-checked={f[q.chave] === o} className={`opt ${f[q.chave] === o ? "on" : ""}`}
+                    onClick={() => set(q.chave, f[q.chave] === o ? "" : o)}>{o}</button>)}
+                </div>
+              ) : q.tipo === "curta" ? <input className="input" value={f[q.chave] ?? ""} onChange={(e) => set(q.chave, e.target.value)} placeholder={q.dica || undefined} />
+                : <textarea className="input" rows={3} value={f[q.chave] ?? ""} onChange={(e) => set(q.chave, e.target.value)} placeholder={q.dica || undefined} />}
+            </Field>
+          ))}
           {!p.cpf && <Field label="CPF (opcional)" hint="Vai no recibo do Receita Saúde, o que vale no Imposto de Renda. Se quem paga é outra pessoa, combine com o seu psicólogo.">
             <input className="input" inputMode="numeric" autoComplete="off" maxLength={14} value={cpf} onChange={(e) => setCpf(e.target.value)} placeholder="000.000.000-00" />
           </Field>}
         </div>
       )}
-      <div><button type="button" className="btn primary" disabled={!done && !f.queixa.trim()}
+      <div><button type="button" className="btn primary" disabled={!done && falta}
         onClick={() => act(() => api.patch(`/patients/${p.id}`, { ...(done ? {} : { anamnese: f }), ...(cpf.trim() && !p.cpf ? { cpf } : {}) }), "Enviado para o seu psicólogo.")}>Enviar para {first(psi)}</button></div>
     </section>
   );

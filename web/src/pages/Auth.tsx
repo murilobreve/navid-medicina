@@ -272,10 +272,11 @@ export function Login({ onDone, cobranca = false }: { onDone: () => void; cobran
 
 /** The consultório's own page, /c/<slug>: the link in the Instagram bio. Who it is, a way to ask for a first
  *  conversation (it lands in the waiting list), WhatsApp and Instagram, and the door for its patients. */
-export function ConsultorioPage({ slug, onDone, logado }: { slug: string; onDone: () => void; logado: User | null }) {
+export function ConsultorioPage({ slug, onDone, logado, entrar = false }: { slug: string; onDone: () => void; logado: User | null; entrar?: boolean }) {
   const [m, setM] = useState<Marca | null>(null);
   const [bad, setBad] = useState<string | null>(null);
-  const [modo, setModo] = useState<"inicio" | "conversa" | "enviado" | "entrar">("inicio");
+  // /c/<slug>/entrar (the link the psychologist sends a patient who lost the address) opens on the login form
+  const [modo, setModo] = useState<"inicio" | "conversa" | "enviado" | "entrar">(entrar ? "entrar" : "inicio");
   const [quem, setQuem] = useState("");
   const [pedido, setPedido] = useState<string | null>(null);
   const [escolhido, setEscolhido] = useState<string | null>(null);  // a time picked on the page itself
@@ -301,11 +302,11 @@ export function ConsultorioPage({ slug, onDone, logado }: { slug: string; onDone
     }
     document.title = m.nome_consultorio;
     // an old address (the consultório changed it): show the new one in the address bar
-    if (!m.previa && m.slug && m.slug !== slug && location.pathname.startsWith(`/c/${slug}`)) navigate(`/c/${m.slug}`, true);
-  }, [m, slug, temaPrevia]);
+    if (!m.previa && m.slug && m.slug !== slug && location.pathname.startsWith(`/c/${slug}`)) navigate(`/c/${m.slug}${entrar ? "/entrar" : ""}`, true);
+  }, [m, slug, temaPrevia, entrar]);
   if (bad) return <Frame title="Clínica não encontrada" sub={bad}><a className="btn" href="/" onClick={onLink("/")}>Ir para o Navid</a></Frame>;
   if (!m) return <div className="auth-wrap"><p className="muted">Um instante.</p></div>;
-  if (m.site) return <Suspense fallback={<div className="auth-wrap"><p className="muted">Um instante.</p></div>}><SitePublico m={m} slug={slug} logado={logado} onDone={onDone} /></Suspense>;
+  if (m.site && modo !== "entrar") return <Suspense fallback={<div className="auth-wrap"><p className="muted">Um instante.</p></div>}><SitePublico m={m} slug={slug} logado={logado} onDone={onDone} /></Suspense>;
   const psi = first(m.nome) || "a clínica";
   const zap = m.whatsapp ? `https://wa.me/${m.whatsapp.length <= 11 ? "55" : ""}${m.whatsapp}?text=${encodeURIComponent(`Oi, ${psi}. Vi a sua página e queria saber sobre o atendimento.`)}` : "";
   return (
@@ -582,12 +583,14 @@ export function JaConectado({ user, sair }: { user: User; sair: () => void }) {
   );
 }
 
+interface ConviteInfo { nome: string; email: string; psicologo: string; marca: Marca; depois?: { questionario: boolean; contrato: boolean } }
+
 export function Invite({ slug, token, onDone, logado }: { slug: string; token: string; onDone: () => void; logado?: User | null }) {
-  const [inv, setInv] = useState<{ nome: string; email: string; psicologo: string; marca: Marca } | null>(null);
+  const [inv, setInv] = useState<ConviteInfo | null>(null);
   const [bad, setBad] = useState<string | null>(null);
   const [f, setF] = useState({ email: "", senha: "" });
   useEffect(() => {
-    api.get<{ nome: string; email: string; psicologo: string; marca: Marca }>(`/c/${slug}/convites/${token}`).then(
+    api.get<ConviteInfo>(`/c/${slug}/convites/${token}`).then(
       (d) => { setInv(d); aplicarTemaPaciente(d.marca.estilo); setF((x) => ({ ...x, email: d.email && !d.email.endsWith("@exemplo.com.br") ? d.email : "" })); },
       (e: Error) => setBad(e.message));
   }, [slug, token]);
@@ -595,6 +598,8 @@ export function Invite({ slug, token, onDone, logado }: { slug: string; token: s
   if (bad) return <Frame title="Convite vencido" sub={bad}><a className="btn" href={`/c/${slug}`} onClick={onLink(`/c/${slug}`)}>Ir para a clínica</a></Frame>;
   if (!inv) return <Frame title="Abrindo o convite"><p className="muted">Um instante.</p></Frame>;
   const m = inv.marca;
+  // what waits after the account: the questionário inicial and the contract, when the psychologist uses them
+  const depois = [inv.depois?.questionario ? "responder o questionário inicial" : "", inv.depois?.contrato ? "ler e aceitar o contrato" : ""].filter(Boolean);
   // the psychologist checking the link in their own browser: creating the account here would swap their login for the patient's
   if (logado && logado.papel === "psi") return (
     <Frame marca={m} title="Este link é do paciente" sub={`Você está conectado como ${logado.nome}. Este convite é para ${inv.nome} criar a conta dele(a), no celular ou computador dele(a). Envie o link em vez de abri-lo aqui.`}>
@@ -605,6 +610,7 @@ export function Invite({ slug, token, onDone, logado }: { slug: string; token: s
     <Frame marca={m} title={`Olá, ${first(inv.nome)}`} sub={
       <div className="col" style={{ gap: 10 }}>
         <p>{inv.psicologo[0].toUpperCase() + inv.psicologo.slice(1)} convidou você para a Navid Plataforma de Psicologia. Com a sua conta você vê as sessões, entra na sala de espera, faz as tarefas e paga pelo Pix.</p>
+        {depois.length > 0 && <p className="small">Depois de criar a conta, é só {depois.join(" e ")}. Leva poucos minutos.</p>}
         <BoasVindas m={m} />
         <Apresentacao m={m} />
       </div>

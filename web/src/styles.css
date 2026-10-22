@@ -2129,3 +2129,13 @@ a.lp-contato:hover { color: var(--ink); }
 @media (max-width: 640px) { .lp-logo svg.assinatura, .lp-top .assinatura { width: 92px; } }
 /* the headline's two halves tied by "para você" / "para seus pacientes" */
 .lp-hero h1 .lp-para { color: var(--brand); }
+/* Configurações, Questionário inicial: one card per question, the switch and the arrows on top */
+.qi-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.qi-item { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; background: var(--surface); }
+.qi-item.off { background: var(--surface-2); }
+.qi-item.off > .input { color: var(--muted); }
+.qi-topo { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.qi-topo .btn.sm { padding: 5px 7px; }
+.qi-opcoes { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.qi-opcoes select.input { width: auto; min-width: 190px; }
+.qi-item textarea.input { min-height: 0; resize: vertical; field-sizing: content; }  /* grows with the question where the browser can */

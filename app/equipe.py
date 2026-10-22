@@ -261,6 +261,7 @@ _ROTAS: list[tuple[str, str, tuple]] = [
     ("GET", rf"/api/patients/{PID}", (CPAC, VER_PAC)),   # clinical first: opening it with clinical access goes to the history
     ("PATCH", rf"/api/patients/{PID}", (EDITAR_PAC, CPAC)),  # main.patch_patient keeps the clinical fields for clinical access
     ("POST", rf"/api/patients/{PID}/convite", (EDITAR_PAC,)),
+    ("GET", rf"/api/patients/{PID}/convite", (EDITAR_PAC,)),  # the invite link waiting, to send again
     ("DELETE", rf"/api/patients/{PID}/acesso", (EDITAR_PAC,)),
     ("GET", rf"/api/patients/{PID}/contrato(/folha|/word)?", (VER_PAC,)),
     ("PUT", rf"/api/patients/{PID}/contrato", (EDITAR_PAC,)),
@@ -344,6 +345,7 @@ _ROTAS: list[tuple[str, str, tuple]] = [
     ("PUT", r"/api/profile", (CONFIG, MSG, SITE)),       # main.put_profile keeps only what each switch changes
     ("*", r"/api/contrato(/enviar-todos|/folha|/word|/previa|/ia/importar)?", (CONFIG,)),
     ("*", r"/api/video", (CONFIG,)),
+    ("*", r"/api/questionario-inicial", (CONFIG,)),
     ("GET", r"/api/busca", (SITE,)),
     ("*", r"/api/(site|fotos|artigos|personalizar|equipe)(/.*)?", (SITE,)),  # /api/equipe: the team shown on the site
     ("POST", r"/api/posts/celular", (SITE,)),
@@ -487,6 +489,8 @@ def filtrar_paciente(p: dict) -> dict:
         p.update({"notas": [], "tarefas": [], "escalas": [], "humor": [], "registros": [], "checkins": [], "retornos": [], "medidas": [],
                   "plano": None, "formulacao": {}, "anamnese": {}, "demanda": "", "trajetoria": None, "questionarios_sugeridos": [],
                   "alta_mensagem": "", "retorno_desligado": 0})
+        if p.get("questionario_inicial"):  # the answers are clinical; whether it is on is not
+            p["questionario_inicial"] = {**p["questionario_inicial"], "respostas": []}
         p["alertas"] = [a for a in p["alertas"] if alerta_visivel(a)]
         p["documentos"] = [d for d in p["documentos"] if d["tipo"] in DOCS_ADM] if pode("documentos_adm") else []
         p["sessoes"] = [_sessao_admin(a) for a in p["sessoes"]]

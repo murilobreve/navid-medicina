@@ -71,7 +71,7 @@ export interface PatientRow {
   id: number; nome: string; nascimento: string | null; idade: number | null; telefone: string; email: string; demanda: string;
   frequencia: string; valor: number; escala: "PHQ-9" | "GAD-7"; status: "ativo" | "alta"; desde: string;
   proxima: string | null; ultima: string | null; sessoes: number; pontos: number[]; alerta: string | null; em_aberto: number;
-  acesso: "sem" | "convidado" | "ativo"; abordagem: string; registros_novos: number; fora_trajetoria: boolean;
+  acesso: "sem" | "convidado" | "vencido" | "ativo"; abordagem: string; registros_novos: number; fora_trajetoria: boolean;
 }
 
 export interface Note { id: number; patient_id: number; appointment_id: number | null; data: string; texto: string; criada_em: string;
@@ -82,7 +82,16 @@ export interface Scale { id: number; tipo: string; pontos: number; respostas: (n
 export interface Mood { id: number; valor: number; texto: string; criado_em: string }
 export interface Message { id: number; patient_id: number | null; nome?: string | null; canal: string; assunto: string; texto: string; origem: string; quando: string; para?: string }
 
-export interface Access { estado: "sem" | "convidado" | "ativo"; email?: string; criado_em?: string; ultimo_acesso?: string | null; expira_em?: string }
+export interface Access { estado: "sem" | "convidado" | "vencido" | "ativo"; email?: string; criado_em?: string; ultimo_acesso?: string | null; expira_em?: string }
+/** GET /patients/{id}/convite: the link to send again (the invite waiting or expired, or the login address) */
+export interface LinkAcesso { estado: Access["estado"]; slug: string; caminho: string | null; expira_em: string | null; mensagem: string; email?: string }
+
+/* ---------------------------------------------------------------- questionário inicial (app/questionario_inicial.py) */
+export type TipoPergunta = "curta" | "longa" | "escolha";
+export interface PerguntaInicial { chave: string; rotulo: string; tipo: TipoPergunta; dica: string; obrigatoria: boolean; opcoes: string[] }
+export interface PerguntaConfig extends PerguntaInicial { ativa: boolean; origem: "padrao" | "abordagem" | "propria"; abordagem: string; abordagem_nome: string }
+export interface QuestionarioConfig { ativo: boolean; perguntas: PerguntaConfig[]; personalizado: boolean; padrao: PerguntaConfig[]; max: number }
+export interface QuestionarioDoPaciente { ativo: boolean; perguntas: PerguntaInicial[]; respostas: { chave: string; rotulo: string; valor: string }[] }
 
 export interface Patient extends Omit<PatientRow, "proxima" | "ultima" | "sessoes" | "pontos" | "alerta" | "em_aberto" | "acesso" | "registros_novos" | "fora_trajetoria"> {
   acesso: Access; config: AbordagemConfig; formulacao: Record<string, string>; registros: Registro[]; questionarios_sugeridos: string[]; retorno_desligado: number; retorno_na_abordagem: boolean;
@@ -92,7 +101,7 @@ export interface Patient extends Omit<PatientRow, "proxima" | "ultima" | "sessoe
   emergencia_nome?: string; emergencia_vinculo?: string; emergencia_telefone?: string; nome_social?: string;
   tipo?: "particular" | "convenio"; convenio?: string; modalidade?: string; disponibilidade?: Record<string, number[]>;
   dia_pagamento?: string; forma_pagamento?: "" | "dinheiro" | "pix" | "debito" | "credito";
-  anamnese: Record<string, string>;
+  anamnese: Record<string, string>; questionario_inicial: QuestionarioDoPaciente;
   sessoes: Appointment[]; notas: Note[]; tarefas: Task[]; cobrancas: Charge[]; escalas: Scale[]; humor: Mood[]; alertas: Alert[]; mensagens: Message[];
   cpf: string; responsavel_nome: string; responsavel_cpf: string; cpf_ok: boolean;
   alta_em: string | null; alta_mensagem: string; alta_followup_em: string | null;
@@ -226,7 +235,7 @@ export interface SalaDaSessao { id: number; sala: SalaSessao; video: "navid" | "
 export type ChaveModelo = "proxima" | "convite" | "boas-vindas" | "lembrete" | "livre";
 export interface ModeloWhatsapp { chave: ChaveModelo; nome: string; texto: string; indisponivel: string }
 export interface MensagemWhatsapp {
-  nome: string; primeiro_nome: string; telefone: string; whatsapp: string; psicologo: string; acesso: "sem" | "convidado" | "ativo";
+  nome: string; primeiro_nome: string; telefone: string; whatsapp: string; psicologo: string; acesso: Access["estado"];
   sessao: { id: number; inicio: string; quando: string; sala: SalaSessao } | null; modelos: ModeloWhatsapp[];
 }
 // each session row carries its own Meet link; the patient's also say where the session happens

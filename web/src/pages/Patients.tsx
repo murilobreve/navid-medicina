@@ -80,7 +80,7 @@ function PatientList({ data, st, q, limpar, onNovo }: { data: PatientRow[]; st: 
     <>
         {data.length === 0 ? (
           <Vazio cena="escuta" titulo="Nenhum paciente ainda" acao={<button type="button" className="btn primary" onClick={onNovo}><Plus size={16} />Novo paciente</button>}>
-            Cadastre o primeiro: ele recebe o acesso para preencher a anamnese e aceitar o contrato.</Vazio>
+            Cadastre o primeiro: ele recebe o acesso à clínica, com o questionário inicial e o contrato.</Vazio>
         ) : list.length === 0 ? (
           <Vazio compacto cena={st === "alta" && !q ? "alta" : "escuta"} titulo={q ? "Ninguém com essa busca" : st === "alta" ? "Ninguém de alta" : "Ninguém em atendimento"}
             acao={q ? <button type="button" className="btn sm" onClick={limpar}>Limpar a busca</button> : undefined} />
@@ -102,6 +102,7 @@ function PatientList({ data, st, q, limpar, onNovo }: { data: PatientRow[]; st: 
                             {p.status === "alta" && <Chip tone="outline">Alta</Chip>}
                             {p.acesso === "ativo" && <Chip tone="ok">Com acesso</Chip>}
                             {p.acesso === "convidado" && <Chip tone="outline">Convidado</Chip>}
+                            {p.acesso === "vencido" && <Chip tone="warn">Convite vencido</Chip>}
                             {p.registros_novos > 0 && <Chip tone="brand">{p.registros_novos === 1 ? "1 registro novo" : `${p.registros_novos} registros novos`}</Chip>}
                             {!!p.tarefas_pendentes && (
                               <a className="tq-sinal" href={`/pacientes/${p.id}?aba=tarefas`} onClick={(e) => { e.stopPropagation(); onLink(`/pacientes/${p.id}?aba=tarefas`)(e); }}>
@@ -304,7 +305,7 @@ function WaitList({ data: todos, q, onNovo }: { data: Waiting[]; q: string; onNo
                         <button type="button" className="btn primary sm" disabled={!dia || !hora}
                           onClick={async () => { const r = await act(() => api.post<{ patient_id: number }>(`/waitlist/${w.id}/agendar`, { inicio: `${dia}T${hora}` }), `${w.nome} marcada e cadastrada.`); if (r) navigate(`/pacientes/${r.patient_id}`); }}>
                           Cadastrar e marcar a primeira sessão</button>
-                        <span className="tiny muted">Ela vira paciente e recebe o acesso para a anamnese.</span>
+                        <span className="tiny muted">Ela vira paciente e recebe o acesso à clínica.</span>
                       </div>
                     </div>
                   )}

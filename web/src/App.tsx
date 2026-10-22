@@ -87,6 +87,7 @@ export default function App() {
   const conviteEquipe = loc.path.match(/^\/c\/([a-z0-9-]+)\/equipe\/([A-Za-z0-9_-]+)/);
   const posts = loc.path.match(/^\/p\/([A-Za-z0-9_-]+)\/?$/);
   const pagina = loc.path.match(/^\/c\/([a-z0-9-]+)\/?$/);
+  const paginaEntrar = loc.path.match(/^\/c\/([a-z0-9-]+)\/entrar\/?$/);  // the clinic's page, open on the login form
   const artigosC = loc.path.match(/^\/c\/([a-z0-9-]+)\/artigos(?:\/([a-z0-9-]+))?\/?$/);
   const artigosHost = loc.path.match(/^\/artigos(?:\/([a-z0-9-]+))?\/?$/);
   const publica = loc.path === "/sobre";
@@ -106,6 +107,12 @@ export default function App() {
   }
   // the consultório's page and its articles open for everyone: the psychologist previews them logged in
   if (pagina) return <ConsultorioPage slug={pagina[1]} onDone={load} logado={st.user} />;
+  if (paginaEntrar) {
+    // someone else logged in on this browser: going on as them, or leaving to log in here
+    const trocar = () => { api.post("/auth/sair").catch(() => {}).finally(() => { setSt((x) => x && { ...x, user: null, admin: null, assinatura: null }); load(); }); };
+    if (st.user) return <JaConectado user={st.user} sair={trocar} />;
+    return <ConsultorioPage key="entrar" slug={paginaEntrar[1]} onDone={load} logado={null} entrar />;
+  }
   if (artigosC) return <Suspense fallback={null}><PaginaArtigos slug={artigosC[1]} artigo={artigosC[2]} logado={st.user} onDone={load} /></Suspense>;
   if (st.host_slug && artigosHost) return <Suspense fallback={null}><PaginaArtigos slug={st.host_slug} artigo={artigosHost[1]} logado={st.user} onDone={load} /></Suspense>;
   // gustavodaniel.navid.com.br (or gustavodaniel.localhost): the consultório's own address opens its page

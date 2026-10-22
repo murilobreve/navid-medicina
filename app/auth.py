@@ -251,11 +251,12 @@ def _falhou(chave: str) -> None:
 
 
 def limpar() -> None:
-    """Expired logins and invites that can no longer be used. Run with the automations."""
+    """Expired logins and invites that can no longer be used. Run with the automations. An expired invite stays a month,
+    so the patient's page can say it expired (and offer a new link) instead of looking as if none was ever sent."""
     agora = iso(db.now())
     with db.tx() as c:
         c.execute("DELETE FROM auth_sessions WHERE expira_em <= ?", (agora,))
-        c.execute("DELETE FROM invites WHERE usado_em IS NULL AND expira_em <= ?", (agora,))
+        c.execute("DELETE FROM invites WHERE usado_em IS NULL AND expira_em <= ?", (iso(db.now() - timedelta(days=30)),))
     central.limpar_central()
 
 
@@ -739,12 +740,34 @@ def remover_acesso(pid: int):
 
 
 def acesso(pid: int) -> dict:
+    """sem, convidado (a link waiting), vencido (the last link expired unused) or ativo. The link itself only comes from
+    GET /patients/{pid}/convite, for who can send it."""
     u = db.row("SELECT email, criado_em, ultimo_acesso FROM users WHERE patient_id = ?", pid)
     if u:
         return {"estado": "ativo", **u}
-    inv = db.row("SELECT criado_em, expira_em FROM invites WHERE patient_id = ? AND usado_em IS NULL AND expira_em > ? ORDER BY criado_em DESC LIMIT 1",
-                 pid, iso(db.now()))
-    return {"estado": "convidado", **inv} if inv else {"estado": "sem"}
+    inv = db.row("SELECT criado_em, expira_em FROM invites WHERE patient_id = ? AND usado_em IS NULL ORDER BY criado_em DESC LIMIT 1", pid)
+    if not inv:
+        return {"estado": "sem"}
+    return {"estado": "convidado" if inv["expira_em"] > iso(db.now()) else "vencido", **inv}
+
+
+@router.get("/patients/{pid}/convite")
+def ver_link(pid: int):
+    """The link to send again: the invite waiting (or the one that expired), or, with the account made, the address where
+    the patient logs in, with the e-mail they use."""
+    p = db.row("SELECT nome FROM patients WHERE id = ?", pid)
+    if not p:
+        raise HTTPException(404, "Paciente não encontrado.")
+    a = acesso(pid)
+    out = {"estado": a["estado"], "slug": slug_atual(), "expira_em": a.get("expira_em")}
+    if a["estado"] == "ativo":
+        return {**out, "caminho": f"/c/{slug_atual()}/entrar", "email": a["email"],
+                "mensagem": f"Oi, {logic.primeiro_nome(p['nome'])}. Você entra no seu espaço na Navid Plataforma de Psicologia por este link, "
+                            f"com o e-mail {a['email']} e a sua senha: {{link}}"}
+    inv = db.row("SELECT token FROM invites WHERE patient_id = ? AND usado_em IS NULL ORDER BY criado_em DESC LIMIT 1", pid)
+    if not inv:
+        return {**out, "caminho": None, "mensagem": ""}
+    return {**out, "caminho": f"/c/{slug_atual()}/convite/{inv['token']}", "mensagem": logic.texto("convite", p["nome"], link="{link}")}
 
 
 def _convite(token: str) -> dict:
@@ -758,8 +781,13 @@ def _convite(token: str) -> dict:
 def ver_convite(slug: str, token: str):
     with _no_consultorio(slug):
         inv = _convite(token)
+        from . import contrato, questionario_inicial  # late: both build on auth
+        pac = db.row("SELECT abordagem FROM patients WHERE id = ?", inv["patient_id"]) or {}
         return {"nome": inv["nome"], "email": inv["email"], "psicologo": logic.psicologo(), "expira_em": inv["expira_em"],
-                "marca": marca()}
+                "marca": marca(),
+                # what waits after the account, so the page can say it
+                "depois": {"questionario": bool(questionario_inicial.do_paciente(questionario_inicial.abordagem(pac))),
+                           "contrato": bool(contrato.pendente(inv["patient_id"]))}}
 
 
 @router.post("/c/{slug}/convites/{token}")

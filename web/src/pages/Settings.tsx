@@ -20,12 +20,13 @@ import ContratoModelo from "./ContratoModelo";
 import { EditorContrato, type EditorContratoApi } from "../components/EditorContrato";
 import "../contrato.css";
 import Equipe from "./Equipe";
+import QuestionarioInicial from "./QuestionarioInicial";
 
 const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 
 // the tabs a member of the team reaches, by the switch that covers each (app/equipe.py); the others are the master's
 const ABA_EQUIPE: Record<string, Permissao> = { personalizar: "site", aparencia: "site", layout: "site", mensagens: "mensagens", atendimento: "configuracoes",
-  contrato: "configuracoes", pagamentos: "configuracoes" };
+  questionario: "configuracoes", contrato: "configuracoes", pagamentos: "configuracoes" };
 
 export default function Settings() {
   const loc = useLocation();
@@ -51,7 +52,7 @@ export default function Settings() {
   const set = <K extends keyof Profile>(k: K, v: Profile[K]) => setF((x) => (x ? { ...x, [k]: v } : x));
   // the contract has its own tab and its own saving: an old copy here must not overwrite it
   const save = (msg = "Configurações salvas.") => act(() => api.put("/profile", { ...f, contrato_texto: undefined }), msg);
-  const tabs = ([["consultorio", "Clínica"], ["personalizar", "Personalizar com IA"], ["aparencia", "Aparência"], ["layout", "Layout"], ["endereco", "Endereço"], ["mensagens", "Mensagens"], ["abordagens", "Abordagens"], ["atendimento", "Atendimento"], ["contrato", "Contrato"], ["transcricao", "Transcrição"], ["pagamentos", "Pagamentos"], ["equipe", "Equipe"], ...(cobranca ? [["plano", "Plano"]] : []), ["ia", "Pedidos de IA"], ["dados", "Dados"]] as [string, string][])
+  const tabs = ([["consultorio", "Clínica"], ["personalizar", "Personalizar com IA"], ["aparencia", "Aparência"], ["layout", "Layout"], ["endereco", "Endereço"], ["mensagens", "Mensagens"], ["abordagens", "Abordagens"], ["atendimento", "Atendimento"], ["questionario", "Questionário inicial"], ["contrato", "Contrato"], ["transcricao", "Transcrição"], ["pagamentos", "Pagamentos"], ["equipe", "Equipe"], ...(cobranca ? [["plano", "Plano"]] : []), ["ia", "Pedidos de IA"], ["dados", "Dados"]] as [string, string][])
     .filter(([k]) => podeAba(k));
   const intervalo = f.horarios.intervalo.length === 2;
 
@@ -161,6 +162,7 @@ export default function Settings() {
 
       {aba === "atendimento" && <SalaConfig />}
 
+      {aba === "questionario" && <QuestionarioInicial />}
       {aba === "contrato" && <ContratoModelo />}
       {aba === "transcricao" && <ConfigTranscricao />}
       {aba === "plano" && cobranca && <PlanoAba />}

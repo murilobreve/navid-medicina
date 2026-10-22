@@ -35,9 +35,11 @@ def reset(slug: str | None = None) -> None:
             c.execute("INSERT INTO meta (chave, valor) VALUES ('slug', ?)", (slug,))
 
 
-# Default messages from before the platform was called "Navid Plataforma de Psicologia", known by their SHA-256 (the old
-# wording is kept out of the code on purpose). A saved copy the psychologist never changed follows the new default.
-TEXTOS_ANTIGOS = {"cadastro": "2ca60e075e2a005869e5657a8b13b744d98321753ad7ca6aa3bdd32b72d1b17c"}
+# Earlier default messages, known by their SHA-256 (the old wording is kept out of the code on purpose): from before the
+# platform was called "Navid Plataforma de Psicologia", and from when the patient read "anamnese" (now "questionário
+# inicial"). A saved copy the psychologist never changed follows the new default.
+TEXTOS_ANTIGOS = {"cadastro": ("2ca60e075e2a005869e5657a8b13b744d98321753ad7ca6aa3bdd32b72d1b17c",
+                               "016b105dbe7ad9deb3819b6a2f0b622c7ffde055ca2a052e926a9101077654e2")}
 
 
 def _nome_da_plataforma(c) -> None:
@@ -46,7 +48,7 @@ def _nome_da_plataforma(c) -> None:
     if not isinstance(msgs, dict):
         return
     trocar = {k: logic.MENSAGENS[k][2] for k, h in TEXTOS_ANTIGOS.items()
-              if isinstance(msgs.get(k), str) and hashlib.sha256(msgs[k].strip().encode()).hexdigest() == h}
+              if isinstance(msgs.get(k), str) and hashlib.sha256(msgs[k].strip().encode()).hexdigest() in h}
     if trocar:
         c.execute("UPDATE profile SET mensagens = ? WHERE id = 1", (json.dumps({**msgs, **trocar}, ensure_ascii=False),))
 
