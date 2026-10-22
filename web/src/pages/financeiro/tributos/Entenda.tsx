@@ -224,7 +224,7 @@ export default function Entenda() {
           <Oferta s="sim" titulo="Criptografia" link="/configuracoes?aba=transcricao" rotulo="Ver a transcrição">As transcrições das sessões são cifradas antes de serem guardadas.</Oferta>
           <Oferta s="sim" titulo="Autenticação em dois fatores">Um código por e-mail e celular ao entrar de um aparelho novo.</Oferta>
           <Oferta s="sim" titulo="Trilha de auditoria" link="/automacoes?aba=registro" rotulo="Ver o registro de atividade">O registro de atividade guarda o que acontece na clínica.</Oferta>
-          <Oferta s="breve" titulo="Secretária sem acesso ao prontuário">Hoje o Navid tem só a conta do psicólogo. Não compartilhe a sua senha: para os recibos, baixe a lista no Receita Saúde.</Oferta>
+          <Oferta s="sim" titulo="Secretária sem acesso ao prontuário" link="/configuracoes?aba=equipe" rotulo="Abrir a equipe">Cada pessoa da equipe entra com o próprio e-mail e não vê nada clínico, a menos que você libere. Não compartilhe a sua senha.</Oferta>
           <Oferta s="breve" titulo="Contrato de operador e plano para incidentes" />
         </ul>
         <a className="small" href={linkSecao("regulatorio")} onClick={onLink(linkSecao("regulatorio"))}>Conferir o checklist da sua clínica</a>

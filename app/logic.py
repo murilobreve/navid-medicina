@@ -84,7 +84,7 @@ def psicologo() -> str:
 # the {words} in braces are filled in for each patient.
 MENSAGENS = {
     "convite": ("Convite para a Navid Plataforma de Psicologia", "Quando você gera o link de acesso de um paciente",
-                "Oi, {nome}. Este é o link para criar o seu acesso ao {consultorio}: {link} Ele vale por 7 dias e funciona uma vez."),
+                "Oi, {nome}. Aqui é {consultorio}. Este é o link para criar o seu acesso na Navid Plataforma de Psicologia: {link} Ele vale por 7 dias e funciona uma vez."),
     "cadastro": ("Boas-vindas", "Quando um paciente é cadastrado",
                  "Oi, {nome}. Aqui está o seu acesso ao espaço de {psicologo} na Navid Plataforma de Psicologia: a anamnese e o contrato estão lá para você preencher antes da primeira sessão."),
     "contrato": ("Contrato para aceitar", "Quando você envia o contrato",
@@ -121,8 +121,8 @@ def texto(chave: str, nome: str, **v) -> str:
     """The consultório's own wording for a message, or the default."""
     proprio = db.loads(db.value("SELECT mensagens FROM profile WHERE id = 1"), {}).get(chave, "").strip()
     psi = psicologo()
-    # without a name of its own, the consultório is the psychologist's space on the platform ("o seu acesso ao {consultorio}")
-    consultorio = (db.value("SELECT nome_consultorio FROM profile WHERE id = 1") or "").strip() or f"espaço de {psi} na Navid Plataforma de Psicologia"
+    # without a name of its own, the clinic is the psychologist ("Aqui é {consultorio}.")
+    consultorio = (db.value("SELECT nome_consultorio FROM profile WHERE id = 1") or "").strip() or psi
     campos = _Lacuna(nome=primeiro_nome(nome), psicologo=psi, Psicologo=psi[0].upper() + psi[1:], consultorio=consultorio, **v)
     try:
         return (proprio or MENSAGENS[chave][2]).format_map(campos)

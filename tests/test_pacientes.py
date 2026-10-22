@@ -203,7 +203,7 @@ def test_mensagens_com_o_nome_da_plataforma(api):
     assert cadastro["texto"] == ("Oi, Bruno. Aqui está o seu acesso ao espaço de Clara Moura na Navid Plataforma de Psicologia: a anamnese "
                                  "e o contrato estão lá para você preencher antes da primeira sessão.")
     conv = api.post(f"/api/patients/{pid}/convite", json={}).json()
-    assert f"o seu acesso ao espaço de Clara Moura na {NOME}:" in conv["mensagem"]
+    assert f"Aqui é Clara Moura. Este é o link para criar o seu acesso na {NOME}:" in conv["mensagem"]
     assert ultima_atividade(api)["texto"] == f"Convidou Bruno Tavares para a {NOME}."
     assert api.get("/api/mensagens").json()["mensagens"][0]["assunto"] == f"Convite para a {NOME}"
     zap = api.get(f"/api/patients/{pid}/whatsapp").json()["modelos"]

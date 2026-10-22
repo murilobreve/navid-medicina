@@ -35,7 +35,7 @@ export default function Regulatorio() {
           ))}
         </ul>
       </section>
-      <p className="small muted">Secretária sem acesso ao prontuário, contrato de operador e plano para incidentes ainda não estão no Navid. Enquanto isso, não compartilhe a sua senha. <LinkSecao secao="entenda" className="">Ler o texto completo</LinkSecao></p>
+      <p className="small muted">A secretária entra com o próprio acesso, sem ver o prontuário, em Configurações, Equipe. Contrato de operador e plano para incidentes ainda não estão no Navid. Não compartilhe a sua senha. <LinkSecao secao="entenda" className="">Ler o texto completo</LinkSecao></p>
     </>
   );
 }

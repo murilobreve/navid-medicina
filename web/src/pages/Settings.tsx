@@ -625,7 +625,7 @@ function Mensagens({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
   if (!data) return <Loading />;
   const psi = f.nome || "seu psicólogo";
   const exemplo: Record<string, string> = {
-    nome: "Marina", psicologo: psi, Psicologo: psi, consultorio: f.nome_consultorio.trim() || `espaço de ${psi} na Navid Plataforma de Psicologia`, questionario: "PHQ-9",
+    nome: "Marina", psicologo: psi, Psicologo: psi, consultorio: f.nome_consultorio.trim() || psi, questionario: "PHQ-9",
     quando: "amanhã às 14:00", hora: "14:00", titulo: "Registro de pensamentos", descricao: "sessão de 05/10",
     pix: `Pix de ${money(f.valor_sessao)}${f.chave_pix ? ` para a chave ${f.chave_pix}` : ""}.`, link: enderecoPublico(f.slug, f.dominio, `/c/${f.slug}/convite/...`),
   };
