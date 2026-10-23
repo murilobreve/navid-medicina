@@ -178,10 +178,9 @@ def _mandar(canal: str, destino: str, codigo: str, para: str) -> bool:
     """para: 'cadastro' (confirming the e-mail or the phone) or 'entrar'."""
     acao = "entrar no Navid" if para == "entrar" else ("confirmar o seu e-mail no Navid" if canal == "email" else "confirmar o seu celular no Navid")
     if canal == "email":
-        return envio.email(destino, f"{codigo} é o seu código do Navid",
-                           f"Olá!\n\nO seu código para {acao} é {codigo}.\nEle vale por {CODIGO_MINUTOS} minutos.\n\n"
-                           "Se não foi você que pediu, pode ignorar este e-mail. A equipe do Navid nunca pede esse código.\n\n"
-                           "Navid Plataforma de Psicologia")
+        return envio.mensagem(destino, f"{codigo} é o seu código do Navid", f"O seu código para {acao}", [
+            f"Ele vale por {CODIGO_MINUTOS} minutos. Digite na tela em que você pediu.",
+            "Se não foi você que pediu, pode ignorar este e-mail: nada muda na sua conta."], codigo)
     return envio.sms(destino, f"Navid: o seu código para {acao} é {codigo}. Vale por {CODIGO_MINUTOS} minutos. Não passe para ninguém.")
 
 
@@ -424,6 +423,37 @@ def entrar_codigo(request: Request, response: Response, body: dict = Body(...)):
     return {"ok": True, "papel": u["papel"] if slug else "admin", "slug": slug}
 
 
+# ------------------------------------------------------------------ an invite's e-mail, confirmed
+def convite_confirmado(request: Request, convite: str, email: str, codigo) -> dict | None:
+    """A patient's or a team member's invite makes the account only once the e-mail answers, so "Esqueci a senha" and
+    the login codes reach the person. Without "codigo" one goes to the e-mail (asking again sends a new one) and this
+    returns what the screen shows; with it, None when it is right. convite: the consultório and the invite's token."""
+    if not envio.dois_fatores():
+        return None
+    ref = _h(f"convite:{convite}:{email}")
+    if not str(codigo or "").strip():
+        auth._reservar(f"convite|{email}", f"convite|{auth._ip(request)}")
+        with db._lock:
+            if ultimos := _ultimos(ref, "convite"):
+                _pode_reenviar(ultimos, ref, "convite")
+            _cota_destino("email", email)
+            _vencer(ref, "convite", "email")
+            novo = _novo_codigo("convite", "email", email, ref)
+        return {"confirmar": True, "email": envio.mascara_email(email), "minutos": CODIGO_MINUTOS, "espera": ESPERA_REENVIO,
+                "enviado": _mandar("email", email, novo, "cadastro"), **({"codigo": novo} if envio.codigos_na_tela() else {})}
+    chave = f"convite-codigo|{auth._ip(request)}"
+    auth._limite(chave)
+    r = _ultimos(ref, "convite").get("email")
+    if not r or r["usado_em"]:  # _conferir lets a used code through
+        auth._falhou(chave)
+        raise HTTPException(410, "Este código não vale mais. Peça um código novo.")
+    erro = _conferir(r, codigo)
+    if erro:
+        _falhou_se_errou(chave, [erro])
+        raise HTTPException(422, erro)
+    return None
+
+
 # ------------------------------------------------------------------ a forgotten password
 @router.post("/auth/senha/pedir")
 def senha_pedir(request: Request, body: dict = Body(...)):
@@ -439,9 +469,9 @@ def senha_pedir(request: Request, body: dict = Body(...)):
         with db._lock:
             _cota_destino("email", email)
             codigo = _novo_codigo("senha", "email", email, _h(token))
-        envio.email(email, "Código para criar uma senha nova",
-                    f"Seu código para criar uma senha nova na Navid Plataforma de Psicologia é {codigo}. Ele vale por {CODIGO_MINUTOS} minutos.\n\n"
-                    "Se não foi você que pediu, ignore este e-mail: a sua senha continua a mesma.")
+        envio.mensagem(email, f"{codigo} é o código para criar uma senha nova", "O seu código para criar uma senha nova", [
+            f"Ele vale por {CODIGO_MINUTOS} minutos. Digite na tela de \"Esqueci a senha\".",
+            "Se não foi você que pediu, ignore este e-mail: a sua senha continua a mesma."], codigo)
         if envio.codigos_na_tela():
             resposta["codigo"] = codigo
     return resposta
@@ -470,6 +500,7 @@ def senha_trocar(request: Request, body: dict = Body(...)):
             c.execute("UPDATE users SET senha = ? WHERE email = ?", (novo, email))
             c.executemany("DELETE FROM auth_sessions WHERE user_id = ?", [(i,) for i in ids])
     central._w("DELETE FROM dispositivos WHERE email = ?", email)
+    envio.aviso_conta(email, "senha_codigo")
     return {"ok": True}
 
 

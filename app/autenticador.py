@@ -205,6 +205,7 @@ def ativar(request: Request, body: dict = Body(...)):
         c.execute("DELETE FROM auth_sessions WHERE user_id = ? AND token != ?", (u["id"], fica))
         db.log(c, "psi", u["nome"], "Ligou o aplicativo autenticador para entrar no Navid.")
     central._w("DELETE FROM dispositivos WHERE email = ?", u["email"].lower())
+    envio.aviso_conta(u["email"], "app_ligado")
     return {**estado(u["id"]), "codigos": rec}
 
 
@@ -233,4 +234,5 @@ def desativar(body: dict = Body(...)):
     desligar(u["id"])
     with db.tx() as c:
         db.log(c, "psi", u["nome"], "Desligou o aplicativo autenticador.")
+    envio.aviso_conta(u["email"], "app_desligado")
     return estado(u["id"])

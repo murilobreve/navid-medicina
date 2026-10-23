@@ -66,6 +66,7 @@ PACIENTE = [
     ("DELETE", r"/api/push/inscricao"),
     ("GET", r"/api/patients/\d+/notas-fiscais"),
     ("GET", r"/api/patients/\d+/contrato/(folha|word)"),   # the contracts accepted and the one waiting, to print or keep
+    ("POST", r"/api/conta/senha"),   # their own password (trocar_senha)
 ]
 PUBLICO = [r"/api/health", r"/api/auth/.*", r"/api/abordagens", r"/api/whatsapp/webhook", r"/api/c/[a-z0-9-]+", r"/api/c/[a-z0-9-]+/(foto|interesse|livres)",
            r"/api/c/[a-z0-9-]+/artigos(/[a-z0-9-]+)?",  # the site's published articles
@@ -77,7 +78,7 @@ PUBLICO = [r"/api/health", r"/api/auth/.*", r"/api/abordagens", r"/api/whatsapp/
            r"/api/c/[a-z0-9-]+/equipe/[A-Za-z0-9_-]+"]  # the invite of a member of the team (equipe.py)
 
 # what a psychologist whose free month ended (and who hasn't paid) can still call: the plan screen and leaving
-PLANO_LIVRE = [r"/api/me", r"/api/plano(/.*)?", r"/api/profile"]
+PLANO_LIVRE = [r"/api/me", r"/api/plano(/.*)?", r"/api/profile", r"/api/conta/senha"]
 
 router = APIRouter(prefix="/api")
 
@@ -583,6 +584,36 @@ def me():
     return {"user": eu(), "agora": iso(db.now()), "perfil": _perfil_publico(), "marca": marca()}
 
 
+@router.post("/conta/senha")
+def trocar_senha(request: Request, body: dict = Body(...)):
+    """{atual, nova}: whoever is logged in (psychologist, team, patient) changes the password. One e-mail has one
+    password, so it changes in every consultório of that e-mail; every other login of the person ends and the trusted
+    devices are forgotten, this browser stays in. A notice goes to the e-mail."""
+    u = eu()
+    chave = f"senha-atual|{u['email']}"
+    _limite(chave)
+    atual = str(body.get("atual") or "")
+    if not confere_senha(atual, db.value("SELECT senha FROM users WHERE id = ?", u["id"]) or ""):
+        _falhou(chave)
+        raise HTTPException(422, "A senha atual não confere.")
+    nova = str(body.get("nova") or "")
+    _valida(u["email"], nova)
+    if nova == atual:
+        raise HTTPException(422, "Escolha uma senha nova, diferente da atual.")
+    novo = hash_senha(nova)
+    fica = hashlib.sha256(_cookie(request.cookies.get(COOKIE))[1].encode()).hexdigest()
+    for slug in central.consultorios_do_email(u["email"]):
+        with _no_consultorio(slug), db.tx() as c:
+            ids = [x[0] for x in c.execute("SELECT id FROM users WHERE email = ?", (u["email"],)).fetchall()]
+            c.execute("UPDATE users SET senha = ? WHERE email = ?", (novo, u["email"]))
+            c.executemany("DELETE FROM auth_sessions WHERE user_id = ? AND token != ?", [(i, fica) for i in ids])
+    central._w("DELETE FROM dispositivos WHERE email = ?", u["email"])
+    if u["papel"] in ("psi", "equipe"):
+        historico_entrada(request, u["id"], "senha", "Trocou a senha.")
+    envio.aviso_conta(u["email"], "senha")
+    return {"ok": True}
+
+
 def dono(request: Request, slug: str) -> bool:
     """Whether whoever calls is this consultório's own psychologist (by the session cookie): the previews of what is
     not public yet (the site's draft, an unpublished article)."""
@@ -803,6 +834,9 @@ def aceitar_convite(slug: str, token: str, request: Request, response: Response,
             raise HTTPException(409, "Já existe uma conta com esse e-mail neste consultório. Entre com ela ou use outro e-mail.")
         if central.psi_existe(email) or central.equipe_existe(email):  # a psychologist's or a team's e-mail: one login would open two areas
             raise HTTPException(409, "Esse e-mail já tem uma conta na Navid. Use outro e-mail para a conta do paciente.")
+        from . import plano  # the codes live there (it imports this module)
+        if pede := plano.convite_confirmado(request, f"{slug}:{token}", email, body.get("codigo")):
+            return pede
         with db.tx() as c:
             cur = c.execute("INSERT INTO users (email, nome, senha, papel, patient_id, criado_em) VALUES (?, ?, ?, 'pac', ?, ?)",
                             (email, inv["nome"], hash_senha(body["senha"]), inv["patient_id"], iso(db.now())))

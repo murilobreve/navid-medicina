@@ -50,7 +50,7 @@ def codigos(monkeypatch, app_):
     monkeypatch.setenv("NAVID_2FA", "1")
     auth._tentativas.clear()
     enviados: list[tuple[str, str, str]] = []
-    monkeypatch.setattr(envio, "email", lambda d, a, t: enviados.append(("email", d, re.search(r"\d{6}", t).group(0))) or True)
+    monkeypatch.setattr(envio, "email", lambda d, a, t, html=None: enviados.append(("email", d, re.search(r"\d{6}", t).group(0))) or True)
     monkeypatch.setattr(envio, "sms", lambda d, t: enviados.append(("sms", d, re.search(r"\d{6}", t).group(0))) or True)
     return enviados
 

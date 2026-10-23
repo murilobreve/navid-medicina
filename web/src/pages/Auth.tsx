@@ -292,6 +292,44 @@ function EsqueciSenha({ email: inicial, voltar }: { email: string; voltar: (emai
   );
 }
 
+type CodigoConvite = { confirmar: true; email: string; minutos: number; espera: number; enviado?: boolean; codigo?: string };
+const pediuCodigo = (r: unknown): r is CodigoConvite => !!r && typeof r === "object" && "confirmar" in r;
+
+/** An invite's last step (a patient's, a team member's): the code that went to the e-mail. The account is made only
+ *  once it's right, so "Esqueci a senha" and the login codes reach this person. "Reenviar" sends the form again. */
+function CodigoDoConvite({ pedido, marca, enviar, voltar, voltarRotulo, pronto }: { pedido: CodigoConvite; marca: Marca; enviar: (codigo?: string) => Promise<unknown>;
+  voltar: () => void; voltarRotulo: string; pronto: () => void }) {
+  const [p, setP] = useState(pedido);
+  const [codigo, setCodigo] = useState("");
+  const [novo, setNovo] = useState<string | null>(null);
+  const espera = useEspera(pedido.espera);
+  const s = useSubmit(() => enviar(codigo), pronto);
+  const reenviar = async () => {
+    setNovo(null);
+    try {
+      const r = await enviar();
+      if (pediuCodigo(r)) { setP(r); setCodigo(""); espera.reiniciar(r.espera); setNovo("Mandamos um código novo. O anterior não vale mais."); }
+    } catch (e) { setNovo((e as Error).message); }
+  };
+  return (
+    <Frame marca={marca} title="Confirme o seu e‑mail" sub={`Mandamos um código de 6 números para ${p.email}. Ele vale por ${p.minutos} minutos.`}>
+      <form className="form" onSubmit={s.submit}>
+        {p.codigo && <p className="note brand small"><b>Modo de teste.</b> O código é {p.codigo}.</p>}
+        <Field label="Código do e-mail"><CodigoInput label="Código do e-mail" value={codigo} set={setCodigo} autoFocus /></Field>
+        <FalhaEnvio enviado={{ email: p.enviado ?? null, sms: null }} teste={!!p.codigo} />
+        {novo && <p className="small muted" role="status">{novo}</p>}
+        <Err msg={s.err} />
+        <button type="submit" className="btn primary lg" disabled={s.busy || codigo.length < 6}>{s.busy ? "Conferindo" : "Confirmar e entrar"}</button>
+        <div className="row wrap" style={{ justifyContent: "space-between" }}>
+          <button type="button" className="btn ghost" onClick={voltar}>{voltarRotulo}</button>
+          <Reenviar espera={espera} onClick={reenviar} rotulo="Reenviar o código" />
+        </div>
+        <span className="tiny muted" style={{ textAlign: "center" }}>Não chegou? Confira o lixo eletrônico e se o e-mail está certo.</span>
+      </form>
+    </Frame>
+  );
+}
+
 export function LoginForm({ onDone, slug, onFator }: { onDone: () => void; slug?: string; onFator?: (pedindo: boolean) => void }) {
   const [f, setF] = useState({ email: "", senha: "" });
   const [fator, setFator] = useState<Entrada | null>(null);
@@ -647,10 +685,14 @@ export function Invite({ slug, token, onDone, logado }: { slug: string; token: s
       (d) => { setInv(d); aplicarTemaPaciente(d.marca.estilo); setF((x) => ({ ...x, email: d.email && !d.email.endsWith("@exemplo.com.br") ? d.email : "" })); },
       (e: Error) => setBad(e.message));
   }, [slug, token]);
-  const s = useSubmit(() => api.post(`/c/${slug}/convites/${token}`, f), () => { navigate("/paciente", true); onDone(); });
+  const [pedido, setPedido] = useState<CodigoConvite | null>(null);
+  const enviar = (codigo?: string) => api.post(`/c/${slug}/convites/${token}`, { ...f, codigo });
+  const entrar = () => { navigate("/paciente", true); onDone(); };
+  const s = useSubmit(async () => { const r = await enviar(); if (pediuCodigo(r)) setPedido(r); else entrar(); }, () => {});
   if (bad) return <Frame title="Convite vencido" sub={bad}><a className="btn" href={`/c/${slug}`} onClick={onLink(`/c/${slug}`)}>Ir para o consultório</a></Frame>;
   if (!inv) return <Frame title="Abrindo o convite"><p className="muted">Um instante.</p></Frame>;
   const m = inv.marca;
+  if (pedido) return <CodigoDoConvite pedido={pedido} marca={m} enviar={enviar} voltar={() => setPedido(null)} voltarRotulo="Corrigir o e-mail" pronto={entrar} />;
   // the psychologist checking the link in their own browser: creating the account here would swap their login for the patient's
   if (logado && logado.papel === "psi") return (
     <Frame marca={m} title="Este link é do paciente" sub={`Você está conectado como ${logado.nome}. Este convite é para ${inv.nome} criar a conta dele(a), no celular ou computador dele(a). Envie o link em vez de abri-lo aqui.`}>
@@ -709,7 +751,10 @@ export function ConviteEquipe({ slug, token, onDone, logado }: { slug: string; t
   useEffect(() => {
     api.get<ConviteEquipeInfo>(`/c/${slug}/equipe/${token}`).then((d) => { setInv(d); setAceito(d.termo_aceito); }, (e: Error) => setBad(e.message));
   }, [slug, token]);
-  const s = useSubmit(() => api.post(`/c/${slug}/equipe/${token}`, { senha, termo: aceito }), () => { navigate("/", true); onDone(); });
+  const [pedido, setPedido] = useState<CodigoConvite | null>(null);
+  const enviar = (codigo?: string) => api.post(`/c/${slug}/equipe/${token}`, { senha, termo: aceito, codigo });
+  const entrar = () => { navigate("/", true); onDone(); };
+  const s = useSubmit(async () => { const r = await enviar(); if (pediuCodigo(r)) setPedido(r); else entrar(); }, () => {});
   if (bad) return <Frame title="Link vencido" sub={bad}><a className="btn" href="/entrar" onClick={onLink("/entrar")}>Ir para a entrada</a></Frame>;
   if (!inv) return <Frame title="Abrindo o link"><p className="muted">Um instante.</p></Frame>;
   // someone else logged in on this browser: creating the password here would swap their login
@@ -718,6 +763,7 @@ export function ConviteEquipe({ slug, token, onDone, logado }: { slug: string; t
       <button type="button" className="btn primary lg" onClick={() => navigate("/", true)}>Voltar ao consultório</button>
     </Frame>
   );
+  if (pedido) return <CodigoDoConvite pedido={pedido} marca={inv.marca} enviar={enviar} voltar={() => setPedido(null)} voltarRotulo="Voltar" pronto={entrar} />;
   return (
     <Frame marca={inv.marca} wide title={`Olá, ${first(inv.nome)}`} sub={
       <p>{inv.psicologo} chamou você para a equipe de {inv.marca.nome_consultorio}, como {inv.funcao}. {inv.senha_nova ? "Crie uma senha nova para entrar." : "Leia o termo e crie a sua senha."}</p>

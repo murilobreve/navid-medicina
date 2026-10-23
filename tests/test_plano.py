@@ -24,7 +24,7 @@ def caixa(monkeypatch, app_):
     monkeypatch.delenv("NAVID_CODIGOS_NA_TELA", raising=False)
     auth._tentativas.clear()  # every test starts below the attempt limits
     enviados: list[tuple[str, str, str]] = []
-    monkeypatch.setattr(envio, "email", lambda destino, assunto, texto: enviados.append(("email", destino, _codigo(texto))) or True)
+    monkeypatch.setattr(envio, "email", lambda destino, assunto, texto, html=None: enviados.append(("email", destino, _codigo(texto))) or True)
     monkeypatch.setattr(envio, "sms", lambda cel, texto: enviados.append(("sms", cel, _codigo(texto))) or True)
     return enviados
 
@@ -204,7 +204,10 @@ def test_plano_vencido_bloqueia_o_psicologo_e_nao_o_paciente(caixa, monkeypatch)
     pid = psi.post("/api/patients", json={"nome": "Carla Mendes", "telefone": "11987654321"}).json()["id"]
     token = psi.post(f"/api/patients/{pid}/convite", json={}).json()["token"]
     pac = TestClient(main.app)
-    assert pac.post(f"/api/c/{slug}/convites/{token}", json={"email": "carla@exemplo.com.br", "senha": "carla-1234"}).status_code == 200
+    conta = {"email": "carla@exemplo.com.br", "senha": "carla-1234"}
+    assert pac.post(f"/api/c/{slug}/convites/{token}", json=conta).json()["confirmar"]  # the e-mail first: a code goes to it
+    assert caixa[-1][:2] == ("email", "carla@exemplo.com.br")
+    assert pac.post(f"/api/c/{slug}/convites/{token}", json={**conta, "codigo": caixa[-1][2]}).status_code == 200
     pac.post("/api/auth/sair")
     n = len(caixa)
     assert pac.post("/api/auth/entrar", json={"email": "carla@exemplo.com.br", "senha": "carla-1234"}).json()["papel"] == "pac"

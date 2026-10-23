@@ -1,6 +1,6 @@
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import {
-  ClipboardCheck, CreditCard, FolderInput, Home as HomeIcon, ListChecks, Menu, PanelLeftClose, PanelLeftOpen, MoreHorizontal, LogOut, NotebookPen, ShieldCheck, FileText,
+  ClipboardCheck, CreditCard, FolderInput, Home as HomeIcon, ListChecks, Menu, PanelLeftClose, PanelLeftOpen, MoreHorizontal, LogOut, NotebookPen, ShieldCheck, FileText, UserRound,
 } from "lucide-react";
 import { Assinatura, Icone, Simbolo, type NomeIcone } from "./components/Desenhos";
 import { navigate, onLink, useLocation } from "./lib/router";
@@ -22,6 +22,7 @@ import Room from "./pages/Room";
 import Finance from "./pages/Finance";
 import Automations from "./pages/Automations";
 import Settings from "./pages/Settings";
+import { MinhaConta } from "./components/Seguranca";
 const Wiki = lazy(() => import("./pages/Wiki"));
 const Gestao = lazy(() => import("./pages/Gestao"));
 const Admin = lazy(() => import("./pages/Admin"));
@@ -184,7 +185,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
     const titles: [string, string][] = [["/agenda", "Agenda"], ["/pacientes", "Pacientes"], ["/sala", "Sala de atendimento"], ["/importar", "Importar dados"],
       ["/financeiro", "Financeiro"], ["/gestao", "Gestão"], ["/automacoes", "Automações"], ["/configuracoes", "Configurações"], ["/admin", "Admin"], ["/abordagens", "Wiki das abordagens"], ["/divulgacao", "Divulgação"], ["/site", "Meu site"], ["/documento", "Documento"],
       ["/paciente/registros", "Registros"], ["/paciente/sessao", "Sessão"], ["/paciente/plano", "Plano de segurança"], ["/paciente/documentos", "Documentos"],
-      ["/paciente/tarefas", "Tarefas"], ["/paciente/questionarios", "Questionários"], ["/paciente/pagamentos", "Pagamentos"], ["/paciente", "Início"]];
+      ["/paciente/tarefas", "Tarefas"], ["/paciente/questionarios", "Questionários"], ["/paciente/pagamentos", "Pagamentos"], ["/paciente/conta", "Minha conta"], ["/paciente", "Início"]];
     const t = titles.find(([p]) => loc.path.startsWith(p))?.[1] ?? "Visão geral";
     document.title = `${t} | ${marca?.nome_consultorio ?? "Navid"}`;
   }, [loc.path, marca?.nome_consultorio]);
@@ -207,6 +208,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
     else if (seg[1] === "plano") page = <PortalPlano key={pid} pid={pid} />;
     else if (seg[1] === "documentos" && seg[2]) page = <Documento key={seg[2]} id={Number(seg[2])} voltar={() => navigate("/paciente/documentos")} />;
     else if (seg[1] === "documentos") page = <PortalDocumentos key={pid} pid={pid} />;
+    else if (seg[1] === "conta") page = <MinhaConta email={user.email} />;
     else page = <PortalHome key={pid} pid={pid} />;
   } else if (seg[0] === "agenda") page = <Agenda />;
   // keyed by id: going from one patient or room to another must not carry the last one's notes along
@@ -276,6 +278,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
                 {nav("/paciente/pagamentos", "Pagamentos", <CreditCard size={18} />, seg[1] === "pagamentos")}
                 {esp?.tem_plano && nav("/paciente/plano", "Plano de segurança", <ShieldCheck size={18} />, seg[1] === "plano")}
                 {!!esp?.documentos && nav("/paciente/documentos", "Documentos", <FileText size={18} />, seg[1] === "documentos")}
+                {nav("/paciente/conta", "Minha conta", <UserRound size={18} />, seg[1] === "conta")}
               </>
             ) : (
               <>
