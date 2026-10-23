@@ -11,6 +11,7 @@
   and kept longer than a code lives."""
 
 import base64
+import html as _html
 import json
 import os
 import re
@@ -19,6 +20,7 @@ import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 
@@ -74,7 +76,8 @@ def _log(canal: str, para: str, texto: str, motivo: str = "") -> None:
     print(f"[código] {canal} para {para}: {m.group(0) if m else ' '.join(texto.split())}")
 
 
-def email(destino: str, assunto: str, texto: str) -> bool:
+def email(destino: str, assunto: str, texto: str, html: str | None = None) -> bool:
+    """texto: what every mail app shows; html: the same message laid out, for the apps that read it (mensagem)."""
     if not status()["email"]:
         _log("e-mail", mascara_email(destino), texto)
         return False
@@ -86,6 +89,8 @@ def email(destino: str, assunto: str, texto: str) -> bool:
     msg["To"] = destino
     msg["Message-ID"] = make_msgid(domain=remetente.rpartition("@")[2].strip("> ") or None)
     msg.set_content(texto)
+    if html:
+        msg.add_alternative(html, subtype="html")
     try:
         ctx = ssl.create_default_context()
         if porta == 465:
@@ -103,6 +108,35 @@ def email(destino: str, assunto: str, texto: str) -> bool:
         # the team can still read the code here and help whoever is waiting for it
         _log("e-mail", mascara_email(destino), texto, repr(e))
         return False
+
+
+# ------------------------------------------------------------------ the account e-mails, laid out
+RODAPE = "A equipe do Navid nunca pede a sua senha nem os seus códigos."
+
+
+def html_conta(titulo: str, paragrafos: list[str], codigo: str | None = None) -> str:
+    """One account e-mail as a small page: Navid's name, the title, the code in large type when there is one, the
+    paragraphs. Inline styles and no images: mail apps strip everything else."""
+    e = _html.escape
+    fonte = "Arial, Helvetica, sans-serif"
+    bloco = (f'<p style="margin:4px 0 18px;font:700 32px/1.2 {fonte};letter-spacing:6px;color:#1C2638">{e(codigo)}</p>'
+             if codigo else "")
+    corpo = "".join(f'<p style="margin:0 0 14px">{e(p)}</p>' for p in paragrafos)
+    return (f'<!doctype html><html lang="pt-BR"><body style="margin:0;padding:24px 12px;background:#EEF2F8">'
+            f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">'
+            f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#FAFBFD;'
+            f'border:1px solid #D9E0EA;border-radius:12px">'
+            f'<tr><td style="padding:24px 28px 4px;font:700 22px/1 {fonte};letter-spacing:-0.5px;color:#152035">navid</td></tr>'
+            f'<tr><td style="padding:12px 28px 10px;font:15px/1.55 {fonte};color:#1C2638">'
+            f'<h1 style="margin:0 0 14px;font:600 20px/1.3 {fonte};color:#1C2638">{e(titulo)}</h1>{bloco}{corpo}</td></tr>'
+            f'<tr><td style="padding:14px 28px 22px;border-top:1px solid #E6EBF2;font:12px/1.5 {fonte};color:#566275">'
+            f'Navid Plataforma de Psicologia. {e(RODAPE)}</td></tr></table></td></tr></table></body></html>')
+
+
+def mensagem(destino: str, assunto: str, titulo: str, paragrafos: list[str], codigo: str | None = None) -> bool:
+    """An account e-mail (a code, a password changed, an alert): the text and the laid-out version together."""
+    texto = "\n\n".join([titulo] + ([f"Código: {codigo}"] if codigo else []) + paragrafos + [f"Navid Plataforma de Psicologia. {RODAPE}"])
+    return email(destino, assunto, texto, html_conta(titulo, paragrafos, codigo))
 
 
 def sms(celular: str, texto: str) -> bool:
@@ -131,3 +165,28 @@ def sms(celular: str, texto: str) -> bool:
     except OSError as e:
         _log("SMS", mascara_celular(d), texto, repr(e))
     return False
+
+
+# ------------------------------------------------------------------ notices: something changed in the account
+SE_NAO_FOI = "Se não foi você, crie uma senha nova agora em \"Esqueci a senha\", na tela de entrada do Navid."
+AVISOS = {
+    "senha": ("A senha da sua conta no Navid foi trocada", "A sua senha foi trocada",
+              ["A senha da sua conta no Navid acabou de ser trocada, de dentro da conta. Os outros aparelhos em que ela "
+               "estava aberta saíram e entram de novo com a senha nova."]),
+    "senha_codigo": ("A senha da sua conta no Navid foi trocada", "A sua senha foi trocada",
+                     ["A senha da sua conta no Navid acabou de ser trocada com um código de \"Esqueci a senha\". "
+                      "Todos os aparelhos saíram da conta e entram de novo com a senha nova."]),
+    "app_ligado": ("Aplicativo autenticador ligado na sua conta do Navid", "O aplicativo autenticador foi ligado",
+                   ["Ao entrar de um aparelho novo, o Navid passa a pedir o código que aparece no aplicativo.",
+                    "Guarde os códigos de recuperação em um lugar seguro: eles abrem a conta se você perder o celular."]),
+    "app_desligado": ("Aplicativo autenticador desligado na sua conta do Navid", "O aplicativo autenticador foi desligado",
+                      ["Ao entrar de um aparelho novo, o Navid não pede mais o código do aplicativo."]),
+}
+_avisos = ThreadPoolExecutor(max_workers=2, thread_name_prefix="aviso")
+
+
+def aviso_conta(destino: str, tipo: str) -> None:
+    """So that a change the account's owner didn't make doesn't go unseen. In the background: a slow mail server never
+    holds the screen, and a notice that didn't go out never undoes the change."""
+    assunto, titulo, paragrafos = AVISOS[tipo]
+    _avisos.submit(mensagem, destino, assunto, titulo, paragrafos + [SE_NAO_FOI])

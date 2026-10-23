@@ -6,10 +6,11 @@ psychologist sees exactly what a patient would get once a WhatsApp or e-mail acc
 
 import json
 import math
+import os
 import time
 from datetime import date, datetime, timedelta
 
-from . import abordagens, db, questionarios
+from . import abordagens, db, envio, questionarios
 from .db import iso, log
 
 MARCA = "Navid"  # the platform's name, as it signs the automatic entries in the day's record
@@ -151,6 +152,29 @@ def enviar(c, patient_id: int | None, canal: str, assunto: str, texto: str, orig
 def alertar(c, tipo: str, titulo: str, texto: str, patient_id: int | None = None, link: str = "") -> None:
     c.execute("INSERT INTO alerts (tipo, titulo, texto, patient_id, link, criado_em) VALUES (?, ?, ?, ?, ?, ?)",
               (tipo, titulo, texto, patient_id, link, iso(db.now())))
+
+
+RISCO_EMAIL_MINUTOS = 30  # at most one e-mail of risk alerts per half hour: what comes in between goes in the next one
+
+
+def riscos_por_email() -> None:
+    """A risk alert also goes to the psychologist's e-mail, for when Navid isn't open. Only that there is one: who and
+    what stay inside Navid, since an inbox shows on other screens and keeps everything for years. Each alert once."""
+    agora = db.now()
+    novos = [r["id"] for r in db.rows("SELECT id FROM alerts WHERE tipo = 'risco' AND email_em IS NULL AND resolvido_em IS NULL "
+                                       "AND criado_em > ?", iso(agora - timedelta(days=1)))]
+    ultimo = db.value("SELECT MAX(email_em) FROM alerts")
+    if not novos or (ultimo and ultimo > iso(agora - timedelta(minutes=RISCO_EMAIL_MINUTOS))):
+        return
+    with db.tx() as c:  # marked first: a mail server that fails never repeats it every minute (the alert stays on the screen)
+        c.executemany("UPDATE alerts SET email_em = ? WHERE id = ?", [(iso(agora), i) for i in novos])
+    principal = (os.environ.get("NAVID_HOST_PRINCIPAL") or "").strip().lower()
+    titulo = "Há um aviso de atenção no seu consultório" if len(novos) == 1 else f"Há {len(novos)} avisos de atenção no seu consultório"
+    for email in [r["email"] for r in db.rows("SELECT email FROM users WHERE papel = 'psi'")]:
+        envio.mensagem(email, "Um aviso no Navid pede a sua atenção", titulo, [
+            "Um paciente registrou algo no Navid que pede a sua atenção.",
+            f"Entre no Navid{f' (https://{principal})' if principal else ''}: o aviso está no alto das pendências, na tela inicial.",
+            "Por sigilo, este e-mail não diz quem é nem o que foi registrado."])
 
 
 def hhmm(s: str) -> str:

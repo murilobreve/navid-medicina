@@ -350,6 +350,7 @@ _ROTAS: list[tuple[str, str, tuple]] = [
 
     # the member's own account and phone: the authenticator app (autenticador.py) and the notices (push.py)
     ("*", r"/api/conta/2fa(/iniciar|/ativar|/recuperacao|/desativar)?", (TODOS,)),
+    ("POST", r"/api/conta/senha", (TODOS,)),
     ("GET", r"/api/push/chave", (TODOS,)),
     ("POST", r"/api/push/(inscricao|teste)", (TODOS,)),
     ("DELETE", r"/api/push/inscricao", (TODOS,)),
@@ -843,7 +844,7 @@ def remover(uid: int):
     return {"ok": True}
 
 
-ACOES = {"entrou": "Entradas e saídas", "saiu": "Entradas e saídas", "clinico": "Dados clínicos abertos", "alteracao": "Alterações",
+ACOES = {"entrou": "Entradas e saídas", "saiu": "Entradas e saídas", "senha": "Entradas e saídas", "clinico": "Dados clínicos abertos", "alteracao": "Alterações",
          "equipe": "Equipe", "termo": "Termo de confidencialidade"}
 
 
@@ -856,7 +857,7 @@ def historico(pessoa: int | None = None, acao: str = "", antes: int | None = Non
         onde.append("user_id = ?")
         args.append(pessoa)
     if acao == "entradas":
-        onde.append("acao IN ('entrou', 'saiu')")
+        onde.append("acao IN ('entrou', 'saiu', 'senha')")
     elif acao in ACOES:
         onde.append("acao = ?")
         args.append(acao)
@@ -926,6 +927,9 @@ def aceitar_convite(slug: str, token: str, request: Request, response: Response,
         termo = m["termo_versao"] >= TERMO_VERSAO
         if not termo and body.get("termo") is not True:
             raise HTTPException(422, "Leia e marque que aceita o termo de confidencialidade.")
+        from . import plano  # the codes live there (it imports auth)
+        if pede := plano.convite_confirmado(request, f"{slug}:{token}", m["email"], body.get("codigo")):
+            return pede
         ip = auth._ip_curto(request)
         quem = db.quem.set({"user_id": m["id"], "nome": m["nome"], "papel": "equipe", "ip": ip})
         try:

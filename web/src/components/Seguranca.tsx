@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../lib/api";
+import { onLink } from "../lib/router";
 import { Carregando, Chip, ErrorBox, Field, useData, useToast } from "./ui";
 import type { DoisFatores } from "../lib/types";
 
@@ -122,6 +123,80 @@ function Confirmar({ acao, fim }: { acao: "recuperacao" | "desligar"; fim: (codi
   );
 }
 
+/** The password, changed from inside: the current one, then the new one twice. It changes in every consultório of the
+ *  e-mail, the other devices leave the account and a notice goes to the e-mail. Psychologist, team and patient alike. */
+export function TrocarSenha() {
+  const toast = useToast();
+  const vazio = { atual: "", nova: "", repetir: "" };
+  const [f, setF] = useState(vazio);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const diferentes = f.repetir.length > 0 && f.nova !== f.repetir;
+  const enviar = async (e: FormEvent) => {
+    e.preventDefault(); setBusy(true); setErr(null);
+    try {
+      await api.post("/conta/senha", { atual: f.atual, nova: f.nova });
+      setF(vazio);
+      toast("Senha trocada. Os outros aparelhos saíram da conta.");
+    } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <section className="card col" style={{ gap: 14 }}>
+      <h2 className="h3">Trocar a senha</h2>
+      <form className="form" onSubmit={enviar}>
+        <Field label="Senha atual"><input className="input" type="password" required value={f.atual} onChange={(e) => setF({ ...f, atual: e.target.value })} autoComplete="current-password" /></Field>
+        <Field label="Senha nova" hint="Pelo menos 8 caracteres. Uma frase que só você conhece é mais forte que uma palavra com símbolos.">
+          <input className="input" type="password" required minLength={8} value={f.nova} onChange={(e) => setF({ ...f, nova: e.target.value })} autoComplete="new-password" />
+        </Field>
+        <Field label="Repita a senha nova" hint={diferentes ? "As duas senhas novas ainda não são iguais." : undefined}>
+          <input className="input" type="password" required value={f.repetir} onChange={(e) => setF({ ...f, repetir: e.target.value })} autoComplete="new-password" />
+        </Field>
+        {err && <p className="note small" role="alert">{err}</p>}
+        <div><button type="submit" className="btn primary" disabled={busy || !f.atual || f.nova.length < 8 || f.nova !== f.repetir}>{busy ? "Trocando" : "Trocar a senha"}</button></div>
+        <p className="small muted" style={{ margin: 0 }}>Os outros aparelhos em que a conta está aberta saem e entram de novo com a senha nova. Este continua conectado.</p>
+      </form>
+    </section>
+  );
+}
+
+const ADIADO = "navid:autenticador-adiado";
+const lerAdiado = () => { try { return Number(localStorage.getItem(ADIADO)) || 0; } catch { return 0; } };
+
+/** On the psychologist's and the team's first screen until the authenticator app is on: the e-mail code depends on
+ *  the inbox staying safe, the app doesn't. "Agora não" hides it for two weeks on this browser. */
+export function AvisoAutenticador() {
+  const { data } = useData<DoisFatores>("/conta/2fa");
+  const [adiado, setAdiado] = useState(lerAdiado);
+  if (!data || data.ativo || adiado > Date.now()) return null;
+  const adiar = () => {
+    const ate = Date.now() + 14 * 86400_000;
+    try { localStorage.setItem(ADIADO, String(ate)); } catch { /* private mode: hidden until the page reloads */ }
+    setAdiado(ate);
+  };
+  return (
+    <section className="note brand row wrap" style={{ gap: 12, alignItems: "center", justifyContent: "space-between" }} aria-label="Proteja a sua conta">
+      <span className="small" style={{ flex: "1 1 320px" }}><b>Proteja o acesso aos prontuários.</b> Ligue o aplicativo autenticador no seu celular: mesmo com a sua senha, ninguém entra sem o código dele.</span>
+      <span className="row" style={{ gap: 8 }}>
+        <a className="btn sm primary" href="/configuracoes?aba=seguranca" onClick={onLink("/configuracoes?aba=seguranca")}>Ligar agora</a>
+        <button type="button" className="btn sm ghost" onClick={adiar}>Agora não</button>
+      </span>
+    </section>
+  );
+}
+
+/** The patient's own account (/paciente/conta): the e-mail they enter with and the password. */
+export function MinhaConta({ email }: { email: string }) {
+  return (
+    <div className="col" style={{ gap: 16, maxWidth: 720 }}>
+      <section className="card col" style={{ gap: 6 }}>
+        <h2 className="h3">Sua conta</h2>
+        <p className="small" style={{ margin: 0 }}>Você entra com <b>{email}</b>. Se esquecer a senha, use "Esqueci a senha" na tela de entrada: o código chega nesse e-mail.</p>
+      </section>
+      <TrocarSenha />
+    </div>
+  );
+}
+
 /** Configurações, Segurança: the second step of the login. */
 export function SegurancaAba() {
   const { data: d, error, reload } = useData<DoisFatores>("/conta/2fa");
@@ -161,6 +236,7 @@ export function SegurancaAba() {
             </>
           ) : <div><button type="button" className="btn primary" onClick={() => setPasso({ acao: "ligar" })}>Ligar o aplicativo autenticador</button></div>}
       </section>
+      <TrocarSenha />
       <p className="small muted">Perdeu o celular e os códigos de recuperação? Fale com a equipe do Navid: depois de confirmar que é você, ela desliga o aplicativo e o próximo login recebe o código por e-mail.</p>
     </div>
   );

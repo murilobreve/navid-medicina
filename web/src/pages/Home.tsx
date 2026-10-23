@@ -3,6 +3,7 @@ import { ago, fimDe, first, hm, money, monthName, parse, plural, signedPct, unti
 import { onLink } from "../lib/router";
 import { Carregando, Chip, Kpi, PageHead, StatusChip, useData } from "../components/ui";
 import Pendencias from "../components/Pendencias";
+import { AvisoAutenticador } from "../components/Seguranca";
 import { Cena, type NomeCena } from "../components/Desenhos";
 import { useSala } from "../components/Meet";
 import type { Activity, MigracoesLista, Overview } from "../lib/types";
@@ -34,7 +35,7 @@ export default function Home() {
         ? <PageHead title="Seu consultório começa aqui" sub="Um passo de cada vez. Deixe o essencial pronto para atender." />
         : <PageHead title="Seu dia, com mais espaço" sub="O próximo atendimento e o que precisa de você agora." />}
 
-      {novo && <PrimeirosPassos ov={ov} />}
+      {novo ? <PrimeirosPassos ov={ov} /> : <AvisoAutenticador />}
 
       {/* the next session and the day's list side by side; on the phone the list comes right after the session */}
       <div className="inicio-grade">

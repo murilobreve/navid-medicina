@@ -147,7 +147,8 @@ CREATE TABLE IF NOT EXISTS alerts (
   patient_id INTEGER REFERENCES patients(id) ON DELETE CASCADE,
   link TEXT NOT NULL DEFAULT '',
   criado_em TEXT NOT NULL,
-  resolvido_em TEXT
+  resolvido_em TEXT,
+  email_em TEXT
 );
 CREATE TABLE IF NOT EXISTS automations (
   chave TEXT PRIMARY KEY,
@@ -794,6 +795,7 @@ def connect() -> sqlite3.Connection:
 
 # columns added after the first version: a consultório created before them gets them on the next start
 COLUNAS_NOVAS = [
+    ("alerts", "email_em", "TEXT"),  # a risk alert that already went to the e-mail (logic.riscos_por_email)
     ("profile", "abordagens", "TEXT NOT NULL DEFAULT '[]'"),
     ("patients", "abordagem", "TEXT NOT NULL DEFAULT ''"),
     ("patients", "formulacao", "TEXT NOT NULL DEFAULT ''"),

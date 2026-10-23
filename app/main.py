@@ -40,6 +40,7 @@ def _minuto() -> None:
         try:
             with db.usar(arq):
                 logic.run_automations()
+                logic.riscos_por_email()     # a risk alert, also by e-mail: only that there is one
                 asaas.vigiar()               # the Pix automático's safety net under the webhook
                 whatsapp.enviar_fila(slug)   # the reminders just queued, by WhatsApp to the patients who agreed
                 if logic.limpeza():          # once a day
