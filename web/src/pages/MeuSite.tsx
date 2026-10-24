@@ -33,7 +33,7 @@ const DE_ONDE: Partial<Record<TipoSecao, string>> = {
   equipe: "A equipe vem de Configurações, Personalizar com IA, em Equipe.",
   espaco: "Até quatro fotos do lugar, recortadas em 4:3. A seção aparece quando há pelo menos uma.",
   artigos: "Mostra os três artigos publicados mais recentes. Escreva na aba Artigos.",
-  onde: "Como e onde você atende. Vale para o app todo: a página do consultório, o Google e as mensagens.",
+  onde: "Como e onde você atende. Vale para o app todo: a página da clínica, o Google e as mensagens.",
 };
 const ancora = (t: TipoSecao) => (t === "capa" ? "inicio" : t);
 const quando = (s: string) => { const d = parse(s); return `${d.getDate()}/${d.getMonth() + 1} às ${hm(s)}`; };
@@ -58,7 +58,7 @@ export default function MeuSite() {
   const aba = loc.params.get("aba") === "artigos" ? "artigos" : "site";
   return (
     <>
-      <PageHead title="Meu site" sub="O site do seu consultório: a IA monta a base com o que você conta, você ajusta cada seção e publica. E os artigos, que levam o site ao Google." />
+      <PageHead title="Meu site" sub="O site da sua clínica: a IA monta a base com o que você conta, você ajusta cada seção e publica. E os artigos, que levam o site ao Google." />
       <div className="toggle-row" role="tablist">
         {([["site", "Site"], ["artigos", "Artigos"]] as const).map(([k, l]) => (
           <button key={k} type="button" role="tab" aria-selected={aba === k} className={`opt ${aba === k ? "on" : ""}`}
@@ -139,7 +139,7 @@ const SUBS: Record<PassoSite, string> = {
   sobre: "Do seu jeito, com as suas palavras. A IA usa o que você escrever e não inventa formação, números ou métodos.",
   formacao: "Só o que você quiser mostrar. O que ficar em branco não aparece no site, e a IA não acrescenta nada.",
   publico: "Escolha quantos quiser. Se faltar algum, escreva e some.",
-  onde: "Isso vale para o app todo: a página do consultório, o Google e as mensagens.",
+  onde: "Isso vale para o app todo: a página da clínica, o Google e as mensagens.",
   visual: "Estilo, cores, letras, capa e fotos. A prévia mostra cada escolha na hora.",
   jeito: "O tom dos textos e como as pessoas falam com você.",
 };
@@ -408,7 +408,7 @@ function OndeCampos({ cad, setCad, b, setB, e, completo }: { cad: CadastroSite; 
           set={(modalidade) => setCad({ ...cad, modalidade, mostrar_endereco: presencial ? cad.mostrar_endereco : modalidade !== "online" })}
           opcoes={(Object.entries(e.opcoes.modalidades) as [CadastroSite["modalidade"], string][]).map(([k, l]) => [k, l])} className="modos" />
       </Grupo>
-      <Grupo titulo={presencial ? "Onde fica o consultório?" : "De onde você atende?"} dica={presencial ? undefined : "Mesmo atendendo só online, a cidade ajuda quem procura alguém da região."}>
+      <Grupo titulo={presencial ? "Onde fica a clínica?" : "De onde você atende?"} dica={presencial ? undefined : "Mesmo atendendo só online, a cidade ajuda quem procura alguém da região."}>
         {presencial && (
           <div className="row" style={{ gap: 8, alignItems: "flex-end" }}>
             <Field label="CEP"><input className="input" inputMode="numeric" maxLength={9} value={cad.end_cep} onChange={(ev) => setCad({ ...cad, end_cep: ev.target.value })} placeholder="04010000" /></Field>
@@ -470,7 +470,7 @@ const contraste = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].so
 const hexOk = (c: string) => /^#[0-9a-f]{6}$/i.test(c);
 
 const DESCREVE: Record<string, string> = {
-  "": "Como a página do consultório já é",
+  "": "Como a página da clínica já é",
   sobrio: "Linhas retas e cores firmes", acolhedor: "Cantos macios e tons suaves", moderno: "Contraste e títulos marcantes",
   natural: "Tons de terra e muito respiro", minimalista: "Branco, linhas finas e nada a mais",
 };
@@ -510,7 +510,7 @@ function PassoVisual({ b, setB, cad, setCad, e, marca, onFotos, onFotoPerfil }: 
       </Grupo>
       <Grupo titulo="Cores">
         <div className="toggle-row" role="radiogroup" aria-label="Cores do site">
-          <button type="button" role="radio" aria-checked={!proprias} className={`opt ${!proprias ? "on" : ""}`} onClick={() => setV({ cores: "consultorio" })}>As cores do consultório</button>
+          <button type="button" role="radio" aria-checked={!proprias} className={`opt ${!proprias ? "on" : ""}`} onClick={() => setV({ cores: "consultorio" })}>As cores da clínica</button>
           <button type="button" role="radio" aria-checked={proprias} className={`opt ${proprias ? "on" : ""}`} onClick={() => setV({ cores: "proprias", cor: hexOk(v.cor) ? v.cor : corC, cor_escura: hexOk(v.cor_escura) ? v.cor_escura : escC })}>Outras cores para o site</button>
         </div>
         {proprias && (
@@ -542,13 +542,13 @@ function PassoVisual({ b, setB, cad, setCad, e, marca, onFotos, onFotoPerfil }: 
       <Grupo titulo="Logo">
         {/* "" (never chosen) shows the consultório's picture, like "logo": one card for both */}
         <Cartoes rotulo="Logo no site" valor={v.logo || "logo"} set={(l) => setV({ logo: l })} className="logos"
-          opcoes={([["logo", temLogo && marca?.foto_tipo !== "logo" ? "A foto do consultório" : e.opcoes.logos.logo], ["iniciais", e.opcoes.logos.iniciais], ["nenhum", e.opcoes.logos.nenhum]] as [VisualSite["logo"], string][]).map(([k, l]) => [k, l,
+          opcoes={([["logo", temLogo && marca?.foto_tipo !== "logo" ? "A foto da clínica" : e.opcoes.logos.logo], ["iniciais", e.opcoes.logos.iniciais], ["nenhum", e.opcoes.logos.nenhum]] as [VisualSite["logo"], string][]).map(([k, l]) => [k, l,
             <span className="mini-logo" aria-hidden>{k === "nenhum" ? <i className="nada" /> : k === "iniciais" || !temLogo ? <i style={{ background: cor, color: textoSobre(cor) }}>{iniciais(marca?.nome_consultorio || "")}</i> : <img src={marca?.foto} alt="" />}</span>])} />
         <div className="row wrap" style={{ gap: 8 }}>
           <button type="button" className="btn sm" onClick={() => logo.escolher("logo")}>{temLogo && marca?.foto_tipo === "logo" ? "Trocar o logo" : "Enviar um logo"}</button>
           {logo.podeAjustar && temLogo && <button type="button" className="btn sm" onClick={() => logo.ajustar(marca?.foto_tipo === "logo" ? "logo" : "foto")}>Ajustar o recorte</button>}
         </div>
-        <span className="hint">O logo vale para o consultório todo: o menu, o convite e a página. Recortado em 512 × 512, com o fundo transparente.</span>
+        <span className="hint">O logo vale para a clínica toda: o menu, o convite e a página. Recortado em 512 × 512, com o fundo transparente.</span>
         {logo.elemento}
       </Grupo>
       <Grupo titulo="Fotos">
@@ -923,7 +923,7 @@ function EditarSecao({ e, tipo, onClose, onSalvo, onVisual }: { e: SiteEstado; t
       <div className="form">
         {tipo === "capa" && (
           <>
-            <Field label="Frase embaixo do nome" hint={`Diz quem você atende e como. Vazia, usa a frase do consultório${marca?.frase ? `: "${marca.frase}"` : ""}.`}>
+            <Field label="Frase embaixo do nome" hint={`Diz quem você atende e como. Vazia, usa a frase da clínica${marca?.frase ? `: "${marca.frase}"` : ""}.`}>
               <input className="input" maxLength={140} value={s.frase ?? ""} onChange={(ev) => setS({ ...s, frase: ev.target.value })} placeholder="Psicoterapia para adultos, online" />
             </Field>
             <div><button type="button" className="btn sm" onClick={onVisual}><Palette size={14} />Mudar o visual da capa e do site</button></div>

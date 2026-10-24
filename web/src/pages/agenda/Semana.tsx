@@ -406,7 +406,7 @@ export default function Semana({ semanaInicial, sessaoInicial }: { semanaInicial
         <span><i style={{ background: "var(--brand)" }} />Em andamento</span>
         <span><i className="ag-leg-realizada" />Realizada</span>
         <span><i className="ag-leg pessoal" />Pessoal</span>
-        <span><i className="ag-leg consultorio" />Do consultório</span>
+        <span><i className="ag-leg consultorio" />Da clínica</span>
         <span><i className="ag-leg pedido" />Pedido do site</span>
         {painel && <span><i className="ag-leg sugerido" />Melhor horário</span>}
         <span><i className="ag-leg-fora" />Fora do horário ou bloqueado</span>

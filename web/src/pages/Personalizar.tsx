@@ -26,7 +26,7 @@ const NOMES_ESTILO: Record<keyof Estilo, Record<string, string>> = {
   densidade: { confortavel: "Espaçamento confortável", compacta: "Espaçamento compacto" },
   tema_paciente: { aparelho: "Tema do aparelho", claro: "Sempre claro", escuro: "Sempre escuro" },
 };
-const TEXTOS: [keyof TextosProposta, string, number][] = [["nome_consultorio", "Nome do consultório", 80], ["frase", "Frase sob o nome", 140],
+const TEXTOS: [keyof TextosProposta, string, number][] = [["nome_consultorio", "Nome da clínica", 80], ["frase", "Frase sob o nome", 140],
   ["apresentacao", "Apresentação", 1200], ["boas_vindas", "Boas-vindas do convite", 600]];
 
 /* ---------------------------------------------------------------- pictures in the browser */
@@ -199,7 +199,7 @@ export default function Personalizar() {
               <textarea className="input" rows={3} maxLength={600} value={desejo} onChange={(e) => setDesejo(e.target.value)}
                 placeholder="Quero algo calmo e acolhedor, com o verde do meu logo. Atendo adultos e casais." />
             </Field>
-            <div className="pz-fichas" role="group" aria-label="O jeito do consultório">
+            <div className="pz-fichas" role="group" aria-label="O jeito da clínica">
               {data.fichas.map((f) => (
                 <button key={f} type="button" className="pz-ficha" aria-pressed={fichas.includes(f)}
                   onClick={() => setFichas((x) => (x.includes(f) ? x.filter((y) => y !== f) : [...x, f]))}>{f}</button>
@@ -223,7 +223,7 @@ export default function Personalizar() {
             : (
               <section className="card">
                 <Vazio cena="consultorio-noite" titulo="A proposta aparece aqui">
-                  Separe o que você já tem e conte como quer que fique. Você vê a página do consultório pronta, num celular, antes de decidir.
+                  Separe o que você já tem e conte como quer que fique. Você vê a página da clínica pronta, num celular, antes de decidir.
                 </Vazio>
               </section>
             )}
@@ -334,7 +334,7 @@ function Equipe({ equipe, mostrar }: { equipe: MembroEquipe[]; mostrar: boolean 
         <span className="pz-num" aria-hidden>2</span>
         <div className="col" style={{ gap: 2 }}>
           <h2 className="h3" id="pz-p2">Quem atende</h2>
-          <p className="small muted">Para consultórios com mais de uma pessoa. Atende sozinho? Pode deixar vazio: a página já mostra o seu nome e o seu CRP.</p>
+          <p className="small muted">Para clínicas com mais de uma pessoa. Atende sozinho? Pode deixar vazio: a página já mostra o seu nome e o seu CRP.</p>
         </div>
       </header>
       {equipe.length > 0 && (
@@ -490,7 +490,7 @@ function Previa({ src, modo }: { src: string; modo: "celular" | "computador" }) 
   return (
     <div ref={ref} className={`previa-moldura ${modo}`}>
       <div className="previa-tela" style={{ width: dentro + 2 * borda, height: Math.round(H * k) + 2 * borda }}>
-        <iframe src={src} title={`Prévia da página do consultório no ${modo}`} style={{ width: W, height: H, transform: `scale(${k})` }} />
+        <iframe src={src} title={`Prévia da página da clínica no ${modo}`} style={{ width: W, height: H, transform: `scale(${k})` }} />
       </div>
     </div>
   );
@@ -523,7 +523,7 @@ function PainelProposta({ p, lista, onSel, slug, criar, podeAjustar }: {
   };
   const aplicar = async () => {
     const r = await act(() => api.post<{ avisos: string[] }>(`/personalizar/propostas/${p.id}/aplicar`, { partes, textos }),
-      "Aplicado ao consultório. O que estava antes ficou guardado em Versões.");
+      "Aplicado à clínica. O que estava antes ficou guardado em Versões.");
     if (r?.avisos.length) setAvisosTexto(r.avisos);
   };
   const variar = async (tipo: string) => {
@@ -572,7 +572,7 @@ function PainelProposta({ p, lista, onSel, slug, criar, podeAjustar }: {
           ))}
         </div>
         <div className="pz-acoes">
-          <button type="button" className="btn primary" disabled={!partes.length} onClick={aplicar}>Aplicar ao consultório</button>
+          <button type="button" className="btn primary" disabled={!partes.length} onClick={aplicar}>Aplicar à clínica</button>
           <button type="button" className="btn" aria-expanded={ajustando} disabled={!podeAjustar} onClick={() => setAjustando(!ajustando)}>Ajustar</button>
         </div>
         {ajustando && (
@@ -633,7 +633,7 @@ function PainelProposta({ p, lista, onSel, slug, criar, podeAjustar }: {
             <div className="pz-imgs">
               {imagens.map(([u, n, cls]) => <figure key={u} className={cls}><img src={u} alt="" /><figcaption>{n}</figcaption></figure>)}
             </div>
-          ) : <p className="small muted">A proposta não usa nenhuma das imagens: fica o que já está no consultório.</p>}
+          ) : <p className="small muted">A proposta não usa nenhuma das imagens: fica o que já está na clínica.</p>}
           {d.porque.imagens && <p className="pz-porque">{d.porque.imagens}</p>}
         </div>
         {d.avisos.length > 0 && (

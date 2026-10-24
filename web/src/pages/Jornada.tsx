@@ -189,7 +189,7 @@ export function CartaAlta({ p, psi }: { p: Patient; psi: string }) {
       {p.alta_mensagem ? <p style={{ whiteSpace: "pre-wrap", fontFamily: "var(--font-display)", fontSize: 19, lineHeight: 1.5 }}>{p.alta_mensagem}</p>
         : <p>O nosso processo terminou. O que você construiu aqui continua com você.</p>}
       <span className="small muted">{psi}</span>
-      <span className="tiny muted">Se quiser voltar a conversar, mande uma mensagem pelo WhatsApp do consultório. Seus registros continuam guardados.</span>
+      <span className="tiny muted">Se quiser voltar a conversar, mande uma mensagem pelo WhatsApp da clínica. Seus registros continuam guardados.</span>
     </section>
   );
 }
@@ -294,7 +294,7 @@ export function PortalDocumentos({ pid }: { pid: number }) {
   if (!p) return <Loading />;
   return (
     <>
-      <PageHead title="Seus documentos" sub="Declarações, comprovantes e cartas do consultório. Abra e salve em PDF pelo botão de imprimir." />
+      <PageHead title="Seus documentos" sub="Declarações, comprovantes e cartas da clínica. Abra e salve em PDF pelo botão de imprimir." />
       <ContratosAceitos lista={p.contratos_aceitos} pid={p.id} />
       {p.documentos.length === 0 ? p.contratos_aceitos.length > 0 ? null : <div className="card empty"><b>Nenhum documento ainda.</b><span>Precisa de uma declaração de acompanhamento ou de um comprovante? Peça ao seu psicólogo.</span></div> : (
         <section className="card flush">

@@ -49,28 +49,28 @@ MODELOS = {
     "navid_lembrete_24h": {
         "quando": "24 horas antes da sessão",
         "texto": "Olá, {{1}}. Lembrete do seu horário com {{2}}: {{3}}. Você confirma?",
-        "exemplo": ["Ana", "Consultório Helena Duarte", "amanhã às 14:00"],
+        "exemplo": ["Ana", "Clínica Helena Duarte", "amanhã às 14:00"],
         "botoes": ["Confirmar", "Preciso remarcar"],
     },
     "navid_lembrete_1h": {
         "quando": "1 hora antes da sessão",
         "texto": "Olá, {{1}}. Seu horário com {{2}} começa às {{3}}. Para entrar, abra {{4}} no celular ou no computador.",
-        "exemplo": ["Ana", "Consultório Helena Duarte", "14:00", "https://www.navid.com.br/paciente/sessao"],
+        "exemplo": ["Ana", "Clínica Helena Duarte", "14:00", "https://www.navid.com.br/paciente/sessao"],
     },
     "navid_horario_marcado": {
         "quando": "Quando você marca uma sessão",
         "texto": "Olá, {{1}}. Seu horário com {{2}} ficou marcado para {{3}}. Os detalhes estão em {{4}}, no seu acesso.",
-        "exemplo": ["Ana", "Consultório Helena Duarte", "terça, 14/10 às 14:00", "https://www.navid.com.br/paciente"],
+        "exemplo": ["Ana", "Clínica Helena Duarte", "terça, 14/10 às 14:00", "https://www.navid.com.br/paciente"],
     },
     "navid_horario_remarcado": {
         "quando": "Quando a sessão muda de horário",
         "texto": "Olá, {{1}}. Seu horário com {{2}} mudou para {{3}}. Os detalhes estão em {{4}}, no seu acesso.",
-        "exemplo": ["Ana", "Consultório Helena Duarte", "quinta, 16/10 às 18:00", "https://www.navid.com.br/paciente"],
+        "exemplo": ["Ana", "Clínica Helena Duarte", "quinta, 16/10 às 18:00", "https://www.navid.com.br/paciente"],
     },
     "navid_pagamento": {
         "quando": "3 dias depois do vencimento, e quando você cobra",
         "texto": "Olá, {{1}}. Há um pagamento em aberto com {{2}}, de {{3}}. Para pagar pelo Pix, abra {{4}} no seu acesso.",
-        "exemplo": ["Ana", "Consultório Helena Duarte", "R$ 180,00", "https://www.navid.com.br/paciente"],
+        "exemplo": ["Ana", "Clínica Helena Duarte", "R$ 180,00", "https://www.navid.com.br/paciente"],
     },
 }
 BOTOES = {"navid_lembrete_24h": ["confirmar", "remarcar"]}  # the payload each quick reply sends back
@@ -193,7 +193,7 @@ def autorizar(c, pid: int, sim: bool, por: str) -> None:
 # ------------------------------------------------------------------ the queue (the minute loop, inside a consultório's file)
 def _consultorio() -> str:
     p = db.row("SELECT nome, nome_consultorio FROM profile WHERE id = 1") or {}
-    return (p.get("nome_consultorio") or "").strip() or (p.get("nome") or "").strip() or "seu consultório"
+    return (p.get("nome_consultorio") or "").strip() or (p.get("nome") or "").strip() or "sua clínica"
 
 
 def _parametros(modelo: str, d: dict, nome: str, slug: str) -> list[str] | None:

@@ -43,7 +43,8 @@ def cotas():
     """Every feature's requests, and how to pay for more (Navid's Pix, or the team's WhatsApp when there is no key)."""
     slug = _slug()
     return {"ia": ia.configurada(), "recursos": {r: central.cota(slug, r) for r in central.recursos_ia(slug)},
-            "pix": plano._pix(), "suporte": re.sub(r"\D", "", os.environ.get("NAVID_SUPORTE_WHATSAPP") or ""), "slug": slug}
+            "pix": plano._pix(), "suporte": re.sub(r"\D", "", os.environ.get("NAVID_SUPORTE_WHATSAPP") or ""), "slug": slug,
+            "compra": central.cobranca()}   # the test phase: no purchase, only the free requests
 
 
 @router.get("/ia/compras")
@@ -55,6 +56,8 @@ def compras():
 def comprar(body: dict = Body(...)):
     """"Já paguei": the psychologist says the Pix of a package went out. One purchase waits per feature."""
     slug = _slug()
+    if not central.cobranca():
+        raise HTTPException(403, "Na fase de testes não há compra de pedidos. Fale com a equipe do Navid para liberar mais.")
     recurso = str(body.get("recurso") or "")
     if recurso not in central.recursos_ia(slug):
         raise HTTPException(422, "Escolha para qual parte da IA são os pedidos.")

@@ -428,8 +428,10 @@ def modelos(p: dict, s: dict | None, sala: dict | None, acesso: str, psi: str, d
         boas = f"{oi}{sou} Que bom começar este caminho com você. O seu acesso à Navid Plataforma de Psicologia fica aqui:\n{{acesso}}\nQualquer dúvida, é só me chamar."
     else:
         convite = logic.texto("convite", p["nome"], link="{convite}")
+        from . import questionario_inicial  # late: it builds on logic, like this module
+        ficam = "o questionário inicial e o contrato" if questionario_inicial.ativo() else "o contrato"
         boas = (f"{oi}{sou} Que bom começar este caminho com você. Criei o seu acesso à Navid Plataforma de Psicologia, onde ficam as suas sessões, "
-                "a anamnese e o contrato:\n{convite}\nO link vale por 7 dias. Qualquer dúvida, é só me chamar.")
+                f"{ficam}:\n{{convite}}\nO link vale por 7 dias. Qualquer dúvida, é só me chamar.")
     return [
         {"chave": "proxima", "nome": "Link desta sessão" if desta else "Link da próxima sessão",
          "texto": f"{oi}{sou} Nossa {'sessão' if desta else 'próxima sessão'} é {quando}{onde}" if s else "", "indisponivel": "" if s else sem},

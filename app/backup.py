@@ -231,7 +231,7 @@ def main() -> None:
             t.extractall(destino, filter="data")
         tar.unlink()
         print(f"Cópia aberta em {destino}: navid.db e a pasta consultorios. Para voltar ao servidor, com o Navid parado, "
-              "copie os dois para /data (o mesmo lugar de antes: o índice guarda o caminho de cada consultório).")
+              "copie os dois para /data (o mesmo lugar de antes: o índice guarda o caminho de cada clínica).")
     else:
         print(__doc__.split("\n\n")[-1])
 

@@ -302,3 +302,4 @@ def test_envio_por_smtp_e_twilio(monkeypatch):
         raise OSError("sem rede")
     monkeypatch.setattr(envio.urllib.request, "urlopen", falha)
     assert SMS_REAL("11987654321", "Navid: 654321") is False  # a failure answers False, never an error
+

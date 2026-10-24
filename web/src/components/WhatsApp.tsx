@@ -9,7 +9,7 @@ import { enderecoPublico } from "../lib/marca";
 import { Celular, celularOk, DICA_CELULAR } from "./CadastroCampos";
 import { changed, Drawer, ErrorBox, Field, Loading, useAction, useData } from "./ui";
 import { Icone } from "./Desenhos";
-import type { ChaveModelo, MensagemWhatsapp } from "../lib/types";
+import type { ChaveModelo, LinkAcesso, MensagemWhatsapp } from "../lib/types";
 
 /** The number with its country code, digits only: 55 and the area code for a Brazilian one (10 or 11 digits),
  *  a number from abroad as written after the +. '' when there is no usable number. */
@@ -57,13 +57,16 @@ export function WhatsAppDrawer({ pid, sessao, modelo, onClose }: { pid: number; 
   const acessoAntes = useRef<string | null>(null);
   if (d && acessoAntes.current === null) acessoAntes.current = d.acesso;
 
-  const acesso = ov ? enderecoPublico(ov.perfil.slug, ov.perfil.dominio) : location.origin;
+  // the patient's way in: the clinic's page, open on the login form
+  const acesso = ov ? enderecoPublico(ov.perfil.slug, ov.perfil.dominio, `/c/${ov.perfil.slug}/entrar`) : location.origin;
   const livres = d?.modelos.filter((m) => !m.indisponivel) ?? [];
   // the template asked for when it can be used; else the session's link, else a message of their own
   const atual: ChaveModelo | null = !d ? null : livres.some((m) => m.chave === chave) ? chave : livres.some((m) => m.chave === "proxima") ? "proxima" : "livre";
   const m = d?.modelos.find((x) => x.chave === atual);
   const precisaConvite = !!m?.texto.includes("{convite}");
   const [gerando, setGerando] = useState(false);
+  const [mesmo, setMesmo] = useState<string | null>(null);  // the invite still waiting goes again as it is: when it expires
+  const buscado = useRef(false);
 
   // a new invite link cancels the one sent before, so it is made only when the psychologist asks for it
   const gerarConvite = () => {
@@ -71,14 +74,22 @@ export function WhatsAppDrawer({ pid, sessao, modelo, onClose }: { pid: number; 
     pedido.current = true;
     setGerando(true);
     api.post<{ caminho: string; slug: string }>(`/patients/${pid}/convite`).then(
-      (r) => { setConvite(enderecoPublico(r.slug, ov?.perfil.dominio, r.caminho)); changed(); },
+      (r) => { setConvite(enderecoPublico(r.slug, ov?.perfil.dominio, r.caminho)); setMesmo(null); changed(); },
       (e: Error) => setErroConvite(e.message),
     ).finally(() => setGerando(false));
   };
   // ...or right away when the panel was opened for it (the welcome after a new sign-up) and there is no invite to lose
   useEffect(() => {
-    if (precisaConvite && modelo && atual === modelo && d?.acesso === "sem") gerarConvite();
+    if (precisaConvite && modelo && atual === modelo && (d?.acesso === "sem" || d?.acesso === "vencido")) gerarConvite();
   }, [precisaConvite, atual, d?.acesso]);  // eslint-disable-line react-hooks/exhaustive-deps
+  // an invite still waiting: its own link goes again, so the one sent before keeps working
+  useEffect(() => {
+    if (!precisaConvite || d?.acesso !== "convidado" || convite || buscado.current) return;
+    buscado.current = true;
+    api.get<LinkAcesso>(`/patients/${pid}/convite`).then((r) => {
+      if (r.caminho && r.estado === "convidado" && !pedido.current) { setConvite(enderecoPublico(r.slug, ov?.perfil.dominio, r.caminho)); setMesmo(r.expira_em); }
+    }, () => {});
+  }, [precisaConvite, d?.acesso]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // choosing a template writes its text; from then on the text is the psychologist's to change
   useEffect(() => {
@@ -86,8 +97,13 @@ export function WhatsAppDrawer({ pid, sessao, modelo, onClose }: { pid: number; 
     setTexto(m.texto.replace(/\{acesso\}/g, acesso).replace(/\{convite\}/g, convite ?? (erroConvite ? acesso : ESPERA)));
   }, [m?.chave, m?.texto, acesso]);  // eslint-disable-line react-hooks/exhaustive-deps
   // the invite link arrives after the text was written: it takes the placeholder's place, keeping any change made meanwhile
+  const anterior = useRef<string | null>(null);
   useEffect(() => {
-    if (convite || erroConvite) setTexto((t) => t.split(ESPERA).join(convite ?? acesso));
+    if (convite || erroConvite) setTexto((t) => {
+      const antes = anterior.current;  // a new link in place of the one shown (the same invite, then a new one)
+      return (antes && convite ? t.split(antes).join(convite) : t).split(ESPERA).join(convite ?? acesso);
+    });
+    anterior.current = convite;
   }, [convite, erroConvite, acesso]);
 
   const copiar = async () => {
@@ -142,8 +158,14 @@ export function WhatsAppDrawer({ pid, sessao, modelo, onClose }: { pid: number; 
                 ? `${nome.charAt(0).toUpperCase() + nome.slice(1)} já tem um convite. Um link novo cancela o anterior.` : "O link vale por 7 dias e funciona uma vez."}</span>
             </div>
           )}
-          {precisaConvite && (convite || erroConvite) && (
-            <p className="tiny muted" role="status">{erroConvite ? `${erroConvite} No lugar do convite vai o endereço do consultório.`
+          {precisaConvite && mesmo && convite && (
+            <div className="row wrap" style={{ gap: 10 }}>
+              <span className="tiny muted" role="status">É o mesmo link do convite enviado antes, válido até {mesmo.slice(8, 10)}/{mesmo.slice(5, 7)}.</span>
+              <button type="button" className="btn sm ghost" onClick={() => { pedido.current = false; gerarConvite(); }} disabled={gerando}>{gerando ? "Criando o link" : "Gerar link novo"}</button>
+            </div>
+          )}
+          {precisaConvite && !mesmo && (convite || erroConvite) && (
+            <p className="tiny muted" role="status">{erroConvite ? `${erroConvite} No lugar do convite vai o endereço da clínica.`
               : `O link do convite vale por 7 dias e funciona uma vez.${acessoAntes.current === "convidado" ? " Ele substitui o convite anterior." : ""}`}</p>
           )}
           <p className="small muted">A conversa abre no seu WhatsApp, com o texto pronto. Você confere e envia de lá.</p>

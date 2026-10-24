@@ -349,7 +349,7 @@ export function Recorte({ fonte, formato, inicial, titulo = "Ajustar a foto", co
           <div className="recorte-fundos" role="radiogroup" aria-label="Fundo onde a foto não chega">
             <span className="tiny muted">Fundo</span>
             {f.png && <button type="button" role="radio" aria-checked={e.fundo === "transparente"} className="recorte-cor transparente" onClick={() => mudar((x) => ({ ...x, fundo: "transparente" }))} title="Transparente"><span className="sr-only">Transparente</span></button>}
-            {[...FUNDOS, ...cores.filter((c) => /^#[0-9a-f]{6}$/i.test(c)).map((c) => [c.toUpperCase(), "Cor do consultório"] as [string, string])].map(([c, nome]) => (
+            {[...FUNDOS, ...cores.filter((c) => /^#[0-9a-f]{6}$/i.test(c)).map((c) => [c.toUpperCase(), "Cor da clínica"] as [string, string])].map(([c, nome]) => (
               <button key={c + nome} type="button" role="radio" aria-checked={e.fundo.toUpperCase() === c} className="recorte-cor" style={{ background: c }} title={nome}
                 onClick={() => mudar((x) => ({ ...x, fundo: c }))}><span className="sr-only">{nome}</span></button>
             ))}
@@ -429,7 +429,7 @@ export function useFotoPerfil(campo: "foto" | "foto_psi", onMudou: (dados: strin
     <>
       {input}
       {aberto && <Recorte fonte={aberto.fonte} formato={aberto.formato} inicial={aberto.inicial} cores={cores}
-        titulo={campo === "foto_psi" ? "A sua foto" : aberto.tipo === "logo" ? "O logo" : "A foto do consultório"}
+        titulo={campo === "foto_psi" ? "A sua foto" : aberto.tipo === "logo" ? "O logo" : "A foto da clínica"}
         onClose={() => setAberto(null)}
         onPronto={async (r) => {
           const res = await guardarFotoPerfil(campo, r, { original: aberto.original, tipo: aberto.tipo });

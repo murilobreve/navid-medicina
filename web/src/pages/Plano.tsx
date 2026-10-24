@@ -16,7 +16,7 @@ export const INCLUI = [
   "Prontuário, evoluções, tarefas e questionários",
   "Cobranças pelo Pix e recibos prontos",
   "O espaço do paciente no celular",
-  "A página do consultório para o link na bio",
+  "A página da clínica para o link na bio",
 ];
 export const PRECO_BASICO = 49.9;
 
@@ -69,7 +69,7 @@ function PagarPix({ p }: { p: PlanoDetalhe }) {
     setBusy(true); setErr(null);
     try { await api.post("/plano/paguei", { meses }); avisar(); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
-  const zap = p.suporte ? linkWhatsapp(p.suporte, `Oi, equipe do Navid. Quero ativar o Plano Básico do consultório ${p.slug}.`) : "";
+  const zap = p.suporte ? linkWhatsapp(p.suporte, `Oi, equipe do Navid. Quero ativar o Plano Básico da clínica ${p.slug}.`) : "";
   return (
     <div className="col plano-pagar" style={{ gap: 14 }}>
       {p.meses.length > 1 && (
@@ -121,14 +121,14 @@ export function PlanoBloqueado({ assinatura, sair, admin }: { assinatura: PlanoN
     <div className="auth-dupla">
       <aside className="auth-arte" aria-hidden="true">
         <Cena nome="consultorio-noite" />
-        <h2>O seu consultório continua guardado.</h2>
+        <h2>A sua clínica continua guardada.</h2>
         <p>Pacientes, prontuários e agenda ficam como você deixou. Tudo volta a abrir assim que o plano for ativado.</p>
       </aside>
       <main className="auth-form plano-bloq" id="conteudo">
         <Assinatura largura={130} />
         <div className="col" style={{ gap: 8 }}>
           <h1>O seu mês grátis acabou</h1>
-          <div className="muted">Para voltar a usar o consultório, ative o Plano Básico.</div>
+          <div className="muted">Para voltar a usar a clínica, ative o Plano Básico.</div>
         </div>
         <div className="plano-cartao">
           <Preco preco={a.preco} />
@@ -169,14 +169,14 @@ export function PlanoAba() {
         <div className="plano-topo">
           <Chip tone={tom}>{rotulo}</Chip>
           <Preco preco={p.preco} />
-          {p.isento ? <p>Este consultório não paga o plano.</p>
+          {p.isento ? <p>Esta clínica não paga o plano.</p>
             : p.status === "gratis" && p.ate ? (
               <>
                 <p><b>{falta}</b>, até {dm(p.ate)}.</p>
                 <p className="small muted">Depois, o Plano Básico por {reais(p.preco)} por mês. Se pagar antes, os dias pagos começam quando o mês grátis acabar.</p>
               </>
             ) : p.status === "ativo" && p.ate ? <p><b>Plano Básico ativo</b> até {dm(p.ate)}.</p>
-            : <p>O mês grátis acabou. Ative o Plano Básico para voltar a usar o consultório.</p>}
+            : <p>O mês grátis acabou. Ative o Plano Básico para voltar a usar a clínica.</p>}
         </div>
         <Esperando p={p} />
         <Inclui duas />

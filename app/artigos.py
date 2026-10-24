@@ -222,7 +222,7 @@ def _artigo(aid: int) -> dict:
 
 
 # ------------------------------------------------------------------ the AI writes (or revises) one
-SISTEMA = """You write articles for the website of a psychologist in Brazil: clear and warm psychoeducation for the public, in Brazilian Portuguese, in the psychologist's voice and from their approach.
+SISTEMA = """You write articles for the website of a psychologist in Brazil: clear and warm psychoeducation for the public, in Brazilian Portuguese, in the psychologist's voice and from their approach. When the text names the place where the psychologist sees people, call it "clínica" (feminine: "a clínica", "na clínica"), never "consultório".
 
 WHAT TO RETURN
 - titulo: up to 90 characters, specific and honest, the theme as people search for it (for example "Ansiedade antes de dormir: por que acontece e o que ajuda"). No clickbait.
@@ -264,7 +264,7 @@ def _quem_escreve() -> str:
     p = db.row("SELECT nome, titulo_prof, cidade FROM profile WHERE id = 1") or {}
     base = (site.rascunho() or {}).get("base") or site._base(None)
     abords = ", ".join(abordagens.ABORDAGENS[k]["nome"] for k in logic.abordagens_do_consultorio()) or "(não informadas)"
-    return "\n".join(["QUEM ESCREVE (dados do consultório)", f"Nome: {p.get('nome') or '(não informado)'}",
+    return "\n".join(["QUEM ESCREVE (dados da clínica)", f"Nome: {p.get('nome') or '(não informado)'}",
                       f"Assina como: {p.get('titulo_prof') or 'Psicóloga ou psicólogo'}", f"Abordagens: {abords}",
                       f"Tom escolhido: {base['tom']}", f"Atende: {', '.join(base['publico']) or '(não disse)'}",
                       f"Temas com que trabalha: {', '.join(base['temas']) or '(não disse)'}"])

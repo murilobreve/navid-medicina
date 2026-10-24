@@ -147,7 +147,7 @@ def test_alerta_de_risco_vai_para_o_email_sem_dizer_quem(monkeypatch):
         logic.riscos_por_email()
         assert len(saiu) == 1
         destino, assunto, titulo, paragrafos = saiu[0]
-        assert destino == "rita.risco@exemplo.com.br" and titulo == "Há um aviso de atenção no seu consultório"
+        assert destino == "rita.risco@exemplo.com.br" and titulo == "Há um aviso de atenção na sua clínica"
         tudo = " ".join([assunto, titulo, *paragrafos])
         assert "Nina" not in tudo and "humor" not in tudo.lower()
         logic.riscos_por_email()  # each alert once
@@ -160,4 +160,4 @@ def test_alerta_de_risco_vai_para_o_email_sem_dizer_quem(monkeypatch):
         with db.tx() as t:
             t.execute("UPDATE alerts SET email_em = '2026-10-05T12:00:00' WHERE email_em IS NOT NULL")
         logic.riscos_por_email()
-        assert len(saiu) == 2 and saiu[1][2] == "Há um aviso de atenção no seu consultório"
+        assert len(saiu) == 2 and saiu[1][2] == "Há um aviso de atenção na sua clínica"

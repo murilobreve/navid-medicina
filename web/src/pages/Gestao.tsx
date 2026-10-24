@@ -224,7 +224,7 @@ export default function GestaoPage() {
   const previsao = d.recebido_mes + d.a_receber_mes;
   return (
     <>
-      <PageHead eyebrow="Consultório" title="Gestão" sub="Dinheiro, agenda e pacientes, com os números do seu próprio consultório." />
+      <PageHead eyebrow="Clínica" title="Gestão" sub="Dinheiro, agenda e pacientes, com os números da sua própria clínica." />
 
       <section className="g-agora">
         <div className="card col" style={{ gap: 8 }}>

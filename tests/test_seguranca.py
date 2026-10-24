@@ -68,3 +68,23 @@ def test_um_email_uma_conta_e_um_cpf_por_paciente():
         # nor a patient's e-mail a consultório
         r = novo.post("/api/auth/criar-consultorio", json={"nome": "Gustavo Daniel", "email": "gustavo.daniel@teste.com", "senha": "segredo123"})
         assert r.status_code == 409
+
+
+def test_fase_de_teste_sem_cobranca_nunca_bloqueia(monkeypatch):
+    """Without NAVID_COBRANCA (the test phase with real psychologists) no clinic waits for a payment and the screens get
+    no price."""
+    from app import central, db
+    from fastapi.testclient import TestClient
+    from app import main
+    with TestClient(main.app) as c:
+        assert c.post("/api/auth/criar-consultorio", json={"nome": "Rita Sem Preco", "email": "sem.preco@exemplo.com.br", "senha": "segredo123"}).status_code == 200
+        slug = c.get("/api/auth/estado").json()["user"]["slug"]
+        central._w("UPDATE assinaturas SET gratis_ate = '2026-01-01T23:59' WHERE slug = ?", slug)
+        assert central.assinatura(slug)["status"] == "bloqueado"
+        monkeypatch.delenv("NAVID_COBRANCA")
+        a = central.assinatura(slug)
+        assert a["status"] == "ativo" and a["cobranca"] is False and a["isento"] is True
+        assert c.get("/api/overview").status_code == 200
+        assert c.get("/api/ia/cotas").json()["compra"] is False
+        assert c.post("/api/ia/compras", json={"recurso": "site", "qtd": 5}).status_code == 403
+        assert c.get("/api/auth/estado").json()["user"] is not None

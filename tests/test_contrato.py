@@ -138,6 +138,25 @@ def test_envio_manual_por_padrao_e_aceite(api):
     assert api.get("/api/contrato").json()["proprio"] is False
 
 
+def test_modelo_com_palavras_antigas_nao_pede_novo_aceite(api):
+    """The model reworded by Navid ("consultório" became "clínica"): a contract accepted with the earlier wording is not
+    out of date, and a text equal to the earlier wording is the model itself."""
+    antigo = contrato.MODELOS_ANTES[0]
+    assert "aplicativo do consultório" in antigo and "consultório" not in contrato.MODELO.replace("_consultorio", "")
+    pid = paciente(api, "Otávio Lins")
+    api.put("/api/contrato", json={"campos": CAMPOS})
+    cid = api.post(f"/api/patients/{pid}/contrato/enviar", json={}).json()["situacao"]["pendente"]["id"]
+    with consultorio():
+        pac, p = db.row("SELECT * FROM patients WHERE id = ?", pid), db.row("SELECT * FROM profile WHERE id = 1")
+        velha = contrato.assinatura(pac, p, antigo)
+    sql("UPDATE contratos SET assinatura = ? WHERE id = ?", velha, cid)   # as if it went out before the new wording
+    assert api.get(f"/api/patients/{pid}/contrato").json()["situacao"]["desatualizado"] is False
+    sql("UPDATE contratos SET assinatura = 'outra' WHERE id = ?", cid)
+    assert api.get(f"/api/patients/{pid}/contrato").json()["situacao"]["desatualizado"] is True
+    m = api.put("/api/contrato", json={"texto": antigo}).json()
+    assert m["proprio"] is False and m["texto"] == contrato.MODELO
+
+
 def test_ajuste_so_para_um_paciente_e_menor(api):
     pid = paciente(api, "Pedro Alves", nascimento="2014-08-20")
     api.patch(f"/api/patients/{pid}", json={"responsavel_nome": "Carla Alves", "responsavel_cpf": "52998224725"})
@@ -248,7 +267,7 @@ def test_folha_para_imprimir_e_word(api):
     assert pac.get(f"/api/patients/{pid}/contrato/folha").status_code == 404           # today's draft is the psychologist's
     pac.post(f"/api/patients/{pid}/contrato/aceitar", json={"id": cid})
     f = pac.get(f"/api/patients/{pid}/contrato/folha?id={cid}").json()
-    assert f["aceite"].startswith("Aceito eletronicamente no aplicativo do consultório por Ana Beatriz Lima, em 05/10/2026 às 13:00, versão")
+    assert f["aceite"].startswith("Aceito eletronicamente no aplicativo da clínica por Ana Beatriz Lima, em 05/10/2026 às 13:00, versão")
     assert "Endereço: não informado." in "".join(p["t"] for b in f["blocos"] for p in b["pecas"])   # exactly the text accepted
     texto = _so_texto(_docx(pac.get(f"/api/patients/{pid}/contrato/word?id={cid}"))["word/document.xml"])
     assert "Aceito eletronicamente" in texto and "Ana Beatriz Lima" in texto

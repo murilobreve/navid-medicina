@@ -32,9 +32,9 @@ NORMA = "Resolução CFP nº 06/2019"
 VARIAVEIS: dict[str, tuple[str, str, str]] = {
     "nome_psicologo": ("Seu nome", "consultorio", ""),
     "crp": ("CRP", "consultorio", "06/123456"),
-    "nome_consultorio": ("Nome do consultório", "consultorio", ""),
-    "endereco_consultorio": ("Endereço do consultório", "consultorio", ""),
-    "telefone_psicologo": ("WhatsApp do consultório", "consultorio", "11987654321"),
+    "nome_consultorio": ("Nome da clínica", "consultorio", ""),
+    "endereco_consultorio": ("Endereço da clínica", "consultorio", ""),
+    "telefone_psicologo": ("WhatsApp da clínica", "consultorio", "11987654321"),
     "email_psicologo": ("E-mail profissional", "consultorio", ""),
     "cidade": ("Cidade", "consultorio", "São Paulo"),
     "nome_paciente": ("Nome do paciente", "paciente", ""),

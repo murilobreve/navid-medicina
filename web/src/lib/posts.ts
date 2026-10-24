@@ -63,7 +63,7 @@ export const MODELOS: Modelo[] = [
     slides: [{ layout: "pergunta", chamada: "Caixinha de perguntas", titulo: "O que você gostaria de entender sobre terapia?", texto: "Respondo de forma geral, sem tratar de casos individuais." }],
     legenda: "Use a caixinha de perguntas do Instagram em cima desta imagem." },
   { id: "frase", nome: "Uma frase sua", grupo: "Informação", formato: "quadrado", fundo: "cor",
-    slides: [{ layout: "frase", titulo: "Escreva aqui uma frase sua, de algo que você costuma dizer no consultório." }],
+    slides: [{ layout: "frase", titulo: "Escreva aqui uma frase sua, de algo que você costuma dizer na clínica." }],
     legenda: "" },
 
   // ---------------------------------------------------------------- open slots

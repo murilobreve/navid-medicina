@@ -67,8 +67,8 @@ AREAS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
     ("site", "Site e divulgação", [
         ("site", "Editar o site, os artigos, os posts e a aparência", ""),
     ]),
-    ("configuracoes", "Configurações do consultório", [
-        ("configuracoes", "Mudar horários, valores, contrato e Pix", "A equipe, o plano e os dados do consultório ficam só com você."),
+    ("configuracoes", "Configurações da clínica", [
+        ("configuracoes", "Mudar horários, valores, contrato e Pix", "A equipe, o plano e os dados da clínica ficam só com você."),
     ]),
 ]
 PERMISSOES = [k for _, _, itens in AREAS for k, _, _ in itens]
@@ -96,11 +96,11 @@ DOCS_ADM = ("declaracao", "comprovante")  # documentos.TIPOS that say nothing cl
 
 TERMO_VERSAO = 1
 TERMO = [
-    "Vou trabalhar no consultório com acesso a dados pessoais de pacientes, como nome, contato e agenda, e só ao que o(a) "
-    "responsável pelo consultório liberar para a minha função.",
-    "Guardo sigilo sobre tudo o que eu souber pelo trabalho aqui, inclusive sobre quem é paciente do consultório, durante "
+    "Vou trabalhar na clínica com acesso a dados pessoais de pacientes, como nome, contato e agenda, e só ao que o(a) "
+    "responsável pela clínica liberar para a minha função.",
+    "Guardo sigilo sobre tudo o que eu souber pelo trabalho aqui, inclusive sobre quem é paciente da clínica, durante "
     "e depois do meu vínculo.",
-    "Uso os dados só para as tarefas da minha função. Não copio, não fotografo, não encaminho e não comento nada fora do consultório.",
+    "Uso os dados só para as tarefas da minha função. Não copio, não fotografo, não encaminho e não comento nada fora da clínica.",
     "Não procuro dados clínicos. Se o acesso clínico for liberado para mim, sigo as orientações do(a) psicólogo(a) responsável "
     "sobre sigilo (Código de Ética do Psicólogo, art. 6º, b).",
     "Meu acesso é pessoal: não empresto a senha e saio do Navid quando uso um aparelho que não é meu.",
@@ -171,7 +171,7 @@ def algum_clinico() -> bool:
 
 def exigir(perm: str) -> None:
     if not pode(perm):
-        raise HTTPException(403, "Seu acesso não inclui essa área. Peça ao(à) responsável pelo consultório.")
+        raise HTTPException(403, "Seu acesso não inclui essa área. Peça ao(à) responsável pela clínica.")
 
 
 def exigir_clinico(pid: int | None) -> None:
@@ -190,7 +190,7 @@ def pode_entrar(user_id: int) -> None:
     """At login, once the password matched: a deactivated member hears it."""
     m = colaborador(user_id)
     if not m or not m["ativo"]:
-        raise HTTPException(403, "Seu acesso a este consultório foi desativado. Fale com o(a) responsável pelo consultório.")
+        raise HTTPException(403, "Seu acesso a esta clínica foi desativado. Fale com o(a) responsável pela clínica.")
 
 
 # ------------------------------------------------------------------ the routes, classified
@@ -261,6 +261,7 @@ _ROTAS: list[tuple[str, str, tuple]] = [
     ("GET", rf"/api/patients/{PID}", (CPAC, VER_PAC)),   # clinical first: opening it with clinical access goes to the history
     ("PATCH", rf"/api/patients/{PID}", (EDITAR_PAC, CPAC)),  # main.patch_patient keeps the clinical fields for clinical access
     ("POST", rf"/api/patients/{PID}/convite", (EDITAR_PAC,)),
+    ("GET", rf"/api/patients/{PID}/convite", (EDITAR_PAC,)),  # the invite link waiting, to send again
     ("DELETE", rf"/api/patients/{PID}/acesso", (EDITAR_PAC,)),
     ("GET", rf"/api/patients/{PID}/contrato(/folha|/word)?", (VER_PAC,)),
     ("PUT", rf"/api/patients/{PID}/contrato", (EDITAR_PAC,)),
@@ -344,6 +345,7 @@ _ROTAS: list[tuple[str, str, tuple]] = [
     ("PUT", r"/api/profile", (CONFIG, MSG, SITE)),       # main.put_profile keeps only what each switch changes
     ("*", r"/api/contrato(/enviar-todos|/folha|/word|/previa|/ia/importar)?", (CONFIG,)),
     ("*", r"/api/video", (CONFIG,)),
+    ("*", r"/api/questionario-inicial", (CONFIG,)),
     ("GET", r"/api/busca", (SITE,)),
     ("*", r"/api/(site|fotos|artigos|personalizar|equipe)(/.*)?", (SITE,)),  # /api/equipe: the team shown on the site
     ("POST", r"/api/posts/celular", (SITE,)),
@@ -511,6 +513,8 @@ def filtrar_paciente(p: dict) -> dict:
         p.update({"notas": [], "tarefas": [], "escalas": [], "humor": [], "registros": [], "checkins": [], "retornos": [], "medidas": [],
                   "plano": None, "formulacao": {}, "anamnese": {}, "demanda": "", "trajetoria": None, "questionarios_sugeridos": [],
                   "alta_mensagem": "", "retorno_desligado": 0})
+        if p.get("questionario_inicial"):  # the answers are clinical; whether it is on is not
+            p["questionario_inicial"] = {**p["questionario_inicial"], "respostas": []}
         p["alertas"] = [a for a in p["alertas"] if alerta_visivel(a)]
         p["documentos"] = [d for d in p["documentos"] if d["tipo"] in DOCS_ADM] if pode("documentos_adm") else []
         p["sessoes"] = [_sessao_admin(a) for a in p["sessoes"]]

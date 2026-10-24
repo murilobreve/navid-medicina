@@ -246,7 +246,7 @@ export function useMidia() {
     } catch {
       if (vivo.current) setErro(window.isSecureContext
         ? "O navegador não liberou a câmera ou o microfone. Toque no cadeado ao lado do endereço e permita."
-        : "A câmera só funciona em https. Abra o consultório pelo endereço com https.");
+        : "A câmera só funciona em https. Abra a clínica pelo endereço com https.");
       return null;
     } finally {
       pedindo.current = false;

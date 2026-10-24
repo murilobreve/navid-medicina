@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Icone } from "../components/Desenhos";
-import { CalendarPlus, ClipboardList, KeyRound, Phone } from "lucide-react";
+import { CalendarPlus, ClipboardList, Copy, KeyRound, Phone } from "lucide-react";
 import { useAcesso, useApp } from "../App";
 import type { Acesso } from "../lib/acesso";
 import { enderecoPublico } from "../lib/marca";
@@ -11,8 +11,8 @@ import { Avatar, CHARGE, Chip, Drawer, ErrorBox, Field, Kpi, Loading, StatusChip
 import { NewSession } from "./Agenda";
 import { AltaForm, TabMedidas, TabPlano, TabTarefas } from "./Acompanhamento";
 import { TabDocumentos } from "../components/Documentos";
-import type { Appointment, ChaveModelo, Note, Patient, Registro, Scale } from "../lib/types";
-import { MODELOS, WhatsAppDrawer } from "../components/WhatsApp";
+import type { Appointment, ChaveModelo, LinkAcesso, Note, Patient, Registro, Scale } from "../lib/types";
+import { linkWhatsapp, MODELOS, numeroWhatsapp, WhatsAppDrawer } from "../components/WhatsApp";
 import { TranscricoesDoPaciente } from "../components/Transcricao";
 import { LembretesPaciente } from "../components/Lembretes";
 import { ContratoCard } from "../components/Contrato";
@@ -76,7 +76,7 @@ export default function PatientPage({ id }: { id: number }) {
             {p.nascimento && p.nascimento.slice(5, 7) === now.slice(5, 7) && <Chip tone="brand">Faz aniversário este mês, dia {Number(p.nascimento.slice(8, 10))}</Chip>}
             {(() => { const v = p.cobrancas.filter((c) => c.status === "atrasado").reduce((t, c) => t + c.valor, 0); return v > 0 ? <Chip tone="bad">{money(v)} em atraso</Chip> : null; })()}
             {p.status !== "alta" && (p.contrato_pendente ? <Chip tone="warn">Contrato a aceitar</Chip> : !p.contrato_aceito_em && <Chip tone="warn">Contrato não enviado</Chip>)}
-            {clin && p.status !== "alta" && Object.values(p.anamnese || {}).every((v) => !String(v ?? "").trim()) && <Chip tone="warn">Anamnese a preencher</Chip>}
+            {clin && p.status !== "alta" && p.questionario_inicial?.ativo && Object.values(p.anamnese || {}).every((v) => !String(v ?? "").trim()) && <Chip tone="warn">Anamnese a preencher</Chip>}
             {!clin && <Chip tone="outline">Sem acesso clínico</Chip>}
             {p.status === "alta" && <Chip tone="outline">Alta</Chip>}
           </div>
@@ -88,7 +88,7 @@ export default function PatientPage({ id }: { id: number }) {
           {acesso.pode("agenda_editar") && <button type="button" className="btn" onClick={() => setMarcar(true)}><CalendarPlus size={16} />Marcar sessão</button>}
           {clin && <button type="button" className="btn" onClick={() => setTab("tarefas")}><Icone nome="tarefas-e-questionarios" size={16} />Tarefas e questionários</button>}
           {acesso.pode("pacientes_editar") && <button type="button" className={`btn ${p.acesso.estado === "sem" ? "primary" : ""}`} onClick={() => setConvite(true)}>
-            <KeyRound size={15} />{p.acesso.estado === "ativo" ? "Acesso ativo" : p.acesso.estado === "convidado" ? "Convite gerado" : "Convidar para o consultório"}</button>}
+            <KeyRound size={15} />{p.acesso.estado === "ativo" ? "Acesso ativo" : p.acesso.estado === "convidado" ? "Convite gerado" : p.acesso.estado === "vencido" ? "Convite vencido" : "Convidar para a clínica"}</button>}
         </div>
       </div>
       <AbasPaciente p={p} tab={tab} setTab={setTab} abas={abas} />
@@ -280,7 +280,7 @@ function ResumoAdm({ p, now }: { p: Patient; now: string }) {
             {p.email && <div><dt>E-mail</dt><dd>{p.email}</dd></div>}
             {p.contato_emergencia && <div><dt>Contato de emergência</dt><dd>{p.contato_emergencia}</dd></div>}
           </dl>
-          <p className="tiny muted">O prontuário, as evoluções, os questionários e os registros de {first(p.nome)} ficam com o(a) psicólogo(a). Se precisar deles para o seu trabalho, peça ao(à) responsável pelo consultório.</p>
+          <p className="tiny muted">O prontuário, as evoluções, os questionários e os registros de {first(p.nome)} ficam com o(a) psicólogo(a). Se precisar deles para o seu trabalho, peça ao(à) responsável pela clínica.</p>
         </section>
       </div>
     </>
@@ -490,7 +490,7 @@ function GerarProntuario({ p, onClose }: { p: Patient; onClose: () => void }) {
     if (r) { onClose(); navigate(`/documento/${r.id}`); }
   };
   return (
-    <Drawer centro title="Gerar prontuário" sub={first(p.nome) + ", no papel timbrado do consultório"} onClose={onClose}
+    <Drawer centro title="Gerar prontuário" sub={first(p.nome) + ", no papel timbrado da clínica"} onClose={onClose}
       footer={modo ? <>
         <button type="button" className="btn" onClick={() => setModo(null)}>Voltar</button>
         <button type="button" className="btn primary" disabled={!txt.trim()} onClick={salvar}>Salvar e abrir</button>
@@ -588,7 +588,7 @@ function Cadastro({ p, onZap, clin = true, editar = true }: { p: Patient; onZap:
   const setC = <K extends keyof Contato>(k: K, v: Contato[K]) => setF((x) => ({ ...x, [k]: v }));
   const [alta, setAlta] = useState(false);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
-  const an = p.anamnese || {};
+  const an = p.questionario_inicial?.respostas ?? [];
   return (
     <div className="grid g-wide" style={{ alignItems: "start" }}>
       <section className="card">
@@ -636,10 +636,12 @@ function Cadastro({ p, onZap, clin = true, editar = true }: { p: Patient; onZap:
       <section className="card col" style={{ gap: 14 }}>
         {clin && <div>
           <h2 className="h3" style={{ marginBottom: 8 }}>Anamnese</h2>
-          {Object.keys(an).length === 0 ? <p className="small muted">Ainda não preenchida. O paciente preenche no acesso dele.</p> : (
+          {/* the questionário inicial's answers, with each question as the patient read it */}
+          {an.length === 0 ? <p className="small muted">{p.questionario_inicial?.ativo
+            ? "Ainda não respondida. O paciente responde o questionário inicial no acesso dele."
+            : <>O questionário inicial está desligado. <a href="/configuracoes?aba=questionario" onClick={onLink("/configuracoes?aba=questionario")}>Configurações</a></>}</p> : (
             <dl className="mini-facts" style={{ gridTemplateColumns: "1fr" }}>
-              {Object.entries(an).map(([k, v]) => <div key={k}><dt>{({ queixa: "O que traz", medicacao: "Medicação", acompanhamento: "Outro acompanhamento", como_chegou: "Como chegou" } as Record<string, string>)[k]
-                ?? p.config.anamnese.find((q) => q.chave === k)?.rotulo ?? k}</dt><dd style={{ fontWeight: 400, fontSize: 14 }}>{v}</dd></div>)}
+              {an.map((r) => <div key={r.chave}><dt>{r.rotulo}</dt><dd style={{ fontWeight: 400, fontSize: 14 }}>{r.valor || <span className="muted">Sem resposta</span>}</dd></div>)}
             </dl>
           )}
         </div>}
@@ -659,59 +661,91 @@ function Cadastro({ p, onZap, clin = true, editar = true }: { p: Patient; onZap:
   );
 }
 
-/** The patient's own access: an invite link while there is no account, then who signed up and when. */
+/** The patient's own access, with its link always at hand: the invite still waiting (sent again as it is), a new one
+ *  when it expired or got lost, and after the sign-up the address where the patient logs in. */
 function AccessDrawer({ p, now, onClose }: { p: Patient; now: string; onClose: () => void }) {
   const act = useAction();
   const { ov } = useApp();
-  const [link, setLink] = useState<string | null>(null);
-  const [modelo, setModelo] = useState("");
-  const [copied, setCopied] = useState(false);
+  const { data: l, reload } = useData<LinkAcesso>(`/patients/${p.id}/convite`);
+  const [novo, setNovo] = useState(false);
   const [remover, setRemover] = useState(false);
   const a = p.acesso;
+  const nome = first(p.nome);
   const gerar = async () => {
-    const r = await act(() => api.post<{ caminho: string; mensagem: string; slug: string }>(`/patients/${p.id}/convite`), "Link de convite criado.");
-    if (r) { setLink(enderecoPublico(r.slug, ov?.perfil.dominio, r.caminho)); setModelo(r.mensagem); }
+    if (await act(() => api.post(`/patients/${p.id}/convite`), "Link de convite criado.")) { setNovo(false); reload(); }
   };
+  const link = l?.caminho ? enderecoPublico(l.slug, ov?.perfil.dominio, l.caminho) : "";
   // the consultório's own invite text (Configurações, Mensagens), with the link in place of {link}
-  const msg = link ? (modelo.includes("{link}") ? modelo.replace("{link}", link) : `${modelo} ${link}`) : "";
-  const fone = p.telefone.replace(/\D/g, "");
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(msg); setCopied(true); window.setTimeout(() => setCopied(false), 2500); }
-    catch { const el = document.getElementById("convite-msg"); if (el) { const r = document.createRange(); r.selectNodeContents(el); getSelection()?.removeAllRanges(); getSelection()?.addRange(r); } }
-  };
+  const msg = link && l ? (l.mensagem.includes("{link}") ? l.mensagem.replace("{link}", link) : `${l.mensagem} ${link}`) : "";
+  // what waits after the account, said before the patient creates it
+  const depois = [p.questionario_inicial?.ativo && p.questionario_inicial.perguntas.length > 0 ? "responde o questionário inicial" : "",
+    p.contrato_pendente ? "lê e aceita o contrato" : ""].filter(Boolean);
+  const estado = l?.estado ?? a.estado;
   return (
-    <Drawer title={`Acesso de ${p.nome}`} sub="O paciente entra com e-mail e senha e vê só o próprio consultório: sessões, sala de espera, tarefas, questionários e Pix." onClose={onClose}>
-      {a.estado === "ativo" ? (
+    <Drawer title={`Acesso de ${p.nome}`} sub="O paciente entra com e-mail e senha e vê só a própria clínica: sessões, sala de espera, tarefas, questionários e Pix." onClose={onClose}>
+      {!l ? <Loading /> : estado === "ativo" ? (
         <>
           <div className="crisis">
             <b>Conta criada</b>
-            <span>{a.email}</span>
+            <span>Entra com o e-mail {l.email ?? a.email}</span>
             <span className="small muted">Desde {a.criado_em ? dm(a.criado_em) : ""}{a.ultimo_acesso ? `, último acesso ${ago(a.ultimo_acesso, now)}` : ""}.</span>
           </div>
-          <p className="small muted">Se o paciente esqueceu a senha, remova o acesso e envie um convite novo.</p>
+          <LinkDeAcesso titulo="Link para entrar" link={link} msg={msg} telefone={p.telefone}
+            dica={`Abre a sua clínica já no formulário de entrar. Mande para ${nome} se o endereço se perdeu.`} />
+          <p className="small muted">Se {nome} esqueceu a senha, remova o acesso e envie um convite novo. O prontuário e as sessões ficam.</p>
           {!remover ? <div><button type="button" className="btn danger" onClick={() => setRemover(true)}>Remover acesso</button></div> : (
             <div className="confirm"><span className="small">Remover o acesso de {p.nome}? A conta é apagada; o prontuário e as sessões ficam.</span>
               <div className="row"><button type="button" className="btn sm danger" onClick={async () => { if (await act(() => api.del(`/patients/${p.id}/acesso`), "Acesso removido.")) onClose(); }}>Remover acesso</button>
                 <button type="button" className="btn sm ghost" onClick={() => setRemover(false)}>Voltar</button></div></div>
           )}
         </>
-      ) : (
+      ) : estado === "convidado" && link ? (
         <>
-          {a.estado === "convidado" && !link && <p className="note brand small">Já existe um convite válido até {a.expira_em ? dm(a.expira_em) : ""}. Gerar um novo cancela o anterior.</p>}
-          {!link ? <div><button type="button" className="btn primary lg" onClick={gerar}>{a.estado === "convidado" ? "Gerar um link novo" : "Gerar link de convite"}</button></div> : (
-            <div className="col" style={{ gap: 10 }}>
-              <span className="small muted">Mande esta mensagem para {p.nome.split(" ")[0]}. O link funciona uma vez e vale por 7 dias.</span>
-              <div className="code" id="convite-msg">{msg}</div>
-              <div className="row wrap">
-                <button type="button" className="btn primary" onClick={copy}>{copied ? "Mensagem copiada" : "Copiar mensagem"}</button>
-                {fone.length >= 10 && <a className="btn" href={`https://wa.me/55${fone}?text=${encodeURIComponent(msg)}`} target="_blank" rel="noreferrer">Abrir no WhatsApp</a>}
-              </div>
-              <p className="tiny muted">Ao abrir, {p.nome.split(" ")[0]} vê o seu consultório (nome, foto, cores e a sua mensagem de boas-vindas) antes de criar a conta. O texto da mensagem muda em Configurações, Mensagens. O link usa o endereço aberto agora ({location.host}).</p>
-            </div>
+          <div className="crisis">
+            <b>Convite enviado, ainda não usado</b>
+            <span className="small muted">Vale até {l.expira_em ? `${dm(l.expira_em)} às ${hm(l.expira_em)}` : ""} e funciona uma vez.</span>
+          </div>
+          <LinkDeAcesso titulo="Link do convite" link={link} msg={msg} telefone={p.telefone}
+            dica={`É o mesmo link enviado antes. Se ${nome} perdeu a mensagem, mande de novo.`} />
+          {depois.length > 0 && <p className="small muted">Depois de criar a conta, {nome} {depois.join(" e ")}.</p>}
+          {!novo ? <div><button type="button" className="btn" onClick={() => setNovo(true)}>Gerar link novo</button></div> : (
+            <div className="confirm"><span className="small">Gerar um link novo? O link atual para de funcionar.</span>
+              <div className="row"><button type="button" className="btn sm primary" onClick={gerar}>Gerar link novo</button>
+                <button type="button" className="btn sm ghost" onClick={() => setNovo(false)}>Voltar</button></div></div>
           )}
         </>
+      ) : (
+        <>
+          {estado === "vencido" && <p className="note small">O convite venceu em {l.expira_em ? dm(l.expira_em) : ""} sem ser usado. Gere um link novo e mande para {nome}.</p>}
+          {estado !== "vencido" && <p className="small muted">Gere o link e mande para {nome}. Ao abrir, ele(a) vê a sua clínica (nome, foto, cores e a sua mensagem de boas-vindas) e cria a conta.{depois.length > 0 ? ` Depois, ${depois.join(" e ")}.` : ""}</p>}
+          <div><button type="button" className="btn primary lg" onClick={gerar}>{estado === "vencido" ? "Gerar link novo" : "Gerar link de convite"}</button></div>
+        </>
       )}
+      <p className="tiny muted">{estado === "ativo" ? "" : "O texto do convite muda em Configurações, Mensagens. "}O link usa {ov?.perfil.dominio ? "o endereço da sua clínica" : `o endereço aberto agora (${location.host})`}.</p>
     </Drawer>
+  );
+}
+
+/** One link to send: the address itself, "Copiar link" and the conversation on WhatsApp with the message ready. */
+function LinkDeAcesso({ titulo, link, msg, telefone, dica }: { titulo: string; link: string; msg: string; telefone: string; dica: string }) {
+  const [copiado, setCopiado] = useState(false);
+  const caixa = useRef<HTMLDivElement>(null);
+  const copiar = async () => {
+    try { await navigator.clipboard.writeText(link); setCopiado(true); window.setTimeout(() => setCopiado(false), 2500); }
+    catch { const el = caixa.current; if (el) { const r = document.createRange(); r.selectNodeContents(el); getSelection()?.removeAllRanges(); getSelection()?.addRange(r); } }
+  };
+  const zap = numeroWhatsapp(telefone);
+  return (
+    <div className="col" style={{ gap: 8 }}>
+      <span className="small" style={{ fontWeight: 600 }}>{titulo}</span>
+      <div className="code" ref={caixa}>{link}</div>
+      <div className="row wrap">
+        <button type="button" className="btn primary" onClick={copiar}><Copy size={15} />{copiado ? "Link copiado" : "Copiar link"}</button>
+        {zap ? <a className="btn" href={linkWhatsapp(telefone, msg)} target="_blank" rel="noopener noreferrer"><Icone nome="contato-whatsapp" size={16} />Enviar pelo WhatsApp</a>
+          : <button type="button" className="btn" disabled title="Falta o WhatsApp no cadastro"><Icone nome="contato-whatsapp" size={16} />Enviar pelo WhatsApp</button>}
+      </div>
+      <span className="tiny muted">{zap ? dica : `${dica} Para enviar pelo WhatsApp, coloque o número no cadastro.`}</span>
+    </div>
   );
 }
 

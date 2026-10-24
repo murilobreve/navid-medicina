@@ -175,7 +175,7 @@ export function PixAutomatico({ pid, cobrancas, estatico, temChave }: { pid: num
         <div className="pix-box" aria-busy="true"><div className="pix-qr-espera" aria-hidden /><div className="col" style={{ gap: 8 }}><b>Gerando o Pix</b><span className="small muted">Leva só um instante.</span></div></div>
       ) : pix.estado === "sem_cpf" ? (
         <div className="col" style={{ gap: 10 }}>
-          <p className="small">Para gerar o Pix que se confirma sozinho, o banco pede o CPF de quem paga. Ele fica guardado no seu cadastro e vai só para o banco do consultório.</p>
+          <p className="small">Para gerar o Pix que se confirma sozinho, o banco pede o CPF de quem paga. Ele fica guardado no seu cadastro e vai só para o banco da clínica.</p>
           <div className="form">
             <Field label={pix.campo === "responsavel_cpf" ? `CPF do responsável, ${pix.pagador}` : `CPF de ${pix.pagador}`}>
               <div className="row" style={{ gap: 8 }}>
@@ -194,7 +194,7 @@ export function PixAutomatico({ pid, cobrancas, estatico, temChave }: { pid: num
       ) : pix.estado === "pago" ? (
         <p className="row small" style={{ gap: 8 }}><Chip tone="ok">Pago</Chip>Pagamento confirmado. O recibo chega no seu e-mail.</p>
       ) : pix.estado === "cancelada" ? (
-        <p className="note small">Essa cobrança foi cancelada pelo consultório. Nada a pagar.</p>
+        <p className="note small">Essa cobrança foi cancelada pela clínica. Nada a pagar.</p>
       ) : (
         <div className="pix-box">
           {pix.estado === "expirado" ? <div className="pix-qr-espera" aria-hidden /> : <img src={pix.imagem ? `data:image/png;base64,${pix.imagem}` : qr} alt="QR code do Pix" />}

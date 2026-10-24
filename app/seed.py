@@ -35,11 +35,14 @@ def reset(slug: str | None = None) -> None:
             c.execute("INSERT INTO meta (chave, valor) VALUES ('slug', ?)", (slug,))
 
 
-# Old default messages, known by their SHA-256 (the old wording is kept out of the code on purpose): the one from before
-# the platform was called "Navid Plataforma de Psicologia", and the welcome that said "aqui está o seu acesso" with no
-# link in it. A saved copy the psychologist never changed follows the new default.
+# Earlier default messages, known by their SHA-256 (the old wording is kept out of the code on purpose): from before the
+# platform was called "Navid Plataforma de Psicologia"; the welcome that said "aqui está o seu acesso" with no link in
+# it; and the two that came after it, one still saying "anamnese" (now "questionário inicial"). A saved copy the
+# psychologist never changed follows the new default.
 TEXTOS_ANTIGOS = {"cadastro": {"2ca60e075e2a005869e5657a8b13b744d98321753ad7ca6aa3bdd32b72d1b17c",
-                              "016b105dbe7ad9deb3819b6a2f0b622c7ffde055ca2a052e926a9101077654e2"}}
+                              "016b105dbe7ad9deb3819b6a2f0b622c7ffde055ca2a052e926a9101077654e2",
+                              "e0d6aa42800f4ad73db4958ccc97f9611f7974daad1d4829cf9a7583421dbda3",
+                              "bc3107b81cb989ebf242acca5b1c77e7c027dd9eeae6c83eaf4b1e79f667d315"}}
 
 
 def _nome_da_plataforma(c) -> None:

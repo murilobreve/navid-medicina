@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Publica a versão desta pasta no Fly.io (Mac ou Linux). Os dados do consultório continuam.
+# Publica a versão desta pasta no Fly.io (Mac ou Linux). Os dados da clínica continuam.
 # Sem login no Fly? Deixe a chave de deploy num arquivo .fly-token nesta pasta.
 set -e
 cd "$(dirname "$0")"
