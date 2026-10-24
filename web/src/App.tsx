@@ -27,6 +27,7 @@ const Wiki = lazy(() => import("./pages/Wiki"));
 const Gestao = lazy(() => import("./pages/Gestao"));
 const Admin = lazy(() => import("./pages/Admin"));
 import { AvisoPlano, PlanoBloqueado } from "./pages/Plano";
+import { limparRascunhos } from "./lib/rascunho";
 import { PortalDocumentos, PortalPlano } from "./pages/Jornada";  // shared with the patient page, so already in the main bundle
 // the patient's space (with the QR code library) loads only when someone opens it
 const PortalHome = lazy(() => import("./pages/Portal").then((m) => ({ default: m.PortalHome })));
@@ -109,14 +110,14 @@ export default function App() {
   if (invite) return <Invite slug={invite[1]} token={invite[2]} onDone={load} logado={st.user} />;
   if (conviteEquipe) return <ConviteEquipe slug={conviteEquipe[1]} token={conviteEquipe[2]} onDone={load} logado={st.user} />;
   if (st.user && porta) {
-    const trocar = () => { api.post("/auth/sair").catch(() => {}).finally(() => { setSt((x) => x && { ...x, user: null, admin: null, assinatura: null }); navigate("/entrar", true); load(); }); };
+    const trocar = () => { api.post("/auth/sair").catch(() => {}).finally(() => { limparRascunhos(); setSt((x) => x && { ...x, user: null, admin: null, assinatura: null }); navigate("/entrar", true); load(); }); };
     return <JaConectado user={st.user} sair={trocar} />;
   }
   // the consultório's page and its articles open for everyone: the psychologist previews them logged in
   if (pagina) return <ConsultorioPage slug={pagina[1]} onDone={load} logado={st.user} />;
   if (paginaEntrar) {
     // someone else logged in on this browser: going on as them, or leaving to log in here
-    const trocar = () => { api.post("/auth/sair").catch(() => {}).finally(() => { setSt((x) => x && { ...x, user: null, admin: null, assinatura: null }); load(); }); };
+    const trocar = () => { api.post("/auth/sair").catch(() => {}).finally(() => { limparRascunhos(); setSt((x) => x && { ...x, user: null, admin: null, assinatura: null }); load(); }); };
     if (st.user) return <JaConectado user={st.user} sair={trocar} />;
     return <ConsultorioPage key="entrar" slug={paginaEntrar[1]} onDone={load} logado={null} entrar />;
   }
@@ -140,7 +141,7 @@ export default function App() {
   }
   // a patient goes back to the consultório's own door; the psychologist to Navid's page
   const sairPara = st.user.papel === "pac" ? `/c/${st.user.slug}/entrar` : "/";
-  const logout = () => { api.post("/auth/sair").catch(() => {}).finally(() => { setSt((x) => x && { ...x, user: null, admin: null, assinatura: null }); navigate(sairPara, true); load(); }); };
+  const logout = () => { api.post("/auth/sair").catch(() => {}).finally(() => { limparRascunhos(); setSt((x) => x && { ...x, user: null, admin: null, assinatura: null }); navigate(sairPara, true); load(); }); };
   // the free month ended without a payment: the psychologist's area waits for the plan (patients keep coming in).
   // A team member whose own consultório is blocked still reaches the admin area
   if (st.user.papel === "psi" && st.assinatura?.status === "bloqueado") {
@@ -240,6 +241,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
   else if (seg[0] === "configuracoes") page = <Settings />;
   else if (seg[0] === "admin" && admin && !acesso.membro) page = <Admin />;
   else if (seg[0] === "abordagens" && seg[1]) page = <Wiki key={seg[1]} chave={seg[1]} />;
+  else if (seg[0] === "abordagens") page = <Redirecionar para="/configuracoes?aba=abordagens" />;
   else if (seg[0] === "divulgacao") page = <Divulgacao />;
   else if (seg[0] === "site") page = <MeuSite />;
   else if (seg[0] === "importar") page = <Migracao />;

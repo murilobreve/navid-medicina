@@ -120,29 +120,6 @@ def checkin(aid: int, body: dict = Body(...)):
     return {"ok": True}
 
 
-@router.post("/appointments/{aid}/retorno")
-def retorno(aid: int, body: dict = Body(...)):
-    """Two questions after the session, for the psychologist only: a low answer is worth talking about."""
-    a = _appt(aid)
-    if a["status"] != "realizada":
-        raise HTTPException(409, "O retorno é sobre uma sessão que já aconteceu.")
-    if db.value("SELECT 1 FROM retornos WHERE appointment_id = ?", aid):
-        raise HTTPException(409, "Você já respondeu sobre essa sessão.")
-    ouvido = _int(body.get("ouvido"), "Se sentiu ouvido")
-    importante = _int(body.get("importante"), "Trabalharam no que importa")
-    comentario = (body.get("comentario") or "").strip()[:600]
-    with db.tx() as c:
-        c.execute("INSERT INTO retornos (appointment_id, patient_id, ouvido, importante, comentario, criado_em) VALUES (?, ?, ?, ?, ?, ?)",
-                  (aid, a["patient_id"], ouvido, importante, comentario, iso(db.now())))
-        log(c, "pac", _primeiro(a["nome"]), "Respondeu como foi a sessão.")
-        if min(ouvido, importante) <= 6:
-            partes = ([f"se sentir ouvido(a): {ouvido} de 10"] if ouvido <= 6 else []) + ([f"trabalhar no que importa: {importante} de 10"] if importante <= 6 else [])
-            logic.alertar(c, "aviso", f"Retorno de {_primeiro(a['nome'])} sobre a sessão de {logic.fmt_dia(a['inicio'][:10])}",
-                          "Nota baixa em " + " e ".join(partes) + "." + (f' Comentário: "{comentario}"' if comentario else "")
-                          + " Vale abrir esse assunto na próxima sessão.", a["patient_id"], f"/pacientes/{a['patient_id']}")
-    return {"ok": True}
-
-
 # ------------------------------------------------------------------ the patient's own questions
 def medidas_do_paciente(pid: int, dias: int = 60) -> list[dict]:
     desde = (db.now().date() - timedelta(days=dias)).isoformat()

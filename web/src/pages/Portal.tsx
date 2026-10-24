@@ -9,7 +9,7 @@ import { PixAutomatico } from "../components/PixAsaas";
 import { CHARGE, Chip, Field, Loading, PageHead, useAction, useData } from "../components/ui";
 import { BoasVindas, FaixaConsultorio } from "../components/Marca";
 import { RegistroItem } from "./Patient";
-import { CartaAlta, CheckinFeito, CheckinForm, Escala10, janelaCheckin, Remarcar, RetornoCard, SeuDia } from "./Jornada";
+import { CartaAlta, CheckinFeito, CheckinForm, Escala10, janelaCheckin, Remarcar, SeuDia } from "./Jornada";
 import { ContratoPendente } from "../components/Contrato";
 import { FileText, ShieldCheck } from "lucide-react";
 import type { Campo, Patient, ScaleDef } from "../lib/types";
@@ -65,7 +65,6 @@ export function PortalHome({ pid }: { pid: number }) {
       {/* what the patient has to do comes first: the contract sent for acceptance, then the questionário inicial */}
       <ContratoPendente key={p.contrato_atual?.id ?? 0} p={p} psi={psi} />
       {novo && <Intake p={p} psi={psi} />}
-      <RetornoCard p={p} now={now} psi={psi} />
       <div className={`grid ${formCk || (p.config.recursos.humor && !alta) ? "g2" : ""}`} style={{ alignItems: "start" }}>
         <section className="card dark next">
           <h2 className="h3" style={{ color: "#EEF2F8" }}>{prox ? "Sua próxima sessão" : "Sessões"}</h2>

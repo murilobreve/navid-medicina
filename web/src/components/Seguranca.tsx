@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../lib/api";
 import { onLink } from "../lib/router";
 import { Carregando, Chip, ErrorBox, Field, useData, useToast } from "./ui";
+import { CampoSenha, SenhaNova, senhaPronta } from "./Senha";
 import type { DoisFatores } from "../lib/types";
 
 type Passo = null | { acao: "ligar" | "recuperacao" | "desligar" };
@@ -131,7 +132,6 @@ export function TrocarSenha() {
   const [f, setF] = useState(vazio);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const diferentes = f.repetir.length > 0 && f.nova !== f.repetir;
   const enviar = async (e: FormEvent) => {
     e.preventDefault(); setBusy(true); setErr(null);
     try {
@@ -144,15 +144,11 @@ export function TrocarSenha() {
     <section className="card col" style={{ gap: 14 }}>
       <h2 className="h3">Trocar a senha</h2>
       <form className="form" onSubmit={enviar}>
-        <Field label="Senha atual"><input className="input" type="password" required value={f.atual} onChange={(e) => setF({ ...f, atual: e.target.value })} autoComplete="current-password" /></Field>
-        <Field label="Senha nova" hint="Pelo menos 8 caracteres. Uma frase que só você conhece é mais forte que uma palavra com símbolos.">
-          <input className="input" type="password" required minLength={8} value={f.nova} onChange={(e) => setF({ ...f, nova: e.target.value })} autoComplete="new-password" />
-        </Field>
-        <Field label="Repita a senha nova" hint={diferentes ? "As duas senhas novas ainda não são iguais." : undefined}>
-          <input className="input" type="password" required value={f.repetir} onChange={(e) => setF({ ...f, repetir: e.target.value })} autoComplete="new-password" />
-        </Field>
+        <CampoSenha label="Senha atual" value={f.atual} set={(v) => setF({ ...f, atual: v })} autoComplete="current-password" />
+        <SenhaNova label="Senha nova" hint="Pelo menos 8 caracteres. Uma frase que só você conhece é mais forte que uma palavra com símbolos."
+          senha={f.nova} setSenha={(v) => setF({ ...f, nova: v })} repetir={f.repetir} setRepetir={(v) => setF({ ...f, repetir: v })} />
         {err && <p className="note small" role="alert">{err}</p>}
-        <div><button type="submit" className="btn primary" disabled={busy || !f.atual || f.nova.length < 8 || f.nova !== f.repetir}>{busy ? "Trocando" : "Trocar a senha"}</button></div>
+        <div><button type="submit" className="btn primary" disabled={busy || !f.atual || !senhaPronta(f.nova, f.repetir)}>{busy ? "Trocando" : "Trocar a senha"}</button></div>
         <p className="small muted" style={{ margin: 0 }}>Os outros aparelhos em que a conta está aberta saem e entram de novo com a senha nova. Este continua conectado.</p>
       </form>
     </section>

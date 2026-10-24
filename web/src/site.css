@@ -116,9 +116,22 @@
 .formacao-linha:has(select) { grid-template-columns: 132px minmax(0, 1.3fr) minmax(0, 1.1fr) 78px 36px; }
 .formacao-linha + .formacao-linha { margin-top: 8px; }
 .formacao-linha > .icon-btn { width: 36px; height: 36px; display: grid; place-items: center; }
+/* the institution: the list from the MEC census opens under the field */
+.ies-campo { position: relative; min-width: 0; }
+.ies-lista { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; width: max(100%, min(440px, calc(100vw - 32px))); max-height: 320px; overflow-y: auto;
+  margin: 0; padding: 4px; list-style: none; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--lift-pop); }
+.ies-lista li { display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; border-radius: 7px; cursor: pointer; }
+.ies-lista li b { font-weight: 500; font-size: 14px; color: var(--ink); }
+.ies-lista li span { font-size: 12px; color: var(--muted); }
+.ies-lista li[aria-selected="true"] { background: var(--surface-2); }
+.ies-lista li.outra { border-top: 1px solid var(--line-soft); border-radius: 0 0 7px 7px; margin-top: 2px; }
 @media (max-width: 640px) {
   .formacao-linha, .formacao-linha:has(select) { grid-template-columns: minmax(0, 1fr) 78px 36px; padding-bottom: 10px; border-bottom: 1px solid var(--line-soft); }
   .formacao-linha > .nome, .formacao-linha > select { grid-column: 1 / -1; }
+  /* the institution's list takes the row's whole width, under the field */
+  .formacao-linha { position: relative; }
+  .formacao-linha .ies-campo { position: static; }
+  .formacao-linha .ies-lista { left: 0; right: 0; width: auto; top: calc(100% - 6px); }
 }
 .idade-campo { gap: 8px; align-items: center; font-size: 14px; color: var(--muted); }
 .idade-campo .input { width: 84px; }

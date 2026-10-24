@@ -289,7 +289,7 @@ _ROTAS: list[tuple[str, str, tuple]] = [
     ("PATCH", rf"/api/medidas/{ID}", (("c", "medidas"),)),
     ("GET", r"/api/questionarios/escalas", (("c_algum",),)),
     ("*", r"/api/questionarios(/\d+)?", (("c_algum",),)),
-    ("POST", rf"/api/appointments/{ID}/(iniciar|encerrar|transcricao|checkin|retorno)", (("c", "appointments"),)),
+    ("POST", rf"/api/appointments/{ID}/(iniciar|encerrar|transcricao|checkin)", (("c", "appointments"),)),
 
     # agenda
     ("GET", r"/api/appointments", (AGENDA,)),
@@ -495,7 +495,7 @@ def filtrar_sessao(a: dict) -> dict:
     if not eh_membro() or ve_clinico(a["patient_id"]):
         return a
     _sessao_admin(a)
-    a.update({"notas": [], "tarefas": [], "escala_pontos": [], "humor": [], "checkin": None, "ultimo_retorno": None, "medidas": [],
+    a.update({"notas": [], "tarefas": [], "escala_pontos": [], "humor": [], "checkin": None, "medidas": [],
               "tem_plano": False, "transcricao": {"motivo": "Sem acesso clínico.", "motivo_meet": "Sem acesso clínico.", "motor": "", "via": "",
                                                    "id": None, "ativa": False, "servidor": False, "trechos": 0, "ia": None}})
     a["contato_emergencia"] = a.get("contato_emergencia") if pode("pacientes_ver") else ""
@@ -510,9 +510,9 @@ def filtrar_paciente(p: dict) -> dict:
         return p
     clin = ve_clinico(p["id"])
     if not clin:
-        p.update({"notas": [], "tarefas": [], "escalas": [], "humor": [], "registros": [], "checkins": [], "retornos": [], "medidas": [],
+        p.update({"notas": [], "tarefas": [], "escalas": [], "humor": [], "registros": [], "checkins": [], "medidas": [],
                   "plano": None, "formulacao": {}, "anamnese": {}, "demanda": "", "trajetoria": None, "questionarios_sugeridos": [],
-                  "alta_mensagem": "", "retorno_desligado": 0})
+                  "alta_mensagem": ""})
         if p.get("questionario_inicial"):  # the answers are clinical; whether it is on is not
             p["questionario_inicial"] = {**p["questionario_inicial"], "respostas": []}
         p["alertas"] = [a for a in p["alertas"] if alerta_visivel(a)]
@@ -586,7 +586,7 @@ def corpo_do_perfil(body: dict) -> dict:
 
 
 # the patient's fields that are about the care, not the sign-up (main.patch_patient, main.create_patient)
-PACIENTE_CLINICO = ("demanda", "escala", "abordagem", "formulacao", "anamnese", "retorno_desligado", "status", "alta_mensagem",
+PACIENTE_CLINICO = ("demanda", "escala", "abordagem", "formulacao", "anamnese", "status", "alta_mensagem",
                     "alta_followup", "alta_desmarcar")
 
 

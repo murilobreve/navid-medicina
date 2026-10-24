@@ -414,7 +414,8 @@ export default function Semana({ semanaInicial, sessaoInicial }: { semanaInicial
 
       {novo && <NewSession inicio={novo.inicio} bloquear={novo.bloquear} patientId={novo.patientId} onClose={() => setNovo(null)}
         onEvento={(ini) => { setNovo(null); setEvento({ inicio: ini }); }} />}
-      {evento && <EventoDrawer id={evento.id} inicio={evento.inicio} dia={evento.dia} onClose={() => setEvento(null)} />}
+      {evento && <EventoDrawer id={evento.id} inicio={evento.inicio} dia={evento.dia} onClose={() => setEvento(null)}
+        onTrocar={(m, ini) => { setEvento(null); setNovo({ inicio: ini, bloquear: m === "bloqueio" }); }} />}
       {selAppt && <SessionDrawer appt={selAppt} now={now} onClose={() => setSel(null)} />}
       {selBlock && <BlockDrawer b={selBlock} onClose={() => setSelBlock(null)} />}
     </>

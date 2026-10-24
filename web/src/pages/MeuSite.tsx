@@ -19,6 +19,7 @@ import { Cena } from "../components/Desenhos";
 import { Corpo } from "../components/Corpo";
 import { CotaIA, useCotaIA } from "../components/CotaIA";
 import { CampoFotos, useFotoPerfil } from "../components/Fotos";
+import { InstituicaoCampo } from "../components/Instituicao";
 import type {
   Artigo, ArtigosLista, BaseSite, CadastroSite, CapaTipo, FaltaSite, ItemFormacao, ItemSite, PassoSite, SecaoSite, SiteEstado,
   TipoFormacao, TipoSecao, TomSite, VisualSite,
@@ -350,8 +351,7 @@ function FormacaoEditor({ itens, set, nomes }: { itens: ItemFormacao[]; set: (v:
                   )}
                   <input className="input nome" maxLength={100} value={x.nome} placeholder={g.tipos.length > 1 ? `Área: ${g.exemplo}` : g.exemplo}
                     aria-label={`${g.titulo}: nome ${k + 1}`} onChange={(ev) => mudarAqui("nome", ev.target.value)} />
-                  <input className="input" maxLength={100} value={x.instituicao} placeholder="Instituição" aria-label={`${g.titulo}: instituição ${k + 1}`}
-                    onChange={(ev) => mudarAqui("instituicao", ev.target.value)} />
+                  <InstituicaoCampo value={x.instituicao} rotuloAria={`${g.titulo}: instituição ${k + 1}`} onChange={(v) => mudarAqui("instituicao", v)} />
                   <input className="input ano" inputMode="numeric" maxLength={4} value={x.ano} placeholder="Ano" aria-label={`${g.titulo}: ano ${k + 1}`}
                     onChange={(ev) => mudarAqui("ano", ev.target.value.replace(/\D/g, ""))} />
                   {n < 0 ? <span className="icon-btn" aria-hidden /> : (

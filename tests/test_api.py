@@ -552,15 +552,9 @@ def test_checkin_before_and_return_after_the_session(api):
         assert pac.post(f"/api/appointments/{amanha['id']}/checkin", json={"chegada": 6, "trazer": "A festa da empresa."}).status_code == 200
         sala = api.get(f"/api/appointments/{amanha['id']}").json()
         assert sala["checkin"]["chegada"] == 6 and sala["checkin"]["trazer"] == "A festa da empresa."
-        assert pac.post(f"/api/appointments/{amanha['id']}/retorno", json={"ouvido": 9, "importante": 9}).status_code == 409  # not yet
-        assert pac.post(f"/api/appointments/{feita['id']}/retorno", json={"ouvido": 9, "importante": 4, "comentario": "Faltou tempo."}).status_code == 200
-        assert pac.post(f"/api/appointments/{feita['id']}/retorno", json={"ouvido": 9, "importante": 9}).status_code == 409   # once
-        alerta = next(a for a in api.get("/api/alerts").json() if a["titulo"].startswith("Retorno de Rafaela"))
-        assert "4 de 10" in alerta["texto"] and "Faltou tempo." in alerta["texto"]
-        assert api.get(f"/api/patients/{pid}").json()["retornos"][-1]["importante"] == 4
-        outro = next(p["id"] for p in api.get("/api/patients").json() if p["nome"] == "Thiago Okamoto")
-        dele = [a for a in _sessoes(api, outro) if a["status"] == "realizada"][-1]
-        assert pac.post(f"/api/appointments/{dele['id']}/retorno", json={"ouvido": 1, "importante": 1}).status_code == 403
+        # no score after the session any more: the patient is not asked to grade it
+        assert pac.post(f"/api/appointments/{feita['id']}/retorno", json={"ouvido": 9, "importante": 4}).status_code in (403, 404, 405)
+        assert "retornos" not in api.get(f"/api/patients/{pid}").json()
     finally:
         pac.__exit__(None, None, None)
 
@@ -1216,9 +1210,6 @@ def test_own_questionnaire_goes_to_the_app_and_comes_back(api):
     assert api.patch(f"/api/questionarios/{q['chave'][1:]}", json={"itens": [{"texto": "Outra"}]}).status_code == 409  # answered: archive only
     assert api.patch(f"/api/questionarios/{q['chave'][1:]}", json={"arquivado": True}).json()["arquivado"]
     assert api.post(f"/api/patients/{pid}/questionarios", json={"chave": q["chave"]}).status_code == 404
-    api.patch(f"/api/patients/{pid}", json={"retorno_desligado": True})
-    assert api.get(f"/api/patients/{pid}").json()["config"]["recursos"]["retorno"] is False
-    api.patch(f"/api/patients/{pid}", json={"retorno_desligado": False})
     pac.__exit__(None, None, None)
 
 

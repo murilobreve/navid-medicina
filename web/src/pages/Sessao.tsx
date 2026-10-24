@@ -8,7 +8,7 @@ import { navigate } from "../lib/router";
 import { useChamada, useMidia } from "../lib/chamada";
 import { Loading, useAction, useData } from "../components/ui";
 import { Tela } from "../components/Tela";
-import { CheckinFeito, CheckinForm, janelaCheckin, Respirar, RetornoCard } from "./Jornada";
+import { CheckinFeito, CheckinForm, janelaCheckin, Respirar } from "./Jornada";
 import type { Patient } from "../lib/types";
 import { chegouPeloMeet } from "../components/Meet";
 import { Barra, PainelAparelhos, Previa, Qualidade, Remoto } from "../components/Chamada";
@@ -27,14 +27,18 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
   const remotoEl = useRef<HTMLVideoElement | null>(null);
   // the psychologist sees at once when the camera or the microphone goes off, or the screen is shared
   useEffect(() => { ch.avisarMidia(midia.cam, midia.mic && !!midia.audio, midia.tela); }, [midia.cam, midia.mic, midia.audio, midia.tela]);  // eslint-disable-line react-hooks/exhaustive-deps
-  // camera and microphone allowed before (another session, this browser): the preview opens by itself, as in Meet
+  // camera and microphone allowed before (another session, this browser): the preview opens by itself, as in Meet,
+  // once the room is open (today, from 10 minutes before); a page opened days ahead keeps the camera off
+  const sessao = p?.sessoes.find((s) => s.id === aid);
+  const salaAberta = !!sessao && !!pub && sessao.sala?.tipo !== "meet" && sessao.inicio.slice(0, 10) === pub.agora.slice(0, 10)
+    && parse(pub.agora).getTime() >= parse(sessao.inicio).getTime() - 10 * 60000;
   useEffect(() => {
-    if (previa || !navigator.permissions?.query) return;
+    if (!salaAberta || previa || !navigator.permissions?.query) return;
     let vivo = true;
     Promise.all(["camera", "microphone"].map((n) => navigator.permissions.query({ name: n as PermissionName }).then((r) => r.state, () => "prompt")))
       .then((st) => { if (vivo && st.every((x) => x === "granted")) void midia.ligar(true); }, () => {});
     return () => { vivo = false; };
-  }, []);  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [salaAberta]);  // eslint-disable-line react-hooks/exhaustive-deps
   const terminou = ch.estado === "encerrada" || p?.sessoes.find((s) => s.id === aid)?.status === "realizada";
   // the call ended (by the message, or seen on the next refresh), moved to another tab or was refused: camera off
   useEffect(() => {
@@ -81,7 +85,6 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
         <h1 className="h3" style={{ fontSize: 24 }}>A sessão terminou</h1>
         <p className="muted">Obrigado por hoje, {first(p.nome)}. Se algo ficou pesado, respire com calma antes de voltar às suas coisas.</p>
       </section>
-      <RetornoCard p={p} now={now} psi={psi} aid={a.id} />
       <div><button type="button" className="btn" onClick={() => navigate("/paciente")}>Voltar ao início</button></div>
     </div>
   );

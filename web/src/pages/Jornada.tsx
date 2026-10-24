@@ -88,34 +88,6 @@ export function CheckinFeito({ c, psi, onMudar, claro }: { c: Checkin; psi: stri
   );
 }
 
-/* ---------------------------------------------------------------- after the session */
-export function RetornoCard({ p, now, psi, aid }: { p: Patient; now: string; psi: string; aid?: number }) {
-  const act = useAction();
-  const [ouvido, setOuvido] = useState<number | null>(null);
-  const [importante, setImportante] = useState<number | null>(null);
-  const [comentario, setComentario] = useState("");
-  const [enviado, setEnviado] = useState(false);
-  if (!p.config.recursos.retorno) return null;
-  const feitas = p.sessoes.filter((s) => s.status === "realizada").sort((a, b) => b.inicio.localeCompare(a.inicio));
-  const s = aid ? p.sessoes.find((x) => x.id === aid) : feitas[0];
-  if (enviado) return <section className="card col" style={{ gap: 4 }}><h2 className="h3">Obrigado.</h2><p className="small muted">{first(psi)} vai ler antes da próxima sessão.</p></section>;
-  if (!s || (!aid && (parse(now).getTime() - parse(s.inicio).getTime()) / 86400000 > 3)) return null;
-  if (p.retornos.some((r) => r.appointment_id === s.id)) return null;
-  return (
-    <section className="card col" style={{ gap: 12 }}>
-      <div className="col" style={{ gap: 2 }}>
-        <h2 className="h3">Como foi a sessão de {dm(s.inicio)}?</h2>
-        <span className="small muted">Duas perguntas rápidas, só para {first(psi)}. Uma nota baixa ajuda a ajustar o caminho; não é crítica a ninguém.</span>
-      </div>
-      <Escala10 titulo="Você se sentiu ouvido(a) e respeitado(a)?" valor={ouvido} set={setOuvido} min="nada" max="totalmente" />
-      <Escala10 titulo="Vocês trabalharam no que você queria trabalhar?" valor={importante} set={setImportante} min="nada" max="totalmente" />
-      <Field label="Quer dizer mais alguma coisa? (opcional)"><textarea className="input" rows={2} maxLength={600} value={comentario} onChange={(e) => setComentario(e.target.value)} /></Field>
-      <div><button type="button" className="btn primary" disabled={ouvido === null || importante === null}
-        onClick={async () => { if (await act(() => api.post(`/appointments/${s.id}/retorno`, { ouvido, importante, comentario }))) setEnviado(true); }}>Enviar</button></div>
-    </section>
-  );
-}
-
 /* ---------------------------------------------------------------- the daily questions */
 export function SeuDia({ p, now }: { p: Patient; now: string }) {
   const act = useAction();

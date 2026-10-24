@@ -329,11 +329,6 @@ export default function Room({ id }: { id: number }) {
             {a.tem_plano && <a className="small" style={{ color: "var(--brand)" }} href={`/pacientes/${a.patient_id}?aba=plano`} onClick={onLink(`/pacientes/${a.patient_id}?aba=plano`)}>Plano de segurança de {nome}</a>}
             <span className="muted small">CVV 188, 24 horas. SAMU 192.</span>
           </div>
-          {a.ultimo_retorno && (
-            <div className="prev"><b>Retorno da sessão de {dm(a.ultimo_retorno.inicio)}</b>
-              <p style={{ marginTop: 4 }}>Se sentiu ouvido(a): <b className="num">{a.ultimo_retorno.ouvido}</b>. Trabalharam no que importa: <b className="num">{a.ultimo_retorno.importante}</b>.{a.ultimo_retorno.comentario ? ` "${a.ultimo_retorno.comentario}"` : ""}</p>
-            </div>
-          )}
           {lastNote && <div className="prev"><b>Da última sessão, {dm(lastNote.data)}</b><p style={{ marginTop: 4 }}>{lastNote.texto}</p></div>}
           {a.medidas.length > 0 && (
             <div className="prev"><b>Perguntas do dia, últimos 14 dias</b>

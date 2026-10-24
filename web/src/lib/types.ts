@@ -1,7 +1,7 @@
 import type { Estilo, FotoTipo, Marca } from "./marca";
 
 /* ---------------------------------------------------------------- approaches */
-export type Recursos = { questionarios: boolean; humor: boolean; tarefas: boolean; followup: boolean; aviso_tempo: boolean; checkin: boolean; retorno: boolean };
+export type Recursos = { questionarios: boolean; humor: boolean; tarefas: boolean; followup: boolean; aviso_tempo: boolean; checkin: boolean };
 export interface AbordagemResumo {
   chave: string; nome: string; curto: string; resumo: string; recursos: Recursos; wiki: boolean;
   exemplos: { tarefas: string[]; registros: string[]; formulacao: string[] };
@@ -104,7 +104,7 @@ export interface QuestionarioConfig { ativo: boolean; perguntas: PerguntaConfig[
 export interface QuestionarioDoPaciente { ativo: boolean; perguntas: PerguntaInicial[]; respostas: { chave: string; rotulo: string; valor: string }[] }
 
 export interface Patient extends Omit<PatientRow, "proxima" | "ultima" | "sessoes" | "pontos" | "alerta" | "em_aberto" | "acesso" | "registros_novos" | "fora_trajetoria"> {
-  acesso: Access; config: AbordagemConfig; formulacao: Record<string, string>; registros: Registro[]; questionarios_sugeridos: string[]; retorno_desligado: number; retorno_na_abordagem: boolean;
+  acesso: Access; config: AbordagemConfig; formulacao: Record<string, string>; registros: Registro[]; questionarios_sugeridos: string[];
   contato_emergencia: string; contrato_aceito_em: string | null;
   endereco?: string; cep?: string; rua?: string; numero?: string; complemento?: string; bairro?: string; cidade?: string; uf?: string; pais?: string;
   contato_preferido?: "whatsapp" | "ligacao" | "email"; genero?: string; estado_civil?: string; religiao?: string; religiao_outra?: string; profissao?: string; escolaridade?: string;
@@ -116,14 +116,13 @@ export interface Patient extends Omit<PatientRow, "proxima" | "ultima" | "sessoe
   whatsapp: WhatsappPaciente;
   cpf: string; responsavel_nome: string; responsavel_cpf: string; cpf_ok: boolean;
   alta_em: string | null; alta_mensagem: string; alta_followup_em: string | null;
-  checkins: Checkin[]; retornos: Retorno[]; medidas: Medida[]; plano: Plano | null; documentos: DocResumo[];
+  checkins: Checkin[]; medidas: Medida[]; plano: Plano | null; documentos: DocResumo[];
   contrato_texto: string; contrato_pendente: boolean; trajetoria: Trajetoria | null;
   transcricao: TranscricaoPaciente;
 }
 
 /* ---------------------------------------------------------------- before, during and after each session */
 export interface Checkin { appointment_id: number; patient_id: number; chegada: number | null; trazer: string; criado_em: string }
-export interface Retorno { appointment_id: number; patient_id: number; ouvido: number; importante: number; comentario: string; criado_em: string; inicio: string }
 export interface Medida { id: number; patient_id: number; pergunta: string; rotulo_min: string; rotulo_max: string; ativa: number; criada_em: string; respostas: { data: string; valor: number }[] }
 export interface Contato { nome: string; telefone: string }
 export interface PlanoCampos { sinais: string; estrategias: string; distracoes: string; contatos: Contato[]; profissionais: string; ambiente: string; razoes: string }
@@ -143,7 +142,6 @@ export interface Room extends Appointment {
   abordagem: Pick<AbordagemConfig, "chave" | "curto" | "notas" | "roteiro" | "recursos">; agora: string; contato_emergencia: string; escala: "PHQ-9" | "GAD-7";
   notas: Note[]; tarefas: Task[]; escala_pontos: number[]; humor: Mood[];
   checkin: { chegada: number | null; trazer: string; criado_em: string } | null;
-  ultimo_retorno: { ouvido: number; importante: number; comentario: string; inicio: string } | null;
   medidas: Medida[]; tem_plano: boolean;
   transcricao: { motivo: string | null; motivo_meet: string | null; motor: MotorTranscricao; via: "" | "meet"; id: number | null; ativa: boolean;
     servidor: string | null; trechos: number; ia: IaSessaoEstado };

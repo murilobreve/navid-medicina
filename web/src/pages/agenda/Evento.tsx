@@ -7,7 +7,7 @@ import { api } from "../../lib/api";
 import { dm } from "../../lib/format";
 import { Drawer, Field, Loading, useAction, useData, useToast } from "../../components/ui";
 import type { EventoSalvo, Repete, TipoEvento } from "../../lib/types";
-import { DIAS_SEG, diaSeg } from "./comum";
+import { DIAS_SEG, TipoNovo, diaSeg } from "./comum";
 
 export const TIPOS: [TipoEvento, string][] = [["pessoal", "Pessoal"], ["consultorio", "Da clínica"], ["lembrete", "Lembrete"]];
 const REPETE: [Repete, string][] = [["", "Não repete"], ["semanal", "Toda semana"], ["quinzenal", "A cada 15 dias"], ["mensal", "Todo mês"]];
@@ -23,8 +23,10 @@ type Form = { titulo: string; tipo: TipoEvento; dia_todo: boolean; dia: string; 
 
 const mais1h = (h: string) => `${String(Math.min(23, Number(h.slice(0, 2)) + 1)).padStart(2, "0")}:${h.slice(3, 5)}`;
 
-/** `id`: edit that event; else a new one at `inicio` (YYYY-MM-DDTHH:MM). `dia`: the occurrence clicked, to take only it out. */
-export function EventoDrawer({ id, inicio, dia, onClose }: { id?: number; inicio?: string; dia?: string; onClose: () => void }) {
+/** `id`: edit that event; else a new one at `inicio` (YYYY-MM-DDTHH:MM). `dia`: the occurrence clicked, to take only it out.
+ *  `onTrocar`: a new one shows the Sessão/Evento/Bloqueio tabs and goes back to the session's window with the time chosen. */
+export function EventoDrawer({ id, inicio, dia, onClose, onTrocar }: { id?: number; inicio?: string; dia?: string; onClose: () => void;
+  onTrocar?: (modo: "sessao" | "bloqueio", inicio: string) => void }) {
   const { data: ev } = useData<EventoSalvo>(id ? `/eventos/${id}` : null);
   const act = useAction();
   const toast = useToast();
@@ -75,6 +77,7 @@ export function EventoDrawer({ id, inicio, dia, onClose }: { id?: number; inicio
           </div>
         </div>
       )}
+      {!id && onTrocar && <TipoNovo modo="evento" onEscolher={(m) => { if (m !== "evento") onTrocar(m, `${f.dia}T${f.dia_todo ? ini.slice(11, 16) || "09:00" : f.das}`); }} />}
       <div className="form">
         <Field label="Nome"><input className="input" value={f.titulo} maxLength={120} autoFocus={!id} placeholder="Pilates, supervisão, buscar as crianças" onChange={(e) => set("titulo", e.target.value)} /></Field>
         <div className="field">

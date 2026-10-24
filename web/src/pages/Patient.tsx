@@ -195,12 +195,6 @@ function Resumo({ p, now }: { p: Patient; now: string }) {
             <a className="small" href={`/pacientes/${p.id}?aba=plano`} onClick={onLink(`/pacientes/${p.id}?aba=plano`)}>{p.plano ? `Plano de segurança, atualizado em ${dm(p.plano.atualizado_em)}` : "Escrever o plano de segurança com o paciente"}</a>
             <span className="muted small">CVV 188, 24 horas. SAMU 192.</span>
           </div>
-          {p.retornos.length > 0 && (
-            <div>
-              <h3 style={{ fontSize: 16, marginBottom: 6 }}>Retorno da última sessão</h3>
-              {(() => { const r = p.retornos[p.retornos.length - 1]; return <p className="small">{dm(r.inicio)}: se sentiu ouvido(a) <b className="num">{r.ouvido}</b>, trabalharam no que importa <b className="num">{r.importante}</b>{r.comentario ? `. "${r.comentario}"` : "."}</p>; })()}
-            </div>
-          )}
           <div>
             <h3 style={{ fontSize: 16, marginBottom: 6 }}>Mensagens</h3>
             {p.mensagens.length === 0 ? <p className="small muted">Nenhuma.</p> : (
@@ -604,7 +598,7 @@ function Cadastro({ p, onZap, clin = true, editar = true }: { p: Patient; onZap:
           </div>
           <Formacao f={f} set={setC} />
           <div className="tres">
-            <Celular label="WhatsApp" hint={DICA_CELULAR} value={f.telefone} onChange={(v) => setF((x) => ({ ...x, telefone: v }))} />
+            <Celular label="Celular (WhatsApp)" hint={DICA_CELULAR} value={f.telefone} onChange={(v) => setF((x) => ({ ...x, telefone: v }))} />
             <Field label="E-mail"><input className="input" type="email" value={f.email} onChange={set("email")} /></Field>
             <Cpf value={f.cpf} onChange={(v) => setF((x) => ({ ...x, cpf: v }))} />
           </div>
