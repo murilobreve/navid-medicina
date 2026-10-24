@@ -1,6 +1,6 @@
 /** The patient's side of the video session: get ready (camera, a breath, the check-in), wait, talk. */
-import { useEffect, useState } from "react";
-import { ExternalLink, Mic, MicOff, PhoneOff, Video, VideoOff } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ExternalLink, MicOff, MonitorUp, PhoneOff } from "lucide-react";
 import { useApp } from "../App";
 import { api } from "../lib/api";
 import { first, hm, isoMin, parse } from "../lib/format";
@@ -11,6 +11,7 @@ import { Tela } from "../components/Tela";
 import { CheckinFeito, CheckinForm, janelaCheckin, Respirar, RetornoCard } from "./Jornada";
 import type { Patient } from "../lib/types";
 import { chegouPeloMeet } from "../components/Meet";
+import { Barra, PainelAparelhos, Previa, Qualidade, Remoto } from "../components/Chamada";
 
 export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
   const { pub, marca, user } = useApp();
@@ -22,6 +23,18 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
   // the psychologist's "Ver como paciente" shows this page, but the call is the patient's own
   const previa = user?.papel === "psi";
   const ch = useChamada(aid, "pac", dentro && !previa, midia.stream);
+  const palco = useRef<HTMLDivElement>(null);
+  const remotoEl = useRef<HTMLVideoElement | null>(null);
+  // the psychologist sees at once when the camera or the microphone goes off, or the screen is shared
+  useEffect(() => { ch.avisarMidia(midia.cam, midia.mic && !!midia.audio, midia.tela); }, [midia.cam, midia.mic, midia.audio, midia.tela]);  // eslint-disable-line react-hooks/exhaustive-deps
+  // camera and microphone allowed before (another session, this browser): the preview opens by itself, as in Meet
+  useEffect(() => {
+    if (previa || !navigator.permissions?.query) return;
+    let vivo = true;
+    Promise.all(["camera", "microphone"].map((n) => navigator.permissions.query({ name: n as PermissionName }).then((r) => r.state, () => "prompt")))
+      .then((st) => { if (vivo && st.every((x) => x === "granted")) void midia.ligar(true); }, () => {});
+    return () => { vivo = false; };
+  }, []);  // eslint-disable-line react-hooks/exhaustive-deps
   const terminou = ch.estado === "encerrada" || p?.sessoes.find((s) => s.id === aid)?.status === "realizada";
   // the call ended (by the message, or seen on the next refresh), moved to another tab or was refused: camera off
   useEffect(() => {
@@ -42,7 +55,8 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
   const meet = a.sala?.tipo === "meet" ? a.sala.link : null;
 
   const entrar = async () => {
-    await midia.ligar();  // without a camera the patient still hears and is heard if the microphone works; or just listens
+    // what is not open yet opens now; without a camera the patient talks with the microphone, or just listens
+    if (!midia.audio && !midia.camera) await midia.ligar(true);
     if (!a.sala_espera_em && a.status !== "andamento") await act(() => api.patch(`/appointments/${a.id}`, { status: "sala_espera" }));
     setDentro(true);
   };
@@ -109,12 +123,10 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
           <span className="contexto">{marca && marca.nome_consultorio !== psi ? `${marca.nome_consultorio}, sessão por vídeo` : "Sessão por vídeo"}</span>
           <h1 style={{ fontSize: "clamp(24px, 3vw, 30px)" }}>Sua sessão com {psi}, {hoje ? "hoje" : "em " + a.inicio.slice(8, 10) + "/" + a.inicio.slice(5, 7)} às {hm(a.inicio)}</h1>
         </div>
-        <div className="previa-cam">
-          {midia.stream ? <Tela stream={midia.stream} muted rotulo="Sua câmera" /> : <span>{midia.erro ?? "A câmera aparece aqui para você conferir a luz e o enquadramento."}</span>}
-        </div>
-        {midia.erro && <p className="small" style={{ color: "var(--bad)" }}>{midia.erro}</p>}
+        <Previa midia={midia} />
+        {midia.pediu && <PainelAparelhos midia={midia} />}
         <div className="row wrap">
-          {!midia.stream && <button type="button" className="btn" onClick={() => midia.ligar()}>Testar câmera e microfone</button>}
+          {!midia.pediu && <button type="button" className="btn" onClick={() => void midia.ligar(true)}>Ligar câmera e microfone</button>}
           <button type="button" className="btn primary lg" disabled={cedo || !hoje || previa} onClick={entrar}>{a.status === "andamento" ? "Entrar na sessão" : "Entrar na sala de espera"}</button>
         </div>
         {previa && <p className="note small">Esta é a prévia do que o paciente vê. A chamada acontece pela sala de atendimento, na agenda.</p>}
@@ -142,17 +154,19 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
     : `Você está na sala de espera. ${first(psi)} entra em instantes.`;
   return (
     <section className="room chamada" aria-label="Sessão por vídeo">
-      <div className="stage">
+      <div className="stage" ref={palco}>
         <div className="remote">
-          {conectado ? <Tela stream={ch.remoto} className="remoto" rotulo={`Vídeo de ${psi}`} /> : (
+          {conectado ? <Remoto stream={ch.remoto} nome={first(psi)} outro={ch.midiaOutro} alto={midia.escolhidos.alto} elRef={remotoEl} /> : (
             <div className="col" style={{ alignItems: "center", gap: 14 }}>
               {ch.estado !== "outra_aba" && ch.estado !== "negada" && <Respirar escuro />}
               <p aria-live="polite">{aviso}</p>
               {ch.estado === "outra_aba" && <button type="button" className="btn primary" onClick={() => location.reload()}>Trazer a sessão para cá</button>}
             </div>
           )}
-          {conectado && !ch.midiaOutro.cam && <span className="aviso-midia">Câmera de {first(psi)} desligada</span>}
-          {conectado && ch.estado === "instavel" && <span className="aviso-midia">Conexão instável, reconectando</span>}
+          {conectado && ch.estado === "instavel" ? <span className="aviso-midia">Conexão instável, reconectando</span>
+            : conectado && ch.midiaOutro.tela ? <span className="aviso-midia"><MonitorUp size={14} />{first(psi)} está apresentando a tela</span>
+            : conectado && !ch.midiaOutro.mic ? <span className="aviso-midia"><MicOff size={14} />Microfone de {first(psi)} desligado</span> : null}
+          {conectado && <Qualidade q={ch.qualidade} nome={first(psi)} />}
           {transcrevendo && (
             <div className="transcrevendo pac" role="status">
               <i />Esta sessão está sendo transcrita em texto
@@ -160,12 +174,13 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
             </div>
           )}
         </div>
-        <div className="self">{midia.stream && midia.cam ? <Tela stream={midia.stream} muted rotulo="Sua câmera" /> : <span>{midia.stream ? "Câmera desligada" : "Sem câmera"}</span>}</div>
-        <div className="bar">
-          <button type="button" aria-pressed={!midia.mic} disabled={!midia.stream} onClick={() => ch.avisarMidia(midia.cam, midia.alternarMic())}>{midia.mic ? <Mic size={17} /> : <MicOff size={17} />}{midia.mic ? "Silenciar" : "Microfone desligado"}</button>
-          <button type="button" aria-pressed={!midia.cam} disabled={!midia.stream} onClick={() => ch.avisarMidia(midia.alternarCam(), midia.mic)}>{midia.cam ? <Video size={17} /> : <VideoOff size={17} />}{midia.cam ? "Desligar câmera" : "Câmera desligada"}</button>
-          <button type="button" className="end" onClick={sair}><PhoneOff size={17} />Sair</button>
-        </div>
+        <div className="self">{midia.tela ? <Tela stream={midia.telaStream} muted rotulo="Sua tela" className="tela" />
+          : midia.camera ? <Tela stream={midia.camera} muted rotulo="Sua câmera" />
+          : <span>{midia.erros.cam ? "Câmera indisponível" : midia.audio || midia.camera ? "Câmera desligada" : "Sem câmera"}</span>}</div>
+        {midia.erro && !midia.audio && <p className="midia-erro flutua" role="alert">{midia.erro}</p>}
+        <Barra midia={midia} palco={palco} remoto={remotoEl} conectado={!!conectado}>
+          <button type="button" className="end" onClick={sair}><PhoneOff size={17} /><span className="rot">Sair</span></button>
+        </Barra>
       </div>
     </section>
   );

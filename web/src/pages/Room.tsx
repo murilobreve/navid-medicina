@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Copy, ExternalLink, Mic, MicOff, PhoneOff, Sparkles, Video, VideoOff } from "lucide-react";
+import { Copy, ExternalLink, MicOff, MonitorUp, PhoneOff, Settings, Sparkles } from "lucide-react";
 import { api } from "../lib/api";
 import { dm, faixa, fimDe, first, hm, parse } from "../lib/format";
 import { navigate, onLink } from "../lib/router";
-import { useChamada, useMidia } from "../lib/chamada";
+import { avisosMidia, useChamada, useMidia } from "../lib/chamada";
 import { capturarAbaDoMeet, compartilhaAba, useTranscritor } from "../lib/transcrever";
 import { ErrorBox, Loading, useAction, useData, useToast } from "../components/ui";
 import { Tela } from "../components/Tela";
@@ -13,6 +13,7 @@ import { MeetDaSessao, useSala } from "../components/Meet";
 import { WhatsAppDrawer } from "../components/WhatsApp";
 import { RascunhoDrawer, useRascunho } from "../components/Transcricao";
 import { CotaIA, useCotaIA } from "../components/CotaIA";
+import { Barra, ConfigAparelhos, Qualidade, Remoto } from "../components/Chamada";
 
 /** What the psychologist pastes in Meet's chat: the patient in Meet does not see this room's notice. */
 const AVISO_CHAT = "Aviso do Navid: esta sessão está sendo transcrita em texto, com a sua autorização. Nenhum áudio é gravado. "
@@ -32,6 +33,11 @@ export default function Room({ id }: { id: number }) {
   const [zap, setZap] = useState(false);
   const midia = useMidia();
   const ch = useChamada(id, "psi", naChamada && !!a && a.status !== "realizada", midia.stream);
+  const palco = useRef<HTMLDivElement>(null);
+  const remotoEl = useRef<HTMLVideoElement | null>(null);
+  const [conferir, setConferir] = useState(false);  // camera and microphone, checked before the session
+  // the patient sees at once when the camera or the microphone goes off, or the screen is shared
+  useEffect(() => { ch.avisarMidia(midia.cam, midia.mic && !!midia.audio, midia.tela); }, [midia.cam, midia.mic, midia.audio, midia.tela]);  // eslint-disable-line react-hooks/exhaustive-deps
   // the transcript: on only with the psychologist's and the patient's acceptance (the server checks both)
   const [tr, setTr] = useState<{ id: number; inicio: number } | null>(null);
   const [micSala, setMicSala] = useState<MediaStream | null>(null);  // in-person, with no call: just the microphone
@@ -114,7 +120,7 @@ export default function Room({ id }: { id: number }) {
       catch (e) { toast((e as Error).message, true); }
     }, 900);
   };
-  const entrar = async () => { await midia.ligar(); setNaChamada(true); };
+  const entrar = async () => { if (!midia.audio && !midia.camera) await midia.ligar(true); setNaChamada(true); };
   const transcrever = async () => {
     if (a.transcricao.motor === "servidor" && !midia.stream) {
       try { setMicSala(await navigator.mediaDevices.getUserMedia({ audio: true })); }
@@ -186,7 +192,7 @@ export default function Room({ id }: { id: number }) {
         <a className="btn" href={`/pacientes/${a.patient_id}`} onClick={onLink(`/pacientes/${a.patient_id}`)}>Abrir prontuário</a>
       </div>
       <section className={`room ${meet ? "meet" : ""}`} aria-label="Sala de atendimento">
-        <div className="stage">
+        <div className="stage" ref={palco}>
           <div className="remote">
             {meet && !conectado ? (
               <div className="cena-sala meet-palco">
@@ -202,7 +208,7 @@ export default function Room({ id }: { id: number }) {
                   <p className="tiny">O Meet abre em outra aba. As anotações, o roteiro e o check-in ficam aqui.</p>
                 </>}
               </div>
-            ) : conectado ? <Tela stream={ch.remoto} className="remoto" rotulo={`Vídeo de ${a.nome}`} /> : (
+            ) : conectado ? <Remoto stream={ch.remoto} nome={nome} outro={ch.midiaOutro} alto={midia.escolhidos.alto} elRef={remotoEl} /> : (
               <div className="cena-sala">
                 <Cena nome={a.status === "realizada" ? "sessao-encerrada" : "aguardando-paciente"} />
                 <b>{a.status === "realizada" ? "Sessão encerrada" : started ? a.nome : "Tudo pronto para receber"}</b>
@@ -216,21 +222,26 @@ export default function Room({ id }: { id: number }) {
                   : <p>Ainda não entrou na sala de espera. O link vai no lembrete de 1 hora antes.</p>}
                 {!started && <button type="button" className="btn primary lg" style={{ marginTop: 16 }} onClick={comecar}>Começar a sessão</button>}
                 {started && a.status !== "realizada" && !naChamada && <button type="button" className="btn primary lg" style={{ marginTop: 16 }} onClick={entrar}>Entrar na chamada</button>}
+                {a.status !== "realizada" && !naChamada && <button type="button" className="btn ghost" style={{ marginTop: 8 }} onClick={() => setConferir(true)}><Settings size={15} />Conferir câmera e microfone</button>}
               </div>
             )}
-            {conectado && !ch.midiaOutro.cam && <span className="aviso-midia">Câmera de {nome} desligada</span>}
-            {conectado && !ch.midiaOutro.mic && <span className="aviso-midia" style={{ top: 64 }}>Microfone de {nome} desligado</span>}
-            {conectado && ch.estado === "instavel" && <span className="aviso-midia">Conexão instável, reconectando</span>}
+            {conectado && ch.estado === "instavel" ? <span className="aviso-midia">Conexão instável, reconectando</span>
+              : conectado && ch.midiaOutro.tela ? <span className="aviso-midia"><MonitorUp size={14} />{nome} está apresentando a tela</span>
+              : conectado && !ch.midiaOutro.mic ? <span className="aviso-midia"><MicOff size={14} />Microfone de {nome} desligado</span> : null}
+            {conectado && <Qualidade q={ch.qualidade} nome={nome} />}
           </div>
           {tr && <div className="transcrevendo" role="status"><i />Transcrevendo</div>}
           {started && a.status !== "realizada" && <div className={`timer ${late ? "late" : ""}`} aria-live="off">{String(mm).padStart(2, "0")}:{String(ss).padStart(2, "0")}{avisa ? ` de ${a.duracao}:00` : ""}{late && mm < a.duracao ? ", hora de começar a fechar" : avisa && mm >= a.duracao ? ", tempo esgotado" : ""}</div>}
-          {!meet && <div className="self">{midia.stream && midia.cam ? <Tela stream={midia.stream} muted rotulo="Sua câmera" /> : <span>{midia.erro ? "Câmera bloqueada" : "Câmera desligada"}</span>}</div>}
-          {a.status !== "realizada" && (!meet || started) && (
-            <div className="bar">
-              {!meet && <button type="button" aria-pressed={!!midia.stream && midia.cam} onClick={() => (midia.stream ? ch.avisarMidia(midia.alternarCam(), midia.mic) : midia.ligar())}>{midia.stream && midia.cam ? <Video size={17} /> : <VideoOff size={17} />}{midia.stream && midia.cam ? "Desligar câmera" : "Ligar câmera"}</button>}
-              {!meet && <button type="button" aria-pressed={!midia.mic} onClick={() => ch.avisarMidia(midia.cam, midia.alternarMic())} disabled={!midia.stream}>{midia.mic ? <Mic size={17} /> : <MicOff size={17} />}{midia.mic ? "Silenciar" : "Microfone silenciado"}</button>}
-              {started && <button type="button" className="end" onClick={end}><PhoneOff size={17} />Encerrar sessão</button>}
-            </div>
+          {!meet && <div className="self">{midia.tela ? <Tela stream={midia.telaStream} muted rotulo="Sua tela" className="tela" />
+            : midia.camera ? <Tela stream={midia.camera} muted rotulo="Sua câmera" />
+            : <span>{midia.erros.cam ? "Câmera indisponível" : "Câmera desligada"}</span>}</div>}
+          {a.status !== "realizada" && !meet && (
+            <Barra midia={midia} palco={palco} remoto={remotoEl} conectado={conectado}>
+              {started && <button type="button" className="end" onClick={end}><PhoneOff size={17} /><span className="rot">Encerrar sessão</span></button>}
+            </Barra>
+          )}
+          {a.status !== "realizada" && meet && started && (
+            <div className="bar"><button type="button" className="end" onClick={end}><PhoneOff size={17} />Encerrar sessão</button></div>
           )}
         </div>
         <div className="side-p">
@@ -254,7 +265,9 @@ export default function Room({ id }: { id: number }) {
             <textarea id="sala-nota" value={txt} onChange={(e) => onText(e.target.value)} placeholder="Escreva enquanto conversa" disabled={a.status === "realizada"} />
             <span className="tiny muted" aria-live="polite">{saved ? `Rascunho guardado às ${saved}` : "O rascunho é guardado sozinho."}</span>
           </div>
-          {midia.erro && <p className="small" style={{ color: "#EF8A80" }}>{midia.erro}</p>}
+          {avisosMidia(midia.erros).map((x) => (
+            <p key={x} className="small" style={{ color: "#EF8A80" }}>{x} <button type="button" className="linkish" onClick={() => setConferir(true)}>Ver aparelhos</button></p>
+          ))}
           {a.status !== "realizada" && a.transcricao.motivo !== "A transcrição está desligada nas configurações." && (
             <div className="prev col transcricao-p" style={{ gap: 6 }}>
               <b>Transcrição{meet ? " pelo Google Meet" : ""}</b>
@@ -343,6 +356,7 @@ export default function Room({ id }: { id: number }) {
         </div>
       </section>
       {zap && <WhatsAppDrawer pid={a.patient_id} sessao={a.id} onClose={() => setZap(false)} />}
+      {conferir && <ConfigAparelhos midia={midia} onClose={() => setConferir(false)} />}
       {rasc && (
         <RascunhoDrawer r={rasc} onClose={() => setRasc(null)} acoes={txt.trim() ? (
           <>
