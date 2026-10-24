@@ -85,9 +85,9 @@ def psicologo() -> str:
 # the {words} in braces are filled in for each patient.
 MENSAGENS = {
     "convite": ("Convite para a Navid Plataforma de Psicologia", "Quando você gera o link de acesso de um paciente",
-                "Oi, {nome}. Este é o link para criar o seu acesso ao {consultorio}: {link} Ele vale por 7 dias e funciona uma vez."),
+                "Oi, {nome}. Aqui é {consultorio}. Este é o link para criar o seu acesso na Navid Plataforma de Psicologia: {link} Ele vale por 7 dias e funciona uma vez."),
     "cadastro": ("Boas-vindas", "Quando um paciente é cadastrado",
-                 "Oi, {nome}. Boas-vindas ao espaço de {psicologo} na Navid Plataforma de Psicologia. Em seguida mando o link para você criar o seu acesso, com a anamnese e o contrato para preencher antes da primeira sessão."),
+                 "Oi, {nome}. Boas-vindas ao espaço de {psicologo} na Navid Plataforma de Psicologia. Em seguida mando o link para você criar o seu acesso, com o questionário inicial e o contrato para preencher antes da primeira sessão."),
     "contrato": ("Contrato para aceitar", "Quando você envia o contrato",
                  "Oi, {nome}. {Psicologo} enviou o contrato de atendimento para você ler e aceitar. Ele está no seu acesso e leva poucos minutos."),
     "marcada": ("Sessão marcada", "Quando você marca uma sessão",
@@ -109,7 +109,10 @@ MENSAGENS = {
     "alta": ("Como você está?", "3 meses depois da alta, para quem aceitou",
              "Oi, {nome}. Faz três meses que encerramos o nosso processo e queria saber como você está. Se quiser conversar, é só responder."),
 }
-CAMPOS_MSG = {"nome": "primeiro nome do paciente", "psicologo": "seu nome", "consultorio": "nome do consultório",
+# the welcome when the questionário inicial is off (Configurações, Questionário inicial): it does not promise one
+CADASTRO_SEM_QUESTIONARIO = ("Oi, {nome}. Boas-vindas ao espaço de {psicologo} na Navid Plataforma de Psicologia. "
+                             "Em seguida mando o link para você criar o seu acesso, com o contrato para ler antes da primeira sessão.")
+CAMPOS_MSG = {"nome": "primeiro nome do paciente", "psicologo": "seu nome", "consultorio": "nome da clínica",
               "quando": "dia e hora da sessão", "hora": "hora da sessão", "titulo": "nome da tarefa", "questionario": "nome do questionário",
               "descricao": "a cobrança", "pix": "valor e chave Pix", "link": "o link do convite"}
 
@@ -122,13 +125,23 @@ def texto(chave: str, nome: str, **v) -> str:
     """The consultório's own wording for a message, or the default."""
     proprio = db.loads(db.value("SELECT mensagens FROM profile WHERE id = 1"), {}).get(chave, "").strip()
     psi = psicologo()
-    # without a name of its own, the consultório is the psychologist's space on the platform ("o seu acesso ao {consultorio}")
-    consultorio = (db.value("SELECT nome_consultorio FROM profile WHERE id = 1") or "").strip() or f"espaço de {psi} na Navid Plataforma de Psicologia"
+    # without a name of its own, the clinic is the psychologist ("Aqui é {consultorio}.")
+    consultorio = (db.value("SELECT nome_consultorio FROM profile WHERE id = 1") or "").strip() or psi
     campos = _Lacuna(nome=primeiro_nome(nome), psicologo=psi, Psicologo=psi[0].upper() + psi[1:], consultorio=consultorio, **v)
+    modelo = proprio or padrao_msg(chave)
     try:
-        return (proprio or MENSAGENS[chave][2]).format_map(campos)
+        return modelo.format_map(campos)
     except (ValueError, IndexError):  # a stray brace in the text: send it as written
-        return proprio or MENSAGENS[chave][2]
+        return modelo
+
+
+def padrao_msg(chave: str) -> str:
+    """Navid's own text for a message; the welcome leaves the questionário inicial out when it is off."""
+    if chave == "cadastro":
+        from . import questionario_inicial  # late: it builds on this module
+        if not questionario_inicial.ativo():
+            return CADASTRO_SEM_QUESTIONARIO
+    return MENSAGENS[chave][2]
 
 
 def assunto(chave: str) -> str:
@@ -169,7 +182,7 @@ def riscos_por_email() -> None:
     with db.tx() as c:  # marked first: a mail server that fails never repeats it every minute (the alert stays on the screen)
         c.executemany("UPDATE alerts SET email_em = ? WHERE id = ?", [(iso(agora), i) for i in novos])
     principal = (os.environ.get("NAVID_HOST_PRINCIPAL") or "").strip().lower()
-    titulo = "Há um aviso de atenção no seu consultório" if len(novos) == 1 else f"Há {len(novos)} avisos de atenção no seu consultório"
+    titulo = "Há um aviso de atenção na sua clínica" if len(novos) == 1 else f"Há {len(novos)} avisos de atenção na sua clínica"
     for email in [r["email"] for r in db.rows("SELECT email FROM users WHERE papel = 'psi'")]:
         envio.mensagem(email, "Um aviso no Navid pede a sua atenção", titulo, [
             "Um paciente registrou algo no Navid que pede a sua atenção.",

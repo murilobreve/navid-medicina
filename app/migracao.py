@@ -2315,7 +2315,7 @@ class Plano:
         ultimo = itens[-1]
         if L.norm(ultimo["descricao"]) in self.db_regras:
             card.iguais += len(itens)
-            card.problema(ultimo["t"], ultimo["i"], f"{ultimo['descricao']} já é um custo que se repete no consultório: ficou como está", "aviso")
+            card.problema(ultimo["t"], ultimo["i"], f"{ultimo['descricao']} já é um custo que se repete na clínica: ficou como está", "aviso")
             return
         inicio = custos.mes_de(itens[0]["data"])
         atual = custos.mes_de(self.hoje)
@@ -2557,7 +2557,7 @@ class Plano:
                     continue
                 limite_n = personalizar.MAX_ATIVAS.get(a["foto"])
                 if limite_n and self.imagens_ativas.get(a["foto"], 0) >= limite_n:
-                    card.problema(None, None, f"{a['nome']}: o consultório já tem {limite_n} imagens desse tipo. Tire alguma em Configurações, Personalizar")
+                    card.problema(None, None, f"{a['nome']}: a clínica já tem {limite_n} imagens desse tipo. Tire alguma em Configurações, Personalizar")
                     continue
                 self.imagens_ativas[a["foto"]] = self.imagens_ativas.get(a["foto"], 0) + 1
                 self.fotos.append({"arquivo_id": a["id"], "papel": a["foto"], "mime": a["mime"]})
@@ -2866,7 +2866,7 @@ def aplicar(c, plano: Plano, mid: int) -> dict:
         dados = _decifrar(bruto[0], f"arquivo:{f['arquivo_id']}")
         limite = personalizar.MAX_ATIVAS.get(f["papel"])
         if limite and c.execute("SELECT COUNT(*) FROM imagens WHERE papel = ? AND tirada_em IS NULL", (f["papel"],)).fetchone()[0] >= limite:
-            raise HTTPException(409, "Já tem fotos demais desse tipo no consultório. Tire alguma em Configurações, Personalizar, ou deixe a foto de fora.")
+            raise HTTPException(409, "Já tem fotos demais desse tipo na clínica. Tire alguma em Configurações, Personalizar, ou deixe a foto de fora.")
         iid = secrets.token_urlsafe(9)
         c.execute("INSERT INTO imagens (id, papel, mime, dados, bytes, criado_em) VALUES (?, ?, ?, ?, ?, ?)",
                   (iid, f["papel"], f["mime"], dados, len(dados), iso(db.now(seconds=True))))
@@ -3150,7 +3150,7 @@ def modelo(nome: str):
         "agenda.csv": ("Paciente;Data;Hora;Duração;Situação;Valor;Pago;Forma de pagamento",
                        "Maria Exemplo da Silva;05/10/2026;14:00;50;Realizada;R$ 180,00;Sim;Pix"),
         "financeiro.csv": ("Data;Descrição;Categoria;Valor;Todo mês;Pago",
-                           "10/10/2026;Aluguel da sala;Aluguel do consultório;R$ 1.500,00;Sim;Sim"),
+                           "10/10/2026;Aluguel da sala;Aluguel da clínica;R$ 1.500,00;Sim;Sim"),
     }
     if nome not in modelos:
         raise HTTPException(404, "Modelo não encontrado.")
@@ -3503,7 +3503,7 @@ def importar(mid: int):
         contagem = aplicar(c, plano, mid)
         total = sum(v for k, v in contagem.items() if k != "completados")
         if not total and not contagem["completados"]:
-            raise HTTPException(422, "Não há nada novo para importar: tudo já está no consultório ou ficou de fora.")
+            raise HTTPException(422, "Não há nada novo para importar: tudo já está na clínica ou ficou de fora.")
         resultado = {"contagem": contagem, "problemas": plano.resumo()["total"]["erros"]}
         c.execute("UPDATE migracoes SET status = 'importada', importado_em = ?, atualizado_em = ?, resultado = ?, previa = NULL WHERE id = ?",
                   (agora, agora, json.dumps(resultado, ensure_ascii=False), mid))

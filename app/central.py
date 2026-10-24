@@ -276,7 +276,7 @@ def disponivel(slug: str, de: str | None = None) -> str | None:
         return "Esse endereço é reservado. Escolha outro."
     dono = canonico(slug)
     if dono and dono != de:
-        return "Esse endereço já é de outro consultório."
+        return "Esse endereço já é de outra clínica."
     return None
 
 
@@ -497,6 +497,12 @@ def dominios_de(slug: str) -> list[str]:
 PLANOS = {"basico": {"nome": "Plano Básico", "preco": 49.90}}
 
 
+def cobranca() -> bool:
+    """The plan is charged only with NAVID_COBRANCA=1. Off (the test phase with real psychologists): no price anywhere,
+    and no clinic ever waits for a payment."""
+    return os.environ.get("NAVID_COBRANCA") == "1"
+
+
 def _ultimo_minuto(d: datetime) -> datetime:
     """Periods end with their last day, never in the middle of it (nor of a session)."""
     return datetime.combine(d.date(), time(23, 59))
@@ -527,8 +533,10 @@ def assinatura(slug: str) -> dict:
     dias = max(0, (datetime.fromisoformat(ate).date() - db.now().date()).days) if ate else None  # 0: the last day is today
     info = _q("SELECT id, informado_em FROM pagamentos WHERE slug = ? AND status = 'informado' ORDER BY id DESC LIMIT 1", slug)
     plano = PLANOS.get(a["plano"], PLANOS["basico"])
-    return {**a, "isento": bool(a["isento"]), "status": status, "ate": ate, "dias": dias, "nome": plano["nome"], "preco": plano["preco"],
-            "pagamento_informado": dict(info[0]) if info else None}
+    if not cobranca():  # test phase: every clinic as if exempt
+        status, ate, dias = "ativo", None, None
+    return {**a, "isento": bool(a["isento"]) or not cobranca(), "status": status, "ate": ate, "dias": dias, "nome": plano["nome"],
+            "preco": plano["preco"], "pagamento_informado": dict(info[0]) if info else None, "cobranca": cobranca()}
 
 
 def informar_pagamento(slug: str, meses: int = 1, observacao: str = "") -> int | None:

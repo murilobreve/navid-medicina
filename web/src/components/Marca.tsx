@@ -98,7 +98,7 @@ export function Galeria({ m, titulo = "O espaço" }: { m: Pick<Marca, "galeria">
     <section className="galeria-c" aria-label={titulo}>
       <h2 className="h3">{titulo}</h2>
       <div className={`fotos n${Math.min(fotos.length, 4)}`}>
-        {fotos.map((f) => <img key={f} src={f} alt="Foto do espaço do consultório" loading="lazy" />)}
+        {fotos.map((f) => <img key={f} src={f} alt="Foto do espaço da clínica" loading="lazy" />)}
       </div>
     </section>
   );

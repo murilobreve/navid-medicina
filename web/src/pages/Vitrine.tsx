@@ -21,7 +21,7 @@ export function CartaoQr({ perfil }: { perfil: Profile }) {
   const [com, setCom] = useState({ whatsapp: !!perfil.mostrar_whatsapp && fone.length >= 10, instagram: !!perfil.instagram, local: !!perfil.mostrar_endereco });
   const visita = useRef<HTMLCanvasElement>(null);
   const digital = useRef<HTMLCanvasElement>(null);
-  const nome = perfil.nome_consultorio.trim() || perfil.nome || "Consultório";
+  const nome = perfil.nome_consultorio.trim() || perfil.nome || "Clínica";
   const local = [perfil.end_logradouro, perfil.end_bairro, perfil.cidade].filter(Boolean).join(", ");
   const dados: DadosCartao = {
     nome_consultorio: nome, frase: perfil.frase ?? "",
@@ -50,7 +50,7 @@ export function CartaoQr({ perfil }: { perfil: Profile }) {
     await baixar(cv, `${perfil.slug}-cartao.png`);
     toast("Cartão salvo. No WhatsApp ou no Instagram, é só anexar a imagem.");
   };
-  const zap = `https://wa.me/?text=${encodeURIComponent(`Este é o ${nome}. Por aqui você conhece o consultório e marca uma conversa: ${url}`)}`;
+  const zap = `https://wa.me/?text=${encodeURIComponent(`Esta é a página de ${nome}. Por aqui você conhece a clínica e marca uma conversa: ${url}`)}`;
   const opcao = (k: keyof typeof com, rotulo: string, pode: boolean, porque: string) => (
     <label className="row" style={{ gap: 10, fontSize: 14, opacity: pode ? 1 : 0.6 }}>
       <input type="checkbox" className="switch" checked={com[k] && pode} disabled={!pode} onChange={(e) => setCom({ ...com, [k]: e.target.checked })} />
@@ -62,7 +62,7 @@ export function CartaoQr({ perfil }: { perfil: Profile }) {
       <section className="card col" style={{ gap: 18 }}>
         <div className="col" style={{ gap: 4 }}>
           <h2 className="h3">Cartão de visita</h2>
-          <p className="small muted">Nas cores do consultório, com o QR code que abre a sua página. Imprima numa folha A4 (dez cartões de 9 por 5 cm) ou leve o arquivo a uma gráfica.</p>
+          <p className="small muted">Nas cores da clínica, com o QR code que abre a sua página. Imprima numa folha A4 (dez cartões de 9 por 5 cm) ou leve o arquivo a uma gráfica.</p>
         </div>
         <canvas ref={visita} className="cartao-previa visita" role="img" aria-label="Prévia do cartão de visita" />
         <div className="row wrap">
@@ -71,9 +71,9 @@ export function CartaoQr({ perfil }: { perfil: Profile }) {
         </div>
         <div className="col" style={{ gap: 10 }}>
           <b className="small">O que vai no cartão</b>
-          {opcao("whatsapp", `WhatsApp ${foneLegivel(perfil.telefone)}`, fone.length >= 10, "Cadastre o WhatsApp em Configurações, Consultório.")}
+          {opcao("whatsapp", `WhatsApp ${foneLegivel(perfil.telefone)}`, fone.length >= 10, "Cadastre o WhatsApp em Configurações, Clínica.")}
           {opcao("instagram", perfil.instagram ? `@${perfil.instagram}` : "Instagram", !!perfil.instagram, "Escreva o seu Instagram na aba Link na bio.")}
-          {opcao("local", local || "Endereço do consultório", !!local, "Escreva o endereço na aba No Google.")}
+          {opcao("local", local || "Endereço da clínica", !!local, "Escreva o endereço na aba No Google.")}
         </div>
       </section>
       <section className="col" style={{ gap: 14 }}>
@@ -95,7 +95,7 @@ export function CartaoQr({ perfil }: { perfil: Profile }) {
             <button type="button" className="btn sm" onClick={async () => { try { await navigator.clipboard.writeText(url); toast("Link copiado."); } catch { toast("Selecione o link e copie.", true); } }}><Copy size={14} />Copiar</button>
             <a className="btn sm" href={zap} target="_blank" rel="noopener noreferrer"><Icone nome="contato-whatsapp" size={14} />Mandar no WhatsApp</a>
           </div>
-          <span className="tiny muted">Na página, o paciente também pode tocar em "Salvar contato" para guardar o consultório no celular.</span>
+          <span className="tiny muted">Na página, o paciente também pode tocar em "Salvar contato" para guardar a clínica no celular.</span>
         </div>
       </section>
     </div>
@@ -182,7 +182,7 @@ export function NoGoogle({ perfil, onSalvo }: { perfil: Profile; onSalvo: () => 
         <h2 className="h3">Para aparecer mais</h2>
         <ol className="passos-google">
           <li><b>A página já está pronta.</b> Título, resumo, o seu nome com o CRP, a abordagem, o Instagram e, se houver, o endereço vão no formato que o Google lê.</li>
-          <li><b>Perfil da Empresa no Google.</b> É ele que põe o consultório no Maps. Crie em <a href="https://business.google.com" target="_blank" rel="noopener noreferrer">business.google.com</a> com o mesmo nome e endereço daqui, e use o link da sua página como site.</li>
+          <li><b>Perfil da Empresa no Google.</b> É ele que põe a clínica no Maps. Crie em <a href="https://business.google.com" target="_blank" rel="noopener noreferrer">business.google.com</a> com o mesmo nome e endereço daqui, e use o link da sua página como site.</li>
           <li><b>Avise o Google da página.</b> No <a href="https://search.google.com/search-console" target="_blank" rel="noopener noreferrer">Search Console</a>, adicione o endereço e envie o mapa do site: <span className="code-inline">{b.sitemap}</span></li>
           <li><b>Instagram.</b> O link da página na bio e o QR code nos stories (aba Cartão e QR code) levam gente para a página, e isso conta para o Google.</li>
           <li><b>Com domínio próprio, melhor.</b> Um endereço só seu (aba Endereço, em Configurações) é lembrado com mais facilidade e fica no seu nome.</li>

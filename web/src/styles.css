@@ -2122,3 +2122,20 @@ a.lp-contato:hover { color: var(--ink); }
 .hist-tag.clinico { background: var(--warn-soft); color: var(--ink); }
 .hist-tag.entrou, .hist-tag.saiu { background: color-mix(in srgb, var(--muted) 14%, transparent); color: var(--ink); }
 @media (max-width: 520px) { .historico li { grid-template-columns: 1fr; gap: 2px; } }
+
+/* the mark with the divã over "navid" is taller than the old one: a little narrower keeps the same weight */
+.lp-logo svg.assinatura, .lp-top .assinatura { width: 112px; height: auto; }
+.side .logo .assinatura { width: 108px; }
+@media (max-width: 640px) { .lp-logo svg.assinatura, .lp-top .assinatura { width: 92px; } }
+/* the headline's two halves tied by "para você" / "para seus pacientes" */
+.lp-hero h1 .lp-para { color: var(--brand); }
+/* Configurações, Questionário inicial: one card per question, the switch and the arrows on top */
+.qi-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.qi-item { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; background: var(--surface); }
+.qi-item.off { background: var(--surface-2); }
+.qi-item.off > .input { color: var(--muted); }
+.qi-topo { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.qi-topo .btn.sm { padding: 5px 7px; }
+.qi-opcoes { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.qi-opcoes select.input { width: auto; min-width: 190px; }
+.qi-item textarea.input { min-height: 0; resize: vertical; field-sizing: content; }  /* grows with the question where the browser can */

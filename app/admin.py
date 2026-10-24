@@ -34,7 +34,7 @@ def _q1(sql: str, *args):
 def _slug(slug: str) -> str:
     s = central.canonico(slug)
     if not s:
-        raise HTTPException(404, "Consultório não encontrado.")
+        raise HTTPException(404, "Clínica não encontrada.")
     return s
 
 
@@ -215,7 +215,7 @@ def mudar_plano(slug: str, body: dict = Body(...)):
         # A notice from the psychologist waiting in Pagamentos is that same Pix: confirm it there instead
         pid = central.informar_pagamento(slug, meses, "Marcado como pago pela equipe.")
         if pid is None:
-            raise HTTPException(409, "Este consultório avisou um pagamento que está esperando. Confirme ou recuse na aba Pagamentos.")
+            raise HTTPException(409, "Esta clínica avisou um pagamento que está esperando. Confirme ou recuse na aba Pagamentos.")
         central.resolver_pagamento(pid, True, auth.admin_eu() or "", (body.get("observacao") or "").strip()[:300])
     elif acao in ("isentar", "tirar_isencao"):
         central.isentar(slug, acao == "isentar")
@@ -271,10 +271,10 @@ def _host_para_ligar(valor: str, slug: str) -> str:
         raise HTTPException(422, "Escreva um domínio válido, por exemplo consultoriohelena.com.br.")
     base = auth.dominio()
     if host == "localhost" or host.endswith(".localhost") or (base and (host == base or host.endswith("." + base))):
-        raise HTTPException(422, "Esse endereço já é do Navid. Use o domínio próprio do consultório.")
+        raise HTTPException(422, "Esse endereço já é do Navid. Use o domínio própria da clínica.")
     dono = central.slug_do_dominio(host)
     if dono and dono != slug:
-        raise HTTPException(409, f"Esse domínio já está ligado ao consultório {dono}.")
+        raise HTTPException(409, f"Esse domínio já está ligado à clínica {dono}.")
     return host
 
 
@@ -291,7 +291,7 @@ def desligar_dominio(slug: str, host: str):
     slug = _slug(slug)
     host = host.strip().lower().removeprefix("www.")
     if central.slug_do_dominio(host) != slug:
-        raise HTTPException(404, "Esse domínio não está ligado a este consultório.")
+        raise HTTPException(404, "Esse domínio não está ligado a esta clínica.")
     central.desligar_dominio(host)
     return _um_consultorio(slug)
 
@@ -356,7 +356,7 @@ def ia(dias: int = 30):
         "dias": dias,
         "totais": _ia_totais(desde),
         "por_dia": _ia_por_dia(dias),
-        "por_consultorio": [{"slug": r[0], "consultorio": nome(r[0])["consultorio"] if r[0] else "Sem consultório", **linha(r)} for r in grupo("slug")],
+        "por_consultorio": [{"slug": r[0], "consultorio": nome(r[0])["consultorio"] if r[0] else "Sem clínica", **linha(r)} for r in grupo("slug")],
         "por_recurso": [{"recurso": r[0], **linha(r)} for r in grupo("recurso")],
         "erros": [{**dict(r), "consultorio": nome(r["slug"])["consultorio"] if r["slug"] else ""} for r in erros],
         "vendas": _vendas(desde),
@@ -420,7 +420,7 @@ def trocar_senha(request: Request, body: dict = Body(...)):
     eu = auth.admin_eu() or ""
     a = central.admin(eu)
     if not a or not a["senha"]:
-        raise HTTPException(422, "Você entra com a senha do seu consultório. Ela é trocada por lá.")
+        raise HTTPException(422, "Você entra com a senha da sua clínica. Ela é trocada por lá.")
     if not auth.confere_senha(str(body.get("atual") or ""), a["senha"]):
         raise HTTPException(422, "A senha atual não confere.")
     nova = str(body.get("nova") or "")
@@ -525,9 +525,9 @@ def mudar_pedido(pid: int, body: dict = Body(...)):
     resposta = str(body["resposta"] if body.get("resposta") is not None else p["resposta"]).strip()[:1000]
     if body.get("ligar"):
         if status != "concluido":
-            raise HTTPException(422, "Para ligar o domínio ao consultório, marque o pedido como concluído.")
+            raise HTTPException(422, "Para ligar o domínio à clínica, marque o pedido como concluído.")
         if not central.caminho(p["slug"]):
-            raise HTTPException(404, "O consultório desse pedido não existe mais.")
+            raise HTTPException(404, "A clínica desse pedido não existe mais.")
         central.ligar_dominio(_host_para_ligar(str(body.get("host") or p["dominio"]), p["slug"]), p["slug"])
     central._w("UPDATE pedidos_dominio SET status = ?, resposta = ?, atualizado_em = ? WHERE id = ?", status, resposta, db.iso(db.now()), pid)
     nome = _nomes()
@@ -646,7 +646,7 @@ def verificar(host: str, slug: str) -> dict:
             raise HTTPException(429, "Você já fez muitas consultas nesta hora. Tente de novo daqui a pouco.")
         _consultas[slug] = lista + [agora]
     if central.slug_do_dominio(_ace(host)):
-        situacao, motivo = "ocupado", "Esse domínio já está ligado a um consultório do Navid."
+        situacao, motivo = "ocupado", "Esse domínio já está ligado a uma clínica do Navid."
     else:
         situacao, motivo = _consultar(host)
     r = {"dominio": host, "situacao": situacao, "motivo": motivo, "verificado_em": db.iso(db.now(seconds=True))}

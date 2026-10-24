@@ -202,7 +202,7 @@ function Documentos({ p, cat, reload }: { p: Patient; cat: CatalogoDocumentos; r
             ))}
           </ul>
         )}
-        <p className="tiny muted">Cada documento sai no papel timbrado do consultório, com páginas numeradas, local, data, a sua assinatura e o CRP. Dá para imprimir, salvar em PDF ou baixar em Word.</p>
+        <p className="tiny muted">Cada documento sai no papel timbrado da clínica, com páginas numeradas, local, data, a sua assinatura e o CRP. Dá para imprimir, salvar em PDF ou baixar em Word.</p>
       </section>
     </div>
   );

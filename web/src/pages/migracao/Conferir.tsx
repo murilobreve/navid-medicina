@@ -21,7 +21,7 @@ const OPCOES_DO_CARTAO: Record<string, [keyof MigOpcoes, string][]> = {
 };
 
 const AJUDA: Record<string, string> = {
-  pacientes: "Quem já está no consultório é achado pelo CPF, pelo celular ou pelo nome, e só ganha o que falta no cadastro.",
+  pacientes: "Quem já está na clínica é achado pelo CPF, pelo celular ou pelo nome, e só ganha o que falta no cadastro.",
   sessoes: "Sessões passadas entram como realizadas (ou como faltas e desmarcadas, quando o arquivo diz). As próximas entram a confirmar, se o horário estiver livre.",
   cobrancas: "Um pagamento do mesmo dia e valor de uma sessão vira a cobrança dela, sem repetir.",
   custos: "Custos de todo mês viram um custo que se repete. Os meses do arquivo entram pagos; os que faltam não viram conta.",
@@ -99,7 +99,7 @@ export function Conferir({ m, setM, ocupado, setOcupado, onImportar, onVoltar, o
         </section>
       )}
 
-      {nada && <section className="card"><p className="small muted" style={{ textAlign: "center" }}>Nada novo para importar: o que veio já está no consultório, ou ficou de fora. Confira as colunas abaixo.</p></section>}
+      {nada && <section className="card"><p className="small muted" style={{ textAlign: "center" }}>Nada novo para importar: o que veio já está na clínica, ou ficou de fora. Confira as colunas abaixo.</p></section>}
 
       {cartoes.map((c) => (
         <Cartao key={c.chave} c={c} m={m} tabelas={porTabela(c.tabelas)} ocupado={ocupado} salvar={salvar} />
@@ -116,7 +116,7 @@ export function Conferir({ m, setM, ocupado, setOcupado, onImportar, onVoltar, o
                   <b className="ellipsis small">{a.nome}</b>
                   {a.foto_ia && <span className="tiny muted">Parece {a.foto_ia === "logo" ? "um logo" : a.foto_ia === "retrato" ? "um retrato" : "uma foto do espaço"}.</span>}
                   <label className="field">
-                    <span>Usar como foto do consultório?</span>
+                    <span>Usar como foto da clínica?</span>
                     <select className="input" value={a.foto} disabled={ocupado} onChange={(e) => salvar({ fotos: { [a.id]: e.target.value } })}>
                       <option value="">Não usar</option>
                       <option value="espaco">Foto do espaço</option>

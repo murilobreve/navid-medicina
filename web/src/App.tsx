@@ -42,7 +42,13 @@ const PaginaArtigos = lazy(() => import("./pages/Site").then((m) => ({ default: 
 const MeuSite = lazy(() => import("./pages/MeuSite"));
 const Migracao = lazy(() => import("./pages/Migracao"));
 
-interface Ctx { ov: Overview | null; pub: Pub | null; user: User | null; reloadOv: () => void; patientId: number | null; setPatientId: (id: number) => void; marca: Marca | null }
+/** The clinic of the patient who used this browser, so their login is always their clinic's page, not Navid's. */
+const CLINICA_PACIENTE = "navid:clinica-paciente";
+function lembrarClinicaDoPaciente(slug: string) { try { localStorage.setItem(CLINICA_PACIENTE, slug); } catch { /* private window */ } }
+function clinicaDoPaciente(): string | null { try { return localStorage.getItem(CLINICA_PACIENTE); } catch { return null; } }
+
+interface Ctx { ov: Overview | null; pub: Pub | null; user: User | null; reloadOv: () => void; patientId: number | null; setPatientId: (id: number) => void; marca: Marca | null;
+  cobranca?: boolean }   // the plan is charged (off in the test phase: no Plano tab)
 const AppCtx = createContext<Ctx>({ ov: null, pub: null, user: null, reloadOv: () => {}, patientId: null, setPatientId: () => {}, marca: null });
 export const useApp = () => useContext(AppCtx);
 /** What the person logged in may see: everything for the psychologist, the switches for a member of the team. */
@@ -87,10 +93,12 @@ export default function App() {
   const conviteEquipe = loc.path.match(/^\/c\/([a-z0-9-]+)\/equipe\/([A-Za-z0-9_-]+)/);
   const posts = loc.path.match(/^\/p\/([A-Za-z0-9_-]+)\/?$/);
   const pagina = loc.path.match(/^\/c\/([a-z0-9-]+)\/?$/);
+  const paginaEntrar = loc.path.match(/^\/c\/([a-z0-9-]+)\/entrar\/?$/);  // the clinic's page, open on the login form
   const artigosC = loc.path.match(/^\/c\/([a-z0-9-]+)\/artigos(?:\/([a-z0-9-]+))?\/?$/);
   const artigosHost = loc.path.match(/^\/artigos(?:\/([a-z0-9-]+))?\/?$/);
   const publica = loc.path === "/sobre";
   const porta = loc.path === "/criar" || loc.path === "/entrar";  // logged in: a choice between going on and leaving
+  useEffect(() => { if (st?.user?.papel === "pac") lembrarClinicaDoPaciente(st.user.slug); }, [st?.user?.papel, st?.user?.slug]);
   // a logged-in person who lands on a public address goes to their consultório
   useEffect(() => { if (st?.user && publica) navigate(st.user.papel === "pac" ? "/paciente" : "/", true); }, [st, publica]);
   if (err && !st) return <div className="auth-wrap"><div className="card" role="alert" style={{ width: "min(520px, 100%)" }}><Vazio cena="sem-conexao" titulo="Não deu para abrir o Navid"
@@ -106,6 +114,12 @@ export default function App() {
   }
   // the consultório's page and its articles open for everyone: the psychologist previews them logged in
   if (pagina) return <ConsultorioPage slug={pagina[1]} onDone={load} logado={st.user} />;
+  if (paginaEntrar) {
+    // someone else logged in on this browser: going on as them, or leaving to log in here
+    const trocar = () => { api.post("/auth/sair").catch(() => {}).finally(() => { setSt((x) => x && { ...x, user: null, admin: null, assinatura: null }); load(); }); };
+    if (st.user) return <JaConectado user={st.user} sair={trocar} />;
+    return <ConsultorioPage key="entrar" slug={paginaEntrar[1]} onDone={load} logado={null} entrar />;
+  }
   if (artigosC) return <Suspense fallback={null}><PaginaArtigos slug={artigosC[1]} artigo={artigosC[2]} logado={st.user} onDone={load} /></Suspense>;
   if (st.host_slug && artigosHost) return <Suspense fallback={null}><PaginaArtigos slug={st.host_slug} artigo={artigosHost[1]} logado={st.user} onDone={load} /></Suspense>;
   // gustavodaniel.navid.com.br (or gustavodaniel.localhost): the consultório's own address opens its page
@@ -117,12 +131,15 @@ export default function App() {
     return <Suspense fallback={null}><Admin sozinho sair={sairAdmin} /></Suspense>;
   }
   if (!st.user) {
-    if (loc.path === "/criar") return <Setup onDone={load} codigo={st.codigo} sms={st.sms !== false} />;
-    if (loc.path === "/entrar" || loc.path === "/admin") return <Login onDone={load} />;  // /admin: an admin login that expired
-    return <Suspense fallback={null}><Landing /></Suspense>;
+    // a patient whose session ended (or who logged out) never sees Navid's door: back to their clinic's login
+    const clinica = clinicaDoPaciente();
+    if (clinica && (loc.path === "/paciente" || loc.path.startsWith("/paciente/"))) return <Redirecionar para={`/c/${clinica}/entrar`} />;
+    if (loc.path === "/criar") return <Setup onDone={load} codigo={st.codigo} sms={st.sms !== false} cobranca={!!st.cobranca} />;
+    if (loc.path === "/entrar" || loc.path === "/admin") return <Login onDone={load} cobranca={!!st.cobranca} />;  // /admin: an admin login that expired
+    return <Suspense fallback={null}><Landing cobranca={!!st.cobranca} /></Suspense>;
   }
   // a patient goes back to the consultório's own door; the psychologist to Navid's page
-  const sairPara = st.user.papel === "pac" ? `/c/${st.user.slug}` : "/";
+  const sairPara = st.user.papel === "pac" ? `/c/${st.user.slug}/entrar` : "/";
   const logout = () => { api.post("/auth/sair").catch(() => {}).finally(() => { setSt((x) => x && { ...x, user: null, admin: null, assinatura: null }); navigate(sairPara, true); load(); }); };
   // the free month ended without a payment: the psychologist's area waits for the plan (patients keep coming in).
   // A team member whose own consultório is blocked still reaches the admin area
@@ -149,7 +166,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
   const pub: Pub | null = isPac ? mine : ov ? { agora: ov.agora, perfil: ov.perfil } : null;
   // the consultório's own name, photo and colours, kept fresh as the psychologist edits them
   const marca: Marca | null = isPac ? mine?.marca ?? inicial : ov ? { ...(inicial ?? {} as Marca), ...ov.perfil,
-    nome_consultorio: ov.perfil.nome_consultorio?.trim() || ov.perfil.nome || "Consultório", abordagens: inicial?.abordagens ?? [] } : inicial;
+    nome_consultorio: ov.perfil.nome_consultorio?.trim() || ov.perfil.nome || "Clínica", abordagens: inicial?.abordagens ?? [] } : inicial;
   const estiloKey = JSON.stringify(marca?.estilo ?? null);
   useEffect(() => { aplicarMarca(marca); }, [marca?.cor, marca?.cor_escura, estiloKey]);  // eslint-disable-line react-hooks/exhaustive-deps
   // the patient sees the theme their psychologist chose, unless they picked one themselves
@@ -195,7 +212,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
   const seg = loc.path.split("/").filter(Boolean);
   if (!portal && !areaPermitida(acesso, seg[0] ?? "")) page = (
     <div className="card"><Vazio cena="pagina-nao-encontrada" titulo="Essa área não faz parte do seu acesso"
-      acao={<a className="btn primary" href="/" onClick={onLink("/")}>Ir para a visão geral</a>}>Se precisar dela para o seu trabalho, peça ao(à) responsável pelo consultório.</Vazio></div>
+      acao={<a className="btn primary" href="/" onClick={onLink("/")}>Ir para a visão geral</a>}>Se precisar dela para o seu trabalho, peça ao(à) responsável pela clínica.</Vazio></div>
   );
   else if (portal) {
     if (!pid) page = <div className="card empty"><b>Nenhum paciente ativo.</b><span>Cadastre um paciente para ver o acesso dele.</span></div>;
@@ -230,7 +247,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
   else if (seg.length === 0) page = <Home />;
   else page = (
     <div className="card"><Vazio cena="pagina-nao-encontrada" titulo="Esta página não existe"
-      acao={<a className="btn primary" href="/" onClick={onLink("/")}>Ir para a visão geral</a>}>O endereço pode ter mudado. Tudo do consultório continua no menu.</Vazio></div>
+      acao={<a className="btn primary" href="/" onClick={onLink("/")}>Ir para a visão geral</a>}>O endereço pode ter mudado. Tudo da clínica continua no menu.</Vazio></div>
   );
 
   const alertas = ov?.alertas.length ?? 0;
@@ -249,7 +266,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
   const aba = loc.params.get("aba");
 
   return (
-    <AppCtx.Provider value={{ ov, pub, user, reloadOv, patientId: pid, setPatientId, marca }}>
+    <AppCtx.Provider value={{ ov, pub, user, reloadOv, patientId: pid, setPatientId, marca, cobranca: !!assinatura?.cobranca }}>
       <ToastHost>
         <a className="skip" href="#conteudo">Pular para o conteúdo</a>
         <div className={`shell ${collapsed ? "collapsed" : ""}`}>
@@ -260,7 +277,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
               <>
                 <a className="logo" href="/" onClick={onLink("/")} aria-label="Navid, visão geral"><Assinatura /><Simbolo /></a>
                 <div className="workspace">
-                  <b>{marca?.nome_consultorio ?? "Consultório"}</b>
+                  <b>{marca?.nome_consultorio ?? "Clínica"}</b>
                   {(() => {
                     const nome = ov?.perfil.nome && ov.perfil.nome !== marca?.nome_consultorio ? ov.perfil.nome : "";
                     const linha = [nome, ov?.perfil.crp ? `CRP ${ov.perfil.crp}` : ""].filter(Boolean).join(", ");
@@ -303,7 +320,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
                     {pode("financeiro_caixa") && subLink("/financeiro?aba=tributos", "Tributos", aba === "tributos" || aba === "receita")}
                   </nav>)}
                 {pode("financeiro_caixa") && nav("/gestao", "Gestão", "gestao", seg[0] === "gestao")}
-                {(!acesso.membro || pode("mensagens") || pode("site") || pode("configuracoes")) && <div className="group">Consultório</div>}
+                {(!acesso.membro || pode("mensagens") || pode("site") || pode("configuracoes")) && <div className="group">Clínica</div>}
                 {pode("mensagens") && nav("/automacoes", "Automações", "automacoes", seg[0] === "automacoes", null,
                   <nav className="subnav" aria-label="Automações">
                     {subLink("/automacoes", "Regras", !aba)}
@@ -336,7 +353,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
               ) : (
                 <>
                   {marca && <Retrato m={{ foto: marca.foto_psi || "", foto_tipo: "foto", nome_consultorio: ov?.perfil.nome || user.nome }} size={34} />}
-                  <div className="col grow" style={{ gap: 0, minWidth: 0 }}><b className="ellipsis">{ov?.perfil.nome || user.nome}</b><span>Meu consultório</span></div>
+                  <div className="col grow" style={{ gap: 0, minWidth: 0 }}><b className="ellipsis">{ov?.perfil.nome || user.nome}</b><span>Minha clínica</span></div>
                 </>
               )}
               <button type="button" className="icon-btn sair" onClick={logout} title="Sair" aria-label="Sair"><LogOut size={16} /></button>
@@ -364,7 +381,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
                   <i aria-hidden />{first(w.nome)} na sala de espera
                 </a>
               ))}
-              {!portal && <span className="ritmo">Seu consultório, no seu ritmo.</span>}
+              {!portal && <span className="ritmo">Sua clínica, no seu ritmo.</span>}
               <button type="button" className="icon-btn" onClick={theme.toggle} aria-label={theme.dark ? "Acender a luz: tema claro" : "Apagar a luz: tema escuro"} title={theme.dark ? "Tema claro" : "Tema escuro"}>
                 <Icone nome={theme.dark ? "abajur-apagado" : "abajur-aceso"} size={20} aceso={!theme.dark} />
               </button>
@@ -372,7 +389,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
                 <span className="eu-equipe" title={`${user.nome}, ${user.equipe?.funcao_nome ?? ""}`}><b>{first(user.nome)}</b><span>{user.equipe?.funcao_nome}</span></span>
               )}
               {!portal && !acesso.membro && ov && marca && (
-                <a className="eu" href="/configuracoes" onClick={onLink("/configuracoes")} aria-label="Seus dados e o consultório" title="Configurações">
+                <a className="eu" href="/configuracoes" onClick={onLink("/configuracoes")} aria-label="Seus dados e a clínica" title="Configurações">
                   <Retrato m={{ foto: marca.foto_psi || "", foto_tipo: "foto", nome_consultorio: ov.perfil.nome || user.nome }} size={34} />
                 </a>
               )}

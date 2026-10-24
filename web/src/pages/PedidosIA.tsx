@@ -30,17 +30,17 @@ export default function PedidosIA() {
       <section className="card pia-intro">
         <div className="col" style={{ gap: 6 }}>
           <h2 className="h3">Pedidos de IA</h2>
-          <p className="small muted">Cada parte da IA do Navid tem pedidos grátis. Quando eles acabam, você compra mais pelo Pix e a equipe libera em até 1 dia útil.
-            Os pedidos comprados não vencem e só são usados depois dos grátis.</p>
+          <p className="small muted">{data.compra === false ? "Cada parte da IA do Navid tem pedidos grátis. Na fase de testes não há compra: se precisar de mais, fale com a equipe do Navid."
+            : "Cada parte da IA do Navid tem pedidos grátis. Quando eles acabam, você compra mais pelo Pix e a equipe libera em até 1 dia útil. Os pedidos comprados não vencem e só são usados depois dos grátis."}</p>
         </div>
         {!data.ia && <p className="note brand small">A IA ainda não foi ligada neste servidor. Quando ela chegar, os pedidos grátis já estarão aqui.</p>}
       </section>
 
       <div className="pia-grade">
-        {recursos.map((c) => <Recurso key={c.recurso} c={c} ia={data.ia} comprar={() => abrir(c.recurso)} />)}
+        {recursos.map((c) => <Recurso key={c.recurso} c={c} ia={data.ia} compra={data.compra !== false} comprar={() => abrir(c.recurso)} />)}
       </div>
 
-      <section className="card">
+      {(data.compra !== false || compras.length > 0) && <section className="card">
         <div className="card-h"><h2 className="h3">Compras</h2></div>
         {!hist ? <p className="small muted">Carregando as compras.</p> : compras.length === 0 ? (
           <p className="small muted" style={{ textAlign: "center" }}>Nenhuma compra ainda. As que você fizer aparecem aqui.</p>
@@ -59,14 +59,14 @@ export default function PedidosIA() {
             ))}
           </ul>
         )}
-      </section>
+      </section>}
       {janela}
     </div>
   );
 }
 
 /** One feature: what is left now, the free ones used in the period, the bought ones, the price and buying. */
-function Recurso({ c, ia, comprar }: { c: CotaRecurso; ia: boolean; comprar: () => void }) {
+function Recurso({ c, ia, compra, comprar }: { c: CotaRecurso; ia: boolean; compra: boolean; comprar: () => void }) {
   const mes = c.periodo === "mes";
   const usadosGratis = Math.min(c.usados, c.gratis);
   const acabou = c.restantes <= 0;
@@ -93,15 +93,15 @@ function Recurso({ c, ia, comprar }: { c: CotaRecurso; ia: boolean; comprar: () 
       )}
       <dl className="pia-fatos">
         <div><dt>{c.comprados === 0 && c.dados > 0 ? "Extras para usar" : "Comprados para usar"}</dt><dd className="num">{c.creditos.toLocaleString("pt-BR")}</dd></div>
-        <div><dt>Cada pedido</dt><dd className="num">{reais(c.preco)}</dd></div>
+        {compra && <div><dt>Cada pedido</dt><dd className="num">{reais(c.preco)}</dd></div>}
       </dl>
       <div className="pia-acao">
         {c.compra_pendente ? (
           <>
             <span className="pia-espera small" role="status">Compra de {nPedidos(c.compra_pendente.qtd)} esperando confirmação.</span>
-            <button type="button" className="linkish small" onClick={comprar}>Ver a compra</button>
+            {compra && <button type="button" className="linkish small" onClick={comprar}>Ver a compra</button>}
           </>
-        ) : (
+        ) : compra && (
           <button type="button" className={`btn sm${acabou ? " primary" : ""}`} disabled={!ia} onClick={comprar}>Comprar pedidos</button>
         )}
       </div>

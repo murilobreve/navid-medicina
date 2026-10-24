@@ -71,7 +71,7 @@ def test_a_hidden_address_stays_hidden(api, claude):
     texto = json.dumps(d["secoes"], ensure_ascii=False)
     assert "Rua Secreta" not in texto and "Vila Mariana" not in texto and "04010" not in texto
     faq = {i["pergunta"]: i["resposta"] for i in secao(d, "perguntas")["itens"]}
-    assert faq["Onde fica o consultório?"].startswith("O consultório fica em São Paulo.")
+    assert faq["Onde fica a clínica?"].startswith("A clínica fica em São Paulo.")
     # nor to the AI
     with no_consultorio():
         blocos = "\n".join(meusite.respostas_para_ia(meusite._base({})))

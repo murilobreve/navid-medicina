@@ -40,7 +40,7 @@ echo 2 de 4: instalando e montando as telas...
 call npm --prefix web install || goto :erro
 call npm --prefix web run build || goto :erro
 
-rem com o endereco aberto na internet, so cria consultorio quem souber o codigo (os pacientes entram pelo convite)
+rem com o endereco aberto na internet, so cria clinica quem souber o codigo (os pacientes entram pelo convite)
 if not exist dados mkdir dados
 if not exist "dados\codigo-cadastro.txt" powershell -NoProfile -Command "$s='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; $b=New-Object byte[] 8; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); -join ($b | ForEach-Object { $s[$_ %% 32] }) | Set-Content -NoNewline -Encoding ascii 'dados\codigo-cadastro.txt'"
 set /p NAVID_CODIGO_CADASTRO=<"dados\codigo-cadastro.txt"
@@ -64,7 +64,7 @@ echo     %URL%
 echo.
 echo   (o endereco ja foi copiado: e so colar no WhatsApp)
 echo.
-echo   Codigo para criar consultorio: %NAVID_CODIGO_CADASTRO%
+echo   Codigo para criar clinica: %NAVID_CODIGO_CADASTRO%
 echo   Os pacientes nao precisam dele: entram pelo link de convite.
 echo ===============================================================
 echo.

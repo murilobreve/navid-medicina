@@ -79,7 +79,7 @@ export function TabTarefas({ p, now, modoInicial }: { p: Patient; now: string; m
         {p.status !== "alta" && p.acesso.estado !== "ativo" && (
           <p className="note brand small">{p.acesso.estado === "convidado"
             ? `${nome} já recebeu o convite, mas ainda não criou a conta. O que você enviar fica guardado e aparece no app assim que a conta for criada.`
-            : `${nome} ainda não tem acesso ao app. O que você enviar fica guardado e aparece lá quando a conta for criada. O convite sai pelo botão "Convidar para o consultório", aqui em cima.`}</p>
+            : `${nome} ainda não tem acesso ao app. O que você enviar fica guardado e aparece lá quando a conta for criada. O convite sai pelo botão "Convidar para a clínica", aqui em cima.`}</p>
         )}
         {p.tarefas.length === 0 ? (
           <Vazio compacto cena="tarefas" titulo="Nada enviado ainda">O que ficar combinado na sessão vai para o app de {nome} como pendência. {nome} marca quando fizer, e você acompanha por aqui.</Vazio>

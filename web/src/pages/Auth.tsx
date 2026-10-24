@@ -22,7 +22,7 @@ function Frame({ title, sub, children, wide, marca }: { title: string; sub?: Rea
       <aside className="auth-arte" aria-hidden="true">
         <Cena nome="consultorio-noite" />
         <h2>Um espaço para o seu trabalho.</h2>
-        <p>O consultório organizado para você estar presente em cada encontro.</p>
+        <p>A clínica organizada para você estar presente em cada encontro.</p>
       </aside>
       <main className="auth-form" id="conteudo">
         <a href="/" onClick={onLink("/")} aria-label="Navid, página inicial"><Assinatura largura={130} /></a>
@@ -133,7 +133,7 @@ function ConfirmarCadastro({ cad, voltar, pronto }: { cad: CadastroIniciado; vol
 
 /** A psychologist's own consultório: the account, the e-mail and the phone confirmed by codes, then the approaches.
  *  The free month starts with it, without a card. */
-export function Setup({ onDone, codigo, sms = true }: { onDone: () => void; codigo?: boolean; sms?: boolean }) {
+export function Setup({ onDone, codigo, sms = true, cobranca = false }: { onDone: () => void; codigo?: boolean; sms?: boolean; cobranca?: boolean }) {
   const previa = useState(lerPrevia)[0];  // what was tried in "Ver como fica o seu", if anything
   const [f, setF] = useState({ nome: "", nome_consultorio: previa?.nome ?? "", crp: "", email: "", celular: "", senha: "", codigo: "" });
   const [abs, setAbs] = useState<string[]>([]);
@@ -162,7 +162,7 @@ export function Setup({ onDone, codigo, sms = true }: { onDone: () => void; codi
   }, () => { navigate(trazer ? "/importar?inicio=1" : "/", true); onDone(); });
   if (passo === 2 && cad) return <ConfirmarCadastro cad={cad} voltar={() => setPasso(1)} pronto={() => { setConfirmado({ email: f.email, celular: f.celular }); setPasso(3); }} />;
   if (passo === 3) return (
-    <Frame wide title="Como você atende?" sub="Escolha uma ou mais abordagens. O consultório se ajusta a cada uma: modelos do prontuário, formulação do caso, roteiro da sessão, tarefas e o que o paciente preenche no celular.">
+    <Frame wide title="Como você atende?" sub="Escolha uma ou mais abordagens. A clínica se ajusta a cada uma: modelos do prontuário, formulação do caso, roteiro da sessão, tarefas e o que o paciente preenche no celular.">
       <form className="form" onSubmit={s.submit}>
         {cat ? <AbordagensPicker catalogo={cat} value={abs} onChange={setAbs} /> : <p className="muted">Carregando as abordagens.</p>}
         <p className="small muted">{abs.length === 0 ? "Escolha pelo menos uma." : abs.length === 1 ? "Todos os pacientes ficam nessa abordagem." : "A principal é a que os pacientes novos recebem. Em cada paciente você escolhe a dele."}</p>
@@ -176,18 +176,18 @@ export function Setup({ onDone, codigo, sms = true }: { onDone: () => void; codi
         <Err msg={s.err} />
         <div className="row wrap">
           <button type="button" className="btn lg" onClick={() => setPasso(1)}>Voltar</button>
-          <button type="submit" className="btn primary lg" disabled={s.busy || abs.length === 0}>{s.busy ? "Criando" : "Criar consultório e começar o mês grátis"}</button>
+          <button type="submit" className="btn primary lg" disabled={s.busy || abs.length === 0}>{s.busy ? "Criando" : "Criar clínica e começar o mês grátis"}</button>
         </div>
         <span className="tiny muted">Passo {total} de {total}.</span>
       </form>
     </Frame>
   );
   return (
-    <Frame title="Seu consultório começa aqui" sub={<><b className="selo-gratis">30 dias grátis, sem cartão.</b> Depois, Plano Básico por R$ 49,90 por mês.</>}>
+    <Frame title="Sua clínica começa aqui" sub={<><b className="selo-gratis">{cobranca ? "30 dias grátis, sem cartão." : "Gratuito durante a fase de testes."}</b></>}>
       <form className="form" onSubmit={ini.submit}>
-        {previa && <p className="note small">O consultório vai nascer com o nome, as cores{previa.logo ? ", o ícone" : ""}{previa.foto_psi ? " e a sua foto" : ""} que você montou na prévia. Dá para mudar depois em Configurações, Aparência.</p>}
+        {previa && <p className="note small">A clínica vai nascer com o nome, as cores{previa.logo ? ", o ícone" : ""}{previa.foto_psi ? " e a sua foto" : ""} que você montou na prévia. Dá para mudar depois em Configurações, Aparência.</p>}
         <Field label="Seu nome profissional"><input className="input" required value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} autoComplete="name" autoFocus /></Field>
-        <Field label="Nome do consultório (opcional)" hint="Como os pacientes vão ver. Sem nome, aparece o seu."><input className="input" value={f.nome_consultorio} onChange={(e) => setF({ ...f, nome_consultorio: e.target.value })} placeholder={f.nome ? `Consultório ${f.nome}` : "Espaço Terapêutico Ipê"} /></Field>
+        <Field label="Nome da clínica (opcional)" hint="Como os pacientes vão ver. Sem nome, aparece o seu."><input className="input" value={f.nome_consultorio} onChange={(e) => setF({ ...f, nome_consultorio: e.target.value })} placeholder={f.nome ? `Clínica ${f.nome}` : "Espaço Terapêutico Ipê"} /></Field>
         <Field label="CRP (opcional)" hint="Região e número, por exemplo 06/123456."><input className="input" value={f.crp} onChange={(e) => setF({ ...f, crp: e.target.value })} /></Field>
         <Field label="E-mail"><input className="input" type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete="email" /></Field>
         <Field label="Celular (WhatsApp)" hint={sms ? "Com DDD. Mandamos um código por SMS para confirmar." : "Com DDD."}><input className="input" type="tel" inputMode="tel" required value={f.celular} onChange={(e) => setF({ ...f, celular: e.target.value })} autoComplete="tel-national" placeholder="11987654321" /></Field>
@@ -195,7 +195,7 @@ export function Setup({ onDone, codigo, sms = true }: { onDone: () => void; codi
         {codigo && <Field label="Código de cadastro" hint="Este Navid ainda está em teste: peça o código a quem administra."><input className="input" required value={f.codigo} onChange={(e) => setF({ ...f, codigo: e.target.value })} /></Field>}
         <Err msg={ini.err} />
         <button type="submit" className="btn primary lg" disabled={ini.busy}>{ini.busy ? "Enviando os códigos" : "Continuar"}</button>
-        <span className="tiny muted" style={{ textAlign: "center" }}>Passo 1 de {total}. Já tem consultório? <a href="/entrar" onClick={onLink("/entrar")}>Entrar</a></span>
+        <span className="tiny muted" style={{ textAlign: "center" }}>Passo 1 de {total}. Já tem clínica? <a href="/entrar" onClick={onLink("/entrar")}>Entrar</a></span>
       </form>
     </Frame>
   );
@@ -354,22 +354,23 @@ export function LoginForm({ onDone, slug, onFator }: { onDone: () => void; slug?
   );
 }
 
-export function Login({ onDone }: { onDone: () => void }) {
+export function Login({ onDone, cobranca = false }: { onDone: () => void; cobranca?: boolean }) {
   const [codigo, setCodigo] = useState(false);
   return (
-    <Frame title={codigo ? "Confirme que é você" : "Entrar no seu consultório"} sub={codigo ? undefined : "Psicólogo(a), equipe ou paciente: o e-mail leva você ao seu consultório."}>
+    <Frame title={codigo ? "Confirme que é você" : "Entrar na sua clínica"} sub={codigo ? undefined : "Para psicólogos e equipes. O e-mail leva você à sua clínica."}>
       <LoginForm onDone={onDone} onFator={setCodigo} />
-      {!codigo && <p className="small muted" style={{ marginTop: 14 }}>Paciente sem conta ainda? Use o link de convite que o seu psicólogo enviou. Psicólogo sem consultório? <a href="/criar" onClick={onLink("/criar")}>Criar o seu</a>, com 30 dias grátis.</p>}
+      {!codigo && <p className="small muted" style={{ marginTop: 14 }}>Paciente? Entre pela página da sua clínica, pelo link que o seu psicólogo envia. Psicólogo sem clínica? <a href="/criar" onClick={onLink("/criar")}>Criar a sua</a>{cobranca ? ", com 30 dias grátis" : ", de graça durante a fase de testes"}.</p>}
     </Frame>
   );
 }
 
 /** The consultório's own page, /c/<slug>: the link in the Instagram bio. Who it is, a way to ask for a first
  *  conversation (it lands in the waiting list), WhatsApp and Instagram, and the door for its patients. */
-export function ConsultorioPage({ slug, onDone, logado }: { slug: string; onDone: () => void; logado: User | null }) {
+export function ConsultorioPage({ slug, onDone, logado, entrar = false }: { slug: string; onDone: () => void; logado: User | null; entrar?: boolean }) {
   const [m, setM] = useState<Marca | null>(null);
   const [bad, setBad] = useState<string | null>(null);
-  const [modo, setModo] = useState<"inicio" | "conversa" | "enviado" | "entrar">("inicio");
+  // /c/<slug>/entrar (the link the psychologist sends a patient who lost the address) opens on the login form
+  const [modo, setModo] = useState<"inicio" | "conversa" | "enviado" | "entrar">(entrar ? "entrar" : "inicio");
   const [quem, setQuem] = useState("");
   const [pedido, setPedido] = useState<string | null>(null);
   const [escolhido, setEscolhido] = useState<string | null>(null);  // a time picked on the page itself
@@ -395,12 +396,12 @@ export function ConsultorioPage({ slug, onDone, logado }: { slug: string; onDone
     }
     document.title = m.nome_consultorio;
     // an old address (the consultório changed it): show the new one in the address bar
-    if (!m.previa && m.slug && m.slug !== slug && location.pathname.startsWith(`/c/${slug}`)) navigate(`/c/${m.slug}`, true);
-  }, [m, slug, temaPrevia]);
-  if (bad) return <Frame title="Consultório não encontrado" sub={bad}><a className="btn" href="/" onClick={onLink("/")}>Ir para o Navid</a></Frame>;
+    if (!m.previa && m.slug && m.slug !== slug && location.pathname.startsWith(`/c/${slug}`)) navigate(`/c/${m.slug}${entrar ? "/entrar" : ""}`, true);
+  }, [m, slug, temaPrevia, entrar]);
+  if (bad) return <Frame title="Clínica não encontrada" sub={bad}><a className="btn" href="/" onClick={onLink("/")}>Ir para o Navid</a></Frame>;
   if (!m) return <div className="auth-wrap"><p className="muted">Um instante.</p></div>;
-  if (m.site) return <Suspense fallback={<div className="auth-wrap"><p className="muted">Um instante.</p></div>}><SitePublico m={m} slug={slug} logado={logado} onDone={onDone} /></Suspense>;
-  const psi = first(m.nome) || "o consultório";
+  if (m.site && modo !== "entrar") return <Suspense fallback={<div className="auth-wrap"><p className="muted">Um instante.</p></div>}><SitePublico m={m} slug={slug} logado={logado} onDone={onDone} /></Suspense>;
+  const psi = first(m.nome) || "a clínica";
   const zap = m.whatsapp ? `https://wa.me/${m.whatsapp.length <= 11 ? "55" : ""}${m.whatsapp}?text=${encodeURIComponent(`Oi, ${psi}. Vi a sua página e queria saber sobre o atendimento.`)}` : "";
   return (
     <div className={`bio ${m.estilo?.pagina === "simples" ? "simples" : ""}`}>
@@ -425,7 +426,7 @@ export function ConsultorioPage({ slug, onDone, logado }: { slug: string; onDone
             <button type="button" className="btn primary lg" onClick={() => { setEscolhido(null); setModo("conversa"); }}>{m.aceitando === false || m.aceitando === 0 ? "Entrar na lista de espera" : "Quero marcar uma conversa"}</button>
             {zap && <a className="btn lg" href={zap} target="_blank" rel="noreferrer">Conversar no WhatsApp</a>}
             {m.instagram && <a className="btn lg" href={`https://instagram.com/${m.instagram}`} target="_blank" rel="noreferrer">@{m.instagram} no Instagram</a>}
-            {logado && !m.previa ? <a className="btn lg ghost" href="/" onClick={onLink(logado.papel === "pac" ? "/paciente" : "/")}>Voltar ao consultório</a>
+            {logado && !m.previa ? <a className="btn lg ghost" href="/" onClick={onLink(logado.papel === "pac" ? "/paciente" : "/")}>Voltar à clínica</a>
               : <button type="button" className="btn lg ghost" onClick={() => setModo("entrar")}>Já sou paciente, entrar</button>}
           </div>
         )}
@@ -443,7 +444,7 @@ export function ConsultorioPage({ slug, onDone, logado }: { slug: string; onDone
         )}
         {modo === "entrar" && (
           <div className="card col" style={{ gap: 12 }}>
-            <h2 className="h3">Entrar no consultório</h2>
+            <h2 className="h3">Entrar na clínica</h2>
             <LoginForm onDone={onDone} slug={slug} />
             <p className="small muted">Primeira vez? A conta é criada pelo link de convite que {psi} envia no WhatsApp.</p>
             <div><button type="button" className="btn ghost" onClick={() => setModo("inicio")}>Voltar</button></div>
@@ -509,7 +510,7 @@ export function Interesse({ m, slug, inicial, onVoltar, onEnviado, semTitulo }: 
       throw e;
     }
   }, () => onEnviado(f.nome, horario));
-  const psi = first(m.nome) || "o consultório";
+  const psi = first(m.nome) || "a clínica";
   const Psi = psi[0].toUpperCase() + psi.slice(1);
   const escolher = (h: string | null) => { setHorario(h); setAviso(null); };
   return (
@@ -544,7 +545,7 @@ export function Interesse({ m, slug, inicial, onVoltar, onEnviado, semTitulo }: 
       <input className="campo-robo" tabIndex={-1} autoComplete="off" aria-hidden name="site" value={f.site} onChange={(e) => setF({ ...f, site: e.target.value })} />
       <label className="row small" style={{ gap: 8, alignItems: "flex-start" }}>
         <input type="checkbox" required checked={f.aceite} onChange={(e) => setF({ ...f, aceite: e.target.checked })} style={{ marginTop: 3 }} />
-        <span>Concordo que {psi} entre em contato comigo pelo WhatsApp sobre o atendimento. Meus dados ficam só com o consultório.</span>
+        <span>Concordo que {psi} entre em contato comigo pelo WhatsApp sobre o atendimento. Meus dados ficam só com a clínica.</span>
       </label>
       <Err msg={s.err} />
       <div className="row wrap">
@@ -667,7 +668,7 @@ function Apresentacao({ m }: { m: Marca }) {
 export function JaConectado({ user, sair }: { user: User; sair: () => void }) {
   const pac = user.papel === "pac";
   return (
-    <Frame title="Você já está conectado" sub={`Este navegador está na conta ${pac ? "de paciente" : "do consultório"} de ${user.nome} (${user.email}).`}>
+    <Frame title="Você já está conectado" sub={`Este navegador está na conta ${pac ? "de paciente" : "da clínica"} de ${user.nome} (${user.email}).`}>
       <div className="col" style={{ gap: 10 }}>
         <button type="button" className="btn primary lg" onClick={() => navigate(pac ? "/paciente" : "/", true)}>Continuar como {first(user.nome)}</button>
         <button type="button" className="btn lg" onClick={sair}>Sair e entrar com outra conta</button>
@@ -676,12 +677,14 @@ export function JaConectado({ user, sair }: { user: User; sair: () => void }) {
   );
 }
 
+interface ConviteInfo { nome: string; email: string; psicologo: string; marca: Marca; whatsapp?: boolean; depois?: { questionario: boolean; contrato: boolean } }
+
 export function Invite({ slug, token, onDone, logado }: { slug: string; token: string; onDone: () => void; logado?: User | null }) {
-  const [inv, setInv] = useState<{ nome: string; email: string; psicologo: string; marca: Marca; whatsapp?: boolean } | null>(null);
+  const [inv, setInv] = useState<ConviteInfo | null>(null);
   const [bad, setBad] = useState<string | null>(null);
   const [f, setF] = useState({ email: "", senha: "", whatsapp: false });
   useEffect(() => {
-    api.get<{ nome: string; email: string; psicologo: string; marca: Marca; whatsapp?: boolean }>(`/c/${slug}/convites/${token}`).then(
+    api.get<ConviteInfo>(`/c/${slug}/convites/${token}`).then(
       (d) => { setInv(d); aplicarTemaPaciente(d.marca.estilo); setF((x) => ({ ...x, email: d.email && !d.email.endsWith("@exemplo.com.br") ? d.email : "" })); },
       (e: Error) => setBad(e.message));
   }, [slug, token]);
@@ -689,20 +692,23 @@ export function Invite({ slug, token, onDone, logado }: { slug: string; token: s
   const enviar = (codigo?: string) => api.post(`/c/${slug}/convites/${token}`, { ...f, codigo });
   const entrar = () => { navigate("/paciente", true); onDone(); };
   const s = useSubmit(async () => { const r = await enviar(); if (pediuCodigo(r)) setPedido(r); else entrar(); }, () => {});
-  if (bad) return <Frame title="Convite vencido" sub={bad}><a className="btn" href={`/c/${slug}`} onClick={onLink(`/c/${slug}`)}>Ir para o consultório</a></Frame>;
+  if (bad) return <Frame title="Convite vencido" sub={bad}><a className="btn" href={`/c/${slug}`} onClick={onLink(`/c/${slug}`)}>Ir para a clínica</a></Frame>;
   if (!inv) return <Frame title="Abrindo o convite"><p className="muted">Um instante.</p></Frame>;
   const m = inv.marca;
   if (pedido) return <CodigoDoConvite pedido={pedido} marca={m} enviar={enviar} voltar={() => setPedido(null)} voltarRotulo="Corrigir o e-mail" pronto={entrar} />;
+  // what waits after the account: the questionário inicial and the contract, when the psychologist uses them
+  const depois = [inv.depois?.questionario ? "responder o questionário inicial" : "", inv.depois?.contrato ? "ler e aceitar o contrato" : ""].filter(Boolean);
   // the psychologist checking the link in their own browser: creating the account here would swap their login for the patient's
   if (logado && logado.papel === "psi") return (
     <Frame marca={m} title="Este link é do paciente" sub={`Você está conectado como ${logado.nome}. Este convite é para ${inv.nome} criar a conta dele(a), no celular ou computador dele(a). Envie o link em vez de abri-lo aqui.`}>
-      <button type="button" className="btn primary lg" onClick={() => navigate("/", true)}>Voltar ao consultório</button>
+      <button type="button" className="btn primary lg" onClick={() => navigate("/", true)}>Voltar à clínica</button>
     </Frame>
   );
   return (
     <Frame marca={m} title={`Olá, ${first(inv.nome)}`} sub={
       <div className="col" style={{ gap: 10 }}>
         <p>{inv.psicologo[0].toUpperCase() + inv.psicologo.slice(1)} convidou você para a Navid Plataforma de Psicologia. Com a sua conta você vê as sessões, entra na sala de espera, faz as tarefas e paga pelo Pix.</p>
+        {depois.length > 0 && <p className="small">Depois de criar a conta, é só {depois.join(" e ")}. Leva poucos minutos.</p>}
         <BoasVindas m={m} />
         <Apresentacao m={m} />
       </div>
@@ -760,7 +766,7 @@ export function ConviteEquipe({ slug, token, onDone, logado }: { slug: string; t
   // someone else logged in on this browser: creating the password here would swap their login
   if (logado && logado.email.toLowerCase() !== inv.email.toLowerCase()) return (
     <Frame marca={inv.marca} title="Este link é de outra pessoa" sub={`Você está conectado(a) como ${logado.nome}. Este link é para ${inv.nome} criar a senha, no aparelho dele(a).`}>
-      <button type="button" className="btn primary lg" onClick={() => navigate("/", true)}>Voltar ao consultório</button>
+      <button type="button" className="btn primary lg" onClick={() => navigate("/", true)}>Voltar à clínica</button>
     </Frame>
   );
   if (pedido) return <CodigoDoConvite pedido={pedido} marca={inv.marca} enviar={enviar} voltar={() => setPedido(null)} voltarRotulo="Voltar" pronto={entrar} />;
@@ -795,7 +801,7 @@ export function TermoEquipe({ user, marca, onDone, sair }: { user: User; marca: 
   useEffect(() => { api.get<{ termo: { texto: string[] } }>("/meu-acesso").then((d) => setTermo(d.termo.texto), (e: Error) => setErr(e.message)); }, []);
   const s = useSubmit(() => api.post("/meu-acesso/termo", { aceito: true }), onDone);
   return (
-    <Frame marca={marca} wide title="Termo de confidencialidade" sub={`${first(user.nome)}, antes de continuar, leia e aceite o termo de sigilo do consultório. Ele vale para o seu acesso como ${user.equipe?.funcao_nome ?? "membro da equipe"}.`}>
+    <Frame marca={marca} wide title="Termo de confidencialidade" sub={`${first(user.nome)}, antes de continuar, leia e aceite o termo de sigilo da clínica. Ele vale para o seu acesso como ${user.equipe?.funcao_nome ?? "membro da equipe"}.`}>
       {!termo ? <p className="muted">{err ?? "Um instante."}</p> : (
         <form className="form" onSubmit={s.submit}>
           <Termo texto={termo} aceito={aceito} setAceito={setAceito} />
@@ -813,7 +819,7 @@ export function TermoEquipe({ user, marca, onDone, sair }: { user: User; marca: 
 /** The consultório's plan is paused: a member can't do anything about it, only the psychologist. */
 export function EquipePausada({ user, psicologo, sair }: { user: User; psicologo: string; sair: () => void }) {
   return (
-    <Frame title="O acesso ao consultório está pausado" sub={`${first(user.nome)}, o consultório de ${psicologo || "quem chamou você"} está com o plano pausado. Assim que ele(a) reativar, o seu acesso volta como estava.`}>
+    <Frame title="O acesso à clínica está pausado" sub={`${first(user.nome)}, a clínica de ${psicologo || "quem chamou você"} está com o plano pausado. Assim que ele(a) reativar, o seu acesso volta como estava.`}>
       <button type="button" className="btn lg" onClick={sair}>Sair</button>
     </Frame>
   );

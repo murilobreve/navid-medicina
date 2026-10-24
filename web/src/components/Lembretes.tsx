@@ -39,7 +39,7 @@ export function LembretesConfig() {
       <div className="row" style={{ justifyContent: "space-between", gap: 12, alignItems: "flex-start" }}>
         <div className="col" style={{ gap: 4 }}>
           <h2 className="h3">Lembretes automáticos no WhatsApp</h2>
-          <span className="small muted">Saem do número do Navid, com o nome do consultório, só para quem aceitou receber.</span>
+          <span className="small muted">Saem do número do Navid, com o nome da clínica, só para quem aceitou receber.</span>
         </div>
         <input className="switch" type="checkbox" aria-label="Lembretes automáticos no WhatsApp" checked={data.ligado} disabled={!data.servidor}
           onChange={(e) => mudar(e.target.checked)} />
@@ -51,7 +51,7 @@ export function LembretesConfig() {
           <p className="small">{data.autorizados} de {data.pacientes} {data.pacientes === 1 ? "paciente ativo aceitou" : "pacientes ativos aceitaram"}.
             {data.ligado && ` ${saiu === 1 ? "1 mensagem enviada" : `${saiu} mensagens enviadas`} este mês.`}
             {(data.mes.falhou ?? 0) > 0 && ` ${data.mes.falhou} não ${data.mes.falhou === 1 ? "saiu" : "saíram"}: veja em Automações.`}</p>
-          <p className="small muted">O paciente aceita no convite ou no próprio acesso, e sai quando quiser respondendo SAIR. Se aceitou com você, registre no cadastro dele. As mensagens não falam de terapia nem de saúde: só o consultório, o horário e o link. Uma resposta escrita vira um aviso para você.</p>
+          <p className="small muted">O paciente aceita no convite ou no próprio acesso, e sai quando quiser respondendo SAIR. Se aceitou com você, registre no cadastro dele. As mensagens não falam de terapia nem de saúde: só a clínica, o horário e o link. Uma resposta escrita vira um aviso para você.</p>
           <div><button type="button" className="btn sm ghost" aria-expanded={ver} onClick={() => setVer(!ver)}>{ver ? "Esconder as mensagens" : "Ver as mensagens"}</button></div>
           {ver && data.modelos.map((m) => (
             <div key={m.nome} className="msg-ed">

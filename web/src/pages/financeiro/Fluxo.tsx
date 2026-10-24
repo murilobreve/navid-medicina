@@ -36,7 +36,7 @@ export default function Fluxo({ abas }: { abas: ReactNode }) {
 
   const cabeca = (
     <>
-      <PageHead title="Fluxo de caixa" sub="Tudo o que entra e sai do consultório: sessões, convênios, outras fontes, contas e impostos.">
+      <PageHead title="Fluxo de caixa" sub="Tudo o que entra e sai da clínica: sessões, convênios, outras fontes, contas e impostos.">
         <div className="row wrap" style={{ gap: 8 }}>
           <button type="button" className="btn" onClick={() => setNovo("entrada")}><Plus size={15} />Nova entrada</button>
           <button type="button" className="btn" onClick={() => setNovo("saida")}><Minus size={15} />Nova saída</button>

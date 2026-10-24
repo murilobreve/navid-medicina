@@ -20,7 +20,7 @@ export default function Tributos({ abas, secao }: { abas: ReactNode; secao: stri
   const nome = SECOES.find(([k]) => k === atual)?.[1] ?? "";
   return (
     <>
-      <PageHead title="Tributos" sub="O que vale hoje, o que muda em 2027 e as contas do seu consultório." />
+      <PageHead title="Tributos" sub="O que vale hoje, o que muda em 2027 e as contas da sua clínica." />
       {abas}
       <div className="trib">
         <nav className="trib-nav" aria-label="Partes de Tributos">

@@ -990,6 +990,10 @@ COLUNAS_NOVAS = [
     # documentos do CFP (app/documentos.py)
     ("patients", "nome_social", "TEXT NOT NULL DEFAULT ''"),            # the name the documents use when there is one (Resolução CFP 06/2019)
     ("documentos", "extra", "TEXT NOT NULL DEFAULT '{}'"),              # {"equipe": [{nome, profissao, registro}]}: who else signs a team's report
+    # questionário inicial (app/questionario_inicial.py)
+    ("profile", "questionario_inicial", "TEXT NOT NULL DEFAULT ''"),    # {ativo, perguntas}: the consultório's first form; '': Navid's, on
+    ("patients", "anamnese_perguntas", "TEXT NOT NULL DEFAULT ''"),     # [{chave, rotulo}]: the questions as the patient saw them
+
 ]
 
 

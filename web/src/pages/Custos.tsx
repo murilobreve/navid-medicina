@@ -46,7 +46,7 @@ export default function Custos({ abas }: { abas: React.ReactNode }) {
   return (
     <>
       <PageHead title={`Custos de ${nomeMes(mes, mes.slice(0, 4) !== atual.slice(0, 4))}`}
-        sub="Tudo o que o consultório gasta. O que se repete entra sozinho todo mês: você só ajusta quando o valor muda.">
+        sub="Tudo o que a clínica gasta. O que se repete entra sozinho todo mês: você só ajusta quando o valor muda.">
         <button type="button" className="btn primary" onClick={() => setNovo("")}><Plus size={15} />Novo custo</button>
       </PageHead>
       {abas}
@@ -207,7 +207,7 @@ function FormCusto({ data, inicial, regra, onClose }: { data: CustosT; inicial?:
 
   return (
     <Drawer title={regra ? regra.descricao : "Novo custo"} onClose={onClose}
-      sub={regra ? `${COMO[regra.tipo]}, desde ${nomeMes(regra.inicio)}. As mudanças valem para este mês e os próximos que ainda não foram pagos.` : "Qualquer gasto do consultório: fixo, anual, parcelado, por sessão ou uma porcentagem do que entra."}
+      sub={regra ? `${COMO[regra.tipo]}, desde ${nomeMes(regra.inicio)}. As mudanças valem para este mês e os próximos que ainda não foram pagos.` : "Qualquer gasto da clínica: fixo, anual, parcelado, por sessão ou uma porcentagem do que entra."}
       footer={<><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={!ok} onClick={salvar}>{regra ? "Salvar" : "Registrar custo"}</button></>}>
       <div className="form">
         {!regra && !inicial && (

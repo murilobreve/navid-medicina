@@ -37,7 +37,7 @@ export default function Simulador() {
     <>
       <section className="card col" style={{ gap: 14 }} aria-labelledby="sim-entrada">
         <div className="col trib-cab" style={{ gap: 4 }}>
-          <h2 className="h3" id="sim-entrada">Um mês do seu consultório</h2>
+          <h2 className="h3" id="sim-entrada">Um mês da sua clínica</h2>
           <p className="small muted">Os valores começam pela média dos últimos três meses. Mude à vontade: a comparação acompanha.</p>
         </div>
         <div className="trib-campos">

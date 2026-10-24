@@ -897,7 +897,7 @@ def test_the_consultorio_changes_its_address_and_the_old_one_still_leads_to_it(a
     antigo = SLUG["rafael"]
     assert api.get("/api/endereco/disponivel?slug=www").json()["livre"] is False             # reserved
     assert api.get("/api/endereco/disponivel?slug=-x-").json()["livre"] is False             # format
-    assert api.get("/api/endereco/disponivel?slug=espaco-lucia-prado").json()["motivo"].startswith("Esse endereço já é de outro")
+    assert api.get("/api/endereco/disponivel?slug=espaco-lucia-prado").json()["motivo"].startswith("Esse endereço já é de outra clínica")
     assert api.get(f"/api/endereco/disponivel?slug={antigo}").json()["livre"] is True        # its own
     assert api.post("/api/endereco", json={"slug": "espaco-lucia-prado"}).status_code == 422
     p = api.post("/api/endereco", json={"slug": "rafaelmonteiro"}).json()

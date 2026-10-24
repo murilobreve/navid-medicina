@@ -26,12 +26,13 @@ import { AsaasConfig } from "../components/PixAsaas";
 import { EditorContrato, type EditorContratoApi } from "../components/EditorContrato";
 import "../contrato.css";
 import Equipe from "./Equipe";
+import QuestionarioInicial from "./QuestionarioInicial";
 
 const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 
 // the tabs a member of the team reaches, by the switch that covers each (app/equipe.py); the others are the master's
 const ABA_EQUIPE: Record<string, Permissao> = { personalizar: "site", aparencia: "site", layout: "site", mensagens: "mensagens", atendimento: "configuracoes",
-  contrato: "configuracoes", pagamentos: "configuracoes" };
+  questionario: "configuracoes", contrato: "configuracoes", pagamentos: "configuracoes" };
 
 export default function Settings() {
   const loc = useLocation();
@@ -41,6 +42,7 @@ export default function Settings() {
   const pedida = loc.params.get("aba") ?? "consultorio";
   const primeira = acesso.membro ? Object.keys(ABA_EQUIPE).find((k) => acesso.pode(ABA_EQUIPE[k])) ?? "seguranca" : "consultorio";
   const aba = podeAba(pedida) ? pedida : primeira;
+  const { cobranca } = useApp();
   const { data } = useData<Profile>("/profile");
   const act = useAction();
   const [f, setF] = useState<Profile | null>(null);
@@ -57,13 +59,13 @@ export default function Settings() {
   const set = <K extends keyof Profile>(k: K, v: Profile[K]) => setF((x) => (x ? { ...x, [k]: v } : x));
   // the contract has its own tab and its own saving: an old copy here must not overwrite it
   const save = (msg = "Configurações salvas.") => act(() => api.put("/profile", { ...f, contrato_texto: undefined }), msg);
-  const tabs = ([["consultorio", "Consultório"], ["personalizar", "Personalizar com IA"], ["aparencia", "Aparência"], ["layout", "Layout"], ["endereco", "Endereço"], ["mensagens", "Mensagens"], ["abordagens", "Abordagens"], ["atendimento", "Atendimento"], ["contrato", "Contrato"], ["transcricao", "Transcrição"], ["pagamentos", "Pagamentos"], ["nota-fiscal", "Nota fiscal"], ["equipe", "Equipe"], ["plano", "Plano"], ["ia", "Pedidos de IA"], ["seguranca", "Segurança"], ["dados", "Dados"]] as [string, string][])
+  const tabs = ([["consultorio", "Clínica"], ["personalizar", "Personalizar com IA"], ["aparencia", "Aparência"], ["layout", "Layout"], ["endereco", "Endereço"], ["mensagens", "Mensagens"], ["abordagens", "Abordagens"], ["atendimento", "Atendimento"], ["questionario", "Questionário inicial"], ["contrato", "Contrato"], ["transcricao", "Transcrição"], ["pagamentos", "Pagamentos"], ["nota-fiscal", "Nota fiscal"], ["equipe", "Equipe"], ...(cobranca ? [["plano", "Plano"]] : []), ["ia", "Pedidos de IA"], ["seguranca", "Segurança"], ["dados", "Dados"]] as [string, string][])
     .filter(([k]) => podeAba(k));
   const intervalo = f.horarios.intervalo.length === 2;
 
   return (
     <>
-      <PageHead eyebrow="Consultório" title="Configurações" sub="Seus dados profissionais, a aparência e as mensagens do consultório, horários, valores e Pix." />
+      <PageHead eyebrow="Clínica" title="Configurações" sub="Seus dados profissionais, a aparência e as mensagens da clínica, horários, valores e Pix." />
       <div className="toggle-row" role="tablist">
         {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={aba === k} className={`opt ${aba === k ? "on" : ""}`} onClick={() => navigate(`/configuracoes${k === "consultorio" ? "" : `?aba=${k}`}`, true)}>{l}</button>)}
       </div>
@@ -80,7 +82,7 @@ export default function Settings() {
             </div>
             <div className="two">
               <Field label="E-mail profissional"><input className="input" type="email" value={f.email} onChange={(e) => set("email", e.target.value)} /></Field>
-              <Field label="WhatsApp do consultório"><input className="input" value={f.telefone} inputMode="tel" onChange={(e) => set("telefone", e.target.value)} /></Field>
+              <Field label="WhatsApp da clínica"><input className="input" value={f.telefone} inputMode="tel" onChange={(e) => set("telefone", e.target.value)} /></Field>
             </div>
             <div><button type="button" className="btn primary" onClick={() => save()}>Salvar</button></div>
           </div>
@@ -101,7 +103,7 @@ export default function Settings() {
         return (
           <section className="card col" style={{ gap: 14 }}>
             <div className="col" style={{ gap: 4 }}>
-              <h2 className="h3">As abordagens do consultório</h2>
+              <h2 className="h3">As abordagens da clínica</h2>
               <p className="small muted">Cada paciente é atendido numa delas, escolhida no cadastro dele. A principal é a que os pacientes novos recebem.</p>
             </div>
             {cat ? <AbordagensPicker catalogo={cat} value={f.abordagens} onChange={(v) => set("abordagens", v)} /> : <Loading />}
@@ -170,9 +172,10 @@ export default function Settings() {
       {aba === "atendimento" && <AvisosAparelho papel="psi" />}
       {aba === "atendimento" && acesso.master && <CalendarioConfig />}
 
+      {aba === "questionario" && <QuestionarioInicial />}
       {aba === "contrato" && <ContratoModelo />}
       {aba === "transcricao" && <ConfigTranscricao />}
-      {aba === "plano" && <PlanoAba />}
+      {aba === "plano" && cobranca && <PlanoAba />}
       {aba === "seguranca" && <SegurancaAba />}
       {aba === "nota-fiscal" && <ConfigNotaFiscal />}
       {aba === "equipe" && <Equipe />}
@@ -181,7 +184,7 @@ export default function Settings() {
       {aba === "pagamentos" && (
         <section className="card" style={{ maxWidth: 720 }}>
           <div className="form">
-            <Field label="Chave Pix" hint="CPF, CNPJ, e-mail, celular com +55 ou chave aleatória. Use uma chave só para o consultório."><input className="input" value={f.chave_pix} onChange={(e) => set("chave_pix", e.target.value)} /></Field>
+            <Field label="Chave Pix" hint="CPF, CNPJ, e-mail, celular com +55 ou chave aleatória. Use uma chave só para a clínica."><input className="input" value={f.chave_pix} onChange={(e) => set("chave_pix", e.target.value)} /></Field>
             <Field label="Cidade" hint="Vai no código Pix, junto com o seu nome."><input className="input" value={f.cidade} onChange={(e) => set("cidade", e.target.value)} placeholder="São Paulo" /></Field>
             {f.chave_pix && (
               <Field label={`Código de teste, ${money(f.valor_sessao)}`} hint="Cole no app do banco para conferir o nome e a chave antes de mandar para pacientes.">
@@ -198,7 +201,7 @@ export default function Settings() {
         <section className="card col" style={{ maxWidth: 720, gap: 14 }}>
           <div>
             <h2 className="h3" style={{ marginBottom: 6 }}>Onde ficam os dados</h2>
-            <p className="small">Os pacientes, prontuários e pagamentos deste consultório ficam num arquivo só dele, separado dos outros consultórios do Navid, num disco criptografado em São Paulo, com uma cópia por dia e uma cópia cifrada toda noite fora dele.</p>
+            <p className="small">Os pacientes, prontuários e pagamentos desta clínica ficam num arquivo só dela, separado das outras clínicas do Navid, num disco criptografado em São Paulo, com uma cópia por dia e uma cópia cifrada toda noite fora dele.</p>
           </div>
           <div>
             <h2 className="h3" style={{ marginBottom: 6 }}>Começar de novo</h2>
@@ -210,9 +213,9 @@ export default function Settings() {
             </div>
           ) : (
             <div className="confirm">
-              <span className="small">Apagar todos os pacientes, sessões, prontuários e pagamentos deste consultório? Isso não tem volta.</span>
+              <span className="small">Apagar todos os pacientes, sessões, prontuários e pagamentos desta clínica? Isso não tem volta.</span>
               <div className="row">
-                <button type="button" className="btn sm danger" onClick={async () => { if (await act(() => api.post("/reset", {}), "Pronto. O consultório está vazio.")) { setApagar(false); navigate("/"); } }}>
+                <button type="button" className="btn sm danger" onClick={async () => { if (await act(() => api.post("/reset", {}), "Pronto. A clínica está vazia.")) { setApagar(false); navigate("/"); } }}>
                   Apagar tudo</button>
                 <button type="button" className="btn sm ghost" onClick={() => setApagar(false)}>Cancelar</button>
               </div>
@@ -231,7 +234,7 @@ function Aparencia({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
   const { reloadOv } = useApp();
   const [copiado, setCopiado] = useState(false);
   const link = enderecoPublico(f.slug, f.dominio);
-  const nomeC = f.nome_consultorio.trim() || f.nome || "Seu consultório";
+  const nomeC = f.nome_consultorio.trim() || f.nome || "Sua clínica";
   const cor = f.cor || PADRAO.cor, escura = f.cor_escura || PADRAO.cor_escura;
   // each picture is cropped (components/Fotos.tsx) and saved at once; the form keeps the same value, so "Salvar" never undoes it
   const icone = useFotoPerfil("foto", (dados, t) => { set("foto", dados); if (dados) set("foto_tipo", t); reloadOv(); }, [cor, escura]);
@@ -248,11 +251,11 @@ function Aparencia({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
     <div className="grid g-wide" style={{ alignItems: "start" }}>
       <section className="card col" style={{ gap: 18 }}>
         <div className="form">
-          <Field label="Nome do consultório" hint="Aparece no menu, no convite, no celular do paciente e nas mensagens. Vazio: aparece o seu nome.">
-            <input className="input" value={f.nome_consultorio} maxLength={80} onChange={(e) => set("nome_consultorio", e.target.value)} placeholder={`Consultório ${f.nome}`} />
+          <Field label="Nome da clínica" hint="Aparece no menu, no convite, no celular do paciente e nas mensagens. Vazio: aparece o seu nome.">
+            <input className="input" value={f.nome_consultorio} maxLength={80} onChange={(e) => set("nome_consultorio", e.target.value)} placeholder={`Clínica ${f.nome}`} />
           </Field>
           <div className="field">
-            <span>Ícone do consultório</span>
+            <span>Ícone da clínica</span>
             <div className="row wrap" style={{ gap: 14 }}>
               <Retrato m={{ foto: f.foto, foto_tipo: f.foto_tipo, nome_consultorio: nomeC }} size={72} />
               <div className="col" style={{ gap: 6 }}>
@@ -262,7 +265,7 @@ function Aparencia({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
                   {f.foto && icone.podeAjustar && <button type="button" className="btn" onClick={() => icone.ajustar(f.foto_tipo === "logo" ? "logo" : "foto")}>Ajustar o recorte</button>}
                   {f.foto && <button type="button" className="btn ghost" onClick={icone.tirar}>Tirar</button>}
                 </div>
-                <span className="hint">Aparece no menu, no convite e na página do consultório. Antes de salvar, você posiciona e dá zoom. Logo: um quadrado de 512 px com o fundo transparente. Foto: vira um círculo. Sem imagem, aparecem as iniciais.</span>
+                <span className="hint">Aparece no menu, no convite e na página da clínica. Antes de salvar, você posiciona e dá zoom. Logo: um quadrado de 512 px com o fundo transparente. Foto: vira um círculo. Sem imagem, aparecem as iniciais.</span>
               </div>
               {icone.elemento}
             </div>
@@ -298,7 +301,7 @@ function Aparencia({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
             </div>
             {sobre(escura) !== "#FFFFFF" && <span className="small" style={{ color: "var(--warn)" }}>A cor do menu está clara: o texto do menu é claro e pode ficar difícil de ler. Escolha um tom mais escuro.</span>}
           </div>
-          <Field label="Apresentação" hint="Na página do consultório e no convite. Quem você atende, como, em que horários.">
+          <Field label="Apresentação" hint="Na página da clínica e no convite. Quem você atende, como, em que horários.">
             <textarea className="input" rows={4} maxLength={1200} value={f.apresentacao} onChange={(e) => set("apresentacao", e.target.value)}
               placeholder="Atendo adolescentes e adultos, online, de segunda a sexta. Trabalho com..." />
           </Field>
@@ -314,7 +317,7 @@ function Aparencia({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
       </section>
       <section className="col" style={{ gap: 14, position: "sticky", top: 90 }}>
         <div className="card col" style={{ gap: 8 }}>
-          <h2 className="h3">Página do seu consultório</h2>
+          <h2 className="h3">Página da sua clínica</h2>
           <p className="small muted">Os pacientes entram por aqui. Dá para pôr na bio do Instagram ou no cartão.</p>
           <div className="invite-link"><div className="code">{link}</div></div>
           <div className="row wrap">
@@ -373,13 +376,13 @@ const FONTES: Record<Estilo["fonte"], string> = {
 
 /** Everything about the look besides colours and pictures: type, corners, density, menu, public page, patient theme. */
 function Layout({ f, set, save }: { f: Profile; set: SetF; save: (msg?: string) => void }) {
-  const amostraFonte = (k: Estilo["fonte"]) => <span className="lay-amostra" style={{ fontFamily: FONTES[k] }}>Aa Consultório</span>;
+  const amostraFonte = (k: Estilo["fonte"]) => <span className="lay-amostra" style={{ fontFamily: FONTES[k] }}>Aa Clínica</span>;
   const amostraCanto = (r: string) => <span className="lay-canto" style={{ borderRadius: r }} aria-hidden />;
   return (
     <section className="card col" style={{ gap: 22, maxWidth: 860 }}>
       <div className="col" style={{ gap: 4 }}>
-        <h2 className="h3">Layout do consultório</h2>
-        <p className="small muted">Muda na hora, para você ver. Vale para o seu painel, o celular do paciente, o convite e a página do consultório. Salve para guardar.</p>
+        <h2 className="h3">Layout da clínica</h2>
+        <p className="small muted">Muda na hora, para você ver. Vale para o seu painel, o celular do paciente, o convite e a página da clínica. Salve para guardar.</p>
       </div>
       <Escolha f={f} set={set} chave="fonte" titulo="Letra dos títulos" dica="O texto corrido continua na letra de leitura do app."
         opcoes={[
@@ -405,7 +408,7 @@ function Layout({ f, set, save }: { f: Profile; set: SetF; save: (msg?: string) 
           { v: "escuro", nome: "Escuro", desc: "Na sua cor escura.", amostra: <span className="lay-menu" style={{ background: f.cor_escura || PADRAO.cor_escura }} aria-hidden /> },
           { v: "claro", nome: "Claro", desc: "Da cor da página, com o destaque na sua cor.", amostra: <span className="lay-menu claro" aria-hidden /> },
         ]} />
-      <Escolha f={f} set={set} chave="pagina" titulo="Página do consultório" dica="A página do link na bio, onde os pacientes chegam."
+      <Escolha f={f} set={set} chave="pagina" titulo="Página da clínica" dica="A página do link na bio, onde os pacientes chegam."
         opcoes={[
           { v: "capa", nome: "Com capa", desc: "Uma faixa na sua cor escura no topo." },
           { v: "simples", nome: "Simples", desc: "Sem faixa, só a foto, o nome e o texto." },
@@ -419,7 +422,7 @@ function Layout({ f, set, save }: { f: Profile; set: SetF; save: (msg?: string) 
       <div className="row wrap" style={{ gap: 10 }}>
         <button type="button" className="btn primary" onClick={() => save("Layout salvo.")}>Salvar layout</button>
         <button type="button" className="btn ghost" onClick={() => set("estilo", { ...ESTILO_PADRAO })}>Voltar ao padrão</button>
-        <a className="btn ghost" href={enderecoPublico(f.slug, f.dominio)} target="_blank" rel="noreferrer">Ver a página do consultório</a>
+        <a className="btn ghost" href={enderecoPublico(f.slug, f.dominio)} target="_blank" rel="noreferrer">Ver a página da clínica</a>
       </div>
     </section>
   );
@@ -452,7 +455,7 @@ function Endereco({ f, onTrocado }: { f: Profile; onTrocado: (p: Profile) => voi
     <div className="col" style={{ gap: 18, maxWidth: 720 }}>
     <section className="card col" style={{ gap: 18 }}>
       <div className="col" style={{ gap: 4 }}>
-        <h2 className="h3">O endereço do seu consultório</h2>
+        <h2 className="h3">O endereço da sua clínica</h2>
         <p className="small muted">É o link da bio do Instagram, do cartão e de cada convite. Os pacientes entram por ele.</p>
       </div>
       <div className="row wrap" style={{ gap: 10 }}>
@@ -471,7 +474,7 @@ function Endereco({ f, onTrocado }: { f: Profile; onTrocado: (p: Profile) => voi
           {limpo === f.slug ? "Esse é o endereço atual." : !check ? "Conferindo..." : check.livre ? `Disponível: ${enderecoPublico(limpo, f.dominio)}` : check.motivo}
         </span>
       </label>
-      <p className="small muted">De 3 a 40 letras minúsculas, números e hífen. Use o seu nome ou o do consultório, por exemplo gustavodaniel ou espaco-ipe. Quando você troca, o endereço antigo continua funcionando e leva para o novo, então convites e posts já enviados não quebram.</p>
+      <p className="small muted">De 3 a 40 letras minúsculas, números e hífen. Use o seu nome ou o da clínica, por exemplo gustavodaniel ou espaco-ipe. Quando você troca, o endereço antigo continua funcionando e leva para o novo, então convites e posts já enviados não quebram.</p>
       {!f.dominio && <p className="note brand small">Quando o Navid estiver no domínio próprio (por exemplo navid.com.br), este mesmo nome vira o seu subdomínio: <b>{limpo || f.slug}.navid.com.br</b>.</p>}
       <div><button type="button" className="btn primary" disabled={limpo === f.slug || !check?.livre} onClick={trocar}>Trocar endereço</button></div>
     </section>
@@ -580,11 +583,11 @@ function DominioProprio({ f, atual }: { f: Profile; atual: string }) {
         <legend className="sr-only">Como você quer o domínio</legend>
         <label>
           <input type="radio" name="dom-tipo" checked={tipo === "comprar"} onChange={() => setTipo("comprar")} />
-          <span className="col" style={{ gap: 2 }}><b>Quero que o Navid compre para mim</b><span className="tiny muted">A equipe registra no seu nome e liga ao consultório.</span></span>
+          <span className="col" style={{ gap: 2 }}><b>Quero que o Navid compre para mim</b><span className="tiny muted">A equipe registra no seu nome e liga à clínica.</span></span>
         </label>
         <label>
           <input type="radio" name="dom-tipo" checked={tipo === "apontar"} onChange={() => setTipo("apontar")} />
-          <span className="col" style={{ gap: 2 }}><b>Já tenho esse domínio</b><span className="tiny muted">A equipe só aponta o domínio para o seu consultório no Navid.</span></span>
+          <span className="col" style={{ gap: 2 }}><b>Já tenho esse domínio</b><span className="tiny muted">A equipe só aponta o domínio para a sua clínica no Navid.</span></span>
         </label>
       </fieldset>
       {tipo === "comprar" && (
@@ -638,7 +641,7 @@ function Mensagens({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
   if (!data) return <Loading />;
   const psi = f.nome || "seu psicólogo";
   const exemplo: Record<string, string> = {
-    nome: "Marina", psicologo: psi, Psicologo: psi, consultorio: f.nome_consultorio.trim() || `espaço de ${psi} na Navid Plataforma de Psicologia`, questionario: "PHQ-9",
+    nome: "Marina", psicologo: psi, Psicologo: psi, consultorio: f.nome_consultorio.trim() || psi, questionario: "PHQ-9",
     quando: "amanhã às 14:00", hora: "14:00", titulo: "Registro de pensamentos", descricao: "sessão de 05/10",
     pix: `Pix de ${money(f.valor_sessao)}${f.chave_pix ? ` para a chave ${f.chave_pix}` : ""}.`, link: enderecoPublico(f.slug, f.dominio, `/c/${f.slug}/convite/...`),
   };
@@ -671,7 +674,7 @@ function Mensagens({ f, set, save }: { f: Profile; set: SetF; save: (msg?: strin
     </section>
     <section className="card col" style={{ gap: 6 }}>
       <div className="col" style={{ gap: 4, marginBottom: 6 }}>
-        <h2 className="h3">As mensagens do consultório</h2>
+        <h2 className="h3">As mensagens da clínica</h2>
         <p className="small muted">Os textos que o Navid prepara para cada paciente. As etiquetas, como Nome do paciente, viram os dados de cada um. Mude o que quiser ou deixe como está.</p>
       </div>
       {data.mensagens.map((m) => {

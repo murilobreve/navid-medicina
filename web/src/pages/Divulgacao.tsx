@@ -33,7 +33,7 @@ export default function Divulgacao() {
   const tabs: [string, string][] = [["posts", "Posts"], ["bio", "Link na bio"], ["cartao", "Cartão e QR code"], ["google", "No Google"], ["calendario", "Calendário"]];
   return (
     <>
-      <PageHead title="Divulgação" sub="Posts para o Instagram com a cara do seu consultório, a sua página para o link na bio, o cartão com QR code, a página no Google e as datas de saúde mental do ano." />
+      <PageHead title="Divulgação" sub="Posts para o Instagram com a cara da sua clínica, a sua página para o link na bio, o cartão com QR code, a página no Google e as datas de saúde mental do ano." />
       <div className="toggle-row" role="tablist">
         {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={aba === k} className={`opt ${aba === k ? "on" : ""}`}
           onClick={() => navigate(`/divulgacao${k === "posts" ? "" : `?aba=${k}`}`, true)}>{l}</button>)}
@@ -242,7 +242,7 @@ function LinkNaBio({ perfil }: { perfil: Profile }) {
       <section className="card col" style={{ gap: 16 }}>
         <div className="col" style={{ gap: 4 }}>
           <h2 className="h3">A sua página, para o link na bio</h2>
-          <p className="small muted">Quem toca no link vê o seu consultório e deixa o nome e o WhatsApp. A pessoa entra na sua lista de espera e aparece um aviso na visão geral.</p>
+          <p className="small muted">Quem toca no link vê a sua clínica e deixa o nome e o WhatsApp. A pessoa entra na sua lista de espera e aparece um aviso na visão geral.</p>
         </div>
         <div className="invite-link"><div className="code">{link}</div>
           <button type="button" className="btn" onClick={async () => { try { await navigator.clipboard.writeText(link); toast("Link copiado. No Instagram: Editar perfil, Links, Adicionar link."); } catch { toast("Selecione o link e copie.", true); } }}>Copiar</button></div>
@@ -267,7 +267,7 @@ function LinkNaBio({ perfil }: { perfil: Profile }) {
           </label>
           <label className="row" style={{ gap: 10, fontSize: 14 }}>
             <input type="checkbox" className="switch" checked={f.mostrar_whatsapp} disabled={fone.length < 10} onChange={(e) => setF({ ...f, mostrar_whatsapp: e.target.checked })} />
-            <span>Mostrar um botão do WhatsApp do consultório<span className="hint" style={{ display: "block" }}>{fone.length < 10 ? "Cadastre o WhatsApp em Configurações, Consultório." : perfil.telefone}</span></span>
+            <span>Mostrar um botão do WhatsApp da clínica<span className="hint" style={{ display: "block" }}>{fone.length < 10 ? "Cadastre o WhatsApp em Configurações, Clínica." : perfil.telefone}</span></span>
           </label>
           <div><button type="button" className="btn primary" onClick={async () => { if (await act(() => api.put("/profile", f), "Página atualizada.")) setVersao((v) => v + 1); }}>Salvar</button></div>
         </div>
