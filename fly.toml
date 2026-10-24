@@ -19,8 +19,8 @@ swap_size_mb = 512       # folga para um pico (uma importação grande) sem derr
   # IA ligada em tudo: o texto de cada pedido vai à Anthropic (fora do Brasil), que não treina com ele. Com '1', nada de
   # paciente sai do país: a IA só lê planilhas mascaradas, sem rascunho da evolução, fotos, PDFs nem transcrição pelo navegador
   NAVID_DADOS_NO_BRASIL = '0'
-  # Só depois que https://www.navid.com.br abrir com o certificado emitido (fly certs check www.navid.com.br):
-  # NAVID_HOST_PRINCIPAL = 'www.navid.com.br'   # navid.com.br e o .fly.dev passam a levar para o www
+  # Ligado com os certificados de navid.com.br e www emitidos (fly certs check www.navid.com.br):
+  NAVID_HOST_PRINCIPAL = 'www.navid.com.br'     # navid.com.br e o .fly.dev passam a levar para o www
   # Só depois do DNS *.navid.com.br e do certificado curinga (fly certs add "*.navid.com.br"):
   # NAVID_DOMINIO = 'navid.com.br'              # cada consultório em nome.navid.com.br
 
