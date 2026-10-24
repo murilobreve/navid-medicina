@@ -221,8 +221,9 @@ export function Drawer({ title, sub, onClose, children, footer, centro }: { titl
   );
 }
 
-export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
-  return <label className="field"><span>{label}</span>{children}{hint && <span className="hint">{hint}</span>}</label>;
+/** `obrigatorio`: the asterisk after the label (the form says below what it means). */
+export function Field({ label, hint, children, obrigatorio }: { label: string; hint?: string; children: ReactNode; obrigatorio?: boolean }) {
+  return <label className="field"><span>{label}{obrigatorio && <i className="obrig" aria-hidden> *</i>}</span>{children}{hint && <span className="hint">{hint}</span>}</label>;
 }
 
 /** Still blocks where the page will be: no spinner, no shimmer. */

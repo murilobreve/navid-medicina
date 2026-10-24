@@ -73,6 +73,19 @@ export function ZapLink({ tel, texto, children, onAbrir, className = "btn sm" }:
   return <a className={className} href={linkWhatsapp(tel, texto)} target="_blank" rel="noopener noreferrer" onClick={() => onAbrir?.()}>{children}</a>;
 }
 
+/** What a new entry on the agenda is. The session's window and the event's both show these tabs, so either one
+ *  switches to the other without closing (the date and time chosen go along). */
+export type Novo = "sessao" | "evento" | "bloqueio";
+export function TipoNovo({ modo, onEscolher }: { modo: Novo; onEscolher: (m: Novo) => void }) {
+  return (
+    <div className="toggle-row" role="group" aria-label="O que marcar">
+      {([["sessao", "Sessão"], ["evento", "Evento"], ["bloqueio", "Bloqueio"]] as const).map(([k, l]) => (
+        <button key={k} type="button" aria-pressed={modo === k} className={`opt ${modo === k ? "on" : ""}`} onClick={() => { if (modo !== k) onEscolher(k); }}>{l}</button>
+      ))}
+    </div>
+  );
+}
+
 /** A choice kept in this browser only (a filter, a panel left open). Private windows and blocked storage just forget it. */
 export function useLocal<T>(chave: string, inicial: T): [T, (v: T) => void] {
   const [v, setV] = useState<T>(() => {

@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Plus, Search } from "lucide-react";
 import { useAcesso, useApp } from "../App";
 import { api } from "../lib/api";
 import { ago, faixa, money, when } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
-import { Avatar, changed, Chip, Drawer, Field, Loading, PageHead, Spark, useAction, useData, Vazio } from "../components/ui";
+import { Avatar, changed, Chip, Drawer, Field, Loading, PageHead, Spark, useAction, useData, useToast, Vazio } from "../components/ui";
+import { guardarRascunho, lerRascunho } from "../lib/rascunho";
 import { Cena } from "../components/Desenhos";
 import { useAbordagens } from "../components/Abordagens";
 import { Celular, CONTATO_VAZIO, Cpf, DisponibilidadeCampo, Formacao, Pessoa, Emergencia, Endereco, FREQUENCIAS, ModalidadeCampo, Pagamento, pendencias, PreferenciaContato, resumoDisponibilidade, TipoPaciente, type Contato, type Disponibilidade, type Modalidade } from "../components/CadastroCampos";
@@ -144,34 +145,48 @@ const ETAPAS = ["Pessoa e contato", "Endereço e apoio", "Atendimento"];
  *  way, in three steps; the waiting one becomes a patient with it when a slot opens. */
 function NewPatient({ inicial, onClose, valor, dias }: { inicial: "agora" | "espera"; onClose: () => void; valor: number; dias?: number[] }) {
   const act = useAction();
+  const toast = useToast();
   const ab = useAbordagens();
-  const { ov } = useApp();
+  const { ov, user } = useApp();
   const acesso = useAcesso();
   const modo = inicial;  // where it was opened from: Pacientes (a patient) or Em espera (the waiting list)
-  const [etapa, setEtapa] = useState(0);
-  const [f, setF] = useState({ nome: "", telefone: "", cpf: "", email: "", nascimento: "", demanda: "", frequencia: "semanal", valor: String(valor), escala: "PHQ-9", abordagem: "", preferencia: "", modalidade: "" as Modalidade, disponibilidade: {} as Disponibilidade, ...CONTATO_VAZIO });
+  const vazio = useState(() => ({ nome: "", telefone: "", cpf: "", email: "", nascimento: "", demanda: "", frequencia: "semanal", valor: String(valor), escala: "PHQ-9", abordagem: "", preferencia: "", modalidade: "" as Modalidade, disponibilidade: {} as Disponibilidade, ...CONTATO_VAZIO }))[0];
+  // a sign-up left halfway (closed by mistake, or stopped in the middle) opens where it was, in this browser only
+  const chave = `paciente:${user?.slug}:${user?.id}:${modo}`;
+  const [rasc, setRasc] = useState(() => lerRascunho<{ f: typeof vazio; etapa: number }>(chave));
+  const [etapa, setEtapa] = useState(() => Math.min(rasc?.dados.etapa ?? 0, ETAPAS.length - 1));
+  const [f, setF] = useState(() => (rasc ? { ...vazio, ...rasc.dados.f } : vazio));
+  const preenchido = JSON.stringify(f) !== JSON.stringify(vazio);
+  useEffect(() => { guardarRascunho(chave, preenchido ? { f, etapa } : null); }, [chave, f, etapa, preenchido]);
+  const zerar = () => { setF(vazio); setEtapa(0); setRasc(null); };
+  const fechar = () => {
+    if (preenchido) toast("O cadastro ficou guardado neste aparelho. Em Novo paciente, ele continua de onde parou.");
+    onClose();
+  };
   const setC = <K extends keyof Contato>(k: K, v: Contato[K]) => setF((x) => ({ ...x, [k]: v }));
   const cfg = ab.lista?.find((a) => a.chave === f.abordagem) ?? ab.lista?.[0];
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
   const espera = modo === "espera";
-  // what is missing so far: the first step checks the person, the second also the emergency contact
-  const faltaAte = (e: number) => pendencias({ ...f, emergencia_telefone: e >= 1 ? f.emergencia_telefone : "" });
+  // what is missing so far: the first step checks the person, the second also the emergency contact. Required: the
+  // full name, the mobile and the CPF (the waiting list goes without the CPF); the rest can be filled in later
+  const exigir = { cpf: !espera };
+  const faltaAte = (e: number) => pendencias({ ...f, emergencia_telefone: e >= 1 ? f.emergencia_telefone : "" }, exigir);
   const falta = faltaAte(etapa);
   const ultima = etapa === ETAPAS.length - 1;
   const save = async () => {
-    if (pendencias(f)) return;
+    if (pendencias(f, exigir)) return;
     if (espera) {
       const { nome, telefone, preferencia: _p, ...dados } = f;
       const preferencia = resumoDisponibilidade(f.disponibilidade).join(", ");
       if (await act(() => api.post("/waitlist", { nome, telefone, preferencia, dados: { ...dados, valor: String(dados.valor).trim() } }), `${nome} está na lista de espera.`) !== null) {
-        onClose(); navigate("/pacientes?aba=espera", true);
+        guardarRascunho(chave, null); onClose(); navigate("/pacientes?aba=espera", true);
       }
       return;
     }
     const { preferencia: _p, ...dados } = f;
     const r = await act(() => api.post<{ id: number }>("/patients", { ...dados, valor: String(f.valor).trim() }), `Cadastro de ${f.nome.trim()} feito.`);
     // the patient's page opens with the welcome message ready for the psychologist's own WhatsApp
-    if (r) { onClose(); navigate(`/pacientes/${r.id}?whatsapp=boas-vindas`); }
+    if (r) { guardarRascunho(chave, null); onClose(); navigate(`/pacientes/${r.id}?whatsapp=boas-vindas`); }
   };
   const etapas = (
     <ol className="etapas" aria-label="Etapas do cadastro">
@@ -184,9 +199,9 @@ function NewPatient({ inicial, onClose, valor, dias }: { inicial: "agora" | "esp
     </ol>
   );
   return (
-    <Drawer centro title={espera ? "Pôr na lista de espera" : "Novo paciente"} sub={etapas} onClose={onClose}
+    <Drawer centro title={espera ? "Pôr na lista de espera" : "Novo paciente"} sub={etapas} onClose={fechar}
       footer={<>
-        {etapa === 0 ? <button type="button" className="btn" onClick={onClose}>Cancelar</button> : <button type="button" className="btn" onClick={() => setEtapa(etapa - 1)}>Voltar</button>}
+        {etapa === 0 ? <button type="button" className="btn" onClick={fechar}>Cancelar</button> : <button type="button" className="btn" onClick={() => setEtapa(etapa - 1)}>Voltar</button>}
         <div className="row" style={{ gap: 10 }}>
           {falta && <span className="small muted">{falta}</span>}
           {ultima
@@ -194,26 +209,34 @@ function NewPatient({ inicial, onClose, valor, dias }: { inicial: "agora" | "esp
             : <button type="button" className="btn primary" disabled={!!falta} onClick={() => setEtapa(etapa + 1)}>Continuar</button>}
         </div>
       </>}>
+      {rasc && (
+        <p className="note small row wrap" role="status" style={{ gap: 8, margin: "0 0 12px" }}>
+          <span className="grow">Continuando o cadastro que ficou pela metade, guardado em {new Date(rasc.em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}.</span>
+          <button type="button" className="btn sm ghost" onClick={zerar}>Começar do zero</button>
+        </p>
+      )}
       <div className="form" key={etapa}>
         {etapa === 0 && <>
           <p className="etapa-t">Comece pelo essencial</p>
-          <Field label="Nome completo"><input className="input" value={f.nome} onChange={set("nome")} autoFocus /></Field>
+          <Field label="Nome completo" obrigatorio><input className="input" value={f.nome} onChange={set("nome")} autoFocus aria-required /></Field>
+          <div className="tres">
+            <Celular label="Celular (WhatsApp)" marcar value={f.telefone} onChange={(v) => setF((x) => ({ ...x, telefone: v }))} />
+            <Cpf value={f.cpf} obrigatorio={!espera} onChange={(v) => setF((x) => ({ ...x, cpf: v }))} />
+            <Field label="E-mail"><input className="input" type="email" value={f.email} onChange={set("email")} /></Field>
+          </div>
           <div className="tres">
             <Pessoa f={f} set={setC} />
             <Field label="Nascimento"><input className="input" type="date" min="1900-01-01" max={ov?.agora.slice(0, 10)} value={f.nascimento} onChange={set("nascimento")} /></Field>
           </div>
           <Formacao f={f} set={setC} />
-          <div className="tres">
-            <Celular label="WhatsApp" value={f.telefone} onChange={(v) => setF((x) => ({ ...x, telefone: v }))} />
-            <Field label="E-mail"><input className="input" type="email" value={f.email} onChange={set("email")} /></Field>
-            <Cpf value={f.cpf} onChange={(v) => setF((x) => ({ ...x, cpf: v }))} />
-          </div>
           <PreferenciaContato f={f} set={setC} />
+          <p className="small muted legenda-obrig"><i className="obrig" aria-hidden>*</i> Obrigatório. O resto é opcional: dá para avançar sem preencher e completar depois, no cadastro do paciente.</p>
         </>}
         {etapa === 1 && <>
           <p className="etapa-t">Onde mora e a quem chamar</p>
           <Endereco f={f} set={setC} />
           <Emergencia f={f} set={setC} />
+          <p className="small muted legenda-obrig">Nada aqui é obrigatório: dá para avançar sem preencher.</p>
         </>}
         {etapa === 2 && <>
           <p className="etapa-t">Como vai ser o atendimento</p>
@@ -231,6 +254,7 @@ function NewPatient({ inicial, onClose, valor, dias }: { inicial: "agora" | "esp
               </select>
             </Field>
           )}
+          <p className="small muted legenda-obrig">Nada aqui é obrigatório: dá para {espera ? "pôr na lista" : "cadastrar"} sem preencher.</p>
         </>}
       </div>
     </Drawer>

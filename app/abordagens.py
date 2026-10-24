@@ -10,8 +10,8 @@ Configurações). Every patient is seen in one of them; that patient's approach 
 - roteiro: the checklist beside the session room (empty: no fixed structure)
 - anamnese: the extra questions in the patient's first form
 - recursos: what is switched on for that patient (monthly questionnaire, mood diary, tasks,
-  follow-up after 21 days, the "time to close" warning in the room, the check-in before the
-  session and the short return after it)
+  follow-up after 21 days, the "time to close" warning in the room and the check-in before the
+  session)
 - medidas: suggested questions of the patient's own, answered on the phone once a day
 
 Everything here is a starting point: the psychologist writes over any template, sends any task,
@@ -125,7 +125,7 @@ ABORDAGENS = {
             ("Quanto você acreditou no pensamento que mais incomodou hoje?", "nada", "totalmente"),
             ("Quanto você fez do que tinha planejado hoje?", "nada", "tudo"),
         ],
-        "recursos": {"questionarios": True, "humor": True, "tarefas": True, "followup": True, "aviso_tempo": True, "checkin": True, "retorno": True},
+        "recursos": {"questionarios": True, "humor": True, "tarefas": True, "followup": True, "aviso_tempo": True, "checkin": True},
     },
     "psicanalise": {
         "nome": "Psicanálise",
@@ -147,7 +147,7 @@ ABORDAGENS = {
         "medidas": [
             ("Como foi o seu dia?", "muito difícil", "muito bom"),
         ],
-        "recursos": {"questionarios": False, "humor": False, "tarefas": False, "followup": False, "aviso_tempo": False, "checkin": False, "retorno": False},
+        "recursos": {"questionarios": False, "humor": False, "tarefas": False, "followup": False, "aviso_tempo": False, "checkin": False},
     },
     "humanista": {
         "nome": "Abordagem Centrada na Pessoa",
@@ -172,7 +172,7 @@ ABORDAGENS = {
         "medidas": [
             ("Como você se sentiu consigo hoje?", "muito mal", "muito bem"),
         ],
-        "recursos": {"questionarios": False, "humor": True, "tarefas": True, "followup": True, "aviso_tempo": True, "checkin": True, "retorno": True},
+        "recursos": {"questionarios": False, "humor": True, "tarefas": True, "followup": True, "aviso_tempo": True, "checkin": True},
     },
     "sistemica": {
         "nome": "Terapia Sistêmica",
@@ -199,7 +199,7 @@ ABORDAGENS = {
         "medidas": [
             ("Como foi a convivência em casa hoje?", "muito difícil", "muito boa"),
         ],
-        "recursos": {"questionarios": False, "humor": False, "tarefas": True, "followup": True, "aviso_tempo": True, "checkin": True, "retorno": True},
+        "recursos": {"questionarios": False, "humor": False, "tarefas": True, "followup": True, "aviso_tempo": True, "checkin": True},
     },
     "gestalt": {
         "nome": "Gestalt-terapia",
@@ -224,7 +224,7 @@ ABORDAGENS = {
         "medidas": [
             ("Quanto você percebeu o que sentia, na hora em que sentia?", "nada", "muito"),
         ],
-        "recursos": {"questionarios": False, "humor": True, "tarefas": True, "followup": True, "aviso_tempo": True, "checkin": True, "retorno": True},
+        "recursos": {"questionarios": False, "humor": True, "tarefas": True, "followup": True, "aviso_tempo": True, "checkin": True},
     },
     "contextuais": {
         "nome": "Terapias contextuais (ACT, DBT, FAP)",
@@ -253,7 +253,7 @@ ABORDAGENS = {
             ("Quanto você agiu de acordo com o que importa para você hoje?", "nada", "totalmente"),
             ("Quanto você lutou contra pensamentos ou sentimentos difíceis hoje?", "nada", "o dia todo"),
         ],
-        "recursos": {"questionarios": True, "humor": True, "tarefas": True, "followup": True, "aviso_tempo": True, "checkin": True, "retorno": True},
+        "recursos": {"questionarios": True, "humor": True, "tarefas": True, "followup": True, "aviso_tempo": True, "checkin": True},
     },
     "junguiana": {
         "nome": "Psicologia Analítica",
@@ -277,7 +277,7 @@ ABORDAGENS = {
         "medidas": [
             ("Você lembrou de algum sonho hoje?", "nenhum", "muito vívido"),
         ],
-        "recursos": {"questionarios": False, "humor": False, "tarefas": True, "followup": True, "aviso_tempo": False, "checkin": False, "retorno": False},
+        "recursos": {"questionarios": False, "humor": False, "tarefas": True, "followup": True, "aviso_tempo": False, "checkin": False},
     },
     "comportamental": {
         "nome": "Análise do Comportamento",
@@ -304,7 +304,7 @@ ABORDAGENS = {
             ("Quantas vezes o comportamento combinado aconteceu hoje?", "nenhuma", "10 ou mais"),
             ("Quanto o dia saiu como o planejado?", "nada", "tudo"),
         ],
-        "recursos": {"questionarios": True, "humor": True, "tarefas": True, "followup": True, "aviso_tempo": True, "checkin": True, "retorno": True},
+        "recursos": {"questionarios": True, "humor": True, "tarefas": True, "followup": True, "aviso_tempo": True, "checkin": True},
     },
     "socio_historica": {
         "nome": "Psicologia Sócio-Histórica",
@@ -327,7 +327,7 @@ ABORDAGENS = {
         "roteiro": [],
         "anamnese": [("ab_contexto", "Como é o seu dia a dia hoje: casa, trabalho ou estudo, e as pessoas com quem convive?")],
         "medidas": [],
-        "recursos": {"questionarios": False, "humor": True, "tarefas": True, "followup": True, "aviso_tempo": False, "checkin": True, "retorno": True},
+        "recursos": {"questionarios": False, "humor": True, "tarefas": True, "followup": True, "aviso_tempo": False, "checkin": True},
     },
 }
 

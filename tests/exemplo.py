@@ -118,15 +118,6 @@ CHECKINS = {
     "Rafaela Souza": (7, "Consegui pedir o café no balcão duas vezes!"),
 }
 
-# after the session: felt heard, worked on what matters (0 to 10), comment; the newest last
-RETORNOS = {
-    "Marina Lopes": [(7, 8, ""), (8, 8, ""), (8, 9, ""), (9, 9, "Gostei de ensaiar a reunião.")],
-    "Beatriz Andrade": [(9, 9, ""), (10, 9, ""), (10, 10, "Obrigada por me deixar falar do meu pai sem pressa.")],
-    "João Pedro Siqueira": [(8, 7, ""), (8, 5, "Senti que ficamos muito no TCC e pouco na conversa com meu pai.")],
-    "Thiago Okamoto": [(9, 8, "")],
-    "Otávio Mendes": [(8, 8, ""), (9, 8, "")],
-}
-
 PLANO_OTAVIO = {
     "sinais": "Ficar na cama depois das 10h. Parar de responder mensagens. Pensar que sou um peso para a Lúcia e os meninos.",
     "estrategias": "Levantar e tomar banho. Caminhar até a padaria. Escrever três coisas que fiz no dia, mesmo pequenas.",
@@ -345,17 +336,6 @@ def _jornada(c, ids: dict[str, int], sessoes: dict[str, list], agora: datetime) 
                 c.execute("INSERT INTO checkins (appointment_id, patient_id, chegada, trazer, criado_em) VALUES (?, ?, ?, ?, ?)",
                           (aid, ids[nome], chegada, trazer, iso(feito)))
                 break
-
-    for nome, lista in RETORNOS.items():
-        feitas = [(i, aid) for i, st, aid in sessoes.get(nome, []) if st == "realizada" and i.date() < hoje]
-        for (inicio, aid), (ouvido, importante, comentario) in zip(feitas[-len(lista):], lista):
-            c.execute("INSERT INTO retornos (appointment_id, patient_id, ouvido, importante, comentario, criado_em) VALUES (?, ?, ?, ?, ?, ?)",
-                      (aid, ids[nome], ouvido, importante, comentario, iso(inicio + timedelta(hours=3))))
-            if min(ouvido, importante) <= 6:
-                c.execute("INSERT INTO alerts (tipo, titulo, texto, patient_id, link, criado_em) VALUES ('aviso', ?, ?, ?, ?, ?)",
-                          (f"Retorno de {nome.split(' ')[0]} sobre a sessão de {logic.fmt_dia(inicio.date().isoformat())}",
-                           f"Nota baixa em trabalhar no que importa: {importante} de 10. Comentário: \"{comentario}\" Vale abrir esse assunto na próxima sessão.",
-                           ids[nome], f"/pacientes/{ids[nome]}", iso(inicio + timedelta(hours=3))))
 
     # daily questions: Marina's beliefs loosen and her plans happen more; Otávio's values come back
     for nome, dias, curvas in [("Marina Lopes", 21, [(8, -4), (3, 4)]), ("Otávio Mendes", 14, [(4, 3), (8, -3)])]:

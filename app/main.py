@@ -1161,9 +1161,6 @@ def get_patient(pid: int):
     lista = logic.abordagens_do_consultorio()
     p["abordagem"] = p["abordagem"] if p["abordagem"] in lista else lista[0]
     p["config"] = abordagens.config(p["abordagem"])
-    p["retorno_na_abordagem"] = p["config"]["recursos"]["retorno"]
-    if p["retorno_desligado"]:  # the psychologist turned off the after-session questions for this patient
-        p["config"] = {**p["config"], "recursos": {**p["config"]["recursos"], "retorno": False}}
     p["questionarios_sugeridos"] = questionarios.POR_ABORDAGEM.get(p["abordagem"], [])
     p["formulacao"] = db.loads(p["formulacao"], {})
     p["questionario_inicial"] = questionario_inicial.do_paciente_api(p)
@@ -1172,7 +1169,6 @@ def get_patient(pid: int):
     so_enviados = "" if paciente() is not None else " AND privado = 0"
     p["registros"] = [_registro(r) for r in db.rows(f"SELECT * FROM registros WHERE patient_id = ?{so_enviados} ORDER BY criado_em DESC, id DESC LIMIT 100", pid)]
     p["checkins"] = db.rows("SELECT * FROM checkins WHERE patient_id = ? ORDER BY criado_em DESC LIMIT 30", pid)
-    p["retornos"] = db.rows("SELECT r.*, a.inicio FROM retornos r JOIN appointments a ON a.id = r.appointment_id WHERE r.patient_id = ? ORDER BY a.inicio", pid)
     p["medidas"] = jornada.medidas_do_paciente(pid)
     p["plano"] = jornada.plano_do_paciente(pid)
     p["documentos"] = jornada.documentos_do_paciente(pid)
@@ -1249,8 +1245,6 @@ def patch_patient(pid: int, request: Request, body: dict = Body(...)):
     sets = {k: body[k] for k in campos if k in body}
     if paciente() is None:
         sets.update(_cadastro(body))
-        if "retorno_desligado" in body:
-            sets["retorno_desligado"] = int(bool(body["retorno_desligado"]))
         if "endereco" in sets:
             sets["endereco"] = _endereco_linha({**p, **sets})
         if "telefone" in sets:
@@ -1566,8 +1560,6 @@ def get_appointment(aid: int):
     cfg = abordagens.config(db.value("SELECT abordagem FROM patients WHERE id = ?", a["patient_id"]))
     a["abordagem"] = {k: cfg[k] for k in ("chave", "curto", "notas", "roteiro", "recursos")}
     a["checkin"] = db.row("SELECT chegada, trazer, criado_em FROM checkins WHERE appointment_id = ?", aid)
-    a["ultimo_retorno"] = db.row("SELECT r.ouvido, r.importante, r.comentario, a.inicio FROM retornos r JOIN appointments a ON a.id = r.appointment_id "
-                                 "WHERE r.patient_id = ? ORDER BY a.inicio DESC LIMIT 1", a["patient_id"])
     a["medidas"] = [m for m in jornada.medidas_do_paciente(a["patient_id"], 14) if m["ativa"]]
     a["tem_plano"] = bool(db.value("SELECT 1 FROM planos WHERE patient_id = ?", a["patient_id"]))
     t = db.row("SELECT * FROM transcricoes WHERE appointment_id = ?", aid)

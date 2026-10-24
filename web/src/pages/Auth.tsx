@@ -6,6 +6,7 @@ import { DIAS, DIAS_CURTOS, dm, first, hm, parse } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
 import { aplicarMarca, aplicarTemaPaciente, lerPrevia, limparPrevia, PALETAS, textoModalidade, type Marca } from "../lib/marca";
 import { Field } from "../components/ui";
+import { CampoSenha, SenhaNova, senhaPronta } from "../components/Senha";
 import { Assinatura, Cena } from "../components/Desenhos";
 import { AbordagensPicker } from "../components/Abordagens";
 import { BoasVindas, Capa, FeitoCom, Galeria, QuemAtende, Retrato } from "../components/Marca";
@@ -136,6 +137,7 @@ function ConfirmarCadastro({ cad, voltar, pronto }: { cad: CadastroIniciado; vol
 export function Setup({ onDone, codigo, sms = true, cobranca = false }: { onDone: () => void; codigo?: boolean; sms?: boolean; cobranca?: boolean }) {
   const previa = useState(lerPrevia)[0];  // what was tried in "Ver como fica o seu", if anything
   const [f, setF] = useState({ nome: "", nome_consultorio: previa?.nome ?? "", crp: "", email: "", celular: "", senha: "", codigo: "" });
+  const [repetir, setRepetir] = useState("");
   const [abs, setAbs] = useState<string[]>([]);
   const [cat, setCat] = useState<AbordagemResumo[] | null>(null);
   const [passo, setPasso] = useState<1 | 2 | 3>(1);
@@ -191,7 +193,7 @@ export function Setup({ onDone, codigo, sms = true, cobranca = false }: { onDone
         <Field label="CRP (opcional)" hint="Região e número, por exemplo 06/123456."><input className="input" value={f.crp} onChange={(e) => setF({ ...f, crp: e.target.value })} /></Field>
         <Field label="E-mail"><input className="input" type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete="email" /></Field>
         <Field label="Celular (WhatsApp)" hint={sms ? "Com DDD. Mandamos um código por SMS para confirmar." : "Com DDD."}><input className="input" type="tel" inputMode="tel" required value={f.celular} onChange={(e) => setF({ ...f, celular: e.target.value })} autoComplete="tel-national" placeholder="11987654321" /></Field>
-        <Field label="Senha" hint="Pelo menos 8 caracteres."><input className="input" type="password" required minLength={8} value={f.senha} onChange={(e) => setF({ ...f, senha: e.target.value })} autoComplete="new-password" /></Field>
+        <SenhaNova label="Senha" senha={f.senha} setSenha={(v) => setF({ ...f, senha: v })} repetir={repetir} setRepetir={setRepetir} />
         {codigo && <Field label="Código de cadastro" hint="Este Navid ainda está em teste: peça o código a quem administra."><input className="input" required value={f.codigo} onChange={(e) => setF({ ...f, codigo: e.target.value })} /></Field>}
         <Err msg={ini.err} />
         <button type="submit" className="btn primary lg" disabled={ini.busy}>{ini.busy ? "Enviando os códigos" : "Continuar"}</button>
@@ -263,10 +265,11 @@ function EsqueciSenha({ email: inicial, voltar }: { email: string; voltar: (emai
   const [email, setEmail] = useState(inicial);
   const [p, setP] = useState<PedidoSenha | null>(null);
   const [f, setF] = useState({ codigo: "", senha: "" });
+  const [repetir, setRepetir] = useState("");
   const espera = useEspera(0);
   const pedir = useSubmit(async () => {
     const r = await api.post<PedidoSenha>("/auth/senha/pedir", { email });
-    setP(r); setF({ codigo: "", senha: "" }); espera.reiniciar(r.espera);
+    setP(r); setF({ codigo: "", senha: "" }); setRepetir(""); espera.reiniciar(r.espera);
   }, () => {});
   const trocar = useSubmit(() => api.post("/auth/senha/trocar", { pedido: p?.pedido, codigo: f.codigo, senha: f.senha }),
     () => voltar(email, "Senha nova criada. Entre com ela."));
@@ -284,7 +287,7 @@ function EsqueciSenha({ email: inicial, voltar }: { email: string; voltar: (emai
       <p className="small muted" style={{ margin: 0 }}>Se houver uma conta com {p.email}, o código chegou nesse e-mail. Ele vale por {p.minutos} minutos. Confira também o lixo eletrônico.</p>
       {p.codigo && <p className="note brand small"><b>Modo de teste.</b> O código é {p.codigo}.</p>}
       <Field label="Código"><CodigoInput label="Código" value={f.codigo} set={(v) => setF({ ...f, codigo: v })} autoFocus /></Field>
-      <Field label="Senha nova" hint="Pelo menos 8 caracteres."><input className="input" type="password" required minLength={8} value={f.senha} onChange={(e) => setF({ ...f, senha: e.target.value })} autoComplete="new-password" /></Field>
+      <SenhaNova label="Senha nova" senha={f.senha} setSenha={(v) => setF({ ...f, senha: v })} repetir={repetir} setRepetir={setRepetir} />
       <Err msg={trocar.err} />
       <button type="submit" className="btn primary lg" disabled={trocar.busy || f.codigo.length !== 6}>{trocar.busy ? "Trocando" : "Criar a senha nova"}</button>
       <Reenviar espera={espera} rotulo="Pedir outro código" onClick={() => pedir.submit({ preventDefault() {} } as FormEvent)} />
@@ -346,7 +349,7 @@ export function LoginForm({ onDone, slug, onFator }: { onDone: () => void; slug?
     <form className="form" onSubmit={s.submit}>
       {aviso && <p className="note small" role="status" style={{ margin: 0 }}>{aviso}</p>}
       <Field label="E-mail"><input className="input" type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete="email" autoFocus /></Field>
-      <Field label="Senha"><input className="input" type="password" required value={f.senha} onChange={(e) => setF({ ...f, senha: e.target.value })} autoComplete="current-password" /></Field>
+      <CampoSenha label="Senha" value={f.senha} set={(v) => setF({ ...f, senha: v })} autoComplete="current-password" />
       <Err msg={s.err} />
       <button type="submit" className="btn primary lg" disabled={s.busy}>{s.busy ? "Entrando" : "Entrar"}</button>
       <button type="button" className="btn ghost" onClick={() => { setEsqueci(true); setAviso(""); }}>Esqueci a senha</button>
@@ -402,6 +405,7 @@ export function ConsultorioPage({ slug, onDone, logado, entrar = false }: { slug
   if (!m) return <div className="auth-wrap"><p className="muted">Um instante.</p></div>;
   if (m.site && modo !== "entrar") return <Suspense fallback={<div className="auth-wrap"><p className="muted">Um instante.</p></div>}><SitePublico m={m} slug={slug} logado={logado} onDone={onDone} /></Suspense>;
   const psi = first(m.nome) || "a clínica";
+  const fotoNoTopo = !m.foto && !!m.foto_psi;  // no logo: the psychologist's photo in the big circle, not initials
   const zap = m.whatsapp ? `https://wa.me/${m.whatsapp.length <= 11 ? "55" : ""}${m.whatsapp}?text=${encodeURIComponent(`Oi, ${psi}. Vi a sua página e queria saber sobre o atendimento.`)}` : "";
   return (
     <div className={`bio ${m.estilo?.pagina === "simples" ? "simples" : ""}`}>
@@ -409,11 +413,11 @@ export function ConsultorioPage({ slug, onDone, logado, entrar = false }: { slug
       <Capa m={m} className="bio-capa" />
       <main className="bio-corpo" id="conteudo">
         <header className="bio-topo">
-          <Retrato m={m} size={104} />
+          <Retrato m={fotoNoTopo ? { ...m, foto: m.foto_psi ?? "", foto_tipo: "foto" } : m} size={104} />
           <h1>{m.nome_consultorio}</h1>
           {m.frase && <p className="bio-frase">{m.frase}</p>}
           <span className="muted row" style={{ gap: 8, justifyContent: "center" }}>
-            {m.foto_psi && <img className="retrato" src={m.foto_psi} alt="" width={28} height={28} />}
+            {m.foto_psi && !fotoNoTopo && <img className="retrato" src={m.foto_psi} alt="" width={28} height={28} />}
             {m.nome_consultorio === m.nome ? (m.titulo_prof || "Psicologia") : m.titulo_prof ? `${m.titulo_prof} ${m.nome}` : m.nome}{m.crp ? `, CRP ${m.crp}` : ""}
           </span>
           <span className="small muted">{textoModalidade(m)}</span>
@@ -683,6 +687,7 @@ export function Invite({ slug, token, onDone, logado }: { slug: string; token: s
   const [inv, setInv] = useState<ConviteInfo | null>(null);
   const [bad, setBad] = useState<string | null>(null);
   const [f, setF] = useState({ email: "", senha: "", whatsapp: false });
+  const [repetir, setRepetir] = useState("");
   useEffect(() => {
     api.get<ConviteInfo>(`/c/${slug}/convites/${token}`).then(
       (d) => { setInv(d); aplicarTemaPaciente(d.marca.estilo); setF((x) => ({ ...x, email: d.email && !d.email.endsWith("@exemplo.com.br") ? d.email : "" })); },
@@ -716,7 +721,7 @@ export function Invite({ slug, token, onDone, logado }: { slug: string; token: s
       <form className="form" onSubmit={s.submit}>
         {logado?.papel === "pac" && <p className="note small" role="status" style={{ margin: 0 }}>Você está conectado como {logado.nome}. Criar esta conta troca o acesso deste aparelho para a conta de {first(inv.nome)}.</p>}
         <Field label="Seu e-mail"><input className="input" type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete="email" autoFocus /></Field>
-        <Field label="Crie uma senha" hint="Pelo menos 8 caracteres."><input className="input" type="password" required minLength={8} value={f.senha} onChange={(e) => setF({ ...f, senha: e.target.value })} autoComplete="new-password" /></Field>
+        <SenhaNova senha={f.senha} setSenha={(v) => setF({ ...f, senha: v })} repetir={repetir} setRepetir={setRepetir} />
         {inv.whatsapp && (
           <label className="row small" style={{ gap: 8, alignItems: "flex-start" }}>
             <input type="checkbox" checked={f.whatsapp} onChange={(e) => setF({ ...f, whatsapp: e.target.checked })} style={{ marginTop: 3 }} />
@@ -753,6 +758,7 @@ export function ConviteEquipe({ slug, token, onDone, logado }: { slug: string; t
   const [inv, setInv] = useState<ConviteEquipeInfo | null>(null);
   const [bad, setBad] = useState<string | null>(null);
   const [senha, setSenha] = useState("");
+  const [repetir, setRepetir] = useState("");
   const [aceito, setAceito] = useState(false);
   useEffect(() => {
     api.get<ConviteEquipeInfo>(`/c/${slug}/equipe/${token}`).then((d) => { setInv(d); setAceito(d.termo_aceito); }, (e: Error) => setBad(e.message));
@@ -776,9 +782,8 @@ export function ConviteEquipe({ slug, token, onDone, logado }: { slug: string; t
     }>
       <form className="form" onSubmit={s.submit}>
         <Field label="Seu e-mail de acesso"><input className="input" type="email" value={inv.email} readOnly /></Field>
-        <Field label={inv.senha_nova ? "Senha nova" : "Crie uma senha"} hint="Pelo menos 8 caracteres. Ela é só sua: não empreste.">
-          <input className="input" type="password" required minLength={8} value={senha} onChange={(e) => setSenha(e.target.value)} autoComplete="new-password" autoFocus />
-        </Field>
+        <SenhaNova label={inv.senha_nova ? "Senha nova" : "Crie uma senha"} hint="Pelo menos 8 caracteres. Ela é só sua: não empreste."
+          senha={senha} setSenha={setSenha} repetir={repetir} setRepetir={setRepetir} autoFocus />
         {!inv.termo_aceito && (
           <div className="col" style={{ gap: 6 }}>
             <h2 className="h3">Termo de confidencialidade</h2>
@@ -786,7 +791,7 @@ export function ConviteEquipe({ slug, token, onDone, logado }: { slug: string; t
           </div>
         )}
         <Err msg={s.err} />
-        <button type="submit" className="btn primary lg" disabled={s.busy || !aceito || senha.length < 8}>{s.busy ? "Entrando" : "Criar senha e entrar"}</button>
+        <button type="submit" className="btn primary lg" disabled={s.busy || !aceito || !senhaPronta(senha, repetir)}>{s.busy ? "Entrando" : "Criar senha e entrar"}</button>
         <p className="tiny muted">Depois, você entra pela página de entrada do Navid com este e-mail e vê só o que a sua função permite. Os dados clínicos dos pacientes ficam com o(a) psicólogo(a).</p>
       </form>
     </Frame>

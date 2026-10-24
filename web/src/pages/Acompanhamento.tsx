@@ -290,7 +290,6 @@ export function TabMedidas({ p }: { p: Patient }) {
           <section className="card"><Vazio compacto cena="medidas" titulo="Nenhum questionário respondido ainda" acao={botao}>Quando {nome} responder no app, o resultado e o gráfico aparecem aqui.</Vazio></section>
         ) : respondidos.map((t) => cat[t] && <Resultados key={t} d={cat[t]} list={p.escalas.filter((e) => e.tipo === t)} />)}
       <PerguntasDoDia p={p} />
-      {(p.retorno_na_abordagem || p.retornos.length > 0) && <Retornos p={p} />}
     </>
   );
 }
@@ -508,34 +507,6 @@ function CriarQuestionario({ onClose }: { onClose: () => void }) {
         <p className="tiny muted">Depois da primeira resposta, as perguntas ficam fixas, para que os resultados continuem comparáveis.</p>
       </div>
     </Drawer>
-  );
-}
-
-function Retornos({ p }: { p: Patient }) {
-  const act = useAction();
-  const lista = [...p.retornos].reverse().slice(0, 12);
-  const ligado = !p.retorno_desligado;
-  const baixo = (v: number) => (v <= 6 ? { color: "var(--bad)", fontWeight: 700 } : undefined);
-  return (
-    <section className="card flush">
-      <div className="card-h" style={{ padding: "16px 20px 0" }}>
-        <h2 className="h3">Como foram as sessões, para {first(p.nome)}</h2>
-        <label className="row small" style={{ gap: 6, cursor: "pointer" }}>
-          <input type="checkbox" checked={ligado} onChange={() => act(() => api.patch(`/patients/${p.id}`, { retorno_desligado: ligado }), ligado ? "Não vai mais perguntar depois das sessões." : "Vai perguntar depois de cada sessão.")} />
-          Perguntar depois de cada sessão
-        </label>
-      </div>
-      <p className="small muted" style={{ padding: "0 20px" }}>Duas perguntas de 0 a 10 no app, depois de cada sessão: se {first(p.nome)} se sentiu ouvido(a) e se trabalharam no que importa. Por escrito fica mais fácil dizer o que incomodou; vale trazer a resposta para a sessão seguinte.</p>
-      {lista.length === 0 ? <p className="small muted" style={{ padding: "8px 20px 16px" }}>{ligado ? "Ainda sem respostas." : "Desligado para este paciente."}</p> : (
-        <div className="table-scroll">
-          <table className="t">
-            <thead><tr><th>Sessão</th><th className="r">Ouvido(a)</th><th className="r">No que importa</th><th>Comentário</th></tr></thead>
-            <tbody>{lista.map((r) => <tr key={r.appointment_id}><td className="num">{dm(r.inicio)}</td><td className="r num" style={baixo(r.ouvido)}>{r.ouvido}</td><td className="r num" style={baixo(r.importante)}>{r.importante}</td><td className="small">{r.comentario}</td></tr>)}</tbody>
-          </table>
-        </div>
-      )}
-      <p className="tiny muted" style={{ padding: "8px 20px 14px" }}>A aliança terapêutica é um dos preditores de resultado mais consistentes na pesquisa em psicoterapia. Uma nota baixa vira um alerta na visão geral, para conversar na próxima sessão.</p>
-    </section>
   );
 }
 

@@ -53,7 +53,7 @@ PACIENTE = [
     ("POST", r"/api/charges/\d+/pix"),   # the charge's own Pix from the psychologist's Asaas account (asaas.py)
     ("GET", r"/api/charges/\d+/pix"),
     ("GET", r"/api/livres"),
-    ("POST", r"/api/appointments/\d+/(checkin|retorno)"),
+    ("POST", r"/api/appointments/\d+/checkin"),
     ("POST", r"/api/patients/\d+/medidas/respostas"),
     ("PUT", r"/api/patients/\d+/plano"),
     ("GET", r"/api/documentos/\d+"),

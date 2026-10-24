@@ -55,6 +55,8 @@ export default function Settings() {
   const salvo = useRef(data);
   salvo.current = data;
   useEffect(() => () => { if (salvo.current) aplicarMarca(salvo.current); }, []);
+  // on a phone the tabs slide sideways in one line: the one open comes into view
+  useEffect(() => { document.querySelector('.toggle-row[role="tablist"] .opt.on')?.scrollIntoView({ block: "nearest", inline: "center" }); }, [aba, !!f]);
   if (!f) return <Loading />;
   const set = <K extends keyof Profile>(k: K, v: Profile[K]) => setF((x) => (x ? { ...x, [k]: v } : x));
   // the contract has its own tab and its own saving: an old copy here must not overwrite it

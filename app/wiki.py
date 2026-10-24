@@ -115,8 +115,6 @@ WIKI: dict[str, dict] = {
                     "**Celular do paciente:** diário livre, sem metas, e uma carta que não precisa ser enviada, só se fizer "
                     "sentido.",
                     "**Questionários desligados por padrão:** a medição mensal fica a critério do psicólogo.",
-                    "**Retorno pós-sessão:** as perguntas \"me senti ouvido\" e \"trabalhamos no que importa\" medem justamente a "
-                    "relação, o que a pesquisa mais associa ao resultado.",
                 ]},
             ]},
             {"id": "pesquisa", "titulo": "O que a pesquisa mostra", "blocos": [

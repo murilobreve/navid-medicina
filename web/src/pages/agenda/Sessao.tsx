@@ -11,7 +11,7 @@ import { Icone } from "../../components/Desenhos";
 import { MeetDaSessao, useSala } from "../../components/Meet";
 import { WhatsAppDrawer } from "../../components/WhatsApp";
 import type { Appointment, Block, Conferencia, Horario, Melhores, PatientRow } from "../../lib/types";
-import { HorarioBotao, Motivos, quandoTxt } from "./comum";
+import { HorarioBotao, Motivos, TipoNovo, quandoTxt } from "./comum";
 
 const REPETIR: [number, string][] = [[1, "Só esta sessão"], [4, "4 sessões"], [8, "8 sessões"], [12, "12 sessões"], [26, "26 sessões"]];
 const PASSO: Record<string, string> = { semanal: "Toda semana", quinzenal: "A cada 2 semanas", mensal: "A cada 4 semanas" };
@@ -103,13 +103,7 @@ export function NewSession({ inicio, bloquear, patientId, onClose, onEvento }: {
     <Drawer title={mode === "sessao" ? "Nova sessão" : "Bloquear horário"} sub={quando ? when(quando, ov?.agora ?? isoMin(new Date())) : "Escolha o dia e o horário"} onClose={onClose}
       footer={<><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>
         <button type="button" className="btn primary" disabled={!completo || bloqueado} onClick={save}>{mode === "sessao" ? (vaoSer > 1 ? `Marcar ${vaoSer} sessões` : "Marcar sessão") : "Bloquear"}</button></>}>
-      {!patientId && (
-        <div className="toggle-row" role="group" aria-label="O que fazer">
-          <button type="button" className={`opt ${mode === "sessao" ? "on" : ""}`} onClick={() => setMode("sessao")}>Sessão</button>
-          {onEvento && <button type="button" className="opt" onClick={() => onEvento(quando || inicio)}>Evento</button>}
-          <button type="button" className={`opt ${mode === "bloqueio" ? "on" : ""}`} onClick={() => setMode("bloqueio")}>Bloqueio</button>
-        </div>
-      )}
+      {!patientId && onEvento && <TipoNovo modo={mode} onEscolher={(m) => (m === "evento" ? onEvento(quando || inicio) : setMode(m))} />}
       <div className="form">
         {mode === "sessao" && (
           <Field label="Paciente">
