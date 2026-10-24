@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 /** The video call between the psychologist and the patient, browser to browser (WebRTC).
  *  The server only introduces them over a WebSocket; video and sound go encrypted from one device to the other.
@@ -22,7 +22,9 @@ type Msg = { tipo: string; [k: string]: unknown };
 export function useChamada(aid: number, papel: Papel, ativo: boolean, local: MediaStream | null) {
   const [estado, setEstado] = useState<EstadoChamada>("desligada");
   const [remoto, setRemoto] = useState<MediaStream | null>(null);
-  const [midiaOutro, setMidiaOutro] = useState({ cam: true, mic: true });
+  const [midiaOutro, setMidiaOutro] = useState({ cam: true, mic: true, tela: false });
+  const [qualidade, setQualidade] = useState<"boa" | "fraca" | null>(null);  // from the connection's own numbers, every few seconds
+  const minhaMidia = useRef<{ cam: boolean; mic: boolean; tela: boolean } | null>(null);
   const [transcrevendo, setTranscrevendo] = useState<boolean | null>(null);  // null: no word from the psychologist's room yet  // the patient's screen: the psychologist is transcribing
   const ws = useRef<WebSocket | null>(null);
   const pc = useRef<RTCPeerConnection | null>(null);
@@ -80,7 +82,7 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
         if (s === "connected") {
           setEstado("conectada");
           const v = localRef.current?.getVideoTracks()[0], a = localRef.current?.getAudioTracks()[0];
-          enviar({ tipo: "midia", cam: !!v?.enabled, mic: !!a?.enabled });
+          enviar({ tipo: "midia", ...(minhaMidia.current ?? { cam: !!v?.enabled, mic: !!a?.enabled, tela: false }) });
         } else if (s === "disconnected" || s === "failed") {
           setEstado("instavel");
           // a short drop comes back by itself; a long one gets a new connection, if the other person is still there
@@ -175,7 +177,7 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
           // the patient lost the connection; an offer of mine already on its way answers that
           if (pc.current?.signalingState !== "have-local-offer") void oferecer();
         } else if (m.tipo === "midia") {
-          setMidiaOutro({ cam: m.cam !== false, mic: m.mic !== false });
+          setMidiaOutro({ cam: m.cam !== false, mic: m.mic !== false, tela: m.tela === true });
         } else if (m.tipo === "transcricao" && papel === "pac") {
           setTranscrevendo(m.ativo === true);
         } else if (m.tipo === "encerrar" && papel === "pac") {
@@ -198,76 +200,293 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
     };
     abrir();
 
+    // a weak connection (packets lost, a long round trip) shows before it drops: like Meet's signal bars
+    let antes = { perdidos: 0, recebidos: 0, conexao: null as RTCPeerConnection | null };
+    const medir = window.setInterval(async () => {
+      const p = pc.current;
+      if (!p || p.connectionState !== "connected") { setQualidade(null); return; }
+      try {
+        let rtt = 0, perdidos = 0, recebidos = 0;
+        (await p.getStats()).forEach((r) => {
+          if (r.type === "candidate-pair" && r.state === "succeeded" && r.nominated && r.currentRoundTripTime) rtt = r.currentRoundTripTime;
+          if (r.type === "inbound-rtp") { perdidos += r.packetsLost ?? 0; recebidos += r.packetsReceived ?? 0; }
+        });
+        if (antes.conexao !== p) antes = { perdidos, recebidos, conexao: p };  // a new connection counts from zero
+        const dp = Math.max(0, perdidos - antes.perdidos), dr = Math.max(0, recebidos - antes.recebidos);
+        antes = { perdidos, recebidos, conexao: p };
+        const perda = dp + dr > 0 ? dp / (dp + dr) : 0;
+        setQualidade(rtt > 0.6 || perda > 0.08 ? "fraca" : "boa");
+      } catch { /* the connection closed meanwhile */ }
+    }, 4000);
+
     return () => {
       vivo = false;
+      window.clearInterval(medir);
+      setQualidade(null);
       window.clearTimeout(timer);
       const s = ws.current;
       ws.current = null;
       s?.close(1000);
       fechar();
       setEstado("desligada");
-      setMidiaOutro({ cam: true, mic: true });
+      setMidiaOutro({ cam: true, mic: true, tela: false });
     };
   }, [aid, papel, ativo, enviar, colocarFaixas]);
 
   /** Tell the other side that the camera or the microphone changed (they see "câmera desligada"). */
-  const avisarMidia = useCallback((cam: boolean, mic: boolean) => enviar({ tipo: "midia", cam, mic }), [enviar]);
+  const avisarMidia = useCallback((cam: boolean, mic: boolean, tela = false) => {
+    minhaMidia.current = { cam, mic, tela };
+    enviar({ tipo: "midia", cam, mic, tela });
+  }, [enviar]);
   const encerrar = useCallback(() => enviar({ tipo: "encerrar" }), [enviar]);
   /** Tell the patient's screen that the session is (or is no longer) being transcribed. */
   const avisarTranscricao = useCallback((ativo: boolean) => enviar({ tipo: "transcricao", ativo }), [enviar]);
-  return { estado, remoto, midiaOutro, avisarMidia, encerrar, transcrevendo, avisarTranscricao };
+  return { estado, remoto, midiaOutro, qualidade, avisarMidia, encerrar, transcrevendo, avisarTranscricao };
 }
 
-/** Camera and microphone, asked once. Turning them off keeps the tracks (only disabled), so the call goes on. */
+/* ---------------------------------------------------------------- camera, microphone and speaker */
+export type TipoErroMidia = "bloqueado" | "sistema" | "ocupado" | "ausente" | "inseguro" | "sem_suporte" | "outro";
+export interface ErroMidia { tipo: TipoErroMidia; texto: string }
+export interface Aparelho { id: string; nome: string }
+export interface Aparelhos { mic: Aparelho[]; cam: Aparelho[]; alto: Aparelho[] }
+type Escolhidos = { mic?: string; cam?: string; alto?: string };
+
+const PREF = "navid:aparelhos";
+const lerPref = (): Escolhidos => { try { return JSON.parse(localStorage.getItem(PREF) || "{}") as Escolhidos; } catch { return {}; } };
+const gravarPref = (e: Escolhidos) => { try { localStorage.setItem(PREF, JSON.stringify(e)); } catch { /* private window: the choice lasts this visit */ } };
+
+const AUDIO: MediaTrackConstraints = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+const VIDEO: MediaTrackConstraints = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } };
+const pedir = (tipo: "audio" | "video", id?: string, exato = true): MediaTrackConstraints => {
+  const base = tipo === "audio" ? AUDIO : VIDEO;
+  if (id) return { ...base, deviceId: exato ? { exact: id } : { ideal: id } };
+  return tipo === "video" ? { ...base, facingMode: "user" } : base;
+};
+
+export const suportaAlto = typeof HTMLMediaElement !== "undefined" && "setSinkId" in HTMLMediaElement.prototype;
+export const suportaTela = typeof navigator !== "undefined" && !!navigator.mediaDevices?.getDisplayMedia && !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+/** What went wrong with the camera or the microphone, in words that say what to do. Every browser names the same
+ *  failures alike: refused (by the site's permission or by the computer's system), busy (another program or tab
+ *  holds it: Meet, Zoom, Teams), missing (no camera on this computer). */
+export function classificar(e: unknown, tipo: "audio" | "video"): ErroMidia {
+  const nome = (e as DOMException)?.name ?? "", msg = String((e as Error)?.message ?? "");
+  const cam = tipo === "video";
+  const coisa = cam ? "a câmera" : "o microfone", Coisa = cam ? "A câmera" : "O microfone";
+  if (!window.isSecureContext) return { tipo: "inseguro", texto: "A câmera e o microfone só funcionam com https. Abra a clínica pelo endereço com https." };
+  if (nome === "NotAllowedError" || nome === "PermissionDeniedError" || nome === "SecurityError") {
+    if (/system|sistema/i.test(msg)) return { tipo: "sistema", texto: `O computador está bloqueando ${coisa} para o navegador. No Windows: Configurações, Privacidade e segurança, ${cam ? "Câmera" : "Microfone"}, e permita para os aplicativos e para o navegador. No Mac: Ajustes do Sistema, Privacidade e Segurança, ${cam ? "Câmera" : "Microfone"}.` };
+    return { tipo: "bloqueado", texto: `O navegador bloqueou ${coisa}. Toque no cadeado ao lado do endereço, permita ${coisa} e toque em Tentar de novo.` };
+  }
+  if (nome === "NotReadableError" || nome === "TrackStartError" || nome === "AbortError")
+    return { tipo: "ocupado", texto: `${Coisa} está ${cam ? "ocupada" : "ocupado"} por outro programa ou aba (Google Meet, Zoom, Teams, WhatsApp). Feche o outro e toque em Tentar de novo.` };
+  if (nome === "NotFoundError" || nome === "DevicesNotFoundError" || nome === "OverconstrainedError")
+    return { tipo: "ausente", texto: cam ? "Nenhuma câmera encontrada neste aparelho. Dá para conversar só com o microfone." : "Nenhum microfone encontrado. Conecte um fone com microfone e toque em Tentar de novo." };
+  return { tipo: "outro", texto: `Não deu para abrir ${coisa}${nome ? ` (${nome})` : ""}. Toque em Tentar de novo.` };
+}
+
+/** The words to show: one sentence when the camera and the microphone failed the same way. */
+export function avisosMidia(e: { mic?: ErroMidia; cam?: ErroMidia }): string[] {
+  if (e.mic && e.cam && e.mic.tipo === e.cam.tipo) {
+    const t = e.mic.tipo;
+    if (t === "bloqueado") return ["O navegador bloqueou a câmera e o microfone. Toque no cadeado ao lado do endereço, permita os dois e toque em Tentar de novo."];
+    if (t === "sistema") return ["O computador está bloqueando a câmera e o microfone para o navegador. No Windows: Configurações, Privacidade e segurança, Câmera e depois Microfone, e permita para os aplicativos e para o navegador. No Mac: Ajustes do Sistema, Privacidade e Segurança."];
+    if (t === "ocupado") return ["A câmera e o microfone estão ocupados por outro programa ou aba (Google Meet, Zoom, Teams, WhatsApp). Feche o outro e toque em Tentar de novo."];
+    if (t === "ausente") return ["Nenhuma câmera e nenhum microfone encontrados neste aparelho. Conecte um fone com microfone e toque em Tentar de novo."];
+    return [e.mic.texto];  // https, an old browser: the same sentence for both
+  }
+  return [e.mic?.texto, e.cam?.texto].filter((x): x is string => !!x);
+}
+
+/** One device: the one chosen before, or the default when it is gone or busy. */
+async function abrir(tipo: "audio" | "video", id?: string): Promise<MediaStreamTrack> {
+  try {
+    return (await navigator.mediaDevices.getUserMedia({ [tipo]: pedir(tipo, id) })).getTracks()[0];
+  } catch (e) {
+    const n = (e as DOMException)?.name;
+    if (id && (n === "OverconstrainedError" || n === "NotFoundError" || n === "NotReadableError"))
+      return (await navigator.mediaDevices.getUserMedia({ [tipo]: pedir(tipo) })).getTracks()[0];
+    throw e;
+  }
+}
+
+/** The camera, the microphone and the speaker of this side of the call, as Meet does it: one permission prompt when
+ *  both work, and each one on its own when one fails, so a busy or missing camera never takes the microphone with it.
+ *  The microphone mutes by switching its track off (it comes back at once); the camera stops (its light goes off) and
+ *  opens again. Devices are chosen from a list, remembered on this browser, and followed when unplugged. A shared
+ *  screen goes in place of the camera. `stream` is what the call sends: a new object whenever a track changes. */
 export function useMidia() {
-  const [stream, setStream] = useState<MediaStream | null>(null);
-  const [cam, setCam] = useState(true);
+  const [audio, setAudio] = useState<MediaStreamTrack | null>(null);
+  const [video, setVideo] = useState<MediaStreamTrack | null>(null);
+  const [tela, setTela] = useState<MediaStreamTrack | null>(null);
   const [mic, setMic] = useState(true);
-  const [erro, setErro] = useState<string | null>(null);
+  const [cam, setCam] = useState(true);
+  const [erros, setErros] = useState<{ mic?: ErroMidia; cam?: ErroMidia }>({});
+  const [aparelhos, setAparelhos] = useState<Aparelhos>({ mic: [], cam: [], alto: [] });
+  const [escolhidos, setEscolhidos] = useState<Escolhidos>(lerPref);
+  const [pediu, setPediu] = useState(false);  // asked at least once: the page says what failed only after that
   const pedindo = useRef(false);
   const vivo = useRef(true);
-  const atual = useRef<MediaStream | null>(null);
-  useEffect(() => { vivo.current = true; return () => { vivo.current = false; atual.current?.getTracks().forEach((t) => t.stop()); }; }, []);
+  const faixas = useRef<{ audio: MediaStreamTrack | null; video: MediaStreamTrack | null; tela: MediaStreamTrack | null }>({ audio: null, video: null, tela: null });
+  faixas.current = { audio, video, tela };
+  const micRef = useRef(mic);
+  micRef.current = mic;
 
-  const ligar = useCallback(async (): Promise<MediaStream | null> => {
-    if (atual.current) return atual.current;
+  const listar = useCallback(async () => {
+    if (!navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const ds = await navigator.mediaDevices.enumerateDevices();
+      const de = (k: MediaDeviceKind, padrao: string) => ds.filter((d) => d.kind === k && d.deviceId)
+        .map((d, i) => ({ id: d.deviceId, nome: d.label || `${padrao} ${i + 1}` }));
+      if (vivo.current) setAparelhos({ mic: de("audioinput", "Microfone"), cam: de("videoinput", "Câmera"), alto: de("audiooutput", "Alto-falante") });
+    } catch { /* the list stays as it was */ }
+  }, []);
+
+  useEffect(() => {
+    vivo.current = true;
+    const md = navigator.mediaDevices;
+    md?.addEventListener?.("devicechange", listar);
+    return () => {
+      vivo.current = false;
+      md?.removeEventListener?.("devicechange", listar);
+      const f = faixas.current;
+      [f.audio, f.video, f.tela].forEach((t) => t?.stop());
+    };
+  }, [listar]);
+
+  // a device unplugged (or taken by the system): the default one takes its place, or the page says what happened
+  const seguir = useCallback((t: MediaStreamTrack, tipo: "audio" | "video") => {
+    t.addEventListener("ended", async () => {
+      if (!vivo.current || faixas.current[tipo] !== t) return;
+      try {
+        const novo = await abrir(tipo);
+        if (!vivo.current) { novo.stop(); return; }
+        if (tipo === "audio") { novo.enabled = micRef.current; setAudio(novo); } else setVideo(novo);
+        seguir(novo, tipo);
+        void listar();
+      } catch (e) {
+        if (tipo === "audio") setAudio(null); else setVideo(null);
+        setErros((x) => ({ ...x, [tipo === "audio" ? "mic" : "cam"]: classificar(e, tipo) }));
+      }
+    });
+  }, [listar]);
+
+  /** Opens what is missing. `querCam: false` keeps the camera off (joining with the camera off). */
+  const ligar = useCallback(async (querCam = true): Promise<MediaStream | null> => {
     if (pedindo.current) return null;
     pedindo.current = true;
+    setPediu(true);
     try {
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error("sem câmera");
-      const s = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
-        audio: { echoCancellation: true, noiseSuppression: true },
-      });
-      if (!vivo.current) { s.getTracks().forEach((t) => t.stop()); return null; }
-      atual.current = s;
-      setStream(s); setErro(null); setCam(true); setMic(true);
-      return s;
-    } catch {
-      if (vivo.current) setErro(window.isSecureContext
-        ? "O navegador não liberou a câmera ou o microfone. Toque no cadeado ao lado do endereço e permita."
-        : "A câmera só funciona em https. Abra a clínica pelo endereço com https.");
-      return null;
+      const novos: { mic?: ErroMidia; cam?: ErroMidia } = {};
+      if (!navigator.mediaDevices?.getUserMedia) {
+        const e = window.isSecureContext ? { tipo: "sem_suporte" as const, texto: "Este navegador não abre câmera nem microfone. Use o Chrome, o Edge, o Firefox ou o Safari atualizados." }
+          : { tipo: "inseguro" as const, texto: "A câmera e o microfone só funcionam com https. Abra a clínica pelo endereço com https." };
+        setErros({ mic: e, cam: e });
+        return null;
+      }
+      const pref = lerPref();
+      let a = faixas.current.audio, v = faixas.current.video;
+      const precisaV = querCam && !v;
+      if (!a && precisaV) {
+        try {  // both at once: one permission prompt
+          const s = await navigator.mediaDevices.getUserMedia({ audio: pedir("audio", pref.mic, false), video: pedir("video", pref.cam, false) });
+          a = s.getAudioTracks()[0] ?? null;
+          v = s.getVideoTracks()[0] ?? null;
+        } catch { /* each one on its own below: keep what works, say what failed */ }
+      }
+      if (!a) { try { a = await abrir("audio", pref.mic); } catch (e) { novos.mic = classificar(e, "audio"); } }
+      if (querCam && !v) { try { v = await abrir("video", pref.cam); } catch (e) { novos.cam = classificar(e, "video"); } }
+      if (!vivo.current) { a?.stop(); v?.stop(); return null; }
+      if (a && a !== faixas.current.audio) { a.enabled = micRef.current; seguir(a, "audio"); setAudio(a); }
+      if (v && v !== faixas.current.video) { seguir(v, "video"); setVideo(v); }
+      setCam(!!v && querCam);
+      setErros(novos);
+      void listar();  // the names show only after the permission
+      const t = [a, v].filter((x): x is MediaStreamTrack => !!x);
+      return t.length ? new MediaStream(t) : null;
     } finally {
       pedindo.current = false;
     }
-  }, []);
+  }, [listar, seguir]);
+
   const desligar = useCallback(() => {
-    atual.current?.getTracks().forEach((t) => t.stop());
-    atual.current = null;
-    setStream(null);
+    const f = faixas.current;
+    [f.audio, f.video, f.tela].forEach((t) => t?.stop());
+    setAudio(null); setVideo(null); setTela(null);
   }, []);
-  const alternarCam = useCallback(() => {
-    const v = !cam;
-    atual.current?.getVideoTracks().forEach((t) => (t.enabled = v));
-    setCam(v);
-    return v;
-  }, [cam]);
+
   const alternarMic = useCallback(() => {
-    const v = !mic;
-    atual.current?.getAudioTracks().forEach((t) => (t.enabled = v));
+    const v = !micRef.current;
+    if (faixas.current.audio) faixas.current.audio.enabled = v;
     setMic(v);
     return v;
-  }, [mic]);
-  return { stream, cam, mic, erro, ligar, desligar, alternarCam, alternarMic };
+  }, []);
+
+  /** The camera off stops it (the light goes off); on opens it again. Returns whether it is on. */
+  const alternarCam = useCallback(async (): Promise<boolean> => {
+    const v = faixas.current.video;
+    if (v) { v.stop(); setVideo(null); setCam(false); return false; }
+    try {
+      const t = await abrir("video", lerPref().cam);
+      if (!vivo.current) { t.stop(); return false; }
+      seguir(t, "video");
+      setVideo(t); setCam(true);
+      setErros((x) => ({ ...x, cam: undefined }));
+      void listar();
+      return true;
+    } catch (e) {
+      setErros((x) => ({ ...x, cam: classificar(e, "video") }));
+      return false;
+    }
+  }, [listar, seguir]);
+
+  /** Another microphone, camera or speaker, chosen from the list; remembered on this browser. */
+  const trocar = useCallback(async (tipo: "mic" | "cam" | "alto", id: string) => {
+    const pref = { ...lerPref(), [tipo]: id };
+    gravarPref(pref);
+    setEscolhidos(pref);
+    if (tipo === "alto") return;
+    const kind = tipo === "mic" ? "audio" : "video";
+    const velha = faixas.current[kind];
+    if (kind === "video" && !velha) return;  // the camera is off: it opens with this one next time
+    if (kind === "video") velha?.stop();  // a phone opens one camera at a time
+    try {
+      const t = await abrir(kind, id);
+      if (!vivo.current) { t.stop(); return; }
+      if (kind === "audio") { t.enabled = micRef.current; velha?.stop(); setAudio(t); } else setVideo(t);
+      seguir(t, kind);
+      setErros((x) => ({ ...x, [tipo]: undefined }));
+    } catch (e) {
+      if (kind === "video") { setVideo(null); setCam(false); }
+      setErros((x) => ({ ...x, [tipo]: classificar(e, kind) }));
+    }
+  }, [seguir]);
+
+  /** The screen (a window, a tab) in place of the camera, until the person stops it. */
+  const compartilharTela = useCallback(async (): Promise<boolean> => {
+    try {
+      const s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 15, max: 30 } }, audio: false });
+      const t = s.getVideoTracks()[0];
+      if ("contentHint" in t) t.contentHint = "detail";
+      t.addEventListener("ended", () => setTela((x) => (x === t ? null : x)));
+      setTela(t);
+      return true;
+    } catch { return false; }  // the person closed the picker
+  }, []);
+  const pararTela = useCallback(() => { faixas.current.tela?.stop(); setTela(null); }, []);
+
+  // what the call sends: the microphone, and the screen when shared, else the camera
+  const stream = useMemo(() => {
+    const t = [audio, tela ?? video].filter((x): x is MediaStreamTrack => !!x);
+    return t.length ? new MediaStream(t) : null;
+  }, [audio, video, tela]);
+  // the self-view and the level meter
+  const camera = useMemo(() => (video ? new MediaStream([video]) : null), [video]);
+
+  const telaStream = useMemo(() => (tela ? new MediaStream([tela]) : null), [tela]);
+  const erro = avisosMidia(erros).join(" ") || null;
+  return { stream, camera, audio, tela: !!tela, telaStream,
+    cam: cam && !!video, mic, erro, erros, pediu, aparelhos, escolhidos, ligar, desligar, alternarCam, alternarMic, trocar,
+    compartilharTela, pararTela, listar };
 }
+export type Midia = ReturnType<typeof useMidia>;
