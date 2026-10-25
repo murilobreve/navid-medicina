@@ -19,8 +19,11 @@ router = APIRouter(prefix="/api")
 
 async def sem_cota(request: Request, exc: ia.SemCota) -> JSONResponse:
     """ia.SemCota's answer (installed in app/main.py): the feature goes with the message, so the screen opens the
-    purchase of that feature instead of asking again who is logged in, as the plan's 402 does."""
-    return JSONResponse({"detail": exc.detail, "cota": exc.recurso}, status_code=402)
+    purchase of that feature instead of asking again who is logged in, as the plan's 402 does. Buying is the
+    psychologist's: a member of the team reads who to ask (Configurações, Uso da IA is not on their screen)."""
+    u = auth.eu()
+    detalhe = exc.detail.replace(ia.COMPRAR, "Peça ao(à) responsável pela clínica para comprar mais.") if u and u["papel"] == "equipe" else exc.detail
+    return JSONResponse({"detail": detalhe, "cota": exc.recurso}, status_code=402)
 
 
 def reais(v: float) -> str:

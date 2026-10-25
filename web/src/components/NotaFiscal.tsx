@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { FileText } from "lucide-react";
+import { useAcesso } from "../App";
 import { api } from "../lib/api";
 import { MESES_LONGOS, money } from "../lib/format";
 import { onLink } from "../lib/router";
@@ -262,8 +263,10 @@ export function useNotasDasCobrancas(ids: number[]) {
 
 /** Above the paid charges, for whoever works with a CNPJ and can't issue yet: why, and where to set it up. */
 export function AvisoNotaFiscal({ nf }: { nf: NotasDasCobrancas }) {
+  const master = useAcesso().master;  // the company and its certificate stay with the psychologist (app/equipe.py)
   if (nf.pronta || !nf.perfil_pj) return null;
   if (!nf.servidor) return <div className="note small">{EM_BREVE}</div>;
+  if (!master) return <div className="note small"><b>A clínica atende com CNPJ.</b> Depois que o(a) responsável pela clínica configurar a nota fiscal, a NFS-e de cada pagamento sai por aqui.</div>;
   return (
     <div className="note brand row wrap" style={{ justifyContent: "space-between" }}>
       <span><b>Você atende com CNPJ.</b> Configure a nota fiscal e emita a NFS-e de cada pagamento por aqui.</span>
@@ -276,9 +279,12 @@ export function AvisoNotaFiscal({ nf }: { nf: NotasDasCobrancas }) {
 export function NotaDaCobranca({ c, nf }: { c: { id: number; nome?: string; valor: number; descricao: string; status: string }; nf: NotasDasCobrancas }) {
   const act = useAction();
   const toast = useToast();
+  const acesso = useAcesso();
   const [cancelar, setCancelar] = useState<NotaFiscal | null>(null);
   const n = nf.notas[String(c.id)];
-  const pode = nf.pronta && c.status === "pago";
+  // issuing goes with charging; a cancellation stays with the psychologist (app/equipe.py)
+  const cobra = acesso.pode("financeiro_cobrar");
+  const pode = nf.pronta && c.status === "pago" && cobra;
   if (!n && !pode) return null;
   const emitir = async () => {
     const r = await act(() => api.post<{ nota: NotaFiscal | null; aviso: string }>("/nfse/emitir", { charge_id: c.id }));
@@ -291,11 +297,11 @@ export function NotaDaCobranca({ c, nf }: { c: { id: number; nome?: string; valo
         <>
           <Chip tone={STATUS_NOTA[n.status][1]}>{n.status === "autorizada" && n.numero ? `Nota nº ${n.numero}` : STATUS_NOTA[n.status][0]}</Chip>
           {n.ambiente === "homologacao" && <span className="tiny muted">teste</span>}
-          {(n.status === "fila" || n.status === "processando") && <button type="button" className="btn sm ghost" onClick={() => atualizar(n.id)}>Atualizar</button>}
+          {(n.status === "fila" || n.status === "processando") && cobra && <button type="button" className="btn sm ghost" onClick={() => atualizar(n.id)}>Atualizar</button>}
           {n.status === "autorizada" && (
             <>
               {(n.pdf || n.url) && <a className="small" href={n.pdf || n.url} target="_blank" rel="noopener noreferrer">PDF</a>}
-              <button type="button" className="btn sm ghost" onClick={() => setCancelar(n)}>Cancelar nota</button>
+              {acesso.master && <button type="button" className="btn sm ghost" onClick={() => setCancelar(n)}>Cancelar nota</button>}
             </>
           )}
           {(n.status === "erro" || n.status === "cancelada") && pode && <button type="button" className="btn sm" onClick={emitir}>{n.status === "erro" ? "Emitir de novo" : "Emitir nova nota"}</button>}

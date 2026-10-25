@@ -6,10 +6,11 @@
  *  draft beside it and publishes when ready. What was skipped shows in the editor with a way to complete it. */
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpDown, Bold, Check, Copy, Ellipsis, ExternalLink, Eye, Heading2, ImagePlus, Italic, List, Monitor, Palette, Pencil, Plus, Smartphone, Sparkles, Trash2, Undo2, X } from "lucide-react";
-import { useApp } from "../App";
+import { useAcesso, useApp } from "../App";
 import { api } from "../lib/api";
 import { hm, parse } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
+import { PECA_AO_RESPONSAVEL } from "../lib/configuracoes";
 import { proximas } from "../lib/posts";
 import { capaComoImagem, desenharCapa } from "../lib/capaArtigo";
 import { verificar } from "../lib/etica";
@@ -201,6 +202,7 @@ const emLista = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")
 
 function Assistente({ e, inicio, onPronto, onVoltar }: { e: Estado; inicio: PassoSite; onPronto: (n: Estado, aviso?: string) => void; onVoltar?: (n?: Estado) => void }) {
   const { marca } = useApp();
+  const master = useAcesso().master;  // the CRP is in the psychologist's own profile
   const toast = useToast();
   // opened from the editor at one step ("Visual do site", "Completar"): saving and going back is the way out, and
   // making the site again is a choice of its own, never the button at hand
@@ -341,7 +343,7 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: Estado; inicio: Pass
         <div className="note small avisos-secao" role="status">
           <b>Antes de publicar</b>
           <ul>{(e.cfp ?? []).filter((a) => a.ajuste).map((a) => <li key={a.ajuste}>{a.motivos[0]}. {a.ajuste === "crp"
-            ? link("/configuracoes?aba=consultorio", "Preencher o CRP") : link("/divulgacao?aba=bio", "Escolher em Divulgação, Link na bio")}</li>)}</ul>
+            ? (master ? link("/configuracoes?aba=consultorio", "Preencher o CRP") : PECA_AO_RESPONSAVEL) : link("/divulgacao?aba=bio", "Escolher em Divulgação, Link na bio")}</li>)}</ul>
         </div>
       )}
       {ultimo && e.ia && !material && (
@@ -809,6 +811,7 @@ function TextoAviso({ secao, trecho, texto, e }: { secao: TipoSecao | ""; trecho
 function EditorSite({ e, setE, onMontar, aplicar, anterior, desfazer }: { e: Estado; setE: (n: Estado) => void; onMontar: (p: PassoSite) => void;
   aplicar: (n: Estado, aviso?: string) => void; anterior: Anterior | null; desfazer: (a: Anterior) => Promise<void> }) {
   const { marca } = useApp();
+  const master = useAcesso().master;
   const act = useAction();
   const confirmar = useConfirmar();
   const [editando, setEditando] = useState<TipoSecao | null>(null);
@@ -886,7 +889,8 @@ function EditorSite({ e, setE, onMontar, aplicar, anterior, desfazer }: { e: Est
               {cfp.map((a) => (
                 <li key={a.secao + a.trecho + a.motivos[0]} className={a.grave ? "grave" : ""}>
                   {textoCfp(a)}
-                  {a.ajuste === "crp" ? <a className="btn sm" href="/configuracoes?aba=consultorio" onClick={onLink("/configuracoes?aba=consultorio")}>Preencher o CRP</a>
+                  {a.ajuste === "crp" ? (master ? <a className="btn sm" href="/configuracoes?aba=consultorio" onClick={onLink("/configuracoes?aba=consultorio")}>Preencher o CRP</a>
+                    : <span className="small muted">{PECA_AO_RESPONSAVEL}</span>)
                     : a.ajuste === "titulo" ? (
                       <select className="input sm" aria-label="Como você assina" defaultValue="" onChange={(ev) => ev.target.value && assinar(ev.target.value)}>
                         <option value="">Assinar como</option><option value="Psicóloga">Psicóloga</option><option value="Psicólogo">Psicólogo</option>

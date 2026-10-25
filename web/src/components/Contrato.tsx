@@ -1,10 +1,11 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { FileCheck, FileDown, Printer } from "lucide-react";
-import { useApp } from "../App";
+import { useAcesso, useApp } from "../App";
 import { api, ApiError } from "../lib/api";
 import { dm, first, hm } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
+import { abreConfig, linkConfig, PECA_AO_RESPONSAVEL } from "../lib/configuracoes";
 import { Chip, Drawer, ErrorBox, Loading, Field, useAction, useData, useToast } from "./ui";
 import { Retrato } from "./Marca";
 import { EditorContrato, type EditorContratoApi } from "./EditorContrato";
@@ -231,6 +232,8 @@ function estadoChip(d: ContratoPaciente): ReactNode {
 export function ContratoCard({ p }: { p: Patient }) {
   const loc = useLocation();
   const act = useAction();
+  const acesso = useAcesso();
+  const editar = acesso.pode("pacientes_editar");  // sending and adjusting go with editing the cadastro; the others read it
   const { data: d, error, reload } = useData<ContratoPaciente>(`/patients/${p.id}/contrato`);
   const [aberto, setAberto] = useState(loc.params.get("contrato") === "1");
   if (error) return <ErrorBox msg={error} retry={reload} />;
@@ -251,20 +254,21 @@ export function ContratoCard({ p }: { p: Patient }) {
           : s.estado === "aceito_antes" && s.antigo_em ? `Aceito em ${quando(s.antigo_em)}, no contrato curto de antes.`
           : d.auto ? "O envio automático está ligado, mas este paciente ainda não recebeu." : `O envio é manual: ${nome} recebe quando você enviar.`}
       </span>
-      {s.desatualizado && <span className="small" style={{ color: "var(--warn)" }}>O contrato mudou depois disso. Envie a versão nova para {nome} aceitar.</span>}
-      {bloqueado && <span className="small">Para enviar, complete no modelo: {d.faltam_consultorio.map((f) => minuscula(f.rotulo)).join(", ")}. <a href="/configuracoes?aba=contrato" onClick={onLink("/configuracoes?aba=contrato")}>Abrir o contrato</a></span>}
+      {s.desatualizado && <span className="small" style={{ color: "var(--warn)" }}>O contrato mudou depois disso.{editar && ` Envie a versão nova para ${nome} aceitar.`}</span>}
+      {bloqueado && <span className="small">Para enviar, complete no modelo: {d.faltam_consultorio.map((f) => minuscula(f.rotulo)).join(", ")}. {abreConfig(acesso, "contrato")
+        ? <a href={linkConfig("contrato")} onClick={onLink(linkConfig("contrato"))}>Abrir o contrato</a> : PECA_AO_RESPONSAVEL}</span>}
       {!bloqueado && faltaPac.length > 0 && <span className="small muted">Faltam no cadastro: {faltaPac.map((f) => minuscula(f.rotulo)).join(", ")}. No contrato fica escrito "não informado".</span>}
       {p.acesso.estado === "sem" && rotulo && <span className="small muted">Ele chega no app quando {nome} criar o acesso pelo convite.</span>}
       <div className="row wrap" style={{ gap: 8 }}>
         <button type="button" className="btn sm" onClick={() => setAberto(true)}>Ver o contrato</button>
-        {rotulo && <button type="button" className="btn sm primary" disabled={bloqueado || p.status === "alta"} onClick={enviar}>{rotulo}</button>}
+        {rotulo && editar && <button type="button" className="btn sm primary" disabled={bloqueado || p.status === "alta"} onClick={enviar}>{rotulo}</button>}
       </div>
-      {aberto && <ContratoDrawer p={p} d={d} onClose={fechar} onEnviar={!bloqueado && p.status !== "alta" ? enviar : undefined} rotulo={rotulo ?? "Enviar de novo"} />}
+      {aberto && <ContratoDrawer p={p} d={d} onClose={fechar} onEnviar={editar && !bloqueado && p.status !== "alta" ? enviar : undefined} rotulo={rotulo ?? "Enviar de novo"} editar={editar} />}
     </section>
   );
 }
 
-function ContratoDrawer({ p, d, onClose, onEnviar, rotulo }: { p: Patient; d: ContratoPaciente; onClose: () => void; onEnviar?: () => void; rotulo: string }) {
+function ContratoDrawer({ p, d, onClose, onEnviar, rotulo, editar }: { p: Patient; d: ContratoPaciente; onClose: () => void; onEnviar?: () => void; rotulo: string; editar: boolean }) {
   const act = useAction();
   const [aba, setAba] = useState<"texto" | "ajustar" | "historico">("texto");
   const [txt, setTxt] = useState(d.texto_proprio || d.modelo);
@@ -279,7 +283,7 @@ function ContratoDrawer({ p, d, onClose, onEnviar, rotulo }: { p: Patient; d: Co
     <Drawer title={`Contrato de ${p.nome}`} sub={d.ajustado ? `Texto ajustado só para ${nome}.` : `Do seu modelo, versão ${d.versao_modelo}, com os dados de ${nome}.`} onClose={onClose}
       footer={onEnviar && aba === "texto" ? <button type="button" className="btn primary" onClick={onEnviar}>{rotulo}</button> : undefined}>
       <div className="toggle-row" role="tablist" style={{ marginBottom: 14 }}>
-        {([["texto", "Contrato"], ["ajustar", `Ajustar para ${nome}`], ["historico", "Envios e aceites"]] as const).map(([k, l]) => (
+        {([["texto", "Contrato"], ["ajustar", `Ajustar para ${nome}`], ["historico", "Envios e aceites"]] as const).filter(([k]) => editar || k !== "ajustar").map(([k, l]) => (
           <button key={k} type="button" role="tab" aria-selected={aba === k} className={`opt ${aba === k ? "on" : ""}`} onClick={() => setAba(k)}>{l}</button>
         ))}
       </div>

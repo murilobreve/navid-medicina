@@ -3,6 +3,8 @@ import { ArrowUpRight } from "lucide-react";
 import { api } from "../lib/api";
 import { monthName, monthShort, plural, dm } from "../lib/format";
 import { onLink } from "../lib/router";
+import { abreConfig, PECA_AO_RESPONSAVEL } from "../lib/configuracoes";
+import { useAcesso } from "../App";
 import { ErrorBox, Kpi, Loading, PageHead, useAction, useData } from "../components/ui";
 import type { Gestao as GestaoBase, Profile } from "../lib/types";
 import { numero, reais as money } from "./financeiro/comum";
@@ -160,12 +162,14 @@ function Colunas({ meses, series, pilha, dinheiro, titulo, extra }: {
 /** When in the week the sessions happen: one hue, lighter to darker with the count. */
 function Mapa({ mapa }: { mapa: Gestao["mapa"] }) {
   const { caixa, no, balao, mostrarSobre, esconder } = useDica();
+  const acesso = useAcesso();
   const [ativo, setAtivo] = useState<number | null>(null);  // the cell the keyboard is on: hora x dia, row by row
   const grade = useRef<HTMLDivElement>(null);
   const n = (d: number, h: number) => mapa.celulas.find((c) => c.dia === d && c.hora === h)?.n ?? 0;
   const max = Math.max(1, ...mapa.celulas.map((c) => c.n));
   const tom = (v: number) => (v === 0 ? "var(--surface-2)" : `color-mix(in oklab, var(--viz-1) ${Math.round(18 + 82 * (v / max))}%, var(--surface))`);
-  if (!mapa.dias.length) return <p className="small muted">Sem horários de atendimento definidos. Defina em <a href="/configuracoes?aba=atendimento" onClick={onLink("/configuracoes?aba=atendimento")}>Configurações, Sessões e horários</a>.</p>;
+  if (!mapa.dias.length) return <p className="small muted">Sem horários de atendimento definidos. {abreConfig(acesso, "atendimento")
+    ? <>Defina em <a href="/configuracoes?aba=atendimento" onClick={onLink("/configuracoes?aba=atendimento")}>Configurações, Sessões e horários</a>.</> : PECA_AO_RESPONSAVEL}</p>;
   const nd = mapa.dias.length, total = nd * mapa.horas.length;
   const celula = (i: number) => {
     const d = mapa.dias[i % nd], h = mapa.horas[Math.floor(i / nd)], v = n(d, h);

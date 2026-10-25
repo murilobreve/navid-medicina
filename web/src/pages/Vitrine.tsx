@@ -2,7 +2,9 @@
  *  page shows on Google (the address for Maps, the title and description of the result). */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Copy, Download, MapPin, Printer, Share2 } from "lucide-react";
+import { useAcesso } from "../App";
 import { api } from "../lib/api";
+import { PECA_AO_RESPONSAVEL } from "../lib/configuracoes";
 import { baixar } from "../lib/desenho";
 import { desenharCartao, imprimirFolha, type DadosCartao } from "../lib/cartao";
 import { enderecoPublico } from "../lib/marca";
@@ -53,6 +55,7 @@ export function CartaoQr({ perfil }: { perfil: Profile }) {
   };
   const zap = `https://wa.me/?text=${encodeURIComponent(`Esta é a página de ${nome}. Por aqui você conhece a clínica e marca uma conversa: ${url}`)}`;
   const ir = (para: string, texto: string) => <a href={para} onClick={onLink(para)}>{texto}</a>;
+  const master = useAcesso().master;  // the WhatsApp is in the psychologist's own profile
   // what can't go on the card fades, but not the line that says how to fix it (it has a link)
   const opcao = (k: keyof typeof com, rotulo: string, pode: boolean, porque: ReactNode) => (
     <label className="row" style={{ gap: 10, fontSize: 14 }}>
@@ -74,7 +77,7 @@ export function CartaoQr({ perfil }: { perfil: Profile }) {
         </div>
         <div className="col" style={{ gap: 10 }}>
           <b className="small">O que vai no cartão</b>
-          {opcao("whatsapp", `WhatsApp ${foneLegivel(perfil.telefone)}`, fone.length >= 10, <>Cadastre o WhatsApp em {ir("/configuracoes", "Configurações, Perfil profissional")}.</>)}
+          {opcao("whatsapp", `WhatsApp ${foneLegivel(perfil.telefone)}`, fone.length >= 10, master ? <>Cadastre o WhatsApp em {ir("/configuracoes", "Configurações, Perfil profissional")}.</> : `Falta o WhatsApp da clínica. ${PECA_AO_RESPONSAVEL}`)}
           {opcao("instagram", perfil.instagram ? `@${perfil.instagram}` : "Instagram", !!perfil.instagram, <>Escreva o seu Instagram em {ir("/divulgacao?aba=bio", "Link na bio")}.</>)}
           {opcao("local", local || "Endereço da clínica", !!local, <>Escreva o endereço em {ir("/divulgacao?aba=google", "No Google")}, onde você atende.</>)}
         </div>
@@ -110,6 +113,7 @@ export function CartaoQr({ perfil }: { perfil: Profile }) {
  *  site, Como e onde (MeuSite.tsx OndeCampos, saved by /site/respostas), so the address has one way of being edited. */
 export function NoGoogle({ perfil, onSalvo }: { perfil: Profile; onSalvo: () => void }) {
   const act = useAction();
+  const master = useAcesso().master;  // the page's address is the psychologist's to change
   const { data: b, reload } = useData<Busca>("/busca");
   const { data: site, error: semSite, reload: recarregarSite } = useData<SiteEstado>("/site");
   const [f, setF] = useState({ seo_titulo: perfil.seo_titulo, seo_descricao: perfil.seo_descricao });
@@ -173,7 +177,7 @@ export function NoGoogle({ perfil, onSalvo }: { perfil: Profile; onSalvo: () => 
           <li><b>Perfil da Empresa no Google.</b> É ele que põe a clínica no Maps. Crie em <a href="https://business.google.com" target="_blank" rel="noopener noreferrer">business.google.com</a> com o mesmo nome e endereço daqui, e use o link da sua página como site.</li>
           <li><b>Avise o Google da página.</b> No <a href="https://search.google.com/search-console" target="_blank" rel="noopener noreferrer">Search Console</a>, adicione o endereço e envie o mapa do site: <span className="code-inline">{b.sitemap}</span></li>
           <li><b>Instagram.</b> O link da página na bio e o QR code nos stories (em <a href="/divulgacao?aba=cartao" onClick={onLink("/divulgacao?aba=cartao")}>Cartão e QR code</a>) levam gente para a página, e isso conta para o Google.</li>
-          <li><b>Com domínio próprio, melhor.</b> Um endereço só seu (em <a href="/configuracoes?aba=endereco" onClick={onLink("/configuracoes?aba=endereco")}>Configurações, Link da página</a>) é lembrado com mais facilidade e fica no seu nome.</li>
+          <li><b>Com domínio próprio, melhor.</b> Um endereço só seu{master && <> (em <a href="/configuracoes?aba=endereco" onClick={onLink("/configuracoes?aba=endereco")}>Configurações, Link da página</a>)</>} é lembrado com mais facilidade e fica no seu nome.</li>
         </ol>
         <span className="tiny muted">Ninguém consegue garantir a posição no Google. O que está aqui são os cuidados que ajudam.</span>
       </section>

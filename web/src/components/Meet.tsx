@@ -5,7 +5,8 @@ import { ExternalLink, Link2, Video } from "lucide-react";
 import { api } from "../lib/api";
 import { dm } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
-import { linkConfig, ondeConfig } from "../lib/configuracoes";
+import { linkConfig, ondeConfig, PECA_AO_RESPONSAVEL } from "../lib/configuracoes";
+import { useAcesso } from "../App";
 import { changed, Chip, ErrorBox, Field, Loading, useAction, useData, useToast } from "./ui";
 import { Icone } from "./Desenhos";
 import type { Appointment, SalaDaSessao, SalaSessao, VideoConfig } from "../lib/types";
@@ -132,6 +133,7 @@ export function SalaConfig() {
  *  send it on WhatsApp. On a consultório that uses Navid's room, only a quiet "use a Meet link in this session". */
 export function MeetDaSessao({ s, onWhatsapp }: { s: SalaDaSessao; onWhatsapp?: () => void }) {
   const act = useAction();
+  const master = useAcesso().master;  // the Google account is the psychologist's: only they connect it again
   const [editar, setEditar] = useState(false);
   const [link, setLink] = useState("");
   const meet = s.sala.tipo === "meet";
@@ -168,7 +170,8 @@ export function MeetDaSessao({ s, onWhatsapp }: { s: SalaDaSessao; onWhatsapp?: 
           {meet && onWhatsapp && <button type="button" className="btn sm" onClick={onWhatsapp}><Icone nome="contato-whatsapp" size={15} />Enviar o link no WhatsApp</button>}
         </div>
       )}
-      {s.google.expirado && !meet && <span className="tiny muted">A conexão com o Google expirou. Reconecte em <a href={linkConfig("atendimento")} onClick={onLink(linkConfig("atendimento"))}>{ondeConfig("atendimento")}</a>.</span>}
+      {s.google.expirado && !meet && <span className="tiny muted">A conexão com o Google expirou. {master
+        ? <>Reconecte em <a href={linkConfig("atendimento")} onClick={onLink(linkConfig("atendimento"))}>{ondeConfig("atendimento")}</a>.</> : PECA_AO_RESPONSAVEL}</span>}
     </div>
   );
 }

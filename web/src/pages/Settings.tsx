@@ -4,12 +4,11 @@ import { api, baixar, type ApiError } from "../lib/api";
 import { DIAS as DIAS_SEMANA, dm, first, isoDate, money, plural } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
 import { pixCode } from "../lib/pix";
-import { GRUPOS_CONFIG, linkConfig } from "../lib/configuracoes";
+import { abreConfig, GRUPOS_CONFIG, linkConfig, nomeConfig } from "../lib/configuracoes";
 import { Chip, Drawer, Field, Loading, PageHead, changed, useAction, useAvisoAoSair, useData, useToast } from "../components/ui";
 import { AbordagensPicker, MUDA } from "../components/Abordagens";
 import { aplicarMarca, enderecoPublico, ESTILO_PADRAO, PADRAO, PALETAS, sobre, type Estilo } from "../lib/marca";
 import { useAcesso, useApp } from "../App";
-import type { Permissao } from "../lib/types";
 import { useFotoPerfil } from "../components/Fotos";
 import { BoasVindas, Retrato, tema } from "../components/Marca";
 import type { AbordagemResumo, ConfirmarQuando, CotasIA, DoisFatores, MensagemPadrao, PatientRow, PedidoDominio, Profile, SituacaoDominio, StatusPedido, VerificacaoDominio } from "../lib/types";
@@ -34,10 +33,6 @@ const AsaasConfig = lazy(() => import("../components/PixAsaas").then((m) => ({ d
 const Regulatorio = lazy(() => Promise.all([import("./financeiro/tributos/Regulatorio"), import("../tributos.css")]).then(([m]) => m));
 
 const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
-
-// the tabs a member of the team reaches, by the switch that covers each (app/equipe.py); the others are the master's
-const ABA_EQUIPE: Record<string, Permissao> = { personalizar: "site", aparencia: "site", layout: "site", mensagens: "mensagens", atendimento: "configuracoes",
-  questionario: "configuracoes", contrato: "configuracoes", pagamentos: "configuracoes" };
 
 // the tabs in groups (lib/configuracoes, where the texts that point to a tab take its name from)
 const GRUPOS = GRUPOS_CONFIG;
@@ -170,13 +165,20 @@ export default function Settings() {
   const acesso = useAcesso();
   const { cobranca } = useApp();
   // Segurança is the member's own account (the authenticator app): every member has it
-  const podeAba = (k: string) => (k !== "plano" || !!cobranca) && (!acesso.membro || k === "seguranca" || (k in ABA_EQUIPE && acesso.pode(ABA_EQUIPE[k])));
+  const podeAba = (k: string) => (k !== "plano" || !!cobranca) && abreConfig(acesso, k);
   const grupos = GRUPOS.map(([g, itens]) => [g, itens.filter(([k]) => podeAba(k))] as [string, [string, string][]]).filter(([, itens]) => itens.length > 0);
   const chaves = grupos.flatMap(([, itens]) => itens.map(([k]) => k));
   const pedida = loc.params.get("aba") ?? "consultorio";
   const aba = chaves.includes(pedida) ? pedida : chaves[0];
+  // a member who came to a tab that stays with the psychologist reads so above the one shown, while it is shown
+  const [fora, setFora] = useState<{ pedida: string; em: string } | null>(null);
   // an address of a tab that is not there (or not for this person): the first one, and the address says so
-  useEffect(() => { if (aba !== pedida && loc.path === "/configuracoes") navigate(caminho(aba), true); }, [aba, pedida, loc.path]);
+  useEffect(() => {
+    if (aba === pedida || loc.path !== "/configuracoes") return;
+    if (acesso.membro && GRUPOS.some(([, itens]) => itens.some(([k]) => k === pedida))) setFora({ pedida, em: aba });
+    navigate(caminho(aba), true);
+  }, [aba, pedida, loc.path]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (fora && aba !== fora.em) setFora(null); }, [aba, fora]);
   const { data } = useData<Profile>("/profile");
   const { data: cotas } = useData<CotasIA>(acesso.master ? "/ia/cotas" : null);
   // a member does not see the AI requests, but whoever reaches Personalizar com IA learns from it whether the AI is on
@@ -263,6 +265,7 @@ export default function Settings() {
     <>
       {/* a member who only has Segurança came by "Minha conta", and the page says so */}
       <PageHead title={acesso.membro && chaves.length === 1 ? "Minha conta" : "Configurações"} sub={sub} />
+      {fora && <p className="note small" role="status" style={{ maxWidth: 720 }}>A seção <b>{nomeConfig(fora.pedida)}</b> fica com o(a) responsável pela clínica. Se precisar mudar algo ali, peça a essa pessoa.</p>}
       <div className={`cfg ${chaves.length > 1 ? "" : "so-uma"}`}>
         {chaves.length > 1 && <Navegacao grupos={grupos} aba={aba} sujas={sujas} iaDesligada={ia === false} />}
         <div className="cfg-corpo">
