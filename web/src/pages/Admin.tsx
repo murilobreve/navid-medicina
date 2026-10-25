@@ -36,7 +36,7 @@ const num = (n: number) => n.toLocaleString("pt-BR");
 const tokens = (n: number) =>
   n >= 1e6 ? `${(n / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mi` : n >= 1e4 ? `${(n / 1e3).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil` : num(n);
 const sem = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-const PAPEL: Record<string, string> = { psi: "Psicólogo(a)", pac: "Paciente", admin: "Admin" };
+const PAPEL: Record<string, string> = { psi: "Psicólogo(a)", pac: "Paciente", equipe: "Equipe", admin: "Admin" };
 const RECURSO: Record<string, string> = { personalizacao: "Personalização", transcricao: "Transcrição", sessao: "Rascunho da evolução", site: "Site", artigo: "Artigos",
   migracao: "Importação de dados", migracao_extra: "Importação de dados (apoio)", contrato: "Importar contrato" };
 const recurso = (r: string) => RECURSO[r] ?? r.charAt(0).toUpperCase() + r.slice(1);
@@ -505,7 +505,15 @@ function Gerenciar({ c, preco, fechar, mudou }: { c: Consultorio; preco?: number
   const status = !cobranca ? "Fase de testes: a cobrança está desligada e nenhuma clínica é bloqueada. O que está gravado vale quando ela ligar."
     : c.plano.isento ? "Isento: nunca é bloqueado." : c.plano.status === "gratis" ? `No mês grátis até ${dataBR(c.plano.ate)}.`
     : c.plano.status === "ativo" ? `Pago até ${dataBR(c.plano.ate)}.` : "Bloqueado: o mês grátis acabou e não há pagamento confirmado.";
+  const fase = cobranca ? "" : " Na fase de testes, isso vale quando a cobrança ligar.";
+  // as central.estender_gratis counts: from the end of the free month, or from today once it is over
+  const gratisDepois = (d: number) => { const x = new Date(Math.max(Date.now(), Date.parse(c.plano.gratis_ate))); x.setDate(x.getDate() + d); return x.toLocaleDateString("pt-BR"); };
+  // without the exemption, the free month or what was paid, whichever ends later
+  const coberto = c.plano.pago_ate && c.plano.pago_ate > c.plano.gratis_ate ? c.plano.pago_ate : c.plano.gratis_ate;
+  const bloqueia = cobranca && Date.parse(coberto) <= Date.now();
   const estender = async () => {
+    if (!await confirmar({ titulo: `Dar mais ${plural(n, "dia", "dias")} grátis para ${c.nome}?`, confirmar: "Estender o grátis",
+      texto: `O mês grátis passa a ir até ${gratisDepois(n)}. Não dá para tirar depois.${fase}` })) return;
     const r = await plano("estender_gratis", { dias: n });
     if (r) toast(`Mais ${plural(n, "dia", "dias")} de grátis: até ${dataBR(r.plano.gratis_ate)}.`);
   };
@@ -516,6 +524,13 @@ function Gerenciar({ c, preco, fechar, mudou }: { c: Consultorio; preco?: number
     if (r) toast(`Pagamento registrado. Pago até ${dataBR(r.plano.pago_ate)}.`);
   };
   const isentar = async (sim: boolean) => {
+    if (!await confirmar(sim
+      ? { titulo: `Isentar ${c.nome} do plano?`, confirmar: "Isentar do plano",
+          texto: `A clínica nunca é bloqueada nem precisa pagar o plano. Use só para a equipe e contas de teste. Dá para tirar a isenção depois.${fase}` }
+      : { titulo: `Tirar a isenção de ${c.nome}?`, confirmar: "Tirar a isenção", perigo: bloqueia,
+          texto: !cobranca ? `A clínica volta a seguir o plano como as outras.${fase}`
+            : bloqueia ? "O mês grátis acabou e não há pagamento em dia: a clínica fica bloqueada na hora, até pagar o plano."
+            : `A clínica continua com acesso até ${dataBR(coberto)}. Depois, precisa pagar o plano como as outras.` })) return;
     const r = await plano(sim ? "isentar" : "tirar_isencao");
     if (r) toast(`${sim ? "Clínica isenta do plano." : "Isenção tirada."}${cobranca ? "" : " Vale quando a cobrança ligar."}`);
   };
@@ -565,7 +580,7 @@ function Gerenciar({ c, preco, fechar, mudou }: { c: Consultorio; preco?: number
         </div>
       </section>
 
-      <PedidosDoConsultorio slug={c.slug} custo={c.ia.custo} mudou={mudou} />
+      <PedidosDoConsultorio slug={c.slug} nome={c.nome} custo={c.ia.custo} mudou={mudou} />
 
       <section className="adm-bloco">
         <h3 className="h3">Domínio próprio</h3>
@@ -592,13 +607,20 @@ function Gerenciar({ c, preco, fechar, mudou }: { c: Consultorio; preco?: number
 }
 
 /** One consultório's AI requests, feature by feature, and the requests the team gives (or takes back). */
-function PedidosDoConsultorio({ slug, custo, mudou }: { slug: string; custo: number; mudou: (c: Consultorio) => void }) {
+function PedidosDoConsultorio({ slug, nome, custo, mudou }: { slug: string; nome: string; custo: number; mudou: (c: Consultorio) => void }) {
   const act = useAction();
+  const confirmar = useConfirmar();
   const { data, error, reload } = useData<{ recursos: AdminIaRecurso[] }>(`/admin/consultorios/${slug}/ia`);
   const [recurso, setRecurso] = useState("personalizacao");
   const [extra, setExtra] = useState(5);
   const toast = useToast();
   const dar = async () => {
+    const qual = data?.recursos.find((r) => r.recurso === recurso)?.nome ?? "IA";
+    if (!await confirmar(extra > 0
+      ? { titulo: `Dar ${plural(extra, "pedido", "pedidos")} de ${qual} para ${nome}?`, confirmar: "Dar pedidos",
+          texto: "Eles se somam aos que a clínica já tem, como pedidos da equipe. Enquanto não forem usados, dá para tirar com um número negativo." }
+      : { titulo: `Tirar ${plural(-extra, "pedido", "pedidos")} de ${qual} de ${nome}?`, confirmar: "Tirar pedidos", perigo: true,
+          texto: "Só saem pedidos que ainda não foram usados, comprados ou dados pela equipe. Os grátis da clínica ficam como estão." })) return;
     // taking back gives back only what is left: the toast says what really changed
     const r = await act(() => api.post<Consultorio & { mudou: number }>(`/admin/consultorios/${slug}/ia`, { recurso, extra }), undefined, DA_CLINICA);
     if (r) mudou(r);
@@ -631,7 +653,7 @@ function PedidosDoConsultorio({ slug, custo, mudou }: { slug: string; custo: num
           {(data?.recursos ?? []).map((r) => <option key={r.recurso} value={r.recurso}>{r.nome}</option>)}
         </select>
         <label className="adm-num"><input className="input" type="number" min={-100} max={100} value={extra} onChange={(e) => setExtra(Number(e.target.value))} aria-label="Pedidos a dar" /><span>pedidos</span></label>
-        <button type="button" className="btn sm" disabled={!extra || !data} onClick={dar}>Dar pedidos</button>
+        <button type="button" className="btn sm" disabled={!extra || !data} onClick={dar}>{extra < 0 ? "Tirar pedidos" : "Dar pedidos"}</button>
       </div>
       <p className="tiny muted">Com um número negativo, a equipe tira pedidos (só os que ainda não foram usados). Gasto total com IA: {usd(custo)}.</p>
     </section>
