@@ -411,6 +411,9 @@ def modelos(p: dict, s: dict | None, sala: dict | None, acesso: str, psi: str, d
     which knows the address it is opened at."""
     nome = logic.primeiro_nome(p["nome"])
     oi, sou = f"Oi, {nome}!", f" Aqui é {psi}." if psi else ""
+    # the patient sees the clinic, not the platform; a clinic with no name of its own is the psychologist, already named
+    clinica = (db.value("SELECT nome_consultorio FROM profile WHERE id = 1") or "").strip()
+    ao_espaco = f" ao espaço de {clinica}" if clinica else ""
     entrar = "{acesso}" if acesso == "ativo" else "{convite}"
     pelo = "Você entra pelo seu acesso:" if acesso == "ativo" else "Antes, crie o seu acesso por este link:"
     onde = lembra = ""
@@ -419,19 +422,23 @@ def modelos(p: dict, s: dict | None, sala: dict | None, acesso: str, psi: str, d
         onde = f", pelo Google Meet:\n{sala['link']}\nNa hora, é só abrir o link e pedir para entrar, que eu aceito."
         lembra = f" O link do Meet é este:\n{sala['link']}\n"
     elif s:
-        onde = f", por vídeo na Navid Plataforma de Psicologia. {pelo}\n{entrar}\nA sala de espera abre 10 minutos antes."
+        onde = f", por vídeo. {pelo}\n{entrar}\nA sala de espera abre 10 minutos antes."
         lembra = f" {pelo}\n{entrar}\n"
     quando = logic.quando_txt(s["inicio"]) if s else ""
     sem = "Nenhuma sessão marcada. Marque na agenda e volte aqui."
     if acesso == "ativo":
-        convite = f"{oi} Você entra na Navid Plataforma de Psicologia por este endereço, com o seu e-mail e a sua senha:\n{{acesso}}"
-        boas = f"{oi}{sou} Que bom começar este caminho com você. O seu acesso à Navid Plataforma de Psicologia fica aqui:\n{{acesso}}\nQualquer dúvida, é só me chamar."
+        convite = f"{oi} Você entra no {f'espaço de {clinica}' if clinica else 'seu espaço'} por este endereço, com o seu e-mail e a sua senha:\n{{acesso}}"
+        boas = f"{oi}{sou} Que bom começar este caminho com você. O seu acesso{ao_espaco} fica aqui:\n{{acesso}}\nQualquer dúvida, é só me chamar."
     else:
         convite = logic.texto("convite", p["nome"], link="{convite}")
-        from . import questionario_inicial  # late: it builds on logic, like this module
-        ficam = "o questionário inicial e o contrato" if questionario_inicial.ativo() else "o contrato"
-        boas = (f"{oi}{sou} Que bom começar este caminho com você. Criei o seu acesso à Navid Plataforma de Psicologia, onde ficam as suas sessões, "
-                f"{ficam}:\n{{convite}}\nO link vale por 7 dias. Qualquer dúvida, é só me chamar.")
+        from . import contrato, questionario_inicial  # late: they build on logic, like this module
+        # only what is really waiting: the contract sent (or going with the invite, when its sending is automatic)
+        vai_contrato = contrato.pendente(p["id"]) or (db.value("SELECT contrato_auto FROM profile WHERE id = 1")
+                                                       and not db.value("SELECT 1 FROM contratos WHERE patient_id = ?", p["id"]))
+        partes = ["as suas sessões"] + (["o questionário inicial"] if questionario_inicial.ativo() else []) + (["o contrato"] if vai_contrato else [])
+        ficam = partes[0] if len(partes) == 1 else ", ".join(partes[:-1]) + " e " + partes[-1]
+        boas = (f"{oi}{sou} Que bom começar este caminho com você. Este é o link para você criar o seu acesso{ao_espaco}, onde ficam {ficam}:\n"
+                "{convite}\nO link vale por 7 dias. Qualquer dúvida, é só me chamar.")
     return [
         {"chave": "proxima", "nome": "Link desta sessão" if desta else "Link da próxima sessão",
          "texto": f"{oi}{sou} Nossa {'sessão' if desta else 'próxima sessão'} é {quando}{onde}" if s else "", "indisponivel": "" if s else sem},

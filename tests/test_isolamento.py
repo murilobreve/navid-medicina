@@ -122,7 +122,7 @@ def test_paciente_nunca_alcanca_outro_paciente(mundo):
             if r.status_code < 400 or r.status_code >= 500 or p2["nome"] in r.text:
                 erros.append(f"{metodo} {url}: {r.status_code} {r.text[:120]}")
     assert not erros, erros
-    assert feitas >= 25  # every patient route with an id, each alternative on its own
+    assert feitas >= 24  # every patient route with an id, each alternative on its own (a CFP document's Word copy is not one)
     with db.usar(central.caminho(mundo["slug_a"])):
         assert db.row("SELECT telefone, wa_autorizado_em FROM patients WHERE id = 2") == antes["p"]
         assert db.value("SELECT status FROM appointments WHERE id = ?", de2["appointments"]) == antes["a"]

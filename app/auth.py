@@ -38,7 +38,7 @@ SESSAO_DIAS = 30
 CONVITE_DIAS = 7
 TERMOS_VERSAO = 1  # the Terms of Use and the Privacy Policy (web/src/pages/Legal.tsx): a new version is accepted again
 # an e-mail already in a patient's or a team's account: never which one (being a patient here is health data)
-EMAIL_USADO = "Esse e-mail já tem uma conta na Navid. Use outro e-mail para a sua clínica."
+EMAIL_USADO = "Esse e-mail já tem uma conta no Navid. Use outro e-mail para a sua clínica."
 
 current: contextvars.ContextVar[dict | None] = contextvars.ContextVar("diva_user", default=None)
 admin_atual: contextvars.ContextVar[str | None] = contextvars.ContextVar("navid_admin", default=None)
@@ -74,7 +74,7 @@ PACIENTE = [
     ("GET", r"/api/patients/\d+/contrato/(folha|word)"),   # the contracts accepted and the one waiting, to print or keep
     ("POST", r"/api/conta/senha"),   # their own password (trocar_senha)
 ]
-PUBLICO = [r"/api/health", r"/api/auth/.*", r"/api/abordagens", r"/api/whatsapp/webhook", r"/api/c/[a-z0-9-]+", r"/api/c/[a-z0-9-]+/(foto|interesse|livres)",
+PUBLICO = [r"/api/health", r"/api/auth/.*", r"/api/abordagens", r"/api/whatsapp/webhook", r"/api/c/[a-z0-9-]+", r"/api/c/[a-z0-9-]+/(foto|foto-psi|interesse|livres)",
            r"/api/c/[a-z0-9-]+/artigos(/[a-z0-9-]+)?",  # the site's published articles
            r"/api/c/[a-z0-9-]+/img/[A-Za-z0-9_-]+",  # the consultório's own images (cover, team, space), by their id
            r"/api/c/[a-z0-9-]+/convites/[A-Za-z0-9_-]+", r"/api/p/[A-Za-z0-9_-]+(/\d+\.png)?",
@@ -488,7 +488,7 @@ def _onde(p: dict) -> dict:
 def _no_consultorio(slug: str):
     arq = central.caminho(slug)
     if not arq:
-        raise HTTPException(404, "Esta clínica não existe. Confira o link com o seu psicólogo.")
+        raise HTTPException(404, "Esta clínica não existe. Confira o link com quem atende você.")
     return db.usar(arq)
 
 
@@ -727,15 +727,26 @@ def consultorio_publico(slug: str, request: Request, previa: str | None = None, 
         return m
 
 
-@router.get("/c/{slug}/foto")
-def foto_publica(slug: str):
-    """The consultório's photo as an image file: the preview Instagram and WhatsApp show for the link."""
+def _foto_do_perfil(slug: str, coluna: str) -> Response:
     with _no_consultorio(slug):
-        foto = db.value("SELECT foto FROM profile WHERE id = 1") or ""
+        foto = db.value(f"SELECT {coluna} FROM profile WHERE id = 1") or ""
     m = re.fullmatch(r"data:(image/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)", foto)
     if not m:
         raise HTTPException(404, "Sem foto.")
     return Response(base64.b64decode(m.group(2)), media_type=m.group(1), headers={"Cache-Control": "public, max-age=3600"})
+
+
+@router.get("/c/{slug}/foto")
+def foto_publica(slug: str):
+    """The consultório's photo as an image file: the preview Instagram and WhatsApp show for the link."""
+    return _foto_do_perfil(slug, "foto")
+
+
+@router.get("/c/{slug}/foto-psi")
+def foto_psi_publica(slug: str):
+    """The psychologist's own photo, already on the public page: the link's preview when the clinic has no cover nor
+    picture of its own (busca._imagem)."""
+    return _foto_do_perfil(slug, "foto_psi")
 
 
 def _livres_publicos(frequencia: str = "") -> list[str]:
@@ -858,7 +869,7 @@ def criar_convite(pid: int):
         c.execute("DELETE FROM invites WHERE patient_id = ? AND usado_em IS NULL", (pid,))  # only the newest link works
         c.execute("INSERT INTO invites (token, patient_id, criado_em, expira_em) VALUES (?, ?, ?, ?)",
                   (token, pid, iso(agora), iso(agora + timedelta(days=CONVITE_DIAS))))
-        db.log(c, "psi", logic.psicologo(), f"Convidou {p['nome']} para a Navid Plataforma de Psicologia.")
+        db.log(c, "psi", logic.psicologo(), f"Gerou o link para {p['nome']} criar o acesso ao app.")
         from . import contrato  # late: contrato builds on auth
         if not db.value("SELECT 1 FROM contratos WHERE patient_id = ?", pid):
             contrato.ao_cadastrar(c, pid)  # with the automatic sending on, an older patient's invite brings it too
@@ -880,6 +891,11 @@ def remover_acesso(pid: int):
     if u:
         central.tirar_conta(u["email"], slug_atual())
     return {"ok": True}
+
+
+def _clinica() -> str:
+    """The clinic's name, or the psychologist's when it has none of its own (as the messages say it)."""
+    return (db.value("SELECT nome_consultorio FROM profile WHERE id = 1") or "").strip() or logic.psicologo()
 
 
 def acesso(pid: int) -> dict:
@@ -905,7 +921,7 @@ def ver_link(pid: int):
     out = {"estado": a["estado"], "slug": slug_atual(), "expira_em": a.get("expira_em")}
     if a["estado"] == "ativo":
         return {**out, "caminho": f"/c/{slug_atual()}/entrar", "email": a["email"],
-                "mensagem": f"Oi, {logic.primeiro_nome(p['nome'])}. Você entra no seu espaço na Navid Plataforma de Psicologia por este link, "
+                "mensagem": f"Oi, {logic.primeiro_nome(p['nome'])}. Você entra no espaço de {_clinica()} por este link, "
                             f"com o e-mail {a['email']} e a sua senha: {{link}}"}
     inv = db.row("SELECT token FROM invites WHERE patient_id = ? AND usado_em IS NULL ORDER BY criado_em DESC LIMIT 1", pid)
     if not inv:
@@ -918,7 +934,7 @@ def _convite(token: str) -> dict:
     if inv and inv["usado_em"]:  # the old message tapped again: the account is there, the page leads to the login
         raise HTTPException(410, "Você já criou a sua conta com este convite. Entre com o seu e-mail e a sua senha.")
     if not inv or inv["expira_em"] <= iso(db.now()):
-        raise HTTPException(404, "Este convite não vale mais. Peça um link novo ao seu psicólogo.")
+        raise HTTPException(404, "Este convite não vale mais. Peça um link novo a quem atende você.")
     return inv
 
 
@@ -944,7 +960,7 @@ def aceitar_convite(slug: str, token: str, request: Request, response: Response,
         if db.value("SELECT 1 FROM users WHERE email = ?", email):
             raise HTTPException(409, "Já existe uma conta com esse e-mail nesta clínica. Entre com ela ou use outro e-mail.")
         if central.psi_existe(email) or central.equipe_existe(email):  # a psychologist's or a team's e-mail: one login would open two areas
-            raise HTTPException(409, "Esse e-mail já tem uma conta na Navid. Use outro e-mail para a conta do paciente.")
+            raise HTTPException(409, "Esse e-mail já tem uma conta no Navid. Use outro e-mail para a conta do paciente.")
         from . import plano  # the codes live there (it imports this module)
         if pede := plano.convite_confirmado(request, f"{slug}:{token}", email, body.get("codigo")):
             return pede
@@ -956,7 +972,7 @@ def aceitar_convite(slug: str, token: str, request: Request, response: Response,
             if body.get("whatsapp"):  # the box on the invite: reminders by WhatsApp, sent by Navid for the consultório
                 from . import whatsapp
                 whatsapp.autorizar(c, inv["patient_id"], True, "convite")
-            db.log(c, "pac", logic.primeiro_nome(inv["nome"]), "Criou a conta e entrou na Navid Plataforma de Psicologia.")
+            db.log(c, "pac", logic.primeiro_nome(inv["nome"]), "Criou a conta e entrou no app.")
         central.conta(email, slug, "pac")
         _entrar(response, request, cur.lastrowid, slug)
     acesso_registrado(request, email, slug, "pac", True)

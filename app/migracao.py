@@ -3521,7 +3521,9 @@ def _mapa_editado(t: dict, atual: dict, novo: dict) -> dict:
 
 @router.post("/migracoes/{mid}/importar")
 def importar(mid: int):
-    """Everything at once, or nothing: the plan is made again inside the transaction, against the data as it is now."""
+    """Everything at once, or nothing. The plan is worked out first, holding the clinic's lock only for its reads (a large
+    import takes a while, and the psychologist's other tabs wait for that lock); inside the transaction it is used as
+    it is when nothing was written meanwhile, or made again against the data as it is now."""
     m = _mig(mid)
     if m["status"] != "conferir" or not m["previa"]:
         raise HTTPException(409, "Confira a prévia antes de importar." if m["status"] == "nova" else "Essa importação já terminou.")
@@ -3530,8 +3532,15 @@ def importar(mid: int):
     responder(m["perguntas"], m["respostas"], efetivo)
     transcricao._chave()
     agora = iso(db.now())
+    with db.trava():
+        cx = db.connect()
+        plano = Plano(cx, tabelas, efetivo, m["opcoes"], arquivos)
+        # any write since, by this connection (every request of the clinic) or another process, changes this pair
+        marca = (cx.total_changes, cx.execute("PRAGMA data_version").fetchone()[0])
+    plano.montar()
     with db.tx() as c:
-        plano = Plano(c, tabelas, efetivo, m["opcoes"], arquivos).montar()
+        if (c.total_changes, c.execute("PRAGMA data_version").fetchone()[0]) != marca:
+            plano = Plano(c, tabelas, efetivo, m["opcoes"], arquivos).montar()
         contagem = aplicar(c, plano, mid)
         total = sum(v for k, v in contagem.items() if k != "completados")
         if not total and not contagem["completados"]:

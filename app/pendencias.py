@@ -12,10 +12,11 @@ import calendar
 import json
 import re
 from datetime import date, datetime, timedelta
+from urllib.parse import quote
 
 from fastapi import APIRouter, Body, HTTPException
 
-from . import agenda, custos, db, equipe, financeiro, logic, questionarios, tributos, whatsapp
+from . import agenda, asaas, custos, db, envio, equipe, financeiro, logic, questionarios, tributos, whatsapp
 from .db import iso
 
 router = APIRouter(prefix="/api")
@@ -98,6 +99,17 @@ def _post(rotulo: str, url: str, corpo: dict | None = None, ok: str = "", metodo
 def _whatsapp(rotulo: str, telefone: str, texto: str, url: str = "", corpo: dict | None = None) -> dict:
     """Opens the psychologist's own WhatsApp with the text; `url` (when given) is called too, to record it."""
     return {"rotulo": rotulo, "tipo": "whatsapp", "telefone": telefone, "texto": texto, "url": url, "corpo": corpo or {}}
+
+
+def _email(rotulo: str, email: str, assunto: str, texto: str, url: str = "") -> dict:
+    """Opens the psychologist's own e-mail with the message ready (`href`, a mailto: link); `url` records it as sent."""
+    href = f"mailto:{quote(email, safe='@')}?subject={quote(assunto)}&body={quote(texto)}"
+    return {"rotulo": rotulo, "tipo": "email", "email": email, "assunto": assunto, "texto": texto, "href": href, "url": url, "corpo": {}}
+
+
+def _copiar(rotulo: str, texto: str) -> dict:
+    """Copies the text, to send it some other way."""
+    return {"rotulo": rotulo, "tipo": "copiar", "texto": texto}
 
 
 # ------------------------------------------------------------------ agenda
@@ -184,13 +196,19 @@ def _sem_registro(d: date, agora: datetime) -> list[dict]:
 
 
 def _mensagens(d: date, agora: datetime) -> list[dict]:
-    """What the automations wrote for a patient and nobody sent yet: each goes from the psychologist's own WhatsApp.
-    The reminders have lines of their own (the confirmation); what Navid's WhatsApp sent or is sending (whatsapp.py) is
+    """What the automations wrote and nobody sent yet: a patient's message or the offer to someone on the waiting list
+    goes from the psychologist's own WhatsApp, a receipt by e-mail. The reminders have lines of their own (the
+    confirmation); what Navid's WhatsApp or the server's e-mail sent or is sending (whatsapp.py, logic.emails_da_fila) is
     not asked again, nor what no longer holds (a session that was called off or has passed, a task already done)."""
     out = []
-    for m in db.rows("SELECT o.id, o.patient_id, o.assunto, o.texto, p.nome, p.telefone FROM outbox o JOIN patients p ON p.id = o.patient_id "
-                     "WHERE o.canal = 'WhatsApp' AND o.enviada_em IS NULL AND o.origem NOT IN ('lembrete', 'pedido') "
-                     "AND o.wa_status NOT IN ('enviando', 'enviado', 'entregue', 'lido') "
+    # with the server's e-mail on, a receipt not tried yet goes by itself in the next minute: only one that could not go
+    na_fila = "AND json_extract(o.dados, '$.email') IS NOT NULL " if envio.status()["email"] else ""
+    for m in db.rows("SELECT o.id, o.patient_id, o.canal, o.assunto, o.texto, json_extract(o.dados, '$.waitlist_id') espera, "
+                     "COALESCE(p.nome, o.para) nome, COALESCE(NULLIF(p.telefone, ''), json_extract(o.dados, '$.telefone')) telefone, p.email "
+                     "FROM outbox o LEFT JOIN patients p ON p.id = o.patient_id "
+                     "WHERE o.enviada_em IS NULL AND o.origem NOT IN ('lembrete', 'pedido') "
+                     "AND ((o.canal = 'WhatsApp' AND o.wa_status NOT IN ('enviando', 'enviado', 'entregue', 'lido')) "
+                     f"     OR (o.canal = 'E-mail' AND COALESCE(json_extract(o.dados, '$.email'), '') NOT IN ('enviando', 'enviado') {na_fila})) "
                      "AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.id = json_extract(o.dados, '$.aid') "
                      "                AND (a.status NOT IN ('agendada', 'confirmada') OR a.inicio <= ?)) "
                      "AND NOT EXISTS (SELECT 1 FROM charges ch WHERE ch.id = json_extract(o.dados, '$.charge_id') "
@@ -199,8 +217,15 @@ def _mensagens(d: date, agora: datetime) -> list[dict]:
                      "                AND t.feita_em IS NULL)) "
                      "AND o.quando >= ? ORDER BY o.quando, o.id", iso(agora), iso(agora - timedelta(days=3))):
         resumo = m["texto"] if len(m["texto"]) <= 140 else m["texto"][:137].rstrip() + "..."
-        out.append(_item(f"mensagem:{m['id']}", "pacientes", f"Mandar para {m['nome']}: {_minus(m['assunto'])}", resumo, "", "media", None,
-                         m["patient_id"], _whatsapp("Enviar pelo WhatsApp", m["telefone"], m["texto"], f"/outbox/{m['id']}/enviada")))
+        link = f"/pacientes?aba=espera&w={m['espera']}" if m["espera"] else ""
+        titulo = f"Mandar para {m['nome'] or 'a lista de espera'}: {_minus(m['assunto'])}"
+        if m["canal"] == "E-mail":
+            out.append(_item(f"mensagem:{m['id']}", "pacientes", titulo, resumo, link, "media", None, m["patient_id"],
+                             _email("Enviar por e-mail", m["email"] or "", m["assunto"], m["texto"], f"/outbox/{m['id']}/enviada"),
+                             acao2=_copiar("Copiar texto", m["texto"])))
+        else:
+            out.append(_item(f"mensagem:{m['id']}", "pacientes", titulo, resumo, link, "media", None, m["patient_id"],
+                             _whatsapp("Enviar pelo WhatsApp", m["telefone"] or "", m["texto"], f"/outbox/{m['id']}/enviada")))
     return out
 
 
@@ -464,6 +489,8 @@ def _cobrancas(d: date, agora: datetime) -> list[dict]:
         g["sessoes"] = g["sessoes"] and bool(ch["appointment_id"])
     grupos = sorted(por.items(), key=lambda kv: (-kv[1]["total"], kv[1]["nome"]))
     pix = db.value("SELECT chave_pix FROM profile WHERE id = 1") or ""
+    # no Pix key and no Asaas: the message asks how the patient prefers to pay, and the button says "Enviar lembrete"
+    sem_pix = not pix and bool(grupos) and not asaas.ligado()
     out = []
     for pid, g in grupos[:MAX_COBRANCAS]:
         n = len(g["ids"])
@@ -481,19 +508,22 @@ def _cobrancas(d: date, agora: datetime) -> list[dict]:
         elif g["cobrado"]:
             texto += f" Cobrado em {_ddmm(g['cobrado'])}."
         primeiro = _primeiro(g["nome"])
+        rotulo = "Enviar lembrete" if sem_pix else "Cobrar via Pix"
         if n == 1 and g["zap_auto"]:  # Navid's WhatsApp sends it (whatsapp.py)
-            acao = _post("Cobrar via Pix", f"/charges/{g['ids'][0]}/cobrar", {}, f"Cobrança enviada para {primeiro}.")
+            acao = _post(rotulo, f"/charges/{g['ids'][0]}/cobrar", {"sem_pix": True} if sem_pix else {}, f"Cobrança enviada para {primeiro}.")
         elif n == 1 and g["telefone"]:  # from the psychologist's own WhatsApp, with the message the charge would send
-            acao = _whatsapp("Cobrar via Pix", g["telefone"], logic.texto("cobranca", g["nome"], descricao=(g["descricao"] or "").lower(),
-                                                                          pix=logic.pix_texto(round(g["total"], 2))),
-                             f"/charges/{g['ids'][0]}/cobrar", {"manual": True})
+            acao = _whatsapp(rotulo, g["telefone"], logic.texto("cobranca", g["nome"], descricao=financeiro.descricao_msg(g["descricao"] or ""),
+                                                                pix=logic.pix_texto(round(g["total"], 2)), valor=logic.reais(round(g["total"], 2)),
+                                                                vencimento=logic.fmt_dia(g["desde"])),
+                             f"/charges/{g['ids'][0]}/cobrar", {"manual": True, **({"sem_pix": True} if sem_pix else {})})
         elif g["telefone"]:
             acao = _whatsapp("Cobrar tudo", g["telefone"], financeiro.mensagem_devedor(g["nome"], n, round(g["total"], 2), g["desde"], pix),
                              "/cobrancas/cobrar-tudo", {"patient_id": pid})
         else:
             acao = _link("Ver cobranças", f"/pacientes/{pid}?aba=financeiro")
         out.append(_item(f"cobranca:p{pid}", "financeiro", f"Cobrar {g['nome']}: {logic.reais(g['total'])}, {coisa}", texto,
-                         f"/pacientes/{pid}?aba=financeiro", "alta" if dias > 14 else "media", None, pid, acao, hoje_cobrado))
+                         f"/pacientes/{pid}?aba=financeiro", "alta" if dias > 14 else "media", None, pid, acao, hoje_cobrado,
+                         **({"sem_pix": True} if sem_pix else {})))
     resto = grupos[MAX_COBRANCAS:]
     if resto:
         total = sum(g["total"] for _, g in resto)
@@ -586,18 +616,16 @@ def _receita(d: date, agora: datetime) -> list[dict]:
     """The Receita Saúde receipts still to issue, in one line, with the month's deadline when it is close."""
     if not tributos.e_pf(tributos.perfil()):
         return []
-    linhas = tributos.receita_linhas(None, pendentes=True)
-    if not linhas:
+    n = tributos._pendentes_contagem()  # counted in the database: a practice that never ticks receipts has thousands
+    if not n:
         return []
     hoje = agora.date()
-    mes = hoje.isoformat()[:7]
-    antigos = [x for x in linhas if (x["pago_em"] or "")[:7] < mes]
+    antigos = tributos._pendentes_contagem(antes=hoje.isoformat()[:7])
     prazo = tributos.ultimo_dia_util(hoje.year, hoje.month)
-    n = len(linhas)
     texto = "Os dados de cada pagamento estão prontos para copiar."
     if antigos:
         prio = "alta"
-        texto += f" {_plural(len(antigos), 'é de mês anterior', 'são de meses anteriores')}: o prazo já passou."
+        texto += f" {_plural(antigos, 'é de mês anterior', 'são de meses anteriores')}: o prazo já passou."
     elif (prazo - hoje).days <= 5:
         prio = "alta"
         texto += f" O prazo deste mês termina {_rel(prazo, hoje)}." if (prazo - hoje).days <= 1 else f" O prazo deste mês termina em {_ddmm(prazo)}."
@@ -905,7 +933,8 @@ def _limpar_marcas(c) -> None:
 
 @router.get("/pendencias")
 def ver_pendencias(dia: str = "", todos: bool = False):
-    return do_dia(_dia_lista(dia), todos)
+    from .main import _Json  # late: main imports this module. Written as JSON in this thread, not in the event loop
+    return _Json(do_dia(_dia_lista(dia), todos))
 
 
 @router.post("/pendencias/marcar")

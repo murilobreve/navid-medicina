@@ -418,7 +418,7 @@ def enviar(c, pid: int, via: str = "manual", avisar: bool = True) -> dict:
                     (pid, int(p.get("contrato_versao") or 1), texto_final(pecas), agora, via, int(menor(pac)), int(bool((pac.get("contrato_texto") or "").strip())),
                      assinatura(pac, p)))
     if avisar:
-        logic.enviar(c, pid, "WhatsApp", logic.assunto("contrato"), logic.texto("contrato", pac["nome"]), "contrato")
+        logic.enviar(c, pid, "WhatsApp", logic.assunto("contrato"), logic.texto("contrato", pac["nome"], sem_acesso=not logic.tem_acesso(pid)), "contrato")
     log(c, "psi", logic.psicologo(), f"Enviou o contrato para {pac['nome']} aceitar." if via != "automatico"
         else f"O contrato foi enviado para {pac['nome']} aceitar junto com o cadastro.")
     return {"id": cur.lastrowid}

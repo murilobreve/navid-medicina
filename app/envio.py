@@ -134,12 +134,12 @@ def html_conta(titulo: str, paragrafos: list[str], codigo: str | None = None) ->
             f'<tr><td style="padding:12px 28px 10px;font:15px/1.55 {fonte};color:#1C2638">'
             f'<h1 style="margin:0 0 14px;font:600 20px/1.3 {fonte};color:#1C2638">{e(titulo)}</h1>{bloco}{corpo}</td></tr>'
             f'<tr><td style="padding:14px 28px 22px;border-top:1px solid #E6EBF2;font:12px/1.5 {fonte};color:#566275">'
-            f'Navid Plataforma de Psicologia. {e(RODAPE)}</td></tr></table></td></tr></table></body></html>')
+            f'Navid · Plataforma de Psicologia. {e(RODAPE)}</td></tr></table></td></tr></table></body></html>')
 
 
 def mensagem(destino: str, assunto: str, titulo: str, paragrafos: list[str], codigo: str | None = None) -> bool:
     """An account e-mail (a code, a password changed, an alert): the text and the laid-out version together."""
-    texto = "\n\n".join([titulo] + ([f"Código: {codigo}"] if codigo else []) + paragrafos + [f"Navid Plataforma de Psicologia. {RODAPE}"])
+    texto = "\n\n".join([titulo] + ([f"Código: {codigo}"] if codigo else []) + paragrafos + [f"Navid · Plataforma de Psicologia. {RODAPE}"])
     return email(destino, assunto, texto, html_conta(titulo, paragrafos, codigo))
 
 

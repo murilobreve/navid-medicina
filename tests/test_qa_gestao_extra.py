@@ -61,8 +61,12 @@ def test_comprovante_sem_email_no_servidor_fica_pronto_e_nao_diz_enviado(api, mo
     monkeypatch.delenv("NAVID_SMTP_HOST", raising=False)
     pid = paciente("Olívia Prates", "olivia@exemplo.com.br")
     cid = cobranca(pid)
-    assert api.post(f"/api/charges/{cid}/recibo", json={}).status_code == 200
+    r = api.post(f"/api/charges/{cid}/recibo", json={})
+    assert r.status_code == 200 and r.json()["recibo_em"] and r.json()["recibo_enviado_em"] is None
     assert "pronto para enviar" in ultimo_log() and "enviado" not in ultimo_log()
+    # every list of charges says it is ready, not sent: the screens show "comprovante pronto para enviar"
+    ch = next(c for c in api.get(f"/api/patients/{pid}").json()["cobrancas"] if c["id"] == cid)
+    assert ch["recibo_em"] and ch["recibo_enviado_em"] is None
     m = next(x for x in api.get("/api/outbox?canal=E-mail").json() if x["patient_id"] == pid)
     assert m["origem"] == "recibo" and m["enviada_em"] is None and m["email"] == "olivia@exemplo.com.br" and m["email_status"] == ""
     assert "Olívia Prates" in m["texto"] and "R$ 150" in m["texto"] and "CRP 06/909090" in m["texto"]
@@ -97,6 +101,10 @@ def test_comprovante_sai_pelo_email_do_servidor_e_tenta_de_novo(api, monkeypatch
     assert any(m["patient_id"] == com for m in api.get("/api/outbox?estado=enviadas").json())
     with consultorio():  # what Financeiro and the portal ask before saying "recibo enviado"
         assert set(logic.recibos_enviados([cid_com, cid_sem])) == {cid_com}
+    linhas = {c["id"]: c for c in api.get("/api/cobrancas", params={"filtro": "todas"}).json()["linhas"]}
+    assert linhas[cid_com]["recibo_enviado_em"] and linhas[cid_sem]["recibo_enviado_em"] is None
+    assert {c["id"]: c for c in api.get("/api/finance").json()["cobrancas"]}[cid_com]["recibo_enviado_em"]
+    assert {c["id"]: c for c in api.get("/api/charges").json()}[cid_sem]["recibo_enviado_em"] is None
     # the address filled in later: it goes by itself in the next minute
     sql("UPDATE patients SET email = 'rita@exemplo.com.br' WHERE id = ?", sem)
     with consultorio():

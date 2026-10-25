@@ -84,7 +84,7 @@ def test_so_vai_para_quem_aceitou(meta):
     envio = next(b for _, _, b in meta if b and b.get("type") == "template" and b["template"]["name"] == "navid_lembrete_24h")
     assert envio["to"] == "5511987654321"
     corpo = envio["template"]["components"][0]["parameters"]
-    assert [p["text"] for p in corpo] == ["Carla", "Espaço Zé Lima", "amanhã às 10:00"]
+    assert [p["text"] for p in corpo] == ["Carla", "Espaço Zé Lima", "amanhã às 10h"]
     assert [b["parameters"][0]["payload"] for b in envio["template"]["components"][1:]] == ["confirmar", "remarcar"]
     assert "terapia" not in json.dumps(envio).lower()  # no clinical word on the lock screen
     with db.usar(central.caminho(slug)):
@@ -114,7 +114,8 @@ def test_webhook_assinado_status_e_botoes(meta, app_):
     msg = {"from": "5511987654321", "id": "wamid.in1", "type": "button", "context": {"id": wamid}, "button": {"payload": "confirmar", "text": "Confirmar"}}
     assert _webhook(app_, _valor(messages=[msg])).status_code == 200
     with db.usar(central.caminho(slug)):
-        assert db.value("SELECT status FROM appointments WHERE id = ?", aid) == "confirmada"
+        assert db.row("SELECT status, confirmada_por FROM appointments WHERE id = ?", aid) == {"status": "confirmada", "confirmada_por": "pac"}
+        assert db.value("SELECT confirmada_em FROM appointments WHERE id = ?", aid)
     assert meta[n][2]["type"] == "text" and meta[n][2]["text"]["body"].startswith("Confirmado, Carla.")
     # "Preciso remarcar" becomes an alert for the psychologist
     msg = {**msg, "id": "wamid.in2", "button": {"payload": "remarcar", "text": "Preciso remarcar"}}

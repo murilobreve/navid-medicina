@@ -304,17 +304,19 @@ def _botao(m: dict, tel: str) -> None:
     primeiro = logic.primeiro_nome(r["nome"])
     with db.usar(o[1]):
         consultorio = _consultorio()
-        quando = logic.quando_txt(a["inicio"]) if a.get("inicio") else ""
+        quando = logic.quando_txt(a["inicio"]) if a.get("inicio") else ""  # the answer, sent now
+        dia = logic.dia_hora(a["inicio"]) if a.get("inicio") else ""      # what is kept (the log, the alert)
         futura = bool(a) and a["status"] in ("agendada", "confirmada") and a["inicio"] > iso(db.now())
         with db.tx() as c:
             if payload == "confirmar" and futura:
-                c.execute("UPDATE appointments SET status = 'confirmada' WHERE id = ? AND status = 'agendada'", (a["id"],))
-                db.log(c, "pac", primeiro, f"Confirmou pelo WhatsApp a sessão de {quando}.")
+                c.execute("UPDATE appointments SET status = 'confirmada', confirmada_em = COALESCE(confirmada_em, ?), confirmada_por = 'pac' "
+                          "WHERE id = ? AND status = 'agendada'", (iso(db.now()), a["id"]))
+                db.log(c, "pac", primeiro, f"Confirmou pelo WhatsApp a sessão de {dia}.")
                 texto = f"Confirmado, {primeiro}. Até {quando}."
             elif payload == "remarcar" and futura:
-                logic.alertar(c, "aviso", f"{primeiro} pediu para remarcar", f"Respondeu ao lembrete da sessão de {quando} pelo WhatsApp.",
+                logic.alertar(c, "aviso", f"{primeiro} pediu para remarcar", f"Respondeu ao lembrete da sessão de {dia} pelo WhatsApp.",
                               r["pid"], "/agenda")
-                db.log(c, "pac", primeiro, f"Pediu pelo WhatsApp para remarcar a sessão de {quando}.")
+                db.log(c, "pac", primeiro, f"Pediu pelo WhatsApp para remarcar a sessão de {dia}.")
                 texto = (f"Certo, {primeiro}. {consultorio} vai falar com você para combinar outro horário. "
                          f"Se preferir, remarque no seu acesso: {_base(o[0])}/paciente")
             else:

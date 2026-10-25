@@ -312,11 +312,11 @@ def test_lembrete_so_para_quem_ligou_os_avisos(api, rede, monkeypatch):
         assert db.value("SELECT COUNT(*) FROM outbox WHERE patient_id = ? AND origem = 'lembrete'", p2) == 1  # Bruno got the WhatsApp
     assert [f["endpoint"] for f in todas] == [sub["endpoint"]]
     f = todas[0]
-    assert (f["titulo"], f["corpo"], f["url"], f["urgencia"], f["ttl"]) == ("Espaço Clara", "Sua sessão é amanhã às 12:00", f"/paciente/sessao/{a1}", "normal", 23 * 3600)
+    assert (f["titulo"], f["corpo"], f["url"], f["urgencia"], f["ttl"]) == ("Espaço Clara", "Sua sessão é amanhã às 12h", f"/paciente/sessao/{a1}", "normal", 23 * 3600)
     with consultorio():
         assert push.drenar() == 1
     aviso = abrir(rede.chamadas[-1]["body"], k, segredo)
-    assert aviso == {"title": "Espaço Clara", "body": "Sua sessão é amanhã às 12:00", "url": f"/paciente/sessao/{a1}", "tag": f"sessao-{a1}"}
+    assert aviso == {"title": "Espaço Clara", "body": "Sua sessão é amanhã às 12h", "url": f"/paciente/sessao/{a1}", "tag": f"sessao-{a1}"}
     sem_nada_clinico(json.dumps(aviso, ensure_ascii=False))
     assert "Marina" not in json.dumps(aviso)
     # one hour before: the time it starts, urgent, and worth delivering only until then

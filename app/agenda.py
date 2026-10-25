@@ -587,13 +587,13 @@ def _pontuar(m: Mapa, t: datetime, dur: int, *, disp, fixo, nome: str, recorrent
     colado_depois = depois is not None and depois.ini - fim < cheio
     if colado_antes and colado_depois:
         pts += 45
-        motivos.append(f"Fecha o buraco entre as sessões das {hora_txt(antes.ini)} e das {hora_txt(depois.ini)}")
+        motivos.append(f"Ocupa o intervalo vago entre as sessões das {hora_txt(antes.ini)} e das {hora_txt(depois.ini)}")
     elif colado_antes:
         pts += 25
-        motivos.append(f"Logo depois da sessão das {hora_txt(antes.ini)}, sem deixar buraco")
+        motivos.append(f"Logo depois da sessão das {hora_txt(antes.ini)}, sem deixar intervalo vago")
     elif colado_depois:
         pts += 25
-        motivos.append(f"Logo antes da sessão das {hora_txt(depois.ini)}, sem deixar buraco")
+        motivos.append(f"Logo antes da sessão das {hora_txt(depois.ini)}, sem deixar intervalo vago")
     passo = timedelta(minutes=m.exp.passo)
     for viz, meio in ((antes, t - passo), (depois, t + passo)):
         if viz is None:
@@ -1475,7 +1475,7 @@ def mover_serie(body: dict) -> dict:
     with db.tx() as c:
         for s in serie:
             novo = datetime.fromisoformat(s["inicio"]) + delta
-            c.execute("UPDATE appointments SET inicio = ?, status = ?, confirmada_em = NULL WHERE id = ?",
+            c.execute("UPDATE appointments SET inicio = ?, status = ?, confirmada_em = NULL, confirmada_por = '' WHERE id = ?",
                       (iso(novo), "cancelada" if s["id"] in fer else "agendada", s["id"]))
             if s["id"] in fer:
                 c.execute("UPDATE charges SET cancelada_em = ? WHERE appointment_id = ? AND pago_em IS NULL", (iso(agora), s["id"]))
@@ -1698,7 +1698,7 @@ def _calcular_sugestoes() -> dict:
                 problema = ("sessao", f"Duas sessões ao mesmo tempo: {primeiro(s.nome)} e {primeiro(it.nome)}, {quando(s.ini)}",
                             "Uma delas precisa mudar de horário.")
             elif it.tipo == "evento":
-                problema = ("evento", f"A sessão de {primeiro(s.nome)} cai sobre {it.nome}", f"{quando(s.ini).capitalize()}. O evento ocupa esse horário.")
+                problema = ("evento", f"A sessão de {primeiro(s.nome)} coincide com o evento {it.nome}", f"{quando(s.ini).capitalize()}. O evento ocupa esse horário.")
             elif it.tipo == "bloqueio":
                 problema = ("bloqueio", f"A sessão de {primeiro(s.nome)} está num horário bloqueado", f"{quando(s.ini).capitalize()}: {it.nome or 'bloqueio'}.")
             if problema:
@@ -1950,8 +1950,8 @@ def _buraco(m: Mapa, meio: datetime, a: Item, b: Item, toda: bool, moveis: dict,
     """One empty time between two sessions: a neighbour who could move into it (closing it without opening another),
     or someone on the waiting list who can come then."""
     quando_txt = fixo_txt(meio.weekday(), meio.strftime("%H:%M")) if toda else quando(meio)
-    titulo_base = (f"Buraco toda semana: {DIAS_PLURAL[meio.weekday()]}, das {hora_txt(meio)} às {hora_txt(b.ini)}" if toda
-                   else f"Buraco {quando(meio)}, entre {primeiro(a.nome)} e {primeiro(b.nome)}")
+    titulo_base = (f"Intervalo vago toda semana: {DIAS_PLURAL[meio.weekday()]}, das {hora_txt(meio)} às {hora_txt(b.ini)}" if toda
+                   else f"Intervalo vago {quando(meio)}, entre {primeiro(a.nome)} e {primeiro(b.nome)}")
     # someone waiting who can come then, every week
     for w in espera:
         if w["id"] in reservados or (w["id"], meio.strftime("%H:%M"), meio.weekday()) in ofertas:
@@ -1961,7 +1961,7 @@ def _buraco(m: Mapa, meio: datetime, a: Item, b: Item, toda: bool, moveis: dict,
         if disp and dentro(disp, meio) and m.serie_livre(meio, 7, n_oc)[0]:
             texto_zap = f"Oi, {primeiro(w['nome'])}. Aqui é {psi}. Abriu um horário: {fixo_txt(meio.weekday(), meio.strftime('%H:%M'))}, começando em {ddmm(meio)}. Quer ficar com ele?"
             sug = _sug(f"buraco:{meio.strftime('%w%H%M')}:w{w['id']}", "buraco", titulo_base,
-                       f"{w['nome']}, da lista de espera, pode nesse horário. Oferecer fecha o buraco e traz alguém novo.", 60,
+                       f"{w['nome']}, da lista de espera, pode nesse horário. Oferecer ocupa o intervalo vago e traz alguém novo.", 60,
                        espera={"id": w["id"], "nome": w["nome"], "telefone": w["telefone"]})
             sug["acoes"] = [{"tipo": "whatsapp", "rotulo": f"Oferecer a {primeiro(w['nome'])}", "telefone": w["telefone"], "texto": texto_zap, "waitlist_id": w["id"]},
                             {"tipo": "espera", "rotulo": f"Marcar {primeiro(w['nome'])}", "waitlist_id": w["id"], "inicio": iso(meio), "repetir": 12}]
@@ -1982,11 +1982,11 @@ def _buraco(m: Mapa, meio: datetime, a: Item, b: Item, toda: bool, moveis: dict,
                 continue
             de_txt, para_txt = fixo_txt(fx["dia"], fx["hora"]), fixo_txt(meio.weekday(), meio.strftime("%H:%M"))
             return _sug(f"buraco:{meio.strftime('%w%H%M')}:p{pac['id']}", "buraco", titulo_base,
-                        f"Mover {primeiro(pac['nome'])} {art('das', de_txt)} para {art('as', para_txt)} fecha o buraco toda semana, dentro da disponibilidade de {primeiro(pac['nome'])}.",
+                        f"Mover {primeiro(pac['nome'])} {art('das', de_txt)} para {art('as', para_txt)} ocupa o intervalo vago toda semana, dentro da disponibilidade de {primeiro(pac['nome'])}.",
                         52, passos=[_passo_mover(pac, mud, de_txt, para_txt, f"buraco:{meio.strftime('%w%H%M')}:p{pac['id']}", psi)])
         if not toda and viz.ini > m.agora + timedelta(days=2):
             return _sug(f"buraco:{meio.strftime('%Y%m%d%H%M')}:s{viz.ref}", "buraco", titulo_base,
-                        f"Passar a sessão de {primeiro(viz.nome)} de {quando(viz.ini)} para {quando(meio)} fecha o buraco, dentro da disponibilidade de {primeiro(viz.nome)}.",
+                        f"Passar a sessão de {primeiro(viz.nome)} de {quando(viz.ini)} para {quando(meio)} ocupa o intervalo vago, dentro da disponibilidade de {primeiro(viz.nome)}.",
                         40, passos=[_passo_sessao(viz, meio, pac["telefone"], psi, False)])
     return None
 

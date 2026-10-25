@@ -312,7 +312,7 @@ def test_melhores_horarios_em_ordem_com_motivos(api):
     with consultorio():
         top = agenda.melhores_horarios(semanas=1)
     assert top[0]["inicio"] == "2026-10-07T15:00"
-    assert top[0]["motivos"][0] == "Fecha o buraco entre as sessões das 14h e das 16h"
+    assert top[0]["motivos"][0] == "Ocupa o intervalo vago entre as sessões das 14h e das 16h"
     assert [x["pontos"] for x in top] == sorted((x["pontos"] for x in top), reverse=True) and len(top) == 5
     assert all(x["inicio"] > "2026-10-05T13:00" for x in top)
     with consultorio():

@@ -286,6 +286,7 @@ def test_lista_de_consultorios_sem_nada_clinico(adm):
         aid = c.execute("INSERT INTO appointments (patient_id, inicio, status) VALUES (?, '2026-10-01T10:00', 'realizada')", (pid,)).lastrowid
         c.execute("INSERT INTO notes (patient_id, appointment_id, data, texto, criada_em) VALUES (?, ?, '2026-10-01', 'Anotação muito sigilosa', '2026-10-01T11:00')", (pid, aid))
         c.execute("INSERT INTO charges (patient_id, descricao, valor, vencimento) VALUES (?, 'Sessão', 321.5, '2026-10-01')", (pid,))
+    admin._contagens_cache.clear()  # the list keeps each clinic's counts for five minutes
     r = adm.get("/api/admin/consultorios")
     assert r.status_code == 200
     meu = next(x for x in r.json() if x["slug"] == slug)
@@ -296,6 +297,12 @@ def test_lista_de_consultorios_sem_nada_clinico(adm):
     texto = json.dumps(r.json(), ensure_ascii=False)
     for segredo in ("Sigilosa", "Luto", "sigilosa", "321.5", "11987654321"):
         assert segredo not in texto
+    # the list does not reopen the clinic's file for five minutes; one clinic after a change is counted again
+    with db.usar(central.caminho(slug)), db.tx() as c:
+        c.execute("UPDATE patients SET status = 'alta' WHERE id = ?", (pid,))
+    assert next(x for x in adm.get("/api/admin/consultorios").json() if x["slug"] == slug)["pacientes"] == 1
+    assert admin._um_consultorio(slug)["pacientes"] == 0
+    assert next(x for x in adm.get("/api/admin/consultorios").json() if x["slug"] == slug)["pacientes"] == 0
 
 
 def test_trocar_a_senha_do_admin(adm):

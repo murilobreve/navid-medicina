@@ -101,7 +101,9 @@ def test_envio_manual_por_padrao_e_aceite(api):
     assert "Endereço: não informado." in s["pendente"]["texto"]   # a blank of the patient's own does not hold the sending
     with consultorio():
         msg = db.row("SELECT * FROM outbox WHERE patient_id = ? AND origem = 'contrato'", pid)
-    assert msg["texto"] == "Oi, Marina. Lívia Prado enviou o contrato de atendimento para você ler e aceitar. Ele está no seu acesso e leva poucos minutos."
+    # Marina has no access yet: the message does not say the contract "is in the app"
+    assert msg["texto"] == ("Oi, Marina. Lívia Prado enviou o contrato de atendimento para você ler e aceitar. "
+                            "Ele aparece no app quando você criar o seu acesso pelo convite.")
 
     pac = entra(api, pid, "marina@teste.com")
     eu = pac.get(f"/api/patients/{pid}").json()

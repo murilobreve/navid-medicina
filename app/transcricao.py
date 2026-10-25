@@ -49,10 +49,10 @@ TERMO_PSI = [
     "Os dados de saúde seguem a LGPD (dado sensível, art. 11) e o Código de Ética do Psicólogo (sigilo, art. 9º).",
 ]
 TERMO_PACIENTE = [
-    "Com a sua autorização, o que é dito nas sessões pode virar texto para ajudar seu psicólogo a registrar o atendimento.",
-    "Não fica gravado nenhum áudio. O texto é guardado cifrado, só o seu psicólogo pode ler, e ele é apagado no prazo combinado.",
+    "Com a sua autorização, o que é dito nas sessões pode virar texto para ajudar quem atende você a registrar o atendimento.",
+    "Não fica gravado nenhum áudio. O texto é guardado cifrado, só quem atende você pode ler, e ele é apagado no prazo combinado.",
     "Você é avisado antes de começar e vê o aviso na página da sessão no Navid. Pelo Google Meet, o aviso também vai no chat da chamada. Você pode pedir para parar a qualquer momento.",
-    "Se o seu psicólogo usar, uma IA da Anthropic lê o texto para sugerir um rascunho do registro, que ele revisa. Seu nome e seus dados de cadastro não vão junto, e o texto não é usado para treinar a IA.",
+    "Se quem atende você usar, uma IA da Anthropic lê o texto para sugerir um rascunho do registro, que é revisado antes de entrar no prontuário. Seu nome e seus dados de cadastro não vão junto, e o texto não é usado para treinar a IA.",
     "A autorização vale até você retirar, aqui mesmo, quando quiser. Retirar não muda nada no seu atendimento.",
 ]
 

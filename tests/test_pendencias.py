@@ -6,7 +6,7 @@ from datetime import date, datetime
 import pytest
 from fastapi.testclient import TestClient
 
-from app import agenda, central, db, jornada, main, pendencias, tributos
+from app import agenda, central, db, main, pendencias, tributos
 
 from . import exemplo
 
@@ -107,7 +107,7 @@ def test_sessoes_eventos_pedidos_e_sugestoes_da_agenda(api):
     assert x["texto"] == "Sessão hoje às 15h. Ainda sem confirmação."
     # the message goes from the psychologist's own WhatsApp; "Já confirmou" marks it
     assert x["acao"]["tipo"] == "whatsapp" and x["acao"]["rotulo"] == "Enviar confirmação" and x["acao"]["url"] == f"/appointments/{a1}/lembrete"
-    assert x["acao"]["texto"].startswith("Oi, Ana. Passando para lembrar da nossa sessão") and "hoje às 15:00" in x["acao"]["texto"]
+    assert x["acao"]["texto"].startswith("Oi, Ana. Passando para lembrar da nossa sessão") and "hoje às 15h." in x["acao"]["texto"]
     assert x["acao2"] == {"rotulo": "Já confirmou", "tipo": "post", "url": f"/appointments/{a1}", "corpo": {"status": "confirmada"},
                           "metodo": "PATCH", "ok": "Sessão confirmada."}
     assert x["link"] == f"/agenda?semana=2026-10-05&sessao={a1}"
@@ -313,6 +313,14 @@ def test_itens_do_financeiro(api, monkeypatch):
     assert api.post("/api/cobrancas/cobrar-tudo", json={"patient_id": ana}).status_code == 200
     x = lista(api)[1][f"cobranca:p{ana}"]
     assert x["feita"] is True and x["sozinha"] is True and x["texto"].endswith("Cobrança enviada hoje.")
+    # no Pix key and no Asaas: a plain reminder, which the charge accepts (it would refuse a "Pix" with nowhere to pay)
+    api.put("/api/profile", json={"chave_pix": ""})
+    y = lista(api)[1][f"cobranca:p{bia}"]
+    assert y["sem_pix"] is True and y["acao"]["rotulo"] == "Enviar lembrete" and y["acao"]["corpo"] == {"manual": True, "sem_pix": True}
+    assert "Me avise como prefere pagar." in y["acao"]["texto"] and "Pix" not in y["acao"]["texto"]
+    assert api.post(f"/api/charges/{c3}/cobrar", json=y["acao"]["corpo"]).status_code == 200
+    api.put("/api/profile", json={"chave_pix": "helena@exemplo.com.br"})
+    assert "sem_pix" not in lista(api)[1][f"cobranca:p{bia}"]
     assert api.post(f"/api/charges/{c3}/pagar", json={}).status_code == 200
     assert f"cobranca:p{bia}" not in lista(api)[1]
     # many patients owing: five lines and one for the others
@@ -575,8 +583,6 @@ def test_contrato_e_overview_intacto(api):
     # the end-of-day list left the overview (no screen read it): the day's list is /api/pendencias
     assert set(o) == {"agora", "perfil", "sessoes", "proxima", "kpis", "alertas", "tarefas", "espera", "atividade", "sala_espera",
                       "autenticador", "primeiros_passos"}
-    with consultorio():
-        assert {p["chave"] for p in jornada.pendencias()} == {"evolucoes", "pedidos"}
     d, _ = lista(api, todos=False)
     with consultorio():
         assert pendencias.do_dia() == d
@@ -645,7 +651,7 @@ def test_com_o_consultorio_de_exemplo():
             assert i["titulo"] and i["prioridade"] in ("alta", "media", "baixa") and i["grupo"] in ("agenda", "pacientes", "financeiro", "meus")
             assert pendencias.CHAVE.fullmatch(i["chave"]), i["chave"]
             a = i["acao"]
-            assert a is None or a["tipo"] in ("link", "post", "whatsapp") and a["rotulo"]
+            assert a is None or a["tipo"] in ("link", "post", "whatsapp", "email") and a["rotulo"]
             assert "—" not in i["titulo"] + i["texto"] and "–" not in i["titulo"] + i["texto"]
         chaves = {i["chave"] for i in itens}
         assert any(k.startswith("evolucao:") for k in chaves) and any(k.startswith("pedido:") for k in chaves) and "receita" in chaves
@@ -666,3 +672,34 @@ def test_mensagens_do_dia_saem_pelo_whatsapp_do_psicologo(api):
     assert m["acao"]["tipo"] == "whatsapp" and m["acao"]["texto"].startswith("Oi, Ana.")
     assert api.post("/api/" + m["acao"]["url"].lstrip("/"), json={}).status_code == 200
     assert m["chave"] not in lista(api)[1]                                     # sent: off the list
+
+
+def test_mensagens_da_lista_de_espera_e_comprovantes_por_email(api, monkeypatch):
+    limpar()
+    monkeypatch.delenv("NAVID_SMTP_HOST", raising=False)
+    # the offer to the first person on the waiting list: no patient yet, the name and phone come with the message
+    wid = sql("INSERT INTO waitlist (nome, telefone, criado_em) VALUES ('Lia Prado', '11977776666', '2026-10-01T10:00')")
+    sql("INSERT INTO outbox (patient_id, canal, assunto, texto, origem, quando, para, dados) VALUES (NULL, 'WhatsApp', 'Abriu um horário', "
+        "'Oi, Lia. Abriu um horário amanhã.', 'espera', '2026-10-05T12:00', 'Lia Prado', ?)", f'{{"telefone": "11977776666", "waitlist_id": {wid}}}')
+    # a receipt by e-mail, with no e-mail server: the psychologist sends it from their own e-mail
+    ana = paciente(api, "Ana Souza", email="ana@exemplo.com.br")
+    sql("DELETE FROM outbox WHERE patient_id = ?", ana)
+    rid = sql("INSERT INTO outbox (patient_id, canal, assunto, texto, origem, quando, dados) VALUES (?, 'E-mail', 'Comprovante de pagamento', "
+              "'Recebi de Ana Souza a quantia de R$ 160.', 'recibo', '2026-10-05T12:00', '{\"recibo\": 1}')", ana)
+    _, it = lista(api)
+    oferta = next(i for k, i in it.items() if k.startswith("mensagem:") and i["patient_id"] is None)
+    assert oferta["titulo"] == "Mandar para Lia Prado: abriu um horário" and oferta["link"] == f"/pacientes?aba=espera&w={wid}"
+    assert oferta["acao"]["tipo"] == "whatsapp" and oferta["acao"]["telefone"] == "11977776666"
+    recibo = it[f"mensagem:{rid}"]
+    assert recibo["titulo"] == "Mandar para Ana Souza: comprovante de pagamento"
+    a = recibo["acao"]
+    assert (a["tipo"], a["rotulo"], a["email"], a["url"]) == ("email", "Enviar por e-mail", "ana@exemplo.com.br", f"/outbox/{rid}/enviada")
+    assert a["href"].startswith("mailto:ana@exemplo.com.br?subject=Comprovante%20de%20pagamento&body=Recebi%20de%20Ana")
+    assert recibo["acao2"] == {"rotulo": "Copiar texto", "tipo": "copiar", "texto": "Recebi de Ana Souza a quantia de R$ 160."}
+    # with the server's e-mail on, one not tried yet goes by itself: only one that could not go (no address) asks for it
+    monkeypatch.setenv("NAVID_SMTP_HOST", "smtp.exemplo.com.br")
+    assert f"mensagem:{rid}" not in lista(api)[1]
+    sql("UPDATE outbox SET dados = '{\"recibo\": 1, \"email\": \"sem_email\"}' WHERE id = ?", rid)
+    assert f"mensagem:{rid}" in lista(api)[1]
+    sql("UPDATE outbox SET dados = '{\"recibo\": 1, \"email\": \"enviado\"}' WHERE id = ?", rid)
+    assert f"mensagem:{rid}" not in lista(api)[1]

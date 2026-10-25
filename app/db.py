@@ -1000,6 +1000,7 @@ COLUNAS_NOVAS = [
     # pacientes: tarefas e questionários
     ("tasks", "feita_por", "TEXT NOT NULL DEFAULT ''"),               # 'psi' when the psychologist marked it done; '' or 'pac': the patient
     ("appointments", "rascunho_copiado", "TEXT NOT NULL DEFAULT ''"), # the room's notes already in the evolution (copied when it opened, or joined at the end)
+    ("appointments", "confirmada_por", "TEXT NOT NULL DEFAULT ''"),   # who confirmed it: 'pac' (the patient, in the app or by WhatsApp) or the name of who recorded it
 
     # site: perguntas e fotos (app/meusite.py)
     ("profile", "modalidade", "TEXT NOT NULL DEFAULT ''"),               # online | presencial | ambos ('': not answered yet)

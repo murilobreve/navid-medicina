@@ -75,9 +75,12 @@ def textos(m: dict) -> tuple[str, str]:
 
 
 def _imagem(m: dict, slug: str, base: str) -> str:
+    """The link's preview: the cover, the clinic's picture (a photo or a logo), or else the psychologist's own photo."""
     if m.get("capa"):
         return base + m["capa"]
-    return f"{base}/api/c/{slug}/foto" if m.get("foto", "").startswith("data:image") else ""
+    if m.get("foto", "").startswith("data:image"):
+        return f"{base}/api/c/{slug}/foto"
+    return f"{base}/api/c/{slug}/foto-psi" if m.get("foto_psi", "").startswith("data:image") else ""
 
 
 def dados_estruturados(m: dict, slug: str, url: str, base: str, descricao: str) -> dict:

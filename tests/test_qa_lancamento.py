@@ -46,7 +46,8 @@ def test_lembrete_automatico_de_cobranca_ainda_nao_enviado_nao_conta(monkeypatch
         itens = _pendencias(c)
         linha = next(i for i in itens if i["chave"] == f"cobranca:p{pid}")
         assert linha["feita"] is False and "falta enviar" in linha["texto"]
-        assert linha["acao"]["tipo"] == "whatsapp" and linha["acao"]["corpo"] == {"manual": True}
+        # no Pix key here: the plain reminder, which the charge accepts
+        assert linha["acao"]["tipo"] == "whatsapp" and linha["acao"]["corpo"] == {"manual": True, "sem_pix": True}
         assert any(i["chave"].startswith("mensagem:") and "Ivo" in i["titulo"] for i in itens)
 
 
