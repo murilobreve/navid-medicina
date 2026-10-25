@@ -155,7 +155,7 @@ function DetalheMes({ mes, hoje, onClose }: { mes: string; hoje: string; onClose
         {linhas.map(([l, v, s]) => <div key={l}><dt>{l}{s && <span>{s}</span>}</dt><dd className="num">{v}</dd></div>)}
         <div className="total"><dt>{c.situacao === "em_andamento" ? "DARF até hoje" : "DARF"}<span>{(c.darf ?? 0) > 0 ? `vence em ${dataBr(c.vencimento)}` : (c.acumula ?? 0) > 0 ? `${brl(c.acumula ?? 0)} somam no mês seguinte` : "nada a pagar"}</span></dt><dd className="num">{brl(c.darf ?? 0)}</dd></div>
         {c.situacao === "em_andamento" && c.darf_previsto != null && (
-          <div><dt>Se entrar o previsto<span>as sessões marcadas ou, se for maior, a média dos últimos três meses: é o valor do Calendário</span></dt><dd className="num">{brl(c.darf_previsto)}</dd></div>
+          <div><dt>Se entrar o previsto<span>as sessões marcadas ou, se for maior, a média dos últimos três meses: é o valor usado em Prazos de impostos</span></dt><dd className="num">{brl(c.darf_previsto)}</dd></div>
         )}
       </dl>
       <h3 className="h3 trib-sub">Despesas do livro-caixa</h3>

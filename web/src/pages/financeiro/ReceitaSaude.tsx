@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ChevronRight, Copy, Download } from "lucide-react";
 import { useApp } from "../../App";
 import { api } from "../../lib/api";
-import { dm, money, monthName, monthShort, parse, plural } from "../../lib/format";
+import { dm, dmy, money, monthName, monthShort, parse, plural } from "../../lib/format";
 import { onLink } from "../../lib/router";
 import { Chip, ErrorBox, Field, Loading, Vazio, useAction, useData, useToast } from "../../components/ui";
 import type { ItemLote, LinhaReceita, ReceitaLote, ReceitaMes, ReceitaPendentes } from "../../lib/types";
@@ -152,7 +152,7 @@ function Tabela({ linhas, rotulo, atual, m }: { linhas: LinhaReceita[]; rotulo: 
             const on = m.marcado[chave(l)] ?? !!l.receita_em;
             return (
               <tr key={chave(l)}>
-                <td className="num quando">{dm(l.pago_em)}{l.pago_em.slice(0, 4) !== atual.slice(0, 4) ? `/${l.pago_em.slice(2, 4)}` : ""}</td>
+                <td className="num quando">{l.pago_em.slice(0, 4) !== atual.slice(0, 4) ? dmy(l.pago_em) : dm(l.pago_em)}</td>
                 <td className="pessoa">
                   <a href={`/pacientes/${l.patient_id}`} onClick={onLink(`/pacientes/${l.patient_id}`)} className="nome">{l.beneficiario_nome}</a>
                   <span className="tiny muted num">{l.beneficiario_cpf ? `CPF ${l.beneficiario_cpf}` : l.outro_pagador ? "sem CPF" : ""}</span>
@@ -300,7 +300,7 @@ export default function ReceitaSaude() {
         <details className="trib-guia">
           <summary><ChevronRight size={15} className="seta" aria-hidden />Pela secretaria, com procuração</summary>
           <ol className="trib-passos">
-            <li>Você, psicólogo, precisa ter gov.br prata ou ouro e o cadastro no Carnê-Leão Web.</li>
+            <li>Você precisa ter gov.br prata ou ouro e o cadastro no Carnê-Leão Web.</li>
             <li>No e-CAC, cadastre uma procuração eletrônica para o CPF da pessoa da secretaria, com acesso ao Carnê-Leão.</li>
             <li>Ela entra no e-CAC com a conta gov.br dela, troca o perfil para procurador e escolhe o seu CPF.</li>
             <li>Ela emite com os dados de cada pagamento: pelo próprio acesso ao Navid ou pela lista dos pagos sem recibo (botão <b>Baixar a lista</b>, acima).</li>

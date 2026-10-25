@@ -256,7 +256,7 @@ export function CartaAlta({ p, psi }: { p: Patient; psi: string }) {
 /* ---------------------------------------------------------------- the safety plan, on the phone */
 export const PLANO_PASSOS: [keyof PlanoCampos, string, string][] = [
   ["sinais", "Sinais de que uma crise pode estar começando", "Pensamentos, sentimentos, situações e comportamentos que avisam"],
-  ["estrategias", "O que eu posso fazer sozinho para atravessar o momento", "Coisas simples, que dá para fazer sem ninguém"],
+  ["estrategias", "O que eu posso fazer por conta própria para atravessar o momento", "Coisas simples, que dá para fazer sem ninguém"],
   ["distracoes", "Pessoas e lugares que me ajudam a mudar o foco", "Não precisa contar o que está acontecendo"],
   ["contatos", "Pessoas para quem eu posso pedir ajuda", "Quem você chamaria e o telefone"],
   ["profissionais", "Profissionais e serviços para procurar numa crise", "Psiquiatra, pronto-socorro, CAPS da sua região"],

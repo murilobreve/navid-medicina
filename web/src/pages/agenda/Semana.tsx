@@ -10,7 +10,7 @@ import { ErrorBox, Field, Loading, StatusChip, useAction, useData, useToast } fr
 import type { Block, Horario, Marco, Melhores, PatientRow, SemanaAgenda, Waiting } from "../../lib/types";
 import { BlockDrawer, NewSession, SessionDrawer } from "./Sessao";
 import { EventoDrawer, IconeEvento } from "./Evento";
-import { Motivos, marcarDaEspera, quandoTxt, reais, useLocal, type SessaoAgenda } from "./comum";
+import { Motivos, marcarDaEspera, quandoTxt, reais, textoNovo, useLocal, type SessaoAgenda, type TextoNovo } from "./comum";
 
 const HOUR = 56;
 const SLOT = 30;                 // a free time on the grid: half an hour
@@ -139,7 +139,7 @@ function MenuMarcar({ opcoes = ["sessao", "evento", "bloquear"], onEscolher, onF
 function PainelMelhores({ semana, onFechar, onResultado, onMarcar }: { semana: string; onFechar: () => void; onResultado: (h: Horario[], passo: number) => void; onMarcar: (inicio: string, pid?: number, wid?: number, repetir?: number) => void }) {
   const { data: pts } = useData<PatientRow[]>("/patients");
   const { data: todos } = useData<Waiting[]>("/waitlist");
-  const fila = todos?.filter((w) => w.tipo !== "recorrente");  // someone already in care is answered in Pedidos do site
+  const fila = todos?.filter((w) => w.tipo !== "recorrente");  // someone already in care is answered in Pedidos de horário
   const [quem, setQuem] = useState("");
   const [freq, setFreq] = useState<"" | "semanal" | "quinzenal">("");
   const q = new URLSearchParams({ n: "5", perto: semana });  // the week on screen (or today, when it is this one)
@@ -211,6 +211,7 @@ export default function Semana({ semana, sessaoInicial, onResumo }: { semana?: s
   const [mostrar, setMostrar] = useLocal<Mostrar>("navid:agenda:mostrar", { sessoes: true, pessoais: true, financeiro: true });
   const [novo, setNovo] = useState<{ inicio: string; bloquear?: boolean; patientId?: number; repetir?: number } | null>(null);
   const [evento, setEvento] = useState<{ id?: number; inicio?: string; dia?: string } | null>(null);
+  const texto = useRef<TextoNovo>(textoNovo());  // what was typed in a new entry, while its windows switch; cleared on closing
   const [sel, setSel] = useState<number | null>(sessaoInicial ?? null);
   const [remarcarPara, setRemarcarPara] = useState<string | null>(null);  // a session dragged to a free time: its window opens on Remarcar
   const [soltar, setSoltar] = useState<string | null>(null);
@@ -437,7 +438,7 @@ export default function Semana({ semana, sessaoInicial, onResumo }: { semana?: s
     <div className="row wrap ag-resumo">
       {data.resumo.pedidos > 0 && (
         <a className="ag-resumo-item" href="/agenda?aba=pedidos" onClick={onLink("/agenda?aba=pedidos")}>
-          <b>{data.resumo.pedidos === 1 ? "1 pedido do site" : `${data.resumo.pedidos} pedidos do site`}</b><span>esperando resposta</span>
+          <b>{data.resumo.pedidos === 1 ? "1 pedido de horário" : `${data.resumo.pedidos} pedidos de horário`}</b><span>esperando resposta</span>
         </a>
       )}
       {data.resumo.sugestoes > 0 && (
@@ -580,14 +581,14 @@ export default function Semana({ semana, sessaoInicial, onResumo }: { semana?: s
         <span><i className="ag-leg-riscada" />Faltou ou desmarcada</span>
         <span><i className="ag-leg pessoal" />Pessoal</span>
         <span><i className="ag-leg consultorio" />Da clínica</span>
-        <span><i className="ag-leg pedido" />Pedido do site</span>
+        <span><i className="ag-leg pedido" />Pedido de horário</span>
         {painel && <span><i className="ag-leg sugerido" />Melhor horário</span>}
         <span><i className="ag-leg-fora" />Fora do horário ou bloqueado</span>
       </div>
 
-      {novo && <NewSession inicio={novo.inicio} bloquear={novo.bloquear} patientId={novo.patientId} repetir={novo.repetir} onClose={() => setNovo(null)}
-        onEvento={(ini) => { setNovo(null); setEvento({ inicio: ini }); }} />}
-      {evento && <EventoDrawer id={evento.id} inicio={evento.inicio} dia={evento.dia} onClose={() => setEvento(null)}
+      {novo && <NewSession inicio={novo.inicio} bloquear={novo.bloquear} patientId={novo.patientId} repetir={novo.repetir} texto={texto}
+        onClose={() => { setNovo(null); texto.current = textoNovo(); }} onEvento={(ini) => { setNovo(null); setEvento({ inicio: ini }); }} />}
+      {evento && <EventoDrawer id={evento.id} inicio={evento.inicio} dia={evento.dia} texto={texto} onClose={() => { setEvento(null); texto.current = textoNovo(); }}
         onTrocar={(m, ini) => { setEvento(null); setNovo({ inicio: ini, bloquear: m === "bloqueio" }); }} />}
       {selAppt && <SessionDrawer key={`${selAppt.id}${remarcarPara ?? ""}`} appt={selAppt} now={now} remarcarPara={remarcarPara} onClose={fecharSessao} />}
       {selBlock && <BlockDrawer b={selBlock} onClose={() => setSelBlock(null)} />}

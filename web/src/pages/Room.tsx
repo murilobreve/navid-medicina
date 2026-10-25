@@ -445,7 +445,7 @@ export default function Room({ id }: { id: number }) {
           </div>
           {realizada ? (
             <div className="col" style={{ gap: 6 }}>
-              <h3>Anotações da sessão</h3>
+              <h2 className="h3">Anotações da sessão</h2>
               <p className="small" style={{ margin: 0 }}>{!evolucao ? (a.notas_pessoais ? "As anotações tinham só notas pessoais, então nenhuma evolução foi criada."
                   : "Nenhuma evolução foi criada nesta sessão: as anotações estavam vazias.")
                 : evolucao.rascunho ? `A evolução de ${dm(evolucao.data)} está como rascunho no prontuário. Revise e finalize por lá.`
@@ -454,7 +454,7 @@ export default function Room({ id }: { id: number }) {
             </div>
           ) : desmarcada ? null : (
             <div className="col" style={{ gap: 6 }}>
-              <h3>Anotações da sessão</h3>
+              <h2 className="h3">Anotações da sessão</h2>
               <span className="small muted">Só você vê. Ao encerrar, viram a evolução no prontuário.</span>
               {a.abordagem.notas.length > 0 && (
                 <div className="templates">{a.abordagem.notas.map((m) => (

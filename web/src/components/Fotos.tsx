@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Crop, ImagePlus, Images, Minus, Plus, RotateCw, Scan, Trash2, X } from "lucide-react";
 import { api } from "../lib/api";
-import { Drawer, useData, useToast } from "./ui";
+import { Drawer, useConfirmar, useData, useToast } from "./ui";
 import type { Foto, FotosLista, PapelFoto, Proporcao, RecorteSalvo } from "../lib/types";
 import "../site.css";
 
@@ -532,11 +532,12 @@ export function GestorFotos({ papel, formato, fotos, usadas, cheias, onUsar, onA
   onUsar: (f: Foto) => void | Promise<void>; onAjustar: (f: Foto) => void; onMudou: () => void;
 }) {
   const toast = useToast();
+  const confirmar = useConfirmar();
   const lista = fotos.filter((x) => x.papel === papel);
   const p = PALAVRAS[papel];
   const apagar = async (x: Foto) => {
     const emUso = x.usos.length > 0;
-    if (!window.confirm(emUso ? `${p.apagar} Está em uso e sai também de onde aparece.` : `${p.apagar} Não tem como desfazer.`)) return;
+    if (!(await confirmar({ titulo: p.apagar, texto: `${emUso ? "Está em uso e sai também de onde aparece. " : ""}Não dá para desfazer.`, confirmar: "Apagar", cancelar: "Manter", perigo: true }))) return;
     try { await api.del(`/fotos/${x.id}`); onMudou(); toast(p.apagada); } catch (e) { toast((e as Error).message, true); }
   };
   if (!lista.length) return <p className="small muted" style={{ margin: 0 }}>{p.nenhuma}</p>;

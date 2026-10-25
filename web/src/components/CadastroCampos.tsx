@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { api } from "../lib/api";
-import { Field, useData } from "./ui";
+import { Field, useData, useJanela } from "./ui";
 import { ConvenioRapido } from "./Convenio";
 import type { Convenio } from "../lib/types";
 
@@ -243,8 +243,8 @@ function Grupo({ label, children }: { label: string; children: ReactNode }) {
 
 export function PreferenciaContato({ f, set }: { f: Contato; set: SetC }) {
   return (
-    <Grupo label="Prefere ser contatado por">
-      <div className="toggle-row" role="radiogroup" aria-label="Prefere ser contatado por">
+    <Grupo label="Prefere contato por">
+      <div className="toggle-row" role="radiogroup" aria-label="Prefere contato por">
         {([["whatsapp", "WhatsApp"], ["ligacao", "Ligação"], ["email", "E-mail"]] as const).map(([k, l]) => (
           <button key={k} type="button" role="radio" aria-checked={f.contato_preferido === k} className={`opt ${f.contato_preferido === k ? "on" : ""}`} onClick={() => set("contato_preferido", k)}>{l}</button>
         ))}
@@ -449,15 +449,13 @@ function GradeDisponibilidade({ inicial, dias, onClose, onSalvar }: { inicial: D
   const [sel, setSel] = useState<Set<string>>(() => new Set(Object.entries(inicial).flatMap(([d, hs]) => hs.map((h) => `${d}:${h}`))));
   const arraste = useRef<null | boolean>(null);  // while the mouse is down: marking (true) or clearing (false)
   const caixa = useRef<HTMLDivElement>(null);
+  // a window over the sign-up: Esc closes this one only, Tab stays inside, and the focus goes back to its button
+  useJanela(caixa, onClose);
   useEffect(() => {
     const solta = () => { arraste.current = null; };
-    // Escape closes this window only, not the sign-up under it
-    const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopImmediatePropagation(); onClose(); } };
     window.addEventListener("pointerup", solta);
-    window.addEventListener("keydown", tecla, true);
-    caixa.current?.focus();
-    return () => { window.removeEventListener("pointerup", solta); window.removeEventListener("keydown", tecla, true); };
-  }, [onClose]);
+    return () => window.removeEventListener("pointerup", solta);
+  }, []);
   const mostra = [...new Set([...(dias?.length ? dias : [0, 1, 2, 3, 4]), ...Object.keys(inicial).filter((d) => inicial[d]?.length).map(Number)])].filter((d) => d >= 0 && d < 7).sort();
   const muda = (k: string, on: boolean) => setSel((s) => { const n = new Set(s); if (on) n.add(k); else n.delete(k); return n; });
   const comeca = (k: string) => { const on = !sel.has(k); arraste.current = on; muda(k, on); };

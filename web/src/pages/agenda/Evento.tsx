@@ -7,9 +7,10 @@ import { Bell, Building2, User } from "lucide-react";
 import { useAcesso } from "../../App";
 import { api } from "../../lib/api";
 import { dm, isoDate } from "../../lib/format";
+import { navigate } from "../../lib/router";
 import { Drawer, Field, Loading, useAction, useData, useToast } from "../../components/ui";
 import type { EventoSalvo, Repete, TipoEvento } from "../../lib/types";
-import { DIAS_SEG, TipoNovo, diaSeg } from "./comum";
+import { DIAS_SEG, SessoesSob, TipoNovo, diaSeg, useSessoesSob, type TextoNovo } from "./comum";
 
 export const TIPOS: [TipoEvento, string][] = [["pessoal", "Pessoal"], ["consultorio", "Da clínica"], ["lembrete", "Lembrete"]];
 const REPETE: [Repete, string][] = [["", "Não repete"], ["semanal", "Toda semana"], ["quinzenal", "A cada 15 dias"], ["mensal", "Todo mês"]];
@@ -31,16 +32,20 @@ const entreDias = (a: string, b: string) => Math.round((new Date(`${b}T12:00`).g
 
 /** `id`: edit that event; else a new one at `inicio` (YYYY-MM-DDTHH:MM). `dia`: the occurrence clicked: the window shows
  *  that day, and a change or a delete of a repeating one asks whether it is only that day, that one and the next, or all.
- *  `onTrocar`: a new one shows the Sessão/Evento/Bloqueio tabs and goes back to the session's window with the time chosen. */
-export function EventoDrawer({ id, inicio, dia, onClose, onTrocar }: { id?: number; inicio?: string; dia?: string; onClose: () => void;
-  onTrocar?: (modo: "sessao" | "bloqueio", inicio: string) => void }) {
+ *  `onTrocar`: a new one shows the Sessão/Evento/Bloqueio tabs and goes back to the session's window with the time chosen.
+ *  `texto`: a new one's name, place and notes, kept by the week while the tabs switch windows. */
+export function EventoDrawer({ id, inicio, dia, onClose, onTrocar, texto }: { id?: number; inicio?: string; dia?: string; onClose: () => void;
+  onTrocar?: (modo: "sessao" | "bloqueio", inicio: string) => void; texto?: { current: TextoNovo } }) {
   const { data: ev } = useData<EventoSalvo>(id ? `/eventos/${id}` : null);
   const act = useAction();
   const toast = useToast();
   const editar = useAcesso().pode("agenda_editar");  // a member who only sees the agenda reads the event
   const ini = inicio ?? "";
-  const [f, setF] = useState<Form>({ titulo: "", tipo: "pessoal", dia_todo: false, dia: ini.slice(0, 10), ate_dia: ini.slice(0, 10),
-    das: ini.slice(11, 16) || "09:00", ate: mais1h(ini.slice(11, 16) || "09:00"), bloqueia: true, bloqueiaMexido: false, repete: "", repete_ate: "", local: "", notas: "" });
+  const t0 = !id ? texto?.current : undefined;
+  const [f, setF] = useState<Form>({ titulo: t0?.titulo ?? "", tipo: "pessoal", dia_todo: false, dia: ini.slice(0, 10), ate_dia: ini.slice(0, 10),
+    das: ini.slice(11, 16) || "09:00", ate: mais1h(ini.slice(11, 16) || "09:00"), bloqueia: true, bloqueiaMexido: false, repete: "", repete_ate: "", local: t0?.local ?? "", notas: t0?.notas ?? "" });
+  // a new one's words go along when the tabs switch to the session's or the block's window
+  useEffect(() => { if (!id && texto) Object.assign(texto.current, { titulo: f.titulo, local: f.local, notas: f.notas }); }, [id, texto, f.titulo, f.local, f.notas]);
   const [salvo, setSalvo] = useState<Form | null>(null);
   const [apagar, setApagar] = useState(false);
   const [escopo, setEscopo] = useState(false);  // saving a repeating one: only this day, this and the next ones, or all?
@@ -55,12 +60,13 @@ export function EventoDrawer({ id, inicio, dia, onClose, onTrocar }: { id?: numb
     setF(x);
     setSalvo(x);
   }, [ev, dia]);
-  if (id && !ev) return <Drawer title="Evento" onClose={onClose}><Loading /></Drawer>;
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((x) => ({ ...x, [k]: v }));
   const setTipo = (t: TipoEvento) => setF((x) => ({ ...x, tipo: t, bloqueia: x.bloqueiaMexido ? x.bloqueia : t !== "lembrete" }));
   const fimAntes = f.dia_todo ? !!f.ate_dia && f.ate_dia < f.dia : !!f.das && !!f.ate && f.ate <= f.das;
   const valido = !!f.titulo.trim() && !!f.dia && !fimAntes && (f.dia_todo || (!!f.das && !!f.ate));
-  const sujo = id ? !!salvo && JSON.stringify({ ...f, bloqueiaMexido: true }) !== JSON.stringify({ ...salvo, bloqueiaMexido: true }) : !!f.titulo.trim() || !!f.notas.trim();
+  const sujo = id ? !!salvo && JSON.stringify({ ...f, bloqueiaMexido: true }) !== JSON.stringify({ ...salvo, bloqueiaMexido: true }) : !!f.titulo.trim() || !!f.local.trim() || !!f.notas.trim();
+  // the sessions it would sit on, before saving (one that repeats: the server says after saving, date by date)
+  const sob = useSessoesSob(f.dia_todo ? f.dia : `${f.dia}T${f.das}`, f.dia_todo ? f.ate_dia : `${f.dia}T${f.ate}`, editar && valido && f.bloqueia && !f.repete && (!id || sujo));
   const ocorrencia = !!id && !!ev?.repete && !!dia;  // opened on one day of a series
   const corpo = (e?: Escopo) => ({ titulo: f.titulo, tipo: f.tipo, dia_todo: f.dia_todo, bloqueia: f.bloqueia, repete: f.repete, repete_ate: f.repete ? f.repete_ate || null : null,
     local: f.local, notas: f.notas, inicio: f.dia_todo ? f.dia : `${f.dia}T${f.das}`, fim: f.dia_todo ? f.ate_dia : `${f.dia}T${f.ate}`,
@@ -77,7 +83,8 @@ export function EventoDrawer({ id, inicio, dia, onClose, onTrocar }: { id?: numb
     if (!r) return;
     if (r.sessoes.length) {
       const nomes = r.sessoes.slice(0, 3).map((s) => `${s.nome.split(" ")[0]} em ${dm(s.inicio)}`).join(", ");
-      toast(`Evento salvo. ${r.sessoes.length === 1 ? "Uma sessão já marcada cai" : `${r.sessoes.length} sessões já marcadas caem`} nele: ${nomes}. As sugestões da agenda mostram como remarcar.`, true);
+      toast(`Evento salvo. ${r.sessoes.length === 1 ? "Uma sessão já marcada cai" : `${r.sessoes.length} sessões já marcadas caem`} nele: ${nomes}. As sugestões da agenda mostram como remarcar.`, true,
+        { rotulo: "Ver sugestões", fazer: () => navigate("/agenda?aba=sugestoes") });
     } else toast(!id ? "Evento na agenda." : e === "dia" ? `Pronto, só o dia ${dm(dia!)} mudou.` : e === "seguintes" ? `Pronto, o evento mudou de ${dm(dia!)} em diante.` : "Evento atualizado.");
   };
   const remover = async (como: "dia" | "seguintes" | "todos") => {
@@ -86,6 +93,7 @@ export function EventoDrawer({ id, inicio, dia, onClose, onTrocar }: { id?: numb
     if (await act(() => api.del(`/eventos/${id}${q}`), ok)) onClose();
   };
 
+  if (id && !ev) return <Drawer title="Evento" onClose={onClose}><Loading /></Drawer>;
   const sub = f.dia ? `${DIAS_SEG[diaSeg(f.dia)]}, ${dm(f.dia)}${ev?.repete ? ` · ${REPETE_TXT[ev.repete]}${ocorrencia && ev.inicio.slice(0, 10) !== dia ? ` desde ${dm(ev.inicio)}` : ""}` : ""}` : undefined;
   return (
     <Drawer title={id ? ev?.titulo || "Evento" : "Novo evento"} sub={sub ? sub[0].toUpperCase() + sub.slice(1) : undefined} onClose={onClose} sujo={editar && sujo}
@@ -163,6 +171,7 @@ export function EventoDrawer({ id, inicio, dia, onClose, onTrocar }: { id?: numb
         </label>
         <Field label="Local (opcional)"><input className="input" value={f.local} maxLength={160} onChange={(e) => set("local", e.target.value)} /></Field>
         <Field label="Notas (opcional)"><textarea className="input" rows={2} maxLength={2000} value={f.notas} onChange={(e) => set("notas", e.target.value)} /></Field>
+        <SessoesSob lista={sob} oque="o evento" />
       </fieldset>
     </Drawer>
   );

@@ -4,7 +4,7 @@ import { useAcesso, useApp } from "../App";
 import { api } from "../lib/api";
 import { ago, faixa, first, money, when } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
-import { Avatar, changed, Chip, Drawer, Field, Loading, PageHead, Spark, useAction, useConfirmar, useData, useToast, Vazio } from "../components/ui";
+import { Avatar, changed, Chip, Drawer, Field, Hint, Loading, PageHead, Spark, useAction, useConfirmar, useData, useToast, Vazio } from "../components/ui";
 import { guardarRascunho, lerRascunho } from "../lib/rascunho";
 import { Cena, Icone } from "../components/Desenhos";
 import { useAbordagens } from "../components/Abordagens";
@@ -25,7 +25,12 @@ export default function Patients() {
   const aba: Aba = (pedida === "espera" && veEspera) || pedida === "alta" || pedida === "todos" ? pedida : "ativo";
   const { data } = useData<Linha[]>("/patients");
   const { data: fila0 } = useData<Waiting[]>(veEspera ? "/waitlist" : null);
-  const fila = veEspera ? fila0 : [];
+  // a request from the page with a time chosen is answered in Agenda, Pedidos de horário, and shows only there (unless a
+  // link here points to it: the offer of a freed time)
+  const preW = Number(loc.params.get("w")) || null;
+  const nosPedidos = (w: Waiting) => w.origem === "pagina" && !!w.horario && w.id !== preW;
+  const fila = veEspera ? fila0?.filter((w) => !nosPedidos(w)) : [];
+  const emPedidos = veEspera ? fila0?.filter(nosPedidos).length ?? 0 : 0;
   const [novo, setNovo] = useState<null | "agora" | "espera">(null);
   const [editar, setEditar] = useState<Waiting | null>(null);
   const [q, setQ] = useState("");
@@ -40,7 +45,7 @@ export default function Patients() {
   const podeNovo = aba === "espera" ? veEspera : acesso.pode("pacientes_editar");
   return (
     <>
-      <PageHead title="Pacientes" sub={aba === "espera" ? "Quem quer começar e ainda não tem horário." : "O vínculo começa pelo cuidado com cada detalhe."} />
+      <PageHead title="Pacientes" sub={aba === "espera" ? "Quem quer começar e ainda não tem horário." : undefined} />
       <div className="toolbar-p">
         <div className="search"><Search size={15} /><input className="input" type="search" placeholder={aba === "espera" ? "Buscar na lista de espera" : acesso.algumClinico ? "Buscar por nome, demanda, telefone ou CPF" : "Buscar por nome, telefone ou CPF"} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar" /></div>
         {podeNovo && <button type="button" className="btn primary" onClick={() => setNovo(aba === "espera" ? "espera" : "agora")}><Plus size={16} />{aba === "espera" ? "Pôr na lista de espera" : "Novo paciente"}</button>}
@@ -52,7 +57,7 @@ export default function Patients() {
               {curto === l ? l : <><span className="longo">{l}</span><span className="curto">{curto}</span></>}<span className="n">{n}</span></button>
           ))}
         </div>
-        {aba === "espera" ? <WaitList data={fila} q={q} onNovo={() => setNovo("espera")} onEditar={setEditar} /> : <PatientList data={data} st={aba} q={q} limpar={() => setQ("")} onNovo={() => setNovo("agora")} />}
+        {aba === "espera" ? <WaitList data={fila} q={q} emPedidos={emPedidos} onNovo={() => setNovo("espera")} onEditar={setEditar} /> : <PatientList data={data} st={aba} q={q} limpar={() => setQ("")} onNovo={() => setNovo("agora")} />}
       </section>
       {aba === "espera" && <Jornada />}
       {novo && <NewPatient inicial={novo} pacientes={data} onClose={() => setNovo(null)} valor={ov.perfil.valor_sessao} dias={ov.perfil.horarios?.dias} />}
@@ -67,7 +72,7 @@ function Jornada() {
     <section className="card">
       <h2 className="h3" style={{ marginBottom: 20 }}>Da espera ao primeiro encontro</h2>
       <div className="jornada-espera">
-        <div><Cena nome="fila-entrada" /><b>1. O pedido chega</b><p>Você registra o interesse, com os dados de sempre e os horários que servem. Quem pede pela sua página também entra aqui.</p></div>
+        <div><Cena nome="fila-entrada" /><b>1. O pedido chega</b><p>Você registra o interesse, com os dados de sempre e os horários que servem. Quem deixa o contato pela sua página também entra aqui; quem escolhe um horário vai para Agenda, Pedidos de horário.</p></div>
         <div><Cena nome="fila-vaga" /><b>2. Um horário fica livre</b><p>Quando alguém desmarca, o horário é oferecido para a primeira pessoa da lista.</p></div>
         <div><Cena nome="fila-inicio" /><b>3. O acompanhamento começa</b><p>Ao marcar a primeira sessão, a pessoa vira paciente com o cadastro já preenchido. Depois, é só enviar o convite para o app.</p></div>
       </div>
@@ -136,7 +141,7 @@ function PatientList({ data, st, q, limpar, onNovo }: { data: Linha[]; st: Exclu
                           <span className="row" style={{ gap: "4px 6px", flexWrap: "wrap" }}>
                             <a className="nm" href={`/pacientes/${p.id}`} onClick={(e) => { e.stopPropagation(); onLink(`/pacientes/${p.id}`)(e); }}>{p.nome}</a>
                             {p.alerta === "risco" && <Chip tone="bad" dot>Atenção</Chip>}
-                            {p.fora_trajetoria && <span title="Melhorando menos que o esperado: veja a aba Medidas"><Chip tone="warn">Fora da trajetória</Chip></span>}
+                            {p.fora_trajetoria && <span className="row" style={{ gap: 2 }}><Chip tone="warn">Fora da trajetória</Chip><Hint text="Melhorando menos que o esperado. Veja a aba Medidas da ficha." /></span>}
                             {p.status === "alta" && <Chip tone="outline">Alta</Chip>}
                             {p.acesso === "ativo" && <Chip tone="ok">Com acesso</Chip>}
                             {p.acesso === "convidado" && <Chip tone="outline">Convidado</Chip>}
@@ -165,7 +170,7 @@ function PatientList({ data, st, q, limpar, onNovo }: { data: Linha[]; st: Exclu
                           <b className="num">{p.pontos[p.pontos.length - 1]}</b> <span className="muted">{p.escala}</span><span className="sr-only">, {faixa(p.escala, p.pontos[p.pontos.length - 1])}</span></span>}
                       </div>}
                     </td>}
-                    {colAtraso && <td className="r num col-atraso">{p.em_aberto > 0 ? <span style={{ color: "var(--bad)", fontWeight: 600 }}>{money(p.em_aberto)}</span> : <span className="faint">0</span>}</td>}
+                    {colAtraso && <td className="r num col-atraso">{p.em_aberto > 0 ? <span style={{ color: "var(--bad)", fontWeight: 600 }}>{money(p.em_aberto)}</span> : <span className="faint"><span aria-hidden>—</span><span className="sr-only">nada</span></span>}</td>}
                     <td className="small muted col-ultima" style={{ whiteSpace: "nowrap" }}>{p.ultima ? ago(p.ultima, ov.agora) : "ainda não veio"}</td>
                     <td className="r col-abrir"><a className="icon-btn" href={`/pacientes/${p.id}`} aria-label={`Abrir a ficha de ${p.nome}`} title="Abrir a ficha" onClick={(e) => { e.stopPropagation(); onLink(`/pacientes/${p.id}`)(e); }}><ChevronRight size={18} /></a></td>
                   </tr>
@@ -382,7 +387,7 @@ function NewPatient({ inicial, pacientes, onClose, valor, dias, editar }: { inic
   );
 }
 
-function WaitList({ data: todos, q, onNovo, onEditar }: { data: Waiting[]; q: string; onNovo: () => void; onEditar: (w: Waiting) => void }) {
+function WaitList({ data: todos, q, emPedidos, onNovo, onEditar }: { data: Waiting[]; q: string; emPedidos: number; onNovo: () => void; onEditar: (w: Waiting) => void }) {
   const loc = useLocation();
   const { ov } = useApp();
   const act = useAction();
@@ -403,7 +408,10 @@ function WaitList({ data: todos, q, onNovo, onEditar }: { data: Waiting[]; q: st
 
   return (
     <>
-          {todos.length > 0 && <p className="small muted" style={{ margin: "8px 0 0" }}>{todos.length === 1 ? "1 pessoa, por ordem de chegada." : `${todos.length} pessoas, por ordem de chegada.`}</p>}
+          {(todos.length > 0 || emPedidos > 0) && (
+            <p className="small muted" style={{ margin: "8px 0 0" }}>{todos.length === 1 ? "1 pessoa, por ordem de chegada. " : todos.length > 1 ? `${todos.length} pessoas, por ordem de chegada. ` : ""}
+              {emPedidos > 0 && <>{emPedidos === 1 ? "1 pedido com horário escolhido está" : `${emPedidos} pedidos com horário escolhido estão`} em <a href="/agenda?aba=pedidos" onClick={onLink("/agenda?aba=pedidos")}>Agenda, Pedidos de horário</a>.</>}</p>
+          )}
           {todos.length === 0 ? (
             <Vazio cena="em-espera" titulo="Ninguém esperando" acao={<button type="button" className="btn primary" onClick={onNovo}><Plus size={16} />Pôr na lista de espera</button>}>
               Quando a agenda estiver cheia, cadastre aqui quem quer começar.</Vazio>
@@ -423,7 +431,7 @@ function WaitList({ data: todos, q, onNovo, onEditar }: { data: Waiting[]; q: st
                   <div className="col grow" style={{ gap: 2 }}>
                     <span className="row wrap" style={{ gap: 8 }}><b>{w.nome}</b>{pagina && <Chip tone="brand">Pela sua página</Chip>}
                       {pagina && (w.tipo || w.frequencia) && <a className="chip outline" href={`/agenda?aba=pedidos&p=${w.id}`} onClick={onLink(`/agenda?aba=pedidos&p=${w.id}`)}>
-                        {w.tipo === "recorrente" ? (w.frequencia === "unica" ? "Paciente: sessão extra" : "Paciente: novo horário fixo") : ({ semanal: "Quer horário fixo toda semana", quinzenal: "Quer a cada 15 dias", unica: "Só a primeira conversa" } as Record<string, string>)[w.frequencia ?? ""] ?? "Ver o pedido"}</a>}
+                        {w.tipo === "recorrente" ? (w.frequencia === "unica" ? "Paciente: sessão extra" : "Paciente: novo horário fixo") : ({ semanal: "Quer horário fixo toda semana", quinzenal: "Quer a cada 15 dias", unica: "Só a primeira sessão" } as Record<string, string>)[w.frequencia ?? ""] ?? "Ver o pedido"}</a>}
                       {pediu && <Chip tone="ok">Pediu {when(pediu, ov.agora)}</Chip>}
                       {w.horario && !pediu && <Chip tone="outline">O horário pedido já passou</Chip>}
                       {w.contatado_em && <Chip tone="outline">Contato feito {ago(w.contatado_em, ov.agora)}</Chip>}</span>
@@ -440,7 +448,7 @@ function WaitList({ data: todos, q, onNovo, onEditar }: { data: Waiting[]; q: st
                       onClick={() => { if (!w.contatado_em) api.post(`/waitlist/${w.id}/contatado`).then(changed, () => {}); }}><Icone nome="contato-whatsapp" size={15} />{pagina ? "Responder no WhatsApp" : "Conversar no WhatsApp"}</a>}
                     {w.tipo === "recorrente" ? (
                       // already in care: never a second record; the request is answered (and the patient confirmed) in Pedidos do site
-                      <a className="btn sm primary" href={`/agenda?aba=pedidos&p=${w.id}`} onClick={onLink(`/agenda?aba=pedidos&p=${w.id}`)}>Responder em Pedidos do site</a>
+                      <a className="btn sm primary" href={`/agenda?aba=pedidos&p=${w.id}`} onClick={onLink(`/agenda?aba=pedidos&p=${w.id}`)}>Responder em Pedidos de horário</a>
                     ) : <>
                       {pediu && <button type="button" className="btn sm primary" onClick={async () => { const r = await act(() => api.post<{ patient_id: number }>(`/waitlist/${w.id}/agendar`, {}), `Primeira sessão de ${first(w.nome)} marcada ${when(pediu, ov.agora)}; o cadastro foi criado.`); if (r) navigate(`/pacientes/${r.patient_id}`); }}>Confirmar o horário</button>}
                       <button type="button" className="btn sm" onClick={() => setOpen(open === w.id ? null : w.id)}>{pediu ? "Outro horário" : "Marcar horário"}</button>

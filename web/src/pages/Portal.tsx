@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import QRCode from "qrcode";
 import { useApp } from "../App";
 import { api } from "../lib/api";
 import { DIAS_CURTOS, dm, first, hm, money, parse, until, when } from "../lib/format";
@@ -9,7 +8,7 @@ import { pixCode } from "../lib/pix";
 import { PixAutomatico } from "../components/PixAsaas";
 import { CHARGE, Chip, Drawer, ErrorBox, Field, Loading, PageHead, useAction, useConfirmar, useData, Vazio } from "../components/ui";
 import { BoasVindas, FaixaConsultorio } from "../components/Marca";
-import { RegistroItem } from "./Patient";
+import { RegistroItem } from "../components/Registro";
 import { CartaAlta, CheckinFeito, CheckinForm, Crise, Escala10, janelaCheckin, Limite, quem, quemCom, Remarcar, SeuDia, useRascunho, usePaciente, zapDaClinica } from "./Jornada";
 import { ContratoPendente } from "../components/Contrato";
 import { ClipboardList, FileCheck, FileText, Lock, ShieldCheck, X } from "lucide-react";
@@ -20,6 +19,7 @@ import { LembretesPortal } from "../components/Lembretes";
 import { chegouPeloMeet } from "../components/Meet";
 import { AvisosAparelho } from "../components/Avisos";
 import { LinkNotaFiscal, useNotasDoPaciente } from "../components/NotaFiscal";
+import { LinksLegais } from "../components/LinksLegais";
 
 // the limits the server keeps (app/main.py, app/questionario_inicial.py): over them a text is refused, never cut
 const REGISTRO_MAX = 4000;
@@ -27,8 +27,9 @@ const RESPOSTA_MAX = 4000;
 const HUMOR_MAX = 1000;
 const TAREFA_MAX = 4000;
 
-/** A charge as the patient sees it: `informado_em` once they said they paid and the psychologist has not confirmed yet. */
-type Cobranca = Charge & { informado_em?: string | null; receita_em?: string | null };
+/** A charge as the patient sees it: `informado_em` once they said they paid and the psychologist has not confirmed yet;
+ *  `recibo_enviado_em` once its comprovante really went out (only prepared, it has just `recibo_em`). */
+type Cobranca = Charge & { informado_em?: string | null; receita_em?: string | null; recibo_enviado_em?: string | null };
 
 /** The sessions still ahead (and the one going on), the nearest first. A room left open long after its end does not count. */
 function vivas(p: Patient, now: string): Appointment[] {
@@ -238,6 +239,7 @@ export function PortalHome({ pid }: { pid: number }) {
         </section>
       </div>
       {!alta && <AvisosAparelho papel="pac" />}
+      <div className="auth-pe"><LinksLegais /></div>
     </>
   );
 }
@@ -520,7 +522,10 @@ export function PortalPay({ pid }: { pid: number }) {
   const code = chave && total > 0 ? pixCode({ chave, nome: ov!.perfil.nome, cidade: ov!.perfil.cidade, valor: total, txid: txid.length <= 25 ? txid : `NAVID${pid}` }) : "";
   useEffect(() => {
     if (!code) { setQr(""); return; }
-    QRCode.toDataURL(code, { margin: 1, width: 360, color: { dark: "#0A101B", light: "#FFFFFF" } }).then(setQr, () => setQr(""));
+    let vivo = true;
+    import("qrcode").then(({ default: QRCode }) => QRCode.toDataURL(code, { margin: 1, width: 360, color: { dark: "#0A101B", light: "#FFFFFF" } }))
+      .then((u) => { if (vivo) setQr(u); }, () => { if (vivo) setQr(""); });
+    return () => { vivo = false; };
   }, [code]);
   if (error && !p) return <ErrorBox msg={error} retry={reload} />;
   if (!p || !ov) return <Loading />;
@@ -554,7 +559,7 @@ export function PortalPay({ pid }: { pid: number }) {
 
   return (
     <>
-      <PageHead title="Pagamentos" sub={chave ? "Pague pelo Pix da clínica e avise aqui. Quando o pagamento for confirmado, o comprovante chega no seu e-mail." : "O que está em aberto e o que já foi pago. Quando um pagamento é confirmado, o comprovante chega no seu e-mail."} />
+      <PageHead title="Pagamentos" sub={chave ? "Pague pelo Pix da clínica e avise aqui." : "O que está em aberto e o que já foi pago."} />
       {aberto.length === 0 ? (
         <div className="card"><Vazio compacto cena="chave-pix" titulo="Tudo em dia">Nenhum pagamento em aberto.</Vazio></div>
       ) : (
@@ -587,7 +592,7 @@ export function PortalPay({ pid }: { pid: number }) {
                 <span className="grow col" style={{ gap: 2, minWidth: 0 }}>
                   <span>{c.descricao}</span>
                   <span className="small muted">{c.pago_em ? `Pago em ${data(c.pago_em)}` : "Pago"}</span>
-                  {(c.receita_em || c.recibo_em) && <span className="tiny muted">{c.receita_em ? "Recibo emitido no Receita Saúde" : "Comprovante enviado por e-mail"}</span>}
+                  {(c.receita_em || c.recibo_enviado_em) && <span className="tiny muted">{c.receita_em ? "Recibo emitido no Receita Saúde" : "Comprovante enviado por e-mail"}</span>}
                 </span>
                 <span className="col" style={{ gap: 4, alignItems: "flex-end" }}>
                   <span className="num">{money(c.valor)}</span>
@@ -598,7 +603,7 @@ export function PortalPay({ pid }: { pid: number }) {
             );
           })}</ul>
           {pagos.length > 8 && <div><button type="button" className="btn sm ghost" onClick={() => setTodos(!todos)}>{todos ? "Mostrar só os últimos" : `Ver todos (${pagos.length})`}</button></div>}
-          <p className="tiny muted" style={{ margin: 0 }}>O comprovante vai para o seu e-mail quando {quem(psi)} confirma o pagamento. O recibo para o Imposto de Renda é emitido {quemCom("por", psi)} no Receita Saúde.</p>
+          <p className="tiny muted" style={{ margin: 0 }}>Quando {quem(psi)} emite o comprovante de um pagamento, ele fica aqui para imprimir ou salvar em PDF. O recibo para o Imposto de Renda é emitido {quemCom("por", psi)} no Receita Saúde.</p>
         </section>
       )}
       {folha && <FolhaComprovante key={folha.n} c={folha.c} p={p} marca={marca} onFim={() => setFolha(null)} />}
@@ -616,14 +621,15 @@ function FolhaComprovante({ c, p, marca, onFim }: { c: Cobranca; p: Patient; mar
     return () => { window.clearTimeout(t); window.removeEventListener("afterprint", fim); document.body.classList.remove("imprimindo-comprovante"); };
   }, []);  // eslint-disable-line react-hooks/exhaustive-deps
   const quemAssina = marca?.nome || "Clínica";
-  const desc = c.descricao.charAt(0).toLowerCase() + c.descricao.slice(1);
+  // "referente à sessão de 12/10", "referente a Pacote de 4 sessões": only a session is lowercased and takes the crase
+  const desc = /^sess[ãa]o\b/i.test(c.descricao) ? `à ${c.descricao.charAt(0).toLowerCase()}${c.descricao.slice(1)}` : `a ${c.descricao}`;
   const dia = (c.recibo_em ?? c.pago_em ?? "").slice(0, 10);
   return createPortal(
     <div id="folha-comprovante">
       <article className="folha" aria-label="Comprovante de pagamento">
         <header className="folha-topo"><b>{marca?.nome_consultorio || quemAssina}</b></header>
         <h1>Comprovante de pagamento</h1>
-        <p className="folha-texto">Recebi de {p.nome} a quantia de {money(c.valor, true)}, referente à {desc}.</p>
+        <p className="folha-texto">Recebi de {p.nome} a quantia de {money(c.valor, true)}, referente {desc}.</p>
         {dia && <p className="folha-data">{marca?.cidade ? `${marca.cidade}, ` : ""}{data(dia)}</p>}
         <div className="folha-assina"><span className="linha" /><b>{quemAssina}</b>{marca?.crp && <span>CRP {marca.crp}</span>}</div>
         <footer className="folha-rodape">O recibo para o Imposto de Renda é emitido pelo Receita Saúde.</footer>

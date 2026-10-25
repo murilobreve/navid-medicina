@@ -23,7 +23,9 @@ const STATUS: Record<Exclude<WaStatus, "">, [string, "ok" | "bad" | "outline", s
 export function StatusWhatsapp({ m }: { m: Message }) {
   if (!m.wa_status) return null;
   const [rotulo, tom, dica] = STATUS[m.wa_status];
-  return <span title={m.wa_status === "falhou" ? m.wa_erro || "O WhatsApp recusou a mensagem." : dica}><Chip tone={tom}>{rotulo}</Chip></span>;
+  // why it failed, in words beside the chip (a title shows on no phone and reaches few screen readers)
+  if (m.wa_status === "falhou") return <span className="row wrap" style={{ gap: 6 }}><Chip tone={tom}>{rotulo}</Chip><span className="tiny" style={{ color: "var(--bad)" }}>{m.wa_erro || "O WhatsApp recusou a mensagem."}</span></span>;
+  return <span title={dica}><Chip tone={tom}>{rotulo}</Chip></span>;
 }
 
 /** Configurações, Mensagens: the consultório's switch, how many patients agreed and the templates as they arrive. */

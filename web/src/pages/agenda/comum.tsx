@@ -1,9 +1,9 @@
 /** Pieces the agenda's screens share: the words for a time ("terça, 13/10 às 14h"), a suggested time with its reasons,
  *  the WhatsApp link that opens the psychologist's own account, and small preferences kept in this browser. */
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Info } from "lucide-react";
 import { api } from "../../lib/api";
-import { dm, first, parse } from "../../lib/format";
+import { dm, first, isoMin, parse } from "../../lib/format";
 import { navigate } from "../../lib/router";
 import { linkWhatsapp } from "../../components/WhatsApp";
 import { changed, type useAction, type useToast } from "../../components/ui";
@@ -33,6 +33,40 @@ export function avisar(toast: ReturnType<typeof useToast>, feito: string, aviso?
 export function sessoesDe(nomes: string[]): string {
   const lista = nomes.length === 1 ? nomes[0] : `${nomes.slice(0, -1).join(", ")} e ${nomes[nomes.length - 1]}`;
   return nomes.length === 1 ? `a sessão de ${lista} continua marcada` : `as sessões de ${lista} continuam marcadas`;
+}
+
+/** "Ana (12/11, 14h)": a session in the lists above. */
+export const sessaoTxt = (s: { nome: string; inicio: string }) => `${first(s.nome)} (${dm(s.inicio)}, ${horaTxt(s.inicio)})`;
+
+/** The sessions still on (agendada, confirmada) that a block or an event from `inicio` to `fim` (a day alone: the whole
+ *  day) would sit on, while `ativo`. Shown before saving: neither one moves or cancels them. null: not known (yet). */
+export function useSessoesSob(inicio: string, fim: string, ativo: boolean) {
+  const [lista, setLista] = useState<SessaoAgenda[] | null>(null);
+  const de = inicio.length === 10 ? `${inicio}T00:00` : inicio;
+  const ate = fim.length === 10 ? isoMin(new Date(parse(fim).getTime() + 86400000)) : fim;
+  useEffect(() => {
+    if (!ativo || !inicio || !fim || ate <= de) { setLista(null); return; }
+    let vivo = true;
+    const t = window.setTimeout(() => {
+      api.get<{ sessoes: SessaoAgenda[] }>(`/appointments?inicio=${de.slice(0, 10)}&fim=${ate.slice(0, 10)}`).then((r) => {
+        if (vivo) setLista(r.sessoes.filter((s) => ["agendada", "confirmada"].includes(s.status)
+          && parse(s.inicio).getTime() < parse(ate).getTime() && parse(s.inicio).getTime() + s.duracao * 60000 > parse(de).getTime()));
+      }, () => { if (vivo) setLista(null); });
+    }, 250);
+    return () => { vivo = false; window.clearTimeout(t); };
+  }, [de, ate, ativo]);  // eslint-disable-line react-hooks/exhaustive-deps
+  return lista;
+}
+
+/** The note in a block's or an event's window about the sessions under it, before saving. */
+export function SessoesSob({ lista, oque }: { lista: SessaoAgenda[] | null; oque: "o bloqueio" | "o evento" }) {
+  if (!lista?.length) return null;
+  const n = lista.length;
+  return (
+    <p className="note small" role="status" style={{ margin: 0 }}>
+      Nesse período, {sessoesDe(lista.slice(0, 4).map(sessaoTxt))}{n > 4 ? `, e mais ${n - 4}` : ""}: {oque} não desmarca nem avisa ninguém.
+      Depois de salvar, as Sugestões da agenda ajudam a remarcar.</p>
+  );
 }
 
 /** Booking someone from the waiting list: a new patient opens their sign-up to complete; someone already in care
@@ -111,6 +145,11 @@ export function TipoNovo({ modo, onEscolher }: { modo: Novo; onEscolher: (m: Nov
     </div>
   );
 }
+
+/** What was typed in a new entry's window (an event's name, place and notes, a block's reason), kept by the week while
+ *  the Sessão/Evento/Bloqueio tabs switch windows, so going from one to the other and back loses nothing. */
+export type TextoNovo = { titulo: string; local: string; notas: string; motivo: string };
+export const textoNovo = (): TextoNovo => ({ titulo: "", local: "", notas: "", motivo: "" });
 
 /** A choice kept in this browser only (a filter, a panel left open). Private windows and blocked storage just forget it. */
 export function useLocal<T>(chave: string, inicial: T): [T, (v: T) => void] {
