@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { UploadCloud } from "lucide-react";
 import { api } from "../lib/api";
-import { dm, plural } from "../lib/format";
+import { dm, dmHora, isoMin, plural } from "../lib/format";
 import { guardarRascunho, lerRascunho, type Rascunho } from "../lib/rascunho";
 import { Chip, ErrorBox, Field, Loading, useAction, useAvisoAoSair, useData, useToast } from "../components/ui";
 import { CamposParaInserir, ContratoTexto, ExportarContrato, rotulosDe } from "../components/Contrato";
@@ -86,6 +86,12 @@ export default function ContratoModelo() {
     document.getElementById("ct-completar")?.scrollIntoView({ block: "start", behavior: "smooth" });
     window.setTimeout(() => document.querySelector<HTMLInputElement>("#ct-completar .ct-campo-falta input")?.focus({ preventScroll: true }), 350);
   };
+  const faltamAgora = m.faltam.filter((c) => !campos[c]?.trim());
+  const irParaSalvar = () => {
+    const b = document.getElementById("ct-salvar-campos");
+    b?.scrollIntoView({ block: "center", behavior: "smooth" });
+    window.setTimeout(() => b?.focus({ preventScroll: true }), 350);
+  };
   const enviarTodos = async () => {
     const x = await act(() => api.post<{ enviados: number; pulados: number }>("/contrato/enviar-todos"));
     if (!x) return;
@@ -138,8 +144,11 @@ export default function ContratoModelo() {
             <div className="col" style={{ gap: 6 }}>
               <div><button type="button" className="btn" disabled={m.faltam.length > 0 || sujo} aria-describedby="ct-enviar-porque" onClick={() => setTodos(true)}>
                 Enviar para todos os pacientes que ainda não aceitaram ({r.faltam})</button></div>
-              {m.faltam.length > 0 ? (
-                <span id="ct-enviar-porque" className="small muted">Para enviar, complete {m.faltam.length === 1 ? "o campo que falta" : `os ${m.faltam.length} campos que faltam`} em <button type="button" className="linkbtn" onClick={irParaCampos}>Para completar o contrato</button>.</span>
+              {/* what is still missing counts what was typed and not saved yet: once it is all filled in, saving is what is left */}
+              {faltamAgora.length > 0 ? (
+                <span id="ct-enviar-porque" className="small muted">Para enviar, complete {faltamAgora.length === 1 ? "o campo que falta" : `os ${faltamAgora.length} campos que faltam`} em <button type="button" className="linkbtn" onClick={irParaCampos}>Para completar o contrato</button>.</span>
+              ) : m.faltam.length > 0 ? (
+                <span id="ct-enviar-porque" className="small muted">Para enviar, <button type="button" className="linkbtn" onClick={irParaSalvar}>salve os campos preenchidos</button> em Para completar o contrato.</span>
               ) : sujo && <span id="ct-enviar-porque" className="small muted">Para enviar, salve as mudanças antes.</span>}
             </div>
           ) : (
@@ -155,7 +164,7 @@ export default function ContratoModelo() {
 
         {recuperavel && (
           <div className="note brand row wrap" style={{ gap: 10, justifyContent: "space-between", alignItems: "center" }} role="status">
-            <span className="small">Há um rascunho do contrato, de {new Date(recuperavel.em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}, que não foi salvo neste navegador.</span>
+            <span className="small">Há um rascunho do contrato, de {dmHora(isoMin(new Date(recuperavel.em)))}, que não foi salvo neste navegador.</span>
             <span className="row" style={{ gap: 8 }}>
               <button type="button" className="btn sm primary" onClick={() => { setTexto(recuperavel.dados.texto); setCampos(recuperavel.dados.campos); setImportado(null); setGuardado(null); }}>Recuperar o rascunho</button>
               <button type="button" className="btn sm ghost" onClick={esquecerRascunho}>Descartar</button>
@@ -166,7 +175,8 @@ export default function ContratoModelo() {
         <section className="card col" style={{ gap: 12 }} id="ct-completar">
           <div className="card-h" style={{ marginBottom: 0 }}>
             <h2 className="h3">Para completar o contrato</h2>
-            {m.faltam.length > 0 ? <Chip tone="warn">{m.faltam.length === 1 ? "Falta 1" : `Faltam ${m.faltam.length}`}</Chip> : <Chip tone="ok">Tudo preenchido</Chip>}
+            {faltamAgora.length > 0 ? <Chip tone="warn">{faltamAgora.length === 1 ? "Falta 1" : `Faltam ${faltamAgora.length}`}</Chip>
+              : m.faltam.length > 0 ? <Chip tone="warn">Falta salvar</Chip> : <Chip tone="ok">Tudo preenchido</Chip>}
           </div>
           <p className="small muted">Seu nome, CRP, valores, duração, regra de cancelamento e os dados de cada paciente entram sozinhos. Só isto depende de você.</p>
           <div className="form">
@@ -180,7 +190,7 @@ export default function ContratoModelo() {
                 </div>
               ))}
             </div>
-            <div><button type="button" className="btn primary" disabled={!sujo} onClick={salvar}>Salvar</button></div>
+            <div><button type="button" id="ct-salvar-campos" className="btn primary" disabled={!sujo} onClick={salvar}>Salvar</button></div>
           </div>
         </section>
 

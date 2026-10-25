@@ -76,6 +76,32 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   return res.json() as Promise<T>;
 }
 
+/** Downloads a file the server makes (a ZIP, a document): saved under the name the server gives, or `nome`. An error
+ *  carries the server's message, as call() does. */
+export async function baixar(path: string, nome: string): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`);
+  } catch {
+    throw new ApiError("Sem conexão com o Navid. Confira a internet e tente de novo.");
+  }
+  if (!res.ok) {
+    if (res.status === 401) window.dispatchEvent(new Event("diva:auth"));
+    const erro = new ApiError(motivo(res.status, undefined));
+    erro.status = res.status;
+    try { erro.message = motivo(res.status, (await res.json()).detail); } catch { /* not JSON */ }
+    throw erro;
+  }
+  const blob = await res.blob();
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = /filename="?([^";]+)"?/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? nome;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+}
+
 export const api = {
   get: <T>(p: string) => call<T>("GET", p),
   post: <T>(p: string, b: unknown = {}) => call<T>("POST", p, b),

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../lib/api";
-import { dm, hm, money, parse } from "../lib/format";
+import { dm, dmHora, money, parse } from "../lib/format";
 import type { AsaasEstado, Charge, PixCobranca } from "../lib/types";
 import { Chip, ErrorBox, Field, Loading, changed, useAction, useData, useToast } from "./ui";
 
@@ -56,7 +56,7 @@ export function AsaasConfig() {
         </>
       ) : (
         <>
-          <p className="small">O paciente paga por um Pix feito para cada cobrança, na sua conta do Asaas, e o Navid marca como pago sozinho em alguns segundos. Sem o Asaas, o Pix é pela sua chave abaixo e você confirma cada pagamento.</p>
+          <p className="small">O paciente paga por um Pix feito para cada cobrança, na sua conta do Asaas, e o Navid marca como pago sozinho em alguns segundos. Sem o Asaas, o Pix é pela sua chave Pix, acima, e você confirma cada pagamento.</p>
           {e.reconectar && <p className="note small">A chave do Asaas guardada não abre mais. Cole a chave de novo para continuar.</p>}
           <ol className="small" style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 4 }}>
             <li>Abra uma conta grátis em asaas.com, com o seu CPF ou CNPJ.</li>
@@ -218,7 +218,7 @@ export function PixAutomatico({ pid, cobrancas, estatico, temChave }: { pid: num
                 </div>
                 <span className="small" aria-live="polite">O pagamento é confirmado sozinho em alguns segundos. Não precisa avisar.</span>
                 {pix.ambiente === "sandbox" && <span className="tiny muted">Pix do modo de teste do Asaas: nenhum dinheiro de verdade.</span>}
-                {pix.expira_em && parse(pix.expira_em).getTime() - Date.now() < PERTO_MS && <span className="tiny muted">O código vale até {dm(pix.expira_em)} às {hm(pix.expira_em)}.</span>}
+                {pix.expira_em && parse(pix.expira_em).getTime() - Date.now() < PERTO_MS && <span className="tiny muted">O código vale até {dmHora(pix.expira_em)}.</span>}
               </>
             )}
           </div>

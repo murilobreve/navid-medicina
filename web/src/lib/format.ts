@@ -20,6 +20,10 @@ export function fimDe(inicio: string, duracao: number): string {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 export const dm = (s: string) => `${s.slice(8, 10)}/${s.slice(5, 7)}`;
+/** "24/10 às 14h30": a moment inside a sentence ("Entrou em 24/10 às 14h30"); lists and tables keep dm + hm. */
+export const dmHora = (s: string) => `${dm(s)} às ${hora(s)}`;
+/** "terça, 27/10 às 19h": a fixed day and hour inside a sentence, as when() says it past tomorrow. */
+export const diaHora = (s: string) => `${DIAS[parse(s).getDay()]}, ${dmHora(s)}`;
 /** "14/11/2026": a full date (tables, documents, due dates), always with the four digits of the year. */
 export const dmy = (s: string) => `${dm(s)}/${s.slice(0, 4)}`;
 export const monthName = (m: number) => MESES_LONGOS[m];
@@ -48,7 +52,7 @@ export function when(s: string, now: string): string {
   if (days === 0) return `hoje às ${t}`;
   if (days === 1) return `amanhã às ${t}`;
   if (days === -1) return `ontem às ${t}`;
-  return `${DIAS[d.getDay()]}, ${dm(s)} às ${t}`;
+  return diaHora(s);
 }
 
 export function ago(s: string, now: string): string {

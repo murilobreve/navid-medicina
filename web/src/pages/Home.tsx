@@ -73,7 +73,8 @@ export default function Home() {
               <StatusChip s={p.status} />
               <span className="linha">{quando}{p.demanda ? `. ${p.demanda}` : ""}</span>
               {p.sala_espera_em && p.status !== "andamento" && <span className="wait next"><i />Na sala de espera desde {hm(p.sala_espera_em)}</span>}
-              {p.status === "agendada" && <span className="linha">Ainda não confirmou. O lembrete já foi enviado.</span>}
+              {/* as the confirmation in the list says it (app/pendencias.py _confirmar); someone already waiting needs no line */}
+              {p.status === "agendada" && !p.sala_espera_em && <span className="linha">{p.lembrete_enviado_em || p.wa_enviado ? "Mensagem enviada, falta a resposta." : "Ainda sem confirmação."}</span>}
               {clinP ? <div className="acoes">
                 {meet ? <>
                   <a className="btn brand" href={meet} target="_blank" rel="noopener noreferrer">Abrir o Meet</a>
@@ -87,9 +88,9 @@ export default function Home() {
         ) : (
           <section className="card dark heroi-sessao vazio-dia inicio-heroi" aria-labelledby="next-h">
             <Cena nome="noite" />
-            <h2 id="next-h" className="h3" style={{ fontSize: 19 }}>{pendentes.length ? `Faltam registrar ${plural(pendentes.length, "sessão", "sessões")} de hoje`
+            <h2 id="next-h" className="h3" style={{ fontSize: 19 }}>{pendentes.length ? `${pendentes.length === 1 ? "Falta" : "Faltam"} registrar ${plural(pendentes.length, "sessão", "sessões")} de hoje`
               : todasFeitas ? "As sessões de hoje acabaram" : k.sessoes_hoje ? "Nenhuma outra sessão hoje" : "Seu dia tem espaço"}</h2>
-            <span className="linha">{pendentes.length ? "Diga se cada uma aconteceu ou se a pessoa faltou. Assim a evolução e a cobrança ficam certas."
+            <span className="linha">{pendentes.length ? `Diga se ${pendentes.length === 1 ? "ela" : "cada uma"} aconteceu ou se a pessoa faltou. Assim a evolução e a cobrança ficam certas.`
               : todasFeitas ? "Bom descanso. Amanhã a agenda continua aqui." : k.sessoes_hoje ? "Amanhã a agenda continua aqui."
               : vazia ? "Quando a primeira sessão for marcada, seu dia aparece aqui." : "Quando você marcar uma sessão, ela aparece aqui."}</span>
             {acesso.pode("agenda_ver") && <div className="acoes">{pendentes.length
@@ -122,9 +123,11 @@ export default function Home() {
               <li key={s.id} className={["realizada", "cancelada", "faltou"].includes(s.status) ? "done" : ""}>
                 <span className="h">{hm(s.inicio)}</span>
                 {verPac(s.patient_id) ? <a className="nm" href={`/pacientes/${s.patient_id}`} onClick={onLink(`/pacientes/${s.patient_id}`)}>{s.nome}</a> : <span className="nm">{s.nome}</span>}
-                {s.sala_espera_em && ["agendada", "confirmada"].includes(s.status) && <Chip tone="brand" dot>Na sala de espera</Chip>}
-                {semRegistro(s, ov.agora) ? <a className="sem-registro" href={`/agenda?sessao=${s.id}`} onClick={onLink(`/agenda?sessao=${s.id}`)} title="Registrar se aconteceu ou se faltou"><Chip tone="warn">Sem registro</Chip></a>
-                  : p && s.id === p.id && s.status !== "andamento" ? <Chip tone="brand">A seguir</Chip> : <StatusChip s={s.status} primeira={s.status !== "realizada" ? s.primeira : 0} />}
+                <span className="dia-chips">
+                  {s.sala_espera_em && ["agendada", "confirmada"].includes(s.status) && <Chip tone="brand" dot>Na sala de espera</Chip>}
+                  {semRegistro(s, ov.agora) ? <a className="sem-registro" href={`/agenda?sessao=${s.id}`} onClick={onLink(`/agenda?sessao=${s.id}`)} title="Registrar se aconteceu ou se faltou"><Chip tone="warn">Sem registro</Chip></a>
+                    : p && s.id === p.id && s.status !== "andamento" ? <Chip tone="brand">A seguir</Chip> : <StatusChip s={s.status} primeira={s.status !== "realizada" ? s.primeira : 0} />}
+                </span>
               </li>
             ))}
           </ul>
@@ -175,15 +178,16 @@ function PrimeirosPassos({ ov }: { ov: Overview }) {
   const importou = !!importacoes?.migracoes.some((x) => x.status === "importada");
   const feitos = ov.primeiros_passos?.feitos ?? [];
   const marcar = (passo: string) => act(() => api.post("/pendencias/marcar", { chave: `passo:${passo}`, feita: true }), undefined, ["/pendencias", "/overview"]);
-  const passos: { cena: NomeCena; titulo: string; texto: string; link: string; feito: boolean; acao: string; pular?: [string, string] }[] = [
+  // a skipped step is not a done one: it says "Pulado", keeps the way to do it, and does not count in "N de 5 feitos"
+  const passos: { cena: NomeCena; titulo: string; texto: string; link: string; feito: boolean; pulado?: boolean; acao: string; pular?: [string, string] }[] = [
     { cena: "inicio-endereco", titulo: "Seus dados e o link", texto: "Nome, CRP e o endereço da página da sua clínica.", link: "/configuracoes", feito: !!(ov.perfil.nome && ov.perfil.crp), acao: "Completar" },
     { cena: "documentos", titulo: "Trazer seus dados", texto: "Pacientes, agenda e finanças de outro sistema ou planilha. A primeira importação é grátis.",
-      link: "/importar?inicio=1", feito: importou || feitos.includes("importar"), acao: "Importar", pular: ["importar", "Pular"] },
+      link: "/importar?inicio=1", feito: importou, pulado: feitos.includes("importar"), acao: "Importar", pular: ["importar", "Pular"] },
     { cena: "inicio-paciente", titulo: "Primeiro paciente", texto: "Guarde o que importa sobre cada pessoa.", link: "/pacientes", feito: ov.kpis.ativos > 0, acao: "Cadastrar paciente" },
     // still the default hours (app/seed.py HORARIOS) while this step waits: it says which, so "Já estão certos" is an informed answer
     { cena: "inicio-horarios", titulo: "Seus horários", texto: horariosFeitos(ov) ? "Os dias e as horas em que você atende." : "Os dias e as horas em que você atende. Por enquanto: segunda a sexta, das 8h às 20h.",
       link: "/configuracoes?aba=atendimento", feito: horariosFeitos(ov), acao: "Definir horários", pular: ["horarios", "Já estão certos"] },
-    { cena: "inicio-pagamento", titulo: "Recebimentos", texto: "Cadastre sua chave Pix.", link: "/configuracoes?aba=pagamentos", feito: !!ov.perfil.chave_pix || feitos.includes("pix"),
+    { cena: "inicio-pagamento", titulo: "Recebimentos", texto: "Cadastre sua chave Pix.", link: "/configuracoes?aba=pagamentos", feito: !!ov.perfil.chave_pix, pulado: feitos.includes("pix"),
       acao: "Cadastrar o Pix", pular: ["pix", "Pular"] },
   ];
   const n = passos.filter((x) => x.feito).length;
@@ -201,7 +205,12 @@ function PrimeirosPassos({ ov }: { ov: Overview }) {
             <span className="passo">Passo {i + 1}</span>
             <b>{x.titulo}</b>
             <p>{x.texto}</p>
-            {x.feito ? <span className="feito-t">Feito</span> : (
+            {x.feito ? <span className="feito-t">Feito</span> : x.pulado ? (
+              <span className="row wrap" style={{ gap: 10, alignItems: "baseline" }}>
+                <span className="pulado-t">Pulado</span>
+                <a className="linkbtn" href={x.link} onClick={onLink(x.link)}>Fazer agora</a>
+              </span>
+            ) : (
               <span className="row wrap" style={{ gap: 6 }}>
                 <a className="btn sm" href={x.link} onClick={onLink(x.link)}>{x.acao}</a>
                 {x.pular && <button type="button" className="btn sm ghost" onClick={() => marcar(x.pular![0])}>{x.pular[1]}</button>}

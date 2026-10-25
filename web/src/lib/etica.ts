@@ -1,6 +1,8 @@
 /** A reading of the post against the rules of professional publicity: Código de Ética do Psicólogo,
  *  art. 20, Resolução CFP 03/2007 (art. 53) and 07/2023. It looks for words, so it is a reminder, not a verdict. */
 
+import { ondeConfig } from "./configuracoes";
+
 export interface Aviso { grave: boolean; texto: string }
 
 const REGRAS: [RegExp, boolean, string][] = [
@@ -23,8 +25,8 @@ const REGRAS: [RegExp, boolean, string][] = [
 
 export function verificar(texto: string, perfil: { crp: string; titulo_prof: string; nome: string }): Aviso[] {
   const out: Aviso[] = [];
-  if (!perfil.crp.trim()) out.push({ grave: true, texto: "Sem CRP: toda divulgação leva o nome completo e o número do CRP (art. 20, a). Preencha em Configurações, Clínica." });
-  if (!perfil.titulo_prof) out.push({ grave: false, texto: "Escolha como assinar, psicóloga ou psicólogo, na aba Link na bio: a Resolução CFP 03/2007 pede a palavra junto do CRP." });
+  if (!perfil.crp.trim()) out.push({ grave: true, texto: `Sem CRP: toda divulgação leva o nome completo e o número do CRP (art. 20, a). Preencha em ${ondeConfig("consultorio")}.` });
+  if (!perfil.titulo_prof) out.push({ grave: false, texto: "Escolha como assinar, psicóloga ou psicólogo, em Divulgação, Link na bio: a Resolução CFP 03/2007 pede a palavra junto do CRP." });
   for (const [re, grave, msg] of REGRAS) if (re.test(texto)) out.push({ grave, texto: msg });
   if (/suic[íi]d/i.test(texto) && !/188/.test(texto)) out.push({ grave: false, texto: "Ao falar de suicídio, inclua onde buscar ajuda: CVV 188, gratuito, 24 horas." });
   return out;

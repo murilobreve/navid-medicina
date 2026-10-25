@@ -29,7 +29,7 @@ export default function PedidosIA() {
     <div className="col pia" style={{ gap: 16 }}>
       <section className="card pia-intro">
         <div className="col" style={{ gap: 6 }}>
-          <h2 className="h3">Pedidos de IA</h2>
+          <h2 className="h3">Uso da IA</h2>
           <p className="small muted">{data.compra === false ? "Cada parte da IA do Navid tem pedidos grátis. Na fase de testes não há compra: se precisar de mais, fale com a equipe do Navid."
             : "Cada parte da IA do Navid tem pedidos grátis. Quando eles acabam, você compra mais pelo Pix e a equipe libera em até 1 dia útil. Os pedidos comprados não vencem e só são usados depois dos grátis."}</p>
         </div>

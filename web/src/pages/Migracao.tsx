@@ -197,7 +197,7 @@ export default function Migracao() {
 
   return (
     <div className="mig">
-      <PageHead eyebrow="Clínica" title="Importar dados" sub="Traga pacientes, agenda e finanças de outro sistema ou de planilhas. Você confere tudo antes de entrar." />
+      <PageHead title="Importar dados" sub="Traga pacientes, agenda e finanças de outro sistema ou de planilhas. Você confere tudo antes de entrar." />
       <ol className="mig-passos" aria-label="Etapas da importação">
         {PASSOS.map((p, i) => (
           <li key={p} className={i < idx ? "feita" : i === idx ? "on" : ""} aria-current={i === idx ? "step" : undefined}>

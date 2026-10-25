@@ -3,7 +3,7 @@ import {
   ClipboardCheck, CreditCard, FolderInput, Home as HomeIcon, ListChecks, Menu, PanelLeftClose, PanelLeftOpen, MoreHorizontal, LogOut, NotebookPen, ShieldCheck, FileText, UserRound,
 } from "lucide-react";
 import { Assinatura, Icone, Simbolo, type NomeIcone } from "./components/Desenhos";
-import { navigate, onLink, useLocation } from "./lib/router";
+import { navigate, onLink, podeSair, useLocation } from "./lib/router";
 import { useData, useJanela, useToast, Loading, ToastHost, Vazio } from "./components/ui";
 import { DIAS, MESES_LONGOS, first, plural } from "./lib/format";
 import { api } from "./lib/api";
@@ -39,13 +39,20 @@ const Gestao = lazy(() => import("./pages/Gestao"));
 const Admin = lazy(() => import("./pages/Admin"));
 const AvisoPlano = lazy(() => import("./pages/Plano").then((m) => ({ default: m.AvisoPlano })));
 const PlanoBloqueado = lazy(() => import("./pages/Plano").then((m) => ({ default: m.PlanoBloqueado })));
-const PortalDocumentos = lazy(() => import("./pages/Jornada").then((m) => ({ default: m.PortalDocumentos })));
-const PortalPlano = lazy(() => import("./pages/Jornada").then((m) => ({ default: m.PortalPlano })));
-const PortalHome = lazy(() => import("./pages/Portal").then((m) => ({ default: m.PortalHome })));
-const PortalTasks = lazy(() => import("./pages/Portal").then((m) => ({ default: m.PortalTasks })));
-const PortalScales = lazy(() => import("./pages/Portal").then((m) => ({ default: m.PortalScales })));
-const PortalPay = lazy(() => import("./pages/Portal").then((m) => ({ default: m.PortalPay })));
-const PortalRegistros = lazy(() => import("./pages/Portal").then((m) => ({ default: m.PortalRegistros })));
+// the patient's tabs are one piece: once their space opened, going from one tab to another never waits on a blank
+// "Carregando" (a lazy screen per tab showed it the first time each one opened)
+type AbaPortal = "inicio" | "tarefas" | "questionarios" | "pagamentos" | "registros" | "plano" | "documentos";
+const PortalAba = lazy(() => Promise.all([import("./pages/Portal"), import("./pages/Jornada")]).then(([p, j]) => ({
+  default: function PortalAba({ aba, pid }: { aba: AbaPortal; pid: number }) {
+    if (aba === "tarefas") return <p.PortalTasks pid={pid} />;
+    if (aba === "questionarios") return <p.PortalScales pid={pid} />;
+    if (aba === "pagamentos") return <p.PortalPay pid={pid} />;
+    if (aba === "registros") return <p.PortalRegistros pid={pid} />;
+    if (aba === "plano") return <j.PortalPlano pid={pid} />;
+    if (aba === "documentos") return <j.PortalDocumentos pid={pid} />;
+    return <p.PortalHome pid={pid} />;
+  },
+})));
 const Sessao = lazy(() => import("./pages/Sessao"));
 const Documento = lazy(() => import("./pages/Documento"));
 const PostsCelular = lazy(() => import("./pages/PostsCelular"));
@@ -54,6 +61,10 @@ const Legal = lazy(() => import("./pages/Legal"));
 const PaginaArtigos = lazy(() => import("./pages/Site").then((m) => ({ default: m.PaginaArtigos })));
 const MeuSite = lazy(() => import("./pages/MeuSite"));
 const Migracao = lazy(() => import("./pages/Migracao"));
+
+/** The first screen after a door, loaded while the person types. Each import on its own (one expression with both made
+ *  the build join their preloads, and the patient's door downloaded the psychologist's Home with its pieces). */
+const DEPOIS_DA_PORTA = { portal: () => import("./pages/Portal"), home: () => import("./pages/Home") };
 
 /** The clinic of the patient who used this browser, so their login is always their clinic's page, not Navid's. */
 const CLINICA_PACIENTE = "navid:clinica-paciente";
@@ -150,7 +161,7 @@ export default function App() {
       setSt((x) => x && { ...x, user: null, admin: null, assinatura: null });
       depois?.();
       setAviso(msg);
-      if (para) navigate(para, true);
+      if (para) navigate(para, true, true);   // unsaved changes were asked about before leaving (logout)
       load();
     });
   }, [load]);
@@ -179,7 +190,7 @@ export default function App() {
   const naPorta = !!st && !st.user && (loc.path === "/entrar" || expirou || !!paginaEntrar);
   useEffect(() => {
     if (!naPorta) return;
-    const t = window.setTimeout(() => { void (paginaEntrar ? import("./pages/Portal") : import("./pages/Home")); }, 1500);
+    const t = window.setTimeout(() => { void DEPOIS_DA_PORTA[paginaEntrar ? "portal" : "home"](); }, 1500);
     return () => window.clearTimeout(t);
   }, [naPorta, !!paginaEntrar]);  // eslint-disable-line react-hooks/exhaustive-deps
   // the consultório's page and its articles open for everyone, so they draw without waiting for who is here: the
@@ -223,7 +234,10 @@ export default function App() {
   }
   // a patient goes back to the consultório's own door; the psychologist and the team to the login
   const pac = st.user.papel === "pac";
-  const logout = () => sair(pac ? `/c/${st.user!.slug}/entrar` : "/entrar", "Você saiu. Até a próxima.");
+  const logout = () => {
+    const para = pac ? `/c/${st.user!.slug}/entrar` : "/entrar";
+    void podeSair(para).then((ok) => { if (ok) sair(para, "Você saiu. Até a próxima."); });
+  };
   // the free month ended without a payment: the psychologist's area waits for the plan (patients keep coming in).
   // A team member whose own consultório is blocked still reaches the admin area
   if (st.user.papel === "psi" && st.assinatura?.status === "bloqueado") {
@@ -248,7 +262,8 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
   const pode = acesso.pode;
   // during a call the top bar needs little: it asks less often, and keeps what it has while the interval changes
   const { data: ov, reload: reloadOv } = useData<Overview>(isPac ? null : "/overview", loc.path.startsWith("/sala/") ? 120000 : 30000, true);
-  const { data: mine } = useData<Pub>(isPac ? "/me" : null, loc.path.startsWith("/paciente/sessao/") ? 120000 : 60000, true);
+  // in the patient's call, nothing of the top bar changes: it does not ask again until the call is left
+  const { data: mine } = useData<Pub>(isPac ? "/me" : null, loc.path.startsWith("/paciente/sessao/") ? 0 : 60000, true);
   const pub: Pub | null = isPac ? mine : ov ? { agora: ov.agora, perfil: ov.perfil } : null;
   // the consultório's own name, photo and colours, kept fresh as the psychologist edits them
   const marca: Marca | null = isPac ? mine?.marca ?? inicial : ov ? { ...(inicial ?? {} as Marca), ...ov.perfil,
@@ -270,11 +285,12 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
   const { data: esp } = useData<Espaco>(pid ? `/patients/${pid}/espaco` : null);
   const comTarefas = !esp || esp.recursos.tarefas || esp.tem_tarefas;
   const comQuest = !esp || esp.recursos.questionarios || esp.questionarios > 0;
+  const pendentesPac = (esp?.tarefas ?? 0) + (esp?.questionarios ?? 0);
 
   // the phone's menu is a window over the page (useJanela): the focus goes to its first link and stays inside, the page
   // behind stops, Esc or the veil close it and the focus goes back to the button that opened it. A link chosen in it
   // leaves the focus on the new screen instead
-  const menuRef = useRef<HTMLElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const porLink = useRef(false);
   const abriu = useRef<HTMLElement | null>(null);
   const abrirMenu = (e: React.MouseEvent<HTMLElement>) => { abriu.current = e.currentTarget; setOpen(true); };
@@ -292,6 +308,10 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
   let page: ReactNode;
   let titulo = TITULOS.find(([p]) => loc.path.startsWith(p))?.[1] ?? "Visão geral";
   const seg = loc.path.split("/").filter(Boolean);
+  // a member's own account (password and the second step), also without the Configurações of the clinic
+  const minhaConta = "/configuracoes?aba=seguranca";
+  const configuracoes = !acesso.membro || pode("configuracoes") || pode("site") || pode("mensagens");
+  if (seg[0] === "configuracoes" && !configuracoes) titulo = "Minha conta";
   if (!isPac && !areaPermitida(acesso, seg[0] ?? "")) {
     titulo = "Fora do seu acesso";
     page = (
@@ -300,16 +320,13 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
     );
   } else if (isPac) {
     if (!pid) page = <div className="card"><Vazio cena="pagina-nao-encontrada" titulo="Este acesso não está ligado a um paciente">Fale com a clínica para receber um convite novo.</Vazio></div>;
-    else if (seg[1] === "tarefas") page = <PortalTasks pid={pid} />;
-    else if (seg[1] === "questionarios") page = <PortalScales pid={pid} />;
-    else if (seg[1] === "pagamentos") page = <PortalPay pid={pid} />;
-    else if (seg[1] === "registros") page = <PortalRegistros key={loc.search} pid={pid} />;
+    else if (["tarefas", "questionarios", "pagamentos", "plano"].includes(seg[1])) page = <PortalAba aba={seg[1] as AbaPortal} pid={pid} />;
+    else if (seg[1] === "registros") page = <PortalAba key={loc.search} aba="registros" pid={pid} />;
     else if (seg[1] === "sessao" && numero(seg[2])) page = <Sessao key={seg[2]} pid={pid} aid={Number(seg[2])} />;
-    else if (seg[1] === "plano") page = <PortalPlano pid={pid} />;
     else if (seg[1] === "documentos" && numero(seg[2])) page = <Documento key={seg[2]} id={Number(seg[2])} voltar={() => navigate("/paciente/documentos")} />;
-    else if (seg[1] === "documentos" && !seg[2]) page = <PortalDocumentos pid={pid} />;
+    else if (seg[1] === "documentos" && !seg[2]) page = <PortalAba aba="documentos" pid={pid} />;
     else if (seg[1] === "conta") page = <MinhaConta email={user.email} />;
-    else if (seg.length === 1) page = <PortalHome pid={pid} />;
+    else if (seg.length === 1) page = <PortalAba aba="inicio" pid={pid} />;
     else {
       titulo = "Página não encontrada";
       page = (
@@ -352,9 +369,6 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
       {typeof icon === "string" ? <Icone nome={icon as NomeIcone} size={19} aceso={on} /> : icon}<span className="label">{label}</span>{extra}
     </a>
   );
-  // a member's own account (password and the second step), also without the Configurações of the clinic
-  const minhaConta = "/configuracoes?aba=seguranca";
-  const configuracoes = !acesso.membro || pode("configuracoes") || pode("site") || pode("mensagens");
   const tabs = (isPac
     ? [["/paciente", "Início", <HomeIcon size={20} />], ["/paciente/registros", "Registros", <NotebookPen size={20} />],
       comTarefas ? ["/paciente/tarefas", "Tarefas", <ListChecks size={20} />] : comQuest ? ["/paciente/questionarios", "Questionários", <ClipboardCheck size={20} />] : null,
@@ -370,7 +384,8 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
       <ToastHost>
         <a className="skip" href="#conteudo">Pular para o conteúdo</a>
         <div className={`shell ${collapsed ? "collapsed" : ""}`}>
-          <aside className={`side ${open ? "open" : ""}`} id="menu-lateral" aria-label="Menu" ref={menuRef} {...(open ? { role: "dialog", "aria-modal": true } : {})}>
+          {/* a div: the page's side column (complementary) that, open on the phone, is a window (dialog), which an <aside> may not be */}
+          <div className={`side ${open ? "open" : ""}`} id="menu-lateral" aria-label="Menu" ref={menuRef} role={open ? "dialog" : "complementary"} aria-modal={open || undefined}>
             {isPac ? (
               <a className="lockup" href="/paciente" onClick={onLink("/paciente")}>{marca ? <Lockup m={marca} /> : <span className="logo"><Assinatura /></span>}</a>
             ) : (
@@ -388,8 +403,9 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
                 <>
                   {nav("/paciente", "Início", <HomeIcon size={18} />, seg.length === 1)}
                   {nav("/paciente/registros", "Registros", <NotebookPen size={18} />, seg[1] === "registros")}
-                  {comTarefas && nav("/paciente/tarefas", "Tarefas", <ListChecks size={18} />, seg[1] === "tarefas", esp?.tarefas ? <span className="count">{esp.tarefas}</span> : null)}
-                  {comQuest && nav("/paciente/questionarios", "Questionários", <ClipboardCheck size={18} />, seg[1] === "questionarios", esp?.questionarios ? <span className="count">{esp.questionarios}</span> : null)}
+                  {/* the questionnaires sent are tasks too (the home and Tarefas list them): one count, on Tarefas, when it is there */}
+                  {comTarefas && nav("/paciente/tarefas", "Tarefas", <ListChecks size={18} />, seg[1] === "tarefas", pendentesPac ? <Conta n={pendentesPac} texto="para fazer" /> : null)}
+                  {comQuest && nav("/paciente/questionarios", "Questionários", <ClipboardCheck size={18} />, seg[1] === "questionarios", !comTarefas && esp?.questionarios ? <Conta n={esp.questionarios} texto="para responder" /> : null)}
                   {nav("/paciente/pagamentos", "Pagamentos", <CreditCard size={18} />, seg[1] === "pagamentos")}
                   {esp?.tem_plano && nav("/paciente/plano", "Plano de segurança", <ShieldCheck size={18} />, seg[1] === "plano")}
                   {!!esp?.documentos && nav("/paciente/documentos", "Documentos", <FileText size={18} />, seg[1] === "documentos")}
@@ -397,11 +413,11 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
                 </>
               ) : (
                 <>
-                  {nav("/", "Visão geral", "visao-geral", seg.length === 0, alertas > 0 ? <span className="count bad" aria-label={plural(alertas, "alerta", "alertas")}>{alertas}</span> : null)}
+                  {nav("/", "Visão geral", "visao-geral", seg.length === 0, alertas > 0 ? <Conta n={alertas} texto={alertas === 1 ? "alerta" : "alertas"} bad /> : null)}
                   {(pode("agenda_ver") || pode("espera")) && nav(pode("agenda_ver") ? "/agenda" : "/agenda?aba=pedidos", "Agenda", "agenda", seg[0] === "agenda" || seg[0] === "sala",
-                    waiting.length ? <span className="dot" aria-label="Paciente na sala de espera" /> : null)}
+                    waiting.length ? <span className="dot"><span className="sr-only">, paciente na sala de espera</span></span> : null)}
                   {(pode("pacientes_ver") || pode("espera") || acesso.algumClinico) && nav(pode("pacientes_ver") || acesso.algumClinico ? "/pacientes" : "/pacientes?aba=espera", "Pacientes", "pacientes", seg[0] === "pacientes")}
-                  {pode("financeiro_ver") && nav("/financeiro", "Financeiro", "financeiro", seg[0] === "financeiro", ov && ov.kpis.atrasado > 0 ? <span className="dot" style={{ background: "#EF8A80" }} aria-label="Pagamento atrasado" /> : null)}
+                  {pode("financeiro_ver") && nav("/financeiro", "Financeiro", "financeiro", seg[0] === "financeiro", ov && ov.kpis.atrasado > 0 ? <span className="dot" style={{ background: "#EF8A80" }}><span className="sr-only">, pagamento atrasado</span></span> : null)}
                   {pode("financeiro_caixa") && nav("/gestao", "Gestão", "gestao", seg[0] === "gestao")}
                   {(configuracoes || acesso.membro) && <div className="group">{configuracoes ? "Clínica" : "Você"}</div>}
                   {pode("mensagens") && nav("/automacoes", "Automações", "automacoes", seg[0] === "automacoes")}
@@ -435,7 +451,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
               onClick={() => { const c = !collapsed; setCollapsed(c); store.set("diva:menu", c ? "recolhido" : null); }}>
               {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}<span className="label">{collapsed ? "Abrir o menu" : "Recolher o menu"}</span>
             </button>
-          </aside>
+          </div>
           {open && <div className="drawer-bg" style={{ zIndex: 44 }} onClick={fecharMenu} />}
           <div className="main" inert={open || undefined}>
             <header className={`topbar ${waiting.length && !isPac ? "com-espera" : ""} ${isPac && seg.length === 1 ? "em-casa" : ""}`}>
@@ -495,6 +511,11 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
       </ToastHost>
     </AppCtx.Provider>
   );
+}
+
+/** The number beside a menu item, said with what it counts ("Tarefas, 3 para fazer"): a span takes no aria-label. */
+function Conta({ n, texto, bad }: { n: number; texto: string; bad?: boolean }) {
+  return <span className={`count ${bad ? "bad" : ""}`}><span aria-hidden>{n}</span><span className="sr-only">, {n} {texto}</span></span>;
 }
 
 /** An id in the address (/pacientes/12): anything else is a page that does not exist, not a request for /api/patients/NaN. */

@@ -3,7 +3,7 @@ import { FileText } from "lucide-react";
 import { api } from "../lib/api";
 import { MESES_LONGOS, money } from "../lib/format";
 import { onLink } from "../lib/router";
-import { Carregando, Chip, Drawer, ErrorBox, Field, changed, useAction, useData, useToast } from "./ui";
+import { Carregando, Chip, Drawer, ErrorBox, Field, changed, useAction, useAvisoAoSair, useData, useToast } from "./ui";
 import type { ConfigNfse, EstadoNfse, NotaFiscal, NotaPaciente, NotasDasCobrancas, StatusNota } from "../lib/types";
 
 /** NFS-e through Focus NFe (app/nfse.py): the settings tab, the note of each paid charge in Cobrança, and the
@@ -54,6 +54,9 @@ export function ConfigNotaFiscal() {
       return m as unknown as ConfigNfse;
     });
   }, [d]);
+  // the company's data typed and not saved: leaving (another tab of Configurações too) asks first
+  const sujo = !!f && !!servidor.current && JSON.stringify(f) !== JSON.stringify(servidor.current);
+  useAvisoAoSair(sujo, true);
   if (error && !d) return <ErrorBox msg={error} retry={reload} />;
   if (!d || !f) return <Carregando />;
   const set = <K extends keyof ConfigNfse>(k: K, v: ConfigNfse[K]) => setF((x) => (x ? { ...x, [k]: v } : x));
@@ -130,7 +133,10 @@ export function ConfigNotaFiscal() {
                 <input className="input" value={f.codigo_municipio} inputMode="numeric" maxLength={7} onChange={(e) => set("codigo_municipio", e.target.value)} style={{ maxWidth: 180 }} />
               </Field>
               {d.empresa.cadastrada && <p className="small muted" style={{ margin: 0 }}>A razão social, o endereço e o regime também mudam na Focus NFe quando você salva.</p>}
-              <div><button type="button" className="btn primary" onClick={salvar}>Salvar dados da empresa</button></div>
+              <div className="row wrap" style={{ gap: 10 }}>
+                <button type="button" className="btn primary" onClick={salvar}>Salvar dados da empresa</button>
+                {sujo && <span className="small muted" role="status">Alterações não salvas</span>}
+              </div>
             </div>
           </section>
 
@@ -312,7 +318,7 @@ function CancelarNota({ n, nome, onClose }: { n: NotaFiscal; nome?: string; onCl
   };
   return (
     <Drawer title={n.numero ? `Cancelar a nota nº ${n.numero}` : "Cancelar a nota"} sub={`${nome ?? n.tomador_nome}, ${money(n.valor, true)}`} onClose={onClose}
-      footer={<><button type="button" className="btn ghost" onClick={onClose}>Voltar</button><button type="button" className="btn danger" disabled={curto} onClick={enviar}>Cancelar a nota</button></>}>
+      footer={<><button type="button" className="btn ghost" onClick={onClose}>Manter a nota</button><button type="button" className="btn danger" disabled={curto} onClick={enviar}>Cancelar a nota</button></>}>
       <div className="form">
         <Field label="Motivo do cancelamento" hint={`Vai junto com o cancelamento, para a prefeitura. Pelo menos 15 letras${motivo.trim() ? `, você escreveu ${motivo.trim().length}` : ""}.`}>
           <textarea className="input" rows={3} maxLength={255} value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Por exemplo: valor da sessão cobrado errado" autoFocus />

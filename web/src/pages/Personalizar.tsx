@@ -4,8 +4,9 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ExternalLink, ImagePlus, Monitor, Moon, Pencil, Smartphone, Sparkles, Sun, Trash2, Undo2, UserPlus } from "lucide-react";
 import { api } from "../lib/api";
-import { dm, hm, minus } from "../lib/format";
+import { dm, dmHora, hm, minus } from "../lib/format";
 import { onLink } from "../lib/router";
+import { linkConfig, ondeConfig } from "../lib/configuracoes";
 import { assinaturaProf, iniciais, sobre, type Estilo } from "../lib/marca";
 import { guardarRecorte, Recorte, useArquivo } from "../components/Fotos";
 import { Chip, Drawer, ErrorBox, Field, Loading, Vazio, changed, useAction, useData, useToast } from "../components/ui";
@@ -335,7 +336,7 @@ function Equipe({ equipe, mostrar }: { equipe: MembroEquipe[]; mostrar: boolean 
         <span className="pz-num" aria-hidden>2</span>
         <div className="col" style={{ gap: 2 }}>
           <h2 className="h3" id="pz-p2">Profissionais na página</h2>
-          <p className="small muted">Quem aparece em "Quem atende", na página da clínica. Atende sem equipe? Pode deixar vazio: a página já mostra o seu nome e o seu CRP. Isto é só a apresentação: para alguém entrar no Navid, use <a href="/configuracoes?aba=equipe" onClick={onLink("/configuracoes?aba=equipe")}>Equipe</a>.</p>
+          <p className="small muted">Quem aparece em "Quem atende", na página da clínica. Atende sem equipe? Pode deixar vazio: a página já mostra o seu nome e o seu CRP. Isto é só a apresentação: para alguém entrar no Navid, use <a href={linkConfig("equipe")} onClick={onLink(linkConfig("equipe"))}>{ondeConfig("equipe")}</a>.</p>
         </div>
       </header>
       {equipe.length > 0 && (
@@ -561,7 +562,7 @@ function PainelProposta({ p, lista, onSel, slug, criar, podeAjustar }: {
     <>
       <section className="card col" style={{ gap: 14 }} aria-label="Proposta">
         <div className="pz-cab">
-          <span className="contexto">{origem}, {dm(p.criado_em)} às {hm(p.criado_em)}</span>
+          <span className="contexto">{origem}, {dmHora(p.criado_em)}</span>
           {p.aplicada_em && <Chip tone="ok">Aplicada</Chip>}
           {lista.length > 1 && (
             <select className="input" style={{ width: "auto", minHeight: 34, padding: "4px 8px", marginLeft: "auto", fontSize: 13 }} value={p.id}
@@ -677,7 +678,7 @@ function Versoes({ versoes }: { versoes: PainelPersonalizar["versoes"] }) {
         <div className="pz-versoes">
           {versoes.map((v) => (
             <div className="pz-versao" key={v.id}>
-              <span className="quando">{dm(v.criado_em)} às {hm(v.criado_em)}</span>
+              <span className="quando">{dmHora(v.criado_em)}</span>
               <span className="grow small">{v.resumo}</span>
               <button type="button" className="btn sm" onClick={() => act(() => api.post(`/personalizar/versoes/${v.id}/restaurar`),
                 "Pronto, voltou. A aparência de antes também ficou guardada aqui.")}><Undo2 size={14} aria-hidden /> Voltar para esta</button>

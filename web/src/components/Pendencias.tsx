@@ -49,6 +49,8 @@ export default function Pendencias({ agora, alertas }: { agora: string; alertas:
   const { data, error, reload } = useData<PendenciasT>(`/pendencias?dia=${dia}${todos ? "&todos=1" : ""}`, 30000, true);
   const [recolhidos, setRecolhidos] = useState<string[]>(lerRecolhidos);
   const [editar, setEditar] = useState<Afazer | null>(null);
+  // the item just added at the top: shown in its group even past the group's first lines or the list's limit on the server
+  const [novo, setNovo] = useState<string | null>(null);
   const alternar = (g: string) => setRecolhidos((r) => {
     const novo = r.includes(g) ? r.filter((x) => x !== g) : [...r, g];
     try { localStorage.setItem(GUARDA, JSON.stringify(novo)); } catch { /* private window: it is only remembered while the page is open */ }
@@ -79,7 +81,7 @@ export default function Pendencias({ agora, alertas }: { agora: string; alertas:
         : certo.total > 0 && <Progresso feitas={certo.feitas} total={certo.total} tudo={tudoFeito} hoje={qual === "hoje"} />}
 
       {/* a quick note goes in at the top, not after the whole list */}
-      {acesso.master && <NovoItem dia={dia} hoje={hoje} />}
+      {acesso.master && <NovoItem dia={dia} hoje={hoje} adicionou={(chave) => { setNovo(chave); setTodos(true); }} />}
 
       {qual === "hoje" && <Alertas alertas={alertas} />}
 
@@ -98,7 +100,7 @@ export default function Pendencias({ agora, alertas }: { agora: string; alertas:
         <div className="pend-grupos">
           {grupos.map((g) => (
             <Grupo key={g.chave} g={g} dia={dia} hoje={qual === "hoje"} aberto={!recolhidos.includes(g.chave)} alternar={() => alternar(g.chave)}
-              verTudo={() => setTodos(true)} editar={setEditar} porGrupo={porGrupo} />
+              verTudo={() => setTodos(true)} editar={setEditar} porGrupo={porGrupo} novo={novo} />
           ))}
         </div>
       )}
@@ -161,12 +163,16 @@ function Alertas({ alertas }: { alertas: Alert[] }) {
   const confirmar = useConfirmar();
   const [tudo, setTudo] = useState(false);
   if (!alertas.length) return null;
-  // a risk alert asks first; any alert can come back from the notice, in case of a wrong tap
-  const resolver = async (a: Alert) => {
+  // a risk alert asks first; any alert can come back from the notice, in case of a wrong tap. From the keyboard the
+  // line is gone with the focus on it: the focus goes to "Desfazer", then on to the next notice or the day's list
+  const resolver = async (a: Alert, teclado: boolean) => {
     if (a.tipo === "risco" && !await confirmar({ titulo: "Marcar o alerta de risco como resolvido?", confirmar: "Marcar como resolvido",
       texto: `“${a.titulo}” sai da lista de avisos. Se tocar sem querer, dá para desfazer no aviso que aparece em seguida.` })) return;
     if (await act(() => api.post(`/alerts/${a.id}/resolver`)) === null) return;
-    toast("Marcado como resolvido.", false, { rotulo: "Desfazer", fazer: () => act(() => api.post(`/alerts/${a.id}/resolver`, { desfazer: true }), "O aviso voltou para a lista.") });
+    const seguinte = () => [".pend-alertas .acoes .linkbtn.mudo", ".pend .pend-check:not(:disabled)", ".pend-novo .input"]
+      .map((s) => document.querySelector<HTMLElement>(s)).find(Boolean) ?? null;
+    toast("Marcado como resolvido.", false, { rotulo: "Desfazer", fazer: () => act(() => api.post(`/alerts/${a.id}/resolver`, { desfazer: true }), "O aviso voltou para a lista."),
+      foco: teclado ? seguinte : undefined });
   };
   // every risk alert shows; the other notices, two of them until "Ver mais"
   const risco = alertas.filter((a) => a.tipo === "risco");
@@ -184,7 +190,7 @@ function Alertas({ alertas }: { alertas: Alert[] }) {
               <p>{a.texto}</p>
               <div className="acoes">
                 {a.link && <button type="button" className="linkbtn" onClick={() => navigate(a.link)}>Abrir</button>}
-                <button type="button" className="linkbtn mudo" onClick={() => resolver(a)}>Marcar como resolvido</button>
+                <button type="button" className="linkbtn mudo" onClick={(e) => resolver(a, e.detail === 0)}>Marcar como resolvido</button>
               </div>
             </div>
           </li>
@@ -200,12 +206,16 @@ function Alertas({ alertas }: { alertas: Alert[] }) {
 }
 
 /* ---------------------------------------------------------------- a group: Agenda, Pacientes, Financeiro, Meus itens */
-function Grupo({ g, dia, hoje, aberto, alternar, verTudo, editar, porGrupo }: {
+function Grupo({ g, dia, hoje, aberto, alternar, verTudo, editar, porGrupo, novo }: {
   g: GrupoPendencias; dia: string; hoje: boolean; aberto: boolean; alternar: () => void; verTudo: () => void; editar: (af: Afazer) => void; porGrupo: number;
+  novo: string | null;
 }) {
   const id = useId();
   const [inteiro, setInteiro] = useState(false);
-  const visiveis = inteiro ? g.itens : g.itens.slice(0, porGrupo);
+  const recem = novo ? g.itens.find((i) => eDoItem(i.chave, novo)) : undefined;
+  const primeiros = inteiro ? g.itens : g.itens.slice(0, porGrupo);
+  // the item just added shows even in a closed group or past its first lines
+  const visiveis = !aberto ? (recem ? [recem] : []) : recem && !primeiros.includes(recem) ? [...primeiros, recem] : primeiros;
   const escondidos = g.itens.length - visiveis.length + g.mais;   // here, and past the list's limit on the server
   return (
     <section className={`pend-grupo ${g.feitas === g.total ? "completo" : ""}`} aria-labelledby={`${id}-h`}>
@@ -216,10 +226,15 @@ function Grupo({ g, dia, hoje, aberto, alternar, verTudo, editar, porGrupo }: {
           <span className="n num" aria-label={`${g.feitas} de ${g.total} feitas`}>{g.feitas === g.total ? <><Check size={13} aria-hidden /> {g.total}</> : `${g.feitas} de ${g.total}`}</span>
         </button>
       </h3>
+      {visiveis.length > 0 && !aberto && (
+        <ul className="pend-lista" id={`${id}-l`}>
+          {visiveis.map((it) => <Item key={it.chave} it={it} dia={dia} hoje={hoje} editar={editar} novo />)}
+        </ul>
+      )}
       {aberto && (
         <>
           <ul className="pend-lista" id={`${id}-l`}>
-            {visiveis.map((it) => <Item key={it.chave} it={it} dia={dia} hoje={hoje} editar={editar} />)}
+            {visiveis.map((it) => <Item key={it.chave} it={it} dia={dia} hoje={hoje} editar={editar} novo={it === recem} />)}
           </ul>
           {escondidos > 0 ? (
             <button type="button" className="linkbtn pend-mais" onClick={() => { setInteiro(true); if (g.mais > 0) verTudo(); }}>
@@ -235,7 +250,10 @@ function Grupo({ g, dia, hoje, aberto, alternar, verTudo, editar, porGrupo }: {
 }
 
 /* ---------------------------------------------------------------- one line */
-function Item({ it, dia, hoje, editar }: { it: ItemPendencia; dia: string; hoje: boolean; editar: (af: Afazer) => void }) {
+/** An own item and its key: "afazer:5", or "afazer:5:2026-10-05" for a day of one that repeats. */
+const eDoItem = (chave: string, de: string) => chave === de || chave.startsWith(`${de}:`);
+
+function Item({ it, dia, hoje, editar, novo }: { it: ItemPendencia; dia: string; hoje: boolean; editar: (af: Afazer) => void; novo?: boolean }) {
   const act = useAction();             // one per line: checking two lines quickly never loses the second
   const [local, setLocal] = useState<boolean | null>(null);
   useEffect(() => setLocal(null), [it.feita]);
@@ -252,7 +270,7 @@ function Item({ it, dia, hoje, editar }: { it: ItemPendencia; dia: string; hoje:
   const abrir = it.link && (!a || a.tipo !== "link" || a.url !== it.link) ? it.link : null;
   const rotulo = `pend-t-${it.chave.replace(/[^a-z0-9]/gi, "-")}`;
   return (
-    <li className={`pend-item ${feita ? "feita" : ""} ${it.prioridade}`}>
+    <li className={`pend-item ${feita ? "feita" : ""} ${it.prioridade} ${novo ? "novo" : ""}`} data-chave={it.chave}>
       {/* the box has a finger-sized area around it; the title only reads (a tap to read it used to check the line) */}
       <label className="pend-alvo">
         <input type="checkbox" className="pend-check" checked={feita} disabled={it.sozinha} aria-labelledby={rotulo}
@@ -348,8 +366,9 @@ function usePacientes(ativo: boolean) {
   return (data ?? []).filter((p) => p.status === "ativo").sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 }
 
-function NovoItem({ dia, hoje }: { dia: string; hoje: string }) {
+function NovoItem({ dia, hoje, adicionou }: { dia: string; hoje: string; adicionou: (chave: string) => void }) {
   const act = useAction();
+  const toast = useToast();
   const [titulo, setTitulo] = useState("");
   const [mais, setMais] = useState(false);
   const [quando, setQuando] = useState(dia);
@@ -362,9 +381,21 @@ function NovoItem({ dia, hoje }: { dia: string; hoje: string }) {
   const enviar = async (e: FormEvent) => {
     e.preventDefault();
     if (!titulo.trim()) { campo.current?.focus(); return; }
-    const r = await act(() => api.post("/afazeres", { titulo, dia: quando || null, hora: hora || null, patient_id: pid ? Number(pid) : null, repete }),
-      quando && quando !== dia ? `Item guardado para ${dm(quando)}.` : "Item adicionado.", LISTA);
-    if (r) { setTitulo(""); setHora(""); setPid(""); setRepete(""); setQuando(dia); setMais(false); campo.current?.focus(); }
+    const outroDia = !!quando && quando !== dia;
+    const r = await act(() => api.post<{ id: number }>("/afazeres", { titulo, dia: quando || null, hora: hora || null, patient_id: pid ? Number(pid) : null, repete }),
+      outroDia ? `Item guardado para ${dm(quando)}.` : undefined, LISTA);
+    if (!r) return;
+    if (!outroDia) {
+      // it joins "Meus itens", which may be far down the list: the notice takes there
+      const chave = `afazer:${r.id}`;
+      adicionou(chave);
+      toast("Item adicionado em Meus itens.", false, { rotulo: "Ver na lista", fazer: () => {
+        const li = [...document.querySelectorAll<HTMLElement>(".pend-item[data-chave]")].find((x) => eDoItem(x.dataset.chave ?? "", chave));
+        li?.scrollIntoView({ block: "center", behavior: "smooth" });
+        li?.querySelector<HTMLElement>(".pend-check")?.focus({ preventScroll: true });
+      } });
+    }
+    setTitulo(""); setHora(""); setPid(""); setRepete(""); setQuando(dia); setMais(false); campo.current?.focus();
   };
   return (
     <form className="pend-novo" onSubmit={enviar}>

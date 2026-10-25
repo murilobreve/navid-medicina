@@ -40,7 +40,7 @@ export const MUDA = [
   ["Sala", "o roteiro ao lado da sessão e o aviso de tempo"],
   ["Tarefas", "as tarefas prontas para enviar entre as sessões"],
   ["Celular do paciente", "os registros que ele preenche (pensamentos, sonhos, ABC...), a anamnese, e se aparecem humor, tarefas e questionários"],
-  ["Automações", "o questionário a cada 4 semanas e o follow-up de quem sumiu valem só onde a abordagem usa"],
+  ["Automações", "o questionário a cada 4 semanas e a mensagem para quem está sem sessão valem só onde a abordagem usa"],
 ] as const;
 
 /** The consultório's approaches, fully spelled out, the main one first. */

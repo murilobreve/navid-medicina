@@ -2,8 +2,10 @@ import { useMemo, useState } from "react";
 import { KeyRound, LogOut, ShieldAlert, UserPlus } from "lucide-react";
 import { useApp } from "../App";
 import { api } from "../lib/api";
-import { ago, dm, first, hm, plural } from "../lib/format";
+import { ago, dm, dmHora, first, hm, plural } from "../lib/format";
 import { enderecoPublico } from "../lib/marca";
+import { linkConfig, ondeConfig } from "../lib/configuracoes";
+import { onLink } from "../lib/router";
 import { Chip, Drawer, ErrorBox, Field, Loading, Vazio, useAction, useConfirmar, useData, useToast } from "../components/ui";
 import type { CatalogoEquipe, Clinico, Colaborador, ConviteEquipe, EquipeLista, Historico, Permissao } from "../lib/types";
 
@@ -55,7 +57,7 @@ export default function Equipe() {
                 {data.membros.map((m) => <LinhaMembro key={m.id} m={m} cat={data} abrir={() => setEditar(m.id)} />)}
               </ul>
             )}
-            <p className="tiny muted">Você é o acesso principal: só você convida, muda permissões, vê o plano e apaga os dados clínicos. Esta lista é de quem entra no Navid; para mostrar profissionais na página da clínica, use Personalizar com IA, Profissionais na página.</p>
+            <p className="tiny muted">Você é o acesso principal: só você convida, muda permissões, vê o plano e apaga os dados clínicos. Esta lista é de quem entra no Navid; para mostrar profissionais na página da clínica, use <a href={linkConfig("personalizar")} onClick={onLink(linkConfig("personalizar"))}>{ondeConfig("personalizar")}</a>, Profissionais na página.</p>
           </div>
         )}
       </section>
@@ -232,7 +234,7 @@ function Editar({ m, cat, pacientes, onClose, onConvite }: { m: Colaborador; cat
     if (await perguntar({ titulo: `Desativar o acesso de ${first(m.nome)}?`, confirmar: "Desativar", perigo: true,
       texto: m.status === "convite" ? "O link do convite para de valer. Ao reativar, você recebe um link novo para mandar."
         : `${first(m.nome)} sai de todos os aparelhos na hora e não entra até você reativar. O histórico continua guardado.` }))
-      await acao("desativar", "Acesso desativado. A pessoa saiu de todos os aparelhos.");
+      await acao("desativar", m.status === "convite" ? "Convite cancelado. Ao reativar, você recebe um link novo." : `Acesso desativado. ${first(m.nome)} saiu de todos os aparelhos.`);
   };
   // someone who never created a password comes back with a new link (the old one stopped working when deactivated)
   const reativar = async () => {
@@ -265,7 +267,7 @@ function Editar({ m, cat, pacientes, onClose, onConvite }: { m: Colaborador; cat
           </label>
           <div className="row wrap">
             <button type="button" className="btn primary" disabled={!ciente} onClick={() => salvar(true)}>Liberar acesso clínico</button>
-            <button type="button" className="btn ghost" onClick={() => setConfirmar(false)}>Voltar</button>
+            <button type="button" className="btn ghost" onClick={() => setConfirmar(false)}>Cancelar</button>
           </div>
         </div>
       ) : (
@@ -308,7 +310,7 @@ function Editar({ m, cat, pacientes, onClose, onConvite }: { m: Colaborador; cat
           </fieldset>
           <div className="col" style={{ gap: 8 }}>
             <b className="small">Acesso</b>
-            <span className="tiny muted">{m.termo_em ? `Aceitou o termo de confidencialidade em ${dm(m.termo_em)} às ${hm(m.termo_em)}.` : "Ainda não aceitou o termo de confidencialidade."} {plural(m.sessoes, "aparelho conectado", "aparelhos conectados")}.</span>
+            <span className="tiny muted">{m.termo_em ? `Aceitou o termo de confidencialidade em ${dmHora(m.termo_em)}.` : "Ainda não aceitou o termo de confidencialidade."} {plural(m.sessoes, "aparelho conectado", "aparelhos conectados")}.</span>
             <div className="row wrap">
               {!desativado && <button type="button" className="btn sm" onClick={novoLink}><KeyRound size={14} />{conviteParou(m, ov?.agora) ? "Gerar link novo" : m.status === "convite" ? "Reenviar convite" : "Link para senha nova"}</button>}
               {!desativado && m.sessoes > 0 && <button type="button" className="btn sm" onClick={() => acao("sair", "Sessões encerradas em todos os aparelhos.")}><LogOut size={14} />Sair de todos os aparelhos</button>}
@@ -319,7 +321,7 @@ function Editar({ m, cat, pacientes, onClose, onConvite }: { m: Colaborador; cat
             {remover && (
               <div className="confirm"><span className="small">Remover {m.nome} da equipe? A conta é apagada e o e-mail fica livre. O que a pessoa fez continua no Histórico. Para só bloquear, use Desativar.</span>
                 <div className="row"><button type="button" className="btn sm danger" onClick={async () => { if (await act(() => api.del(`/colaboradores/${m.id}`), "Pessoa removida da equipe.")) onClose(); }}>Remover</button>
-                  <button type="button" className="btn sm ghost" onClick={() => setRemover(false)}>Voltar</button></div></div>
+                  <button type="button" className="btn sm ghost" onClick={() => setRemover(false)}>Manter na equipe</button></div></div>
             )}
           </div>
         </div>
