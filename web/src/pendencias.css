@@ -136,6 +136,7 @@
 @media (max-width: 860px) {
   .pend-acoes { gap: 0 14px; margin-top: 4px; }
   .pend-acoes .linkbtn, .pend-alertas .acoes .linkbtn, .pend-mais, .pend-mais-avisos { min-height: 44px; display: inline-flex; align-items: center; }
+  .pend-acoes .linkbtn, .pend-alertas .acoes .linkbtn { padding-inline: 7px; margin-inline: -7px; }   /* wider to the touch, in the same place */
   .pend-alertas .acoes { gap: 0 16px; }
   .pend-alertas .atencao p { margin-bottom: 0; }
   .pend-mais { margin: -6px 0 6px 32px; }

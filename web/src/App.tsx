@@ -104,13 +104,13 @@ function hojeExtenso(agora: string): [string, string] {
   return [dia.charAt(0).toUpperCase() + dia.slice(1), `${d.getDate()} de ${MESES_LONGOS[d.getMonth()]}`];
 }
 
-/** A door with a notice from what just happened ("Você saiu", "Sua sessão terminou"), in the app's own notice. */
-function Avisando({ aviso, children }: { aviso: string | null; children: ReactNode }) {
-  return <ToastHost><Aviso msg={aviso} />{children}</ToastHost>;
+/** A door with a notice from what just happened ("Você saiu", "Sua sessão terminou"), in the app's own notice, once. */
+function Avisando({ aviso, visto, children }: { aviso: string | null; visto: () => void; children: ReactNode }) {
+  return <ToastHost><Aviso msg={aviso} visto={visto} />{children}</ToastHost>;
 }
-function Aviso({ msg }: { msg: string | null }) {
+function Aviso({ msg, visto }: { msg: string | null; visto: () => void }) {
   const toast = useToast();
-  useEffect(() => { if (msg) toast(msg); }, [msg, toast]);
+  useEffect(() => { if (msg) { toast(msg); visto(); } }, [msg, toast, visto]);
   return null;
 }
 
@@ -120,6 +120,7 @@ export default function App() {
   const [st, setSt] = useState<AuthState | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
+  const visto = useCallback(() => setAviso(null), []);
   const [expirou, setExpirou] = useState(false);
   const load = useCallback(() => {
     api.get<AuthState>("/auth/estado").then((d) => {
@@ -194,7 +195,7 @@ export default function App() {
   if (paginaEntrar) {
     // someone else logged in on this browser: going on as them, or leaving to log in here
     if (st.user) return <JaConectado user={st.user} sair={() => sair(null, null)} />;
-    return <Avisando aviso={aviso}><ConsultorioPage key="entrar" slug={paginaEntrar[1]} onDone={load} logado={null} entrar /></Avisando>;
+    return <Avisando aviso={aviso} visto={visto}><ConsultorioPage key="entrar" slug={paginaEntrar[1]} onDone={load} logado={null} entrar /></Avisando>;
   }
   if (artigosC) return <PaginaArtigos slug={artigosC[1]} artigo={artigosC[2]} logado={st.user} onDone={load} />;
   if (st.host_slug && artigosHost) return <PaginaArtigos slug={st.host_slug} artigo={artigosHost[1]} logado={st.user} onDone={load} />;
@@ -213,7 +214,7 @@ export default function App() {
     if (clinica && (loc.path === "/paciente" || loc.path.startsWith("/paciente/") || (loc.path === "/" && app))) return <Redirecionar para={`/c/${clinica}/entrar`} />;
     if (loc.path === "/criar") return <Setup onDone={load} codigo={st.codigo} sms={st.sms !== false} cobranca={!!st.cobranca} />;
     // /admin: an admin login that expired; anywhere in the app after the session ended, the login right there
-    if (loc.path === "/entrar" || loc.path === "/admin" || expirou) return <Avisando aviso={aviso}><Login onDone={load} cobranca={!!st.cobranca} /></Avisando>;
+    if (loc.path === "/entrar" || loc.path === "/admin" || expirou) return <Avisando aviso={aviso} visto={visto}><Login onDone={load} cobranca={!!st.cobranca} /></Avisando>;
     return <Landing cobranca={!!st.cobranca} />;
   }
   // a patient goes back to the consultório's own door; the psychologist and the team to the login
@@ -407,7 +408,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
             </nav>
             <div className="spacer" />
             <div className="who">
-              {isPac ? <div className="col grow" style={{ gap: 0 }}><b>{user.nome}</b><span>{user.email}</span></div> : acesso.membro ? (
+              {isPac ? <div className="col grow" style={{ gap: 0, minWidth: 0 }}><b className="ellipsis">{user.nome}</b><span className="ellipsis" title={user.email}>{user.email}</span></div> : acesso.membro ? (
                 <a className="who-conta" href={minhaConta} onClick={(e) => { onLink(minhaConta)(e); setOpen(false); }} title="Minha conta: senha e entrada em duas etapas">
                   <span className="retrato ini" style={{ width: 34, height: 34, fontSize: 14 }} aria-hidden>{(user.nome || "?")[0].toUpperCase()}</span>
                   <span className="col grow" style={{ gap: 0, minWidth: 0 }}><b className="ellipsis">{user.nome}</b><span className="ellipsis">{user.equipe?.funcao_nome}</span></span>
@@ -429,7 +430,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
           </aside>
           {open && <div className="drawer-bg" style={{ zIndex: 44 }} onClick={fecharMenu} />}
           <div className="main" inert={open || undefined}>
-            <header className={`topbar ${waiting.length && !isPac ? "com-espera" : ""}`}>
+            <header className={`topbar ${waiting.length && !isPac ? "com-espera" : ""} ${isPac && seg.length === 1 ? "em-casa" : ""}`}>
               <button type="button" className="icon-btn menu-btn" onClick={abrirMenu} aria-label="Abrir o menu" aria-expanded={open} aria-controls="menu-lateral"><Menu size={20} /></button>
               {isPac ? (
                 <>

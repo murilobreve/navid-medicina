@@ -1357,6 +1357,8 @@ table.t td { padding: 15px 16px; }
   .topbar .icon-btn, .side .who .sair { min-width: 44px; min-height: 44px; align-items: center; justify-content: center; }
   .topbar .topo-clinica { display: flex; }
   .topbar .topo-titulo { display: none; }
+  .topbar.em-casa .topo-clinica { display: none; }   /* the patient's home already opens with the clinic's band */
+  .topbar.em-casa .topo-titulo { display: block; }
   .content { padding: 24px 16px 100px; }
   h1 { font-size: 27px; }
   .heroi-sessao { min-height: 248px; padding: 24px; }
