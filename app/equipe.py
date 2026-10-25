@@ -1,7 +1,7 @@
 """A equipe do consultório: recepcionista, secretário(a), estagiário(a)... people who work with the psychologist.
 
 - The psychologist (papel 'psi') is the master: the only one who invites, changes, deactivates and removes members,
-  and who sees the plan, the team and the export of the data. Each member is a user with papel 'equipe' and a row in
+  and who sees the plan and the team and erases the data. Each member is a user with papel 'equipe' and a row in
   colaboradores: their função and the switches they have (PERMISSOES), grouped by area of the app.
 - Clinical data (CLINICO_TEXTO) is never part of a função: the psychologist turns it on by hand, for every patient
   or only some (an estagiário(a) under supervision), after confirming the responsibility (Código de Ética, art. 6º, b).
@@ -353,6 +353,7 @@ _ROTAS: list[tuple[str, str, tuple]] = [
     # the member's own account and phone: the authenticator app (autenticador.py) and the notices (push.py)
     ("*", r"/api/conta/2fa(/iniciar|/ativar|/recuperacao|/desativar)?", (TODOS,)),
     ("POST", r"/api/conta/senha", (TODOS,)),
+    ("*", r"/api/conta/aparelhos(/[0-9a-z-]+)?", (TODOS,)),  # where one's own account is open (plano.py)
     ("GET", r"/api/push/chave", (TODOS,)),
     ("POST", r"/api/push/(inscricao|teste)", (TODOS,)),
     ("DELETE", r"/api/push/inscricao", (TODOS,)),
@@ -641,7 +642,8 @@ def _telefone(v) -> str:
 def _status(m: dict) -> str:
     if not m["ativo"]:
         return "desativado"
-    return "convite" if m["convite"] and m["senha_vazia"] else "ativo"
+    # never created a password: still an invite, also when its link was cancelled (deactivated) or expired
+    return "convite" if m["senha_vazia"] else "ativo"
 
 
 def _linha(m: dict) -> dict:
@@ -821,11 +823,15 @@ def desativar(uid: int):
 
 @router.post("/colaboradores/{uid}/reativar")
 def reativar(uid: int):
+    """Back in. Someone who never created a password had the invite cancelled when deactivated: a new link comes with
+    the answer, for the screen to show it at once."""
     m = _uid(uid)
+    nunca = db.value("SELECT senha = '!' FROM users WHERE id = ?", uid) == 1
     with db.tx() as c:
         c.execute("UPDATE colaboradores SET ativo = 1, desativado_em = NULL WHERE user_id = ?", (uid,))
         _historico(c, "equipe", f"Reativou o acesso de {m['nome']}.")
-    return _linha_de(uid)
+        convite = _novo_convite(c, uid) if nunca else None
+    return {**_linha_de(uid), **({"convite": _convite_resposta(m, *convite)} if convite else {})}
 
 
 @router.post("/colaboradores/{uid}/sair")

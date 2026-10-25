@@ -30,9 +30,10 @@ export function Lockup({ m }: { m: Marca }) {
   );
 }
 
-/** Inline style that paints one block in a consultório's colours (previews and public pages). */
-export function tema(m: Pick<Marca, "cor" | "cor_escura">): CSSProperties {
-  const v = variaveis(m.cor, m.cor_escura).claro;
+/** Inline style that paints one block in a consultório's colours (previews and public pages), in the light or the dark
+ *  version: the block's own --ink and --surface must be of the same theme (styles.css, .lp-phone-mock[data-tema]). */
+export function tema(m: Pick<Marca, "cor" | "cor_escura">, escuro = false): CSSProperties {
+  const v = variaveis(m.cor, m.cor_escura)[escuro ? "escuro" : "claro"];
   return Object.fromEntries(v.split(";").filter(Boolean).map((d) => { const i = d.indexOf(":"); return [d.slice(0, i), d.slice(i + 1)]; })) as CSSProperties;
 }
 

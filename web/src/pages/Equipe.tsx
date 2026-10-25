@@ -4,11 +4,13 @@ import { useApp } from "../App";
 import { api } from "../lib/api";
 import { ago, dm, first, hm, plural } from "../lib/format";
 import { enderecoPublico } from "../lib/marca";
-import { Chip, Drawer, ErrorBox, Field, Loading, Vazio, useAction, useData } from "../components/ui";
+import { Chip, Drawer, ErrorBox, Field, Loading, Vazio, useAction, useConfirmar, useData, useToast } from "../components/ui";
 import type { CatalogoEquipe, Clinico, Colaborador, ConviteEquipe, EquipeLista, Historico, Permissao } from "../lib/types";
 
 /** Configurações, Equipe: the psychologist (the master) invites people to work in the consultório, gives each one
  *  the switches of their função, turns clinical access on by hand, and reads who did what. Only the master sees it. */
+const VISTAS = [["pessoas", "Pessoas"], ["historico", "Histórico"]] as const;
+
 export default function Equipe() {
   const [vista, setVista] = useState<"pessoas" | "historico">("pessoas");
   const { data, error, reload } = useData<EquipeLista>("/colaboradores");
@@ -18,6 +20,14 @@ export default function Equipe() {
   if (error) return <ErrorBox msg={error} retry={reload} />;
   if (!data) return <Loading />;
   const membro = data.membros.find((m) => m.id === editar) ?? null;
+  // the arrows move between the two tabs, as in any tab list
+  const setas = (e: React.KeyboardEvent) => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    e.preventDefault();
+    const outra = vista === "pessoas" ? "historico" : "pessoas";
+    setVista(outra);
+    document.getElementById(`eq-aba-${outra}`)?.focus();
+  };
   return (
     <>
       <section className="card col" style={{ gap: 14 }}>
@@ -26,13 +36,15 @@ export default function Equipe() {
             <h2 className="h3">Equipe da clínica</h2>
             <p className="small muted">Recepção, secretaria, estágio e financeiro: cada pessoa entra com o próprio e-mail e vê só o que a função permite. Os dados clínicos ficam fechados até você liberar.</p>
           </div>
-          <div className="toggle-row" role="tablist" aria-label="Equipe">
-            <button type="button" role="tab" aria-selected={vista === "pessoas"} className={`opt ${vista === "pessoas" ? "on" : ""}`} onClick={() => setVista("pessoas")}>Pessoas</button>
-            <button type="button" role="tab" aria-selected={vista === "historico"} className={`opt ${vista === "historico" ? "on" : ""}`} onClick={() => setVista("historico")}>Histórico</button>
+          <div className="toggle-row" role="tablist" aria-label="Equipe" onKeyDown={setas}>
+            {VISTAS.map(([k, l]) => (
+              <button key={k} id={`eq-aba-${k}`} type="button" role="tab" aria-selected={vista === k} aria-controls={`eq-painel-${k}`} tabIndex={vista === k ? 0 : -1}
+                className={`opt ${vista === k ? "on" : ""}`} onClick={() => setVista(k)}>{l}</button>
+            ))}
           </div>
         </div>
         {vista === "pessoas" && (
-          <>
+          <div id="eq-painel-pessoas" role="tabpanel" aria-labelledby="eq-aba-pessoas" className="col" style={{ gap: 14 }}>
             <div><button type="button" className="btn primary" onClick={() => setConvidar(true)}><UserPlus size={16} />Convidar pessoa</button></div>
             {data.membros.length === 0 ? (
               <Vazio compacto cena="inicio-paciente" titulo="Ninguém na equipe ainda">
@@ -43,11 +55,11 @@ export default function Equipe() {
                 {data.membros.map((m) => <LinhaMembro key={m.id} m={m} cat={data} abrir={() => setEditar(m.id)} />)}
               </ul>
             )}
-            <p className="tiny muted">Você é o acesso principal: só você convida, muda permissões, vê o plano, exporta os dados e apaga pacientes.</p>
-          </>
+            <p className="tiny muted">Você é o acesso principal: só você convida, muda permissões, vê o plano e apaga os dados clínicos. Esta lista é de quem entra no Navid; para mostrar profissionais na página da clínica, use Personalizar com IA, Profissionais na página.</p>
+          </div>
         )}
       </section>
-      {vista === "historico" && <HistoricoEquipe />}
+      {vista === "historico" && <div id="eq-painel-historico" role="tabpanel" aria-labelledby="eq-aba-historico"><HistoricoEquipe /></div>}
       {convidar && <Convidar cat={data} onClose={() => setConvidar(false)} onConvite={(c, nome, telefone) => { setConvidar(false); setLink({ convite: c, nome, telefone }); }} />}
       {membro && <Editar m={membro} cat={data} pacientes={data.pacientes} onClose={() => setEditar(null)}
         onConvite={(c) => { setEditar(null); setLink({ convite: c, nome: membro.nome, telefone: membro.telefone }); }} />}
@@ -56,8 +68,12 @@ export default function Equipe() {
   );
 }
 
-function statusChip(m: Colaborador) {
+// an invite whose link no longer opens (cancelled when the person was deactivated, or past its days)
+const conviteParou = (m: Colaborador, agora?: string) => m.status === "convite" && (!m.convite_expira || (!!agora && m.convite_expira <= agora));
+
+function statusChip(m: Colaborador, agora?: string) {
   if (m.status === "desativado") return <Chip tone="outline">Desativado</Chip>;
+  if (conviteParou(m, agora)) return <Chip tone="warn">Precisa de um link novo</Chip>;
   if (m.status === "convite") return <Chip tone="warn">Convite pendente</Chip>;
   return <Chip tone="ok">Ativo</Chip>;
 }
@@ -75,10 +91,12 @@ function LinhaMembro({ m, cat, abrir }: { m: Colaborador; cat: CatalogoEquipe; a
     <li className={m.status === "desativado" ? "off" : ""}>
       <span className="retrato ini" style={{ width: 40, height: 40, fontSize: 16 }} aria-hidden>{(m.nome || "?")[0].toUpperCase()}</span>
       <div className="col" style={{ gap: 2, minWidth: 0 }}>
-        <div className="row wrap" style={{ gap: 8 }}><b>{m.nome}</b>{statusChip(m)}{m.clinico && <Chip tone="brand">{m.clinico === "todos" ? "Clínico" : "Clínico, alguns"}</Chip>}</div>
+        <div className="row wrap" style={{ gap: 8 }}><b>{m.nome}</b>{statusChip(m, ov?.agora)}{m.clinico && <Chip tone="brand">{m.clinico === "todos" ? "Clínico" : "Clínico, alguns"}</Chip>}</div>
         <span className="small muted ellipsis">{m.funcao_nome}, {m.email}</span>
         <span className="tiny muted">{areas.length ? areas.join(", ") : "Nenhuma área liberada"}. {resumoClinico(m)}.</span>
-        <span className="tiny faint">{m.status === "convite" ? `Convite enviado em ${dm(m.convidado_em)}${m.convite_expira ? `, vale até ${dm(m.convite_expira)}` : ""}`
+        <span className="tiny faint">{m.status === "desativado" ? (m.ultimo_acesso && ov ? `Último acesso ${ago(m.ultimo_acesso, ov.agora)}` : "Nunca entrou")
+          : conviteParou(m, ov?.agora) ? "O link de acesso parou de valer e a pessoa ainda não criou a senha. Gere um link novo em Gerenciar."
+          : m.status === "convite" ? `Convite enviado em ${dm(m.convidado_em)}${m.convite_expira ? `, vale até ${dm(m.convite_expira)}` : ""}`
           : m.ultimo_acesso && ov ? `Último acesso ${ago(m.ultimo_acesso, ov.agora)}` : "Ainda não entrou"}</span>
       </div>
       <button type="button" className="btn sm" onClick={abrir}>Gerenciar</button>
@@ -139,6 +157,7 @@ function Convidar({ cat, onClose, onConvite }: { cat: CatalogoEquipe; onClose: (
   };
   return (
     <Drawer title="Convidar pessoa" sub="A pessoa recebe um link para criar a senha. As permissões começam pelas da função e você ajusta como quiser." onClose={onClose}
+      sujo={!!(f.nome.trim() || f.email.trim() || f.telefone.trim())}
       footer={<div className="row wrap"><button type="button" className="btn primary" disabled={!f.nome.trim() || !f.email.trim()} onClick={enviar}>Criar convite</button>
         <button type="button" className="btn ghost" onClick={onClose}>Cancelar</button></div>}>
       <div className="form">
@@ -186,6 +205,9 @@ function LinkConvite({ convite, nome, telefone, onClose }: { convite: ConviteEqu
 /* ---------------------------------------------------------------- manage one person */
 function Editar({ m, cat, pacientes, onClose, onConvite }: { m: Colaborador; cat: CatalogoEquipe; pacientes: EquipeLista["pacientes"]; onClose: () => void; onConvite: (c: ConviteEquipe) => void }) {
   const act = useAction();
+  const toast = useToast();
+  const perguntar = useConfirmar();
+  const { ov } = useApp();
   const [f, setF] = useState<Dados>({ nome: m.nome, email: m.email, funcao: m.funcao, funcao_outra: m.funcao_outra, telefone: m.telefone, permissoes: m.permissoes });
   const [clin, setClin] = useState<Clinico>(m.clinico);
   const [pacs, setPacs] = useState<number[]>(m.pacientes);
@@ -206,8 +228,23 @@ function Editar({ m, cat, pacientes, onClose, onConvite }: { m: Colaborador; cat
   };
   const acao = async (caminho: string, ok: string) => { if (await act(() => api.post(`/colaboradores/${m.id}/${caminho}`, {}), ok)) onClose(); };
   const novoLink = async () => { const r = await act(() => api.post<ConviteEquipe>(`/colaboradores/${m.id}/convite`, {}), "Link novo criado."); if (r) onConvite(r); };
+  const desativar = async () => {
+    if (await perguntar({ titulo: `Desativar o acesso de ${first(m.nome)}?`, confirmar: "Desativar", perigo: true,
+      texto: m.status === "convite" ? "O link do convite para de valer. Ao reativar, você recebe um link novo para mandar."
+        : `${first(m.nome)} sai de todos os aparelhos na hora e não entra até você reativar. O histórico continua guardado.` }))
+      await acao("desativar", "Acesso desativado. A pessoa saiu de todos os aparelhos.");
+  };
+  // someone who never created a password comes back with a new link (the old one stopped working when deactivated)
+  const reativar = async () => {
+    const r = await act(() => api.post<Colaborador & { convite?: ConviteEquipe }>(`/colaboradores/${m.id}/reativar`, {}));
+    if (!r) return;
+    if (r.convite) { toast("Acesso reativado. O convite anterior parou de valer: mande este link novo."); onConvite(r.convite); }
+    else { toast("Acesso reativado."); onClose(); }
+  };
+  const mudouAlgo = f.nome !== m.nome || f.funcao !== m.funcao || f.funcao_outra !== m.funcao_outra || f.telefone !== m.telefone
+    || f.permissoes.slice().sort().join() !== m.permissoes.slice().sort().join() || mudouClin;
   return (
-    <Drawer title={m.nome} sub={`${m.funcao_nome}, ${m.email}`} onClose={onClose}
+    <Drawer title={m.nome} sub={`${m.funcao_nome}, ${m.email}`} onClose={onClose} sujo={mudouAlgo}
       footer={!confirmar && <div className="row wrap"><button type="button" className="btn primary" disabled={!f.nome.trim() || (clin === "alguns" && pacs.length === 0)} onClick={() => salvar()}>Salvar</button>
         <button type="button" className="btn ghost" onClick={onClose}>Cancelar</button></div>}>
       {confirmar ? (
@@ -273,10 +310,10 @@ function Editar({ m, cat, pacientes, onClose, onConvite }: { m: Colaborador; cat
             <b className="small">Acesso</b>
             <span className="tiny muted">{m.termo_em ? `Aceitou o termo de confidencialidade em ${dm(m.termo_em)} às ${hm(m.termo_em)}.` : "Ainda não aceitou o termo de confidencialidade."} {plural(m.sessoes, "aparelho conectado", "aparelhos conectados")}.</span>
             <div className="row wrap">
-              {!desativado && <button type="button" className="btn sm" onClick={novoLink}><KeyRound size={14} />{m.status === "convite" ? "Reenviar convite" : "Link para senha nova"}</button>}
+              {!desativado && <button type="button" className="btn sm" onClick={novoLink}><KeyRound size={14} />{conviteParou(m, ov?.agora) ? "Gerar link novo" : m.status === "convite" ? "Reenviar convite" : "Link para senha nova"}</button>}
               {!desativado && m.sessoes > 0 && <button type="button" className="btn sm" onClick={() => acao("sair", "Sessões encerradas em todos os aparelhos.")}><LogOut size={14} />Sair de todos os aparelhos</button>}
-              {desativado ? <button type="button" className="btn sm" onClick={() => acao("reativar", "Acesso reativado.")}>Reativar</button>
-                : <button type="button" className="btn sm" onClick={() => acao("desativar", "Acesso desativado. A pessoa saiu de todos os aparelhos.")}>Desativar</button>}
+              {desativado ? <button type="button" className="btn sm" onClick={reativar}>Reativar</button>
+                : <button type="button" className="btn sm" onClick={desativar}>Desativar</button>}
               <button type="button" className="btn sm ghost" onClick={() => setRemover(true)}>Remover</button>
             </div>
             {remover && (

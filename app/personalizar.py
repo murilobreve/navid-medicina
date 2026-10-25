@@ -111,9 +111,9 @@ def contraste(a: str, b: str) -> float:
 
 
 def sobre(hex_: str) -> str:
-    """The text the screens put on this colour (lib/marca.ts sobre): dark on a light one, white on a dark one."""
+    """The text the screens put on this colour (lib/marca.ts sobre): the dark text or white, whichever contrasts more."""
     lum = luminancia(hex_)
-    return TEXTO_ESCURO if (lum + 0.05) / 0.05 >= 1.05 / (lum + 0.05) else "#FFFFFF"
+    return TEXTO_ESCURO if (lum + 0.05) / (luminancia(TEXTO_ESCURO) + 0.05) >= 1.05 / (lum + 0.05) else "#FFFFFF"
 
 
 def ajustar_destaque(hex_: str, minimo: float = 4.5) -> str:
@@ -426,6 +426,18 @@ def _dados_membro(body: dict, atual: dict | None) -> tuple[dict, list[str]]:
 @router.get("/equipe")
 def listar_equipe():
     return _equipe()
+
+
+@router.post("/equipe/revisar")
+def revisar_membro(body: dict = Body(...)):
+    """The CFP's rules on a person's line before it is saved: the warnings, the line without the sentences that broke
+    them, and those sentences (the screen asks whether to take them out or keep them)."""
+    texto = limpar(body.get("sobre"), 280, linha=True)
+    avisos: list[str] = []
+    revisar("sobre", texto, avisos, tirar=False)
+    sem = revisar("sobre", texto, [])
+    frases = [f.strip() for f in _frases(texto) if f.strip() and f.strip() not in sem]
+    return {"avisos": avisos, "sem": sem, "frases": frases}
 
 
 @router.post("/equipe")

@@ -1,25 +1,35 @@
 import { useEffect, useRef, useState } from "react";
 import { UploadCloud } from "lucide-react";
 import { api } from "../lib/api";
-import { dm } from "../lib/format";
-import { Chip, ErrorBox, Field, Loading, useAction, useData } from "../components/ui";
+import { dm, plural } from "../lib/format";
+import { guardarRascunho, lerRascunho, type Rascunho } from "../lib/rascunho";
+import { Chip, ErrorBox, Field, Loading, useAction, useAvisoAoSair, useData, useToast } from "../components/ui";
 import { CamposParaInserir, ContratoTexto, ExportarContrato, rotulosDe } from "../components/Contrato";
 import { EditorContrato, type EditorContratoApi } from "../components/EditorContrato";
 import { CotaIA, useCotaIA } from "../components/CotaIA";
 import { preparar } from "./migracao/comum";
-import type { ContratoImportado, ModeloContrato, PatientRow, PreviaContrato } from "../lib/types";
+import type { ContratoImportado, ModeloContrato, PatientRow, PreviaContrato, Profile } from "../lib/types";
 import "../contrato.css";
 
 const ACEITA = ".jpg,.jpeg,.png,.webp,.heic,.docx,.pdf,.txt,image/jpeg,image/png,image/webp,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const MAX_ARQUIVO = 10 * 1024 * 1024;
+// the contract's blanks that are the profile's own fields: typed here, they go to the profile (one place for the page,
+// the messages and the Pix code too), and leave the contract's list once the profile has them
+const DO_PERFIL: Record<string, keyof Profile> = { nome_psicologo: "nome", crp: "crp", nome_consultorio: "nome_consultorio", telefone_psicologo: "telefone",
+  email_psicologo: "email", cidade: "cidade" };
+type RascunhoContrato = { texto: string; campos: Record<string, string> };
 
 /** Configurações, Contrato: the model that follows the CFP, the few blanks only the psychologist can fill, the
  *  preview with an example or a real patient, and how the contract is sent. The text is edited without codes
  *  (components/EditorContrato), or brought from the psychologist's own contract (app/contrato_ia.py). */
 export default function ContratoModelo() {
   const act = useAction();
+  const toast = useToast();
   const { data: m, error, reload } = useData<ModeloContrato>("/contrato");
   const { data: pts } = useData<PatientRow[]>("/patients");
+  const { data: perfil } = useData<Profile>("/profile");
+  // a draft left in this browser (the page closed or reloaded before saving), offered back once
+  const [guardado, setGuardado] = useState<Rascunho<RascunhoContrato> | null>(() => lerRascunho<RascunhoContrato>("contrato"));
   const [texto, setTexto] = useState<string | null>(null);
   const [campos, setCampos] = useState<Record<string, string>>({});
   const [ver, setVer] = useState("adulto");
@@ -46,13 +56,43 @@ export default function ContratoModelo() {
     }, 350);
     return () => window.clearTimeout(t);
   }, [texto, campos, ver]);
+  const preenchidos = (c: Record<string, string>) => JSON.stringify(Object.fromEntries(Object.entries(c).filter(([, v]) => v.trim()).sort()));
+  const mudouTexto = !!m && texto !== null && texto.trim() !== m.texto.trim();
+  const mudouCampos = !!m && preenchidos(campos) !== preenchidos(m.campos);
+  const sujo = mudouTexto || mudouCampos;
+  const recuperavel = guardado && m && (guardado.dados.texto.trim() !== m.texto.trim() || preenchidos(guardado.dados.campos) !== preenchidos(m.campos)) ? guardado : null;
+  // leaving the screen (another tab of Configurações too) asks first; what is typed is also kept here, a moment later
+  useAvisoAoSair(sujo, true);
+  useEffect(() => {
+    if (!sujo || texto === null || recuperavel) return;  // a draft still waiting for an answer is not overwritten
+    const t = window.setTimeout(() => guardarRascunho<RascunhoContrato>("contrato", { texto, campos }), 600);
+    return () => window.clearTimeout(t);
+  }, [sujo, texto, campos, recuperavel]);
   if (error) return <ErrorBox msg={error} retry={reload} />;
   if (!m || texto === null) return <Loading />;
 
-  const mudouTexto = texto.trim() !== m.texto.trim();
-  const mudouCampos = JSON.stringify(Object.fromEntries(Object.entries(campos).filter(([, v]) => v.trim()))) !== JSON.stringify(Object.fromEntries(Object.entries(m.campos).filter(([, v]) => v.trim())));
-  const sujo = mudouTexto || mudouCampos;
-  const salvar = () => act(() => api.put("/contrato", { texto, campos }), "Contrato salvo.");
+  const esquecerRascunho = () => { guardarRascunho("contrato", null); setGuardado(null); };
+  const salvar = async () => {
+    const r = await act(async () => {
+      const paraPerfil = Object.fromEntries(Object.entries(DO_PERFIL).filter(([c, p]) => campos[c]?.trim() && !String(perfil?.[p] ?? "").trim()).map(([c, p]) => [p, campos[c].trim()]));
+      const p = Object.keys(paraPerfil).length ? await api.put<Profile>("/profile", paraPerfil) : perfil;
+      const ficam = Object.fromEntries(Object.entries(campos).filter(([c]) => !(c in DO_PERFIL) || !String(p?.[DO_PERFIL[c]] ?? "").trim()));
+      return api.put("/contrato", { texto, campos: ficam });
+    }, "Contrato salvo.");
+    if (r) esquecerRascunho();
+  };
+  const desfazer = () => { setTexto(m.texto); setCampos(m.campos); setImportado(null); esquecerRascunho(); };
+  const irParaCampos = () => {
+    document.getElementById("ct-completar")?.scrollIntoView({ block: "start", behavior: "smooth" });
+    window.setTimeout(() => document.querySelector<HTMLInputElement>("#ct-completar .ct-campo-falta input")?.focus({ preventScroll: true }), 350);
+  };
+  const enviarTodos = async () => {
+    const x = await act(() => api.post<{ enviados: number; pulados: number }>("/contrato/enviar-todos"));
+    if (!x) return;
+    setTodos(false);
+    toast((x.enviados ? `Contrato enviado para ${plural(x.enviados, "paciente", "pacientes")}.` : "Ninguém precisava receber o contrato agora.")
+      + (x.pulados ? ` ${x.pulados === 1 ? "1 paciente tem" : `${x.pulados} pacientes têm`} um contrato próprio com campos em branco: complete na página de cada um, na aba Cadastro.` : ""), x.pulados > 0 && !x.enviados);
+  };
   const faltamPsi = (previa?.faltam ?? []).filter((f) => f.grupo === "consultorio" || f.grupo === "campo");
   const ativos = (pts ?? []).filter((p) => p.status === "ativo");
   const r = m.pacientes;
@@ -95,24 +135,35 @@ export default function ContratoModelo() {
           {m.auto && m.faltam.length > 0 && <div className="note small">O envio automático espera você completar os campos abaixo.</div>}
           <p className="small">{r.ativos === 0 ? "Nenhum paciente ativo ainda." : `${r.aceitaram} de ${r.ativos} ${r.ativos === 1 ? "paciente ativo aceitou" : "pacientes ativos aceitaram"} a versão atual${r.aguardando ? `, ${r.aguardando} ${r.aguardando === 1 ? "está" : "estão"} com o contrato para aceitar` : ""}.`}</p>
           {r.faltam > 0 && (!todos ? (
-            <div><button type="button" className="btn" disabled={m.faltam.length > 0 || sujo} onClick={() => setTodos(true)}>
-              Enviar para todos os pacientes que ainda não aceitaram ({r.faltam})</button>
-              {sujo && <span className="small muted" style={{ marginLeft: 10 }}>Salve as mudanças antes.</span>}</div>
+            <div className="col" style={{ gap: 6 }}>
+              <div><button type="button" className="btn" disabled={m.faltam.length > 0 || sujo} aria-describedby="ct-enviar-porque" onClick={() => setTodos(true)}>
+                Enviar para todos os pacientes que ainda não aceitaram ({r.faltam})</button></div>
+              {m.faltam.length > 0 ? (
+                <span id="ct-enviar-porque" className="small muted">Para enviar, complete {m.faltam.length === 1 ? "o campo que falta" : `os ${m.faltam.length} campos que faltam`} em <button type="button" className="linkbtn" onClick={irParaCampos}>Para completar o contrato</button>.</span>
+              ) : sujo && <span id="ct-enviar-porque" className="small muted">Para enviar, salve as mudanças antes.</span>}
+            </div>
           ) : (
             <div className="confirm">
               <span className="small">Enviar o contrato para {r.faltam === 1 ? "1 paciente" : `${r.faltam} pacientes`}? Cada um recebe uma mensagem no WhatsApp e o contrato aparece no app para aceitar.</span>
               <div className="row">
-                <button type="button" className="btn sm primary" onClick={async () => {
-                  const x = await act(() => api.post<{ enviados: number }>("/contrato/enviar-todos"));
-                  if (x) setTodos(false);
-                }}>Enviar agora</button>
+                <button type="button" className="btn sm primary" onClick={enviarTodos}>Enviar agora</button>
                 <button type="button" className="btn sm ghost" onClick={() => setTodos(false)}>Cancelar</button>
               </div>
             </div>
           ))}
         </section>
 
-        <section className="card col" style={{ gap: 12 }}>
+        {recuperavel && (
+          <div className="note brand row wrap" style={{ gap: 10, justifyContent: "space-between", alignItems: "center" }} role="status">
+            <span className="small">Há um rascunho do contrato, de {new Date(recuperavel.em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}, que não foi salvo neste navegador.</span>
+            <span className="row" style={{ gap: 8 }}>
+              <button type="button" className="btn sm primary" onClick={() => { setTexto(recuperavel.dados.texto); setCampos(recuperavel.dados.campos); setImportado(null); setGuardado(null); }}>Recuperar o rascunho</button>
+              <button type="button" className="btn sm ghost" onClick={esquecerRascunho}>Descartar</button>
+            </span>
+          </div>
+        )}
+
+        <section className="card col" style={{ gap: 12 }} id="ct-completar">
           <div className="card-h" style={{ marginBottom: 0 }}>
             <h2 className="h3">Para completar o contrato</h2>
             {m.faltam.length > 0 ? <Chip tone="warn">{m.faltam.length === 1 ? "Falta 1" : `Faltam ${m.faltam.length}`}</Chip> : <Chip tone="ok">Tudo preenchido</Chip>}
@@ -122,7 +173,7 @@ export default function ContratoModelo() {
             <div className="two">
               {m.pedir.map((c) => (
                 <div key={c.chave} className={m.faltam.includes(c.chave) && !campos[c.chave]?.trim() ? "ct-campo-falta" : ""}>
-                  <Field label={c.rotulo}>
+                  <Field label={c.rotulo} hint={c.chave in DO_PERFIL ? "Fica salvo no seu Perfil profissional: a página, as mensagens e o Pix usam o mesmo." : undefined}>
                     <input className="input" value={campos[c.chave] ?? ""} placeholder={c.dica ? `Por exemplo, ${c.dica}` : ""}
                       onChange={(e) => setCampos({ ...campos, [c.chave]: e.target.value })} />
                   </Field>
@@ -172,7 +223,7 @@ export default function ContratoModelo() {
           <div className="row wrap" style={{ gap: 8 }}>
             <button type="button" className="btn primary" disabled={!sujo} onClick={salvar}>Salvar o modelo</button>
             {texto.trim() !== m.padrao.trim() && <button type="button" className="btn" onClick={() => { setTexto(m.padrao); setImportado(null); }}>Voltar ao modelo do Navid</button>}
-            {sujo && <button type="button" className="btn ghost" onClick={() => { setTexto(m.texto); setCampos(m.campos); setImportado(null); }}>Desfazer</button>}
+            {sujo && <button type="button" className="btn ghost" onClick={desfazer}>Desfazer</button>}
           </div>
           {r.aceitaram > 0 && sujo && <p className="small muted">Quem já aceitou continua com a versão que aceitou. Depois de salvar, use "Enviar para todos" para mandar a versão nova.</p>}
         </section>

@@ -30,7 +30,7 @@ export function AsaasConfig() {
       <div className="row wrap" style={{ justifyContent: "space-between", gap: 8 }}>
         <h2 className="h3" id="asaas-h">Receber pelo Asaas (o Pix se confirma sozinho)</h2>
         <span className="row" style={{ gap: 6 }}>
-          {e.conectado && e.ambiente === "sandbox" && <Chip tone="warn">Sandbox</Chip>}
+          {e.conectado && e.ambiente === "sandbox" && <Chip tone="warn">Modo de teste</Chip>}
           {e.conectado ? <Chip tone="ok" dot>Conectado</Chip> : e.reconectar ? <Chip tone="warn">Conecte de novo</Chip> : <Chip tone="outline">Não conectado</Chip>}
         </span>
       </div>
@@ -38,7 +38,7 @@ export function AsaasConfig() {
         <>
           <p className="small">Cada cobrança ganha um Pix só dela, feito na sua conta do Asaas. Quando o paciente paga, o Navid marca como pago, manda o comprovante e registra no dia, sem você conferir o extrato.</p>
           <p className="small muted">Conectado desde {dm(e.conectado_em ?? "")}. {e.confirmados_mes === 1 ? "1 pagamento confirmado sozinho" : `${e.confirmados_mes} pagamentos confirmados sozinhos`} neste mês.</p>
-          {e.ambiente === "sandbox" && <p className="note small">Esta é uma chave do sandbox: os Pix são de teste e nenhum dinheiro de verdade entra. Para receber de verdade, conecte uma chave de produção.</p>}
+          {e.ambiente === "sandbox" && <p className="note small">Esta é uma chave do modo de teste do Asaas: os Pix servem só para testar e nenhum dinheiro de verdade entra. Para receber de verdade, conecte a chave da sua conta normal do Asaas.</p>}
           {SITUACAO[e.situacao] && <p className="note small">{SITUACAO[e.situacao]}</p>}
           {!e.aviso_automatico && (
             <p className="note small">{e.aviso || "O Asaas não alcança este endereço (no seu computador, por exemplo)."} O Navid confere o pagamento enquanto o paciente espera na tela e, depois, a cada 10 minutos.</p>
@@ -62,7 +62,7 @@ export function AsaasConfig() {
           <ol className="small" style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 4 }}>
             <li>Abra uma conta grátis em asaas.com, com o seu CPF ou CNPJ.</li>
             <li>No site do Asaas, em Integrações, Chaves de API, gere uma chave e copie.</li>
-            <li>Cole a chave aqui. Para testar antes, use uma chave do sandbox (sandbox.asaas.com): nenhum dinheiro de verdade.</li>
+            <li>Cole a chave aqui. Para testar antes, use uma chave do modo de teste do Asaas (sandbox.asaas.com): nenhum dinheiro de verdade.</li>
           </ol>
           <div className="form">
             <Field label="Chave de API do Asaas" hint="Começa com $aact_. Fica guardada cifrada e só serve para criar e conferir os Pix.">
@@ -217,7 +217,7 @@ export function PixAutomatico({ pid, cobrancas, estatico, temChave }: { pid: num
                     : <button type="button" className="btn" onClick={() => { desde.current = Date.now(); setEsperando(true); }}>Já paguei, conferir</button>}
                 </div>
                 <span className="small" aria-live="polite">O pagamento é confirmado sozinho em alguns segundos. Não precisa avisar.</span>
-                {pix.ambiente === "sandbox" && <span className="tiny muted">Pix de teste do sandbox do Asaas: nenhum dinheiro de verdade.</span>}
+                {pix.ambiente === "sandbox" && <span className="tiny muted">Pix do modo de teste do Asaas: nenhum dinheiro de verdade.</span>}
                 {pix.expira_em && parse(pix.expira_em).getTime() - Date.now() < PERTO_MS && <span className="tiny muted">O código vale até {dm(pix.expira_em)} às {hm(pix.expira_em)}.</span>}
               </>
             )}

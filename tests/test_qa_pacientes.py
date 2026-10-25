@@ -228,7 +228,7 @@ def test_apagar_dados_leva_lancamentos_importacoes_e_comprovantes():
                 c.execute("INSERT INTO migracao_arquivos (migracao_id, nome, tipo, bytes, hash, criado_em) VALUES (?, 'pacientes.csv', 'csv', 10, 'h', '2026-10-05')", (mid,))
                 c.execute("INSERT INTO despesas (descricao, categoria, valor, data, comprovante, criado_em) VALUES ('Aluguel', 'aluguel', 900, '2026-10-05', ?, '2026-10-05')", (comp_custo,))
         assert api.get("/api/financeiro/resumo").json()["kpis"]["entrou"] >= 300
-        assert api.post("/api/reset", json={}).status_code == 200
+        assert api.post("/api/reset", json={"confirmar": "APAGAR", "senha": "senha-forte-1"}).status_code == 200
         with db.usar(central.caminho(slug)):
             for t in ("patients", "lancamentos", "migracoes", "migracao_itens", "migracao_arquivos"):
                 assert db.value(f"SELECT COUNT(*) FROM {t}") == 0, t

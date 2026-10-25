@@ -118,7 +118,9 @@ def test_automation_off_stops_it(api):
 
 def test_reset_empty_keeps_name(api):
     api.put("/api/profile", json={"nome": "Dr. Teste", "crp": "06/12345", "chave_pix": "teste@exemplo.com.br", "valor_sessao": 180})
-    api.post("/api/reset", json={})
+    assert api.post("/api/reset", json={}).status_code == 422                                     # APAGAR typed and the password
+    assert api.post("/api/reset", json={"confirmar": "APAGAR", "senha": "outra-senha"}).status_code == 403
+    assert api.post("/api/reset", json={"confirmar": "apagar", "senha": "senha-forte-1"}).status_code == 200
     p = api.get("/api/profile").json()
     assert p["nome"] == "Dr. Teste" and p["modo"] == "vazio"
     assert p["chave_pix"] == "teste@exemplo.com.br" and p["valor_sessao"] == 180
