@@ -13,6 +13,8 @@ const dmy = (s: string) => `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`
 const competencia = (s: string) => `${MESES_LONGOS[Number(s.slice(5, 7)) - 1] ?? ""} de ${s.slice(0, 4)}`;
 const CERTIFICADO_MAX = 64 * 1024;
 const AJUSTES = "/configuracoes?aba=nota-fiscal";
+/** NFS-e not offered by this Navid yet: where to issue it meanwhile. */
+const EM_BREVE = "A emissão de NFS-e pelo Navid ainda não está disponível. Por enquanto, emita no Emissor Nacional (nfse.gov.br).";
 
 export const STATUS_NOTA: Record<StatusNota, [string, "ok" | "warn" | "bad" | "brand" | "outline"]> = {
   fila: ["Nota na fila", "outline"], processando: ["Nota em processamento", "brand"], autorizada: ["Nota emitida", "ok"],
@@ -54,15 +56,15 @@ export function ConfigNotaFiscal() {
       <section className="card col" style={{ gap: 12 }}>
         <div className="card-h" style={{ marginBottom: 0 }}>
           <h2 className="h3">Nota fiscal de serviço (NFS-e)</h2>
-          {!d.servidor ? <Chip tone="outline">Desligada neste servidor</Chip>
+          {!d.servidor ? <Chip tone="outline">Em breve</Chip>
             : d.pronta ? <span className="row" style={{ gap: 6 }}>{teste && <Chip tone="outline">Notas de teste</Chip>}<Chip tone="ok">Pronta para emitir</Chip></span>
             : <Chip tone="warn">Falta configurar</Chip>}
         </div>
         <p className="small">Para quem atende com CNPJ. A partir de 1º de novembro de 2026, quem está no Simples Nacional emite a NFS-e só no padrão nacional. O Navid emite a nota de cada pagamento pela Focus NFe, que guarda o certificado digital da sua empresa e fala com a Receita.</p>
-        {!d.perfil_pj && (
-          <div className="note brand small">No seu perfil fiscal você atende pelo CPF. Quem atende pelo CPF não emite NFS-e: o recibo é o do Receita Saúde. Se você tem CNPJ, mude o perfil em <a href="/financeiro?aba=tributos" onClick={onLink("/financeiro?aba=tributos")}>Financeiro, Tributos</a>.</div>
-        )}
-        {!d.servidor && <div className="note small">A emissão de nota fiscal ainda não foi ligada neste servidor. Por enquanto, emita as notas no Emissor Nacional, em nfse.gov.br.</div>}
+        {/* one notice: who works with a CPF issues the Receita Saúde receipt, whatever this Navid offers */}
+        {!d.perfil_pj ? (
+          <div className="note brand small">No seu perfil fiscal você atende pelo CPF. Quem atende pelo CPF não emite NFS-e: o recibo é o do Receita Saúde. Se você tem CNPJ, mude o perfil em <a href="/financeiro?aba=tributos" onClick={onLink("/financeiro?aba=tributos")}>Financeiro, Impostos</a>.</div>
+        ) : !d.servidor && <div className="note small">{EM_BREVE}</div>}
         {d.servidor && d.empresa.cnpj_mudou && <div className="note small">O CNPJ mudou. Envie o certificado digital da empresa nova para voltar a emitir.</div>}
       </section>
 
@@ -224,16 +226,22 @@ function Certificado({ d }: { d: EstadoNfse }) {
 }
 
 /* ---------------------------------------------------------------- Financeiro, Cobrança */
-/** The latest note of each paid charge on the screen, and whether notes can be issued here. Refreshed every 30 s
- *  while the tab is open: a note in processing turns into a number on its own. */
+/** The latest note of each charge given (the screen gives the paid ones), and whether notes can be issued here. Asked
+ *  again every 30 s only while a note is queued or processing (it turns into a number on its own), never with no
+ *  charge to ask about, and not while the tab is hidden (useData). */
 export function useNotasDasCobrancas(ids: number[]) {
-  return useData<NotasDasCobrancas>(`/nfse/cobrancas?ids=${ids.join(",")}`, 30000, true).data;
+  const [andando, setAndando] = useState(false);
+  const nf = useData<NotasDasCobrancas>(ids.length ? `/nfse/cobrancas?ids=${ids.join(",")}` : null, andando ? 30000 : 0, true).data;
+  useEffect(() => {
+    setAndando(!!nf && nf.servidor && nf.pronta && Object.values(nf.notas).some((n) => n.status === "fila" || n.status === "processando"));
+  }, [nf]);
+  return ids.length ? nf : null;
 }
 
 /** Above the paid charges, for whoever works with a CNPJ and can't issue yet: why, and where to set it up. */
 export function AvisoNotaFiscal({ nf }: { nf: NotasDasCobrancas }) {
   if (nf.pronta || !nf.perfil_pj) return null;
-  if (!nf.servidor) return <div className="note small">A emissão de nota fiscal ainda não foi ligada neste servidor. Por enquanto, emita as notas no Emissor Nacional, em nfse.gov.br.</div>;
+  if (!nf.servidor) return <div className="note small">{EM_BREVE}</div>;
   return (
     <div className="note brand row wrap" style={{ justifyContent: "space-between" }}>
       <span><b>Você atende com CNPJ.</b> Configure a nota fiscal e emita a NFS-e de cada pagamento por aqui.</span>

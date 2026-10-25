@@ -1,13 +1,15 @@
 /** The report a private patient sends to their health plan to get the sessions refunded: who was seen, each session's
  *  date and what was paid, and the psychologist's name, CRP and signature. On paper or as a PDF (the browser's print). */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Printer } from "lucide-react";
 import { useApp } from "../../App";
+import { api } from "../../lib/api";
 import { MESES_LONGOS, dm, parse } from "../../lib/format";
 import { navigate } from "../../lib/router";
-import { Drawer, ErrorBox, Field, Loading, useData } from "../../components/ui";
+import { Drawer, ErrorBox, Field, Loading, useAction, useData } from "../../components/ui";
 import { Retrato } from "../../components/Marca";
-import type { CatalogoFinanceiro, Reembolso } from "../../lib/types";
+import { cpfOk } from "../../components/CadastroCampos";
+import type { CatalogoFinanceiro, PerfilFiscalResposta, Reembolso } from "../../lib/types";
 import { reais, somaDias } from "./comum";
 
 const dataLonga = (d: string) => { const x = parse(d); return `${x.getDate()} de ${MESES_LONGOS[x.getMonth()]} de ${x.getFullYear()}`; };
@@ -20,6 +22,9 @@ function mesPassado(hoje: string): [string, string] {
   return [`${fim.slice(0, 8)}01`, fim];
 }
 
+/** "12345678901" as it is typed: "123.456.789-01". */
+const mascaraCpf = (s: string) => { const d = s.replace(/\D/g, "").slice(0, 11); return [d.slice(0, 3), d.slice(3, 6), d.slice(6, 9)].filter(Boolean).join(".") + (d.length > 9 ? `-${d.slice(9)}` : ""); };
+
 export const linkReembolso = (pid: number, de: string, ate: string) => `/financeiro?aba=cobranca&reembolso=${pid}&de=${de}&ate=${ate}`;
 
 /** Choose the patient and the period, then open the report. */
@@ -29,7 +34,8 @@ export function EscolherReembolso({ pid, onClose }: { pid?: number; onClose: () 
   const { data: cat, error, reload } = useData<CatalogoFinanceiro>(pid ? null : "/financeiro/catalogo");
   const [quem, setQuem] = useState(pid ? String(pid) : "");
   const [[de, ate], setPeriodo] = useState(() => mesPassado(hoje));
-  const ok = quem && de && ate && de <= ate;
+  const invertido = !!de && !!ate && de > ate;
+  const ok = quem && de && ate && !invertido;
   return (
     <Drawer title="Relatório para reembolso" sub="Para o paciente particular pedir o reembolso ao plano de saúde dele. Sai pronto para imprimir ou salvar em PDF." onClose={onClose}
       footer={<><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={!ok} onClick={() => { onClose(); navigate(linkReembolso(Number(quem), de, ate)); }}>Abrir relatório</button></>}>
@@ -46,6 +52,7 @@ export function EscolherReembolso({ pid, onClose }: { pid?: number; onClose: () 
           <Field label="De"><input className="input" type="date" value={de} max={hoje} onChange={(e) => setPeriodo([e.target.value, ate])} /></Field>
           <Field label="Até"><input className="input" type="date" value={ate} max={hoje} onChange={(e) => setPeriodo([de, e.target.value])} /></Field>
         </div>
+        {invertido && <p className="small" role="alert" style={{ color: "var(--bad)", margin: 0 }}>A data inicial vem depois da final.</p>}
         <p className="small muted">Entram as sessões pagas no período. As de convênio ficam de fora.</p>
       </div>
     </Drawer>
@@ -54,18 +61,36 @@ export function EscolherReembolso({ pid, onClose }: { pid?: number; onClose: () 
 
 export function RelatorioReembolso({ pid, de, ate }: { pid: number; de: string; ate: string }) {
   const { data: r, error, reload } = useData<Reembolso>(`/patients/${pid}/reembolso?de=${de}&ate=${ate}`);
+  // the psychologist's CPF comes from the fiscal profile, where it is kept for the next report
+  const { data: fiscal } = useData<PerfilFiscalResposta>("/tributos/perfil");
+  const act = useAction();
+  const salvo = fiscal?.perfil.cpf ?? "";
   const [cpf, setCpf] = useState("");
-  if (error) return <ErrorBox msg={error} retry={reload} />;
+  useEffect(() => { if (salvo && !cpf) setCpf(mascaraCpf(salvo)); }, [salvo]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const digitos = cpf.replace(/\D/g, "");
+  const cpfValido = cpfOk(digitos);
+  const erroCpf = digitos.length === 11 && !cpfValido ? "Esse CPF não confere." : /[^\d.\-\s]/.test(cpf) ? "Use só números." : "";
+  const voltar = () => (history.length > 1 ? history.back() : navigate("/financeiro?aba=cobranca"));
+  if (error) return (
+    <>
+      <div className="row no-print fin-relatorio-barra"><button type="button" className="btn ghost" onClick={() => navigate("/financeiro?aba=cobranca")}>Voltar para Cobrança</button></div>
+      <ErrorBox msg={error} retry={reload} />
+    </>
+  );
   if (!r) return <Loading />;
   const s = r.assinatura, m = r.marca, p = r.paciente;
-  const voltar = () => (history.length > 1 ? history.back() : navigate("/financeiro?aba=cobranca"));
   return (
     <>
       <div className="row wrap no-print fin-relatorio-barra">
         <button type="button" className="btn ghost" onClick={voltar}>Voltar</button>
-        <label className="row small" style={{ gap: 8 }}>Seu CPF no relatório
-          <input className="input" style={{ width: 160 }} inputMode="numeric" maxLength={14} value={cpf} placeholder="opcional" onChange={(e) => setCpf(e.target.value)} />
-        </label>
+        <span className="col" style={{ gap: 2 }}>
+          <label className="row small" style={{ gap: 8 }}>Seu CPF no relatório
+            <input className="input" style={{ width: 160 }} inputMode="numeric" maxLength={14} value={cpf} placeholder="opcional" aria-invalid={!!erroCpf}
+              onChange={(e) => setCpf(/[^\d.\-\s]/.test(e.target.value) ? e.target.value : mascaraCpf(e.target.value))} />
+          </label>
+          {erroCpf ? <span className="fin-lido erro" role="alert">{erroCpf}</span>
+            : cpfValido && digitos !== salvo && fiscal && <button type="button" className="linkish small" onClick={() => act(() => api.put("/tributos/perfil", { cpf: digitos }), "CPF guardado no seu perfil fiscal.")}>Guardar para os próximos relatórios</button>}
+        </span>
         <button type="button" className="btn primary" onClick={() => window.print()} disabled={!r.sessoes.length}><Printer size={16} />Imprimir ou salvar em PDF</button>
       </div>
       {!r.sessoes.length && <p className="note no-print">Nenhuma sessão paga de {p.nome} entre {dataBr(r.de)} e {dataBr(r.ate)}. Volte e escolha outro período.</p>}
@@ -96,7 +121,7 @@ export function RelatorioReembolso({ pid, de, ate }: { pid: number; de: string; 
           <span className="linha" aria-hidden />
           <b>{s.nome || "Assinatura"}</b>
           <span>{s.titulo_prof || "Psicólogo(a)"}{s.crp ? `, CRP ${s.crp}` : ""}</span>
-          <span>CPF {cpf.trim() || "________________"}</span>
+          <span>CPF {cpfValido ? mascaraCpf(digitos) : "________________"}</span>
         </div>
         <footer className="folha-rodape">{[s.email, s.telefone, s.cidade].filter(Boolean).join("   ")}</footer>
       </article>

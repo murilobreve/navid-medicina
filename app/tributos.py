@@ -377,8 +377,9 @@ def valida_perfil(body: dict) -> dict:
             raise HTTPException(422, "Esse CNPJ não confere. Confira os números.")
         f["cnpj"] = cnpj
     if "cpf" in body:
-        cpf = re.sub(r"\D", "", str(body["cpf"] or ""))
-        if cpf and not jornada.cpf_valido(cpf):
+        bruto = str(body["cpf"] or "").strip()
+        cpf = re.sub(r"\D", "", bruto)
+        if (bruto and not cpf) or re.search(r"[^\d.\-\s]", bruto) or (cpf and not jornada.cpf_valido(cpf)):
             raise HTTPException(422, "Esse CPF não confere. Confira os números.")
         f["cpf"] = cpf
     if "registro" in body:
@@ -1136,11 +1137,12 @@ def _linha_receita_l(r: dict) -> dict:
             "outro_pagador": pag_cpf != pac_cpf and bool(pag_cpf), "falta_cpf": not pag_cpf}
 
 
-_SEL_CH = ("SELECT ch.id, ch.valor, ch.descricao, ch.pago_em, ch.receita_em, p.id patient_id, p.nome, p.cpf, p.responsavel_nome, p.responsavel_cpf "
-           "FROM charges ch JOIN patients p ON p.id = ch.patient_id WHERE ch.pago_em IS NOT NULL AND ch.cancelada_em IS NULL AND ch.convenio_id IS NULL ")
+_DE_CH = "FROM charges ch JOIN patients p ON p.id = ch.patient_id WHERE ch.pago_em IS NOT NULL AND ch.cancelada_em IS NULL AND ch.convenio_id IS NULL "
+_DE_L = ("FROM lancamentos l JOIN patients p ON p.id = l.patient_id WHERE l.tipo = 'entrada' AND l.origem = 'paciente' "
+         "AND l.pago_em IS NOT NULL AND " + _DE_PESSOA.format(t="l.") + " ")
+_SEL_CH = "SELECT ch.id, ch.valor, ch.descricao, ch.pago_em, ch.receita_em, p.id patient_id, p.nome, p.cpf, p.responsavel_nome, p.responsavel_cpf " + _DE_CH
 _SEL_L = ("SELECT l.id, l.valor, l.descricao, l.pago_em, l.receita_em, l.pagador, l.pagador_doc, p.id patient_id, p.nome, p.cpf, p.responsavel_nome, "
-          "p.responsavel_cpf FROM lancamentos l JOIN patients p ON p.id = l.patient_id WHERE l.tipo = 'entrada' AND l.origem = 'paciente' "
-          "AND l.pago_em IS NOT NULL AND " + _DE_PESSOA.format(t="l.") + " ")
+          "p.responsavel_cpf " + _DE_L)
 
 
 def receita_linhas(mes: str | None = None, pendentes: bool = False) -> list[dict]:
@@ -1638,13 +1640,38 @@ def ver_receita(mes: str | None = None):
 
 
 @router.get("/tributos/receita-pendentes")
-def ver_receita_pendentes():
-    linhas = receita_linhas(pendentes=True)
+def ver_receita_pendentes(mes: str | None = None, limite: int = 50, depois: int = 0):
+    """The payments still without a Receita Saúde receipt, of every month: the summary (how many and how much each month,
+    who lacks a CPF) worked out in the database, and the payments themselves a page at a time, oldest first: `limite`
+    of them from the `depois`-th on, of one month with `mes`. A busy practice that never ticks receipts has thousands;
+    the CSV (receita-pendentes.csv) keeps the whole list."""
+    m = _mes_param(mes)
+    limite, depois = max(0, min(limite, 500)), max(0, depois)
     meses: dict[str, int] = {}
-    for x in linhas:
-        meses[x["pago_em"][:7]] = meses.get(x["pago_em"][:7], 0) + 1
-    return {"total": len(linhas), "valor": _c(sum(x["valor"] for x in linhas)), "meses": meses, "linhas": linhas,
-            "sem_cpf": len({x["patient_id"] for x in linhas if x["falta_cpf"]})}
+    valores: dict[str, float] = {}
+    for de, t in ((_DE_CH, "ch"), (_DE_L, "l")):
+        for r in db.rows(f"SELECT substr({t}.pago_em, 1, 7) m, COUNT(*) n, SUM({t}.valor) v {de}AND {t}.receita_em IS NULL GROUP BY m"):
+            meses[r["m"]] = meses.get(r["m"], 0) + r["n"]
+            valores[r["m"]] = _c(valores.get(r["m"], 0) + r["v"])
+    # who lacks a CPF: one line per patient (and payer of an entry), not per payment
+    sem: dict[int, str] = {}
+    for r in db.rows("SELECT DISTINCT p.id, p.nome, p.cpf, p.responsavel_cpf " + _DE_CH + "AND ch.receita_em IS NULL"):
+        if not (jornada.cpf_formatado(r["responsavel_cpf"]) or jornada.cpf_formatado(r["cpf"])):
+            sem[r["id"]] = r["nome"]
+    for r in db.rows("SELECT DISTINCT p.id, p.nome, p.cpf, p.responsavel_cpf, l.pagador_doc " + _DE_L + "AND l.receita_em IS NULL"):
+        if not (jornada.cpf_formatado(r["pagador_doc"]) or jornada.cpf_formatado(r["responsavel_cpf"]) or jornada.cpf_formatado(r["cpf"])):
+            sem[r["id"]] = r["nome"]
+    filtro_ch, filtro_l, args = "AND ch.receita_em IS NULL ", "AND l.receita_em IS NULL ", []
+    if m:
+        filtro_ch, filtro_l, args = filtro_ch + "AND substr(ch.pago_em, 1, 7) = ? ", filtro_l + "AND substr(l.pago_em, 1, 7) = ? ", [m]
+    ate = depois + limite
+    linhas = [_linha_receita_ch(r) for r in db.rows(_SEL_CH + filtro_ch + "ORDER BY ch.pago_em, ch.id LIMIT ?", *args, ate)] if ate else []
+    linhas += [_linha_receita_l(r) for r in db.rows(_SEL_L + filtro_l + "ORDER BY l.pago_em, l.id LIMIT ?", *args, ate)] if ate else []
+    linhas = sorted(linhas, key=lambda x: (x["pago_em"], x["fonte"], x["id"]))[depois:ate]
+    total = sum(meses.values())
+    return {"total": total, "valor": _c(sum(valores.values())), "meses": meses, "valores": valores, "mes": m,
+            "linhas": linhas, "total_linhas": meses.get(m, 0) if m else total, "depois": depois,
+            "sem_cpf": len(sem), "sem_cpf_pacientes": [{"patient_id": k, "nome": v} for k, v in sorted(sem.items(), key=lambda x: x[1])]}
 
 
 @router.get("/tributos/receita-pendentes.csv")

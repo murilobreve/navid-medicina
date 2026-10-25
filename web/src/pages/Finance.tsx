@@ -38,6 +38,8 @@ export default function Finance() {
     ir(k);
     window.setTimeout(() => barra.current?.querySelector<HTMLElement>(`[data-aba="${k}"]`)?.focus(), 0);
   };
+  // the refund report is a sheet to print: no title nor tabs around it
+  if (aba === "cobranca" && loc.params.get("reembolso")) return <Cobranca />;
   return (
     <>
       <PageHead title="Financeiro" sub="O que entra, o que sai, quem deve e os impostos da clínica." />

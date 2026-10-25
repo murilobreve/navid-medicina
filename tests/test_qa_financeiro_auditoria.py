@@ -246,6 +246,35 @@ def test_conta_tirada_do_mes_volta_com_desfazer(api):
     assert any(d["id"] == conta["id"] for d in api.get("/api/custos?mes=2026-10").json()["lancadas"])
 
 
+def test_receita_saude_resumo_no_banco_e_pagamentos_por_pagina(api):
+    sem = paciente(api, "Kátia Semcpf")
+    com = paciente(api, "Lúcio Comcpf", cpf="529.982.247-25")
+    for i in range(1, 8):
+        cobranca(api, sem, f"2026-08-{i:02d}", 100, pago=True, forma="pix", pago_em=f"2026-08-{i:02d}")
+    for i in range(1, 4):
+        cobranca(api, com, f"2026-09-{i:02d}", 150, pago=True, forma="pix", pago_em=f"2026-09-{i:02d}")
+    fila = api.get("/api/tributos/receita-pendentes?limite=0").json()
+    assert fila["linhas"] == [] and fila["meses"]["2026-08"] == 7 and fila["valores"]["2026-08"] == 700 and fila["meses"]["2026-09"] == 3
+    assert fila["total"] == sum(fila["meses"].values()) and fila["valor"] == round(sum(fila["valores"].values()), 2)
+    assert {"patient_id": sem, "nome": "Kátia Semcpf"} in fila["sem_cpf_pacientes"] and com not in [p["patient_id"] for p in fila["sem_cpf_pacientes"]]
+    assert fila["sem_cpf"] == len(fila["sem_cpf_pacientes"])
+    # one month, a page at a time, oldest first
+    p1 = api.get("/api/tributos/receita-pendentes?mes=2026-08&limite=5").json()
+    assert p1["total_linhas"] == 7 and len(p1["linhas"]) == 5 and [x["pago_em"][:10] for x in p1["linhas"]] == [f"2026-08-0{i}" for i in range(1, 6)]
+    p2 = api.get("/api/tributos/receita-pendentes?mes=2026-08&limite=5&depois=5").json()
+    assert [x["pago_em"][:10] for x in p2["linhas"]] == ["2026-08-06", "2026-08-07"]
+    # the CSV keeps every one
+    assert sum("Kátia Semcpf" in linha for linha in api.get("/api/tributos/receita-pendentes.csv").text.splitlines()) == 7
+
+
+def test_cpf_do_arquivo_recusa_texto(api):
+    r = api.put("/api/tributos/perfil", json={"cpf": "abc", "registro": ""})
+    assert r.status_code == 422 and r.json()["detail"] == "Esse CPF não confere. Confira os números."
+    assert api.put("/api/tributos/perfil", json={"cpf": "123"}).status_code == 422
+    assert api.put("/api/tributos/perfil", json={"cpf": "529.982.247-25"}).json()["perfil"]["cpf"] == "52998224725"
+    assert api.put("/api/tributos/perfil", json={"cpf": ""}).json()["perfil"]["cpf"] == ""   # cleared on purpose
+
+
 def test_descricao_na_mensagem():
     assert financeiro.descricao_msg("Sessão de 24/10") == "sessão de 24/10"
     assert financeiro.descricao_msg("Avaliação ABC") == "Avaliação ABC"

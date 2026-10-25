@@ -65,15 +65,6 @@ export function rotuloPeriodo(p: Periodo, de: string, ate: string, hoje: string)
   if (a.getMonth() === b.getMonth()) return `${a.getDate()} a ${b.getDate()} de ${monthName(b.getMonth())}${ano}`;
   return `${a.getDate()} de ${monthName(a.getMonth())}${de.slice(0, 4) !== ate.slice(0, 4) ? ` de ${de.slice(0, 4)}` : ""} a ${b.getDate()} de ${monthName(b.getMonth())}${ano}`;
 }
-/** The overview's title: "Financeiro de outubro", "Financeiro da semana", "Financeiro de hoje"... */
-export function tituloFinanceiro(p: Periodo, de: string, hoje: string): string {
-  if (p === "mes") return `Financeiro de ${monthName(parse(de).getMonth())}${de.slice(0, 4) !== hoje.slice(0, 4) ? ` de ${de.slice(0, 4)}` : ""}`;
-  if (p === "semana") return "Financeiro da semana";
-  if (de === hoje) return "Financeiro de hoje";
-  if (de === somaDias(hoje, -1)) return "Financeiro de ontem";
-  return `Financeiro de ${diaLongo(de, hoje)}`;
-}
-
 /** A choice of the screen kept in the address (the period, Cobrança's filter, Custos' month): a new entry, so a reload
  *  keeps it and Back returns to the one before. null takes the parameter out. */
 export function mudarEndereco(mudar: Record<string, string | null>) {

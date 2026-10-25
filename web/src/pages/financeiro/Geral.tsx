@@ -5,7 +5,7 @@ import { dm, plural } from "../../lib/format";
 import { navigate, onLink } from "../../lib/router";
 import { ErrorBox, Kpi, Loading, useData } from "../../components/ui";
 import type { ResumoFinanceiro } from "../../lib/types";
-import { Barras, diaCurto, reais, rotuloPeriodo, SeletorPeriodo, useCobrarPix, usePeriodo, type ItemBarra } from "./comum";
+import { Barras, diaCurto, Ferramentas, reais, rotuloPeriodo, SeletorPeriodo, useCobrarPix, usePeriodo, type ItemBarra } from "./comum";
 import { GraficoFluxo, gruposDias, gruposSemanas } from "./Grafico";
 import { LinhaMovimento } from "./Fluxo";
 
@@ -18,7 +18,7 @@ export default function Geral() {
   const hoje = ov?.agora.slice(0, 10) ?? "";
   const per = usePeriodo(hoje);
   const { data, error, reload } = useData<Resumo>(hoje ? `/financeiro/resumo?periodo=${per.periodo}&data=${per.data}` : null, 0, true);
-  const cabeca = hoje ? <SeletorPeriodo per={per} /> : null;
+  const cabeca = <Ferramentas>{hoje && <SeletorPeriodo per={per} />}</Ferramentas>;
   if (error && !data) return <>{cabeca}<ErrorBox msg={error} retry={reload} /></>;
   if (!data || !ov) return <>{cabeca}<Loading /></>;
   const k = data.kpis;
