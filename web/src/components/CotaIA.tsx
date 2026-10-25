@@ -4,7 +4,7 @@ import { useEffect, useReducer, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Sparkles } from "lucide-react";
 import { api } from "../lib/api";
-import { dm, hm, money } from "../lib/format";
+import { dmHora, money } from "../lib/format";
 import { pixCode } from "../lib/pix";
 import { changed, Drawer, useToast } from "./ui";
 import { linkWhatsapp } from "./WhatsApp";
@@ -57,7 +57,7 @@ export function useCotaIA(recurso: string): CotaRecurso | null {
 
 /* ---------------------------------------------------------------- who opens the purchase */
 // A 402 for a feature with no requests left (lib/api.ts) or abrirCompraIA() sends "navid:comprar-ia"; the CotaIA of that
-// feature on the screen opens the purchase, else any other one (or Configurações, Pedidos de IA).
+// feature on the screen opens the purchase, else any other one (or Configurações, Uso da IA).
 type Abridor = { recurso: string; abrir: (r: string) => void };
 const abridores: Abridor[] = [];
 window.addEventListener("navid:comprar-ia", (e) => {
@@ -145,7 +145,7 @@ export function CompraIA({ recurso, fechar }: { recurso: string; fechar: () => v
   const parar = (e: { stopPropagation: () => void }) => e.stopPropagation();
   if (data?.compra === false) return createPortal(
     <div style={{ display: "contents" }} onClick={parar}>
-      <Drawer title={c ? `Pedidos de IA: ${c.nome}` : "Pedidos de IA"} onClose={fechar}>
+      <Drawer title={c ? `Uso da IA: ${c.nome}` : "Uso da IA"} onClose={fechar}>
         {c && <p className="small">{textoCotaIA(c)}</p>}
         <p className="small muted">Na fase de testes não há compra de pedidos. {c && c.restantes <= 0 && c.periodo === "mes" ? "Os grátis voltam no dia 1º. " : ""}
           Se precisar de mais, fale com a equipe do Navid.</p>
@@ -208,7 +208,7 @@ function Compra({ d, c, fechar }: { d: CotasIA; c: CotaRecurso; fechar: () => vo
       footer={<>{falar}<button type="button" className="btn primary" onClick={fechar}>Fechar</button></>}>
       <div className="plano-espera" role="status">
         <b>Compra de {nPedidos(p.qtd)} esperando confirmação.</b>
-        <span>Você avisou o pagamento de {reais(p.valor)} em {dm(p.informado_em)} às {hm(p.informado_em)}. A equipe confirma em até 1 dia útil.
+        <span>Você avisou o pagamento de {reais(p.valor)} em {dmHora(p.informado_em)}. A equipe confirma em até 1 dia útil.
           Assim que confirmar, os pedidos já podem ser usados.</span>
       </div>
       <Saldo c={c} />

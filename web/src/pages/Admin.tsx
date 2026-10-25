@@ -3,6 +3,7 @@ import { Search } from "lucide-react";
 import { api } from "../lib/api";
 import { money, plural } from "../lib/format";
 import { navigate, useLocation } from "../lib/router";
+import { ondeConfig } from "../lib/configuracoes";
 import { Chip, Drawer, ErrorBox, Field, Kpi, Loading, PageHead, ToastHost, Vazio, useAction, useConfirmar, useData, useToast } from "../components/ui";
 import { Assinatura } from "../components/Desenhos";
 import type {
@@ -82,21 +83,23 @@ export default function Admin({ sozinho, sair }: { sozinho?: boolean; sair?: () 
   const conteudo = (
     <>
       <PageHead eyebrow="Equipe do Navid" title="Admin" sub="Clínicas, acessos, uso da IA, planos e pedidos de domínio. Só números: nada do que acontece nas sessões." />
-      <div className="toggle-row" role="tablist">
+      <div className="toggle-row" role="tablist" aria-label="Partes do Admin">
         {ABAS.map(([k, l]) => (
-          <button key={k} type="button" role="tab" aria-selected={aba === k} className={`opt ${aba === k ? "on" : ""}`} onClick={() => ir(k)}>
+          <button key={k} id={`adm-aba-${k}`} type="button" role="tab" aria-selected={aba === k} aria-controls="adm-painel" className={`opt ${aba === k ? "on" : ""}`} onClick={() => ir(k)}>
             {l}{contagem[k] ? <span className="n">{contagem[k]}</span> : null}
           </button>
         ))}
       </div>
-      {aba === "geral" && (error && !resumo ? <ErrorBox msg={error} retry={reload} /> : resumo ? <Geral r={resumo} ir={ir} /> : <Loading />)}
-      {aba === "consultorios" && <Consultorios preco={resumo?.plano.preco} />}
-      {aba === "contas" && <Contas eu={eu?.email ?? ""} />}
-      {aba === "acessos" && <Acessos />}
-      {aba === "ia" && <Ia />}
-      {aba === "pagamentos" && <Pagamentos />}
-      {aba === "dominios" && <Dominios />}
-      {aba === "admins" && <Admins eu={eu ?? null} />}
+      <div role="tabpanel" id="adm-painel" aria-labelledby={`adm-aba-${aba}`} className="col" style={{ gap: "inherit", minWidth: 0 }}>
+        {aba === "geral" && (error && !resumo ? <ErrorBox msg={error} retry={reload} /> : resumo ? <Geral r={resumo} ir={ir} /> : <Loading />)}
+        {aba === "consultorios" && <Consultorios preco={resumo?.plano.preco} />}
+        {aba === "contas" && <Contas eu={eu?.email ?? ""} />}
+        {aba === "acessos" && <Acessos />}
+        {aba === "ia" && <Ia />}
+        {aba === "pagamentos" && <Pagamentos />}
+        {aba === "dominios" && <Dominios />}
+        {aba === "admins" && <Admins eu={eu ?? null} />}
+      </div>
     </>
   );
   if (!sozinho) return conteudo;
@@ -143,6 +146,9 @@ function useAdmins(eu: string) {
   return { tirar, dar };
 }
 
+/** A patient's e-mail in the team's history, as the accounts show it (p***@gmail.com): being someone's patient is health data. */
+const mascarar = (s: string) => s.replace(/\b([^\s@*])[^\s@]*@/g, "$1***@");
+
 /** The team's actions, newest first: who did what, to which clinic, and what it was before. */
 function AcoesDaEquipe({ slug, titulo }: { slug?: string; titulo?: string }) {
   const { data, error, reload } = useData<AcaoEquipe[]>(`/admin/log?limite=60${slug ? `&slug=${slug}` : ""}`);
@@ -155,7 +161,7 @@ function AcoesDaEquipe({ slug, titulo }: { slug?: string; titulo?: string }) {
           <ul className="adm-log">
             {data.map((x) => (
               <li key={x.id}>
-                <span className="small"><b>{x.acao}</b>{x.alvo && <> · <span className="adm-host">{x.alvo}</span></>}{!slug && x.slug && <span className="muted"> · {x.slug}</span>}
+                <span className="small"><b>{x.acao}</b>{x.alvo && <> · <span className="adm-host">{/paciente/i.test(x.acao) ? mascarar(x.alvo) : x.alvo}</span></>}{!slug && x.slug && <span className="muted"> · {x.slug}</span>}
                   {(x.antes || x.depois) && <span className="muted">{x.antes ? ` (de ${x.antes}${x.depois ? ` para ${x.depois}` : ""})` : ` (${x.depois})`}</span>}</span>
                 <span className="tiny muted"><span className="num">{dataHora(x.quando)}</span> · <span className="adm-host">{x.admin}</span></span>
               </li>
@@ -206,18 +212,31 @@ function CustoPorDia({ dias, titulo }: { dias: IaDia[]; titulo: string }) {
   const y = (v: number) => topo + (H - topo - base) * (1 - v / vmax);
   const cada = Math.max(1, Math.ceil(dias.length / Math.max(1, Math.floor(area / 48))));  // a date label every few days, never overlapping
   const vazio = dias.every((d) => !d.pedidos);
-  const mostrar = (d: IaDia) => (e: React.PointerEvent | React.FocusEvent) => {
+  // one Tab stop for the chart, as in Gestão and Financeiro: the svg takes the focus and the arrows walk the days
+  const [ativo, setAtivo] = useState<number | null>(null);
+  const svg = useRef<SVGSVGElement>(null);
+  const mostrar = (d: IaDia) => (e: React.PointerEvent) => {
     const box = caixa.current?.getBoundingClientRect();
-    if (!box) return;
-    const alvo = (e.target as Element).getBoundingClientRect();
-    const px = "clientX" in e ? e.clientX : alvo.left + alvo.width / 2;
-    setDica({ x: px - box.left, y: y(d.custo) - 6, d });
+    if (box) setDica({ x: e.clientX - box.left, y: y(d.custo) - 6, d });
+  };
+  const ir = (i: number) => {
+    setAtivo(i);
+    const box = caixa.current?.getBoundingClientRect(), alvo = svg.current?.querySelector(`[data-i="${i}"]`)?.getBoundingClientRect();
+    if (box && alvo) setDica({ x: alvo.left + alvo.width / 2 - box.left, y: y(dias[i].custo) - 6, d: dias[i] });
+  };
+  const tecla = (e: React.KeyboardEvent) => {
+    const i = ativo ?? dias.length - 1;
+    const j = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? dias.length - 1 : null;
+    if (j === null) return;
+    e.preventDefault();
+    ir(Math.min(dias.length - 1, Math.max(0, j)));
   };
   return (
     <div className="g-grafico" ref={caixa}>
       <div ref={ref} style={{ width: "100%" }}>
         {w > 0 && (
-          <svg width={w} height={H} role="img" aria-label={titulo}>
+          <svg ref={svg} width={w} height={H} role="img" aria-label={dias.length ? `${titulo}. Use as setas para ler cada dia.` : titulo} tabIndex={dias.length ? 0 : undefined}
+            onFocus={() => { if (dias.length) ir(ativo ?? dias.length - 1); }} onBlur={() => { setAtivo(null); setDica(null); }} onKeyDown={tecla}>
             {ticks.map((t) => (
               <g key={t}>
                 <line x1={esq} x2={w - dir} y1={y(t)} y2={y(t)} className="g-grade" />
@@ -230,9 +249,8 @@ function CustoPorDia({ dias, titulo }: { dias: IaDia[]; titulo: string }) {
               return (
                 <g key={d.dia}>
                   {h > 0.5 && <path d={coluna(cx - larg / 2, y(d.custo), larg, h)} fill="var(--viz-1)" />}
-                  <rect x={cx - banda / 2} y={topo} width={banda} height={H - topo - base} fill="transparent" className="g-alvo" tabIndex={0}
-                    aria-label={`${dataBR(d.dia)}: ${usd(d.custo)}, ${plural(d.pedidos, "pedido", "pedidos")}`}
-                    onPointerMove={mostrar(d)} onPointerLeave={() => setDica(null)} onFocus={mostrar(d)} onBlur={() => setDica(null)} />
+                  <rect x={cx - banda / 2} y={topo} width={banda} height={H - topo - base} fill="transparent" className={`g-alvo ${ativo === i ? "ativo" : ""}`} data-i={i}
+                    onPointerMove={mostrar(d)} onPointerLeave={() => { if (ativo === null) setDica(null); }} />
                   {(dias.length - 1 - i) % cada === 0 && <text x={cx} y={H - 8} textAnchor="middle" className="g-eixo">{d.dia.slice(8, 10)}/{d.dia.slice(5, 7)}</text>}
                 </g>
               );
@@ -979,11 +997,11 @@ function Dominios() {
           <button type="button" className={`opt ${ver === "abertos" ? "on" : ""}`} aria-pressed={ver === "abertos"} onClick={() => setVer("abertos")}>Abertos<span className="n">{abertos.length}</span></button>
           <button type="button" className={`opt ${ver === "todos" ? "on" : ""}`} aria-pressed={ver === "todos"} onClick={() => setVer("todos")}>Todos<span className="n">{data.length}</span></button>
         </div>
-        <span className="small muted">O recado que você escreve aparece para o psicólogo em Configurações, Endereço.</span>
+        <span className="small muted">O recado que você escreve aparece para o psicólogo em {ondeConfig("endereco")}.</span>
       </div>
       {lista.length === 0 ? (
         <section className="card"><Vazio cena="inicio-endereco" titulo={ver === "abertos" ? "Nenhum pedido aberto" : "Nenhum pedido ainda"}>
-          Quando um psicólogo pedir um domínio próprio em Configurações, Endereço, o pedido aparece aqui.
+          Quando um psicólogo pedir um domínio próprio em {ondeConfig("endereco")}, o pedido aparece aqui.
         </Vazio></section>
       ) : <div className="adm-lista">{lista.map((p) => <PedidoCard key={p.id} p={p} />)}</div>}
     </>
@@ -1052,12 +1070,25 @@ function PedidoCard({ p }: { p: PedidoDominioAdmin }) {
 function Admins({ eu }: { eu: AdminEu | null }) {
   const { data, error, reload } = useData<{ eu: string; admins: AdminAdmin[] }>("/admin/admins");
   const [email, setEmail] = useState("");
+  const [erro, setErro] = useState<string | null>(null);
+  const [conferindo, setConferindo] = useState(false);
   const { tirar, dar: darAdmin } = useAdmins(eu?.email ?? "");
   if (error && !data) return <ErrorBox msg={error} retry={reload} />;
   if (!data) return <Loading />;
+  // the account is checked before the question: no one confirms a grant that could not happen
   const dar = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (await darAdmin(email.trim().toLowerCase())) setEmail("");
+    const alvo = email.trim().toLowerCase();
+    if (conferindo || !alvo) return;
+    setErro(null);
+    setConferindo(true);
+    let conta: Conta | undefined;
+    try { conta = (await api.get<Conta[]>(`/admin/contas?busca=${encodeURIComponent(alvo)}`)).find((c) => c.papel === "psi" && c.email.toLowerCase() === alvo); }
+    catch (x) { setErro((x as Error).message); return; }
+    finally { setConferindo(false); }
+    if (!conta) { setErro("Só dá para dar admin a uma conta de psicólogo que já existe no Navid. Confira o e-mail."); return; }
+    if (conta.admin || conta.embutido) { setErro("Essa conta já é admin."); return; }
+    if (await darAdmin(alvo)) setEmail("");
   };
   return (
     <div className="grid g-wide" style={{ alignItems: "start" }}>
@@ -1089,9 +1120,11 @@ function Admins({ eu }: { eu: AdminEu | null }) {
           <h2 className="h3">Dar admin</h2>
           <p className="small muted">Para uma conta de psicólogo que já existe. A pessoa vê o Admin no menu dela, com a senha da própria clínica.</p>
           <form className="adm-acao" onSubmit={dar}>
-            <input className="input adm-grow" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="nome@exemplo.com.br" aria-label="E-mail da conta" required />
-            <button type="submit" className="btn primary">Dar admin</button>
+            <input className={`input adm-grow ${erro ? "erro" : ""}`} type="email" value={email} onChange={(e) => { setEmail(e.target.value); setErro(null); }} placeholder="nome@exemplo.com.br"
+              aria-label="E-mail da conta" aria-invalid={erro ? true : undefined} aria-describedby={erro ? "adm-dar-erro" : undefined} required />
+            <button type="submit" className="btn primary" disabled={conferindo}>{conferindo ? "Conferindo..." : "Dar admin"}</button>
           </form>
+          {erro && <p id="adm-dar-erro" className="small" role="alert" style={{ margin: 0, color: "var(--bad)" }}>{erro}</p>}
         </section>
         {eu?.senha_propria && <TrocarSenha />}
       </div>

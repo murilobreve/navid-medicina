@@ -148,7 +148,7 @@ main.content:focus { outline: none; }
 .icon-btn.menu-btn { display: none; }
 /* the ⓘ beside a label and its bubble (components/ui Hint) */
 .hint-i { display: inline-flex; }
-.hint-i > button { border: 0; background: none; color: var(--faint); padding: 4px; margin: -4px; border-radius: 50%; cursor: help; display: inline-flex; }
+.hint-i > button { border: 0; background: none; color: var(--faint); padding: 6px; margin: -6px; border-radius: 50%; cursor: help; display: inline-flex; }   /* 25px to the pointer, in the same place */
 .hint-i > button:hover, .hint-i > button[aria-expanded="true"] { color: var(--ink); }
 .hint-i > button:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 .hint-bolha { position: fixed; z-index: 90; transform: translateX(-50%); width: max-content; max-width: min(300px, calc(100vw - 24px)); padding: 8px 11px; border-radius: 8px;
@@ -323,7 +323,8 @@ table.t .r { text-align: right; }
 .toast button:hover { color: #EEF2F8; }
 .toast button svg { color: inherit; }
 .toast.err svg { color: #EF8A80; }
-.toast button.toast-acao { color: var(--brand); font-weight: 600; font-size: 14px; padding: 4px 8px; margin-left: 4px; }
+/* the brand lightened, so it reads on the dark notice whatever the clinic's colour (the plain brand gave 3.6:1) */
+.toast button.toast-acao { color: color-mix(in oklab, var(--brand) 45%, #FFFFFF); font-weight: 600; font-size: 14px; padding: 4px 8px; margin-left: 4px; }
 .toast button.toast-acao:hover { color: #EEF2F8; }
 .toast button:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 /* no connection: what is on the screen may be old */
@@ -702,7 +703,7 @@ body.salvando, body.salvando button { cursor: progress; }
 .cfg-grupo a[aria-current="page"] { background: var(--brand-soft); color: var(--brand-ink); font-weight: 600; }
 .cfg-grupo a:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 .cfg-grupo a > span:first-child { white-space: nowrap; }
-.cfg-breve { margin-left: auto; font-size: 10px; font-weight: 500; line-height: 16px; white-space: nowrap; color: var(--faint); border: 1px solid var(--line); border-radius: 999px; padding: 0 5px; }
+.cfg-breve { margin-left: auto; font-size: 11px; font-weight: 500; line-height: 16px; white-space: nowrap; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 5px; }
 .cfg-sujo { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); margin-left: auto; flex: none; }
 .cfg-breve + .cfg-sujo { margin-left: 0; }
 .cfg-linha { display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 0 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface-2); font-size: 14px; }
@@ -731,6 +732,7 @@ body.salvando, body.salvando button { cursor: progress; }
 .conta-dados { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; }
 .conta-dados dt { font-size: 12.5px; color: var(--muted); }
 .conta-dados dd { margin: 2px 0 0; font-size: 15px; overflow-wrap: anywhere; }
+.conta-dados .espera { display: inline-block; width: 9em; max-width: 100%; height: 1em; border-radius: 4px; background: var(--il-suave); vertical-align: -2px; }
 @media (max-width: 520px) { .conta-dados { grid-template-columns: minmax(0, 1fr); } }
 .btn.sair-conta { width: 100%; min-height: 48px; justify-content: center; color: var(--bad); }
 /* forms read from the left: the card titles in Configurações sit at the left, a status chip at the right */
@@ -760,7 +762,6 @@ body.salvando, body.salvando button { cursor: progress; }
 .etica.ok { background: var(--ok-soft); color: var(--ok); }
 .etica.atencao { background: var(--warn-soft); color: var(--warn); }
 .etica.ruim { background: var(--bad-soft); color: var(--bad); }
-.etica .tiny { opacity: .8; }
 /* the QR library writes its drawing size (520 px) inline on the canvas: the page shows it at 150 */
 .qr { width: 150px !important; height: 150px !important; border-radius: 10px; border: 1px solid var(--line); flex: none; }
 .tela-celular { width: 330px; height: 640px; border-radius: 34px; border: 9px solid var(--graphite); overflow: hidden; background: var(--bg);
@@ -1382,11 +1383,14 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); }
 @media (max-width: 640px) { .input, select.input, textarea.input { font-size: 16px; } }
 /* room for a finger: on a phone buttons, tabs and icon buttons are 40 to 44px tall, and text links get a larger touch area */
 @media (max-width: 860px) {
-  :is(.content, .drawer) .btn { min-height: 44px; }
-  :is(.content, .drawer) .btn.sm { min-height: 40px; }
+  :is(.content, .drawer) :is(.btn, .btn.sm) { min-height: 44px; }
   .toggle-row .opt { min-height: 40px; }
   .icon-btn { min-width: 44px; min-height: 44px; align-items: center; justify-content: center; }
   .hint-i > button { padding: 12px; margin: -12px; }
+  input[type="checkbox"]:not(.switch, .pend-check), input[type="radio"] { width: 24px; height: 24px; flex: none; }
+  /* a link in a page's eyebrow ("Pacientes" over a patient's name) and a chip that is a link: taller to the touch, in the same place */
+  .page-h .contexto a { display: inline-block; padding-block: 14px; margin-block: -14px; }
+  a.tq-sinal { min-height: 44px; align-items: center; }
 }
 
 /* ---------------------------------------------------------------- empty states: the scene, a line, one next step */
@@ -1412,7 +1416,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); }
 .heroi-sessao .wait { color: color-mix(in oklab, var(--brand) 70%, #FFFFFF); }
 .heroi-sessao.vazio-dia { align-items: center; justify-content: center; text-align: center; }
 .heroi-sessao.vazio-dia .cena { position: static; width: 200px; opacity: 1; margin-bottom: 8px; }
-@container (max-width: 560px) {
+/* a narrower card (the usual 1366 px screen) keeps a smaller drawing; only a really narrow one gives its room to the text */
+@container (max-width: 560px) { .heroi-sessao:not(.vazio-dia) .cena { width: 170px; } }
+@container (max-width: 460px) {
   .heroi-sessao:not(.vazio-dia) .cena { display: none; }
   .heroi-sessao .conteudo { max-width: 100%; }
 }
@@ -1443,6 +1449,13 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); }
 .dia-lista a.nm { font-weight: 500; font-size: 13.5px; color: inherit; text-decoration: none; min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dia-lista a.nm:hover { text-decoration: underline; }
 .dia-lista li.done .nm { color: var(--muted); }
+.dia-lista .dia-chips { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+/* on a phone the name keeps its length: the chips go to a line of their own when they don't fit beside it */
+@media (max-width: 520px) {
+  .dia-lista li { flex-wrap: wrap; row-gap: 6px; }
+  .dia-lista li > .nm { flex: 1 0 auto; max-width: calc(100% - 58px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dia-lista .dia-chips { margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
+}
 .cuidando { list-style: none; margin: 14px 0 0; padding: 0; }
 .cuidando li { border-left: 1px solid var(--line); padding: 0 0 18px 18px; margin-left: 4px; position: relative; }
 .cuidando li::before { content: ""; position: absolute; left: -4px; top: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--brand); }
@@ -1459,6 +1472,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); }
 .primeiro p { font-size: 12.5px; color: var(--muted); margin: 0 0 6px; }
 .primeiro.feito { opacity: .7; }
 .primeiro .feito-t { font-size: 12.5px; color: var(--ok); font-weight: 600; }
+.primeiro .pulado-t { font-size: 12.5px; color: var(--muted); font-weight: 600; }
 .primeiros-cab { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .primeiros-cab .linkbtn { margin-left: auto; }
 
@@ -1656,11 +1670,16 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); }
 .drawer.centro { max-height: calc(100dvh - 40px); }
 @media (max-width: 560px) {
   .drawer.centro { height: 100dvh; max-height: 100dvh; width: 100vw; border-radius: 0; border: 0; }
+  /* a short question: a sheet from the bottom as tall as its text, the buttons right under it */
+  .drawer.centro.pequeno { top: auto; bottom: 0; height: auto; max-height: calc(100dvh - 24px); width: 100vw; border-radius: 16px 16px 0 0; }
+  .drawer.centro.pequeno .df { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
   .modal { left: 0; top: 0; transform: none; width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; border: 0; }
   .modal .db { padding: 14px 12px; }
   .modal .df { padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); }
   .disp .c { height: 30px; }
 }
+@media (max-width: 560px) and (prefers-reduced-motion: no-preference) { .drawer.centro.pequeno { animation: folha .2s cubic-bezier(.2, .8, .2, 1); } }
+@keyframes folha { from { transform: translateY(24px); opacity: .5 } }
 
 /* the record, session by session */
 .evo { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }

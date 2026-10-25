@@ -131,6 +131,12 @@
 .pend-confirmar { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; margin: 4px 0 10px; border-radius: 12px;
   background: var(--info-soft); border: 1px solid var(--info-line); }
 .pend-confirmar-linha { margin: 0 0 8px; }
+/* the options are long sentences: they wrap inside the card instead of pushing the page sideways */
+.pend-confirmar .btn { white-space: normal; text-align: left; justify-content: flex-start; max-width: 100%; }
+/* the item just added: a moment of colour, wherever it landed in the list */
+.pend-item.novo { animation: pend-novo 2.4s ease-out; border-radius: 8px; }
+@keyframes pend-novo { from, 30% { background: var(--brand-soft); } }
+@media (prefers-reduced-motion: reduce) { .pend-item.novo { animation: none; background: var(--brand-soft); } }
 
 /* the phone: each action a finger-sized target */
 @media (max-width: 860px) {
@@ -144,4 +150,5 @@
   .pend-alertas .acoes { gap: 0 16px; }
   .pend-alertas .atencao p { margin-bottom: 0; }
   .pend-mais { margin: -6px 0 6px 32px; }
+  .pend-novo .icon-btn { min-width: 44px; min-height: 44px; }
 }

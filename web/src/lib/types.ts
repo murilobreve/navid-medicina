@@ -52,6 +52,8 @@ export interface Appointment {
   primeira: number; confirmada_em: string | null; sala_espera_em: string | null; iniciada_em: string | null;
   encerrada_em: string | null; rascunho: string; demanda?: string;
   confirmada_por?: string;   // who confirmed it: "pac" or the name of the psychologist or the member of the team
+  lembrete_enviado_em?: string | null;   // the reminder sent from the psychologist's WhatsApp ("Enviar confirmação")
+  wa_enviado?: boolean;                  // ...or by Navid's WhatsApp
 }
 
 export interface Block { id: number; inicio: string; fim: string; motivo: string }
@@ -94,7 +96,8 @@ export interface Charge { id: number; patient_id: number; nome?: string; appoint
 export interface Scale { id: number; tipo: string; pontos: number; respostas: (number | string)[]; data: string; faixa: string; subescalas: { nome: string; pontos: number; faixa: string }[] }
 export interface Mood { id: number; valor: number; texto: string; criado_em: string }
 export interface Message { id: number; patient_id: number | null; nome?: string | null; canal: string; assunto: string; texto: string; origem: string; quando: string; para?: string;
-  wa_status?: WaStatus; wa_erro?: string }
+  wa_status?: WaStatus; wa_erro?: string;
+  vencida?: boolean }   // /api/outbox: no longer holds (the session cancelled or passed, the charge paid): nothing to send
 /** What happened to a message sent by Navid's own WhatsApp number ('' when it never went that way). */
 export type WaStatus = "" | "sem_autorizacao" | "falhou" | "vencido" | "enviando" | "enviado" | "entregue" | "lido";
 /** The patient's agreement to the automatic reminders. por: who recorded it. */
@@ -178,7 +181,9 @@ export interface ScaleDef { chave: string; nome: string; sobre: string; pergunta
 
 export interface User { id: number; email: string; nome: string; papel: "psi" | "pac" | "equipe"; patient_id: number | null; slug: string; equipe?: AcessoEquipe }
 export interface PublicProfile { nome: string; crp: string; chave_pix: string; cidade: string; antecedencia_cancelamento: number; duracao: number }
-export interface Pub { agora: string; perfil: PublicProfile; marca?: Marca }
+export interface Pub { agora: string; perfil: PublicProfile; marca?: Marca; paciente?: ContaPaciente }
+/** What the patient's Minha conta shows of their record (from /me when the server sends it, else GET /patients/{id}). */
+export type ContaPaciente = Pick<Patient, "nome" | "telefone" | "cpf" | "responsavel_nome" | "responsavel_cpf" | "status" | "whatsapp">;
 export interface AuthState { user: User | null; agora: string; perfil: PublicProfile | null; marca: Marca | null; codigo?: boolean; sms?: boolean; cobranca?: boolean; host_slug?: string | null; dominio?: string;
   admin?: string | null; assinatura?: PlanoNavid | null }
 export interface Metas { receita_mensal?: number; sessoes_semana?: number }

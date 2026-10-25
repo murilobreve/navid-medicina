@@ -4,6 +4,7 @@ import { useAcesso, useApp } from "../App";
 import { api } from "../lib/api";
 import { DIAS, dm, first, hm, plural } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
+import { linkConfig, ondeConfig } from "../lib/configuracoes";
 import { Chip, ErrorBox, Loading, PageHead, useData, useToast } from "../components/ui";
 import type { Activity, Automation, Message, WhatsappConfig } from "../lib/types";
 import { StatusWhatsapp } from "../components/Lembretes";
@@ -24,11 +25,12 @@ export default function Automations() {
   // the same header as Financeiro: the title, the tabs right below (the arrows walk them, components/ui), then the tab
   return (
     <>
-      <PageHead eyebrow="Clínica" title="Automações" sub="O que a plataforma faz sozinha e as mensagens que ela prepara para os pacientes." />
+      <PageHead title="Automações" sub="O que a plataforma faz sozinha e as mensagens que ela prepara para os pacientes." />
       <div className="toggle-row" role="tablist" aria-label="Partes das Automações">
-        {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={aba === k} className={`opt ${aba === k ? "on" : ""}`} onClick={() => navigate(`/automacoes${k === "regras" ? "" : `?aba=${k}`}`, true)}>{l}</button>)}
+        {tabs.map(([k, l]) => <button key={k} id={`auto-aba-${k}`} type="button" role="tab" aria-selected={aba === k} aria-controls="auto-painel" className={`opt ${aba === k ? "on" : ""}`}
+          onClick={() => navigate(`/automacoes${k === "regras" ? "" : `?aba=${k}`}`, true)}>{l}</button>)}
       </div>
-      <div role="tabpanel" aria-label={tabs.find(([k]) => k === aba)?.[1]} className="col" style={{ gap: "inherit", minWidth: 0 }}>
+      <div role="tabpanel" id="auto-painel" aria-labelledby={`auto-aba-${aba}`} className="col" style={{ gap: "inherit", minWidth: 0 }}>
         {aba === "regras" && <Rules />}
         {aba === "mensagens" && <Messages />}
         {aba === "registro" && <Log />}
@@ -41,13 +43,13 @@ export default function Automations() {
 function ComoSai() {
   const { data: zap } = useData<WhatsappConfig>("/whatsapp");
   if (!zap) return null;
-  const config = "/configuracoes?aba=mensagens";
+  const config = linkConfig("mensagens");
   return (
     <div className="callout">
       {zap.ligado
         ? "Os lembretes e as cobranças saem sozinhos pelo WhatsApp do Navid para quem aceitou: em Mensagens, a etiqueta mostra se chegou. As outras mensagens ficam prontas em Mensagens, para você enviar pelo seu WhatsApp ou e-mail."
         : "Por enquanto, nenhuma mensagem sai sozinha pelo WhatsApp. Cada uma fica pronta em Mensagens, com o texto exato, para você enviar pelo seu WhatsApp ou e-mail. As de WhatsApp para pacientes aparecem também nas Pendências do dia."}
-      {!zap.ligado && zap.servidor && <> Para os lembretes saírem sozinhos, <a href={config} onClick={onLink(config)}>ligue em Configurações, Mensagens</a>.</>}
+      {!zap.ligado && zap.servidor && <> Para os lembretes saírem sozinhos, <a href={config} onClick={onLink(config)}>ligue em {ondeConfig("mensagens")}</a>.</>}
     </div>
   );
 }
@@ -115,7 +117,7 @@ function Rules() {
                       const editar = `/configuracoes?aba=mensagens#msg-${m.chave}`;
                       return (
                         <div key={m.chave} className="col" style={{ gap: 6 }}>
-                          <p className="msg-prev" style={{ margin: 0 }}><span className="tiny muted">{m.assunto}. Marina recebe:</span> {m.previa}</p>
+                          <p className="msg-prev" style={{ margin: 0 }}><span className="tiny muted">{/[.!?…]$/.test(m.assunto.trim()) ? m.assunto.trim() : `${m.assunto.trim()}.`} Marina recebe:</span> {m.previa}</p>
                           <a className="linkbtn" href={editar} onClick={onLink(editar)} style={{ width: "fit-content" }}>Editar o texto em Configurações</a>
                         </div>
                       );
@@ -144,7 +146,12 @@ function enviadaPeloNavid(m: Mensagem) {
   return ["enviando", "enviado", "entregue", "lido"].includes(m.wa_status ?? "");
 }
 
+/** A message that no longer holds (the session was cancelled or passed, the charge was paid, the task done): the
+ *  server says so (`vencida`, or Navid's WhatsApp dropped it), and the list never offers to send it. */
+const vencida = (m: Mensagem) => !!m.vencida || m.wa_status === "vencido";
+
 function EstadoMsg({ m }: { m: Mensagem }) {
+  if (m.vencida && !m.enviada_em && !enviadaPeloNavid(m)) return <span className="row wrap" style={{ gap: 6 }}><Chip tone="outline">Vencida</Chip><span className="tiny muted">Não vale mais: a sessão foi desmarcada ou já passou, ou o pagamento chegou.</span></span>;
   if (m.wa_status) return <StatusWhatsapp m={m} />;
   if (m.enviada_em) return <Chip tone="ok">{m.email_status === "enviado" ? `Enviada por e-mail em ${dm(m.enviada_em)}` : `Enviada por você em ${dm(m.enviada_em)}`}</Chip>;
   if (m.email_status === "falhou") return <span title="O servidor de e-mail não aceitou. O Navid tenta de novo; se preferir, envie pelo seu e-mail."><Chip tone="bad">E-mail não saiu</Chip></span>;
@@ -220,6 +227,7 @@ function Messages() {
             {itens.map((m) => {
               const ver = aberta === m.id;
               const sozinha = enviadaPeloNavid(m);
+              const passou = vencida(m) && !m.enviada_em && !sozinha;
               const zap = m.canal === "WhatsApp";
               const tel = numeroWhatsapp(m.telefone);
               const mailto = `mailto:${m.email.trim()}?subject=${encodeURIComponent(m.assunto)}&body=${encodeURIComponent(m.texto)}`;
@@ -237,7 +245,7 @@ function Messages() {
                     <div id={`msg-${m.id}`} className={`small muted ${ver ? "" : "auto-msg-corte"}`} onClick={() => setAberta(ver ? null : m.id)}>{m.texto}</div>
                   </div>
                   <span className="auto-msg-estado"><EstadoMsg m={m} /></span>
-                  <span className="auto-msg-acoes">
+                  {passou ? <span className="auto-msg-acoes" /> : <span className="auto-msg-acoes">
                     {!sozinha && zap && (tel
                       ? <a className="btn sm" href={linkWhatsapp(m.telefone, m.texto)} target="_blank" rel="noopener noreferrer" onClick={() => marcar(m, true)}>
                           <Icone nome="contato-whatsapp" size={14} />{m.enviada_em ? "Enviar de novo" : "Enviar pelo WhatsApp"}</a>
@@ -247,7 +255,7 @@ function Messages() {
                       <Icone nome="contato-whatsapp" size={14} />Mandar pelo WhatsApp</a>}
                     <button type="button" className="btn sm ghost" onClick={() => copiar(m)}><Copy size={14} aria-hidden />Copiar texto</button>
                     {!sozinha && !m.enviada_em && <button type="button" className="linkbtn" onClick={() => marcar(m)}>Marcar como enviada</button>}
-                  </span>
+                  </span>}
                 </li>
               );
             })}

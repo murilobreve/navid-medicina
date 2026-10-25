@@ -2,13 +2,13 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Copy, ExternalLink, LogOut } from "lucide-react";
 import { useAcesso, useApp } from "../App";
 import { api } from "../lib/api";
-import { dm, first, hm, plural } from "../lib/format";
+import { dm, dmHora, first, hm, plural } from "../lib/format";
 import { limparRascunhos } from "../lib/rascunho";
 import { Carregando, Chip, ErrorBox, Field, PageHead, useAction, useConfirmar, useData, useToast } from "./ui";
 import { CampoSenha, SenhaNova, senhaPronta } from "./Senha";
 import { LembretesPortal } from "./Lembretes";
 import { AvisosAparelho } from "./Avisos";
-import type { DoisFatores, Patient } from "../lib/types";
+import type { ContaPaciente, DoisFatores, Patient } from "../lib/types";
 
 type Passo = null | { acao: "ligar" | "recuperacao" | "desligar" };
 const dmy = (s: string) => `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`;
@@ -194,7 +194,10 @@ const celularComDdd = (t: string) => { const d = t.replace(/\D/g, ""); return d.
 export function MinhaConta({ email }: { email: string }) {
   const { user, pub } = useApp();
   const patientId = user?.papel === "pac" ? user.patient_id : null;
-  const { data: p } = useData<Patient>(patientId ? `/patients/${patientId}` : null);
+  // the few fields this page shows come with /me when the server sends them there; otherwise from the patient's record
+  const doMe = pub?.paciente;
+  const { data: ficha, error, reload } = useData<Patient>(patientId && !doMe ? `/patients/${patientId}` : null);
+  const p: ContaPaciente | null = doMe ?? ficha;
   const psi = first(pub?.perfil.nome || "") || "a clínica";
   const pac = user?.papel === "pac";
   const sair = () => {
@@ -207,17 +210,19 @@ export function MinhaConta({ email }: { email: string }) {
       <div className="col" style={{ gap: 16, maxWidth: 720, width: "100%", margin: "0 auto" }}>
         <section className="card col" style={{ gap: 10 }}>
           <h2 className="h3">Seus dados</h2>
-          {!p ? <Carregando /> : (
-            <dl className="conta-dados">
-              <div><dt>Nome</dt><dd>{p.nome}</dd></div>
-              <div><dt>Celular</dt><dd>{p.telefone ? celularComDdd(p.telefone) : "Não informado"}</dd></div>
-              <div><dt>CPF do recibo</dt><dd>{cpf || "Não informado"}</dd></div>
-              <div><dt>E-mail de acesso</dt><dd>{email}</dd></div>
-            </dl>
+          {/* the list keeps its place while it loads (the name and the e-mail are already known): nothing below jumps */}
+          <dl className="conta-dados" aria-busy={!p && !error ? true : undefined}>
+            <div><dt>Nome</dt><dd>{p?.nome ?? user?.nome ?? <span className="espera" aria-hidden />}</dd></div>
+            <div><dt>Celular</dt><dd>{p ? (p.telefone ? celularComDdd(p.telefone) : "Não informado") : error ? "—" : <span className="espera" aria-hidden />}</dd></div>
+            <div><dt>CPF do recibo</dt><dd>{p ? cpf || "Não informado" : error ? "—" : <span className="espera" aria-hidden />}</dd></div>
+            <div><dt>E-mail de acesso</dt><dd>{email}</dd></div>
+          </dl>
+          {error && !p && (
+            <p className="small" role="alert" style={{ margin: 0 }}>Não deu para carregar os seus dados. <button type="button" className="linkbtn" onClick={reload}>Tentar de novo</button></p>
           )}
           <p className="small muted" style={{ margin: 0 }}>Algum dado errado? Peça a correção a {psi}: é a clínica que cuida do seu cadastro. Se esquecer a senha, use "Esqueci a senha" na tela de entrada: o código chega no seu e-mail.</p>
         </section>
-        {p && p.status !== "alta" && <LembretesPortal pid={p.id} w={p.whatsapp} psi={psi} />}
+        {p && patientId && p.status !== "alta" && <LembretesPortal pid={patientId} w={p.whatsapp} psi={psi} />}
         <AvisosAparelho papel="pac" />
         <TrocarSenha />
         {pac && <button type="button" className="btn sair-conta" onClick={sair}><LogOut size={18} aria-hidden />Sair da conta</button>}
@@ -245,7 +250,7 @@ function AparelhosConta() {
   const lista = todasSessoes ? d.sessoes : d.sessoes.slice(0, VISIVEIS);
   const confiaveisOutros = d.confiaveis - (d.este_confiavel ? 1 : 0);
   const todos = async () => {
-    if (!await confirmar({ titulo: "Sair de todos os outros aparelhos?", perigo: true, confirmar: "Sair dos outros", cancelar: "Voltar",
+    if (!await confirmar({ titulo: "Sair de todos os outros aparelhos?", perigo: true, confirmar: "Sair dos outros", cancelar: "Manter conectados",
       texto: "Cada um deles vai pedir o e-mail, a senha e o código para entrar de novo. Este aparelho continua conectado." })) return;
     await act(() => api.post("/conta/aparelhos/sair-dos-outros", {}), "Pronto. Só este aparelho continua na sua conta.");
   };
@@ -261,7 +266,7 @@ function AparelhosConta() {
           <li key={s.id}>
             <span className="col" style={{ gap: 2, minWidth: 0 }}>
               <span className="row wrap" style={{ gap: 8 }}><b>{s.aparelho || "Aparelho não identificado"}</b>{s.atual && <Chip tone="ok">Este aparelho</Chip>}</span>
-              <span className="tiny muted">Entrou em {dm(s.desde)} às {hm(s.desde)}{s.rede ? `, pela rede ${s.rede}` : ""}</span>
+              <span className="tiny muted">Entrou em {dmHora(s.desde)}{s.rede ? `, pela rede ${s.rede}` : ""}</span>
             </span>
             {!s.atual && <button type="button" className="btn sm" onClick={() => act(() => api.del(`/conta/aparelhos/${s.id}`), "Pronto. Esse aparelho saiu da sua conta.")}>Sair</button>}
           </li>

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { AlertTriangle, ArrowLeft, Sparkles, Trash2 } from "lucide-react";
 import { api } from "../../lib/api";
 import { plural } from "../../lib/format";
+import { ondeConfig } from "../../lib/configuracoes";
 import { Chip, Kpi, useToast } from "../../components/ui";
 import { CotaIA } from "../../components/CotaIA";
 import type { MigCartao, MigMapa, MigOpcoes, MigPergunta, MigTabela, Migracao } from "../../lib/types";
@@ -27,7 +28,7 @@ const AJUDA: Record<string, string> = {
   custos: "Custos de todo mês viram um custo que se repete. Os meses do arquivo entram pagos; os que faltam não viram conta.",
   entradas: "Entradas que não são sessão: convênios, empresas, repasses. Vão para o fluxo de caixa.",
   eventos: "Compromissos que não são sessão. Eles ocupam o horário na agenda.",
-  fotos: "Fotos do espaço e o logo ficam em Configurações, Personalizar, para você escolher onde mostrar.",
+  fotos: `Fotos do espaço e o logo ficam em ${ondeConfig("personalizar")}, para você escolher onde mostrar.`,
 };
 
 /** Step 3: everything that would come in, card by card, before anything does. */

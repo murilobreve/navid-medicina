@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { CheckCircle2, CircleAlert, Info, WifiOff, X } from "lucide-react";
 import { api, type ApiError } from "../lib/api";
-import { navigate, onLink, saidaGuardas } from "../lib/router";
+import { definirPergunta, navigate, onLink, saidaGuardas } from "../lib/router";
 import { COUCH, CUSHION, VIEWBOX } from "../lib/mark";
 import { initials, scaleMax } from "../lib/format";
 import type { Status } from "../lib/types";
@@ -76,8 +76,10 @@ export function useData<T>(path: string | null, every = 0, keep = false) {
 }
 
 /* ---------------------------------------------------------------- toast */
-/** `acao`: a button in the notice, such as "Desfazer". */
-export type AcaoToast = { rotulo: string; fazer: () => void };
+/** `acao`: a button in the notice, such as "Desfazer". `foco`: the action came from the keyboard and what it acted on is
+ *  gone, so the focus goes to the button (the notice stays while it has it) and, when the notice closes, to what `foco`
+ *  returns (the next line of the list). */
+export type AcaoToast = { rotulo: string; fazer: () => void; foco?: () => HTMLElement | null };
 type ToastFn = (msg: string, err?: boolean, acao?: AcaoToast) => void;
 const ToastCtx = createContext<ToastFn>(() => {});
 export const useToast = () => useContext(ToastCtx);
@@ -231,6 +233,15 @@ export function ToastHost({ children }: { children: ReactNode }) {
   };
   useEffect(() => () => window.clearTimeout(timer.current), []);
   useEffect(vigiarAbas, []);
+  const caixa = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (t?.acao?.foco) caixa.current?.querySelector<HTMLElement>(".toast-acao")?.focus(); }, [t]);
+  // closed with the focus inside (the action, the X, Esc): the focus goes on to what the action named, never to the page's top
+  const fechar = () => {
+    const dentro = !!caixa.current?.contains(document.activeElement);
+    const depois = t?.acao?.foco;
+    setT(null);
+    if (dentro) (depois?.() ?? document.getElementById("conteudo"))?.focus({ preventScroll: true });
+  };
   const [perg, setPerg] = useState<{ p: Pergunta; r: (sim: boolean) => void } | null>(null);
   const aberta = useRef<((sim: boolean) => void) | null>(null);
   const confirmar = useCallback((p: Pergunta) => new Promise<boolean>((r) => {
@@ -238,6 +249,10 @@ export function ToastHost({ children }: { children: ReactNode }) {
     aberta.current = r;
     setPerg({ p, r });
   }), []);
+  // leaving a screen with unsaved changes (by a link, the menu or Back) asks here too
+  useEffect(() => definirPergunta(() => confirmar({ titulo: "Sair sem salvar?", texto: "O que você mudou nesta tela ainda não foi salvo e se perde se você sair agora.",
+    confirmar: "Sair sem salvar", cancelar: "Continuar editando", perigo: true })), [confirmar]);
+  useEffect(() => () => aberta.current?.(false), []);  // gone with a question open: it counts as "no", never left waiting
   return (
     <ToastCtx.Provider value={show}>
       <ConfirmCtx.Provider value={confirmar}>
@@ -245,13 +260,14 @@ export function ToastHost({ children }: { children: ReactNode }) {
         {perg && <Confirmacao key={perg.p.titulo} p={perg.p} responder={(sim) => { aberta.current = null; perg.r(sim); setPerg(null); }} />}
         <SemRede />
         {t && (
-          <div key={t.k} className={`toast ${t.err ? "err" : ""}`} role={t.err ? "alert" : "status"}
+          <div key={t.k} ref={caixa} className={`toast ${t.err ? "err" : ""}`} role={t.err ? "alert" : "status"}
             onPointerEnter={() => segurar("mouse", true)} onPointerLeave={() => segurar("mouse", false)}
-            onFocus={() => segurar("foco", true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) segurar("foco", false); }}>
+            onFocus={() => segurar("foco", true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) segurar("foco", false); }}
+            onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); fechar(); } }}>
             {t.err ? <CircleAlert size={17} /> : <CheckCircle2 size={17} />}
             <span>{t.msg}</span>
-            {t.acao && <button type="button" className="toast-acao" onClick={() => { t.acao!.fazer(); setT(null); }}>{t.acao.rotulo}</button>}
-            <button type="button" onClick={() => setT(null)} aria-label="Fechar aviso"><X size={14} /></button>
+            {t.acao && <button type="button" className="toast-acao" onClick={() => { t.acao!.fazer(); fechar(); }}>{t.acao.rotulo}</button>}
+            <button type="button" onClick={fechar} aria-label="Fechar aviso"><X size={14} /></button>
           </div>
         )}
       </ConfirmCtx.Provider>
@@ -260,11 +276,13 @@ export function ToastHost({ children }: { children: ReactNode }) {
 }
 
 /** Unsaved changes on the screen: the browser asks before closing or reloading the tab, and the app before going to
- *  another screen (`tambemNaTela`: also before changing the address within this screen, such as another tab). */
+ *  another screen, by a link or by Back (`tambemNaTela`: also before changing the address within this screen, such as
+ *  another tab). */
 export function useAvisoAoSair(sujo: boolean, tambemNaTela = false) {
   useEffect(() => {
     if (!sujo) return;
-    const guarda = (para: string) => tambemNaTela || new URL(para, location.href).pathname !== location.pathname;
+    const caminho = (u: string) => new URL(u, location.href).pathname;
+    const guarda = (para: string, de: string) => tambemNaTela || caminho(para) !== caminho(de);
     const fechar = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
     saidaGuardas.add(guarda);
     window.addEventListener("beforeunload", fechar);

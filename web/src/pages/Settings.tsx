@@ -1,9 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, Moon, Sun } from "lucide-react";
-import { api, type ApiError } from "../lib/api";
-import { DIAS as DIAS_SEMANA, dm, isoDate, money, plural } from "../lib/format";
+import { ChevronDown, Download, Moon, Sun } from "lucide-react";
+import { api, baixar, type ApiError } from "../lib/api";
+import { DIAS as DIAS_SEMANA, dm, first, isoDate, money, plural } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
 import { pixCode } from "../lib/pix";
+import { GRUPOS_CONFIG, linkConfig } from "../lib/configuracoes";
 import { Chip, Drawer, Field, Loading, PageHead, changed, useAction, useAvisoAoSair, useData, useToast } from "../components/ui";
 import { AbordagensPicker, MUDA } from "../components/Abordagens";
 import { aplicarMarca, enderecoPublico, ESTILO_PADRAO, PADRAO, PALETAS, sobre, type Estilo } from "../lib/marca";
@@ -38,14 +39,9 @@ const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 const ABA_EQUIPE: Record<string, Permissao> = { personalizar: "site", aparencia: "site", layout: "site", mensagens: "mensagens", atendimento: "configuracoes",
   questionario: "configuracoes", contrato: "configuracoes", pagamentos: "configuracoes" };
 
-// the tabs in groups; the keys stay the addresses (?aba=) the rest of the app links to
-const GRUPOS: [string, [string, string][]][] = [
-  ["Perfil e marca", [["consultorio", "Perfil profissional"], ["aparencia", "Aparência"], ["layout", "Layout"], ["endereco", "Link da página"], ["personalizar", "Personalizar com IA"]]],
-  ["Atendimento", [["atendimento", "Sessões e horários"], ["abordagens", "Abordagens"], ["questionario", "Questionário inicial"], ["contrato", "Contrato"], ["transcricao", "Transcrição"], ["mensagens", "Textos das mensagens"]]],
-  ["Financeiro", [["pagamentos", "Pagamentos"], ["nota-fiscal", "Nota fiscal"], ["plano", "Plano"], ["ia", "Uso da IA"]]],
-  ["Conta e acesso", [["equipe", "Equipe e acessos"], ["seguranca", "Segurança"], ["dados", "Dados"]]],
-];
-const caminho = (k: string) => `/configuracoes${k === "consultorio" ? "" : `?aba=${k}`}`;
+// the tabs in groups (lib/configuracoes, where the texts that point to a tab take its name from)
+const GRUPOS = GRUPOS_CONFIG;
+const caminho = linkConfig;
 
 // what each tab saves: only these fields go to the server, and only the ones that changed
 const CAMPOS: Record<string, (keyof Profile)[]> = {
@@ -57,6 +53,8 @@ const CAMPOS: Record<string, (keyof Profile)[]> = {
   atendimento: ["valor_sessao", "duracao", "antecedencia_cancelamento", "antecedencia_agendamento", "horarios"],
   pagamentos: ["chave_pix", "cidade"],
 };
+// besides the overview (the menu's name, photo and colours), what a save of each tab changes elsewhere on the screen
+const RECARREGA: Record<string, string[]> = { atendimento: ["/c/"], abordagens: ["/patients", "/abordagens"], mensagens: ["/mensagens", "/automations"] };
 // the fields the server checks: a refusal of a save with only one of them is that field's
 const CONFERIDOS = new Set<string>(["nome", "crp", "email", "telefone", "chave_pix", "valor_sessao", "duracao", "antecedencia_cancelamento",
   "antecedencia_agendamento", "horarios", "cor", "cor_escura", "estilo", "mensagens", "abordagens"]);
@@ -143,7 +141,8 @@ function Navegacao({ grupos, aba, sujas, iaDesligada }: { grupos: [string, [stri
                   <a href={caminho(k)} aria-current={aba === k ? "page" : undefined}
                     onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); ir(k); }}>
                     <span>{l}</span>
-                    {k === "personalizar" && iaDesligada && <span className="cfg-breve">em breve</span>}
+                    {/* the section already holds the logo, the photos and the team on the page: only its AI is still to come */}
+                    {k === "personalizar" && iaDesligada && <span className="cfg-breve">IA em breve</span>}
                     {sujas.includes(k) && <i className="cfg-sujo" title="Alterações não salvas"><span className="sr-only">, com alterações não salvas</span></i>}
                   </a>
                 </li>
@@ -157,7 +156,7 @@ function Navegacao({ grupos, aba, sujas, iaDesligada }: { grupos: [string, [stri
         <select className="input" value={aba} onChange={(e) => ir(e.target.value)}>
           {grupos.map(([g, itens]) => (
             <optgroup key={g} label={g}>
-              {itens.map(([k, l]) => <option key={k} value={k}>{l}{sujas.includes(k) ? " (não salvo)" : ""}{k === "personalizar" && iaDesligada ? " (em breve)" : ""}</option>)}
+              {itens.map(([k, l]) => <option key={k} value={k}>{l}{sujas.includes(k) ? " (não salvo)" : ""}{k === "personalizar" && iaDesligada ? " (IA em breve)" : ""}</option>)}
             </optgroup>
           ))}
         </select>
@@ -180,6 +179,9 @@ export default function Settings() {
   useEffect(() => { if (aba !== pedida && loc.path === "/configuracoes") navigate(caminho(aba), true); }, [aba, pedida, loc.path]);
   const { data } = useData<Profile>("/profile");
   const { data: cotas } = useData<CotasIA>(acesso.master ? "/ia/cotas" : null);
+  // a member does not see the AI requests, but whoever reaches Personalizar com IA learns from it whether the AI is on
+  const { data: pz } = useData<{ ia: boolean }>(!acesso.master && podeAba("personalizar") ? "/personalizar" : null);
+  const ia = acesso.master ? cotas?.ia ?? null : pz?.ia ?? null;
   const act = useAction();
   const [f, setF] = useState<Profile | null>(null);
   // what the server has: each field the person did not touch follows it, what is being typed stays
@@ -229,10 +231,11 @@ export default function Settings() {
     if (!ks.length) return;
     const corpo = Object.fromEntries(ks.map((c) => [c, f[c]])) as Partial<Profile>;
     let recusa: ApiError | null = null;
+    // the answer is the profile itself: only the screens that show what this tab changes ask again
     const r = await act(async () => {
       try { return await api.put<Profile>("/profile", { ...corpo, _antes: Object.fromEntries(ks.map((c) => [c, base[c]])) }); }
       catch (e) { recusa = e as ApiError; throw e; }
-    }, msg);
+    }, msg, ["/overview", ...(RECARREGA[k] ?? [])]);
     if (r) { receber(r, corpo); setTentou((t) => ({ ...t, [k]: false })); return; }
     const so = ks.filter((c) => CONFERIDOS.has(c));
     const e = recusa as ApiError | null;
@@ -258,9 +261,10 @@ export default function Settings() {
 
   return (
     <>
-      <PageHead eyebrow="Clínica" title="Configurações" sub={sub} />
+      {/* a member who only has Segurança came by "Minha conta", and the page says so */}
+      <PageHead title={acesso.membro && chaves.length === 1 ? "Minha conta" : "Configurações"} sub={sub} />
       <div className={`cfg ${chaves.length > 1 ? "" : "so-uma"}`}>
-        {chaves.length > 1 && <Navegacao grupos={grupos} aba={aba} sujas={sujas} iaDesligada={cotas?.ia === false} />}
+        {chaves.length > 1 && <Navegacao grupos={grupos} aba={aba} sujas={sujas} iaDesligada={ia === false} />}
         <div className="cfg-corpo">
           <Suspense fallback={<Loading />}>
           {aba === "consultorio" && (
@@ -297,7 +301,7 @@ export default function Settings() {
           )}
 
           {aba === "personalizar" && <Personalizar />}
-          {aba === "aparencia" && <Aparencia f={f} set={set} ia={cotas ? cotas.ia : null} acoes={acoes("aparencia", "Aparência salva.", "Salvar aparência",
+          {aba === "aparencia" && <Aparencia f={f} set={set} ia={ia} acoes={acoes("aparencia", "Aparência salva.", "Salvar aparência",
             (f.cor || f.cor_escura) && !((f.cor || PADRAO.cor).toUpperCase() === PADRAO.cor && (f.cor_escura || PADRAO.cor_escura).toUpperCase() === PADRAO.cor_escura)
               ? <button type="button" className="btn ghost" onClick={() => { set("cor", ""); set("cor_escura", ""); }}>Voltar às cores do Navid</button> : null)} />}
           {aba === "layout" && <Layout f={f} set={set} acoes={acoes("layout", "Layout salvo.", "Salvar layout", <>
@@ -474,6 +478,16 @@ function Dados() {
     } catch (e) { setErro((e as Error).message); } finally { setBusy(false); }
   };
   const n = pts?.length ?? null;
+  // the whole clinic in one file (LGPD, art. 18): the server writes it while this waits
+  const [baixando, setBaixando] = useState(false);
+  const baixarTudo = async () => {
+    if (baixando) return;
+    setBaixando(true);
+    try {
+      await baixar("/exportar", `navid-dados-${isoDate(new Date())}.zip`);
+      toast("Pronto. O arquivo com os dados da clínica foi baixado.");
+    } catch (e) { toast((e as Error).message, true); } finally { setBaixando(false); }
+  };
   return (
     <section className="card col" style={{ maxWidth: 720, gap: 16 }}>
       <div>
@@ -481,9 +495,15 @@ function Dados() {
         <p className="small">Os pacientes, prontuários e pagamentos desta clínica ficam num arquivo só dela, separado das outras clínicas do Navid, num disco criptografado em São Paulo, com uma cópia por dia e uma cópia cifrada toda noite fora dele.</p>
       </div>
       <div className="col" style={{ gap: 8 }}>
+        <h2 className="h3">Baixar todos os dados</h2>
+        <p className="small muted" style={{ margin: 0 }}>Um arquivo ZIP com planilhas (CSV) dos pacientes, das sessões, das cobranças e dos pagamentos, e o prontuário de cada paciente em texto. Abre no Excel, no Google Planilhas ou em outro sistema.</p>
+        <p className="small muted" style={{ margin: 0 }}>O arquivo tem dados de saúde dos seus pacientes: guarde num lugar protegido.</p>
+        <div><button type="button" className="btn" disabled={baixando} onClick={baixarTudo}><Download size={16} aria-hidden />{baixando ? "Preparando o arquivo..." : "Baixar todos os dados da clínica (ZIP)"}</button></div>
+      </div>
+      <div className="col" style={{ gap: 8 }}>
         <h2 className="h3">Apagar todos os dados clínicos</h2>
         <p className="small muted" style={{ margin: 0 }}>Apaga os pacientes, sessões, prontuários, tarefas, pagamentos e lançamentos do fluxo de caixa, as importações de dados e os acessos dos pacientes. O seu nome, CRP, foto, cores, mensagens, horários e custos ficam.</p>
-        <p className="note small" style={{ margin: 0 }}>Os prontuários precisam ser guardados por no mínimo 5 anos (Resolução CFP 01/2009). O Navid ainda não exporta a clínica inteira de uma vez: antes de apagar, guarde o prontuário e os documentos de cada paciente, pela página dele.</p>
+        <p className="note small" style={{ margin: 0 }}>Os prontuários precisam ser guardados por no mínimo 5 anos (Resolução CFP 01/2009). Antes de apagar, baixe todos os dados acima e guarde o arquivo.</p>
       </div>
       <div><button type="button" className="btn perigo" disabled={n === 0} onClick={() => setAbrir(true)}>Apagar todos os dados clínicos</button></div>
       {n === 0 && <p className="small muted" style={{ margin: 0 }}>Não há pacientes cadastrados.</p>}
@@ -521,9 +541,12 @@ function Aparencia({ f, set, ia, acoes }: { f: Profile; set: SetF; ia: boolean |
   // the new picture shows at once), and "Salvar" never sends it
   const icone = useFotoPerfil("foto", (url, t) => { set("foto", url); if (url) set("foto_tipo", t); reloadOv(); }, [cor, escura]);
   const psi = useFotoPerfil("foto_psi", (url) => { set("foto_psi", url); reloadOv(); }, [cor, escura]);
+  // a member of the team changes the photo of whoever runs the clinic, not their own
+  const membro = useAcesso().membro;
+  const dono = first(f.nome || "") || "quem atende";
   return (
     <>
-    {ia !== false && (
+    {ia === true && (
       <section className="card ia-convite" aria-label="Personalizar com IA">
         <div className="col" style={{ gap: 4 }}>
           <h2 className="h3">Montar com IA a partir do seu site antigo</h2>
@@ -555,16 +578,16 @@ function Aparencia({ f, set, ia, acoes }: { f: Profile; set: SetF; ia: boolean |
             </div>
           </div>
           <div className="field">
-            <span>Sua foto</span>
+            <span>{membro ? `Foto de ${dono}` : "Sua foto"}</span>
             <div className="row wrap" style={{ gap: 14 }}>
-              {f.foto_psi ? <img className="foto-psi-mini" src={f.foto_psi} alt="A sua foto" style={{ width: 72 }} /> : <span className="retrato ini" style={{ width: 72, height: 72, fontSize: 27 }} aria-hidden>{(f.nome || "?")[0].toUpperCase()}</span>}
+              {f.foto_psi ? <img className="foto-psi-mini" src={f.foto_psi} alt={membro ? `Foto de ${dono}` : "A sua foto"} style={{ width: 72 }} /> : <span className="retrato ini" style={{ width: 72, height: 72, fontSize: 27 }} aria-hidden>{(f.nome || "?")[0].toUpperCase()}</span>}
               <div className="col" style={{ gap: 6 }}>
                 <div className="row wrap">
-                  <button type="button" className="btn" onClick={() => psi.escolher()}>{f.foto_psi ? "Trocar a sua foto" : "Enviar a sua foto"}</button>
+                  <button type="button" className="btn" onClick={() => psi.escolher()}>{f.foto_psi ? (membro ? "Trocar a foto" : "Trocar a sua foto") : membro ? "Enviar a foto" : "Enviar a sua foto"}</button>
                   {f.foto_psi && psi.podeAjustar && <button type="button" className="btn" onClick={() => psi.ajustar()}>Ajustar o recorte</button>}
                   {f.foto_psi && <button type="button" className="btn ghost" onClick={psi.tirar}>Tirar</button>}
                 </div>
-                <span className="hint">O paciente vê o seu rosto ao lado do seu nome: no convite, na mensagem de boas-vindas, na página e no site. Retrato 4:5, em 800 × 1000. Fica salva na hora.</span>
+                <span className="hint">{membro ? `O paciente vê o rosto de ${dono} ao lado do nome` : "O paciente vê o seu rosto ao lado do seu nome"}: no convite, na mensagem de boas-vindas, na página e no site. Retrato 4:5, em 800 × 1000. Fica salva na hora.</span>
               </div>
               {psi.elemento}
             </div>
@@ -944,14 +967,16 @@ function Mensagens({ f, base, set, acoes }: { f: Profile; base: Profile; set: Se
   }, [data]);
   if (!data) return <Loading />;
   const psi = f.nome || "quem atende você";
-  // the date as the saved texts say it (logic.dia_hora): a fixed day, never "amanhã"
+  // filled in as the server fills the rules' previews (logic.previa_msg): a session tomorrow at 14:00, a charge due 3
+  // days ago, and the Pix sentence only with a key (logic.pix_texto). The date as the saved texts say it: never "amanhã"
   const daqui = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return d; };
-  const sessao = daqui(2), venceu = isoDate(daqui(-3));
+  const sessao = daqui(1), venceu = isoDate(daqui(-3));
+  const chave = (base.chave_pix || "").trim();
   const exemplo: Record<string, string> = {
     nome: "Marina", paciente: "Marina Souza", psicologo: psi, Psicologo: psi, consultorio: f.nome_consultorio.trim() || psi, questionario: "PHQ-9",
-    quando: `${DIAS_SEMANA[sessao.getDay()]}, ${dm(isoDate(sessao))} às 14:00`, hora: "14:00", titulo: "Registro de pensamentos", descricao: "sessão de 05/10",
+    quando: `${DIAS_SEMANA[sessao.getDay()]}, ${dm(isoDate(sessao))} às 14:00`, hora: "14:00", titulo: "Registro de pensamentos", descricao: `sessão de ${dm(venceu)}`,
     valor: money(f.valor_sessao), vencimento: dm(venceu), assinatura: `${psi}${f.crp ? `, CRP ${f.crp}` : ""}`,
-    pix: `Pix de ${money(f.valor_sessao)}${f.chave_pix ? ` para a chave ${f.chave_pix}` : ""}.`, link: enderecoPublico(f.slug, f.dominio, `/c/${f.slug}/convite/...`),
+    pix: chave ? `Pix de ${money(f.valor_sessao)} para a chave ${chave}.` : "Me avise como prefere pagar.", link: enderecoPublico(f.slug, f.dominio, `/c/${f.slug}/convite/...`),
   };
   const preencher = (t: string) => t.replace(/\{(\w+)\}/g, (m, k: string) => exemplo[k] ?? m);
   // a text equal to the standard one (or empty) is kept out, so a better standard text later reaches this consultório too
