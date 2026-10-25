@@ -78,13 +78,14 @@ def livres(dias: int = 14, publico: bool = False, sessao: int | None = None):
     p = db.row("SELECT duracao, antecedencia_agendamento FROM profile WHERE id = 1") or {}
     de_fora = paciente() is not None or publico
     minimo = max(2, p.get("antecedencia_agendamento") or 24) if de_fora else 0
-    dur = ignorar = None
+    dur = ignorar = atual = None
     if sessao:
-        a = db.row("SELECT id, patient_id, duracao FROM appointments WHERE id = ?", sessao)
+        a = db.row("SELECT id, patient_id, duracao, inicio FROM appointments WHERE id = ?", sessao)
         if a and paciente() in (None, a["patient_id"]):
-            dur, ignorar = a["duracao"], a["id"]
-    return {"livres": logic.horarios_livres(max(1, min(dias, 28)), minimo, feriados=de_fora, dur=dur, ignorar=ignorar),
-            "duracao": dur or p.get("duracao") or 50}
+            dur, ignorar, atual = a["duracao"], a["id"], a["inicio"]
+    livres_ = logic.horarios_livres(max(1, min(dias, 28)), minimo, feriados=de_fora, dur=dur, ignorar=ignorar)
+    # moving a session never offers the time it already has
+    return {"livres": [x for x in livres_ if x != atual], "duracao": dur or p.get("duracao") or 50}
 
 
 def remarcar_pelo_paciente(a: dict, inicio: str) -> None:
@@ -97,6 +98,8 @@ def remarcar_pelo_paciente(a: dict, inicio: str) -> None:
         raise HTTPException(409, "Essa sessão não pode mais ser remarcada.")
     if limite and (datetime.fromisoformat(a["inicio"]) - agora).total_seconds() / 3600 < limite:
         raise HTTPException(409, f"Faltam menos de {limite} horas para a sessão. Para remarcar, fale com {_psi()}.")
+    if inicio == a["inicio"]:
+        raise HTTPException(409, "A sessão já está nesse horário. Escolha outro.")
     if inicio not in logic.horarios_livres(21, max(2, p.get("antecedencia_agendamento") or 24), ignorar=a["id"], feriados=True,
                                            dur=a.get("duracao")):
         raise HTTPException(409, "Esse horário não está mais livre. Escolha outro.")
@@ -206,6 +209,24 @@ PLANO = [
 ]
 
 
+PLANO_MAX = 1500  # each written step of the plan
+
+
+def contato_do_plano(x: dict) -> dict:
+    """A person of the plan, with a phone the "call" button can dial: digits with the area code (a crisis is no time
+    for a button that does nothing)."""
+    nome, telefone = str(x.get("nome") or "").strip(), str(x.get("telefone") or "").strip()
+    if len(nome) > 60:
+        raise HTTPException(422, "O nome de um contato passou de 60 caracteres.")
+    if telefone:
+        digitos = re.sub(r"\D", "", telefone)
+        if not re.fullmatch(r"[\d\s()+.-]+", telefone) or not 10 <= len(digitos) <= 13:
+            raise HTTPException(422, f"Confira o telefone de {nome or 'um dos contatos'}: escreva o DDD e o número, como (11) 98765-4321.")
+        if not nome:
+            raise HTTPException(422, f"Escreva o nome de quem atende no {telefone}.")
+    return {"nome": nome, "telefone": telefone}
+
+
 def plano_do_paciente(pid: int) -> dict | None:
     r = db.row("SELECT * FROM planos WHERE patient_id = ?", pid)
     if not r:
@@ -227,13 +248,17 @@ def salvar_plano(pid: int, body: dict = Body(...)):
     if "versao" in body and int(body["versao"] or 0) != atual:
         raise HTTPException(409, "O plano mudou enquanto você escrevia (a outra pessoa também salvou). Abra de novo para ver a versão nova.")
     limpo: dict = {}
-    for k, _ in PLANO:
+    for k, titulo in PLANO:
         if k == "contatos":
             cs = campos.get(k) or []
-            limpo[k] = [{"nome": str(x.get("nome", "")).strip()[:60], "telefone": str(x.get("telefone", "")).strip()[:30]}
-                        for x in cs[:6] if isinstance(x, dict) and (str(x.get("nome", "")).strip() or str(x.get("telefone", "")).strip())]
+            if not isinstance(cs, list):
+                raise HTTPException(422, "O plano veio num formato inesperado.")
+            limpo[k] = [contato_do_plano(x) for x in cs[:6]
+                        if isinstance(x, dict) and (str(x.get("nome") or "").strip() or str(x.get("telefone") or "").strip())]
         else:
-            limpo[k] = str(campos.get(k) or "").strip()[:1500]
+            limpo[k] = str(campos.get(k) or "").strip()
+            if len(limpo[k]) > PLANO_MAX:  # refused, never cut: the end of what was written would be lost
+                raise HTTPException(422, f"\"{titulo}\" passou de {PLANO_MAX // 1000}.{PLANO_MAX % 1000:03d} caracteres.")
     quem = "pac" if paciente() is not None else "psi"
     with db.tx() as c:
         c.execute("INSERT INTO planos (patient_id, campos, atualizado_em, atualizado_por, versao) VALUES (?, ?, ?, ?, ?) "
