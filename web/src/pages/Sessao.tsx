@@ -232,6 +232,7 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
     : a.status === "andamento" ? `A sessão já começou. ${first(psi)} volta em instantes: fique nesta tela.`
     : `Você está na sala de espera. ${first(psi)} entra em instantes.`;
   return (
+    <>
     <section className="room chamada" aria-label="Sessão por vídeo">
       <div className="stage" ref={palco}>
         <div className="remote">
@@ -250,7 +251,8 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
             {transcrevendo && (
               <div className="transcrevendo pac" role="status">
                 <i />Esta sessão está sendo transcrita em texto
-                <button type="button" onClick={() => setParar(true)}>Parar</button>
+                {/* the question opens out of the full screen, where it can be seen */}
+                <button type="button" onClick={() => { if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); setParar(true); }}>Parar</button>
               </div>
             )}
             {conectado && ch.estado === "instavel" ? <span className="aviso-midia">Conexão instável, reconectando</span>
@@ -266,7 +268,9 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
           <button type="button" className="end" onClick={sair} aria-label="Sair da chamada"><PhoneOff size={17} /><span className="rot">Sair da chamada</span></button>
         </Barra>
       </div>
-      {pararDialogo}
     </section>
+    {/* out of the room's dark colours */}
+    {pararDialogo}
+    </>
   );
 }

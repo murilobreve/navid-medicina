@@ -294,6 +294,7 @@ export default function Room({ id }: { id: number }) {
   };
   // ending is for good: it asks first, and says what happens to the notes
   const end = async () => {
+    if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});  // the question is not seen in full screen
     const vazio = !txt.trim();
     const ok = await confirmar({
       titulo: `Encerrar a sessão com ${nome}?`, perigo: true, confirmar: "Encerrar sessão", cancelar: "Continuar a sessão",
