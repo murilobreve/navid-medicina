@@ -13,21 +13,26 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import time
 import urllib.parse
 import urllib.request
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from . import auth, db, push
+from . import auth, db, push, transcricao
 
 router = APIRouter()
 
 # who is in each room right now: "slug:appointment" -> {"psi": socket, "pac": socket}. One machine, kept in memory.
 _salas: dict[str, dict[str, WebSocket]] = {}
+# the psychologist's room page before the call (?vigiar=1): told when the patient arrives or leaves, never seen by them
+_vigias: dict[str, set[WebSocket]] = {}
 _lock = asyncio.Lock()
-RELAY = {"oferta", "resposta", "ice", "encerrar", "midia", "reiniciar", "transcricao"}  # reiniciar: the patient asks for a fresh offer;
-# transcricao: the patient's screen shows, the whole time, that the session is being transcribed
+RELAY = {"oferta", "resposta", "ice", "encerrar", "midia", "reiniciar", "transcricao", "tchau"}  # reiniciar: the patient asks for a fresh offer;
+# transcricao: the patient's screen shows, the whole time, that the session is being transcribed (and the patient can stop it);
+# tchau: the person left on purpose, so the other side stops waiting for the video to come back
 MAX_MSG = 64 * 1024  # an offer is a few KB; anything much larger is not a call
 
 
@@ -69,12 +74,29 @@ def ice_servers(quem: str = "") -> list[dict]:
     return servers
 
 
+def sala_aberta(a: dict, agora: datetime) -> bool:
+    """Whether the patient may be in the session's room now: on its day, or from 10 minutes before until an hour after
+    its end (a session at 23:45 goes past midnight), or while it runs. Never once it ended, was cancelled or missed."""
+    if a["status"] in ("cancelada", "faltou", "realizada") or a.get("encerrada_em"):
+        return False
+    if a.get("iniciada_em"):
+        return True
+    inicio = datetime.fromisoformat(a["inicio"])
+    return inicio.date() == agora.date() or inicio - timedelta(minutes=10) <= agora <= inicio + timedelta(minutes=a["duracao"] + 60)
+
+
 def _quem(arq, token: str, aid: int):
     with db.usar(arq):
         u = auth.user_da_sessao(token)
-        a = db.row("SELECT id, patient_id, inicio, status, encerrada_em FROM appointments WHERE id = ?", aid)
-        hoje = db.now().date().isoformat()
-    return u, a, hoje
+        a = db.row("SELECT id, patient_id, inicio, duracao, status, iniciada_em, encerrada_em FROM appointments WHERE id = ?", aid)
+        agora = db.now()
+    return u, a, agora
+
+
+def _pausar_transcricao(arq, aid: int) -> None:
+    """The patient asked, from the call, to stop transcribing this session: it stops here, whatever the other screen does."""
+    with db.usar(arq), db.tx() as c:
+        c.execute("UPDATE transcricoes SET ativa = 0, encerrada_em = ? WHERE appointment_id = ? AND ativa = 1", (db.iso(db.now()), aid))
 
 
 async def _enviar(ws: WebSocket | None, msg: dict) -> None:
@@ -103,16 +125,19 @@ async def sala(ws: WebSocket, aid: int):
         await _recusar(ws, 4401)
         return
     slug, token, arq = ck
-    u, a, hoje = await asyncio.to_thread(_quem, arq, token, aid)
+    u, a, agora = await asyncio.to_thread(_quem, arq, token, aid)
     if not u or not a:
         await _recusar(ws, 4401 if not u else 4404)
         return
     papel = u["papel"]
-    if papel == "pac" and (u["patient_id"] != a["patient_id"] or a["inicio"][:10] != hoje or a["status"] in ("cancelada", "faltou")):
-        await _recusar(ws, 4403)  # a patient enters only their own session, on its day
+    if papel == "pac" and (u["patient_id"] != a["patient_id"] or not sala_aberta(a, agora)):
+        await _recusar(ws, 4403)  # a patient enters only their own session, while its room is open
+        return
+    chave, outro = f"{slug}:{aid}", ("pac" if papel == "psi" else "psi")
+    if papel == "psi" and ws.query_params.get("vigiar"):
+        await _vigiar(ws, chave)
         return
     await ws.accept()
-    chave, outro = f"{slug}:{aid}", ("pac" if papel == "psi" else "psi")
     async with _lock:
         sala_ = _salas.setdefault(chave, {})
         velho = sala_.get(papel)
@@ -125,7 +150,9 @@ async def sala(ws: WebSocket, aid: int):
             pass
     if papel == "pac" and not presente:
         push.sala_espera(slug, arq, aid)  # the psychologist's phone, from a thread: the socket doesn't wait for it
-    ice = await asyncio.to_thread(ice_servers, f"{slug}-{papel}")  # Cloudflare's TURN is a call over the network
+    if papel == "pac":
+        await _aos_vigias(chave, {"tipo": "chegou", "papel": "pac"})
+    ice =await asyncio.to_thread(ice_servers, f"{slug}-{papel}")  # Cloudflare's TURN is a call over the network
     await _enviar(ws, {"tipo": "estado", "papel": papel, "outro": presente, "ice": ice})
     if presente:
         await _enviar(_salas.get(chave, {}).get(outro), {"tipo": "chegou", "papel": papel})
@@ -139,6 +166,8 @@ async def sala(ws: WebSocket, aid: int):
             except ValueError:
                 continue
             if isinstance(msg, dict) and msg.get("tipo") in RELAY:
+                if papel == "pac" and msg.get("tipo") == "transcricao" and msg.get("pedido"):
+                    await asyncio.to_thread(_pausar_transcricao, arq, aid)
                 await _enviar(_salas.get(chave, {}).get(outro), {**msg, "de": papel})
     except WebSocketDisconnect:
         pass
@@ -155,8 +184,79 @@ async def sala(ws: WebSocket, aid: int):
                 saiu = False  # replaced by a newer tab: the other side keeps talking to that one
         if saiu:
             await _enviar(ficou, {"tipo": "saiu", "papel": papel})
+            if papel == "pac":
+                await _aos_vigias(chave, {"tipo": "saiu", "papel": "pac"})
+
+
+async def _aos_vigias(chave: str, msg: dict) -> None:
+    for v in list(_vigias.get(chave, ())):
+        await _enviar(v, msg)
+
+
+async def _vigiar(ws: WebSocket, chave: str) -> None:
+    """The room's page before the psychologist joins the call: whether the patient is in the room, at once."""
+    await ws.accept()
+    async with _lock:
+        _vigias.setdefault(chave, set()).add(ws)
+        presente = "pac" in _salas.get(chave, {})
+    await _enviar(ws, {"tipo": "estado", "papel": "psi", "outro": presente, "vigia": True})
+    try:
+        while True:
+            await ws.receive_text()  # it only listens
+    except WebSocketDisconnect:
+        pass
+    finally:
+        async with _lock:
+            vs = _vigias.get(chave)
+            if vs is not None:
+                vs.discard(ws)
+                if not vs:
+                    _vigias.pop(chave, None)
 
 
 def em_chamada() -> int:
     """How many rooms are open now (for the health check)."""
     return len(_salas)
+
+
+# ------------------------------------------------------------------ the psychologist's personal notes
+# countertransference, impressions: the psychologist's own, kept apart and encrypted, never in the evolution or the
+# prontuário (which the patient may ask to see)
+PESSOAIS = re.compile(r"^\s*notas pessoais\b[^:\n]*:\s*", re.I)
+
+
+def notas_pessoais(aid: int) -> str:
+    v = db.value("SELECT valor FROM meta WHERE chave = ?", f"sala:pessoal:{aid}")
+    return transcricao.decifrar(base64.b64decode(v), aid, "pessoal") if v else ""
+
+
+def guardar_pessoais(aid: int, texto: str) -> None:
+    texto = texto.strip()[:20000]
+    # before the transaction: the first use creates the consultório's key in one of its own
+    cifrado = base64.b64encode(transcricao.cifrar(texto, aid, "pessoal")).decode() if texto else None
+    with db.tx() as c:
+        if cifrado:
+            c.execute("INSERT INTO meta (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor",
+                      (f"sala:pessoal:{aid}", cifrado))
+        else:
+            c.execute("DELETE FROM meta WHERE chave = ?", (f"sala:pessoal:{aid}",))
+        # a session (or a patient) deleted since: its notes go with it
+        c.execute("DELETE FROM meta WHERE chave LIKE 'sala:pessoal:%' AND CAST(substr(chave, 14) AS INTEGER) NOT IN (SELECT id FROM appointments)")
+
+
+def separar_pessoais(texto: str, titulos: list[str]) -> tuple[str, str]:
+    """The room's notes without a "Notas pessoais" part (from its heading to the next heading of the approach), and that
+    part: typed into the notes by habit, it still stays out of the evolution."""
+    outros = [t.strip() for t in titulos if t.strip() and not PESSOAIS.match(t)]
+    evolucao, pessoais, dentro = [], [], False
+    for linha in texto.splitlines():
+        m = PESSOAIS.match(linha)
+        if m:
+            dentro = True
+            if linha[m.end():].strip():
+                pessoais.append(linha[m.end():].strip())
+            continue
+        if dentro and any(linha.strip().startswith(t) for t in outros):
+            dentro = False
+        (pessoais if dentro else evolucao).append(linha)
+    return "\n".join(evolucao).strip(), "\n".join(pessoais).strip()

@@ -1493,11 +1493,26 @@ def patch_appointment(aid: int, body: dict = Body(...)):
     return _para_paciente(out) if paciente() is not None else out
 
 
+def _segundos() -> str:
+    """Now to the second: the room's timer counts from when the session really began (or ended)."""
+    return db.now(seconds=True).isoformat(timespec="seconds")
+
+
+def _nao_aconteceu(a: dict) -> None:
+    if a["status"] == "cancelada":
+        raise HTTPException(409, "Esta sessão foi desmarcada. Para atender, marque uma sessão nova.")
+    if a["status"] == "faltou":
+        raise HTTPException(409, "Esta sessão foi registrada como falta.")
+
+
 @app.post("/api/appointments/{aid}/iniciar")
 def start_appointment(aid: int):
     a = _appt(aid)
+    _nao_aconteceu(a)
+    if a["status"] == "realizada":
+        raise HTTPException(409, "Esta sessão já foi encerrada.")
     with db.tx() as c:
-        c.execute("UPDATE appointments SET iniciada_em = COALESCE(iniciada_em, ?) WHERE id = ?", (iso(db.now()), aid))
+        c.execute("UPDATE appointments SET iniciada_em = COALESCE(iniciada_em, ?) WHERE id = ?", (_segundos(), aid))
         log(c, "psi", _me(), f"Entrou na sala com {a['nome']}.")
     return _status_vivo(_appt(aid))
 
@@ -1517,14 +1532,19 @@ def _novo_na_sala(copiado: str, sala: str) -> str:
 @app.post("/api/appointments/{aid}/encerrar")
 def finish_appointment(aid: int, body: dict = Body(default={})):
     a = _appt(aid)
+    _nao_aconteceu(a)
     # what the screen sends is final, even empty (the notes were cleared); no body: the saved draft
     texto = ((body["nota"] if "nota" in body else a["rascunho"]) or "").strip()
-    agora = iso(db.now())
+    # a "Notas pessoais" part typed into the notes joins the personal notes, never the evolution
+    texto, pessoais = sala.separar_pessoais(texto, abordagens.config(db.value("SELECT abordagem FROM patients WHERE id = ?", a["patient_id"]))["notas"])
+    if pessoais:
+        sala.guardar_pessoais(aid, f"{sala.notas_pessoais(aid)}\n\n{pessoais}")
+    agora, fim = iso(db.now()), _segundos()
     with db.tx() as c:
         copiado = (c.execute("SELECT rascunho_copiado FROM appointments WHERE id = ?", (aid,)).fetchone()[0] or "").strip()
         # from now on all of the room's notes are in the evolution: closing again adds nothing
         c.execute("UPDATE appointments SET status = 'realizada', encerrada_em = ?, iniciada_em = COALESCE(iniciada_em, ?), rascunho = '', "
-                  "rascunho_copiado = CASE WHEN ? != '' THEN ? ELSE rascunho_copiado END WHERE id = ?", (agora, agora, texto, texto, aid))
+                  "rascunho_copiado = CASE WHEN ? != '' THEN ? ELSE rascunho_copiado END WHERE id = ?", (fim, fim, texto, texto, aid))
         ja = c.execute("SELECT id, texto, rascunho, finalizada_em, editada_em, criada_em FROM notes WHERE appointment_id = ? ORDER BY id LIMIT 1", (aid,)).fetchone()
         atual = (ja["texto"] or "").strip() if ja else ""
         # the evolution was already opened in the prontuário during the session (from the room's notes, `copiado`): only
@@ -1545,14 +1565,18 @@ def finish_appointment(aid: int, body: dict = Body(default={})):
                 c.execute("UPDATE notes SET texto = ?, editada_em = ? WHERE id = ?", (junto, agora, ja["id"]))
         c.execute("UPDATE transcricoes SET ativa = 0, encerrada_em = ? WHERE appointment_id = ? AND ativa = 1", (agora, aid))
         log(c, "psi", _me(), f"Encerrou a sessão com {a['nome']}." + (" Evolução salva no prontuário." if texto else ""))
-    return {"ok": True, "nota": bool(texto)}
+    return {"ok": True, "nota": bool(texto), "pessoais": bool(pessoais)}
 
 
 @app.get("/api/appointments/{aid}")
 def get_appointment(aid: int):
     a = _status_vivo(_appt(aid))
     a["notas"] = db.rows("SELECT * FROM notes WHERE patient_id = ? AND rascunho = 0 ORDER BY data DESC, id DESC LIMIT 3", a["patient_id"])
-    a["tarefas"] = db.rows("SELECT * FROM tasks WHERE patient_id = ? AND (feita_em IS NULL OR feita_em > ?) ORDER BY enviada_em DESC",
+    # this session's own evolution, finished or still a draft: what the closed room points to; and the psychologist's
+    # personal notes, kept out of it (never for the team)
+    a["evolucao"] = db.row("SELECT data, rascunho FROM notes WHERE appointment_id = ? ORDER BY id LIMIT 1", aid)
+    a["notas_pessoais"] = "" if equipe.eh_membro() else sala.notas_pessoais(aid)
+    a["tarefas"] =db.rows("SELECT * FROM tasks WHERE patient_id = ? AND (feita_em IS NULL OR feita_em > ?) ORDER BY enviada_em DESC",
                            a["patient_id"], iso(db.now() - timedelta(days=14)))
     a["escala_pontos"] = [e["pontos"] for e in db.rows("SELECT pontos FROM scales WHERE patient_id = ? AND tipo = ? ORDER BY data, id", a["patient_id"], a["escala"])]
     a["humor"] = db.rows("SELECT * FROM moods WHERE patient_id = ? ORDER BY criado_em DESC LIMIT 3", a["patient_id"])
