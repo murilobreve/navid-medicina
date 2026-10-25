@@ -192,8 +192,10 @@ def test_contato_e_preco_das_paginas_do_navid(monkeypatch):
     monkeypatch.delenv("NAVID_CONTATO_EMAIL", raising=False)
     monkeypatch.delenv("NAVID_SUPORTE_WHATSAPP", raising=False)
     anon = TestClient(main.app)
-    assert anon.get("/api/auth/navid").json() == {"email": "", "whatsapp": "", "preco": 49.90, "termos": auth.TERMOS_VERSAO}
+    assert anon.get("/api/auth/navid").json() == {"email": "", "whatsapp": "", "privacidade": None, "preco": 49.90, "termos": auth.TERMOS_VERSAO}
     monkeypatch.setenv("NAVID_CONTATO_EMAIL", "contato@navid.com.br")
     monkeypatch.setenv("NAVID_SUPORTE_WHATSAPP", "+55 (11) 98765-0000")
     monkeypatch.setenv("NAVID_COBRANCA", "0")
-    assert anon.get("/api/auth/navid").json() == {"email": "contato@navid.com.br", "whatsapp": "5511987650000", "preco": None, "termos": auth.TERMOS_VERSAO}
+    assert anon.get("/api/auth/navid").json() == {"email": "contato@navid.com.br", "whatsapp": "5511987650000",
+                                                  "privacidade": {"tipo": "email", "valor": "contato@navid.com.br"}, "preco": None,
+                                                  "termos": auth.TERMOS_VERSAO}

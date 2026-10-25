@@ -308,3 +308,19 @@ def test_contato_de_privacidade_cai_no_whatsapp_sem_inventar_email(api, monkeypa
 def test_hora_dos_textos_guardados_como_as_telas():
     assert logic.dia_hora("2026-10-06T15:00") == "terça, 06/10 às 15h" and logic.dia_hora("2026-10-06T09:30") == "terça, 06/10 às 9h30"
     assert date(2026, 10, 6).weekday() == 1
+
+
+def test_conflitos_da_semana_nao_repetem_horario_enquanto_ha_outros(api):
+    """Six sessions on the holiday of 12/10: each gets its own two times while the week has free ones (it used to run out
+    of candidates after four and offer the same Saturday to two patients)."""
+    from app import agenda
+    pids = [paciente(api, f"Feriado {i}", telefone=f"1199999000{i}") for i in range(6)]
+    with consultorio(), db.tx() as c:
+        for i, pid in enumerate(pids):
+            c.execute("INSERT INTO appointments (patient_id, inicio, duracao, status) VALUES (?, ?, 50, 'agendada')", (pid, f"2026-10-12T{9 + i:02d}:00"))
+    agenda._cache.clear()
+    sug = [s for s in api.get("/api/agenda/sugestoes").json()["sugestoes"] if s["tipo"] == "conflito" and s["paciente"]["id"] in pids]
+    assert len(sug) == 6
+    oferecidos = [x["inicio"] for s in sug for x in s["acoes"] if x["tipo"] == "remarcar"]
+    assert len(oferecidos) == 12 and len(set(oferecidos)) == 12
+    assert all("2026-10-12" < o < "2026-10-19" for o in oferecidos)  # the same week
