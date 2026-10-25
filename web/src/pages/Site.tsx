@@ -9,7 +9,7 @@ import { aplicarMarca, aplicarTemaPaciente, naCidade, textoModalidade, variaveis
 import { Drawer } from "../components/ui";
 import { Capa, FeitoCom, Galeria, QuemAtende, Retrato } from "../components/Marca";
 import { Corpo, Paragrafos } from "../components/Corpo";
-import { cabecalhoDaPagina, HorariosNaPagina, Interesse, LoginForm, salvarContato, useDaPagina, useMarcaPublica } from "./Auth";
+import { cabecalhoDaPagina, HorariosNaPagina, Interesse, LinksLegais, LoginForm, salvarContato, tituloEntrada, useDaPagina, useMarcaPublica, type EtapaEntrada } from "./Auth";
 import type { ArtigoPublico, ArtigoResumo, SecaoSite, TipoSecao, User, VisualSite } from "../lib/types";
 import "../site.css";
 
@@ -70,7 +70,8 @@ type Janela = null | { tipo: "marcar"; horario: string | null } | { tipo: "envia
 
 function useJanelas(m: Marca | null, slug: string, onDone: () => void) {
   const [j, setJ] = useState<Janela>(null);
-  const fechar = () => setJ(null);
+  const [etapa, setEtapa] = useState<EtapaEntrada>("entrar");  // the login's step: the window's title follows it
+  const fechar = () => { setJ(null); setEtapa("entrar"); };
   const psi = m ? first(m.nome) || "a clínica" : "";
   const elemento = !m || !j ? null : j.tipo === "marcar" ? (
     <Drawer title={cheia(m) ? "Lista de espera" : "Marcar uma conversa"} onClose={fechar}>
@@ -85,10 +86,10 @@ function useJanelas(m: Marca | null, slug: string, onDone: () => void) {
       </div>
     </Drawer>
   ) : (
-    <Drawer title="Entrar na clínica" onClose={fechar}>
+    <Drawer title={tituloEntrada(etapa)} onClose={fechar}>
       <div className="col" style={{ gap: 12 }}>
-        <LoginForm onDone={onDone} slug={slug} />
-        <p className="small muted" style={{ margin: 0 }}>Primeira vez? A conta é criada pelo link de convite que {psi} envia no WhatsApp.</p>
+        <LoginForm onDone={onDone} slug={slug} onEtapa={setEtapa} />
+        {etapa === "entrar" && <p className="small muted" style={{ margin: 0 }}>Primeira vez? A conta é criada pelo link de convite que {psi} envia no WhatsApp.</p>}
       </div>
     </Drawer>
   );
@@ -147,7 +148,7 @@ function RodapeSite({ m, raiz, logado, onEntrar }: { m: Marca; raiz: string; log
           {!m.previa && <button type="button" className="linkbtn" onClick={() => salvarContato(m)}>Salvar o contato no celular</button>}
         </nav>
         <p className="tiny muted" style={{ margin: 0 }}>Em emergência, ligue 188 (CVV, 24 horas) ou 192 (SAMU).</p>
-        <FeitoCom />
+        <div className="row wrap" style={{ gap: "4px 18px" }}><FeitoCom /><LinksLegais /></div>
       </div>
     </footer>
   );

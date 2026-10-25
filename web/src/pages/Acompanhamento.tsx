@@ -239,11 +239,14 @@ function EnviarQuestionario({ p, now, cat, onCriar }: { p: Patient; now: string;
   const enviar = async (d: ScaleDef) => {
     const qual = d.proprio ? `Questionário "${d.nome}"` : d.nome;
     const ok = p.acesso.estado === "ativo" ? `${qual} enviado. Já aparece como pendência no app de ${nome}.` : `${qual} guardado. Aparece no app quando ${nome} criar o acesso.`;
-    const t = await act(() => api.post<{ id: number }>(`/patients/${p.id}/questionarios`, { chave: d.chave }), prazo ? undefined : ok);
+    const t = await act(() => api.post<{ id: number; prazo?: string | null }>(`/patients/${p.id}/questionarios`, { chave: d.chave, prazo: prazo || null }), prazo ? undefined : ok);
     if (!t) return;
     setEscolhendo(null);
-    // the deadline goes right after: if it fails, the questionnaire is already with the patient, and the message says so
-    if (prazo) await api.patch(`/tasks/${t.id}`, { prazo }).then(() => { toast(ok); changed(); }, (e: Error) => toast(`${qual} ${p.acesso.estado === "ativo" ? "enviado" : "guardado"}, mas sem prazo: ${e.message}`, true));
+    if (!prazo) return;
+    if (t.prazo === prazo) { toast(ok); return; }
+    // a server that did not keep the deadline with it gets it right after: if that fails, the questionnaire is already
+    // with the patient, and the message says so
+    await api.patch(`/tasks/${t.id}`, { prazo }).then(() => { toast(ok); changed(); }, (e: Error) => toast(`${qual} ${p.acesso.estado === "ativo" ? "enviado" : "guardado"}, mas sem prazo: ${e.message}`, true));
   };
   const linha = (d: ScaleDef) => {
     const espera = pend(d.chave);

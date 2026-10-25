@@ -67,7 +67,7 @@ export function FolhaContratoView({ f }: { f: FolhaContrato }) {
       <h1>{f.titulo}</h1>
       <div className="ct-imp-texto">
         {f.blocos.map((b, i) => {
-          const corpo = b.pecas.map((x, j) => (x.falta ? <span key={j} className="ct-branco" aria-label="em branco" /> : <Fragment key={j}>{x.t}</Fragment>));
+          const corpo = b.pecas.map((x, j) => (x.falta ? <span key={j} className="ct-branco"><span className="sr-only">em branco</span></span> : <Fragment key={j}>{x.t}</Fragment>));
           if (b.tipo === "clausula") return <h2 key={i}>{corpo}</h2>;
           return <p key={i} className={b.tipo === "data" ? "folha-data" : undefined}>{corpo}</p>;
         })}
@@ -173,17 +173,20 @@ export function ContratoPendente({ p, psi }: { p: Patient; psi: string }) {
       <p className="small muted">{first(psi)} enviou em {data(c.enviado_em)}. {nova ? "Leia a versão nova. O atendimento segue normalmente." : "Ele explica como funcionam as sessões, o sigilo, os pagamentos e o que fazer numa emergência. Leia com calma."}</p>
       <div className="ct-caixa" tabIndex={0} role="region" aria-label="Texto do contrato"><ContratoTexto texto={p.contrato_texto} /></div>
       <ExportarContrato sm fonte={{ caminho: `/patients/${p.id}/contrato/folha?id=${c.id}` }} />
-      {menor && (
-        <Field label="Nome completo do responsável legal">
-          <input className="input" value={resp} autoComplete="name" onChange={(e) => setResp(e.target.value)} />
-        </Field>
-      )}
-      <label className="row small ct-aceite"><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} />
-        {menor ? `Sou o responsável legal por ${first(p.nome)}. Li e aceito o contrato em nome dele(a).` : "Li e aceito o contrato"}</label>
-      <div className="row wrap" style={{ gap: 10 }}>
-        <button type="button" className="btn primary" disabled={!pode}
-          onClick={() => act(() => api.post(`/patients/${p.id}/contrato/aceitar`, { id: c.id, ...(menor ? { responsavel_nome: resp } : {}) }), "Contrato aceito. Ele fica em Documentos para você reler.")}>Aceitar o contrato</button>
-        <span className="tiny muted">O aceite fica registrado com a data, a hora e a versão do contrato.</span>
+      {/* in the portal's reader the acceptance stays at the bottom of the window while the text scrolls */}
+      <div className="col ct-aceitar" style={{ gap: 12 }}>
+        {menor && (
+          <Field label="Nome completo do responsável legal">
+            <input className="input" value={resp} autoComplete="name" onChange={(e) => setResp(e.target.value)} />
+          </Field>
+        )}
+        <label className="row small ct-aceite"><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} />
+          {menor ? `Li e aceito o contrato como responsável legal por ${first(p.nome)}.` : "Li e aceito o contrato"}</label>
+        <div className="row wrap" style={{ gap: 10 }}>
+          <button type="button" className="btn primary" disabled={!pode}
+            onClick={() => act(() => api.post(`/patients/${p.id}/contrato/aceitar`, { id: c.id, ...(menor ? { responsavel_nome: resp } : {}) }), "Contrato aceito. Ele fica em Documentos para você reler.")}>Aceitar o contrato</button>
+          <span className="tiny muted">O aceite fica registrado com a data, a hora e a versão do contrato.</span>
+        </div>
       </div>
     </section>
   );

@@ -11,14 +11,12 @@ import { Assinatura, Cena } from "../components/Desenhos";
 import { AbordagensPicker } from "../components/Abordagens";
 import { BoasVindas, Capa, FeitoCom, Galeria, QuemAtende, Retrato } from "../components/Marca";
 import type { AbordagemResumo, CadastroIniciado, Entrada, Enviado, LivresPublicos, Reenviado, User } from "../lib/types";
+import { LinksLegais } from "../components/LinksLegais";
 // the consultório's own site, when it has one published: loaded only then
 const SitePublico = lazy(() => import("./Site").then((m) => ({ default: m.SitePublico })));
 
-/** The Terms and the Privacy Policy under every door. In a new tab: what was typed in the form stays. */
-export function LinksLegais({ mesmaAba }: { mesmaAba?: boolean }) {
-  const a = (para: string, rotulo: string) => mesmaAba ? <a href={para} onClick={onLink(para)}>{rotulo}</a> : <a href={para} target="_blank" rel="noopener">{rotulo}</a>;
-  return <nav className="links-legais" aria-label="Termos e privacidade">{a("/termos", "Termos de Uso")}{a("/privacidade", "Política de Privacidade")}</nav>;
-}
+// the Terms and the Privacy Policy under every door: in their own module, since the patient's space shows them too
+export { LinksLegais };
 
 /** Where the sign-up is: "1 Seus dados · 2 Confirmação · 3 Abordagens" (no Confirmação when no code is sent). */
 function Passos({ atual, total }: { atual: number; total: number }) {
@@ -419,6 +417,9 @@ function CodigoDoConvite({ pedido, marca, enviar, voltar, voltarRotulo, pronto, 
 /** Where the login is: the e-mail and password, the new device's code, or "Esqueci a senha" (the parent titles each). */
 export type EtapaEntrada = "entrar" | "codigo" | "senha";
 
+/** The title of a login card on a clinic's page (its own page and its site), at each step of the form. */
+export const tituloEntrada = (e: EtapaEntrada) => (e === "senha" ? "Criar uma senha nova" : e === "codigo" ? "Confirme que é você" : "Entrar na clínica");
+
 /** The login a browser started (its token and, on a test server, its code): back on the form, the same e-mail and the
  *  right password bring the same code back instead of sending another one (plano.segundo_fator). For this tab only. */
 const ENTRADA = "navid:entrada";
@@ -462,7 +463,7 @@ export function Login({ onDone, cobranca = false }: { onDone: () => void; cobran
   return (
     <Frame aba={etapa === "senha" ? "Esqueci a senha | Navid" : "Entrar | Navid"} title={titulo} sub={etapa === "entrar" ? "Para psicólogos e equipes. O e-mail leva você à sua clínica." : undefined}>
       <LoginForm onDone={onDone} onEtapa={setEtapa} />
-      {etapa === "entrar" && <p className="small muted" style={{ marginTop: 14 }}>Paciente? Entre pela página da sua clínica, pelo link que o seu psicólogo envia. Psicólogo sem clínica? <a className="link-alvo" href="/criar" onClick={onLink("/criar")}>Criar a sua</a>{cobranca ? ", com 30 dias grátis" : ", de graça durante a fase de testes"}.</p>}
+      {etapa === "entrar" && <p className="small muted" style={{ marginTop: 14 }}>Paciente? Entre pela página da sua clínica, pelo link que a clínica envia. Para psicólogas, psicólogos e equipes: ainda sem clínica? <a className="link-alvo" href="/criar" onClick={onLink("/criar")}>Criar a sua</a>{cobranca ? ", com 30 dias grátis" : ", de graça durante a fase de testes"}.</p>}
     </Frame>
   );
 }
@@ -515,6 +516,7 @@ export function ConsultorioPage({ slug, onDone, logado, entrar = false }: { slug
   const [quem, setQuem] = useState("");
   const [pedido, setPedido] = useState<string | null>(null);
   const [escolhido, setEscolhido] = useState<string | null>(null);  // a time picked on the page itself
+  const [etapa, setEtapa] = useState<EtapaEntrada>("entrar");  // the login card's step: its title follows it
   // ?previa=<token>: the page as a proposal of Personalizar com IA would make it (only the parts in ?partes=)
   const params = useLocation().params;
   const previa = params.get("previa"), partes = params.get("partes"), temaPrevia = params.get("tema");
@@ -585,15 +587,18 @@ export function ConsultorioPage({ slug, onDone, logado, entrar = false }: { slug
         )}
         {modo === "entrar" && (
           <div className="card col" style={{ gap: 12 }}>
-            <h2 className="h3">Entrar na clínica</h2>
-            <LoginForm onDone={onDone} slug={slug} />
-            <p className="small muted">Primeira vez? A conta é criada pelo link de convite que {psi} envia no WhatsApp.</p>
-            <div><button type="button" className="btn ghost" onClick={() => setModo("inicio")}>Voltar</button></div>
+            <h2 className="h3">{tituloEntrada(etapa)}</h2>
+            <LoginForm onDone={onDone} slug={slug} onEtapa={setEtapa} />
+            {/* the code and the new password have their own way back to the form */}
+            {etapa === "entrar" && <>
+              <p className="small muted">Primeira vez? A conta é criada pelo link de convite que {psi} envia no WhatsApp.</p>
+              <div><button type="button" className="btn ghost" onClick={() => setModo("inicio")}>Voltar</button></div>
+            </>}
           </div>
         )}
         {modo === "inicio" && !m.previa && <div style={{ textAlign: "center" }}><button type="button" className="linkbtn small bio-contato" onClick={() => salvarContato(m)}>Salvar o contato no celular</button></div>}
         <p className="tiny muted" style={{ textAlign: "center" }}>Em emergência, ligue 188 (CVV, 24 horas) ou 192 (SAMU).</p>
-        <div style={{ textAlign: "center" }}><FeitoCom /></div>
+        <div className="auth-pe"><FeitoCom /><LinksLegais /></div>
       </main>
     </div>
   );
@@ -686,7 +691,7 @@ export function Interesse({ m, slug, inicial, onVoltar, onEnviado, semTitulo }: 
       <input className="campo-robo" tabIndex={-1} autoComplete="off" aria-hidden name="site" value={f.site} onChange={(e) => setF({ ...f, site: e.target.value })} />
       <label className="row small" style={{ gap: 8, alignItems: "flex-start" }}>
         <input type="checkbox" required checked={f.aceite} onChange={(e) => setF({ ...f, aceite: e.target.checked })} style={{ marginTop: 3 }} />
-        <span>Concordo que {psi} entre em contato comigo pelo WhatsApp sobre o atendimento. Meus dados ficam só com a clínica.</span>
+        <span>Concordo que {psi} entre em contato comigo pelo WhatsApp sobre o atendimento. Meus dados ficam com a clínica, guardados com sigilo pela plataforma Navid (<a href="/privacidade" target="_blank" rel="noopener">política de privacidade</a>).</span>
       </label>
       <Err msg={s.err} />
       <div className="row wrap">
@@ -821,10 +826,11 @@ function Apresentacao({ m }: { m: Marca }) {
 /** A patient opens the invite: the consultório first (photo, name, the psychologist's words), then the account. */
 /** Someone already logged in who opens /entrar or /criar: going on as them, or leaving to come in with another account.
  *  Without it, a psychologist who opened a patient's invite in their own browser could not get back to their area. */
-export function JaConectado({ user, sair }: { user: User; sair: () => void }) {
+export function JaConectado({ user, sair, marca }: { user: User; sair: () => void; marca?: Marca | null }) {
   const pac = user.papel === "pac";
   return (
-    <Frame aba="Você já está conectado | Navid" title="Você já está conectado" sub={`Este navegador está na conta ${pac ? "de paciente" : "da clínica"} de ${user.nome} (${user.email}).`}>
+    <Frame aba={`Conta aberta | ${marca?.nome_consultorio ?? "Navid"}`} marca={marca} title={`Este navegador já está na conta de ${first(user.nome)}`}
+      sub={<>{pac ? "Conta de paciente" : "Conta da clínica"} de {user.nome} (<span style={{ whiteSpace: "nowrap" }}>{user.email}</span>).</>}>
       <div className="col" style={{ gap: 10 }}>
         <button type="button" className="btn primary lg" onClick={() => navigate(pac ? "/paciente" : "/", true)}>Continuar como {first(user.nome)}</button>
         <button type="button" className="btn lg" onClick={sair}>Sair e entrar com outra conta</button>
@@ -888,7 +894,7 @@ export function Invite({ slug, token, onDone, logado }: { slug: string; token: s
   const depois = [inv.depois?.questionario ? "responder o questionário inicial" : "", inv.depois?.contrato ? "ler e aceitar o contrato" : ""].filter(Boolean);
   // the psychologist or the team checking the link in their own browser: creating the account here would swap their login for the patient's
   if (logado && logado.papel !== "pac") return (
-    <Frame marca={m} aba={`Convite | ${m.nome_consultorio}`} title="Este link é do paciente" sub={`Você está conectado como ${logado.nome}. Este convite é para ${inv.nome} criar a conta dele(a), no celular ou computador dele(a). Envie o link em vez de abri-lo aqui.`}>
+    <Frame marca={m} aba={`Convite | ${m.nome_consultorio}`} title="Este link é do paciente" sub={`Este navegador está na conta de ${logado.nome}. Este convite é para ${inv.nome} criar a própria conta, no celular ou no computador que for usar. Envie o link em vez de abri-lo aqui.`}>
       <button type="button" className="btn primary lg" onClick={() => navigate("/", true)}>Voltar à clínica</button>
     </Frame>
   );
@@ -903,7 +909,7 @@ export function Invite({ slug, token, onDone, logado }: { slug: string; token: s
       </div>
     }>
       <form className="form" onSubmit={s.submit}>
-        {logado?.papel === "pac" && <p className="note small" role="status" style={{ margin: 0 }}>Você está conectado como {logado.nome}. Criar esta conta troca o acesso deste aparelho para a conta de {first(inv.nome)}.</p>}
+        {logado?.papel === "pac" && <p className="note small" role="status" style={{ margin: 0 }}>Este navegador está na conta de {logado.nome}. Criar esta conta troca o acesso deste aparelho para a conta de {first(inv.nome)}.</p>}
         <Field label="Seu e-mail"><input className="input" type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete="email" autoFocus /></Field>
         <SenhaNova senha={f.senha} setSenha={(v) => setF({ ...f, senha: v })} repetir={repetir} setRepetir={setRepetir} />
         {inv.whatsapp && (
@@ -914,7 +920,7 @@ export function Invite({ slug, token, onDone, logado }: { slug: string; token: s
         )}
         <Err msg={s.err} />
         <button type="submit" className="btn primary lg" disabled={s.busy}>{s.busy ? "Criando" : "Criar conta e entrar"}</button>
-        <p className="tiny muted">Só você e {first(m.nome) || "o seu psicólogo"} veem o que fica aqui. As anotações das sessões não aparecem para você.</p>
+        <p className="tiny muted">Só você e {first(m.nome) || "quem atende você"} veem o que fica aqui. As anotações das sessões não aparecem para você.</p>
         <p className="tiny muted">Ao criar a conta, você concorda com os <a href="/termos" target="_blank" rel="noopener">Termos de Uso</a> e a <a href="/privacidade" target="_blank" rel="noopener">Política de Privacidade</a> da Navid, a plataforma que a clínica usa.</p>
       </form>
     </Frame>
@@ -966,7 +972,7 @@ export function ConviteEquipe({ slug, token, onDone, logado }: { slug: string; t
   const aba = `Acesso à equipe | ${inv.marca.nome_consultorio}`;
   // someone else logged in on this browser: creating the password here would swap their login
   if (logado && logado.email.toLowerCase() !== inv.email.toLowerCase()) return (
-    <Frame marca={inv.marca} aba={aba} title="Este link é de outra pessoa" sub={`Você está conectado(a) como ${logado.nome}. Este link é para ${inv.nome} criar a senha, no aparelho dele(a).`}>
+    <Frame marca={inv.marca} aba={aba} title="Este link é de outra pessoa" sub={`Este navegador está na conta de ${logado.nome}. Este link é para ${inv.nome} criar a senha no próprio aparelho.`}>
       <button type="button" className="btn primary lg" onClick={() => navigate("/", true)}>Voltar à clínica</button>
     </Frame>
   );
@@ -989,7 +995,7 @@ export function ConviteEquipe({ slug, token, onDone, logado }: { slug: string; t
         )}
         <Err msg={s.err} />
         <button type="submit" className="btn primary lg" disabled={s.busy || !aceito || !senhaPronta(senha, repetir)}>{s.busy ? "Entrando" : "Criar senha e entrar"}</button>
-        <p className="tiny muted">Depois, você entra pela página de entrada do Navid com este e-mail e vê só o que a sua função permite. Os dados clínicos dos pacientes ficam com o(a) psicólogo(a).</p>
+        <p className="tiny muted">Depois, você entra pela página de entrada do Navid com este e-mail e vê só o que a sua função permite. Os dados clínicos dos pacientes ficam só com quem atende.</p>
         <p className="tiny muted">Ao criar a senha, você concorda com os <a href="/termos" target="_blank" rel="noopener">Termos de Uso</a> e a <a href="/privacidade" target="_blank" rel="noopener">Política de Privacidade</a> da Navid.</p>
       </form>
     </Frame>
@@ -1022,7 +1028,7 @@ export function TermoEquipe({ user, marca, onDone, sair }: { user: User; marca: 
 /** The consultório's plan is paused: a member can't do anything about it, only the psychologist. */
 export function EquipePausada({ user, psicologo, sair }: { user: User; psicologo: string; sair: () => void }) {
   return (
-    <Frame title="O acesso à clínica está pausado" sub={`${first(user.nome)}, a clínica de ${psicologo || "quem chamou você"} está com o plano pausado. Assim que ele(a) reativar, o seu acesso volta como estava.`}>
+    <Frame title="O acesso à clínica está pausado" sub={`${first(user.nome)}, a clínica de ${psicologo || "quem chamou você"} está com o plano pausado. Assim que o plano for reativado, o seu acesso volta como estava.`}>
       <button type="button" className="btn lg" onClick={sair}>Sair</button>
     </Frame>
   );

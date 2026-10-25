@@ -75,7 +75,7 @@ export default function MeuSite() {
   return (
     <>
       <PageHead title="Meu site" sub="O site da sua clínica, montado com o que você conta: você ajusta cada seção e publica quando quiser. E os artigos, que levam o site ao Google." />
-      <div className="toggle-row" role="tablist">
+      <div className="toggle-row" role="tablist" aria-label="Partes do Meu site">
         {([["site", "Site"], ["artigos", "Artigos"]] as const).map(([k, l]) => (
           <button key={k} type="button" role="tab" aria-selected={aba === k} className={`opt ${aba === k ? "on" : ""}`}
             onClick={() => navigate(k === "site" ? "/site" : "/site?aba=artigos", true)}>{l}</button>
@@ -1535,7 +1535,7 @@ function EditorArtigo({ id }: { id: number }) {
     if (r) setA((x) => x && { ...x, status: r.status });
   };
   const apagar = async () => {
-    if (!(await confirmar({ titulo: "Apagar o artigo?", texto: `"${a.titulo}" sai da sua lista${publicado ? " e do site" : ""}. Não tem como desfazer.`, confirmar: "Apagar", perigo: true }))) return;
+    if (!(await confirmar({ titulo: "Apagar o artigo?", texto: `"${a.titulo}" sai da sua lista${publicado ? " e do site" : ""}. Não dá para desfazer.`, confirmar: "Apagar", cancelar: "Manter o artigo", perigo: true }))) return;
     window.clearTimeout(timer.current);
     pendente.current = false;
     // not through useAction: its reload would ask again for the article that is gone (the list loads on its own)

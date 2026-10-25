@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import QRCode from "qrcode";
 import { CalendarCheck, Copy, Download, Share2, Smartphone } from "lucide-react";
 import { useApp } from "../App";
 import { api } from "../lib/api";
@@ -37,7 +36,7 @@ export default function Divulgacao() {
   return (
     <>
       <PageHead title="Divulgação" sub="Posts para o Instagram com a cara da sua clínica, a sua página para o link na bio, o cartão com QR code, a página no Google e as datas de saúde mental do ano." />
-      <div className="toggle-row" role="tablist">
+      <div className="toggle-row" role="tablist" aria-label="Partes da Divulgação">
         {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={aba === k} className={`opt ${aba === k ? "on" : ""}`}
           onClick={() => navigate(`/divulgacao${k === "posts" ? "" : `?aba=${k}`}`, true)}>{l}</button>)}
       </div>
@@ -98,6 +97,7 @@ function Estudio({ perfil, abordagens, inicial, extra }: { perfil: Profile; abor
       const cvs = await renderizar();
       const r = await api.post<{ caminho: string }>("/posts/celular", { imagens: cvs.map((c) => c.toDataURL("image/png")), legenda });
       const link = `${location.origin}${r.caminho}`;
+      const { default: QRCode } = await import("qrcode");
       setCelular({ link, qr: await QRCode.toDataURL(link, { width: 360, margin: 1, color: { dark: "#0A101B", light: "#FFFFFF" } }) });
     } catch (e) { toast((e as Error).message, true); } finally { setEnviando(false); }
   };
@@ -259,7 +259,8 @@ function LinkNaBio({ perfil }: { perfil: Profile }) {
   const qr = useRef<HTMLCanvasElement>(null);
   const link = enderecoPublico(perfil.slug, perfil.dominio);
   useEffect(() => {
-    if (qr.current) QRCode.toCanvas(qr.current, link, { width: 520, margin: 2, color: { dark: perfil.cor_escura || PADRAO.cor_escura, light: "#FFFFFF" } }).catch(() => {});
+    import("qrcode").then(({ default: QRCode }) => qr.current && QRCode.toCanvas(qr.current, link, { width: 520, margin: 2, color: { dark: perfil.cor_escura || PADRAO.cor_escura, light: "#FFFFFF" } }))
+      .catch(() => {});
   }, [link, perfil.cor_escura]);
   const fone = perfil.telefone.replace(/\D/g, "");
   return (
@@ -267,7 +268,7 @@ function LinkNaBio({ perfil }: { perfil: Profile }) {
       <section className="card col" style={{ gap: 16 }}>
         <div className="col" style={{ gap: 4 }}>
           <h2 className="h3">A sua página, para o link na bio</h2>
-          <p className="small muted">Quem toca no link vê a sua clínica e deixa o nome e o WhatsApp. A pessoa entra na sua lista de espera e aparece um aviso na visão geral.</p>
+          <p className="small muted">Quem toca no link vê a sua clínica e deixa o nome e o WhatsApp. Quem escolhe um horário aparece em Agenda, Pedidos de horário; quem só deixa o contato entra na lista de espera. Nos dois casos, chega um aviso na Visão geral.</p>
         </div>
         <div className="invite-link"><div className="code">{link}</div>
           <button type="button" className="btn" onClick={async () => { try { await navigator.clipboard.writeText(link); toast("Link copiado. No Instagram: Editar perfil, Links, Adicionar link."); } catch { toast("Selecione o link e copie.", true); } }}>Copiar</button></div>
@@ -287,7 +288,7 @@ function LinkNaBio({ perfil }: { perfil: Profile }) {
           <label className="row" style={{ gap: 10, fontSize: 14 }}>
             <input type="checkbox" className="switch" checked={f.mostrar_horarios} disabled={!f.aceitando} onChange={(e) => setF({ ...f, mostrar_horarios: e.target.checked })} />
             <span>Mostrar os horários livres<span className="hint" style={{ display: "block" }}>{f.aceitando
-              ? `Quem chega escolhe um horário das próximas duas semanas, com pelo menos ${perfil.antecedencia_agendamento} horas de antecedência. Você confirma com um clique na lista de espera.`
+              ? `Quem chega escolhe um horário das próximas duas semanas, com pelo menos ${perfil.antecedencia_agendamento} horas de antecedência. Você confirma com um clique em Agenda, Pedidos de horário.`
               : "Só com horários para novos pacientes."}</span></span>
           </label>
           <label className="row" style={{ gap: 10, fontSize: 14 }}>

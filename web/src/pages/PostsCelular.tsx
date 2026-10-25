@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Copy, Download, Share2 } from "lucide-react";
 import { api } from "../lib/api";
 import { FeitoCom } from "../components/Marca";
+import { Vazio } from "../components/ui";
 
 interface Info { n: number; legenda: string; consultorio: string }
 
@@ -14,7 +15,13 @@ export default function PostsCelular({ token }: { token: string }) {
   const [aviso, setAviso] = useState("");
   useEffect(() => { api.get<Info>(`/p/${token}`).then(setInfo, (e: Error) => setErro(e.message)); }, [token]);
   useEffect(() => { document.title = "Seus posts"; }, []);
-  if (erro) return <div className="auth-wrap"><div className="card empty" role="alert"><b>Link vencido</b><span>{erro}</span></div></div>;
+  if (erro) return (
+    <div className="auth-wrap">
+      <div className="card" role="alert">
+        <Vazio compacto cena="pagina-nao-encontrada" titulo={/venceu/i.test(erro) ? "Este link não vale mais" : "Não deu para abrir os posts"}>{erro}</Vazio>
+      </div>
+    </div>
+  );
   if (!info) return <div className="auth-wrap"><p className="muted">Um instante.</p></div>;
   const urls = Array.from({ length: info.n }, (_, i) => `/api/p/${token}/${i}.png`);
   const arquivos = async () => Promise.all(urls.map(async (u, i) => new File([await (await fetch(u)).blob()], `post-${i + 1}.png`, { type: "image/png" })));

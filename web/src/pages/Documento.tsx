@@ -8,7 +8,7 @@ import { useApp } from "../App";
 import { api } from "../lib/api";
 import { dm, first } from "../lib/format";
 import { navigate, onLink } from "../lib/router";
-import { Drawer, ErrorBox, Field, Loading, useAction, useData, useToast } from "../components/ui";
+import { Drawer, ErrorBox, Field, Loading, useAction, useData, useToast, Vazio } from "../components/ui";
 import { baixarWord, FolhaContratoView } from "../components/Contrato";
 import type { Documento as DocumentoEmitido, FolhaDocumento } from "../lib/types";
 import "../contrato.css";
@@ -23,10 +23,17 @@ export default function Documento({ id, voltar }: { id: number; voltar: () => vo
   const act = useAction();
   const { user } = useApp();
   const psi = !!user && user.papel !== "pac";
-  const { data: f, error, reload } = useData<FolhaDocumento>(`/documentos/${id}/folha`);
+  const { data: f, error, status, reload } = useData<FolhaDocumento>(`/documentos/${id}/folha`);
   const { data: doc } = useData<DocumentoEmitido & Vida>(psi ? `/documentos/${id}` : null);
   const [baixando, setBaixando] = useState(false);
   const [janela, setJanela] = useState<null | "anular" | "versao">(null);
+  // gone (hidden from the patient, another patient's, a wrong link): trying again would never bring it
+  if (error && (status === 404 || status === 422)) return (
+    <div className="card" role="alert">
+      <Vazio cena="documentos" titulo="Este documento não está disponível" acao={<button type="button" className="btn" onClick={voltar}>{psi ? "Voltar" : "Voltar aos documentos"}</button>}>
+        {psi ? "Confira o endereço, ou procure o documento na ficha do paciente, em Documentos." : "Ele não está mais no seu app, ou o endereço está errado."}</Vazio>
+    </div>
+  );
   if (error) return <ErrorBox msg={error} retry={reload} />;
   if (!f) return <Loading />;
   const word = async () => {
@@ -48,12 +55,12 @@ export default function Documento({ id, voltar }: { id: number; voltar: () => vo
             <button type="button" className="btn" onClick={() => setJanela("versao")}>Emitir nova versão</button>
             <button type="button" className="btn ghost" onClick={() => setJanela("anular")}>Anular</button>
           </>}
-          <button type="button" className="btn" disabled={baixando} onClick={word}><FileDown size={16} aria-hidden />{baixando ? "Gerando..." : "Baixar em Word"}</button>
+          {psi && <button type="button" className="btn" disabled={baixando} onClick={word}><FileDown size={16} aria-hidden />{baixando ? "Gerando..." : "Baixar em Word"}</button>}
           <button type="button" className="btn primary" onClick={() => window.print()}><Printer size={16} aria-hidden />Imprimir ou salvar em PDF</button>
         </div>
       </div>
       {doc && !anulado && (
-        <p className="small muted no-print" style={{ margin: 0 }}>{doc.visivel ? `${nome} vê este documento no app.` : "Só você vê este documento."}
+        <p className="small muted no-print" style={{ margin: 0 }}>{doc.visivel ? `Este documento aparece no app de ${nome}.` : "Só você vê este documento."}
           {doc.substitui && <> Ele substitui {link(doc.substitui, `o documento de ${dia(doc.substitui.criado_em)}`)}, que ficou anulado.</>}</p>
       )}
       <div className="doc-papel">
@@ -105,7 +112,7 @@ function NovaVersao({ doc, onClose }: { doc: DocumentoEmitido; onClose: () => vo
       <div className="form">
         <p className="small muted" style={{ margin: 0 }}>Corrija o texto e emita. A versão de agora fica anulada e guardada, com o aviso de que foi substituída.</p>
         <textarea className="input" rows={16} value={txt} onChange={(e) => setTxt(e.target.value)} aria-label="Texto do documento" style={{ fontSize: 14, lineHeight: 1.6 }} />
-        <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={ver} onChange={(e) => setVer(e.target.checked)} />{first(doc.paciente)} vê este documento no app</label>
+        <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={ver} onChange={(e) => setVer(e.target.checked)} />Este documento aparece no app de {first(doc.paciente)}</label>
       </div>
     </Drawer>
   );

@@ -452,7 +452,7 @@ html.sem-rolar, html.sem-rolar body { overflow: hidden; }
 .room .bar .end { background: #C9362B; color: #fff; }
 .room .bar .end:hover { background: #B02E24; }
 .room .side-p { background: #111A2A; border-left: 1px solid #253145; padding: 18px; display: flex; flex-direction: column; gap: 14px; overflow: auto; }
-.room .side-p h3 { color: #EEF2F8; font-size: 17px; }
+.room .side-p :is(h2, h3) { color: #EEF2F8; font-size: 17px; }
 .room .side-p .muted { color: #9AA6B8; }
 .room textarea { background: #0B1220; color: #DDE4EE; border: 1px solid #2A3650; border-radius: 8px; padding: 10px; min-height: 220px; width: 100%; resize: vertical; line-height: 1.5; }
 .room textarea:focus { outline: 2px solid var(--brand); outline-offset: 0; border-color: transparent; }
@@ -503,7 +503,8 @@ html.sem-rolar, html.sem-rolar body { overflow: hidden; }
 .leitor-contrato .ct-pendente { border: 0; box-shadow: none; padding: 0; background: none; }
 .leitor-contrato .ct-pendente > .card-h { display: none; }
 .leitor-contrato .ct-caixa { max-height: none; overflow: visible; }
-.leitor-contrato .ct-aceitar { position: sticky; bottom: 0; background: var(--bg); padding: 12px 0 4px; border-top: 1px solid var(--line); }
+/* pinned to the window's very bottom, over the body's own 24 px of padding (where the text would show under it) */
+.leitor-contrato .ct-aceitar { position: sticky; bottom: -24px; background: var(--bg); padding: 12px 0 24px; border-top: 1px solid var(--line); }
 /* Pix on the phone that pays: the code to copy first, the QR code folded for paying from another device */
 .pix-pac .pix-copiar { min-width: 240px; justify-content: center; }
 .pix-qr summary { cursor: pointer; font-size: 13.5px; color: var(--muted); padding: 6px 0; }
@@ -1741,8 +1742,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); }
 .humor-barras span:last-child i { background: var(--brand); }
 .reg-sessao { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
 .reg-sessao::before, .reg-sessao::after { content: ""; flex: 1; height: 1px; background: var(--line); }
-.citar-lista { display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); max-height: 260px; overflow: auto; }
-.citar-lista button { all: unset; cursor: pointer; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; padding: 8px 10px; border-radius: 8px; font-size: 14px; }
+.citar-lista { display: flex; flex-direction: column; gap: 4px; padding: 6px; margin: 0; list-style: none; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); max-height: 260px; overflow: auto; }
+.citar-lista button { all: unset; box-sizing: border-box; width: 100%; cursor: pointer; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; padding: 8px 10px; border-radius: 8px; font-size: 14px; }
 .citar-lista button:hover, .citar-lista button:focus-visible { background: var(--surface); outline: 2px solid var(--brand-soft, transparent); }
 .citar-trecho { flex-basis: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -2346,8 +2347,8 @@ table.t.adm-mini th { background: none; position: static; }  /* transparent: a s
 .secoes-site li.desligada { background: var(--surface-2); }
 .secoes-site li.desligada .secao-nome b { color: var(--muted); }
 .secao-fixa { width: 30px; text-align: center; font: 600 12px var(--font-mono); color: var(--faint); flex: none; }
-.secao-ordem { display: flex; flex-direction: column; flex: none; }
-.secao-ordem .icon-btn { padding: 2px 6px; }
+.secao-ordem { display: flex; flex-direction: column; gap: 4px; flex: none; }
+.secao-ordem .icon-btn { padding: 6px 8px; }
 .secao-ordem .icon-btn:disabled { opacity: .3; cursor: default; }
 .secao-nome { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; align-items: flex-start; text-align: left; background: none; border: 0; padding: 2px 0; cursor: pointer; color: inherit; font: inherit; }
 .secao-nome b { font-weight: 600; font-size: 14.5px; }

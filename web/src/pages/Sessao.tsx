@@ -8,7 +8,7 @@ import { navigate, onLink } from "../lib/router";
 import { avisosMidia, useChamada, useMidia } from "../lib/chamada";
 import { Drawer, ErrorBox, Loading, useAction, useData, Vazio } from "../components/ui";
 import { Tela } from "../components/Tela";
-import { CheckinFeito, CheckinForm, janelaCheckin, Respirar } from "./Jornada";
+import { CheckinFeito, CheckinForm, janelaCheckin, quem, quemCom, Respirar } from "./Jornada";
 import type { Appointment, Patient } from "../lib/types";
 import { chegouPeloMeet } from "../components/Meet";
 import { Barra, PainelAparelhos, Previa, Qualidade, Remoto } from "../components/Chamada";
@@ -89,7 +89,9 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
 
   if (error && !p) return <ErrorBox msg={error} retry={reload} />;
   if (!p || !pub) return <Loading />;
-  const psi = pub.perfil.nome || "seu psicólogo";
+  // the psychologist's first name, or "a clínica" when the profile has no name
+  const nome = pub.perfil.nome ?? "";
+  const psi = quem(nome), Psi = quem(nome, true);
   const a = sessao;
   const now = pub.agora;
   const voltarInicio = <a className="small muted wiki-voltar sessao-voltar" href="/paciente" onClick={onLink("/paciente")}><ArrowLeft size={14} />Voltar ao início</a>;
@@ -125,7 +127,7 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
     location.reload();
   };
   const janelaTxt = janela === "cedo" ? `A sala abre ${abreEm(abre, now)}, 10 minutos antes.`
-    : janela === "fechou" ? `A sala desta sessão já fechou. Se precisar, fale com ${first(psi)}.`
+    : janela === "fechou" ? `A sala desta sessão já fechou. Se precisar, fale com ${psi}.`
     : "Use fone de ouvido, num lugar reservado, onde ninguém escute.";
   const pararDialogo = parar && (
     <Drawer centro pequeno={!dentro} title="Parar a transcrição?" onClose={() => setParar(false)} footer={<>
@@ -136,8 +138,8 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
       </span>
     </>}>
       <p style={{ margin: 0 }}>{dentro
-        ? `Você pode parar só nesta sessão, ou retirar a autorização: aí nenhuma sessão nova é transcrita. Nos dois casos, ${first(psi)} recebe o aviso na hora.`
-        : `Retirar a autorização para a transcrição: ${first(psi)} recebe o aviso, e nenhuma sessão nova é transcrita. Para parar só nesta sessão, diga a ${first(psi)} no Meet.`}</p>
+        ? `Você pode parar só nesta sessão, ou retirar a autorização: aí nenhuma sessão nova é transcrita. Nos dois casos, ${psi} recebe o aviso na hora.`
+        : `Retirar a autorização para a transcrição: ${psi} recebe o aviso, e nenhuma sessão nova é transcrita. Para parar só nesta sessão, diga ${nome.trim() ? `a ${psi}` : "à clínica"} no Meet.`}</p>
     </Drawer>
   );
 
@@ -157,7 +159,7 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
   );
 
   // the check-in sits above the button: on a phone the form itself is far below
-  const checkin = ck.aberta && (ck.feito && !mudarCk ? <CheckinFeito c={ck.feito} psi={psi} onMudar={() => setMudarCk(true)} claro />
+  const checkin = ck.aberta && (ck.feito && !mudarCk ? <CheckinFeito c={ck.feito} psi={nome} onMudar={() => setMudarCk(true)} claro />
     : !mudarCk && <span className="small sessao-ck-atalho">Antes de entrar, conte como você chega hoje. <a href="#checkin" onClick={(e) => { e.preventDefault(); document.getElementById("checkin")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>Fazer o check-in</a></span>);
   const verAparelhos = midia.pediu && (ajustar || avisosMidia(midia.erros).length > 0);
 
@@ -167,7 +169,7 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
         <section className="card col" style={{ gap: 14 }}>
           {voltarInicio}
           <div className="col" style={{ gap: 2 }}>
-            <span className="contexto">{marca && marca.nome_consultorio !== psi ? `${marca.nome_consultorio}, sessão pelo Google Meet` : "Sessão pelo Google Meet"}</span>
+            <span className="contexto">{marca && marca.nome_consultorio !== nome ? `${marca.nome_consultorio}, sessão pelo Google Meet` : "Sessão pelo Google Meet"}</span>
             <h1 style={{ fontSize: "clamp(24px, 3vw, 30px)" }}>Sua sessão com {psi}, {quando}</h1>
           </div>
           {p.transcricao.autorizada && p.transcricao.agora.includes(a.id) && (
@@ -176,11 +178,11 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
               <button type="button" onClick={() => setParar(true)}>Parar</button>
             </div>
           )}
-          <p className="meet-frase">Você vai pedir para entrar e {first(psi)} aceita.</p>
+          <p className="meet-frase">Você vai pedir para entrar e {psi} aceita.</p>
           <ol className="meet-passos small">
             <li>Toque em <b>Entrar pelo Google Meet</b>. O Meet abre em outra aba.</li>
             <li>Escreva o seu nome e toque em <b>Pedir para participar</b>.</li>
-            <li>Espere {first(psi)} aceitar. Não precisa ter conta no Google.</li>
+            <li>Espere {psi} aceitar. Não precisa ter conta no Google.</li>
           </ol>
           {checkin}
           <div className="row wrap">
@@ -196,7 +198,7 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
       <section className="card col" style={{ gap: 14 }}>
         {voltarInicio}
         <div className="col" style={{ gap: 2 }}>
-          <span className="contexto">{marca && marca.nome_consultorio !== psi ? `${marca.nome_consultorio}, sessão por vídeo` : "Sessão por vídeo"}</span>
+          <span className="contexto">{marca && marca.nome_consultorio !== nome ? `${marca.nome_consultorio}, sessão por vídeo` : "Sessão por vídeo"}</span>
           <h1 style={{ fontSize: "clamp(24px, 3vw, 30px)" }}>Sua sessão com {psi}, {quando}</h1>
         </div>
         <Previa midia={midia} />
@@ -209,11 +211,11 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
         {verAparelhos && <PainelAparelhos midia={midia} />}
         {previa && <p className="note small">Esta é a prévia do que o paciente vê. A chamada acontece pela sala de atendimento, na agenda.</p>}
         <span className="small muted">{janelaTxt}</span>
-        <p className="tiny muted">A chamada vai direto do seu aparelho para o de {first(psi)}, criptografada. Nada é gravado{p.transcricao.autorizada ? " em áudio. Você autorizou a transcrição em texto e vê na tela quando ela estiver ligada" : ""}.</p>
+        <p className="tiny muted">A chamada vai direto do seu aparelho para o {quemCom("de", nome)}, criptografada. Nada é gravado{p.transcricao.autorizada ? " em áudio. Você autorizou a transcrição em texto e vê na tela quando ela estiver ligada" : ""}.</p>
       </section>
       )}
       <div className="col" style={{ gap: 14 }}>
-        {ck.aberta && (!ck.feito || mudarCk) && <div id="checkin"><CheckinForm a={a} now={now} psi={psi} inicial={ck.feito} onFeito={() => setMudarCk(false)} onVoltar={ck.feito ? () => setMudarCk(false) : undefined} /></div>}
+        {ck.aberta && (!ck.feito || mudarCk) && <div id="checkin"><CheckinForm a={a} now={now} psi={nome} inicial={ck.feito} onFeito={() => setMudarCk(false)} onVoltar={ck.feito ? () => setMudarCk(false) : undefined} /></div>}
         <section className="card col" style={{ gap: 10, alignItems: "center" }}>
           <h2 className="h3" style={{ alignSelf: "flex-start" }}>Um minuto para chegar</h2>
           <Respirar />
@@ -228,23 +230,23 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
   const aviso = ch.estado === "outra_aba" ? "A sala foi aberta em outra aba ou aparelho. Feche a outra, ou use esta aba para a sessão."
     : ch.estado === "negada" ? "A sala desta sessão não está aberta agora."
     : ch.estado === "conectando" ? "Abrindo a sala"
-    : ch.estado === "ligando" ? `Conectando com ${first(psi)}`
-    : ch.saiuEm ? `${first(psi)} saiu da chamada por um instante. Fique nesta tela: o vídeo volta sozinho.`
-    : a.status === "andamento" ? `A sessão já começou. ${first(psi)} volta em instantes: fique nesta tela.`
-    : `Você está na sala de espera. ${first(psi)} entra em instantes.`;
+    : ch.estado === "ligando" ? `Conectando com ${psi}`
+    : ch.saiuEm ? `${Psi} saiu da chamada por um instante. Fique nesta tela: o vídeo volta sozinho.`
+    : a.status === "andamento" ? `A sessão já começou. ${Psi} volta em instantes: fique nesta tela.`
+    : `Você está na sala de espera. ${Psi} entra em instantes.`;
   return (
     <>
     <section className="room chamada" aria-label="Sessão por vídeo">
       <div className="stage" ref={palco}>
         <div className="remote">
-          {conectado ? <Remoto stream={ch.remoto} nome={first(psi)} outro={ch.midiaOutro} alto={midia.escolhidos.alto} elRef={remotoEl} /> : (
+          {conectado ? <Remoto stream={ch.remoto} nome={psi} outro={ch.midiaOutro} alto={midia.escolhidos.alto} elRef={remotoEl} /> : (
             <div className="col" style={{ alignItems: "center", gap: 14 }}>
               {ch.estado !== "outra_aba" && ch.estado !== "negada" && <Respirar escuro />}
               <p aria-live="polite">{aviso}</p>
               {ch.estado === "outra_aba" && <button type="button" className="btn primary" onClick={trazerParaCa}>Usar esta aba</button>}
             </div>
           )}
-          {conectado && <Qualidade q={ch.qualidade} nome={first(psi)} />}
+          {conectado && <Qualidade q={ch.qualidade} nome={psi} />}
         </div>
         {/* the notices over the video, one under the other: they never cover each other */}
         {(transcrevendo || conectado) && (
@@ -257,8 +259,8 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
               </div>
             )}
             {conectado && ch.estado === "instavel" ? <span className="aviso-midia">Conexão instável, reconectando</span>
-              : conectado && ch.midiaOutro.tela ? <span className="aviso-midia"><MonitorUp size={14} />{first(psi)} está apresentando a tela</span>
-              : conectado && !ch.midiaOutro.mic ? <span className="aviso-midia"><MicOff size={14} />Microfone de {first(psi)} desligado</span> : null}
+              : conectado && ch.midiaOutro.tela ? <span className="aviso-midia"><MonitorUp size={14} />{Psi} está apresentando a tela</span>
+              : conectado && !ch.midiaOutro.mic ? <span className="aviso-midia"><MicOff size={14} />Microfone {quemCom("de", nome)} desligado</span> : null}
           </div>
         )}
         <div className="self">{midia.tela ? <Tela stream={midia.telaStream} muted rotulo="Sua tela" className="tela" />

@@ -5,19 +5,20 @@ import { useAcesso, useApp } from "../App";
 import type { Acesso } from "../lib/acesso";
 import { enderecoPublico } from "../lib/marca";
 import { api } from "../lib/api";
-import { ago, dm, first, hm, isoMin, minus, money, parse, plural, scaleMax, when } from "../lib/format";
+import { ago, dm, dmy, first, hm, hora, isoMin, minus, money, parse, plural, scaleMax, when } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
 import { Avatar, changed, CHARGE, Chip, Drawer, ErrorBox, Field, Kpi, Loading, StatusChip, useAction, useAvisoAoSair, useConfirmar, useData, useToast } from "../components/ui";
 import { NewSession } from "./Agenda";
 import { AltaDrawer, TabMedidas, TabPlano, TabTarefas, useLargura } from "./Acompanhamento";
 import { TabDocumentos } from "../components/Documentos";
-import type { Appointment, ChaveModelo, LinkAcesso, Message, Note, Patient, Registro, Scale } from "../lib/types";
+import type { Alert, Appointment, ChaveModelo, LinkAcesso, Message, Note, Patient, Registro, Scale } from "../lib/types";
 import { abrirWhatsappDepois, copiarDepois, linkWhatsapp, MODELOS, numeroWhatsapp, WhatsAppDrawer } from "../components/WhatsApp";
 import { TranscricoesDoPaciente } from "../components/Transcricao";
 import { LembretesPaciente } from "../components/Lembretes";
 import { ContratoCard } from "../components/Contrato";
 import { Celular, Cpf, DICA_CELULAR, digitos, DisponibilidadeCampo, emailOk, Formacao, hojeLocal, menorDeIdade, nascimentoErro, Pessoa, Emergencia, Endereco, FREQUENCIAS, ModalidadeCampo, Pagamento, type FormaPagamento, pendencias, PreferenciaContato, telefoneParaCampo, TipoPaciente, valorErro, vinculoAtual, vinculoDe, type Contato, type Disponibilidade, type Modalidade } from "../components/CadastroCampos";
 import { Vazio } from "../components/ui";
+import { RegistroItem } from "../components/Registro";
 import { AcoesCobranca, Menu, nomeForma, reais } from "./financeiro/comum";
 import { RegistrarPacote } from "./financeiro/Pacote";
 import { EscolherReembolso } from "./financeiro/Reembolso";
@@ -71,7 +72,7 @@ export default function PatientPage({ id }: { id: number }) {
   const [zap, setZap] = useState<ChaveModelo | "" | null>(null);
   const pedidoZap = MODELOS.find((m) => m === loc.params.get("whatsapp")) ?? null;
   if (!valido || (error && /não encontrad/i.test(error))) return <NaoEncontrado />;
-  if (error) return <ErrorBox msg={error} retry={reload} />;
+  if (error) return <ErrorBox msg={error} retry={reload} voltar={{ href: "/pacientes", rotulo: "Voltar para Pacientes" }} />;
   if (!p || !ov) return <Loading />;
   const now = ov.agora;
   const abas = abasDe(p, acesso);
@@ -210,6 +211,17 @@ function Resumo({ p, now }: { p: Patient; now: string }) {
   const [ev, setEv] = useState<Note | null>(null);
   const aberta = ev && (p.notas.find((x) => x.id === ev.id) ?? ev);
   const act = useAction();
+  const toast = useToast();
+  const confirmar = useConfirmar();
+  const { data: resolvidos } = useData<(Alert & { resolvido_em: string })[]>(`/alerts?resolvidos=30&patient_id=${p.id}`);
+  // a risk alert asks first; any alert can come back, from the notice or from the list of the resolved ones
+  const reabrir = (a: Alert) => act(() => api.post(`/alerts/${a.id}/resolver`, { desfazer: true }), "O aviso voltou para a lista.");
+  const resolver = async (a: Alert) => {
+    if (a.tipo === "risco" && !await confirmar({ titulo: "Marcar o alerta de risco como resolvido?", confirmar: "Marcar como resolvido",
+      texto: `“${a.titulo}” sai dos avisos de ${first(p.nome)} e fica em “Avisos resolvidos”, aqui no Resumo, por 30 dias.` })) return;
+    if (await act(() => api.post(`/alerts/${a.id}/resolver`)) === null) return;
+    toast("Marcado como resolvido.", false, { rotulo: "Desfazer", fazer: () => void reabrir(a) });
+  };
   const real = p.sessoes.filter((s) => s.status === "realizada");
   const futuras = p.sessoes.filter((s) => ["agendada", "confirmada", "andamento"].includes(s.status) && s.inicio >= now.slice(0, 16)).sort((a, b) => a.inicio.localeCompare(b.inicio));
   const vencidas = p.cobrancas.filter((c) => c.status === "atrasado");
@@ -240,7 +252,7 @@ function Resumo({ p, now }: { p: Patient; now: string }) {
       {p.alertas.map((a) => (
         <div key={a.id} className="note row wrap" style={{ justifyContent: "space-between", background: a.tipo === "risco" ? "var(--bad-soft)" : undefined, borderColor: a.tipo === "risco" ? "color-mix(in srgb, var(--bad) 40%, transparent)" : undefined }}>
           <span><b>{a.titulo}.</b> {a.texto}</span>
-          <button type="button" className="btn sm" onClick={() => act(() => api.post(`/alerts/${a.id}/resolver`), "Marcado como resolvido.")}>Resolvido</button>
+          <button type="button" className="btn sm" onClick={() => resolver(a)}>Resolvido</button>
         </div>
       ))}
       <div className="kstrip">
@@ -268,9 +280,9 @@ function Resumo({ p, now }: { p: Patient; now: string }) {
         )}
         <section className="card col" style={{ gap: 14 }}>
           <div className="crisis">
-            <b>Plano de crise</b>
+            <b>Plano de segurança</b>
             <span><Phone size={13} style={{ verticalAlign: -2 }} /> {p.contato_emergencia || "Contato de emergência não cadastrado"}</span>
-            <a className="small" href={`/pacientes/${p.id}?aba=plano`} onClick={onLink(`/pacientes/${p.id}?aba=plano`)}>{p.plano ? `Plano de segurança, atualizado em ${dm(p.plano.atualizado_em)}` : "Escrever o plano de segurança com o paciente"}</a>
+            <a className="small" href={`/pacientes/${p.id}?aba=plano`} onClick={onLink(`/pacientes/${p.id}?aba=plano`)}>{p.plano ? `Ver o plano, atualizado em ${dm(p.plano.atualizado_em)}` : "Escrever o plano com o paciente"}</a>
             <span className="muted small">CVV 188, 24 horas. SAMU 192.</span>
           </div>
           <div>
@@ -281,6 +293,17 @@ function Resumo({ p, now }: { p: Patient; now: string }) {
               </ul>
             )}
           </div>
+          {!!resolvidos?.length && (
+            <div>
+              <h3 style={{ fontSize: 16, marginBottom: 6 }}>Avisos resolvidos nos últimos 30 dias</h3>
+              <ul className="feed" style={{ maxHeight: 200 }}>
+                {resolvidos.map((a) => (
+                  <li key={a.id} style={{ gridTemplateColumns: "60px minmax(0, 1fr)" }}><span className="t">{dm(a.resolvido_em)}</span>
+                    <span><b style={{ fontWeight: 600 }}>{a.titulo}</b> <button type="button" className="linkbtn" onClick={() => reabrir(a)}>Reabrir</button></span></li>
+                ))}
+              </ul>
+            </div>
+          )}
         </section>
       </div>
       {anamnese.length > 0 && (
@@ -374,7 +397,7 @@ function ResumoAdm({ p, now }: { p: Patient; now: string }) {
             {p.email && <div><dt>E-mail</dt><dd>{p.email}</dd></div>}
             {p.contato_emergencia && <div><dt>Contato de emergência</dt><dd>{p.contato_emergencia}</dd></div>}
           </dl>
-          <p className="tiny muted">O prontuário, as evoluções, os questionários e os registros de {first(p.nome)} ficam com o(a) psicólogo(a). Se precisar deles para o seu trabalho, peça ao(à) responsável pela clínica.</p>
+          <p className="tiny muted">O prontuário, as evoluções, os questionários e os registros de {first(p.nome)} ficam só com quem atende. Se precisar deles para o seu trabalho, fale com a pessoa responsável pela clínica.</p>
         </section>
       </div>
     </>
@@ -485,7 +508,7 @@ function Prontuario({ p, now }: { p: Patient; now: string }) {
   );
 }
 
-const dataHora = (s: string) => `${dm(s)}/${s.slice(0, 4)} às ${hm(s)}`;
+const dataHora = (s: string) => `${dmy(s)} às ${hora(s)}`;
 
 function ItemEvolucao({ p, s, n, now }: { p: Patient; s?: Appointment; n?: Note; now: string }) {
   const act = useAction();
@@ -666,18 +689,21 @@ function EditorEvolucao({ p, n, final, onFim, onSujo, onCriado }: { p: Patient; 
   return (
     <div className="col" style={{ gap: 8 }}>
       <div className="templates">
-        {p.config.notas.map((m) => <button key={m} type="button" onClick={() => add(m)}>{m.replace(": ", "")}</button>)}
+        {/* the personal notes are kept apart in the room and never go into an evolution */}
+        {p.config.notas.filter((m) => !/^\s*notas pessoais/i.test(m)).map((m) => <button key={m} type="button" onClick={() => add(m)}>{m.replace(": ", "")}</button>)}
         {p.registros.length > 0 && <button type="button" aria-expanded={citar} onClick={() => setCitar((x) => !x)}>Citar registro</button>}
       </div>
       {citar && (
-        <div className="citar-lista" role="list" aria-label="Registros para citar">
+        <ul className="citar-lista" role="list" aria-label="Registros para citar">
           {p.registros.slice(0, 8).map((r) => (
-            <button key={r.id} type="button" role="listitem" onClick={() => cita(r)}>
-              <b>{r.nome}</b> <span className="muted">{dm(r.criado_em)}</span>
-              <span className="tiny muted citar-trecho">{r.campos.map((c) => c.valor).join(" · ")}</span>
-            </button>
+            <li key={r.id}>
+              <button type="button" onClick={() => cita(r)}>
+                <b>{r.nome}</b> <span className="muted">{dm(r.criado_em)}</span>
+                <span className="tiny muted citar-trecho">{r.campos.map((c) => c.valor).join(" · ")}</span>
+              </button>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
       <textarea className="input" rows={7} value={txt} onChange={(e) => setTxt(e.target.value)} autoFocus aria-label={n ? "Evolução" : "Registro avulso"} placeholder={n ? "Como foi a sessão, o que foi trabalhado, o combinado para a próxima." : "Uma ligação, um contato com a família, um encaminhamento."} />
       <div className="row wrap" style={{ gap: 8, justifyContent: "space-between" }}>
@@ -739,7 +765,7 @@ function GerarProntuario({ p, onClose }: { p: Patient; onClose: () => void }) {
       ) : (
         <div className="form">
           <textarea className="input" rows={18} value={txt} onChange={(e) => setTxt(e.target.value)} aria-label="Texto do prontuário" style={{ fontSize: 14, lineHeight: 1.6 }} />
-          <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={visivel} onChange={(e) => setVisivel(e.target.checked)} />{first(p.nome)} vê este documento no app</label>
+          <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={visivel} onChange={(e) => setVisivel(e.target.checked)} />Este documento aparece no app de {first(p.nome)}</label>
           <span className="tiny muted">As evoluções continuam como estão: o documento é uma cópia do momento, guardada em Documentos com a data de hoje.</span>
         </div>
       )}
@@ -773,7 +799,7 @@ function Financeiro({ p }: { p: Patient }) {
               <tr key={c.id}>
                 <td data-rotulo="">{c.descricao}{nota(c.appointment_id) && c.status !== "cancelada" && <span className="fin-nota">{nota(c.appointment_id)}</span>}
                   {c.convenio_id && <span className="tiny muted fin-sub-linha">pelo convênio{c.guia ? `, guia ${c.guia}` : ""}</span>}</td>
-                <td className="num" data-rotulo="Vencimento">{dm(c.vencimento)}/{c.vencimento.slice(2, 4)}</td>
+                <td className="num" data-rotulo="Vencimento">{dmy(c.vencimento)}</td>
                 <td className="r num" data-rotulo="Valor">{reais(c.valor)}{c.glosa ? <span className="tiny muted fin-sub-linha">glosa {reais(c.glosa)}</span> : null}</td>
                 <td data-rotulo="Situação"><Chip tone={CHARGE[c.status][1]}>{CHARGE[c.status][0]}</Chip>
                   {c.status === "pago" && c.pago_em && <span className="tiny muted"> {dm(c.pago_em)}{c.forma ? `, ${nomeForma(c.forma)}` : ""}</span>}
@@ -1054,15 +1080,6 @@ function Formulacao({ p }: { p: Patient }) {
         )}
       </section>
     </div>
-  );
-}
-
-export function RegistroItem({ r, now, novo = true }: { r: Registro; now: string; novo?: boolean }) {
-  return (
-    <article className="reg">
-      <div className="row wrap" style={{ gap: 8 }}><b>{r.nome}</b><span className="tiny muted">{ago(r.criado_em, now)}, {dm(r.criado_em)} às {hm(r.criado_em)}</span>{novo && !r.lido_em && <Chip tone="brand">Novo</Chip>}</div>
-      <dl>{r.campos.map((c) => <div key={c.rotulo}><dt>{c.rotulo}</dt><dd>{c.valor}</dd></div>)}</dl>
-    </article>
   );
 }
 

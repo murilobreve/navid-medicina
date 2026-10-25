@@ -221,7 +221,7 @@ function Documentos({ p, cat, reload }: { p: Patient; cat: CatalogoDocumentos; r
               {completar.length > 0 && <span>{completar.length === 1 ? "1 trecho marcado com [completar] para escrever ou apagar." : `${completar.length} trechos marcados com [completar] para escrever ou apagar.`}</span>}
             </div>
           )}
-          <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={ver} onChange={(e) => setVisivel((x) => ({ ...x, [chave]: e.target.checked }))} />{nome} vê este documento no app</label>
+          <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={ver} onChange={(e) => setVisivel((x) => ({ ...x, [chave]: e.target.checked }))} />Este documento aparece no app de {nome}</label>
           <div className="row wrap" style={{ gap: 10 }}>
             <button type="button" className="btn primary" disabled={!pronto} onClick={emitir}><FileText size={15} aria-hidden />Emitir e abrir</button>
             <span className="tiny muted">O Navid guarda a cópia emitida. A guarda mínima é de 5 anos.</span>
