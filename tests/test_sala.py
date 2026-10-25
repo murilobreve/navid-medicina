@@ -86,6 +86,31 @@ def test_paciente_entra_depois_da_meia_noite_e_nunca_depois_do_fim(api, monkeypa
         pac.__exit__(None, None, None)
 
 
+def test_sala_de_espera_segue_a_regra_da_sala(api, monkeypatch):
+    pid = _paciente(api, "Otávio Reis")
+    aid = _sessao(api, pid, "2026-10-07T23:55")
+    outra = _sessao(api, pid, "2026-10-15T16:00")
+    pac = _entra(api, pid, "otavio-sala@exemplo.com.br")
+    try:
+        # past midnight, inside the session: the room lets the patient in, so the waiting room does too
+        monkeypatch.setenv("DIVA_NOW", "2026-10-08T00:05")
+        r = pac.patch(f"/api/appointments/{aid}", json={"status": "sala_espera"})
+        assert r.status_code == 200 and r.json()["sala_espera_em"]
+        r = pac.patch(f"/api/appointments/{outra}", json={"status": "sala_espera"})
+        assert r.status_code == 409 and "não está aberta" in r.json()["detail"]
+    finally:
+        pac.__exit__(None, None, None)
+
+
+def test_realizada_depois_do_horario_guarda_o_horario_da_sessao(api):
+    # the prontuário's "Realizada" for a session nobody began in the room: its own hours, not the moment of the click
+    pid = _paciente(api, "Rui Tavares")
+    aid = _sessao(api, pid, "2026-10-02T15:00", duracao=45)
+    assert api.post(f"/api/appointments/{aid}/encerrar", json={}).status_code == 200
+    a = api.get(f"/api/appointments/{aid}").json()
+    assert (a["iniciada_em"], a["encerrada_em"], a["status"]) == ("2026-10-02T15:00:00", "2026-10-02T15:45:00", "realizada")
+
+
 def test_quem_sai_de_proposito_avisa_e_a_pagina_da_psicologa_sabe_quem_chegou(api, monkeypatch):
     monkeypatch.setenv("DIVA_NOW", "2026-10-05T14:55")
     pid = _paciente(api, "Rafael Souza")
@@ -208,6 +233,17 @@ def test_notas_pessoais_ficam_fora_da_evolucao(api):
     evolucao = next(n for n in api.get(f"/api/patients/{pid}").json()["notas"] if n["appointment_id"] == sem)["texto"]
     assert evolucao == "Falou do trabalho."
     assert api.get(f"/api/appointments/{sem}").json()["notas_pessoais"] == "Senti irritação hoje."
+    # the evolution opened in the prontuário during the session starts from the room's notes without the personal part,
+    # which still reaches the personal notes when the room closes
+    meio = _sessao(api, pid, "2026-10-13T10:00")
+    api.post(f"/api/appointments/{meio}/iniciar", json={})
+    assert api.patch(f"/api/appointments/{meio}", json={"rascunho": "Material trazido: briga com o chefe.\nNotas pessoais: me vi no lugar dela."}).status_code == 200
+    n = api.post(f"/api/patients/{pid}/notes", json={"appointment_id": meio, "rascunho": True}).json()
+    assert n["texto"] == "Material trazido: briga com o chefe."
+    r = api.post(f"/api/appointments/{meio}/encerrar", json={}).json()
+    assert r["pessoais"] is True and api.get(f"/api/appointments/{meio}").json()["notas_pessoais"] == "me vi no lugar dela."
+    evolucao = next(n for n in api.get(f"/api/patients/{pid}").json()["notas"] if n["appointment_id"] == meio)["texto"]
+    assert evolucao == "Material trazido: briga com o chefe."
 
 
 def test_separar_notas_pessoais():

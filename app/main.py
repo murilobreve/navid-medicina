@@ -1568,8 +1568,8 @@ def patch_appointment(aid: int, body: dict = Body(...)):
                 raise HTTPException(409, "Essa sessão não pode mais ser mudada pelo seu acesso.")
             if body["status"] == "cancelada" and a.get("iniciada_em"):
                 raise HTTPException(409, "A sessão já começou.")
-            if body["status"] in ("sala_espera", "saiu_espera") and a["inicio"][:10] != db.now().date().isoformat():
-                raise HTTPException(409, "A sala de espera abre no dia da sessão.")
+            if body["status"] in ("sala_espera", "saiu_espera") and not sala.sala_aberta(a, db.now()):  # the room's own rule (past midnight too)
+                raise HTTPException(409, "A sala de espera desta sessão não está aberta agora.")
             body = {"status": body["status"], "por": "pac"}
         else:
             raise HTTPException(403, "Pelo seu acesso dá para confirmar, remarcar, entrar na sala de espera ou desmarcar.")
@@ -1759,11 +1759,16 @@ def finish_appointment(aid: int, body: dict = Body(default={})):
     if pessoais and pessoais not in antes:  # closing again (a retry) does not add the same part twice
         sala.guardar_pessoais(aid, f"{antes}\n\n{pessoais}")
     agora, fim = iso(db.now()), _segundos()
+    comeco = fim
+    hora_fim = datetime.fromisoformat(a["inicio"]) + timedelta(minutes=a["duracao"])
+    if not a["iniciada_em"] and hora_fim <= db.now():
+        # recorded after its time, never begun in the room (the prontuário's "Realizada"): the session's own hours, not now
+        comeco, fim = datetime.fromisoformat(a["inicio"]).isoformat(timespec="seconds"), hora_fim.isoformat(timespec="seconds")
     with db.tx() as c:
         copiado = (c.execute("SELECT rascunho_copiado FROM appointments WHERE id = ?", (aid,)).fetchone()[0] or "").strip()
         # from now on all of the room's notes are in the evolution: closing again adds nothing
         c.execute("UPDATE appointments SET status = 'realizada', encerrada_em = ?, iniciada_em = COALESCE(iniciada_em, ?), rascunho = '', "
-                  "rascunho_copiado = CASE WHEN ? != '' THEN ? ELSE rascunho_copiado END WHERE id = ?", (fim, fim, texto, texto, aid))
+                  "rascunho_copiado = CASE WHEN ? != '' THEN ? ELSE rascunho_copiado END WHERE id = ?", (fim, comeco, texto, texto, aid))
         ja = c.execute("SELECT id, texto, rascunho, finalizada_em, editada_em, criada_em FROM notes WHERE appointment_id = ? ORDER BY id LIMIT 1", (aid,)).fetchone()
         atual = (ja["texto"] or "").strip() if ja else ""
         # the evolution was already opened in the prontuário during the session (from the room's notes, `copiado`): only
@@ -1884,8 +1889,10 @@ def create_note(pid: int, body: dict = Body(...)):
             raise HTTPException(409, "Esta sessão já tem evolução. Abra a que existe para continuar ou editar.")
         copiado = ""
         if aid and not texto:
-            # what was noted in the room starts the draft; kept, so closing the room adds only what comes after it
-            copiado = texto = (c.execute("SELECT rascunho FROM appointments WHERE id = ?", (aid,)).fetchone()[0] or "").strip()
+            # what was noted in the room starts the draft; kept, so closing the room adds only what comes after it. A
+            # "Notas pessoais" part stays in the room's draft: /encerrar keeps it apart, encrypted, never in the evolution
+            bruto = (c.execute("SELECT rascunho FROM appointments WHERE id = ?", (aid,)).fetchone()[0] or "").strip()
+            copiado = texto = sala.separar_pessoais(bruto, abordagens.config(p.get("abordagem"))["notas"])[0]
         if aid:
             c.execute("UPDATE appointments SET rascunho_copiado = ? WHERE id = ?", (copiado, aid))
         cur = c.execute("INSERT INTO notes (patient_id, appointment_id, data, texto, criada_em, rascunho, finalizada_em, avulsa) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",

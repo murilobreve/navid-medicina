@@ -22,6 +22,7 @@ import threading
 import secrets
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import timedelta
 
 from fastapi import APIRouter, Body, HTTPException, Request, Response
@@ -62,7 +63,7 @@ PACIENTE = [
     ("POST", r"/api/patients/\d+/medidas/respostas"),
     ("PUT", r"/api/patients/\d+/plano"),
     ("GET", r"/api/documentos/\d+"),
-    ("GET", r"/api/documentos/\d+/(folha|word)"),   # a document they can see, on paper or in Word
+    ("GET", r"/api/documentos/\d+/folha"),   # a document they can see, to print or keep as PDF (never an editable Word copy)
     ("POST", r"/api/patients/\d+/transcricao/consentimento"),
     ("POST", r"/api/patients/\d+/contrato/aceitar"),
     ("POST", r"/api/patients/\d+/whatsapp"),  # the patient turns the WhatsApp reminders on or off
@@ -237,8 +238,20 @@ def _ip_curto(request: Request) -> str:
     return ".".join(partes[:3] + ["0"]) if len(partes) == 4 else ip
 
 
-def acesso_registrado(request: Request, email: str, slug: str, papel: str, ok: bool) -> None:
-    central.registrar_acesso(email, slug, papel, ok, _ip_curto(request), request.headers.get("user-agent") or "")
+def acesso_registrado(request: Request, email: str, slug: str, papel: str, ok: bool, motivo: str = "") -> None:
+    """`motivo` of a failure (central.MOTIVOS_ACESSO): the password, the second step's code, or too many tries."""
+    central.registrar_acesso(email, slug, papel, ok, _ip_curto(request), request.headers.get("user-agent") or "", motivo)
+
+
+@contextmanager
+def bloqueio_registrado(request: Request, email: str):
+    """A login stopped by a limit (429) goes to the access log too: tries that never reach the password check."""
+    try:
+        yield
+    except HTTPException as e:
+        if e.status_code == 429:
+            acesso_registrado(request, email, "", "", False, motivo="bloqueado")
+        raise
 
 
 POR_ENDERECO = 30  # failed logins from one address, any e-mail, in the same window (a clinic behind one router stays well below)
@@ -572,8 +585,9 @@ def entrar(request: Request, response: Response, body: dict = Body(...)):
     email = (body.get("email") or "").strip().lower()
     chave, endereco = f"{email}|{_ip(request)}", f"ip|{_ip(request)}"
     aviso = 'Muitas tentativas. Espere 10 minutos ou use "Esqueci a senha".'
-    _limite(chave, aviso)
-    _limite(endereco, aviso)
+    with bloqueio_registrado(request, email):
+        _limite(chave, aviso)
+        _limite(endereco, aviso)
     slugs = central.consultorios_do_email(email)
     if body.get("slug"):
         # the login on a consultório's page, also under its old address: that consultório first. A patient at another
@@ -617,7 +631,7 @@ def entrar(request: Request, response: Response, body: dict = Body(...)):
         return {"ok": True, "papel": "admin", "slug": None}
     if not slugs and not adm:
         confere_senha(body.get("senha", ""), hash_senha("x" * 12))  # same time whether the e-mail exists or not
-    acesso_registrado(request, email, slugs[0] if len(slugs) == 1 else "", "", False)
+    acesso_registrado(request, email, slugs[0] if len(slugs) == 1 else "", "", False, motivo="senha")
     n = _falhou(chave)
     _falhou(endereco)
     # the last tries before the pause say so (the same for an e-mail with no account: nothing leaks)

@@ -1028,6 +1028,7 @@ COLUNAS_NOVAS = [
     ("users", "totp_desde", "TEXT"),
     ("users", "totp_passo", "INTEGER NOT NULL DEFAULT 0"),              # the last 30-second step used: each code opens one login
     ("users", "totp_recuperacao", "TEXT NOT NULL DEFAULT '[]'"),
+    ("users", "totp_rec_usados", "TEXT NOT NULL DEFAULT '[]'"),        # hashes of the recovery codes already used: "já foi usado", not "não confere"
     # automatic WhatsApp (whatsapp.py): what a queued message needs for its template, and where it went
     ("outbox", "dados", "TEXT NOT NULL DEFAULT '{}'"),
     ("outbox", "wa_status", "TEXT NOT NULL DEFAULT ''"),               # '', enviando, enviado, entregue, lido, falhou, sem_autorizacao, vencido

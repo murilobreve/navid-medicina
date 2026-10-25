@@ -915,6 +915,8 @@ def aceitar_termo(request: Request, body: dict = Body(...)):
 def _convite(token: str) -> dict:
     r = db.row("SELECT user_id FROM colaboradores WHERE convite = ? AND convite_expira > ? AND ativo = 1", _h(token), iso(db.now()))
     if not r:
+        if db.value("SELECT 1 FROM colaboradores WHERE convite = ? AND ativo = 1", "usado:" + _h(token)):
+            raise HTTPException(410, "Você já criou a sua senha por este link. Entre com o seu e-mail.")
         raise HTTPException(404, "Este link não vale mais. Peça um link novo a quem convidou você.")
     return colaborador(r["user_id"])
 
@@ -947,7 +949,8 @@ def aceitar_convite(slug: str, token: str, request: Request, response: Response,
         try:
             with db.tx() as c:
                 c.execute("UPDATE users SET senha = ? WHERE id = ?", (auth.hash_senha(body["senha"]), m["id"]))
-                c.execute("UPDATE colaboradores SET convite = NULL, convite_expira = NULL WHERE user_id = ?", (m["id"],))
+                # kept as used, so opening the link again says the password exists instead of "expired"
+                c.execute("UPDATE colaboradores SET convite = 'usado:' || convite, convite_expira = NULL WHERE user_id = ?", (m["id"],))
                 _derrubar(c, m["id"])
                 if not termo:
                     _aceitar_termo(c, m["id"], ip)

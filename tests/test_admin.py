@@ -271,6 +271,7 @@ def test_acessos_listam_um_login_errado(adm, psi):
         assert c.post("/api/auth/entrar", json={"email": PSI, "senha": "senha-errada"}, headers={"user-agent": "Mozilla/5.0 (Windows NT 10.0) Chrome/130.0 Safari/537.36"}).status_code == 401
     falhas = adm.get("/api/admin/acessos", params={"email": PSI, "falhas": 1}).json()
     assert falhas and all(not a["ok"] for a in falhas) and falhas[0]["email"] == PSI and falhas[0]["navegador"] == "Chrome no Windows"
+    assert falhas[0]["motivo"] == "senha"
     todos = adm.get("/api/admin/acessos", params={"slug": SLUG["psi"]}).json()
     assert any(a["ok"] and a["papel"] == "psi" for a in todos)
     conta = next(x for x in adm.get("/api/admin/contas", params={"busca": PSI}).json() if x["slug"] == SLUG["psi"])

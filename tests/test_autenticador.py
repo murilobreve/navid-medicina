@@ -100,8 +100,14 @@ def test_entrar_com_o_app_sem_mandar_nada(relogio, caixa, monkeypatch):
     assert outro.post("/api/auth/entrar/codigo", json={"login": r2["login"], "codigo": rec[0].upper()}).status_code == 200
     terceiro = TestClient(main.app)
     r3 = terceiro.post("/api/auth/entrar", json={"email": "app-entra@exemplo.com.br", "senha": SENHA}).json()
-    assert terceiro.post("/api/auth/entrar/codigo", json={"login": r3["login"], "codigo": rec[0]}).status_code == 422
+    de_novo = terceiro.post("/api/auth/entrar/codigo", json={"login": r3["login"], "codigo": rec[0]})
+    assert de_novo.status_code == 422 and "já foi usado" in de_novo.json()["detail"]  # not "não confere": it was right once
+    errado = terceiro.post("/api/auth/entrar/codigo", json={"login": r3["login"], "codigo": "abcd-efgh"})
+    assert errado.status_code == 422 and "não confere" in errado.json()["detail"]
     assert c.get("/api/conta/2fa").json()["recuperacao"] == 9
+    # turning the app off asks for a code too: a used recovery code says so there as well
+    x = c.post("/api/conta/2fa/desativar", json={"senha": SENHA, "codigo": rec[0]})
+    assert x.status_code == 422 and "já foi usado" in x.json()["detail"]
 
     # the trusted device comes in with the password alone
     c.post("/api/auth/sair")
@@ -118,6 +124,29 @@ def test_cinco_codigos_errados_e_o_pedido_acaba(relogio):
         assert c.post("/api/auth/entrar/codigo", json={"login": r["login"], "codigo": errado}).status_code == 422
     x = c.post("/api/auth/entrar/codigo", json={"login": r["login"], "codigo": autenticador.codigo(segredo)})
     assert x.status_code == 422 and "tentativas" in x.json()["detail"]
+
+
+def _motivos(email: str) -> list[str]:
+    return [r[0] for r in central._q("SELECT motivo FROM acessos WHERE email = ? AND ok = 0 ORDER BY id", email)]
+
+
+def test_acessos_guardam_codigo_errado_e_bloqueio(relogio):
+    email = "app-acessos@exemplo.com.br"
+    c, _ = _psi(email)
+    segredo, _ = _ligar(c, relogio)
+    c.post("/api/auth/sair")
+    assert c.post("/api/auth/entrar", json={"email": email, "senha": "senha-errada-1"}).status_code == 401
+    r = c.post("/api/auth/entrar", json={"email": email, "senha": SENHA}).json()
+    errado = "000000" if autenticador.codigo(segredo) != "000000" else "111111"
+    assert c.post("/api/auth/entrar/codigo", json={"login": r["login"], "codigo": errado}).status_code == 422
+    # the right password and a wrong code: the admin's "Só quem não entrou" shows it, with whose account it is
+    assert _motivos(email) == ["senha", "codigo"]
+    assert central._q("SELECT papel FROM acessos WHERE email = ? AND motivo = 'codigo'", email)[0][0] == "psi"
+    # stopped by the limit before the password is even checked: logged as blocked
+    auth._tentativas.clear()
+    codigos = [c.post("/api/auth/entrar", json={"email": email, "senha": "senha-errada-1"}).status_code for _ in range(auth.POR_CHAVE + 1)]
+    assert codigos[-1] == 429 and _motivos(email)[-1] == "bloqueado"
+    auth._tentativas.clear()
 
 
 def test_desligar_pede_senha_e_codigo_e_o_paciente_nao_alcanca(relogio):
