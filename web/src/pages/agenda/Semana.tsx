@@ -411,10 +411,11 @@ export default function Semana({ semana, sessaoInicial, onResumo }: { semana?: s
     }),
   ];
 
-  // the free half hours still ahead, for a click or the keyboard (none in the past: nothing to book there)
+  // the free half hours still ahead, for a click or the keyboard (none in the past, nor under a day's block: nothing to book there)
   const slotsDe = (ds: string) => {
+    const fundos = bloqueiosDoDia(ds).filter((x) => x.fundo);
     const out: number[] = [];
-    for (let m = first; m < last; m += SLOT) if (`${ds}T${hhmm(m)}` >= now) out.push(m);
+    for (let m = first; m < last; m += SLOT) if (`${ds}T${hhmm(m)}` >= now && !fundos.some((x) => m >= x.a && m < x.z)) out.push(m);
     return out;
   };
   const slots = new Map(days.map((d) => [isoDate(d), editar ? slotsDe(isoDate(d)) : []]));
@@ -542,13 +543,14 @@ export default function Semana({ semana, sessaoInicial, onResumo }: { semana?: s
                 const working = trabalha(d);
                 const feriado = data.marcos.find((m) => m.data === ds && m.tipo === "feriado");
                 const { postos, mais: grupos } = arrumar(itensDoDia(ds));
+                const fundos = bloqueiosDoDia(ds).filter((x) => x.fundo);
                 return (
                   <div key={ds} className={`daycol ${feriado ? "ag-feriado" : ""}`} style={{ height: hours.length * HOUR }}>
                     {!working && <div className="off" style={{ top: 0, height: hours.length * HOUR }} />}
                     {working && toMin(h.inicio) > first && <div className="off" style={{ top: 0, height: top(toMin(h.inicio)) }} />}
                     {working && toMin(h.fim) < last && <div className="off" style={{ top: top(toMin(h.fim)), height: top(last) - top(toMin(h.fim)) }} />}
                     {working && h.intervalo.length === 2 && <div className="off" style={{ top: top(toMin(h.intervalo[0])), height: ((toMin(h.intervalo[1]) - toMin(h.intervalo[0])) / 60) * HOUR }} />}
-                    {(slots.get(ds) ?? []).filter((m) => !bloqueiosDoDia(ds).some((x) => x.fundo && m >= x.a && m < x.z)).map((m) => {
+                    {(slots.get(ds) ?? []).map((m) => {
                       const k = `${ds}|${m}`;
                       return (
                         <button key={m} type="button" className={`slot ${soltar === k ? "soltar" : ""}`} data-slot={k} tabIndex={k === tabular ? 0 : -1} style={{ top: top(m), height: (SLOT / 60) * HOUR }} aria-haspopup="menu"
@@ -559,7 +561,7 @@ export default function Semana({ semana, sessaoInicial, onResumo }: { semana?: s
                           onDrop={(e) => { const id = Number(e.dataTransfer.getData(ARRASTO)); setSoltar(null); if (id) { e.preventDefault(); setRemarcarPara(`${ds}T${hhmm(m)}`); setSel(id); } }} />
                       );
                     })}
-                    {bloqueiosDoDia(ds).filter((x) => x.fundo).map(({ b, a, z }) => (
+                    {fundos.map(({ b, a, z }) => (
                       <button key={`b${b.id}`} type="button" className="ev block fundo" style={{ top: top(a), height: ((z - a) / 60) * HOUR }} onClick={() => setSelBlock(b)}
                         aria-label={`${b.motivo || "Bloqueado"}, ${periodoBloqueio(b)}`}>
                         <b>{b.motivo || "Bloqueado"}</b><span>{periodoBloqueio(b)}</span>
