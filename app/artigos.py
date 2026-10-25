@@ -11,13 +11,15 @@ one, "> " a quote, **double asterisks** make a few words bold and *single ones* 
 blank line (limpar_corpo puts it in when a sentence ends at a single line break). Nothing else: no HTML, no links, no
 images inside.
 
-The cover is the art drawn in the site's colours (capa_de: the title and colours it was drawn for) or a banner the
-psychologist sent, cropped to 1200 x 630 (capa_de empty). "Foto" became "Banner" and "Sem capa" is gone: old articles
+The cover is the art drawn in the site's colours (capa_de: the title and colours it was drawn for; drawn again, it
+keeps its address, so a link already shared keeps its picture) or a banner the psychologist sent, cropped to
+1200 x 630 (capa_de empty). "Foto" became "Banner" and "Sem capa" is gone: old articles
 read as the art.
 
 NAVID_IA_ARTIGOS_MES: how many AI requests for articles (a new one, or one revised) a consultório makes in a calendar
 month (5 by default)."""
 
+import hashlib
 import html
 import json
 import os
@@ -42,6 +44,11 @@ MIN_PUBLICAR = 200  # characters of body: less is not an article yet
 def tipo_capa(v) -> str:
     v = _CAPAS_ANTIGAS.get(v, v)
     return v if v in CAPAS else "arte"
+
+
+def chave_da_arte(v) -> str:
+    """What the art was drawn for, as the editor writes it (MeuSite.tsx chaveArte): "TÍTULO|#COR|#ESCURA", one line."""
+    return _linha(v, 160).upper()
 
 
 def capa_publica(r: dict) -> str | None:
@@ -180,7 +187,9 @@ def _capa_url(r: dict, publica: bool) -> str:
     capa = capa_publica(r)
     if not capa:
         return ""
-    return personalizar._url_publica(capa) if publica else personalizar._url(capa)
+    url = personalizar._url_publica(capa) if publica else personalizar._url(capa)
+    # the art drawn again keeps its address (editar): on the screens, the version fetches the new one
+    return f"{url}?v={hashlib.sha1(r['capa_de'].encode()).hexdigest()[:8]}" if r.get("capa_de") else url
 
 
 def _saida(r: dict, completo: bool = True) -> dict:
@@ -359,12 +368,22 @@ def editar(aid: int, body: dict = Body(...)):
         if body["capa"] and not personalizar._imagem(body["capa"], ("artigo",)):
             raise HTTPException(422, "A imagem da capa não existe mais. Envie de novo.")
         sets["capa"] = body["capa"] or None
-        sets["capa_de"] = _linha(body.get("capa_de"), 160)  # the title (and the colours) the art was drawn for
+        sets["capa_de"] = chave_da_arte(body.get("capa_de"))  # the title (and the colours) the art was drawn for
+    descartar = None
+    if sets.get("capa") and sets["capa_de"] and r["capa"] and r["capa_de"] and r["capa"] != sets["capa"]:
+        # the art drawn again (a new title, other colours) takes the old one's place, at the same address: the
+        # link already shared on WhatsApp or Instagram keeps its picture
+        descartar, sets["capa"] = sets["capa"], r["capa"]
     if sets:
-        sets["atualizado_em"] = iso(db.now())
+        if sets.keys() - {"capa", "capa_de", "capa_tipo"}:  # the cover alone is not a change of the text
+            sets["atualizado_em"] = iso(db.now())
         with db.tx() as c:
+            if descartar:
+                c.execute("UPDATE imagens SET (mime, bytes, dados) = (SELECT mime, bytes, dados FROM imagens WHERE id = ?) WHERE id = ?", (descartar, r["capa"]))
             c.execute(f"UPDATE artigos SET {', '.join(k + ' = ?' for k in sets)} WHERE id = ?", (*sets.values(), aid))
-        if "capa" in sets and r["capa"] and r["capa"] != sets["capa"] and r["capa_de"]:
+        if descartar:
+            personalizar._descartar(descartar)
+        elif "capa" in sets and r["capa"] and r["capa"] != sets["capa"] and r["capa_de"]:
             # the art it had: gone, unless something else still uses it. A banner stays in the photo library
             # (meusite.py /fotos), to be used again or deleted there
             personalizar._descartar(r["capa"])

@@ -275,9 +275,10 @@ def avisos_de(d: dict) -> list[str]:
     return list(dict.fromkeys(avisos))
 
 
-def avisos_endereco(d: dict) -> list[str]:
+def avisos_endereco(d: dict, por_secao: bool = False) -> list:
     """A street the pages no longer show (hidden later, or only the neighbourhood) but still written in a section's
-    words, from before: said, so the psychologist takes it out (the words are theirs, nothing is changed)."""
+    words, from before: said, so the psychologist takes it out (the words are theirs, nothing is changed).
+    `por_secao`: for the editor, each with its section."""
     p = db.row("SELECT modalidade, mostrar_endereco, end_logradouro, end_bairro, endereco_publico, cidade, end_uf, end_cep FROM profile WHERE id = 1") or {}
     if modalidade(p) == "online":
         return []
@@ -290,10 +291,119 @@ def avisos_endereco(d: dict) -> list[str]:
         if not s["ligada"]:
             continue
         if len(rua) >= 6 and not e.get("logradouro") and rua.lower() in texto.lower():
-            avisos.append(f"Em {NOMES[s['tipo']]}, o texto ainda diz a rua da clínica, que o site não mostra mais. Tire de lá se não quiser mostrar.")
+            a = f"Em {NOMES[s['tipo']]}, o texto ainda diz a rua da clínica, que o site não mostra mais. Tire de lá se não quiser mostrar."
         elif len(bairro) >= 4 and not e and re.search(rf"\b{re.escape(bairro)}\b", texto):  # the neighbourhood, by its own name
-            avisos.append(f"Em {NOMES[s['tipo']]}, o texto ainda diz o bairro da clínica, que o site não mostra mais. Tire de lá se não quiser mostrar.")
+            a = f"Em {NOMES[s['tipo']]}, o texto ainda diz o bairro da clínica, que o site não mostra mais. Tire de lá se não quiser mostrar."
+        else:
+            continue
+        avisos.append({"secao": s["tipo"], "texto": a} if por_secao else a)
     return avisos
+
+
+# each rule of personalizar.CFP as the editor says it of one sentence, and whether it is not allowed (grave) or asks
+# for care, as lib/etica.ts reads the posts in Divulgação
+REGRAS_CFP = {
+    "falava de preço": ("fala de preço (art. 20, d)", True),
+    "oferecia gratuidade, desconto ou promoção": ("oferece gratuidade, desconto ou promoção (art. 20, d)", True),
+    "prometia resultado": ("promete resultado (art. 20, e)", True),
+    "trazia depoimento de paciente": ("traz depoimento de paciente", True),
+    "se colocava acima de outros profissionais": ("se coloca acima de outros profissionais (art. 20, f)", True),
+    "soava sensacionalista": ("soa sensacionalista (art. 20, h)", True),
+    "fazia associação religiosa": ("faz associação religiosa (Resolução CFP 07/2023)", False),
+    "citava uma prática que a psicologia não reconhece": ("cita uma prática que a psicologia não reconhece (art. 20, c)", True),
+}
+
+
+def _frases_da_secao(s: dict) -> list[str]:
+    textos_ = [s.get(k) or "" for k in ("titulo", "frase", "texto", "intro")] + list(s.get("formacao") or [])
+    for i in (s.get("itens") or []) + (s.get("passos") or []):
+        textos_ += [str(v or "") for v in i.values()]
+    return [f.strip() for t in textos_ for f in personalizar._frases(t) if f.strip()]
+
+
+def _trecho(f: str) -> str:
+    return f if len(f) <= 140 else f[:137].rsplit(" ", 1)[0].rstrip(" ,;:") + "..."
+
+
+def cfp(d: dict | None) -> list[dict]:
+    """The CFP warnings of the site as it is, for the editor: each sentence that breaks a rule, quoted, with every rule
+    it breaks, and whether it is not allowed (`grave`) or asks for care; first, a missing CRP or signature (art. 20, a;
+    Resolução CFP 03/2007), which the cover always carries (said in the wizard too, before there is a site). The words
+    stay the psychologist's: nothing is taken out."""
+    p = db.row("SELECT crp, titulo_prof FROM profile WHERE id = 1") or {}
+    out: list[dict] = []
+    if not (p.get("crp") or "").strip():
+        out.append({"secao": "capa", "trecho": "", "grave": True, "ajuste": "crp",
+                    "motivos": ["Falta o seu CRP: toda divulgação leva o nome completo e o número do CRP (art. 20, a)"]})
+    if not p.get("titulo_prof"):
+        out.append({"secao": "capa", "trecho": "", "grave": False, "ajuste": "titulo",
+                    "motivos": ["Escolha como assinar, psicóloga ou psicólogo: a Resolução CFP 03/2007 pede a palavra junto do CRP"]})
+    vistos: set[tuple[str, str]] = set()
+    for s in d["secoes"] if d else []:
+        if not s["ligada"]:
+            continue
+        for f in _frases_da_secao(s):
+            regras = [REGRAS_CFP[m] for rx, m in personalizar._CFP if rx.search(f) and not (m == "prometia resultado" and personalizar._SIGILO.search(f))]
+            if personalizar._DOUTOR.search(f):
+                regras.append(("usa Dr. ou Dra., que pede doutorado (art. 20, b)", False))
+            if regras and (s["tipo"], f) not in vistos:
+                vistos.add((s["tipo"], f))
+                out.append({"secao": s["tipo"], "trecho": _trecho(f), "motivos": [r[0] for r in regras], "grave": any(r[1] for r in regras)})
+    return out
+
+
+# words about seeing people online, or in person, that the modality in force contradicts
+_ONLINE = re.compile(r"\bonline\b|\bpor v[íi]deo\b|\bvideochamada|\bde onde (?:voc[êe] )?estiver\b|\bà dist[âa]ncia\b", re.IGNORECASE)
+_PRESENCIAL = re.compile(r"(?<!do atendimento )\bpresencia(?:l|is|lmente)\b|\b(?:a|na) cl[íi]nica fica\b", re.IGNORECASE)
+# the cards and questions the site made without the AI writes for one modality (padrao), made again by /site/modalidade
+_POR_MODALIDADE = {"como": ("itens", "titulo", ("Online, por vídeo", "Presencial", "Também presencial")),
+                   "perguntas": ("itens", "pergunta", ("Como funciona a terapia online?", "Onde fica a clínica?"))}
+
+
+def avisos_modalidade(d: dict) -> list[dict]:
+    """Sentences that still talk of the other modality (the site made as online, the consultório now only in person,
+    or the other way round): quoted, for the psychologist to rewrite. `ajustar`: the cards and questions that
+    /site/modalidade can make again on its own."""
+    p = db.row("SELECT modalidade, mostrar_endereco, end_logradouro FROM profile WHERE id = 1") or {}
+    m = modalidade(p)
+    if m == "ambos" or not p.get("modalidade"):
+        return []
+    rx, outra = (_ONLINE, "de atendimento online") if m == "presencial" else (_PRESENCIAL, "de atendimento presencial")
+    quem = "só presencialmente" if m == "presencial" else "só online"
+    out = []
+    for s in d["secoes"]:
+        if not s["ligada"]:
+            continue
+        campo, chave, titulos = _POR_MODALIDADE.get(s["tipo"], ("", "", ()))
+        dos_cartoes = {x.strip() for i in s.get(campo) or [] if i.get(chave) in titulos for t in i.values() for x in personalizar._frases(str(t or ""))}
+        for f in dict.fromkeys(_frases_da_secao(s)):
+            if rx.search(f):
+                out.append({"secao": s["tipo"], "trecho": _trecho(f), "ajustar": f in dos_cartoes,
+                            "texto": f"Você atende {quem}, mas estes trechos ainda falam {outra}:"})
+    return out
+
+
+def _ajustar_modalidade(d: dict) -> dict:
+    """Como trabalho's cards and the frequent questions that depend on the modality, made again for the one in force
+    (as the site made without the AI writes them); everything else the psychologist wrote stays, in its order."""
+    novo = {s["tipo"]: s for s in padrao(d["base"])["secoes"]}
+    secoes = []
+    for s in d["secoes"]:
+        if s["tipo"] in _POR_MODALIDADE:
+            campo, chave, titulos = _POR_MODALIDADE[s["tipo"]]
+            limite = CAMPOS[s["tipo"]][campo][1]
+            fica = [i for i in s[campo] if i.get(chave) not in titulos]
+            modelo = [i for i in novo[s["tipo"]][campo] if i.get(chave) in titulos][:max(0, limite - len(fica))]
+            if s["tipo"] == "como":
+                itens = modelo + fica
+            else:  # the online question first, where it is; the clínica's after the session's length
+                online = [i for i in modelo if "online" in i[chave]]
+                local = [i for i in modelo if "online" not in i[chave]]
+                n = next((k + 1 for k, i in enumerate(fica) if i[chave].startswith("Quanto tempo")), min(1, len(fica)))
+                itens = online + fica[:n] + local + fica[n:]
+            s = {**s, campo: itens}
+        secoes.append(s)
+    return normalizar({**d, "secoes": secoes})
 
 
 def _ler(coluna: str) -> dict | None:
@@ -512,7 +622,9 @@ def faltas(d: dict | None = None) -> list[dict]:
     if not (p.get("cidade") or "").strip():
         falta("onde", "Ficou em branco a cidade de onde você atende, então o site não diz a cidade.")
     if m != "online" and not ((p.get("end_logradouro") or "").strip() or (p.get("end_bairro") or "").strip()):
-        falta("onde", "Você atende presencialmente, mas o endereço ficou em branco, então a seção Onde atendo não aparece.")
+        # with the city, "Onde atendo" still shows it (pages/Site.tsx temOnde), without the map
+        falta("onde", "Você atende presencialmente, mas o endereço ficou em branco, então "
+              + ("Onde atendo mostra só a cidade, sem o botão do mapa." if (p.get("cidade") or "").strip() else "a seção Onde atendo não aparece."))
     if not b["formacao"] and not secao("sobre").get("formacao"):
         falta("formacao", "A formação ficou em branco, então o site não lista a sua graduação nem as especializações.")
     if any(i["tipo"] == "especializacao" and not i["nome"] for i in b["formacao"]):
@@ -820,6 +932,9 @@ def _estado(request: Request, avisos: list[str] | None = None) -> dict:
     return {"rascunho": r, "no_ar": bool(p.get("site_publicado")), "publicado_em": p.get("site_publicado_em"), "editado_em": p.get("site_editado_em"),
             "pendente": bool(r) and normalizar(json.loads(p["site_publicado"])) != r if p.get("site_publicado") else bool(r),
             "avisos": avisos if avisos is not None else (avisos_de(r) + avisos_endereco(r) if r else []), "faltas": faltas(r),
+            # the same, for the editor: the CFP's rules quoting each sentence, apart from what only asks for a look
+            "cfp": cfp(r),
+            "atencao": avisos_endereco(r, por_secao=True) + avisos_modalidade(r) if r else [],
             "respostas": r["base"] if r else respostas(), "cadastro": cadastro(),
             "url": busca.url_do_consultorio(slug, request), "ia": ia.configurada(),
             "cota": {"por_mes": POR_MES, "usados_mes": central.ia_no_mes(slug, RECURSO)},
@@ -859,14 +974,15 @@ def _vazia(s: dict) -> bool:
     return not any(s.get(k) for k in ("texto", "intro", "itens", "passos", "formacao"))
 
 
-def _de_novo(atual: dict, novas: dict[str, dict]) -> list[dict]:
+def _de_novo(atual: dict, novas: dict[str, dict], so_vazias: bool = False) -> list[dict]:
     """A site made again over one already started: the new words in each section that has them, in the
     psychologist's order and with what they turned on and off. A section that was empty and now has words turns on;
-    one left with nothing to show turns off."""
+    one left with nothing to show turns off. `so_vazias`: only the sections still without words get the new ones
+    (what the psychologist wrote stays)."""
     secoes = []
     for s in atual["secoes"]:
         n = novas.get(s["tipo"])
-        if n is None:
+        if n is None or (so_vazias and (s.get("frase") if s["tipo"] == "capa" else not _vazia(s))):
             secoes.append(s)
         else:
             ligada = s["tipo"] == "capa" or (not _vazia(n) and (s["ligada"] or _vazia(s)))
@@ -874,10 +990,15 @@ def _de_novo(atual: dict, novas: dict[str, dict]) -> list[dict]:
     return secoes
 
 
+def _anterior(d: dict | None) -> dict | None:
+    """The words before the site was made again (or adjusted), for the editor's "Desfazer" (PUT /site with them)."""
+    return {"secoes": d["secoes"], "pautas": d["pautas"]} if d else None
+
+
 @router.post("/site/padrao")
 def site_padrao(request: Request, body: dict = Body(default={})):
-    """The site made without the AI. Made again, it rewrites the words and keeps the order, what is on and the ideas
-    for articles (the AI's, which cost a request)."""
+    """The site made without the AI. Made again, it rewrites the words (`so_vazias`: only of the sections still
+    empty) and keeps the order, what is on and the ideas for articles (the AI's, which cost a request)."""
     cad = _cadastro_sets(body.get("cadastro"))
     with db.tx() as c:
         _gravar_respostas(c, None, cad)
@@ -885,16 +1006,17 @@ def site_padrao(request: Request, body: dict = Body(default={})):
         atual = rascunho()
         if atual:
             novas = {s["tipo"]: s for s in d["secoes"] if s["tipo"] in CAMPOS and s["tipo"] != "capa" and len(CAMPOS[s["tipo"]]) > 1}
-            d = normalizar({"secoes": _de_novo(atual, novas), "base": d["base"], "pautas": atual["pautas"]})
+            d = normalizar({"secoes": _de_novo(atual, novas, bool(body.get("so_vazias"))), "base": d["base"], "pautas": atual["pautas"]})
         _gravar(c, d)
         log(c, "psi", logic.psicologo(), "Montou o rascunho do site sem IA, a partir do cadastro e das respostas.")
-    return _estado(request)
+    return {**_estado(request), "anterior": _anterior(atual)}
 
 
 @router.post("/site/ia")
 def site_com_ia(request: Request, body: dict = Body(...)):
     """The whole site from the psychologist's answers: the words of each section, the line under the name and ideas
-    for articles. A site already started keeps its order and which sections are on."""
+    for articles. A site already started keeps its order and which sections are on (`so_vazias`: and the words of
+    the sections that have them)."""
     if "link" in (body.get("base") or {}):
         personalizar._site((body.get("base") or {}).get("link"))  # a wrong address is said, not silently dropped
     cad = _cadastro_sets(body.get("cadastro"))
@@ -905,18 +1027,31 @@ def site_com_ia(request: Request, body: dict = Body(...)):
     if not tem_material(base):
         raise HTTPException(422, SEM_MATERIAL)
     bruto, sem_site = _pedir(base, SCHEMA)
-    atual = rascunho() or padrao(base)
+    antes = rascunho()
+    atual = antes or padrao(base)
     avisos = _avisos_ia(bruto)
     if sem_site:
         avisos.append("Não deu para ler o site antigo pelo endereço. O site usou o resto do que você contou.")
     novas = {t: _secao({**bruto.get(t, {}), "tipo": t}, avisos, tirar=True) for t in COM_IA}  # the AI's words: what breaks a rule goes away
     novas["capa"] = {**next(s for s in atual["secoes"] if s["tipo"] == "capa"),
                      "frase": _secao({"tipo": "capa", "frase": bruto.get("frase")}, avisos, tirar=True)["frase"]}
-    d = normalizar({"secoes": _de_novo(atual, novas), "base": base, "pautas": bruto.get("pautas")})
+    d = normalizar({"secoes": _de_novo(atual, novas, bool(body.get("so_vazias"))), "base": base, "pautas": bruto.get("pautas")})
     with db.tx() as c:
         _gravar(c, d)
         log(c, "psi", logic.psicologo(), "Montou o rascunho do site com IA.")
-    return {**_estado(request), "avisos_ia": list(dict.fromkeys(avisos))}
+    return {**_estado(request), "avisos_ia": list(dict.fromkeys(avisos)), "anterior": _anterior(antes)}
+
+
+@router.post("/site/modalidade")
+def site_modalidade(request: Request):
+    """Como trabalho's cards and the frequent questions made again for the modality in force (Onde atendo changed it);
+    the rest of the words stay. The words before come back with "Desfazer"."""
+    atual = rascunho()
+    if not atual:
+        raise HTTPException(409, "Comece o site antes.")
+    with db.tx() as c:
+        _gravar(c, _ajustar_modalidade(atual))
+    return {**_estado(request), "anterior": _anterior(atual)}
 
 
 @router.post("/site/ia/secao")
@@ -1117,7 +1252,7 @@ def apagar_foto(iid: str):
     if not im:
         raise HTTPException(404, "Foto não encontrada.")
     if db.value("SELECT 1 FROM equipe WHERE foto = ?", iid):
-        raise HTTPException(409, "Essa foto é de uma pessoa da equipe. Troque ou tire em Configurações, Personalizar com IA, Equipe.")
+        raise HTTPException(409, "Essa foto é de uma pessoa da equipe. Troque ou tire em Configurações, Personalizar com IA, Quem atende.")
     original = db.value("SELECT original FROM imagens WHERE id = ?", iid) or ""
     with db.tx() as c:
         p = c.execute("SELECT capa, galeria FROM profile WHERE id = 1").fetchone()
