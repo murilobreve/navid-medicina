@@ -243,7 +243,7 @@ export function ContratoCard({ p }: { p: Patient }) {
     <section className="crisis ct-card" aria-labelledby="ct-card-t">
       <div className="row" style={{ justifyContent: "space-between", gap: 8 }}><b id="ct-card-t">Contrato</b>{estadoChip(d)}</div>
       <span className="small muted">
-        {s.estado === "enviado" && s.pendente ? `Enviado em ${quando(s.pendente.enviado_em)}. Está no acesso de ${nome} para aceitar.`
+        {s.estado === "enviado" && s.pendente ? `Enviado em ${quando(s.pendente.enviado_em)}. Está no app de ${nome} para aceitar.`
           : s.estado === "aceito" && s.aceito ? `Aceito em ${quando(s.aceito.aceito_em!)}${s.aceito.menor ? ` por ${s.aceito.aceito_por}` : ""}, versão ${s.aceito.versao}.`
           : s.estado === "aceito_antes" && s.antigo_em ? `Aceito em ${quando(s.antigo_em)}, no contrato curto de antes.`
           : d.auto ? "O envio automático está ligado, mas este paciente ainda não recebeu." : `O envio é manual: ${nome} recebe quando você enviar.`}

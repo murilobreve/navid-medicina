@@ -40,11 +40,33 @@ export function celularOk(s: string): boolean {
   const n = digitos(s).replace(/^55(?=\d{11}$)/, "");
   return n.length === 11 && DDDS.has(Number(n.slice(0, 2))) && n[2] === "9";
 }
+/** The number as the field shows it: digits only, with the + of a number from abroad kept (+351912345678). */
+export const telefoneParaCampo = (t: string | null | undefined) => ((t || "").trim().startsWith("+") ? "+" + digitos(t || "") : digitos(t || ""));
 export function cpfOk(s: string): boolean {
   const n = digitos(s);
   if (n.length !== 11 || /^(\d)\1{10}$/.test(n)) return false;
   const dv = (k: number) => { let t = 0; for (let i = 0; i < k; i++) t += Number(n[i]) * (k + 1 - i); const r = (t * 10) % 11; return r === 10 ? 0 : r; };
   return dv(9) === Number(n[9]) && dv(10) === Number(n[10]);
+}
+export const emailOk = (s: string) => !s.trim() || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s.trim());
+/** What is wrong with a birth date ('' when it is fine or empty): a real day, not in the future, not before 1900. */
+export function nascimentoErro(s: string, hoje: string): string {
+  if (!s) return "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || Number.isNaN(Date.parse(s))) return "Confira a data de nascimento.";
+  return s > hoje || s < "1900-01-01" ? "A data de nascimento precisa ser um dia que já passou." : "";
+}
+/** The price of a session as typed ("160" or "160,50"): between 1 and 100000. */
+export function valorErro(s: string): string {
+  const t = String(s ?? "").trim().replace(",", ".");
+  if (!t) return "";
+  const n = Number(t);
+  return !/^\d+(\.\d+)?$/.test(t) || Number.isNaN(n) ? "Escreva só o número, por exemplo 160 ou 160,50." : n < 1 || n > 100000 ? "O valor precisa ficar entre 1 e 100000." : "";
+}
+/** Under 18 on the birth date given. */
+export function menorDeIdade(nascimento: string | null | undefined, hoje: string): boolean {
+  if (!nascimento || nascimentoErro(nascimento, hoje)) return false;
+  const [a, m, d] = nascimento.split("-").map(Number), [ha, hm, hd] = hoje.slice(0, 10).split("-").map(Number);
+  return ha - a - (hm < m || (hm === m && hd < d) ? 1 : 0) < 18;
 }
 const fmtCep = (s: string) => { const n = digitos(s).slice(0, 8); return n.length > 5 ? `${n.slice(0, 5)}-${n.slice(5)}` : n; };
 
@@ -67,7 +89,7 @@ export const DICA_CELULAR = "Com DDD, só números. De fora do Brasil, comece co
 
 /** A mobile number typed as digits only, with the area code. Saving waits until it is right. No hint unless one is
  *  passed (the NOVO PACIENTE window has none): a wrong number says what is missing. */
-export function Celular({ label, value, onChange, obrigatorio = true, hint, marcar }: { label: string; value: string; onChange: (v: string) => void; obrigatorio?: boolean; hint?: string; marcar?: boolean }) {
+export function Celular({ label, value, onChange, obrigatorio = true, hint, marcar, name }: { label: string; value: string; onChange: (v: string) => void; obrigatorio?: boolean; hint?: string; marcar?: boolean; name?: string }) {
   const [tocado, setTocado] = useState(false);
   const fora = exterior(value);
   const n = digitos(value);
@@ -79,24 +101,28 @@ export function Celular({ label, value, onChange, obrigatorio = true, hint, marc
   const limpa = (v: string) => { const t = v.trim(); return t.startsWith("+") ? "+" + digitos(t).slice(0, 15) : digitos(t).slice(0, 11); };
   return (
     <Field label={label} hint={erro || hint} obrigatorio={marcar}>
-      <input className={`input ${erro ? "erro" : ""}`} inputMode="tel" autoComplete="tel" maxLength={16} placeholder="11987654321"
+      <input name={name} className={`input ${erro ? "erro" : ""}`} inputMode="tel" autoComplete="tel" maxLength={16} placeholder="11987654321"
         value={fora ? value : n} onChange={(e) => onChange(limpa(e.target.value))} onBlur={() => setTocado(true)} aria-invalid={!!erro} aria-required={obrigatorio} />
     </Field>
   );
 }
 
-/** `obrigatorio`: the asterisk, and a word once the field was left empty. */
-export function Cpf({ value, onChange, hint, obrigatorio }: { value: string; onChange: (v: string) => void; hint?: string; obrigatorio?: boolean }) {
+/** `obrigatorio`: the asterisk, and a word once the field was left empty. `aviso`: a line under the field, such as the
+ *  record that already has this CPF, with its link. */
+export function Cpf({ value, onChange, hint, obrigatorio, label = "CPF", aviso, name }: { value: string; onChange: (v: string) => void; hint?: string; obrigatorio?: boolean;
+  label?: string; aviso?: ReactNode; name?: string }) {
   const [tocado, setTocado] = useState(false);
   const n = digitos(value);
   const erro = n.length === 11 && !cpfOk(n) ? "Esse CPF não confere. Confira os números." : n.length > 0 && n.length < 11 ? `${n.length} de 11 números.`
     : obrigatorio && tocado && !n ? "O CPF é obrigatório." : "";
   const fmt = n.length > 9 ? `${n.slice(0, 3)}.${n.slice(3, 6)}.${n.slice(6, 9)}-${n.slice(9)}` : n.length > 6 ? `${n.slice(0, 3)}.${n.slice(3, 6)}.${n.slice(6)}` : n.length > 3 ? `${n.slice(0, 3)}.${n.slice(3)}` : n;
   return (
-    <Field label="CPF" hint={erro || hint} obrigatorio={obrigatorio}>
-      <input className={`input ${erro ? "erro" : ""}`} inputMode="numeric" maxLength={14} placeholder="000.000.000-00" value={fmt}
-        onChange={(e) => onChange(digitos(e.target.value).slice(0, 11))} onBlur={() => setTocado(true)} aria-invalid={!!erro} aria-required={obrigatorio} />
-    </Field>
+    <label className="field"><span>{label}{obrigatorio && <i className="obrig" aria-hidden> *</i>}</span>
+      <input name={name} className={`input ${erro || aviso ? "erro" : ""}`} inputMode="numeric" maxLength={14} placeholder="000.000.000-00" value={fmt}
+        onChange={(e) => onChange(digitos(e.target.value).slice(0, 11))} onBlur={() => setTocado(true)} aria-invalid={!!erro || !!aviso} aria-required={obrigatorio} />
+      {(erro || hint) && <span className="hint">{erro || hint}</span>}
+      {!erro && aviso && <span className="hint" role="status">{aviso}</span>}
+    </label>
   );
 }
 
@@ -143,7 +169,7 @@ export function Endereco({ f, set }: { f: Contato; set: SetC }) {
           <datalist id={`${id}-paises`}>{loc?.paises.map((p) => <option key={p} value={p} />)}</datalist>
         </label>
         {brasil
-          ? <label className="field e-cep"><span>CEP</span><input className="input" inputMode="numeric" autoComplete="postal-code" placeholder="00000-000" value={fmtCep(f.cep)} onChange={(e) => set("cep", digitos(e.target.value).slice(0, 8))} /></label>
+          ? <label className="field e-cep"><span>CEP</span><input className="input" name="cep" inputMode="numeric" autoComplete="postal-code" placeholder="00000-000" value={fmtCep(f.cep)} onChange={(e) => set("cep", digitos(e.target.value).slice(0, 8))} /></label>
           : <label className="field e-cep"><span>Código postal</span><input className="input" autoComplete="postal-code" maxLength={20} value={f.cep} onChange={(e) => set("cep", e.target.value)} /></label>}
         <label className="field e-rua"><span>Rua</span><input className="input" autoComplete="address-line1" value={f.rua} onChange={(e) => set("rua", e.target.value)} /></label>
         <label className="field e-num"><span>Número</span><input className="input" value={f.numero} onChange={(e) => set("numero", e.target.value)} /></label>
@@ -226,6 +252,22 @@ export function PreferenciaContato({ f, set }: { f: Contato; set: SetC }) {
   );
 }
 
+export const VINCULOS = ["Cônjuge ou companheiro(a)", "Mãe", "Pai", "Irmão ou irmã", "Filho ou filha", "Amigo ou amiga", "Outro"];
+const VINCULOS_ANTES: Record<string, string> = { "Filho(a)": "Filho ou filha", "Amigo(a)": "Amigo ou amiga", "Outros": "Outro" };
+/** The bond as the list has it now (an older record keeps "Filho(a)", "Amigo(a)" or "Outros"). */
+export const vinculoAtual = (v: string | null | undefined) => VINCULOS_ANTES[v ?? ""] ?? (v ?? "");
+/** The bond one word names ("Mãe", "esposa", "irmão"), or '': an older record has the contact in one line ("Mãe, Sônia"). */
+export function vinculoDe(termo: string): string {
+  const t = termo.trim().toLowerCase();
+  if (/^(esposa|esposo|marido|mulher|c[ôo]njuge|companheir[oa]|namorad[oa])$/.test(t)) return VINCULOS[0];
+  if (/^m[ãa]e$/.test(t)) return "Mãe";
+  if (t === "pai") return "Pai";
+  if (/^irm[ãa]o?$/.test(t)) return "Irmão ou irmã";
+  if (/^(filh[oa]|filho\(a\))$/.test(t)) return "Filho ou filha";
+  if (/^(amig[oa]|amigo\(a\))$/.test(t)) return "Amigo ou amiga";
+  return "";
+}
+
 export function Emergencia({ f, set }: { f: Contato; set: SetC }) {
   return (
     <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
@@ -237,10 +279,10 @@ export function Emergencia({ f, set }: { f: Contato; set: SetC }) {
         <Field label="Vínculo">
           <select className="input" value={f.emergencia_vinculo} onChange={(e) => set("emergencia_vinculo", e.target.value)}>
             <option value="">Escolha</option>
-            {["Pai", "Mãe", "Filho(a)", "Amigo(a)", "Outros"].map((v) => <option key={v} value={v}>{v}</option>)}
+            {VINCULOS.map((v) => <option key={v} value={v}>{v}</option>)}
           </select>
         </Field>
-        <Celular label="Celular" obrigatorio={false} value={f.emergencia_telefone} onChange={(v) => set("emergencia_telefone", v)} />
+        <Celular label="Celular" name="emergencia_telefone" obrigatorio={false} value={f.emergencia_telefone} onChange={(v) => set("emergencia_telefone", v)} />
       </div>
     </fieldset>
   );
@@ -326,14 +368,22 @@ export function Pagamento({ f, set, frequencia, valor }: { f: Contato; set: SetC
   );
 }
 
-/** What still keeps the sign-up from being saved, in plain words (empty: ready). */
-/** What still keeps the sign-up from saving. `cpf`: the CPF is required (a new patient; the waiting list goes without). */
-export function pendencias(f: { nome: string; telefone: string; cpf?: string; emergencia_telefone: string }, exigir?: { cpf?: boolean }): string {
+/** Today in this computer's own calendar (not UTC). */
+export const hojeLocal = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+
+/** What still keeps the sign-up from saving, in plain words (empty: ready). `cpf`: the CPF is required (a new patient;
+ *  the waiting list goes without). The fields given are checked as the server checks them. */
+export function pendencias(f: { nome: string; telefone: string; cpf?: string; emergencia_telefone: string; email?: string; nascimento?: string; valor?: string; responsavel_cpf?: string },
+  exigir?: { cpf?: boolean }): string {
   if (!f.nome.trim()) return "Falta o nome.";
   if (!celularOk(f.telefone)) return exterior(f.telefone) ? "Confira o celular: + o código do país e o número." : "O celular precisa do DDD e dos 9 números.";
   if (exigir?.cpf && !digitos(f.cpf ?? "")) return "Falta o CPF.";
-  if (f.emergencia_telefone && !celularOk(f.emergencia_telefone)) return "Confira o celular do contato de emergência.";
   if (f.cpf && !cpfOk(f.cpf)) return "Confira o CPF.";
+  if (f.email && !emailOk(f.email)) return "Confira o e-mail.";
+  if (f.nascimento && nascimentoErro(f.nascimento, hojeLocal())) return "Confira a data de nascimento.";
+  if (f.emergencia_telefone && !celularOk(f.emergencia_telefone)) return "Confira o celular do contato de emergência.";
+  if (f.responsavel_cpf && !cpfOk(f.responsavel_cpf)) return "Confira o CPF do responsável.";
+  if (f.valor !== undefined && valorErro(f.valor)) return "Confira o valor por sessão.";
   return "";
 }
 
@@ -426,7 +476,7 @@ function GradeDisponibilidade({ inicial, dias, onClose, onSalvar }: { inicial: D
       <div className="modal" role="dialog" aria-modal="true" aria-label="Disponibilidade de horário" tabIndex={-1} ref={caixa}>
         <div className="dh"><div className="t"><h2 className="h3">Disponibilidade de horário</h2>
           <span className="small muted">Marque os períodos em que a pessoa costuma poder vir. Para afinar, toque, clique ou arraste sobre as horas.</span></div>
-          <button type="button" className="icon-btn fecha" onClick={onClose} aria-label="Fechar sem guardar"><X size={18} /></button></div>
+          <button type="button" className="icon-btn fecha" onClick={onClose} aria-label="Fechar sem salvar"><X size={18} /></button></div>
         <div className="db">
           <div className="disp" style={{ "--dias": mostra.length } as React.CSSProperties} onPointerLeave={() => { arraste.current = null; }}>
             <span />
@@ -466,8 +516,8 @@ function GradeDisponibilidade({ inicial, dias, onClose, onSalvar }: { inicial: D
         <div className="df">
           {sel.size > 0 ? <button type="button" className="btn ghost" onClick={() => setSel(new Set())}>Limpar tudo</button> : <span />}
           <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn" onClick={onClose}>Voltar</button>
-            <button type="button" className="btn primary" onClick={() => onSalvar(valor())}>Guardar disponibilidade</button>
+            <button type="button" className="btn" onClick={onClose}>Cancelar</button>
+            <button type="button" className="btn primary" onClick={() => onSalvar(valor())}>Salvar disponibilidade</button>
           </div>
         </div>
       </div>

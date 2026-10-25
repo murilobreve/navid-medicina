@@ -353,6 +353,23 @@ html.sem-rolar, html.sem-rolar body { overflow: hidden; }
 .p-head { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
 .p-head .t { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 4px; }
 .facts { display: flex; gap: 6px 18px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.facts a.chip { text-decoration: none; }
+.facts a.chip:hover { box-shadow: inset 0 0 0 1px var(--warn); }
+.p-acoes { gap: 8px; align-items: center; }
+.p-acoes .btn .chip { margin-left: 4px; }
+/* on a phone: the two main actions side by side, the rest in the "more" menu beside them */
+@media (max-width: 640px) { .p-acoes { width: 100%; flex-wrap: nowrap; } .p-acoes > .btn { flex: 1 1 0; min-width: 0; justify-content: center; } }
+/* a form with changes not saved: its button stays in sight at the bottom of the screen */
+.cad-salvar.sujo { position: sticky; bottom: 0; z-index: 3; background: var(--surface); padding: 12px 0; box-shadow: 0 -1px 0 var(--line), 0 -12px 12px -12px rgb(0 0 0 / .2); }
+@media (max-width: 860px) { .cad-salvar.sujo { bottom: calc(57px + env(safe-area-inset-bottom, 0px)); } }
+.anamnese-resumo { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.anamnese-resumo dd { font-weight: 400; font-size: 14px; white-space: pre-wrap; }
+.msg-falhou { color: var(--bad); }
+.evo-presenca { gap: 6px; align-items: center; padding: 8px 12px; border-radius: 8px; background: var(--warn-soft); }
+.evo-presenca > span { margin-right: 4px; color: var(--warn); font-weight: 500; }
+.q-prazo { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+.doc-anulado-faixa { margin: 0 0 12px; padding: 10px 14px; border: 1px solid var(--bad); border-radius: 8px; background: var(--bad-soft); font-size: 14px; }
+.list li.doc-anulado > a { color: var(--muted) !important; text-decoration: line-through; }
 .notes { display: flex; flex-direction: column; }
 .notes article { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--line-soft); }
 .notes article:last-child { border-bottom: 0; }
@@ -366,8 +383,10 @@ html.sem-rolar, html.sem-rolar body { overflow: hidden; }
 .templates button:hover { border-color: var(--ink); }
 .crisis { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: grid; gap: 4px; font-size: 13.5px; }
 .crisis b { font-size: 14px; }
-.chart { width: 100%; max-width: 680px; height: auto; display: block; overflow: visible; }
-.chart text { fill: var(--muted); font: 400 11px var(--font-body); }
+.chart-caixa { width: 100%; min-width: 0; }
+.chart { display: block; overflow: visible; }
+.chart text { fill: var(--muted); font: 400 12px var(--font-body); font-variant-numeric: tabular-nums; }
+.chart text.faixa { fill: var(--bad); }
 .chart .grid-l { stroke: var(--line-soft); }
 .chart .val { fill: var(--ink); font-weight: 600; }
 
@@ -1382,18 +1401,39 @@ table.t td { padding: 15px 16px; }
 .lp-recursos .card p { margin: 0; color: var(--muted); font-size: 13.5px; }
 @media (max-width: 900px) { .lp-recursos { grid-template-columns: minmax(0, 1fr); } }
 
-/* the patients' table on the phone: one block per person, the button beside the next session */
+/* the patients' table: the name column has a limit and the last session shows only on a wide screen, so nothing
+   hides past the edge on a laptop; the headers order the list */
+.lista-pac .col-nome { max-width: 380px; }
+.lista-pac .col-abrir { width: 40px; padding-left: 0; }
+.lista-pac .col-abrir .icon-btn { color: var(--muted); }
+.th-ordem { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; text-transform: inherit; letter-spacing: inherit; }
+.th-ordem:hover { color: var(--ink); }
+.th-ordem:focus-visible { outline: 2px solid var(--brand-line); outline-offset: 2px; border-radius: 4px; }
+@media (max-width: 1439px) { .lista-pac .col-ultima { display: none; } }
+/* the patients' table on the phone: one block per person, the arrow beside the next session; the columns are hidden by
+   their class (a member without the money or the questionnaire has fewer of them) */
 @media (max-width: 760px) {
   .lista-pac table, .lista-pac tbody { display: block; }
   .lista-pac thead { display: none; }
   .lista-pac tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 10px; padding: 14px 0; border-bottom: 1px solid var(--line); }
   .lista-pac tr:last-child { border-bottom: 0; }
   .lista-pac td { display: block; border: 0 !important; padding: 0 !important; }
-  .lista-pac td:first-child { grid-column: 1 / -1; }
-  .lista-pac td:nth-child(3), .lista-pac td:nth-child(4), .lista-pac td:nth-child(5) { display: none; }
-  .lista-pac td:nth-child(2) { font-size: 13px; padding-left: 45px !important; }
+  .lista-pac td.col-nome { grid-column: 1 / -1; max-width: none; }
+  .lista-pac td.col-quest, .lista-pac td.col-atraso, .lista-pac td.col-ultima { display: none; }
+  .lista-pac td.col-proxima { font-size: 13px; padding-left: 45px !important; }
   .toolbar-p .search { max-width: none; flex-basis: 100%; }
   .toolbar-p .btn { flex: 1; }
+}
+/* the list's tabs: short names on a phone, so all four fit; fingers get 44px targets, and "Tirar da lista" stands apart */
+.abas-pac .curto { display: none; }
+@media (max-width: 640px) {
+  .abas-pac .longo { display: none; }
+  .abas-pac .curto { display: inline; }
+  .abas-pac { gap: 2px; }
+  .abas-pac .opt { min-height: 44px; padding-inline: 7px; }
+  .abas-pac .opt .n { margin-left: 4px; }
+  .espera-act .btn.sm { min-height: 44px; }
+  .espera-act .tirar { margin-left: auto; }
 }
 .cena-lado { width: 170px; align-self: center; margin-bottom: 4px; }
 .semana-nav { gap: 6px; }
