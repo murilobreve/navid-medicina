@@ -5,10 +5,10 @@ import { api } from "../lib/api";
 import { MESES_LONGOS, money } from "../lib/format";
 import { onLink } from "../lib/router";
 import { Carregando, Chip, Drawer, ErrorBox, Field, changed, useAction, useAvisoAoSair, useData, useToast } from "./ui";
-import type { ConfigNfse, EstadoNfse, NotaFiscal, NotaPaciente, NotasDasCobrancas, StatusNota } from "../lib/types";
+import type { ConfigNfse, EstadoNfse, NotaFiscal, NotasDasCobrancas, StatusNota } from "../lib/types";
 
-/** NFS-e through Focus NFe (app/nfse.py): the settings tab, the note of each paid charge in Cobrança, and the
- *  patient's link in the app. */
+/** NFS-e through Focus NFe (app/nfse.py): the settings tab, and the note of each paid charge in Cobrança (the
+ *  patient's link in the app: DoPaciente.tsx). */
 
 const dmy = (s: string) => `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`;
 const competencia = (s: string) => `${MESES_LONGOS[Number(s.slice(5, 7)) - 1] ?? ""} de ${s.slice(0, 4)}`;
@@ -333,15 +333,4 @@ function CancelarNota({ n, nome, onClose }: { n: NotaFiscal; nome?: string; onCl
       </div>
     </Drawer>
   );
-}
-
-/* ---------------------------------------------------------------- the patient's app */
-export function useNotasDoPaciente(pid: number) {
-  return useData<NotaPaciente[]>(`/patients/${pid}/notas-fiscais`).data;
-}
-
-export function LinkNotaFiscal({ n }: { n: NotaPaciente }) {
-  const href = n.pdf || n.url;
-  if (!href) return null;
-  return <a className="small row" style={{ gap: 4 }} href={href} target="_blank" rel="noopener noreferrer"><FileText size={13} />Nota fiscal{n.teste ? " (teste)" : ""}</a>;
 }

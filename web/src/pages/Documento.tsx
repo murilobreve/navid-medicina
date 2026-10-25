@@ -9,7 +9,7 @@ import { api } from "../lib/api";
 import { dm, first } from "../lib/format";
 import { navigate, onLink } from "../lib/router";
 import { Drawer, ErrorBox, Field, Loading, useAction, useConfirmar, useData, useToast, Vazio } from "../components/ui";
-import { baixarWord, FolhaContratoView } from "../components/Contrato";
+import { baixarWord, FolhaContratoView } from "../components/ContratoLeitura";
 import type { Documento as DocumentoEmitido, FolhaDocumento, LinkAcesso } from "../lib/types";
 import "../contrato.css";
 import "../documentos.css";

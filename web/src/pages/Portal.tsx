@@ -5,20 +5,16 @@ import { api } from "../lib/api";
 import { DIAS_CURTOS, dm, first, hm, money, parse, until, when } from "../lib/format";
 import { onLink, useLocation } from "../lib/router";
 import { pixCode } from "../lib/pix";
-import { PixAutomatico } from "../components/PixAsaas";
 import { CHARGE, Chip, Drawer, ErrorBox, Field, Loading, PageHead, useAction, useConfirmar, useData, Vazio } from "../components/ui";
 import { BoasVindas, FaixaConsultorio } from "../components/Marca";
 import { RegistroItem } from "../components/Registro";
 import { CartaAlta, CheckinFeito, CheckinForm, Crise, Escala10, janelaCheckin, Limite, quem, quemCom, Remarcar, SeuDia, useRascunho, usePaciente, zapDaClinica } from "./Jornada";
-import { ContratoPendente } from "../components/Contrato";
+import { ContratoPendente } from "../components/ContratoLeitura";
 import { ClipboardCheck, ClipboardList, FileCheck, FileText, Lock, ShieldCheck, X } from "lucide-react";
 import type { Appointment, Campo, Charge, Patient, ScaleDef } from "../lib/types";
 import type { Marca } from "../lib/marca";
-import { ConsentimentoPaciente } from "../components/Transcricao";
-import { LembretesPortal } from "../components/Lembretes";
-import { chegouPeloMeet } from "../components/Meet";
+import { chegouPeloMeet, ConsentimentoPaciente, LembretesPortal, LinkNotaFiscal, PixAutomatico, useNotasDoPaciente } from "../components/DoPaciente";
 import { AvisosAparelho } from "../components/Avisos";
-import { LinkNotaFiscal, useNotasDoPaciente } from "../components/NotaFiscal";
 import { LinksLegais } from "../components/LinksLegais";
 
 // the limits the server keeps (app/main.py, app/questionario_inicial.py): over them a text is refused, never cut

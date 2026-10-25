@@ -1,6 +1,6 @@
 /** The automatic reminders by WhatsApp: sent from Navid's own number, with the templates Meta approved, only to patients
- *  who agreed. The consultório's switch (Configurações, Textos das mensagens), the agreement in the prontuário and in the portal,
- *  and what happened to each message (Automações). Nothing in a template speaks of therapy: it shows on a lock screen. */
+ *  who agreed. The consultório's switch (Configurações, Textos das mensagens), the agreement in the prontuário (in the portal:
+ *  DoPaciente.tsx), and what happened to each message (Automações). Nothing in a template speaks of therapy: it shows on a lock screen. */
 import { useState } from "react";
 import { api } from "../lib/api";
 import { onLink } from "../lib/router";
@@ -8,7 +8,7 @@ import { abreConfig, linkConfig, ondeConfig } from "../lib/configuracoes";
 import { useAcesso } from "../App";
 import { numeroWhatsapp } from "./WhatsApp";
 import { Chip, Loading, useAction, useData } from "./ui";
-import type { Message, Patient, WaStatus, WhatsappConfig, WhatsappPaciente } from "../lib/types";
+import type { Message, Patient, WaStatus, WhatsappConfig } from "../lib/types";
 
 const dia = (s: string) => `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`;
 
@@ -107,24 +107,5 @@ export function LembretesPaciente({ p, editar }: { p: Patient; editar: boolean }
         </span>
       )}
     </div>
-  );
-}
-
-/** In the portal: the patient's own switch. */
-export function LembretesPortal({ pid, w, psi }: { pid: number; w: WhatsappPaciente; psi: string }) {
-  const act = useAction();
-  if (!w?.disponivel) return null;
-  const mudar = (autorizado: boolean) => act(() => api.post(`/patients/${pid}/whatsapp`, { autorizado }),
-    autorizado ? "Pronto. Os lembretes chegam no seu WhatsApp." : "Pronto. Você não recebe mais lembretes no WhatsApp.");
-  return (
-    <section className="card col" style={{ gap: 8, maxWidth: 720 }}>
-      <div className="row" style={{ justifyContent: "space-between", gap: 12 }}>
-        <h2 className="h3">Lembretes no WhatsApp</h2>
-        <input className="switch" type="checkbox" aria-label="Receber lembretes no WhatsApp" checked={w.autorizado} onChange={(e) => mudar(e.target.checked)} />
-      </div>
-      <p className="small muted">{w.autorizado
-        ? `Você recebe o lembrete 24 horas e 1 hora antes de cada sessão com ${psi}, com um botão para confirmar. A mensagem fala só do horário, nada sobre o atendimento. Para parar, desligue aqui ou responda SAIR.`
-        : `Receba o lembrete das sessões com ${psi} no seu WhatsApp, com um botão para confirmar. A mensagem fala só do horário, nada sobre o atendimento.`}</p>
-    </section>
   );
 }

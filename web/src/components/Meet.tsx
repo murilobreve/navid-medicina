@@ -7,9 +7,9 @@ import { dm } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
 import { linkConfig, ondeConfig, PECA_AO_RESPONSAVEL } from "../lib/configuracoes";
 import { useAcesso } from "../App";
-import { changed, Chip, ErrorBox, Field, Loading, useAction, useData, useToast } from "./ui";
+import { Chip, ErrorBox, Field, Loading, useAction, useData, useToast } from "./ui";
 import { Icone } from "./Desenhos";
-import type { Appointment, SalaDaSessao, SalaSessao, VideoConfig } from "../lib/types";
+import type { SalaDaSessao, SalaSessao, VideoConfig } from "../lib/types";
 
 export const ORIGEM: Record<SalaSessao["origem"], string> = {
   fixo: "Sua sala fixa", manual: "Colado nesta sessão", google: "Criado pela sua conta Google", navid: "Sala do Navid",
@@ -25,13 +25,6 @@ const VOLTA: Record<string, string> = {
 /** The session's room for one appointment: where it happens and what the psychologist can do with its link. */
 export function useSala(aid: number | null | undefined) {
   return useData<SalaDaSessao>(aid ? `/appointments/${aid}/meet` : null);
-}
-
-/** The patient opened the Meet link: that counts as arriving in the waiting room, so the psychologist sees them coming
- *  and knows to let them in. The link opens in its own tab whatever this answers. */
-export function chegouPeloMeet(a: Appointment) {
-  if (a.sala_espera_em || a.status === "andamento") return;
-  api.patch(`/appointments/${a.id}`, { status: "sala_espera" }).then(() => changed(), () => {});
 }
 
 /* ---------------------------------------------------------------- Configurações, Atendimento */

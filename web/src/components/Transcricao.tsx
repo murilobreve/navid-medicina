@@ -1,11 +1,12 @@
-/** Session transcripts: the psychologist's setting and terms, the patient's authorization, and reading them. */
+/** Session transcripts: the psychologist's setting and terms, the authorization in the prontuário, and reading them.
+ *  The patient's own authorization, in their app, is in DoPaciente.tsx. */
 import { useState, type ReactNode } from "react";
 import { AlertTriangle, Copy, FileText, Lock, RotateCcw, Search, Sparkles, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
 import { dm, hm } from "../lib/format";
 import { navegadorTranscreve } from "../lib/transcrever";
 import { changed, Chip, Drawer, Field, Loading, useAction, useConfirmar, useData, useToast } from "./ui";
-import type { Note, Patient, RascunhoIA, Transcricao, TranscricaoConfig, TranscricaoPaciente } from "../lib/types";
+import type { Note, Patient, RascunhoIA, Transcricao, TranscricaoConfig } from "../lib/types";
 import { Cena } from "./Desenhos";
 import { CotaIA, useCotaIA } from "./CotaIA";
 
@@ -80,46 +81,6 @@ export function ConfigTranscricao() {
         )}
       </section>
     </div>
-  );
-}
-
-/* ---------------------------------------------------------------- the patient's authorization, in their app */
-export function ConsentimentoPaciente({ pid, t, psi }: { pid: number; t: TranscricaoPaciente; psi: string }) {
-  const act = useAction();
-  const [ler, setLer] = useState(false);
-  if (!t.disponivel && !t.autorizada) return null;
-  const mudar = (aceito: boolean) => act(() => api.post(`/patients/${pid}/transcricao/consentimento`, { aceito }),
-    aceito ? "Autorização registrada. Você pode retirar quando quiser." : "Autorização retirada. Nenhuma sessão será transcrita.");
-  return (
-    <section className="card col" style={{ gap: 10, maxWidth: 720 }}>
-      <div className="row wrap" style={{ justifyContent: "space-between" }}>
-        <h2 className="h3">Transcrição das sessões</h2>
-        {t.autorizada ? <Chip tone="ok">Autorizada</Chip> : <Chip tone="outline">Não autorizada</Chip>}
-      </div>
-      {t.autorizada && !t.termo_novo && t.disponivel ? (
-        <>
-          <p className="small">O termo mudou: agora fala das sessões pelo Google Meet e do rascunho do registro feito com IA. A sua autorização de {quando(t.autorizada_em!)} continua valendo para as sessões na sala do Navid.</p>
-          {ler ? <ul className="termo small">{t.termo.map((x) => <li key={x}>{x}</li>)}</ul> : <button type="button" className="btn sm ghost" style={{ alignSelf: "flex-start" }} onClick={() => setLer(true)}>Ler o termo novo</button>}
-          <div className="row wrap" style={{ gap: 8 }}>
-            <button type="button" className="btn sm primary" onClick={() => mudar(true)}>Autorizo com o termo novo</button>
-            <button type="button" className="btn sm" onClick={() => mudar(false)}>Retirar a autorização</button>
-          </div>
-        </>
-      ) : t.autorizada ? (
-        <>
-          <p className="small muted">Você autorizou em {quando(t.autorizada_em!)}{t.via === "termo assinado" ? ", por termo assinado" : ""}. Quando uma sessão for transcrita, o aviso aparece na sua tela.</p>
-          <div><button type="button" className="btn sm" onClick={() => mudar(false)}>Retirar a autorização</button></div>
-        </>
-      ) : (
-        <>
-          <p className="small">{psi} pode transcrever as sessões em texto para registrar melhor o atendimento, se você autorizar. É opcional e não muda nada no seu atendimento.</p>
-          {ler ? <ul className="termo small">{t.termo.map((x) => <li key={x}>{x}</li>)}</ul> : <button type="button" className="btn sm ghost" style={{ alignSelf: "flex-start" }} onClick={() => setLer(true)}>Ler como funciona</button>}
-          <div className="row wrap" style={{ gap: 8 }}>
-            <button type="button" className="btn sm primary" onClick={() => mudar(true)}>Autorizo a transcrição</button>
-          </div>
-        </>
-      )}
-    </section>
   );
 }
 
