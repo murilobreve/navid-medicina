@@ -72,7 +72,7 @@ function CartaoPedido({ p, agora, aberto, onFeito }: { p: Pedido; agora: string;
         <div className="col grow" style={{ gap: 4 }}>
           <div className="row wrap" style={{ gap: 6 }}>
             <b>{p.nome}</b>
-            <Chip tone={p.tipo === "novo" ? "brand" : undefined}>{p.tipo === "novo" ? "Primeira vez" : "Diz que já é paciente"}</Chip>
+            <Chip tone={p.tipo === "novo" ? "brand" : undefined}>{p.tipo === "novo" ? "Pessoa nova" : "Diz que já é paciente"}</Chip>
             <Chip tone="outline">{p.pedido}</Chip>
             <span className="tiny muted">Chegou {haQuanto(p.criado_em, agora)}{p.contatado_em ? `, respondido ${haQuanto(p.contatado_em, agora)}` : ""}</span>
           </div>

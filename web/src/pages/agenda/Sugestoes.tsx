@@ -16,7 +16,7 @@ const GRUPOS: Record<TipoSugestao, [string, string]> = {
   remanejar: ["Mudanças para encaixar alguém", "Nenhum horário fixo livre cabe para essa pessoa. Um paciente mudando de horário abre espaço."],
   serie: ["Séries acabando", "A repetição não se renova sozinha. As datas já foram conferidas."],
   semproxima: ["Sem próxima sessão", "Pacientes em atendimento sem nada marcado."],
-  buraco: ["Buracos no dia", "Um horário vazio entre duas sessões."],
+  buraco: ["Intervalos vagos", "Um horário vazio entre duas sessões."],
   cheio: ["Dias cheios", "Dias acima do seu máximo ou sem pausa."],
   quinzenal: ["Quinzenais", "Dois pacientes de 15 em 15 dias podem dividir um horário."],
   faltas: ["Faltas no mesmo horário", "Quem falta sempre no mesmo horário talvez precise de outro."],
@@ -51,6 +51,7 @@ function horasTxt(h: number): string {
 function SessoesPorDia({ oc, titulo }: { oc: Ocupacao; titulo: string }) {
   const [ref, w] = useLargura<HTMLDivElement>();
   const [dica, setDica] = useState<{ i: number; x: number; y: number } | null>(null);
+  const [teclado, setTeclado] = useState(false);  // the chart has the keyboard's focus: the day read is marked
   const dias = oc.por_dia;
   const H = 168, base = H - 26, topo = 14;
   const max = Math.max(oc.max_dia, ...dias.map((d) => d.sessoes)) + 1;
@@ -58,10 +59,19 @@ function SessoesPorDia({ oc, titulo }: { oc: Ocupacao; titulo: string }) {
   const banda = dias.length ? (w - 8) / dias.length : 0;
   const larg = Math.min(24, banda * 0.5);
   const d = dica !== null ? dias[dica.i] : null;
+  const ir = (i: number) => setDica({ i, x: 4 + banda * i + banda / 2, y: y(dias[i].sessoes) });
+  const tecla = (e: React.KeyboardEvent) => {
+    const i = dica?.i ?? 0;
+    const n = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? dias.length - 1 : null;
+    if (n === null) return;
+    e.preventDefault();
+    ir(Math.max(0, Math.min(dias.length - 1, n)));
+  };
   return (
     <div className="g-grafico" ref={ref}>
       {w > 0 && dias.length > 0 && (
-        <svg width={w} height={H} role="img" aria-label={`${titulo}: ${dias.map((x) => `${DIAS_SEG[x.dia]} ${x.sessoes}`).join(", ")}. Máximo por dia: ${oc.max_dia}.`}>
+        <svg width={w} height={H} role="img" aria-label={`${titulo}: ${dias.map((x) => `${DIAS_SEG[x.dia]} ${x.sessoes}`).join(", ")}. Máximo por dia: ${oc.max_dia}. Use as setas para ler cada dia.`}
+          tabIndex={0} onFocus={() => { setTeclado(true); ir(dica?.i ?? 0); }} onBlur={() => { setTeclado(false); setDica(null); }} onKeyDown={tecla}>
           <line className="g-base" x1={0} x2={w} y1={base + 0.5} y2={base + 0.5} />
           <line className="ag-limite" x1={0} x2={w} y1={Math.round(y(oc.max_dia)) + 0.5} y2={Math.round(y(oc.max_dia)) + 0.5} />
           <text className="g-eixo" x={w} y={y(oc.max_dia) - 5} textAnchor="end">máximo {oc.max_dia} por dia</text>
@@ -73,10 +83,9 @@ function SessoesPorDia({ oc, titulo }: { oc: Ocupacao; titulo: string }) {
                 <path d={coluna(cx - larg / 2, y(x.sessoes), larg, base - y(x.sessoes))} className={`ag-barra-col ${acima ? "acima" : ""}`} />
                 {x.sessoes > 0 && <text className="g-eixo ag-valor" x={cx} y={y(x.sessoes) - 5} textAnchor="middle">{x.sessoes}</text>}
                 <text className="g-eixo" x={cx} y={H - 8} textAnchor="middle">{DIAS_SEG_CURTOS[x.dia]} {x.data.slice(8, 10)}</text>
-                <rect className="g-alvo" x={4 + banda * i} y={topo} width={banda} height={base - topo} fill="transparent" tabIndex={0}
-                  aria-label={`${DIAS_SEG[x.dia]}, ${dm(x.data)}: ${plural(x.sessoes, "sessão", "sessões")}, ${horasTxt(x.horas)} de ${horasTxt(x.capacidade)}`}
+                <rect className={`g-alvo ${teclado && dica?.i === i ? "ativo" : ""}`} x={4 + banda * i} y={topo} width={banda} height={base - topo} fill="transparent"
                   onPointerMove={(e) => { const b = ref.current!.getBoundingClientRect(); setDica({ i, x: e.clientX - b.left, y: e.clientY - b.top }); }}
-                  onPointerLeave={() => setDica(null)} onFocus={() => setDica({ i, x: cx, y: y(x.sessoes) })} onBlur={() => setDica(null)} />
+                  onPointerLeave={() => { if (!teclado) setDica(null); }} />
               </g>
             );
           })}
@@ -161,7 +170,7 @@ function Passos({ chave, passos }: { chave: string; passos: PassoMudanca[] }) {
               <div className="row wrap" style={{ gap: 6 }}>
                 <ZapLink tel={p.telefone} texto={p.texto_whatsapp} onAbrir={() => { if (p.modo === "serie") api.post(`/agenda/sugestoes/${chave}/proposta`, { patient_id: p.patient_id }).then(changed, () => {}); }}>
                   Propor a {first(p.nome)} pelo WhatsApp</ZapLink>
-                <button type="button" className="btn sm" onClick={() => abrir(i, p)}>{first(p.nome)} aceitou: mudar</button>
+                <button type="button" className="btn sm" onClick={() => abrir(i, p)}>{first(p.nome)} aceitou: mudar o horário</button>
               </div>
             )}
           </div>
@@ -283,7 +292,7 @@ function Encaixar({ onMarcar }: { onMarcar: (pid: number, inicio: string) => voi
   const toast = useToast();
   const { data: pts } = useData<PatientRow[]>("/patients");
   const { data: todos } = useData<Waiting[]>("/waitlist");
-  const fila = todos?.filter((w) => w.tipo !== "recorrente");  // someone already in care is answered in Pedidos do site
+  const fila = todos?.filter((w) => w.tipo !== "recorrente");  // someone already in care is answered in Pedidos de horário
   const [quem, setQuem] = useState("novo");
   const [freq, setFreq] = useState<"semanal" | "quinzenal">("semanal");
   const [dias, setDias] = useState<number[]>([1, 3]);
@@ -374,7 +383,7 @@ function Preferencias({ p }: { p: PrefsAgenda }) {
   return (
     <section className="card" aria-labelledby="pref-t">
       <div className="card-h"><h2 className="h3" id="pref-t">Como as sugestões são feitas</h2></div>
-      <p className="small muted" style={{ marginTop: -6 }}>Sem IA: a agenda pontua cada horário livre. Ganha ponto o que fica colado a outra sessão, dentro da disponibilidade da pessoa e no dia mais leve. Perde o que deixa buraco ou passa do seu limite.</p>
+      <p className="small muted" style={{ marginTop: -6 }}>Sem IA: a agenda pontua cada horário livre. Ganha ponto o que fica colado a outra sessão, dentro da disponibilidade da pessoa e no dia mais leve. Perde o que deixa um intervalo vago ou passa do seu limite.</p>
       <fieldset className="form ag-sem-borda" disabled={!ajustar}>
         <div className="two">
           <Field label="Máximo de sessões por dia">

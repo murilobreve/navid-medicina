@@ -12,7 +12,7 @@ import "./agenda/agenda.css";
 // the session windows live in agenda/Sessao.tsx; the patient's page imports them from here
 export { NewSession, SessionDrawer } from "./agenda/Sessao";
 
-const ABAS = [["semana", "Semana"], ["pedidos", "Pedidos do site"], ["sugestoes", "Sugestões"]] as const;
+const ABAS = [["semana", "Semana"], ["pedidos", "Pedidos de horário"], ["sugestoes", "Sugestões"]] as const;
 type Aba = (typeof ABAS)[number][0];
 const SUB: Partial<Record<Aba, string>> = {
   pedidos: "Quem pediu um horário pela sua página. O horário fica reservado por 72 horas.",
