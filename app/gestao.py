@@ -152,12 +152,14 @@ def painel(periodo: str = "6") -> dict:
         "FROM patients p WHERE p.status = 'ativo' "
         "AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND a.status IN ('agendada', 'confirmada') AND a.inicio > ?)) "
         "WHERE ultima IS NOT NULL AND ultima < ? ORDER BY ultima LIMIT 12", agora_s, corte)
-    # registered, never seen and nothing booked: a first session to set, not someone drifting away
+    # registered, never seen and nothing booked: a first session to set, not someone drifting away. A session whose time
+    # passed with nothing recorded is not "no first session": it is one to register (the day's list asks for it)
     sem_primeira = db.rows(
         "SELECT p.id, p.nome, p.desde FROM patients p WHERE p.status = 'ativo' "
-        "AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND a.status = 'realizada') "
+        "AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND a.status IN ('realizada', 'agendada', 'confirmada') "
+        "                AND (a.status = 'realizada' OR a.inicio <= ?)) "
         "AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND a.status IN ('agendada', 'confirmada') AND a.inicio > ?) "
-        "ORDER BY p.desde DESC, p.id DESC LIMIT 12", agora_s)
+        "ORDER BY p.desde DESC, p.id DESC LIMIT 12", agora_s, agora_s)
     faltosos = db.rows(
         "SELECT p.id, p.nome, COUNT(*) faltas FROM appointments a JOIN patients p ON p.id = a.patient_id "
         "WHERE a.status = 'faltou' AND a.inicio >= ? AND a.inicio <= ? GROUP BY p.id HAVING COUNT(*) >= 2 ORDER BY faltas DESC, p.nome LIMIT 12",

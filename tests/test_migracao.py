@@ -678,7 +678,7 @@ def test_ia_mapeia_so_com_amostra_mascarada_e_gasta_um_pedido(api, claude):
     e = api.post(f"/api/migracoes/{e['id']}/ler", json={}).json()
     assert e["ia"]["restantes"] == 0 and not e["ia"]["pode"]
     r = api.post(f"/api/migracoes/{e['id']}/ia", json={})
-    assert r.status_code == 402 and r.json()["cota"] == "migracao" and "Pedidos de IA" in r.json()["detail"]
+    assert r.status_code == 402 and r.json()["cota"] == "migracao" and "Uso da IA" in r.json()["detail"]
     r = api.post(f"/api/migracoes/{e['id']}/ler", json={"ia": True})
     assert r.status_code == 402
     e = api.get(f"/api/migracoes/{e['id']}").json()

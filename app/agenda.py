@@ -651,10 +651,12 @@ def _pontuar(m: Mapa, t: datetime, dur: int, *, disp, fixo, nome: str, recorrent
 def melhores_horarios(duracao: int | None = None, semanas: int = 2, preferencia=None, recorrente: bool = False,
                       frequencia: str = "semanal", paciente: int | None = None, *, n: int = 5, minimo_horas: float = 0,
                       ocorrencias_n: int | None = None, mapa: Mapa | None = None, ignorar: int | None = None,
-                      ignorar_pedido: int | None = None, estrito: bool = False, nome: str = "", inicio_min: date | None = None) -> list[dict]:
+                      ignorar_pedido: int | None = None, estrito: bool = False, nome: str = "", inicio_min: date | None = None,
+                      evitar: frozenset[str] | set[str] = frozenset()) -> list[dict]:
     """The n best free starts of the next `semanas`, each with its points and reasons. `recorrente`: free at the next
     `ocorrencias_n` repeats at `frequencia`, one result per weekday and time. `preferencia`: availability (the sign-up's
-    or words); without it, the patient's own. `estrito`: only inside it."""
+    or words); without it, the patient's own. `estrito`: only inside it. `evitar`: starts already offered to someone
+    else, left out (they don't take the day's place either)."""
     agora = db.now()
     pref = preferencias()
     passo = PASSOS.get(frequencia, 7)
@@ -679,7 +681,7 @@ def melhores_horarios(duracao: int | None = None, semanas: int = 2, preferencia=
         if pref["feriados"] and feriado(d):
             continue
         for t in m.exp.inicios(d):
-            if t < cedo or (recorrente and (t.weekday(), t.time()) in vistos):
+            if t < cedo or (recorrente and (t.weekday(), t.time()) in vistos) or (evitar and iso(t) in evitar):
                 continue
             if estrito and disp and not dentro(disp, t):
                 continue
@@ -1480,6 +1482,7 @@ def mover_serie(body: dict) -> dict:
             if s["id"] in fer:
                 c.execute("UPDATE charges SET cancelada_em = ? WHERE appointment_id = ? AND pago_em IS NULL", (iso(agora), s["id"]))
             c.execute("DELETE FROM automation_runs WHERE chave IN (?, ?)", (f"lembrete24:{s['id']}", f"lembrete1h:{s['id']}"))
+            logic.descartar_da_sessao(c, s["id"])  # a reminder or "marcada" not sent yet would give the old time
             c.execute("UPDATE charges SET descricao = ? WHERE appointment_id = ? AND pago_em IS NULL", (f"Sessão de {novo.strftime('%d/%m')}", s["id"]))
             c.execute("UPDATE charges SET vencimento = ? WHERE appointment_id = ? AND pago_em IS NULL AND enviado_em IS NULL",
                       (novo.date().isoformat(), s["id"]))  # one billed to the plan keeps the batch's due day
@@ -1708,10 +1711,14 @@ def _calcular_sugestoes() -> dict:
         if not problema:
             continue
         # other times in the same week (the patient's availability first); a time already offered to another conflict
-        # goes last, so two sessions of the same batch aren't sent to the same slot
-        cands = [o for o in melhores_horarios(semanas=1, paciente=s.patient_id, n=8, ignorar=s.ref, mapa=m, minimo_horas=2, inicio_min=_semana(s.ini.date()))
-                 if _semana(date.fromisoformat(o["inicio"][:10])) == _semana(s.ini.date())]
-        opcoes = ([o for o in cands if o["inicio"] not in oferecidos] + [o for o in cands if o["inicio"] in oferecidos])[:3]
+        # comes only when the week has no other, so two sessions of the same batch aren't sent to the same slot
+        def na_semana(evitar: set[str]) -> list[dict]:
+            return [o for o in melhores_horarios(semanas=1, paciente=s.patient_id, n=8, ignorar=s.ref, mapa=m, minimo_horas=2,
+                                                 inicio_min=_semana(s.ini.date()), evitar=evitar)
+                    if _semana(date.fromisoformat(o["inicio"][:10])) == _semana(s.ini.date())]
+        opcoes = na_semana(oferecidos)[:3]
+        if len(opcoes) < 3 and oferecidos:
+            opcoes += [o for o in na_semana(set()) if o["inicio"] in oferecidos][:3 - len(opcoes)]
         oferecidos |= {o["inicio"] for o in opcoes[:2]}
         sug = _sug(f"conflito:{s.ref}:{problema[0]}", "conflito", problema[1], problema[2], 95 - (s.ini.date() - hoje).days,
                    paciente=_pac(p) if p else None, sessao={"id": s.ref, "inicio": iso(s.ini)}, opcoes=opcoes)

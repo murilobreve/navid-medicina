@@ -11,6 +11,7 @@ Contract for other fronts: do_dia(dia) is what GET /api/pendencias answers; cont
 import calendar
 import json
 import re
+import time
 from datetime import date, datetime, timedelta
 from urllib.parse import quote
 
@@ -199,23 +200,20 @@ def _mensagens(d: date, agora: datetime) -> list[dict]:
     """What the automations wrote and nobody sent yet: a patient's message or the offer to someone on the waiting list
     goes from the psychologist's own WhatsApp, a receipt by e-mail. The reminders have lines of their own (the
     confirmation); what Navid's WhatsApp or the server's e-mail sent or is sending (whatsapp.py, logic.emails_da_fila) is
-    not asked again, nor what no longer holds (a session that was called off or has passed, a task already done)."""
+    not asked again, nor what no longer holds (logic.mensagem_vale). A member of the team without the money's switch
+    doesn't get the charges and receipts, which say what each patient owes or paid."""
     out = []
     # with the server's e-mail on, a receipt not tried yet goes by itself in the next minute: only one that could not go
     na_fila = "AND json_extract(o.dados, '$.email') IS NOT NULL " if envio.status()["email"] else ""
+    sem_dinheiro = "AND o.origem NOT IN ('cobranca', 'recibo') " if equipe.eh_membro() and not equipe.pode("financeiro_ver") else ""
+    vale, args = logic.mensagem_vale(agora)
     for m in db.rows("SELECT o.id, o.patient_id, o.canal, o.assunto, o.texto, json_extract(o.dados, '$.waitlist_id') espera, "
                      "COALESCE(p.nome, o.para) nome, COALESCE(NULLIF(p.telefone, ''), json_extract(o.dados, '$.telefone')) telefone, p.email "
                      "FROM outbox o LEFT JOIN patients p ON p.id = o.patient_id "
-                     "WHERE o.enviada_em IS NULL AND o.origem NOT IN ('lembrete', 'pedido') "
+                     f"WHERE o.enviada_em IS NULL AND o.origem NOT IN ('lembrete', 'pedido') {sem_dinheiro}"
                      "AND ((o.canal = 'WhatsApp' AND o.wa_status NOT IN ('enviando', 'enviado', 'entregue', 'lido')) "
                      f"     OR (o.canal = 'E-mail' AND COALESCE(json_extract(o.dados, '$.email'), '') NOT IN ('enviando', 'enviado') {na_fila})) "
-                     "AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.id = json_extract(o.dados, '$.aid') "
-                     "                AND (a.status NOT IN ('agendada', 'confirmada') OR a.inicio <= ?)) "
-                     "AND NOT EXISTS (SELECT 1 FROM charges ch WHERE ch.id = json_extract(o.dados, '$.charge_id') "
-                     "                AND (ch.pago_em IS NOT NULL OR ch.cancelada_em IS NOT NULL)) "
-                     "AND (o.origem NOT IN ('tarefa', 'questionario') OR EXISTS (SELECT 1 FROM tasks t WHERE t.patient_id = o.patient_id "
-                     "                AND t.feita_em IS NULL)) "
-                     "AND o.quando >= ? ORDER BY o.quando, o.id", iso(agora), iso(agora - timedelta(days=3))):
+                     f"AND {vale} AND o.quando >= ? ORDER BY o.quando, o.id", *args, iso(agora - timedelta(days=3))):
         resumo = m["texto"] if len(m["texto"]) <= 140 else m["texto"][:137].rstrip() + "..."
         link = f"/pacientes?aba=espera&w={m['espera']}" if m["espera"] else ""
         titulo = f"Mandar para {m['nome'] or 'a lista de espera'}: {_minus(m['assunto'])}"
@@ -479,7 +477,8 @@ def _cobrancas(d: date, agora: datetime) -> list[dict]:
     for ch in db.rows("SELECT ch.id, ch.valor, ch.descricao, ch.vencimento, ch.cobrado_em, ch.appointment_id, p.id pid, p.nome, p.telefone, "
                       "p.wa_autorizado_em, p.wa_saiu_em FROM charges ch "
                       "JOIN patients p ON p.id = ch.patient_id WHERE ch.pago_em IS NULL AND ch.cancelada_em IS NULL AND ch.convenio_id IS NULL "
-                      "AND ch.vencimento < ? ORDER BY ch.vencimento, ch.id", hoje.isoformat()):
+                      # what the patient said they paid waits for the psychologist to find it in the bank, not for a charge
+                      "AND ch.informado_em IS NULL AND ch.vencimento < ? ORDER BY ch.vencimento, ch.id", hoje.isoformat()):
         g = por.setdefault(ch["pid"], {"nome": ch["nome"], "telefone": ch["telefone"], "ids": [], "total": 0.0, "desde": ch["vencimento"],
                                        "cobrado": "", "sessoes": True, "descricao": ch["descricao"],
                                        "zap_auto": whatsapp.ligado() and whatsapp.autorizado(ch) and bool(whatsapp.telefone(ch["telefone"]))})
@@ -596,11 +595,33 @@ def _entradas(d: date, agora: datetime) -> list[dict]:
     return out
 
 
+IMPOSTOS_S = 300  # the taxes' estimate (the carnê-leão of the year) is worked out again at most every 5 minutes...
+_impostos_feitos: dict[tuple, tuple] = {}
+
+
+def _vencimentos(d: date) -> list[dict]:
+    """...or as soon as a payment, a bill, the fluxo or the tax profile changes: the list asks every 30 seconds per open
+    tab, and a practice with years of sessions takes a tenth of a second to add up the year."""
+    base = tuple(db.row("SELECT (SELECT COUNT(*) FROM charges WHERE pago_em IS NOT NULL) pagos, (SELECT MAX(pago_em) FROM charges) ultimo, "
+                        "(SELECT COUNT(*) || ':' || COUNT(paga_em) || ':' || TOTAL(valor) FROM despesas) contas, "
+                        "(SELECT COUNT(*) || ':' || COUNT(pago_em) || ':' || TOTAL(valor) FROM lancamentos) fluxo, "
+                        "(SELECT COUNT(*) || ':' || MAX(id) FROM appointments) sessoes, (SELECT fiscal FROM profile WHERE id = 1) fiscal").values())
+    chave = (str(db.db_path()), d.isoformat(), db.now().date().isoformat())
+    feito = _impostos_feitos.get(chave)
+    if feito and feito[0] == base and time.monotonic() - feito[1] < IMPOSTOS_S:
+        return feito[2]
+    lista = tributos.vencimentos(d, d + timedelta(days=5))
+    if len(_impostos_feitos) > 256:
+        _impostos_feitos.clear()
+    _impostos_feitos[chave] = (base, time.monotonic(), lista)
+    return lista
+
+
 def _impostos(d: date, agora: datetime) -> list[dict]:
     """Taxes due within five days (tributos.vencimentos). One already in the fluxo de caixa is a bill there instead."""
     hoje = agora.date()
     out = []
-    for v in tributos.vencimentos(d, d + timedelta(days=5)):
+    for v in _vencimentos(d):
         if v["tipo"] in ("reforma", "receita_saude") or v.get("aproximada"):
             continue  # the reform's dates are news, not bills; the Receita Saúde has its own line
         if v.get("lancado"):
@@ -840,7 +861,12 @@ def do_dia(dia: date | None = None, todos: bool = False) -> dict:
     if not equipe.eh_membro():  # the psychologist's own items stay theirs
         lista += _meus(d, hoje, adiados)
     lista.sort(key=_ordem)
-    mostrar = lista if todos else lista[:LIMITE]
+    mostrar = lista
+    if not todos:
+        # the psychologist's own items keep up to half the list: one just added never hides in "e mais N" under a long day
+        meus = [i for i in lista if not i["auto"]]
+        mostrar = [i for i in lista if i["auto"]][:max(LIMITE - len(meus), LIMITE // 2)]
+        mostrar += meus[:LIMITE - len(mostrar)]
     ids = {id(i) for i in mostrar}
     grupos = []
     for g, nome in GRUPOS:

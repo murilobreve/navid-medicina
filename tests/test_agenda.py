@@ -557,7 +557,7 @@ def test_lista_de_espera_de_quem_ja_e_paciente_nao_cria_outro_cadastro(api):
                          "preferencia": "terças à noite"})
     nina = next(x for x in api.get("/api/waitlist").json() if x["nome"] == "Nina")
     r = api.post(f"/api/waitlist/{nina['id']}/agendar", json={"inicio": "2026-10-13T18:00"})
-    assert r.status_code == 409 and "Pedidos do site" in r.json()["detail"]
+    assert r.status_code == 409 and "Pedidos de horário" in r.json()["detail"]
     agenda._cache.clear()
     assert not [s for s in api.get("/api/agenda/sugestoes").json()["sugestoes"] if (s.get("espera") or {}).get("id") == nina["id"]]
     auth._tentativas.clear()

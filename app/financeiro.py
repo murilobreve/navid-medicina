@@ -606,8 +606,9 @@ def cobrancas(filtro: str = "aberto", busca: str = "", limite: int = 150):
         semana, hoje, hoje[:7], (agora.date() - timedelta(days=90)).isoformat(), hoje, (agora.date() - timedelta(days=90)).isoformat(), hoje)
     pix = db.value("SELECT chave_pix FROM profile WHERE id = 1") or ""
     devedores: dict[int, dict] = {}
-    for c in db.rows(_cobranca_sql() + "WHERE ch.pago_em IS NULL AND ch.cancelada_em IS NULL AND ch.convenio_id IS NULL AND ch.vencimento < ? "
-                     "ORDER BY ch.vencimento, ch.id", hoje):
+    # what a patient said they paid is not owed until the psychologist checks it (avisados, below)
+    for c in db.rows(_cobranca_sql() + "WHERE ch.pago_em IS NULL AND ch.cancelada_em IS NULL AND ch.convenio_id IS NULL AND ch.informado_em IS NULL "
+                     "AND ch.vencimento < ? ORDER BY ch.vencimento, ch.id", hoje):
         d = devedores.setdefault(c["patient_id"], {"patient_id": c["patient_id"], "nome": c["nome"], "telefone": c["telefone"], "total": 0.0,
                                                    "n": 0, "mais_antiga": c["vencimento"], "ids": [], "cobrado_em": c["cobrado_em"]})
         d["total"] = _r(d["total"] + c["valor"])
@@ -654,7 +655,7 @@ def cobrar_tudo(body: dict = Body(...)):
         _erro("Paciente não encontrado.", 404)
     hoje = db.now().date().isoformat()
     abertas = db.rows("SELECT id, valor, vencimento FROM charges WHERE patient_id = ? AND pago_em IS NULL AND cancelada_em IS NULL "
-                      "AND convenio_id IS NULL AND vencimento < ? ORDER BY vencimento", pid, hoje)
+                      "AND convenio_id IS NULL AND informado_em IS NULL AND vencimento < ? ORDER BY vencimento", pid, hoje)
     if not abertas:
         _erro("Não há nada em atraso para esse paciente.", 409)
     total = _r(sum(c["valor"] for c in abertas))
@@ -763,10 +764,13 @@ def nao_encontrei(c, ch: dict) -> None:
 
 def desfazer(c, ch: dict) -> None:
     """A payment registered by mistake: the charge is open again, with its value from before a package split it, without
-    a plan's refusal and without the receipts of that payment (the real one gets its own)."""
+    a plan's refusal and without the receipts of that payment (the real one gets its own): the comprovante nobody sent
+    yet goes away. The patient's "Avisar que paguei" was answered by that payment, so it doesn't come back either."""
     valor = ch.get("valor_original") if ch.get("valor_original") is not None else ch["valor"]
     c.execute("UPDATE charges SET pago_em = NULL, forma = '', glosa = 0, glosa_motivo = '', retido = 0, valor = ?, valor_original = NULL, "
-              "recibo_em = NULL, receita_em = NULL WHERE id = ?", (valor, ch["id"]))
+              "recibo_em = NULL, receita_em = NULL, informado_em = NULL WHERE id = ?", (valor, ch["id"]))
+    c.execute("DELETE FROM outbox WHERE origem = 'recibo' AND json_extract(dados, '$.recibo') = ? AND enviada_em IS NULL "
+              "AND COALESCE(json_extract(dados, '$.email'), '') NOT IN ('enviando', 'enviado')", (ch["id"],))
     volta = f" Ela volta a valer {logic.reais(valor)}." if abs(valor - ch["valor"]) >= 0.01 else ""
     log(c, "psi", _me(), f"Desfez o recebimento de {logic.reais(ch['valor'])} de {ch['nome']} ({ch['descricao']}).{volta}")
     from . import nfse  # nfse imports tributos, which imports this module: loaded on first use

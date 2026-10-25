@@ -1644,13 +1644,15 @@ def ver_receita(mes: str | None = None):
 
 
 @router.get("/tributos/receita-pendentes")
-def ver_receita_pendentes(mes: str | None = None, limite: int = 50, depois: int = 0):
+def ver_receita_pendentes(mes: str | None = None, limite: int = 50, depois: int = 0, apos: str = ""):
     """The payments still without a Receita Saúde receipt, of every month: the summary (how many and how much each month,
     who lacks a CPF) worked out in the database, and the payments themselves a page at a time, oldest first: `limite`
-    of them from the `depois`-th on, of one month with `mes`. A busy practice that never ticks receipts has thousands;
-    the CSV (receita-pendentes.csv) keeps the whole list."""
+    of them from the `depois`-th on, of one month with `mes`. `apos` ("pago_em|fonte|id" of the last one shown): the
+    next page starts right after it, however many were ticked meanwhile ("Mostrar mais" asks only for the next 50). A
+    busy practice that never ticks receipts has thousands; the CSV (receita-pendentes.csv) keeps the whole list."""
     m = _mes_param(mes)
     limite, depois = max(0, min(limite, 500)), max(0, depois)
+    cursor = apos.split("|") if apos.count("|") == 2 and apos.rsplit("|", 1)[1].isdigit() else None
     meses: dict[str, int] = {}
     valores: dict[str, float] = {}
     for de, t in ((_DE_CH, "ch"), (_DE_L, "l")):
@@ -1668,9 +1670,16 @@ def ver_receita_pendentes(mes: str | None = None, limite: int = 50, depois: int 
     filtro_ch, filtro_l, args = "AND ch.receita_em IS NULL ", "AND l.receita_em IS NULL ", []
     if m:
         filtro_ch, filtro_l, args = filtro_ch + "AND substr(ch.pago_em, 1, 7) = ? ", filtro_l + "AND substr(l.pago_em, 1, 7) = ? ", [m]
+    args_ch, args_l = list(args), list(args)
+    if cursor:  # after (pago_em, fonte, id), in the order the list is shown
+        filtro_ch += "AND (ch.pago_em, 'cobranca', ch.id) > (?, ?, ?) "
+        filtro_l += "AND (l.pago_em, 'lancamento', l.id) > (?, ?, ?) "
+        args_ch += [cursor[0], cursor[1], int(cursor[2])]
+        args_l += [cursor[0], cursor[1], int(cursor[2])]
+        depois = 0
     ate = depois + limite
-    linhas = [_linha_receita_ch(r) for r in db.rows(_SEL_CH + filtro_ch + "ORDER BY ch.pago_em, ch.id LIMIT ?", *args, ate)] if ate else []
-    linhas += [_linha_receita_l(r) for r in db.rows(_SEL_L + filtro_l + "ORDER BY l.pago_em, l.id LIMIT ?", *args, ate)] if ate else []
+    linhas = [_linha_receita_ch(r) for r in db.rows(_SEL_CH + filtro_ch + "ORDER BY ch.pago_em, ch.id LIMIT ?", *args_ch, ate)] if ate else []
+    linhas += [_linha_receita_l(r) for r in db.rows(_SEL_L + filtro_l + "ORDER BY l.pago_em, l.id LIMIT ?", *args_l, ate)] if ate else []
     linhas = sorted(linhas, key=lambda x: (x["pago_em"], x["fonte"], x["id"]))[depois:ate]
     total = sum(meses.values())
     from .main import _Json  # late: main imports this module. A long list, written as JSON in this thread

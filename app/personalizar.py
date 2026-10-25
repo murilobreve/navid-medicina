@@ -316,8 +316,9 @@ def _descartar(iid: str | None) -> None:
 
 
 # the smaller copies the browser makes when it crops (components/Fotos.tsx copiasMenores), by what they are for: the
-# avatar of a profile picture or a team photo, and the srcset of the photos of the space
-LARGURAS_MENORES = {"perfil": (160,), "equipe": (160,), "espaco": (640, 1024)}
+# avatar of a profile picture or a team photo, the profile pictures' srcset on the public page and the previews (a
+# 110 px portrait never downloads the whole 800 px one), and the srcset of the photos of the space and of the cover
+LARGURAS_MENORES = {"perfil": (160, 320, 640), "equipe": (160,), "espaco": (640, 1024), "capa": (640, 1024, 1600)}
 
 
 def guardar_menores(c, dono: str, tipo: str, menores) -> list[int]:

@@ -44,7 +44,7 @@ MEET_RE = re.compile(r"(?:https?://)?meet\.google\.com/(?P<codigo>[a-z]{3}-[a-z]
 MEET_GOOGLE_RE = re.compile(r"https://meet\.google\.com/(?P<codigo>[a-z0-9-]{3,128})", re.I)
 
 SEM_GOOGLE = "A conexão com o Google ainda não foi ligada neste servidor. Por enquanto, use um link fixo ou cole o link em cada sessão."
-RECONECTAR = "A conexão com o Google expirou. Reconecte em Configurações, Atendimento."
+RECONECTAR = "A conexão com o Google expirou. Reconecte em Configurações, Sessões e horários."
 
 
 class GoogleErro(Exception):
@@ -169,7 +169,7 @@ def _token_de_acesso(cfg: dict) -> str:
     if not cred:
         raise GoogleErro(SEM_GOOGLE)
     if not g.get("token"):
-        raise GoogleErro("Conecte a sua conta Google em Configurações, Atendimento.")
+        raise GoogleErro("Conecte a sua conta Google em Configurações, Sessões e horários.")
     if g.get("expirado"):
         raise GoogleErro(RECONECTAR, expirou=True)
     try:
@@ -384,7 +384,7 @@ def criar_meet(aid: int):
     if not _credenciais():
         raise HTTPException(409, SEM_GOOGLE)
     if not google_estado(cfg)["conectado"]:
-        raise HTTPException(409, RECONECTAR if google_estado(cfg)["expirado"] else "Conecte a sua conta Google em Configurações, Atendimento.")
+        raise HTTPException(409, RECONECTAR if google_estado(cfg)["expirado"] else "Conecte a sua conta Google em Configurações, Sessões e horários.")
     try:
         sala = criar_espaco(cfg)
     except GoogleErro as e:

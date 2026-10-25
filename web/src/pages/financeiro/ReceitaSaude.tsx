@@ -179,17 +179,43 @@ function Tabela({ linhas, rotulo, atual, m }: { linhas: LinhaReceita[]; rotulo: 
   );
 }
 
-/** One month of the queue, fifty payments at a time: a practice that never ticked receipts has thousands. */
+const ordem = (a: LinhaReceita, b: LinhaReceita) => a.pago_em.localeCompare(b.pago_em) || a.fonte.localeCompare(b.fonte) || a.id - b.id;
+
+/** One month of the queue, fifty payments at a time: a practice that never ticked receipts has thousands. "Mostrar mais"
+ *  asks only for the next page, after the last payment shown (`apos`), and keeps what is on the screen. */
 function FilaMes({ mes, atual, m }: { mes: string; atual: string; m: Marcar }) {
-  const [limite, setLimite] = useState(PAGINA);
-  const { data, error, reload } = useData<Fila>(`/tributos/receita-pendentes?mes=${mes}&limite=${limite}`, 0, true);
+  const { data, error, reload } = useData<Fila>(`/tributos/receita-pendentes?mes=${mes}&limite=${PAGINA}`, 0, true);
+  const [mais, setMais] = useState<LinhaReceita[]>([]);  // the pages after the first
+  const [fim, setFim] = useState(false);
+  const [carregando, setCarregando] = useState(false);
+  const [erroMais, setErroMais] = useState<string | null>(null);
+  useEffect(() => { setMais([]); setFim(false); }, [mes]);
   if (error && !data) return <ErrorBox msg={error} retry={reload} />;
   if (!data) return <Loading />;
+  // the first page comes again after each tick (without the ones ticked); the next pages stay, ticked or not
+  const vistos = new Set(data.linhas.map(chave));
+  const linhas = [...data.linhas, ...mais.filter((l) => !vistos.has(chave(l)))].sort(ordem);
+  const semRecibo = linhas.filter((l) => !(m.marcado[chave(l)] ?? !!l.receita_em)).length;
+  const faltam = Math.max(0, data.total_linhas - semRecibo);
+  const carregar = async () => {
+    const ultima = linhas[linhas.length - 1];
+    setCarregando(true); setErroMais(null);
+    try {
+      const r = await api.get<Fila>(`/tributos/receita-pendentes?mes=${mes}&limite=${PAGINA}&apos=${encodeURIComponent(`${ultima.pago_em}|${ultima.fonte}|${ultima.id}`)}`);
+      setMais((xs) => [...xs, ...r.linhas]);
+      if (r.linhas.length < PAGINA) setFim(true);
+    } catch (e) { setErroMais((e as Error).message); } finally { setCarregando(false); }
+  };
   return (
     <>
-      <Tabela linhas={data.linhas} rotulo={`Pagos sem recibo de ${nomeMes(mes, atual)}`} atual={atual} m={m} />
-      {data.total_linhas > data.linhas.length && (
-        <div className="trib-mais"><button type="button" className="btn sm" onClick={() => setLimite((l) => l + PAGINA)}>Mostrar mais ({data.total_linhas - data.linhas.length} de {data.total_linhas})</button></div>
+      <Tabela linhas={linhas} rotulo={`Pagos sem recibo de ${nomeMes(mes, atual)}`} atual={atual} m={m} />
+      {faltam > 0 && !fim && linhas.length > 0 && (
+        <div className="trib-mais" style={{ flexDirection: "column", alignItems: "center", gap: 6 }}>
+          <button type="button" className="btn sm" disabled={carregando} onClick={carregar}>
+            {carregando ? "Carregando..." : `Mostrar mais (${faltam === 1 ? "falta" : "faltam"} ${faltam.toLocaleString("pt-BR")} de ${data.total_linhas.toLocaleString("pt-BR")})`}
+          </button>
+          {erroMais && <span className="small" role="alert" style={{ color: "var(--bad)" }}>{erroMais}</span>}
+        </div>
       )}
     </>
   );

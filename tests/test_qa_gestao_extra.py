@@ -48,7 +48,7 @@ def paciente(nome: str, email: str = "", telefone: str = "11987650000") -> int:
 
 
 def cobranca(pid: int, valor: float = 150) -> int:
-    return sql("INSERT INTO charges (patient_id, descricao, valor, vencimento) VALUES (?, 'Sessão de 01/10', ?, '2026-10-01')", pid, valor)
+    return sql("INSERT INTO charges (patient_id, descricao, valor, vencimento, pago_em) VALUES (?, 'Sessão de 01/10', ?, '2026-10-01', '2026-10-01T10:00')", pid, valor)
 
 
 def ultimo_log() -> str:
@@ -154,9 +154,9 @@ def test_textos_guardados_dizem_a_data_e_nao_amanha(api):
         logic.run_automations()
         msg = db.row("SELECT texto FROM outbox WHERE json_extract(dados, '$.aid') = ? AND origem = 'lembrete'", aid)
         log = db.value("SELECT texto FROM activity WHERE texto LIKE '%lembrete de Ulisses%' ORDER BY id DESC LIMIT 1")
-    assert "terça, 06/10 às 10:00" in msg["texto"] and "amanhã" not in msg["texto"]
+    assert "terça, 06/10 às 10h" in msg["texto"] and "amanhã" not in msg["texto"]
     assert msg["texto"].startswith("Oi, Ulisses. Passando para lembrar da nossa sessão") and "Responda 1" not in msg["texto"]
-    assert "terça, 06/10 às 10:00" in log and "amanhã" not in log
+    assert "terça, 06/10 às 10h" in log and "amanhã" not in log
     # the waiting list's offer: a fixed date, and the phone to send it from Mensagens
     sql("INSERT INTO waitlist (nome, telefone, criado_em) VALUES ('Vera Lima', '11955554444', '2026-09-01T10:00')")
     cam = sql("INSERT INTO appointments (patient_id, inicio, status) VALUES (?, '2026-10-05T16:00', 'agendada')", pid)
@@ -164,15 +164,15 @@ def test_textos_guardados_dizem_a_data_e_nao_amanha(api):
         with db.tx() as c:
             logic.depois_do_cancelamento(c, {"inicio": "2026-10-05T16:00", "id": cam})
     oferta = next(m for m in api.get("/api/outbox?busca=vera").json() if m["origem"] == "espera")
-    assert "segunda, 05/10 às 16:00" in oferta["texto"] and "hoje" not in oferta["texto"] and oferta["telefone"] == "11955554444"
-    assert "Preparou a mensagem que oferece o horário de segunda, 05/10 às 16:00" in ultimo_log()
+    assert "segunda, 05/10 às 16h" in oferta["texto"] and "hoje" not in oferta["texto"] and oferta["telefone"] == "11955554444"
+    assert "Preparou a mensagem que oferece o horário de segunda, 05/10 às 16h" in ultimo_log()
 
 
 # ------------------------------------------------------------------ the Mensagens box
 def test_caixa_de_mensagens_filtra_e_pagina(api):
     pid = paciente("Wagner Ávila")
     for i in range(5):
-        sql("INSERT INTO outbox (patient_id, canal, assunto, texto, origem, quando) VALUES (?, 'WhatsApp', 'Teste', ?, 'tarefa', ?)",
+        sql("INSERT INTO outbox (patient_id, canal, assunto, texto, origem, quando) VALUES (?, 'WhatsApp', 'Teste', ?, 'followup', ?)",
             pid, f"mensagem {i}", f"2026-10-0{i + 1}T09:00")
     todas = api.get("/api/outbox?busca=wagner avila").json()  # without the accent too
     assert len(todas) == 5 and all(m["nome"] == "Wagner Ávila" and m["telefone"] for m in todas)
@@ -252,8 +252,15 @@ def test_admin_nao_ve_quem_e_paciente_sem_buscar_o_email(adm, api):
     a = adm.get("/api/admin/acessos?email=paciente.sigilosa@exemplo.com.br").json()
     assert a[0]["ip"] == "200.100.50.0"
     alvos = [(x["acao"], x["alvo"]) for x in adm.get("/api/admin/log").json()[:2]]
-    assert ("Consultou os acessos de um paciente", "paciente.sigilosa@exemplo.com.br") in alvos
-    assert ("Consultou a conta de um paciente", "paciente.sigilosa@exemplo.com.br") in alvos
+    assert ("Consultou os acessos de um paciente", "p***@exemplo.com.br") in alvos
+    assert ("Consultou a conta de um paciente", "p***@exemplo.com.br") in alvos
+    assert "paciente.sigilosa" not in json.dumps(adm.get("/api/admin/log").json())
+    # an address almost typed in full neither confirms the patient nor lists the logins (and leaves no trail to read)
+    n = len(adm.get("/api/admin/log").json())
+    quase = "paciente.sigilosa@exemplo.com.b"
+    assert not [c for c in adm.get(f"/api/admin/contas?busca={quase}").json() if c["papel"] == "pac"]
+    assert adm.get(f"/api/admin/acessos?email={quase}").json() == []
+    assert len(adm.get("/api/admin/log").json()) == n
 
 
 def test_acessos_dizem_por_que_nao_entrou(adm, api):

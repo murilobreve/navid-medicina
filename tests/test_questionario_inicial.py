@@ -183,8 +183,8 @@ def test_desligado_nao_chega_ao_paciente(api):
     assert api.put("/api/questionario-inicial", json={"ativo": False}).json()["ativo"] is False
     pid = novo(api, "Zeca Brito")
     boas = next(m for m in api.get("/api/outbox").json() if m["patient_id"] == pid and m["origem"] == "cadastro")
-    assert "questionário" not in boas["texto"] and "contrato" in boas["texto"]
-    assert next(m for m in api.get("/api/mensagens").json()["mensagens"] if m["chave"] == "cadastro")["padrao"] == boas["texto"].replace("Zeca", "{nome}").replace("Helena Prado", "{psicologo}")
+    assert "questionário" not in boas["texto"] and "contrato" not in boas["texto"]  # no contract went: none is promised
+    assert next(m for m in api.get("/api/mensagens").json()["mensagens"] if m["chave"] == "cadastro")["padrao"] == boas["texto"].replace("Zeca", "{nome}").replace("Helena Prado", "{consultorio}")
     zap = next(m for m in api.get(f"/api/patients/{pid}/whatsapp").json()["modelos"] if m["chave"] == "boas-vindas")
     assert "questionário" not in zap["texto"]
     token = api.post(f"/api/patients/{pid}/convite", json={}).json()["token"]

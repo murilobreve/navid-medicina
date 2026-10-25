@@ -96,6 +96,7 @@ SERVICOS = [
     ("backup", "Cópia fora do Fly", ["NAVID_BACKUP_URL", "NAVID_BACKUP_CHAVE_ID", "NAVID_BACKUP_SEGREDO"], None),
     ("cadastro", "Código de cadastro", ["NAVID_CODIGO_CADASTRO"], None),
     ("senha_admin", "Senha do admin em segredo", ["NAVID_ADMIN_SENHA_HASH"], None),
+    ("contato", "E-mail do encarregado de dados", ["NAVID_CONTATO_EMAIL"], None),
 ]
 # off in production, these are a risk, not an option left out (the same reasons main._avisos prints at each start)
 RISCO = {
@@ -103,6 +104,7 @@ RISCO = {
     "backup": "Nenhuma cópia dos dados sai do Fly: um problema no disco perde tudo.",
     "cadastro": "Qualquer pessoa cria uma clínica.",
     "senha_admin": "A senha do admin embutido é a que está no código.",
+    "contato": "A Política de Privacidade fica sem o e-mail do encarregado (LGPD, art. 41): só o WhatsApp de suporte, se houver.",
 }
 
 
@@ -398,7 +400,8 @@ def _so_pacientes() -> set[str]:
 
 
 def _paciente_consultado(email: str, slug: str, o_que: str) -> None:
-    central.registrar_admin(_eu(), f"Consultou {o_que} de um paciente", slug, alvo=email)
+    # masked in the trail too: any admin reads it
+    central.registrar_admin(_eu(), f"Consultou {o_que} de um paciente", slug, alvo=envio.mascara_email(email))
 
 
 @router.get("/admin/contas")
@@ -413,6 +416,8 @@ def contas(busca: str = ""):
     out = []
     for r in rs:
         oculto = r["papel"] == "pac" and r["email"] != exato
+        if oculto and exato and exato in r["email"].lower() and exato not in r["slug"]:
+            continue  # an address almost typed in full would say whose patient it is: only the exact one, recorded
         if r["papel"] == "pac" and not oculto:
             _paciente_consultado(r["email"], r["slug"], "a conta")
         out.append({"email": envio.mascara_email(r["email"]) if oculto else r["email"], "mascarado": oculto, "slug": r["slug"], "papel": r["papel"],
@@ -443,6 +448,8 @@ def acessos(email: str = "", slug: str = "", falhas: int = 0, limite: int = 100)
                 if not consultado:  # once per search, not once per line
                     _paciente_consultado(r["email"], r["slug"], "os acessos")
                     consultado = True
+            elif exato:
+                continue  # filtered by an address that is not the exact one: a patient's logins stay out
             else:
                 a.update(email=envio.mascara_email(r["email"]), ip="", agente="", mascarado=True)
         out.append(a)
