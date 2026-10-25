@@ -335,7 +335,7 @@ function Equipe({ equipe, mostrar }: { equipe: MembroEquipe[]; mostrar: boolean 
         <span className="pz-num" aria-hidden>2</span>
         <div className="col" style={{ gap: 2 }}>
           <h2 className="h3" id="pz-p2">Profissionais na página</h2>
-          <p className="small muted">Quem aparece em "Quem atende", na página da clínica. Atende sozinho? Pode deixar vazio: a página já mostra o seu nome e o seu CRP. Isto é só a apresentação: para alguém entrar no Navid, use <a href="/configuracoes?aba=equipe" onClick={onLink("/configuracoes?aba=equipe")}>Equipe</a>.</p>
+          <p className="small muted">Quem aparece em "Quem atende", na página da clínica. Atende sem equipe? Pode deixar vazio: a página já mostra o seu nome e o seu CRP. Isto é só a apresentação: para alguém entrar no Navid, use <a href="/configuracoes?aba=equipe" onClick={onLink("/configuracoes?aba=equipe")}>Equipe</a>.</p>
         </div>
       </header>
       {equipe.length > 0 && (

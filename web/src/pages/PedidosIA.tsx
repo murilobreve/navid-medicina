@@ -78,8 +78,8 @@ function Recurso({ c, ia, compra, comprar }: { c: CotaRecurso; ia: boolean; comp
         <Chip tone="outline">{mes ? "Grátis todo mês" : "Grátis uma vez"}</Chip>
       </header>
       <div className="pia-total">
-        <b className="num">{c.restantes.toLocaleString("pt-BR")}</b>
-        <span className="small muted">{c.restantes === 1 ? "pedido" : "pedidos"} {ia ? "para usar agora" : "para quando a IA for ligada"}</span>
+        <b className={`num ${ia ? "" : "muted"}`}>{c.restantes.toLocaleString("pt-BR")}</b>
+        <span className="small muted">{c.restantes === 1 ? "pedido" : "pedidos"} {ia ? "para usar agora" : c.restantes === 1 ? "disponível quando a IA for ligada" : "disponíveis quando a IA for ligada"}</span>
       </div>
       {c.gratis > 0 && (
         <div className="col" style={{ gap: 6 }}>

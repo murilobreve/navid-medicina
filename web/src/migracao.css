@@ -147,6 +147,7 @@
   .mig-cols .mig-sem-formato { display: none; }
   .mig-cols .mig-cols-h { display: none; }
   .mig-valores ul { grid-template-columns: minmax(0, 1fr); }
+  .mig-cols .input, .mig-valores .input { font-size: 16px; }   /* 16 px: the phone does not zoom into the field */
   .mig-hist li { grid-template-columns: minmax(0, 1fr) auto; }
   .mig-hist-data { grid-column: 1; }
   .mig-hist li > .col { grid-column: 1 / -1; grid-row: 2; }

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import QRCode from "qrcode";
 import { api } from "../lib/api";
 import { dm, hm, money, parse } from "../lib/format";
 import type { AsaasEstado, Charge, PixCobranca } from "../lib/types";
@@ -123,7 +122,7 @@ export function PixAutomatico({ pid, cobrancas, estatico, temChave }: { pid: num
       if (Date.now() - desde.current > ESPERA_MAX) { setEsperando(false); return; }
       try {
         const r = await api.get<PixCobranca>(`/charges/${cid}/pix`);
-        if (r.estado === "pago") { toast("Pagamento confirmado. O recibo chega no seu e-mail."); changed(); }
+        if (r.estado === "pago") { toast("Pagamento confirmado. A clínica já recebeu."); changed(); }
         if (r.estado === "novo") { abrir(); return; }  // the old code was replaced meanwhile
         if (r.estado !== "aguardando") setPix(r);
       } catch { /* a missed beat: the next one asks again */ }
@@ -134,7 +133,8 @@ export function PixAutomatico({ pid, cobrancas, estatico, temChave }: { pid: num
   const codigo = pix?.copia_cola ?? "";
   useEffect(() => {
     if (!codigo || pix?.imagem) { setQr(""); return; }
-    QRCode.toDataURL(codigo, { margin: 1, width: 360, color: { dark: "#0A101B", light: "#FFFFFF" } }).then(setQr, () => setQr(""));
+    // the QR library comes only when a code is drawn
+    import("qrcode").then((m) => m.default.toDataURL(codigo, { margin: 1, width: 360, color: { dark: "#0A101B", light: "#FFFFFF" } })).then(setQr, () => setQr(""));
   }, [codigo, pix?.imagem]);
 
   if (pix?.modo === "estatico" || chave) return <>{estatico}</>;
@@ -192,7 +192,7 @@ export function PixAutomatico({ pid, cobrancas, estatico, temChave }: { pid: num
           <div className="row wrap" style={{ gap: 8 }}><button type="button" className="btn" onClick={abrir}>Tentar de novo</button>{outraForma}</div>
         </div>
       ) : pix.estado === "pago" ? (
-        <p className="row small" style={{ gap: 8 }}><Chip tone="ok">Pago</Chip>Pagamento confirmado. O recibo chega no seu e-mail.</p>
+        <p className="row small" style={{ gap: 8 }}><Chip tone="ok">Pago</Chip>Pagamento confirmado. A clínica já recebeu.</p>
       ) : pix.estado === "cancelada" ? (
         <p className="note small">Essa cobrança foi cancelada pela clínica. Nada a pagar.</p>
       ) : (

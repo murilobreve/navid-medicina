@@ -4,7 +4,7 @@ import { AlertTriangle, Copy, FileText, Lock, RotateCcw, Search, Sparkles, Trash
 import { api } from "../lib/api";
 import { dm, hm } from "../lib/format";
 import { navegadorTranscreve } from "../lib/transcrever";
-import { changed, Chip, Drawer, Field, Loading, useAction, useData, useToast } from "./ui";
+import { changed, Chip, Drawer, Field, Loading, useAction, useConfirmar, useData, useToast } from "./ui";
 import type { Note, Patient, RascunhoIA, Transcricao, TranscricaoConfig, TranscricaoPaciente } from "../lib/types";
 import { Cena } from "./Desenhos";
 import { CotaIA, useCotaIA } from "./CotaIA";
@@ -31,7 +31,7 @@ export function ConfigTranscricao() {
         <p className="small">O que é dito na sessão vira texto, para apoiar o seu registro. Só funciona com o seu aceite aqui e a autorização de cada paciente, e o paciente vê na tela quando a sessão está sendo transcrita.</p>
         <div className="col callout small" style={{ gap: 6 }}>
           <b className="row" style={{ gap: 6 }}><Lock size={14} />Como fica guardado</b>
-          <span>Nenhum áudio é guardado: o som existe só enquanto vira texto. O texto é cifrado (AES-256) antes de entrar no banco, com uma chave da sua clínica que fica, ela mesma, cifrada por uma chave mestra fora do banco. Uma cópia do banco sozinha não abre nenhuma transcrição.</span>
+          <span>Nenhum áudio é guardado: o som existe só enquanto vira texto. O texto é cifrado (AES-256) antes de ser guardado, com uma chave da sua clínica que fica, ela mesma, cifrada por uma chave mestra guardada à parte. Uma cópia dos dados sozinha não abre nenhuma transcrição.</span>
           <span>Só você lê, e cada leitura fica registrada na atividade. A transcrição se apaga sozinha no prazo que você escolher, ou na hora, com um clique.</span>
         </div>
         {!cfg.ativa && (
@@ -64,7 +64,7 @@ export function ConfigTranscricao() {
               <label className="row small escolha-motor"><input type="radio" name="motor" checked={cfg.motor === "navegador"} onChange={() => salvar({ motor: "navegador" }, "Modo navegador.")} />
                 <span><b>No navegador</b>, sem instalar nada. O Chrome ou o Edge transcrevem o que o seu microfone ouve (o som vai ao serviço de voz do Google ou da Microsoft). Melhor para sessões presenciais.{!navegadorTranscreve && <b style={{ color: "var(--bad)" }}> Este navegador não tem esse recurso.</b>}</span></label>
               <label className="row small escolha-motor"><input type="radio" name="motor" checked={cfg.motor === "servidor"} disabled={!cfg.servidor} onChange={() => salvar({ motor: "servidor" }, "Modo servidor.")} />
-                <span><b>No servidor</b>, separando a sua fala e a do paciente. {cfg.servidor === "local" ? "Roda neste computador (faster-whisper): o som não sai daqui." : cfg.servidor === "api" ? "Usa o serviço de transcrição configurado." : "Ainda não está disponível neste servidor: fale com a equipe do Navid."} As sessões pelo Google Meet usam sempre este modo.</span></label>
+                <span><b>No servidor</b>, separando a sua fala e a do paciente. {cfg.servidor === "local" ? "No servidor do Navid: o áudio não sai do Brasil." : cfg.servidor === "api" ? "Usa o serviço de transcrição configurado." : "Ainda não está disponível neste servidor: fale com a equipe do Navid."} As sessões pelo Google Meet usam sempre este modo.</span></label>
             </fieldset>
             <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
               <span style={{ color: "var(--muted)" }}>Rascunho da evolução com IA</span>
@@ -168,6 +168,7 @@ function LerTranscricao({ id, notas, onClose }: { id: number; notas: Note[]; onC
   const { data, reload } = useData<Transcricao>(`/transcricoes/${id}`);
   const act = useAction();
   const toast = useToast();
+  const confirmar = useConfirmar();
   const [busca, setBusca] = useState("");
   const nome = data?.nome.split(" ")[0] ?? "";
   const rotulo = (q: string) => (q === "pac" ? nome : q === "psi" ? "Você" : "Sala");
@@ -178,7 +179,7 @@ function LerTranscricao({ id, notas, onClose }: { id: number; notas: Note[]; onC
     catch { toast("Não deu para copiar.", true); }
   };
   const apagar = async () => {
-    if (!window.confirm("Apagar esta transcrição? Não tem como desfazer.")) return;
+    if (!await confirmar({ titulo: "Apagar esta transcrição?", texto: "Não dá para desfazer.", confirmar: "Apagar", cancelar: "Manter a transcrição", perigo: true })) return;
     if (await act(() => api.del(`/transcricoes/${id}`), "Transcrição apagada.") !== null) onClose();
   };
   return (

@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, Moon, Sun } from "lucide-react";
 import { api, type ApiError } from "../lib/api";
-import { money, plural } from "../lib/format";
+import { DIAS as DIAS_SEMANA, dm, isoDate, money, plural } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
 import { pixCode } from "../lib/pix";
 import { Chip, Drawer, Field, Loading, PageHead, changed, useAction, useAvisoAoSair, useData, useToast } from "../components/ui";
@@ -12,22 +12,25 @@ import type { Permissao } from "../lib/types";
 import { useFotoPerfil } from "../components/Fotos";
 import { BoasVindas, Retrato, tema } from "../components/Marca";
 import type { AbordagemResumo, ConfirmarQuando, CotasIA, DoisFatores, MensagemPadrao, PatientRow, PedidoDominio, Profile, SituacaoDominio, StatusPedido, VerificacaoDominio } from "../lib/types";
-import { ConfigTranscricao } from "../components/Transcricao";
-import Personalizar from "./Personalizar";
-import { PlanoAba } from "./Plano";
-import PedidosIA from "./PedidosIA";
 import { SalaConfig } from "../components/Meet";
 import { CalendarioConfig } from "../components/Calendario";
-import ContratoModelo from "./ContratoModelo";
-import { SegurancaAba } from "../components/Seguranca";
 import { CampoSenha } from "../components/Senha";
 import { LembretesConfig } from "../components/Lembretes";
-import { ConfigNotaFiscal } from "../components/NotaFiscal";
-import { AsaasConfig } from "../components/PixAsaas";
 import { EditorContrato, type EditorContratoApi } from "../components/EditorContrato";
 import "../contrato.css";
-import Equipe from "./Equipe";
-import QuestionarioInicial from "./QuestionarioInicial";
+// the bigger tabs load the first time they open: Configurações itself opens without them
+const Personalizar = lazy(() => import("./Personalizar"));
+const PedidosIA = lazy(() => import("./PedidosIA"));
+const ContratoModelo = lazy(() => import("./ContratoModelo"));
+const Equipe = lazy(() => import("./Equipe"));
+const QuestionarioInicial = lazy(() => import("./QuestionarioInicial"));
+const PlanoAba = lazy(() => import("./Plano").then((m) => ({ default: m.PlanoAba })));
+const ConfigTranscricao = lazy(() => import("../components/Transcricao").then((m) => ({ default: m.ConfigTranscricao })));
+const SegurancaAba = lazy(() => import("../components/Seguranca").then((m) => ({ default: m.SegurancaAba })));
+const ConfigNotaFiscal = lazy(() => import("../components/NotaFiscal").then((m) => ({ default: m.ConfigNotaFiscal })));
+const AsaasConfig = lazy(() => import("../components/PixAsaas").then((m) => ({ default: m.AsaasConfig })));
+// the CFP and LGPD checklist comes with the look it has in Financeiro, Impostos
+const Regulatorio = lazy(() => Promise.all([import("./financeiro/tributos/Regulatorio"), import("../tributos.css")]).then(([m]) => m));
 
 const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 
@@ -38,9 +41,9 @@ const ABA_EQUIPE: Record<string, Permissao> = { personalizar: "site", aparencia:
 // the tabs in groups; the keys stay the addresses (?aba=) the rest of the app links to
 const GRUPOS: [string, [string, string][]][] = [
   ["Perfil e marca", [["consultorio", "Perfil profissional"], ["aparencia", "Aparência"], ["layout", "Layout"], ["endereco", "Link da página"], ["personalizar", "Personalizar com IA"]]],
-  ["Atendimento", [["atendimento", "Sessões e horários"], ["abordagens", "Abordagens"], ["questionario", "Questionário inicial"], ["contrato", "Contrato"], ["transcricao", "Transcrição"], ["mensagens", "Mensagens"]]],
+  ["Atendimento", [["atendimento", "Sessões e horários"], ["abordagens", "Abordagens"], ["questionario", "Questionário inicial"], ["contrato", "Contrato"], ["transcricao", "Transcrição"], ["mensagens", "Textos das mensagens"]]],
   ["Financeiro", [["pagamentos", "Pagamentos"], ["nota-fiscal", "Nota fiscal"], ["plano", "Plano"], ["ia", "Uso da IA"]]],
-  ["Conta e acesso", [["equipe", "Equipe"], ["seguranca", "Segurança"], ["dados", "Dados"]]],
+  ["Conta e acesso", [["equipe", "Equipe e acessos"], ["seguranca", "Segurança"], ["dados", "Dados"]]],
 ];
 const caminho = (k: string) => `/configuracoes${k === "consultorio" ? "" : `?aba=${k}`}`;
 
@@ -245,7 +248,7 @@ export default function Settings() {
   );
   const intervalo = f.horarios.intervalo.length === 2;
   const sub = !acesso.membro ? "Seu perfil, a marca e o atendimento da clínica, as mensagens, os pagamentos e quem tem acesso."
-    : chaves.length === 1 ? "Sua conta e o acesso à clínica." : "Sua conta e o que a sua função permite mudar na clínica.";
+    : chaves.length === 1 ? "Sua senha e a entrada em duas etapas." : "Sua conta e o que a sua função permite mudar na clínica.";
   const resumoAbordagens = (() => {
     const nomes = f.abordagens.map((k) => cat?.find((a) => a.chave === k)?.curto ?? k);
     if (!nomes.length) return "Nenhuma escolhida";
@@ -259,6 +262,7 @@ export default function Settings() {
       <div className={`cfg ${chaves.length > 1 ? "" : "so-uma"}`}>
         {chaves.length > 1 && <Navegacao grupos={grupos} aba={aba} sujas={sujas} iaDesligada={cotas?.ia === false} />}
         <div className="cfg-corpo">
+          <Suspense fallback={<Loading />}>
           {aba === "consultorio" && (
             <section className="card" style={{ maxWidth: 720 }}>
               <div className="form">
@@ -338,6 +342,11 @@ export default function Settings() {
           {aba === "transcricao" && <ConfigTranscricao />}
           {aba === "plano" && <PlanoAba />}
           {aba === "seguranca" && <SegurancaAba />}
+          {/* the clinic's own checklist for the CFP's resolutions and the LGPD (it was in Financeiro, Impostos) */}
+          {aba === "seguranca" && acesso.master && <section className="col" style={{ gap: 12, marginTop: 8 }} aria-labelledby="cfg-cfp">
+            <h2 id="cfg-cfp" className="h3">CFP e LGPD</h2>
+            <Regulatorio />
+          </section>}
           {aba === "nota-fiscal" && <ConfigNotaFiscal />}
           {aba === "equipe" && <Equipe />}
           {aba === "ia" && <PedidosIA />}
@@ -361,6 +370,7 @@ export default function Settings() {
           {aba === "pagamentos" && acesso.master && <AsaasConfig />}
 
           {aba === "dados" && <Dados />}
+          </Suspense>
         </div>
       </div>
     </>
@@ -484,7 +494,7 @@ function Dados() {
             <button type="button" className="btn perigo" disabled={!pode} onClick={apagar}>{busy ? "Apagando..." : "Apagar todos os dados clínicos"}</button>
           </>}>
           <div className="form">
-            <p style={{ margin: 0 }}>{n ? `${plural(n, "paciente", "pacientes")}, com as sessões, os prontuários e os pagamentos, saem da clínica.` : "Os pacientes, as sessões, os prontuários e os pagamentos saem da clínica."} <b>Isso não tem volta.</b></p>
+            <p style={{ margin: 0 }}>{n ? `${plural(n, "paciente", "pacientes")}, com as sessões, os prontuários e os pagamentos, saem da clínica.` : "Os pacientes, as sessões, os prontuários e os pagamentos saem da clínica."} <b>Não dá para desfazer.</b></p>
             <Field label="Para confirmar, digite APAGAR"><input className="input" value={txt} onChange={(e) => setTxt(e.target.value)} autoComplete="off" spellCheck={false} autoFocus /></Field>
             <CampoSenha label="Sua senha" value={senha} set={setSenha} autoComplete="current-password" />
             {app && <Field label="Código do aplicativo autenticador, ou um de recuperação"><input className="input" value={codigo} onChange={(e) => setCodigo(e.target.value)} autoComplete="one-time-code" maxLength={9} /></Field>}
@@ -606,12 +616,12 @@ function Aparencia({ f, set, ia, acoes }: { f: Profile; set: SetF; ia: boolean |
           <div className="lp-pm-head"><Retrato m={{ foto: f.foto, foto_tipo: f.foto_tipo, nome_consultorio: nomeC }} size={40} /><b>{nomeC}</b></div>
           <div className="lp-pm-card">
             <b style={{ fontFamily: "var(--font-display)", fontSize: 21, fontWeight: 500 }}>Olá, Marina</b>
-            <p className="small">{f.nome || "Você"} convidou você para a Navid Plataforma de Psicologia.</p>
+            <p className="small">{f.nome || "Você"} convidou você para o espaço de pacientes da clínica.</p>
             <BoasVindas m={f} style={{ fontSize: 14 }} />
             {f.apresentacao && <p className="small muted" style={{ whiteSpace: "pre-wrap" }}>{f.apresentacao.slice(0, 220)}{f.apresentacao.length > 220 ? " (continua)" : ""}</p>}
             <span className="lp-pm-btn">Criar conta e entrar</span>
           </div>
-          <span className="lp-pm-foot">Navid Plataforma de Psicologia</span>
+          <span className="lp-pm-foot">Navid · Plataforma de Psicologia</span>
         </div>
       </section>
     </div>
@@ -920,11 +930,22 @@ function Mensagens({ f, base, set, acoes }: { f: Profile; base: Profile; set: Se
   const { data } = useData<{ mensagens: MensagemPadrao[]; campos: Record<string, string> }>("/mensagens");
   const refs = useRef<Record<string, EditorContratoApi | null>>({});
   const [aberta, setAberta] = useState<string | null>(null);
+  // a rule's "Editar o texto" (Automações) comes to its message: /configuracoes?aba=mensagens#msg-<chave> opens it in sight
+  useEffect(() => {
+    const chave = location.hash.startsWith("#msg-") ? decodeURIComponent(location.hash.slice(5)) : "";
+    if (!data || !data.mensagens.some((m) => m.chave === chave)) return;
+    setAberta(chave);
+    requestAnimationFrame(() => document.getElementById(`msg-${chave}`)?.scrollIntoView({ block: "center" }));
+  }, [data]);
   if (!data) return <Loading />;
-  const psi = f.nome || "seu psicólogo";
+  const psi = f.nome || "quem atende você";
+  // the date as the saved texts say it (logic.dia_hora): a fixed day, never "amanhã"
+  const daqui = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return d; };
+  const sessao = daqui(2), venceu = isoDate(daqui(-3));
   const exemplo: Record<string, string> = {
-    nome: "Marina", psicologo: psi, Psicologo: psi, consultorio: f.nome_consultorio.trim() || psi, questionario: "PHQ-9",
-    quando: "amanhã às 14:00", hora: "14:00", titulo: "Registro de pensamentos", descricao: "sessão de 05/10",
+    nome: "Marina", paciente: "Marina Souza", psicologo: psi, Psicologo: psi, consultorio: f.nome_consultorio.trim() || psi, questionario: "PHQ-9",
+    quando: `${DIAS_SEMANA[sessao.getDay()]}, ${dm(isoDate(sessao))} às 14:00`, hora: "14:00", titulo: "Registro de pensamentos", descricao: "sessão de 05/10",
+    valor: money(f.valor_sessao), vencimento: dm(venceu), assinatura: `${psi}${f.crp ? `, CRP ${f.crp}` : ""}`,
     pix: `Pix de ${money(f.valor_sessao)}${f.chave_pix ? ` para a chave ${f.chave_pix}` : ""}.`, link: enderecoPublico(f.slug, f.dominio, `/c/${f.slug}/convite/...`),
   };
   const preencher = (t: string) => t.replace(/\{(\w+)\}/g, (m, k: string) => exemplo[k] ?? m);
@@ -946,7 +967,7 @@ function Mensagens({ f, base, set, acoes }: { f: Profile; base: Profile; set: Se
     <section className="card col" style={{ gap: 10 }}>
       <div className="col" style={{ gap: 4 }}>
         <h2 className="h3">Como as mensagens chegam ao paciente</h2>
-        <p className="small muted">Por enquanto, as mensagens saem do seu próprio WhatsApp. Cada dia, as que precisam ir aparecem nas Pendências da Visão geral com o botão Enviar pelo WhatsApp: ele abre a conversa com o texto pronto e você só aperta enviar.</p>
+        <p className="small muted">Cada mensagem fica pronta em <a href="/automacoes?aba=mensagens" onClick={onLink("/automacoes?aba=mensagens")}>Automações, Mensagens</a>, com o texto exato, para você enviar pelo seu WhatsApp ou e-mail. As de WhatsApp do dia também aparecem nas Pendências da Visão geral, com o botão Enviar pelo WhatsApp: ele abre a conversa com o texto pronto e você só aperta enviar.</p>
       </div>
       <div className="col" style={{ gap: 6 }} role="radiogroup" aria-label="Quando mandar a confirmação das sessões">
         <b className="small">Quando mandar a confirmação das sessões</b>
@@ -971,8 +992,8 @@ function Mensagens({ f, base, set, acoes }: { f: Profile; base: Profile; set: Se
           const aberto = aberta === m.chave;
           const naoSalvo = (f.mensagens[m.chave] ?? "") !== (base.mensagens[m.chave] ?? "");
           return (
-            <li key={m.chave} className={`msg-ed ${aberto ? "aberta" : ""}`}>
-              <button type="button" className="msg-cab" aria-expanded={aberto} aria-controls={`msg-${m.chave}`} onClick={() => setAberta(aberto ? null : m.chave)}>
+            <li key={m.chave} id={`msg-${m.chave}`} className={`msg-ed ${aberto ? "aberta" : ""}`}>
+              <button type="button" className="msg-cab" aria-expanded={aberto} aria-controls={`msg-${m.chave}-texto`} onClick={() => setAberta(aberto ? null : m.chave)}>
                 <span className="col" style={{ gap: 2, minWidth: 0, flex: 1 }}>
                   <span><b>{m.assunto}</b> <span className="small muted">{m.quando}</span></span>
                   {!aberto && <span className="small muted msg-linha">{preencher(atual || m.padrao)}</span>}
@@ -983,7 +1004,7 @@ function Mensagens({ f, base, set, acoes }: { f: Profile; base: Profile; set: Se
                 </span>
               </button>
               {aberto && (
-                <div id={`msg-${m.chave}`} className="col" style={{ gap: 8 }}>
+                <div id={`msg-${m.chave}-texto`} className="col" style={{ gap: 8 }}>
                   <EditorContrato ref={(el) => { refs.current[m.chave] = el; }} valor={atual || m.padrao} onChange={(t) => mudar(m.chave, t, m.padrao)}
                     campos={rotulos} blocos={{}} rotulo={m.assunto} />
                   <div className="row wrap" style={{ gap: 6 }}>

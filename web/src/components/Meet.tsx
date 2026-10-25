@@ -1,7 +1,7 @@
 /** Google Meet as the session's room: the consultório's choice (Configurações, Atendimento) and each session's link
  *  (the agenda's window and the room). Which link counts is decided on the server (video.link_da_sessao). */
 import { useEffect, useState } from "react";
-import { ExternalLink, Video } from "lucide-react";
+import { ExternalLink, Link2, Video } from "lucide-react";
 import { api } from "../lib/api";
 import { dm } from "../lib/format";
 import { navigate, useLocation } from "../lib/router";
@@ -109,7 +109,7 @@ export function SalaConfig() {
               </>
             ) : (
               <>
-                <p className="small">{g.expirado ? "A conexão com o Google expirou. Enquanto o Google estiver em fase de teste, ela vale por 7 dias. Reconecte para continuar criando as salas."
+                <p className="small">{g.expirado ? "A conexão com o Google expirou. Por segurança, o Google pede para reconectar a cada 7 dias. Reconecte para continuar criando as salas."
                   : "Cada sessão que você marcar ganha uma sala nova do Meet, criada na sua conta. O Navid só cria as salas: não lê a sua agenda nem os seus e-mails."}</p>
                 <div><button type="button" className="btn primary" onClick={conectar}>{g.expirado ? "Reconectar o Google" : "Conectar o Google"}</button></div>
               </>
@@ -135,7 +135,7 @@ export function MeetDaSessao({ s, onWhatsapp }: { s: SalaDaSessao; onWhatsapp?: 
   const [link, setLink] = useState("");
   const meet = s.sala.tipo === "meet";
   if (!meet && s.video !== "meet" && !editar) {
-    return <div><button type="button" className="linkbtn mudo" onClick={() => setEditar(true)}>Usar um link do Meet nesta sessão</button></div>;
+    return <div><button type="button" className="btn sm ghost" onClick={() => setEditar(true)}><Link2 size={14} aria-hidden />Usar um link do Meet nesta sessão</button></div>;
   }
   const colar = async (valor: string) => {
     const ok = await act(() => api.put(`/appointments/${s.id}/meet`, { link: valor }), valor ? "Link do Meet guardado nesta sessão." : "Link tirado desta sessão.");

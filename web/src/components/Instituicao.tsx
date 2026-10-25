@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 type Ies = [string, string, string, string];
 
 let carregando: Promise<Ies[]> | null = null;
-/** The list comes only when an institution field gets the focus (about 40 KB), once per visit. */
+/** The list comes only when an institution field gets the focus (174 KB, about 40 KB compressed), once per visit. */
 function useInstituicoes(pedir: boolean): Ies[] | null {
   const [l, setL] = useState<Ies[] | null>(null);
   useEffect(() => {
