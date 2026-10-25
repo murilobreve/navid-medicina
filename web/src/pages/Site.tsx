@@ -71,11 +71,12 @@ type Janela = null | { tipo: "marcar"; horario: string | null } | { tipo: "envia
 function useJanelas(m: Marca | null, slug: string, onDone: () => void) {
   const [j, setJ] = useState<Janela>(null);
   const [etapa, setEtapa] = useState<EtapaEntrada>("entrar");  // the login's step: the window's title follows it
-  const fechar = () => { setJ(null); setEtapa("entrar"); };
+  const [sujo, setSujo] = useState(false);  // the visitor typed in the form: a click outside or Esc asks first
+  const fechar = () => { setJ(null); setEtapa("entrar"); setSujo(false); };
   const psi = m ? first(m.nome) || "a clínica" : "";
   const elemento = !m || !j ? null : j.tipo === "marcar" ? (
-    <Drawer title={cheia(m) ? "Lista de espera" : "Marcar uma conversa"} onClose={fechar}>
-      <Interesse m={m} slug={slug} inicial={j.horario} semTitulo onVoltar={fechar} onEnviado={(nome, horario) => setJ({ tipo: "enviado", nome, horario })} />
+    <Drawer title={cheia(m) ? "Lista de espera" : "Marcar uma conversa"} onClose={fechar} sujo={sujo}>
+      <Interesse m={m} slug={slug} inicial={j.horario} semTitulo onVoltar={fechar} onSujo={setSujo} onEnviado={(nome, horario) => setJ({ tipo: "enviado", nome, horario })} />
     </Drawer>
   ) : j.tipo === "enviado" ? (
     <Drawer title={`Pronto, ${first(j.nome)}.`} onClose={fechar}>

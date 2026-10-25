@@ -3,6 +3,7 @@
  *  Every application keeps what it replaced in Versões. */
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ExternalLink, ImagePlus, Monitor, Moon, Pencil, Smartphone, Sparkles, Sun, Trash2, Undo2, UserPlus } from "lucide-react";
+import { useAcesso } from "../App";
 import { api } from "../lib/api";
 import { dm, dmHora, hm, minus } from "../lib/format";
 import { onLink } from "../lib/router";
@@ -323,6 +324,7 @@ function Material({ prints, logo, fotos, site, setSite, reload }: {
 /* ---------------------------------------------------------------- 2. who works there */
 function Equipe({ equipe, mostrar }: { equipe: MembroEquipe[]; mostrar: boolean }) {
   const act = useAction();
+  const master = useAcesso().master;  // who enters Navid is the psychologist's to decide
   const [editando, setEditando] = useState<MembroEquipe | "novo" | null>(null);
   const [tirando, setTirando] = useState<number | null>(null);
   const mover = (i: number, d: -1 | 1) => {
@@ -336,7 +338,8 @@ function Equipe({ equipe, mostrar }: { equipe: MembroEquipe[]; mostrar: boolean 
         <span className="pz-num" aria-hidden>2</span>
         <div className="col" style={{ gap: 2 }}>
           <h2 className="h3" id="pz-p2">Profissionais na página</h2>
-          <p className="small muted">Quem aparece em "Quem atende", na página da clínica. Atende sem equipe? Pode deixar vazio: a página já mostra o seu nome e o seu CRP. Isto é só a apresentação: para alguém entrar no Navid, use <a href={linkConfig("equipe")} onClick={onLink(linkConfig("equipe"))}>{ondeConfig("equipe")}</a>.</p>
+          <p className="small muted">Quem aparece em "Quem atende", na página da clínica. Atende sem equipe? Pode deixar vazio: a página já mostra o seu nome e o seu CRP. Isto é só a apresentação: {master
+            ? <>para alguém entrar no Navid, use <a href={linkConfig("equipe")} onClick={onLink(linkConfig("equipe"))}>{ondeConfig("equipe")}</a>.</> : "quem dá acesso ao Navid é o(a) responsável pela clínica."}</p>
         </div>
       </header>
       {equipe.length > 0 && (

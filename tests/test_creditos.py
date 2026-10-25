@@ -273,6 +273,25 @@ def test_402_com_a_cota_e_depois_da_compra_o_pedido_passa(api, adm, claude):
         assert (p["restantes_gratis"], p["creditos"], p["restantes"]) == (0, 4, 4)
 
 
+def test_402_para_a_equipe_diz_quem_compra(api, claude):
+    """A member who edits the site uses its AI, but buying more is the psychologist's: the 402 says who to ask, never a
+    Configurações tab the member can't open, and the counts stay with the psychologist."""
+    with TestClient(main.app) as c:
+        r = c.post("/api/auth/criar-consultorio", json={"nome": "Outra Pessoa", "email": "creditos-402-equipe@exemplo.com.br", "senha": "senha-forte-1"})
+        assert r.status_code == 200, r.text
+        slug = r.json()["slug"]
+        r = c.post("/api/colaboradores", json={"nome": "Sara Site", "email": "sara.site@exemplo.com.br", "funcao": "outro", "funcao_outra": "Social media", "permissoes": ["site"]})
+        assert r.status_code == 200, r.text
+        token = r.json()["token"]
+    with TestClient(main.app) as m:
+        assert m.post(f"/api/c/{slug}/equipe/{token}", json={"senha": "senha-forte-1", "termo": True}).status_code == 200
+        usar(slug, "personalizacao", 5)
+        r = m.post("/api/personalizar/propostas", json={"desejo": "Calmo e acolhedor"})
+        assert r.status_code == 402 and r.json()["cota"] == "personalizacao"
+        assert r.json()["detail"] == "Os pedidos de IA para a personalização acabaram. Peça ao(à) responsável pela clínica para comprar mais."
+        assert m.get("/api/ia/cotas").status_code == 403 and claude == []
+
+
 # ------------------------------------------------------------------ the admin area
 def test_admin_da_pedidos_por_recurso_e_ve_custo_e_venda(adm):
     slug = novo_consultorio("creditos-admin@exemplo.com.br")

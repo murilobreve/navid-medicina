@@ -7,6 +7,7 @@ import { enderecoPublico } from "../lib/marca";
 import { api, ApiError } from "../lib/api";
 import { ago, dm, dmy, first, hm, hora, isoMin, minus, money, parse, plural, scaleMax, when } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
+import { abreConfig } from "../lib/configuracoes";
 import { Avatar, changed, CHARGE, Chip, Drawer, ErrorBox, Field, Kpi, Loading, StatusChip, useAction, useAvisoAoSair, useConfirmar, useData, useToast } from "../components/ui";
 import { NewSession } from "./Agenda";
 import { AltaDrawer, TabMedidas, TabPlano, TabTarefas, useLargura } from "./Acompanhamento";
@@ -914,6 +915,7 @@ function cadastroDe(p: Patient) {
 function Cadastro({ p, onZap, clin = true, editar = true }: { p: Patient; onZap: () => void; clin?: boolean; editar?: boolean }) {
   const act = useAction();
   const { ov } = useApp();
+  const acesso = useAcesso();
   const [f, setF] = useState(() => cadastroDe(p));
   // what the record has, to tell what changed: after saving, the record as the server keeps it
   const [base, setBase] = useState(() => JSON.stringify(cadastroDe(p)));
@@ -934,40 +936,45 @@ function Cadastro({ p, onZap, clin = true, editar = true }: { p: Patient; onZap:
       <section className="card">
         <div className="card-h"><h2 className="h3">Dados do paciente</h2></div>
         <div className="form">
-          <div className="two">
-            <Field label="Nome completo"><input className="input" value={f.nome} onChange={set("nome")} /></Field>
-            <Field label="Nome social (se houver)" hint="Os documentos usam este nome."><input className="input" value={f.nome_social} onChange={set("nome_social")} /></Field>
-          </div>
-          <div className="tres">
-            <Pessoa f={f} set={setC} />
-            <Field label="Nascimento" hint={erroNasc || undefined}>
-              <input className={`input ${erroNasc ? "erro" : ""}`} type="date" min="1900-01-01" max={hoje} value={f.nascimento} onChange={set("nascimento")} /></Field>
-          </div>
-          <Formacao f={f} set={setC} />
-          <div className="tres">
-            <Celular label="Celular (WhatsApp)" hint={DICA_CELULAR} value={f.telefone} onChange={(v) => setF((x) => ({ ...x, telefone: v }))} />
-            <Field label="E-mail" hint={emailOk(f.email) ? undefined : "Confira o e-mail: algo como nome@gmail.com."}><input className={`input ${emailOk(f.email) ? "" : "erro"}`} type="email" value={f.email} onChange={set("email")} /></Field>
-            <Cpf value={f.cpf} onChange={(v) => setF((x) => ({ ...x, cpf: v }))} />
-          </div>
+          {/* read-only for whoever doesn't edit the cadastro; the WhatsApp button between the two parts still works */}
+          <fieldset className="cad-campos" disabled={!editar}>
+            <div className="two">
+              <Field label="Nome completo"><input className="input" value={f.nome} onChange={set("nome")} /></Field>
+              <Field label="Nome social (se houver)" hint="Os documentos usam este nome."><input className="input" value={f.nome_social} onChange={set("nome_social")} /></Field>
+            </div>
+            <div className="tres">
+              <Pessoa f={f} set={setC} />
+              <Field label="Nascimento" hint={erroNasc || undefined}>
+                <input className={`input ${erroNasc ? "erro" : ""}`} type="date" min="1900-01-01" max={hoje} value={f.nascimento} onChange={set("nascimento")} /></Field>
+            </div>
+            <Formacao f={f} set={setC} />
+            <div className="tres">
+              <Celular label="Celular (WhatsApp)" hint={DICA_CELULAR} value={f.telefone} onChange={(v) => setF((x) => ({ ...x, telefone: v }))} />
+              <Field label="E-mail" hint={emailOk(f.email) ? undefined : "Confira o e-mail: algo como nome@gmail.com."}><input className={`input ${emailOk(f.email) ? "" : "erro"}`} type="email" value={f.email} onChange={set("email")} /></Field>
+              <Cpf value={f.cpf} onChange={(v) => setF((x) => ({ ...x, cpf: v }))} />
+            </div>
+          </fieldset>
           <div><button type="button" className="btn sm" onClick={onZap}><Icone nome="contato-whatsapp" size={15} />Enviar mensagem no WhatsApp</button></div>
-          <LembretesPaciente p={p} />
-          <PreferenciaContato f={f} set={setC} />
-          <Endereco f={f} set={setC} />
-          {/* one person in the record: the guardian of a minor in the contract and the documents, and who pays on the receipt and the invoice */}
-          <div className="two">
-            <Field label="Responsável (menor de idade) ou quem paga" hint="Num menor de idade, aparece como responsável legal no contrato e nos documentos. Também sai no recibo e na nota.">
-              <input className="input" value={f.responsavel_nome} onChange={set("responsavel_nome")} /></Field>
-            <Cpf label="CPF do responsável" value={f.responsavel_cpf} onChange={(v) => setF((x) => ({ ...x, responsavel_cpf: v }))} />
-          </div>
-          {clin && <Field label="Demanda"><textarea className="input" rows={2} value={f.demanda} onChange={set("demanda")} /></Field>}
-          <Emergencia f={f} set={setC} />
-          <TipoPaciente f={f} set={setC} />
-          <ModalidadeCampo value={f.modalidade} onChange={(v) => setF((x) => ({ ...x, modalidade: v }))} />
-          <DisponibilidadeCampo value={f.disponibilidade} dias={ov?.perfil.horarios?.dias} onChange={(v) => setF((x) => ({ ...x, disponibilidade: v }))} />
-          <Pagamento f={f} set={setC}
-            frequencia={<Field label="Frequência"><select className="input" value={f.frequencia} onChange={set("frequencia")}>{FREQUENCIAS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>}
-            valor={<Field label="Valor por sessão (R$)" hint={erroValor || undefined}><input className={`input ${erroValor ? "erro" : ""}`} inputMode="decimal" value={f.valor} onChange={set("valor")} /></Field>} />
-          {clin && <Field label="Questionário"><select className="input" value={f.escala} onChange={set("escala")}><option value="PHQ-9">PHQ-9 (depressão)</option><option value="GAD-7">GAD-7 (ansiedade)</option></select></Field>}
+          <fieldset className="cad-campos" disabled={!editar}>
+            <LembretesPaciente p={p} editar={editar} />
+            <PreferenciaContato f={f} set={setC} />
+            <Endereco f={f} set={setC} />
+            {/* one person in the record: the guardian of a minor in the contract and the documents, and who pays on the receipt and the invoice */}
+            <div className="two">
+              <Field label="Responsável (menor de idade) ou quem paga" hint="Num menor de idade, aparece como responsável legal no contrato e nos documentos. Também sai no recibo e na nota.">
+                <input className="input" value={f.responsavel_nome} onChange={set("responsavel_nome")} /></Field>
+              <Cpf label="CPF do responsável" value={f.responsavel_cpf} onChange={(v) => setF((x) => ({ ...x, responsavel_cpf: v }))} />
+            </div>
+            {clin && <Field label="Demanda"><textarea className="input" rows={2} value={f.demanda} onChange={set("demanda")} /></Field>}
+            <Emergencia f={f} set={setC} />
+            <TipoPaciente f={f} set={setC} />
+            <ModalidadeCampo value={f.modalidade} onChange={(v) => setF((x) => ({ ...x, modalidade: v }))} />
+            <DisponibilidadeCampo value={f.disponibilidade} dias={ov?.perfil.horarios?.dias} onChange={(v) => setF((x) => ({ ...x, disponibilidade: v }))} />
+            <Pagamento f={f} set={setC}
+              frequencia={<Field label="Frequência"><select className="input" value={f.frequencia} onChange={set("frequencia")}>{FREQUENCIAS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>}
+              valor={<Field label="Valor por sessão (R$)" hint={erroValor || undefined}><input className={`input ${erroValor ? "erro" : ""}`} inputMode="decimal" value={f.valor} onChange={set("valor")} /></Field>} />
+            {clin && <Field label="Questionário"><select className="input" value={f.escala} onChange={set("escala")}><option value="PHQ-9">PHQ-9 (depressão)</option><option value="GAD-7">GAD-7 (ansiedade)</option></select></Field>}
+          </fieldset>
           {editar ? (
             // while something is not saved, the button stays in sight at the bottom of the screen
             <div className={`row wrap cad-salvar ${sujo ? "sujo" : ""}`} style={{ gap: 10 }}>
@@ -983,7 +990,7 @@ function Cadastro({ p, onZap, clin = true, editar = true }: { p: Patient; onZap:
           {/* the questionário inicial's answers, with each question as the patient read it */}
           {an.length === 0 ? <p className="small muted">{p.questionario_inicial?.ativo
             ? "Ainda não respondida. O paciente responde o questionário inicial no app."
-            : <>O questionário inicial está desligado. <a href="/configuracoes?aba=questionario" onClick={onLink("/configuracoes?aba=questionario")}>Configurações</a></>}</p> : (
+            : <>O questionário inicial está desligado.{abreConfig(acesso, "questionario") && <> <a href="/configuracoes?aba=questionario" onClick={onLink("/configuracoes?aba=questionario")}>Configurações</a></>}</>}</p> : (
             <dl className="mini-facts" style={{ gridTemplateColumns: "1fr" }}>
               {an.map((r) => <div key={r.chave}><dt>{r.rotulo}</dt><dd style={{ fontWeight: 400, fontSize: 14 }}>{r.valor || <span className="muted">Sem resposta</span>}</dd></div>)}
             </dl>
@@ -1011,6 +1018,7 @@ function Cadastro({ p, onZap, clin = true, editar = true }: { p: Patient; onZap:
 function AccessDrawer({ p, now, onClose }: { p: Patient; now: string; onClose: () => void }) {
   const act = useAction();
   const { ov } = useApp();
+  const acesso = useAcesso();
   const { data: l, reload } = useData<LinkAcesso>(`/patients/${p.id}/convite`);
   const [novo, setNovo] = useState<"" | "perguntar" | "trocar">("");
   const [remover, setRemover] = useState(false);
@@ -1076,7 +1084,7 @@ function AccessDrawer({ p, now, onClose }: { p: Patient; now: string; onClose: (
           {novo === "trocar" && <div><button type="button" className="btn sm ghost" onClick={() => setNovo("")}>Manter o link atual</button></div>}
         </>
       )}
-      <p className="tiny muted">{estado !== "ativo" && <>O texto do convite muda em <a href="/configuracoes?aba=mensagens" onClick={onLink("/configuracoes?aba=mensagens")}>Configurações, Textos das mensagens</a>. </>}O link usa {ov?.perfil.dominio ? "o endereço da sua clínica" : `o endereço aberto agora (${location.host})`}.</p>
+      <p className="tiny muted">{estado !== "ativo" && abreConfig(acesso, "mensagens") && <>O texto do convite muda em <a href="/configuracoes?aba=mensagens" onClick={onLink("/configuracoes?aba=mensagens")}>Configurações, Textos das mensagens</a>. </>}O link usa {ov?.perfil.dominio ? "o endereço da sua clínica" : `o endereço aberto agora (${location.host})`}.</p>
     </Drawer>
   );
 }

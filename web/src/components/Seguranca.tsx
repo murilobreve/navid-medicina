@@ -6,7 +6,7 @@ import { dm, dmHora, first, hm, plural } from "../lib/format";
 import { limparRascunhos } from "../lib/rascunho";
 import { Carregando, Chip, ErrorBox, Field, PageHead, useAction, useConfirmar, useData, useToast } from "./ui";
 import { CampoSenha, SenhaNova, senhaPronta } from "./Senha";
-import { LembretesPortal } from "./Lembretes";
+import { LembretesPortal } from "./DoPaciente";
 import { AvisosAparelho } from "./Avisos";
 import type { ContaPaciente, DoisFatores, Patient } from "../lib/types";
 

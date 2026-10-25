@@ -1,12 +1,14 @@
 /** The automatic reminders by WhatsApp: sent from Navid's own number, with the templates Meta approved, only to patients
- *  who agreed. The consultório's switch (Configurações, Textos das mensagens), the agreement in the prontuário and in the portal,
- *  and what happened to each message (Automações). Nothing in a template speaks of therapy: it shows on a lock screen. */
+ *  who agreed. The consultório's switch (Configurações, Textos das mensagens), the agreement in the prontuário (in the portal:
+ *  DoPaciente.tsx), and what happened to each message (Automações). Nothing in a template speaks of therapy: it shows on a lock screen. */
 import { useState } from "react";
 import { api } from "../lib/api";
 import { onLink } from "../lib/router";
+import { abreConfig, linkConfig, ondeConfig } from "../lib/configuracoes";
+import { useAcesso } from "../App";
 import { numeroWhatsapp } from "./WhatsApp";
 import { Chip, Loading, useAction, useData } from "./ui";
-import type { Message, Patient, WaStatus, WhatsappConfig, WhatsappPaciente } from "../lib/types";
+import type { Message, Patient, WaStatus, WhatsappConfig } from "../lib/types";
 
 const dia = (s: string) => `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`;
 
@@ -72,9 +74,11 @@ export function LembretesConfig() {
 
 const POR: Record<string, string> = { paciente: "pelo app", convite: "no convite", psicologo: "com você" };
 
-/** In the prontuário's cadastro: whether the patient gets the reminders, and recording an agreement made in person. */
-export function LembretesPaciente({ p }: { p: Patient }) {
+/** In the prontuário's cadastro: whether the patient gets the reminders, and recording an agreement made in person
+ *  (`editar`: whoever edits the cadastro; the others only read it). */
+export function LembretesPaciente({ p, editar }: { p: Patient; editar: boolean }) {
   const act = useAction();
+  const acesso = useAcesso();
   const w = p.whatsapp;
   if (!w || (!w.disponivel && !w.autorizado)) return null;
   const nome = p.nome.split(" ")[0];
@@ -88,36 +92,20 @@ export function LembretesPaciente({ p }: { p: Patient }) {
       </span>
       {w.autorizado ? (
         <span className="muted">
-          {nome} aceitou {POR[w.por] ?? ""} em {dia(w.autorizado_em!)}.
+          {nome} aceitou {w.por === "psicologo" && acesso.membro ? "com a clínica" : POR[w.por] ?? ""} em {dia(w.autorizado_em!)}.
           {!numeroWhatsapp(p.telefone) && " Falta um celular válido no cadastro para o lembrete sair."}
-          {!w.disponivel && <> Os lembretes estão desligados em <a href="/configuracoes?aba=mensagens" onClick={onLink("/configuracoes?aba=mensagens")}>Configurações, Textos das mensagens</a>.</>}{" "}
-          <button type="button" className="linkish" onClick={() => mudar(false)}>Parar de enviar</button>
+          {!w.disponivel && (abreConfig(acesso, "mensagens")
+            ? <> Os lembretes estão desligados em <a href={linkConfig("mensagens")} onClick={onLink(linkConfig("mensagens"))}>{ondeConfig("mensagens")}</a>.</>
+            : " Os lembretes estão desligados nas configurações da clínica.")}
+          {editar && <>{" "}<button type="button" className="linkish" onClick={() => mudar(false)}>Parar de enviar</button></>}
         </span>
       ) : (
         <span className="muted">
-          {w.saiu_em ? `${nome} pediu para sair em ${dia(w.saiu_em)}. Registre de novo só se ${nome} voltar a aceitar.` : `${nome} pode aceitar pelo app. Se aceitou com você, registre aqui.`}{" "}
-          <button type="button" className="linkish" onClick={() => mudar(true)}>Registrar o aceite</button>
+          {w.saiu_em ? `${nome} pediu para sair em ${dia(w.saiu_em)}.${editar ? ` Registre de novo só se ${nome} voltar a aceitar.` : ""}`
+            : `${nome} pode aceitar pelo app.${editar ? " Se aceitou com você, registre aqui." : ""}`}
+          {editar && <>{" "}<button type="button" className="linkish" onClick={() => mudar(true)}>Registrar o aceite</button></>}
         </span>
       )}
     </div>
-  );
-}
-
-/** In the portal: the patient's own switch. */
-export function LembretesPortal({ pid, w, psi }: { pid: number; w: WhatsappPaciente; psi: string }) {
-  const act = useAction();
-  if (!w?.disponivel) return null;
-  const mudar = (autorizado: boolean) => act(() => api.post(`/patients/${pid}/whatsapp`, { autorizado }),
-    autorizado ? "Pronto. Os lembretes chegam no seu WhatsApp." : "Pronto. Você não recebe mais lembretes no WhatsApp.");
-  return (
-    <section className="card col" style={{ gap: 8, maxWidth: 720 }}>
-      <div className="row" style={{ justifyContent: "space-between", gap: 12 }}>
-        <h2 className="h3">Lembretes no WhatsApp</h2>
-        <input className="switch" type="checkbox" aria-label="Receber lembretes no WhatsApp" checked={w.autorizado} onChange={(e) => mudar(e.target.checked)} />
-      </div>
-      <p className="small muted">{w.autorizado
-        ? `Você recebe o lembrete 24 horas e 1 hora antes de cada sessão com ${psi}, com um botão para confirmar. A mensagem fala só do horário, nada sobre o atendimento. Para parar, desligue aqui ou responda SAIR.`
-        : `Receba o lembrete das sessões com ${psi} no seu WhatsApp, com um botão para confirmar. A mensagem fala só do horário, nada sobre o atendimento.`}</p>
-    </section>
   );
 }

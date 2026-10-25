@@ -5,13 +5,14 @@
  *  psychologist's own model, and issuing. Nothing is issued before "Emitir e abrir". */
 import { useEffect, useRef, useState } from "react";
 import { BookOpen, FileText, Plus, RotateCcw, Save, Sparkles, UploadCloud, X } from "lucide-react";
-import { useApp } from "../App";
+import { useAcesso, useApp } from "../App";
 import { api } from "../lib/api";
 import { dm, first, monthName } from "../lib/format";
 import { guardarRascunho, lerRascunho } from "../lib/rascunho";
 import { navigate, onLink } from "../lib/router";
 import { Chip, ErrorBox, Field, Loading, useAction, useConfirmar, useData, Vazio } from "./ui";
-import { CamposParaInserir, ContratoTexto, rotulosDe } from "./Contrato";
+import { CamposParaInserir, rotulosDe } from "./Contrato";
+import { ContratoTexto } from "./ContratoLeitura";
 import { EditorContrato, type EditorContratoApi } from "./EditorContrato";
 import { CotaIA, useCotaIA } from "./CotaIA";
 import { preparar } from "../pages/migracao/comum";
@@ -61,6 +62,7 @@ function Documentos({ p, cat, reload }: { p: Patient; cat: CatalogoDocumentos; r
   const act = useAction();
   const confirmar = useConfirmar();
   const { user } = useApp();
+  const acesso = useAcesso();
   // what is being written in each tab stays while another one is open, and in this browser when the patient's tab
   // changes or the page closes: a report takes hours (the same draft store as the sign-up, gone on logout)
   const guardado = `documento:${user?.slug}:${user?.id}:${p.id}`;
@@ -165,7 +167,8 @@ function Documentos({ p, cat, reload }: { p: Patient; cat: CatalogoDocumentos; r
                 const vazio = faltam.some((f) => f.chave === c.chave);
                 return (
                   <div key={c.chave} className={vazio ? "ct-campo-falta" : ""}>
-                    <Field label={c.rotulo} hint={grupo === "paciente" ? "Vazio no cadastro. Preencha aqui só para este documento, ou na aba Cadastro." : grupo === "consultorio" ? "Vazio no seu perfil. Preencha aqui ou em Configurações." : undefined}>
+                    <Field label={c.rotulo} hint={grupo === "paciente" ? `Vazio no cadastro. Preencha aqui só para este documento${acesso.pode("pacientes_editar") ? ", ou na aba Cadastro" : ""}.`
+                      : grupo === "consultorio" ? (acesso.master ? "Vazio no seu perfil. Preencha aqui ou em Configurações." : "Vazio no perfil da clínica. Preencha aqui só para este documento.") : undefined}>
                       <input className="input" value={campos[c.chave] ?? ""} placeholder={c.dica ? `Por exemplo, ${c.dica}` : ""} onChange={(e) => campo(c.chave, e.target.value)} />
                     </Field>
                   </div>

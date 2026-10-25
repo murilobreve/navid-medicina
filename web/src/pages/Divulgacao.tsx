@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CalendarCheck, Copy, Download, Share2, Smartphone } from "lucide-react";
-import { useApp } from "../App";
+import { useAcesso, useApp } from "../App";
 import { api } from "../lib/api";
 import { DIAS, dm, monthName, parse } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
+import { PECA_AO_RESPONSAVEL } from "../lib/configuracoes";
 import { assinatura, FORMATOS, MODELOS, preencher, proximas, type Formato, type Fundo, type Modelo, type Quem, type Slide } from "../lib/posts";
 import { baixar, baixarZip, desenhar, type Assina } from "../lib/desenho";
 import { verificar } from "../lib/etica";
@@ -269,6 +270,7 @@ function LinkNaBio({ perfil }: { perfil: Profile }) {
   }, [link, perfil.cor_escura]);
   const fone = perfil.telefone.replace(/\D/g, "");
   const ir = (para: string, texto: string) => <a href={para} onClick={onLink(para)}>{texto}</a>;
+  const master = useAcesso().master;  // the WhatsApp is in the psychologist's own profile
   return (
     <div className="grid g-wide" style={{ alignItems: "start" }}>
       <section className="card col" style={{ gap: 16 }}>
@@ -299,7 +301,7 @@ function LinkNaBio({ perfil }: { perfil: Profile }) {
           </label>
           <label className="row" style={{ gap: 10, fontSize: 14 }}>
             <input type="checkbox" className="switch" checked={f.mostrar_whatsapp} disabled={fone.length < 10} onChange={(e) => setF({ ...f, mostrar_whatsapp: e.target.checked })} />
-            <span>Mostrar um botão do WhatsApp da clínica<span className="hint" style={{ display: "block" }}>{fone.length < 10 ? <>Cadastre o WhatsApp em {ir("/configuracoes", "Configurações, Perfil profissional")}.</> : perfil.telefone}</span></span>
+            <span>Mostrar um botão do WhatsApp da clínica<span className="hint" style={{ display: "block" }}>{fone.length < 10 ? (master ? <>Cadastre o WhatsApp em {ir("/configuracoes", "Configurações, Perfil profissional")}.</> : `Falta o WhatsApp da clínica. ${PECA_AO_RESPONSAVEL}`) : perfil.telefone}</span></span>
           </label>
           <div><button type="button" className="btn primary" onClick={async () => { if (await act(() => api.put("/profile", f), "Página atualizada.")) { setSalvo(JSON.stringify(f)); setVersao((v) => v + 1); } }}>Salvar</button></div>
         </div>

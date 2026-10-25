@@ -407,6 +407,12 @@ html.sem-rolar, html.sem-rolar body { overflow: hidden; }
 /* a form with changes not saved: its button stays in sight at the bottom of the screen */
 .cad-salvar.sujo { position: sticky; bottom: 0; z-index: 3; background: var(--surface); padding: 12px 0; box-shadow: 0 -1px 0 var(--line), 0 -12px 12px -12px rgb(0 0 0 / .2); }
 @media (max-width: 860px) { .cad-salvar.sujo { bottom: calc(57px + env(safe-area-inset-bottom, 0px)); } }
+/* the cadastro's fields in groups that can be read-only: the groups themselves take no room in the form */
+fieldset.cad-campos { display: contents; }
+/* read-only, the data still reads at full contrast (the browsers fade disabled fields) */
+fieldset.cad-campos:disabled .input { color: var(--ink); -webkit-text-fill-color: var(--ink); background: var(--surface-2); opacity: 1; }
+/* ...but an empty field stays empty: an example ("000.000.000-00") at full ink would read as the patient's data */
+fieldset.cad-campos:disabled .input::placeholder { color: transparent; -webkit-text-fill-color: transparent; }
 .anamnese-resumo { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
 .anamnese-resumo dd { font-weight: 400; font-size: 14px; white-space: pre-wrap; }
 .msg-falhou { color: var(--bad); }

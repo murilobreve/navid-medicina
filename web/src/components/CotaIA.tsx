@@ -3,6 +3,7 @@
 import { useEffect, useReducer, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Sparkles } from "lucide-react";
+import { useAcesso } from "../App";
 import { api } from "../lib/api";
 import { dmHora, money } from "../lib/format";
 import { pixCode } from "../lib/pix";
@@ -43,11 +44,13 @@ function inscrever(f: () => void) {
   };
 }
 
-/** Every feature's requests, shared by the whole screen. */
+/** Every feature's requests, shared by the whole screen. A member of the team never sees them (nor buys them): nothing
+ *  is asked for them (app/equipe.py answers 403), and the lines stay hidden. */
 export function useCotasIA() {
+  const master = useAcesso().master;
   const [, atualizar] = useReducer((x: number) => x + 1, 0);
-  useEffect(() => inscrever(atualizar), []);
-  return { data: dados, error: dados ? null : erro, reload: buscar };
+  useEffect(() => (master ? inscrever(atualizar) : undefined), [master]);
+  return master ? { data: dados, error: dados ? null : erro, reload: buscar } : { data: null, error: null, reload: () => {} };
 }
 
 /** One feature's requests (null while loading): a button stays off when `restantes` is 0. */
@@ -63,7 +66,7 @@ const abridores: Abridor[] = [];
 window.addEventListener("navid:comprar-ia", (e) => {
   const r = (e as CustomEvent<string>).detail;
   if (typeof r !== "string") return;
-  buscar();  // the screen thought there were requests left: the counts catch up and the buttons turn off
+  if (ouvintes.size) buscar();  // the screen thought there were requests left: the counts catch up and the buttons turn off
   const lista = [...abridores].reverse();
   (lista.find((a) => a.recurso === r) ?? lista.find((a) => a.recurso === "*") ?? lista[0])?.abrir(r);
 });
@@ -74,12 +77,14 @@ export function abrirCompraIA(recurso: string) {
 
 /** The feature whose purchase is open here (null: closed). `recurso` "*": any feature (the Pedidos de IA page). */
 export function useCompraIA(recurso: string) {
+  const master = useAcesso().master;
   const [aberto, setAberto] = useState<string | null>(null);
   useEffect(() => {
+    if (!master) return;  // the server's message says who buys more
     const a = { recurso, abrir: setAberto };
     abridores.push(a);
     return () => { abridores.splice(abridores.indexOf(a), 1); };
-  }, [recurso]);
+  }, [recurso, master]);
   const janela = aberto ? <CompraIA recurso={aberto} fechar={() => setAberto(null)} /> : null;
   return { abrir: setAberto, janela };
 }

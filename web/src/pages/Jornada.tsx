@@ -10,7 +10,7 @@ import { guardarRascunho, lerRascunho } from "../lib/rascunho";
 import { navigate, onLink } from "../lib/router";
 import { Chip, ErrorBox, Field, Loading, PageHead, useAction, useConfirmar, useData, Vazio } from "../components/ui";
 import type { Appointment, Checkin, Contato, Livres, Patient, PlanoCampos } from "../lib/types";
-import { ContratosAceitos } from "../components/Contrato";
+import { ContratosAceitos } from "../components/ContratoLeitura";
 
 /* ---------------------------------------------------------------- small pieces */
 /** The patient's own data, shared by the portal's screens: a screen opens at once with the last answer (no blank page on

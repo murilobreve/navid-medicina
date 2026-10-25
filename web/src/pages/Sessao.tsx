@@ -10,7 +10,7 @@ import { Drawer, ErrorBox, Loading, useAction, useData, Vazio } from "../compone
 import { Tela } from "../components/Tela";
 import { CheckinFeito, CheckinForm, janelaCheckin, quem, quemCom, Respirar } from "./Jornada";
 import type { Appointment, Patient } from "../lib/types";
-import { chegouPeloMeet } from "../components/Meet";
+import { chegouPeloMeet } from "../components/DoPaciente";
 import { Barra, PainelAparelhos, Previa, Qualidade, Remoto } from "../components/Chamada";
 
 /** The session's room: open from 10 minutes before until an hour after its end, and while it runs, up to three hours past
