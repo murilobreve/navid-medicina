@@ -5,7 +5,7 @@ import { ChevronLeft, ChevronRight, MoreHorizontal, Paperclip, X } from "lucide-
 import { useApp } from "../../App";
 import { api, type ApiError } from "../../lib/api";
 import { DIAS, dm, isoDate, money, monthName, parse } from "../../lib/format";
-import { onLink, useLocation } from "../../lib/router";
+import { navigate, onLink, useLocation } from "../../lib/router";
 import { Drawer, Field, useAction, useConfirmar, useToast } from "../../components/ui";
 import { linkWhatsapp, numeroWhatsapp } from "../../components/WhatsApp";
 import { Icone } from "../../components/Desenhos";
@@ -296,9 +296,14 @@ export function situacaoCobranca(c: Pick<Charge, "status" | "vencimento">, hoje:
   return c.vencimento === hoje ? ["Vence hoje", "warn"] : ["A vencer", "outline"];
 }
 
+/** A paid charge's receipts: the comprovante sent (the server's e-mail, or marked sent), only prepared (it waits in
+ *  Automações, Mensagens), and the Receita Saúde receipt. `recibo_enviado_em` missing means not sent. */
+type Recibos = { recibo_enviado_em?: string | null; receita_em?: string | null };
+const MENSAGENS = "/automacoes?aba=mensagens";
+
 /** A charge's actions where it is listed: collect (Pix), received, receipt; less used ones in the menu (cancel,
  *  undo a payment registered by mistake, reopen a cancelled one). What the patient said they paid: confirm or not found. */
-export function AcoesCobranca({ c }: { c: Cobravel & Pick<Charge, "status" | "cobrado_em" | "recibo_em" | "pago_em" | "valor_original"> }) {
+export function AcoesCobranca({ c }: { c: Cobravel & Recibos & Pick<Charge, "status" | "cobrado_em" | "recibo_em" | "pago_em" | "valor_original"> }) {
   const act = useAction();
   const toast = useToast();
   const confirmar = useConfirmar();
@@ -309,14 +314,15 @@ export function AcoesCobranca({ c }: { c: Cobravel & Pick<Charge, "status" | "co
   const conv = !!c.convenio_id;
   const reabrir = () => act(() => api.post(`/charges/${c.id}/reabrir`, {}), "Cobrança reaberta.");
   const cancelar = async () => {
-    if (!(await confirmar({ titulo: "Cancelar esta cobrança?", confirmar: "Cancelar cobrança", cancelar: "Voltar", perigo: true,
+    if (!(await confirmar({ titulo: "Cancelar esta cobrança?", confirmar: "Cancelar cobrança", cancelar: "Manter a cobrança", perigo: true,
       texto: `${c.descricao}${c.nome ? `, de ${c.nome}` : ""}, ${reais(c.valor)}. Ela sai do que falta receber e para de ser cobrada.` }))) return;
     if (await act(() => api.post(`/charges/${c.id}/cancelar`, {})) !== null) toast("Cobrança cancelada.", false, { rotulo: "Desfazer", fazer: reabrir });
   };
   const desfazer = async () => {
     const volta = c.valor_original != null && Math.abs(c.valor_original - c.valor) >= 0.01 ? `, com o valor de antes do pacote (${reais(c.valor_original)})` : "";
-    if (await confirmar({ titulo: `Desfazer o recebimento de ${reais(c.valor)}?`, confirmar: "Desfazer recebimento", cancelar: "Voltar", perigo: true,
-      texto: `${c.descricao}. A cobrança volta a ficar em aberto${volta}.${c.recibo_em ? ` O comprovante já enviado a ${primeiro} não é desfeito.` : ""}` }))
+    if (await confirmar({ titulo: `Desfazer o recebimento de ${reais(c.valor)}?`, confirmar: "Desfazer recebimento", cancelar: "Manter o recebimento", perigo: true,
+      texto: `${c.descricao}. A cobrança volta a ficar em aberto${volta}.${c.recibo_enviado_em ? ` O comprovante já enviado a ${primeiro} não é desfeito.`
+        : c.recibo_em ? ` O comprovante preparado continua em Automações, Mensagens: não o envie a ${primeiro}.` : ""}` }))
       act(() => api.post(`/charges/${c.id}/desfazer`, {}), "Recebimento desfeito.");
   };
   if (c.status === "cancelada") return (
@@ -325,10 +331,21 @@ export function AcoesCobranca({ c }: { c: Cobravel & Pick<Charge, "status" | "co
       <Menu rotulo={`Mais ações: ${c.descricao}`} itens={[{ texto: "Reabrir cobrança", fazer: reabrir }]} />
     </span>
   );
+  // the comprovante is prepared here; it goes by the server's e-mail when there is one, else from Automações, Mensagens
+  const comprovante = async () => {
+    if (await act(() => api.post(`/charges/${c.id}/recibo`, {})) === null) return;
+    toast("Comprovante pronto. Acompanhe o envio em Automações, Mensagens.", false, { rotulo: "Abrir Mensagens", fazer: () => navigate(MENSAGENS) });
+  };
   if (c.status === "pago") return (
     <span className="fin-acoes">
-      {conv ? null : c.recibo_em ? <span className="tiny muted">recibo enviado</span>
-        : <button type="button" className="btn sm" onClick={() => act(() => api.post(`/charges/${c.id}/recibo`, {}), "Comprovante enviado.")}>Enviar recibo</button>}
+      {!conv && (c.recibo_em || c.receita_em) ? (
+        <span className="fin-recibos">
+          {c.recibo_enviado_em ? <span className="tiny muted">comprovante enviado</span>
+            : c.recibo_em ? <a className="tiny" href={MENSAGENS} onClick={onLink(MENSAGENS)}>comprovante pronto para enviar</a> : null}
+          {c.receita_em && <span className="tiny muted">recibo emitido (Receita Saúde)</span>}
+        </span>
+      ) : null}
+      {!conv && !c.recibo_em && <button type="button" className="btn sm" onClick={comprovante}>Enviar comprovante</button>}
       <Menu rotulo={`Mais ações: ${c.descricao}`} itens={[{ texto: "Desfazer recebimento", fazer: desfazer }]} />
     </span>
   );

@@ -89,7 +89,7 @@ export function RelatorioReembolso({ pid, de, ate }: { pid: number; de: string; 
               onChange={(e) => setCpf(/[^\d.\-\s]/.test(e.target.value) ? e.target.value : mascaraCpf(e.target.value))} />
           </label>
           {erroCpf ? <span className="fin-lido erro" role="alert">{erroCpf}</span>
-            : cpfValido && digitos !== salvo && fiscal && <button type="button" className="linkish small" onClick={() => act(() => api.put("/tributos/perfil", { cpf: digitos }), "CPF guardado no seu perfil fiscal.")}>Guardar para os próximos relatórios</button>}
+            : cpfValido && digitos !== salvo && fiscal && <button type="button" className="linkish small" onClick={() => act(() => api.put("/tributos/perfil", { cpf: digitos }), "CPF salvo no seu perfil fiscal.")}>Salvar para os próximos relatórios</button>}
         </span>
         <button type="button" className="btn primary" onClick={() => window.print()} disabled={!r.sessoes.length}><Printer size={16} />Imprimir ou salvar em PDF</button>
       </div>

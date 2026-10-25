@@ -198,12 +198,12 @@ function FormCusto({ data, inicial, regra, onClose }: { data: CustosT; inicial?:
   };
   const encerrar = async (ultimo: string) => {
     if (!(await confirmar({ titulo: `${nomeMes(ultimo, false).replace(/^./, (l) => l.toUpperCase())} foi o último mês de “${regra!.descricao}”?`,
-      confirmar: "Encerrar o custo", cancelar: "Voltar",
+      confirmar: "Encerrar o custo", cancelar: "Manter o custo",
       texto: `As contas depois de ${nomeMes(ultimo)} que ainda não foram pagas saem dos custos e do fluxo de caixa. As já pagas ficam no histórico.` }))) return;
     if (await act(() => api.post(`/custos/${regra!.id}/encerrar`, { ultimo_mes: ultimo }), "Custo encerrado.") !== null) onClose();
   };
   const apagar = async () => {
-    if (!(await confirmar({ titulo: `Apagar “${regra!.descricao}” de vez?`, confirmar: "Apagar de vez", cancelar: "Voltar", perigo: true,
+    if (!(await confirmar({ titulo: `Apagar “${regra!.descricao}” de vez?`, confirmar: "Apagar de vez", cancelar: "Manter o custo", perigo: true,
       texto: "Todas as contas dele saem, inclusive as já pagas, dos custos, do fluxo de caixa e do livro-caixa. Não dá para desfazer." }))) return;
     if (await act(() => api.del(`/custos/${regra!.id}`), "Custo apagado.") !== null) onClose();
   };
@@ -276,7 +276,7 @@ function FormConta({ conta, catalogo, onClose }: { conta: ContaMes; catalogo: Ca
   };
   // a month's bill from a rule is only skipped (it can come back); a one-off goes for good, so it asks first
   const remover = async () => {
-    if (!conta.custo_id && !(await confirmar({ titulo: `Apagar “${conta.descricao}”?`, confirmar: "Apagar", cancelar: "Voltar", perigo: true,
+    if (!conta.custo_id && !(await confirmar({ titulo: `Apagar “${conta.descricao}”?`, confirmar: "Apagar", cancelar: "Manter o gasto", perigo: true,
       texto: `${reais(conta.valor)}, de ${dm(conta.data)}. O gasto sai dos custos e do fluxo de caixa. Não dá para desfazer.` }))) return;
     if (await act(() => api.del(`/despesas/${conta.id}`)) === null) return;
     onClose();

@@ -272,7 +272,7 @@ function FormLancamento({ l, hoje, onClose }: { l: Lancamento; hoje: string; onC
   };
   const apagar = async () => {
     const msg = escopo === "proximos" ? `Apagar “${l.descricao}” e os ${l.depois} seguintes que não foram pagos?` : `Apagar “${l.descricao}”?`;
-    if (!(await confirmar({ titulo: msg, confirmar: "Apagar", cancelar: "Voltar", perigo: true, texto: "Sai do fluxo de caixa. Não dá para desfazer." }))) return;
+    if (!(await confirmar({ titulo: msg, confirmar: "Apagar", cancelar: "Manter o lançamento", perigo: true, texto: "Sai do fluxo de caixa. Não dá para desfazer." }))) return;
     if (await act(() => api.del(`/lancamentos/${l.id}?escopo=${escopo}`), "Lançamento apagado.") !== null) onClose();
   };
   return (
@@ -322,7 +322,7 @@ export function SaldoInicial({ atual, hoje, onClose }: { atual: { valor: number;
   const esquecer = async () => { if (await act(() => api.put("/fluxo/saldo-inicial", { valor: null }), "Saldo apagado.") !== null) onClose(); };
   return (
     <Drawer title="Quanto havia em caixa" sub="Informe uma vez. Daí em diante o fluxo mostra o saldo de cada dia." onClose={onClose}
-      footer={<><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={Number.isNaN(v) || !em || em > hoje} onClick={salvar}>Guardar saldo</button></>}>
+      footer={<><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={Number.isNaN(v) || !em || em > hoje} onClick={salvar}>Salvar saldo</button></>}>
       <div className="form">
         <div className="two">
           <Field label="No começo do dia"><input className="input" type="date" value={em} max={hoje} onChange={(e) => setEm(e.target.value)} /></Field>

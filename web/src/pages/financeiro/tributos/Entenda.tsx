@@ -184,7 +184,7 @@ export default function Entenda() {
         <h3>Fiscal para quem atende pelo CPF</h3>
         <ul className="trib-oferta">
           <Oferta s="sim" titulo="Receita Saúde a partir de cada pagamento" link={linkSecao("receita")} rotulo="Abrir o Receita Saúde">Com os dois CPFs, um recibo por pagamento ou parcela, a fila de pagos sem recibo e o passo a passo para a secretaria emitir por procuração.</Oferta>
-          <Oferta s="breve" titulo="Emissão automática do recibo">Não há API oficial pública. Há fornecedores privados que automatizam a emissão; é preciso avaliar segurança, LGPD e risco de a integração quebrar. Por enquanto o Navid prepara os dados e você emite. <span className="trib-fontes-in">Fonte: Rebots.</span></Oferta>
+          <Oferta s="breve" titulo="Emissão automática do recibo">A Receita ainda não permite emitir o recibo por outros sistemas. Há fornecedores privados que automatizam a emissão; é preciso avaliar segurança, LGPD e risco de a integração quebrar. Por enquanto o Navid prepara os dados e você emite. <span className="trib-fontes-in">Fonte: Rebots.</span></Oferta>
           <Oferta s="sim" titulo="Livro-caixa com comprovantes anexados, cálculo do Carnê-Leão já com o redutor de 2026 e lembrete do DARF 0190" link={linkSecao("carne-leao")} rotulo="Ver o Carnê-Leão">O ano mês a mês, com as despesas de cada mês e o DARF no calendário. Cada conta de Custos aceita a foto do comprovante, e o livro-caixa mostra o comprovante de cada despesa que tiver um.</Oferta>
           <Oferta s="sim" titulo="Separação entre recebimentos de pacientes e de empresas, que já chegam com retenção" link={linkSecao("resumo")} rotulo="Ver o resumo do mês">No fluxo de caixa, diga se quem pagou foi uma pessoa ou uma empresa: o que vem de empresa fica fora do Carnê-Leão.</Oferta>
           <Oferta s="sim" titulo="INSS (20% ou 11%) e ISS configurável por município (isento, fixo ou percentual)">No seu perfil fiscal, no Resumo.</Oferta>
@@ -208,7 +208,7 @@ export default function Entenda() {
           <Oferta s="parte" titulo="Fluxo completo: agenda, cobrança (Pix, cartão, link), conciliação e documento fiscal automático" link="/financeiro?aba=fluxo" rotulo="Abrir o fluxo de caixa">Agenda, cobrança com o Pix e fluxo de caixa já estão no Financeiro. Pagamentos por cartão e link são registrados, mas a cobrança por eles, a conciliação com o banco e o documento fiscal automático ainda não.</Oferta>
           <Oferta s="sim" titulo="Pacotes, parcelas, faltas e inadimplência" link="/financeiro?aba=cobranca" rotulo="Abrir a cobrança">Um pacote pago de uma vez quita várias sessões; entradas e contas se repetem ou se parcelam por mês; a falta fica marcada na cobrança; e as atrasadas aparecem em Cobrança e nas pendências do dia.</Oferta>
           <Oferta s="parte" titulo="Faturamento de convênios no padrão TISS, controle de glosas e relatório para reembolso" link="/financeiro?aba=cobranca" rotulo="Abrir a cobrança">Convênios, guias e glosas no Financeiro, com a planilha do lote, e o relatório que o paciente particular manda ao plano para o reembolso. O arquivo XML do padrão TISS ainda não.</Oferta>
-          <Oferta s="sim" titulo="Calendário fiscal com lembretes e exportação para o contador" link={linkSecao("calendario")} rotulo="Abrir o calendário" />
+          <Oferta s="sim" titulo="Prazos de impostos com lembretes e exportação para o contador" link={linkSecao("calendario")} rotulo="Abrir os prazos" />
         </ul>
       </section>
 
