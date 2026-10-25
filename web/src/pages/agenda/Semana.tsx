@@ -105,7 +105,8 @@ function ChipMarco({ m, dia }: { m: Marco; dia?: string }) {
   const titulo = `${m.titulo}${m.valor != null ? `, ${reais(m.valor)}` : ""}. ${m.detalhe}`;
   const dentro = <><IconeMarco m={m} />{dia && <span className="d">{dia}</span>}<span className="t">{curto(m.titulo)}</span>{m.valor != null && <span className="v">{reais(m.valor)}</span>}</>;
   if (!m.link) return <span className={`ag-marco ${m.tipo}`} title={titulo}>{dentro}</span>;
-  return <a className={`ag-marco ${m.tipo}`} href={m.link} onClick={onLink(m.link)} title={titulo} aria-label={titulo}>{dentro}</a>;
+  // named by what it shows; the whole title is the tip, which a screen reader reads after the name
+  return <a className={`ag-marco ${m.tipo}`} href={m.link} onClick={onLink(m.link)} title={titulo}>{dentro}</a>;
 }
 
 const OPCOES: Record<Opcao, [string, ReactNode]> = {
@@ -366,7 +367,7 @@ export default function Semana({ semana, sessaoInicial, onResumo }: { semana?: s
       return { k: `b${b.id}`, a, z, titulo: `${b.motivo || "Bloqueado"}, ${periodoBloqueio(b)}`, abrir: () => setSelBlock(b), el: (pos, _e, lado) => (
         <button key={`b${b.id}`} type="button" className={`ev block ${lado}`} style={{ ...pos, top: top(a) + 2, height: Math.max(20, ((z - a) / 60) * HOUR - 4) }} onClick={() => setSelBlock(b)}
           title={lado ? `${b.motivo || "Bloqueado"}, ${periodoBloqueio(b)}` : undefined}>
-          <b>{b.motivo || "Bloqueado"}</b><span>{periodoBloqueio(b)}</span>
+          <b>{b.motivo || "Bloqueado"}</b>{" "}<span>{periodoBloqueio(b)}</span>
         </button>) };
     }),
     ...timedEv.filter((o) => o.data === ds).map((o): Item => {
@@ -379,16 +380,18 @@ export default function Semana({ semana, sessaoInicial, onResumo }: { semana?: s
       return { k: o.chave, a, z, titulo: `${o.titulo}, ${hm(o.inicio)} a ${hm(o.fim)}`, abrir, el: (pos, _e, lado) => (
         <button key={o.chave} type="button" className={`ev ag-evento ${o.tipo} ${lado}`} style={{ ...pos, top: top(a) + 2, height: Math.max(20, ((z - a) / 60) * HOUR - 4) }}
           onClick={abrir} aria-label={`${o.titulo}, ${hm(o.inicio)} a ${hm(o.fim)}`} title={lado ? `${o.titulo}, ${hm(o.inicio)} a ${hm(o.fim)}` : undefined}>
-          <b><IconeEvento tipo={o.tipo} size={12} /><span className="t">{o.titulo}</span></b><span>{hm(o.inicio)} a {hm(o.fim)}</span>
+          <b><IconeEvento tipo={o.tipo} size={12} /><span className="t">{o.titulo}</span></b>{" "}<span>{hm(o.inicio)} a {hm(o.fim)}</span>
         </button>) };
     }),
     ...data.reservas.filter((r) => r.inicio.slice(0, 10) === ds).map((r): Item => {
       const a = toMin(hm(r.inicio));
       const abrir = () => navigate(`/agenda?aba=pedidos&p=${r.id}`);
+      const primeiro = r.nome.split(" ")[0];
+      // the name read out starts with what the button shows (WCAG's label in name); the whole name is in the tip
       return { k: `r${r.id}`, a, z: a + dur, titulo: `Pedido de ${r.nome}, ${hm(r.inicio)}`, abrir, el: (pos, _e, lado) => (
         <button key={`r${r.id}`} type="button" className={`ev ag-pedido ${lado}`} style={{ ...pos, top: top(a) + 2, height: (dur / 60) * HOUR - 4 }}
-          onClick={abrir} aria-label={`Pedido de ${r.nome}, ${hm(r.inicio)}, reservado`} title={lado ? `Pedido de ${r.nome}, ${hm(r.inicio)}, reservado` : undefined}>
-          <b>Pedido de {r.nome.split(" ")[0]}</b><span>{hm(r.inicio)}, reservado</span>
+          onClick={abrir} aria-label={`Pedido de ${primeiro}, ${hm(r.inicio)}, reservado`} title={lado || primeiro !== r.nome ? `Pedido de ${r.nome}, ${hm(r.inicio)}, reservado` : undefined}>
+          <b>Pedido de {primeiro}</b>{" "}<span>{hm(r.inicio)}, reservado</span>
         </button>) };
     }),
     ...sessoesVis.filter((s) => s.inicio.slice(0, 10) === ds).map((s): Item => {
@@ -397,20 +400,24 @@ export default function Semana({ semana, sessaoInicial, onResumo }: { semana?: s
       const extra = s.sala_espera_em && ["agendada", "confirmada"].includes(s.status) ? ", na sala de espera" : s.primeira && s.status !== "realizada" ? ", primeira vez" : "";
       const morto = s.status === "cancelada" || s.status === "faltou";
       const rotulo = `${s.nome}, ${hm(s.inicio)}${morto ? `, ${s.status === "faltou" ? "faltou" : "desmarcada"}` : extra}`;
+      const visto = (lado: string) => (lado ? s.nome.split(" ")[0] : nome);
+      // read out: what the button shows, then what the strike-through means; a narrow one shows nothing and says it all
+      const falado = (lado: string) => `${visto(lado)}, ${hm(s.inicio)}${extra}${morto ? `, ${s.status === "faltou" ? "faltou" : "desmarcada"}` : ""}`;
       const arrasta = editar && ["agendada", "confirmada"].includes(s.status) && !s.iniciada_em;
       return { k: `s${s.id}`, a, z: a + s.duracao, p: 0, morto, titulo: rotulo, abrir: () => setSel(s.id), el: (pos, estreito, lado) => (
         <button key={s.id} type="button" className={`ev ${s.status} ${estreito ? "estreito" : lado}`} style={{ ...pos, top: top(a) + 2, height: (s.duracao / 60) * HOUR - 4 }}
-          onClick={() => setSel(s.id)} aria-label={rotulo} title={estreito || lado ? rotulo : undefined} draggable={arrasta || undefined}
+          onClick={() => setSel(s.id)} aria-label={estreito ? rotulo : falado(lado)} title={estreito || lado || nome !== s.nome ? rotulo : undefined} draggable={arrasta || undefined}
           onDragStart={arrasta ? (e) => { e.dataTransfer.setData(ARRASTO, String(s.id)); e.dataTransfer.effectAllowed = "move"; } : undefined}>
-          <b>{lado ? s.nome.split(" ")[0] : nome}</b><span>{hm(s.inicio)}{extra}</span>
+          <b>{visto(lado)}</b>{" "}<span>{hm(s.inicio)}{extra}</span>
         </button>) };
     }),
     ...destaqueVis.filter((x) => x.inicio.slice(0, 10) === ds).map((x): Item => {
       const a = toMin(hm(x.inicio));
       return { k: `m${x.inicio}`, a, z: a + dur, titulo: `Melhor horário ${x.rank}: ${hm(x.inicio)}`, abrir: () => setNovo({ inicio: x.inicio }), el: (pos, _e, lado) => (
         <button key={`m${x.inicio}`} type="button" className={`ev ag-sugerido ${lado}`} style={{ ...pos, top: top(a) + 2, height: (dur / 60) * HOUR - 4 }}
-          onClick={() => setNovo({ inicio: x.inicio })} title={x.motivos.join(". ")} aria-label={`Melhor horário ${x.rank}: ${quandoTxt(x.inicio)}. ${x.motivos.join(". ")}`}>
-          <b><i className="rank" aria-hidden>{x.rank}</i>{hm(x.inicio)}</b><span>{x.motivos[0] ?? "Horário livre"}</span>
+          onClick={() => setNovo({ inicio: x.inicio })} title={x.motivos.join(". ")}
+          aria-label={`Melhor horário ${x.rank}: ${hm(x.inicio)}, ${x.motivos.join(". ") || "Horário livre"} (${quandoTxt(x.inicio)})`}>
+          <b><i className="rank" aria-hidden>{x.rank}</i>{" "}{hm(x.inicio)}</b>{" "}<span>{x.motivos[0] ?? "Horário livre"}</span>
         </button>) };
     }),
   ];
@@ -568,7 +575,7 @@ export default function Semana({ semana, sessaoInicial, onResumo }: { semana?: s
                     {fundos.map(({ b, a, z }) => (
                       <button key={`b${b.id}`} type="button" className="ev block fundo" style={{ top: top(a), height: ((z - a) / 60) * HOUR }} onClick={() => setSelBlock(b)}
                         aria-label={`${b.motivo || "Bloqueado"}, ${periodoBloqueio(b)}`}>
-                        <b>{b.motivo || "Bloqueado"}</b><span>{periodoBloqueio(b)}</span>
+                        <b>{b.motivo || "Bloqueado"}</b>{" "}<span>{periodoBloqueio(b)}</span>
                       </button>
                     ))}
                     {postos.map((p) => p.el(p.pos, p.estreito, p.lado))}

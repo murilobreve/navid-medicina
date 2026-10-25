@@ -156,10 +156,11 @@ export function TipoNovo({ modo, onEscolher }: { modo: Novo; onEscolher: (m: Nov
   );
 }
 
-/** What was typed in a new entry's window (an event's name, place and notes, a block's reason), kept by the week while
- *  the Sessão/Evento/Bloqueio tabs switch windows, so going from one to the other and back loses nothing. */
-export type TextoNovo = { titulo: string; local: string; notas: string; motivo: string };
-export const textoNovo = (): TextoNovo => ({ titulo: "", local: "", notas: "", motivo: "" });
+/** What was typed or chosen in a new entry's window (an event's name, place and notes, a block's reason, the session's
+ *  patient, repeats and length), kept by the week while the Sessão/Evento/Bloqueio tabs switch windows, so going from
+ *  one to the other and back loses nothing. */
+export type TextoNovo = { titulo: string; local: string; notas: string; motivo: string; paciente: number | ""; repetir?: number; duracao?: number };
+export const textoNovo = (): TextoNovo => ({ titulo: "", local: "", notas: "", motivo: "", paciente: "" });
 
 /** A choice kept in this browser only (a filter, a panel left open). Private windows and blocked storage just forget it. */
 export function useLocal<T>(chave: string, inicial: T): [T, (v: T) => void] {

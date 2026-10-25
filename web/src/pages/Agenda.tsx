@@ -16,7 +16,7 @@ const ABAS = [["semana", "Semana"], ["pedidos", "Pedidos de horário"], ["sugest
 type Aba = (typeof ABAS)[number][0];
 const SUB: Record<Aba, string> = {
   semana: "Sessões, eventos e bloqueios, semana a semana.",
-  pedidos: "Quem pediu um horário pela sua página. O horário fica reservado por 72 horas.",
+  pedidos: "Quem pediu um horário pela sua página. O horário fica reservado por até 72 horas.",
   sugestoes: "Ideias para a agenda render mais e cansar menos, cada uma com o que fazer.",
 };
 

@@ -1,4 +1,4 @@
-/** Pedidos de horário: whoever asked for a time on the consultório's page. Each with the time asked for (held for 72 hours),
+/** Pedidos de horário: whoever asked for a time on the consultório's page. Each with the time asked for (held up to 72 hours),
  *  the alternatives the agenda suggests, and what to do: confirm, offer other times on WhatsApp, or say no. */
 import { useEffect, useState } from "react";
 import { CheckCircle2, Clock } from "lucide-react";
@@ -62,7 +62,8 @@ function CartaoPedido({ p, agora, aberto, onFeito }: { p: Pedido; agora: string;
   };
   const status = p.passou ? <Chip tone="outline">O horário pedido já passou</Chip>
     : p.horario && p.livre === false ? <Chip tone="bad">Não está mais livre</Chip>
-    : p.horario && p.reservado ? <Chip tone="ok"><Clock size={12} aria-hidden />Reservado até {quandoTxt(p.reserva_ate!)}</Chip>
+    // the hold never outlasts the time asked for (agenda.reserva_ate): one that ends there needs no second date
+    : p.horario && p.reservado ? <Chip tone="ok"><Clock size={12} aria-hidden />{p.reserva_ate! < p.horario ? `Reservado até ${quandoTxt(p.reserva_ate!)}` : "Reservado até o horário pedido"}</Chip>
     : p.horario ? <Chip tone="warn">A reserva de 72 horas venceu</Chip> : null;
 
   return (
@@ -202,7 +203,7 @@ export default function Pedidos() {
         </div>
       )}
       {data.length === 0 ? (
-        <section className="card"><Vazio cena="em-espera" titulo="Nenhum pedido esperando">Quem escolhe um horário na sua página aparece aqui. O horário fica reservado por 72 horas, até você confirmar ou oferecer outro.</Vazio></section>
+        <section className="card"><Vazio cena="em-espera" titulo="Nenhum pedido esperando">Quem escolhe um horário na sua página aparece aqui. O horário fica reservado por até 72 horas, até você confirmar ou oferecer outro.</Vazio></section>
       ) : (
         <ol className="ag-pedidos">
           {data.map((p) => <CartaoPedido key={p.id} p={p} agora={ov.agora} aberto={p.id === aberto} onFeito={(f) => { setFeito(f); if (aberto) navigate("/agenda?aba=pedidos", true); }} />)}

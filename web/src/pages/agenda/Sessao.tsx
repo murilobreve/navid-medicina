@@ -106,7 +106,7 @@ function EscolhaPaciente({ pacientes, valor, fixo, onEscolher }: { pacientes: (P
 /** `inicio` with no time ("2026-10-21T"): a day already gone, with the time to choose (`sugerido`: the best suggested
  *  time is chosen as they arrive). `repetir` and `frequencia`: the series asked for (a fixed time picked in Melhores
  *  horários or in Encaixar: "A cada 15 dias" for someone who comes every week). A date already gone records the session
- *  as done, with no message. `texto`: what was typed in the new entry's windows (the week keeps it while the tabs switch). */
+ *  as done, with no message. `texto`: what was typed or chosen in the new entry's windows (the week keeps it while the tabs switch). */
 export function NewSession({ inicio, bloquear, patientId, repetir, frequencia, sugerido, onClose, onEvento, texto }: { inicio: string; bloquear?: boolean; patientId?: number; repetir?: number;
   frequencia?: string; sugerido?: boolean; onClose: () => void; onEvento?: (inicio: string) => void; texto?: { current: TextoNovo } }) {
   const { data: pts } = useData<PatientRow[]>("/patients");
@@ -115,15 +115,17 @@ export function NewSession({ inicio, bloquear, patientId, repetir, frequencia, s
   const toast = useToast();
   const agora = ov?.agora ?? isoMin(new Date());
   const [mode, setMode] = useState<"sessao" | "bloqueio">(bloquear ? "bloqueio" : "sessao");
-  const [pid, setPid] = useState<number | "">(patientId ?? "");
+  const t0 = texto?.current;
+  const [pid, setPid] = useState<number | "">(patientId ?? t0?.paciente ?? "");
   const [dia, setDia] = useState(inicio.slice(0, 10));
   const [hora, setHora] = useState(inicio.slice(11, 16));
   const [ateDia, setAteDia] = useState(inicio.slice(0, 10));
   const [fim, setFim] = useState(inicio.slice(11, 13) ? `${String(Math.min(23, Number(inicio.slice(11, 13)) + 1)).padStart(2, "0")}:00` : "");
-  const [rep, setRep] = useState(repetir ?? 1);
-  const [dur, setDur] = useState(ov?.perfil.duracao || 50);
-  const [motivo, setMotivoAqui] = useState(texto?.current.motivo ?? "");
-  const setMotivo = (m: string) => { setMotivoAqui(m); if (texto) texto.current.motivo = m; };
+  const [rep, setRep] = useState(repetir ?? t0?.repetir ?? 1);
+  const [dur, setDur] = useState(t0?.duracao ?? (ov?.perfil.duracao || 50));
+  const [motivo, setMotivo] = useState(t0?.motivo ?? "");
+  // what was chosen goes along when the tabs switch to the event's window, and comes back with them
+  useEffect(() => { if (texto) Object.assign(texto.current, { motivo, paciente: pid, repetir: rep, duracao: dur }); }, [texto, motivo, pid, rep, dur]);
   const [forcar, setForcar] = useState(false);
   const [pularFeriados, setPularFeriados] = useState<boolean | null>(null);
   const [conf, setConf] = useState<Conf | null>(null);
