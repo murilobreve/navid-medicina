@@ -7,7 +7,7 @@ import { DIAS, MESES_LONGOS, dm, first, hm, parse } from "../lib/format";
 import { onLink, useLocation } from "../lib/router";
 import { aplicarMarca, aplicarTemaPaciente, menor, naCidade, textoModalidade, variaveis, type Marca } from "../lib/marca";
 import { Drawer } from "../components/ui";
-import { Capa, FeitoCom, Galeria, QuemAtende, Retrato } from "../components/Marca";
+import { Capa, FeitoCom, Galeria, QuemAtende, Retrato, srcsetPerfil } from "../components/Marca";
 import { Corpo, Paragrafos } from "../components/Corpo";
 import { cabecalhoDaPagina, HorariosNaPagina, Interesse, LinksLegais, LoginForm, salvarContato, tituloEntrada, useDaPagina, useMarcaPublica, type EtapaEntrada } from "./Auth";
 import type { ArtigoPublico, ArtigoResumo, SecaoSite, TipoSecao, User, VisualSite } from "../lib/types";
@@ -202,7 +202,8 @@ function Heroi({ s, m, v, onMarcar }: { s: SecaoSite; m: Marca; v?: VisualSite; 
     <section className="site-heroi lado" id="inicio">
       <div className="site-wrap site-heroi-lado">
         <div className="site-heroi-texto"><MarcaSite m={m} v={v} size={56} />{textos}</div>
-        <img className={`site-heroi-foto ${m.foto_psi ? "" : "espaco"}`} src={foto} alt={m.foto_psi ? `Foto de ${m.nome}` : "Foto da clínica"} />
+        <img className={`site-heroi-foto ${m.foto_psi ? "" : "espaco"}`} src={foto} alt={m.foto_psi ? `Foto de ${m.nome}` : "Foto da clínica"} fetchPriority="high"
+          {...(m.foto_psi ? { srcSet: srcsetPerfil(foto, 800), sizes: "(max-width: 760px) 200px, 380px" } : {})} />
       </div>
     </section>
   );
@@ -264,7 +265,7 @@ function Secao({ s, m, v, slug, raiz, onMarcar }: { s: SecaoSite; m: Marca; v?: 
       return (
         <Bloco id="sobre" className="site-sobre">
           <div className={foto ? "site-duas" : ""}>
-            {foto && <img className="site-foto-psi" src={foto} alt={`Foto de ${m.nome}`} />}
+            {foto && <img className="site-foto-psi" src={foto} srcSet={srcsetPerfil(foto, 800)} sizes="(max-width: 760px) 240px, 300px" alt={`Foto de ${m.nome}`} fetchPriority="high" />}
             <div className="site-texto">
               <h2>{s.titulo}</h2>
               <Paragrafos texto={s.texto} />
@@ -451,7 +452,7 @@ function UmArtigo({ m, slug, a, raiz, onMarcar }: { m: Marca; slug: string; a: s
         </div>
         <p className="artigo-aviso">Este texto é informativo e não substitui um atendimento. Em sofrimento intenso, ligue 188 (CVV, gratuito, 24 horas) ou 192 (SAMU).</p>
         <aside className="artigo-quem" aria-label="Quem escreve">
-          {m.foto_psi ? <img className="retrato" src={m.foto_psi} alt="" width={64} height={64} /> : <Retrato m={m} size={64} />}
+          {m.foto_psi ? <img className="retrato" src={menor(m.foto_psi, 160)} alt="" width={64} height={64} /> : <Retrato m={m} size={64} />}
           <div className="col" style={{ gap: 6 }}>
             <b>{m.nome}</b>
             <span className="small muted">{profissao(m)}</span>
