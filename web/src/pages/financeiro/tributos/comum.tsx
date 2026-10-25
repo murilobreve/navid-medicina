@@ -9,7 +9,7 @@ import { numero, reais } from "../comum";
 
 export const SECOES = [
   ["resumo", "Resumo"], ["carne-leao", "Carnê-Leão e livro-caixa"], ["simulador", "Simulador"],
-  ["calendario", "Prazos de impostos"], ["contador", "Para o contador"], ["entenda", "Entenda os tributos"], ["regulatorio", "CFP e LGPD"],
+  ["calendario", "Prazos de impostos"], ["contador", "Para o contador"], ["entenda", "Entenda os tributos"],
 ] as const;
 export type Secao = (typeof SECOES)[number][0];
 /** A section of Impostos; the Receita Saúde is a Financeiro tab of its own. */

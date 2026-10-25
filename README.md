@@ -451,4 +451,4 @@ uv run pytest -q                                      # regras da clínica, de p
 DIVA_NOW=2026-10-05T13:20 uv run uvicorn app.main:app # relógio fixo, para demonstrar sempre o mesmo dia
 ```
 
-FastAPI e SQLite no servidor (`app/`), React com Vite e TypeScript nas telas (`web/`), as fontes do Veraxo (Newsreader e IBM Plex) em `web/public/fonts`.
+FastAPI e SQLite no servidor (`app/`), React com Vite e TypeScript nas telas (`web/`), as fontes do Veraxo (Newsreader e IBM Plex) em `web/src/fonts` (o Vite põe o hash no nome e elas ficam em cache por um ano).

@@ -23,6 +23,7 @@ import { LinksLegais } from "../components/LinksLegais";
 
 // the limits the server keeps (app/main.py, app/questionario_inicial.py): over them a text is refused, never cut
 const REGISTRO_MAX = 4000;
+const REGISTRO_TEXTO_MAX = 20000;  // a free diary entry, as abordagens.campo_max
 const RESPOSTA_MAX = 4000;
 const HUMOR_MAX = 1000;
 const TAREFA_MAX = 4000;
@@ -689,7 +690,7 @@ export function PortalRegistros({ pid }: { pid: number }) {
       <Escala10 key={c.chave} titulo={c.rotulo} valor={v === "" ? null : Number(v)} set={(x) => set(x === null ? "" : String(x))} />
     );
     if (c.tipo === "linha") return <Field key={c.chave} label={c.rotulo}><input className="input" maxLength={REGISTRO_MAX} value={v} onChange={(e) => set(e.target.value)} /></Field>;
-    return <Field key={c.chave} label={c.rotulo}><textarea className="input" rows={form.campos.length === 1 ? 6 : 3} maxLength={REGISTRO_MAX} value={v} onChange={(e) => set(e.target.value)} /><Limite n={v.length} max={REGISTRO_MAX} /></Field>;
+    return <Field key={c.chave} label={c.rotulo}><textarea className="input" rows={form.campos.length === 1 ? 6 : 3} maxLength={c.tipo === "texto" ? REGISTRO_TEXTO_MAX : REGISTRO_MAX} value={v} onChange={(e) => set(e.target.value)} /><Limite n={v.length} max={c.tipo === "texto" ? REGISTRO_TEXTO_MAX : REGISTRO_MAX} /></Field>;
   };
   return (
     <>

@@ -199,7 +199,7 @@ export default function App() {
   if (st.user && porta) return <JaConectado user={st.user} sair={() => sair("/entrar", null)} />;
   if (paginaEntrar) {
     // someone else logged in on this browser: going on as them, or leaving to log in here
-    if (st.user) return <JaConectado user={st.user} sair={() => sair(null, null)} />;
+    if (st.user) return <JaConectado user={st.user} sair={() => sair(null, null)} marca={st.user.slug === paginaEntrar[1] ? st.marca : null} />;
     return <Avisando aviso={aviso} visto={visto}><ConsultorioPage key="entrar" slug={paginaEntrar[1]} onDone={load} logado={null} entrar /></Avisando>;
   }
   if (st.host_slug && artigosHost) return <PaginaArtigos slug={st.host_slug} artigo={artigosHost[1]} logado={st.user} onDone={load} />;

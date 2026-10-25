@@ -227,7 +227,7 @@ export default function Entenda() {
           <Oferta s="sim" titulo="Secretária sem acesso ao prontuário" link="/configuracoes?aba=equipe" rotulo="Abrir a equipe">Cada pessoa da equipe entra com o próprio e-mail e não vê nada clínico, a menos que você libere. Não compartilhe a sua senha.</Oferta>
           <Oferta s="breve" titulo="Contrato de operador e plano para incidentes" />
         </ul>
-        <a className="small" href={linkSecao("regulatorio")} onClick={onLink(linkSecao("regulatorio"))}>Conferir o checklist da sua clínica</a>
+        <a className="small" href="/configuracoes?aba=seguranca" onClick={onLink("/configuracoes?aba=seguranca")}>Conferir o checklist da sua clínica, em Configurações, Segurança</a>
       </section>
     </article>
   );

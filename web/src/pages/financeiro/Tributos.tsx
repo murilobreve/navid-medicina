@@ -5,7 +5,6 @@ import Simulador from "./tributos/Simulador";
 import Calendario from "./tributos/Calendario";
 import Contador from "./tributos/Contador";
 import Entenda from "./tributos/Entenda";
-import Regulatorio from "./tributos/Regulatorio";
 import { SECOES, linkSecao, type Secao } from "./tributos/comum";
 import "../../tributos.css";
 
@@ -36,7 +35,6 @@ export default function Tributos({ secao }: { secao: string | null }) {
           {atual === "calendario" && <Calendario />}
           {atual === "contador" && <Contador />}
           {atual === "entenda" && <Entenda />}
-          {atual === "regulatorio" && <Regulatorio />}
         </div>
       </div>
     </>
