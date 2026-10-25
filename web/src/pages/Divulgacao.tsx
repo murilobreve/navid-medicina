@@ -6,7 +6,7 @@ import { api } from "../lib/api";
 import { DIAS, dm, monthName, parse } from "../lib/format";
 import { navigate, useLocation } from "../lib/router";
 import { assinatura, FORMATOS, MODELOS, preencher, proximas, type Formato, type Fundo, type Modelo, type Quem, type Slide } from "../lib/posts";
-import { baixar, desenhar, type Assina } from "../lib/desenho";
+import { baixar, baixarZip, desenhar, type Assina } from "../lib/desenho";
 import { verificar } from "../lib/etica";
 import { enderecoPublico, PADRAO } from "../lib/marca";
 import { Field, Loading, PageHead, useAction, useData, useToast } from "../components/ui";
@@ -29,8 +29,11 @@ export default function Divulgacao() {
     ],
     legenda: a.post?.legenda || `${a.resumo}\n\nLeia o texto completo no link da bio.`,
   })), [arts]);
-  if (!perfil || !marca || (!arts && !semArtigos)) return <Loading />;
-  const tabs: [string, string][] = [["posts", "Posts"], ["bio", "Link na bio"], ["cartao", "Cartão e QR code"], ["google", "No Google"], ["calendario", "Calendário"]];
+  const pronto = !!perfil && !!marca && (!!arts || !!semArtigos);
+  // on a phone the tabs scroll sideways: the one open is brought into view
+  useEffect(() => { if (pronto) document.querySelector('.toggle-row[role="tablist"] .opt.on')?.scrollIntoView({ block: "nearest", inline: "center" }); }, [aba, pronto]);
+  if (!perfil || !marca || !pronto) return <Loading />;
+  const tabs: [string, string][] = [["posts", "Posts"], ["bio", "Link na bio"], ["cartao", "Cartão e QR code"], ["google", "No Google"], ["calendario", "Datas de saúde mental"]];
   return (
     <>
       <PageHead title="Divulgação" sub="Posts para o Instagram com a cara da sua clínica, a sua página para o link na bio, o cartão com QR code, a página no Google e as datas de saúde mental do ano." />
@@ -127,20 +130,36 @@ function Estudio({ perfil, abordagens, inicial, extra }: { perfil: Profile; abor
     } catch (e) { toast((e as Error).message, true); }
   };
 
+  // a carousel on a computer is one .zip (the browser would ask about several downloads); on a phone, the images
+  // one by one, for the gallery
   const baixarTudo = async () => {
     setBaixando(true);
-    const cv = document.createElement("canvas");
-    for (let i = 0; i < slides.length; i++) {
-      await desenhar(cv, slides[i], formato, fundo, cores, assina, { i, n: slides.length });
-      await baixar(cv, `${perfil.slug}-${id}${slides.length > 1 ? `-${i + 1}` : ""}.png`);
-    }
-    setBaixando(false);
-    toast(slides.length > 1 ? `${slides.length} imagens baixadas, na ordem do carrossel.` : "Imagem baixada.");
+    try {
+      if (slides.length > 1 && !noCelular) {
+        const cvs = await renderizar();
+        await baixarZip(cvs.map((cv, i) => ({ cv, nome: `${perfil.slug}-${id}-${i + 1}.png` })), `${perfil.slug}-${id}.zip`);
+        toast(`As ${slides.length} imagens foram baixadas num arquivo .zip, na ordem do carrossel.`);
+        return;
+      }
+      const cv = document.createElement("canvas");
+      for (let i = 0; i < slides.length; i++) {
+        await desenhar(cv, slides[i], formato, fundo, cores, assina, { i, n: slides.length });
+        await baixar(cv, `${perfil.slug}-${id}${slides.length > 1 ? `-${i + 1}` : ""}.png`);
+      }
+      toast(slides.length > 1 ? `${slides.length} imagens baixadas, na ordem do carrossel.` : "Imagem baixada.");
+    } catch (e) { toast((e as Error).message, true); } finally { setBaixando(false); }
   };
   if (!slide) return <Loading />;
 
   return (
     <div className="estudio">
+      {/* on a phone and a tablet, a list of 25 models in a scrolling box shows three: one field to choose from instead */}
+      <label className="field modelos-select">
+        <span>Modelo</span>
+        <select className="input" value={id} onChange={(ev) => escolher(modelos.find((m) => m.id === ev.target.value)!)}>
+          {grupos.map((g) => <optgroup key={g} label={g}>{modelos.filter((m) => m.grupo === g).map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</optgroup>)}
+        </select>
+      </label>
       <nav className="modelos card" aria-label="Modelos">
         {grupos.map((g) => (
           <div key={g} className="col" style={{ gap: 2 }}>
@@ -155,12 +174,18 @@ function Estudio({ perfil, abordagens, inicial, extra }: { perfil: Profile; abor
       </nav>
 
       <section className="card col" style={{ gap: 14 }}>
-        <div className="row wrap" style={{ gap: 12, justifyContent: "space-between" }}>
-          <div className="toggle-row" role="group" aria-label="Formato">
-            {(Object.keys(FORMATOS) as Formato[]).map((f) => <button key={f} type="button" title={FORMATOS[f].dica} className={`opt ${formato === f ? "on" : ""}`} onClick={() => setFormato(f)}>{FORMATOS[f].nome}</button>)}
+        <div className="row wrap" style={{ gap: 12, justifyContent: "space-between", alignItems: "flex-end" }}>
+          <div className="col" style={{ gap: 4 }}>
+            <span className="small muted" id="formato-t">Formato</span>
+            <div className="toggle-row" role="group" aria-labelledby="formato-t">
+              {(Object.keys(FORMATOS) as Formato[]).map((f) => <button key={f} type="button" title={FORMATOS[f].dica} aria-pressed={formato === f} className={`opt ${formato === f ? "on" : ""}`} onClick={() => setFormato(f)}>{FORMATOS[f].nome}</button>)}
+            </div>
           </div>
-          <div className="toggle-row" role="group" aria-label="Fundo">
-            {([["claro", "Claro"], ["cor", "Sua cor"], ["escuro", "Escuro"]] as const).map(([f, l]) => <button key={f} type="button" className={`opt ${fundo === f ? "on" : ""}`} onClick={() => setFundo(f)}>{l}</button>)}
+          <div className="col" style={{ gap: 4 }}>
+            <span className="small muted" id="fundo-t">Fundo</span>
+            <div className="toggle-row" role="group" aria-labelledby="fundo-t">
+              {([["claro", "Claro"], ["cor", "Na cor da clínica"], ["escuro", "Escuro"]] as const).map(([f, l]) => <button key={f} type="button" aria-pressed={fundo === f} className={`opt ${fundo === f ? "on" : ""}`} onClick={() => setFundo(f)}>{l}</button>)}
+            </div>
           </div>
         </div>
         {slides.length > 1 && (
@@ -180,7 +205,7 @@ function Estudio({ perfil, abordagens, inicial, extra }: { perfil: Profile; abor
           </div>
           <div className="col" style={{ gap: 10, alignItems: "center" }}>
             <Previa s={slide} formato={formato} fundo={fundo} cores={cores} assina={assina} pos={{ i: atual, n: slides.length }} />
-            <button type="button" className="btn primary" disabled={baixando} onClick={baixarTudo}><Download size={16} />{baixando ? "Baixando" : slides.length > 1 ? `Baixar as ${slides.length} imagens` : "Baixar imagem"}</button>
+            <button type="button" className="btn primary" disabled={baixando} onClick={baixarTudo}><Download size={16} />{baixando ? "Baixando" : slides.length > 1 ? `Baixar as ${slides.length} imagens${noCelular ? "" : " (.zip)"}` : "Baixar imagem"}</button>
             {noCelular ? <button type="button" className="btn" onClick={compartilhar}><Share2 size={16} />Compartilhar no celular</button>
               : <button type="button" className="btn" disabled={enviando} onClick={paraCelular}><Smartphone size={16} />{enviando ? "Preparando" : "Mandar para o celular"}</button>}
             <span className="tiny muted">{FORMATOS[formato].dica}, PNG.</span>

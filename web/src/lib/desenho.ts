@@ -55,11 +55,27 @@ export function mistura(a: string, b: string, t: number) {
   return "#" + ch.map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 
+function luz(hex: string) {
+  const n = parseInt(hex.slice(1, 7), 16);
+  const c = [16, 8, 0].map((k) => { const v = ((n >> k) & 255) / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+const contraste = (a: string, b: string) => { const [x, y] = [luz(a), luz(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+
+/** The small text (the CRP line, the name, the @, the text under a title) on the consultório's own colour: the ink
+ *  the colour asks for, softened only while it still reads at 4.5:1, and pure black or white when even it does not. */
+function legiveis(bg: string, tinta: string) {
+  const forte = contraste(bg, tinta) >= 4.5 ? tinta : contraste(bg, "#000000") >= contraste(bg, "#FFFFFF") ? "#000000" : "#FFFFFF";
+  const suave = [0.78, 0.86, 0.93].map((t) => mistura(bg, forte, t)).find((x) => contraste(bg, x) >= 4.5) ?? forte;
+  return { forte, suave };
+}
+
 function paleta(fundo: Fundo, c: Cores) {
   const cor = c.cor || PADRAO.cor, escura = c.cor_escura || PADRAO.cor_escura;
-  if (fundo === "cor") return { bg: cor, tinta: sobre(cor), suave: sobre(cor) === "#FFFFFF" ? "rgba(255,255,255,.78)" : "rgba(23,25,28,.72)", acento: escura, sobreAcento: sobre(escura), linha: sobre(cor) === "#FFFFFF" ? "rgba(255,255,255,.3)" : "rgba(23,25,28,.18)" };
-  if (fundo === "escuro") { const t = mistura("#FFFFFF", cor, 0.06); return { bg: escura, tinta: t, suave: t + "B8", acento: cor, sobreAcento: sobre(cor), linha: t + "33" }; }
-  return { bg: mistura("#FFFFFF", cor, 0.09), tinta: "#1C1E21", suave: "#575B62", acento: cor, sobreAcento: sobre(cor), linha: "rgba(28,30,33,.14)" };
+  if (fundo === "cor") { const { forte, suave } = legiveis(cor, sobre(cor)); return { bg: cor, tinta: sobre(cor), forte, suave, acento: escura, sobreAcento: sobre(escura), linha: sobre(cor) === "#FFFFFF" ? "rgba(255,255,255,.3)" : "rgba(23,25,28,.18)" }; }
+  if (fundo === "escuro") { const t = mistura("#FFFFFF", cor, 0.06); return { bg: escura, tinta: t, ...legiveis(escura, t), acento: cor, sobreAcento: sobre(cor), linha: t + "33" }; }
+  const bg = mistura("#FFFFFF", cor, 0.09);
+  return { bg, tinta: "#1C1E21", forte: "#1C1E21", suave: "#575B62", acento: cor, sobreAcento: sobre(cor), linha: "rgba(28,30,33,.14)" };
 }
 
 export async function desenhar(cv: HTMLCanvasElement, s: Slide, formato: Formato, fundo: Fundo, cores: Cores, quem: Assina, pos?: { i: number; n: number }) {
@@ -83,12 +99,13 @@ export async function desenhar(cv: HTMLCanvasElement, s: Slide, formato: Formato
   if (foto) { ctx.clip(); ctx.drawImage(foto, M, fy - R, R * 2, R * 2); }
   else { ctx.fillStyle = P.acento; ctx.fill(); ctx.fillStyle = P.sobreAcento; ctx.font = `600 32px ${SANS}`; ctx.textAlign = "center"; ctx.fillText(iniciais(quem.nome_consultorio || quem.nome) || "C", M + R, fy + 11); }
   ctx.restore();
+  // the signature is small on a phone's screen (about 9 px): full ink, at least 4.5:1, and the CRP line a bit larger
   ctx.textAlign = "left";
-  ctx.fillStyle = P.tinta; ctx.font = `600 32px ${SANS}`;
+  ctx.fillStyle = P.forte; ctx.font = `600 32px ${SANS}`;
   ctx.fillText(quem.nome, M + R * 2 + 22, fy - 6);
-  ctx.fillStyle = P.suave; ctx.font = `400 27px ${SANS}`;
-  ctx.fillText(quem.linha, M + R * 2 + 22, fy + 30);
-  if (quem.instagram) { ctx.textAlign = "right"; ctx.font = `500 29px ${SANS}`; ctx.fillStyle = P.tinta; ctx.fillText(`@${quem.instagram}`, w - M, fy + 12); ctx.textAlign = "left"; }
+  ctx.font = `500 29px ${SANS}`;
+  ctx.fillText(quem.linha, M + R * 2 + 22, fy + 32);
+  if (quem.instagram) { ctx.textAlign = "right"; ctx.font = `500 29px ${SANS}`; ctx.fillText(`@${quem.instagram}`, w - M, fy + 12); ctx.textAlign = "left"; }
   ctx.fillStyle = P.linha; ctx.fillRect(M, fy - R - 36, w - 2 * M, 2);
   const limite = fy - R - 72;   // text ends above the rule
 
@@ -98,7 +115,7 @@ export async function desenhar(cv: HTMLCanvasElement, s: Slide, formato: Formato
   let y = topo;
   const larg = w - 2 * M;
   if (s.chamada) {
-    ctx.font = `600 34px ${SANS}`; ctx.fillStyle = P.tinta;
+    ctx.font = `600 34px ${SANS}`; ctx.fillStyle = P.forte;
     ctx.fillText(s.chamada, M, y + 30);
     ctx.fillStyle = P.acento; ctx.fillRect(M, y + 50, Math.min(larg, ctx.measureText(s.chamada).width), 8);
     y += 120;
@@ -138,7 +155,7 @@ export async function desenhar(cv: HTMLCanvasElement, s: Slide, formato: Formato
     ctx.font = `400 40px ${SANS}`;
     lsItens.forEach((l) => {
       ctx.fillStyle = P.acento; ctx.fillRect(M, y + 18, 18, 18);
-      ctx.fillStyle = P.tinta;
+      ctx.fillStyle = P.forte;
       l.forEach((t, j) => ctx.fillText(t, M + 56, y + 36 + j * 54));
       y += l.length * 54 + 34;
     });
@@ -161,9 +178,48 @@ export async function desenhar(cv: HTMLCanvasElement, s: Slide, formato: Formato
 export function baixar(cv: HTMLCanvasElement, nome: string): Promise<void> {
   return new Promise((ok) => cv.toBlob((b) => {
     if (!b) return ok();
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(b); a.download = nome;
-    document.body.appendChild(a); a.click(); a.remove();
-    window.setTimeout(() => { URL.revokeObjectURL(a.href); ok(); }, 400);
+    void salvarArquivo(b, nome).then(ok);
   }, "image/png"));
+}
+
+function salvarArquivo(b: Blob, nome: string): Promise<void> {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(b); a.download = nome;
+  document.body.appendChild(a); a.click(); a.remove();
+  return new Promise((ok) => window.setTimeout(() => { URL.revokeObjectURL(a.href); ok(); }, 400));
+}
+
+const CRC = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+function crc32(b: Uint8Array) { let c = 0xFFFFFFFF; for (const x of b) c = CRC[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+
+/** A carousel as one .zip, with its images in order (kept as they are: a PNG is already compressed), so the browser
+ *  saves one file instead of asking about several downloads. */
+export async function baixarZip(imagens: { nome: string; cv: HTMLCanvasElement }[], nome: string) {
+  const agora = new Date();
+  const hora = (agora.getHours() << 11) | (agora.getMinutes() << 5) | (agora.getSeconds() >> 1);
+  const dia = ((agora.getFullYear() - 1980) << 9) | ((agora.getMonth() + 1) << 5) | agora.getDate();
+  const arquivos: BlobPart[] = [], indice: BlobPart[] = [];
+  let pos = 0, tamIndice = 0;
+  for (const im of imagens) {
+    const blob = await new Promise<Blob | null>((ok) => im.cv.toBlob(ok, "image/png"));
+    if (!blob) continue;
+    const dados = new Uint8Array(await blob.arrayBuffer()), n = new TextEncoder().encode(im.nome), crc = crc32(dados);
+    const cab = (assinatura: number, tam: number, campos: [number, number, 2 | 4][]) => {
+      const v = new DataView(new ArrayBuffer(tam));
+      v.setUint32(0, assinatura, true);
+      for (const [onde, valor, bytes] of campos) { if (bytes === 2) v.setUint16(onde, valor, true); else v.setUint32(onde, valor, true); }
+      return v.buffer;
+    };
+    // version 2.0, names in UTF-8 (bit 11), stored (no compression)
+    arquivos.push(cab(0x04034b50, 30, [[4, 20, 2], [6, 0x800, 2], [10, hora, 2], [12, dia, 2], [14, crc, 4], [18, dados.length, 4], [22, dados.length, 4], [26, n.length, 2]]), n, dados);
+    indice.push(cab(0x02014b50, 46, [[4, 20, 2], [6, 20, 2], [8, 0x800, 2], [12, hora, 2], [14, dia, 2], [16, crc, 4], [20, dados.length, 4], [24, dados.length, 4],
+      [28, n.length, 2], [42, pos, 4]]), n);
+    pos += 30 + n.length + dados.length;
+    tamIndice += 46 + n.length;
+  }
+  const fim = new DataView(new ArrayBuffer(22));
+  fim.setUint32(0, 0x06054b50, true);
+  fim.setUint16(8, indice.length / 2, true); fim.setUint16(10, indice.length / 2, true);
+  fim.setUint32(12, tamIndice, true); fim.setUint32(16, pos, true);
+  await salvarArquivo(new Blob([...arquivos, ...indice, fim.buffer], { type: "application/zip" }), nome);
 }
