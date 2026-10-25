@@ -404,8 +404,65 @@ def _chave_pix_ok(chave: str) -> bool:
     return (len(d) == 11 and (jornada.cpf_valido(d) or d[2] == "9")) or len(d) == 14 or len(d) == 10 or (len(d) in (12, 13) and d.startswith("55"))
 
 
+def _hhmm(v) -> bool:
+    return isinstance(v, str) and bool(re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", v))
+
+
+def _horarios(v, duracao: int) -> str:
+    """The working hours as the agenda and the public page read them (agenda.Expediente): HH:MM, at least one session
+    between the first start and the end of the day, weekdays 0 (Monday) to 6 once each, and the lunch break inside the day.
+    No day at all is allowed (the screen says the page then offers no times)."""
+    if not isinstance(v, dict):
+        raise HTTPException(422, "Os horários vieram num formato inesperado.")
+    ini, fim, pausa = v.get("inicio"), v.get("fim"), v.get("intervalo") or []
+    if not _hhmm(ini) or not _hhmm(fim):
+        raise HTTPException(422, "Escreva os horários no formato 08:00.")
+    minutos = lambda s: int(s[:2]) * 60 + int(s[3:])  # noqa: E731
+    if minutos(fim) - minutos(ini) < duracao:
+        raise HTTPException(422, f"A última sessão precisa terminar pelo menos {duracao} minutos depois do horário da primeira.")
+    dias = v.get("dias") or []
+    if not isinstance(dias, list) or any(type(d) is not int or not 0 <= d <= 6 for d in dias) or len(set(dias)) != len(dias):
+        raise HTTPException(422, "Os dias de atendimento vieram num formato inesperado.")
+    if pausa:
+        if not isinstance(pausa, list) or len(pausa) != 2 or not all(_hhmm(x) for x in pausa):
+            raise HTTPException(422, "Escreva o intervalo no formato 12:00.")
+        if pausa[0] >= pausa[1]:
+            raise HTTPException(422, "O intervalo precisa terminar depois de começar.")
+        if pausa[0] < ini or pausa[1] > fim:
+            raise HTTPException(422, f"O intervalo precisa ficar entre {ini} e {fim}, dentro do horário de atendimento.")
+    return json.dumps({"dias": sorted(dias), "inicio": ini, "fim": fim, "intervalo": list(pausa)})
+
+
+def _igual(a, b) -> bool:
+    """One field of the profile as the screen holds it and as the file has it (160 and 160.0, None and '')."""
+    if all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (a, b)):
+        return float(a) == float(b)
+    if isinstance(a, (dict, list)) or isinstance(b, (dict, list)):
+        return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+    return str("" if a is None else a) == str("" if b is None else b)
+
+
+# how the conflict message names each field the settings screen saves
+ROTULOS_PERFIL = {"nome": "o nome profissional", "crp": "o CRP", "email": "o e-mail", "telefone": "o WhatsApp", "nome_consultorio": "o nome da clínica",
+                  "cor": "as cores", "cor_escura": "as cores", "apresentacao": "a apresentação", "boas_vindas": "a mensagem de boas-vindas",
+                  "estilo": "o layout", "mensagens": "as mensagens", "abordagens": "as abordagens", "valor_sessao": "o valor da sessão",
+                  "duracao": "a duração da sessão", "antecedencia_cancelamento": "a regra de cancelamento",
+                  "antecedencia_agendamento": "a antecedência para marcar", "horarios": "os horários", "chave_pix": "a chave Pix", "cidade": "a cidade"}
+
+
 @app.put("/api/profile")
 def put_profile(body: dict = Body(...)):
+    # `_antes`: what the screen loaded for each field it changes. Another tab or person saved one of them meanwhile:
+    # nothing is saved, instead of silently undoing their change
+    antes = body.pop("_antes", None)
+    if isinstance(antes, dict) and antes:
+        atual = equipe.filtrar_perfil(_profile())
+        mudaram = list(dict.fromkeys(ROTULOS_PERFIL.get(k, "uma configuração") for k, v in antes.items()
+                                     if k in body and k in atual and not _igual(v, atual[k])))
+        if mudaram:
+            nomes = ", ".join(mudaram[:-1]) + (" e " if len(mudaram) > 1 else "") + mudaram[-1]
+            raise HTTPException(409, f"Enquanto você editava, {nomes} {'mudaram' if len(mudaram) > 1 or nomes.startswith(('os ', 'as ')) else 'mudou'} "
+                                     "em outra aba ou com outra pessoa. Para não desfazer essa mudança, nada foi salvo. Recarregue a página para ver como ficou.")
     body = equipe.corpo_do_perfil(body)  # a member changes only what their switches cover
     campos = ["nome", "crp", "abordagem", "email", "telefone", "valor_sessao", "duracao", "chave_pix", "cidade", "antecedencia_cancelamento",
               "nome_consultorio", "apresentacao", "boas_vindas", "cor", "cor_escura", "foto", "foto_tipo", "foto_psi", "instagram", "aceitando", "mostrar_whatsapp", "titulo_prof",
@@ -416,6 +473,10 @@ def put_profile(body: dict = Body(...)):
         if k in sets:
             sets[k] = str(sets[k] or "").strip()[:limite]
     # what goes on documents and into the patients' Pix code is checked here, not discovered by a patient's bank
+    if "nome" in sets:
+        sets["nome"] = re.sub(r"\s+", " ", str(sets["nome"] or "")).strip()[:120]
+        if len(sets["nome"]) < 3:  # it signs the messages, receipts, the contract and the Pix code
+            raise HTTPException(422, "Escreva o seu nome profissional, com pelo menos 3 letras.")
     if "email" in sets:
         sets["email"] = str(sets["email"] or "").strip().lower()
         if sets["email"] and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", sets["email"]):
@@ -499,7 +560,7 @@ def put_profile(body: dict = Body(...)):
     if "antecedencia_cancelamento" in sets:
         sets["antecedencia_cancelamento"] = int(_numero(sets["antecedencia_cancelamento"], "A antecedência para desmarcar", 0, 168))
     if "horarios" in body:
-        sets["horarios"] = json.dumps(body["horarios"])
+        sets["horarios"] = _horarios(body["horarios"], int(sets.get("duracao") or db.value("SELECT duracao FROM profile WHERE id = 1") or 50))
     novas = None
     if "abordagens" in body:
         novas = abordagens.valida(body["abordagens"])
@@ -2251,10 +2312,22 @@ def start_waitlist(wid: int):
 
 # ------------------------------------------------------------------ data
 @app.post("/api/reset")
-def reset():
-    """Erase every patient, session, note and payment; the psychologist's own settings stay."""
+def reset(body: dict = Body(...)):
+    """Erase every patient, session, note and payment; the psychologist's own settings stay. Only with APAGAR typed and
+    the password (and the authenticator's code, when it is on): a session left open somewhere can't wipe the records."""
+    u = auth.eu()
+    if str(body.get("confirmar") or "").strip().upper() != "APAGAR":
+        raise HTTPException(422, "Para apagar, digite APAGAR no campo de confirmação.")
+    autenticador._senha(u, body.get("senha"))
+    if autenticador.ativo(u["id"]):
+        autenticador._codigo_atual(u, body.get("codigo"))
+    n = db.value("SELECT COUNT(*) FROM patients") or 0
     seed.apagar_dados()
     logic.esquecer_ultima()
+    texto = f"Apagou todos os dados clínicos da clínica: {n} {'paciente' if n == 1 else 'pacientes'}, com as sessões, os prontuários e os pagamentos."
+    with db.tx() as c:
+        log(c, "psi", _me(), texto)
+        equipe._historico(c, "alteracao", texto)  # the history stays after the reset
     return _profile()
 
 

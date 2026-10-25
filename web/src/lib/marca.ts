@@ -98,10 +98,13 @@ function lum(hex: string): number {
   return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
 }
 
-/** Dark text on a light brand colour, light text on a dark one: whichever reads better. */
+const ESCURO_SOBRE = "#17191C";
+
+/** Dark text on a light brand colour, light text on a dark one: whichever has more contrast, measured against the dark
+ *  text actually used (not pure black, which made a mid blue like #3D6FE6 get dark text at 3.9:1 instead of white at 4.4:1). */
 export function sobre(hex: string): string {
   const l = lum(hex);
-  return (l + 0.05) / 0.05 >= 1.05 / (l + 0.05) ? "#17191C" : "#FFFFFF";
+  return (l + 0.05) / (lum(ESCURO_SOBRE) + 0.05) >= 1.05 / (l + 0.05) ? ESCURO_SOBRE : "#FFFFFF";
 }
 
 const valida = (c: string | undefined, d: string) => (c && /^#[0-9a-fA-F]{6}$/.test(c) ? c : d);

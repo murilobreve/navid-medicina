@@ -562,6 +562,12 @@ body.salvando, body.salvando button { cursor: progress; }
 .lp-swatches button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 .lp-phone-mock { justify-self: center; width: 100%; max-width: 360px; border-radius: 30px; padding: 22px 18px 16px; background: var(--brand-soft); border: 8px solid var(--graphite);
   display: flex; flex-direction: column; gap: 14px; transition: background-color .25s, border-color .25s; box-shadow: 0 2px 4px rgb(28 30 33 / .15), 0 24px 50px -14px rgb(28 30 33 / .35); }
+/* the invite preview in one theme throughout, whatever the app's own theme (Configurações, Aparência): the brand colours
+   come from components/Marca.tsx tema() in the same theme */
+.lp-phone-mock[data-tema="claro"] { --ink: #1C2638; --surface: #FAFBFD; --muted: #566275; --line: #D9E0EA; color: var(--ink); color-scheme: light; }
+.lp-phone-mock[data-tema="escuro"] { --ink: #DDE4EE; --surface: #141D2C; --muted: #9AA6B8; --line: #253145; color: var(--ink); color-scheme: dark; }
+.lp-phone-mock[data-tema] .lp-pm-btn { background: var(--graphite); color: var(--on-graphite); }
+.lp-phone-mock[data-tema="escuro"] .lp-pm-btn { background: var(--brand); color: var(--on-brand); }
 .lp-pm-head { display: flex; align-items: center; gap: 10px; }
 .lp-pm-head b { font: 500 18px/1.2 var(--font-display); }
 .lp-pm-head .retrato.ini { transition: background-color .25s, color .25s; }
@@ -601,6 +607,73 @@ body.salvando, body.salvando button { cursor: progress; }
 .cor-campo > span { display: flex; flex-direction: column; font-size: 14px; }
 .msg-ed { display: flex; flex-direction: column; gap: 8px; padding: 16px 0; border-top: 1px solid var(--line-soft); }
 .msg-prev { font-size: 13.5px; background: var(--surface-2); border-radius: 8px; padding: 9px 12px; }
+.msg-lista { list-style: none; margin: 0; padding: 0; }
+.msg-lista .msg-ed { padding: 0; }
+.msg-lista .msg-ed.aberta { padding-bottom: 16px; }
+.msg-cab { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 4px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; min-height: 52px; }
+.msg-cab:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.msg-cab:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 8px; }
+.msg-linha { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.msg-seta { color: var(--muted); transition: transform .15s; }
+.msg-ed.aberta .msg-seta { transform: rotate(180deg); }
+
+/* ---------------------------------------------------------------- Configurações: the sections and the save row */
+.cfg { display: flex; flex-direction: column; gap: 20px; }
+.cfg-corpo { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.cfg-nav { display: none; }
+.cfg-sel select { font-weight: 500; }
+@media (min-width: 1180px) {
+  .cfg { display: grid; grid-template-columns: 222px minmax(0, 1fr); gap: 24px; align-items: start; }
+  .cfg-nav { display: flex; flex-direction: column; gap: 18px; position: sticky; top: 88px; }
+  .cfg-sel { display: none; }
+  .cfg.so-uma { display: flex; }
+}
+.cfg-grupo { display: flex; flex-direction: column; gap: 4px; }
+.cfg-grupo-t { font: 600 10.5px/1.3 var(--font-body); letter-spacing: .1em; text-transform: uppercase; color: var(--faint); padding: 0 10px 2px; }
+.cfg-grupo ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.cfg-grupo a { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; color: var(--muted); text-decoration: none; font-size: 13.5px; font-weight: 500; }
+.cfg-grupo a:hover { background: var(--surface-2); color: var(--ink); }
+.cfg-grupo a[aria-current="page"] { background: var(--brand-soft); color: var(--brand-ink); font-weight: 600; }
+.cfg-grupo a:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.cfg-grupo a > span:first-child { white-space: nowrap; }
+.cfg-breve { margin-left: auto; font-size: 10px; font-weight: 500; line-height: 16px; white-space: nowrap; color: var(--faint); border: 1px solid var(--line); border-radius: 999px; padding: 0 5px; }
+.cfg-sujo { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); margin-left: auto; flex: none; }
+.cfg-breve + .cfg-sujo { margin-left: 0; }
+.cfg-linha { display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 0 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface-2); font-size: 14px; }
+.cfg-linha > span { flex: 1; min-width: 0; }
+.cfg-linha a { flex: none; font-weight: 500; }
+.cfg-lado { position: sticky; top: 90px; }
+@media (max-width: 860px) { .cfg-lado { position: static; } }
+.cfg-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.cfg-acoes.sujo { position: sticky; bottom: 12px; z-index: 6; margin-inline: -12px; padding: 10px 12px; border-radius: 12px; background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line), var(--lift-pop); }
+.cfg-aviso { margin-left: auto; }
+@media (max-width: 860px) {
+  .cfg-acoes.sujo { bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
+  .cfg-sel select { min-height: 46px; }
+}
+@media (max-width: 520px) { .cfg-aviso { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }
+/* Segurança: the authenticator's key in groups that never break in the middle, the devices, the latest logins */
+.chave-2fa { display: flex; flex-wrap: wrap; gap: 4px 10px; font: 500 15px/1.5 var(--font-mono); }
+.chave-2fa span { white-space: nowrap; }
+.aparelhos, .entradas { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.aparelhos li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line-soft); }
+.aparelhos li:first-child { border-top: 0; padding-top: 0; }
+.entradas li { display: grid; grid-template-columns: 96px 96px minmax(0, 1fr); gap: 10px; font-size: 13px; padding: 5px 0; border-top: 1px solid var(--line-soft); }
+@media (max-width: 520px) { .entradas li { grid-template-columns: 88px minmax(0, 1fr); } .entradas li > :last-child { grid-column: 2; } }
+/* Minha conta (patient) */
+.conta-dados { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; }
+.conta-dados dt { font-size: 12.5px; color: var(--muted); }
+.conta-dados dd { margin: 2px 0 0; font-size: 15px; overflow-wrap: anywhere; }
+@media (max-width: 520px) { .conta-dados { grid-template-columns: minmax(0, 1fr); } }
+.btn.sair-conta { width: 100%; min-height: 48px; justify-content: center; color: var(--bad); }
+/* forms read from the left: the card titles in Configurações sit at the left, a status chip at the right */
+.cfg-corpo .card-h { flex-direction: row; align-items: baseline; text-align: left; gap: 10px; }
+.cfg-corpo .card-h h2, .cfg-corpo .card-h h3 { margin-right: auto; }
+.cfg-corpo .card > h2.h3:first-child, .cfg-corpo .card.col > h2:first-child { text-align: left; align-self: flex-start; }
+.cfg-corpo .card.col > .row.wrap:first-child { flex-direction: row; justify-content: space-between; text-align: left; }
+.cfg-corpo .card .toggle-row[role="tablist"] { justify-content: flex-start; }
+@media (pointer: coarse) { .cfg-corpo .toggle-row .opt { min-height: 44px; } }
 
 /* ---------------------------------------------------------------- Divulgação */
 .estudio { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 16px; align-items: start; }
