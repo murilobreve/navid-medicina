@@ -549,8 +549,17 @@ def resumo(periodo: str = "mes", data: str = ""):
     for c in antigas:
         c["dias"] = (agora.date() - date.fromisoformat(c["vencimento"])).days
     custos.gerar(custos.soma(custos.atual(), 1))  # next month's bills are "próximas" too
-    contas = db.rows("SELECT id, descricao, categoria, valor, data, custo_id FROM despesas WHERE pulada = 0 AND paga_em IS NULL AND data >= ? "
-                     "ORDER BY data, id LIMIT 3", (agora.date() - timedelta(days=60)).isoformat())
+    vistos: set[int] = set()
+    contas = []
+    for d in db.rows("SELECT id, descricao, categoria, valor, data, custo_id FROM despesas WHERE pulada = 0 AND paga_em IS NULL AND data >= ? "
+                     "ORDER BY data, id LIMIT 24", (agora.date() - timedelta(days=60)).isoformat()):
+        if d["custo_id"] is not None and d["custo_id"] in vistos:
+            continue  # one line per cost: its oldest bill still open (the overdue one, else the next)
+        if d["custo_id"] is not None:
+            vistos.add(d["custo_id"])
+        contas.append(d)
+        if len(contas) == 3:
+            break
     for d in contas:
         d["vencida"] = d["data"] < hoje
         d["nome_categoria"] = custos.NOMES.get(d["categoria"], d["categoria"])

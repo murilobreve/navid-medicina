@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
 import { api } from "../lib/api";
-import { Chip, ErrorBox, Loading, useAction, useData } from "../components/ui";
+import { Chip, ErrorBox, Loading, useAction, useAvisoAoSair, useData } from "../components/ui";
 import type { PerguntaConfig, QuestionarioConfig, TipoPergunta } from "../lib/types";
 
 type Rascunho = PerguntaConfig & { _k: string };
@@ -39,6 +39,8 @@ export default function QuestionarioInicial() {
     el?.scrollIntoView({ block: "center" });
     el?.focus({ preventScroll: true });
   }, [erro]);  // eslint-disable-line react-hooks/exhaustive-deps
+  // edited questions not saved yet: leaving the tab, the menu, Back or reload ask first
+  useAvisoAoSair(!!qs && servidor.current !== null && JSON.stringify(limpo(qs)) !== servidor.current, true);
   if (error) return <ErrorBox msg={error} retry={reload} />;
   if (!data || !qs) return <Loading />;
   const ligado = ativo ?? data.ativo;

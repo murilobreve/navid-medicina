@@ -331,7 +331,7 @@ export function AcoesCobranca({ c }: { c: Cobravel & Recibos & Pick<Charge, "sta
     const volta = c.valor_original != null && Math.abs(c.valor_original - c.valor) >= 0.01 ? `, com o valor de antes do pacote (${reais(c.valor_original)})` : "";
     if (await confirmar({ titulo: `Desfazer o recebimento de ${reais(c.valor)}?`, confirmar: "Desfazer recebimento", cancelar: "Manter o recebimento", perigo: true,
       texto: `${c.descricao}. A cobrança volta a ficar em aberto${volta}.${c.recibo_enviado_em ? ` O comprovante já enviado a ${primeiro} não é desfeito.`
-        : c.recibo_em ? ` O comprovante preparado continua em Automações, Mensagens: não o envie a ${primeiro}.` : ""}` }))
+        : c.recibo_em ? ` O comprovante que ainda não saiu é descartado.` : ""}` }))
       act(() => api.post(`/charges/${c.id}/desfazer`, {}), "Recebimento desfeito.");
   };
   if (c.status === "cancelada") return (

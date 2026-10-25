@@ -350,15 +350,18 @@ function Resumo({ p, now }: { p: Patient; now: string }) {
   );
 }
 
-type Saida = Message & { enviada_em?: string | null };
+type Saida = Message & { enviada_em?: string | null; email_status?: string };
 
 /** One message of the automations, with where it really stands: sent (by Navid's WhatsApp, by e-mail, or by you), on its
  *  way, not sent, or waiting for you to send it from your own WhatsApp (a recent one opens there with its text). The
  *  automatic welcome is not offered once the invite to the app exists: the welcome with the invite already went. */
 function LinhaMensagem({ m, p, now }: { m: Saida; p: Patient; now: string }) {
   const st = m.wa_status ?? "";
-  const [rotulo, tom] = st === "lido" ? ["lida", "ok"] : st === "entregue" ? ["entregue", "ok"] : st === "enviado" || m.enviada_em ? ["enviada", "ok"]
-    : st === "enviando" ? ["saindo agora", ""] : ["falhou", "sem_autorizacao", "vencido"].includes(st) ? ["não saiu", "bad"] : ["não enviada", "warn"];
+  const email = m.canal === "E-mail" ? m.email_status ?? "" : "";  // logic.emails_da_fila: enviado, falhou, sem_email
+  const [rotulo, tom] = email === "enviado" ? [`enviado${m.enviada_em ? ` em ${dm(m.enviada_em)}` : ""}`, "ok"] : email === "sem_email" ? ["sem e-mail no cadastro", "bad"]
+    : email === "falhou" ? ["o e-mail não saiu", "bad"]
+    : st === "lido" ? ["lida", "ok"] : st === "entregue" ? ["entregue", "ok"] : st === "enviado" || m.enviada_em ? ["enviada", "ok"]
+    : st === "enviando" ? ["saindo agora", ""] : ["falhou", "sem_autorizacao", "vencido"].includes(st) ? ["não saiu", "bad"] : ["preparada, ainda não enviada", "warn"];
   const conviteFeito = m.origem === "cadastro" && p.acesso.estado !== "sem";
   const mandar = tom === "warn" && !conviteFeito && m.canal === "WhatsApp" && !!numeroWhatsapp(p.telefone) && parse(now).getTime() - parse(m.quando).getTime() < 3 * 86400000;
   return (

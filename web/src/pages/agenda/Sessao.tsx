@@ -383,8 +383,13 @@ export function SessionDrawer({ appt, now, remarcarPara, onClose }: { appt: ComC
   }
 
   const fechar = () => flushSync(onClose);
-  const status = (corpo: Record<string, unknown>) => api.patch<SessaoAgenda & { aviso: AvisoPaciente | null }>(`/appointments/${appt.id}`, corpo);
-  const reabrir = () => act(() => status({ status: "reabrir" }), "Pronto, desfeito.");
+  const status = (corpo: Record<string, unknown>) => api.patch<SessaoAgenda & { aviso: AvisoPaciente | null; oferta_enviada?: string }>(`/appointments/${appt.id}`, corpo);
+  const reabrir = async () => {
+    const r = await act(() => status({ status: "reabrir" }));
+    // the time was offered to the waiting list and that message already went: that person must hear it is taken again
+    if (r) toast(r.oferta_enviada ? `Pronto, desfeito. A oferta deste horário já foi enviada para ${r.oferta_enviada}: avise que ele não está mais livre.` : "Pronto, desfeito.", !!r.oferta_enviada);
+    return r;
+  };
   const mudar = async () => {
     const r = await act(async () => { const r = await status({ inicio: novo, forcar }); fechar(); return r; });
     if (r) avisar(toast, `Sessão remarcada para ${quandoTxt(novo)}.`, r.aviso);

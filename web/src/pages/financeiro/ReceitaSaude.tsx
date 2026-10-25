@@ -331,7 +331,7 @@ export default function ReceitaSaude() {
             <li>Ela entra no e-CAC com a conta gov.br dela, troca o perfil para procurador e escolhe o seu CPF.</li>
             <li>Ela emite com os dados de cada pagamento: pelo próprio acesso ao Navid ou pela lista dos pagos sem recibo (botão <b>Baixar a lista</b>, acima).</li>
           </ol>
-          <p className="tiny muted">A pessoa da secretaria pode ter o próprio acesso ao Navid, com a permissão de Financeiro (Configurações, Equipe). Para o Receita Saúde, ela usa a procuração no e-CAC. Nunca compartilhe a sua senha.</p>
+          <p className="tiny muted">A pessoa da secretaria pode ter o próprio acesso ao Navid, com a permissão de Financeiro (Configurações, Equipe e acessos). Para o Receita Saúde, ela usa a procuração no e-CAC. Nunca compartilhe a sua senha.</p>
         </details>
         <details className="trib-guia">
           <summary><ChevronRight size={15} className="seta" aria-hidden />Vários de uma vez, pelo arquivo do Carnê-Leão Web</summary>
