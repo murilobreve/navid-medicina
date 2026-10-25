@@ -24,6 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
 from fastapi import APIRouter, Body, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 from . import abordagens, central, db, envio, estilo, logic, seed
@@ -290,14 +291,40 @@ async def gate(request: Request, call_next):
     if request.method in ("POST", "PUT", "PATCH") and tipo != "application/json" and not som:
         # a form on another site cannot send JSON (nor audio) without the browser asking first
         return JSONResponse({"detail": "Envie os dados como JSON."}, status_code=415)
-    ck = _cookie(request.cookies.get(COOKIE))
     if path.startswith("/api/admin/"):
-        return await _gate_admin(request, call_next, ck)
+        return await _gate_admin(request, call_next)
+    # the cookie, the session, the plan and a member's switches are read in a worker thread, like the routes themselves:
+    # the event loop (every other request, the video room's signalling) never waits for a database
+    entrada = await run_in_threadpool(_entrada, request, path)
+    if isinstance(entrada, JSONResponse):
+        return entrada
+    user, visto, slug, arq = entrada
+    tok_db = db.entrar(arq)  # from here on, every query of this request reads this consultório's file only
+    try:
+        tok = current.set({**user, "slug": slug})
+        tok_quem = db.quem.set({"user_id": user["id"], "nome": user["nome"], "papel": user["papel"], "ip": _ip_curto(request)}
+                               if user["papel"] in ("psi", "equipe") else None)
+        try:
+            resposta = await call_next(request)
+            if visto and resposta.status_code == 200:
+                from . import equipe
+                await run_in_threadpool(equipe.registrar_visto, visto, request.method, path)
+            return resposta
+        finally:
+            db.quem.reset(tok_quem)
+            current.reset(tok)
+    finally:
+        db.sair(tok_db)
+
+
+def _entrada(request: Request, path: str) -> JSONResponse | tuple[dict, object, str, object]:
+    """Whether this session may call this route: a refusal, or the user, the patient whose clinical data a member is
+    opening (the history keeps it), the consultório and its file."""
+    ck = _cookie(request.cookies.get(COOKIE))
     if not ck:
         return JSONResponse({"detail": "Entre com o seu e-mail e senha."}, status_code=401)
     slug, token, arq = ck
-    tok_db = db.entrar(arq)  # from here on, every query of this request reads this consultório's file only
-    try:
+    with db.usar(arq):
         user = user_da_sessao(token)
         if not user:
             return JSONResponse({"detail": "Entre com o seu e-mail e senha."}, status_code=401)
@@ -308,7 +335,7 @@ async def gate(request: Request, call_next):
             # the patients keep coming in; the psychologist's own area waits for the plan
             return JSONResponse({"detail": "O seu mês grátis acabou. Para continuar, ative o Plano Básico.", "plano": "bloqueado"},
                                 status_code=402)
-        visto = None  # a patient whose clinical data a member is opening (the history keeps it)
+        visto = None
         if user["papel"] == "equipe":
             from . import equipe  # it builds on this module
             membro = equipe.colaborador(user["id"])
@@ -326,29 +353,12 @@ async def gate(request: Request, call_next):
                 current.reset(tok_eu)
             if not ok:
                 return JSONResponse({"detail": "Seu acesso não inclui essa área. Peça ao(à) responsável pela clínica."}, status_code=403)
-        tok = current.set({**user, "slug": slug})
-        tok_quem = db.quem.set({"user_id": user["id"], "nome": user["nome"], "papel": user["papel"], "ip": _ip_curto(request)}
-                               if user["papel"] in ("psi", "equipe") else None)
-        try:
-            resposta = await call_next(request)
-            if visto and resposta.status_code == 200:
-                equipe.registrar_visto(visto, request.method, path)
-            return resposta
-        finally:
-            db.quem.reset(tok_quem)
-            current.reset(tok)
-    finally:
-        db.sair(tok_db)
+        return user, visto, slug, arq
 
 
-async def _gate_admin(request: Request, call_next, ck):
+async def _gate_admin(request: Request, call_next):
     """The admin area: Navid's team, by an admin login of its own or by a psychologist's login whose e-mail is an admin's."""
-    email = central.sessao_admin(request.cookies.get(COOKIE_ADMIN))
-    if not email and ck:
-        with db.usar(ck[2]):
-            user = user_da_sessao(ck[1])
-        if user and user["papel"] == "psi" and admin_por_conta(user["email"]):
-            email = user["email"]
+    email, ck = await run_in_threadpool(_email_admin, request)
     if not email:
         return JSONResponse({"detail": "Essa área é só da equipe do Navid."}, status_code=403 if ck else 401)
     tok = admin_atual.set(email)
@@ -356,6 +366,18 @@ async def _gate_admin(request: Request, call_next, ck):
         return await call_next(request)
     finally:
         admin_atual.reset(tok)
+
+
+def _email_admin(request: Request) -> tuple[str | None, tuple | None]:
+    """The admin's e-mail (None: not an admin), and the consultório's cookie when there is one."""
+    ck = _cookie(request.cookies.get(COOKIE))
+    email = central.sessao_admin(request.cookies.get(COOKIE_ADMIN))
+    if not email and ck:
+        with db.usar(ck[2]):
+            user = user_da_sessao(ck[1])
+        if user and user["papel"] == "psi" and admin_por_conta(user["email"]):
+            email = user["email"]
+    return email, ck
 
 
 def admin_por_conta(email: str) -> bool:

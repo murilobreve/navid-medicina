@@ -1,11 +1,13 @@
-"""SQLite storage. One file (dados/diva.db by default, DIVA_DB to change it), one connection
-guarded by a lock: a consultório is one person, so writes never compete for long."""
+"""SQLite storage. One file per consultório (the first versions' dados/diva.db, DIVA_DB to change it), each with one
+connection guarded by its own lock: a consultório is one person, so its writes never compete for long, and one
+consultório never waits for another."""
 
 import contextvars
 import json
 import os
 import sqlite3
 import threading
+import zlib
 from collections import OrderedDict
 from contextlib import contextmanager
 from datetime import datetime
@@ -13,11 +15,17 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parent.parent
-_lock = threading.RLock()
+_lock = threading.RLock()  # the index shared by every consultório (central.py); each consultório's file has its own (trava)
 # one SQLite file per consultório; the request (or the automation loop) says which one it is working on
 _atual: contextvars.ContextVar[Path | None] = contextvars.ContextVar("navid_consultorio", default=None)
 _conns: "OrderedDict[str, sqlite3.Connection]" = OrderedDict()
-MAX_ABERTAS = 32  # least recently used files are closed beyond this, so memory doesn't grow with the number of consultórios
+_travas: dict[str, threading.RLock] = {}
+_guarda = threading.Lock()   # held only to read or change _conns and _travas
+_abrindo = threading.Lock()  # one file opened (and migrated, when it is older) at a time
+_minhas = threading.local()  # the files whose lock this thread holds: never closed under it
+# least recently used files are closed beyond this, so memory doesn't grow with the number of consultórios (each keeps up
+# to 2 MB of page cache, abrir); reopening one costs little, since a file already migrated is not migrated again
+MAX_ABERTAS = int(os.environ.get("NAVID_MAX_ABERTAS") or 64)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS profile (
@@ -353,10 +361,12 @@ CREATE INDEX IF NOT EXISTS despesas_data ON despesas(data);
 -- each patient's records are read by patient: these keep the screens fast as the years pile up
 CREATE INDEX IF NOT EXISTS appointments_patient ON appointments(patient_id, inicio);
 CREATE INDEX IF NOT EXISTS notes_patient ON notes(patient_id, data);
+CREATE INDEX IF NOT EXISTS notes_appointment ON notes(appointment_id);
 CREATE INDEX IF NOT EXISTS tasks_patient ON tasks(patient_id);
 CREATE INDEX IF NOT EXISTS charges_patient ON charges(patient_id);
 CREATE INDEX IF NOT EXISTS charges_appointment ON charges(appointment_id);
 CREATE INDEX IF NOT EXISTS charges_vencimento ON charges(vencimento);
+CREATE INDEX IF NOT EXISTS charges_pago ON charges(pago_em);
 CREATE INDEX IF NOT EXISTS scales_patient ON scales(patient_id, tipo, data);
 CREATE INDEX IF NOT EXISTS moods_patient ON moods(patient_id, criado_em);
 CREATE INDEX IF NOT EXISTS alerts_patient ON alerts(patient_id);
@@ -774,23 +784,74 @@ def abrir(caminho: Path) -> sqlite3.Connection:
     return c
 
 
+def _em_uso() -> list[str]:
+    if not hasattr(_minhas, "chaves"):
+        _minhas.chaves = []
+    return _minhas.chaves
+
+
+@contextmanager
+def trava(caminho=None):
+    """Hold one consultório's file (the one in use by default): its connection is only used inside this."""
+    chave = str(caminho or db_path())
+    with _guarda:
+        t = _travas.get(chave)
+        if t is None:
+            t = _travas[chave] = threading.RLock()
+    with t:
+        _em_uso().append(chave)
+        try:
+            yield
+        finally:
+            _em_uso().pop()
+
+
 def connect() -> sqlite3.Connection:
-    with _lock:
-        chave = str(db_path())
+    """The connection of the file in use, opened the first time (an older file migrated then). Used inside trava()."""
+    chave = str(db_path())
+    with _guarda:
         c = _conns.get(chave)
         if c is not None:
             _conns.move_to_end(chave)
             return c
+    with _abrindo:
+        with _guarda:
+            c = _conns.get(chave)
+        if c is not None:
+            return c
         c = abrir(Path(chave))
-        _migrar(c)               # an older file: its tables get the newer columns first
-        _users_com_equipe(c)     # an older file: users takes papel 'equipe' too
-        c.executescript(SCHEMA)
-        _migrar(c)               # a new file: the tables just created get them too
-        _conns[chave] = c
-        while len(_conns) > MAX_ABERTAS:
-            _, velha = _conns.popitem(last=False)
-            velha.close()
+        try:
+            if c.execute("PRAGMA user_version").fetchone()[0] != VERSAO:  # migrated already: reopening it costs nothing more
+                _migrar(c)               # an older file: its tables get the newer columns first
+                _users_com_equipe(c)     # an older file: users takes papel 'equipe' too
+                c.executescript(SCHEMA)
+                _migrar(c)               # a new file: the tables just created get them too
+                c.execute(f"PRAGMA user_version = {VERSAO}")
+        except BaseException:
+            c.close()
+            raise
+        minhas = _em_uso()
+        with _guarda:
+            _conns[chave] = c
+            velhas = [k for k in _conns if k != chave and k not in minhas][:max(0, len(_conns) - MAX_ABERTAS)]
+        for k in velhas:
+            _fechar(k)
         return c
+
+
+def _fechar(chave: str) -> None:
+    """Close one file's connection unless a request is using it now (it stays open, and closes another time)."""
+    with _guarda:
+        t = _travas.get(chave)
+    if t is None or not t.acquire(blocking=False):
+        return
+    try:
+        with _guarda:
+            c = _conns.pop(chave, None)
+        if c is not None:
+            c.close()
+    finally:
+        t.release()
 
 
 # columns added after the first version: a consultório created before them gets them on the next start
@@ -1011,6 +1072,12 @@ def _retido_antigo(c: sqlite3.Connection) -> None:
 # a column filled once, in a file that already had rows when it came
 PREENCHER = {("charges", "retido"): _retido_antigo}
 
+# what SCHEMA and COLUNAS_NOVAS make of a file, written in it (PRAGMA user_version) once it is migrated: a change in
+# either changes it, so every file is migrated once more. A migration written only as code (like _users_com_equipe)
+# changes neither: raise MIGRACOES_EM_CODIGO with it, or the files already migrated never run it
+MIGRACOES_EM_CODIGO = 1
+VERSAO = zlib.crc32((SCHEMA + repr(COLUNAS_NOVAS) + str(MIGRACOES_EM_CODIGO)).encode()) & 0x7FFFFFFF or 1
+
 
 def _users_com_equipe(c: sqlite3.Connection) -> None:
     """users was created with CHECK (papel IN ('psi', 'pac')): SQLite cannot change a CHECK, so the table is rebuilt
@@ -1058,15 +1125,18 @@ def _migrar(c: sqlite3.Connection) -> None:
 
 
 def close() -> None:
-    with _lock:
-        while _conns:
-            _conns.popitem()[1].close()
+    with _guarda:
+        abertas = list(_conns.items())
+        _conns.clear()
+    for chave, c in abertas:
+        with trava(chave):  # a request still using it finishes first
+            c.close()
 
 
 @contextmanager
 def tx():
     """A write transaction: everything inside commits together or not at all."""
-    with _lock:
+    with trava():
         c = connect()
         c.execute("BEGIN IMMEDIATE")
         try:
@@ -1079,18 +1149,18 @@ def tx():
 
 
 def rows(sql: str, *args) -> list[dict]:
-    with _lock:
+    with trava():
         return [dict(r) for r in connect().execute(sql, args).fetchall()]
 
 
 def row(sql: str, *args) -> dict | None:
-    with _lock:
+    with trava():
         r = connect().execute(sql, args).fetchone()
         return dict(r) if r else None
 
 
 def value(sql: str, *args):
-    with _lock:
+    with trava():
         r = connect().execute(sql, args).fetchone()
         return r[0] if r else None
 

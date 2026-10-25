@@ -4,6 +4,7 @@ Run with `uv run uvicorn app.main:app --port 8000` (or the rodar-local script)."
 
 import asyncio
 import difflib
+import gzip
 import html
 import json
 import sqlite3
@@ -13,12 +14,13 @@ import threading
 import unicodedata
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 from fastapi import Body, FastAPI, HTTPException, Request, Response
+from fastapi.encoders import jsonable_encoder
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
-from fastapi.staticfiles import StaticFiles
 
 from . import (abordagens, admin, agenda, artigos, asaas, auth, autenticador, backup, busca, calendario, central, contrato, contrato_ia, creditos, custos, db,
                documentos, documentos_ia, envio, equipe, estilo, evolucao, financeiro, gestao, ia, jornada, logic, meusite, migracao, nfse, pendencias,
@@ -144,7 +146,9 @@ async def _tamanho(request: Request, call_next):
         return JSONResponse({"detail": "Arquivo grande demais."}, status_code=413)
     return await call_next(request)
 
-app.add_middleware(GZipMiddleware, minimum_size=1000)  # the screens' script goes out at a third of its size
+# the API's answers, compressed as they go (level 5: some 4% larger than 9, for a quarter of the CPU); the built files are
+# compressed once instead (_arquivo)
+app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
 
 
 def _endereco_principal(request: Request) -> str | None:
@@ -233,6 +237,13 @@ async def _repetido(req: Request, e: Exception):
     return JSONResponse({"detail": "Isso já foi registrado."}, status_code=409)
 
 
+class _Json(JSONResponse):
+    """A long answer written as JSON in the route's own thread. Returned as plain data, FastAPI's encoder would walk every
+    value again in the event loop, holding up every other request (several times slower than json.dumps on a list)."""
+    def render(self, content) -> bytes:
+        return json.dumps(content, ensure_ascii=False, allow_nan=False, separators=(",", ":"), default=jsonable_encoder).encode()
+
+
 def _dia(d: str) -> tuple[str, str]:
     """A day as a range the inicio index can use: d <= inicio < the next day."""
     return d, (date.fromisoformat(d) + timedelta(days=1)).isoformat()
@@ -304,9 +315,17 @@ def _status_vivo(a: dict) -> dict:
 
 
 # ------------------------------------------------------------------ overview
+# the profile as the screens read it from the overview (the menu's name, photo and colours, the agenda's hours, the Pix
+# key...); the rest, like the contract's model and the site's drafts, comes from /api/profile on the screens that use it
+PERFIL_VISAO = ("nome", "nome_consultorio", "crp", "cidade", "titulo_prof", "email", "telefone", "cor", "cor_escura", "estilo", "foto",
+                "foto_tipo", "foto_psi", "frase", "apresentacao", "boas_vindas", "instagram", "modalidade", "aceitando", "mostrar_horarios",
+                "mostrar_whatsapp", "chave_pix", "valor_sessao", "duracao", "horarios", "antecedencia_cancelamento",
+                "antecedencia_agendamento", "confirmar_quando", "abordagens", "slug", "dominio", "modo")
+
+
 @app.get("/api/overview")
 def overview():
-    logic.em_dia()
+    logic.em_dia(90)  # the minute loop runs them; this covers only a loop that fell behind
     agora = db.now()
     hoje = agora.date().isoformat()
     sessoes = [_status_vivo(a) for a in db.rows(
@@ -342,9 +361,9 @@ def overview():
             tarefas_pend = tarefas_feitas = 0
         if not equipe.pode("espera"):
             espera = 0
-    return {
+    return _Json({
         "agora": iso(agora),
-        "perfil": equipe.filtrar_perfil(_profile()),
+        "perfil": equipe.filtrar_perfil({k: v for k, v in _profile().items() if k in PERFIL_VISAO}),
         "sessoes": sessoes,
         "proxima": proxima,
         "kpis": {
@@ -357,12 +376,12 @@ def overview():
         "alertas": alertas,
         "tarefas": {"pendentes": tarefas_pend, "feitas_7_dias": tarefas_feitas},
         "espera": espera,
-        # the day's record names what each patient did (a questionnaire, a mood): for clinical access to everyone only
-        "atividade": db.rows("SELECT * FROM activity WHERE quando >= ? AND quando < ? ORDER BY quando DESC, id DESC LIMIT 200", *_dia(hoje))
+        # the day's record names what each patient did (a questionnaire, a mood): for clinical access to everyone only.
+        # The home shows the latest six; the whole record is in Automações
+        "atividade": db.rows("SELECT * FROM activity WHERE quando >= ? AND quando < ? ORDER BY quando DESC, id DESC LIMIT 6", *_dia(hoje))
                      if equipe.ve_clinico(None) else [],
         "sala_espera": [a for a in sessoes if a.get("sala_espera_em") and a["status"] in ("agendada", "confirmada")],
-        "pendencias": [i for i in jornada.pendencias() if equipe.pendencia_visivel(i["chave"])],
-    }
+    })
 
 
 def _mes_anterior(m: str) -> str:
@@ -943,7 +962,7 @@ def list_patients():
         p["fora_trajetoria"] = bool(p["status"] == "ativo" and p["abordagem"] in mede and logic.trajetoria(serie))
     # SQLite orders by bytes, which puts Ângela and Ítalo after Zélia: order as people read names
     pacs.sort(key=lambda p: (p["status"] != "ativo", _sem_acento(p["nome"])))
-    return equipe.filtrar_lista(pacs)
+    return _Json(equipe.filtrar_lista(pacs))
 
 
 def _sem_acento(nome: str) -> str:
@@ -1260,8 +1279,8 @@ def get_patient(pid: int):
         p["escalas"] = [{k: v for k, v in e.items() if k not in ("faixa", "subescalas")} for e in p["escalas"]]
         # only what the portal shows: the approach's switches and forms, not its guides for the psychologist
         p["config"] = {k: p["config"][k] for k in ("chave", "nome", "curto", "recursos", "registros", "tarefas")}
-        return p
-    return equipe.filtrar_paciente(p)  # a member of the team: the clinical part only with clinical access to this patient
+        return _Json(p)
+    return _Json(equipe.filtrar_paciente(p))  # a member of the team: the clinical part only with clinical access to this patient
 
 
 def _transcricao_do_paciente(pid: int) -> dict:
@@ -2384,17 +2403,53 @@ def health():
 
 
 # ------------------------------------------------------------------ the screens
-class _Assets(StaticFiles):
-    """Built files have the content's hash in their name: the browser may keep them for a year."""
-    async def get_response(self, path, scope):
-        r = await super().get_response(path, scope)
-        if r.status_code == 200:
-            r.headers["Cache-Control"] = "public, max-age=31536000, immutable"
-        return r
+# what is worth compressing (text, scripts, styles, JSON, SVG); fonts and pictures come compressed already
+_COMPRIMIR = re.compile(r"text/|application/(javascript|json|manifest\+json)|image/svg\+xml")
+_gzip: dict[str, tuple[int, int, bytes]] = {}  # each built file gzipped once: it changes only with a new build
+# a path that names a file: when it is not there the answer is 404, never the app's page in its place (a cache would keep it)
+_ARQUIVO = re.compile(r"(^assets/.*|\.(js|mjs|css|map|json|webmanifest|woff2?|ttf|otf|png|jpe?g|webp|avif|gif|svg|ico|txt|xml|gz|br))$")
 
 
-if (DIST / "assets").exists():
-    app.mount("/assets", _Assets(directory=DIST / "assets"), name="assets")
+def _comprimido(f: Path, st: os.stat_result, aceita: str) -> tuple[bytes, str] | None:
+    """The file in an encoding the browser takes: the build's .br or .gz beside it when there, else gzipped here once."""
+    aceitas = {p.split(";")[0].strip() for p in aceita.lower().split(",") if not re.search(r";q=0(\.0*)?$", p.replace(" ", ""))}
+    if "br" in aceitas and (br := f.with_name(f.name + ".br")).is_file():
+        return br.read_bytes(), "br"
+    if "gzip" not in aceitas:
+        return None
+    if (gz := f.with_name(f.name + ".gz")).is_file():
+        return gz.read_bytes(), "gzip"
+    feito = _gzip.get(str(f))
+    if not feito or feito[:2] != (st.st_mtime_ns, st.st_size):
+        feito = _gzip[str(f)] = (st.st_mtime_ns, st.st_size, gzip.compress(f.read_bytes(), compresslevel=9, mtime=0))
+    return feito[2], "gzip"
+
+
+def _nao_mudou(request: Request, etag: str, mtime: float) -> bool:
+    """The browser's copy is still this one: its ETag, or else its date."""
+    pedidas = [t.strip().removeprefix("W/") for t in request.headers.get("if-none-match", "").split(",") if t.strip()]
+    if pedidas:
+        return etag in pedidas or "*" in pedidas
+    try:
+        return parsedate_to_datetime(request.headers["if-modified-since"]).timestamp() >= int(mtime)
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def _arquivo(request: Request, f: Path, cab: dict, media_type: str | None = None) -> Response:
+    """A built file with its cache rule: 304 with no body when the browser has it, and compressed once, not on every visit."""
+    st = f.stat()
+    r = FileResponse(f, media_type=media_type, stat_result=st, headers=cab)
+    vary = {"Vary": "Accept-Encoding"} if _COMPRIMIR.match(r.media_type or "") else {}
+    cod = (_comprimido(f, st, request.headers.get("accept-encoding", ""))
+           if vary and st.st_size >= 1000 and "range" not in request.headers else None)
+    etag = r.headers["etag"][:-1] + f'-{cod[1]}"' if cod else r.headers["etag"]
+    if _nao_mudou(request, etag, st.st_mtime):
+        return Response(status_code=304, headers={**cab, "ETag": etag, **vary})
+    if not cod:
+        return r  # GZipMiddleware adds the Vary from 1000 bytes on; a smaller file goes as it is
+    return Response(cod[0], media_type=r.media_type, headers={**cab, "ETag": etag, "Last-Modified": r.headers["last-modified"],
+                                                              "Content-Encoding": cod[1], **vary})
 
 
 def _com_previa(index: Path, slug: str, request: Request, lista: bool = False, artigo: str | None = None) -> HTMLResponse | None:
@@ -2408,15 +2463,19 @@ def _com_previa(index: Path, slug: str, request: Request, lista: bool = False, a
 PWA = {"sw.js": "text/javascript; charset=utf-8", "manifest.webmanifest": "application/manifest+json"}
 
 
-@app.get("/{path:path}", include_in_schema=False)
+@app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)  # HEAD: link checkers and CDNs
 def spa(path: str, request: Request):
     if path.startswith("api/"):
         raise HTTPException(404, "Rota desconhecida.")
     f = DIST / path
     if path in PWA and f.is_file():
-        return FileResponse(f, media_type=PWA[path], headers={"Cache-Control": "no-cache"})
+        return _arquivo(request, f, {"Cache-Control": "no-cache"}, PWA[path])
     if path and f.is_file() and DIST in f.resolve().parents:
-        return FileResponse(f)
+        # the build's files have the content's hash in their name (assets/): a year. The others (fonts, icons, the lists of
+        # institutions and places) a week, then asked again with the ETag
+        return _arquivo(request, f, {"Cache-Control": "public, max-age=31536000, immutable" if path.startswith("assets/") else "public, max-age=604800"})
+    if _ARQUIVO.search(path):
+        raise HTTPException(404, "Arquivo não encontrado.")
     index = DIST / "index.html"
     if index.exists():
         # the consultório's page and its articles: at /c/slug..., or at the root of its own address (subdomain or a domain of its own)
@@ -2426,7 +2485,7 @@ def spa(path: str, request: Request):
             return r
         # the app's screens (and invites) stay out of search engines; the front page and the consultórios' pages don't
         cab = {"Cache-Control": "no-cache"} | ({} if busca.PUBLICAS.fullmatch(path) else {"X-Robots-Tag": "noindex"})
-        return FileResponse(index, headers=cab)
+        return _arquivo(request, index, cab)
     return HTMLResponse("<p style='font:16px system-ui;padding:40px'>As telas ainda não foram montadas. "
                         "Rode <code>npm --prefix web install</code> e <code>npm --prefix web run build</code>, "
                         "ou use o arquivo rodar-local.</p>", status_code=503)

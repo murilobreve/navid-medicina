@@ -394,7 +394,8 @@ def limpeza() -> bool:
         # transcripts whose period ended (the psychologist chose it when turning them on)
         c.execute("DELETE FROM transcricoes WHERE apagar_em IS NOT NULL AND apagar_em < ?", (iso(agora),))
         c.execute("INSERT INTO meta (chave, valor) VALUES ('limpeza', ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor", (hoje,))
-    db.connect().execute("PRAGMA optimize")
+    with db.trava():
+        db.connect().execute("PRAGMA optimize")
     return True
 
 

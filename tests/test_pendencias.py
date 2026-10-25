@@ -530,10 +530,10 @@ def test_contrato_e_overview_intacto(api):
     sessao(ana, "2026-10-01T10:00", "realizada")
     sql("INSERT INTO waitlist (nome, telefone, criado_em, origem) VALUES ('Pedro', '11987654321', ?, 'pagina')", f"{HOJE}T09:00")
     o = api.get("/api/overview").json()
-    assert set(o) == {"agora", "perfil", "sessoes", "proxima", "kpis", "alertas", "tarefas", "espera", "atividade", "sala_espera", "pendencias"}
+    # the end-of-day list left the overview (no screen read it): the day's list is /api/pendencias
+    assert set(o) == {"agora", "perfil", "sessoes", "proxima", "kpis", "alertas", "tarefas", "espera", "atividade", "sala_espera"}
     with consultorio():
-        assert o["pendencias"] == jornada.pendencias()
-    assert {p["chave"] for p in o["pendencias"]} == {"evolucoes", "pedidos"}
+        assert {p["chave"] for p in jornada.pendencias()} == {"evolucoes", "pedidos"}
     d, _ = lista(api, todos=False)
     with consultorio():
         assert pendencias.do_dia() == d

@@ -158,7 +158,7 @@ def test_sem_acesso_clinico_nada_clinico_sai_do_servidor():
         ov = m.get("/api/overview").json()
         assert ov["atividade"] == [] and all(a["tipo"] != "risco" for a in ov["alertas"])
         assert all(not s.get("rascunho") and not s.get("demanda") for s in ov["sessoes"])
-        assert ov["kpis"]["recebido_mes"] == 0 and not any(i["chave"] == "evolucoes" for i in ov["pendencias"])
+        assert ov["kpis"]["recebido_mes"] == 0 and "pendencias" not in ov
         assert ov["perfil"]["google"] == "{}"
         dia = m.get("/api/pendencias").json()
         chaves = [i["chave"] for g in dia["grupos"] for i in g["itens"]]

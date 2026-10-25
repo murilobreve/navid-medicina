@@ -211,8 +211,8 @@ def movimentos(de: date, ate: date, todos: bool = False) -> list[dict]:
     for ch in db.rows(
             "SELECT ch.*, p.nome, cv.nome convenio_nome, cv.retencao, ap.status sessao_status FROM charges ch JOIN patients p ON p.id = ch.patient_id "
             "LEFT JOIN convenios cv ON cv.id = ch.convenio_id LEFT JOIN appointments ap ON ap.id = ch.appointment_id "
-            f"WHERE ch.cancelada_em IS NULL AND NOT {_SEM_CONVENIO} AND ((ch.pago_em IS NOT NULL AND substr(ch.pago_em, 1, 10) BETWEEN ? AND ?) "
-            "OR (ch.pago_em IS NULL AND ch.vencimento BETWEEN ? AND ?))", a, b, a, b):
+            f"WHERE ch.cancelada_em IS NULL AND NOT {_SEM_CONVENIO} AND ((ch.pago_em >= ? AND ch.pago_em < ?) "
+            "OR (ch.pago_em IS NULL AND ch.vencimento BETWEEN ? AND ?))", a, _ate_o_fim(b), a, b):
         pago = bool(ch["pago_em"])
         data = ch["pago_em"][:10] if pago else ch["vencimento"]
         conv = ch["convenio_id"] is not None
@@ -464,11 +464,24 @@ _ABERTA = f"ch.pago_em IS NULL AND ch.cancelada_em IS NULL AND NOT {_SEM_CONVENI
 _COM_SESSAO = "FROM charges ch LEFT JOIN appointments ap ON ap.id = ch.appointment_id "
 
 
+def _ate_o_fim(dia: str) -> str:
+    """For `pago_em < ?`: after any time of that day, so the range uses the charges_pago index (also a 31st that a shorter
+    month lacks, compared as text like before)."""
+    return dia + "~"
+
+
 def recebido(de: str, ate: str) -> float:
     """What the charges paid from day `de` to day `ate` (both included) brought in: what a plan refused (glosa) never
     came. What a plan withholds is a tax paid for the psychologist: it counts, as in Cobrança."""
-    return _r(db.value("SELECT COALESCE(SUM(valor - glosa), 0) FROM charges WHERE cancelada_em IS NULL AND substr(pago_em, 1, 10) BETWEEN ? AND ?",
-                       de, ate) or 0)
+    return _r(db.value("SELECT COALESCE(SUM(valor - glosa), 0) FROM charges WHERE cancelada_em IS NULL AND pago_em >= ? AND pago_em < ?",
+                       de, _ate_o_fim(ate)) or 0)
+
+
+def recebido_por_mes(de: str, ate: str) -> dict[str, float]:
+    """recebido() of each month from day `de` to day `ate`, in one query: {"2026-10": 3200.0, ...}; a month with none is left out."""
+    return {r["m"]: _r(r["v"]) for r in db.rows(
+        "SELECT substr(pago_em, 1, 7) m, SUM(valor - glosa) v FROM charges WHERE cancelada_em IS NULL AND pago_em >= ? AND pago_em < ? GROUP BY m",
+        de, _ate_o_fim(ate))}
 
 
 def previsto(de: str, ate: str) -> float:
@@ -476,6 +489,13 @@ def previsto(de: str, ate: str) -> float:
     plan's session the plan will not pay."""
     return _r(db.value(f"SELECT COALESCE(SUM(ch.valor), 0) {_COM_SESSAO}WHERE ch.cancelada_em IS NULL AND NOT {_SEM_CONVENIO} "
                        "AND ch.vencimento BETWEEN ? AND ?", de, ate) or 0)
+
+
+def previsto_por_mes(de: str, ate: str) -> dict[str, float]:
+    """previsto() of each month from day `de` to day `ate`, in one query; a month with none is left out."""
+    return {r["m"]: _r(r["v"]) for r in db.rows(
+        f"SELECT substr(ch.vencimento, 1, 7) m, SUM(ch.valor) v {_COM_SESSAO}WHERE ch.cancelada_em IS NULL AND NOT {_SEM_CONVENIO} "
+        "AND ch.vencimento BETWEEN ? AND ? GROUP BY m", de, ate)}
 
 
 def em_aberto(ate: str, de: str = "") -> float:

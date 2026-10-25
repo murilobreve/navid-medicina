@@ -87,8 +87,14 @@ def painel(periodo: str = "6") -> dict:
     a_receber_mes = financeiro.em_aberto(ate.isoformat(), mes0)
 
     # ---------------------------------------------------------------- sessions
-    st = {r["status"]: r["n"] for r in db.rows(
-        "SELECT status, COUNT(*) n FROM appointments WHERE inicio >= ? AND inicio <= ? GROUP BY status", de_s, agora_s)}
+    st_mes: dict[str, dict[str, int]] = {}  # month -> status -> sessions, for the period and for each month below
+    for r in db.rows("SELECT substr(inicio, 1, 7) m, status, COUNT(*) n FROM appointments WHERE inicio >= ? AND inicio <= ? GROUP BY m, status",
+                     de_s, agora_s):
+        st_mes.setdefault(r["m"], {})[r["status"]] = r["n"]
+    st: dict[str, int] = {}
+    for s in st_mes.values():
+        for k, n in s.items():
+            st[k] = st.get(k, 0) + n
     futuras = db.value("SELECT COUNT(*) FROM appointments WHERE status IN ('agendada', 'confirmada') AND inicio > ? AND inicio <= ?",
                        agora_s, ate_s)
     realizadas, faltas = st.get("realizada", 0), st.get("faltou", 0)
@@ -116,20 +122,23 @@ def painel(periodo: str = "6") -> dict:
     dias = sorted(set(horarios.get("dias") or []) | {d for d, _ in mapa})
 
     # ---------------------------------------------------------------- month by month
+    # each number in one query grouped by month (it was one query per number per month)
+    rec, prev = financeiro.recebido_por_mes(de_s, ate.isoformat()), financeiro.previsto_por_mes(de_s, ate.isoformat())
+    novos_mes = {r["m"]: r["n"] for r in db.rows(
+        "SELECT substr(desde, 1, 7) m, COUNT(*) n FROM patients WHERE desde >= ? AND desde <= ? GROUP BY m", de_s, ate_s)}
+    altas_mes = {r["m"]: r["n"] for r in db.rows(
+        "SELECT substr(alta_em, 1, 7) m, COUNT(*) n FROM patients WHERE alta_em >= ? AND alta_em <= ? GROUP BY m", de_s, ate_s)}
     serie = []
     for i in range(meses - 1, -1, -1):
-        m0 = _mes_inicio(hoje, i)
-        m1 = _mes_fim(m0)
-        k0, k1 = m0.isoformat(), m1.isoformat() + "T23:59"
-        s = {r["status"]: r["n"] for r in db.rows(
-            "SELECT status, COUNT(*) n FROM appointments WHERE inicio >= ? AND inicio <= ? GROUP BY status", k0, min(k1, agora_s))}
+        m = _mes_inicio(hoje, i).isoformat()[:7]
+        s = st_mes.get(m, {})
         serie.append({
-            "mes": k0[:7],
-            "recebido": financeiro.recebido(k0, m1.isoformat()), "previsto": financeiro.previsto(k0, m1.isoformat()),
+            "mes": m,
+            "recebido": rec.get(m, 0.0), "previsto": prev.get(m, 0.0),
             "realizadas": s.get("realizada", 0), "faltas": s.get("faltou", 0),
-            "custos": custos.total_mes(k0[:7]),
-            "novos": db.value("SELECT COUNT(*) FROM patients WHERE desde >= ? AND desde <= ?", k0, k1),
-            "altas": db.value("SELECT COUNT(*) FROM patients WHERE alta_em >= ? AND alta_em <= ?", k0, k1),
+            "custos": custos.total_mes(m),
+            "novos": novos_mes.get(m, 0),
+            "altas": altas_mes.get(m, 0),
         })
 
     # ---------------------------------------------------------------- patients
