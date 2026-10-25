@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { CheckCircle2, CircleAlert, Info, X } from "lucide-react";
-import { api } from "../lib/api";
-import { saidaGuardas } from "../lib/router";
+import { CheckCircle2, CircleAlert, Info, WifiOff, X } from "lucide-react";
+import { api, type ApiError } from "../lib/api";
+import { navigate, onLink, saidaGuardas } from "../lib/router";
 import { COUCH, CUSHION, VIEWBOX } from "../lib/mark";
 import { initials, scaleMax } from "../lib/format";
 import type { Status } from "../lib/types";
@@ -11,19 +11,27 @@ import { Cena, type NomeCena } from "./Desenhos";
 /** Tell every open screen the data changed (after a save): they fetch again. */
 export const changed = () => window.dispatchEvent(new Event("diva:changed"));
 
+// each useData's reload and the HTTP status of its last error: an <ErrorBox retry={reload}> knows a 404 without being told
+const statusDoErro = new WeakMap<() => void, number>();
+
 /** Fetch a path and keep it fresh: again after any save, every `every` ms while the tab is visible,
  *  and once when the tab comes back. `keep` shows the previous answer while the next path loads
- *  (the agenda's weeks), instead of a blank "Carregando". */
+ *  (the agenda's weeks), instead of a blank "Carregando". `status`: the HTTP status of the error (404: gone). */
 export function useData<T>(path: string | null, every = 0, keep = false) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<number | undefined>(undefined);
   const seq = useRef(0);
-  const load = useCallback(() => {
+  const load = useCallback(function carregar() {
     if (!path) return;
     const n = ++seq.current;
     api.get<T>(path).then(
-      (d) => { if (n === seq.current) { setData(d); setError(null); } },
-      (e: Error) => { if (n === seq.current) setError(e.message); },
+      (d) => { if (n === seq.current) { setData(d); setError(null); setStatus(undefined); statusDoErro.delete(carregar); } },
+      (e: ApiError) => {
+        if (n !== seq.current) return;
+        setError(e.message); setStatus(e.status);
+        if (e.status) statusDoErro.set(carregar, e.status); else statusDoErro.delete(carregar);
+      },
     );
   }, [path]);
   useEffect(() => {
@@ -43,7 +51,7 @@ export function useData<T>(path: string | null, every = 0, keep = false) {
       if (t) window.clearInterval(t);
     };
   }, [load, every, keep]);
-  return { data, error, reload: load };
+  return { data, error, status, reload: load };
 }
 
 /* ---------------------------------------------------------------- toast */
@@ -78,17 +86,130 @@ function Confirmacao({ p, responder }: { p: Pergunta; responder: (sim: boolean) 
   );
 }
 
+/* ---------------------------------------------------------------- tabs */
+const FILEIRAS = '.toggle-row[role="tablist"], .tabs[role="tablist"]:not(.tabs-pac)';  // the patient's tabs do this themselves
+const vistas = new WeakMap<Element, Element | null>();  // each row of tabs and the tab it last brought into view
+
+/** Every row of tabs: the chosen tab comes into view when it changes (on a phone the row scrolls sideways), the faded
+ *  edges (data-mais) show that there are more tabs before or after, and Tab stops only on the chosen tab or radio
+ *  (the arrows walk the others). */
+function ajustarAbas() {
+  for (const el of document.querySelectorAll<HTMLElement>(FILEIRAS)) {
+    const on = el.querySelector('[aria-selected="true"]');
+    const rola = el.scrollWidth > el.clientWidth + 1;
+    if (rola && on && vistas.get(el) !== on) {
+      const r = on.getBoundingClientRect(), c = el.getBoundingClientRect();
+      el.scrollLeft += r.left - c.left - (el.clientWidth - r.width) / 2;  // only the row scrolls, never the page
+    }
+    vistas.set(el, on);
+    const mais = rola ? `${el.scrollLeft > 4 ? "esq" : ""} ${el.scrollLeft + el.clientWidth < el.scrollWidth - 4 ? "dir" : ""}`.trim() : "";
+    if ((el.dataset.mais ?? "") !== mais) { if (mais) el.dataset.mais = mais; else delete el.dataset.mais; }
+  }
+  for (const g of document.querySelectorAll('[role="tablist"], [role="radiogroup"]')) {
+    const itens = Array.from(g.querySelectorAll<HTMLElement>('[role="tab"], [role="radio"]'));
+    const vez = itens.find((x) => (x.getAttribute("aria-selected") ?? x.getAttribute("aria-checked")) === "true" && !x.hasAttribute("disabled"))
+      ?? itens.find((x) => !x.hasAttribute("disabled"));
+    for (const x of itens) { const v = x === vez ? 0 : -1; if (x.tabIndex !== v) x.tabIndex = v; }
+  }
+}
+
+/** Left and right (also up and down in a group of radios), Home and End move between the tabs or the radios of a group.
+ *  A radio is chosen as it gets the focus; a tab waits for Enter or Space, since each one opens another screen. */
+function setasNasAbas(e: KeyboardEvent) {
+  const t = e.target as HTMLElement | null;
+  const papel = t?.getAttribute?.("role");
+  if (!t || (papel !== "tab" && papel !== "radio") || e.altKey || e.ctrlKey || e.metaKey) return;
+  const grupo = t.closest(papel === "tab" ? '[role="tablist"]' : '[role="radiogroup"]');
+  if (!grupo) return;
+  const itens = Array.from(grupo.querySelectorAll<HTMLElement>(`[role="${papel}"]`)).filter((x) => !x.hasAttribute("disabled") && x.offsetParent !== null);
+  const i = itens.indexOf(t);
+  const passos: Record<string, number> = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: itens.length - 1, ...(papel === "radio" ? { ArrowDown: i + 1, ArrowUp: i - 1 } : {}) };
+  if (i < 0 || !(e.key in passos)) return;
+  e.preventDefault();
+  const alvo = itens[(passos[e.key] + itens.length) % itens.length];
+  alvo.focus();
+  if (papel === "radio" && alvo.getAttribute("aria-checked") !== "true") alvo.click();
+}
+
+/** Watches the rows of tabs as screens change, once for the whole app however many ToastHosts are mounted. */
+let vigias = 0, pararAbas = () => {};
+function vigiarAbas() {
+  if (!vigias++) pararAbas = instalarAbas();
+  return () => { if (!--vigias) pararAbas(); };
+}
+function instalarAbas() {
+  let pedido = 0;
+  const logo = () => { if (!pedido) pedido = requestAnimationFrame(() => { pedido = 0; ajustarAbas(); }); };
+  const rolou = (e: Event) => { if (e.target instanceof Element && e.target.matches(FILEIRAS)) logo(); };
+  const obs = new MutationObserver(logo);
+  obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-selected", "aria-checked", "disabled"] });
+  document.addEventListener("scroll", rolou, true);
+  document.addEventListener("keydown", setasNasAbas);
+  window.addEventListener("resize", logo);
+  logo();
+  return () => {
+    obs.disconnect();
+    cancelAnimationFrame(pedido);
+    document.removeEventListener("scroll", rolou, true);
+    document.removeEventListener("keydown", setasNasAbas);
+    window.removeEventListener("resize", logo);
+  };
+}
+
+/** No connection: a band at the top while the browser says it is offline or the server cannot be reached (lib/api), so
+ *  what is on the screen is not taken for fresh. It goes away with the next answer from the server. */
+function SemRede() {
+  const [sem, setSem] = useState<"internet" | "navid" | null>(() => (navigator.onLine === false ? "internet" : null));
+  useEffect(() => {
+    const fora = () => setSem(navigator.onLine === false ? "internet" : "navid");
+    const volta = () => setSem(null);
+    window.addEventListener("offline", fora);
+    window.addEventListener("online", volta);
+    window.addEventListener("navid:sem-rede", fora);
+    window.addEventListener("navid:com-rede", volta);
+    return () => {
+      window.removeEventListener("offline", fora);
+      window.removeEventListener("online", volta);
+      window.removeEventListener("navid:sem-rede", fora);
+      window.removeEventListener("navid:com-rede", volta);
+    };
+  }, []);
+  if (!sem) return null;
+  return (
+    <div className="sem-rede" role="status">
+      <WifiOff size={15} aria-hidden />
+      <span>{sem === "internet" ? "Você está sem internet." : "Sem conexão com o Navid."} O que aparece na tela pode estar desatualizado.</span>
+    </div>
+  );
+}
+
 /** The notices (toasts) and the confirmation window, for the whole app. */
 export function ToastHost({ children }: { children: ReactNode }) {
   const [t, setT] = useState<{ msg: string; err: boolean; acao?: AcaoToast; k: number } | null>(null);
   const timer = useRef(0);
-  const show = useCallback<ToastFn>((msg, err = false, acao) => {
+  const ate = useRef(0);  // when the notice goes away
+  // the pointer or the focus on the notice holds it on the screen, with the time it had left
+  const segura = useRef({ mouse: false, foco: false, resta: 0 });
+  const contar = useCallback((ms: number) => {
     window.clearTimeout(timer.current);
-    setT({ msg, err, acao, k: Date.now() });
-    // long enough to read: about 60 ms a character, more for errors and for a notice with an action
-    timer.current = window.setTimeout(() => setT(null), Math.min(12000, Math.max(err ? 6000 : 4000, msg.length * 60, acao ? 8000 : 0)));
+    ate.current = Date.now() + ms;
+    timer.current = window.setTimeout(() => setT(null), ms);
   }, []);
+  const show = useCallback<ToastFn>((msg, err = false, acao) => {
+    setT({ msg, err, acao, k: Date.now() });
+    segura.current = { mouse: false, foco: false, resta: 0 };
+    // long enough to read: about 60 ms a character, more for errors and for a notice with an action
+    contar(Math.min(15000, Math.max(err ? 8000 : 4000, msg.length * 60, acao ? 8000 : 0)));
+  }, [contar]);
+  const segurar = (k: "mouse" | "foco", sim: boolean) => {
+    const s = segura.current, antes = s.mouse || s.foco;
+    s[k] = sim;
+    if (antes === (s.mouse || s.foco)) return;
+    if (sim) { window.clearTimeout(timer.current); s.resta = Math.max(0, ate.current - Date.now()); }
+    else contar(Math.max(2500, s.resta));
+  };
   useEffect(() => () => window.clearTimeout(timer.current), []);
+  useEffect(vigiarAbas, []);
   const [perg, setPerg] = useState<{ p: Pergunta; r: (sim: boolean) => void } | null>(null);
   const aberta = useRef<((sim: boolean) => void) | null>(null);
   const confirmar = useCallback((p: Pergunta) => new Promise<boolean>((r) => {
@@ -101,8 +222,11 @@ export function ToastHost({ children }: { children: ReactNode }) {
       <ConfirmCtx.Provider value={confirmar}>
         {children}
         {perg && <Confirmacao key={perg.p.titulo} p={perg.p} responder={(sim) => { aberta.current = null; perg.r(sim); setPerg(null); }} />}
+        <SemRede />
         {t && (
-          <div key={t.k} className={`toast ${t.err ? "err" : ""}`} role={t.err ? "alert" : "status"}>
+          <div key={t.k} className={`toast ${t.err ? "err" : ""}`} role={t.err ? "alert" : "status"}
+            onPointerEnter={() => segurar("mouse", true)} onPointerLeave={() => segurar("mouse", false)}
+            onFocus={() => segurar("foco", true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) segurar("foco", false); }}>
             {t.err ? <CircleAlert size={17} /> : <CheckCircle2 size={17} />}
             <span>{t.msg}</span>
             {t.acao && <button type="button" className="toast-acao" onClick={() => { t.acao!.fazer(); setT(null); }}>{t.acao.rotulo}</button>}
@@ -190,10 +314,33 @@ export function Kpi({ label, value, sub, lead, bad, href, onClick, hint }: {
   return <div className={`kpi ${lead ? "lead" : ""}`}>{inner}</div>;
 }
 
+/** An ⓘ that explains: the text shows in a bubble under it on hover, on keyboard focus and on a tap (a title would
+ *  never show on a phone), and a screen reader reads it as the button's description. */
 export function Hint({ text }: { text: string }) {
+  const [onde, setOnde] = useState<{ x: number; y: number } | null>(null);
+  const id = useId();
+  const abrir = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect(), meio = Math.min(150, innerWidth / 2);  // the bubble is at most 300 px wide
+    setOnde({ x: Math.min(Math.max(r.left + r.width / 2, meio), innerWidth - meio), y: r.bottom + 6 });
+  };
+  useEffect(() => {
+    if (!onde) return;
+    const fechar = () => setOnde(null);
+    window.addEventListener("scroll", fechar, true);
+    window.addEventListener("resize", fechar);
+    return () => { window.removeEventListener("scroll", fechar, true); window.removeEventListener("resize", fechar); };
+  }, [onde]);
   return (
-    <span className="hint-i" title={text} aria-label={text} role="img" style={{ display: "inline-flex", color: "var(--faint)" }}>
-      <Info size={13} />
+    <span className="hint-i">
+      <button type="button" aria-label="O que é isto?" aria-describedby={id} aria-expanded={!!onde}
+        onClick={(e) => { e.preventDefault(); e.stopPropagation(); abrir(e.currentTarget); }}
+        onPointerEnter={(e) => { if (e.pointerType === "mouse") abrir(e.currentTarget); }}
+        onPointerLeave={(e) => { if (e.pointerType === "mouse") setOnde(null); }}
+        onFocus={(e) => { if (e.currentTarget.matches(":focus-visible")) abrir(e.currentTarget); }} onBlur={() => setOnde(null)}
+        onKeyDown={(e) => { if (e.key === "Escape" && onde) { e.stopPropagation(); setOnde(null); } }}>
+        <Info size={13} />
+      </button>
+      <span role="tooltip" id={id} className="hint-bolha" hidden={!onde} style={onde ? { left: onde.x, top: onde.y } : undefined}>{text}</span>
     </span>
   );
 }
@@ -250,33 +397,30 @@ const abertas: number[] = [];  // the windows open now, newest last: Esc and Tab
 let ultimaJanela = 0;
 const FOCAVEIS = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
 
-/** A panel over the page: from the right side, or (`centro`) a window in the middle, for the longer forms (`pequeno`:
- *  a short question). The focus stays inside while it is open and the page behind does not scroll. `sujo`: something
- *  typed is not saved yet, so Esc, the backdrop and the X ask before throwing it away. */
-export function Drawer({ title, sub, onClose, children, footer, centro, pequeno, sujo }: { title: ReactNode; sub?: ReactNode; onClose: () => void; children: ReactNode;
-  footer?: ReactNode; centro?: boolean; pequeno?: boolean; sujo?: boolean }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const tid = useId();
-  const confirmar = useConfirmar();
-  // the latest onClose without re-running the effect: parents pass a new arrow on every render,
+/** What every window over the page does, while `aberta`: the focus goes in (unless a field inside already took it with
+ *  autoFocus) and stays inside, Esc calls `aoEsc`, the page behind does not scroll, and on closing the focus goes back
+ *  to what had it before (the button that opened it). Windows opened over others take turns: Esc and Tab belong to the
+ *  one on top. For windows that are not a Drawer: the phone's menu, a picker over a form. */
+export function useJanela(ref: React.RefObject<HTMLElement | null>, aoEsc: () => void, aberta = true) {
+  // what had the focus before this window rendered: read now, since a field inside with autoFocus takes it before any effect runs
+  const antes = useRef<HTMLElement | null>(null);
+  const vista = useRef(false);
+  if (aberta && !vista.current) antes.current = document.activeElement as HTMLElement | null;
+  vista.current = aberta;
+  // the latest aoEsc without re-running the effect: parents pass a new arrow on every render,
   // and re-running would pull the focus out of the field being typed in every time the data refreshes
-  const close = useRef(onClose);
-  const sujoAgora = useRef(sujo);
-  useEffect(() => { close.current = onClose; sujoAgora.current = sujo; });
-  const fechar = useRef(async () => {
-    if (sujoAgora.current && !(await confirmar({ titulo: "Descartar o que foi escrito?", texto: "O que você digitou nesta janela ainda não foi salvo.",
-      confirmar: "Descartar", cancelar: "Continuar escrevendo", perigo: true }))) return;
-    close.current();
-  });
+  const esc = useRef(aoEsc);
+  useEffect(() => { esc.current = aoEsc; });
   useEffect(() => {
+    if (!aberta) return;
     const eu = ++ultimaJanela;
     abertas.push(eu);
-    const prev = document.activeElement as HTMLElement | null;
-    ref.current?.focus();
+    const prev = antes.current;
+    if (!ref.current?.contains(document.activeElement)) ref.current?.focus();
     document.documentElement.classList.add("sem-rolar");
     const key = (e: KeyboardEvent) => {
       if (abertas[abertas.length - 1] !== eu || !ref.current) return;
-      if (e.key === "Escape") { e.preventDefault(); void fechar.current(); return; }
+      if (e.key === "Escape") { e.preventDefault(); esc.current(); return; }
       if (e.key !== "Tab") return;
       const ativo = document.activeElement as HTMLElement | null;
       if (ativo && !ref.current.contains(ativo) && ativo.closest('[role="dialog"]')) return;  // a window of its own on top (a picker)
@@ -291,9 +435,28 @@ export function Drawer({ title, sub, onClose, children, footer, centro, pequeno,
       document.removeEventListener("keydown", key);
       abertas.splice(abertas.indexOf(eu), 1);
       if (!abertas.length) document.documentElement.classList.remove("sem-rolar");
-      prev?.focus?.();
+      if (prev?.isConnected) prev.focus();
     };
-  }, []);
+  }, [aberta, ref]);
+}
+
+/** A panel over the page: from the right side, or (`centro`) a window in the middle, for the longer forms (`pequeno`:
+ *  a short question). The focus stays inside while it is open and the page behind does not scroll. `sujo`: something
+ *  typed is not saved yet, so Esc, the backdrop and the X ask before throwing it away. */
+export function Drawer({ title, sub, onClose, children, footer, centro, pequeno, sujo }: { title: ReactNode; sub?: ReactNode; onClose: () => void; children: ReactNode;
+  footer?: ReactNode; centro?: boolean; pequeno?: boolean; sujo?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const tid = useId();
+  const confirmar = useConfirmar();
+  const close = useRef(onClose);
+  const sujoAgora = useRef(sujo);
+  useEffect(() => { close.current = onClose; sujoAgora.current = sujo; });
+  const fechar = useRef(async () => {
+    if (sujoAgora.current && !(await confirmar({ titulo: "Descartar o que foi escrito?", texto: "O que você digitou nesta janela ainda não foi salvo.",
+      confirmar: "Descartar", cancelar: "Continuar escrevendo", perigo: true }))) return;
+    close.current();
+  });
+  useJanela(ref, () => void fechar.current());
   return (
     <>
       <div className="drawer-bg" onClick={() => void fechar.current()} />
@@ -309,9 +472,27 @@ export function Drawer({ title, sub, onClose, children, footer, centro, pequeno,
   );
 }
 
-/** `obrigatorio`: the asterisk after the label (the form says below what it means). */
+/** `obrigatorio`: the asterisk after the label (the form says below what it means). The hint describes the field
+ *  (aria-describedby) instead of joining its name: a screen reader says "E-mail", then the hint. */
 export function Field({ label, hint, children, obrigatorio }: { label: string; hint?: string; children: ReactNode; obrigatorio?: boolean }) {
-  return <label className="field"><span>{label}{obrigatorio && <i className="obrig" aria-hidden> *</i>}</span>{children}{hint && <span className="hint">{hint}</span>}</label>;
+  const ref = useRef<HTMLLabelElement>(null);
+  const dica = useId();
+  // the field may be any child (a password with its eye, a masked CPF): the first control inside gets the description
+  useEffect(() => {
+    const c = ref.current?.querySelector<HTMLElement>("input, select, textarea");
+    if (!c) return;
+    const ids = (c.getAttribute("aria-describedby") ?? "").split(" ").filter((x) => x && x !== dica);
+    if (hint) ids.push(dica);
+    if (ids.length) c.setAttribute("aria-describedby", ids.join(" "));
+    else c.removeAttribute("aria-describedby");
+  });
+  return (
+    <label className="field" ref={ref}>
+      <span>{label}{obrigatorio && <i className="obrig" aria-hidden> *</i>}</span>
+      {children}
+      {hint && <span className="hint" id={dica} aria-hidden>{hint}</span>}
+    </label>
+  );
 }
 
 /** Still blocks where the page will be: no spinner, no shimmer. */
@@ -339,7 +520,21 @@ export function Vazio({ cena, titulo, children, acao, compacto }: { cena: NomeCe
   );
 }
 
-export function ErrorBox({ msg, retry }: { msg: string; retry?: () => void }) {
+/** A screen that did not load. A 404 or 422 (`status`, or the one useData saw when `retry` is its reload) means the thing
+ *  is not there (an old or broken link), where trying again would never work: it offers the way back instead
+ *  (`voltar`: the list it belongs to; without it, the previous screen). */
+export function ErrorBox({ msg, retry, status, voltar }: { msg: string; retry?: () => void; status?: number; voltar?: { href: string; rotulo: string } }) {
+  const st = status ?? (retry && statusDoErro.get(retry));
+  if (st === 404 || st === 422) {
+    const acao = voltar
+      ? <a className="btn sm" href={voltar.href} onClick={onLink(voltar.href)}>{voltar.rotulo}</a>
+      : <button type="button" className="btn sm" onClick={() => (history.length > 1 ? history.back() : navigate("/"))}>Voltar</button>;
+    return (
+      <div className="card" role="alert">
+        <Vazio cena="pagina-nao-encontrada" titulo="Não encontramos o que você procurou" acao={acao}>{msg}</Vazio>
+      </div>
+    );
+  }
   return (
     <div className="card" role="alert">
       <Vazio cena="sem-conexao" titulo="Não deu para carregar" acao={retry && <button type="button" className="btn sm" onClick={retry}>Tentar de novo</button>}>{msg}</Vazio>

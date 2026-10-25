@@ -7,6 +7,33 @@ export class ApiError extends Error {
 
 const IA = /\/(ia|extrair)(\/[a-z]+)?$/;
 
+// the names the server gives the fields, as the forms call them (a 422 from FastAPI names the field it could not read)
+const CAMPOS: Record<string, string> = {
+  nome: "Nome", email: "E-mail", telefone: "Celular", celular: "Celular", cpf: "CPF", crp: "CRP", cnpj: "CNPJ", senha: "Senha",
+  valor: "Valor", inicio: "Início", fim: "Fim", data: "Data", dia: "Dia", hora: "Hora", duracao: "Duração", vencimento: "Vencimento",
+  titulo: "Título", texto: "Texto", nascimento: "Data de nascimento", cep: "CEP", codigo: "Código",
+};
+
+/** Why a request failed, in words for the person using it (never only "Erro 502"). */
+function motivo(status: number, detail: unknown): string {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail) && detail.length) {
+    const loc: unknown[] = Array.isArray(detail[0]?.loc) ? detail[0].loc : [];
+    // a broken address (a letter where the patient's number goes): nothing on the form to fix
+    if (loc[0] === "path") return "O endereço está incompleto ou não existe mais.";
+    const k = loc.filter((x): x is string => typeof x === "string" && x !== "body" && x !== "query").pop();
+    return k ? `Confira o campo “${CAMPOS[k] ?? k.replace(/_/g, " ")}”: ficou vazio ou num formato que não deu para ler.`
+      : "Confira os campos: algum ficou vazio ou num formato que não deu para ler.";
+  }
+  if (status === 401) return "Sua sessão terminou. Entre de novo para continuar.";
+  if (status === 403) return "Você não tem acesso a isto.";
+  if (status === 404) return "Não encontramos o que você procurou.";
+  if (status === 413) return "O arquivo é grande demais para enviar.";
+  if (status === 429) return "Muitas tentativas seguidas. Espere um pouco e tente de novo.";
+  if (status >= 500) return "O Navid está instável agora. Tente de novo em alguns instantes.";
+  return "Não deu certo desta vez. Tente de novo.";
+}
+
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
@@ -16,16 +43,19 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError("O servidor não respondeu. Veja se a janela do rodar-local continua aberta.");
+    window.dispatchEvent(new Event("navid:sem-rede"));  // the band at the top (components/ui SemRede)
+    throw new ApiError(navigator.onLine === false
+      ? "Você está sem internet. Confira a conexão e tente de novo."
+      : `Sem conexão com o Navid. Confira a internet e tente de novo.${import.meta.env.DEV ? " (Veja se a janela do rodar-local continua aberta.)" : ""}`);
   }
+  window.dispatchEvent(new Event("navid:com-rede"));
   if (res.status === 401 && !path.startsWith("/auth/")) window.dispatchEvent(new Event("diva:auth"));
   if (!res.ok) {
-    const erro = new ApiError(`Erro ${res.status}`);
+    const erro = new ApiError(motivo(res.status, undefined));
     erro.status = res.status;
     try {
       const j = await res.json();
-      if (typeof j.detail === "string") erro.message = j.detail;
-      else if (Array.isArray(j.detail)) erro.message = "Confira os campos: algum ficou vazio ou num formato que não deu para ler.";
+      erro.message = motivo(res.status, j.detail);
       // two different 402s: the free month ended meanwhile (the app asks again who is here and shows the plan screen),
       // or an AI feature has no requests left (components/CotaIA opens the purchase of that feature)
       if (res.status === 402 && j.plano === "bloqueado") window.dispatchEvent(new Event("diva:auth"));
