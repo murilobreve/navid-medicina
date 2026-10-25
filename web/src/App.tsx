@@ -201,9 +201,10 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [naPorta, !!paginaEntrar]);  // eslint-disable-line react-hooks/exhaustive-deps
   // the consultório's page and its articles open for everyone, so they draw without waiting for who is here: the
-  // psychologist previewing them logged in gets `logado` when the answer comes
-  if (pagina) return <ConsultorioPage slug={pagina[1]} onDone={load} logado={st?.user ?? null} />;
-  if (artigosC) return <PaginaArtigos slug={artigosC[1]} artigo={artigosC[2]} logado={st?.user ?? null} onDone={load} />;
+  // psychologist previewing them logged in gets `logado` when the answer comes. Their windows ask in the app's own
+  // question before closing over something typed (ToastHost)
+  if (pagina) return <ToastHost><ConsultorioPage slug={pagina[1]} onDone={load} logado={st?.user ?? null} /></ToastHost>;
+  if (artigosC) return <ToastHost><PaginaArtigos slug={artigosC[1]} artigo={artigosC[2]} logado={st?.user ?? null} onDone={load} /></ToastHost>;
   if (err && !st) return <div className="auth-wrap"><div className="card" role="alert" style={{ width: "min(520px, 100%)" }}><Vazio cena="sem-conexao" titulo="Não deu para abrir o Navid"
     acao={<button type="button" className="btn sm" onClick={load}>Tentar de novo</button>}>{err}</Vazio></div></div>;
   // the posts sent to the phone open without a login (a random link that lasts half an hour). The screens below load
@@ -220,9 +221,9 @@ export default function App() {
     if (st.user) return <JaConectado user={st.user} sair={() => sair(null, null)} marca={st.user.slug === paginaEntrar[1] ? st.marca : null} />;
     return <Avisando aviso={aviso} visto={visto}><ConsultorioPage key="entrar" slug={paginaEntrar[1]} onDone={load} logado={null} entrar /></Avisando>;
   }
-  if (st.host_slug && artigosHost) return <PaginaArtigos slug={st.host_slug} artigo={artigosHost[1]} logado={st.user} onDone={load} />;
+  if (st.host_slug && artigosHost) return <ToastHost><PaginaArtigos slug={st.host_slug} artigo={artigosHost[1]} logado={st.user} onDone={load} /></ToastHost>;
   // gustavodaniel.navid.com.br (or gustavodaniel.localhost): the consultório's own address opens its page
-  if (!st.user && st.host_slug && loc.path === "/") return <ConsultorioPage slug={st.host_slug} onDone={load} logado={null} />;
+  if (!st.user && st.host_slug && loc.path === "/") return <ToastHost><ConsultorioPage slug={st.host_slug} onDone={load} logado={null} /></ToastHost>;
   // Navid's own team, logged in to the admin area only
   if (!st.user && st.admin) {
     // the admin state goes first, so the admin area is gone before the address changes (it would send it back to /admin)
