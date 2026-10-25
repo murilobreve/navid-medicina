@@ -7,7 +7,7 @@ import { useApp } from "../App";
 import { api } from "../lib/api";
 import { enderecoPublico } from "../lib/marca";
 import { Celular, celularOk, DICA_CELULAR } from "./CadastroCampos";
-import { changed, Drawer, ErrorBox, Field, Loading, useAction, useData } from "./ui";
+import { changed, Drawer, ErrorBox, Field, Loading, useAction, useData, useToast } from "./ui";
 import { Icone } from "./Desenhos";
 import type { ChaveModelo, LinkAcesso, MensagemWhatsapp } from "../lib/types";
 
@@ -30,6 +30,31 @@ export function linkWhatsapp(tel: string, texto = ""): string {
   return noCelular() ? `https://wa.me/${n}${t ? `?text=${t}` : ""}` : `https://web.whatsapp.com/send?phone=${n}${t ? `&text=${t}` : ""}`;
 }
 
+/** Opens the conversation with a text still being prepared (one with a new invite link): the tab opens on the click
+ *  itself, since one opened after the answer is blocked, and gets its address when the text is ready. */
+export async function abrirWhatsappDepois(tel: string, texto: Promise<string>): Promise<void> {
+  const aba = window.open("", "_blank");
+  try {
+    const url = linkWhatsapp(tel, await texto);
+    if (aba) { aba.opener = null; aba.location.href = url; } else window.location.href = url;
+  } catch (e) {
+    aba?.close();
+    throw e;
+  }
+}
+
+/** Copies a text still being prepared. Where the browser lets the copy wait for it (ClipboardItem), the click still
+ *  counts; else it is copied when ready. Fails when the browser refuses or the text could not be made. */
+export async function copiarDepois(texto: Promise<string>): Promise<void> {
+  if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ "text/plain": texto.then((t) => new Blob([t], { type: "text/plain" })) })]);
+      return;
+    } catch { /* the plain way below */ }
+  }
+  await navigator.clipboard.writeText(await texto);
+}
+
 /** (11) 98765-4321 for a Brazilian mobile number; anything else as it is. */
 function foneLegivel(tel: string): string {
   const n = tel.replace(/\D/g, "");
@@ -40,10 +65,13 @@ const ESPERA = "[link do convite]";
 export const MODELOS: ChaveModelo[] = ["proxima", "convite", "boas-vindas", "lembrete", "livre"];
 
 /** "Mensagem no WhatsApp": the templates as chips, the text editable, then "Abrir no WhatsApp" or "Copiar texto".
- *  `sessao`: a given session instead of the next one (the agenda's window, the room). `modelo`: the template to start with. */
+ *  `sessao`: a given session instead of the next one (the agenda's window, the room). `modelo`: the template to start with.
+ *  A text with a new invite gets its link only when it goes (opened in WhatsApp or copied): an invite nobody sent never
+ *  shows the patient as invited. */
 export function WhatsAppDrawer({ pid, sessao, modelo, onClose }: { pid: number; sessao?: number; modelo?: ChaveModelo; onClose: () => void }) {
   const { ov } = useApp();
   const act = useAction();
+  const toast = useToast();
   const { data: d, error, reload } = useData<MensagemWhatsapp>(`/patients/${pid}/whatsapp${sessao ? `?sessao=${sessao}` : ""}`);
   const [chave, setChave] = useState<ChaveModelo | null>(modelo ?? null);
   const [texto, setTexto] = useState("");
@@ -51,7 +79,7 @@ export function WhatsAppDrawer({ pid, sessao, modelo, onClose }: { pid: number; 
   const [erroConvite, setErroConvite] = useState("");
   const [copiado, setCopiado] = useState(false);
   const [fone, setFone] = useState("");
-  const pedido = useRef(false);
+  const pedido = useRef<Promise<string> | null>(null);
   const caixa = useRef<HTMLTextAreaElement>(null);
   // how the access was when the panel opened: the invite made here does not count as an earlier one it replaces
   const acessoAntes = useRef<string | null>(null);
@@ -68,20 +96,16 @@ export function WhatsAppDrawer({ pid, sessao, modelo, onClose }: { pid: number; 
   const [mesmo, setMesmo] = useState<string | null>(null);  // the invite still waiting goes again as it is: when it expires
   const buscado = useRef(false);
 
-  // a new invite link cancels the one sent before, so it is made only when the psychologist asks for it
-  const gerarConvite = () => {
-    if (pedido.current) return;
-    pedido.current = true;
+  // a new invite link cancels the one sent before, so it is made only when the message goes (or a new one is asked for)
+  const gerarConvite = (): Promise<string> => {
+    if (pedido.current) return pedido.current;
     setGerando(true);
-    api.post<{ caminho: string; slug: string }>(`/patients/${pid}/convite`).then(
-      (r) => { setConvite(enderecoPublico(r.slug, ov?.perfil.dominio, r.caminho)); setMesmo(null); changed(); },
-      (e: Error) => setErroConvite(e.message),
+    pedido.current = api.post<{ caminho: string; slug: string }>(`/patients/${pid}/convite`).then(
+      (r) => { const l = enderecoPublico(r.slug, ov?.perfil.dominio, r.caminho); setConvite(l); setMesmo(null); changed(); return l; },
+      (e: Error) => { setErroConvite(e.message); pedido.current = null; throw e; },
     ).finally(() => setGerando(false));
+    return pedido.current;
   };
-  // ...or right away when the panel was opened for it (the welcome after a new sign-up) and there is no invite to lose
-  useEffect(() => {
-    if (precisaConvite && modelo && atual === modelo && (d?.acesso === "sem" || d?.acesso === "vencido")) gerarConvite();
-  }, [precisaConvite, atual, d?.acesso]);  // eslint-disable-line react-hooks/exhaustive-deps
   // an invite still waiting: its own link goes again, so the one sent before keeps working
   useEffect(() => {
     if (!precisaConvite || d?.acesso !== "convidado" || convite || buscado.current) return;
@@ -106,24 +130,29 @@ export function WhatsAppDrawer({ pid, sessao, modelo, onClose }: { pid: number; 
     anterior.current = convite;
   }, [convite, erroConvite, acesso]);
 
+  // the text as it goes: with the invite's link, made now if it is still a placeholder
+  const comLink = (): Promise<string> => (texto.includes(ESPERA) ? gerarConvite().then((l) => texto.split(ESPERA).join(l)) : Promise.resolve(texto));
   const copiar = async () => {
-    try { await navigator.clipboard.writeText(texto); setCopiado(true); window.setTimeout(() => setCopiado(false), 2500); }
-    catch { caixa.current?.select(); }
+    const pronto = comLink();
+    pronto.catch(() => {});
+    try { await copiarDepois(pronto); setCopiado(true); window.setTimeout(() => setCopiado(false), 2500); }
+    catch { try { await pronto; caixa.current?.select(); toast("O texto ficou selecionado: copie com Ctrl+C (ou toque e segure, no celular)."); } catch (e) { toast((e as Error).message, true); } }
   };
+  const abrir = () => { abrirWhatsappDepois(d!.whatsapp, comLink()).catch((e: Error) => toast(e.message, true)); };
   const salvarFone = async () => {
     if (await act(() => api.patch(`/patients/${pid}`, { telefone: fone }), "WhatsApp salvo no cadastro.")) reload();
   };
 
   const nome = d?.primeiro_nome || "o paciente";
-  const pronto = !!d?.whatsapp && !!texto.trim() && !texto.includes(ESPERA);
+  const pronto = !!d?.whatsapp && !!texto.trim();
   return (
     <Drawer title="Mensagem no WhatsApp" onClose={onClose}
       sub={d ? `Para ${d.nome}${d.whatsapp ? `, ${foneLegivel(d.telefone)}` : ""}` : undefined}
       footer={d && <>
-        <button type="button" className="btn" onClick={copiar} disabled={!texto.trim() || texto.includes(ESPERA)}><Copy size={15} />{copiado ? "Texto copiado" : "Copiar texto"}</button>
-        {pronto
+        <button type="button" className="btn" onClick={copiar} disabled={!texto.trim() || gerando}><Copy size={15} />{copiado ? "Texto copiado" : "Copiar texto"}</button>
+        {pronto && !texto.includes(ESPERA)
           ? <a className="btn primary" href={linkWhatsapp(d.whatsapp, texto)} target="_blank" rel="noopener noreferrer"><Icone nome="contato-whatsapp" size={16} />Abrir no WhatsApp</a>
-          : <button type="button" className="btn primary" disabled><Icone nome="contato-whatsapp" size={16} />Abrir no WhatsApp</button>}
+          : <button type="button" className="btn primary" disabled={!pronto || gerando} onClick={abrir}><Icone nome="contato-whatsapp" size={16} />Abrir no WhatsApp</button>}
       </>}>
       {error ? <ErrorBox msg={error} retry={reload} /> : !d ? <Loading /> : (
         <>
@@ -149,19 +178,16 @@ export function WhatsAppDrawer({ pid, sessao, modelo, onClose }: { pid: number; 
             <textarea ref={caixa} className="input" rows={8} value={texto} onChange={(e) => setTexto(e.target.value)} />
           </Field>
           {d.sessao && (atual === "proxima" || atual === "lembrete") && (
-            <p className="tiny muted">Sessão de {d.sessao.quando}: {d.sessao.sala.tipo === "meet" ? "link do Google Meet desta sessão." : "sala do Navid, pelo acesso do paciente."}</p>
+            <p className="tiny muted">Sessão de {d.sessao.quando}: {d.sessao.sala.tipo === "meet" ? "link do Google Meet desta sessão." : "sala do Navid, pelo app do paciente."}</p>
           )}
-          {precisaConvite && !convite && !erroConvite && (
-            <div className="row wrap" style={{ gap: 10 }}>
-              <button type="button" className="btn sm" onClick={gerarConvite} disabled={gerando}>{gerando ? "Criando o link" : "Gerar o link do convite"}</button>
-              <span className="tiny muted">{acessoAntes.current === "convidado"
-                ? `${nome.charAt(0).toUpperCase() + nome.slice(1)} já tem um convite. Um link novo cancela o anterior.` : "O link vale por 7 dias e funciona uma vez."}</span>
-            </div>
+          {precisaConvite && texto.includes(ESPERA) && (
+            <p className="tiny muted" role="status">{gerando ? "Criando o link do convite..." : `O link do convite entra no lugar de ${ESPERA} quando você abrir no WhatsApp ou copiar o texto. Vale por 7 dias e funciona uma vez.`}
+              {acessoAntes.current === "convidado" && !gerando ? ` ${nome.charAt(0).toUpperCase() + nome.slice(1)} já tem um convite: o link novo cancela o anterior.` : ""}</p>
           )}
           {precisaConvite && mesmo && convite && (
             <div className="row wrap" style={{ gap: 10 }}>
               <span className="tiny muted" role="status">É o mesmo link do convite enviado antes, válido até {mesmo.slice(8, 10)}/{mesmo.slice(5, 7)}.</span>
-              <button type="button" className="btn sm ghost" onClick={() => { pedido.current = false; gerarConvite(); }} disabled={gerando}>{gerando ? "Criando o link" : "Gerar link novo"}</button>
+              <button type="button" className="btn sm ghost" onClick={() => { pedido.current = null; gerarConvite().catch(() => {}); }} disabled={gerando}>{gerando ? "Criando o link" : "Gerar link novo"}</button>
             </div>
           )}
           {precisaConvite && !mesmo && (convite || erroConvite) && (

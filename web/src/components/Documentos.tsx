@@ -5,10 +5,12 @@
  *  psychologist's own model, and issuing. Nothing is issued before "Emitir e abrir". */
 import { useEffect, useRef, useState } from "react";
 import { BookOpen, FileText, Plus, RotateCcw, Save, Sparkles, UploadCloud, X } from "lucide-react";
+import { useApp } from "../App";
 import { api } from "../lib/api";
 import { dm, first, monthName } from "../lib/format";
+import { guardarRascunho, lerRascunho } from "../lib/rascunho";
 import { navigate, onLink } from "../lib/router";
-import { Chip, ErrorBox, Field, Loading, useAction, useData, Vazio } from "./ui";
+import { Chip, ErrorBox, Field, Loading, useAction, useConfirmar, useData, Vazio } from "./ui";
 import { CamposParaInserir, ContratoTexto, rotulosDe } from "./Contrato";
 import { EditorContrato, type EditorContratoApi } from "./EditorContrato";
 import { CotaIA, useCotaIA } from "./CotaIA";
@@ -16,6 +18,9 @@ import { preparar } from "../pages/migracao/comum";
 import type { CatalogoDocumentos, ContratoImportado, MaterialDocumento, ProfissionalEquipe, Patient, PreviaDocumento, RascunhoDocumento, TipoDocumento } from "../lib/types";
 import "../contrato.css";
 import "../documentos.css";
+
+/** A document issued, with what became of it (app/documentos.py com_estado). */
+type DocEmitido = Patient["documentos"][number] & { anulado_em?: string | null; substituido_por?: { id: number; criado_em: string } | null };
 
 const ACEITA = ".jpg,.jpeg,.png,.webp,.heic,.docx,.pdf,.txt,image/jpeg,image/png,image/webp,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const MAX_ARQUIVO = 10 * 1024 * 1024;
@@ -45,24 +50,50 @@ export function TabDocumentos({ p }: { p: Patient }) {
   return <Documentos p={p} cat={adm ? { ...cat, ia: false, tipos: cat.tipos.filter((x) => x.chave === "declaracao" || x.chave === "comprovante") } : cat} reload={reload} />;
 }
 
+type Escrito = { chave: TipoDocumento["chave"]; textos: Record<string, string>; origem: Record<string, "ia" | "importado">; visivel: Record<string, boolean>;
+  campos: Record<string, string>; equipe: ProfissionalEquipe[] };
+const EQUIPE_VAZIA: ProfissionalEquipe[] = [{ nome: "", profissao: "", registro: "" }];
+/** Kept only when something was written: a text changed from its model, a field, a name in the team. */
+const algoEscrito = (e: Escrito, cat: CatalogoDocumentos) => Object.entries(e.textos).some(([k, v]) => v.trim() !== (cat.tipos.find((x) => x.chave === k)?.modelo ?? "").trim())
+  || Object.values(e.campos).some((v) => v.trim()) || e.equipe.some((m) => m.nome.trim() || m.profissao.trim() || m.registro.trim());
+
 function Documentos({ p, cat, reload }: { p: Patient; cat: CatalogoDocumentos; reload: () => void }) {
   const act = useAction();
-  const [chave, setChave] = useState<TipoDocumento["chave"]>("declaracao");
+  const confirmar = useConfirmar();
+  const { user } = useApp();
+  // what is being written in each tab stays while another one is open, and in this browser when the patient's tab
+  // changes or the page closes: a report takes hours (the same draft store as the sign-up, gone on logout)
+  const guardado = `documento:${user?.slug}:${user?.id}:${p.id}`;
+  const [rasc, setRasc] = useState(() => lerRascunho<Escrito>(guardado));
+  const [chave, setChave] = useState<TipoDocumento["chave"]>(() => (rasc && cat.tipos.some((x) => x.chave === rasc.dados.chave) ? rasc.dados.chave : "declaracao"));
   const t = cat.tipos.find((x) => x.chave === chave) ?? cat.tipos[0];
-  // what is being written in each tab stays while another one is open
-  const [textos, setTextos] = useState<Record<string, string>>({});
-  const [origem, setOrigem] = useState<Record<string, "ia" | "importado">>({});
+  const [textos, setTextos] = useState<Record<string, string>>(() => rasc?.dados.textos ?? {});
+  const [origem, setOrigem] = useState<Record<string, "ia" | "importado">>(() => rasc?.dados.origem ?? {});
   const [antes, setAntes] = useState<Record<string, string>>({});
   const [avisos, setAvisos] = useState<Record<string, string[]>>({});
-  const [visivel, setVisivel] = useState<Record<string, boolean>>({});
-  const [campos, setCampos] = useState<Record<string, string>>({});
-  const [equipe, setEquipe] = useState<ProfissionalEquipe[]>([{ nome: "", profissao: "", registro: "" }]);
+  const [visivel, setVisivel] = useState<Record<string, boolean>>(() => rasc?.dados.visivel ?? {});
+  const [campos, setCampos] = useState<Record<string, string>>(() => rasc?.dados.campos ?? {});
+  const [equipe, setEquipe] = useState<ProfissionalEquipe[]>(() => rasc?.dados.equipe?.length ? rasc.dados.equipe : EQUIPE_VAZIA);
+  const guardar = (e: Escrito) => guardarRascunho(guardado, algoEscrito(e, cat) ? e : null);
+  useEffect(() => { guardar({ chave, textos, origem, visivel, campos, equipe }); }, [chave, textos, origem, visivel, campos, equipe]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const recomecar = () => { setTextos({}); setOrigem({}); setVisivel({}); setCampos({}); setEquipe(EQUIPE_VAZIA); setAntes({}); setAvisos({}); setRasc(null); };
+  // the whole draft, every kind of document: the button in the editor goes back to the model of just the one open
+  const descartar = async () => {
+    if (await confirmar({ titulo: "Descartar o rascunho?", texto: "O que foi escrito em todos os tipos de documento é apagado, e cada um volta ao modelo. Não dá para desfazer.", confirmar: "Descartar", cancelar: "Continuar escrevendo", perigo: true })) recomecar();
+  };
+  const emitidos: DocEmitido[] = p.documentos;  // with what became of each one (app/documentos.py com_estado)
   const pagos = p.cobrancas.filter((c) => c.status === "pago" && c.pago_em);
   const meses = [...new Set(pagos.map((c) => c.pago_em!.slice(0, 7)))].sort().reverse();
   const [mes, setMes] = useState(meses[0] ?? "");
   const [previa, setPrevia] = useState<PreviaDocumento | null>(null);
   const [erroPrevia, setErroPrevia] = useState("");
   const editor = useRef<EditorContratoApi>(null);
+  const barra = useRef<HTMLDivElement>(null);
+  // on a phone the kinds scroll sideways: the open one comes into view (only the bar scrolls, never the page)
+  useEffect(() => {
+    const el = barra.current, on = el?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (el && on && el.scrollWidth > el.clientWidth) el.scrollLeft += on.getBoundingClientRect().left - el.getBoundingClientRect().left - (el.clientWidth - on.offsetWidth) / 2;
+  }, [chave]);
   const texto = textos[chave] ?? t.modelo;
   const setTexto = (v: string) => setTextos((x) => ({ ...x, [chave]: v }));
   const ver = visivel[chave] ?? t.visivel;
@@ -89,10 +120,13 @@ function Documentos({ p, cat, reload }: { p: Patient; cat: CatalogoDocumentos; r
 
   const emitir = async () => {
     const r = await act(() => api.post<{ id: number }>(`/patients/${p.id}/documentos`, { tipo: chave, modelo: texto, campos, mes, equipe: t.equipe ? equipe : [], visivel: ver }),
-      !ver ? "Documento emitido e guardado." : p.acesso.estado === "ativo" ? `Documento emitido. ${nome} já vê no acesso.` : `Documento emitido. ${nome} vê quando criar o acesso.`);
+      !ver ? "Documento emitido e guardado." : p.acesso.estado === "ativo" ? `Documento emitido. ${nome} já vê no app.` : `Documento emitido. ${nome} vê no app quando criar o acesso.`);
     if (r) {
-      setTextos((x) => { const y = { ...x }; delete y[chave]; return y; });
-      setOrigem((x) => { const y = { ...x }; delete y[chave]; return y; });
+      // kept right away, before the page changes: what was issued leaves the draft, the other kinds stay
+      const resto = { ...textos }, resto2 = { ...origem };
+      delete resto[chave]; delete resto2[chave];
+      guardar({ chave, textos: resto, origem: resto2, visivel, campos: {}, equipe: EQUIPE_VAZIA });
+      setTextos(resto); setOrigem(resto2);
       navigate(`/documento/${r.id}`);
     }
   };
@@ -101,7 +135,13 @@ function Documentos({ p, cat, reload }: { p: Patient; cat: CatalogoDocumentos; r
     <div className="grid g-wide" style={{ alignItems: "start" }}>
       <section className="card col doc-novo" style={{ gap: 14, minWidth: 0 }} aria-labelledby="doc-novo-t">
         <h2 className="h3" id="doc-novo-t">Novo documento</h2>
-        <div className="doc-abas" role="tablist" aria-label="Tipo de documento">
+        {rasc && (
+          <p className="note small row wrap" role="status" style={{ gap: 8, margin: 0 }}>
+            <span className="grow">Continuando o rascunho de {new Date(rasc.em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}, guardado neste navegador.</span>
+            <button type="button" className="btn sm ghost" onClick={descartar}><RotateCcw size={14} aria-hidden />Descartar o rascunho</button>
+          </p>
+        )}
+        <div className="doc-abas" role="tablist" aria-label="Tipo de documento" ref={barra}>
           {cat.tipos.map((x) => (
             <button key={x.chave} type="button" role="tab" aria-selected={x.chave === chave} className={x.chave === chave ? "on" : ""} onClick={() => escolher(x.chave)}>
               {x.nome}{textos[x.chave] !== undefined && textos[x.chave].trim() !== x.modelo.trim() && <span className="doc-aba-ponto" aria-label="com rascunho" />}
@@ -181,7 +221,7 @@ function Documentos({ p, cat, reload }: { p: Patient; cat: CatalogoDocumentos; r
               {completar.length > 0 && <span>{completar.length === 1 ? "1 trecho marcado com [completar] para escrever ou apagar." : `${completar.length} trechos marcados com [completar] para escrever ou apagar.`}</span>}
             </div>
           )}
-          <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={ver} onChange={(e) => setVisivel((x) => ({ ...x, [chave]: e.target.checked }))} />{nome} vê este documento no acesso dele(a)</label>
+          <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={ver} onChange={(e) => setVisivel((x) => ({ ...x, [chave]: e.target.checked }))} />{nome} vê este documento no app</label>
           <div className="row wrap" style={{ gap: 10 }}>
             <button type="button" className="btn primary" disabled={!pronto} onClick={emitir}><FileText size={15} aria-hidden />Emitir e abrir</button>
             <span className="tiny muted">O Navid guarda a cópia emitida. A guarda mínima é de 5 anos.</span>
@@ -191,13 +231,13 @@ function Documentos({ p, cat, reload }: { p: Patient; cat: CatalogoDocumentos; r
 
       <section className="card col" style={{ gap: 10 }}>
         <h2 className="h3">Emitidos</h2>
-        {p.documentos.length === 0 ? <Vazio compacto cena="documentos" titulo="Nenhum documento ainda">Declarações, atestados, relatórios, laudos e os outros documentos emitidos ficam guardados aqui.</Vazio> : (
+        {emitidos.length === 0 ? <Vazio compacto cena="documentos" titulo="Nenhum documento ainda">Declarações, atestados, relatórios, laudos e os outros documentos emitidos ficam guardados aqui.</Vazio> : (
           <ul className="list">
-            {p.documentos.map((d) => (
-              <li key={d.id}>
+            {emitidos.map((d) => (
+              <li key={d.id} className={d.anulado_em ? "doc-anulado" : undefined}>
                 <a className="grow" href={`/documento/${d.id}`} onClick={onLink(`/documento/${d.id}`)} style={{ color: "inherit", fontWeight: 500 }}>{d.titulo}</a>
                 <span className="small muted">{dm(d.criado_em)}/{d.criado_em.slice(0, 4)}</span>
-                {!d.visivel && <Chip tone="outline">Só você</Chip>}
+                {d.anulado_em ? <Chip tone="outline">{d.substituido_por ? "Substituído" : "Anulado"}</Chip> : !d.visivel && <Chip tone="outline">Só você</Chip>}
               </li>
             ))}
           </ul>

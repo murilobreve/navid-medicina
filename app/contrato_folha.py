@@ -52,6 +52,14 @@ def _apara(linha: list[dict]) -> list[dict]:
     return [x for x in out if x.get("falta") or x["t"]]
 
 
+def _caixa_alta(t: str) -> bool:
+    """A heading written in capitals ("DAS SESSÕES"), not a line that only has an acronym in it ("CPF: 166.314.838-40",
+    "CRP 06/123456"): mostly letters, and no number after a colon."""
+    sem_espaco = re.sub(r"\s", "", t)
+    letras = sum(ch.isalpha() for ch in sem_espaco)
+    return t == t.upper() and bool(re.search(r"[A-ZÀ-Ý]{3}", t)) and letras > 0.6 * len(sem_espaco) and not re.search(r":\s*\d", t)
+
+
 def blocos(pecas: list[dict], titulo_padrao: str = TITULO_PADRAO) -> tuple[str, list[dict], bool]:
     """(title, blocks, has its own date line). A first line that reads as a title is the title; else the default."""
     linhas = [_apara(l) for l in _linhas(pecas)]
@@ -68,7 +76,7 @@ def blocos(pecas: list[dict], titulo_padrao: str = TITULO_PADRAO) -> tuple[str, 
         t = _texto(l)
         if i == len(linhas) - 1 and _DATA.match(t):
             tipo = "data"
-        elif len(t) < 90 and (_CLAUSULA.match(t) and not t.endswith((".", ";", ",")) or t == t.upper() and re.search(r"[A-ZÀ-Ý]{3}", t)):
+        elif len(t) < 90 and (_CLAUSULA.match(t) and not t.endswith((".", ";", ",")) or _caixa_alta(t)):
             tipo = "clausula"
         else:
             tipo = "p"
