@@ -6,7 +6,7 @@ import { CalendarClock, Check, ChevronDown, Pencil, Plus, SlidersHorizontal } fr
 import { api } from "../lib/api";
 import { dateLong, dm, isoDate, plural } from "../lib/format";
 import { navigate, onLink } from "../lib/router";
-import { Drawer, ErrorBox, Field, useAction, useData } from "./ui";
+import { Drawer, ErrorBox, Field, useAction, useConfirmar, useData, useToast } from "./ui";
 import { Cena, Icone } from "./Desenhos";
 import { linkWhatsapp, numeroWhatsapp } from "./WhatsApp";
 import type { AcaoPendencia, Afazer, Alert, GrupoPendencias, ItemPendencia, PatientRow, Pendencias as PendenciasT, RepeteAfazer } from "../lib/types";
@@ -15,12 +15,23 @@ import { useAcesso } from "../App";
 
 const REPETE: [RepeteAfazer, string][] = [["", "Não repete"], ["diaria", "Todo dia"], ["semanal", "Toda semana"], ["mensal", "Todo mês"]];
 const GUARDA = "navid:pendencias:recolhidos";
-const POR_GRUPO = 5;   // lines a group shows before "e mais N"
+const POR_GRUPO = 5;   // lines a group shows before "e mais N"; 3 on a phone, so the day's agenda isn't screens below
 
 /** The day after an ISO date, by the calendar (no hours involved). */
 function diaSeguinte(d: string): string {
   const [y, m, dd] = d.split("-").map(Number);
   return isoDate(new Date(y, m - 1, dd + 1));
+}
+
+function usePorGrupo(): number {
+  const [cel, setCel] = useState(() => window.matchMedia("(max-width: 520px)").matches);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 520px)");
+    const mudou = () => setCel(mq.matches);
+    mq.addEventListener("change", mudou);
+    return () => mq.removeEventListener("change", mudou);
+  }, []);
+  return cel ? 3 : POR_GRUPO;
 }
 
 function lerRecolhidos(): string[] {
@@ -46,6 +57,7 @@ export default function Pendencias({ agora, alertas }: { agora: string; alertas:
   const tudoFeito = !!certo && certo.total > 0 && certo.feitas === certo.total;
   // a member of the team sees the lines of their areas only (the server leaves the others out); the own items are the psychologist's
   const acesso = useAcesso();
+  const porGrupo = usePorGrupo();
 
   return (
     <section className="card pend" aria-labelledby="pend-h">
@@ -60,7 +72,12 @@ export default function Pendencias({ agora, alertas }: { agora: string; alertas:
         </div>
       </div>
 
-      {certo && certo.total > 0 && <Progresso feitas={certo.feitas} total={certo.total} tudo={tudoFeito} hoje={qual === "hoje"} />}
+      {/* while the day loads, the meter's empty rail holds its place: the list below doesn't jump when it comes */}
+      {!certo ? <div className="pend-progresso carregando" aria-hidden><div className="trilho" /><span className="small">&nbsp;</span></div>
+        : certo.total > 0 && <Progresso feitas={certo.feitas} total={certo.total} tudo={tudoFeito} hoje={qual === "hoje"} />}
+
+      {/* a quick note goes in at the top, not after the whole list */}
+      {acesso.master && <NovoItem dia={dia} hoje={hoje} />}
 
       {qual === "hoje" && <Alertas alertas={alertas} />}
 
@@ -79,14 +96,12 @@ export default function Pendencias({ agora, alertas }: { agora: string; alertas:
         <div className="pend-grupos">
           {grupos.map((g) => (
             <Grupo key={g.chave} g={g} dia={dia} hoje={qual === "hoje"} aberto={!recolhidos.includes(g.chave)} alternar={() => alternar(g.chave)}
-              verTudo={() => setTodos(true)} editar={setEditar} />
+              verTudo={() => setTodos(true)} editar={setEditar} porGrupo={porGrupo} />
           ))}
         </div>
       )}
 
       {certo && certo.adiados.length > 0 && <Adiados adiados={certo.adiados} dia={dia} hoje={qual === "hoje"} />}
-
-      {acesso.master && <NovoItem dia={dia} hoje={hoje} />}
       {editar && <EditarItem af={editar} hoje={hoje} onClose={() => setEditar(null)} />}
     </section>
   );
@@ -140,8 +155,17 @@ function Progresso({ feitas, total, tudo, hoje }: { feitas: number; total: numbe
 /* ---------------------------------------------------------------- the alerts, on top */
 function Alertas({ alertas }: { alertas: Alert[] }) {
   const act = useAction();
+  const toast = useToast();
+  const confirmar = useConfirmar();
   const [tudo, setTudo] = useState(false);
   if (!alertas.length) return null;
+  // a risk alert asks first; any alert can come back from the notice, in case of a wrong tap
+  const resolver = async (a: Alert) => {
+    if (a.tipo === "risco" && !await confirmar({ titulo: "Marcar o alerta de risco como resolvido?", confirmar: "Marcar como resolvido",
+      texto: `“${a.titulo}” sai da lista de avisos. Se tocar sem querer, dá para desfazer no aviso que aparece em seguida.` })) return;
+    if (await act(() => api.post(`/alerts/${a.id}/resolver`)) === null) return;
+    toast("Marcado como resolvido.", false, { rotulo: "Desfazer", fazer: () => act(() => api.post(`/alerts/${a.id}/resolver`, { desfazer: true }), "O aviso voltou para a lista.") });
+  };
   // every risk alert shows; the other notices, two of them until "Ver mais"
   const risco = alertas.filter((a) => a.tipo === "risco");
   const outros = alertas.filter((a) => a.tipo !== "risco");
@@ -158,7 +182,7 @@ function Alertas({ alertas }: { alertas: Alert[] }) {
               <p>{a.texto}</p>
               <div className="acoes">
                 {a.link && <button type="button" className="linkbtn" onClick={() => navigate(a.link)}>Abrir</button>}
-                <button type="button" className="linkbtn mudo" onClick={() => act(() => api.post(`/alerts/${a.id}/resolver`), "Marcado como resolvido.")}>Marcar como resolvido</button>
+                <button type="button" className="linkbtn mudo" onClick={() => resolver(a)}>Marcar como resolvido</button>
               </div>
             </div>
           </li>
@@ -174,12 +198,12 @@ function Alertas({ alertas }: { alertas: Alert[] }) {
 }
 
 /* ---------------------------------------------------------------- a group: Agenda, Pacientes, Financeiro, Meus itens */
-function Grupo({ g, dia, hoje, aberto, alternar, verTudo, editar }: {
-  g: GrupoPendencias; dia: string; hoje: boolean; aberto: boolean; alternar: () => void; verTudo: () => void; editar: (af: Afazer) => void;
+function Grupo({ g, dia, hoje, aberto, alternar, verTudo, editar, porGrupo }: {
+  g: GrupoPendencias; dia: string; hoje: boolean; aberto: boolean; alternar: () => void; verTudo: () => void; editar: (af: Afazer) => void; porGrupo: number;
 }) {
   const id = useId();
   const [inteiro, setInteiro] = useState(false);
-  const visiveis = inteiro ? g.itens : g.itens.slice(0, POR_GRUPO);
+  const visiveis = inteiro ? g.itens : g.itens.slice(0, porGrupo);
   const escondidos = g.itens.length - visiveis.length + g.mais;   // here, and past the list's limit on the server
   return (
     <section className={`pend-grupo ${g.feitas === g.total ? "completo" : ""}`} aria-labelledby={`${id}-h`}>
@@ -199,7 +223,7 @@ function Grupo({ g, dia, hoje, aberto, alternar, verTudo, editar }: {
             <button type="button" className="linkbtn pend-mais" onClick={() => { setInteiro(true); if (g.mais > 0) verTudo(); }}>
               e mais {plural(escondidos, "item", "itens")}
             </button>
-          ) : inteiro && g.itens.length > POR_GRUPO && (
+          ) : inteiro && g.itens.length > porGrupo && (
             <button type="button" className="linkbtn mudo pend-mais" onClick={() => setInteiro(false)}>Mostrar menos</button>
           )}
         </>
@@ -226,14 +250,17 @@ function Item({ it, dia, hoje, editar }: { it: ItemPendencia; dia: string; hoje:
   const caixa = `pend-c-${it.chave.replace(/[^a-z0-9]/gi, "-")}`;
   return (
     <li className={`pend-item ${feita ? "feita" : ""} ${it.prioridade}`}>
-      <input id={caixa} type="checkbox" className="pend-check" checked={feita} disabled={it.sozinha}
-        title={it.sozinha ? "Já foi feito" : feita ? "Desmarcar" : "Marcar como feito"} onChange={(e) => marcar(e.target.checked)} />
+      {/* the box has a finger-sized area around it; the title only reads (a tap to read it used to check the line) */}
+      <label className="pend-alvo">
+        <input type="checkbox" className="pend-check" checked={feita} disabled={it.sozinha} aria-labelledby={caixa}
+          title={it.sozinha ? "Já foi feito" : feita ? "Desmarcar" : "Marcar como feito"} onChange={(e) => marcar(e.target.checked)} />
+      </label>
       <div className="grow">
-        <label htmlFor={caixa} className="pend-titulo">
+        <span id={caixa} className="pend-titulo">
           {it.prioridade === "alta" && !feita && <i className="pend-alta" aria-hidden />}
           <span>{it.titulo}</span>
           {it.prioridade === "alta" && !feita && <span className="sr-only"> (importante)</span>}
-        </label>
+        </span>
         {it.hora && <span className="pend-hora num">{it.hora}</span>}
         {(it.texto || it.paciente) && <p className="pend-texto">{it.paciente && <span className="chip pend-pac">{it.paciente.split(" ")[0]}</span>}{it.texto}</p>}
         {!feita && (
@@ -345,6 +372,7 @@ function NovoItem({ dia, hoje }: { dia: string; hoje: string }) {
 
 function EditarItem({ af, hoje, onClose }: { af: Afazer; hoje: string; onClose: () => void }) {
   const act = useAction();
+  const confirmar = useConfirmar();
   const [f, setF] = useState({ titulo: af.titulo, dia: af.dia ?? "", hora: af.hora ?? "", patient_id: af.patient_id ? String(af.patient_id) : "",
     repete: af.repete, notas: af.notas });
   const pacientes = usePacientes(true);
@@ -355,7 +383,7 @@ function EditarItem({ af, hoje, onClose }: { af: Afazer; hoje: string; onClose: 
     if (r) onClose();
   };
   const apagar = async () => {
-    if (!window.confirm(af.repete ? `Apagar “${af.titulo}” de todos os dias?` : `Apagar “${af.titulo}”?`)) return;
+    if (!await confirmar({ titulo: af.repete ? `Apagar “${af.titulo}” de todos os dias?` : `Apagar “${af.titulo}”?`, confirmar: "Apagar", perigo: true })) return;
     const r = await act(() => api.del(`/afazeres/${af.id}`), "Item apagado.");
     if (r) onClose();
   };

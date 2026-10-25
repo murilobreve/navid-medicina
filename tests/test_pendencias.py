@@ -572,7 +572,8 @@ def test_contrato_e_overview_intacto(api):
     sessao(ana, "2026-10-01T10:00", "realizada")
     sql("INSERT INTO waitlist (nome, telefone, criado_em, origem) VALUES ('Pedro', '11987654321', ?, 'pagina')", f"{HOJE}T09:00")
     o = api.get("/api/overview").json()
-    assert set(o) == {"agora", "perfil", "sessoes", "proxima", "kpis", "alertas", "tarefas", "espera", "atividade", "sala_espera", "pendencias"}
+    assert set(o) == {"agora", "perfil", "sessoes", "proxima", "kpis", "alertas", "tarefas", "espera", "atividade", "sala_espera", "pendencias",
+                      "autenticador", "primeiros_passos"}
     with consultorio():
         assert o["pendencias"] == jornada.pendencias()
     assert {p["chave"] for p in o["pendencias"]} == {"evolucoes", "pedidos"}
@@ -581,6 +582,49 @@ def test_contrato_e_overview_intacto(api):
         assert pendencias.do_dia() == d
         assert pendencias.contagem() == {"total": d["total"], "feitas": d["feitas"]}
         assert pendencias.contagem(date(2026, 10, 6)) == {"total": lista(api, AMANHA)[0]["total"], "feitas": 0}
+
+
+def test_overview_traz_o_autenticador_e_os_primeiros_passos(api):
+    """What the Visão geral needs in its first frame: whether the authenticator app is on, and the first steps skipped."""
+    limpar()
+    o = api.get("/api/overview").json()
+    assert o["autenticador"] is False
+    assert o["primeiros_passos"] == {"nova": True, "horarios": False, "feitos": []}
+    # a consultório that already holds sessions is not new: the first steps don't come back to it
+    sessao(paciente(api, "Ana Souza"), "2026-10-01T10:00", "realizada")
+    assert api.get("/api/overview").json()["primeiros_passos"]["nova"] is False
+    # a step skipped (or the hours said to be right) goes through the list's own "marcar"
+    for passo in ("importar", "horarios"):
+        assert api.post("/api/pendencias/marcar", json={"chave": f"passo:{passo}", "feita": True}).status_code == 200
+    assert api.get("/api/overview").json()["primeiros_passos"]["feitos"] == ["importar", "horarios"]
+    assert api.post("/api/pendencias/marcar", json={"chave": "passo:importar", "feita": False}).status_code == 200
+    assert api.get("/api/overview").json()["primeiros_passos"]["feitos"] == ["horarios"]
+    assert api.post("/api/pendencias/marcar", json={"chave": "passo:outro", "feita": True}).status_code == 422
+    assert not any(k.startswith("passo:") for k in lista(api)[1])
+    # the hours changed in Configurações, Atendimento: the step is done by itself
+    perfil = api.get("/api/profile").json()
+    assert api.put("/api/profile", json={"horarios": {**perfil["horarios"], "fim": "18:00"}}).status_code == 200
+    assert api.get("/api/overview").json()["primeiros_passos"]["horarios"] is True
+    sql("DELETE FROM meta WHERE chave = 'primeiros_passos'")
+
+
+def test_alerta_resolvido_volta_com_desfazer(api):
+    limpar()
+    ana = paciente(api, "Ana Souza")
+    aid = sql("INSERT INTO alerts (tipo, titulo, texto, patient_id, link, criado_em) VALUES ('risco', 'GAD-7 de Ana subiu 5 pontos', 'Foi de 13 para 18.', ?, '', ?)",
+              ana, f"{HOJE}T09:00")
+    assert [a["id"] for a in api.get("/api/overview").json()["alertas"]] == [aid]
+    assert api.post(f"/api/alerts/{aid}/resolver", json={}).status_code == 200
+    assert api.get("/api/overview").json()["alertas"] == []
+    assert [a["id"] for a in api.get(f"/api/alerts?resolvidos=30&patient_id={ana}").json()] == [aid]
+    assert api.get("/api/alerts?resolvidos=30&patient_id=999").json() == []
+    # "Desfazer": back among the open ones, and the record says both
+    assert api.post(f"/api/alerts/{aid}/resolver", json={"desfazer": True}).status_code == 200
+    assert [a["id"] for a in api.get("/api/alerts").json()] == [aid] and api.get("/api/alerts?resolvidos=30").json() == []
+    with consultorio():
+        textos = [r["texto"] for r in db.rows("SELECT texto FROM activity ORDER BY id DESC LIMIT 2")]
+    assert textos == ["Reabriu o aviso: GAD-7 de Ana subiu 5 pontos.", "Marcou como resolvido: GAD-7 de Ana subiu 5 pontos."]
+    assert api.post("/api/alerts/99999/resolver", json={}).status_code == 404
 
 
 def test_com_o_consultorio_de_exemplo():

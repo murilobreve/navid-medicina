@@ -9,6 +9,7 @@ action itself solves (the bill paid, the evolution written) simply stops being a
 Contract for other fronts: do_dia(dia) is what GET /api/pendencias answers; contagem(dia) is {total, feitas}."""
 
 import calendar
+import json
 import re
 from datetime import date, datetime, timedelta
 
@@ -878,6 +879,26 @@ def _id_afazer(chave: str) -> tuple[int, str | None] | None:
     return (int(m.group(1)), m.group(2)) if m else None
 
 
+PASSOS = ("importar", "horarios", "pix", "todos")   # the Visão geral's first steps that can be skipped ("todos": the whole card)
+
+
+def passos_feitos() -> list[str]:
+    """The first steps the psychologist skipped or said were already right (main.overview)."""
+    return [p for p in db.loads(db.value("SELECT valor FROM meta WHERE chave = 'primeiros_passos'"), []) if p in PASSOS]
+
+
+def _passo(passo: str, feito: bool) -> dict:
+    if equipe.eh_membro():
+        raise HTTPException(403, "Os primeiros passos são do psicólogo responsável.")
+    if passo not in PASSOS:
+        raise HTTPException(422, "Passo desconhecido.")
+    feitos = [p for p in passos_feitos() if p != passo] + ([passo] if feito else [])
+    with db.tx() as c:
+        c.execute("INSERT INTO meta (chave, valor) VALUES ('primeiros_passos', ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor",
+                  (json.dumps(feitos),))
+    return {"ok": True}
+
+
 def _limpar_marcas(c) -> None:
     c.execute("DELETE FROM pendencias_marcas WHERE dia < ?", ((_hoje() - timedelta(days=120)).isoformat(),))
 
@@ -889,9 +910,12 @@ def ver_pendencias(dia: str = "", todos: bool = False):
 
 @router.post("/pendencias/marcar")
 def marcar(body: dict = Body(...)):
-    """{chave, dia, feita}: an item done (or not) on that day."""
-    chave, d = _chave(body.get("chave")), _dia_marca(body.get("dia"))
+    """{chave, dia, feita}: an item done (or not) on that day. "passo:<nome>": a first step of the Visão geral skipped."""
+    chave = _chave(body.get("chave"))
     feita = bool(body.get("feita", True))
+    if chave.startswith("passo:"):
+        return _passo(chave[6:], feita)
+    d = _dia_marca(body.get("dia"))
     agora = iso(db.now())
     proprio = _id_afazer(chave)
     with db.tx() as c:

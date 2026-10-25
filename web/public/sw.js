@@ -1,12 +1,33 @@
-/* Navid's service worker: the phone's notices (app/push.py) and nothing else.
+/* Navid's service worker: the phone's notices (app/push.py) and a page of its own when there is no internet.
  *
- * It caches nothing on purpose. There is no fetch handler, so every page, script and API answer goes straight to the
- * network as if the worker were not there: health data never stays in a cache on the phone, and a new version of the
- * app is seen at once. Served at /sw.js with Cache-Control: no-cache (app/main.py), so a change here reaches phones on
- * the next visit. */
+ * It keeps no data on purpose. The only thing in its cache is /offline.html, a static page with nothing of anyone in
+ * it; every page, script and API answer goes straight to the network as if the worker were not there, so health data
+ * never stays on the phone and a new version of the app is seen at once. Only a page that can't load because the network
+ * failed gets the offline page instead of the browser's own error. Served at /sw.js with Cache-Control: no-cache
+ * (app/main.py), so a change here reaches phones on the next visit. */
 
-self.addEventListener("install", () => self.skipWaiting());
-self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+const OFFLINE = "navid-offline-1";
+
+self.addEventListener("install", (e) => e.waitUntil((async () => {
+  try { await (await caches.open(OFFLINE)).add("/offline.html"); } catch { /* without it, the browser's own page: the notices still work */ }
+  await self.skipWaiting();
+})()));
+self.addEventListener("activate", (e) => e.waitUntil((async () => {
+  for (const k of await caches.keys()) if (k !== OFFLINE) await caches.delete(k);
+  if (self.registration.navigationPreload) await self.registration.navigationPreload.enable();  // pages don't wait for the worker to wake
+  await self.clients.claim();
+})()));
+
+self.addEventListener("fetch", (e) => {
+  if (e.request.mode !== "navigate") return;
+  e.respondWith((async () => {
+    try {
+      return (await e.preloadResponse) || await fetch(e.request);
+    } catch {
+      return (await caches.match("/offline.html", { cacheName: OFFLINE })) || Response.error();
+    }
+  })());
+});
 
 // the payload is {title, body, url, tag}, encrypted for this device by the server; the text is generic on purpose
 self.addEventListener("push", (e) => {
