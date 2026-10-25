@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Accessibility, Check, Copy, Mail, MapPin, Menu, MessageCircle, Navigation } from "lucide-react";
 import { DIAS, MESES_LONGOS, dm, first, hm, parse } from "../lib/format";
 import { onLink, useLocation } from "../lib/router";
-import { aplicarMarca, aplicarTemaPaciente, naCidade, textoModalidade, variaveis, type Marca } from "../lib/marca";
+import { aplicarMarca, aplicarTemaPaciente, menor, naCidade, textoModalidade, variaveis, type Marca } from "../lib/marca";
 import { Drawer } from "../components/ui";
 import { Capa, FeitoCom, Galeria, QuemAtende, Retrato } from "../components/Marca";
 import { Corpo, Paragrafos } from "../components/Corpo";
@@ -309,7 +309,7 @@ function Secao({ s, m, v, slug, raiz, onMarcar }: { s: SecaoSite; m: Marca; v?: 
     case "equipe":
       return m.equipe?.length && m.mostrar_equipe !== false ? <Bloco id="equipe"><QuemAtende m={m} titulo={s.titulo} /></Bloco> : null;
     case "espaco":
-      return m.galeria?.length ? <Bloco id="espaco"><Galeria m={m} titulo={s.titulo} /></Bloco> : null;
+      return m.galeria?.length ? <Bloco id="espaco"><Galeria m={m} titulo={s.titulo} site /></Bloco> : null;
     case "perguntas":
       if (!s.itens?.length) return null;
       return (
@@ -437,7 +437,7 @@ function UmArtigo({ m, slug, a, raiz, onMarcar }: { m: Marca; slug: string; a: s
         <h1>{art.titulo}</h1>
         {art.resumo && <p className="artigo-lead">{art.resumo}</p>}
         <div className="artigo-autor">
-          {m.foto_psi ? <img className="retrato" src={m.foto_psi} alt="" width={44} height={44} /> : <Retrato m={m} size={44} />}
+          {m.foto_psi ? <img className="retrato" src={menor(m.foto_psi, 160)} alt="" width={44} height={44} /> : <Retrato m={m} size={44} />}
           <span className="col" style={{ gap: 0 }}>
             <b>{m.nome}</b>
             <span className="small muted">{profissao(m)}</span>

@@ -1232,6 +1232,18 @@ def enviar_foto(body: dict = Body(...)):
     return _foto(db.row("SELECT * FROM imagens WHERE id = ?", nova["id"]))
 
 
+@router.post("/fotos/{iid}/menores")
+def menores_da_foto(iid: str, body: dict = Body(...)):
+    """A photo's smaller copies, made by the browser right after the crop (they don't fit in its request): the srcset
+    of the photos of the space and the avatar of a team photo. Answers the widths kept."""
+    im = personalizar._imagem(iid, tuple(k for k in personalizar.LARGURAS_MENORES if k in FOTOS))
+    if not im:
+        raise HTTPException(404, "Foto não encontrada.")
+    with db.tx() as c:
+        feitas = personalizar.guardar_menores(c, iid, im["papel"], body.get("menores"))
+    return {"larguras": feitas}
+
+
 def _trocar(c, velha: str, nova: str) -> None:
     """Wherever the old crop was used, the new one."""
     p = c.execute("SELECT capa, galeria FROM profile WHERE id = 1").fetchone()
@@ -1290,8 +1302,8 @@ def descartar_originais(ids: list[str]) -> None:
 @router.post("/fotos/perfil")
 def foto_do_perfil(body: dict = Body(...)):
     """The consultório's picture (`foto`: a photo or a logo) or the psychologist's own (`foto_psi`), cropped in the
-    browser, with the original it came from. Empty `dados` takes it off. Answers the picture's new address, never its
-    bytes (auth.url_foto)."""
+    browser, with the original it came from and its smaller copy for the avatars (`menores`). Empty `dados` takes it
+    off. Answers the picture's new address, never its bytes (auth.url_foto)."""
     campo = body.get("campo")
     if campo not in CAMPOS_FOTO:
         raise HTTPException(422, "Diga qual foto é.")
@@ -1311,6 +1323,9 @@ def foto_do_perfil(body: dict = Body(...)):
         sets["foto_tipo"] = tipo
     with db.tx() as c:
         c.execute(f"UPDATE profile SET {', '.join(k + ' = ?' for k in sets)} WHERE id = 1", tuple(sets.values()))
+        c.execute("DELETE FROM imagens_menores WHERE substr(id, 1, ?) = ?", (len(campo) + 1, campo + ":"))  # the old picture's
+        if dados:
+            personalizar.guardar_menores(c, f"{campo}:{auth.versao_foto(dados)}", "perfil", body.get("menores"))
     if antes and antes != original and not db.value("SELECT 1 FROM imagens WHERE original = ?", antes):
         personalizar._descartar(antes)
     return {"campo": campo, "url": auth.url_foto(campo, dados), "tipo": tipo if campo == "foto" else None, "recorte": recortes.get(campo)}

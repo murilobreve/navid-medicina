@@ -744,33 +744,39 @@ def consultorio_publico(slug: str, request: Request, previa: str | None = None, 
         return m
 
 
-def _foto_do_perfil(slug: str, coluna: str, request: Request, v: str = "") -> Response:
+def _foto_do_perfil(slug: str, coluna: str, request: Request, v: str = "", w: str = "") -> Response:
     """A profile picture as an image file. At the address with its own version (url_foto) it never changes, so it is
-    kept for good; any other address is checked again each time. The ETag spares the bytes when it is the same."""
+    kept for good; any other address is checked again each time. The ETag spares the bytes when it is the same.
+    `w`: its smaller copy for the avatars (made with it when it was cropped), when there is one."""
     with _no_consultorio(slug):
         foto = db.value(f"SELECT {coluna} FROM profile WHERE id = 1") or ""
+        versao = versao_foto(foto)
+        menor = (db.row("SELECT mime, dados FROM imagens_menores WHERE id = ? AND largura = ?", f"{coluna}:{versao}", int(w))
+                 if re.fullmatch(r"[0-9]{1,4}", w) else None)
     m = re.fullmatch(r"data:(image/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)", foto)
     if not m:
         raise HTTPException(404, "Sem foto.")
-    versao = versao_foto(foto)
-    cab = {"ETag": f'"{versao}"', "Cache-Control": "public, max-age=31536000, immutable" if v == versao else "no-cache"}
-    if f'"{versao}"' in [t.strip().removeprefix("W/") for t in request.headers.get("if-none-match", "").split(",")]:
+    etag = f'"{versao}-{w}"' if menor else f'"{versao}"'
+    cab = {"ETag": etag, "Cache-Control": "public, max-age=31536000, immutable" if v == versao else "no-cache"}
+    if etag in [t.strip().removeprefix("W/") for t in request.headers.get("if-none-match", "").split(",")]:
         return Response(status_code=304, headers=cab)
+    if menor:
+        return Response(menor["dados"], media_type=menor["mime"], headers=cab)
     return Response(base64.b64decode(m.group(2)), media_type=m.group(1), headers=cab)
 
 
 @router.get("/c/{slug}/foto")
-def foto_publica(slug: str, request: Request, v: str = ""):
+def foto_publica(slug: str, request: Request, v: str = "", w: str = ""):
     """The consultório's photo or logo: in the menu, the invite, the page, and the preview Instagram and WhatsApp
     show for the link."""
-    return _foto_do_perfil(slug, "foto", request, v)
+    return _foto_do_perfil(slug, "foto", request, v, w)
 
 
 @router.get("/c/{slug}/foto-psi")
-def foto_psi_publica(slug: str, request: Request, v: str = ""):
+def foto_psi_publica(slug: str, request: Request, v: str = "", w: str = ""):
     """The psychologist's own photo, already on the public page: the link's preview when the clinic has no cover nor
     picture of its own (busca._imagem)."""
-    return _foto_do_perfil(slug, "foto_psi", request, v)
+    return _foto_do_perfil(slug, "foto_psi", request, v, w)
 
 
 def _livres_publicos(frequencia: str = "") -> list[str]:

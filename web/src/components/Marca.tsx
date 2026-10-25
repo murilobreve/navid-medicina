@@ -1,17 +1,18 @@
 import type { CSSProperties, ReactNode } from "react";
-import { assinaturaProf, iniciais, variaveis, type Marca } from "../lib/marca";
+import { assinaturaProf, iniciais, menor, srcsetDe, variaveis, type Marca } from "../lib/marca";
 
-/** The consultório's photo, or its initials on its own colour. */
+/** The consultório's photo, or its initials on its own colour. Small, its small copy (160 px). */
 export function Retrato({ m, size = 32 }: { m: Pick<Marca, "foto" | "foto_tipo" | "nome_consultorio">; size?: number }) {
-  if (m.foto && m.foto_tipo === "logo") return <img className="retrato logo" src={m.foto} alt="" width={size} height={size} style={{ padding: Math.round(size * 0.08) }} />;
-  if (m.foto) return <img className="retrato" src={m.foto} alt="" width={size} height={size} />;
+  const src = size <= 56 ? menor(m.foto, 160) : m.foto;
+  if (m.foto && m.foto_tipo === "logo") return <img className="retrato logo" src={src} alt="" width={size} height={size} style={{ padding: Math.round(size * 0.08) }} />;
+  if (m.foto) return <img className="retrato" src={src} alt="" width={size} height={size} />;
   return <span className="retrato ini" style={{ width: size, height: size, fontSize: Math.round(size * 0.38) }} aria-hidden>{iniciais(m.nome_consultorio) || "C"}</span>;
 }
 
 /** The psychologist's welcome, signed with their name and, when there is one, their own photo. Without a welcome
  * text, the photo and name alone, so the patient still sees who invited them. */
 export function BoasVindas({ m, style }: { m: Pick<Marca, "boas_vindas" | "nome" | "foto_psi">; style?: CSSProperties }) {
-  const foto = m.foto_psi ? <img className="retrato" src={m.foto_psi} alt="" width={28} height={28} /> : null;
+  const foto = m.foto_psi ? <img className="retrato" src={menor(m.foto_psi, 160)} alt="" width={28} height={28} /> : null;
   if (m.boas_vindas) return <blockquote className="boas-vindas" style={style}>{m.boas_vindas}<span className="assinatura">{foto}{m.nome}</span></blockquote>;
   if (foto) return <span className="assinatura-psi">{foto}{m.nome}</span>;
   return null;
@@ -77,7 +78,7 @@ export function QuemAtende({ m, compacto, titulo = "Quem atende" }: { m: Pick<Ma
       <ul>
         {equipe.map((p, i) => (
           <li key={i}>
-            {p.foto ? <img className="retrato" src={p.foto} alt="" width={56} height={56} loading="lazy" />
+            {p.foto ? <img className="retrato" src={menor(p.foto, 160)} alt="" width={56} height={56} loading="lazy" />
               : <span className="retrato ini" style={{ width: 56, height: 56, fontSize: 20 }} aria-hidden>{iniciais(p.nome) || "?"}</span>}
             <span className="col" style={{ gap: 2, minWidth: 0 }}>
               <b>{p.nome}</b>
@@ -92,14 +93,19 @@ export function QuemAtende({ m, compacto, titulo = "Quem atende" }: { m: Pick<Ma
 }
 
 /** "O espaço": up to four photos of the place. */
-export function Galeria({ m, titulo = "O espaço" }: { m: Pick<Marca, "galeria">; titulo?: string }) {
+export function Galeria({ m, titulo = "O espaço", site }: { m: Pick<Marca, "galeria">; titulo?: string; site?: boolean }) {
   const fotos = m.galeria ?? [];
   if (!fotos.length) return null;
+  // how wide each photo shows, for the browser to pick its copy (srcsetDe): a single one and the first of three take
+  // the whole width, the others half of it; in the site's 1000 px column, or in the page's card of 440 px
+  const [toda, metade] = site ? ["(max-width: 1040px) calc(100vw - 40px), 1000px", "(max-width: 1040px) calc(50vw - 24px), 496px"]
+    : ["(max-width: 520px) calc(100vw - 80px), 440px", "(max-width: 520px) calc(50vw - 44px), 216px"];
   return (
     <section className="galeria-c" aria-label={titulo}>
       <h2 className="h3">{titulo}</h2>
       <div className={`fotos n${Math.min(fotos.length, 4)}`}>
-        {fotos.map((f) => <img key={f} src={f} alt="Foto do espaço da clínica" loading="lazy" />)}
+        {fotos.map((f, i) => <img key={f} src={f} srcSet={srcsetDe(f)} sizes={fotos.length === 1 || (fotos.length === 3 && i === 0) ? toda : metade}
+          alt="Foto do espaço da clínica" loading="lazy" />)}
       </div>
     </section>
   );

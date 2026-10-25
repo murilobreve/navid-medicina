@@ -312,6 +312,30 @@ def _descartar(iid: str | None) -> None:
     if not _referenciada(iid):
         with db.tx() as c:
             c.execute("DELETE FROM imagens WHERE id = ?", (iid,))
+            c.execute("DELETE FROM imagens_menores WHERE id = ?", (iid,))
+
+
+# the smaller copies the browser makes when it crops (components/Fotos.tsx copiasMenores), by what they are for: the
+# avatar of a profile picture or a team photo, and the srcset of the photos of the space
+LARGURAS_MENORES = {"perfil": (160,), "equipe": (160,), "espaco": (640, 1024)}
+
+
+def guardar_menores(c, dono: str, tipo: str, menores) -> list[int]:
+    """Inside the caller's transaction. Only what came right is kept (a width asked for, the type read from the bytes,
+    a size that fits); the rest is dropped without a word, since the whole picture is served in its place."""
+    feitas: list[int] = []
+    for k, v in (menores.items() if isinstance(menores, dict) else ()):
+        m = re.fullmatch(r"data:image/[a-z+.-]+;base64,([A-Za-z0-9+/=]+)", str(v or ""))
+        if not re.fullmatch(r"[0-9]{1,4}", str(k)) or int(k) not in LARGURAS_MENORES[tipo] or not m:
+            continue
+        try:
+            dados = base64.b64decode(m.group(1))
+        except (binascii.Error, ValueError):
+            continue
+        if _tipo(dados) and len(dados) <= 400_000:
+            c.execute("INSERT OR REPLACE INTO imagens_menores (id, largura, mime, dados) VALUES (?, ?, ?, ?)", (dono, int(k), _tipo(dados), dados))
+            feitas.append(int(k))
+    return feitas
 
 
 def _material() -> list[dict]:
@@ -370,11 +394,14 @@ def tirar_imagem(iid: str):
 
 
 @router.get("/c/{slug}/img/{iid}")
-def imagem_publica(slug: str, iid: str, request: Request):
-    """The consultório's own pictures on its page: cover, space, logo and team. What was sent only for the AI never."""
+def imagem_publica(slug: str, iid: str, request: Request, w: str = ""):
+    """The consultório's own pictures on its page: cover, space, logo and team. What was sent only for the AI never.
+    `w`: its smaller copy of that width, when there is one (else the picture itself)."""
     with auth._no_consultorio(slug):
         im = _imagem(iid, PUBLICOS)
         r = db.row("SELECT mime, dados FROM imagens WHERE id = ?", iid) if im and _em_uso_publico(iid, im["papel"]) else None
+        if r and re.fullmatch(r"[0-9]{1,4}", w):
+            r = db.row("SELECT mime, dados FROM imagens_menores WHERE id = ? AND largura = ?", iid, int(w)) or r
     if not r:
         raise HTTPException(404, "Imagem não encontrada.")
     # a cover, a photo of the space or a logo never changes at its address (cropped again, it is a new one): kept for
