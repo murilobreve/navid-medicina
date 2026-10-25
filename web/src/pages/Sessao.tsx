@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ExternalLink, MicOff, MonitorUp, PhoneOff, Settings } from "lucide-react";
 import { useApp } from "../App";
 import { api } from "../lib/api";
-import { dm, first, hm, isoMin, parse, when } from "../lib/format";
+import { dm, first, hora, isoMin, parse, when } from "../lib/format";
 import { navigate, onLink } from "../lib/router";
 import { avisosMidia, useChamada, useMidia } from "../lib/chamada";
 import { Drawer, ErrorBox, Loading, useAction, useData, Vazio } from "../components/ui";
@@ -22,18 +22,15 @@ function janelaDaSala(a: Appointment, agora: string): "cedo" | "aberta" | "fecho
   return t <= ini + (a.duracao + 60) * 60000 ? "aberta" : "fechou";
 }
 
-/** "às 09:50", "amanhã (25/10) às 09:50", "em 28/10, às 09:50": when the room (or the link) opens. */
+/** "às 9h50", "amanhã (25/10) às 9h50", "em 28/10, às 9h50": when the room (or the link) opens, in the title's words. */
 function abreEm(abre: number, agora: string): string {
   const s = isoMin(new Date(abre)), q = when(s, agora);
-  return q.startsWith("hoje") ? `às ${hm(s)}` : q.startsWith("amanhã") ? `amanhã (${dm(s)}) às ${hm(s)}` : `em ${dm(s)}, às ${hm(s)}`;
+  return q.startsWith("hoje") ? `às ${hora(s)}` : q.startsWith("amanhã") ? `amanhã (${dm(s)}) às ${hora(s)}` : `em ${dm(s)}, às ${hora(s)}`;
 }
 
 export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
   const { pub, marca, user } = useApp();
   const [dentro, setDentro] = useState(false);
-  // in the call the room's own messages say when it ends: the page asks only once a minute, for an end made outside the
-  // call (the session marked as done from the agenda)
-  const { data: p, error, reload } = useData<Patient>(`/patients/${pid}`, dentro ? 60000 : 20000, true);
   const act = useAction();
   const midia = useMidia();
   const [mudarCk, setMudarCk] = useState(false);
@@ -42,6 +39,10 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
   // the psychologist's "Ver como paciente" shows this page, but the call is the patient's own
   const previa = user?.papel === "psi";
   const ch = useChamada(aid, "pac", dentro && !previa, midia.stream);
+  // talking with the psychologist, the room's own messages say when it ends: the page stops asking for the whole record.
+  // Waiting in the room, once a minute, for an end made outside the call (the session marked as done from the agenda)
+  const emConversa = dentro && !!ch.remoto && (ch.estado === "conectada" || ch.estado === "instavel");
+  const { data: p, error, reload } = useData<Patient>(`/patients/${pid}`, emConversa ? 0 : dentro ? 60000 : 20000, true);
   const palco = useRef<HTMLDivElement>(null);
   const remotoEl = useRef<HTMLVideoElement | null>(null);
   // the psychologist sees at once when the camera or the microphone goes off, or the screen is shared
@@ -74,7 +75,8 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
     if (!sessao) return;
     // what is not open yet opens now; without a camera the patient talks with the microphone, or just listens
     if (!midia.audio && !midia.camera) await midia.ligar(true);
-    if (!sessao.sala_espera_em && sessao.status !== "andamento") await act(() => api.patch(`/appointments/${sessao.id}`, { status: "sala_espera" }));
+    // in only once the server took it: refused (the room closed meanwhile), the page shows how the session is now
+    if (!sessao.sala_espera_em && sessao.status !== "andamento" && await act(() => api.patch(`/appointments/${sessao.id}`, { status: "sala_espera" })) === null) { reload(); return; }
     setDentro(true);
   };
   // "Trazer a sessão para cá" reloads this tab: it goes straight back in (the camera was already allowed)
@@ -103,7 +105,8 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
     </div>
   );
   const abre = parse(a.inicio).getTime() - 10 * 60000;
-  const quando = when(a.inicio, now);
+  // once it began (past midnight too: one at 23h45 is not "ontem" at 0h10), the time it started; before, when it is
+  const quando = janela === "aberta" && a.inicio <= now ? `que começou às ${hora(a.inicio)}` : when(a.inicio, now);
   const ck = janelaCheckin(p, a, now);
   // on Google Meet the call happens in Meet's own tab: this page keeps the check-in and the minute to arrive
   const meet = a.sala?.tipo === "meet" ? a.sala.link : null;
@@ -131,7 +134,7 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
     : "Use fone de ouvido, num lugar reservado, onde ninguém escute.";
   const pararDialogo = parar && (
     <Drawer centro pequeno={!dentro} title="Parar a transcrição?" onClose={() => setParar(false)} footer={<>
-      <button type="button" className="btn ghost" onClick={() => setParar(false)}>Voltar</button>
+      <button type="button" className="btn ghost" onClick={() => setParar(false)}>Manter a transcrição</button>
       <span className="row wrap" style={{ gap: 8 }}>
         <button type="button" className="btn" onClick={() => void retirar()}>Retirar a autorização</button>
         {dentro && <button type="button" className="btn primary" onClick={pararSoAgora}>Parar só nesta sessão</button>}
@@ -160,8 +163,15 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
 
   // the check-in sits above the button: on a phone the form itself is far below
   const checkin = ck.aberta && (ck.feito && !mudarCk ? <CheckinFeito c={ck.feito} psi={nome} onMudar={() => setMudarCk(true)} claro />
-    : !mudarCk && <span className="small sessao-ck-atalho">Antes de entrar, conte como você chega hoje. <a href="#checkin" onClick={(e) => { e.preventDefault(); document.getElementById("checkin")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>Fazer o check-in</a></span>);
+    : !mudarCk && <span className="small sessao-ck-atalho">Antes de entrar, conte como você chega hoje. <a href="#checkin" onClick={(e) => { e.preventDefault(); irAoCheckin(); }}>Fazer o check-in</a></span>);
   const verAparelhos = midia.pediu && (ajustar || avisosMidia(midia.erros).length > 0);
+  // the form's title comes to the top, below the fixed bar (scroll-margin-top), and takes the focus: a reader starts there
+  const irAoCheckin = () => {
+    const el = document.getElementById("checkin");
+    el?.scrollIntoView({ behavior: "smooth", block: "start" });
+    const t = el?.querySelector<HTMLElement>("h2, h3");
+    if (t) { t.tabIndex = -1; t.focus({ preventScroll: true }); }
+  };
 
   if (!dentro) return (
     <div className="grid g-wide" style={{ alignItems: "start" }}>
