@@ -3,14 +3,13 @@
  *  Navid and from Personalizar. The cover always carries the full name, the title and the CRP. */
 import { useEffect, useState, type ReactNode } from "react";
 import { Accessibility, Check, Copy, Mail, MapPin, Menu, MessageCircle, Navigation } from "lucide-react";
-import { api } from "../lib/api";
 import { DIAS, MESES_LONGOS, dm, first, hm, parse } from "../lib/format";
 import { onLink, useLocation } from "../lib/router";
 import { aplicarMarca, aplicarTemaPaciente, naCidade, textoModalidade, variaveis, type Marca } from "../lib/marca";
 import { Drawer } from "../components/ui";
 import { Capa, FeitoCom, Galeria, QuemAtende, Retrato } from "../components/Marca";
 import { Corpo, Paragrafos } from "../components/Corpo";
-import { HorariosNaPagina, Interesse, LoginForm, salvarContato } from "./Auth";
+import { cabecalhoDaPagina, HorariosNaPagina, Interesse, LoginForm, salvarContato, useDaPagina, useMarcaPublica } from "./Auth";
 import type { ArtigoPublico, ArtigoResumo, SecaoSite, TipoSecao, User, VisualSite } from "../lib/types";
 import "../site.css";
 
@@ -18,6 +17,11 @@ import "../site.css";
 const raizDe = (slug: string) => (location.pathname.startsWith("/c/") ? `/c/${slug}` : "");
 const cheia = (m: Marca) => m.aceitando === false || m.aceitando === 0;
 const quando = (s: string | null) => { if (!s) return ""; const d = parse(s); return `${d.getDate()} de ${MESES_LONGOS[d.getMonth()]} de ${d.getFullYear()}`; };
+/** An article without a summary: its first words, up to 160 characters (busca.resumo_do_corpo). */
+const resumoDoCorpo = (corpo: string) => {
+  const t = corpo.replace(/\*\*/g, "").replace(/^(## |- |\d{1,2}\. )/gm, "").replace(/\s+/g, " ").trim();
+  return t.length <= 160 ? t : `${t.slice(0, 157).replace(/\s+\S*$/, "").replace(/[ ,;:]+$/, "")}...`;
+};
 
 /** "Psicóloga Lívia Prado, CRP 06/123456", as the CFP asks next to the name. */
 export function assinatura(m: Marca): string {
@@ -358,9 +362,7 @@ function CartaoArtigo({ a, raiz }: { a: ArtigoResumo; raiz: string }) {
 
 /** /c/slug/artigos (or /artigos at the consultório's own address) and one article. */
 export function PaginaArtigos({ slug, artigo, logado, onDone }: { slug: string; artigo?: string; logado: User | null; onDone: () => void }) {
-  const [m, setM] = useState<Marca | null>(null);
-  const [bad, setBad] = useState<string | null>(null);
-  useEffect(() => { api.get<Marca>(`/c/${slug}`).then(setM, (e: Error) => setBad(e.message)); }, [slug]);
+  const { m, bad } = useMarcaPublica(slug);
   useEffect(() => { if (m) { aplicarMarca(m); aplicarTemaPaciente(m.estilo); } }, [m]);
   const j = useJanelas(m, slug, onDone);
   if (bad) return <div className="auth-wrap"><div className="card col" style={{ gap: 10 }}><b>Clínica não encontrada.</b><span className="muted">{bad}</span></div></div>;
@@ -386,9 +388,10 @@ function PaginaArtigosCom({ m, slug, artigo, logado, j }: { m: Marca; slug: stri
 }
 
 function ListaArtigos({ m, slug, raiz }: { m: Marca; slug: string; raiz: string }) {
-  const [lista, setLista] = useState<ArtigoResumo[] | null>(null);
-  useEffect(() => { api.get<{ artigos: ArtigoResumo[] }>(`/c/${slug}/artigos`).then((d) => setLista(d.artigos), () => setLista([])); }, [slug]);
-  useEffect(() => { document.title = `Artigos | ${m.nome_consultorio}`; }, [m.nome_consultorio]);
+  // the list came with the page as its own array; asked again, inside {artigos}
+  const { dados, erro } = useDaPagina<ArtigoResumo[] | { artigos: ArtigoResumo[] }>("lista", slug, `/c/${slug}/artigos`);
+  const lista = erro ? [] : dados && (Array.isArray(dados) ? dados : dados.artigos);
+  useEffect(() => { cabecalhoDaPagina(`Artigos | ${m.nome_consultorio}`, `Textos de ${m.nome || m.nome_consultorio} sobre saúde mental, terapia e o dia a dia.`); }, [m.nome, m.nome_consultorio]);
   return (
     <section className="site-sec site-lista-artigos">
       <div className="site-wrap">
@@ -403,13 +406,16 @@ function ListaArtigos({ m, slug, raiz }: { m: Marca; slug: string; raiz: string 
 
 function UmArtigo({ m, slug, a, raiz, onMarcar }: { m: Marca; slug: string; a: string; raiz: string; onMarcar: () => void }) {
   const previa = useLocation().params.get("previa");
-  const [d, setD] = useState<{ artigo: ArtigoPublico; outros: ArtigoResumo[]; previa: boolean } | null>(null);
-  const [bad, setBad] = useState<string | null>(null);
+  const { dados: d, erro: bad } = useDaPagina<{ artigo: ArtigoPublico; outros: ArtigoResumo[]; previa: boolean }>("artigo", slug,
+    `/c/${slug}/artigos/${a}${previa ? "?previa=1" : ""}`, (x) => !previa && x.artigo.slug === a);
   const [copiado, setCopiado] = useState(false);
+  // the same title and description the server writes for the article (busca.cabecalho)
   useEffect(() => {
-    api.get<{ artigo: ArtigoPublico; outros: ArtigoResumo[]; previa: boolean }>(`/c/${slug}/artigos/${a}${previa ? "?previa=1" : ""}`).then(setD, (e: Error) => setBad(e.message));
-  }, [slug, a, previa]);
-  useEffect(() => { if (d) document.title = `${d.artigo.titulo} | ${m.nome_consultorio}`; }, [d, m.nome_consultorio]);
+    if (bad) cabecalhoDaPagina(`Artigo não encontrado | ${m.nome_consultorio}`);
+    if (!d) return;
+    const t = d.artigo.titulo, nome = m.nome_consultorio;
+    cabecalhoDaPagina(t.length + nome.length <= 67 ? `${t} | ${nome}` : t, d.artigo.resumo || resumoDoCorpo(d.artigo.corpo));
+  }, [d, bad, m.nome_consultorio]);
   if (bad) return (
     <section className="site-sec"><div className="site-wrap estreito col" style={{ gap: 12 }}>
       <h1>Artigo não encontrado</h1><p className="muted">{bad}</p>

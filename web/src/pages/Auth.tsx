@@ -367,11 +367,49 @@ export function Login({ onDone, cobranca = false }: { onDone: () => void; cobran
   );
 }
 
+/** What the server sent with a public page (busca.cabecalho): the title and description of the consultório's front page
+ *  on Google, as chosen in Divulgação, No Google, and the page's data: the consultório as /api/c/slug answers it
+ *  (`marca`), its articles (`lista`) or the article shown (`artigo`). */
+const PAGINA: ({ slug: string; titulo: string; descricao: string } & Record<string, unknown>) | null = (() => {
+  try { return JSON.parse(document.getElementById("navid-pagina")?.textContent || "null"); } catch { return null; }
+})();
+const usados = new Set<string>();
+
+/** The page's title and description, as the server writes them: the browser's tab, and Google reading the page. */
+export function cabecalhoDaPagina(titulo: string, descricao?: string) {
+  document.title = titulo;
+  if (descricao !== undefined) document.querySelector('meta[name="description"]')?.setAttribute("content", descricao);
+}
+
+/** Public data of the page: on its first drawing, what came with it (no second trip to the server); afterwards, or
+ *  when `serve` says it is not this one (a preview, another article), asked at `caminho`. */
+export function useDaPagina<T>(chave: string, slug: string, caminho: string, serve: (d: T) => boolean = () => true) {
+  const [veio] = useState(() => {
+    const d = !usados.has(chave) && PAGINA?.slug === slug ? (PAGINA[chave] as T | undefined) ?? null : null;
+    return d && serve(d) ? d : null;
+  });
+  const [dados, setDados] = useState<T | null>(veio);
+  const [erro, setErro] = useState<string | null>(null);
+  useEffect(() => {
+    const primeira = !!veio && !usados.has(chave);
+    usados.add(chave);
+    if (!primeira) api.get<T>(caminho).then(setDados, (e: Error) => setErro(e.message));
+  }, [caminho]);  // eslint-disable-line react-hooks/exhaustive-deps
+  return { dados, erro };
+}
+
+/** The consultório's public data (`q`: a preview, ?previa or ?site=rascunho, always asked). */
+export function useMarcaPublica(slug: string, q = "") {
+  const { dados, erro } = useDaPagina<Marca>("marca", slug, `/c/${slug}${q ? `?${q}` : ""}`, () => !q);
+  return { m: dados, bad: erro };
+}
+
+/** The title and description Google reads on the consultório's front page (never only its name). */
+export const tituloDaClinica = (m: Marca): [string, string | undefined] => (PAGINA?.slug === m.slug ? [PAGINA.titulo, PAGINA.descricao] : [m.nome_consultorio, undefined]);
+
 /** The consultório's own page, /c/<slug>: the link in the Instagram bio. Who it is, a way to ask for a first
  *  conversation (it lands in the waiting list), WhatsApp and Instagram, and the door for its patients. */
 export function ConsultorioPage({ slug, onDone, logado, entrar = false }: { slug: string; onDone: () => void; logado: User | null; entrar?: boolean }) {
-  const [m, setM] = useState<Marca | null>(null);
-  const [bad, setBad] = useState<string | null>(null);
   // /c/<slug>/entrar (the link the psychologist sends a patient who lost the address) opens on the login form
   const [modo, setModo] = useState<"inicio" | "conversa" | "enviado" | "entrar">(entrar ? "entrar" : "inicio");
   const [quem, setQuem] = useState("");
@@ -382,13 +420,11 @@ export function ConsultorioPage({ slug, onDone, logado, entrar = false }: { slug
   const previa = params.get("previa"), partes = params.get("partes"), temaPrevia = params.get("tema");
   // ?site=rascunho: the site's draft, in the psychologist's preview (the server shows it only to them)
   const site = params.get("site");
-  useEffect(() => {
-    const q = new URLSearchParams();
-    if (previa) q.set("previa", previa);
-    if (previa && partes) q.set("partes", partes);
-    if (site) q.set("site", site);
-    api.get<Marca>(`/c/${slug}${q.toString() ? `?${q}` : ""}`).then(setM, (e: Error) => setBad(e.message));
-  }, [slug, previa, partes, site]);
+  const q = new URLSearchParams();
+  if (previa) q.set("previa", previa);
+  if (previa && partes) q.set("partes", partes);
+  if (site) q.set("site", site);
+  const { m, bad } = useMarcaPublica(slug, q.toString());
   useEffect(() => {
     if (!m) return;
     aplicarMarca(m);
@@ -397,7 +433,8 @@ export function ConsultorioPage({ slug, onDone, logado, entrar = false }: { slug
       const t = m.estilo?.tema_paciente;
       document.documentElement.dataset.theme = t === "claro" ? "light" : t === "escuro" ? "dark" : temaPrevia === "escuro" ? "dark" : "light";
     }
-    document.title = m.nome_consultorio;
+    // the title the server wrote stays (Google reads the page after its script runs); a preview is not indexed
+    if (!m.previa) { const [t, d] = entrar ? [`Entrar | ${m.nome_consultorio}`] : tituloDaClinica(m); cabecalhoDaPagina(t, d); }
     // an old address (the consultório changed it): show the new one in the address bar
     if (!m.previa && m.slug && m.slug !== slug && location.pathname.startsWith(`/c/${slug}`)) navigate(`/c/${m.slug}${entrar ? "/entrar" : ""}`, true);
   }, [m, slug, temaPrevia, entrar]);
@@ -454,7 +491,7 @@ export function ConsultorioPage({ slug, onDone, logado, entrar = false }: { slug
             <div><button type="button" className="btn ghost" onClick={() => setModo("inicio")}>Voltar</button></div>
           </div>
         )}
-        {modo === "inicio" && !m.previa && <div style={{ textAlign: "center" }}><button type="button" className="linkbtn small" onClick={() => salvarContato(m)}>Salvar o contato no celular</button></div>}
+        {modo === "inicio" && !m.previa && <div style={{ textAlign: "center" }}><button type="button" className="linkbtn small bio-contato" onClick={() => salvarContato(m)}>Salvar o contato no celular</button></div>}
         <p className="tiny muted" style={{ textAlign: "center" }}>Em emergência, ligue 188 (CVV, 24 horas) ou 192 (SAMU).</p>
         <div style={{ textAlign: "center" }}><FeitoCom /></div>
       </main>
@@ -542,7 +579,7 @@ export function Interesse({ m, slug, inicial, onVoltar, onEnviado, semTitulo }: 
       {m.mostrar_horarios && livres === null ? <p className="small muted">Carregando os horários livres.</p>
         : livres && livres.length > 0 ? <EscolherHorario livres={livres} sugeridos={dados?.sugeridos ?? []} valor={horario} set={escolher} psi={psi} fixa={fixa}
           rotulo={fixa ? "Escolha o horário fixo (opcional)" : quem === "novo" ? "Escolha um horário para a primeira conversa (opcional)" : "Escolha o horário da sessão (opcional)"}
-          quinzenal={quem === "novo" && freqNovo === "quinzenal"} />
+          quinzenal={quem === "novo" && freqNovo === "quinzenal"} modo={m.modalidade || (m.endereco ? "ambos" : "online")} />
         : <Field label="Dias e horários que servem (opcional)"><input className="input" maxLength={200} value={f.preferencia} onChange={(e) => setF({ ...f, preferencia: e.target.value })} placeholder="Terça ou quinta, à noite" /></Field>}
       {aviso && <p className="note small" role="status" style={{ margin: 0 }}>{aviso}</p>}
       {quem === "novo" && <Field label="Quer contar algo? (opcional)" hint="Não precisa detalhar. Só o que quiser."><textarea className="input" rows={3} maxLength={500} value={f.mensagem} onChange={(e) => setF({ ...f, mensagem: e.target.value })} /></Field>}
@@ -560,10 +597,21 @@ export function Interesse({ m, slug, inicial, onVoltar, onEnviado, semTitulo }: 
   );
 }
 
+/** The row of days scrolls sideways: while more of it is hidden to the right, its edge fades (styles.css). */
+const maisADireita = (el: HTMLDivElement | null) => {
+  if (!el) return;
+  const medir = () => { el.dataset.mais = el.scrollLeft + el.clientWidth < el.scrollWidth - 4 ? "sim" : ""; };
+  medir();
+  el.addEventListener("scroll", medir, { passive: true });
+  const ro = new ResizeObserver(medir);
+  ro.observe(el);
+  return () => { el.removeEventListener("scroll", medir); ro.disconnect(); };
+};
+
 /** The free times of the next two weeks, by day, the suggested ones first. Choosing one is optional: the psychologist
  *  confirms it. `fixa`: the times listed stay free at the next weeks (a fixed time). */
-function EscolherHorario({ livres, sugeridos, valor, set, psi, fixa, quinzenal, rotulo }: { livres: string[]; sugeridos: string[]; valor: string | null; set: (h: string | null) => void;
-  psi: string; fixa: boolean; quinzenal: boolean; rotulo: string }) {
+function EscolherHorario({ livres, sugeridos, valor, set, psi, fixa, quinzenal, rotulo, modo }: { livres: string[]; sugeridos: string[]; valor: string | null; set: (h: string | null) => void;
+  psi: string; fixa: boolean; quinzenal: boolean; rotulo: string; modo: string }) {
   const porDia = new Map<string, string[]>();
   for (const x of livres) porDia.set(x.slice(0, 10), [...(porDia.get(x.slice(0, 10)) ?? []), x]);
   const dias = [...porDia.keys()].slice(0, 10);
@@ -572,7 +620,7 @@ function EscolherHorario({ livres, sugeridos, valor, set, psi, fixa, quinzenal, 
   const sug = sugeridos.filter((x) => livres.includes(x));
   const pedir = (x: string) => fixa ? `${quinzenal ? "a cada 15 dias" : "toda semana"}, ${DIAS[parse(x).getDay()]} às ${hm(x)}, começando em ${dm(x)}` : `${DIAS[parse(x).getDay()]}, ${dm(x)} às ${hm(x)}`;
   return (
-    <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
+    <fieldset className="field escolher-horario" style={{ border: 0, padding: 0, margin: 0 }}>
       <span>{rotulo}</span>
       {sug.length > 0 && (
         <div className="slots sugeridos" role="group" aria-label="Sugeridos">
@@ -581,8 +629,9 @@ function EscolherHorario({ livres, sugeridos, valor, set, psi, fixa, quinzenal, 
             aria-label={`Sugerido: ${DIAS[parse(x).getDay()]}, ${dm(x)} às ${hm(x)}`}><b>{DIAS_CURTOS[parse(x).getDay()]} {dm(x)}</b> {hm(x)}</button>)}
         </div>
       )}
-      <div className="dias-livres" role="group" aria-label="Dia">
-        {dias.map((x) => <button key={x} type="button" aria-pressed={x === atual} onClick={() => setDia(x)}><b>{DIAS_CURTOS[parse(x).getDay()]}</b>{dm(x)}</button>)}
+      <div className="dias-livres" role="group" aria-label="Dia" ref={maisADireita}>
+        {dias.map((x) => <button key={x} type="button" aria-pressed={x === atual} onClick={() => setDia(x)} className={sug.some((s) => s.startsWith(x)) ? "sug" : undefined}>
+          <b>{DIAS_CURTOS[parse(x).getDay()]}</b>{dm(x)}</button>)}
       </div>
       <div className="slots" role="group" aria-label="Horário">
         {(porDia.get(atual) ?? []).map((x) => <button key={x} type="button" aria-pressed={x === valor} className={sug.includes(x) ? "sug" : undefined}
@@ -590,7 +639,7 @@ function EscolherHorario({ livres, sugeridos, valor, set, psi, fixa, quinzenal, 
       </div>
       <span className="hint">{valor ? `Você vai pedir ${pedir(valor)}. A sessão fica marcada quando ${psi} confirmar pelo WhatsApp.`
         : fixa ? "Esses horários ficam livres nas próximas semanas. Se nenhum servir, envie sem escolher e combine pelo WhatsApp."
-          : "Online, por vídeo. Se nenhum servir, envie sem escolher e combine pelo WhatsApp."}</span>
+          : `${modo === "presencial" ? "Na clínica" : modo === "ambos" ? "Online ou na clínica, como vocês combinarem" : "Online, por vídeo"}. Se nenhum servir, envie sem escolher e combine pelo WhatsApp.`}</span>
     </fieldset>
   );
 }
@@ -607,20 +656,23 @@ export function HorariosNaPagina({ slug, psi, onEscolher, titulo = "Horários li
   for (const x of livres) porDia.set(x.slice(0, 10), [...(porDia.get(x.slice(0, 10)) ?? []), x]);
   const dias = [...porDia.keys()].slice(0, 10);
   const atual = dia && porDia.has(dia) ? dia : dias[0];
+  const comSugerido = (d: string) => (porDia.get(d) ?? []).some((x) => sug.has(x));
   return (
     <section className="card col bio-horarios" aria-labelledby="horarios-t">
       <div className="col" style={{ gap: 2 }}>
         <h2 className="h3" id="horarios-t">{titulo}</h2>
         <span className="small muted">Escolha um horário para a primeira conversa. {psi[0].toUpperCase() + psi.slice(1)} confirma pelo WhatsApp.</span>
       </div>
-      <div className="dias-livres" role="group" aria-label="Dia">
-        {dias.map((x) => <button key={x} type="button" aria-pressed={x === atual} onClick={() => setDia(x)}><b>{DIAS_CURTOS[parse(x).getDay()]}</b>{dm(x)}</button>)}
+      <div className="dias-livres" role="group" aria-label="Dia" ref={maisADireita}>
+        {dias.map((x) => <button key={x} type="button" aria-pressed={x === atual} onClick={() => setDia(x)} className={comSugerido(x) ? "sug" : undefined}
+          aria-label={`${DIAS[parse(x).getDay()]}, ${dm(x)}${comSugerido(x) ? ", com horário sugerido" : ""}`}><b>{DIAS_CURTOS[parse(x).getDay()]}</b>{dm(x)}</button>)}
       </div>
       <div className="slots" role="group" aria-label="Horário">
         {(porDia.get(atual) ?? []).map((x) => <button key={x} type="button" className={sug.has(x) ? "sug" : undefined} onClick={() => onEscolher(x)}
           aria-label={`${DIAS[parse(x).getDay()]}, ${dm(x)} às ${hm(x)}${sug.has(x) ? ", sugerido" : ""}`}>{hm(x)}</button>)}
       </div>
-      {sug.size > 0 && <span className="tiny muted slots-legenda"><i aria-hidden />Sugeridos</span>}
+      {/* the dot marks the days and the times the agenda suggests: the legend only when one of them is on screen */}
+      {dias.some(comSugerido) && <span className="tiny muted slots-legenda"><i aria-hidden />{comSugerido(atual) ? "Sugeridos" : "Dias com horários sugeridos"}</span>}
     </section>
   );
 }
