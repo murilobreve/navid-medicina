@@ -356,7 +356,7 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: Estado; inicio: Pass
       <div className="row wrap assistente-acoes">
         {i > 0 ? <button type="button" className="btn" onClick={() => ir(i - 1)}>Voltar</button>
           : onVoltar ? <button type="button" className="btn ghost" onClick={async () => {
-            if (sujo && !(await confirmar({ titulo: "Sair sem salvar?", texto: "O que você mudou neste passo ainda não foi salvo.", confirmar: "Sair sem salvar", cancelar: "Continuar aqui", perigo: true }))) return;
+            if (sujo && !(await confirmar({ titulo: "Sair sem salvar?", texto: "O que você mudou neste passo ainda não foi salvo.", confirmar: "Sair sem salvar", cancelar: "Continuar editando", perigo: true }))) return;
             onVoltar();
           }}>Cancelar</button> : null}
         <div className="grow" />
