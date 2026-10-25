@@ -86,7 +86,7 @@ function useSubmit(fn: () => Promise<unknown>, done: () => void) {
   return { err, busy, submit, limpar: () => setErr(null) };
 }
 
-const Err = ({ msg }: { msg: string | null }) => msg ? <p className="note" role="alert" style={{ background: "var(--bad-soft)", borderColor: "transparent", color: "var(--bad)" }}>{msg}</p> : null;
+const Err = ({ msg, id }: { msg: string | null; id?: string }) => msg ? <p className="note" role="alert" id={id} tabIndex={id ? -1 : undefined} style={{ background: "var(--bad-soft)", borderColor: "transparent", color: "var(--bad)" }}>{msg}</p> : null;
 const Ok = ({ msg }: { msg: string }) => msg ? <p className="note small" role="status" style={{ margin: 0, background: "var(--ok-soft)", borderColor: "transparent", color: "var(--ok)" }}>{msg}</p> : null;
 
 /** sessionStorage, for what survives a reload of the tab only (never a password). A private window may refuse it. */
@@ -222,6 +222,14 @@ export function Setup({ onDone, codigo, sms = true, cobranca = false }: { onDone
       limparPrevia();
     }
   }, () => { navigate(trazer ? "/importar?inicio=1" : "/", true); onDone(); });
+  // on a phone the last step's buttons stay at the bottom while the refusal sits far above them, past the approaches
+  useEffect(() => {
+    const el = s.err ? document.getElementById("erro-criar") : null;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > window.innerHeight - 96) el.scrollIntoView({ block: "center" });
+    el.focus({ preventScroll: true });
+  }, [s.err]);
   // after a reload the password is gone (it is never kept): the codes' step leads back to it, then to the approaches
   if (passo === 2 && cad) return <ConfirmarCadastro cad={cad} total={total} voltar={() => setPasso(1)} pronto={() => { setConfirmado({ email: f.email, celular: f.celular }); setPasso(f.senha ? 3 : 1); }} />;
   if (passo === 3) return (
@@ -238,7 +246,7 @@ export function Setup({ onDone, codigo, sms = true, cobranca = false }: { onDone
             <span className="small muted">Depois de criar, você traz tudo de uma vez: planilhas, exportações, fotos da agenda. A primeira importação é grátis.</span>
           </span>
         </label>
-        <Err msg={s.err} />
+        <Err msg={s.err} id="erro-criar" />
         <div className="acoes-fixas">
           <button type="button" className="btn lg" onClick={() => setPasso(1)}>Voltar</button>
           <button type="submit" className="btn primary lg" disabled={s.busy || abs.length === 0}>{s.busy ? "Criando" : cobranca ? "Criar clínica e começar os 30 dias grátis" : "Criar minha clínica"}</button>
@@ -262,7 +270,7 @@ export function Setup({ onDone, codigo, sms = true, cobranca = false }: { onDone
         {codigo && <Field label="Código de cadastro" hint={erroDe("codigo") ?? "Este Navid ainda está em teste: peça o código a quem administra."}><input id="cad-codigo" className={`input ${erroDe("codigo") ? "erro" : ""}`} aria-invalid={!!erroDe("codigo")} required value={f.codigo} onChange={(e) => mudar("codigo", { codigo: e.target.value })} /></Field>}
         <label className="aceite">
           <input type="checkbox" required checked={f.termos} onChange={(e) => setF({ ...f, termos: e.target.checked })} />
-          <span>Li e aceito os <a href="/termos" target="_blank" rel="noopener">Termos de Uso</a> e a <a href="/privacidade" target="_blank" rel="noopener">Política de Privacidade</a> da Navid.</span>
+          <span>Li e aceito os <a href="/termos" target="_blank" rel="noopener">Termos de Uso</a> e a <a href="/privacidade" target="_blank" rel="noopener">Política de Privacidade</a> do Navid.</span>
         </label>
         {!campo && <Err msg={ini.err} />}
         <button type="submit" className="btn primary lg" disabled={ini.busy}>{ini.busy ? "Enviando os códigos" : "Continuar"}</button>
@@ -647,7 +655,7 @@ export function Interesse({ m, slug, inicial, onVoltar, onEnviado, semTitulo }: 
     }
   }, [livres]);  // eslint-disable-line react-hooks/exhaustive-deps
   const s = useSubmit(async () => {
-    if (m.previa) throw new Error("Na prévia o envio fica desligado. Na página de verdade, o contato chega na sua lista de espera.");
+    if (m.previa) throw new Error("Na prévia o envio fica desligado. Na página de verdade, quem escolhe um horário aparece em Pedidos de horário, e quem só deixa o contato, na lista de espera.");
     try {
       await api.post(`/c/${slug}/interesse`, { ...f, mensagem: quem === "novo" ? f.mensagem : "", horario, tipo: quem, frequencia: quem === "novo" ? freqNovo : freqPac });
     } catch (e) {
@@ -696,7 +704,7 @@ export function Interesse({ m, slug, inicial, onVoltar, onEnviado, semTitulo }: 
       <Err msg={s.err} />
       <div className="row wrap">
         <button type="submit" className="btn primary lg" disabled={s.busy}>{s.busy ? "Enviando" : "Enviar contato"}</button>
-        <button type="button" className="btn lg ghost" onClick={onVoltar}>Voltar</button>
+        <button type="button" className="btn lg ghost" onClick={onVoltar}>Cancelar</button>
       </div>
     </form>
   );
@@ -731,7 +739,7 @@ function EscolherHorario({ livres, sugeridos, valor, set, psi, fixa, quinzenal, 
         <div className="slots sugeridos" role="group" aria-label="Sugeridos">
           <span className="tiny muted">Sugeridos</span>
           {sug.map((x) => <button key={x} type="button" className="sug" aria-pressed={x === valor} onClick={() => { set(x === valor ? null : x); setDia(x.slice(0, 10)); }}
-            aria-label={`Sugerido: ${DIAS[parse(x).getDay()]}, ${dm(x)} às ${hm(x)}`}><b>{DIAS_CURTOS[parse(x).getDay()]} {dm(x)}</b> {hm(x)}</button>)}
+            aria-label={`${DIAS_CURTOS[parse(x).getDay()]} ${dm(x)} ${hm(x)}, sugerido, ${DIAS[parse(x).getDay()]}`}><b>{DIAS_CURTOS[parse(x).getDay()]} {dm(x)}</b> {hm(x)}</button>)}
         </div>
       )}
       <div className="dias-livres" role="group" aria-label="Dia" ref={maisADireita}>
@@ -770,11 +778,11 @@ export function HorariosNaPagina({ slug, psi, onEscolher, titulo = "Horários li
       </div>
       <div className="dias-livres" role="group" aria-label="Dia" ref={maisADireita}>
         {dias.map((x) => <button key={x} type="button" aria-pressed={x === atual} onClick={() => setDia(x)} className={comSugerido(x) ? "sug" : undefined}
-          aria-label={`${DIAS[parse(x).getDay()]}, ${dm(x)}${comSugerido(x) ? ", com horário sugerido" : ""}`}><b>{DIAS_CURTOS[parse(x).getDay()]}</b>{dm(x)}</button>)}
+          aria-label={`${DIAS_CURTOS[parse(x).getDay()]} ${dm(x)}, ${DIAS[parse(x).getDay()]}${comSugerido(x) ? ", com horário sugerido" : ""}`}><b>{DIAS_CURTOS[parse(x).getDay()]}</b>{dm(x)}</button>)}
       </div>
       <div className="slots" role="group" aria-label="Horário">
         {(porDia.get(atual) ?? []).map((x) => <button key={x} type="button" className={sug.has(x) ? "sug" : undefined} onClick={() => onEscolher(x)}
-          aria-label={`${DIAS[parse(x).getDay()]}, ${dm(x)} às ${hm(x)}${sug.has(x) ? ", sugerido" : ""}`}>{hm(x)}</button>)}
+          aria-label={`${hm(x)}, ${DIAS[parse(x).getDay()]}, ${dm(x)}${sug.has(x) ? ", sugerido" : ""}`}>{hm(x)}</button>)}
       </div>
       {/* the dot marks the days and the times the agenda suggests: the legend only when one of them is on screen */}
       {dias.some(comSugerido) && <span className="tiny muted slots-legenda"><i aria-hidden />{comSugerido(atual) ? "Sugeridos" : "Dias com horários sugeridos"}</span>}
@@ -847,7 +855,7 @@ const lista = (xs: string[]) => xs.length > 1 ? `${xs.slice(0, -1).join(", ")} e
 export function Invite({ slug, token, onDone, logado }: { slug: string; token: string; onDone: () => void; logado?: User | null }) {
   const [inv, setInv] = useState<ConviteInfo | null>(null);
   // an invite that can't be used: 410 when the account was already made with it, else expired. The clinic's look stays
-  const [bad, setBad] = useState<{ msg: string; usado: boolean; marca: Marca | null } | null>(null);
+  const [bad, setBad] = useState<{ msg: string; usado: boolean; marca: Marca | null; semClinica?: boolean } | null>(null);
   const [f, setF] = useState({ email: "", senha: "", whatsapp: false });
   const [repetir, setRepetir] = useState("");
   useEffect(() => {
@@ -855,8 +863,9 @@ export function Invite({ slug, token, onDone, logado }: { slug: string; token: s
       (d) => { setInv(d); aplicarTemaPaciente(d.marca.estilo); setF((x) => ({ ...x, email: d.email && !d.email.endsWith("@exemplo.com.br") ? d.email : "" })); },
       (e: ApiError) => {
         const usado = e.status === 410;
-        setBad({ msg: e.message, usado, marca: null });
-        api.get<Marca>(`/c/${slug}`).then((m) => { aplicarTemaPaciente(m.estilo); setBad({ msg: e.message, usado, marca: m }); }, () => {});
+        // the clinic's look, or that the link points to no clinic at all (then there is no page to send them to)
+        api.get<Marca>(`/c/${slug}`).then((m) => { aplicarTemaPaciente(m.estilo); setBad({ msg: e.message, usado, marca: m }); },
+          (e2: ApiError) => setBad({ msg: e.message, usado, marca: null, semClinica: e2.status === 404 }));
       });
   }, [slug, token]);
   const [pedido, setPedido] = useState<CodigoConvite | null>(null);
@@ -878,6 +887,11 @@ export function Invite({ slug, token, onDone, logado }: { slug: string; token: s
         sub="Entre com o e-mail e a senha que você criou. Esqueceu a senha? Na entrada, toque em “Esqueci a senha”.">
         {logado?.papel === "pac" ? <button type="button" className="btn primary lg" onClick={() => navigate("/paciente", true)}>Ir para o meu espaço</button>
           : <a className="btn primary lg" href={`/c/${slug}/entrar`} onClick={onLink(`/c/${slug}/entrar`)}>Entrar na clínica</a>}
+      </Frame>
+    );
+    if (bad.semClinica) return (
+      <Frame aba="Convite | Navid" title="Clínica não encontrada" sub="O endereço deste convite não leva a nenhuma clínica. Confira o link com quem atende você ou peça um novo.">
+        <a className="btn lg" href="/" onClick={onLink("/")}>Ir para o Navid</a>
       </Frame>
     );
     return (
@@ -921,7 +935,7 @@ export function Invite({ slug, token, onDone, logado }: { slug: string; token: s
         <Err msg={s.err} />
         <button type="submit" className="btn primary lg" disabled={s.busy}>{s.busy ? "Criando" : "Criar conta e entrar"}</button>
         <p className="tiny muted">Só você e {first(m.nome) || "quem atende você"} veem o que fica aqui. As anotações das sessões não aparecem para você.</p>
-        <p className="tiny muted">Ao criar a conta, você concorda com os <a href="/termos" target="_blank" rel="noopener">Termos de Uso</a> e a <a href="/privacidade" target="_blank" rel="noopener">Política de Privacidade</a> da Navid, a plataforma que a clínica usa.</p>
+        <p className="tiny muted">Ao criar a conta, você concorda com os <a href="/termos" target="_blank" rel="noopener">Termos de Uso</a> e a <a href="/privacidade" target="_blank" rel="noopener">Política de Privacidade</a> do Navid, a plataforma que a clínica usa.</p>
       </form>
     </Frame>
   );
@@ -996,7 +1010,7 @@ export function ConviteEquipe({ slug, token, onDone, logado }: { slug: string; t
         <Err msg={s.err} />
         <button type="submit" className="btn primary lg" disabled={s.busy || !aceito || !senhaPronta(senha, repetir)}>{s.busy ? "Entrando" : "Criar senha e entrar"}</button>
         <p className="tiny muted">Depois, você entra pela página de entrada do Navid com este e-mail e vê só o que a sua função permite. Os dados clínicos dos pacientes ficam só com quem atende.</p>
-        <p className="tiny muted">Ao criar a senha, você concorda com os <a href="/termos" target="_blank" rel="noopener">Termos de Uso</a> e a <a href="/privacidade" target="_blank" rel="noopener">Política de Privacidade</a> da Navid.</p>
+        <p className="tiny muted">Ao criar a senha, você concorda com os <a href="/termos" target="_blank" rel="noopener">Termos de Uso</a> e a <a href="/privacidade" target="_blank" rel="noopener">Política de Privacidade</a> do Navid.</p>
       </form>
     </Frame>
   );
