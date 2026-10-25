@@ -837,6 +837,7 @@ def connect() -> sqlite3.Connection:
                 _notes_sem_reuso(c)      # an older file: a deleted evolution's id is never given again
                 c.executescript(SCHEMA)
                 _migrar(c)               # a new file: the tables just created get them too
+                _pix_sem_chave(c)        # an older file: a charge message never sent offers a Pix with nowhere to pay
                 c.execute(f"PRAGMA user_version = {VERSAO}")
         except BaseException:
             c.close()
@@ -1088,7 +1089,7 @@ PREENCHER = {("charges", "retido"): _retido_antigo}
 # what SCHEMA and COLUNAS_NOVAS make of a file, written in it (PRAGMA user_version) once it is migrated: a change in
 # either changes it, so every file is migrated once more. A migration written only as code (like _users_com_equipe)
 # changes neither: raise MIGRACOES_EM_CODIGO with it, or the files already migrated never run it
-MIGRACOES_EM_CODIGO = 2
+MIGRACOES_EM_CODIGO = 3
 VERSAO = zlib.crc32((SCHEMA + repr(COLUNAS_NOVAS) + str(MIGRACOES_EM_CODIGO)).encode()) & 0x7FFFFFFF or 1
 
 
@@ -1147,6 +1148,26 @@ def _notes_sem_reuso(c: sqlite3.Connection) -> None:
             raise
     finally:
         c.execute("PRAGMA foreign_keys = ON")
+
+
+# "Pix de R$ 160." and nothing after the value; never the thousands' dot of "Pix de R$ 1.200 para a chave"
+_PIX_SEM_CHAVE = re.compile(r"Pix de (R\$ \d[\d.]*(?:,\d\d)?)\.(?!\d)")
+
+
+def _pix_sem_chave(c: sqlite3.Connection) -> None:
+    """The charge messages written before a Pix without a key was left out (logic.pix_texto) said "Pix de R$ 160." with
+    nowhere to pay. One nobody sent yet gets the consultório's key, or, without one, asks how the patient prefers to pay."""
+    velhas = c.execute("SELECT id, texto FROM outbox WHERE origem = 'cobranca' AND enviada_em IS NULL AND texto LIKE '%Pix de R$%' "
+                       "AND texto NOT LIKE '%para a chave%'").fetchall()
+    if not velhas:
+        return
+    from .logic import SEM_PIX  # late: logic builds on this module
+    r = c.execute("SELECT chave_pix FROM profile WHERE id = 1").fetchone()
+    chave = (r[0] if r else "") or ""
+    for o in velhas:
+        novo = _PIX_SEM_CHAVE.sub(lambda m: f"Pix de {m[1]} para a chave {chave}." if chave else SEM_PIX, o[1])
+        if novo != o[1]:
+            c.execute("UPDATE outbox SET texto = ? WHERE id = ?", (novo, o[0]))
 
 
 def _migrar(c: sqlite3.Connection) -> None:

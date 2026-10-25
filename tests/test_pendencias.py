@@ -386,6 +386,37 @@ def test_itens_do_financeiro(api, monkeypatch):
     assert x["titulo"] == "Conferir o pagamento do convênio Unimed" and x["texto"] == "1 sessão, R$ 120 previstos para quarta, 04/11."
 
 
+def test_mensagem_de_cobranca_pronta_so_a_que_ainda_vale(api):
+    """"Pronta: falta enviar" only for a reminder Pendências still offers, about a charge on this line: one dispensed
+    (the patient said they paid it, or it was paid) leaves the other overdue charge without a message."""
+    limpar()
+    bia = paciente(api, "Beatriz Andrade")
+    _, a = sessao(bia, "2026-09-28T10:00", "realizada", valor=130)
+    _, b = sessao(bia, "2026-10-02T10:00", "realizada", valor=130)
+    lembrete = ("INSERT INTO outbox (patient_id, canal, assunto, texto, origem, quando, dados) VALUES (?, 'WhatsApp', 'Pagamento em aberto', "
+                "'Oi, Beatriz.', 'cobranca', ?, ?)")
+    ma = sql(lembrete, bia, f"{HOJE}T08:00", f'{{"modelo": "navid_pagamento", "charge_id": {a}}}')
+    _, it = lista(api)
+    assert it[f"cobranca:p{bia}"]["texto"].endswith("A mensagem de cobrança está pronta: falta enviar.") and f"mensagem:{ma}" in it
+    sql("UPDATE charges SET informado_em = ? WHERE id = ?", f"{HOJE}T09:00", a)  # "Avisar que paguei"
+    _, it = lista(api)
+    assert it[f"cobranca:p{bia}"]["texto"] == "Em atraso desde 02/10, há 3 dias." and f"mensagem:{ma}" not in it
+    # paid instead of informed: the same
+    sql("UPDATE charges SET informado_em = NULL, pago_em = ? WHERE id = ?", f"{HOJE}T09:00", a)
+    assert lista(api)[1][f"cobranca:p{bia}"]["texto"] == "Em atraso desde 02/10, há 3 dias."
+    # a reminder of its own for the charge still open: ready again
+    mb = sql(lembrete, bia, f"{HOJE}T10:00", f'{{"modelo": "navid_pagamento", "charge_id": {b}}}')
+    _, it = lista(api)
+    assert it[f"cobranca:p{bia}"]["texto"].endswith("falta enviar.") and f"mensagem:{mb}" in it
+    # written yesterday and still offered: still ready; older than what Pendências offers, no longer
+    sql("UPDATE outbox SET quando = ? WHERE id = ?", "2026-10-04T10:00", mb)
+    _, it = lista(api)
+    assert it[f"cobranca:p{bia}"]["texto"].endswith("falta enviar.") and f"mensagem:{mb}" in it
+    sql("UPDATE outbox SET quando = ? WHERE id = ?", "2026-10-01T10:00", mb)
+    _, it = lista(api)
+    assert it[f"cobranca:p{bia}"]["texto"] == "Em atraso desde 02/10, há 3 dias." and f"mensagem:{mb}" not in it
+
+
 def test_impostos_que_vencem_em_cinco_dias(api):
     limpar()
     ana = paciente(api, "Ana Souza")
