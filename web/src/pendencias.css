@@ -14,8 +14,14 @@
 .inicio-grade > .inicio-kpis .kpi:nth-child(n+3) { border-top: 1px solid var(--line); }
 .inicio-agenda { grid-area: agenda; }
 .inicio-cuidando { grid-area: cuidando; }
+/* nothing today: no agenda card (the session card says so), so no empty row either */
+.inicio-grade.dia-vazio { grid-template-areas: "heroi pend" "kpis pend" "cuidando pend"; grid-template-rows: auto auto 1fr; }
+/* the phone: the session, then the day's sessions (compact), then the list; on an empty day, the list first */
 @media (max-width: 860px) {
-  .inicio-grade { grid-template-columns: minmax(0, 1fr); grid-template-areas: "heroi" "pend" "kpis" "agenda" "cuidando"; grid-template-rows: none; }
+  .inicio-grade, .inicio-grade.dia-vazio { grid-template-columns: minmax(0, 1fr); grid-template-areas: "heroi" "agenda" "pend" "kpis" "cuidando"; grid-template-rows: none; }
+  .inicio-grade.dia-vazio:not(.nova) { grid-template-areas: "pend" "heroi" "kpis" "cuidando"; }
+  .inicio-agenda .dia-lista li { padding: 9px 0; }
+  .inicio-agenda .cab-card .linkbtn { min-height: 44px; display: inline-flex; align-items: center; margin: -12px 0; }
 }
 /* a new consultório on the phone: each first step is a short row (its scene small, beside the words), so the day
    comes right after them instead of five screens below */
@@ -44,6 +50,7 @@
 .pend-progresso.tudo .trilho i { background: var(--ok); }
 .pend-progresso.tudo > span { color: var(--ok); white-space: normal; animation: pend-feito .5s ease-out; }
 .pend-progresso.tudo b { color: var(--ok); }
+.pend-progresso.carregando .trilho { background: var(--surface-2); }
 @keyframes pend-feito { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 
 /* the alerts stay on top */
@@ -71,6 +78,9 @@
 .pend-lista { list-style: none; margin: 0 0 8px; padding: 0; }
 .pend-item { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 12px; padding: 11px 0; border-top: 1px solid var(--line-soft); }
 .pend-item:first-child { border-top: 0; padding-top: 2px; }
+/* a finger-sized area around the box that still sits in the 20 px column */
+.pend-alvo { display: grid; place-items: center; width: 44px; height: 44px; margin: -12px; cursor: pointer; align-self: start; }
+.pend-alvo:has(.pend-check:disabled) { cursor: default; }
 .pend-check { appearance: none; -webkit-appearance: none; width: 20px; height: 20px; margin: 0; border: 1.5px solid var(--silver); border-radius: 6px;
   background: var(--surface); cursor: pointer; display: grid; place-content: center; transition: background-color .12s, border-color .12s; }
 .pend-check::after { content: ""; width: 10px; height: 5px; border: 2px solid var(--on-brand); border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); opacity: 0; }
@@ -81,7 +91,7 @@
 .pend-check:disabled { cursor: default; }
 .pend-check:disabled:checked { background: var(--ok); border-color: var(--ok); }
 .pend-item .grow { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; align-items: baseline; }
-.pend-titulo { font-size: 13.5px; font-weight: 600; line-height: 1.35; cursor: pointer; overflow-wrap: anywhere; }
+.pend-titulo { font-size: 13.5px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .pend-alta { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); margin: 0 7px 1px 0; vertical-align: middle; }
 .pend-hora { grid-column: 2; grid-row: 1; font: 400 12px var(--font-mono); color: var(--muted); }
 .pend-texto, .pend-acoes { grid-column: 1 / -1; }
@@ -107,8 +117,8 @@
 .pend-adiados ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
 .pend-adiados li { display: flex; gap: 10px; align-items: baseline; }
 
-/* a new item */
-.pend-novo { border-top: 1px solid var(--line); padding-top: 14px; display: grid; gap: 12px; }
+/* a new item, at the top of the list */
+.pend-novo { display: grid; gap: 12px; }
 .pend-novo .linha { display: flex; align-items: center; gap: 6px; position: relative; }
 .pend-novo .linha .mais { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
 .pend-novo .linha .input { flex: 1; padding-left: 34px; }
@@ -121,3 +131,13 @@
 .pend-confirmar { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; margin: 4px 0 10px; border-radius: 12px;
   background: var(--brand-soft); border: 1px solid var(--brand-line, var(--line)); }
 .pend-confirmar-linha { margin: 0 0 8px; }
+
+/* the phone: each action a finger-sized target */
+@media (max-width: 860px) {
+  .pend-acoes { gap: 0 14px; margin-top: 4px; }
+  .pend-acoes .linkbtn, .pend-alertas .acoes .linkbtn, .pend-mais, .pend-mais-avisos { min-height: 44px; display: inline-flex; align-items: center; }
+  .pend-acoes .linkbtn, .pend-alertas .acoes .linkbtn { padding-inline: 7px; margin-inline: -7px; }   /* wider to the touch, in the same place */
+  .pend-alertas .acoes { gap: 0 16px; }
+  .pend-alertas .atencao p { margin-bottom: 0; }
+  .pend-mais { margin: -6px 0 6px 32px; }
+}

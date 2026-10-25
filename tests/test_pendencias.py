@@ -111,7 +111,7 @@ def test_sessoes_eventos_pedidos_e_sugestoes_da_agenda(api):
     assert x["acao2"] == {"rotulo": "Já confirmou", "tipo": "post", "url": f"/appointments/{a1}", "corpo": {"status": "confirmada"},
                           "metodo": "PATCH", "ok": "Sessão confirmada."}
     assert x["link"] == f"/agenda?semana=2026-10-05&sessao={a1}"
-    assert it[f"sessao:{a2}"]["titulo"] == "Primeira consulta de Bia Lima" and it[f"sessao:{a2}"]["acao"]["url"] == f"/pacientes/{bia}?aba=cadastro"
+    assert it[f"sessao:{a2}"]["titulo"] == "Primeira sessão de Bia Lima" and it[f"sessao:{a2}"]["acao"]["url"] == f"/pacientes/{bia}?aba=cadastro"
     assert it[f"sessao:{a3}"]["titulo"] == "Registrar a sessão de Caio Reis" and "faltou" in it[f"sessao:{a3}"]["texto"]
     # tomorrow at 9h: a morning session, confirmed the day before by default; with "no dia", only on tomorrow's list
     assert it[f"sessao:{a4}"]["texto"] == "Sessão amanhã às 9h. Ainda sem confirmação." and it[f"sessao:{a4}"]["hora"] is None
@@ -168,6 +168,48 @@ def test_sessoes_eventos_pedidos_e_sugestoes_da_agenda(api):
     _, it = lista(api)
     assert it["sugestao:conflito"]["titulo"] == "2 sessões precisam de outro horário" and it["sugestao:conflito"]["texto"].startswith("Ana e Bia.")
     assert not any(k.startswith("sugestao:conflito:") for k in it)
+
+
+def test_sessao_sem_registro_continua_na_lista_depois_da_meia_noite(api, monkeypatch):
+    """A session whose time passed with nothing recorded asks for it every day, for two weeks, not only on its own day."""
+    limpar()
+    ana = paciente(api, "Ana Souza")
+    sab, _ = sessao(ana, "2026-10-03T19:00", "confirmada")
+    dom, _ = sessao(ana, "2026-10-04T10:00")
+    sessao(ana, "2026-10-02T10:00", "realizada")                            # recorded
+    sessao(ana, "2026-10-02T11:00", "cancelada")
+    antiga, _ = sessao(ana, "2026-09-20T10:00", "confirmada")               # past the two weeks
+    aberta, _ = sessao(ana, "2026-10-01T10:00", "confirmada")               # the room was opened
+    sql("UPDATE appointments SET iniciada_em = '2026-10-01T10:01' WHERE id = ?", aberta)
+    _, it = lista(api)
+    x = it[f"sessao:{sab}"]
+    assert x["titulo"] == "Registrar a sessão de Ana Souza (sábado, 03/10)" and x["texto"] == "Era sábado, 03/10, às 19h. Diga se aconteceu ou se Ana faltou."
+    assert x["prioridade"] == "alta" and x["hora"] is None and x["grupo"] == "agenda" and x["patient_id"] == ana
+    assert x["link"] == f"/agenda?semana=2026-09-28&sessao={sab}" and x["acao"] == {"rotulo": "Abrir na agenda", "tipo": "link", "url": x["link"]}
+    assert it[f"sessao:{dom}"]["titulo"] == "Registrar a sessão de Ana Souza (ontem)" and it[f"sessao:{dom}"]["texto"].startswith("Era ontem às 10h.")
+    assert not {f"sessao:{antiga}", f"sessao:{aberta}"} & set(it)
+    assert f"sessao:{sab}" not in lista(api, AMANHA)[1]                       # a day ahead plans that day only
+    # marked done or missed, as the agenda does, it is gone
+    assert api.patch(f"/api/appointments/{dom}", json={"status": "faltou"}).status_code == 200
+    assert f"sessao:{dom}" not in lista(api)[1]
+
+    # tonight's session, not recorded: at 23:58 it asks today, and after midnight it is still there, as yesterday's
+    hoje, _ = sessao(ana, f"{HOJE}T19:00", "confirmada")
+    monkeypatch.setenv("DIVA_NOW", f"{HOJE}T23:58")
+    assert lista(api)[1][f"sessao:{hoje}"]["titulo"] == "Registrar a sessão de Ana Souza"
+    monkeypatch.setenv("DIVA_NOW", f"{AMANHA}T00:01")
+    assert lista(api)[1][f"sessao:{hoje}"]["titulo"] == "Registrar a sessão de Ana Souza (ontem)"
+
+    # many of them: the five most recent one by one, the others in one line
+    bia = paciente(api, "Bia Lima")
+    for dia in range(22, 31):
+        sessao(bia, f"2026-09-{dia}T15:00", "agendada")
+    d, it = lista(api)
+    linhas = [k for k in it if k.startswith("sessao:")]
+    assert len(linhas) == pendencias.MAX_SEM_REGISTRO and f"sessao:{hoje}" in linhas
+    resto = it["sem_registro:outras"]
+    assert resto["titulo"] == "Mais 6 sessões sem registro" and resto["texto"] == "Bia. A mais antiga foi em 22/09." and resto["prioridade"] == "alta"
+    assert resto["link"] == "/agenda?semana=2026-09-21"
 
 
 # ------------------------------------------------------------------ the patients
@@ -531,7 +573,8 @@ def test_contrato_e_overview_intacto(api):
     sql("INSERT INTO waitlist (nome, telefone, criado_em, origem) VALUES ('Pedro', '11987654321', ?, 'pagina')", f"{HOJE}T09:00")
     o = api.get("/api/overview").json()
     # the end-of-day list left the overview (no screen read it): the day's list is /api/pendencias
-    assert set(o) == {"agora", "perfil", "sessoes", "proxima", "kpis", "alertas", "tarefas", "espera", "atividade", "sala_espera"}
+    assert set(o) == {"agora", "perfil", "sessoes", "proxima", "kpis", "alertas", "tarefas", "espera", "atividade", "sala_espera",
+                      "autenticador", "primeiros_passos"}
     with consultorio():
         assert {p["chave"] for p in jornada.pendencias()} == {"evolucoes", "pedidos"}
     d, _ = lista(api, todos=False)
@@ -539,6 +582,49 @@ def test_contrato_e_overview_intacto(api):
         assert pendencias.do_dia() == d
         assert pendencias.contagem() == {"total": d["total"], "feitas": d["feitas"]}
         assert pendencias.contagem(date(2026, 10, 6)) == {"total": lista(api, AMANHA)[0]["total"], "feitas": 0}
+
+
+def test_overview_traz_o_autenticador_e_os_primeiros_passos(api):
+    """What the Visão geral needs in its first frame: whether the authenticator app is on, and the first steps skipped."""
+    limpar()
+    o = api.get("/api/overview").json()
+    assert o["autenticador"] is False
+    assert o["primeiros_passos"] == {"nova": True, "horarios": False, "feitos": []}
+    # a consultório that already holds sessions is not new: the first steps don't come back to it
+    sessao(paciente(api, "Ana Souza"), "2026-10-01T10:00", "realizada")
+    assert api.get("/api/overview").json()["primeiros_passos"]["nova"] is False
+    # a step skipped (or the hours said to be right) goes through the list's own "marcar"
+    for passo in ("importar", "horarios"):
+        assert api.post("/api/pendencias/marcar", json={"chave": f"passo:{passo}", "feita": True}).status_code == 200
+    assert api.get("/api/overview").json()["primeiros_passos"]["feitos"] == ["importar", "horarios"]
+    assert api.post("/api/pendencias/marcar", json={"chave": "passo:importar", "feita": False}).status_code == 200
+    assert api.get("/api/overview").json()["primeiros_passos"]["feitos"] == ["horarios"]
+    assert api.post("/api/pendencias/marcar", json={"chave": "passo:outro", "feita": True}).status_code == 422
+    assert not any(k.startswith("passo:") for k in lista(api)[1])
+    # the hours changed in Configurações, Atendimento: the step is done by itself
+    perfil = api.get("/api/profile").json()
+    assert api.put("/api/profile", json={"horarios": {**perfil["horarios"], "fim": "18:00"}}).status_code == 200
+    assert api.get("/api/overview").json()["primeiros_passos"]["horarios"] is True
+    sql("DELETE FROM meta WHERE chave = 'primeiros_passos'")
+
+
+def test_alerta_resolvido_volta_com_desfazer(api):
+    limpar()
+    ana = paciente(api, "Ana Souza")
+    aid = sql("INSERT INTO alerts (tipo, titulo, texto, patient_id, link, criado_em) VALUES ('risco', 'GAD-7 de Ana subiu 5 pontos', 'Foi de 13 para 18.', ?, '', ?)",
+              ana, f"{HOJE}T09:00")
+    assert [a["id"] for a in api.get("/api/overview").json()["alertas"]] == [aid]
+    assert api.post(f"/api/alerts/{aid}/resolver", json={}).status_code == 200
+    assert api.get("/api/overview").json()["alertas"] == []
+    assert [a["id"] for a in api.get(f"/api/alerts?resolvidos=30&patient_id={ana}").json()] == [aid]
+    assert api.get("/api/alerts?resolvidos=30&patient_id=999").json() == []
+    # "Desfazer": back among the open ones, and the record says both
+    assert api.post(f"/api/alerts/{aid}/resolver", json={"desfazer": True}).status_code == 200
+    assert [a["id"] for a in api.get("/api/alerts").json()] == [aid] and api.get("/api/alerts?resolvidos=30").json() == []
+    with consultorio():
+        textos = [r["texto"] for r in db.rows("SELECT texto FROM activity ORDER BY id DESC LIMIT 2")]
+    assert textos == ["Reabriu o aviso: GAD-7 de Ana subiu 5 pontos.", "Marcou como resolvido: GAD-7 de Ana subiu 5 pontos."]
+    assert api.post("/api/alerts/99999/resolver", json={}).status_code == 404
 
 
 def test_com_o_consultorio_de_exemplo():

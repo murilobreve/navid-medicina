@@ -362,9 +362,11 @@ def overview():
             tarefas_pend = tarefas_feitas = 0
         if not equipe.pode("espera"):
             espera = 0
+    perfil = _profile()
+    eu = auth.eu()
     return _Json({
         "agora": iso(agora),
-        "perfil": equipe.filtrar_perfil({k: v for k, v in _profile().items() if k in PERFIL_VISAO}),
+        "perfil": equipe.filtrar_perfil({k: v for k, v in perfil.items() if k in PERFIL_VISAO}),
         "sessoes": sessoes,
         "proxima": proxima,
         "kpis": {
@@ -382,6 +384,13 @@ def overview():
         "atividade": db.rows("SELECT * FROM activity WHERE quando >= ? AND quando < ? ORDER BY quando DESC, id DESC LIMIT 6", *_dia(hoje))
                      if equipe.ve_clinico(None) else [],
         "sala_espera": [a for a in sessoes if a.get("sala_espera_em") and a["status"] in ("agendada", "confirmada")],
+        # with the rest, so the reminder to turn the authenticator app on shows in the first frame instead of pushing the screen
+        "autenticador": bool(eu and autenticador.ativo(eu["id"])),
+        # the new consultório's first steps: what the rest can't tell (new: no session done yet; the hours changed from the
+        # default; the steps skipped)
+        "primeiros_passos": None if equipe.eh_membro() else {
+            "nova": not db.value("SELECT 1 FROM appointments WHERE status = 'realizada' LIMIT 1"),
+            "horarios": perfil["horarios"] != seed.HORARIOS, "feitos": pendencias.passos_feitos()},
     })
 
 
@@ -2219,18 +2228,33 @@ def charge_action(cid: int, acao: str, body: dict = Body(default={})):
 
 # ------------------------------------------------------------------ alerts, automations, log
 @app.get("/api/alerts")
-def list_alerts():
-    return equipe.filtrar_alertas(db.rows("SELECT * FROM alerts WHERE resolvido_em IS NULL ORDER BY criado_em DESC"))
+def list_alerts(resolvidos: int = 0, patient_id: int | None = None):
+    """The open alerts; `resolvidos`: those resolved in the last N days instead (up to 90), of one patient with `patient_id`."""
+    if resolvidos > 0:
+        desde = iso(db.now() - timedelta(days=min(resolvidos, 90)))
+        lista = db.rows("SELECT * FROM alerts WHERE resolvido_em >= ? AND (? IS NULL OR patient_id = ?) ORDER BY resolvido_em DESC",
+                        desde, patient_id, patient_id)
+    else:
+        lista = db.rows("SELECT * FROM alerts WHERE resolvido_em IS NULL AND (? IS NULL OR patient_id = ?) ORDER BY criado_em DESC",
+                        patient_id, patient_id)
+    return equipe.filtrar_alertas(lista)
 
 
 @app.post("/api/alerts/{aid}/resolver")
-def resolve_alert(aid: int):
+def resolve_alert(aid: int, body: dict | None = Body(default=None)):
+    """Marks an alert resolved; {desfazer: true} opens it again (the "Desfazer" of the notice)."""
     a = db.row("SELECT * FROM alerts WHERE id = ?", aid)
     if not a:
         raise HTTPException(404, "Alerta não encontrado.")
+    desfazer = bool((body or {}).get("desfazer"))
     with db.tx() as c:
-        c.execute("UPDATE alerts SET resolvido_em = ? WHERE id = ?", (iso(db.now()), aid))
-        log(c, "psi", _me(), f"Marcou como resolvido: {a['titulo']}.")
+        if desfazer:
+            if a["resolvido_em"]:
+                c.execute("UPDATE alerts SET resolvido_em = NULL WHERE id = ?", (aid,))
+                log(c, "psi", _me(), f"Reabriu o aviso: {a['titulo']}.")
+        else:
+            c.execute("UPDATE alerts SET resolvido_em = COALESCE(resolvido_em, ?) WHERE id = ?", (iso(db.now()), aid))
+            log(c, "psi", _me(), f"Marcou como resolvido: {a['titulo']}.")
     return {"ok": True}
 
 

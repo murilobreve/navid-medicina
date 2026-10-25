@@ -63,7 +63,7 @@ export interface Overview {
   agora: string; perfil: Profile; sessoes: Appointment[]; proxima: Appointment | null;
   kpis: { sessoes_hoje: number; feitas_hoje: number; recebido_mes: number; recebido_mes_anterior: number; a_receber: number; atrasado: number; ativos: number; proximos_7_dias: number };
   alertas: Alert[]; tarefas: { pendentes: number; feitas_7_dias: number }; espera: number; atividade: Activity[]; sala_espera: Appointment[];
-  pendencias: Pendencia[];
+  autenticador?: boolean;
 }
 export interface Pendencia { chave: "evolucoes" | "receita" | "pedidos" | "registros"; n: number; titulo: string; texto: string; link: string; itens?: { nome: string; inicio: string; link: string }[] }
 

@@ -1,12 +1,37 @@
+import { useState } from "react";
 import { useAcesso, useApp } from "../App";
+import { api } from "../lib/api";
 import { ago, fimDe, first, hm, money, monthName, parse, plural, signedPct, until } from "../lib/format";
 import { onLink } from "../lib/router";
-import { Carregando, Chip, Kpi, PageHead, StatusChip, useData } from "../components/ui";
+import { Carregando, Chip, Kpi, PageHead, StatusChip, useAction, useData } from "../components/ui";
 import Pendencias from "../components/Pendencias";
-import { AvisoAutenticador } from "../components/Seguranca";
 import { Cena, type NomeCena } from "../components/Desenhos";
 import { useSala } from "../components/Meet";
-import type { Activity, MigracoesLista, Overview } from "../lib/types";
+import type { Activity, Appointment, MigracoesLista, Overview } from "../lib/types";
+
+// what GET /api/overview also answers for this screen (app/main.py overview)
+declare module "../lib/types" {
+  interface Overview {
+    /** the authenticator app is on for whoever is logged in */
+    autenticador?: boolean;
+    /** the first steps: a new consultório (no session done yet), the hours changed from the default, and the steps skipped
+     *  ("todos": the card hidden) */
+    primeiros_passos?: { nova: boolean; horarios: boolean; feitos: string[] } | null;
+  }
+}
+
+/** A session whose time passed with nothing recorded: neither done nor missed, and its room never opened. */
+const semRegistro = (s: Appointment, agora: string) => ["agendada", "confirmada"].includes(s.status) && !s.iniciada_em
+  && parse(s.inicio).getTime() + s.duracao * 60000 <= parse(agora).getTime();
+
+/** The essential first steps still to do, while the consultório is new (the import is optional: it shows with them, it
+ *  doesn't keep them on screen). After the first patient they stay until done, skipped or hidden. */
+function passosPendentes(ov: Overview): number {
+  const pp = ov.primeiros_passos;
+  if (!pp || !pp.nova || pp.feitos.includes("todos")) return 0;
+  return [!!(ov.perfil.nome && ov.perfil.crp), ov.kpis.ativos > 0, horariosFeitos(ov), !!ov.perfil.chave_pix || pp.feitos.includes("pix")].filter((x) => !x).length;
+}
+const horariosFeitos = (ov: Overview) => !!ov.primeiros_passos?.horarios || !!ov.primeiros_passos?.feitos.includes("horarios") || ov.kpis.proximos_7_dias > 0;
 
 export default function Home() {
   const { ov, user } = useApp();
@@ -21,28 +46,39 @@ export default function Home() {
   const p = ov.proxima;
   const meet = p && sala?.id === p.id && sala.sala.tipo === "meet" ? sala.sala.link : null;
   const restantes = ov.sessoes.filter((s) => ["agendada", "confirmada", "andamento"].includes(s.status) && s.inicio >= ov.agora.slice(0, 11) + "00:00");
-  const novo = k.ativos === 0 && !acesso.membro;
+  // today's sessions whose time passed with nothing recorded: the day is not "all done" while they wait
+  const pendentes = ov.sessoes.filter((s) => semRegistro(s, ov.agora));
+  const vivas = ov.sessoes.filter((s) => s.status !== "cancelada");
+  const faltas = vivas.filter((s) => s.status === "faltou").length;
+  const todasFeitas = vivas.length > 0 && vivas.every((s) => s.status === "realizada" || s.status === "faltou");
+  const registrar = pendentes.length ? `/agenda?sessao=${pendentes[0].id}` : "/agenda";
+  // a new consultório: nothing to count yet, so one card for the day instead of zeros and the same "no sessions" four times
+  const vazia = !acesso.membro && k.ativos === 0 && ov.sessoes.length === 0 && k.proximos_7_dias === 0;
+  const passos = acesso.master && passosPendentes(ov) > 0;
   const fin = acesso.pode("financeiro_ver");
   const verPac = (pid: number) => acesso.pode("pacientes_ver") || acesso.clinico(pid);
-  // past its time and not opened yet, the session says how long ago it began instead of "agora"
-  const quando = !p ? "" : p.inicio > ov.agora ? until(p.inicio, ov.agora)
-    : p.status === "andamento" ? `começou ${ago(p.inicio, ov.agora)}` : `o horário começou ${ago(p.inicio, ov.agora)}`;
+  // in progress: since the room opened (it may be before the time); past its time and not opened yet, how long ago it began
+  const quando = !p ? "" : p.status === "andamento" ? `Começou às ${hm(p.iniciada_em ?? p.inicio)}`
+    : p.inicio > ov.agora ? until(p.inicio, ov.agora) : `o horário começou ${ago(p.inicio, ov.agora)}`;
+  const hora = Number(ov.agora.slice(11, 13));
+  const saudacao = hora >= 5 && hora < 12 ? "Bom dia" : hora >= 12 && hora < 18 ? "Boa tarde" : "Boa noite";
 
   return (
     <>
       {acesso.membro ? <PageHead title={`Bom trabalho, ${first(user?.nome ?? "")}`} sub={`O dia da clínica pelo seu acesso de ${user?.equipe?.funcao_nome ?? "equipe"}.`} />
-        : novo
+        : vazia
         ? <PageHead title="Sua clínica começa aqui" sub="Um passo de cada vez. Deixe o essencial pronto para atender." />
-        : <PageHead title="Seu dia, com mais espaço" sub="O próximo atendimento e o que precisa de você agora." />}
+        : <PageHead title={`${saudacao}, ${first(ov.perfil.nome || user?.nome || "")}`} />}
 
-      {novo ? <PrimeirosPassos ov={ov} /> : <AvisoAutenticador />}
+      {/* both come with the overview, so they are there in the first frame instead of pushing the screen down */}
+      {passos ? <PrimeirosPassos ov={ov} /> : ov.autenticador === false && <AvisoDoisPassos clinico={acesso.algumClinico} />}
 
-      {/* the next session and the day's list side by side; on the phone the list comes right after the session */}
-      <div className="inicio-grade">
+      {/* the next session and the list side by side; on the phone the session, the day's agenda, then the list */}
+      <div className={`inicio-grade ${!p && ov.sessoes.length === 0 ? "dia-vazio" : ""} ${vazia ? "nova" : ""}`}>
         {p ? (
           <section className="card dark heroi-sessao inicio-heroi" aria-labelledby="next-h">
             <div className="conteudo">
-              <span className="sobre" id="next-h">{p.status === "andamento" ? "Sessão em andamento" : p.primeira ? "Próxima sessão, primeira consulta" : "Próxima sessão"}</span>
+              <span className="sobre" id="next-h">{p.status === "andamento" ? "Sessão em andamento" : p.primeira ? "Próxima: primeira sessão" : "Próxima sessão"}</span>
               <span className="hora">{hm(p.inicio)}<small>até {fimDe(p.inicio, p.duracao)}</small></span>
               <h2>{p.nome}</h2>
               <StatusChip s={p.status} />
@@ -62,43 +98,51 @@ export default function Home() {
         ) : (
           <section className="card dark heroi-sessao vazio-dia inicio-heroi" aria-labelledby="next-h">
             <Cena nome="noite" />
-            <h2 id="next-h" className="h3" style={{ fontSize: 19 }}>{k.sessoes_hoje ? "As sessões de hoje acabaram" : "Seu dia tem espaço"}</h2>
-            <span className="linha">{k.sessoes_hoje ? "Bom descanso. Amanhã a agenda continua aqui." : "Quando você marcar uma sessão, ela aparece aqui."}</span>
-            {acesso.pode("agenda_ver") && <div className="acoes"><a className="btn brand" href="/agenda" onClick={onLink("/agenda")}>Abrir a agenda</a></div>}
+            <h2 id="next-h" className="h3" style={{ fontSize: 19 }}>{pendentes.length ? `Faltam registrar ${plural(pendentes.length, "sessão", "sessões")} de hoje`
+              : todasFeitas ? "As sessões de hoje acabaram" : k.sessoes_hoje ? "Nenhuma outra sessão hoje" : "Seu dia tem espaço"}</h2>
+            <span className="linha">{pendentes.length ? "Diga se cada uma aconteceu ou se a pessoa faltou. Assim a evolução e a cobrança ficam certas."
+              : todasFeitas ? "Bom descanso. Amanhã a agenda continua aqui." : k.sessoes_hoje ? "Amanhã a agenda continua aqui."
+              : vazia ? "Quando a primeira sessão for marcada, seu dia aparece aqui." : "Quando você marcar uma sessão, ela aparece aqui."}</span>
+            {acesso.pode("agenda_ver") && <div className="acoes">{pendentes.length
+              ? <a className="btn brand" href={registrar} onClick={onLink(registrar)}>Registrar agora</a>
+              : <a className="btn brand" href="/agenda" onClick={onLink("/agenda")}>Abrir a agenda</a>}</div>}
           </section>
         )}
 
         <Pendencias agora={ov.agora} alertas={ov.alertas} />
 
-        <div className="kstrip inicio-kpis">
-        <Kpi lead label="Sessões hoje" value={k.sessoes_hoje ? `${k.feitas_hoje} de ${k.sessoes_hoje}` : "0"}
-          sub={!p ? (k.sessoes_hoje ? "todas feitas" : "nenhuma marcada") : p.status === "andamento" ? `em andamento desde ${hm(p.inicio)}`
+        {!vazia && <div className="kstrip inicio-kpis">
+        <Kpi lead label="Sessões hoje" value={k.sessoes_hoje ? `${k.feitas_hoje} de ${k.sessoes_hoje}` : "0"} href={pendentes.length ? registrar : undefined} onClick={pendentes.length ? onLink(registrar) : undefined}
+          sub={pendentes.length ? <span style={{ color: "var(--warn)", fontWeight: 600 }}>{plural(pendentes.length, "sem registro", "sem registro")}</span>
+            : !p ? (todasFeitas ? (faltas ? `${plural(faltas, "falta", "faltas")}, as outras feitas` : "todas feitas") : k.sessoes_hoje ? "nenhuma outra hoje" : "nenhuma marcada")
+            : p.status === "andamento" ? `começou às ${hm(p.iniciada_em ?? p.inicio)}`
             : p.inicio > ov.agora ? `a próxima às ${hm(p.inicio)}` : `a das ${hm(p.inicio)} ainda não começou`} />
         {fin && <Kpi label={`Recebido em ${mes}`} value={money(k.recebido_mes)}
-          sub={delta !== null ? <span><b className="num" style={{ color: delta >= 0 ? "var(--ok)" : "var(--bad)" }}>{signedPct(delta)}</b> sobre o mesmo ponto do mês passado</span> : "primeiro mês com recebimentos"} />}
+          sub={delta !== null ? <span><b className="num" style={{ color: delta >= 0 ? "var(--ok)" : "var(--bad)" }}>{signedPct(delta)}</b> sobre o mesmo ponto do mês passado</span>
+            : k.recebido_mes > 0 ? "primeiro mês com recebimentos" : "nenhum recebimento ainda"} />}
         {fin && <Kpi label="A receber até hoje" value={money(k.a_receber)} href="/financeiro" onClick={onLink("/financeiro")}
           sub={k.atrasado > 0 ? <span style={{ color: "var(--bad)" }}>{money(k.atrasado)} em atraso</span> : "nada em atraso"} />}
         <Kpi label="Pacientes em atendimento" value={k.ativos} sub={`${plural(k.proximos_7_dias, "sessão", "sessões")} nos próximos 7 dias`} />
-        </div>
+        </div>}
 
-        {acesso.pode("agenda_ver") && <section className="card inicio-agenda" aria-labelledby="day-h">
+        {/* with nothing today the session card already says so: no second "Nenhuma sessão hoje" */}
+        {acesso.pode("agenda_ver") && ov.sessoes.length > 0 && <section className="card inicio-agenda" aria-labelledby="day-h">
           <div className="cab-card"><h2 id="day-h">Agenda de hoje</h2><a className="linkbtn" href="/agenda" onClick={onLink("/agenda")}>Ver semana</a></div>
-          {ov.sessoes.length === 0 ? <p className="muted small" style={{ padding: "14px 0 0" }}>Nenhuma sessão hoje.</p> : (
-            <ul className="dia-lista">
-              {ov.sessoes.map((s) => (
-                <li key={s.id} className={["realizada", "cancelada", "faltou"].includes(s.status) ? "done" : ""}>
-                  <span className="h">{hm(s.inicio)}</span>
-                  {verPac(s.patient_id) ? <a className="nm" href={`/pacientes/${s.patient_id}`} onClick={onLink(`/pacientes/${s.patient_id}`)}>{s.nome}</a> : <span className="nm">{s.nome}</span>}
-                  {s.sala_espera_em && ["agendada", "confirmada"].includes(s.status) && <Chip tone="brand" dot>Na sala de espera</Chip>}
-                  {p && s.id === p.id && s.status !== "andamento" ? <Chip tone="brand">A seguir</Chip> : <StatusChip s={s.status} primeira={s.status !== "realizada" ? s.primeira : 0} />}
-                </li>
-              ))}
-            </ul>
-          )}
-          {restantes.length === 0 && ov.sessoes.length > 0 && <p className="small muted" style={{ marginTop: 10 }}>Tudo feito por hoje.</p>}
+          <ul className="dia-lista">
+            {ov.sessoes.map((s) => (
+              <li key={s.id} className={["realizada", "cancelada", "faltou"].includes(s.status) ? "done" : ""}>
+                <span className="h">{hm(s.inicio)}</span>
+                {verPac(s.patient_id) ? <a className="nm" href={`/pacientes/${s.patient_id}`} onClick={onLink(`/pacientes/${s.patient_id}`)}>{s.nome}</a> : <span className="nm">{s.nome}</span>}
+                {s.sala_espera_em && ["agendada", "confirmada"].includes(s.status) && <Chip tone="brand" dot>Na sala de espera</Chip>}
+                {semRegistro(s, ov.agora) ? <a className="sem-registro" href={`/agenda?sessao=${s.id}`} onClick={onLink(`/agenda?sessao=${s.id}`)} title="Registrar se aconteceu ou se faltou"><Chip tone="warn">Sem registro</Chip></a>
+                  : p && s.id === p.id && s.status !== "andamento" ? <Chip tone="brand">A seguir</Chip> : <StatusChip s={s.status} primeira={s.status !== "realizada" ? s.primeira : 0} />}
+              </li>
+            ))}
+          </ul>
+          {restantes.length === 0 && <p className="small muted" style={{ marginTop: 10 }}>Tudo feito por hoje.</p>}
         </section>}
 
-        {acesso.clinico() && <section className="card inicio-cuidando" aria-labelledby="feed-h">
+        {acesso.clinico() && !vazia && <section className="card inicio-cuidando" aria-labelledby="feed-h">
           <div className="cab-card" style={{ flexDirection: "column", alignItems: "flex-start", gap: 4 }}><h2 id="feed-h">A clínica está cuidando</h2>
             <span className="small muted">O que já aconteceu hoje, sem tirar o seu tempo.</span></div>
           <Cuidando items={ov.atividade.slice(0, 6)} />
@@ -109,31 +153,75 @@ export default function Home() {
   );
 }
 
-/** A new consultório: five steps, each with its scene; a step done says so. */
+const ADIADO = "navid:autenticador-adiado";   // "Agora não": the same key Configurações, Segurança reads
+const lerAdiado = () => { try { return Number(localStorage.getItem(ADIADO)) || 0; } catch { return 0; } };
+
+/** Until the authenticator app is on: the e-mail code depends on the inbox staying safe, the app doesn't. "Agora não"
+ *  hides it for two weeks on this browser. */
+function AvisoDoisPassos({ clinico }: { clinico: boolean }) {
+  const [adiado, setAdiado] = useState(lerAdiado);
+  if (adiado > Date.now()) return null;
+  const adiar = () => {
+    const ate = Date.now() + 14 * 86400_000;
+    try { localStorage.setItem(ADIADO, String(ate)); } catch { /* private mode: hidden until the page reloads */ }
+    setAdiado(ate);
+  };
+  return (
+    <section className="note brand row wrap" style={{ gap: 12, alignItems: "center", justifyContent: "space-between" }} aria-label="Proteja a sua conta">
+      <span className="small" style={{ flex: "1 1 320px" }}><b>{clinico ? "Proteja o acesso aos prontuários." : "Proteja o acesso à clínica."}</b> Ligue o aplicativo autenticador no seu celular: mesmo com a sua senha, ninguém entra sem o código dele.</span>
+      <span className="row" style={{ gap: 8 }}>
+        <a className="btn sm primary" href="/configuracoes?aba=seguranca" onClick={onLink("/configuracoes?aba=seguranca")}>Ligar agora</a>
+        <button type="button" className="btn sm ghost" onClick={adiar}>Agora não</button>
+      </span>
+    </section>
+  );
+}
+
+/** A new consultório: five steps, each with its scene; a step done says so, an optional one can be skipped, and the whole
+ *  card can go away. */
 function PrimeirosPassos({ ov }: { ov: Overview }) {
+  const act = useAction();
   // whoever brought patients and agenda from another system already did that step
   const { data: importacoes } = useData<MigracoesLista>("/migracoes");
   const importou = !!importacoes?.migracoes.some((x) => x.status === "importada");
-  const passos: { cena: NomeCena; titulo: string; texto: string; link: string; feito: boolean; acao?: string }[] = [
-    { cena: "inicio-endereco", titulo: "Seu endereço", texto: "Nome, CRP e o link da sua clínica.", link: "/configuracoes", feito: !!(ov.perfil.nome && ov.perfil.crp) },
+  const feitos = ov.primeiros_passos?.feitos ?? [];
+  const marcar = (passo: string) => act(() => api.post("/pendencias/marcar", { chave: `passo:${passo}`, feita: true }));
+  const passos: { cena: NomeCena; titulo: string; texto: string; link: string; feito: boolean; acao: string; pular?: [string, string] }[] = [
+    { cena: "inicio-endereco", titulo: "Seus dados e o link", texto: "Nome, CRP e o endereço da página da sua clínica.", link: "/configuracoes", feito: !!(ov.perfil.nome && ov.perfil.crp), acao: "Completar" },
     { cena: "documentos", titulo: "Trazer seus dados", texto: "Pacientes, agenda e finanças de outro sistema ou planilha. A primeira importação é grátis.",
-      link: "/importar?inicio=1", feito: importou, acao: "Importar" },
-    { cena: "inicio-paciente", titulo: "Primeiro paciente", texto: "Guarde o que importa sobre cada pessoa.", link: "/pacientes", feito: ov.kpis.ativos > 0 },
-    { cena: "inicio-horarios", titulo: "Seus horários", texto: "Os dias e as horas em que você atende.", link: "/configuracoes?aba=atendimento", feito: ov.kpis.proximos_7_dias > 0 },
-    { cena: "inicio-pagamento", titulo: "Recebimentos", texto: "Cadastre sua chave Pix.", link: "/configuracoes?aba=pagamentos", feito: !!ov.perfil.chave_pix },
+      link: "/importar?inicio=1", feito: importou || feitos.includes("importar"), acao: "Importar", pular: ["importar", "Pular"] },
+    { cena: "inicio-paciente", titulo: "Primeiro paciente", texto: "Guarde o que importa sobre cada pessoa.", link: "/pacientes", feito: ov.kpis.ativos > 0, acao: "Cadastrar paciente" },
+    // still the default hours (app/seed.py HORARIOS) while this step waits: it says which, so "Já estão certos" is an informed answer
+    { cena: "inicio-horarios", titulo: "Seus horários", texto: horariosFeitos(ov) ? "Os dias e as horas em que você atende." : "Os dias e as horas em que você atende. Por enquanto: segunda a sexta, das 8h às 20h.",
+      link: "/configuracoes?aba=atendimento", feito: horariosFeitos(ov), acao: "Definir horários", pular: ["horarios", "Já estão certos"] },
+    { cena: "inicio-pagamento", titulo: "Recebimentos", texto: "Cadastre sua chave Pix.", link: "/configuracoes?aba=pagamentos", feito: !!ov.perfil.chave_pix || feitos.includes("pix"),
+      acao: "Cadastrar o Pix", pular: ["pix", "Pular"] },
   ];
+  const n = passos.filter((x) => x.feito).length;
   return (
-    <div className="primeiros cinco">
-      {passos.map((x, i) => (
-        <section key={x.titulo} className={`card primeiro ${x.feito ? "feito" : ""}`}>
-          <Cena nome={x.cena} />
-          <span className="passo">Passo {i + 1}</span>
-          <b>{x.titulo}</b>
-          <p>{x.texto}</p>
-          {x.feito ? <span className="feito-t">Feito</span> : <a className="btn sm" href={x.link} onClick={onLink(x.link)}>{x.acao ?? "Configurar"}</a>}
-        </section>
-      ))}
-    </div>
+    <section className="col" style={{ gap: 12 }} aria-labelledby="passos-h">
+      <div className="primeiros-cab">
+        <h2 id="passos-h" className="h3">Primeiros passos</h2>
+        <span className="small muted">{n} de {passos.length} feitos</span>
+        <button type="button" className="linkbtn mudo" onClick={() => marcar("todos")}>Ocultar</button>
+      </div>
+      <div className="primeiros cinco">
+        {passos.map((x, i) => (
+          <section key={x.titulo} className={`card primeiro ${x.feito ? "feito" : ""}`}>
+            <Cena nome={x.cena} />
+            <span className="passo">Passo {i + 1}</span>
+            <b>{x.titulo}</b>
+            <p>{x.texto}</p>
+            {x.feito ? <span className="feito-t">Feito</span> : (
+              <span className="row wrap" style={{ gap: 6 }}>
+                <a className="btn sm" href={x.link} onClick={onLink(x.link)}>{x.acao}</a>
+                {x.pular && <button type="button" className="btn sm ghost" onClick={() => marcar(x.pular![0])}>{x.pular[1]}</button>}
+              </span>
+            )}
+          </section>
+        ))}
+      </div>
+    </section>
   );
 }
 

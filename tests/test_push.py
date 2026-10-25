@@ -420,11 +420,16 @@ def test_service_worker_e_manifesto_servidos(api):
     r = api.get("/sw.js")
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/javascript") and r.headers["cache-control"] == "no-cache"
     assert 'addEventListener("push"' in r.text and 'addEventListener("notificationclick"' in r.text
-    assert 'addEventListener("fetch"' not in r.text and "caches." not in r.text  # nothing cached, ever
+    # no data cached, ever: the worker only answers a page that failed for lack of network, with the static offline page
+    assert 'if (e.request.mode !== "navigate") return;' in r.text
+    assert re.findall(r"\.add(?:All)?\(([^)]*)\)", r.text) == ['"/offline.html"'] and "cache.put" not in r.text and ".put(" not in r.text
+    off = api.get("/offline.html")
+    assert off.status_code == 200 and "Sem internet" in off.text and "<script" not in off.text
     m = api.get("/manifest.webmanifest")
     assert m.status_code == 200 and m.headers["content-type"].startswith("application/manifest+json") and m.headers["cache-control"] == "no-cache"
     j = m.json()
-    assert (j["name"], j["start_url"], j["scope"], j["display"]) == ("Navid", "/", "/", "standalone")
+    # the installed app opens at /?app=1: a patient whose session ended goes to their clinic's door (App.tsx), not Navid's
+    assert (j["name"], j["id"], j["start_url"], j["scope"], j["display"]) == ("Navid", "/", "/?app=1", "/", "standalone")
     assert {i["sizes"] for i in j["icons"]} == {"192x192", "512x512"} and any(i["purpose"] == "maskable" for i in j["icons"])
     for i in j["icons"]:
         assert api.get(i["src"]).status_code == 200

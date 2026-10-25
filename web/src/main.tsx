@@ -1,4 +1,4 @@
-import { StrictMode } from "react";
+import { StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import { Falha, recarregarUmaVez } from "./components/Falha";
@@ -11,10 +11,11 @@ if (icon) icon.href = markIcon();
 // a piece of the previous version that no longer exists on the server (a new version went up): reload once
 window.addEventListener("vite:preloadError", (e) => { if (recarregarUmaVez()) e.preventDefault(); });
 
-createRoot(document.getElementById("root")!).render(<StrictMode><Falha><App /></Falha></StrictMode>);
+// each screen loads the first time it opens (App.tsx): meanwhile, nothing, as before the app answers who is here
+createRoot(document.getElementById("root")!).render(<StrictMode><Falha><Suspense fallback={null}><App /></Suspense></Falha></StrictMode>);
 
-// the phone's notices (public/sw.js, which caches nothing). Only in the built app: `npm run dev` registers it on the
-// first "Ativar" instead (components/Avisos.tsx)
+// the phone's notices and the page shown without internet (public/sw.js, which keeps no data). Only in the built app:
+// `npm run dev` registers it on the first "Ativar" instead (components/Avisos.tsx)
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
   window.addEventListener("load", () => { navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => { /* no notices on this browser */ }); });
 }
