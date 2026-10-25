@@ -491,7 +491,7 @@ function Gerenciar({ c, preco, fechar }: { c: Consultorio; preco?: number; fecha
     await act(() => api.del(`/admin/consultorios/${c.slug}/dominios/${encodeURIComponent(h)}`), "Domínio desligado.");
   };
   return (
-    <Drawer title={c.nome} sub={`${c.email || "Sem e-mail"} · ${c.slug}`} onClose={fechar}>
+    <Drawer title={c.nome} sub={`${c.email || "Sem e-mail"} · ${c.slug}`} onClose={fechar} sujo={!!host.trim()}>
       <dl className="mini-facts">
         <div><dt>Criado em</dt><dd>{dataBR(c.criado_em)}</dd></div>
         <div><dt>Último acesso</dt><dd>{c.ultimo_acesso ? dataHora(c.ultimo_acesso) : "Nunca"}</dd></div>
