@@ -51,6 +51,7 @@ export interface Appointment {
   id: number; patient_id: number; nome: string; inicio: string; duracao: number; status: Status;
   primeira: number; confirmada_em: string | null; sala_espera_em: string | null; iniciada_em: string | null;
   encerrada_em: string | null; rascunho: string; demanda?: string;
+  confirmada_por?: string;   // who confirmed it: "pac" or the name of the psychologist or the member of the team
 }
 
 export interface Block { id: number; inicio: string; fim: string; motivo: string }
@@ -59,11 +60,20 @@ export interface Alert { id: number; tipo: "risco" | "aviso" | "ok"; titulo: str
 
 export interface Activity { id: number; quando: string; tipo: "auto" | "psi" | "pac" | "equipe"; autor: string; texto: string }
 
+/** The part of the profile the overview sends (app/main.py PERFIL_VISAO): a screen that needs more reads /api/profile. */
+export type PerfilVisao = Pick<Profile, "nome" | "nome_consultorio" | "crp" | "cidade" | "titulo_prof" | "email" | "telefone" | "cor" | "cor_escura" | "estilo"
+  | "foto" | "foto_tipo" | "foto_psi" | "frase" | "apresentacao" | "boas_vindas" | "instagram" | "aceitando" | "mostrar_horarios" | "mostrar_whatsapp"
+  | "chave_pix" | "valor_sessao" | "duracao" | "horarios" | "antecedencia_cancelamento" | "antecedencia_agendamento" | "confirmar_quando" | "abordagens"
+  | "slug" | "dominio">;
 export interface Overview {
-  agora: string; perfil: Profile; sessoes: Appointment[]; proxima: Appointment | null;
+  agora: string; perfil: PerfilVisao; sessoes: Appointment[]; proxima: Appointment | null;
   kpis: { sessoes_hoje: number; feitas_hoje: number; recebido_mes: number; recebido_mes_anterior: number; a_receber: number; atrasado: number; ativos: number; proximos_7_dias: number };
   alertas: Alert[]; tarefas: { pendentes: number; feitas_7_dias: number }; espera: number; atividade: Activity[]; sala_espera: Appointment[];
+  /** the authenticator app is on for whoever is logged in */
   autenticador?: boolean;
+  /** the first steps: a new consultório (no session done yet), the hours changed from the default, and the steps skipped
+   *  ("todos": the card hidden) */
+  primeiros_passos?: { nova: boolean; horarios: boolean; feitos: string[] } | null;
 }
 export interface Pendencia { chave: "evolucoes" | "receita" | "pedidos" | "registros"; n: number; titulo: string; texto: string; link: string; itens?: { nome: string; inicio: string; link: string }[] }
 
@@ -77,7 +87,10 @@ export interface PatientRow {
 export interface Note { id: number; patient_id: number; appointment_id: number | null; data: string; texto: string; criada_em: string;
   rascunho?: number; finalizada_em?: string | null; editada_em?: string | null; avulsa?: number }
 export interface Task { id: number; patient_id: number; nome?: string; titulo: string; descricao: string; enviada_em: string; prazo: string | null; feita_em: string | null; resposta: string; questionario?: string }
-export interface Charge { id: number; patient_id: number; nome?: string; appointment_id: number | null; descricao: string; valor: number; vencimento: string; pago_em: string | null; cancelada_em: string | null; cobrado_em: string | null; recibo_em: string | null; status: "pendente" | "pago" | "atrasado" | "cancelada" }
+export interface Charge { id: number; patient_id: number; nome?: string; appointment_id: number | null; descricao: string; valor: number; vencimento: string; pago_em: string | null; cancelada_em: string | null; cobrado_em: string | null; recibo_em: string | null; status: "pendente" | "pago" | "atrasado" | "cancelada";
+  informado_em?: string | null;       // the patient said they paid and the psychologist has not confirmed yet
+  recibo_enviado_em?: string | null;  // the receipt actually went out (logic.recibos_enviados); missing: not sent
+}
 export interface Scale { id: number; tipo: string; pontos: number; respostas: (number | string)[]; data: string; faixa: string; subescalas: { nome: string; pontos: number; faixa: string }[] }
 export interface Mood { id: number; valor: number; texto: string; criado_em: string }
 export interface Message { id: number; patient_id: number | null; nome?: string | null; canal: string; assunto: string; texto: string; origem: string; quando: string; para?: string;
@@ -180,7 +193,8 @@ export interface Gestao {
   mapa: { dias: number[]; horas: number[]; celulas: { dia: number; hora: number; n: number }[] };
   serie: { mes: string; recebido: number; previsto: number; custos: number; realizadas: number; faltas: number; novos: number; altas: number }[];
   pacientes: { ativos: number; novos: number; altas: number; media_sessoes: number;
-    sumidos: { id: number; nome: string; ultima: string | null }[]; faltosos: { id: number; nome: string; faltas: number }[] };
+    sumidos: { id: number; nome: string; ultima: string | null }[]; faltosos: { id: number; nome: string; faltas: number }[];
+    sem_primeira?: { id: number; nome: string; desde: string | null }[] };
 }
 export interface MensagemPadrao { chave: string; assunto: string; quando: string; padrao: string }
 
@@ -409,7 +423,7 @@ export interface DiaFluxo { data: string; entrou: number; saiu: number; previsto
 export interface SemanaFluxo extends Omit<DiaFluxo, "data"> { semana: string; de: string; ate: string }
 export interface TotaisFluxo {
   entrou: number; saiu: number; resultado: number; previsto_entrar: number; previsto_sair: number; atrasado_entrar: number; atrasado_sair: number;
-  saldo_final: number; saldo_previsto: number;
+  saldo_final: number; saldo_previsto: number; saldo_previsto_fim?: number | null;
 }
 export interface OrigemValor { origem: string; nome: string; valor: number; previsto: number }
 export interface CategoriaValor { categoria: string; nome: string; origem: string; valor: number; previsto: number }
@@ -436,7 +450,7 @@ export interface Devedor { patient_id: number; nome: string; telefone: string; t
 export interface Cobrancas {
   filtro: FiltroCobranca; busca: string; contagens: Record<FiltroCobranca, { n: number; total: number }>; linhas: LinhaCobranca[]; total_linhas: number;
   kpis: { em_aberto: number; em_atraso: number; recebido_mes: number; inadimplencia: number; faturado_90: number; atrasado_90: number };
-  devedores: Devedor[]; chave_pix: string; hoje: string;
+  devedores: Devedor[]; chave_pix: string; hoje: string; avisados?: LinhaCobranca[];
 }
 export interface Convenio {
   id: number; nome: string; registro_ans: string; cnpj: string; cnpj_fmt: string; valor_sessao: number; prazo_dias: number; retencao: number; ativo: boolean;
@@ -485,6 +499,7 @@ export type TipoVencimento = "darf" | "inss" | "das" | "iss" | "dmed" | "irpf" |
 export interface Vencimento {
   data: string; titulo: string; detalhe: string; valor: number | null; tipo: TipoVencimento; link: string;
   categoria: string; competencia: string; aproximada: boolean; lancado?: boolean; pago?: boolean; proprio?: boolean; valor_lancado?: number | null;
+  ate_hoje?: number | null;
 }
 export interface AlertaFiscal { nivel: "aviso" | "info"; titulo: string; texto: string; link?: string }
 export type SituacaoCarneLeao = "futuro" | "em_andamento" | "pago" | "a_pagar" | "vencido" | "acumula" | "sem_imposto";
@@ -493,6 +508,7 @@ export interface CarneLeaoMes {
   pf?: number; pj?: number; retido?: number; exterior?: number; livro_caixa?: number; inss_pago?: number; rendimentos?: number; deducoes?: number;
   base?: number; imposto_tabela?: number; redutor?: number; imposto?: number; lc_usado?: number; inss?: number; deducao?: "livro_caixa" | "simplificado";
   sobra_lc?: number; inss_estimado?: boolean; acumulado_anterior?: number; darf?: number; acumula?: number; lancado?: boolean; pago?: boolean;
+  darf_previsto?: number | null;
 }
 export interface CarneLeao { ano: number; meses: CarneLeaoMes[]; totais: Record<string, number>; perfil: PerfilFiscalTipo; desconto: string; para_declaracao: number }
 export interface SimplesCalc {
@@ -503,7 +519,7 @@ export interface ItemImposto { chave: string; nome: string; valor: number; detal
 export interface ResumoFiscal {
   mes: string; atual: string; perfil: PerfilFiscal; perfil_nome: string; pf: number; pj: number; retido: number; exterior: number; livro_caixa: number;
   recebido: number; itens: ItemImposto[]; total: number; proporcao: number | null; proximas: Vencimento[]; alertas: AlertaFiscal[];
-  receita_pendentes: number; carne_leao?: CarneLeaoMes; simples?: SimplesCalc;
+  receita_pendentes: number; carne_leao?: CarneLeaoMes; simples?: SimplesCalc; darf_previsto?: number | null;
 }
 export interface Regime {
   chave: string; nome: string; ano: number; itens: { nome: string; valor: number }[]; imposto: number; contador: number; efetivo: number;
@@ -524,7 +540,8 @@ export interface LinhaReceita {
   beneficiario_nome: string; beneficiario_cpf: string; outro_pagador: boolean; falta_cpf: boolean;
 }
 export interface ReceitaMes { mes: string; linhas: LinhaReceita[]; faltam: number; sem_cpf: number }
-export interface ReceitaPendentes { total: number; valor: number; meses: Record<string, number>; linhas: LinhaReceita[]; sem_cpf: number }
+export interface ReceitaPendentes { total: number; valor: number; meses: Record<string, number>; linhas: LinhaReceita[]; sem_cpf: number;
+  valores?: Record<string, number>; total_linhas?: number; sem_cpf_pacientes?: { patient_id: number; nome: string }[] }
 /** A payment in the month's file for the Carnê-Leão Web, or one left out with why and how to fix it (tributos._lote). */
 export interface ItemLote { fonte: "cobranca" | "lancamento"; id: number; patient_id: number; nome: string; pagador_nome: string; valor: number; pago_em: string }
 export interface ForaLote extends ItemLote { motivo: string; como: string; link: string }
@@ -721,7 +738,10 @@ export type RepeteAfazer = "" | "diaria" | "semanal" | "mensal";
 export type AcaoPendencia =
   | { tipo: "link"; rotulo: string; url: string }
   | { tipo: "post"; rotulo: string; url: string; corpo: Record<string, unknown>; metodo: "POST" | "PUT" | "PATCH"; ok: string }
-  | { tipo: "whatsapp"; rotulo: string; telefone: string; texto: string; url: string; corpo: Record<string, unknown> };
+  | { tipo: "whatsapp"; rotulo: string; telefone: string; texto: string; url: string; corpo: Record<string, unknown> }
+  // a message to go by the psychologist's own e-mail (a receipt): the e-mail app opens with it, and `url` records it as sent
+  | { tipo: "email"; rotulo: string; email: string; assunto: string; texto: string; href?: string; url: string; corpo?: Record<string, unknown> }
+  | { tipo: "copiar"; rotulo: string; texto: string };
 /** One of the psychologist's own items (GET /api/afazeres). */
 export interface Afazer {
   id: number; titulo: string; dia: string | null; hora: string | null; grupo: GrupoPendencia; patient_id: number | null; link: string;
@@ -734,6 +754,7 @@ export interface ItemPendencia {
   acao2?: AcaoPendencia | null;   // a second button: "Já confirmou" beside "Enviar confirmação"
   paciente?: string | null; afazer?: Afazer;
   origem?: string;   // put off on an earlier day: the day it belongs to (sent back with "Adiar")
+  sem_pix?: boolean; // a charge with no Pix key and no Asaas: a plain reminder of the payment instead of a Pix
 }
 export interface GrupoPendencias { chave: GrupoPendencia; nome: string; itens: ItemPendencia[]; total: number; feitas: number; mais: number; link: string }
 export interface Pendencias {

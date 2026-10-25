@@ -10,6 +10,7 @@ import type {
   PedidoDominioAdmin, StatusPedido, VendasIa,
 } from "../lib/types";
 import "../creditos.css";
+import "../admin.css";
 
 type Tom = "ok" | "warn" | "bad" | "brand" | "outline";
 // what app/admin.py answers beyond the shared types
@@ -380,12 +381,20 @@ function PlanoInfo({ p }: { p: AdminConsultorio["plano"] & Partial<PlanoAdmin> }
   );
 }
 
+// what a change in the Gerenciar drawer refreshes: that clinic's own data, the logs and the summaries, never the whole list
+// (each clinic's counts open its file): the row comes back in the answer and replaces itself. The state of its domains is
+// asked again on its own when the row's list of hosts changes
+const DA_CLINICA = ["/admin/consultorios/", "/admin/log", "/admin/resumo", "/admin/pagamentos", "/admin/ia"];
+
 function Consultorios({ preco }: { preco?: number }) {
-  const { data, error, reload } = useData<Consultorio[]>("/admin/consultorios", 60000);
+  const { data: lidos, error, reload } = useData<Consultorio[]>("/admin/consultorios", 300000);
+  const [trocados, setTrocados] = useState<Record<string, Consultorio>>({});
+  useEffect(() => setTrocados({}), [lidos]);
   const [q, setQ] = useState("");
   const [aberto, setAberto] = useState<string | null>(null);
-  if (error && !data) return <ErrorBox msg={error} retry={reload} />;
-  if (!data) return <Loading />;
+  if (error && !lidos) return <ErrorBox msg={error} retry={reload} />;
+  if (!lidos) return <Loading />;
+  const data = lidos.map((c) => trocados[c.slug] ?? c);
   const t = sem(q.trim());
   const lista = data.filter((c) => !t || sem(`${c.nome} ${c.slug} ${c.email} ${c.psicologo} ${c.dominios.join(" ")}`).includes(t));
   const sel = data.find((c) => c.slug === aberto);
@@ -422,7 +431,7 @@ function Consultorios({ preco }: { preco?: number }) {
           </div>
         )}
       </section>
-      {sel && <Gerenciar c={sel} preco={preco} fechar={() => setAberto(null)} />}
+      {sel && <Gerenciar c={sel} preco={preco} fechar={() => setAberto(null)} mudou={(c) => setTrocados((t) => ({ ...t, [c.slug]: c }))} />}
     </>
   );
 }
@@ -454,7 +463,7 @@ function ChipDominio({ estado }: { estado: "no_ar" | "aguardando" | undefined })
     : <span title="Ligado à clínica, mas o domínio ainda não responde pelo Navid: falta apontar o DNS ou sair o certificado."><Chip tone="warn">Ligado, aguardando DNS e certificado</Chip></span>;
 }
 
-function Gerenciar({ c, preco, fechar }: { c: Consultorio; preco?: number; fechar: () => void }) {
+function Gerenciar({ c, preco, fechar, mudou }: { c: Consultorio; preco?: number; fechar: () => void; mudou: (c: Consultorio) => void }) {
   const act = useAction();
   const toast = useToast();
   const confirmar = useConfirmar();
@@ -464,8 +473,15 @@ function Gerenciar({ c, preco, fechar }: { c: Consultorio; preco?: number; fecha
   const estados = useEstadoDominios(c.dominios);
   const n = Number(dias);
   const diasOk = dias.trim() !== "" && Number.isInteger(n) && n >= 1 && n <= 365;
-  const plano = (acao: string, corpo: object = {}) => act(() => api.post<Consultorio>(`/admin/consultorios/${c.slug}/plano`, { acao, ...corpo }));
-  const ligar = async () => { if (await act(() => api.post(`/admin/consultorios/${c.slug}/dominios`, { host }), "Domínio ligado à clínica. Ele entra no ar quando o DNS e o certificado estiverem prontos.")) setHost(""); };
+  const plano = async (acao: string, corpo: object = {}) => {
+    const r = await act(() => api.post<Consultorio>(`/admin/consultorios/${c.slug}/plano`, { acao, ...corpo }), undefined, DA_CLINICA);
+    if (r) mudou(r);
+    return r;
+  };
+  const ligar = async () => {
+    const r = await act(() => api.post<Consultorio>(`/admin/consultorios/${c.slug}/dominios`, { host }), "Domínio ligado à clínica. Ele entra no ar quando o DNS e o certificado estiverem prontos.", DA_CLINICA);
+    if (r) { mudou(r); setHost(""); }
+  };
   const limpo = host.trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/^www\./, "").split(/[/?#]/)[0];
   const cobranca = c.plano.cobranca;
   const status = !cobranca ? "Fase de testes: a cobrança está desligada e nenhuma clínica é bloqueada. O que está gravado vale quando ela ligar."
@@ -486,9 +502,10 @@ function Gerenciar({ c, preco, fechar }: { c: Consultorio; preco?: number; fecha
     if (r) toast(`${sim ? "Clínica isenta do plano." : "Isenção tirada."}${cobranca ? "" : " Vale quando a cobrança ligar."}`);
   };
   const desligar = async (h: string) => {
-    if (!await confirmar({ titulo: `Desligar ${h}?`, confirmar: "Desligar", perigo: true,
+    if (!await confirmar({ titulo: `Desligar ${h}?`, confirmar: "Desligar", cancelar: "Manter o domínio", perigo: true,
       texto: `Os pacientes que entram por ${h} deixam de entrar na clínica por ele na hora. O endereço do Navid continua funcionando.` })) return;
-    await act(() => api.del(`/admin/consultorios/${c.slug}/dominios/${encodeURIComponent(h)}`), "Domínio desligado.");
+    const r = await act(() => api.del<Consultorio>(`/admin/consultorios/${c.slug}/dominios/${encodeURIComponent(h)}`), "Domínio desligado.", DA_CLINICA);
+    if (r) mudou(r);
   };
   return (
     <Drawer title={c.nome} sub={`${c.email || "Sem e-mail"} · ${c.slug}`} onClose={fechar} sujo={!!host.trim()}>
@@ -530,7 +547,7 @@ function Gerenciar({ c, preco, fechar }: { c: Consultorio; preco?: number; fecha
         </div>
       </section>
 
-      <PedidosDoConsultorio slug={c.slug} custo={c.ia.custo} />
+      <PedidosDoConsultorio slug={c.slug} custo={c.ia.custo} mudou={mudou} />
 
       <section className="adm-bloco">
         <h3 className="h3">Domínio próprio</h3>
@@ -557,7 +574,7 @@ function Gerenciar({ c, preco, fechar }: { c: Consultorio; preco?: number; fecha
 }
 
 /** One consultório's AI requests, feature by feature, and the requests the team gives (or takes back). */
-function PedidosDoConsultorio({ slug, custo }: { slug: string; custo: number }) {
+function PedidosDoConsultorio({ slug, custo, mudou }: { slug: string; custo: number; mudou: (c: Consultorio) => void }) {
   const act = useAction();
   const { data, error, reload } = useData<{ recursos: AdminIaRecurso[] }>(`/admin/consultorios/${slug}/ia`);
   const [recurso, setRecurso] = useState("personalizacao");
@@ -565,7 +582,8 @@ function PedidosDoConsultorio({ slug, custo }: { slug: string; custo: number }) 
   const toast = useToast();
   const dar = async () => {
     // taking back gives back only what is left: the toast says what really changed
-    const r = await act(() => api.post<{ mudou: number }>(`/admin/consultorios/${slug}/ia`, { recurso, extra }));
+    const r = await act(() => api.post<Consultorio & { mudou: number }>(`/admin/consultorios/${slug}/ia`, { recurso, extra }), undefined, DA_CLINICA);
+    if (r) mudou(r);
     if (r) toast(r.mudou > 0 ? `${plural(r.mudou, "pedido", "pedidos")} a mais.` : `${plural(-r.mudou, "pedido tirado", "pedidos tirados")}.`);
   };
   return (
@@ -878,7 +896,7 @@ function useResolver(url: string, oQue: string, ok: string) {
   const resolver = async (sim: boolean) => {
     if (!sim) {
       if (!obs.trim()) { setFalta(true); campo.current?.focus(); return; }
-      if (!await confirmar({ titulo: `Recusar ${oQue}?`, confirmar: "Recusar", perigo: true,
+      if (!await confirmar({ titulo: `Recusar ${oQue}?`, confirmar: "Recusar", cancelar: "Manter o pedido", perigo: true,
         texto: <p style={{ margin: 0 }}>O psicólogo vê o motivo: “{obs.trim().replace(/[.!]+$/, "")}”. Não dá para desfazer: se o Pix aparecer depois, ele avisa de novo.</p> })) return;
     }
     await act(() => api.post(url, { confirmar: sim, observacao: obs }), sim ? ok : "Recusado. O psicólogo já vê o motivo.");

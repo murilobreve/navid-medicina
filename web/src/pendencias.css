@@ -42,8 +42,8 @@
 
 /* how much is done: a meter, brand over a lighter step of the same blue */
 .pend-progresso { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.pend-progresso .trilho { flex: 1; min-width: 60px; height: 8px; border-radius: 4px; background: var(--brand-soft); overflow: hidden; }
-.pend-progresso .trilho i { display: block; height: 100%; border-radius: 4px; background: var(--brand); transition: width .35s ease; }
+.pend-progresso .trilho { flex: 1; min-width: 60px; height: 8px; border-radius: 4px; background: var(--info-soft); overflow: hidden; }
+.pend-progresso .trilho i { display: block; height: 100%; border-radius: 4px; background: var(--info); transition: width .35s ease; }
 .pend-progresso > span { color: var(--muted); display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .pend-progresso b { color: var(--ink); font-weight: 600; }
 .pend-progresso.tudo .trilho { background: var(--ok-soft); flex-basis: 100%; }   /* the full bar, the words under it */
@@ -129,11 +129,15 @@
 
 /* when the confirmations go out: asked once, then a quiet line */
 .pend-confirmar { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; margin: 4px 0 10px; border-radius: 12px;
-  background: var(--brand-soft); border: 1px solid var(--brand-line, var(--line)); }
+  background: var(--info-soft); border: 1px solid var(--info-line); }
 .pend-confirmar-linha { margin: 0 0 8px; }
 
 /* the phone: each action a finger-sized target */
 @media (max-width: 860px) {
+  /* a bigger box for the finger, the 44 px area still around it */
+  .pend-item { grid-template-columns: 24px minmax(0, 1fr); }
+  .pend-check { width: 24px; height: 24px; border-radius: 7px; }
+  .pend-alvo { margin: -10px; }
   .pend-acoes { gap: 0 14px; margin-top: 4px; }
   .pend-acoes .linkbtn, .pend-alertas .acoes .linkbtn, .pend-mais, .pend-mais-avisos { min-height: 44px; display: inline-flex; align-items: center; }
   .pend-acoes .linkbtn, .pend-alertas .acoes .linkbtn { padding-inline: 7px; margin-inline: -7px; }   /* wider to the touch, in the same place */

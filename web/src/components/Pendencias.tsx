@@ -2,7 +2,7 @@
  *  (worked out by the server, app/pendencias.py) and the psychologist's own items, each with a box to check, the
  *  button that does it, and "Adiar" (back tomorrow). The risk alerts stay on top. */
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { CalendarClock, Check, ChevronDown, Pencil, Plus, SlidersHorizontal } from "lucide-react";
+import { CalendarClock, Check, ChevronDown, Copy, Mail, Pencil, Plus, SlidersHorizontal } from "lucide-react";
 import { api } from "../lib/api";
 import { dateLong, dm, isoDate, plural } from "../lib/format";
 import { navigate, onLink } from "../lib/router";
@@ -14,6 +14,8 @@ import "../pendencias.css";
 import { useAcesso } from "../App";
 
 const REPETE: [RepeteAfazer, string][] = [["", "Não repete"], ["diaria", "Todo dia"], ["semanal", "Toda semana"], ["mensal", "Todo mês"]];
+// what a check, a postponement or an own item changes: the list and the overview, not every screen
+const LISTA = ["/pendencias", "/overview"];
 const GUARDA = "navid:pendencias:recolhidos";
 const POR_GRUPO = 5;   // lines a group shows before "e mais N"; 3 on a phone, so the day's agenda isn't screens below
 
@@ -240,11 +242,12 @@ function Item({ it, dia, hoje, editar }: { it: ItemPendencia; dia: string; hoje:
   const feita = local ?? it.feita;
   const marcar = async (v: boolean) => {
     setLocal(v);
-    const r = await act(() => api.post("/pendencias/marcar", { chave: it.chave, dia, feita: v }));
+    const r = await act(() => api.post("/pendencias/marcar", { chave: it.chave, dia, feita: v }), undefined, LISTA);
     if (r === null) setLocal(null);
   };
   // an item already brought from an earlier day says which day it belongs to, so it can go on to the next one
-  const adiar = () => act(() => api.post("/pendencias/adiar", { chave: it.chave, dia, origem: it.origem }), hoje ? "Adiado para amanhã." : "Adiado por mais um dia.");
+  const adiar = () => act(() => api.post("/pendencias/adiar", { chave: it.chave, dia, origem: it.origem }), hoje ? "Adiado para amanhã." : "Adiado por mais um dia.", LISTA);
+  const acesso = useAcesso();
   const a = it.acao;
   const abrir = it.link && (!a || a.tipo !== "link" || a.url !== it.link) ? it.link : null;
   const rotulo = `pend-t-${it.chave.replace(/[^a-z0-9]/gi, "-")}`;
@@ -268,6 +271,7 @@ function Item({ it, dia, hoje, editar }: { it: ItemPendencia; dia: string; hoje:
             {a && <Acao a={a} it={it} dia={dia} />}
             {it.acao2 && <Acao a={it.acao2} it={it} dia={dia} />}
             {abrir && <a className="linkbtn" href={abrir} onClick={onLink(abrir)}>Abrir</a>}
+            {it.sem_pix && (acesso.master || acesso.pode("configuracoes")) && <a className="linkbtn" href="/configuracoes?aba=pagamentos" onClick={onLink("/configuracoes?aba=pagamentos")}>Cadastrar chave Pix</a>}
             {it.afazer && <button type="button" className="linkbtn" onClick={() => editar(it.afazer!)}><Pencil size={13} aria-hidden />Editar</button>}
             <button type="button" className="linkbtn mudo" onClick={adiar} title="Sai da lista e volta no dia seguinte"><CalendarClock size={13} aria-hidden />Adiar</button>
           </div>
@@ -279,19 +283,43 @@ function Item({ it, dia, hoje, editar }: { it: ItemPendencia; dia: string; hoje:
 
 function Acao({ a, it, dia }: { a: AcaoPendencia; it: ItemPendencia; dia: string }) {
   const act = useAction();
-  if (a.tipo === "link") return <a className="btn sm" href={a.url} onClick={onLink(a.url)}>{a.rotulo}</a>;
+  const toast = useToast();
+  if (a.tipo === "link") {
+    if (a.url.startsWith("mailto:")) return <a className="btn sm" href={a.url}><Mail size={14} aria-hidden />{a.rotulo}</a>;
+    return <a className="btn sm" href={a.url} onClick={onLink(a.url)}>{a.rotulo}</a>;
+  }
+  if (a.tipo === "copiar") {
+    const copiar = async () => {
+      try { await navigator.clipboard.writeText(a.texto); toast("Texto copiado. Depois de enviar, marque o item como feito."); }
+      catch { toast("Não deu para copiar. Abra a mensagem em Automações, Mensagens.", true); }
+    };
+    return <button type="button" className="btn sm ghost" onClick={copiar}><Copy size={14} aria-hidden />{a.rotulo}</button>;
+  }
+  // without a Pix key nor Asaas the charge goes as a plain reminder of the payment (app/main.py charge_action, sem_pix)
+  const semPix = !!it.sem_pix;
+  const rotulo = semPix && /pix/i.test(a.rotulo) ? "Enviar lembrete" : a.rotulo;
+  const corpo = semPix ? { ...(a.corpo ?? {}), sem_pix: true } : a.corpo;
   if (a.tipo === "post") {
-    const chamar = () => a.metodo === "PATCH" ? api.patch(a.url, a.corpo) : a.metodo === "PUT" ? api.put(a.url, a.corpo) : api.post(a.url, a.corpo);
-    return <button type="button" className="btn sm" onClick={() => act(chamar, a.ok || undefined)}>{a.rotulo}</button>;
+    const chamar = () => a.metodo === "PATCH" ? api.patch(a.url, corpo) : a.metodo === "PUT" ? api.put(a.url, corpo) : api.post(a.url, corpo);
+    return <button type="button" className="btn sm" onClick={() => act(chamar, a.ok || undefined)}>{rotulo}</button>;
+  }
+  // the message opens in the psychologist's own app (WhatsApp or e-mail); here only what was done is recorded
+  const registrar = () => act(() => a.url ? api.post(a.url, corpo) : api.post("/pendencias/marcar", { chave: it.chave, dia, feita: true }));
+  if (a.tipo === "email") {
+    const email = (a.email || "").trim();
+    if (!email) return <button type="button" className="btn sm" disabled title="Falta o e-mail no cadastro"><Mail size={14} aria-hidden />{rotulo}</button>;
+    return (
+      <a className="btn sm" href={a.href || `mailto:${email}?subject=${encodeURIComponent(a.assunto)}&body=${encodeURIComponent(a.texto)}`} onClick={registrar}>
+        <Mail size={14} aria-hidden />{rotulo}
+      </a>
+    );
   }
   if (!numeroWhatsapp(a.telefone)) {
-    return <button type="button" className="btn sm" disabled title="Falta o WhatsApp no cadastro"><Icone nome="contato-whatsapp" size={14} />{a.rotulo}</button>;
+    return <button type="button" className="btn sm" disabled title="Falta o WhatsApp no cadastro"><Icone nome="contato-whatsapp" size={14} />{rotulo}</button>;
   }
-  // the conversation opens in the psychologist's own WhatsApp; here only what was done is recorded
-  const registrar = () => act(() => a.url ? api.post(a.url, a.corpo) : api.post("/pendencias/marcar", { chave: it.chave, dia, feita: true }));
   return (
     <a className="btn sm" href={linkWhatsapp(a.telefone, a.texto)} target="_blank" rel="noopener noreferrer" onClick={registrar}>
-      <Icone nome="contato-whatsapp" size={14} />{a.rotulo}
+      <Icone nome="contato-whatsapp" size={14} />{rotulo}
     </a>
   );
 }
@@ -306,7 +334,7 @@ function Adiados({ adiados, dia, hoje }: { adiados: { chave: string; titulo: str
         {adiados.map((x) => (
           <li key={x.chave}>
             <span className="grow">{x.titulo}</span>
-            <button type="button" className="linkbtn" onClick={() => act(() => api.post("/pendencias/adiar", { chave: x.chave, dia, desfazer: true }), "De volta à lista.")}>Trazer de volta</button>
+            <button type="button" className="linkbtn" onClick={() => act(() => api.post("/pendencias/adiar", { chave: x.chave, dia, desfazer: true }), "De volta à lista.", LISTA)}>Trazer de volta</button>
           </li>
         ))}
       </ul>
@@ -335,7 +363,7 @@ function NovoItem({ dia, hoje }: { dia: string; hoje: string }) {
     e.preventDefault();
     if (!titulo.trim()) { campo.current?.focus(); return; }
     const r = await act(() => api.post("/afazeres", { titulo, dia: quando || null, hora: hora || null, patient_id: pid ? Number(pid) : null, repete }),
-      quando && quando !== dia ? `Item guardado para ${dm(quando)}.` : "Item adicionado.");
+      quando && quando !== dia ? `Item guardado para ${dm(quando)}.` : "Item adicionado.", LISTA);
     if (r) { setTitulo(""); setHora(""); setPid(""); setRepete(""); setQuando(dia); setMais(false); campo.current?.focus(); }
   };
   return (
@@ -379,12 +407,13 @@ function EditarItem({ af, hoje, onClose }: { af: Afazer; hoje: string; onClose: 
   const muda = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const salvar = async () => {
     const r = await act(() => api.put(`/afazeres/${af.id}`, { ...f, dia: f.dia || null, hora: f.hora || null, patient_id: f.patient_id ? Number(f.patient_id) : null }),
-      "Item salvo.");
+      "Item salvo.", LISTA);
     if (r) onClose();
   };
   const apagar = async () => {
-    if (!await confirmar({ titulo: af.repete ? `Apagar “${af.titulo}” de todos os dias?` : `Apagar “${af.titulo}”?`, confirmar: "Apagar", perigo: true })) return;
-    const r = await act(() => api.del(`/afazeres/${af.id}`), "Item apagado.");
+    if (!await confirmar({ titulo: af.repete ? `Apagar “${af.titulo}” de todos os dias?` : `Apagar “${af.titulo}”?`, texto: "Não dá para desfazer.",
+      confirmar: "Apagar", cancelar: "Manter o item", perigo: true })) return;
+    const r = await act(() => api.del(`/afazeres/${af.id}`), "Item apagado.", LISTA);
     if (r) onClose();
   };
   return (

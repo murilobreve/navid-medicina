@@ -162,7 +162,7 @@ function Convidar({ cat, onClose, onConvite }: { cat: CatalogoEquipe; onClose: (
         <button type="button" className="btn ghost" onClick={onClose}>Cancelar</button></div>}>
       <div className="form">
         <Field label="Nome"><input className="input" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} autoFocus /></Field>
-        <Field label="E-mail" hint="O e-mail de acesso da pessoa. Não pode ser de outra conta na Navid, nem de paciente."><input className="input" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
+        <Field label="E-mail" hint="O e-mail de acesso da pessoa. Não pode ser de outra conta no Navid, nem de paciente."><input className="input" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
         <FuncaoCampos cat={cat} f={f} setF={setF} padrao />
         <Field label="Celular (opcional)" hint="Para mandar o convite pelo WhatsApp e o código de entrada por SMS. Só números, por exemplo 11987654321.">
           <input className="input" inputMode="tel" value={f.telefone} onChange={(e) => setF({ ...f, telefone: e.target.value })} placeholder="11987654321" />

@@ -52,7 +52,7 @@ export function CalendarioConfig() {
               onClick={() => { if (c.titulo !== k) act(() => api.put("/calendario", { titulo: k }), "Pronto. A agenda muda na próxima atualização."); }}>{l}</button>
           ))}
         </div>
-        <span className="small muted">Fica assim: <b>{exemplo}</b>. O Google e a Apple guardam a agenda nos servidores deles, por isso o padrão são só as iniciais. Anotações, abordagem e nada do prontuário vão para lá.</span>
+        <span className="small muted">Fica assim: <b>{exemplo}</b>{exemplo.endsWith(".") ? "" : "."} O Google e a Apple guardam a agenda nos servidores deles, por isso o padrão são só as iniciais. Anotações, abordagem e nada do prontuário vão para lá.</span>
       </div>
 
       {link ? (

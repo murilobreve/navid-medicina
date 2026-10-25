@@ -4,7 +4,6 @@ import { useAcesso, useApp } from "../App";
 import { api } from "../lib/api";
 import { dm, first, hm, plural } from "../lib/format";
 import { limparRascunhos } from "../lib/rascunho";
-import { onLink } from "../lib/router";
 import { Carregando, Chip, ErrorBox, Field, PageHead, useAction, useConfirmar, useData, useToast } from "./ui";
 import { CampoSenha, SenhaNova, senhaPronta } from "./Senha";
 import { LembretesPortal } from "./Lembretes";
@@ -184,32 +183,6 @@ export function TrocarSenha() {
         <div><button type="submit" className="btn primary" disabled={busy || !f.atual || !senhaPronta(f.nova, f.repetir)}>{busy ? "Trocando" : "Trocar a senha"}</button></div>
         <p className="small muted" style={{ margin: 0 }}>Os outros aparelhos em que a conta está aberta saem e entram de novo com a senha nova. Este continua conectado.</p>
       </form>
-    </section>
-  );
-}
-
-const ADIADO = "navid:autenticador-adiado";
-const lerAdiado = () => { try { return Number(localStorage.getItem(ADIADO)) || 0; } catch { return 0; } };
-
-/** On the psychologist's and the team's first screen until the authenticator app is on: the e-mail code depends on
- *  the inbox staying safe, the app doesn't. "Agora não" hides it for two weeks on this browser. */
-export function AvisoAutenticador() {
-  const { data } = useData<DoisFatores>("/conta/2fa");
-  const acesso = useAcesso();
-  const [adiado, setAdiado] = useState(lerAdiado);
-  if (!data || data.ativo || adiado > Date.now()) return null;
-  const adiar = () => {
-    const ate = Date.now() + 14 * 86400_000;
-    try { localStorage.setItem(ADIADO, String(ate)); } catch { /* private mode: hidden until the page reloads */ }
-    setAdiado(ate);
-  };
-  return (
-    <section className="note brand row wrap" style={{ gap: 12, alignItems: "center", justifyContent: "space-between" }} aria-label="Proteja a sua conta">
-      <span className="small" style={{ flex: "1 1 320px" }}><b>{acesso.membro ? "Proteja o seu acesso à clínica." : "Proteja o acesso aos prontuários."}</b> Ligue o aplicativo autenticador no seu celular: mesmo com a sua senha, ninguém entra sem o código dele.</span>
-      <span className="row" style={{ gap: 8 }}>
-        <a className="btn sm primary" href="/configuracoes?aba=seguranca" onClick={onLink("/configuracoes?aba=seguranca")}>Ligar agora</a>
-        <button type="button" className="btn sm ghost" onClick={adiar}>Agora não</button>
-      </span>
     </section>
   );
 }

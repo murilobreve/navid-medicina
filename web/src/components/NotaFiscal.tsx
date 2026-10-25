@@ -1,9 +1,9 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { FileText } from "lucide-react";
 import { api } from "../lib/api";
 import { MESES_LONGOS, money } from "../lib/format";
 import { onLink } from "../lib/router";
-import { Carregando, Chip, Drawer, ErrorBox, Field, useAction, useData, useToast } from "./ui";
+import { Carregando, Chip, Drawer, ErrorBox, Field, changed, useAction, useData, useToast } from "./ui";
 import type { ConfigNfse, EstadoNfse, NotaFiscal, NotaPaciente, NotasDasCobrancas, StatusNota } from "../lib/types";
 
 /** NFS-e through Focus NFe (app/nfse.py): the settings tab, the note of each paid charge in Cobrança, and the
@@ -37,11 +37,27 @@ export function ConfigNotaFiscal() {
   const toast = useToast();
   const [f, setF] = useState<ConfigNfse | null>(null);
   const [buscando, setBuscando] = useState(false);
-  useEffect(() => { if (d) setF({ ...d.config, cnpj: d.config.cnpj_formatado || d.config.cnpj }); }, [d]);
+  // what the server has: the fields not touched follow it (the switches below save at once), what is being typed stays;
+  // right after "Salvar" the form takes the server's answer whole
+  const servidor = useRef<ConfigNfse | null>(null);
+  const tomar = useRef(false);
+  useEffect(() => {
+    if (!d) return;
+    const novo = { ...d.config, cnpj: d.config.cnpj_formatado || d.config.cnpj };
+    const antes = servidor.current, aceitar = tomar.current;
+    servidor.current = novo;
+    tomar.current = false;
+    setF((x) => {
+      if (!x || !antes || aceitar) return novo;
+      const m = { ...novo } as Record<string, unknown>;
+      for (const k of Object.keys(novo) as (keyof ConfigNfse)[]) if (JSON.stringify(x[k]) !== JSON.stringify(antes[k])) m[k] = x[k];
+      return m as unknown as ConfigNfse;
+    });
+  }, [d]);
   if (error && !d) return <ErrorBox msg={error} retry={reload} />;
   if (!d || !f) return <Carregando />;
   const set = <K extends keyof ConfigNfse>(k: K, v: ConfigNfse[K]) => setF((x) => (x ? { ...x, [k]: v } : x));
-  const salvar = () => act(() => api.put("/nfse", f), "Dados da nota fiscal salvos.");
+  const salvar = async () => { tomar.current = true; if (await act(() => api.put("/nfse", f), "Dados da nota fiscal salvos.") === null) tomar.current = false; };
   const buscarCep = async () => {
     setBuscando(true);
     try {
@@ -197,7 +213,7 @@ function Certificado({ d }: { d: EstadoNfse }) {
       await api.post("/nfse/certificado", { arquivo: await lerArquivo(arquivo), senha });
       setArquivo(null); setSenha(""); setCampo((k) => k + 1);
       toast("Certificado enviado. A empresa está pronta para emitir.");
-      window.dispatchEvent(new Event("diva:changed"));
+      changed();
     } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
   };
   return (

@@ -36,7 +36,7 @@ export const MODELOS: Modelo[] = [
   { id: "primeira-sessao", nome: "A primeira sessão", grupo: "Para começar", formato: "feed", fundo: "escuro",
     slides: [
       { layout: "capa", chamada: "Primeira sessão", titulo: "O que acontece na primeira conversa?" },
-      { layout: "lista", titulo: "Na primeira sessão", itens: ["Você conta o que te trouxe, do jeito que conseguir", "Combinamos horário, frequência e como funcionam as faltas", "Você pode perguntar sobre o método e sobre o sigilo"] },
+      { layout: "lista", titulo: "Na primeira sessão", itens: ["Você conta o que trouxe você até aqui, do jeito que conseguir", "Combinamos horário, frequência e como funcionam as faltas", "Você pode perguntar sobre o método e sobre o sigilo"] },
       { layout: "capa", titulo: "Não existe jeito certo de começar", texto: "A primeira conversa também serve para ver se a gente combina." },
     ],
     legenda: "Começar a terapia costuma dar um frio na barriga. Não precisa chegar com tudo organizado.\n\n" + H },

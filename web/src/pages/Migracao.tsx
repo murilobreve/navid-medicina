@@ -150,7 +150,7 @@ export default function Migracao() {
   };
 
   const desfazer = async (mid: number) => {
-    if (!await confirmar({ titulo: "Desfazer esta importação?", confirmar: "Desfazer", perigo: true,
+    if (!await confirmar({ titulo: "Desfazer esta importação?", confirmar: "Desfazer", cancelar: "Manter a importação", perigo: true,
       texto: "O que ela criou sai da clínica e o que ela completou volta a ser como era. O que você mexeu depois fica." })) return;
     setOcupado(true);
     try {
@@ -170,8 +170,8 @@ export default function Migracao() {
 
   const descartar = async () => {
     const atual = mRef.current;
-    if (!atual || !await confirmar({ titulo: "Descartar esta importação?", confirmar: "Descartar", perigo: true,
-      texto: "Os arquivos enviados são apagados agora e nada entra na clínica." })) return;
+    if (!atual || !await confirmar({ titulo: "Descartar esta importação?", confirmar: "Descartar", cancelar: "Continuar a importação", perigo: true,
+      texto: "Os arquivos enviados são apagados agora e nada entra na clínica. Não dá para desfazer." })) return;
     try {
       await api.del(`/migracoes/${atual.id}`);
       recomecar();
