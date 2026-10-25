@@ -148,11 +148,12 @@ def test_paciente_para_a_transcricao_desta_sessao_pela_chamada(api, monkeypatch)
         pac.__exit__(None, None, None)
 
 
-def test_sessao_desmarcada_ou_encerrada_nao_comeca_nem_encerra(api):
+def test_sessao_desmarcada_ou_encerrada_nao_comeca_nem_encerra(api, monkeypatch):
     pid = _paciente(api, "Diego Ramos")
     cancelada, falta, feita = (_sessao(api, pid, f"2026-10-0{d}T10:00") for d in (6, 7, 8))
     api.patch(f"/api/appointments/{cancelada}", json={"status": "cancelada"})
-    api.patch(f"/api/appointments/{falta}", json={"status": "faltou"})
+    monkeypatch.setenv("DIVA_NOW", "2026-10-07T11:00")  # a no-show is recorded only once the session's time has passed
+    assert api.patch(f"/api/appointments/{falta}", json={"status": "faltou"}).status_code == 200
     for aid in (cancelada, falta):
         for acao in ("iniciar", "encerrar"):
             r = api.post(f"/api/appointments/{aid}/{acao}", json={})
