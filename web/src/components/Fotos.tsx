@@ -390,25 +390,53 @@ export async function guardarRecorte(papel: PapelFoto, r: ResultadoRecorte, opco
   if (r.original) {
     try { original = (await api.post<{ id: string }>("/fotos", { papel: "original", dados: r.original })).id; } catch { original = ""; }
   }
-  return api.post<Foto>("/fotos", { papel, dados: r.dados, original, recorte: r.recorte, substitui: opcoes.substitui });
+  const foto = await api.post<Foto>("/fotos", { papel, dados: r.dados, original, recorte: r.recorte, substitui: opcoes.substitui });
+  // the smaller copies before the photo is used anywhere, so the page never keeps the whole one at their addresses
+  const larguras = LARGURAS_MENORES[papel];
+  if (larguras) {
+    try { await api.post(`/fotos/${foto.id}/menores`, { menores: await copiasMenores(r.dados, larguras) }); } catch { /* the whole photo serves in their place */ }
+  }
+  return foto;
 }
 
-/** The consultório's picture or the psychologist's own (data URLs in the profile), with the original they came from. */
+/** The smaller copies the server keeps (app/personalizar.py LARGURAS_MENORES): the avatar of a team photo and the
+ *  srcset of the photos of the space (lib/marca.ts menor, srcsetDe). */
+const LARGURAS_MENORES: Partial<Record<PapelFoto, number[]>> = { equipe: [160], espaco: [640, 1024] };
+
+/** A crop at smaller widths (only those under its own), in its own kind: JPEG, or WebP keeping a logo's transparency. */
+async function copiasMenores(dados: string, larguras: number[]): Promise<Record<number, string>> {
+  const img = await abrirImagem(dados);
+  const transparente = !dados.startsWith("data:image/jpeg");
+  const out: Record<number, string> = {};
+  for (const w of larguras.filter((x) => x < img.naturalWidth)) {
+    const cv = document.createElement("canvas");
+    cv.width = w; cv.height = Math.max(1, Math.round(img.naturalHeight * w / img.naturalWidth));
+    const ctx = cv.getContext("2d")!;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(img, 0, 0, cv.width, cv.height);
+    out[w] = transparente ? cv.toDataURL("image/webp", 0.9) : cv.toDataURL("image/jpeg", 0.84);
+  }
+  return out;
+}
+
+/** The consultório's picture or the psychologist's own (data URLs in the profile), with the original they came from
+ *  and a small copy for the avatars. Answers the picture's new address (its version changes with it; '' when taken off). */
 export async function guardarFotoPerfil(campo: "foto" | "foto_psi", r: ResultadoRecorte | null, opcoes: { original?: string; tipo?: "foto" | "logo" } = {}) {
-  if (!r) return api.post<{ dados: string }>("/fotos/perfil", { campo, dados: "" });
+  if (!r) return api.post<{ url: string }>("/fotos/perfil", { campo, dados: "" });
   let original = opcoes.original || "";
   if (r.original) {
     try { original = (await api.post<{ id: string }>("/fotos", { papel: "original", dados: r.original })).id; } catch { original = ""; }
   }
-  return api.post<{ dados: string }>("/fotos/perfil", { campo, dados: r.dados, tipo: opcoes.tipo, original, recorte: r.recorte });
+  const menores = await copiasMenores(r.dados, [160]).catch(() => ({}));
+  return api.post<{ url: string }>("/fotos/perfil", { campo, dados: r.dados, tipo: opcoes.tipo, original, recorte: r.recorte, menores });
 }
 
 /* ---------------------------------------------------------------- the profile's pictures */
 type AbertoPerfil = { fonte: File | string; formato: Proporcao; tipo: "foto" | "logo"; original?: string; inicial?: RecorteSalvo | null };
 
 /** Send, adjust or take off the consultório's picture (`foto`: a photo in a circle or a logo) or the
- *  psychologist's own (`foto_psi`, a 4:5 portrait). Saved at once; `onMudou` gets the new data URL. */
-export function useFotoPerfil(campo: "foto" | "foto_psi", onMudou: (dados: string, tipo: "foto" | "logo") => void, cores: string[] = []) {
+ *  psychologist's own (`foto_psi`, a 4:5 portrait). Saved at once; `onMudou` gets the new picture's address. */
+export function useFotoPerfil(campo: "foto" | "foto_psi", onMudou: (url: string, tipo: "foto" | "logo") => void, cores: string[] = []) {
   const toast = useToast();
   const { data, reload } = useData<FotosLista>("/fotos");
   const [aberto, setAberto] = useState<AbertoPerfil | null>(null);
@@ -433,7 +461,7 @@ export function useFotoPerfil(campo: "foto" | "foto_psi", onMudou: (dados: strin
         onClose={() => setAberto(null)}
         onPronto={async (r) => {
           const res = await guardarFotoPerfil(campo, r, { original: aberto.original, tipo: aberto.tipo });
-          onMudou(res.dados, aberto.tipo);
+          onMudou(res.url, aberto.tipo);
           setAberto(null); reload();
           toast(campo === "foto_psi" ? "Sua foto foi salva." : aberto.tipo === "logo" ? "Logo salvo." : "Foto salva.");
         }} />}

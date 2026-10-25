@@ -40,7 +40,7 @@ export interface Profile {
   nome_consultorio: string; cor: string; cor_escura: string; foto: string; foto_tipo: FotoTipo; foto_psi: string; estilo: Estilo; metas: Metas; dominio: string; apresentacao: string; boas_vindas: string;
   mensagens: Record<string, string>; slug: string;
   instagram: string; aceitando: boolean | number; mostrar_whatsapp: boolean | number; titulo_prof: "" | "Psicóloga" | "Psicólogo";
-  contrato_texto: string; contrato_em: string | null; contrato_padrao: string; mostrar_horarios: boolean | number; antecedencia_agendamento: number;
+  contrato_texto: string; contrato_em: string | null; mostrar_horarios: boolean | number; antecedencia_agendamento: number;
   frase?: string;
   end_logradouro: string; end_bairro: string; end_uf: string; end_cep: string; mostrar_endereco: boolean | number; seo_titulo: string; seo_descricao: string;
 }

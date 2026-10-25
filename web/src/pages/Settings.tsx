@@ -517,9 +517,10 @@ function Aparencia({ f, set, ia, acoes }: { f: Profile; set: SetF; ia: boolean |
   const link = enderecoPublico(f.slug, f.dominio);
   const nomeC = f.nome_consultorio.trim() || f.nome || "Sua clínica";
   const cor = f.cor || PADRAO.cor, escura = f.cor_escura || PADRAO.cor_escura;
-  // each picture is cropped (components/Fotos.tsx) and saved at once; the form keeps the same value, so "Salvar" never undoes it
-  const icone = useFotoPerfil("foto", (dados, t) => { set("foto", dados); if (dados) set("foto_tipo", t); reloadOv(); }, [cor, escura]);
-  const psi = useFotoPerfil("foto_psi", (dados) => { set("foto_psi", dados); reloadOv(); }, [cor, escura]);
+  // each picture is cropped (components/Fotos.tsx) and saved at once; the form keeps its new address (another version:
+  // the new picture shows at once), and "Salvar" never sends it
+  const icone = useFotoPerfil("foto", (url, t) => { set("foto", url); if (url) set("foto_tipo", t); reloadOv(); }, [cor, escura]);
+  const psi = useFotoPerfil("foto_psi", (url) => { set("foto_psi", url); reloadOv(); }, [cor, escura]);
   return (
     <>
     {ia !== false && (

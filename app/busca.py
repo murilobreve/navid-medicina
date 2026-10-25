@@ -74,13 +74,13 @@ def textos(m: dict) -> tuple[str, str]:
     return (p.get("seo_titulo") or "").strip() or titulo_sugerido(m), (p.get("seo_descricao") or "").strip() or descricao_sugerida(m)
 
 
-def _imagem(m: dict, slug: str, base: str) -> str:
+def _imagem(m: dict, base: str) -> str:
     """The link's preview: the cover, the clinic's picture (a photo or a logo), or else the psychologist's own photo."""
     if m.get("capa"):
         return base + m["capa"]
-    if m.get("foto", "").startswith("data:image"):
-        return f"{base}/api/c/{slug}/foto"
-    return f"{base}/api/c/{slug}/foto-psi" if m.get("foto_psi", "").startswith("data:image") else ""
+    if m.get("foto"):
+        return base + m["foto"]  # an address with its version (auth.url_foto): a new picture is a new preview
+    return base + m["foto_psi"] if m.get("foto_psi") else ""
 
 
 def dados_estruturados(m: dict, slug: str, url: str, base: str, descricao: str) -> dict:
@@ -89,11 +89,11 @@ def dados_estruturados(m: dict, slug: str, url: str, base: str, descricao: str) 
     d: dict = {"@context": "https://schema.org", "@type": "ProfessionalService", "name": m.get("nome_consultorio") or m.get("nome"),
                "url": url, "description": descricao, "areaServed": m.get("cidade") or "Brasil",
                "knowsAbout": ["Psicoterapia"] + [abordagens.ABORDAGENS[k]["nome"] for k in logic.abordagens_do_consultorio()] + temas}
-    img = _imagem(m, slug, base)
+    img = _imagem(m, base)
     if img:
         d["image"] = img
-    if m.get("foto", "").startswith("data:image") and m.get("foto_tipo") == "logo":
-        d["logo"] = f"{base}/api/c/{slug}/foto"
+    if m.get("foto") and m.get("foto_tipo") == "logo":
+        d["logo"] = base + m["foto"]
     if m.get("whatsapp"):
         n = m["whatsapp"]
         d["telephone"] = "+" + (n if len(n) > 11 else "55" + n)
@@ -193,7 +193,7 @@ def cabecalho(pagina: str, slug: str, request: Request, lista: bool = False, art
         base = _base(request)
         url_site = url_do_consultorio(m["slug"] or slug, request)
         url, ld, tipo, corpo, status = url_site, dados_estruturados(m, slug, url_site, base, desc), "website", "", 200
-        img = _imagem(m, slug, base)
+        img = _imagem(m, base)
         a = db.row("SELECT * FROM artigos WHERE slug = ? AND status = 'publicado'", artigo) if artigo else None
         if a:
             url, tipo = url_do_consultorio(m["slug"] or slug, request, f"artigos/{a['slug']}"), "article"

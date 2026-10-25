@@ -317,7 +317,7 @@ def _status_vivo(a: dict) -> dict:
 
 # ------------------------------------------------------------------ overview
 # the profile as the screens read it from the overview (the menu's name, photo and colours, the agenda's hours, the Pix
-# key...); the rest, like the contract's model and the site's drafts, comes from /api/profile on the screens that use it
+# key...); the rest, like the contract's text and the site's drafts, comes from /api/profile on the screens that use it
 PERFIL_VISAO = ("nome", "nome_consultorio", "crp", "cidade", "titulo_prof", "email", "telefone", "cor", "cor_escura", "estilo", "foto",
                 "foto_tipo", "foto_psi", "frase", "apresentacao", "boas_vindas", "instagram", "modalidade", "aceitando", "mostrar_horarios",
                 "mostrar_whatsapp", "chave_pix", "valor_sessao", "duracao", "horarios", "antecedencia_cancelamento",
@@ -408,9 +408,9 @@ def _profile() -> dict:
     p["estilo"] = estilo.com_padrao(p.get("estilo"))
     p["metas"] = db.loads(p.get("metas"), {})
     p["slug"] = auth.slug_atual()
+    p["foto"], p["foto_psi"] = auth.url_foto("foto", p.get("foto"), p["slug"]), auth.url_foto("foto_psi", p.get("foto_psi"), p["slug"])
     p["dominio"] = auth.dominio()
     p["modo"] = db.value("SELECT valor FROM meta WHERE chave = 'modo'") or "vazio"
-    p["contrato_padrao"] = contrato.MODELO
     p.pop("asaas", None)  # the Asaas key, encrypted: only asaas.py reads it, and GET /api/asaas tells the screen what it needs
     return p
 
@@ -557,6 +557,11 @@ def put_profile(body: dict = Body(...)):
     if "foto_tipo" in sets and sets["foto_tipo"] not in ("foto", "logo"):
         raise HTTPException(422, "A imagem é uma foto ou um logo.")
     for k in ("foto", "foto_psi"):
+        if k in sets and not str(sets[k] or "").startswith("data:"):
+            # the address the profile shows it at, sent back: a picture comes only as a data URL (or by /fotos/perfil)
+            del sets[k]
+            if k == "foto":
+                sets.pop("foto_tipo", None)
         if sets.get(k) and (not re.fullmatch(r"data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+", sets[k]) or len(sets[k]) > 400_000):
             raise HTTPException(422, "A imagem precisa ser JPG, PNG ou WebP de até 300 KB.")
     antigo = db.row("SELECT telefone, foto, foto_psi FROM profile WHERE id = 1") or {}

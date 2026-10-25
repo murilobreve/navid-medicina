@@ -4,7 +4,7 @@ import { api, type ApiError } from "../lib/api";
 import { baixarTexto, vcard } from "../lib/vcard";
 import { DIAS, DIAS_CURTOS, dm, first, hm, parse } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
-import { aplicarMarca, aplicarTemaPaciente, lerPrevia, limparPrevia, PALETAS, textoModalidade, type Marca } from "../lib/marca";
+import { aplicarMarca, aplicarTemaPaciente, lerPrevia, limparPrevia, menor, PALETAS, textoModalidade, type Marca } from "../lib/marca";
 import { Field } from "../components/ui";
 import { CampoSenha, SenhaNova, senhaPronta } from "../components/Senha";
 import { Assinatura, Cena } from "../components/Desenhos";
@@ -556,7 +556,7 @@ export function ConsultorioPage({ slug, onDone, logado, entrar = false }: { slug
           <h1>{m.nome_consultorio}</h1>
           {m.frase && <p className="bio-frase">{m.frase}</p>}
           <span className="muted row" style={{ gap: 8, justifyContent: "center" }}>
-            {m.foto_psi && !fotoNoTopo && <img className="retrato" src={m.foto_psi} alt="" width={28} height={28} />}
+            {m.foto_psi && !fotoNoTopo && <img className="retrato" src={menor(m.foto_psi, 160)} alt="" width={28} height={28} />}
             {m.nome_consultorio === m.nome ? (m.titulo_prof || "Psicologia") : m.titulo_prof ? `${m.titulo_prof} ${m.nome}` : m.nome}{m.crp ? `, CRP ${m.crp}` : ""}
           </span>
           <span className="small muted">{textoModalidade(m)}</span>

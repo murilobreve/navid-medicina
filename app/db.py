@@ -386,6 +386,15 @@ CREATE TABLE IF NOT EXISTS imagens (
   criado_em TEXT NOT NULL,
   tirada_em TEXT
 );
+-- smaller copies the browser makes when it crops a picture, for small places (the menu's avatar, a srcset): id is the
+-- imagens.id, or 'foto:<version>' / 'foto_psi:<version>' for the profile's own pictures (auth.versao_foto)
+CREATE TABLE IF NOT EXISTS imagens_menores (
+  id TEXT NOT NULL,
+  largura INTEGER NOT NULL,
+  mime TEXT NOT NULL,
+  dados BLOB NOT NULL,
+  PRIMARY KEY (id, largura)
+);
 -- who works in the consultório, shown on its page ("Quem atende")
 CREATE TABLE IF NOT EXISTS equipe (
   id INTEGER PRIMARY KEY,

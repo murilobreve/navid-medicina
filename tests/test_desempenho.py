@@ -232,7 +232,135 @@ def test_visao_geral_leve(api):
     assert not {"contrato_padrao", "contrato_texto", "site_rascunho", "site_publicado", "site_respostas", "google", "nfse"} & set(o["perfil"])
     with consultorio():  # the home shows the latest six
         assert o["atividade"] == db.rows("SELECT * FROM activity WHERE quando >= '2026-10-05' ORDER BY quando DESC, id DESC LIMIT 6")
-    assert api.get("/api/profile").json()["contrato_padrao"]  # the screens that need the rest still read it there
+    assert "contrato_texto" in api.get("/api/profile").json()  # the screens that need the rest still read it there
+    # the contract's model goes only to its own screen
+    assert "contrato_padrao" not in api.get("/api/profile").json() and api.get("/api/contrato").json()["padrao"]
+
+
+# ------------------------------------------------------------------ the profile's pictures
+def _jpeg(n: int, semente: int = 0) -> str:
+    """A data URL of about n bytes that passes as a JPEG (the server reads the type from the first bytes)."""
+    return "data:image/jpeg;base64," + base64.b64encode(b"\xff\xd8\xff\xe0" + bytes((i * 7 + semente) % 256 for i in range(n))).decode()
+
+
+def test_fotos_do_perfil_vao_por_endereco_e_nunca_dentro_do_json(api):
+    sem_foto = len(api.get("/api/overview").content)
+    foto, rosto = _jpeg(150_000), _jpeg(280_000, 1)
+    r = api.post("/api/fotos/perfil", json={"campo": "foto", "dados": foto, "tipo": "logo"}).json()
+    assert r["url"] == f"/api/c/{SLUG['a']}/foto?v={auth.versao_foto(foto)}" and "dados" not in r
+    url_psi = api.post("/api/fotos/perfil", json={"campo": "foto_psi", "dados": rosto}).json()["url"]
+    assert url_psi == f"/api/c/{SLUG['a']}/foto-psi?v={auth.versao_foto(rosto)}"
+    # what the screens ask for (every 30 s, some of them) carries the addresses, never the bytes
+    with TestClient(main.app) as anon:
+        respostas = {p: api.get(p) for p in ("/api/overview", "/api/profile", "/api/me", "/api/auth/estado", "/api/personalizar")}
+        respostas["/api/c (público)"] = anon.get(f"/api/c/{SLUG['a']}")
+        respostas["/c (a página)"] = anon.get(f"/c/{SLUG['a']}")
+        for p, resp in respostas.items():
+            assert resp.status_code == 200 and b"data:image" not in resp.content, p
+        assert len(respostas["/api/overview"].content) - sem_foto < 200  # two short addresses more, whatever the pictures weigh
+        assert len(respostas["/api/me"].content) < 2000 and len(respostas["/api/auth/estado"].content) < 2000
+        o = respostas["/api/overview"].json()["perfil"]
+        assert (o["foto"], o["foto_tipo"], o["foto_psi"]) == (r["url"], "logo", url_psi)
+        assert respostas["/api/me"].json()["marca"]["foto_psi"] == url_psi == respostas["/api/c (público)"].json()["foto_psi"]
+
+        # the picture at its own address: kept for good, the bytes spared with the ETag, never gzipped
+        f = anon.get(r["url"], headers={"Accept-Encoding": "gzip"})
+        assert f.status_code == 200 and f.headers["content-type"] == "image/jpeg" and f.content == base64.b64decode(foto.split(",")[1])
+        assert f.headers["cache-control"] == "public, max-age=31536000, immutable" and f.headers["etag"] == f'"{auth.versao_foto(foto)}"'
+        assert "content-encoding" not in f.headers
+        assert anon.get(r["url"], headers={"If-None-Match": f.headers["etag"]}).status_code == 304
+        assert anon.get(url_psi).content == base64.b64decode(rosto.split(",")[1])
+        # without its version (the old links) or with an old one: the same picture, asked again each time
+        for antiga in (f"/api/c/{SLUG['a']}/foto", f"/api/c/{SLUG['a']}/foto?v=0000aaaa"):
+            v = anon.get(antiga)
+            assert v.headers["cache-control"] == "no-cache" and v.content == f.content, antiga
+            assert anon.get(antiga, headers={"If-None-Match": v.headers["etag"]}).status_code == 304
+
+        # a screen that sends back what it loaded never turns the address into the picture, nor its type
+        assert api.put("/api/profile", json={"foto": r["url"], "foto_tipo": "foto", "foto_psi": "https://outro.site/x.jpg", "cidade": "Recife"}).status_code == 200
+        with consultorio():
+            p = db.row("SELECT foto, foto_tipo, foto_psi, cidade FROM profile WHERE id = 1")
+        assert (p["foto"], p["foto_tipo"], p["foto_psi"], p["cidade"]) == (foto, "logo", rosto, "Recife")
+
+        # a new picture is a new address, and the old one stops being kept
+        nova = _jpeg(1000, 2)
+        r2 = api.post("/api/fotos/perfil", json={"campo": "foto", "dados": nova, "tipo": "foto"}).json()
+        assert r2["url"] != r["url"] and api.get("/api/overview").json()["perfil"]["foto"] == r2["url"]
+        assert anon.get(r["url"]).headers["cache-control"] == "no-cache" and anon.get(r2["url"]).content == base64.b64decode(nova.split(",")[1])
+        # taken off: no address, and the file is gone
+        for campo in ("foto", "foto_psi"):
+            assert api.post("/api/fotos/perfil", json={"campo": campo, "dados": ""}).json()["url"] == ""
+        assert (api.get("/api/overview").json()["perfil"]["foto"], api.get("/api/me").json()["marca"]["foto_psi"]) == ("", "")
+        assert anon.get(r2["url"]).status_code == 404 and anon.get(url_psi).status_code == 404
+
+
+def test_fotos_do_espaco_ficam_em_cache_e_as_da_equipe_nao(api):
+    png = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n" + bytes(range(200))).decode()
+    espaco = api.post("/api/fotos", json={"papel": "espaco", "dados": png}).json()
+    pessoa = api.post("/api/personalizar/imagens", json={"papel": "equipe", "dados": png}).json()
+    assert api.post("/api/equipe", json={"nome": "Caio Reis", "titulo": "Psicólogo", "foto": pessoa["id"], "autorizou": True}).status_code == 200
+    with consultorio(), db.tx() as c:
+        c.execute("UPDATE profile SET galeria = ? WHERE id = 1", (f'["{espaco["id"]}"]',))
+    with TestClient(main.app) as anon:
+        # a photo of the space never changes at its address (cropped again, it gets a new one)
+        e = anon.get(f"/api/c/{SLUG['a']}/img/{espaco['id']}")
+        assert e.status_code == 200 and e.headers["cache-control"] == "public, max-age=31536000, immutable" and e.headers["etag"]
+        assert anon.get(f"/api/c/{SLUG['a']}/img/{espaco['id']}", headers={"If-None-Match": e.headers["etag"]}).status_code == 304
+        # a team photo stays short-lived: a revoked authorization takes it off soon; asked again, the ETag spares the bytes
+        t = anon.get(f"/api/c/{SLUG['a']}/img/{pessoa['id']}")
+        assert t.status_code == 200 and t.headers["cache-control"] == "public, max-age=600"
+        assert anon.get(f"/api/c/{SLUG['a']}/img/{pessoa['id']}", headers={"If-None-Match": t.headers["etag"]}).status_code == 304
+
+
+def test_copias_menores_para_o_avatar_e_o_srcset(api):
+    # the menu's avatar: the small copy made with the picture, at the same version
+    foto, mini = _jpeg(90_000, 3), _jpeg(4_000, 4)
+    url = api.post("/api/fotos/perfil", json={"campo": "foto_psi", "dados": foto, "menores": {
+        "160": mini, "999": mini, "abc": mini, "²": mini}}).json()["url"]  # only the widths asked for
+    with TestClient(main.app) as anon:
+        p = anon.get(url + "&w=160")
+        assert p.content == base64.b64decode(mini.split(",")[1]) and p.headers["cache-control"] == "public, max-age=31536000, immutable"
+        assert p.headers["etag"] != anon.get(url).headers["etag"]
+        assert anon.get(url + "&w=160", headers={"If-None-Match": p.headers["etag"]}).status_code == 304
+        for outra in ("&w=999", "&w=640", "&w=x", "&w=99999999999999999999"):  # no such copy: the picture itself
+            assert anon.get(url + outra).content == base64.b64decode(foto.split(",")[1]), outra
+        # the picture changed elsewhere (a look applied, the profile saved with one): its old copy is never served
+        nova = _jpeg(5_000, 5)
+        url2 = api.put("/api/profile", json={"foto_psi": nova}).json()["foto_psi"]
+        assert anon.get(url2 + "&w=160").content == base64.b64decode(nova.split(",")[1])
+        # a new crop replaces the copies; a copy that is not an image is dropped
+        url3 = api.post("/api/fotos/perfil", json={"campo": "foto_psi", "dados": foto, "menores": {"160": "data:image/png;base64,PGh0bWw+"}}).json()["url"]
+        assert anon.get(url3 + "&w=160").content == base64.b64decode(foto.split(",")[1])
+        with consultorio():
+            assert db.value("SELECT COUNT(*) FROM imagens_menores WHERE id LIKE 'foto_psi:%'") == 0
+        api.post("/api/fotos/perfil", json={"campo": "foto_psi", "dados": ""})
+
+        # the photos of the space: their srcset copies, sent right after the photo
+        png = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 4).decode()
+        menor = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n" + bytes(64)).decode()
+        e = api.post("/api/fotos", json={"papel": "espaco", "dados": png}).json()
+        assert api.post(f"/api/fotos/{e['id']}/menores", json={"menores": {"640": menor, "1024": menor, "160": menor}}).json()["larguras"] == [640, 1024]
+        with consultorio(), db.tx() as c:
+            c.execute("UPDATE profile SET galeria = ? WHERE id = 1", (f'["{e["id"]}"]',))
+        assert anon.get(f"/api/c/{SLUG['a']}/img/{e['id']}?w=640").content == base64.b64decode(menor.split(",")[1])
+        assert anon.get(f"/api/c/{SLUG['a']}/img/{e['id']}?w=300").content == base64.b64decode(png.split(",")[1])
+        assert anon.get(f"/api/c/{SLUG['a']}/img/{e['id']}?w=640").headers["cache-control"] == "public, max-age=31536000, immutable"
+        # only for the photos that have them, and taken off with the photo
+        capa = api.post("/api/fotos", json={"papel": "capa", "dados": png}).json()
+        assert api.post(f"/api/fotos/{capa['id']}/menores", json={"menores": {"640": menor}}).status_code == 404
+        assert api.post("/api/fotos/nao-existe-aqui/menores", json={"menores": {"640": menor}}).status_code == 404
+        assert api.delete(f"/api/fotos/{e['id']}").json()["ok"]
+        assert anon.get(f"/api/c/{SLUG['a']}/img/{e['id']}?w=640").status_code == 404
+        with consultorio():
+            assert db.value("SELECT COUNT(*) FROM imagens_menores WHERE id = ?", e["id"]) == 0
+
+        # a team photo's copy leaves the page with it when the authorization is taken back
+        pessoa = api.post("/api/fotos", json={"papel": "equipe", "dados": png}).json()
+        api.post(f"/api/fotos/{pessoa['id']}/menores", json={"menores": {"160": menor}})
+        m = api.post("/api/equipe", json={"nome": "Lia Prado", "titulo": "Psicóloga", "foto": pessoa["id"], "autorizou": True}).json()
+        assert anon.get(f"/api/c/{SLUG['a']}/img/{pessoa['id']}?w=160").content == base64.b64decode(menor.split(",")[1])
+        api.patch(f"/api/equipe/{m['id']}", json={"autorizou": False})
+        assert anon.get(f"/api/c/{SLUG['a']}/img/{pessoa['id']}?w=160").status_code == 404
 
 
 def test_resposta_longa_escrita_direto_em_json():
