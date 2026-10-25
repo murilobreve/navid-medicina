@@ -477,7 +477,9 @@ def test_sugestoes_principais_no_consultorio_de_exemplo(ex):
     assert ana["titulo"] == "Ana está sem próxima sessão" and ana["acoes"] and ana["acoes"][0]["tipo"] == "marcar"
     feriado = [s for s in sug["sugestoes"] if s["tipo"] == "conflito" and "feriado" in s["titulo"]]
     assert feriado and all("Nossa Senhora Aparecida" in s["texto"] for s in feriado)
-    assert feriado[0]["acoes"][0]["tipo"] == "remarcar" and feriado[0]["acoes"][-1]["link"].startswith("/agenda?semana=2026-10-12")
+    # first the proposal to the patient, then the moves (the screen confirms each one), then the week
+    assert [a["tipo"] for a in feriado[0]["acoes"][:2]] == ["whatsapp", "remarcar"] and feriado[0]["acoes"][-1]["link"].startswith("/agenda?semana=2026-10-12")
+    assert feriado[0]["acoes"][0]["texto"].startswith("Oi, ") and "Você consegue" in feriado[0]["acoes"][0]["texto"]
     helena = next(s for s in sug["sugestoes"] if s["tipo"] in ("espera", "remanejar") and "Helena" in s["titulo"])
     assert "segundas" in helena["texto"] and "terças" in helena["texto"]
     assert [s["prioridade"] for s in sug["sugestoes"]] == sorted((s["prioridade"] for s in sug["sugestoes"]), reverse=True)

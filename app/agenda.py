@@ -7,8 +7,10 @@ place a new patient (or move one) without any AI: plain scoring over the free ti
 - remanejamentos: someone needs a fixed time and none is free within what they can; which patient could move.
 - sugestoes: what could be better in the agenda, each with what to do about it."""
 
+import hashlib
 import json
 import re
+import threading
 import time as _relogio
 from collections import Counter
 from datetime import date, datetime, time, timedelta
@@ -1049,22 +1051,65 @@ def criar_evento(body: dict = Body(...)):
     return {"id": cur.lastrowid, "sessoes": _sessoes_sob(e)}
 
 
+def _mover_dias(s: str, k: int) -> str:
+    """A start or end (a day, or a day and time) k days later, the time kept."""
+    d = (date.fromisoformat(s[:10]) + timedelta(days=k)).isoformat()
+    return d + s[10:]
+
+
 @router.put("/eventos/{eid}")
 def editar_evento(eid: int, body: dict = Body(...)):
+    """An event that repeats, opened on one of its days (`dia`, what the form shows), changes as `escopo` says:
+    "todos" the whole series (a day moved on the form moves every repeat by as many days), "dia" only that day (it
+    leaves the series and becomes an event of its own) or "seguintes" that day and the next ones (the series ends the
+    day before and a new one starts there, with what the form says)."""
     antes = _ev(eid)
     e = _evento(body)
+    escopo = body.get("escopo") or "todos"
+    if escopo not in ("todos", "dia", "seguintes"):
+        raise HTTPException(422, "Escolha se muda só este dia, este e os próximos ou todos.")
+    try:
+        dia = date.fromisoformat(str(body["dia"])[:10]) if body.get("dia") and antes["repete"] else None
+    except ValueError:
+        raise HTTPException(422, "Confira o dia do evento.") from None
+    ini0 = _parse_ini(antes["inicio"]).date()
+    if escopo == "seguintes" and dia and dia <= ini0:
+        escopo = "todos"  # from the first day on is the whole series
+    excecoes = sorted(set(db.loads(antes.get("excecoes"), []) or []))
     with db.tx() as c:
-        c.execute(f"UPDATE eventos SET {', '.join(k + ' = ?' for k in e)} WHERE id = ?", (*e.values(), eid))
-        log(c, "psi", _me(), f"Mudou o evento {antes['titulo']} da agenda.")
-    return {"id": eid, "sessoes": _sessoes_sob({**e, "excecoes": antes.get("excecoes")})}
+        if dia and escopo == "dia":
+            c.execute("UPDATE eventos SET excecoes = ? WHERE id = ?", (json.dumps(sorted(set(excecoes) | {dia.isoformat()})), eid))
+            novo = {**e, "repete": "", "repete_ate": None}
+        elif dia and escopo == "seguintes":
+            k = (date.fromisoformat(e["inicio"][:10]) - dia).days
+            c.execute("UPDATE eventos SET repete_ate = ?, excecoes = ? WHERE id = ?",
+                      ((dia - UM_DIA).isoformat(), json.dumps([x for x in excecoes if x < dia.isoformat()]), eid))
+            novo = {**e, "excecoes": json.dumps([_mover_dias(x, k) for x in excecoes if x >= dia.isoformat()])}
+        else:
+            if dia:  # the form shows the day clicked, not the series' first one: the series moves by as much as that day did
+                k = (date.fromisoformat(e["inicio"][:10]) - dia).days
+                e = {**e, "inicio": _mover_dias(e["inicio"], (ini0 - dia).days), "fim": _mover_dias(e["fim"], (ini0 - dia).days)}
+                if k:
+                    e["excecoes"] = json.dumps([_mover_dias(x, k) for x in excecoes])
+            c.execute(f"UPDATE eventos SET {', '.join(k + ' = ?' for k in e)} WHERE id = ?", (*e.values(), eid))
+            log(c, "psi", _me(), f"Mudou o evento {antes['titulo']} da agenda.")
+            return {"id": eid, "sessoes": _sessoes_sob({**e, "excecoes": e.get("excecoes", antes.get("excecoes"))})}
+        cols = list(novo)
+        nid = c.execute(f"INSERT INTO eventos ({', '.join(cols)}, criado_em) VALUES ({', '.join('?' for _ in cols)}, ?)",
+                        (*novo.values(), iso(db.now()))).lastrowid
+        log(c, "psi", _me(), f"Mudou o evento {antes['titulo']} " + (f"só em {ddmm(dia)}." if escopo == "dia" else f"a partir de {ddmm(dia)}."))
+    return {"id": nid, "sessoes": _sessoes_sob({**novo, "excecoes": novo.get("excecoes", "[]")})}
 
 
 @router.delete("/eventos/{eid}")
-def apagar_evento(eid: int, dia: str = ""):
-    """Without `dia`, the whole event (every repeat); with it, only that day's repeat."""
+def apagar_evento(eid: int, dia: str = "", seguintes: bool = False):
+    """Without `dia`, the whole event (every repeat); with it, only that day's repeat, or (`seguintes`) that day's and the next ones."""
     ev = _ev(eid)
     with db.tx() as c:
-        if dia and ev["repete"]:
+        if dia and ev["repete"] and seguintes and date.fromisoformat(dia[:10]) > _parse_ini(ev["inicio"]).date():
+            c.execute("UPDATE eventos SET repete_ate = ? WHERE id = ?", ((date.fromisoformat(dia[:10]) - UM_DIA).isoformat(), eid))
+            log(c, "psi", _me(), f"Tirou {ev['titulo']} da agenda a partir de {ddmm(dia)}.")
+        elif dia and ev["repete"] and not seguintes:
             exc = sorted(set(db.loads(ev.get("excecoes"), []) or []) | {date.fromisoformat(dia[:10]).isoformat()})
             c.execute("UPDATE eventos SET excecoes = ? WHERE id = ?", (json.dumps(exc), eid))
             log(c, "psi", _me(), f"Tirou {ev['titulo']} de {ddmm(dia)} da agenda.")
@@ -1309,6 +1354,8 @@ def confirmar_pedido(wid: int, body: dict = Body(default={})):
     if not pid and w.get("tipo") == "recorrente" and not novo:
         raise HTTPException(409, f"{w['nome']} disse que já é paciente, mas o WhatsApp não bate com nenhum cadastro. "
                                  "Escolha quem é, ou cadastre como pessoa nova, antes de confirmar.")
+    if body.get("simular") and (not pid or (w.get("frequencia") or "") == "unica"):
+        return {"feriados": []}  # only moving a fixed time is simulated; nothing else changes here
     if not pid:
         freq = w.get("frequencia") or ""
         repetir = int(body.get("repetir") or (12 if freq in PASSOS else 1))
@@ -1330,10 +1377,14 @@ def confirmar_pedido(wid: int, body: dict = Body(default={})):
                         "AND inicio > ? AND iniciada_em IS NULL ORDER BY inicio", pid, _semana(t.date()).isoformat(), iso(db.now()))
         serie = [s for s in serie if fx and datetime.fromisoformat(s["inicio"]).weekday() == fx["dia"] and s["inicio"][11:16] == fx["hora"]]
         if fx and fx["recorrente"] and serie:
+            if body.get("simular"):  # what the move would do, said before confirming (the holidays left without a session)
+                return mover_serie({"patient_id": pid, "de_inicio": serie[0]["inicio"], "para_inicio": inicio, "forcar": True, "waitlist_id": wid, "simular": True})
             r = mover_serie({"patient_id": pid, "de_inicio": serie[0]["inicio"], "para_inicio": inicio, "forcar": forcar, "waitlist_id": wid})
             with db.tx() as c:
                 c.execute("DELETE FROM waitlist WHERE id = ?", (wid,))
         else:
+            if body.get("simular"):
+                return {"feriados": []}
             r = main.create_appointment({"patient_id": pid, "inicio": inicio, "waitlist_id": wid, "repetir": int(body.get("repetir") or 12),
                                          "forcar": forcar, "pular_feriados": bool(preferencias()["feriados"])})
     with db.tx() as c:
@@ -1370,7 +1421,10 @@ def oferecer_outros(wid: int):
 def mover_serie(body: dict) -> dict:
     """The patient said yes to a new fixed time: every session ahead in the series (same weekday and time as
     `de_inicio`, from `a_partir`) moves by the same shift, the unpaid charges follow, the reminders go out again
-    and the patient gets one message with the new time."""
+    and the patient gets one message with the new time. A date whose new time falls on a holiday, when the
+    psychologist leaves holidays out, has no session that week, as when a series is booked ("Pular os feriados"): it
+    is called off with its unpaid charge, comes back in `feriados` and the message says it.
+    `simular`: only what would happen (the screen says it before confirming), nothing changes."""
     pid = int(body["patient_id"])
     p = db.row("SELECT id, nome FROM patients WHERE id = ?", pid)
     if not p:
@@ -1392,10 +1446,16 @@ def mover_serie(body: dict) -> dict:
     ids = frozenset(s["id"] for s in serie)
     ultimo = datetime.fromisoformat(serie[-1]["inicio"]) + delta
     m = Mapa(min(a_partir, para.date()), ultimo.date() + UM_DIA, agora)
+    fer = {s["id"]: {"inicio": iso(novo), "feriado": nome} for s in serie
+           if m.pref["feriados"] and (nome := feriado((novo := datetime.fromisoformat(s["inicio"]) + delta).date()))}
+    if len(fer) == len(serie):
+        raise HTTPException(409, f"Todas as datas no novo horário caem em feriado: {', '.join(ddmm(f['inicio']) for f in list(fer.values())[:3])}.")
     problemas, avisos = [], []
     wid = int(body["waitlist_id"]) if body.get("waitlist_id") else None  # a patient's own request for this new time
     for s in serie:
         novo = datetime.fromisoformat(s["inicio"]) + delta
+        if s["id"] in fer:
+            continue
         achados = m.sobre(novo, novo + timedelta(minutes=s["duracao"]), ignorar=ids, ignorar_pedido=wid)
         firmes = [it for it in achados if it.forte]
         if firmes:
@@ -1408,11 +1468,17 @@ def mover_serie(body: dict) -> dict:
     if avisos:
         raise HTTPException(409, f"O novo horário cai em {', '.join(avisos[:3])}. Para mudar mesmo assim, confirme.")
     de_txt, para_txt = fixo_txt(de.weekday(), de.strftime("%H:%M")), fixo_txt(para.weekday(), para.strftime("%H:%M"))
-    primeira = datetime.fromisoformat(serie[0]["inicio"]) + delta
+    primeira = datetime.fromisoformat(next(s for s in serie if s["id"] not in fer)["inicio"]) + delta
+    movidas = len(serie) - len(fer)
+    if body.get("simular"):
+        return {"movidas": movidas, "primeira": iso(primeira), "feriados": list(fer.values())}
     with db.tx() as c:
         for s in serie:
             novo = datetime.fromisoformat(s["inicio"]) + delta
-            c.execute("UPDATE appointments SET inicio = ?, status = 'agendada', confirmada_em = NULL WHERE id = ?", (iso(novo), s["id"]))
+            c.execute("UPDATE appointments SET inicio = ?, status = ?, confirmada_em = NULL WHERE id = ?",
+                      (iso(novo), "cancelada" if s["id"] in fer else "agendada", s["id"]))
+            if s["id"] in fer:
+                c.execute("UPDATE charges SET cancelada_em = ? WHERE appointment_id = ? AND pago_em IS NULL", (iso(agora), s["id"]))
             c.execute("DELETE FROM automation_runs WHERE chave IN (?, ?)", (f"lembrete24:{s['id']}", f"lembrete1h:{s['id']}"))
             c.execute("UPDATE charges SET descricao = ? WHERE appointment_id = ? AND pago_em IS NULL", (f"Sessão de {novo.strftime('%d/%m')}", s["id"]))
             c.execute("UPDATE charges SET vencimento = ? WHERE appointment_id = ? AND pago_em IS NULL AND enviado_em IS NULL",
@@ -1420,16 +1486,23 @@ def mover_serie(body: dict) -> dict:
             # a plan pays after its own term, as when a single session is rescheduled
             c.execute("UPDATE charges SET vencimento = date(vencimento, '+' || (SELECT prazo_dias FROM convenios WHERE id = charges.convenio_id) || ' days') "
                       "WHERE appointment_id = ? AND pago_em IS NULL AND enviado_em IS NULL AND convenio_id IN (SELECT id FROM convenios)", (s["id"],))
+        feriados_txt = _juntar([f"{ddmm(f['inicio'])} ({f['feriado']})" for f in fer.values()]) if fer else ""
         log(c, "psi", _me(), f"Mudou o horário fixo de {p['nome']} {art('das', de_txt)} para {art('as', para_txt)}, a partir de {ddmm(primeira)} "
-                             f"({len(serie)} {'sessão' if len(serie) == 1 else 'sessões'}).")
+                             f"({movidas} {'sessão' if movidas == 1 else 'sessões'})." + (f" Sem sessão no feriado: {feriados_txt}." if fer else ""))
         logic.enviar(c, pid, "WhatsApp", "Novo horário das sessões",
-                     f"Oi, {primeiro(p['nome'])}. Combinado: a partir de {quando(primeira)}, as nossas sessões passam para {art('as', para_txt)}.", "agenda")
+                     f"Oi, {primeiro(p['nome'])}. Combinado: a partir de {quando(primeira)}, as nossas sessões passam para {art('as', para_txt)}."
+                     + (f" {'Nos feriados de' if len(fer) > 1 else 'No feriado de'} {feriados_txt}, não temos sessão." if fer else ""), "agenda")
+        aviso = _aviso_manual(c, pid)
         c.execute("DELETE FROM meta WHERE chave LIKE ? ", (f"agenda:proposta:%:{pid}",))
-    # a session that lands on a holiday stays (it can't just vanish from the series): the screen says which, and the
-    # suggestions offer another time that week
-    fer = [{"inicio": iso(novo), "feriado": nome} for s in serie
-           if (nome := feriado((novo := datetime.fromisoformat(s["inicio"]) + delta).date())) and preferencias()["feriados"]]
-    return {"movidas": len(serie), "ids": sorted(ids), "primeira": iso(primeira), "feriados": fer}
+    return {"movidas": movidas, "ids": sorted(ids), "primeira": iso(primeira), "feriados": list(fer.values()), "aviso": aviso}
+
+
+def _aviso_manual(c, pid: int) -> dict:
+    """The message just queued for the patient, for the psychologist's own WhatsApp (no template sends it by itself):
+    the same shape as main._aviso_paciente."""
+    o = c.execute("SELECT id, texto FROM outbox WHERE patient_id = ? ORDER BY id DESC LIMIT 1", (pid,)).fetchone()
+    p = c.execute("SELECT nome, telefone FROM patients WHERE id = ?", (pid,)).fetchone()
+    return {"automatico": False, "texto": o["texto"] if o else "", "telefone": p["telefone"] or "", "outbox_id": o["id"] if o else None, "nome": p["nome"]}
 
 
 @router.post("/agenda/mover-serie")
@@ -1544,26 +1617,52 @@ def _livres_fixos(m: Mapa, agora: datetime) -> list[datetime]:
 
 
 _cache: dict[str, tuple] = {}
+_travas: dict[str, threading.Lock] = {}
+_CACHE_SEGUNDOS = 600
 
 
-def _assinatura() -> tuple:
-    """Changes whenever something the suggestions read changes (every change on the agenda goes in the day's record)."""
-    r = db.row("SELECT (SELECT MAX(id) FROM activity) a, (SELECT COUNT(*) || ':' || COALESCE(MAX(id), 0) FROM appointments) s, "
-               "(SELECT COUNT(*) || ':' || COALESCE(MAX(id), 0) FROM waitlist) w, (SELECT COUNT(*) || ':' || COALESCE(MAX(id), 0) FROM eventos) e, "
-               "(SELECT COUNT(*) || ':' || COALESCE(MAX(valor), '') FROM meta WHERE chave LIKE 'agenda:%') m, "
-               "(SELECT horarios || agenda_pref || duracao || mostrar_horarios || aceitando FROM profile WHERE id = 1) p") or {}
-    return tuple(r.values()) + (iso(db.now())[:15],)
+def _assinatura() -> str:
+    """Changes whenever something the suggestions read changes: the sessions (times, states, lengths), blocks, events,
+    the waiting list, the patients (frequency, availability), the dismissed and proposed ones and the working hours;
+    and every 10 minutes ("ainda hoje", "daqui a 2 dias" move with the clock). The day's record is not part of it: a
+    reminder sent or a note saved leaves the suggestions as they were."""
+    desde = (db.now().date() - timedelta(days=180)).isoformat()
+    r = db.row(
+        "SELECT (SELECT COUNT(*) || ':' || COALESCE(MAX(id), 0) FROM appointments) n, "
+        "(SELECT group_concat(x, ',') FROM (SELECT id || inicio || status || duracao || patient_id x FROM appointments WHERE inicio >= ? ORDER BY id)) s, "
+        "(SELECT group_concat(x, ',') FROM (SELECT id || inicio || fim || motivo x FROM blocks WHERE fim >= ? ORDER BY id)) b, "
+        "(SELECT group_concat(x, ',') FROM (SELECT id || inicio || COALESCE(fim, '') || repete || COALESCE(repete_ate, '') || excecoes || bloqueia "
+        "  || dia_todo || tipo || titulo x FROM eventos ORDER BY id)) e, "
+        "(SELECT group_concat(x, ',') FROM (SELECT id || COALESCE(horario, '') || COALESCE(contatado_em, '') || tipo || frequencia || preferencia "
+        "  || COALESCE(patient_id, '') || dados || nome || telefone x FROM waitlist ORDER BY id)) w, "
+        "(SELECT group_concat(x, ',') FROM (SELECT id || status || frequencia || disponibilidade || desde || nome || telefone x FROM patients ORDER BY id)) p, "
+        "(SELECT group_concat(chave || valor, ',') FROM meta WHERE chave LIKE 'agenda:%') m, "
+        "(SELECT COALESCE(horarios, '') || COALESCE(agenda_pref, '') || COALESCE(duracao, '') || COALESCE(mostrar_horarios, '') "
+        "  || COALESCE(aceitando, '') || COALESCE(nome, '') FROM profile WHERE id = 1) f", desde, desde) or {}
+    return hashlib.blake2b(repr((tuple(r.values()), iso(db.now())[:15])).encode(), digest_size=16).hexdigest()
 
 
 def sugestoes(usar_cache: bool = True) -> dict:
-    """Everything that could be better in the agenda, the most useful first, without the ones dismissed in the last 14 days."""
+    """Everything that could be better in the agenda, the most useful first, without the ones dismissed in the last 14 days.
+    Worked out once at a time per consultório: a request that arrives while it is being worked out gets the previous
+    answer (or waits for this one, when there is none yet)."""
     chave_cache = str(db.db_path())
     ass = _assinatura()
-    if usar_cache and chave_cache in _cache and _cache[chave_cache][0] == ass and _relogio.monotonic() - _cache[chave_cache][1] < 120:
-        return _cache[chave_cache][2]
-    r = _calcular_sugestoes()
-    _cache[chave_cache] = (ass, _relogio.monotonic(), r)
-    return r
+    feito = _cache.get(chave_cache)
+    if usar_cache and feito and feito[0] == ass and _relogio.monotonic() - feito[1] < _CACHE_SEGUNDOS:
+        return feito[2]
+    trava = _travas.setdefault(chave_cache, threading.Lock())
+    if not trava.acquire(blocking=not (usar_cache and feito)):
+        return feito[2]
+    try:
+        feito = _cache.get(chave_cache)
+        if usar_cache and feito and feito[0] == ass and _relogio.monotonic() - feito[1] < _CACHE_SEGUNDOS:
+            return feito[2]
+        r = _calcular_sugestoes()
+        _cache[chave_cache] = (ass, _relogio.monotonic(), r)
+        return r
+    finally:
+        trava.release()
 
 
 def _calcular_sugestoes() -> dict:
@@ -1582,6 +1681,7 @@ def _calcular_sugestoes() -> dict:
     # ---------------------------------------------------------------- conflicts on the next 4 weeks
     limite = agora + timedelta(weeks=4)
     vistos_par = set()
+    oferecidos: set[str] = set()
     for s in m.sessoes:
         if s.status not in FUTURAS or not (agora < s.ini <= limite):
             continue
@@ -1607,12 +1707,22 @@ def _calcular_sugestoes() -> dict:
             problema = ("feriado", f"A sessão de {primeiro(s.nome)} cai no feriado", f"{quando(s.ini).capitalize()} é {nome_f}.")
         if not problema:
             continue
-        # other times in the same week (the patient's availability first)
-        opcoes = [o for o in melhores_horarios(semanas=1, paciente=s.patient_id, n=8, ignorar=s.ref, mapa=m, minimo_horas=2, inicio_min=_semana(s.ini.date()))
-                  if _semana(date.fromisoformat(o["inicio"][:10])) == _semana(s.ini.date())][:3]
+        # other times in the same week (the patient's availability first); a time already offered to another conflict
+        # goes last, so two sessions of the same batch aren't sent to the same slot
+        cands = [o for o in melhores_horarios(semanas=1, paciente=s.patient_id, n=8, ignorar=s.ref, mapa=m, minimo_horas=2, inicio_min=_semana(s.ini.date()))
+                 if _semana(date.fromisoformat(o["inicio"][:10])) == _semana(s.ini.date())]
+        opcoes = ([o for o in cands if o["inicio"] not in oferecidos] + [o for o in cands if o["inicio"] in oferecidos])[:3]
+        oferecidos |= {o["inicio"] for o in opcoes[:2]}
         sug = _sug(f"conflito:{s.ref}:{problema[0]}", "conflito", problema[1], problema[2], 95 - (s.ini.date() - hoje).days,
                    paciente=_pac(p) if p else None, sessao={"id": s.ref, "inicio": iso(s.ini)}, opcoes=opcoes)
-        sug["acoes"] = [{"tipo": "remarcar", "rotulo": f"Passar para {o['texto']}", "appointment_id": s.ref, "inicio": o["inicio"]} for o in opcoes[:2]]
+        # first ask the patient (one of the times, or another that week), then move: the screen confirms before moving
+        sug["acoes"] = []
+        if p.get("telefone"):
+            horas = " ou ".join(o["texto"] for o in opcoes[:2])
+            texto = (f"Oi, {primeiro(s.nome)}. Aqui é {psi}. Vou precisar mudar a nossa sessão de {quando(s.ini)}. "
+                     + (f"Você consegue {horas}?" if horas else "Você teria outro horário nessa semana?"))
+            sug["acoes"].append({"tipo": "whatsapp", "rotulo": f"Propor a {primeiro(s.nome)} pelo WhatsApp", "telefone": p["telefone"], "texto": texto})
+        sug["acoes"] += [{"tipo": "remarcar", "rotulo": f"Passar para {o['texto']}", "appointment_id": s.ref, "inicio": o["inicio"]} for o in opcoes[:2]]
         sug["acoes"].append({"tipo": "abrir", "rotulo": "Ver na agenda", "link": f"/agenda?semana={_semana(s.ini.date()).isoformat()}&sessao={s.ref}"})
         out.append(sug)
 
@@ -1901,7 +2011,7 @@ def _quinzenais(m: Mapa, a: dict, b: dict, psi: str) -> dict | None:
     de_txt, para_txt = fixo_txt(sb["dia"], sb["hora"]), fixo_txt(sa["dia"], sa["hora"])
     chave = f"quinzenal:{a['id']}:{b['id']}"
     return _sug(chave, "quinzenal", f"{primeiro(a['nome'])} e {primeiro(b['nome'])} podem dividir {art('as', para_txt)}",
-                f"Os dois vêm a cada 15 dias, em semanas alternadas. Com {primeiro(b['nome'])} {art('nas', para_txt)}, {art('as', de_txt)} ficam livres toda semana "
+                f"{primeiro(a['nome'])} e {primeiro(b['nome'])} vêm a cada 15 dias, em semanas alternadas. Com {primeiro(b['nome'])} {art('nas', para_txt)}, {art('as', de_txt)} ficam livres toda semana "
                 "para um paciente novo.", 42 - (0 if b["disp"] else 6), passos=[_passo_mover(b, mud, de_txt, para_txt, chave, psi)])
 
 
@@ -2034,15 +2144,60 @@ def conferir(body: dict = Body(...)):
                          and t + timedelta(minutes=dur) <= datetime.combine(t.date(), m.exp.fim))
         datas.append({"inicio": iso(t), "tipo": it.tipo if it else None, "motivo": motivo, "firme": bool(it and it.forte),
                       "feriado": feriado(t.date()), "fora_do_expediente": not no_expediente})
-    return {"datas": datas, "feriados_fora": bool(preferencias()["feriados"])}
+    return {"datas": datas, "feriados_fora": bool(preferencias()["feriados"]), "ja_tem": _ja_tem(pid, inicio, passo, repetir, body.get("ignorar"), datas),
+            "zap_auto": _zap_auto(pid)}
+
+
+def _zap_auto(pid: int | None) -> bool:
+    """Navid's WhatsApp sends this patient's agenda messages by itself (whatsapp.py); otherwise they wait for the
+    psychologist's own WhatsApp, and the screens say so."""
+    from . import whatsapp
+    p = db.row("SELECT telefone, wa_autorizado_em, wa_saiu_em FROM patients WHERE id = ?", pid) if pid else None
+    return bool(p) and whatsapp.ligado() and whatsapp.autorizado(p) and bool(whatsapp.telefone(p["telefone"]))
+
+
+def _ja_tem(pid: int | None, inicio: datetime, passo: int, repetir: int, ignorar, datas: list[dict]) -> dict | None:
+    """The patient's own sessions ahead in the weeks the new one (or the series) covers, and their fixed time: booking
+    16h when they already come at 15h is either an extra session or a change of fixed time, and the screen asks which."""
+    if not pid:
+        return None
+    agora = db.now()
+    de = max(_semana(inicio.date()), agora.date())
+    ate = _semana((inicio + timedelta(days=passo * (repetir - 1))).date()) + timedelta(days=7)
+    novas = {d["inicio"] for d in datas}
+    outras = [{"id": s["id"], "inicio": s["inicio"]} for s in db.rows(
+        "SELECT id, inicio FROM appointments WHERE patient_id = ? AND status IN ('agendada', 'confirmada') AND inicio >= ? AND inicio < ? "
+        "AND inicio > ? ORDER BY inicio", pid, de.isoformat(), ate.isoformat(), iso(agora))
+        if s["id"] != (int(ignorar) if ignorar else None) and s["inicio"] not in novas]
+    if not outras:
+        return None
+    fx = horario_fixo(pid, agora)
+    no_fixo = [o for o in outras if fx and fx["recorrente"] and datetime.fromisoformat(o["inicio"]).weekday() == fx["dia"]
+               and o["inicio"][11:16] == fx["hora"]]
+    mesmo_fixo = bool(fx) and inicio.weekday() == fx["dia"] and inicio.strftime("%H:%M") == fx["hora"]
+    return {"outras": outras, "fixo": fx["texto"] if fx and fx["recorrente"] and not mesmo_fixo else None,
+            "de_inicio": no_fixo[0]["inicio"] if no_fixo and not mesmo_fixo else None}
 
 
 # ------------------------------------------------------------------ the week on one screen
+def _resumo() -> dict:
+    pend = db.value("SELECT COUNT(*) FROM waitlist WHERE origem = 'pagina'") or 0
+    try:
+        sug = sugestoes()["sugestoes"]
+    except Exception as e:  # noqa: BLE001 - the week still shows if a suggestion breaks
+        print("sugestões da agenda:", repr(e))
+        sug = []
+    return {"pedidos": pend, "sugestoes": len(sug), "top": [{"chave": s["chave"], "titulo": s["titulo"]} for s in sug[:3]]}
+
+
 @router.get("/agenda/semana")
-def semana(inicio: str, fim: str):
+def semana(inicio: str, fim: str, resumo: bool = False):
     """The week grid in one answer: sessions and blocks (as /appointments), the events, the money's dates, the slots
-    held for requests, and how many requests and suggestions wait."""
+    held for requests, and how many requests and suggestions wait. `resumo`: only those counts (the tabs' numbers
+    on the other tabs of the agenda), without building the week."""
     from . import main
+    if resumo:
+        return {"resumo": _resumo()}
     de, ate = date.fromisoformat(inicio[:10]), date.fromisoformat(fim[:10])
     if (ate - de).days > 62:
         raise HTTPException(422, "Peça no máximo dois meses de cada vez.")
@@ -2054,14 +2209,7 @@ def semana(inicio: str, fim: str):
             tipo, txt = _tipo_pedido(r)
             res.append({"id": r["id"], "nome": r["nome"], "inicio": r["horario"], "fim": iso(datetime.fromisoformat(r["horario"]) + timedelta(minutes=dur)),
                         "tipo": tipo, "pedido": txt, "reserva_ate": r["reserva_ate"]})
-    pend = db.value("SELECT COUNT(*) FROM waitlist WHERE origem = 'pagina'") or 0
-    try:
-        sug = sugestoes()["sugestoes"]
-    except Exception as e:  # noqa: BLE001 - the week still shows if a suggestion breaks
-        print("sugestões da agenda:", repr(e))
-        sug = []
-    return {**base, "eventos": ocorrencias(de, ate), "marcos": _marcos_visiveis(marcos(de, ate)), "reservas": res,
-            "resumo": {"pedidos": pend, "sugestoes": len(sug), "top": [{"chave": s["chave"], "titulo": s["titulo"]} for s in sug[:3]]}}
+    return {**base, "eventos": ocorrencias(de, ate), "marcos": _marcos_visiveis(marcos(de, ate)), "reservas": res, "resumo": _resumo()}
 
 
 @router.get("/agenda/preferencias")
