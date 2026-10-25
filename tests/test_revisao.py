@@ -56,7 +56,7 @@ def codigos(monkeypatch, app_):
 
 
 def _form(email: str, cel: str) -> dict:
-    return {"nome": "Rita Lima", "email": email, "celular": cel, "senha": SENHA}
+    return {"nome": "Rita Lima", "email": email, "celular": cel, "senha": SENHA, "termos": True}
 
 
 def test_tentativas_em_paralelo_nao_passam_de_cinco(codigos):

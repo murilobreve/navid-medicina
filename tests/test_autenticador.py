@@ -157,7 +157,7 @@ def test_cadastro_sem_sms_confirma_so_o_email(caixa, monkeypatch):
     monkeypatch.setenv("NAVID_2FA", "1")
     monkeypatch.setenv("NAVID_SMS", "0")
     c = TestClient(main.app)
-    form = {"nome": "Bia Teles", "email": "sem-sms@exemplo.com.br", "celular": "11987650001", "senha": SENHA}
+    form = {"nome": "Bia Teles", "email": "sem-sms@exemplo.com.br", "celular": "11987650001", "senha": SENHA, "termos": True}
     r = c.post("/api/auth/cadastro/iniciar", json=form).json()
     assert r["dois_fatores"] and r["sms"] is False and r["celular"] is None and r["enviado"] == {"email": True, "sms": None}
     assert [k for k, _, _ in caixa] == ["email"]

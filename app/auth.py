@@ -16,6 +16,7 @@ import hashlib
 import os
 import hmac
 import ipaddress
+import json
 import re
 import threading
 import secrets
@@ -33,6 +34,9 @@ COOKIE = "navid_sessao"
 COOKIE_ADMIN = "navid_admin"  # Navid's own team: a session of its own, outside any consultório (central.admin_sessoes)
 SESSAO_DIAS = 30
 CONVITE_DIAS = 7
+TERMOS_VERSAO = 1  # the Terms of Use and the Privacy Policy (web/src/pages/Legal.tsx): a new version is accepted again
+# an e-mail already in a patient's or a team's account: never which one (being a patient here is health data)
+EMAIL_USADO = "Esse e-mail já tem uma conta na Navid. Use outro e-mail para a sua clínica."
 
 current: contextvars.ContextVar[dict | None] = contextvars.ContextVar("diva_user", default=None)
 admin_atual: contextvars.ContextVar[str | None] = contextvars.ContextVar("navid_admin", default=None)
@@ -237,21 +241,22 @@ def acesso_registrado(request: Request, email: str, slug: str, papel: str, ok: b
 
 
 POR_ENDERECO = 30  # failed logins from one address, any e-mail, in the same window (a clinic behind one router stays well below)
+POR_CHAVE = 10     # any other key (an e-mail from one address, a form...) in the same window
 
 
-def _limite(chave: str) -> None:
+def _limite(chave: str, aviso: str = "") -> None:
     with _tentativas_lock:
-        _limite_(chave)
+        _limite_(chave, aviso)
 
 
-def _limite_(chave: str) -> None:
+def _limite_(chave: str, aviso: str = "") -> None:
     agora = time.time()
     _poda(agora)
     lista = [t for t in _tentativas.get(chave, []) if agora - t < JANELA]
     if lista:
         _tentativas[chave] = lista
-    if len(lista) >= (POR_ENDERECO if chave.startswith("ip|") else 10):
-        raise HTTPException(429, "Muitas tentativas. Espere 10 minutos e tente de novo.")
+    if len(lista) >= (POR_ENDERECO if chave.startswith("ip|") else POR_CHAVE):
+        raise HTTPException(429, aviso or "Muitas tentativas. Espere 10 minutos e tente de novo.")
 
 
 def _reservar(*chaves: str) -> None:
@@ -265,9 +270,19 @@ def _reservar(*chaves: str) -> None:
             _tentativas.setdefault(k, []).append(agora)
 
 
-def _falhou(chave: str) -> None:
+def _falhou(chave: str) -> int:
+    """Counts a failed try; returns how many that key has in the window."""
     with _tentativas_lock:
-        _tentativas.setdefault(chave, []).append(time.time())
+        agora = time.time()
+        lista = [t for t in _tentativas.get(chave, []) if agora - t < JANELA] + [agora]
+        _tentativas[chave] = lista
+        return len(lista)
+
+
+def _zerar(chave: str) -> None:
+    """The right password: the typos before it stop counting."""
+    with _tentativas_lock:
+        _tentativas.pop(chave, None)
 
 
 def limpar() -> None:
@@ -469,6 +484,15 @@ def estado(request: Request):
             "host_slug": slug_do_endereco(request), "dominio": dominio()}
 
 
+@router.get("/auth/navid")
+def navid_publico():
+    """What Navid's own pages (the landing page, the Terms, the Privacy Policy) show: how to reach the team
+    (NAVID_CONTATO_EMAIL, NAVID_SUPORTE_WHATSAPP; nothing shows while unset) and the plan's price when it is charged."""
+    return {"email": (os.environ.get("NAVID_CONTATO_EMAIL") or "").strip(),
+            "whatsapp": re.sub(r"\D", "", os.environ.get("NAVID_SUPORTE_WHATSAPP") or ""),
+            "preco": central.PLANOS["basico"]["preco"] if central.cobranca() else None, "termos": TERMOS_VERSAO}
+
+
 @router.post("/auth/criar-consultorio")
 def criar_consultorio(request: Request, response: Response, body: dict = Body(...)):
     codigo = os.environ.get("NAVID_CODIGO_CADASTRO")
@@ -483,13 +507,17 @@ def criar_consultorio(request: Request, response: Response, body: dict = Body(..
         _limite(chave)
         _falhou(chave)
         raise HTTPException(409, "Já existe uma clínica com esse e-mail. Entre com ela.")
-    if central.tem_conta(email):  # a patient's e-mail: the same login would open two areas
+    from . import plano  # the sign-up's codes live there (it imports this module)
+    celular = plano.celular_do_cadastro(body, email)  # with the codes on: the e-mail and the phone confirmed
+    # a patient's or a team's e-mail: the same login would open two areas. After the codes, so only whoever proved the
+    # e-mail is theirs hears it (the first step already says so, in the same words)
+    if central.tem_conta(email):
         chave = f"cadastro|{_ip(request)}"
         _limite(chave)
         _falhou(chave)
-        raise HTTPException(409, "Esse e-mail já é usado por uma conta de paciente na Navid. Use outro e-mail para a sua clínica.")
-    from . import plano  # the sign-up's codes live there (it imports this module)
-    celular = plano.celular_do_cadastro(body, email)  # with the codes on: the e-mail and the phone confirmed
+        raise HTTPException(409, EMAIL_USADO)
+    if envio.dois_fatores() and body.get("termos") is not True:
+        raise HTTPException(422, "Para criar a clínica, aceite os Termos de Uso e a Política de Privacidade.")
     nome_c = (body.get("nome_consultorio") or "").strip()[:80]
     slug = central.novo_slug(nome_c or nome)
     arq = db.caminho_novo(slug)
@@ -503,6 +531,10 @@ def criar_consultorio(request: Request, response: Response, body: dict = Body(..
             if body.get("abordagens") is not None:
                 logic.definir_abordagens(c, body["abordagens"])
             db.log(c, "psi", nome, "Criou a conta da clínica.")
+            if body.get("termos") is True:  # which version, when and from where: kept with the consultório
+                c.execute("INSERT OR REPLACE INTO meta (chave, valor) VALUES ('termos', ?)",
+                          (json.dumps({"versao": TERMOS_VERSAO, "aceito_em": iso(db.now(seconds=True)), "ip": _ip_curto(request)}),))
+                db.log(c, "psi", nome, f"Aceitou os Termos de Uso e a Política de Privacidade (versão {TERMOS_VERSAO}).")
         central.registrar(slug, arq)
         central.conta(email, slug, "psi")
         central.iniciar_assinatura(slug)  # the free month starts now
@@ -517,12 +549,15 @@ def entrar(request: Request, response: Response, body: dict = Body(...)):
     """E-mail and password; the e-mail says which consultório (or consultórios: a patient of two)."""
     email = (body.get("email") or "").strip().lower()
     chave, endereco = f"{email}|{_ip(request)}", f"ip|{_ip(request)}"
-    _limite(chave)
-    _limite(endereco)
+    aviso = 'Muitas tentativas. Espere 10 minutos ou use "Esqueci a senha".'
+    _limite(chave, aviso)
+    _limite(endereco, aviso)
     slugs = central.consultorios_do_email(email)
     if body.get("slug"):
-        alvo = central.canonico(str(body["slug"]))  # the login on a consultório's page, also under its old address
-        slugs = [s for s in slugs if s == alvo]
+        # the login on a consultório's page, also under its old address: that consultório first. A patient at another
+        # clinic's door (an old link, a second clinic) still comes in, to their own clinic
+        alvo = central.canonico(str(body["slug"]))
+        slugs = [s for s in slugs if s == alvo] + [s for s in slugs if s != alvo]
     adm = None if body.get("slug") else central.admin(email)
     # Navid's team with a password of its own (the built-in admin). Checked first: when the owner also has a
     # consultório under that e-mail with the same password, the login opens both the consultório and the admin area
@@ -532,6 +567,7 @@ def entrar(request: Request, response: Response, body: dict = Body(...)):
         with _no_consultorio(slug):
             u = db.row("SELECT * FROM users WHERE email = ?", email)
             if u and confere_senha(body.get("senha", ""), u["senha"]):
+                _zerar(chave)
                 if u["papel"] == "equipe":
                     from . import equipe
                     equipe.pode_entrar(u["id"])  # deactivated: says so (the password matched, so nothing leaks)
@@ -540,7 +576,7 @@ def entrar(request: Request, response: Response, body: dict = Body(...)):
                     # team follows the psychologist's rule; the admin area, when the same password is also the admin's,
                     # opens after the same step (only for the psychologist)
                     adm_ok = adm_ok and u["papel"] == "psi"
-                    pede = plano.segundo_fator(request, email, u["id"], admin=adm_ok)
+                    pede = plano.segundo_fator(request, email, u["id"], admin=adm_ok, login=body.get("login"))
                     if pede:
                         return pede
                     if adm_ok:
@@ -550,7 +586,8 @@ def entrar(request: Request, response: Response, body: dict = Body(...)):
                 acesso_registrado(request, email, slug, u["papel"], True)
                 return {"ok": True, "papel": u["papel"], "slug": slug}
     if adm_ok:  # the admin area alone, no consultório: a code to the admin's e-mail first
-        pede = plano.segundo_fator(request, email, admin=True)
+        _zerar(chave)
+        pede = plano.segundo_fator(request, email, admin=True, login=body.get("login"))
         if pede:
             return pede
         cookie_admin(response, request, email)
@@ -559,8 +596,16 @@ def entrar(request: Request, response: Response, body: dict = Body(...)):
     if not slugs and not adm:
         confere_senha(body.get("senha", ""), hash_senha("x" * 12))  # same time whether the e-mail exists or not
     acesso_registrado(request, email, slugs[0] if len(slugs) == 1 else "", "", False)
-    _falhou(chave)
+    n = _falhou(chave)
     _falhou(endereco)
+    # the last tries before the pause say so (the same for an e-mail with no account: nothing leaks)
+    restam = POR_CHAVE - n
+    if restam <= 0:
+        raise HTTPException(401, 'E-mail ou senha não conferem. Para proteger a conta, a entrada fica parada por 10 minutos. '
+                                 'Se não lembra a senha, use "Esqueci a senha".')
+    if n >= POR_CHAVE - 3:
+        raise HTTPException(401, f'E-mail ou senha não conferem. {"Resta 1 tentativa" if restam == 1 else f"Restam {restam} tentativas"} '
+                                 'antes de uma pausa de 10 minutos. Se não lembra a senha, use "Esqueci a senha".')
     raise HTTPException(401, "E-mail ou senha não conferem.")
 
 
@@ -834,7 +879,9 @@ def ver_link(pid: int):
 
 def _convite(token: str) -> dict:
     inv = db.row("SELECT i.*, p.nome, p.email FROM invites i JOIN patients p ON p.id = i.patient_id WHERE i.token = ?", token)
-    if not inv or inv["usado_em"] or inv["expira_em"] <= iso(db.now()):
+    if inv and inv["usado_em"]:  # the old message tapped again: the account is there, the page leads to the login
+        raise HTTPException(410, "Você já criou a sua conta com este convite. Entre com o seu e-mail e a sua senha.")
+    if not inv or inv["expira_em"] <= iso(db.now()):
         raise HTTPException(404, "Este convite não vale mais. Peça um link novo ao seu psicólogo.")
     return inv
 
@@ -843,10 +890,11 @@ def _convite(token: str) -> dict:
 def ver_convite(slug: str, token: str):
     with _no_consultorio(slug):
         inv = _convite(token)
-        from . import contrato, questionario_inicial, whatsapp  # late: they build on auth
+        from . import asaas, contrato, questionario_inicial, whatsapp  # late: they build on auth
         pac = db.row("SELECT abordagem, telefone FROM patients WHERE id = ?", inv["patient_id"]) or {}
         return {"nome": inv["nome"], "email": inv["email"], "psicologo": logic.psicologo(), "expira_em": inv["expira_em"],
                 "marca": marca(), "whatsapp": whatsapp.ligado() and bool(whatsapp.telefone(pac.get("telefone"))),
+                "pix": bool((_perfil_publico().get("chave_pix") or "").strip()) or asaas.ligado(),  # the page promises Pix only then
                 # what waits after the account, so the page can say it
                 "depois": {"questionario": bool(questionario_inicial.do_paciente(questionario_inicial.abordagem(pac))),
                            "contrato": bool(contrato.pendente(inv["patient_id"]))}}

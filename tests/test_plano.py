@@ -38,7 +38,7 @@ def _ultimo(caixa, canal: str) -> str:
 
 
 def _form(email: str, celular: str, **extra) -> dict:
-    return {"nome": "Paula Ribeiro", "crp": "06/112233", "email": email, "celular": celular, "senha": SENHA, **extra}
+    return {"nome": "Paula Ribeiro", "crp": "06/112233", "email": email, "celular": celular, "senha": SENHA, "termos": True, **extra}
 
 
 def _criar(caixa, email: str, celular: str) -> tuple[TestClient, str]:
