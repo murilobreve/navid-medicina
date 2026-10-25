@@ -285,7 +285,6 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
   const { data: esp } = useData<Espaco>(pid ? `/patients/${pid}/espaco` : null);
   const comTarefas = !esp || esp.recursos.tarefas || esp.tem_tarefas;
   const comQuest = !esp || esp.recursos.questionarios || esp.questionarios > 0;
-  const pendentesPac = (esp?.tarefas ?? 0) + (esp?.questionarios ?? 0);
 
   // the phone's menu is a window over the page (useJanela): the focus goes to its first link and stays inside, the page
   // behind stops, Esc or the veil close it and the focus goes back to the button that opened it. A link chosen in it
@@ -403,9 +402,9 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
                 <>
                   {nav("/paciente", "Início", <HomeIcon size={18} />, seg.length === 1)}
                   {nav("/paciente/registros", "Registros", <NotebookPen size={18} />, seg[1] === "registros")}
-                  {/* the questionnaires sent are tasks too (the home and Tarefas list them): one count, on Tarefas, when it is there */}
-                  {comTarefas && nav("/paciente/tarefas", "Tarefas", <ListChecks size={18} />, seg[1] === "tarefas", pendentesPac ? <Conta n={pendentesPac} texto="para fazer" /> : null)}
-                  {comQuest && nav("/paciente/questionarios", "Questionários", <ClipboardCheck size={18} />, seg[1] === "questionarios", !comTarefas && esp?.questionarios ? <Conta n={esp.questionarios} texto="para responder" /> : null)}
+                  {/* the same count as the home and each page: Tarefas without the questionnaires, which count in Questionários */}
+                  {comTarefas && nav("/paciente/tarefas", "Tarefas", <ListChecks size={18} />, seg[1] === "tarefas", esp?.tarefas ? <Conta n={esp.tarefas} texto="para fazer" /> : null)}
+                  {comQuest && nav("/paciente/questionarios", "Questionários", <ClipboardCheck size={18} />, seg[1] === "questionarios", esp?.questionarios ? <Conta n={esp.questionarios} texto="para responder" /> : null)}
                   {nav("/paciente/pagamentos", "Pagamentos", <CreditCard size={18} />, seg[1] === "pagamentos")}
                   {esp?.tem_plano && nav("/paciente/plano", "Plano de segurança", <ShieldCheck size={18} />, seg[1] === "plano")}
                   {!!esp?.documentos && nav("/paciente/documentos", "Documentos", <FileText size={18} />, seg[1] === "documentos")}
