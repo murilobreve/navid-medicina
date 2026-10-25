@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from app import central, db, main, sala
+from app import central, db, main, sala, transcricao
 
 EMAIL = "sala@exemplo.com.br"
 SLUG = {}
@@ -61,6 +61,9 @@ def test_janela_da_sala_passa_da_meia_noite():
     assert sala.sala_aberta(a, datetime(2026, 10, 25, 1, 30))            # up to an hour after its end (00:35)
     assert not sala.sala_aberta(a, datetime(2026, 10, 25, 1, 40))
     assert sala.sala_aberta({**a, "iniciada_em": "2026-10-24T23:44:10"}, datetime(2026, 10, 25, 3, 0))  # while it runs
+    # started and never ended (the tab closed): up to three hours past its length, not for days
+    assert not sala.sala_aberta({**a, "iniciada_em": "2026-10-24T23:44:10"}, datetime(2026, 10, 25, 3, 40))
+    assert not sala.sala_aberta({**a, "iniciada_em": "2026-10-24T23:44:10"}, datetime(2026, 10, 27, 9, 0))
     b = {**a, "inicio": "2026-10-25T00:05"}
     assert sala.sala_aberta(b, datetime(2026, 10, 24, 23, 56))           # ten minutes before, the evening before
     assert not sala.sala_aberta(b, datetime(2026, 10, 24, 23, 50))
@@ -134,7 +137,12 @@ def test_paciente_para_a_transcricao_desta_sessao_pela_chamada(api, monkeypatch)
                 assert ativa() == 0
                 time.sleep(0.2)  # two test clients are two event loops: read the message once it has arrived
                 assert psi.receive_json()["pedido"] is True
-        assert api.get(f"/api/appointments/{aid}").json()["transcricao"]["motivo"] is None  # the authorization itself stays
+        # it holds for this session: the psychologist's screen says why, and resuming is refused
+        assert "pediu para parar" in api.get(f"/api/appointments/{aid}").json()["transcricao"]["motivo"]
+        r = api.post(f"/api/appointments/{aid}/transcricao", json={})
+        assert r.status_code == 409 and "pediu para parar" in r.json()["detail"]
+        with db.usar(central.caminho(SLUG["s"])):                             # the authorization itself stays, for the next ones
+            assert transcricao.consentimento(pid) and transcricao.pode_transcrever(pid) is None
     finally:
         api.put("/api/transcricao", json={"ativa": False})
         pac.__exit__(None, None, None)
@@ -177,7 +185,7 @@ def test_notas_pessoais_ficam_fora_da_evolucao(api):
              "Notas pessoais (contratransferência): senti sono, irritação com o atraso.\nLembrei da minha análise.\n"
              "Intervenções: pontuei a repetição.")
     r = api.post(f"/api/appointments/{aid}/encerrar", json={"nota": sala_}).json()
-    assert r == {"ok": True, "nota": True, "pessoais": True}
+    assert r == {"ok": True, "nota": True, "evolucao": True, "pessoais": True}
     evolucao = next(n for n in api.get(f"/api/patients/{pid}").json()["notas"] if n["appointment_id"] == aid)["texto"]
     assert "sonho com a casa da avó" in evolucao and "pontuei a repetição" in evolucao
     assert "irritação" not in evolucao and "minha análise" not in evolucao and "Notas pessoais" not in evolucao
@@ -186,9 +194,19 @@ def test_notas_pessoais_ficam_fora_da_evolucao(api):
     with db.usar(central.caminho(SLUG["s"])):                             # kept encrypted, never in clear
         guardado = db.value("SELECT valor FROM meta WHERE chave = ?", f"sala:pessoal:{aid}")
     assert guardado and "irritação" not in guardado
+    # closing again (a retry) does not add the same part twice
+    assert api.post(f"/api/appointments/{aid}/encerrar", json={"nota": sala_}).status_code == 200
+    assert api.get(f"/api/appointments/{aid}").json()["notas_pessoais"] == "senti sono, irritação com o atraso.\nLembrei da minha análise."
     # only personal notes: no evolution at all
     so = _sessao(api, pid, "2026-10-11T10:00")
-    assert api.post(f"/api/appointments/{so}/encerrar", json={"nota": "Notas pessoais: cansada hoje."}).json()["nota"] is False
+    r = api.post(f"/api/appointments/{so}/encerrar", json={"nota": "Notas pessoais: cansada hoje."}).json()
+    assert (r["nota"], r["evolucao"], r["pessoais"]) == (False, False, True)
+    # a heading typed with no colon, the way the room warns about it, stays out too
+    sem = _sessao(api, pid, "2026-10-12T10:00")
+    api.post(f"/api/appointments/{sem}/encerrar", json={"nota": "Falou do trabalho.\nNotas pessoais\nSenti irritação hoje."})
+    evolucao = next(n for n in api.get(f"/api/patients/{pid}").json()["notas"] if n["appointment_id"] == sem)["texto"]
+    assert evolucao == "Falou do trabalho."
+    assert api.get(f"/api/appointments/{sem}").json()["notas_pessoais"] == "Senti irritação hoje."
 
 
 def test_separar_notas_pessoais():
@@ -197,3 +215,8 @@ def test_separar_notas_pessoais():
         ("Material trazido: x\nTransferência: w", "y\nz")
     assert sala.separar_pessoais("Só a evolução.", titulos) == ("Só a evolução.", "")
     assert sala.separar_pessoais("notas pessoais:\nfica comigo", []) == ("", "fica comigo")
+    # the heading alone on its line, with or without a parenthesis: no colon needed
+    assert sala.separar_pessoais("Falou do trabalho.\nNotas pessoais\nSenti irritação hoje.", titulos) == ("Falou do trabalho.", "Senti irritação hoje.")
+    assert sala.separar_pessoais("x\n  Notas pessoais (contratransferência)  \ny\nTransferência: w", titulos) == ("x\nTransferência: w", "y")
+    # a sentence that only mentions them is not a heading (the room does not warn about it either)
+    assert sala.separar_pessoais("Notas pessoais do paciente estão no diário.", titulos) == ("Notas pessoais do paciente estão no diário.", "")

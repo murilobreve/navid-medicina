@@ -13,11 +13,11 @@ import type { Appointment, Patient } from "../lib/types";
 import { chegouPeloMeet } from "../components/Meet";
 import { Barra, PainelAparelhos, Previa, Qualidade, Remoto } from "../components/Chamada";
 
-/** The session's room: open from 10 minutes before until an hour after its end, and while it runs (app/sala.py), so a
- *  session at 23:45 that goes past midnight lets the patient back in. */
+/** The session's room: open from 10 minutes before until an hour after its end, and while it runs, up to three hours past
+ *  its length (app/sala.py), so a session at 23:45 that goes past midnight lets the patient back in. */
 function janelaDaSala(a: Appointment, agora: string): "cedo" | "aberta" | "fechou" {
-  if (a.status === "andamento") return "aberta";
   const t = parse(agora).getTime(), ini = parse(a.inicio).getTime();
+  if (a.status === "andamento" && a.iniciada_em && t <= parse(a.iniciada_em).getTime() + (a.duracao + 180) * 60000) return "aberta";
   if (t < ini - 10 * 60000) return "cedo";
   return t <= ini + (a.duracao + 60) * 60000 ? "aberta" : "fechou";
 }
@@ -31,8 +31,9 @@ function abreEm(abre: number, agora: string): string {
 export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
   const { pub, marca, user } = useApp();
   const [dentro, setDentro] = useState(false);
-  // in the call the room's own messages say when it ends: the page stops asking every 20 seconds
-  const { data: p, error, reload } = useData<Patient>(`/patients/${pid}`, dentro ? 0 : 20000, true);
+  // in the call the room's own messages say when it ends: the page asks only once a minute, for an end made outside the
+  // call (the session marked as done from the agenda)
+  const { data: p, error, reload } = useData<Patient>(`/patients/${pid}`, dentro ? 60000 : 20000, true);
   const act = useAction();
   const midia = useMidia();
   const [mudarCk, setMudarCk] = useState(false);

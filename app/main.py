@@ -680,7 +680,7 @@ def transcrever_sessao(aid: int, body: dict = Body(default={})):
         return {"ativa": False, "id": t["id"] if t else None}
     if a["status"] in ("cancelada", "faltou"):
         raise HTTPException(409, "Essa sessão não aconteceu.")
-    motivo = transcricao.pode_transcrever(a["patient_id"], meet=meet)
+    motivo = transcricao.pode_transcrever(a["patient_id"], meet=meet, aid=aid)
     if motivo:
         raise HTTPException(409, motivo)
     cfg = transcricao.config()
@@ -1537,8 +1537,9 @@ def finish_appointment(aid: int, body: dict = Body(default={})):
     texto = ((body["nota"] if "nota" in body else a["rascunho"]) or "").strip()
     # a "Notas pessoais" part typed into the notes joins the personal notes, never the evolution
     texto, pessoais = sala.separar_pessoais(texto, abordagens.config(db.value("SELECT abordagem FROM patients WHERE id = ?", a["patient_id"]))["notas"])
-    if pessoais:
-        sala.guardar_pessoais(aid, f"{sala.notas_pessoais(aid)}\n\n{pessoais}")
+    antes = sala.notas_pessoais(aid) if pessoais else ""
+    if pessoais and pessoais not in antes:  # closing again (a retry) does not add the same part twice
+        sala.guardar_pessoais(aid, f"{antes}\n\n{pessoais}")
     agora, fim = iso(db.now()), _segundos()
     with db.tx() as c:
         copiado = (c.execute("SELECT rascunho_copiado FROM appointments WHERE id = ?", (aid,)).fetchone()[0] or "").strip()
@@ -1565,7 +1566,8 @@ def finish_appointment(aid: int, body: dict = Body(default={})):
                 c.execute("UPDATE notes SET texto = ?, editada_em = ? WHERE id = ?", (junto, agora, ja["id"]))
         c.execute("UPDATE transcricoes SET ativa = 0, encerrada_em = ? WHERE appointment_id = ? AND ativa = 1", (agora, aid))
         log(c, "psi", _me(), f"Encerrou a sessão com {a['nome']}." + (" Evolução salva no prontuário." if texto else ""))
-    return {"ok": True, "nota": bool(texto), "pessoais": bool(pessoais)}
+    # `evolucao`: the session has one, new or opened in the prontuário during it
+    return {"ok": True, "nota": bool(texto), "evolucao": bool(texto) or ja is not None, "pessoais": bool(pessoais)}
 
 
 @app.get("/api/appointments/{aid}")
@@ -1576,7 +1578,7 @@ def get_appointment(aid: int):
     # personal notes, kept out of it (never for the team)
     a["evolucao"] = db.row("SELECT data, rascunho FROM notes WHERE appointment_id = ? ORDER BY id LIMIT 1", aid)
     a["notas_pessoais"] = "" if equipe.eh_membro() else sala.notas_pessoais(aid)
-    a["tarefas"] =db.rows("SELECT * FROM tasks WHERE patient_id = ? AND (feita_em IS NULL OR feita_em > ?) ORDER BY enviada_em DESC",
+    a["tarefas"] = db.rows("SELECT * FROM tasks WHERE patient_id = ? AND (feita_em IS NULL OR feita_em > ?) ORDER BY enviada_em DESC",
                            a["patient_id"], iso(db.now() - timedelta(days=14)))
     a["escala_pontos"] = [e["pontos"] for e in db.rows("SELECT pontos FROM scales WHERE patient_id = ? AND tipo = ? ORDER BY data, id", a["patient_id"], a["escala"])]
     a["humor"] = db.rows("SELECT * FROM moods WHERE patient_id = ? ORDER BY criado_em DESC LIMIT 3", a["patient_id"])
@@ -1587,7 +1589,7 @@ def get_appointment(aid: int):
     a["medidas"] = [m for m in jornada.medidas_do_paciente(a["patient_id"], 14) if m["ativa"]]
     a["tem_plano"] = bool(db.value("SELECT 1 FROM planos WHERE patient_id = ?", a["patient_id"]))
     t = db.row("SELECT * FROM transcricoes WHERE appointment_id = ?", aid)
-    a["transcricao"] = {"motivo": transcricao.pode_transcrever(a["patient_id"]), "motivo_meet": transcricao.pode_transcrever(a["patient_id"], meet=True),
+    a["transcricao"] = {"motivo": transcricao.pode_transcrever(a["patient_id"], aid=aid), "motivo_meet": transcricao.pode_transcrever(a["patient_id"], meet=True, aid=aid),
                         "motor": t["motor"] if t else transcricao.config()["motor"], "via": t["via"] if t else "",
                         "id": t["id"] if t else None, "ativa": bool(t and t["ativa"]), "servidor": transcricao.motor_servidor(),
                         "trechos": db.value("SELECT COUNT(*) FROM transcricao_trechos WHERE transcricao_id = ?", t["id"]) if t else 0,

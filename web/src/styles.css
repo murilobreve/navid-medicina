@@ -382,7 +382,7 @@ html.sem-rolar, html.sem-rolar body { overflow: hidden; }
 .room .timer { position: absolute; left: 30px; top: 30px; background: rgb(0 0 0 / .55); padding: 6px 12px; border-radius: 8px; font-weight: 600; font-variant-numeric: tabular-nums; font-size: 14px; }
 /* ten minutes left in amber, time up in red: told apart at a glance, with one pulse when it changes */
 .room .timer.late { --pulso: 245 181 68; background: #F5B544; color: #241A00; animation: pulso-uma 1.4s ease-out 1; }
-.room .timer.esgotado { --pulso: 217 58 47; background: #D93A2F; color: #fff; }
+.room .timer.esgotado { --pulso: 217 58 47; background: #D93A2F; color: #fff; animation: pulso-uma 1.4s ease-out 1; }
 @keyframes pulso-uma { from { box-shadow: 0 0 0 0 rgb(var(--pulso) / .75); } to { box-shadow: 0 0 0 16px rgb(var(--pulso) / 0); } }
 .room .bar { position: absolute; left: 0; right: 0; bottom: 30px; display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; padding: 0 16px; }
 .room .bar button { border: 0; border-radius: 99px; padding: 10px 16px; font-weight: 600; cursor: pointer; background: #1C2638; color: #DDE4EE; display: inline-flex; gap: 8px; align-items: center; }

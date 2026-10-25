@@ -76,10 +76,11 @@ def ice_servers(quem: str = "") -> list[dict]:
 
 def sala_aberta(a: dict, agora: datetime) -> bool:
     """Whether the patient may be in the session's room now: on its day, or from 10 minutes before until an hour after
-    its end (a session at 23:45 goes past midnight), or while it runs. Never once it ended, was cancelled or missed."""
+    its end (a session at 23:45 goes past midnight), or while it runs (up to three hours past its length: one started and
+    never ended does not keep the room open for days). Never once it ended, was cancelled or missed."""
     if a["status"] in ("cancelada", "faltou", "realizada") or a.get("encerrada_em"):
         return False
-    if a.get("iniciada_em"):
+    if a.get("iniciada_em") and agora <= datetime.fromisoformat(a["iniciada_em"]) + timedelta(minutes=a["duracao"] + 180):
         return True
     inicio = datetime.fromisoformat(a["inicio"])
     return inicio.date() == agora.date() or inicio - timedelta(minutes=10) <= agora <= inicio + timedelta(minutes=a["duracao"] + 60)
@@ -94,9 +95,11 @@ def _quem(arq, token: str, aid: int):
 
 
 def _pausar_transcricao(arq, aid: int) -> None:
-    """The patient asked, from the call, to stop transcribing this session: it stops here, whatever the other screen does."""
+    """The patient asked, from the call, to stop transcribing this session: it stops here, whatever the other screen does,
+    and it is not turned back on in this session."""
     with db.usar(arq), db.tx() as c:
         c.execute("UPDATE transcricoes SET ativa = 0, encerrada_em = ? WHERE appointment_id = ? AND ativa = 1", (db.iso(db.now()), aid))
+        c.execute("INSERT OR REPLACE INTO meta (chave, valor) VALUES (?, ?)", (transcricao.chave_parada(aid), db.iso(db.now())))
 
 
 async def _enviar(ws: WebSocket | None, msg: dict) -> None:
@@ -152,7 +155,7 @@ async def sala(ws: WebSocket, aid: int):
         push.sala_espera(slug, arq, aid)  # the psychologist's phone, from a thread: the socket doesn't wait for it
     if papel == "pac":
         await _aos_vigias(chave, {"tipo": "chegou", "papel": "pac"})
-    ice =await asyncio.to_thread(ice_servers, f"{slug}-{papel}")  # Cloudflare's TURN is a call over the network
+    ice = await asyncio.to_thread(ice_servers, f"{slug}-{papel}")  # Cloudflare's TURN is a call over the network
     await _enviar(ws, {"tipo": "estado", "papel": papel, "outro": presente, "ice": ice})
     if presente:
         await _enviar(_salas.get(chave, {}).get(outro), {"tipo": "chegou", "papel": papel})
@@ -222,7 +225,9 @@ def em_chamada() -> int:
 # ------------------------------------------------------------------ the psychologist's personal notes
 # countertransference, impressions: the psychologist's own, kept apart and encrypted, never in the evolution or the
 # prontuário (which the patient may ask to see)
-PESSOAIS = re.compile(r"^\s*notas pessoais\b[^:\n]*:\s*", re.I)
+# its heading: "Notas pessoais" ending in a colon (text may follow), or alone on its line, with or without a parenthesis.
+# web/src/pages/Room.tsx warns with this same rule
+PESSOAIS = re.compile(r"^\s*notas pessoais\b(?:[^:\n]*:\s*|\s*(?:\([^)\n]*\))?\s*$)", re.I)
 
 
 def notas_pessoais(aid: int) -> str:

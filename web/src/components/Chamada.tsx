@@ -77,15 +77,16 @@ function chime(): string {
   return URL.createObjectURL(new Blob([d], { type: "audio/wav" }));
 }
 
-async function testarSom(alto?: string) {
+async function testarSom(alto?: string, volume = 1) {
   const url = chime();
   const a = new Audio(url) as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> };
+  a.volume = volume;
   if (alto && a.setSinkId) await a.setSinkId(alto).catch(() => {});
   a.onended = () => URL.revokeObjectURL(url);
   await a.play().catch(() => URL.revokeObjectURL(url));
 }
 /** The same chime, softly, when the patient arrives in the waiting room. */
-export const somDeChegada = (alto?: string) => testarSom(alto);
+export const somDeChegada = (alto?: string) => testarSom(alto, 0.5);
 
 /* ---------------------------------------------------------------- the devices */
 const idDe = (t: MediaStreamTrack | null | undefined) => t?.getSettings().deviceId;

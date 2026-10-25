@@ -18,8 +18,9 @@ import { Barra, ConfigAparelhos, Qualidade, Remoto, somDeChegada } from "../comp
 /** What the psychologist pastes in Meet's chat: the patient in Meet does not see this room's notice. */
 const AVISO_CHAT = "Aviso do Navid: esta sessão está sendo transcrita em texto, com a sua autorização. Nenhum áudio é gravado. "
   + "Se quiser parar, é só me dizer ou tocar em Parar na página da sessão no Navid.";
-/** A "Notas pessoais" heading at the start of a line (app/sala.py takes that part out of the evolution). */
-const PESSOAIS = /^\s*notas pessoais/im;
+/** A "Notas pessoais" heading, the same rule as app/sala.py PESSOAIS (which takes that part out of the evolution):
+ *  ending in a colon, or alone on its line, with or without a parenthesis. */
+const PESSOAIS = /^\s*notas pessoais\b(?:[^:\n]*:|\s*(?:\([^)\n]*\))?\s*$)/im;
 /** The room's data, with this session's own evolution (finished or still a draft) and the psychologist's personal
  *  notes kept out of it, once the session is closed. */
 type Sala = RoomT & { evolucao?: { data: string; rascunho: number } | null; notas_pessoais?: string };
@@ -34,13 +35,21 @@ function useRascunhoSalvo(path: string | null) {
   const timer = useRef(0);
   const vivo = useRef(true);
   const [st, setSt] = useState<{ estado: "" | "salvando" | "erro"; hora: string | null }>({ estado: "", hora: null });
-  // the page is going away: keepalive lets the request finish after it is gone
+  // the page is going away: keepalive lets the request finish after it is gone (a hidden tab that comes back shows how it went)
   const ja = useCallback(() => {
     window.clearTimeout(timer.current);
     const v = pendente.current;
     if (v === null || !path) return;
     pendente.current = null;
-    void fetch(`/api${path}`, { method: "PATCH", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rascunho: v }) }).catch(() => {});
+    void fetch(`/api${path}`, { method: "PATCH", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rascunho: v }) })
+      .then((r) => {
+        if (!r.ok) throw new Error();
+        if (vivo.current && pendente.current === null) setSt({ estado: "", hora: new Date().toTimeString().slice(0, 5) });
+      })
+      .catch(() => {
+        if (pendente.current === null) pendente.current = v;  // goes again with the next change
+        if (vivo.current) setSt((s) => ({ ...s, estado: "erro" }));
+      });
   }, [path]);
   useEffect(() => {
     vivo.current = true;
@@ -82,8 +91,11 @@ function useRascunhoSalvo(path: string | null) {
 export default function Room({ id }: { id: number }) {
   const valido = Number.isInteger(id) && id > 0;
   const [naChamada, setNaChamada] = useState(false);
-  // the call's own messages say who arrives and leaves: the refresh is only for the rest
-  const { data: a, error, reload } = useData<Sala>(valido ? `/appointments/${id}` : null, naChamada ? 60000 : 30000, true);
+  // a session on Google Meet: the call happens in Meet's own tab, this page keeps the notes, the script and the check-in
+  const { data: sd } = useSala(valido ? id : null);
+  // the call's own messages say who arrives and leaves: the refresh is only for the rest. On Meet there is no such
+  // message, so the patient opening the link is seen sooner
+  const { data: a, error, reload } = useData<Sala>(valido ? `/appointments/${id}` : null, naChamada ? 60000 : sd?.sala.tipo === "meet" ? 15000 : 30000, true);
   const act = useAction();
   const toast = useToast();
   const confirmar = useConfirmar();
@@ -93,8 +105,6 @@ export default function Room({ id }: { id: number }) {
   // the script's ticks survive a reload or a dropped call, on this browser
   const chaveRoteiro = `navid:roteiro:${id}`;
   const [feito, setFeito] = useState<number[]>(() => { try { return JSON.parse(ler(chaveRoteiro) || "[]") as number[]; } catch { return []; } });
-  // a session on Google Meet: the call happens in Meet's own tab, this page keeps the notes, the script and the check-in
-  const { data: sd } = useSala(valido ? id : null);
   const [zap, setZap] = useState(false);
   const midia = useMidia();
   const fechada = !!a && ["realizada", "cancelada", "faltou"].includes(a.status);
@@ -280,7 +290,7 @@ export default function Room({ id }: { id: number }) {
   // a session of another day (from a link, or the agenda) starts only when the psychologist says so
   const outroDia = async () => hojeNaSala || confirmar({
     titulo: "Começar a sessão agora?", confirmar: "Começar agora",
-    texto: `Esta sessão ${a.inicio > a.agora ? "é" : "foi"} em ${dm(a.inicio)}, às ${hm(a.inicio)}. O tempo e as anotações passam a contar a partir de agora.`,
+    texto: `Esta sessão ${a.inicio > a.agora ? "está" : "estava"} marcada para ${dm(a.inicio)}, às ${hm(a.inicio)}. O tempo da sessão passa a contar a partir de agora.`,
   });
   const comecar = async () => {
     if (!(await outroDia())) return;
@@ -290,7 +300,7 @@ export default function Room({ id }: { id: number }) {
   const motivoAqui = meet ? a.transcricao.motivo_meet : a.transcricao.motivo;
   const comecarMeet = async () => {
     if (!(await outroDia())) return;
-    await act(() => api.post(`/appointments/${a.id}/iniciar`), `Sessão com ${nome} começou. O tempo e as anotações contam a partir de agora.`);
+    await act(() => api.post(`/appointments/${a.id}/iniciar`), `Sessão com ${nome} começou. O tempo conta a partir de agora.`);
   };
   // ending is for good: it asks first, and says what happens to the notes
   const end = async () => {
@@ -300,14 +310,17 @@ export default function Room({ id }: { id: number }) {
       titulo: `Encerrar a sessão com ${nome}?`, perigo: true, confirmar: "Encerrar sessão", cancelar: "Continuar a sessão",
       texto: (vazio ? "Você ainda não escreveu nada nas anotações, então nenhuma evolução será criada. " : "As anotações viram a evolução no prontuário. ")
         + (comPessoais ? "A parte de notas pessoais fica fora dela, guardada só para você. " : "")
-        + "A chamada termina para os dois e a sessão não pode ser reaberta.",
+        + (meet ? "A sessão não pode ser reaberta. A chamada no Meet continua aberta: saia dela por lá." : "A chamada termina para os dois e a sessão não pode ser reaberta."),
     });
     if (!ok) return;
     rascunho.descartar();
     if (tr) { setTr(null); ch.avisarTranscricao(false); }  // the last stretch still goes; the server closes the transcript
-    const r = await act(() => api.post<{ nota: boolean; pessoais?: boolean }>(`/appointments/${a.id}/encerrar`, { nota: txt }));
+    const r = await act(() => api.post<{ nota: boolean; evolucao: boolean; pessoais: boolean }>(`/appointments/${a.id}/encerrar`, { nota: txt }));
     if (!r) { onText(txt); return; }
-    toast(r.nota ? `Sessão encerrada. Evolução de ${nome} salva no prontuário.` : "Sessão encerrada, sem evolução: as anotações estavam vazias.");
+    toast(r.nota ? `Sessão encerrada. Evolução de ${nome} salva no prontuário${r.pessoais ? ", sem as notas pessoais" : ""}.`
+      : r.evolucao ? `Sessão encerrada. A evolução de ${nome} já está no prontuário.`
+      : r.pessoais ? "Sessão encerrada. As notas pessoais ficaram guardadas só para você, e nenhuma evolução foi criada."
+      : "Sessão encerrada, sem evolução: as anotações estavam vazias.");
     gravar(chaveRoteiro, null);
     ch.encerrar(); midia.desligar(); navigate(`/pacientes/${a.patient_id}?aba=prontuario`);
   };
@@ -433,7 +446,8 @@ export default function Room({ id }: { id: number }) {
           {realizada ? (
             <div className="col" style={{ gap: 6 }}>
               <h3>Anotações da sessão</h3>
-              <p className="small" style={{ margin: 0 }}>{!evolucao ? "Nenhuma evolução foi criada nesta sessão: as anotações estavam vazias."
+              <p className="small" style={{ margin: 0 }}>{!evolucao ? (a.notas_pessoais ? "As anotações tinham só notas pessoais, então nenhuma evolução foi criada."
+                  : "Nenhuma evolução foi criada nesta sessão: as anotações estavam vazias.")
                 : evolucao.rascunho ? `A evolução de ${dm(evolucao.data)} está como rascunho no prontuário. Revise e finalize por lá.`
                 : `As anotações viraram a evolução de ${dm(evolucao.data)}.`}</p>
               <div><a className="btn sm" href={`/pacientes/${a.patient_id}?aba=prontuario`} onClick={onLink(`/pacientes/${a.patient_id}?aba=prontuario`)}>{evolucao ? "Ver evolução" : "Abrir prontuário"}</a></div>
