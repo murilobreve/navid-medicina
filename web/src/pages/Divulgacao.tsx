@@ -3,12 +3,12 @@ import { CalendarCheck, Copy, Download, Share2, Smartphone } from "lucide-react"
 import { useApp } from "../App";
 import { api } from "../lib/api";
 import { DIAS, dm, monthName, parse } from "../lib/format";
-import { navigate, useLocation } from "../lib/router";
+import { navigate, onLink, useLocation } from "../lib/router";
 import { assinatura, FORMATOS, MODELOS, preencher, proximas, type Formato, type Fundo, type Modelo, type Quem, type Slide } from "../lib/posts";
 import { baixar, baixarZip, desenhar, type Assina } from "../lib/desenho";
 import { verificar } from "../lib/etica";
 import { enderecoPublico, PADRAO } from "../lib/marca";
-import { Field, Loading, PageHead, useAction, useData, useToast } from "../components/ui";
+import { Field, Loading, PageHead, useAction, useAvisoAoSair, useData, useToast } from "../components/ui";
 import type { ArtigosLista, Livres, Profile } from "../lib/types";
 import { CartaoQr, NoGoogle } from "./Vitrine";
 
@@ -37,14 +37,16 @@ export default function Divulgacao() {
     <>
       <PageHead title="Divulgação" sub="Posts para o Instagram com a cara da sua clínica, a sua página para o link na bio, o cartão com QR code, a página no Google e as datas de saúde mental do ano." />
       <div className="toggle-row" role="tablist" aria-label="Partes da Divulgação">
-        {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={aba === k} className={`opt ${aba === k ? "on" : ""}`}
+        {tabs.map(([k, l]) => <button key={k} id={`div-aba-${k}`} type="button" role="tab" aria-selected={aba === k} aria-controls={`div-painel-${k}`} className={`opt ${aba === k ? "on" : ""}`}
           onClick={() => navigate(`/divulgacao${k === "posts" ? "" : `?aba=${k}`}`, true)}>{l}</button>)}
       </div>
-      {aba === "posts" && <Estudio key={loc.params.get("modelo") ?? ""} perfil={perfil} abordagens={marca.abordagens} inicial={loc.params.get("modelo")} extra={deArtigos} />}
-      {aba === "bio" && <LinkNaBio perfil={perfil} />}
-      {aba === "cartao" && <CartaoQr perfil={perfil} />}
-      {aba === "google" && <NoGoogle perfil={perfil} onSalvo={reload} />}
-      {aba === "calendario" && <Calendario />}
+      <div id={`div-painel-${aba}`} role="tabpanel" aria-labelledby={`div-aba-${aba}`} className="col" style={{ gap: "inherit", minWidth: 0 }}>
+        {aba === "posts" && <Estudio key={loc.params.get("modelo") ?? ""} perfil={perfil} abordagens={marca.abordagens} inicial={loc.params.get("modelo")} extra={deArtigos} />}
+        {aba === "bio" && <LinkNaBio perfil={perfil} />}
+        {aba === "cartao" && <CartaoQr perfil={perfil} />}
+        {aba === "google" && <NoGoogle perfil={perfil} onSalvo={reload} />}
+        {aba === "calendario" && <Calendario />}
+      </div>
     </>
   );
 }
@@ -255,6 +257,9 @@ function LinkNaBio({ perfil }: { perfil: Profile }) {
   const toast = useToast();
   const [f, setF] = useState({ instagram: perfil.instagram, aceitando: !!perfil.aceitando, mostrar_whatsapp: !!perfil.mostrar_whatsapp, titulo_prof: perfil.titulo_prof as string,
     mostrar_horarios: !!perfil.mostrar_horarios });
+  // what was last saved: the links on this tab (and the other tabs) ask before leaving what changed unsaved
+  const [salvo, setSalvo] = useState(() => JSON.stringify(f));
+  useAvisoAoSair(JSON.stringify(f) !== salvo, true);
   const [versao, setVersao] = useState(0);
   const qr = useRef<HTMLCanvasElement>(null);
   const link = enderecoPublico(perfil.slug, perfil.dominio);
@@ -263,12 +268,13 @@ function LinkNaBio({ perfil }: { perfil: Profile }) {
       .catch(() => {});
   }, [link, perfil.cor_escura]);
   const fone = perfil.telefone.replace(/\D/g, "");
+  const ir = (para: string, texto: string) => <a href={para} onClick={onLink(para)}>{texto}</a>;
   return (
     <div className="grid g-wide" style={{ alignItems: "start" }}>
       <section className="card col" style={{ gap: 16 }}>
         <div className="col" style={{ gap: 4 }}>
           <h2 className="h3">A sua página, para o link na bio</h2>
-          <p className="small muted">Quem toca no link vê a sua clínica e deixa o nome e o WhatsApp. Quem escolhe um horário aparece em Agenda, Pedidos de horário; quem só deixa o contato entra na lista de espera. Nos dois casos, chega um aviso na Visão geral.</p>
+          <p className="small muted">Quem toca no link vê a sua clínica e deixa o nome e o WhatsApp. Quem escolhe um horário aparece em {ir("/agenda?aba=pedidos", "Agenda, Pedidos de horário")}; quem só deixa o contato entra na {ir("/pacientes?aba=espera", "lista de espera")}. Nos dois casos, chega um aviso na Visão geral.</p>
         </div>
         <div className="invite-link"><div className="code">{link}</div>
           <button type="button" className="btn" onClick={async () => { try { await navigator.clipboard.writeText(link); toast("Link copiado. No Instagram: Editar perfil, Links, Adicionar link."); } catch { toast("Selecione o link e copie.", true); } }}>Copiar</button></div>
@@ -288,20 +294,20 @@ function LinkNaBio({ perfil }: { perfil: Profile }) {
           <label className="row" style={{ gap: 10, fontSize: 14 }}>
             <input type="checkbox" className="switch" checked={f.mostrar_horarios} disabled={!f.aceitando} onChange={(e) => setF({ ...f, mostrar_horarios: e.target.checked })} />
             <span>Mostrar os horários livres<span className="hint" style={{ display: "block" }}>{f.aceitando
-              ? `Quem chega escolhe um horário das próximas duas semanas, com pelo menos ${perfil.antecedencia_agendamento} horas de antecedência. Você confirma com um clique em Agenda, Pedidos de horário.`
+              ? <>Quem chega escolhe um horário das próximas duas semanas, com pelo menos {perfil.antecedencia_agendamento} horas de antecedência. Você confirma com um clique em {ir("/agenda?aba=pedidos", "Agenda, Pedidos de horário")}.</>
               : "Só com horários para novos pacientes."}</span></span>
           </label>
           <label className="row" style={{ gap: 10, fontSize: 14 }}>
             <input type="checkbox" className="switch" checked={f.mostrar_whatsapp} disabled={fone.length < 10} onChange={(e) => setF({ ...f, mostrar_whatsapp: e.target.checked })} />
-            <span>Mostrar um botão do WhatsApp da clínica<span className="hint" style={{ display: "block" }}>{fone.length < 10 ? "Cadastre o WhatsApp em Configurações, Clínica." : perfil.telefone}</span></span>
+            <span>Mostrar um botão do WhatsApp da clínica<span className="hint" style={{ display: "block" }}>{fone.length < 10 ? <>Cadastre o WhatsApp em {ir("/configuracoes", "Configurações, Perfil profissional")}.</> : perfil.telefone}</span></span>
           </label>
-          <div><button type="button" className="btn primary" onClick={async () => { if (await act(() => api.put("/profile", f), "Página atualizada.")) setVersao((v) => v + 1); }}>Salvar</button></div>
+          <div><button type="button" className="btn primary" onClick={async () => { if (await act(() => api.put("/profile", f), "Página atualizada.")) { setSalvo(JSON.stringify(f)); setVersao((v) => v + 1); } }}>Salvar</button></div>
         </div>
         <div className="row wrap" style={{ gap: 18, alignItems: "flex-start" }}>
           <canvas ref={qr} className="qr" aria-label="QR code da sua página" />
           <div className="col" style={{ gap: 8, flex: "1 1 200px" }}>
             <b>QR code da página</b>
-            <span className="small muted">Para um post ou um stories. Leva direto para a sua página. O cartão de visita e o cartão digital, com o QR, ficam na aba Cartão e QR code.</span>
+            <span className="small muted">Para um post ou um stories. Leva direto para a sua página. O cartão de visita e o cartão digital, com o QR, ficam em {ir("/divulgacao?aba=cartao", "Cartão e QR code")}.</span>
             <div className="row wrap">
               <button type="button" className="btn sm" onClick={() => qr.current && baixar(qr.current, `${perfil.slug}-qr.png`)}><Download size={14} />Baixar QR</button>
               <button type="button" className="btn sm ghost" onClick={() => navigate("/divulgacao?aba=cartao", true)}>Fazer o cartão</button>
@@ -338,7 +344,7 @@ function Calendario() {
               <span className="small muted" style={{ whiteSpace: "nowrap" }}>{dias <= 0 ? (c.dia ? "hoje" : "este mês") : dias < 45 ? `em ${dias} dias` : ""}</span>
               <div className="row wrap" style={{ gap: 6, justifyContent: "flex-end" }}>
                 <button type="button" className="btn sm" onClick={() => navigate(`/divulgacao?modelo=${c.id}`)}>Criar o post</button>
-                <button type="button" className="btn sm ghost" onClick={() => navigate(`/site?aba=artigos&ideia=${encodeURIComponent(`${c.nome}: ${c.sobre}`)}`)}>Escrever artigo</button>
+                <button type="button" className="btn sm ghost" onClick={() => navigate(`/site?aba=artigos&ideia=${encodeURIComponent(c.nome)}&pontos=${encodeURIComponent(c.sobre)}`)}>Escrever artigo</button>
               </div>
             </li>
           );

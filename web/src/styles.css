@@ -760,7 +760,6 @@ body.salvando, body.salvando button { cursor: progress; }
 .etica.ok { background: var(--ok-soft); color: var(--ok); }
 .etica.atencao { background: var(--warn-soft); color: var(--warn); }
 .etica.ruim { background: var(--bad-soft); color: var(--bad); }
-.etica .tiny { opacity: .8; }
 /* the QR library writes its drawing size (520 px) inline on the canvas: the page shows it at 150 */
 .qr { width: 150px !important; height: 150px !important; border-radius: 10px; border: 1px solid var(--line); flex: none; }
 .tela-celular { width: 330px; height: 640px; border-radius: 34px; border: 9px solid var(--graphite); overflow: hidden; background: var(--bg);
