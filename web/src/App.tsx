@@ -276,7 +276,8 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
   // leaves the focus on the new screen instead
   const menuRef = useRef<HTMLElement>(null);
   const porLink = useRef(false);
-  const abrirMenu = () => setOpen(true);
+  const abriu = useRef<HTMLElement | null>(null);
+  const abrirMenu = (e: React.MouseEvent<HTMLElement>) => { abriu.current = e.currentTarget; setOpen(true); };
   const fecharMenu = () => setOpen(false);
   const escolheu = () => { porLink.current = open; setOpen(false); };
   useJanela(menuRef, fecharMenu, open);
@@ -284,6 +285,8 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
   useEffect(() => {
     if (open) menuRef.current?.querySelector<HTMLElement>("nav a, nav button")?.focus();
     else if (porLink.current) { porLink.current = false; document.getElementById("conteudo")?.focus({ preventScroll: true }); }
+    // after useJanela gives the focus back: iOS Safari does not focus a tapped button, so useJanela saw only the page
+    else abriu.current?.focus();
   }, [open]);
 
   let page: ReactNode;

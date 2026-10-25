@@ -289,8 +289,10 @@ function Acao({ a, it, dia }: { a: AcaoPendencia; it: ItemPendencia; dia: string
     return <a className="btn sm" href={a.url} onClick={onLink(a.url)}>{a.rotulo}</a>;
   }
   if (a.tipo === "copiar") {
-    const copiar = () => navigator.clipboard.writeText(a.texto).then(() => toast("Texto copiado. Depois de enviar, marque o item como feito."),
-      () => toast("Não deu para copiar. Abra a mensagem em Automações, Mensagens.", true));
+    const copiar = async () => {
+      try { await navigator.clipboard.writeText(a.texto); toast("Texto copiado. Depois de enviar, marque o item como feito."); }
+      catch { toast("Não deu para copiar. Abra a mensagem em Automações, Mensagens.", true); }
+    };
     return <button type="button" className="btn sm ghost" onClick={copiar}><Copy size={14} aria-hidden />{a.rotulo}</button>;
   }
   // without a Pix key nor Asaas the charge goes as a plain reminder of the payment (app/main.py charge_action, sem_pix)

@@ -343,7 +343,7 @@ export default function Settings() {
           {aba === "plano" && <PlanoAba />}
           {aba === "seguranca" && <SegurancaAba />}
           {/* the clinic's own checklist for the CFP's resolutions and the LGPD (it was in Financeiro, Impostos) */}
-          {aba === "seguranca" && acesso.master && <section className="col" style={{ gap: 12, marginTop: 8 }} aria-labelledby="cfg-cfp">
+          {aba === "seguranca" && acesso.master && <section className="col" style={{ gap: 12, marginTop: 8, maxWidth: 720 }} aria-labelledby="cfg-cfp">
             <h2 id="cfg-cfp" className="h3">CFP e LGPD</h2>
             <Regulatorio />
           </section>}
@@ -930,10 +930,14 @@ function Mensagens({ f, base, set, acoes }: { f: Profile; base: Profile; set: Se
   const { data } = useData<{ mensagens: MensagemPadrao[]; campos: Record<string, string> }>("/mensagens");
   const refs = useRef<Record<string, EditorContratoApi | null>>({});
   const [aberta, setAberta] = useState<string | null>(null);
-  // a rule's "Editar o texto" (Automações) comes to its message: /configuracoes?aba=mensagens#msg-<chave> opens it in sight
+  // a rule's "Editar o texto" (Automações) comes to its message: /configuracoes?aba=mensagens#msg-<chave> opens it in sight,
+  // once: /mensagens loads again after every save, and that must not close the message being edited
+  const peloLink = useRef(true);
   useEffect(() => {
+    if (!data || !peloLink.current) return;
+    peloLink.current = false;
     const chave = location.hash.startsWith("#msg-") ? decodeURIComponent(location.hash.slice(5)) : "";
-    if (!data || !data.mensagens.some((m) => m.chave === chave)) return;
+    if (!data.mensagens.some((m) => m.chave === chave)) return;
     setAberta(chave);
     requestAnimationFrame(() => document.getElementById(`msg-${chave}`)?.scrollIntoView({ block: "center" }));
   }, [data]);

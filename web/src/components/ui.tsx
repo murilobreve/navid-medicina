@@ -8,8 +8,11 @@ import type { Status } from "../lib/types";
 import { Cena, type NomeCena } from "./Desenhos";
 
 /* ---------------------------------------------------------------- data */
-// the answers on their way, by path: screens that ask for the same thing at the same time share one request
+// the answers on their way, by path: screens that ask for the same thing at the same time share one request. Only the
+// loads of useData itself share (JUNTO: on opening, on the timer, after a save); a reload() called by a screen, often
+// right after a save of its own, asks again
 const emVoo = new Map<string, Promise<unknown>>();
+const JUNTO = Symbol();
 
 /** Tell every open screen the data changed (after a save): they fetch again. Its argument is ignored, so it can be a
  *  .then() callback. */
@@ -33,10 +36,10 @@ export function useData<T>(path: string | null, every = 0, keep = false) {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<number | undefined>(undefined);
   const seq = useRef(0);
-  const load = useCallback(function carregar() {
+  const load = useCallback(function carregar(junto?: unknown) {
     if (!path) return;
     const n = ++seq.current;
-    let pedido = emVoo.get(path) as Promise<T> | undefined;
+    let pedido = junto === JUNTO ? emVoo.get(path) as Promise<T> | undefined : undefined;
     if (!pedido) {
       const novo: Promise<T> = api.get<T>(path).finally(() => { if (emVoo.get(path) === novo) emVoo.delete(path); });
       emVoo.set(path, novo);
@@ -54,11 +57,11 @@ export function useData<T>(path: string | null, every = 0, keep = false) {
   useEffect(() => {
     if (!keep) setData(null);
     setError(null);
-    load();
+    load(JUNTO);
     let stale = false;
-    const tick = () => { if (document.hidden) stale = true; else load(); };  // a hidden tab asks nothing
-    const back = () => { if (!document.hidden && stale) { stale = false; load(); } };
-    const mudou = (e: Event) => { const c = (e as CustomEvent<string[] | undefined>).detail; if (!c || (path && c.some((x) => path.startsWith(x)))) load(); };
+    const tick = () => { if (document.hidden) stale = true; else load(JUNTO); };  // a hidden tab asks nothing
+    const back = () => { if (!document.hidden && stale) { stale = false; load(JUNTO); } };
+    const mudou = (e: Event) => { const c = (e as CustomEvent<string[] | undefined>).detail; if (!c || (path && c.some((x) => path.startsWith(x)))) load(JUNTO); };
     window.addEventListener("diva:changed", mudou);
     document.addEventListener("visibilitychange", back);
     const t = every ? window.setInterval(tick, every) : 0;

@@ -382,8 +382,9 @@ function PlanoInfo({ p }: { p: AdminConsultorio["plano"] & Partial<PlanoAdmin> }
 }
 
 // what a change in the Gerenciar drawer refreshes: that clinic's own data, the logs and the summaries, never the whole list
-// (each clinic's counts open its file): the row comes back in the answer and replaces itself
-const DA_CLINICA = ["/admin/consultorios/", "/admin/log", "/admin/resumo", "/admin/dominios", "/admin/pagamentos", "/admin/ia"];
+// (each clinic's counts open its file): the row comes back in the answer and replaces itself. The state of its domains is
+// asked again on its own when the row's list of hosts changes
+const DA_CLINICA = ["/admin/consultorios/", "/admin/log", "/admin/resumo", "/admin/pagamentos", "/admin/ia"];
 
 function Consultorios({ preco }: { preco?: number }) {
   const { data: lidos, error, reload } = useData<Consultorio[]>("/admin/consultorios", 300000);
