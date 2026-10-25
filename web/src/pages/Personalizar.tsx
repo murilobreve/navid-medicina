@@ -4,7 +4,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ExternalLink, ImagePlus, Monitor, Moon, Pencil, Smartphone, Sparkles, Sun, Trash2, Undo2, UserPlus } from "lucide-react";
 import { api } from "../lib/api";
-import { dm, hm } from "../lib/format";
+import { dm, hm, minus } from "../lib/format";
+import { onLink } from "../lib/router";
 import { assinaturaProf, iniciais, sobre, type Estilo } from "../lib/marca";
 import { guardarRecorte, Recorte, useArquivo } from "../components/Fotos";
 import { Chip, Drawer, ErrorBox, Field, Loading, Vazio, changed, useAction, useData, useToast } from "../components/ui";
@@ -333,8 +334,8 @@ function Equipe({ equipe, mostrar }: { equipe: MembroEquipe[]; mostrar: boolean 
       <header>
         <span className="pz-num" aria-hidden>2</span>
         <div className="col" style={{ gap: 2 }}>
-          <h2 className="h3" id="pz-p2">Quem atende</h2>
-          <p className="small muted">Para clínicas com mais de uma pessoa. Atende sozinho? Pode deixar vazio: a página já mostra o seu nome e o seu CRP.</p>
+          <h2 className="h3" id="pz-p2">Profissionais na página</h2>
+          <p className="small muted">Quem aparece em "Quem atende", na página da clínica. Atende sozinho? Pode deixar vazio: a página já mostra o seu nome e o seu CRP. Isto é só a apresentação: para alguém entrar no Navid, use <a href="/configuracoes?aba=equipe" onClick={onLink("/configuracoes?aba=equipe")}>Equipe</a>.</p>
         </div>
       </header>
       {equipe.length > 0 && (
@@ -384,15 +385,22 @@ function MembroForm({ m, onClose }: { m: MembroEquipe | null; onClose: () => voi
     foto: m?.foto ?? null as string | null, foto_url: m?.foto_url ?? "", autorizou: !!m?.autorizou_imagem_em });
   const [erro, setErro] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // the CFP's rules on the line, before it goes to the page: take the sentence out, or keep it knowing
+  const [revisao, setRevisao] = useState<{ avisos: string[]; sem: string; frases: string[] } | null>(null);
   // the photo is cropped in a circle (components/Fotos.tsx) before it is sent
   const [recortar, setRecortar] = useState<File | null>(null);
   const [escolherFoto, inputFoto] = useArquivo(setRecortar);
-  const salvar = async () => {
+  const salvar = async (manter = false) => {
     setBusy(true); setErro(null);
     try {
+      if (!manter && f.sobre.trim() && f.sobre !== (m?.sobre ?? "")) {
+        const rv = await api.post<{ avisos: string[]; sem: string; frases: string[] }>("/equipe/revisar", { sobre: f.sobre });
+        if (rv.avisos.length) { setRevisao(rv); return; }
+      }
       const corpo = { nome: f.nome, titulo: f.titulo, crp: f.crp, sobre: f.sobre, foto: f.foto, autorizou: f.autorizou };
       const r = m ? await api.patch<MembroEquipe>(`/equipe/${m.id}`, corpo) : await api.post<MembroEquipe>("/equipe", corpo);
-      toast(r.avisos?.length ? r.avisos[0] : m ? "Pronto, atualizado." : `${r.nome} entrou na equipe.`, !!r.avisos?.length);
+      const feito = m ? "Pronto, atualizado." : `${r.nome} entrou na equipe da página.`;
+      toast(r.avisos?.length ? `${feito} Atenção: ${minus(r.avisos[0])}` : feito);
       changed();
       onClose();
     } catch (x) {
@@ -401,10 +409,11 @@ function MembroForm({ m, onClose }: { m: MembroEquipe | null; onClose: () => voi
       setBusy(false);
     }
   };
+  const sujo = f.nome !== (m?.nome ?? "") || f.titulo !== (m?.titulo ?? "") || f.crp !== (m?.crp ?? "") || f.sobre !== (m?.sobre ?? "") || f.foto !== (m?.foto ?? null);
   return (
-    <Drawer title={m ? m.nome : "Adicionar à equipe"} onClose={onClose}
+    <Drawer title={m ? m.nome : "Adicionar à página"} onClose={onClose} sujo={sujo}
       footer={<><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>
-        <button type="button" className="btn primary" disabled={busy || !f.nome.trim() || (!!f.foto && !f.autorizou)} onClick={salvar}>{busy ? "Salvando" : "Salvar"}</button></>}>
+        <button type="button" className="btn primary" disabled={busy || !f.nome.trim() || (!!f.foto && !f.autorizou) || !!revisao} onClick={() => salvar()}>{busy ? "Salvando" : "Salvar"}</button></>}>
       <div className="form">
         <Field label="Nome"><input className="input" value={f.nome} maxLength={80} onChange={(e) => setF({ ...f, nome: e.target.value })} autoFocus /></Field>
         <div className="two">
@@ -416,9 +425,19 @@ function MembroForm({ m, onClose }: { m: MembroEquipe | null; onClose: () => voi
           <Field label="CRP"><input className="input" value={f.crp} maxLength={20} onChange={(e) => setF({ ...f, crp: e.target.value })} placeholder="06/123456" /></Field>
         </div>
         <Field label="Uma frase sobre o trabalho" hint={`${f.sobre.length} de 280. Sem preço, promessa de resultado ou depoimento.`}>
-          <textarea className="input" rows={3} maxLength={280} value={f.sobre} onChange={(e) => setF({ ...f, sobre: e.target.value })}
+          <textarea className="input" rows={3} maxLength={280} value={f.sobre} onChange={(e) => { setF({ ...f, sobre: e.target.value }); setRevisao(null); }}
             placeholder="Atende adolescentes e adultos, com foco em ansiedade e relações." />
         </Field>
+        {revisao && (
+          <div className="note col" role="alert" style={{ gap: 8 }}>
+            <span className="small">{revisao.avisos.join(" ")}</span>
+            {revisao.frases.length > 0 && <q className="small" style={{ fontStyle: "italic" }}>{revisao.frases.join(" ")}</q>}
+            <div className="row wrap" style={{ gap: 8 }}>
+              <button type="button" className="btn sm primary" onClick={() => { setF({ ...f, sobre: revisao.sem }); setRevisao(null); }}>{revisao.frases.length > 1 ? "Tirar as frases" : "Tirar a frase"}</button>
+              <button type="button" className="btn sm ghost" disabled={busy} onClick={() => { setRevisao(null); void salvar(true); }}>Manter mesmo assim</button>
+            </div>
+          </div>
+        )}
         <div className="field">
           <span>Foto</span>
           <div className="row wrap" style={{ gap: 14 }}>
