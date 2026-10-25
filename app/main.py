@@ -2292,9 +2292,10 @@ _ARQUIVO = re.compile(r"(^assets/.*|\.(js|mjs|css|map|json|webmanifest|woff2?|tt
 
 def _comprimido(f: Path, st: os.stat_result, aceita: str) -> tuple[bytes, str] | None:
     """The file in an encoding the browser takes: the build's .br or .gz beside it when there, else gzipped here once."""
-    if "br" in aceita and (br := f.with_name(f.name + ".br")).is_file():
+    aceitas = {p.split(";")[0].strip() for p in aceita.lower().split(",") if not re.search(r";q=0(\.0*)?$", p.replace(" ", ""))}
+    if "br" in aceitas and (br := f.with_name(f.name + ".br")).is_file():
         return br.read_bytes(), "br"
-    if "gzip" not in aceita:
+    if "gzip" not in aceitas:
         return None
     if (gz := f.with_name(f.name + ".gz")).is_file():
         return gz.read_bytes(), "gzip"
@@ -2326,7 +2327,7 @@ def _arquivo(request: Request, f: Path, cab: dict, media_type: str | None = None
     if _nao_mudou(request, etag, st.st_mtime):
         return Response(status_code=304, headers={**cab, "ETag": etag, **vary})
     if not cod:
-        return r  # GZipMiddleware adds the Vary (and compresses what is too small to keep compressed)
+        return r  # GZipMiddleware adds the Vary from 1000 bytes on; a smaller file goes as it is
     return Response(cod[0], media_type=r.media_type, headers={**cab, "ETag": etag, "Last-Modified": r.headers["last-modified"],
                                                               "Content-Encoding": cod[1], **vary})
 
@@ -2342,7 +2343,7 @@ def _com_previa(index: Path, slug: str, request: Request, lista: bool = False, a
 PWA = {"sw.js": "text/javascript; charset=utf-8", "manifest.webmanifest": "application/manifest+json"}
 
 
-@app.get("/{path:path}", include_in_schema=False)
+@app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)  # HEAD: link checkers and CDNs
 def spa(path: str, request: Request):
     if path.startswith("api/"):
         raise HTTPException(404, "Rota desconhecida.")

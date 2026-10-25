@@ -23,8 +23,9 @@ _travas: dict[str, threading.RLock] = {}
 _guarda = threading.Lock()   # held only to read or change _conns and _travas
 _abrindo = threading.Lock()  # one file opened (and migrated, when it is older) at a time
 _minhas = threading.local()  # the files whose lock this thread holds: never closed under it
-# least recently used files are closed beyond this, so memory doesn't grow with the number of consultórios (~0.5 MB each)
-MAX_ABERTAS = int(os.environ.get("NAVID_MAX_ABERTAS") or 128)
+# least recently used files are closed beyond this, so memory doesn't grow with the number of consultórios (each keeps up
+# to 2 MB of page cache, abrir); reopening one costs little, since a file already migrated is not migrated again
+MAX_ABERTAS = int(os.environ.get("NAVID_MAX_ABERTAS") or 64)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS profile (
@@ -1071,8 +1072,10 @@ def _retido_antigo(c: sqlite3.Connection) -> None:
 PREENCHER = {("charges", "retido"): _retido_antigo}
 
 # what SCHEMA and COLUNAS_NOVAS make of a file, written in it (PRAGMA user_version) once it is migrated: a change in
-# either changes it, so every file is migrated once more
-VERSAO = zlib.crc32((SCHEMA + repr(COLUNAS_NOVAS)).encode()) & 0x7FFFFFFF or 1
+# either changes it, so every file is migrated once more. A migration written only as code (like _users_com_equipe)
+# changes neither: raise MIGRACOES_EM_CODIGO with it, or the files already migrated never run it
+MIGRACOES_EM_CODIGO = 1
+VERSAO = zlib.crc32((SCHEMA + repr(COLUNAS_NOVAS) + str(MIGRACOES_EM_CODIGO)).encode()) & 0x7FFFFFFF or 1
 
 
 def _users_com_equipe(c: sqlite3.Connection) -> None:

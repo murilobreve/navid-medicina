@@ -2,6 +2,7 @@
 the gate reads the database outside the event loop, the built files are cached and compressed once, the overview is
 light and the money queries use their indexes. The clock is Monday, 2026-10-05, 13:00 (tests/conftest.py)."""
 import asyncio
+import base64
 import gzip
 import threading
 from datetime import date
@@ -9,7 +10,7 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
-from app import auth, central, db, financeiro, gestao, main
+from app import auth, central, db, financeiro, gestao, main, migracao
 from tests import exemplo
 
 SLUG: dict[str, str] = {}
@@ -110,6 +111,52 @@ def test_arquivo_em_uso_nao_fecha_quando_abrem_outros(tmp_path, monkeypatch):
             assert db.value("SELECT COUNT(*) FROM blocks") == 1
 
 
+def test_previa_da_importacao_espera_a_transacao_aberta_no_consultorio(api, monkeypatch):
+    mid = api.post("/api/migracoes", json={}).json()["id"]
+    csv = "Nome;Celular\nMariana Lopes Ávila;(11) 98765-4321\nHeitor Brandão Lima;(11) 91234-5678\n".encode()
+    assert api.post(f"/api/migracoes/{mid}/arquivos", json={"nome": "pacientes.csv", "dados": base64.b64encode(csv).decode()}).status_code == 200
+    assert api.post(f"/api/migracoes/{mid}/ler", json={}).status_code == 200
+    lida, segurando, soltar = threading.Event(), threading.Event(), threading.Event()
+    original = migracao.responder
+
+    def responder(*args):  # the preview has read the import; another request opens a transaction just then
+        original(*args)
+        lida.set()
+        segurando.wait(5)
+
+    def outra_transacao():  # the minute loop or another import: a patient written and then undone
+        try:
+            with consultorio(), db.tx() as c:
+                c.execute("INSERT INTO patients (nome, telefone, desde) VALUES ('Mariana Lopes Ávila', '11987654321', '2026-10-01')")
+                segurando.set()
+                soltar.wait(10)
+                raise RuntimeError("desfeita")
+        except RuntimeError:
+            pass
+
+    previa = {}
+
+    def recalcular():
+        with consultorio():
+            previa.update(migracao.recalcular(mid))
+
+    monkeypatch.setattr(migracao, "responder", responder)
+    b = threading.Thread(target=recalcular)
+    b.start()
+    assert lida.wait(5)
+    a = threading.Thread(target=outra_transacao)
+    a.start()
+    try:
+        assert segurando.wait(5)
+        b.join(0.3)  # time enough to read the patient not yet committed, if the preview did not wait for it
+    finally:
+        soltar.set()
+        a.join()
+        b.join()
+    pac = next(c for c in previa["cartoes"] if c["chave"] == "pacientes")
+    assert pac["novos"] == 2 and pac["iguais"] == pac["completados"] == 0  # the undone patient was never there
+
+
 def test_porteiro_le_o_banco_fora_do_event_loop(api, monkeypatch):
     no_loop = []
 
@@ -149,6 +196,8 @@ def test_arquivos_das_telas_com_cache_304_e_compressao_feita_uma_vez(api, tmp_pa
     volta = api.get(url, headers={"Accept-Encoding": "gzip", "If-None-Match": r.headers["etag"]})
     assert volta.status_code == 304 and volta.content == b""
     assert api.get(url, headers={"Accept-Encoding": "identity"}).headers.get("content-encoding") is None
+    h = api.head(url, headers={"Accept-Encoding": "gzip"})  # link checkers and CDNs ask with HEAD
+    assert h.status_code == 200 and h.headers["etag"] == r.headers["etag"] and h.headers["cache-control"] == r.headers["cache-control"]
 
     # the build's own .gz and .br, when there, go as they are
     (tmp_path / "assets" / "index-abc123.js.gz").write_bytes(gzip.compress(b"feito pelo build"))
@@ -156,6 +205,7 @@ def test_arquivos_das_telas_com_cache_304_e_compressao_feita_uma_vez(api, tmp_pa
     (tmp_path / "assets" / "index-abc123.js.br").write_bytes(b"brotli")
     with api.stream("GET", url, headers={"Accept-Encoding": "gzip, br"}) as s:
         assert s.headers["content-encoding"] == "br" and s.headers["etag"].endswith('-br"')
+    assert api.get(url, headers={"Accept-Encoding": "gzip, br;q=0"}).headers["content-encoding"] == "gzip"  # br refused
 
     # fonts, icons and lists: a week, then asked again with the ETag
     f = api.get("/fonts/fonte.woff2")

@@ -3047,7 +3047,7 @@ def recalcular(mid: int, mapa: dict | None = None, perguntas: list | None = None
     perguntas = perguntas if perguntas is not None else m["perguntas"]
     efetivo = json.loads(json.dumps(mapa))
     responder(perguntas, m["respostas"], efetivo)
-    with db._lock:  # only the reads: working the rows out holds no lock (it can take a while, and the lock is everyone's)
+    with db.trava():  # only the reads hold the consultório's lock: working the rows out can take a while
         plano = Plano(db.connect(), tabelas, efetivo, m["opcoes"], arquivos)
     plano.montar()
     res = plano.resumo()
