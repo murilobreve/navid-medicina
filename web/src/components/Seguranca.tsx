@@ -219,7 +219,8 @@ const celularComDdd = (t: string) => { const d = t.replace(/\D/g, ""); return d.
 
 /** The patient's own account (/paciente/conta): their data as the clinic has it, the reminders, the password and leaving. */
 export function MinhaConta({ email }: { email: string }) {
-  const { user, patientId, pub } = useApp();
+  const { user, pub } = useApp();
+  const patientId = user?.papel === "pac" ? user.patient_id : null;
   const { data: p } = useData<Patient>(patientId ? `/patients/${patientId}` : null);
   const psi = first(pub?.perfil.nome || "") || "a clínica";
   const pac = user?.papel === "pac";
