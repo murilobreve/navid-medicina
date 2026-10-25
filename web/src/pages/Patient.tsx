@@ -106,7 +106,8 @@ export default function PatientPage({ id }: { id: number }) {
             {p.idade !== null && <span>{p.idade} anos</span>}
             {/* only what needs attention: nothing shows when all is in order */}
             {p.nascimento && p.nascimento.slice(5, 7) === now.slice(5, 7) && <Chip tone="brand">Faz aniversário este mês, dia {Number(p.nascimento.slice(8, 10))}</Chip>}
-            {(() => { const v = p.cobrancas.filter((c) => c.status === "atrasado").reduce((t, c) => t + c.valor, 0); return v > 0 ? <Chip tone="bad">{money(v)} em atraso</Chip> : null; })()}
+            {(() => { const v = p.cobrancas.filter((c) => c.status === "atrasado" && !c.informado_em).reduce((t, c) => t + c.valor, 0); return v > 0 ? <Chip tone="bad">{money(v)} em atraso</Chip> : null; })()}
+            {p.cobrancas.some((c) => c.informado_em && c.status !== "pago" && c.status !== "cancelada") && <Chip tone="brand">Avisou que pagou: confirme o recebimento</Chip>}
             {clin && acesso.pode("agenda_editar") && semPresenca.length > 0 && (
               <a className="chip warn" href={`/pacientes/${p.id}?aba=prontuario`} onClick={onLink(`/pacientes/${p.id}?aba=prontuario`)}>
                 {semPresenca.length === 1 ? `Confirme a presença de ${dm(semPresenca[0].inicio)}` : `Confirme a presença de ${semPresenca.length} sessões`}</a>
@@ -227,7 +228,9 @@ function Resumo({ p, now }: { p: Patient; now: string }) {
   };
   const real = p.sessoes.filter((s) => s.status === "realizada");
   const futuras = p.sessoes.filter((s) => ["agendada", "confirmada", "andamento"].includes(s.status) && s.inicio >= now.slice(0, 16)).sort((a, b) => a.inicio.localeCompare(b.inicio));
-  const vencidas = p.cobrancas.filter((c) => c.status === "atrasado");
+  // what the patient said they paid waits for the bank: not late, not charged again
+  const vencidas = p.cobrancas.filter((c) => c.status === "atrasado" && !c.informado_em);
+  const avisadas = p.cobrancas.filter((c) => c.status === "atrasado" && c.informado_em).length;
   const atraso = vencidas.reduce((a, c) => a + c.valor, 0);
   const antiga = vencidas.reduce((x, c) => (!x || c.vencimento < x ? c.vencimento : x), "");
   const fin = `/pacientes/${p.id}?aba=financeiro`;
@@ -264,8 +267,8 @@ function Resumo({ p, now }: { p: Patient; now: string }) {
         {mede ? <Kpi label={p.escala} value={esc.length ? esc[esc.length - 1].pontos : "Sem resposta"} sub={esc.length ? `${esc[esc.length - 1].faixa}, ${esc[esc.length - 1].data === now.slice(0, 10) ? "hoje" : ago(esc[esc.length - 1].data + "T12:00", now)}` : "o questionário sai com a primeira sessão"} />
           : <Kpi label="Registros do paciente" value={p.registros.length} sub={p.registros[0] ? `o último ${ago(p.registros[0].criado_em, now)}` : p.config.registros.map((r) => minus(r.nome)).join(", ")} />}
         {/* what is true about the money: since when it is due, and the charges one click away (never "sent" when nothing went) */}
-        <Kpi label="Em atraso" value={money(atraso)} bad={atraso > 0} sub={atraso > 0 ? `${vencidas.length > 1 ? "a mais antiga venceu" : "venceu"} em ${dm(antiga)}` : "tudo em dia"}
-          href={atraso > 0 && acesso.pode("financeiro_ver") ? fin : undefined} onClick={atraso > 0 ? onLink(fin) : undefined} />
+        <Kpi label="Em atraso" value={money(atraso)} bad={atraso > 0} sub={atraso > 0 ? `${vencidas.length > 1 ? "a mais antiga venceu" : "venceu"} em ${dm(antiga)}` : avisadas ? "pagamento avisado, aguardando confirmação" : "tudo em dia"}
+          href={(atraso > 0 || avisadas > 0) && acesso.pode("financeiro_ver") ? fin : undefined} onClick={atraso > 0 || avisadas > 0 ? onLink(fin) : undefined} />
       </div>
       <div className="grid g-wide2" style={{ alignItems: "start" }}>
         {mede ? (
@@ -373,7 +376,7 @@ function ResumoAdm({ p, now }: { p: Patient; now: string }) {
   const real = p.sessoes.filter((s) => s.status === "realizada");
   const futuras = p.sessoes.filter((s) => ["agendada", "confirmada", "andamento"].includes(s.status) && s.inicio >= now.slice(0, 16)).sort((a, b) => a.inicio.localeCompare(b.inicio));
   const faltas = p.sessoes.filter((s) => s.status === "faltou").length;
-  const atraso = p.cobrancas.filter((c) => c.status === "atrasado").reduce((a, c) => a + c.valor, 0);
+  const atraso = p.cobrancas.filter((c) => c.status === "atrasado" && !c.informado_em).reduce((a, c) => a + c.valor, 0);
   return (
     <>
       {p.alertas.map((a) => <div key={a.id} className="note"><b>{a.titulo}.</b> {a.texto}</div>)}
@@ -850,7 +853,8 @@ function Financeiro({ p }: { p: Patient }) {
                 <td data-rotulo="Situação"><Chip tone={CHARGE[c.status][1]}>{CHARGE[c.status][0]}</Chip>
                   {c.status === "pago" && c.pago_em && <span className="tiny muted"> {dm(c.pago_em)}{c.forma ? `, ${nomeForma(c.forma)}` : ""}</span>}
                   {c.status === "pago" && c.pago_via === "asaas" && <> <Chip tone="brand">Pix automático</Chip></>}
-                  {c.cobrado_em && c.status !== "pago" && c.status !== "cancelada" && <span className="tiny muted"> cobrado {dm(c.cobrado_em)}</span>}</td>
+                  {c.cobrado_em && c.status !== "pago" && c.status !== "cancelada" && <span className="tiny muted"> cobrado {dm(c.cobrado_em)}</span>}
+                  {c.informado_em && c.status !== "pago" && c.status !== "cancelada" && !c.convenio_id && <> <Chip tone="brand">Avisou que pagou em {dm(c.informado_em)}</Chip></>}</td>
                 <td className="r" data-rotulo=""><AcoesCobranca c={{ ...c, nome: p.nome, sem_convenio: !!c.convenio_id && !!nota(c.appointment_id) }} /></td>
               </tr>
             ))}
