@@ -9,6 +9,7 @@ numbers outside the material are dropped. Every change applied keeps the look it
 
 import base64
 import binascii
+import hashlib
 import html
 import ipaddress
 import json
@@ -18,7 +19,7 @@ import secrets
 from datetime import datetime
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Body, HTTPException, Response
+from fastapi import APIRouter, Body, HTTPException, Request, Response
 
 from . import abordagens, auth, central, db, estilo, ia, logic
 
@@ -369,16 +370,22 @@ def tirar_imagem(iid: str):
 
 
 @router.get("/c/{slug}/img/{iid}")
-def imagem_publica(slug: str, iid: str):
+def imagem_publica(slug: str, iid: str, request: Request):
     """The consultório's own pictures on its page: cover, space, logo and team. What was sent only for the AI never."""
     with auth._no_consultorio(slug):
         im = _imagem(iid, PUBLICOS)
         r = db.row("SELECT mime, dados FROM imagens WHERE id = ?", iid) if im and _em_uso_publico(iid, im["papel"]) else None
     if not r:
         raise HTTPException(404, "Imagem não encontrada.")
-    # short-lived in caches: an image taken off the page (a person who left, a revoked authorization) stops showing soon
-    return Response(r["dados"], media_type=r["mime"], headers={"Cache-Control": "public, max-age=600",
-                                                               "X-Content-Type-Options": "nosniff"})
+    # a cover, a photo of the space or a logo never changes at its address (cropped again, it is a new one): kept for
+    # good. A team photo stays short-lived (a person who left, a revoked authorization: it stops showing soon), and so
+    # does an article's art, drawn again at the same address
+    etag = f'"{hashlib.sha256(r["dados"]).hexdigest()[:16]}"'
+    cab = {"Cache-Control": "public, max-age=31536000, immutable" if im["papel"] in ("capa", "espaco", "logo") else "public, max-age=600",
+           "ETag": etag, "X-Content-Type-Options": "nosniff"}
+    if etag in [t.strip().removeprefix("W/") for t in request.headers.get("if-none-match", "").split(",")]:
+        return Response(status_code=304, headers=cab)
+    return Response(r["dados"], media_type=r["mime"], headers=cab)
 
 
 # ------------------------------------------------------------------ the team
@@ -1022,8 +1029,8 @@ def previa(m: dict, token: str, partes: str | None = None) -> dict:
     out = {**m, "previa": True}
     if "cor" in sets:
         out["cor"], out["cor_escura"] = sets["cor"], sets["cor_escura"]
-    if "foto" in sets:
-        out["foto"], out["foto_tipo"] = sets["foto"], "logo"
+    if "foto" in sets:  # the proposal's logo by its address, as the page shows any picture (never its bytes)
+        out["foto"], out["foto_tipo"] = _url_publica(d["imagens"]["logo"]), "logo"
     if "capa" in sets:
         out["capa"] = _url_publica(sets["capa"])
     if "galeria" in sets:

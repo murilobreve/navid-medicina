@@ -446,6 +446,22 @@ def slug_atual() -> str:
     return db.value("SELECT valor FROM meta WHERE chave = 'slug'") or ""
 
 
+# the profile's two pictures, kept as data URLs, and where each is served (_foto_do_perfil)
+ROTAS_FOTO = {"foto": "foto", "foto_psi": "foto-psi"}
+
+
+def versao_foto(dados: str) -> str:
+    return hashlib.sha256(dados.encode()).hexdigest()[:8]
+
+
+def url_foto(campo: str, dados: str | None, slug: str | None = None) -> str:
+    """A profile picture as the address the screens load it from, never its bytes: the version in it changes with
+    the picture, so browsers keep it for good and a new picture shows at once. '' without one."""
+    if not dados or not dados.startswith("data:image/"):
+        return ""
+    return f"/api/c/{slug or slug_atual()}/{ROTAS_FOTO[campo]}?v={versao_foto(dados)}"
+
+
 def marca() -> dict:
     """What makes the consultório the psychologist's own: name, photo, colours and words.
     Public: the invite page and the consultório's page show it before anyone logs in."""
@@ -453,13 +469,14 @@ def marca() -> dict:
                "mostrar_whatsapp, telefone, titulo_prof, mostrar_horarios, mostrar_endereco, end_logradouro, end_bairro, end_uf, end_cep, "
                "modalidade, endereco_publico FROM profile WHERE id = 1") or {}
     fone = re.sub(r"\D", "", p.get("telefone") or "")
+    slug = slug_atual()
     return {
-        "slug": slug_atual(),
+        "slug": slug,
         "nome": p.get("nome") or "",
         "nome_consultorio": (p.get("nome_consultorio") or "").strip() or (p.get("nome") or "Clínica"),
         "crp": p.get("crp") or "", "cidade": p.get("cidade") or "",
-        "cor": p.get("cor") or "", "cor_escura": p.get("cor_escura") or "", "foto": p.get("foto") or "",
-        "foto_tipo": p.get("foto_tipo") or "foto", "foto_psi": p.get("foto_psi") or "",
+        "cor": p.get("cor") or "", "cor_escura": p.get("cor_escura") or "", "foto": url_foto("foto", p.get("foto"), slug),
+        "foto_tipo": p.get("foto_tipo") or "foto", "foto_psi": url_foto("foto_psi", p.get("foto_psi"), slug),
         "estilo": estilo.com_padrao(p.get("estilo")),
         "apresentacao": p.get("apresentacao") or "", "boas_vindas": p.get("boas_vindas") or "",
         "abordagens": [abordagens.ABORDAGENS[k]["curto"] for k in logic.abordagens_do_consultorio()],
@@ -727,26 +744,33 @@ def consultorio_publico(slug: str, request: Request, previa: str | None = None, 
         return m
 
 
-def _foto_do_perfil(slug: str, coluna: str) -> Response:
+def _foto_do_perfil(slug: str, coluna: str, request: Request, v: str = "") -> Response:
+    """A profile picture as an image file. At the address with its own version (url_foto) it never changes, so it is
+    kept for good; any other address is checked again each time. The ETag spares the bytes when it is the same."""
     with _no_consultorio(slug):
         foto = db.value(f"SELECT {coluna} FROM profile WHERE id = 1") or ""
     m = re.fullmatch(r"data:(image/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)", foto)
     if not m:
         raise HTTPException(404, "Sem foto.")
-    return Response(base64.b64decode(m.group(2)), media_type=m.group(1), headers={"Cache-Control": "public, max-age=3600"})
+    versao = versao_foto(foto)
+    cab = {"ETag": f'"{versao}"', "Cache-Control": "public, max-age=31536000, immutable" if v == versao else "no-cache"}
+    if f'"{versao}"' in [t.strip().removeprefix("W/") for t in request.headers.get("if-none-match", "").split(",")]:
+        return Response(status_code=304, headers=cab)
+    return Response(base64.b64decode(m.group(2)), media_type=m.group(1), headers=cab)
 
 
 @router.get("/c/{slug}/foto")
-def foto_publica(slug: str):
-    """The consultório's photo as an image file: the preview Instagram and WhatsApp show for the link."""
-    return _foto_do_perfil(slug, "foto")
+def foto_publica(slug: str, request: Request, v: str = ""):
+    """The consultório's photo or logo: in the menu, the invite, the page, and the preview Instagram and WhatsApp
+    show for the link."""
+    return _foto_do_perfil(slug, "foto", request, v)
 
 
 @router.get("/c/{slug}/foto-psi")
-def foto_psi_publica(slug: str):
+def foto_psi_publica(slug: str, request: Request, v: str = ""):
     """The psychologist's own photo, already on the public page: the link's preview when the clinic has no cover nor
     picture of its own (busca._imagem)."""
-    return _foto_do_perfil(slug, "foto_psi")
+    return _foto_do_perfil(slug, "foto_psi", request, v)
 
 
 def _livres_publicos(frequencia: str = "") -> list[str]:

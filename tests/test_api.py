@@ -10,7 +10,7 @@ os.environ.setdefault("DIVA_NOW", "2026-10-05T13:00")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import abordagens, central, db, logic, main, pendencias  # noqa: E402
+from app import abordagens, auth, central, db, logic, main, pendencias  # noqa: E402
 
 from . import exemplo  # noqa: E402
 
@@ -425,7 +425,8 @@ def test_branding_and_own_messages(api):
     assert api.put("/api/profile", json={"mensagens": {"inventada": "x"}}).status_code == 422
     with TestClient(main.app) as anon:                               # the consultório's page, before any login
         m = anon.get(f"/api/c/{SLUG['rafael']}").json()
-        assert m["nome_consultorio"] == "Consultório Rafael Monteiro" and m["foto"] == foto and m["boas_vindas"].startswith("Que bom")
+        assert m["nome_consultorio"] == "Consultório Rafael Monteiro" and m["boas_vindas"].startswith("Que bom")
+        assert m["foto"] == f"/api/c/{SLUG['rafael']}/foto?v={auth.versao_foto(foto)}"   # its address, never its bytes
         assert anon.get("/api/c/nao-existe").status_code == 404
     pid = next(x["id"] for x in api.get("/api/patients").json() if x["nome"] == "Marina Lopes")
     api.post("/api/tasks", json={"patient_id": pid, "titulo": "Caminhar"})
@@ -469,7 +470,8 @@ def test_link_in_bio_page_and_interest_form(api):
     with TestClient(main.app) as spam:                                                                   # ten from one address, then a pause
         codes = [spam.post(url, json={"nome": f"S{i}", "telefone": "(21) 97777-1234", "aceite": True}).status_code for i in range(12)]
         assert codes.count(429) >= 1
-    api.put("/api/profile", json={"aceitando": True, "mostrar_whatsapp": False, "foto": ""})
+    api.put("/api/profile", json={"aceitando": True, "mostrar_whatsapp": False})
+    api.post("/api/fotos/perfil", json={"campo": "foto", "dados": ""})
 
 
 def _paciente_entra(api, nome: str, email: str) -> tuple[TestClient, int]:
@@ -843,16 +845,17 @@ def test_logo_is_kept_whole_and_shown_as_a_logo(api):
     r = api.put("/api/profile", json={"foto": logo, "foto_tipo": "logo"})
     assert r.status_code == 200, r.text
     p = r.json()
-    assert p["foto"] == logo and p["foto_tipo"] == "logo"
+    assert p["foto"] == auth.url_foto("foto", logo, SLUG["rafael"]) and p["foto_tipo"] == "logo"
     assert api.get("/api/me").json()["marca"]["foto_tipo"] == "logo"           # the menu, the invite and the phone show it whole
     assert api.get(f"/api/c/{SLUG['rafael']}").json()["foto_tipo"] == "logo"
     assert api.put("/api/profile", json={"foto_tipo": "banner"}).status_code == 422
     assert api.put("/api/profile", json={"foto_tipo": "foto"}).json()["foto_tipo"] == "foto"
     rosto = "data:image/jpeg;base64," + "B" * 200                              # the psychologist's own photo, apart from the icon
     p = api.put("/api/profile", json={"foto_psi": rosto}).json()
-    assert p["foto_psi"] == rosto and p["foto"] == logo
-    assert api.get(f"/api/c/{SLUG['rafael']}").json()["foto_psi"] == rosto
-    assert api.put("/api/profile", json={"foto_psi": "javascript:alert(1)"}).status_code == 422
+    assert p["foto_psi"] == auth.url_foto("foto_psi", rosto, SLUG["rafael"]) and p["foto"] == auth.url_foto("foto", logo, SLUG["rafael"])
+    assert api.get(f"/api/c/{SLUG['rafael']}").json()["foto_psi"] == p["foto_psi"]
+    assert api.put("/api/profile", json={"foto_psi": "data:text/html;base64,AAAA"}).status_code == 422
+    assert api.put("/api/profile", json={"foto_psi": "javascript:alert(1)"}).json()["foto_psi"] == p["foto_psi"]  # never kept
 
 
 def test_humanist_approach_has_its_wiki(api):

@@ -1290,7 +1290,8 @@ def descartar_originais(ids: list[str]) -> None:
 @router.post("/fotos/perfil")
 def foto_do_perfil(body: dict = Body(...)):
     """The consultório's picture (`foto`: a photo or a logo) or the psychologist's own (`foto_psi`), cropped in the
-    browser, with the original it came from. Empty `dados` takes it off."""
+    browser, with the original it came from. Empty `dados` takes it off. Answers the picture's new address, never its
+    bytes (auth.url_foto)."""
     campo = body.get("campo")
     if campo not in CAMPOS_FOTO:
         raise HTTPException(422, "Diga qual foto é.")
@@ -1312,4 +1313,4 @@ def foto_do_perfil(body: dict = Body(...)):
         c.execute(f"UPDATE profile SET {', '.join(k + ' = ?' for k in sets)} WHERE id = 1", tuple(sets.values()))
     if antes and antes != original and not db.value("SELECT 1 FROM imagens WHERE original = ?", antes):
         personalizar._descartar(antes)
-    return {"campo": campo, "dados": dados, "tipo": tipo if campo == "foto" else None, "recorte": recortes.get(campo)}
+    return {"campo": campo, "url": auth.url_foto(campo, dados), "tipo": tipo if campo == "foto" else None, "recorte": recortes.get(campo)}

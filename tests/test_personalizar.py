@@ -246,8 +246,8 @@ def test_previa_so_com_o_token(api, claude):
         assert "previa" not in real and real["cor"] == ""
         prev = anon.get(f"/api/c/{SLUG['s']}", params={"previa": p["token"]}).json()
         assert prev["previa"] is True and prev["cor"] == p["dados"]["cores"]["marca"] and prev["frase"] == "Psicoterapia para adultos, online"
-        assert prev["capa"] == f"/api/c/{SLUG['s']}/img/{SLUG['ids'][3]}" and prev["foto"].startswith("data:image/png;base64,")
-        assert anon.get(prev["capa"]).status_code == 200
+        assert prev["capa"] == f"/api/c/{SLUG['s']}/img/{SLUG['ids'][3]}" and prev["foto"] == f"/api/c/{SLUG['s']}/img/{p['dados']['imagens']['logo']}"
+        assert anon.get(prev["capa"]).status_code == 200 and anon.get(prev["foto"]).status_code == 200   # the logo by its address, never its bytes
         so_cores = anon.get(f"/api/c/{SLUG['s']}", params={"previa": p["token"], "partes": "cores"}).json()
         assert so_cores["cor"] == p["dados"]["cores"]["marca"] and so_cores["frase"] == "" and so_cores["capa"] == ""
         assert anon.get(f"/api/c/{SLUG['s']}", params={"previa": "token-que-nao-existe"}).status_code == 404
