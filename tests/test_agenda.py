@@ -552,7 +552,7 @@ def test_lista_de_espera_de_quem_ja_e_paciente_nao_cria_outro_cadastro(api):
     assert r.json()["primeira"] == "2026-10-09T15:00" and [f["inicio"] for f in r.json()["feriados"]] == ["2026-11-20T15:00"]
     with consultorio():
         assert db.value("SELECT COUNT(*) FROM charges WHERE patient_id = ?", marcos) == 12          # no charge in double
-    # someone who says they are a patient with a number on no record: Pedidos do site says who it is
+    # someone who says they are a patient with a number on no record: Pedidos de horário says who it is
     anon.post(url, json={"nome": "Nina", "telefone": "11900002222", "aceite": True, "tipo": "paciente", "frequencia": "fixo",
                          "preferencia": "terças à noite"})
     nina = next(x for x in api.get("/api/waitlist").json() if x["nome"] == "Nina")

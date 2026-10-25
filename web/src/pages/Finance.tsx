@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent } from "react";
+import { useEffect, useRef } from "react";
 import { navigate, useLocation } from "../lib/router";
 import { useAcesso } from "../App";
 import { PageHead } from "../components/ui";
@@ -28,28 +28,19 @@ export default function Finance() {
   const barra = useRef<HTMLDivElement>(null);
   const ir = (k: Aba) => navigate(`/financeiro${k === "geral" ? "" : `?aba=${k}`}`, true);
   useEffect(() => { barra.current?.querySelector(".opt.on")?.scrollIntoView({ block: "nearest", inline: "center" }); }, [aba]);
-  // the arrows move along the tabs (one Tab stop for the whole row)
-  const tecla = (e: KeyboardEvent) => {
-    const i = lista.findIndex(([k]) => k === aba);
-    const j = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? lista.length - 1 : -2;
-    if (j === -2) return;
-    e.preventDefault();
-    const k = lista[(j + lista.length) % lista.length][0];
-    ir(k);
-    window.setTimeout(() => barra.current?.querySelector<HTMLElement>(`[data-aba="${k}"]`)?.focus(), 0);
-  };
+  // the arrows move along the tabs and Enter opens one, as in every row of tabs (components/ui.tsx)
   // the refund report is a sheet to print: no title nor tabs around it
   if (aba === "cobranca" && loc.params.get("reembolso")) return <Cobranca />;
   return (
     <>
       <PageHead title="Financeiro" sub="O que entra, o que sai, quem deve e os impostos da clínica." />
-      <div className="toggle-row" role="tablist" aria-label="Partes do Financeiro" ref={barra} onKeyDown={tecla}>
+      <div className="toggle-row" role="tablist" aria-label="Partes do Financeiro" ref={barra}>
         {lista.map(([k, l]) => (
-          <button key={k} type="button" role="tab" data-aba={k} aria-selected={aba === k} tabIndex={aba === k ? 0 : -1}
+          <button key={k} type="button" role="tab" id={`fin-aba-${k}`} aria-controls="fin-painel" data-aba={k} aria-selected={aba === k} tabIndex={aba === k ? 0 : -1}
             className={`opt ${aba === k ? "on" : ""}`} onClick={() => ir(k)}>{l}</button>
         ))}
       </div>
-      <div role="tabpanel" aria-label={lista.find(([k]) => k === aba)?.[1]} className="fin-aba">
+      <div role="tabpanel" id="fin-painel" aria-labelledby={`fin-aba-${aba}`} className="fin-aba">
         {aba === "fluxo" ? <Fluxo /> : aba === "cobranca" ? <Cobranca /> : aba === "convenios" ? <Convenios /> : aba === "receita" ? <ReceitaSaude />
           : aba === "custos" ? <Custos /> : aba === "tributos" ? <Tributos secao={loc.params.get("secao")} /> : <Geral />}
       </div>

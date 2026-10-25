@@ -1538,7 +1538,8 @@ def _aviso_paciente(c, pid: int, modelo: bool) -> dict:
 
 @app.post("/api/appointments")
 def create_appointment(body: dict = Body(...)):
-    """One session or a series (`repetir`, at the patient's frequency). The first date must be free; a later one with a
+    """One session or a series (`repetir`, at the patient's frequency, or at `frequencia` when the screen picked one: a fixed
+    time every 15 days for someone who comes weekly). The first date must be free; a later one with a
     conflict is skipped and comes back in `puladas`, so the screen can say which. `forcar` books over an event or a
     held request; `pular_feriados` skips the repeats that fall on a national holiday. `realizada`: a session that
     already happened, recorded after the fact (no message, and its charge is due from today, not overdue at once).
@@ -1562,7 +1563,9 @@ def create_appointment(body: dict = Body(...)):
         if inicio >= agora:
             raise HTTPException(422, "Só dá para registrar como realizada uma sessão que já passou.")
         repetir = 1
-    passo = FREQUENCIAS.get(p["frequencia"], 7)
+    if body.get("frequencia") and str(body["frequencia"]) not in FREQUENCIAS:
+        raise HTTPException(422, "Escolha a frequência: toda semana, a cada 2 semanas ou a cada 4 semanas.")
+    passo = FREQUENCIAS.get(body.get("frequencia") or p["frequencia"], 7)
     conv = financeiro.convenio_do_paciente(p)  # the plan pays: its value, after its payment term
     wid = int(body["waitlist_id"]) if body.get("waitlist_id") else None
     forcar, pular_feriados = bool(body.get("forcar")), bool(body.get("pular_feriados"))

@@ -103,7 +103,8 @@ export default function Fluxo() {
       {per.periodo !== "dia" && data.movimentos.length > 0 && (
         <section className="card fin-secao">
           <div className="fin-secao-h"><div className="col" style={{ gap: 2 }}><h2 className="h3">Entradas, saídas e saldo</h2><span className="small muted">{rotuloPeriodo(per.periodo, data.de, data.ate, hoje)}, dia a dia</span></div></div>
-          <GraficoFluxo grupos={gruposDias(data.dias, per.periodo === "mes")} hoje={hoje} previstos={previstos} titulo={`Entradas, saídas e saldo, ${rotuloPeriodo(per.periodo, data.de, data.ate, hoje)}`} />
+          <GraficoFluxo grupos={gruposDias(data.dias, per.periodo === "mes")} hoje={hoje} previstos={previstos} titulo={`Entradas, saídas e saldo, ${rotuloPeriodo(per.periodo, data.de, data.ate, hoje)}`}
+            emCaixa={data.tem_saldo} previstoFim={t.saldo_previsto_fim} />
         </section>
       )}
 
@@ -147,7 +148,7 @@ export default function Fluxo() {
 }
 
 /** One movement: what it was, from where or to what, who, how much, and whether it happened. A click opens it where
- *  it lives (the patient, Custos, or the entry here); what is expected has its "Recebi" or "Paguei" at hand. */
+ *  it lives (the patient, Custos, or the entry here); what is expected has its "Registrar recebimento" or "pagamento" at hand. */
 export function LinhaMovimento({ m, hoje, onEditar }: { m: Movimento; hoje: string; onEditar?: (id: number) => void }) {
   const act = useAction();
   const [receber, setReceber] = useState(false);
@@ -169,7 +170,7 @@ export function LinhaMovimento({ m, hoje, onEditar }: { m: Movimento; hoje: stri
   const titulo = sessao ? m.quem : m.descricao, detalhe = sessao ? m.descricao : m.quem;
   return (
     <li className={`fin-mov ${m.tipo} ${aberto && m.fonte !== "calculado" ? "aberto" : ""}`}>
-      <button type="button" className="fin-mov-corpo" onClick={abrir} aria-label={`Abrir: ${m.descricao}${m.quem ? `, ${m.quem}` : ""}`}>
+      <button type="button" className="fin-mov-corpo" onClick={abrir}>
         <span className="fin-mov-t">
           <b>{titulo}</b>
           <span className="fin-mov-meta">
@@ -191,7 +192,7 @@ export function LinhaMovimento({ m, hoje, onEditar }: { m: Movimento; hoje: stri
         ) : <span className="tiny muted">{sit}{m.forma && m.forma !== "convenio" ? `, ${nomeForma(m.forma)}` : ""}</span>}
       </span>
       {aberto && m.fonte !== "calculado" && (
-        <button type="button" className="btn sm fin-mov-acao" onClick={rapido}>{m.tipo === "entrada" ? "Recebi" : "Paguei"}</button>
+        <button type="button" className="btn sm fin-mov-acao" onClick={rapido}>{m.tipo === "entrada" ? "Registrar recebimento" : "Registrar pagamento"}</button>
       )}
       {receber && <ReceberDrawer c={{ id: m.ref, descricao: m.descricao, valor: m.bruto, vencimento: m.vencimento, convenio_id: m.convenio_id, nome: m.quem }} onClose={() => setReceber(false)} />}
     </li>

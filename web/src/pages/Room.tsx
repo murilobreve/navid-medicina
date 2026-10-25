@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Copy, ExternalLink, LogOut, MicOff, MonitorUp, PhoneOff, RefreshCw, Settings, Sparkles } from "lucide-react";
+import { Copy, DoorOpen, ExternalLink, MicOff, MonitorUp, PhoneOff, RefreshCw, Settings, Sparkles } from "lucide-react";
 import { api } from "../lib/api";
 import { dm, faixa, fimDe, first, hm, parse } from "../lib/format";
 import { navigate, onLink } from "../lib/router";
@@ -419,7 +419,7 @@ export default function Room({ id }: { id: number }) {
           {!fechada && !meet && (
             <Barra midia={midia} palco={palco} remoto={remotoEl} conectado={conectado} ativo={naChamada}>
               {naChamada && started && (
-                <button type="button" onClick={sairDaChamada} title="Sair da chamada: a sessão continua e dá para voltar" aria-label="Sair da chamada"><LogOut size={17} /></button>
+                <button type="button" className="sair" onClick={sairDaChamada} title="A sessão continua e dá para voltar"><DoorOpen size={17} aria-hidden /><span className="rot">Sair da chamada</span></button>
               )}
               {started && <button type="button" className="end" onClick={end}><PhoneOff size={17} /><span className="rot">Encerrar sessão</span></button>}
             </Barra>

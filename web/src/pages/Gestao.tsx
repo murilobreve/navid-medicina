@@ -165,7 +165,7 @@ function Mapa({ mapa }: { mapa: Gestao["mapa"] }) {
   const n = (d: number, h: number) => mapa.celulas.find((c) => c.dia === d && c.hora === h)?.n ?? 0;
   const max = Math.max(1, ...mapa.celulas.map((c) => c.n));
   const tom = (v: number) => (v === 0 ? "var(--surface-2)" : `color-mix(in oklab, var(--viz-1) ${Math.round(18 + 82 * (v / max))}%, var(--surface))`);
-  if (!mapa.dias.length) return <p className="small muted">Sem horários de atendimento definidos em Configurações, Atendimento.</p>;
+  if (!mapa.dias.length) return <p className="small muted">Sem horários de atendimento definidos. Defina em <a href="/configuracoes?aba=atendimento" onClick={onLink("/configuracoes?aba=atendimento")}>Configurações, Sessões e horários</a>.</p>;
   const nd = mapa.dias.length, total = nd * mapa.horas.length;
   const celula = (i: number) => {
     const d = mapa.dias[i % nd], h = mapa.horas[Math.floor(i / nd)], v = n(d, h);
@@ -267,13 +267,15 @@ export default function GestaoPage() {
 
       <section className="g-agora">
         <div className="card col" style={{ gap: 8 }}>
-          <span className="small muted">Recebido de sessões este mês</span>
+          <span className="small muted">Recebido de sessões no mês</span>
           <b className="g-heroi">{money(d.recebido_mes)}</b>
           <span className="small">Previsão até o fim do mês: <b>{money(previsao)}</b> ({money(d.a_receber_mes)} a receber)</span>
           {d.meta_mes ? (
             <>
               <Medidor valor={d.recebido_mes} total={d.meta_mes} rotulo="Recebido em relação à meta do mês" acimaBom />
-              <span className="small muted">{pct(d.recebido_mes / d.meta_mes)} da meta de {money(d.meta_mes)}{previsao >= d.meta_mes ? ". Com o que falta receber, a meta fecha." : `. Faltam ${money(d.meta_mes - previsao)} além do previsto.`}</span>
+              <span className="small muted">{d.recebido_mes >= d.meta_mes
+                ? `Meta do mês batida: ${pct(d.recebido_mes / d.meta_mes)} de ${money(d.meta_mes)}.${previsao > d.recebido_mes ? ` Com o que falta receber, o mês fecha em ${money(previsao)}.` : ""}`
+                : `${pct(d.recebido_mes / d.meta_mes)} da meta de ${money(d.meta_mes)}. ${previsao >= d.meta_mes ? "Com o que falta receber, a meta fecha." : `Faltam ${money(d.meta_mes - previsao)} além do previsto.`}`}</span>
             </>
           ) : <span className="small muted">Sem meta definida.</span>}
         </div>
@@ -307,11 +309,6 @@ export default function GestaoPage() {
               <span className="small muted">Cadastre aluguel, CRP, supervisão e os outros custos para ver quanto sobra de verdade.</span>
             </>
           )}
-        </a>
-        <a className="card col g-link" href="/financeiro?aba=cobranca&filtro=atrasadas" onClick={onLink("/financeiro?aba=cobranca&filtro=atrasadas")} style={{ gap: 8 }}>
-          <span className="small muted row" style={{ justifyContent: "space-between" }}>Em atraso<ArrowUpRight size={16} /></span>
-          <b className={`g-heroi ${d.atrasado > 0 ? "bad" : ""}`}>{money(d.atrasado)}</b>
-          <span className="small muted">{d.atrasado > 0 ? "Cobranças vencidas e não pagas. Abra a Cobrança para cobrar." : "Nada vencido."}</span>
         </a>
       </section>
       <div className="row wrap" style={{ gap: 10, justifyContent: "center" }}>

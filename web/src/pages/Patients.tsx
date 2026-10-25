@@ -10,7 +10,7 @@ import { Cena, Icone } from "../components/Desenhos";
 import { useAbordagens } from "../components/Abordagens";
 import { Celular, CONTATO_VAZIO, Cpf, digitos, DisponibilidadeCampo, emailOk, Formacao, hojeLocal, menorDeIdade, nascimentoErro, Pessoa, Emergencia, Endereco, FREQUENCIAS, ModalidadeCampo, Pagamento, pendencias, PreferenciaContato, resumoDisponibilidade, telefoneParaCampo, TipoPaciente, valorErro, type Contato, type Disponibilidade, type Modalidade } from "../components/CadastroCampos";
 import { linkWhatsapp, numeroWhatsapp } from "../components/WhatsApp";
-import type { PatientRow, Waiting } from "../lib/types";
+import type { Conferencia, PatientRow, Waiting } from "../lib/types";
 
 type Aba = "ativo" | "espera" | "alta" | "todos";
 type Linha = PatientRow & { cpf?: string };  // the CPF comes for whoever sees the sign-up, for the search
@@ -34,6 +34,7 @@ export default function Patients() {
   const [novo, setNovo] = useState<null | "agora" | "espera">(null);
   const [editar, setEditar] = useState<Waiting | null>(null);
   const [q, setQ] = useState("");
+  const cel = useTela("(max-width: 640px)");  // a phone: the search's hint in fewer words, whole in the field
   const carregou = !!data && !!fila && !!ov;
   // on a phone the tabs scroll sideways: the open one comes into view
   useEffect(() => { document.querySelector('.abas-pac .opt.on')?.scrollIntoView({ block: "nearest", inline: "center" }); }, [aba, carregou]);
@@ -47,17 +48,20 @@ export default function Patients() {
     <>
       <PageHead title="Pacientes" sub={aba === "espera" ? "Quem quer começar e ainda não tem horário." : undefined} />
       <div className="toolbar-p">
-        <div className="search"><Search size={15} /><input className="input" type="search" placeholder={aba === "espera" ? "Buscar na lista de espera" : acesso.algumClinico ? "Buscar por nome, demanda, telefone ou CPF" : "Buscar por nome, telefone ou CPF"} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar" /></div>
+        <div className="search"><Search size={15} /><input className="input" type="search" placeholder={aba === "espera" ? "Buscar na lista de espera" : cel ? (acesso.algumClinico ? "Nome, demanda, telefone ou CPF" : "Nome, telefone ou CPF")
+          : acesso.algumClinico ? "Buscar por nome, demanda, telefone ou CPF" : "Buscar por nome, telefone ou CPF"} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar" /></div>
         {podeNovo && <button type="button" className="btn primary" onClick={() => setNovo(aba === "espera" ? "espera" : "agora")}><Plus size={16} />{aba === "espera" ? "Pôr na lista de espera" : "Novo paciente"}</button>}
       </div>
       <section className="card">
         <div className="toggle-row abas-pac" role="tablist" aria-label="Pacientes" style={{ justifyContent: "flex-start", marginBottom: 6 }}>
           {abas.map(([k, l, curto, n]) => (
-            <button key={k} type="button" role="tab" aria-selected={aba === k} className={`opt ${aba === k ? "on" : ""}`} onClick={() => navigate(`/pacientes${k === "ativo" ? "" : `?aba=${k}`}`, true)}>
+            <button key={k} type="button" role="tab" id={`pacs-aba-${k}`} aria-controls="pacs-painel" aria-selected={aba === k} className={`opt ${aba === k ? "on" : ""}`} onClick={() => navigate(`/pacientes${k === "ativo" ? "" : `?aba=${k}`}`, true)}>
               {curto === l ? l : <><span className="longo">{l}</span><span className="curto">{curto}</span></>}<span className="n">{n}</span></button>
           ))}
         </div>
-        {aba === "espera" ? <WaitList data={fila} q={q} emPedidos={emPedidos} onNovo={() => setNovo("espera")} onEditar={setEditar} /> : <PatientList data={data} st={aba} q={q} limpar={() => setQ("")} onNovo={() => setNovo("agora")} />}
+        <div role="tabpanel" id="pacs-painel" aria-labelledby={`pacs-aba-${aba}`}>
+          {aba === "espera" ? <WaitList data={fila} q={q} emPedidos={emPedidos} onNovo={() => setNovo("espera")} onEditar={setEditar} /> : <PatientList data={data} st={aba} q={q} limpar={() => setQ("")} onNovo={() => setNovo("agora")} />}
+        </div>
       </section>
       {aba === "espera" && <Jornada />}
       {novo && <NewPatient inicial={novo} pacientes={data} onClose={() => setNovo(null)} valor={ov.perfil.valor_sessao} dias={ov.perfil.horarios?.dias} />}
@@ -85,6 +89,18 @@ const ORDEM_PADRAO: Ordem = { col: "nome", asc: true };
 const COLUNAS: Ordem["col"][] = ["nome", "proxima", "quest", "atraso", "ultima"];
 const lerOrdem = (): Ordem => { try { const o = JSON.parse(localStorage.getItem("navid:pacientes:ordem") ?? "null"); return o && COLUNAS.includes(o.col) ? { col: o.col, asc: !!o.asc } : ORDEM_PADRAO; } catch { return ORDEM_PADRAO; } };
 const tela = (q: string) => !!window.matchMedia?.(q).matches;
+/** tela(), kept up to date as the window changes size. */
+function useTela(q: string) {
+  const [sim, setSim] = useState(() => tela(q));
+  useEffect(() => {
+    const m = window.matchMedia?.(q);
+    if (!m) return;
+    const mudou = () => setSim(m.matches);
+    m.addEventListener("change", mudou);
+    return () => m.removeEventListener("change", mudou);
+  }, [q]);
+  return sim;
+}
 
 function PatientList({ data, st, q, limpar, onNovo }: { data: Linha[]; st: Exclude<Aba, "espera">; q: string; limpar: () => void; onNovo: () => void }) {
   const { ov } = useApp();
@@ -397,7 +413,23 @@ function WaitList({ data: todos, q, emPedidos, onNovo, onEditar }: { data: Waiti
   const [open, setOpen] = useState<number | null>(preW);
   const [dia, setDia] = useState(preH.slice(0, 10));
   const [hora, setHora] = useState(preH.slice(11, 16));
+  const [conf, setConf] = useState<Conferencia["datas"][number] | null>(null);
+  const [forcar, setForcar] = useState(false);
+  // only for the open date form (a patient's request has none) and for whoever may book: the check is the agenda's
+  const conferir = useAcesso().pode("agenda_editar") && todos.some((w) => w.id === open && w.tipo !== "recorrente");
+  useEffect(() => {
+    setConf(null);
+    setForcar(false);
+    if (!conferir || open === null || !dia || !hora) return;
+    let vivo = true;
+    const t = window.setTimeout(() => {
+      api.post<Conferencia>("/agenda/conferir", { inicio: `${dia}T${hora}`, waitlist_id: open }).then((c) => { if (vivo) setConf(c.datas[0] ?? null); }, () => {});
+    }, 250);
+    return () => { vivo = false; window.clearTimeout(t); };
+  }, [conferir, open, dia, hora]);
   if (!ov) return <Loading />;
+  const passou = !!dia && !!hora && `${dia}T${hora}` < ov.agora;
+  const brando = !!conf && !conf.firme && !!conf.tipo;
   const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const data = todos.filter((w) => !q || norm(w.nome + " " + (w.preferencia || "")).includes(norm(q)));
   // what someone left on the list goes with them: asked first, in the app's own window
@@ -447,7 +479,7 @@ function WaitList({ data: todos, q, emPedidos, onNovo, onEditar }: { data: Waiti
                     {numeroWhatsapp(w.telefone) && <a className="btn sm" href={linkWhatsapp(w.telefone, texto)} target="_blank" rel="noopener noreferrer"
                       onClick={() => { if (!w.contatado_em) api.post(`/waitlist/${w.id}/contatado`).then(changed, () => {}); }}><Icone nome="contato-whatsapp" size={15} />{pagina ? "Responder no WhatsApp" : "Conversar no WhatsApp"}</a>}
                     {w.tipo === "recorrente" ? (
-                      // already in care: never a second record; the request is answered (and the patient confirmed) in Pedidos do site
+                      // already in care: never a second record; the request is answered (and the patient confirmed) in Pedidos de horário
                       <a className="btn sm primary" href={`/agenda?aba=pedidos&p=${w.id}`} onClick={onLink(`/agenda?aba=pedidos&p=${w.id}`)}>Responder em Pedidos de horário</a>
                     ) : <>
                       {pediu && <button type="button" className="btn sm primary" onClick={async () => { const r = await act(() => api.post<{ patient_id: number }>(`/waitlist/${w.id}/agendar`, {}), `Primeira sessão de ${first(w.nome)} marcada ${when(pediu, ov.agora)}; o cadastro foi criado.`); if (r) navigate(`/pacientes/${r.patient_id}`); }}>Confirmar o horário</button>}
@@ -457,15 +489,25 @@ function WaitList({ data: todos, q, emPedidos, onNovo, onEditar }: { data: Waiti
                     </>}
                     <button type="button" className="btn sm ghost tirar" onClick={() => tirar(w)}>Tirar da lista</button>
                   </div>
-                  {open === w.id && (
+                  {open === w.id && w.tipo !== "recorrente" && (
                     <div className="card col" style={{ width: "100%", gap: 10, marginTop: 6 }}>
                       <div className="form"><div className="two">
                         <Field label="Dia"><input className="input" type="date" value={dia} onChange={(e) => setDia(e.target.value)} /></Field>
                         <Field label="Horário"><input className="input" type="time" step={900} value={hora} onChange={(e) => setHora(e.target.value)} /></Field>
                       </div></div>
+                      <div aria-live="polite" className="col" style={{ gap: 6 }}>
+                        {passou ? <p className="note small espera-ruim" role="alert" style={{ margin: 0 }}>Esse horário já passou. Escolha um dia e um horário a partir de agora.</p>
+                          : conf?.firme ? <p className="note small espera-ruim" role="alert" style={{ margin: 0 }}>Esse horário já está ocupado: {conf.motivo}. Escolha outro.</p>
+                          : brando && (
+                            <label className="note small row" style={{ gap: 10, alignItems: "flex-start", margin: 0 }}>
+                              <input type="checkbox" checked={forcar} onChange={(e) => setForcar(e.target.checked)} style={{ marginTop: 2 }} />
+                              <span>Nesse horário: {conf.motivo}. <b>Marcar mesmo assim</b>.</span>
+                            </label>
+                          )}
+                      </div>
                       <div className="row wrap">
-                        <button type="button" className="btn primary sm" disabled={!dia || !hora}
-                          onClick={async () => { const r = await act(() => api.post<{ patient_id: number }>(`/waitlist/${w.id}/agendar`, { inicio: `${dia}T${hora}` }), `Primeira sessão de ${first(w.nome)} marcada; o cadastro foi criado.`); if (r) navigate(`/pacientes/${r.patient_id}`); }}>
+                        <button type="button" className="btn primary sm" disabled={!dia || !hora || passou || !!conf?.firme || (brando && !forcar)}
+                          onClick={async () => { const r = await act(() => api.post<{ patient_id: number }>(`/waitlist/${w.id}/agendar`, { inicio: `${dia}T${hora}`, forcar }), `Primeira sessão de ${first(w.nome)} marcada; o cadastro foi criado.`); if (r) navigate(`/pacientes/${r.patient_id}`); }}>
                           Cadastrar e marcar a primeira sessão</button>
                         <span className="tiny muted">A pessoa vira paciente; depois, envie o convite para o app.</span>
                       </div>

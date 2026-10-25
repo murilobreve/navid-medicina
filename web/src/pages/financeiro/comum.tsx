@@ -1,5 +1,5 @@
 /** What the Financeiro tabs share: the period (day, week, month) kept in the address, the charge's actions, the
- *  "Recebi" panel, the bars of where the money comes from and goes, and the receipt of a payment. */
+ *  "Registrar recebimento" panel, the bars of where the money comes from and goes, and the receipt of a payment. */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, MoreHorizontal, Paperclip, X } from "lucide-react";
 import { useApp } from "../../App";
@@ -18,11 +18,20 @@ export { numero };
 /** Money always with its cents, in tables, numbers and documents alike; the short "R$ 5 mil" only on a chart's axis. */
 export const reais = (v: number) => money(v, true);
 
+/** Why a cost's value can't be saved ('' when it can): a number, above zero, and up to 100 for a percentage. */
+export function erroValor(texto: string, pct?: boolean): string {
+  if (!texto.trim()) return "";
+  const v = numero(texto);
+  return Number.isNaN(v) ? `Escreva só o número, como ${pct ? "6 ou 2,5" : "2.500 ou 2.500,50"}.` : v <= 0 ? "O valor precisa ser maior que zero."
+    : pct && v > 100 ? "Use até 100%." : "";
+}
+
 /** Under a money field: how it was read ("= R$ 2.500,00"), or why it can't be, before anything is saved. */
 export function Lido({ texto, pct }: { texto: string; pct?: boolean }) {
   if (!texto.trim()) return null;
+  const erro = erroValor(texto, pct);
+  if (erro) return <span className="fin-lido erro" role="alert">{erro}</span>;
   const v = numero(texto);
-  if (Number.isNaN(v)) return <span className="fin-lido erro" role="alert">Escreva só o número, como {pct ? "6 ou 2,5" : "2.500 ou 2.500,50"}.</span>;
   return <span className="fin-lido">= {pct ? `${v.toLocaleString("pt-BR")}%` : reais(v)}</span>;
 }
 export const somaDias = (d: string, n: number) => { const x = parse(d); x.setDate(x.getDate() + n); return isoDate(x); };
@@ -236,7 +245,7 @@ export async function cobrarDoPaciente(act: ReturnType<typeof useAction>, confir
     act(() => api.post(`/charges/${c.id}/particular`, {}), "A cobrança passou para o paciente.");
 }
 
-/** "Recebi": how it was paid (the plan's sessions: what it refused, the glosa) and when. What the patient said they paid
+/** "Registrar recebimento": how it was paid (the plan's sessions: what it refused, the glosa) and when. What the patient said they paid
  *  comes filled in (Pix, on the day they said it), to be confirmed against the bank. */
 export function ReceberDrawer({ c, onClose }: { c: Cobravel; onClose: () => void }) {
   const { ov } = useApp();
@@ -256,7 +265,7 @@ export function ReceberDrawer({ c, onClose }: { c: Cobravel; onClose: () => void
     if (await act(() => api.post(`/charges/${c.id}/pagar`, body), "Recebimento registrado.") !== null) onClose();
   };
   return (
-    <Drawer title={c.nome ? `${avisou ? "Confirmar o pagamento" : "Recebi"} de ${c.nome.split(" ")[0]}` : "Registrar recebimento"} sub={`${c.descricao}, ${reais(c.valor)}`} onClose={onClose}
+    <Drawer title={c.nome ? `${avisou ? "Confirmar o pagamento" : "Registrar o recebimento"} de ${c.nome.split(" ")[0]}` : "Registrar recebimento"} sub={`${c.descricao}, ${reais(c.valor)}`} onClose={onClose}
       footer={<><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={!!erro} onClick={salvar}>{avisou ? "Confirmar recebimento" : "Registrar recebimento"}</button></>}>
       <div className="form">
         {avisou && <p className="note small" style={{ margin: 0 }}>{c.nome?.split(" ")[0] ?? "O paciente"} avisou em {dm(avisou)} que pagou. Confira no extrato do banco antes de confirmar.</p>}
@@ -282,7 +291,7 @@ export function useNaoEncontrei() {
   const confirmar = useConfirmar();
   return async (c: Pick<Cobravel, "id" | "nome" | "descricao" | "valor">) => {
     const primeiro = c.nome?.split(" ")[0] ?? "O paciente";
-    if (await confirmar({ titulo: `Não encontrou o pagamento de ${primeiro}?`, confirmar: "Não encontrei", cancelar: "Voltar",
+    if (await confirmar({ titulo: `Não encontrou o pagamento de ${primeiro}?`, confirmar: "Não encontrei", cancelar: "Cancelar",
       texto: `${c.descricao}, ${reais(c.valor)}. O aviso sai daqui e a cobrança continua em aberto. ${primeiro} vê no app que o pagamento não foi confirmado e pode avisar de novo.` }))
       act(() => api.post(`/charges/${c.id}/nao-encontrei`, {}), "Aviso retirado. A cobrança continua em aberto.");
   };
@@ -368,7 +377,7 @@ export function AcoesCobranca({ c }: { c: Cobravel & Recibos & Pick<Charge, "sta
   return (
     <span className="fin-acoes">
       {!conv && <button type="button" className="btn sm" onClick={() => cobrar(c, primeiro)}>{c.cobrado_em ? "Cobrar de novo" : "Cobrar via Pix"}</button>}
-      <button type="button" className="btn sm" onClick={() => setReceber(true)}>Recebi</button>
+      <button type="button" className="btn sm" onClick={() => setReceber(true)}>Registrar recebimento</button>
       <Menu rotulo={`Mais ações: ${c.descricao}`} itens={[{ texto: "Cancelar cobrança", perigo: true, fazer: cancelar }]} />
       {receber && <ReceberDrawer c={c} onClose={() => setReceber(false)} />}
       {janela}

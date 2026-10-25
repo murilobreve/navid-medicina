@@ -859,6 +859,10 @@ body.salvando, body.salvando button { cursor: progress; }
 .room .bar .rot { display: none; }
 .room .bar button:not(.end) { width: 46px; height: 46px; padding: 0; justify-content: center; border-radius: 50%; }
 .room .bar .end .rot { display: inline; }
+/* leaving the call (the session goes on) has its words too, apart from ending it */
+.room .bar button.sair { width: auto; padding: 0 16px; border-radius: 99px; margin-right: 4px; }
+.room .bar .sair .rot { display: inline; }
+.room .bar .sair + .end { margin-left: 4px; }  /* 14 px between the two on one line; each centred when they wrap */
 /* the room fits the window: the video stays in view and the notes scroll beside it */
 @media (min-width: 861px) {
   .room { height: max(540px, calc(100vh - 69px - 48px - 84px)); grid-template-rows: minmax(0, 1fr); }
@@ -902,6 +906,8 @@ body.salvando, body.salvando button { cursor: progress; }
 /* the patient's page before the session: the way back, and the check-in's shortcut where the form is far below */
 .sessao-voltar { align-self: flex-start; }
 .sessao-ck-atalho { display: none; }
+#checkin { scroll-margin-top: 76px; }  /* the shortcut brings the form's title below the fixed top bar */
+#checkin :is(h2, h3):focus { outline: none; }
 @media (max-width: 860px) {
   .room .avisos-topo { max-width: calc(100% - 170px); }
   .room.chamada .avisos-topo { left: 18px; top: 18px; transform: none; align-items: flex-start; max-width: calc(100% - 150px); }
@@ -997,8 +1003,8 @@ body.salvando, body.salvando button { cursor: progress; }
 :root[data-theme="dark"] { --viz-1: #3987e5; --viz-2: #d95926; }
 
 /* ---------------------------------------------------------------- Gestão */
-.g-agora { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-@media (max-width: 1280px) { .g-agora { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.g-agora { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 1000px) { .g-agora { grid-template-columns: minmax(0, 1fr); } }
 .g-heroi { font: 600 30px/1.1 var(--font-body); letter-spacing: -0.01em; }
 .g-heroi small { font-size: 15px; font-weight: 500; color: var(--muted); }
 .g-heroi.bad { color: var(--bad); }
@@ -1464,6 +1470,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); }
 .jornada-espera .cena { width: 160px; margin: 0 auto 8px; }
 .jornada-espera b { display: block; font: 650 14px/1.3 var(--font-display); letter-spacing: -0.02em; }
 .jornada-espera p { font-size: 12.5px; color: var(--muted); margin: 4px auto 0; max-width: 260px; }
+.note.espera-ruim { background: var(--bad-soft); border-color: transparent; color: var(--bad); }
 
 /* ---------------------------------------------------------------- windows */
 .drawer.centro { width: min(720px, calc(100vw - 32px)); border-radius: 16px; background: var(--surface); box-shadow: 0 20px 90px rgb(10 16 27 / .27); }
@@ -2290,6 +2297,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); }
 /* the patient's tabs: on a wide screen they wrap instead of hiding the last ones past the edge */
 /* relative: the screen readers' words inside a tab stay inside the scroller instead of widening the page on a phone */
 .tabs.tabs-pac { position: relative; }
+.pac-painel { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
 @media (min-width: 761px) { .tabs.tabs-pac { flex-wrap: wrap; row-gap: 4px; } .tabs.tabs-pac button { padding: 7px 8px; } }
 .tabs .tab-n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 6px; border-radius: 9px;
   font-size: 11px; font-weight: 600; line-height: 1; background: var(--surface-2); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); font-variant-numeric: tabular-nums; vertical-align: 1px; }

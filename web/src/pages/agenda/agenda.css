@@ -17,13 +17,8 @@
   --ag-lembrete: #E2A05C; --ag-lembrete-soft: #2E2317;
 }
 
-/* the head: the title and the tabs on one line, so the week's grid starts high on a laptop's screen */
-.ag-topo { display: flex; align-items: center; gap: 6px 24px; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
-.ag-topo .page-h { flex-direction: row; align-items: center; text-align: left; margin: 0; }
-.ag-topo .page-h .t { margin: 0; align-items: flex-start; }
-.ag-topo .toggle-row[role="tablist"] { width: auto; flex: 1 1 auto; justify-content: flex-start; border-bottom: 0; padding-bottom: 0; }
-.ag-sub { margin: -6px 0 0; }
 .ag-so-cel { display: none; }
+.ag-painel-aba { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
 
 /* tabs and toolbar */
 .ag-abas { margin-bottom: 2px; }
@@ -81,6 +76,8 @@
 .ag-marco { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 2px 7px; border-radius: 6px; font: 500 11.5px/1.45 var(--font-body); text-decoration: none; color: var(--ink);
   background: var(--surface-2); border: 1px solid var(--line-soft); cursor: pointer; text-align: left; }
 .ag-marco .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.week .ag-diatodo .ag-marco { flex-wrap: wrap; row-gap: 0; }
+.week .ag-diatodo .ag-marco .t { flex: 1 1 3.5em; }
 .ag-marco .v { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
 .ag-marco svg { flex: none; }
 .ag-marco.conta svg { color: var(--warn); }
@@ -122,6 +119,9 @@ a.ag-marco:hover, button.ag-marco:hover { filter: brightness(.98); box-shadow: i
 .ev.ag-sugerido b { display: flex; align-items: center; gap: 6px; }
 .ev.ag-sugerido .rank { width: 18px; height: 18px; font-size: 10.5px; }
 .ev.ag-sugerido span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .85; }
+/* a block over the whole day (vacation, a day off): the column's background, the sessions over it at full width */
+.week .ev.block.fundo { left: 0; right: 0; z-index: 0; border-radius: 0; border-width: 0 0 0 3px; border-color: var(--faint); padding: 6px 8px; }
+.week .ev.block.fundo:hover { box-shadow: none; filter: none; background-color: var(--surface-2); }
 /* side by side: a missed or cancelled session beside live ones is a narrow striped strip (its name in the tip) */
 .week .ev.estreito { padding: 0; text-decoration: none; border-color: var(--faint); background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--faint) 55%, transparent) 0 2px, transparent 2px 6px); }
 .week .ev.estreito b, .week .ev.estreito span { display: none; }
@@ -220,6 +220,7 @@ fieldset.ag-sem-borda { border: 0; padding: 0; margin: 0; min-width: 0; }
 .ag-sec { gap: 6px; }
 .ag-sec .btn { display: inline-flex; align-items: center; gap: 6px; }
 .linkbtn.ag-perigo { color: var(--bad); align-self: flex-start; padding: 4px 0; }
+.ag-meet-link { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; }
 .ag-remarcar { box-shadow: none; }
 
 /* requests from the site */
@@ -271,7 +272,6 @@ fieldset.ag-sem-borda { border: 0; padding: 0; margin: 0; min-width: 0; }
   .ag-filtro-op { min-height: 44px; padding: 6px 14px 6px 10px; font-size: 13px; }
   .ag-resumo-item { min-height: 44px; align-items: center; }
   .ag-passados > summary { min-height: 44px; }
-  .ag-topo { padding-bottom: 4px; }
 }
 @media (max-width: 520px) {
   .ag-sug .sev { display: none; }

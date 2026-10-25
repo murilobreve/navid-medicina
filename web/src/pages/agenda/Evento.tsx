@@ -10,7 +10,7 @@ import { dm, isoDate } from "../../lib/format";
 import { navigate } from "../../lib/router";
 import { Drawer, Field, Loading, useAction, useData, useToast } from "../../components/ui";
 import type { EventoSalvo, Repete, TipoEvento } from "../../lib/types";
-import { DIAS_SEG, SessoesSob, TipoNovo, diaSeg, useSessoesSob, type TextoNovo } from "./comum";
+import { DIAS_SEG, SessoesSob, TipoNovo, diaSeg, useDescartar, useSessoesSob, type TextoNovo } from "./comum";
 
 export const TIPOS: [TipoEvento, string][] = [["pessoal", "Pessoal"], ["consultorio", "Da clínica"], ["lembrete", "Lembrete"]];
 const REPETE: [Repete, string][] = [["", "Não repete"], ["semanal", "Toda semana"], ["quinzenal", "A cada 15 dias"], ["mensal", "Todo mês"]];
@@ -68,6 +68,7 @@ export function EventoDrawer({ id, inicio, dia, onClose, onTrocar, texto }: { id
   // the sessions it would sit on, before saving (one that repeats: the server says after saving, date by date)
   const sob = useSessoesSob(f.dia_todo ? f.dia : `${f.dia}T${f.das}`, f.dia_todo ? f.ate_dia : `${f.dia}T${f.ate}`, editar && valido && f.bloqueia && !f.repete && (!id || sujo));
   const ocorrencia = !!id && !!ev?.repete && !!dia;  // opened on one day of a series
+  const cancelar = useDescartar(editar && sujo, onClose);
   const corpo = (e?: Escopo) => ({ titulo: f.titulo, tipo: f.tipo, dia_todo: f.dia_todo, bloqueia: f.bloqueia, repete: f.repete, repete_ate: f.repete ? f.repete_ate || null : null,
     local: f.local, notas: f.notas, inicio: f.dia_todo ? f.dia : `${f.dia}T${f.das}`, fim: f.dia_todo ? f.ate_dia : `${f.dia}T${f.ate}`,
     ...(ocorrencia ? { dia, escopo: e ?? "todos" } : {}) });
@@ -99,7 +100,7 @@ export function EventoDrawer({ id, inicio, dia, onClose, onTrocar, texto }: { id
     <Drawer title={id ? ev?.titulo || "Evento" : "Novo evento"} sub={sub ? sub[0].toUpperCase() + sub.slice(1) : undefined} onClose={onClose} sujo={editar && sujo}
       footer={editar ? <>
         {id && !apagar && !escopo && <button type="button" className="btn danger" style={{ marginRight: "auto" }} onClick={() => setApagar(true)}>Apagar</button>}
-        <button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>
+        <button type="button" className="btn ghost" onClick={cancelar}>Cancelar</button>
         <button type="button" className="btn primary" disabled={!valido || (!!id && !sujo) || escopo} onClick={() => salvar()}>{id ? "Salvar" : "Salvar evento"}</button></> : undefined}>
       {apagar && (
         <div className="confirm">
@@ -119,7 +120,7 @@ export function EventoDrawer({ id, inicio, dia, onClose, onTrocar, texto }: { id
             <button type="button" className="btn sm primary" onClick={() => salvar("dia")}>Só este dia</button>
             {dia !== ev?.inicio.slice(0, 10) && <button type="button" className="btn sm" onClick={() => salvar("seguintes")}>Este e os próximos</button>}
             <button type="button" className="btn sm" onClick={() => salvar("todos")}>Todos</button>
-            <button type="button" className="btn sm ghost" onClick={() => setEscopo(false)}>Voltar</button>
+            <button type="button" className="btn sm ghost" onClick={() => setEscopo(false)}>Cancelar</button>
           </div>
         </div>
       )}

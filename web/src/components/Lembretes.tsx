@@ -1,8 +1,9 @@
 /** The automatic reminders by WhatsApp: sent from Navid's own number, with the templates Meta approved, only to patients
- *  who agreed. The consultório's switch (Configurações, Mensagens), the agreement in the prontuário and in the portal,
+ *  who agreed. The consultório's switch (Configurações, Textos das mensagens), the agreement in the prontuário and in the portal,
  *  and what happened to each message (Automações). Nothing in a template speaks of therapy: it shows on a lock screen. */
 import { useState } from "react";
 import { api } from "../lib/api";
+import { onLink } from "../lib/router";
 import { numeroWhatsapp } from "./WhatsApp";
 import { Chip, Loading, useAction, useData } from "./ui";
 import type { Message, Patient, WaStatus, WhatsappConfig, WhatsappPaciente } from "../lib/types";
@@ -25,10 +26,10 @@ export function StatusWhatsapp({ m }: { m: Message }) {
   const [rotulo, tom, dica] = STATUS[m.wa_status];
   // why it failed, in words beside the chip (a title shows on no phone and reaches few screen readers)
   if (m.wa_status === "falhou") return <span className="row wrap" style={{ gap: 6 }}><Chip tone={tom}>{rotulo}</Chip><span className="tiny" style={{ color: "var(--bad)" }}>{m.wa_erro || "O WhatsApp recusou a mensagem."}</span></span>;
-  return <span title={dica}><Chip tone={tom}>{rotulo}</Chip></span>;
+  return <span title={dica}><Chip tone={tom}>{rotulo}</Chip>{dica && <span className="sr-only">. {dica}</span>}</span>;
 }
 
-/** Configurações, Mensagens: the consultório's switch, how many patients agreed and the templates as they arrive. */
+/** Configurações, Textos das mensagens: the consultório's switch, how many patients agreed and the templates as they arrive. */
 export function LembretesConfig() {
   const { data } = useData<WhatsappConfig>("/whatsapp");
   const act = useAction();
@@ -53,7 +54,7 @@ export function LembretesConfig() {
           <p className="small">{data.autorizados} de {data.pacientes} {data.pacientes === 1 ? "paciente ativo aceitou" : "pacientes ativos aceitaram"}.
             {data.ligado && ` ${saiu === 1 ? "1 mensagem enviada" : `${saiu} mensagens enviadas`} este mês.`}
             {(data.mes.falhou ?? 0) > 0 && ` ${data.mes.falhou} não ${data.mes.falhou === 1 ? "saiu" : "saíram"}: veja em Automações.`}</p>
-          <p className="small muted">O paciente aceita no convite ou no próprio acesso, e sai quando quiser respondendo SAIR. Se aceitou com você, registre no cadastro dele. As mensagens não falam de terapia nem de saúde: só a clínica, o horário e o link. Uma resposta escrita vira um aviso para você.</p>
+          <p className="small muted">O paciente aceita no convite ou no app, e sai quando quiser respondendo SAIR. Se aceitou com você, registre no cadastro dele. As mensagens não falam de terapia nem de saúde: só a clínica, o horário e o link. Uma resposta escrita vira um aviso para você.</p>
           <div><button type="button" className="btn sm ghost" aria-expanded={ver} onClick={() => setVer(!ver)}>{ver ? "Esconder as mensagens" : "Ver as mensagens"}</button></div>
           {ver && data.modelos.map((m) => (
             <div key={m.nome} className="msg-ed">
@@ -69,7 +70,7 @@ export function LembretesConfig() {
   );
 }
 
-const POR: Record<string, string> = { paciente: "pelo acesso", convite: "no convite", psicologo: "com você" };
+const POR: Record<string, string> = { paciente: "pelo app", convite: "no convite", psicologo: "com você" };
 
 /** In the prontuário's cadastro: whether the patient gets the reminders, and recording an agreement made in person. */
 export function LembretesPaciente({ p }: { p: Patient }) {
@@ -89,12 +90,12 @@ export function LembretesPaciente({ p }: { p: Patient }) {
         <span className="muted">
           {nome} aceitou {POR[w.por] ?? ""} em {dia(w.autorizado_em!)}.
           {!numeroWhatsapp(p.telefone) && " Falta um celular válido no cadastro para o lembrete sair."}
-          {!w.disponivel && " Os lembretes estão desligados em Configurações, Mensagens."}{" "}
+          {!w.disponivel && <> Os lembretes estão desligados em <a href="/configuracoes?aba=mensagens" onClick={onLink("/configuracoes?aba=mensagens")}>Configurações, Textos das mensagens</a>.</>}{" "}
           <button type="button" className="linkish" onClick={() => mudar(false)}>Parar de enviar</button>
         </span>
       ) : (
         <span className="muted">
-          {w.saiu_em ? `${nome} pediu para sair em ${dia(w.saiu_em)}. Registre de novo só se ${nome} voltar a aceitar.` : `${nome} pode aceitar pelo próprio acesso. Se aceitou com você, registre aqui.`}{" "}
+          {w.saiu_em ? `${nome} pediu para sair em ${dia(w.saiu_em)}. Registre de novo só se ${nome} voltar a aceitar.` : `${nome} pode aceitar pelo app. Se aceitou com você, registre aqui.`}{" "}
           <button type="button" className="linkish" onClick={() => mudar(true)}>Registrar o aceite</button>
         </span>
       )}

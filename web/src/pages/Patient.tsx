@@ -71,6 +71,7 @@ export default function PatientPage({ id }: { id: number }) {
   // "Mensagem no WhatsApp": from the header, the Cadastro tab, or ?whatsapp=boas-vindas right after the sign-up
   const [zap, setZap] = useState<ChaveModelo | "" | null>(null);
   const pedidoZap = MODELOS.find((m) => m === loc.params.get("whatsapp")) ?? null;
+  useEffect(() => { if (p) podarRascunhos(p); }, [p]);
   if (!valido || (error && /não encontrad/i.test(error))) return <NaoEncontrado />;
   if (error) return <ErrorBox msg={error} retry={reload} voltar={{ href: "/pacientes", rotulo: "Voltar para Pacientes" }} />;
   if (!p || !ov) return <Loading />;
@@ -105,7 +106,8 @@ export default function PatientPage({ id }: { id: number }) {
             {p.idade !== null && <span>{p.idade} anos</span>}
             {/* only what needs attention: nothing shows when all is in order */}
             {p.nascimento && p.nascimento.slice(5, 7) === now.slice(5, 7) && <Chip tone="brand">Faz aniversário este mês, dia {Number(p.nascimento.slice(8, 10))}</Chip>}
-            {(() => { const v = p.cobrancas.filter((c) => c.status === "atrasado").reduce((t, c) => t + c.valor, 0); return v > 0 ? <Chip tone="bad">{money(v)} em atraso</Chip> : null; })()}
+            {(() => { const v = p.cobrancas.filter((c) => c.status === "atrasado" && !c.informado_em).reduce((t, c) => t + c.valor, 0); return v > 0 ? <Chip tone="bad">{money(v)} em atraso</Chip> : null; })()}
+            {p.cobrancas.some((c) => c.informado_em && c.status !== "pago" && c.status !== "cancelada") && <Chip tone="brand">Avisou que pagou: confirme o recebimento</Chip>}
             {clin && acesso.pode("agenda_editar") && semPresenca.length > 0 && (
               <a className="chip warn" href={`/pacientes/${p.id}?aba=prontuario`} onClick={onLink(`/pacientes/${p.id}?aba=prontuario`)}>
                 {semPresenca.length === 1 ? `Confirme a presença de ${dm(semPresenca[0].inicio)}` : `Confirme a presença de ${semPresenca.length} sessões`}</a>
@@ -130,6 +132,7 @@ export default function PatientPage({ id }: { id: number }) {
         </div>
       </div>
       <AbasPaciente p={p} tab={tab} setTab={setTab} abas={abas} now={now} />
+      <div role="tabpanel" id="pac-painel" aria-labelledby={`pac-aba-${tab}`} className="pac-painel">
       {tab === "resumo" && (clin ? <Resumo p={p} now={now} /> : <ResumoAdm p={p} now={now} />)}
       {tab === "prontuario" && <Prontuario p={p} now={now} />}
       {tab === "formulacao" && <Formulacao p={p} />}
@@ -140,6 +143,7 @@ export default function PatientPage({ id }: { id: number }) {
       {tab === "tarefas" && <TabTarefas key={aba ?? ""} p={p} now={now} modoInicial={aba?.startsWith("questionario") ? "questionario" : "tarefa"} />}
       {tab === "financeiro" && <Financeiro p={p} />}
       {tab === "cadastro" && <Cadastro p={p} onZap={() => setZap("")} clin={clin} editar={acesso.pode("pacientes_editar")} />}
+      </div>
       {convite && <AccessDrawer p={p} now={now} onClose={() => setConvite(false)} />}
       {alta && <AltaDrawer p={p} agora={now} onClose={() => setAlta(false)} />}
       {marcar && <NewSession inicio={sugestao} patientId={p.id} onClose={() => setMarcar(false)} />}
@@ -178,7 +182,7 @@ function AbasPaciente({ p, tab, setTab, abas, now }: { p: Patient; tab: Tab; set
   return (
     <div className={`tabs tabs-pac ${lados.esq ? "mais-esq" : ""} ${lados.dir ? "mais-dir" : ""}`} role="tablist" ref={ref} onScroll={medir}>
       {TABS.filter(([k]) => abas.includes(k)).map(([k, l]) => (
-        <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
+        <button key={k} type="button" role="tab" id={`pac-aba-${k}`} aria-controls="pac-painel" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
           {l}<MarcaAba k={k} p={p} now={now} />
         </button>
       ))}
@@ -224,7 +228,9 @@ function Resumo({ p, now }: { p: Patient; now: string }) {
   };
   const real = p.sessoes.filter((s) => s.status === "realizada");
   const futuras = p.sessoes.filter((s) => ["agendada", "confirmada", "andamento"].includes(s.status) && s.inicio >= now.slice(0, 16)).sort((a, b) => a.inicio.localeCompare(b.inicio));
-  const vencidas = p.cobrancas.filter((c) => c.status === "atrasado");
+  // what the patient said they paid waits for the bank: not late, not charged again
+  const vencidas = p.cobrancas.filter((c) => c.status === "atrasado" && !c.informado_em);
+  const avisadas = p.cobrancas.filter((c) => c.status === "atrasado" && c.informado_em).length;
   const atraso = vencidas.reduce((a, c) => a + c.valor, 0);
   const antiga = vencidas.reduce((x, c) => (!x || c.vencimento < x ? c.vencimento : x), "");
   const fin = `/pacientes/${p.id}?aba=financeiro`;
@@ -238,7 +244,8 @@ function Resumo({ p, now }: { p: Patient; now: string }) {
   const vazia = useRef<number | null>(null);  // that draft, while it came with nothing in it
   const escrever = async (s: Appointment) => {
     const r = await act(() => api.post<{ id: number; texto: string }>(`/patients/${p.id}/notes`, { rascunho: true, appointment_id: s.id }));
-    if (r) { vazia.current = r.texto.trim() ? null : r.id; setEv({ id: r.id, patient_id: p.id, appointment_id: s.id, data: s.inicio.slice(0, 10), texto: r.texto, criada_em: now, rascunho: 1 }); }
+    // a note just created: words kept for a deleted one that had the same id are not its own
+    if (r) { rascunhos.delete(r.id); vazia.current = r.texto.trim() ? null : r.id; setEv({ id: r.id, patient_id: p.id, appointment_id: s.id, data: s.inicio.slice(0, 10), texto: r.texto, criada_em: now, rascunho: 1 }); }
   };
   // closed without a word, it goes away: it would stay as an evolution to write
   const fechar = () => {
@@ -261,8 +268,8 @@ function Resumo({ p, now }: { p: Patient; now: string }) {
         {mede ? <Kpi label={p.escala} value={esc.length ? esc[esc.length - 1].pontos : "Sem resposta"} sub={esc.length ? `${esc[esc.length - 1].faixa}, ${esc[esc.length - 1].data === now.slice(0, 10) ? "hoje" : ago(esc[esc.length - 1].data + "T12:00", now)}` : "o questionário sai com a primeira sessão"} />
           : <Kpi label="Registros do paciente" value={p.registros.length} sub={p.registros[0] ? `o último ${ago(p.registros[0].criado_em, now)}` : p.config.registros.map((r) => minus(r.nome)).join(", ")} />}
         {/* what is true about the money: since when it is due, and the charges one click away (never "sent" when nothing went) */}
-        <Kpi label="Em atraso" value={money(atraso)} bad={atraso > 0} sub={atraso > 0 ? `${vencidas.length > 1 ? "a mais antiga venceu" : "venceu"} em ${dm(antiga)}` : "tudo em dia"}
-          href={atraso > 0 && acesso.pode("financeiro_ver") ? fin : undefined} onClick={atraso > 0 ? onLink(fin) : undefined} />
+        <Kpi label="Em atraso" value={money(atraso)} bad={atraso > 0} sub={atraso > 0 ? `${vencidas.length > 1 ? "a mais antiga venceu" : "venceu"} em ${dm(antiga)}` : avisadas ? "pagamento avisado, aguardando confirmação" : "tudo em dia"}
+          href={(atraso > 0 || avisadas > 0) && acesso.pode("financeiro_ver") ? fin : undefined} onClick={atraso > 0 || avisadas > 0 ? onLink(fin) : undefined} />
       </div>
       <div className="grid g-wide2" style={{ alignItems: "start" }}>
         {mede ? (
@@ -325,7 +332,7 @@ function Resumo({ p, now }: { p: Patient; now: string }) {
                 const passou = s.status === "realizada" || s.status === "faltou" || s.inicio < now;
                 return (
                   <tr key={s.id}>
-                    <td className="num" style={{ whiteSpace: "nowrap" }}>{dm(s.inicio)}/{s.inicio.slice(0, 4)}, {hm(s.inicio)}</td>
+                    <td className="num" style={{ whiteSpace: "nowrap" }}>{dataHora(s.inicio)}</td>
                     <td>
                       {n ? <button type="button" className="linkbtn" onClick={() => setEv(n)}>{n.rascunho ? "Continuar a evolução" : "Ver evolução"}</button>
                         : s.status === "realizada" ? <button type="button" className="linkbtn mudo" onClick={() => escrever(s)}>Escrever evolução</button>
@@ -345,16 +352,19 @@ function Resumo({ p, now }: { p: Patient; now: string }) {
 
 type Saida = Message & { enviada_em?: string | null };
 
-/** One message of the automations, with where it really stands: sent (by Navid's WhatsApp, or by you), on its way, not
- *  sent, or waiting for you to send it from your own WhatsApp (a recent one opens there with its text). */
+/** One message of the automations, with where it really stands: sent (by Navid's WhatsApp, by e-mail, or by you), on its
+ *  way, not sent, or waiting for you to send it from your own WhatsApp (a recent one opens there with its text). The
+ *  automatic welcome is not offered once the invite to the app exists: the welcome with the invite already went. */
 function LinhaMensagem({ m, p, now }: { m: Saida; p: Patient; now: string }) {
   const st = m.wa_status ?? "";
   const [rotulo, tom] = st === "lido" ? ["lida", "ok"] : st === "entregue" ? ["entregue", "ok"] : st === "enviado" || m.enviada_em ? ["enviada", "ok"]
     : st === "enviando" ? ["saindo agora", ""] : ["falhou", "sem_autorizacao", "vencido"].includes(st) ? ["não saiu", "bad"] : ["não enviada", "warn"];
-  const mandar = tom === "warn" && m.canal === "WhatsApp" && !!numeroWhatsapp(p.telefone) && parse(now).getTime() - parse(m.quando).getTime() < 3 * 86400000;
+  const conviteFeito = m.origem === "cadastro" && p.acesso.estado !== "sem";
+  const mandar = tom === "warn" && !conviteFeito && m.canal === "WhatsApp" && !!numeroWhatsapp(p.telefone) && parse(now).getTime() - parse(m.quando).getTime() < 3 * 86400000;
   return (
     <li style={{ gridTemplateColumns: "60px minmax(0, 1fr)" }}><span className="t">{dm(m.quando)}</span>
-      <span><b style={{ fontWeight: 600 }}>{m.assunto}</b> <span className={tom === "bad" ? "msg-falhou" : "muted"}>{m.canal === "WhatsApp" ? `no WhatsApp, ${rotulo}` : `por ${m.canal}`}</span>
+      <span><b style={{ fontWeight: 600 }}>{m.assunto}</b> <span className={tom === "bad" ? "msg-falhou" : "muted"}>{m.canal === "WhatsApp" ? "no WhatsApp" : `por ${m.canal.toLowerCase()}`}, {rotulo}
+        {tom === "warn" && conviteFeito ? ": o convite para o app já foi criado" : ""}</span>
         {mandar && <> <a className="small" href={linkWhatsapp(p.telefone, m.texto)} target="_blank" rel="noopener noreferrer"
           onClick={() => { api.post(`/outbox/${m.id}/enviada`).then(changed, () => {}); }}>Mandar agora</a></>}</span></li>
   );
@@ -367,7 +377,7 @@ function ResumoAdm({ p, now }: { p: Patient; now: string }) {
   const real = p.sessoes.filter((s) => s.status === "realizada");
   const futuras = p.sessoes.filter((s) => ["agendada", "confirmada", "andamento"].includes(s.status) && s.inicio >= now.slice(0, 16)).sort((a, b) => a.inicio.localeCompare(b.inicio));
   const faltas = p.sessoes.filter((s) => s.status === "faltou").length;
-  const atraso = p.cobrancas.filter((c) => c.status === "atrasado").reduce((a, c) => a + c.valor, 0);
+  const atraso = p.cobrancas.filter((c) => c.status === "atrasado" && !c.informado_em).reduce((a, c) => a + c.valor, 0);
   return (
     <>
       {p.alertas.map((a) => <div key={a.id} className="note"><b>{a.titulo}.</b> {a.texto}</div>)}
@@ -384,7 +394,7 @@ function ResumoAdm({ p, now }: { p: Patient; now: string }) {
               <thead><tr><th>Data</th><th>Situação</th></tr></thead>
               <tbody>
                 {p.sessoes.slice(0, 40).map((s) => (
-                  <tr key={s.id}><td className="num" style={{ whiteSpace: "nowrap" }}>{dm(s.inicio)}/{s.inicio.slice(0, 4)}, {hm(s.inicio)}</td><td><StatusChip s={s.status} /></td></tr>
+                  <tr key={s.id}><td className="num" style={{ whiteSpace: "nowrap" }}>{dataHora(s.inicio)}</td><td><StatusChip s={s.status} /></td></tr>
                 ))}
               </tbody>
             </table>
@@ -563,7 +573,8 @@ function ItemEvolucao({ p, s, n, now }: { p: Patient; s?: Appointment; n?: Note;
       ) : s && s.status === "cancelada" ? (
         <span className="small faint">Sessão desmarcada.</span>
       ) : liberada ? (
-        <div><button type="button" className="btn sm primary" onClick={() => act(() => api.post(`/patients/${p.id}/notes`, { rascunho: true, appointment_id: s!.id }))}>Escrever evolução</button></div>
+        <div><button type="button" className="btn sm primary" onClick={() => act(() => api.post<{ id: number }>(`/patients/${p.id}/notes`, { rascunho: true, appointment_id: s!.id })
+          .then((r) => { rascunhos.delete(r.id); }))}>Escrever evolução</button></div>
       ) : (
         <div className="row wrap" style={{ gap: 10 }}>
           <span className="small muted">A evolução abre quando a sessão começar.</span>
@@ -575,8 +586,27 @@ function ItemEvolucao({ p, s, n, now }: { p: Patient; s?: Appointment; n?: Note;
 }
 
 // each draft's last text typed and the last one the server has: the editor opened again (another tab of the patient and
-// back) starts from what was typed, even before the patient's data on screen is fetched again
-const rascunhos = new Map<number, { txt: string; salvo: string }>();
+// back) starts from what was typed, even before the patient's data on screen is fetched again. Kept with whose draft it
+// is (patient, session) and the texts the server had for it (`vistos`, hashed): a note id the server hands out again
+// after a delete is another note, and never opens with these words
+type Memo = { pid: number; aid: number | null; txt: string; salvo: string; vistos: Set<number> };
+const rascunhos = new Map<number, Memo>();
+const abertos = new Set<number>();  // drafts with an editor on screen now
+const cifra = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+
+/** The words kept for a draft, only while they are still this note's: the same patient and session, and the text the
+ *  screen has for it one the server had while it was written. Anything else is dropped. */
+function lembrado(n: Note, pid: number): Memo | undefined {
+  const m = rascunhos.get(n.id);
+  if (m && m.pid === pid && m.aid === (n.appointment_id ?? null) && m.vistos.has(cifra(n.texto))) return m;
+  rascunhos.delete(n.id);
+  return undefined;
+}
+
+/** The patient's data fetched again: a draft of theirs no longer there (finished or deleted elsewhere) is forgotten. */
+function podarRascunhos(p: Patient) {
+  for (const [id, m] of rascunhos) if (m.pid === p.id && !abertos.has(id) && !p.notas.some((n) => n.id === id && n.rascunho)) rascunhos.delete(id);
+}
 
 /** A draft's text when the screen or the browser tab is going away: the request goes even if the page closes. It
  *  resolves to the server's answer (the record created, for a POST), or null when the text did not get there. */
@@ -593,15 +623,29 @@ function enviarAoSair(metodo: "PATCH" | "POST", caminho: string, corpo: unknown)
 function EditorEvolucao({ p, n, final, onFim, onSujo, onCriado }: { p: Patient; n?: Note; final: boolean; onFim: () => void; onSujo?: (sujo: boolean) => void; onCriado?: (id: number) => void }) {
   const act = useAction();
   const confirmar = useConfirmar();
-  const memo = n && !final ? rascunhos.get(n.id) : undefined;
+  const [memo] = useState(() => (n && !final ? lembrado(n, p.id) : undefined));
   const [txt, setTxt] = useState(memo?.txt ?? n?.texto ?? "");
   const [salvo, setSalvo] = useState<"" | "salvando" | "salvo" | "erro">("");
   const id = useRef<number | null>(n?.id ?? null);
   const noServidor = useRef(memo?.salvo ?? n?.texto ?? "");
+  const vistos = useRef(new Set([...(memo?.vistos ?? []), cifra(n?.texto ?? "")]));
   const atual = useRef(txt);
   const voando = useRef<Promise<void> | null>(null);
   const fim = useRef(false);  // finished or thrown away: nothing more goes as a draft
-  const guardar = (t: string) => { if (id.current !== null) rascunhos.set(id.current, { txt: t, salvo: noServidor.current }); };
+  const lembrar = (t: string, s: string) => {
+    if (id.current === null) return;
+    vistos.current.add(cifra(s));
+    rascunhos.set(id.current, { pid: p.id, aid: n?.appointment_id ?? null, txt: t, salvo: s, vistos: vistos.current });
+  };
+  const guardar = (t: string) => lembrar(t, noServidor.current);
+  // the text the screen has for this note, fetched again meanwhile, is one more the server had
+  useEffect(() => { if (n && !final) vistos.current.add(cifra(n.texto)); }, [n?.texto, final]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (final) return;
+    const meu = id.current;
+    if (meu !== null) abertos.add(meu);
+    return () => { if (meu !== null) abertos.delete(meu); if (id.current !== null) abertos.delete(id.current); };
+  }, [final]);
   // one request at a time, the latest text last; a loose record is created by the first one
   const enviar = useCallback((t: string): Promise<void> => {
     if (voando.current) return voando.current.then(() => enviar(atual.current));
@@ -612,6 +656,7 @@ function EditorEvolucao({ p, n, final, onFim, onSujo, onCriado }: { p: Patient; 
         if (id.current === null) {
           const r = await api.post<{ id: number }>(`/patients/${p.id}/notes`, { texto: t, rascunho: true, avulsa: true });
           id.current = r.id;
+          if (!fim.current) abertos.add(r.id);
           onCriado?.(r.id);
           changed();
         } else await api.patch(`/notes/${id.current}`, { texto: t });
@@ -645,7 +690,7 @@ function EditorEvolucao({ p, n, final, onFim, onSujo, onCriado }: { p: Patient; 
         if (!r) return;
         if (id.current === null && r.id) { id.current = r.id; onCriado?.(r.id); changed(); }
         noServidor.current = t;
-        if (id.current !== null && (rascunhos.get(id.current)?.txt ?? t) === t) rascunhos.set(id.current, { txt: t, salvo: t });
+        if (id.current !== null && (rascunhos.get(id.current)?.txt ?? t) === t) lembrar(t, t);
       };
       if (voando.current) void voando.current.then(() => (id.current !== null ? enviarAoSair("PATCH", `/notes/${id.current}`, { texto: t }).then(salvou) : undefined));
       else if (id.current !== null) void enviarAoSair("PATCH", `/notes/${id.current}`, { texto: t }).then(salvou);
@@ -673,6 +718,12 @@ function EditorEvolucao({ p, n, final, onFim, onSujo, onCriado }: { p: Patient; 
     if (id.current === null) { onFim(); return; }
     if (await act(() => api.del(`/notes/${id.current}`), "Rascunho descartado.") === null) { fim.current = false; return; }
     rascunhos.delete(id.current);
+    onFim();
+  };
+  // a finished one being changed: its Cancelar asks before the change goes, as the window's X does
+  const cancelarEdicao = async () => {
+    if (txt.trim() !== (n?.texto ?? "").trim() && !(await confirmar({ titulo: "Descartar o que foi escrito?", texto: "A mudança nesta evolução ainda não foi salva.",
+      confirmar: "Descartar", cancelar: "Continuar escrevendo", perigo: true }))) return;
     onFim();
   };
   const finalizar = async () => {
@@ -712,7 +763,7 @@ function EditorEvolucao({ p, n, final, onFim, onSujo, onCriado }: { p: Patient; 
           : n ? "O rascunho é salvo enquanto você escreve." : "Entra no prontuário quando você começar a escrever."}</span>
         <div className="row" style={{ gap: 6 }}>
           {final ? <>
-            <button type="button" className="btn sm" onClick={onFim}>Cancelar</button>
+            <button type="button" className="btn sm" onClick={cancelarEdicao}>Cancelar</button>
             <button type="button" className="btn sm primary" disabled={!txt.trim() || txt.trim() === n?.texto} onClick={async () => { if (await act(() => api.patch(`/notes/${n!.id}`, { texto: txt }), "Evolução atualizada. A versão anterior ficou no histórico.") !== null) onFim(); }}>Salvar alterações</button>
           </> : <>
             <button type="button" className="btn sm ghost" onClick={descartar}>Descartar</button>
@@ -801,7 +852,9 @@ function Financeiro({ p }: { p: Patient }) {
                   {c.convenio_id && <span className="tiny muted fin-sub-linha">pelo convênio{c.guia ? `, guia ${c.guia}` : ""}</span>}</td>
                 <td className="num" data-rotulo="Vencimento">{dmy(c.vencimento)}</td>
                 <td className="r num" data-rotulo="Valor">{reais(c.valor)}{c.glosa ? <span className="tiny muted fin-sub-linha">glosa {reais(c.glosa)}</span> : null}</td>
-                <td data-rotulo="Situação"><Chip tone={CHARGE[c.status][1]}>{CHARGE[c.status][0]}</Chip>
+                {/* the patient said they paid: that is where it stands (not late) until the payment is confirmed */}
+                <td data-rotulo="Situação">{c.informado_em && c.status !== "pago" && c.status !== "cancelada" && !c.convenio_id
+                  ? <Chip tone="brand">Avisou que pagou em {dm(c.informado_em)}</Chip> : <Chip tone={CHARGE[c.status][1]}>{CHARGE[c.status][0]}</Chip>}
                   {c.status === "pago" && c.pago_em && <span className="tiny muted"> {dm(c.pago_em)}{c.forma ? `, ${nomeForma(c.forma)}` : ""}</span>}
                   {c.status === "pago" && c.pago_via === "asaas" && <> <Chip tone="brand">Pix automático</Chip></>}
                   {c.cobrado_em && c.status !== "pago" && c.status !== "cancelada" && <span className="tiny muted"> cobrado {dm(c.cobrado_em)}</span>}</td>
@@ -946,7 +999,7 @@ function AccessDrawer({ p, now, onClose }: { p: Patient; now: string; onClose: (
   const a = p.acesso;
   const nome = first(p.nome);
   const link = l?.caminho ? enderecoPublico(l.slug, ov?.perfil.dominio, l.caminho) : "";
-  // the consultório's own invite text (Configurações, Mensagens), with the link in place of {link}
+  // the consultório's own invite text (Configurações, Textos das mensagens), with the link in place of {link}
   const comLink = (m: string, lk: string) => (m.includes("{link}") ? m.replace("{link}", lk) : `${m} ${lk}`.trim());
   const msg = (lk: string) => (l ? comLink(l.mensagem, lk) : "");
   // a new invite, and its text: without an invite before ("sem"), the text only comes once the link exists
@@ -1005,7 +1058,7 @@ function AccessDrawer({ p, now, onClose }: { p: Patient; now: string; onClose: (
           {novo === "trocar" && <div><button type="button" className="btn sm ghost" onClick={() => setNovo("")}>Manter o link atual</button></div>}
         </>
       )}
-      <p className="tiny muted">{estado === "ativo" ? "" : "O texto do convite muda em Configurações, Mensagens. "}O link usa {ov?.perfil.dominio ? "o endereço da sua clínica" : `o endereço aberto agora (${location.host})`}.</p>
+      <p className="tiny muted">{estado !== "ativo" && <>O texto do convite muda em <a href="/configuracoes?aba=mensagens" onClick={onLink("/configuracoes?aba=mensagens")}>Configurações, Textos das mensagens</a>. </>}O link usa {ov?.perfil.dominio ? "o endereço da sua clínica" : `o endereço aberto agora (${location.host})`}.</p>
     </Drawer>
   );
 }

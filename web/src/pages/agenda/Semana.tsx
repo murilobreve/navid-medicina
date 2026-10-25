@@ -85,9 +85,14 @@ function IconeMarco({ m }: { m: Marco }) {
   return <Wallet size={12} aria-hidden />;
 }
 
-/** "Vence: DARF do Carnê-Leão de outubro" -> "DARF do Carnê-Leão": short enough for a day's column (the whole one in the tip). */
+/** The taxes by their usual short names; the whole title stays in the tip. */
+const SIGLAS: [RegExp, string][] = [[/^DARF do Carnê-Leão/i, "DARF"], [/^INSS\b/, "INSS"], [/^DAS\b/, "DAS"], [/^Receita Saúde/i, "Receita Saúde"], [/^PIS e Cofins/i, "PIS e Cofins"]];
+
+/** "Vence: DARF do Carnê-Leão de outubro" -> "DARF": short enough for a day's column (the whole one in the tip). */
 function curto(titulo: string): string {
   const t = titulo.replace(/^(Vence|Imposto|Entra|Feriado):\s*/, "");
+  const sigla = SIGLAS.find(([r]) => r.test(t));
+  if (sigla) return sigla[1];
   if (t.length <= 18) return t;
   const corte = t.slice(3).search(/ de | - | \(|: |, /);
   if (corte >= 0 && corte + 3 <= 22) return t.slice(0, corte + 3);
@@ -136,9 +141,10 @@ function MenuMarcar({ opcoes = ["sessao", "evento", "bloquear"], onEscolher, onF
 }
 
 /** "Melhores horários": for a patient, someone on the waiting list or anyone; the five best light up on the grid. */
-function PainelMelhores({ semana, onFechar, onResultado, onMarcar }: { semana: string; onFechar: () => void; onResultado: (h: Horario[], passo: number) => void; onMarcar: (inicio: string, pid?: number, wid?: number, repetir?: number) => void }) {
+function PainelMelhores({ semana, onFechar, onResultado, onMarcar }: { semana: string; onFechar: () => void; onResultado: (h: Horario[], passo: number) => void;
+  onMarcar: (inicio: string, pid?: number, wid?: number, repetir?: number, frequencia?: string) => void }) {
   const { data: pts } = useData<PatientRow[]>("/patients");
-  const { data: todos } = useData<Waiting[]>("/waitlist");
+  const { data: todos } = useData<Waiting[]>(useAcesso().pode("espera") ? "/waitlist" : null);
   const fila = todos?.filter((w) => w.tipo !== "recorrente");  // someone already in care is answered in Pedidos de horário
   const [quem, setQuem] = useState("");
   const [freq, setFreq] = useState<"" | "semanal" | "quinzenal">("");
@@ -158,7 +164,11 @@ function PainelMelhores({ semana, onFechar, onResultado, onMarcar }: { semana: s
       </div>
       <div className="ag-painel-campos">
         <Field label="Para quem">
-          <select className="input" value={quem} onChange={(e) => setQuem(e.target.value)}>
+          <select className="input" value={quem} onChange={(e) => {
+            const f = pts?.find((p) => `p${p.id}` === e.target.value)?.frequencia;  // a fixed time starts at the patient's own frequency
+            setQuem(e.target.value);
+            if (freq && (f === "semanal" || f === "quinzenal")) setFreq(f);
+          }}>
             <option value="">Qualquer pessoa</option>
             <optgroup label="Pacientes">{(pts ?? []).filter((p) => p.status === "ativo").map((p) => <option key={p.id} value={`p${p.id}`}>{p.nome}</option>)}</optgroup>
             {!!fila?.length && <optgroup label="Lista de espera">{fila.map((w) => <option key={w.id} value={`w${w.id}`}>{w.nome}</option>)}</optgroup>}
@@ -184,7 +194,7 @@ function PainelMelhores({ semana, onFechar, onResultado, onMarcar }: { semana: s
                 <b>{freq && h.fixo ? `${h.fixo[0].toUpperCase()}${h.fixo.slice(1)}, a partir de ${dm(h.inicio)}` : quandoTxt(h.inicio)}</b>
                 <Motivos h={h} compacto />
               </div>
-              <button type="button" className="btn sm" onClick={() => onMarcar(h.inicio, pid, wid, freq ? 12 : undefined)}>Marcar</button>
+              <button type="button" className="btn sm" onClick={() => onMarcar(h.inicio, pid, wid, freq ? 12 : undefined, freq || undefined)}>Marcar</button>
             </li>
           ))}
         </ol>
@@ -209,7 +219,7 @@ export default function Semana({ semana, sessaoInicial, onResumo }: { semana?: s
   useEffect(() => { if (data) { setCarregada(path); onResumo?.(data.resumo); } }, [data]);  // eslint-disable-line react-hooks/exhaustive-deps
   const carregando = !!data && carregada !== path;
   const [mostrar, setMostrar] = useLocal<Mostrar>("navid:agenda:mostrar", { sessoes: true, pessoais: true, financeiro: true });
-  const [novo, setNovo] = useState<{ inicio: string; bloquear?: boolean; patientId?: number; repetir?: number } | null>(null);
+  const [novo, setNovo] = useState<{ inicio: string; bloquear?: boolean; patientId?: number; repetir?: number; frequencia?: string } | null>(null);
   const [evento, setEvento] = useState<{ id?: number; inicio?: string; dia?: string } | null>(null);
   const texto = useRef<TextoNovo>(textoNovo());  // what was typed in a new entry, while its windows switch; cleared on closing
   const [sel, setSel] = useState<number | null>(sessaoInicial ?? null);
@@ -322,9 +332,9 @@ export default function Semana({ semana, sessaoInicial, onResumo }: { semana?: s
     else if (o === "evento") setEvento({ inicio: m.min === null ? `${m.ds}T09:00` : ini });
     else setNovo({ inicio: ini, bloquear: o === "bloquear" });
   };
-  const marcarMelhor = async (inicio: string, pid?: number, wid?: number, repetir?: number) => {
+  const marcarMelhor = async (inicio: string, pid?: number, wid?: number, repetir?: number, frequencia?: string) => {
     if (wid) await marcarDaEspera(act, toast, wid, inicio, repetir);  // a fixed time: the series (12), as the waiting list books it elsewhere
-    else setNovo({ inicio, patientId: pid, repetir });
+    else setNovo({ inicio, patientId: pid, repetir, frequencia });
   };
   const diasVis = new Set(days.map(isoDate));
   const allday = (ds: string) => marcosVis.filter((m) => m.data === ds);
@@ -344,13 +354,19 @@ export default function Semana({ semana, sessaoInicial, onResumo }: { semana?: s
   });
   const mostrarOpc: [keyof Mostrar, string][] = [["sessoes", "Sessões"], ["pessoais", "Eventos"], ["financeiro", "Financeiro"]];
 
+  // the blocks of a day: one over the whole day (vacation, a day off) is drawn under everything, not beside it
+  const bloqueiosDoDia = (ds: string) => data.bloqueios.filter((b) => b.inicio.slice(0, 10) <= ds && b.fim.slice(0, 10) >= ds).map((b) => {
+    const a = b.inicio.slice(0, 10) === ds ? toMin(hm(b.inicio)) : first, z = b.fim.slice(0, 10) === ds ? toMin(hm(b.fim)) : last;
+    return { b, a, z, fundo: a <= Math.max(first, toMin(h.inicio)) && z >= Math.min(last, toMin(h.fim)) };
+  });
+  const periodoBloqueio = (b: Block) => (b.inicio.slice(0, 10) === b.fim.slice(0, 10) ? `${hm(b.inicio)} a ${hm(b.fim)}` : `${dm(b.inicio)} a ${dm(b.fim)}`);
   // what has a time on each day, laid out side by side when at the same time
   const itensDoDia = (ds: string): Item[] => [
-    ...data.bloqueios.filter((b) => b.inicio.slice(0, 10) <= ds && b.fim.slice(0, 10) >= ds).map((b): Item => {
-      const a = b.inicio.slice(0, 10) === ds ? toMin(hm(b.inicio)) : first, z = b.fim.slice(0, 10) === ds ? toMin(hm(b.fim)) : last;
-      return { k: `b${b.id}`, a, z, titulo: `${b.motivo || "Bloqueado"}, ${hm(b.inicio)} a ${hm(b.fim)}`, abrir: () => setSelBlock(b), el: (pos, _e, lado) => (
-        <button key={`b${b.id}`} type="button" className={`ev block ${lado}`} style={{ ...pos, top: top(a) + 2, height: Math.max(20, ((z - a) / 60) * HOUR - 4) }} onClick={() => setSelBlock(b)}>
-          <b>{b.motivo || "Bloqueado"}</b><span>{hm(b.inicio)} a {hm(b.fim)}</span>
+    ...bloqueiosDoDia(ds).filter((x) => !x.fundo).map(({ b, a, z }): Item => {
+      return { k: `b${b.id}`, a, z, titulo: `${b.motivo || "Bloqueado"}, ${periodoBloqueio(b)}`, abrir: () => setSelBlock(b), el: (pos, _e, lado) => (
+        <button key={`b${b.id}`} type="button" className={`ev block ${lado}`} style={{ ...pos, top: top(a) + 2, height: Math.max(20, ((z - a) / 60) * HOUR - 4) }} onClick={() => setSelBlock(b)}
+          title={lado ? `${b.motivo || "Bloqueado"}, ${periodoBloqueio(b)}` : undefined}>
+          <b>{b.motivo || "Bloqueado"}</b><span>{periodoBloqueio(b)}</span>
         </button>) };
     }),
     ...timedEv.filter((o) => o.data === ds).map((o): Item => {
@@ -362,7 +378,7 @@ export default function Semana({ semana, sessaoInicial, onResumo }: { semana?: s
         </button>) };
       return { k: o.chave, a, z, titulo: `${o.titulo}, ${hm(o.inicio)} a ${hm(o.fim)}`, abrir, el: (pos, _e, lado) => (
         <button key={o.chave} type="button" className={`ev ag-evento ${o.tipo} ${lado}`} style={{ ...pos, top: top(a) + 2, height: Math.max(20, ((z - a) / 60) * HOUR - 4) }}
-          onClick={abrir} aria-label={`${o.titulo}, ${hm(o.inicio)} a ${hm(o.fim)}`}>
+          onClick={abrir} aria-label={`${o.titulo}, ${hm(o.inicio)} a ${hm(o.fim)}`} title={lado ? `${o.titulo}, ${hm(o.inicio)} a ${hm(o.fim)}` : undefined}>
           <b><IconeEvento tipo={o.tipo} size={12} /><span className="t">{o.titulo}</span></b><span>{hm(o.inicio)} a {hm(o.fim)}</span>
         </button>) };
     }),
@@ -371,7 +387,7 @@ export default function Semana({ semana, sessaoInicial, onResumo }: { semana?: s
       const abrir = () => navigate(`/agenda?aba=pedidos&p=${r.id}`);
       return { k: `r${r.id}`, a, z: a + dur, titulo: `Pedido de ${r.nome}, ${hm(r.inicio)}`, abrir, el: (pos, _e, lado) => (
         <button key={`r${r.id}`} type="button" className={`ev ag-pedido ${lado}`} style={{ ...pos, top: top(a) + 2, height: (dur / 60) * HOUR - 4 }}
-          onClick={abrir} aria-label={`Pedido de ${r.nome}, ${hm(r.inicio)}, reservado`}>
+          onClick={abrir} aria-label={`Pedido de ${r.nome}, ${hm(r.inicio)}, reservado`} title={lado ? `Pedido de ${r.nome}, ${hm(r.inicio)}, reservado` : undefined}>
           <b>Pedido de {r.nome.split(" ")[0]}</b><span>{hm(r.inicio)}, reservado</span>
         </button>) };
     }),
@@ -384,9 +400,9 @@ export default function Semana({ semana, sessaoInicial, onResumo }: { semana?: s
       const arrasta = editar && ["agendada", "confirmada"].includes(s.status) && !s.iniciada_em;
       return { k: `s${s.id}`, a, z: a + s.duracao, p: 0, morto, titulo: rotulo, abrir: () => setSel(s.id), el: (pos, estreito, lado) => (
         <button key={s.id} type="button" className={`ev ${s.status} ${estreito ? "estreito" : lado}`} style={{ ...pos, top: top(a) + 2, height: (s.duracao / 60) * HOUR - 4 }}
-          onClick={() => setSel(s.id)} aria-label={rotulo} title={estreito ? rotulo : undefined} draggable={arrasta || undefined}
+          onClick={() => setSel(s.id)} aria-label={rotulo} title={estreito || lado ? rotulo : undefined} draggable={arrasta || undefined}
           onDragStart={arrasta ? (e) => { e.dataTransfer.setData(ARRASTO, String(s.id)); e.dataTransfer.effectAllowed = "move"; } : undefined}>
-          <b>{nome}</b><span>{hm(s.inicio)}{extra}</span>
+          <b>{lado ? s.nome.split(" ")[0] : nome}</b><span>{hm(s.inicio)}{extra}</span>
         </button>) };
     }),
     ...destaqueVis.filter((x) => x.inicio.slice(0, 10) === ds).map((x): Item => {
@@ -399,10 +415,11 @@ export default function Semana({ semana, sessaoInicial, onResumo }: { semana?: s
     }),
   ];
 
-  // the free half hours still ahead, for a click or the keyboard (none in the past: nothing to book there)
+  // the free half hours still ahead, for a click or the keyboard (none in the past, nor under a day's block: nothing to book there)
   const slotsDe = (ds: string) => {
+    const fundos = bloqueiosDoDia(ds).filter((x) => x.fundo);
     const out: number[] = [];
-    for (let m = first; m < last; m += SLOT) if (`${ds}T${hhmm(m)}` >= now) out.push(m);
+    for (let m = first; m < last; m += SLOT) if (`${ds}T${hhmm(m)}` >= now && !fundos.some((x) => m >= x.a && m < x.z)) out.push(m);
     return out;
   };
   const slots = new Map(days.map((d) => [isoDate(d), editar ? slotsDe(isoDate(d)) : []]));
@@ -530,6 +547,7 @@ export default function Semana({ semana, sessaoInicial, onResumo }: { semana?: s
                 const working = trabalha(d);
                 const feriado = data.marcos.find((m) => m.data === ds && m.tipo === "feriado");
                 const { postos, mais: grupos } = arrumar(itensDoDia(ds));
+                const fundos = bloqueiosDoDia(ds).filter((x) => x.fundo);
                 return (
                   <div key={ds} className={`daycol ${feriado ? "ag-feriado" : ""}`} style={{ height: hours.length * HOUR }}>
                     {!working && <div className="off" style={{ top: 0, height: hours.length * HOUR }} />}
@@ -547,6 +565,12 @@ export default function Semana({ semana, sessaoInicial, onResumo }: { semana?: s
                           onDrop={(e) => { const id = Number(e.dataTransfer.getData(ARRASTO)); setSoltar(null); if (id) { e.preventDefault(); setRemarcarPara(`${ds}T${hhmm(m)}`); setSel(id); } }} />
                       );
                     })}
+                    {fundos.map(({ b, a, z }) => (
+                      <button key={`b${b.id}`} type="button" className="ev block fundo" style={{ top: top(a), height: ((z - a) / 60) * HOUR }} onClick={() => setSelBlock(b)}
+                        aria-label={`${b.motivo || "Bloqueado"}, ${periodoBloqueio(b)}`}>
+                        <b>{b.motivo || "Bloqueado"}</b><span>{periodoBloqueio(b)}</span>
+                      </button>
+                    ))}
                     {postos.map((p) => p.el(p.pos, p.estreito, p.lado))}
                     {grupos.map((g) => (
                       <button key={`mais${g.a}`} type="button" className="ag-mais-n" style={{ top: top(g.a) + 2, left: g.esq, width: g.larg }} aria-haspopup="menu"
@@ -586,7 +610,7 @@ export default function Semana({ semana, sessaoInicial, onResumo }: { semana?: s
         <span><i className="ag-leg-fora" />Fora do horário ou bloqueado</span>
       </div>
 
-      {novo && <NewSession inicio={novo.inicio} bloquear={novo.bloquear} patientId={novo.patientId} repetir={novo.repetir} texto={texto}
+      {novo && <NewSession inicio={novo.inicio} bloquear={novo.bloquear} patientId={novo.patientId} repetir={novo.repetir} frequencia={novo.frequencia} texto={texto}
         onClose={() => { setNovo(null); texto.current = textoNovo(); }} onEvento={(ini) => { setNovo(null); setEvento({ inicio: ini }); }} />}
       {evento && <EventoDrawer id={evento.id} inicio={evento.inicio} dia={evento.dia} texto={texto} onClose={() => { setEvento(null); texto.current = textoNovo(); }}
         onTrocar={(m, ini) => { setEvento(null); setNovo({ inicio: ini, bloquear: m === "bloqueio" }); }} />}
