@@ -58,6 +58,12 @@ def test_humor_e_resposta_escrita_tem_limite(api):
     r = pac.post(f"/api/patients/{pid}/scales", json={"tipo": q["chave"], "respostas": [2, "w" * 4001]})
     assert r.status_code == 422 and "pergunta 2" in r.json()["detail"]
     assert pac.post(f"/api/patients/{pid}/scales", json={"tipo": q["chave"], "respostas": [2, "O trabalho"]}).status_code == 200
+    # the comment on a task
+    tid = api.post("/api/tasks", json={"patient_id": pid, "titulo": "Caminhar"}).json()["id"]
+    r = pac.patch(f"/api/tasks/{tid}", json={"feita": True, "resposta": "c" * 4001})
+    assert r.status_code == 422 and "4.000 caracteres" in r.json()["detail"]
+    assert pac.patch(f"/api/tasks/{tid}", json={"feita": True, "resposta": "c" * 4000}).status_code == 200
+    assert len(next(x for x in pac.get(f"/api/patients/{pid}").json()["tarefas"] if x["id"] == tid)["resposta"]) == 4000
 
 
 def test_questionario_inicial_recusa_resposta_longa_e_nao_sobrescreve(api):

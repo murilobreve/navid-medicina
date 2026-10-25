@@ -1789,6 +1789,9 @@ def _tarefa(tid: int) -> dict:
     return t
 
 
+TAREFA_MAX = 4000  # the patient's comment on a task
+
+
 @app.patch("/api/tasks/{tid}")
 def patch_task(tid: int, body: dict = Body(...)):
     """The patient marks their own task done, with a comment. The psychologist can also mark it done (it is recorded as
@@ -1805,13 +1808,15 @@ def patch_task(tid: int, body: dict = Body(...)):
     if "feita" in body and t["questionario"]:
         raise HTTPException(409, "Responda o questionário para concluir." if pac
                             else "Um questionário fica feito quando é respondido. Para tirar do app, cancele.")
+    if pac and len(str(body.get("resposta") or "")) > TAREFA_MAX:  # refused, never cut
+        raise HTTPException(422, f"O comentário passou de {questionarios.milhar(TAREFA_MAX)} caracteres.")
     nome = logic.primeiro_nome(t["nome"])
     agora = iso(db.now())
     with db.tx() as c:
         if "feita" in body:
             feita = bool(body["feita"])
             if pac and feita:
-                resposta = str(body.get("resposta", t["resposta"]) or "")[:4000]
+                resposta = str(body.get("resposta", t["resposta"]) or "")
                 if c.execute("UPDATE tasks SET feita_em = ?, resposta = ?, feita_por = 'pac' WHERE id = ? AND feita_em IS NULL",
                              (agora, resposta, tid)).rowcount:
                     log(c, "pac", nome, f"Concluiu a tarefa \"{t['titulo']}\".")
@@ -1883,10 +1888,6 @@ HUMOR_MAX = 1000  # the comment that comes with a mood
 REGISTRO_MAX = 4000  # each field of a registro (abordagens.registro_valido keeps at most this)
 
 
-def _milhar(n: int) -> str:
-    return f"{n:_}".replace("_", ".")
-
-
 @app.post("/api/patients/{pid}/moods")
 def add_mood(pid: int, body: dict = Body(...)):
     own_patient(pid)
@@ -1899,7 +1900,7 @@ def add_mood(pid: int, body: dict = Body(...)):
         raise HTTPException(422, "Escolha um valor de 0 a 10.")
     texto = str(body.get("texto") or "").strip()
     if len(texto) > HUMOR_MAX:
-        raise HTTPException(422, f"O comentário passou de {_milhar(HUMOR_MAX)} caracteres. Encurte um pouco ou escreva o resto em Registros.")
+        raise HTTPException(422, f"O comentário passou de {questionarios.milhar(HUMOR_MAX)} caracteres. Encurte um pouco ou escreva o resto em Registros.")
     with db.tx() as c:
         c.execute("INSERT INTO moods (patient_id, valor, texto, criado_em) VALUES (?, ?, ?, ?)", (pid, v, texto, iso(db.now())))
         c.execute("UPDATE tasks SET feita_em = ?, feita_por = 'pac' WHERE patient_id = ? AND feita_em IS NULL AND questionario = '' "
@@ -1922,7 +1923,7 @@ def add_registro(pid: int, body: dict = Body(...)):
     # a text over the limit is refused, never cut: what the patient wrote is not lost behind a "saved"
     for chave, rotulo, _ in abordagens.REGISTROS.get(tipo, {}).get("campos", []):
         if len(str(bruto.get(chave) or "").strip()) > REGISTRO_MAX:
-            raise HTTPException(422, f"\"{rotulo}\" passou de {_milhar(REGISTRO_MAX)} caracteres. Divida o texto em dois registros.")
+            raise HTTPException(422, f"\"{rotulo}\" passou de {questionarios.milhar(REGISTRO_MAX)} caracteres. Divida o texto em dois registros.")
     try:
         campos = abordagens.registro_valido(p["abordagem"], tipo, bruto)
     except ValueError:

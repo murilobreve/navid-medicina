@@ -28,6 +28,8 @@ export function usePaciente(pid: number, every = 60000) {
 
 /** Who the patient's screens name: the psychologist's first name, or the clinic while the profile has no name. */
 export const quem = (nome: string | undefined, inicio = false) => (nome?.trim() ? first(nome.trim()) : inicio ? "A clínica" : "a clínica");
+/** quem() after "de" or "por", which the clinic contracts: "de Helena", "da clínica", "pela clínica". */
+export const quemCom = (prep: "de" | "por", nome: string | undefined) => (nome?.trim() ? `${prep} ${first(nome.trim())}` : prep === "de" ? "da clínica" : "pela clínica");
 
 /** The clinic's WhatsApp, when the psychologist shows it (Configurações): the link to write there, or null. */
 export function zapDaClinica(m: Marca | null): string | null {
@@ -42,12 +44,15 @@ export function Limite({ n, max }: { n: number; max: number }) {
 }
 
 /** A form kept in this browser while it is written (lib/rascunho: one login, 7 days, gone at logout): a reload, the phone
- *  switching apps or another tab does not lose it. Back to `vazio`, the draft goes away. */
+ *  switching apps or another tab does not lose it. Back to `vazio`, the draft goes away. Keyed by clinic and user: ids
+ *  restart in each clinic, and a session that expires leaves its drafts behind for whoever signs in next. */
 export function useRascunho<T>(chave: string, vazio: T): [T, (v: T) => void, () => void] {
-  const [v, setV] = useState<T>(() => lerRascunho<T>(chave)?.dados ?? vazio);
+  const { user } = useApp();
+  const k = `portal:${user?.slug}:${user?.id}:${chave}`;
+  const [v, setV] = useState<T>(() => lerRascunho<T>(k)?.dados ?? vazio);
   const base = useRef(JSON.stringify(vazio));
-  const set = useCallback((x: T) => { setV(x); guardarRascunho(chave, JSON.stringify(x) === base.current ? null : x); }, [chave]);
-  const limpar = useCallback(() => { setV(JSON.parse(base.current) as T); guardarRascunho(chave, null); }, [chave]);
+  const set = useCallback((x: T) => { setV(x); guardarRascunho(k, JSON.stringify(x) === base.current ? null : x); }, [k]);
+  const limpar = useCallback(() => { setV(JSON.parse(base.current) as T); guardarRascunho(k, null); }, [k]);
   return [v, set, limpar];
 }
 
@@ -63,12 +68,13 @@ export function Crise({ lg, children }: { lg?: boolean; children?: ReactNode }) 
 }
 
 /** A 0 to 10 answer: one group of radio buttons, one Tab stop, the arrows move along it; 44 px to touch, 6 + 5 on the
- *  phone. Not inside a <label>: a label would lend its text to the first button. `oculto`: the title only for screen readers. */
-export function Escala10({ titulo, valor, set, min, max, oculto }: { titulo: ReactNode; valor: number | null; set: (v: number | null) => void; min?: string; max?: string; oculto?: boolean }) {
+ *  phone. Not inside a <label>: a label would lend its text to the first button. `oculto`: the title only for screen readers.
+ *  `extra`: shown beside the title, left out of the group's name. */
+export function Escala10({ titulo, extra, valor, set, min, max, oculto }: { titulo: ReactNode; extra?: ReactNode; valor: number | null; set: (v: number | null) => void; min?: string; max?: string; oculto?: boolean }) {
   const id = useId();
   const grupo = useRef<HTMLDivElement>(null);
   const tecla = (e: KeyboardEvent, i: number) => {
-    const para = ({ ArrowRight: i + 1, ArrowUp: i + 1, ArrowLeft: i - 1, ArrowDown: i - 1, Home: 0, End: 10 } as Record<string, number>)[e.key];
+    const para = ({ ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: 10 } as Record<string, number>)[e.key];
     if (para === undefined) return;
     e.preventDefault();
     const n = Math.max(0, Math.min(10, para));
@@ -77,7 +83,7 @@ export function Escala10({ titulo, valor, set, min, max, oculto }: { titulo: Rea
   };
   return (
     <div className="field">
-      <span id={id} className={oculto ? "sr-only" : undefined}>{titulo}</span>
+      <span className={oculto ? "sr-only" : undefined}><span id={id}>{titulo}</span>{extra && <> {extra}</>}</span>
       <div className="scale10" role="radiogroup" aria-labelledby={id} ref={grupo}>
         {Array.from({ length: 11 }, (_, i) => (
           <button key={i} type="button" role="radio" aria-checked={valor === i} tabIndex={(valor ?? 0) === i ? 0 : -1}
@@ -119,7 +125,7 @@ export function janelaCheckin(p: Patient, a: Appointment | undefined, now: strin
 /** How the person arrives (0 to 10) and what they want to bring. Only the psychologist reads it, before the session. */
 export function CheckinForm({ a, now, psi, inicial, onFeito, onVoltar }: { a: Appointment; now: string; psi: string; inicial?: Checkin; onFeito?: () => void; onVoltar?: () => void }) {
   const act = useAction();
-  const [ck, setCk, limpar] = useRascunho(`portal:${a.patient_id}:checkin:${a.id}`, { chegada: inicial?.chegada ?? null, trazer: inicial?.trazer ?? "" });
+  const [ck, setCk, limpar] = useRascunho(`${a.patient_id}:checkin:${a.id}`, { chegada: inicial?.chegada ?? null, trazer: inicial?.trazer ?? "" });
   const { chegada, trazer } = ck;
   return (
     <section className="card col" style={{ gap: 12, borderColor: "var(--brand-line)" }}>
@@ -171,6 +177,8 @@ export function SeuDia({ p, now, psi }: { p: Patient; now: string; psi: string }
     </section>
   );
   const novas = ativas.filter((m) => valor(m.id) !== null && valor(m.id) !== deHoje(m.id));
+  const faltam = ativas.filter((m) => valor(m.id) === null).length;
+  const enviadas = !faltam ? "Respostas de hoje enviadas." : `${novas.length === 1 ? "Resposta enviada" : "Respostas enviadas"}. ${faltam === 1 ? "A outra fica" : "As outras ficam"} para quando quiser.`;
   return (
     <section className="card col" style={{ gap: 14 }}>
       <div className="col" style={{ gap: 2 }}>
@@ -178,12 +186,12 @@ export function SeuDia({ p, now, psi }: { p: Patient; now: string; psi: string }
         <span className="small muted">{ativas.length === 1 ? "Uma pergunta" : `${ativas.length} perguntas`} combinadas com {quem(psi)}. Leva alguns segundos, uma vez por dia.</span>
       </div>
       {ativas.map((m) => (
-        <Escala10 key={m.id} titulo={<>{m.pergunta}{deHoje(m.id) !== undefined && <> <Chip tone="ok">Respondida</Chip></>}</>}
+        <Escala10 key={m.id} titulo={m.pergunta} extra={deHoje(m.id) !== undefined && <Chip tone="ok">Respondida</Chip>}
           valor={valor(m.id)} set={(x) => setV({ ...v, [m.id]: x })} min={m.rotulo_min || "nada"} max={m.rotulo_max || "muito"} />
       ))}
       <div className="row wrap">
         <button type="button" className="btn primary" disabled={novas.length === 0}
-          onClick={async () => { if (await act(() => api.post(`/patients/${p.id}/medidas/respostas`, { respostas: Object.fromEntries(novas.map((m) => [m.id, valor(m.id)])) }), ativas.every((m) => valor(m.id) !== null) ? "Respostas de hoje enviadas." : "Resposta enviada. A outra fica para quando quiser.")) { setMudar(false); setV({}); } }}>Enviar</button>
+          onClick={async () => { if (await act(() => api.post(`/patients/${p.id}/medidas/respostas`, { respostas: Object.fromEntries(novas.map((m) => [m.id, valor(m.id)])) }), enviadas)) { setMudar(false); setV({}); } }}>Enviar</button>
         {mudar && <button type="button" className="btn ghost" onClick={() => { setMudar(false); setV({}); }}>Voltar</button>}
       </div>
     </section>
@@ -281,7 +289,7 @@ export function PortalPlano({ pid }: { pid: number }) {
   const act = useAction();
   const confirmar = useConfirmar();
   // the plan being written, kept on this phone until it is saved (with the version it started from: the other person may save meanwhile)
-  const [ed, setEd, descartar] = useRascunho<{ campos: PlanoCampos; versao: number } | null>(`portal:${pid}:plano`, null);
+  const [ed, setEd, descartar] = useRascunho<{ campos: PlanoCampos; versao: number } | null>(`${pid}:plano`, null);
   const [tentou, setTentou] = useState(false);
   if (error && !p) return <ErrorBox msg={error} retry={reload} />;
   if (!p || !pub) return <Loading />;
@@ -337,7 +345,7 @@ export function PortalPlano({ pid }: { pid: number }) {
           </ol>
           <div className="row wrap">
             <button type="button" className="btn" onClick={() => setEd({ campos: JSON.parse(JSON.stringify(c)), versao: p.plano?.versao ?? 0 })}>Completar o plano</button>
-            {p.plano && <span className="tiny muted">Atualizado por {p.plano.atualizado_por === "pac" ? "você" : quem(psi)} em {dm(p.plano.atualizado_em)}.</span>}
+            {p.plano && <span className="tiny muted">Atualizado {p.plano.atualizado_por === "pac" ? "por você" : quemCom("por", psi)} em {dm(p.plano.atualizado_em)}.</span>}
           </div>
         </>
       )}
@@ -350,6 +358,7 @@ export function PlanoForm({ campos, set }: { campos: PlanoCampos; set: (c: Plano
   const contatos = campos.contatos.length ? campos.contatos : [{ nome: "", telefone: "" }];
   const mudarContato = (i: number, k: keyof Contato, v: string) => set({ ...campos, contatos: contatos.map((x, j) => (j === i ? { ...x, [k]: v } : x)) });
   const [foco, setFoco] = useState<number | null>(null);  // the phone being typed: its error waits for the person to leave it
+  const antes = useRef("");  // that phone as it was on focus: only a number typed now is formatted, a saved one stays as is
   return (
     <div className="form">
       {PLANO_PASSOS.map(([k, t, dica], i) => k === "contatos" ? (
@@ -363,8 +372,8 @@ export function PlanoForm({ campos, set }: { campos: PlanoCampos; set: (c: Plano
                   <input className="input" aria-label={`Nome ${j + 1}`} placeholder="Nome" maxLength={60} value={x.nome} onChange={(e) => mudarContato(j, "nome", e.target.value)} />
                   <input className="input" aria-label={`Telefone ${j + 1}`} placeholder="(11) 98765-4321" inputMode="tel" autoComplete="off" maxLength={20} value={x.telefone}
                     aria-invalid={errado || undefined} aria-describedby={errado ? `tel-erro-${j}` : undefined}
-                    onChange={(e) => mudarContato(j, "telefone", e.target.value)} onFocus={() => setFoco(j)}
-                    onBlur={() => { setFoco(null); if (telValido(x.telefone) && x.telefone.trim()) mudarContato(j, "telefone", telBonito(x.telefone)); }} />
+                    onChange={(e) => mudarContato(j, "telefone", e.target.value)} onFocus={() => { setFoco(j); antes.current = x.telefone; }}
+                    onBlur={() => { setFoco(null); if (x.telefone !== antes.current && telValido(x.telefone) && x.telefone.trim()) mudarContato(j, "telefone", telBonito(x.telefone)); }} />
                   {(x.nome || x.telefone || contatos.length > 1) && (
                     <button type="button" className="btn sm ghost" aria-label={`Tirar ${x.nome.trim() || `o contato ${j + 1}`}`} title="Tirar"
                       onClick={() => set({ ...campos, contatos: contatos.filter((_, n) => n !== j) })}><X size={15} /></button>

@@ -228,6 +228,11 @@ def pontuar(d: dict, respostas: list) -> tuple[int, list[dict]]:
 TEXTO_MAX = 4000  # a written answer
 
 
+def milhar(n: int) -> str:
+    """A limit as the patient reads it in a refusal: 4000 as "4.000"."""
+    return f"{n:_}".replace("_", ".")
+
+
 def validar(d: dict, bruto: list) -> list:
     """The answers, one per item: a value among the item's options, or a text when the item asks for writing
     (refused over the limit, never cut)."""
@@ -238,7 +243,7 @@ def validar(d: dict, bruto: list) -> list:
         if item["opcoes"] is None:
             texto = str(r or "").strip()
             if len(texto) > TEXTO_MAX:
-                raise HTTPException(422, f"A resposta da pergunta {i} passou de {TEXTO_MAX:_} caracteres.".replace("_", "."))
+                raise HTTPException(422, f"A resposta da pergunta {i} passou de {milhar(TEXTO_MAX)} caracteres.")
             out.append(texto)
             continue
         try:

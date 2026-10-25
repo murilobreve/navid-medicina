@@ -10,7 +10,7 @@ import { PixAutomatico } from "../components/PixAsaas";
 import { CHARGE, Chip, Drawer, ErrorBox, Field, Loading, PageHead, useAction, useConfirmar, useData, Vazio } from "../components/ui";
 import { BoasVindas, FaixaConsultorio } from "../components/Marca";
 import { RegistroItem } from "./Patient";
-import { CartaAlta, CheckinFeito, CheckinForm, Crise, Escala10, janelaCheckin, Limite, quem, Remarcar, SeuDia, useRascunho, usePaciente, zapDaClinica } from "./Jornada";
+import { CartaAlta, CheckinFeito, CheckinForm, Crise, Escala10, janelaCheckin, Limite, quem, quemCom, Remarcar, SeuDia, useRascunho, usePaciente, zapDaClinica } from "./Jornada";
 import { ContratoPendente } from "../components/Contrato";
 import { ClipboardList, FileCheck, FileText, Lock, ShieldCheck, X } from "lucide-react";
 import type { Appointment, Campo, Charge, Patient, ScaleDef } from "../lib/types";
@@ -44,7 +44,7 @@ export function PortalHome({ pid }: { pid: number }) {
   const act = useAction();
   // the number is of this moment; only what was written waits on the phone (a reload or switching apps does not lose it)
   const [humor, setHumor] = useState<number | null>(null);
-  const [humorTxt, setHumorTxt, limparHumorTxt] = useRascunho(`portal:${pid}:humor`, "");
+  const [humorTxt, setHumorTxt, limparHumorTxt] = useRascunho(`${pid}:humor`, "");
   const [outroHumor, setOutroHumor] = useState(false);
   const [desmarcar, setDesmarcar] = useState(false);
   const [remarcar, setRemarcar] = useState(false);
@@ -300,7 +300,7 @@ function BoasVindasPac({ m, pid }: { m: Marca; pid: number }) {
 function Intake({ p, psi, onFim }: { p: Patient; psi: string; onFim: () => void }) {
   const act = useAction();
   const perguntas = p.questionario_inicial.perguntas;
-  const [d, setD, limpar] = useRascunho<{ f: Record<string, string>; cpf: string }>(`portal:${p.id}:intake`, { f: {}, cpf: "" });
+  const [d, setD, limpar] = useRascunho<{ f: Record<string, string>; cpf: string }>(`${p.id}:intake`, { f: {}, cpf: "" });
   const v = (k: string) => d.f[k] ?? "";
   const falta = perguntas.some((q) => q.obrigatoria && !v(q.chave).trim());
   const set = (k: string, x: string) => setD({ ...d, f: { ...d.f, [k]: x } });
@@ -337,7 +337,7 @@ export function PortalTasks({ pid }: { pid: number }) {
   const { pub: ov } = useApp();
   const { data: p, error, reload } = usePaciente(pid);
   const act = useAction();
-  const [resp, setResp] = useRascunho<Record<number, string>>(`portal:${pid}:tarefas`, {});
+  const [resp, setResp] = useRascunho<Record<number, string>>(`${pid}:tarefas`, {});
   if (error && !p) return <ErrorBox msg={error} retry={reload} />;
   if (!p || !ov) return <Loading />;
   const psi = ov.perfil.nome;
@@ -447,7 +447,7 @@ export function PortalScales({ pid }: { pid: number }) {
           )}
           <div className="row wrap">
             <a className="btn primary" href="/paciente" onClick={onLink("/paciente")}>Voltar ao início</a>
-            {proximo && cat[proximo] && <button type="button" className="btn" onClick={() => { setEnviado(null); setTipo(proximo); }}>Responder o {cat[proximo].nome}</button>}
+            {proximo && cat[proximo] && <button type="button" className="btn" onClick={() => { setEnviado(null); setTipo(proximo); }}>{cat[proximo].proprio ? `Responder o questionário “${cat[proximo].nome}”` : `Responder o ${cat[proximo].nome}`}</button>}
             {!proximo && comTarefas && <a className="btn" href="/paciente/tarefas" onClick={onLink("/paciente/tarefas")}>Ver tarefas</a>}
           </div>
         </section>
@@ -514,8 +514,10 @@ export function PortalPay({ pid }: { pid: number }) {
   const aPagar = aberto.filter((c) => !c.informado_em);
   const total = aPagar.reduce((a, c) => a + c.valor, 0);
   const chave = ov?.perfil.chave_pix ?? "";
-  // the transaction id names the charges it pays, so the psychologist matches it in the bank statement
-  const code = chave && total > 0 ? pixCode({ chave, nome: ov!.perfil.nome, cidade: ov!.perfil.cidade, valor: total, txid: `NAVID${pid}C${aPagar.map((c) => c.id).join("C")}` }) : "";
+  // the transaction id names the charges it pays, so the psychologist matches it in the bank statement; it holds 25
+  // characters, so a batch that does not fit names only the patient (a cut id would point to another charge)
+  const txid = `NAVID${pid}C${aPagar.map((c) => c.id).join("C")}`;
+  const code = chave && total > 0 ? pixCode({ chave, nome: ov!.perfil.nome, cidade: ov!.perfil.cidade, valor: total, txid: txid.length <= 25 ? txid : `NAVID${pid}` }) : "";
   useEffect(() => {
     if (!code) { setQr(""); return; }
     QRCode.toDataURL(code, { margin: 1, width: 360, color: { dark: "#0A101B", light: "#FFFFFF" } }).then(setQr, () => setQr(""));
@@ -552,7 +554,7 @@ export function PortalPay({ pid }: { pid: number }) {
 
   return (
     <>
-      <PageHead title="Pagamentos" sub={chave ? "Pague pelo Pix da clínica e avise aqui. Quando o pagamento for confirmado, o comprovante chega no seu e-mail." : `Combine o pagamento com ${quem(psi)}.`} />
+      <PageHead title="Pagamentos" sub={chave ? "Pague pelo Pix da clínica e avise aqui. Quando o pagamento for confirmado, o comprovante chega no seu e-mail." : "O que está em aberto e o que já foi pago. Quando um pagamento é confirmado, o comprovante chega no seu e-mail."} />
       {aberto.length === 0 ? (
         <div className="card"><Vazio compacto cena="chave-pix" titulo="Tudo em dia">Nenhum pagamento em aberto.</Vazio></div>
       ) : (
@@ -563,7 +565,7 @@ export function PortalPay({ pid }: { pid: number }) {
               <span className="grow col" style={{ gap: 4, minWidth: 0 }}>
                 <span className="row wrap" style={{ gap: 8 }}>{c.descricao}
                   <Chip tone={c.informado_em ? "outline" : CHARGE[c.status][1]}>{c.informado_em ? "Aguardando" : c.status === "atrasado" ? "Em atraso" : c.vencimento === hoje ? "Vence hoje" : `Vence ${dm(c.vencimento)}`}</Chip></span>
-                {c.informado_em && <span className="small muted">Você avisou em {dm(c.informado_em)}. Aguardando a confirmação de {quem(psi)}.</span>}
+                {c.informado_em && <span className="small muted">Você avisou em {dm(c.informado_em)}. Aguardando a confirmação {quemCom("de", psi)}.</span>}
               </span>
               <span className="col" style={{ gap: 6, alignItems: "flex-end" }}>
                 <span className="num strong">{money(c.valor)}</span>
@@ -596,7 +598,7 @@ export function PortalPay({ pid }: { pid: number }) {
             );
           })}</ul>
           {pagos.length > 8 && <div><button type="button" className="btn sm ghost" onClick={() => setTodos(!todos)}>{todos ? "Mostrar só os últimos" : `Ver todos (${pagos.length})`}</button></div>}
-          <p className="tiny muted" style={{ margin: 0 }}>O comprovante vai para o seu e-mail quando {quem(psi)} confirma o pagamento. O recibo para o Imposto de Renda é emitido por {quem(psi)} no Receita Saúde.</p>
+          <p className="tiny muted" style={{ margin: 0 }}>O comprovante vai para o seu e-mail quando {quem(psi)} confirma o pagamento. O recibo para o Imposto de Renda é emitido {quemCom("por", psi)} no Receita Saúde.</p>
         </section>
       )}
       {folha && <FolhaComprovante key={folha.n} c={folha.c} p={p} marca={marca} onFim={() => setFolha(null)} />}
@@ -660,7 +662,7 @@ export function PortalRegistros({ pid }: { pid: number }) {
   const confirmar = useConfirmar();
   const [tipo, setTipo] = useState<string | null>(loc.params.get("tipo"));
   // what is being written, per form, kept on this phone until it is sent: switching forms or apps loses nothing
-  const [rasc, setRasc] = useRascunho<Record<string, Record<string, string>>>(`portal:${pid}:registros`, {});
+  const [rasc, setRasc] = useRascunho<Record<string, Record<string, string>>>(`${pid}:registros`, {});
   const [privado, setPrivado] = useState(false);
   if (error && !p) return <ErrorBox msg={error} retry={reload} />;
   if (!p || !ov) return <Loading />;

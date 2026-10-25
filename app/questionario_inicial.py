@@ -13,7 +13,7 @@ import secrets
 
 from fastapi import APIRouter, Body, HTTPException
 
-from . import abordagens, db, logic
+from . import abordagens, db, logic, questionarios
 from .db import log
 
 router = APIRouter(prefix="/api")
@@ -126,7 +126,7 @@ def resposta_do_paciente(p: dict, corpo) -> tuple[str, str]:
     for q in perguntas:
         v = re.sub(r"[ \t]+", " ", str(corpo.get(q["chave"]) or "")).strip()
         if len(v) > RESPOSTA_MAX:  # refused, never cut: the end of the answer would be lost behind a "sent"
-            raise HTTPException(422, f"A resposta de \"{q['rotulo']}\" passou de {RESPOSTA_MAX // 1000}.000 caracteres.")
+            raise HTTPException(422, f"A resposta de \"{q['rotulo']}\" passou de {questionarios.milhar(RESPOSTA_MAX)} caracteres.")
         if q["tipo"] == "escolha" and v and v not in q["opcoes"]:
             raise HTTPException(422, f"Escolha uma das opções em \"{q['rotulo']}\".")
         if q["obrigatoria"] and not v:

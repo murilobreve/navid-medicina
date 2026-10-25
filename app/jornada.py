@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Body, HTTPException, Response
 
-from . import auth, db, logic
+from . import auth, db, logic, questionarios
 from .auth import own_patient, paciente
 from .db import iso, log
 
@@ -258,7 +258,7 @@ def salvar_plano(pid: int, body: dict = Body(...)):
         else:
             limpo[k] = str(campos.get(k) or "").strip()
             if len(limpo[k]) > PLANO_MAX:  # refused, never cut: the end of what was written would be lost
-                raise HTTPException(422, f"\"{titulo}\" passou de {PLANO_MAX // 1000}.{PLANO_MAX % 1000:03d} caracteres.")
+                raise HTTPException(422, f"\"{titulo}\" passou de {questionarios.milhar(PLANO_MAX)} caracteres.")
     quem = "pac" if paciente() is not None else "psi"
     with db.tx() as c:
         c.execute("INSERT INTO planos (patient_id, campos, atualizado_em, atualizado_por, versao) VALUES (?, ?, ?, ?, ?) "
