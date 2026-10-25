@@ -6,7 +6,7 @@ import { money } from "../lib/format";
 import { onLink } from "../lib/router";
 import { aplicarMarca } from "../lib/marca";
 import { Assinatura, Cena, Emblema, Icone, Simbolo, temEmblema, type NomeIcone } from "../components/Desenhos";
-import { LinksLegais } from "./Auth";
+import { LinksLegais } from "../components/LinksLegais";
 import type { AbordagemResumo } from "../lib/types";
 import "../landing.css";
 
@@ -19,7 +19,7 @@ const GRUPOS: { id: string; titulo: string; icone: NomeIcone; resumo: string; te
     tela: { src: "/lp/agenda.webp", alt: "A agenda da semana no Navid, com as sessões de cada dia" }, itens: [
     [CalendarCheck, "Agenda inteligente", "Sessões, eventos e bloqueios num só lugar, com sugestão dos melhores horários para cada paciente."],
     [Repeat, "Lembretes que confirmam", "Lembretes automáticos pelo WhatsApp, com um botão para o paciente confirmar a sessão."],
-    [ListOrdered, "Lista de espera e pedidos", "Quem pede um horário pela sua página entra na lista de espera, e você confirma com um clique."],
+    [ListOrdered, "Pedidos de horário e lista de espera", "Quem escolhe um horário na sua página aparece nos pedidos, e você confirma com um clique. Quem só deixa o contato entra na lista de espera."],
   ] },
   { id: "clinica", titulo: "A prática clínica, do seu jeito", icone: "prontuario", resumo: "Registros que seguem a sua abordagem, com o sigilo que a profissão pede.",
     tela: { src: "/lp/prontuario.webp", alt: "O prontuário de um paciente no Navid, com as evoluções das sessões" }, itens: [

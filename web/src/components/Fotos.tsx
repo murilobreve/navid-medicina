@@ -400,8 +400,9 @@ export async function guardarRecorte(papel: PapelFoto, r: ResultadoRecorte, opco
 }
 
 /** The smaller copies the server keeps (app/personalizar.py LARGURAS_MENORES): the avatar of a team photo and the
- *  srcset of the photos of the space (lib/marca.ts menor, srcsetDe). */
+ *  srcset of the photos of the space (lib/marca.ts menor, srcsetDe), and of the profile's pictures (Marca.srcsetPerfil). */
 const LARGURAS_MENORES: Partial<Record<PapelFoto, number[]>> = { equipe: [160], espaco: [640, 1024] };
+const LARGURAS_PERFIL = [160, 320, 640];
 
 /** A crop at smaller widths (only those under its own), in its own kind: JPEG, or WebP keeping a logo's transparency. */
 async function copiasMenores(dados: string, larguras: number[]): Promise<Record<number, string>> {
@@ -420,14 +421,14 @@ async function copiasMenores(dados: string, larguras: number[]): Promise<Record<
 }
 
 /** The consultório's picture or the psychologist's own (data URLs in the profile), with the original they came from
- *  and a small copy for the avatars. Answers the picture's new address (its version changes with it; '' when taken off). */
+ *  and its smaller copies (the avatars, the page's portrait). Answers the picture's new address (its version changes with it; '' when taken off). */
 export async function guardarFotoPerfil(campo: "foto" | "foto_psi", r: ResultadoRecorte | null, opcoes: { original?: string; tipo?: "foto" | "logo" } = {}) {
   if (!r) return api.post<{ url: string }>("/fotos/perfil", { campo, dados: "" });
   let original = opcoes.original || "";
   if (r.original) {
     try { original = (await api.post<{ id: string }>("/fotos", { papel: "original", dados: r.original })).id; } catch { original = ""; }
   }
-  const menores = await copiasMenores(r.dados, [160]).catch(() => ({}));
+  const menores = await copiasMenores(r.dados, LARGURAS_PERFIL).catch(() => ({}));
   return api.post<{ url: string }>("/fotos/perfil", { campo, dados: r.dados, tipo: opcoes.tipo, original, recorte: r.recorte, menores });
 }
 

@@ -77,11 +77,13 @@ export default function MeuSite() {
       <PageHead title="Meu site" sub="O site da sua clínica, montado com o que você conta: você ajusta cada seção e publica quando quiser. E os artigos, que levam o site ao Google." />
       <div className="toggle-row" role="tablist" aria-label="Partes do Meu site">
         {([["site", "Site"], ["artigos", "Artigos"]] as const).map(([k, l]) => (
-          <button key={k} type="button" role="tab" aria-selected={aba === k} className={`opt ${aba === k ? "on" : ""}`}
+          <button key={k} id={`site-aba-${k}`} type="button" role="tab" aria-selected={aba === k} aria-controls={`site-painel-${k}`} className={`opt ${aba === k ? "on" : ""}`}
             onClick={() => navigate(k === "site" ? "/site" : "/site?aba=artigos", true)}>{l}</button>
         ))}
       </div>
-      {aba === "site" ? <AbaSite /> : <AbaArtigos ideia={loc.params.get("ideia")} />}
+      <div id={`site-painel-${aba}`} role="tabpanel" aria-labelledby={`site-aba-${aba}`} className="col" style={{ gap: "inherit", minWidth: 0 }}>
+        {aba === "site" ? <AbaSite /> : <AbaArtigos ideia={loc.params.get("ideia")} />}
+      </div>
     </>
   );
 }
@@ -252,6 +254,9 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: Estado; inicio: Pass
   // the sections whose words a new making rewrites (the cover's line too, with the AI), and the ones still empty
   const comTexto = (e.rascunho?.secoes ?? []).filter((s) => COM_IA.includes(s.tipo) && temTexto(s));
   const vazias = (e.rascunho?.secoes ?? []).filter((s) => COM_IA.includes(s.tipo) && !temTexto(s));
+  // what a new making can fill: without the AI, "Com o que posso ajudar" is made only of the themes of "Quem você atende"
+  const enchem = (comIa: boolean) => vazias.filter((s) => comIa || s.tipo !== "temas" || b.temas.length > 0);
+  const nomes = (xs: SecaoSite[]) => emLista(xs.map((s) => e.nomes[s.tipo]));
   const pedirMontar = (comIa: boolean) => (comTexto.length ? setPerguntar(comIa) : montar(comIa, false));
   const montar = async (comIa: boolean, soVazias: boolean) => {
     setPerguntar(null);
@@ -259,8 +264,19 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: Estado; inicio: Pass
     try {
       const r = await api.post<Estado>(comIa ? "/site/ia" : "/site/padrao", { base: b, cadastro: editaveis(cad), so_vazias: soVazias });
       changed();
-      onPronto(r, soVazias ? "Pronto. As seções vazias ganharam texto, e o que você tinha escrito ficou como estava."
-        : comIa ? "Rascunho pronto. Revise cada seção e publique quando quiser." : "Rascunho pronto, feito com as suas respostas. Ajuste os textos com as suas palavras.");
+      if (!soVazias) {
+        onPronto(r, comIa ? "Rascunho pronto. Revise cada seção e publique quando quiser." : "Rascunho pronto, feito com as suas respostas. Ajuste os textos com as suas palavras.");
+        return;
+      }
+      // the notice says what really got words; with nothing new there is nothing to undo
+      const novas = r.rascunho?.secoes ?? [];
+      const ganharam = vazias.filter((v) => novas.some((s) => s.tipo === v.tipo && temTexto(s)));
+      const ficaram = vazias.filter((v) => !ganharam.includes(v));
+      const ainda = ficaram.length === 0 ? "" : ficaram.some((s) => s.tipo === "temas") && !b.temas.length && !comIa
+        ? ` ${e.nomes.temas} continua vazia até você responder ${e.passos.publico}.` : ` ${nomes(ficaram)} ${ficaram.length === 1 ? "continua vazia" : "continuam vazias"}.`;
+      onPronto(ganharam.length ? r : { ...r, anterior: null }, ganharam.length
+        ? `Pronto. ${nomes(ganharam)} ${ganharam.length === 1 ? "ganhou" : "ganharam"} texto, e o que você tinha escrito ficou como estava.${ainda}`
+        : `Nada mudou.${ainda}`);
     } catch (x) { setErro((x as Error).message); } finally { setTrabalhando(null); }
   };
   // photos and the look reach the preview at once (the photos are saved as they are chosen)
@@ -354,20 +370,28 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: Estado; inicio: Pass
           </p>
         </div>
       )}
-      {perguntar !== null && (
-        <Drawer centro pequeno title="Montar o site de novo?" onClose={() => setPerguntar(null)} footer={<>
-          <button type="button" className="btn ghost" onClick={() => setPerguntar(null)}>Cancelar</button>
-          {vazias.length > 0 && <button type="button" className="btn" onClick={() => montar(perguntar, true)}>Só as seções vazias</button>}
-          <button type="button" className="btn perigo" onClick={() => montar(perguntar, false)}>Reescrever tudo</button>
-        </>}>
-          <p style={{ margin: 0 }}>
-            {perguntar ? "A IA reescreve" : "O site feito com as suas respostas reescreve"} {emLista(comTexto.map((s) => e.nomes[s.tipo]))}{perguntar ? ", e a frase da capa" : ""}.
-            O que você escreveu nessas seções sai do rascunho; a ordem e o que está ligado continuam.
-          </p>
-          {vazias.length > 0 && <p className="small muted" style={{ margin: 0 }}>Só as seções vazias: escreve {emLista(vazias.map((s) => e.nomes[s.tipo]))} e não mexe no resto.</p>}
-          <p className="small muted" style={{ margin: 0 }}>Se mudar de ideia, o editor oferece Desfazer.{perguntar ? " Montar com IA usa 1 pedido de IA." : ""}</p>
-        </Drawer>
-      )}
+      {perguntar !== null && (() => {
+        const podem = enchem(perguntar);
+        const semTemas = vazias.some((s) => s.tipo === "temas" && !podem.includes(s));
+        return (
+          <Drawer centro pequeno title="Montar o site de novo?" onClose={() => setPerguntar(null)} footer={<>
+            <button type="button" className="btn ghost" onClick={() => setPerguntar(null)}>Cancelar</button>
+            {podem.length > 0 && <button type="button" className="btn" onClick={() => montar(perguntar, true)}>Só as seções vazias</button>}
+            <button type="button" className="btn perigo" onClick={() => montar(perguntar, false)}>Reescrever tudo</button>
+          </>}>
+            <p style={{ margin: 0 }}>
+              {perguntar ? "A IA reescreve" : "O site feito com as suas respostas reescreve"} {nomes(comTexto)}{perguntar ? ", e a frase da capa" : ""}.
+              O que você escreveu nessas seções sai do rascunho; a ordem e o que está ligado continuam.
+            </p>
+            {podem.length > 0 && <p className="small muted" style={{ margin: 0 }}>Só as seções vazias: escreve {nomes(podem)} e não mexe no resto.</p>}
+            {semTemas && (
+              <p className="small muted row wrap" style={{ margin: 0, gap: 8 }}>{e.nomes.temas} continua vazia até você responder {e.passos.publico}.
+                <button type="button" className="btn sm" onClick={() => { setPerguntar(null); void ir(PASSOS.indexOf("publico")); }}>Responder {e.passos.publico}</button></p>
+            )}
+            <p className="small muted" style={{ margin: 0 }}>Se mudar de ideia, o editor oferece Desfazer.{perguntar ? " Montar com IA usa 1 pedido de IA." : ""}</p>
+          </Drawer>
+        );
+      })()}
     </section>
   );
 }
@@ -1346,11 +1370,11 @@ function AbaArtigos({ ideia }: { ideia: string | null }) {
           {datas.map((c) => (
             <li key={c.id}>
               <div className="col grow" style={{ gap: 2, minWidth: 0 }}><b>{c.nome}</b><span className="small muted">{c.sobre}</span></div>
-              <button type="button" className="btn sm" onClick={() => (comIa ? setEscrever({ ideia: `${c.nome}: ${c.sobre}`, pontos: "" }) : void escreverIdeia(act, c.nome, c.sobre))}>Escrever</button>
+              <button type="button" className="btn sm" onClick={() => ideiaAqui(c.nome, c.sobre)}>Escrever</button>
             </li>
           ))}
         </ul>
-        {data.pautas.length === 0 && data.ia && <p className="tiny muted" style={{ margin: 0 }}>Monte o site com IA, na aba Site, para receber ideias a partir dos temas com que você trabalha.</p>}
+        {data.pautas.length === 0 && data.ia && <p className="tiny muted" style={{ margin: 0 }}>Monte o site com IA, em {link("/site", "Site")}, para receber ideias a partir dos temas com que você trabalha.</p>}
       </section>
       {escrever && <EscreverComIA inicial={escrever} onClose={() => setEscrever(null)} />}
     </div>
@@ -1530,7 +1554,8 @@ function EditorArtigo({ id }: { id: number }) {
     if (r) { setA((x) => x && { ...x, status: r.status, publicado_em: r.publicado_em }); setMudou(false); changed(); }
   };
   const despublicar = async () => {
-    if (mudou && !(await confirmar({ ...descartar, titulo: "Tirar do ar sem salvar?", texto: "As alterações que ainda não foram para o site ficam só nesta tela até você salvar.", confirmar: "Tirar do ar", cancelar: "Voltar" }))) return;
+    if (!(await confirmar({ titulo: "Tirar o artigo do ar?", perigo: true, confirmar: "Tirar do ar", cancelar: "Manter no ar",
+      texto: `O link deixa de abrir, inclusive onde já foi compartilhado, até você publicar de novo.${mudou ? " As alterações que ainda não foram para o site ficam só nesta tela até você salvar." : ""}` }))) return;
     const r = await act(() => api.post<Artigo>(`/artigos/${id}/despublicar`, {}), "O artigo saiu do ar. Continua aqui como rascunho.");
     if (r) setA((x) => x && { ...x, status: r.status });
   };

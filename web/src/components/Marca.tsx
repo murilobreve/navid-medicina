@@ -1,11 +1,19 @@
 import type { CSSProperties, ReactNode } from "react";
 import { assinaturaProf, iniciais, menor, srcsetDe, variaveis, type Marca } from "../lib/marca";
 
-/** The consultório's photo, or its initials on its own colour. Small, its small copy (160 px). */
+/** A profile picture in the sizes made when it was cropped (components/Fotos.tsx LARGURAS_PERFIL), for the browser to
+ *  pick the one the screen needs; `inteira`: the whole picture's width. A copy the server doesn't have answers whole. */
+export const srcsetPerfil = (url: string, inteira: number) => (url.startsWith("/api/c/")
+  ? [...[160, 320, 640].filter((w) => w < inteira).map((w) => `${menor(url, w)} ${w}w`), `${url} ${inteira}w`].join(", ") : undefined);
+
+/** The consultório's photo, or its initials on its own colour. Small, its small copy (160 px); bigger, the copy that fits. */
 export function Retrato({ m, size = 32 }: { m: Pick<Marca, "foto" | "foto_tipo" | "nome_consultorio">; size?: number }) {
   const src = size <= 56 ? menor(m.foto, 160) : m.foto;
-  if (m.foto && m.foto_tipo === "logo") return <img className="retrato logo" src={src} alt="" width={size} height={size} style={{ padding: Math.round(size * 0.08) }} />;
-  if (m.foto) return <img className="retrato" src={src} alt="" width={size} height={size} />;
+  // the whole picture: a 512 px logo, a 600 px photo, or the psychologist's 800 px portrait in its place (the page without a logo)
+  const inteira = m.foto_tipo === "logo" ? 512 : m.foto.includes("/foto-psi") ? 800 : 600;
+  const copias = size > 56 ? { srcSet: srcsetPerfil(m.foto, inteira), sizes: `${size}px` } : {};
+  if (m.foto && m.foto_tipo === "logo") return <img className="retrato logo" src={src} {...copias} alt="" width={size} height={size} style={{ padding: Math.round(size * 0.08) }} />;
+  if (m.foto) return <img className="retrato" src={src} {...copias} alt="" width={size} height={size} />;
   return <span className="retrato ini" style={{ width: size, height: size, fontSize: Math.round(size * 0.38) }} aria-hidden>{iniciais(m.nome_consultorio) || "C"}</span>;
 }
 

@@ -14,16 +14,58 @@ import { ContratosAceitos } from "../components/Contrato";
 
 /* ---------------------------------------------------------------- small pieces */
 /** The patient's own data, shared by the portal's screens: a screen opens at once with the last answer (no blank page on
- *  every tab) and asks again in the background, after each save and every `every` ms while the tab is visible. Kept per
- *  login, so another person on the same browser never sees it. */
-const guardados = new Map<string, Patient>();
+ *  every tab) and asks again in the background, after each save and every `every` ms while the tab is visible. An answer
+ *  younger than FRESCO is not asked again (switching tabs). Kept per login, so another person on the same browser never
+ *  sees it. */
+const guardados = new Map<string, { p: Patient; em: number }>();
+const pedidos = new Map<string, Promise<Patient>>();
+const FRESCO = 30000;
+// a save makes every kept answer old (ui.recarregar): the next screen asks again, never joining a request made before it
+window.addEventListener("diva:changed", () => {
+  pedidos.clear();
+  for (const g of guardados.values()) g.em = 0;
+});
+function pedirPaciente(chave: string, caminho: string): Promise<Patient> {
+  let pedido = pedidos.get(chave);
+  if (!pedido) {
+    const novo = api.get<Patient>(caminho).then((p) => { guardados.set(chave, { p, em: Date.now() }); return p; });
+    novo.then(() => {}, () => {}).finally(() => { if (pedidos.get(chave) === novo) pedidos.delete(chave); });
+    pedidos.set(chave, novo);
+    pedido = novo;
+  }
+  return pedido;
+}
 export function usePaciente(pid: number, every = 60000) {
   const { user } = useApp();
   const chave = `${user?.slug}:${user?.id}:${pid}`;
-  const r = useData<Patient>(`/patients/${pid}`, every);
-  useEffect(() => { if (r.data) guardados.set(chave, r.data); }, [chave, r.data]);
-  const data = r.data ?? guardados.get(chave) ?? null;
-  return { data, error: data ? null : r.error, reload: r.reload };
+  const caminho = `/patients/${pid}`;
+  const [dados, setDados] = useState<{ chave: string; p: Patient } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const seq = useRef(0);
+  const reload = useCallback(() => {
+    const n = ++seq.current;
+    pedirPaciente(chave, caminho).then((p) => { if (n === seq.current) { setDados({ chave, p }); setError(null); } },
+      (e: Error) => { if (n === seq.current) setError(e.message); });
+  }, [chave, caminho]);
+  useEffect(() => {
+    const g = guardados.get(chave);
+    if (!g || Date.now() - g.em > FRESCO) reload();
+    let velho = false;
+    const tick = () => { if (document.hidden) velho = true; else reload(); };  // a hidden tab asks nothing
+    const volta = () => { if (!document.hidden && velho) { velho = false; reload(); } };
+    const mudou = (e: Event) => { const c = (e as CustomEvent<string[] | undefined>).detail; if (!c || c.some((x) => caminho.startsWith(x))) reload(); };
+    window.addEventListener("diva:changed", mudou);
+    document.addEventListener("visibilitychange", volta);
+    const t = window.setInterval(tick, every);
+    return () => {
+      seq.current++;  // an answer still on its way is for a screen that is gone
+      window.removeEventListener("diva:changed", mudou);
+      document.removeEventListener("visibilitychange", volta);
+      window.clearInterval(t);
+    };
+  }, [reload, chave, caminho, every]);
+  const data = (dados?.chave === chave ? dados.p : null) ?? guardados.get(chave)?.p ?? null;
+  return { data, error: data ? null : error, reload };
 }
 
 /** Who the patient's screens name: the psychologist's first name, or the clinic while the profile has no name. */
@@ -141,7 +183,7 @@ export function CheckinForm({ a, now, psi, inicial, onFeito, onVoltar }: { a: Ap
       <div className="row wrap">
         <button type="button" className="btn primary" disabled={chegada === null && !trazer.trim()}
           onClick={async () => { if (await act(() => api.post(`/appointments/${a.id}/checkin`, { chegada, trazer }), "Check-in enviado.")) { limpar(); onFeito?.(); } }}>Enviar check-in</button>
-        {onVoltar && <button type="button" className="btn ghost" onClick={onVoltar}>Voltar</button>}
+        {onVoltar && <button type="button" className="btn ghost" onClick={onVoltar}>Cancelar</button>}
       </div>
     </section>
   );
@@ -192,7 +234,7 @@ export function SeuDia({ p, now, psi }: { p: Patient; now: string; psi: string }
       <div className="row wrap">
         <button type="button" className="btn primary" disabled={novas.length === 0}
           onClick={async () => { if (await act(() => api.post(`/patients/${p.id}/medidas/respostas`, { respostas: Object.fromEntries(novas.map((m) => [m.id, valor(m.id)])) }), enviadas)) { setMudar(false); setV({}); } }}>Enviar</button>
-        {mudar && <button type="button" className="btn ghost" onClick={() => { setMudar(false); setV({}); }}>Voltar</button>}
+        {mudar && <button type="button" className="btn ghost" onClick={() => { setMudar(false); setV({}); }}>Cancelar</button>}
       </div>
     </section>
   );
@@ -205,7 +247,7 @@ export function Remarcar({ a, now, onFim }: { a: Appointment; now: string; onFim
   const act = useAction();
   const [dia, setDia] = useState<string | null>(null);
   const [h, setH] = useState<string | null>(null);
-  if (error && !data) return <p className="small row wrap" style={{ gap: 8 }}>Não deu para ver os horários livres. <button type="button" className="btn sm" onClick={reload}>Tentar de novo</button><button type="button" className="btn sm" onClick={onFim}>Voltar</button></p>;
+  if (error && !data) return <p className="small row wrap" style={{ gap: 8 }}>Não deu para ver os horários livres. <button type="button" className="btn sm" onClick={reload}>Tentar de novo</button><button type="button" className="btn sm" onClick={onFim}>Fechar</button></p>;
   if (!data) return <Loading />;
   const porDia = new Map<string, string[]>();
   for (const x of data.livres.filter((x) => x !== a.inicio)) porDia.set(x.slice(0, 10), [...(porDia.get(x.slice(0, 10)) ?? []), x]);
@@ -214,7 +256,7 @@ export function Remarcar({ a, now, onFim }: { a: Appointment; now: string; onFim
   if (!dias.length) return (
     <div className="col" style={{ gap: 8 }}>
       <p className="small">Não há horários livres nas próximas semanas. Para combinar outro, fale com {quem(pub?.perfil.nome)}{zap ? <> pelo <a href={zap} target="_blank" rel="noopener noreferrer">WhatsApp da clínica</a></> : ""}.</p>
-      <div><button type="button" className="btn sm" onClick={onFim}>Voltar</button></div>
+      <div><button type="button" className="btn sm" onClick={onFim}>Fechar</button></div>
     </div>
   );
   const d = dia ?? dias[0];
@@ -231,7 +273,7 @@ export function Remarcar({ a, now, onFim }: { a: Appointment; now: string; onFim
         <button type="button" className="btn sm primary" disabled={!h}
           onClick={async () => { if (h && await act(() => api.patch(`/appointments/${a.id}`, { inicio: h }), `Sessão remarcada para ${DIAS[parse(h).getDay()]}, ${dm(h)} às ${hm(h)}.`)) onFim(); }}>
           {h ? `Remarcar para ${DIAS[parse(h).getDay()]}, ${dm(h)} às ${hm(h)}` : "Escolha um horário"}</button>
-        <button type="button" className="btn sm" onClick={onFim}>Voltar</button>
+        <button type="button" className="btn sm" onClick={onFim}>Cancelar</button>
       </div>
     </div>
   );

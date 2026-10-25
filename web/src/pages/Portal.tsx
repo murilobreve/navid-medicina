@@ -11,7 +11,7 @@ import { BoasVindas, FaixaConsultorio } from "../components/Marca";
 import { RegistroItem } from "../components/Registro";
 import { CartaAlta, CheckinFeito, CheckinForm, Crise, Escala10, janelaCheckin, Limite, quem, quemCom, Remarcar, SeuDia, useRascunho, usePaciente, zapDaClinica } from "./Jornada";
 import { ContratoPendente } from "../components/Contrato";
-import { ClipboardList, FileCheck, FileText, Lock, ShieldCheck, X } from "lucide-react";
+import { ClipboardCheck, ClipboardList, FileCheck, FileText, Lock, ShieldCheck, X } from "lucide-react";
 import type { Appointment, Campo, Charge, Patient, ScaleDef } from "../lib/types";
 import type { Marca } from "../lib/marca";
 import { ConsentimentoPaciente } from "../components/Transcricao";
@@ -31,6 +31,11 @@ const TAREFA_MAX = 4000;
 /** A charge as the patient sees it: `informado_em` once they said they paid and the psychologist has not confirmed yet;
  *  `recibo_enviado_em` once its comprovante really went out (only prepared, it has just `recibo_em`). */
 type Cobranca = Charge & { informado_em?: string | null; receita_em?: string | null; recibo_enviado_em?: string | null };
+
+/** "Responder GAD-7", "Responder o questionário “Sono”": the questionnaire's own name, for a list of them. */
+const nomeQuestionario = (titulo: string) => { const n = titulo.replace(/^Responder\s+(o\s+)?/, ""); return n.charAt(0).toUpperCase() + n.slice(1); };
+/** "a, b e c" */
+const emLista = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} e ${xs[xs.length - 1]}` : xs[0] ?? "");
 
 /** The sessions still ahead (and the one going on), the nearest first. A room left open long after its end does not count. */
 function vivas(p: Patient, now: string): Appointment[] {
@@ -71,7 +76,10 @@ export function PortalHome({ pid }: { pid: number }) {
   const hoursLeft = prox ? (parse(prox.inicio).getTime() - parse(now).getTime()) / 3600000 : 0;
   const limite = ov.perfil.antecedencia_cancelamento;
   const humorHoje = p.humor.find((m) => m.criado_em.slice(0, 10) === now.slice(0, 10));
-  const pendentes = p.tarefas.filter((t) => !t.feita_em);
+  // the questionnaires sent have their own tab (and count in the menu apart): here they wait in "Para você responder"
+  const soTarefas = p.tarefas.filter((t) => !t.questionario);
+  const pendentes = soTarefas.filter((t) => !t.feita_em);
+  const questionarios = p.tarefas.filter((t) => !t.feita_em && t.questionario);
   const emAberto = (p.cobrancas as Cobranca[]).filter((c) => c.status === "pendente" && c.vencimento <= now.slice(0, 10) || c.status === "atrasado");
   const aPagar = emAberto.filter((c) => !c.informado_em);
   const alta = p.status === "alta";
@@ -118,7 +126,7 @@ export function PortalHome({ pid }: { pid: number }) {
         <div className="col next-acao" style={{ gap: 8, borderTop: "1px solid #2A3650", paddingTop: 10 }}>
           <span className="small">{naRegra ? `Faltam menos de ${limite} horas: pela regra combinada, a sessão continua cobrada.` : (limite > 0 ? `Sem custo: faltam mais de ${limite} horas.` : "Sem custo.")}</span>
           <div className="row"><button type="button" className="btn sm primary" onClick={async () => { if (await act(() => api.patch(`/appointments/${prox.id}`, { status: "cancelada", por: "pac" }), `Sessão desmarcada. ${Psi} recebeu o aviso.`)) setDesmarcar(false); }}>Desmarcar sessão</button>
-            <button type="button" className="btn sm" onClick={() => setDesmarcar(false)}>Voltar</button></div>
+            <button type="button" className="btn sm" onClick={() => setDesmarcar(false)}>Manter a sessão</button></div>
         </div>
       )}
       <SessoesDepois lista={lista.slice(1, 5)} now={now} limite={limite} psi={psi} />
@@ -147,7 +155,7 @@ export function PortalHome({ pid }: { pid: number }) {
             <Limite n={humorTxt.length} max={HUMOR_MAX} />
             <div className="row wrap">
               <button type="button" className="btn primary" disabled={humor === null} onClick={async () => { if (await act(() => api.post(`/patients/${pid}/moods`, { valor: humor, texto: humorTxt }), "Humor registrado.")) { setHumor(null); limparHumorTxt(); setOutroHumor(false); } }}>Registrar humor</button>
-              {outroHumor && <button type="button" className="btn ghost" onClick={() => setOutroHumor(false)}>Voltar</button>}
+              {outroHumor && <button type="button" className="btn ghost" onClick={() => setOutroHumor(false)}>Cancelar</button>}
             </div>
           </>
         )}
@@ -162,11 +170,11 @@ export function PortalHome({ pid }: { pid: number }) {
         <h1>Olá, {first(p.nome)}</h1>
       </div>
       <CartaAlta p={p} psi={psi} />
-      {(cartao || humorCard || temContrato || novo) && (
+      {(cartao || humorCard || temContrato || novo || questionarios.length > 0) && (
         <div className={`grid portal-topo ${cartao && humorCard ? "g2" : ""}`} style={{ alignItems: "start" }}>
           {cartao}
           {/* what the patient has to do, short: each opens in its own window */}
-          {(temContrato || novo) && (
+          {(temContrato || novo || questionarios.length > 0) && (
             <section className="card col pac-pend" style={{ gap: 4 }} aria-labelledby="pac-pend-t">
               <h2 className="h3" id="pac-pend-t">Para você responder</h2>
               <ul className="list">
@@ -179,6 +187,13 @@ export function PortalHome({ pid }: { pid: number }) {
                   <li><ClipboardList size={18} aria-hidden /><span className="grow col" style={{ gap: 0 }}><b>Questionário inicial</b>
                     <span className="small muted">Leva poucos minutos, antes da primeira sessão.</span></span>
                     <button type="button" className="btn sm primary" onClick={() => setAberto("intake")}>Responder</button></li>
+                )}
+                {questionarios.length > 0 && (
+                  <li><ClipboardCheck size={18} aria-hidden /><span className="grow col" style={{ gap: 0 }}>
+                    <b>{questionarios.length === 1 ? nomeQuestionario(questionarios[0].titulo) : `${questionarios.length} questionários`}</b>
+                    <span className="small muted">{questionarios.length === 1 ? questionarios[0].descricao || `${Psi} enviou para você.` : `${emLista(questionarios.map((t) => nomeQuestionario(t.titulo)))}. ${Psi} enviou para você.`}</span></span>
+                    {(() => { const u = `/paciente/questionarios${questionarios.length === 1 ? `?q=${encodeURIComponent(questionarios[0].questionario!)}` : ""}`;
+                      return <a className="btn sm primary" href={u} onClick={onLink(u)}>Responder</a>; })()}</li>
                 )}
               </ul>
             </section>
@@ -219,8 +234,8 @@ export function PortalHome({ pid }: { pid: number }) {
       <div className="grid g3">
         {p.config.recursos.tarefas || pendentes.length > 0 ? (
           <a className="card col" style={{ gap: 4, textDecoration: "none", color: "inherit" }} href="/paciente/tarefas" onClick={onLink("/paciente/tarefas")}>
-            <span className="small muted">Tarefas</span><b style={{ fontSize: 20 }} className="num">{pendentes.length ? `${pendentes.length} para fazer` : p.tarefas.length ? "Tudo feito" : "Nenhuma ainda"}</b>
-            <span className="small muted">{pendentes[0]?.titulo ?? (p.tarefas.length ? "Nada pendente" : `Quando ${quem(psi)} enviar, aparece aqui`)}</span>
+            <span className="small muted">Tarefas</span><b style={{ fontSize: 20 }} className="num">{pendentes.length ? `${pendentes.length} para fazer` : soTarefas.length ? "Tudo feito" : "Nenhuma ainda"}</b>
+            <span className="small muted">{pendentes[0]?.titulo ?? (soTarefas.length ? "Nada pendente" : `Quando ${quem(psi)} enviar, aparece aqui`)}</span>
           </a>
         ) : (
           <a className="card col" style={{ gap: 4, textDecoration: "none", color: "inherit" }} href="/paciente/registros" onClick={onLink("/paciente/registros")}>
@@ -230,7 +245,7 @@ export function PortalHome({ pid }: { pid: number }) {
         )}
         <a className="card col" style={{ gap: 4, textDecoration: "none", color: "inherit" }} href="/paciente/pagamentos" onClick={onLink("/paciente/pagamentos")}>
           <span className="small muted">Pagamentos</span>
-          <b style={{ fontSize: 20 }} className="num">{aPagar.length ? money(aPagar.reduce((a, c) => a + c.valor, 0)) : emAberto.length ? "Aguardando" : "Em dia"}</b>
+          <b style={{ fontSize: 20 }} className="num">{aPagar.length ? money(aPagar.reduce((a, c) => a + c.valor, 0), true) : emAberto.length ? "Aguardando" : "Em dia"}</b>
           <span className="small muted">{aPagar.length ? (ov.perfil.chave_pix ? "pagar com Pix" : "em aberto") : emAberto.length ? `${Psi} confere o seu aviso` : "nada em aberto"}</span>
         </a>
         <section className="card col" style={{ gap: 8 }} aria-labelledby="ajuda-t">
@@ -263,7 +278,7 @@ function SessoesDepois({ lista, now, limite, psi }: { lista: Appointment[]; now:
                   <span className="small">Desmarcar a sessão de {when(s.inicio, now)}? {naRegra ? `Faltam menos de ${limite} horas: pela regra combinada, ela continua cobrada.` : "Sem custo."}</span>
                   <span className="row">
                     <button type="button" className="btn sm primary" onClick={async () => { if (await act(() => api.patch(`/appointments/${s.id}`, { status: "cancelada", por: "pac" }), `Sessão de ${dm(s.inicio)} desmarcada. ${quem(psi, true)} recebeu o aviso.`)) setDesm(null); }}>Desmarcar sessão</button>
-                    <button type="button" className="btn sm" onClick={() => setDesm(null)}>Voltar</button>
+                    <button type="button" className="btn sm" onClick={() => setDesm(null)}>Manter a sessão</button>
                   </span>
                 </span>
               ) : (
@@ -345,9 +360,11 @@ export function PortalTasks({ pid }: { pid: number }) {
   if (!p || !ov) return <Loading />;
   const psi = ov.perfil.nome;
   const hoje = ov.agora.slice(0, 10);
-  // what is closest to its deadline first, then the newest
-  const pend = p.tarefas.filter((t) => !t.feita_em).sort((a, b) => (a.prazo ?? "9").localeCompare(b.prazo ?? "9") || b.enviada_em.localeCompare(a.enviada_em));
-  const feitas = p.tarefas.filter((t) => t.feita_em);
+  // the questionnaires live in their own tab (the menu counts them apart); what is closest to its deadline first, then the newest
+  const tarefas = p.tarefas.filter((t) => !t.questionario);
+  const quest = p.tarefas.filter((t) => !t.feita_em && t.questionario).length;
+  const pend = tarefas.filter((t) => !t.feita_em).sort((a, b) => (a.prazo ?? "9").localeCompare(b.prazo ?? "9") || b.enviada_em.localeCompare(a.enviada_em));
+  const feitas = tarefas.filter((t) => t.feita_em);
   // a task made from a template that has a form opens that form
   const form = (titulo: string) => p.config.tarefas.find((x) => x.titulo === titulo)?.registro ?? null;
   const noZap = p.whatsapp.disponivel && p.whatsapp.autorizado ? " e no seu WhatsApp" : "";
@@ -355,6 +372,8 @@ export function PortalTasks({ pid }: { pid: number }) {
   return (
     <>
       <PageHead title="Suas tarefas" sub={p.status === "alta" ? `As tarefas combinadas com ${quem(psi)} durante o acompanhamento.` : `Combinadas com ${quem(psi)} para fazer entre as sessões.`} />
+      {quest > 0 && <p className="note small row wrap" style={{ margin: 0, gap: 8 }}>{quest === 1 ? "Há 1 questionário para responder." : `Há ${quest} questionários para responder.`}
+        <a href="/paciente/questionarios" onClick={onLink("/paciente/questionarios")}>Abrir os questionários</a></p>}
       {pend.length === 0 && (
         <div className="card"><Vazio compacto cena="tarefas" titulo={feitas.length ? "Tudo feito por aqui" : "Nenhuma tarefa por enquanto"}
           acao={<a className="btn sm" href="/paciente" onClick={onLink("/paciente")}>Voltar ao início</a>}>
@@ -367,8 +386,7 @@ export function PortalTasks({ pid }: { pid: number }) {
               <span className="tiny muted">recebida {dm(t.enviada_em)}{t.prazo ? `, prazo até ${dm(t.prazo)}` : ""}</span>
               {t.prazo && t.prazo < hoje ? <Chip tone="bad">Prazo passou</Chip> : t.prazo === hoje ? <Chip tone="warn">Vence hoje</Chip> : null}</div>
             {t.descricao && <p className="small muted">{t.descricao}</p>}
-            {t.questionario ? (() => { const u = `/paciente/questionarios?q=${encodeURIComponent(t.questionario)}`; return <div><a className="btn primary" href={u} onClick={onLink(u)}>Responder agora</a></div>; })()
-              : form(t.titulo) ? <div><a className="btn primary" href={`/paciente/registros?tipo=${form(t.titulo)}`} onClick={onLink(`/paciente/registros?tipo=${form(t.titulo)}`)}>Preencher o registro</a></div> : (
+            {form(t.titulo) ? <div><a className="btn primary" href={`/paciente/registros?tipo=${form(t.titulo)}`} onClick={onLink(`/paciente/registros?tipo=${form(t.titulo)}`)}>Preencher o registro</a></div> : (
               <>
                 <label className="sr-only" htmlFor={`r${t.id}`}>Comentário</label>
                 <textarea id={`r${t.id}`} className="input" rows={2} maxLength={TAREFA_MAX} placeholder="Quer deixar um comentário? (opcional)" value={resp[t.id] ?? ""} onChange={(e) => comentar(t.id, e.target.value)} />
@@ -389,8 +407,8 @@ export function PortalTasks({ pid }: { pid: number }) {
                 {t.resposta && <span className="small muted" style={{ whiteSpace: "pre-wrap" }}>Seu comentário: {t.resposta}</span>}
               </span>
               <Chip tone="ok">Feita em {dm(t.feita_em!)}</Chip>
-              {/* only what the patient marked comes back; a questionnaire is done by its answers */}
-              {t.feita_por !== "psi" && !t.questionario && <button type="button" className="btn sm ghost" onClick={() => act(() => api.patch(`/tasks/${t.id}`, { feita: false }), "A tarefa voltou para a lista.")}>Desfazer</button>}
+              {/* only what the patient marked comes back */}
+              {t.feita_por !== "psi" && <button type="button" className="btn sm ghost" onClick={() => act(() => api.patch(`/tasks/${t.id}`, { feita: false }), "A tarefa voltou para a lista.")}>Desfazer</button>}
             </li>
           ))}</ul>
         </section>
@@ -457,7 +475,7 @@ export function PortalScales({ pid }: { pid: number }) {
       ) : !def || !t ? (
         <div className="card"><Vazio compacto cena="medidas" titulo="Nenhum questionário para responder agora"
           acao={<a className="btn sm" href="/paciente" onClick={onLink("/paciente")}>Voltar ao início</a>}>
-          Quando {quem(psi)} enviar um questionário, ele aparece aqui e nas suas tarefas.</Vazio></div>
+          Quando {quem(psi)} enviar um questionário, ele aparece aqui e no início.</Vazio></div>
       ) : (
         <section className="card" style={{ maxWidth: 880 }}>
           <div className="card-h"><h2 className="h3">{def.nome}</h2>{def.sobre && <span className="small muted">{def.sobre}</span>}<span className="small muted">{def.itens.length === 1 ? "1 pergunta" : `${def.itens.length} perguntas`}</span></div>
@@ -498,6 +516,19 @@ function AvisarPago({ c, psi }: { c: Cobranca; psi: string }) {
       if (await confirmar({ titulo: `Você já pagou ${money(c.valor, true)}?`, texto: `${c.descricao}. ${quem(psi, true)} confere no banco e confirma o recebimento.`, confirmar: "Sim, já paguei", cancelar: "Ainda não" }))
         await act(() => api.post(`/charges/${c.id}/pagar`, { por: "pac" }), `Aviso enviado. ${quem(psi, true)} confere e confirma o recebimento.`);
     }}>Avisar que paguei</button>
+  );
+}
+
+/** The patient takes back "Avisar que paguei" while the psychologist has not confirmed it: the charge is open again. */
+function DesfazerAviso({ c, psi }: { c: Cobranca; psi: string }) {
+  const act = useAction();
+  const confirmar = useConfirmar();
+  return (
+    <button type="button" className="linkbtn small" onClick={async () => {
+      if (await confirmar({ titulo: "Desfazer o aviso de pagamento?", texto: `${c.descricao}, ${money(c.valor, true)}. ${quem(psi, true)} deixa de conferir este pagamento, e ele volta para Em aberto.`,
+        confirmar: "Desfazer o aviso", cancelar: "Manter o aviso" }))
+        await act(() => api.post(`/charges/${c.id}/pagar`, { desfazer: true }), "Aviso desfeito. O pagamento voltou para Em aberto.");
+    }}>Desfazer o aviso</button>
   );
 }
 
@@ -553,7 +584,7 @@ export function PortalPay({ pid }: { pid: number }) {
       </details>
       <span className="small muted">Depois de pagar, toque em “Avisar que paguei” {aPagar.length > 1 ? "em cada sessão paga" : "na sessão"}.</span>
       {p.pix_automatico && (
-        <ul className="list">{aPagar.map((c) => <li key={c.id}><span className="grow">{c.descricao}</span><span className="num">{money(c.valor)}</span><AvisarPago c={c} psi={psi} /></li>)}</ul>
+        <ul className="list">{aPagar.map((c) => <li key={c.id}><span className="grow">{c.descricao}</span><span className="num">{money(c.valor, true)}</span><AvisarPago c={c} psi={psi} /></li>)}</ul>
       )}
     </div>
   ) : null;
@@ -565,7 +596,7 @@ export function PortalPay({ pid }: { pid: number }) {
         <div className="card"><Vazio compacto cena="chave-pix" titulo="Tudo em dia">Nenhum pagamento em aberto.</Vazio></div>
       ) : (
         <section className="card col" style={{ gap: 14, maxWidth: 820 }}>
-          <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">Em aberto</h2><b className="num" style={{ fontSize: 20 }}>{money(aberto.reduce((a, c) => a + c.valor, 0))}</b></div>
+          <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">Em aberto</h2><b className="num" style={{ fontSize: 20 }}>{money(aberto.reduce((a, c) => a + c.valor, 0), true)}</b></div>
           <ul className="list">{aberto.map((c) => (
             <li key={c.id} className="cobranca-pac">
               <span className="grow col" style={{ gap: 4, minWidth: 0 }}>
@@ -574,8 +605,8 @@ export function PortalPay({ pid }: { pid: number }) {
                 {c.informado_em && <span className="small muted">Você avisou em {dm(c.informado_em)}. Aguardando a confirmação {quemCom("de", psi)}.</span>}
               </span>
               <span className="col" style={{ gap: 6, alignItems: "flex-end" }}>
-                <span className="num strong">{money(c.valor)}</span>
-                {!c.informado_em && !p.pix_automatico && <AvisarPago c={c} psi={psi} />}
+                <span className="num strong">{money(c.valor, true)}</span>
+                {c.informado_em ? <DesfazerAviso c={c} psi={psi} /> : !p.pix_automatico && <AvisarPago c={c} psi={psi} />}
               </span>
             </li>
           ))}</ul>
@@ -596,7 +627,7 @@ export function PortalPay({ pid }: { pid: number }) {
                   {(c.receita_em || c.recibo_enviado_em) && <span className="tiny muted">{c.receita_em ? "Recibo emitido no Receita Saúde" : "Comprovante enviado por e-mail"}</span>}
                 </span>
                 <span className="col" style={{ gap: 4, alignItems: "flex-end" }}>
-                  <span className="num">{money(c.valor)}</span>
+                  <span className="num">{money(c.valor, true)}</span>
                   {nota && <LinkNotaFiscal n={nota} />}
                   {c.recibo_em && <button type="button" className="linkbtn" onClick={() => setFolha({ c, n: Date.now() })}>Comprovante</button>}
                 </span>
@@ -716,7 +747,7 @@ export function PortalRegistros({ pid }: { pid: number }) {
             : <>{Psi} lê antes da sessão. Não é um canal de urgência: em crise, ligue <a href="tel:188">188 (CVV)</a> ou <a href="tel:192">192 (SAMU)</a>.</>}</p>
           <div className="row wrap">
             <button type="button" className="btn primary" disabled={!algo}
-              onClick={async () => { if (await act(() => api.post(`/patients/${pid}/registros`, { tipo: form.chave, campos: f, privado: soMeu }), soMeu ? "Guardado só para você." : `Registro enviado para ${quem(psi)}.`)) setF({}); }}>{soMeu ? "Guardar" : "Enviar registro"}</button>
+              onClick={async () => { if (await act(() => api.post(`/patients/${pid}/registros`, { tipo: form.chave, campos: f, privado: soMeu }), soMeu ? "Salvo só para você." : `Registro enviado para ${quem(psi)}.`)) setF({}); }}>{soMeu ? "Salvar só para mim" : "Enviar registro"}</button>
             {algo && <span className="tiny muted">Rascunho guardado neste aparelho.</span>}
           </div>
         </section>

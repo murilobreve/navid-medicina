@@ -13,32 +13,37 @@ type Secao = { id: string; titulo: string; texto: ReactNode };
 
 const L = ({ para, children }: { para: string; children: ReactNode }) => <a href={para} onClick={onLink(para)}>{children}</a>;
 
-/** How to reach Navid's team: what the server has set up (NAVID_CONTATO_EMAIL, NAVID_SUPORTE_WHATSAPP). */
-function Canais({ c }: { c: Contato | null }) {
-  if (c && (c.email || c.whatsapp)) return (
-    <ul>
-      {c.email && <li>E-mail: <a href={`mailto:${c.email}`}>{c.email}</a></li>}
-      {c.whatsapp && <li>WhatsApp: <a href={`https://wa.me/${c.whatsapp}`} target="_blank" rel="noopener noreferrer">+{c.whatsapp}</a></li>}
-    </ul>
+/** How to reach Navid's team: what the server has set up (NAVID_CONTATO_EMAIL, NAVID_SUPORTE_WHATSAPP), whichever
+ *  exists. `privacidade`: the Privacy Policy, where it is also the way to the person in charge of the data. */
+function Canais({ c, privacidade }: { c: Contato; privacidade: boolean }) {
+  const encarregado = "Para falar sobre privacidade e proteção de dados, inclusive com o encarregado pelo tratamento de dados do Navid";
+  if (c.email || c.whatsapp) return (
+    <>
+      {privacidade && <p>{encarregado}:</p>}
+      <ul>
+        {c.email && <li>E-mail: <a href={`mailto:${c.email}`}>{c.email}</a></li>}
+        {c.whatsapp && <li>WhatsApp: <a href={`https://wa.me/${c.whatsapp}`} target="_blank" rel="noopener noreferrer">+{c.whatsapp}</a></li>}
+      </ul>
+    </>
   );
-  return <p>Psicólogos e equipes falam com a equipe da Navid pelos canais de suporte informados na plataforma. Pacientes falam primeiro com a sua clínica, que é a responsável pelos seus dados.</p>;
+  return <p>{privacidade ? `${encarregado}, psicólogos` : "Psicólogos"} e equipes usam os canais de suporte informados na plataforma. Pacientes falam primeiro com a sua clínica, que é a responsável pelos seus dados.</p>;
 }
 
 const TERMOS: Secao[] = [
-  { id: "o-que-e", titulo: "1. O que é a Navid", texto: <>
-    <p>A Navid Plataforma de Psicologia (“Navid”, “nós”) oferece, pela internet, ferramentas para psicólogas, psicólogos e clínicas organizarem o atendimento: agenda, cadastro e prontuário de pacientes, documentos, financeiro, sala de atendimento on-line, espaço do paciente e página ou site da clínica.</p>
+  { id: "o-que-e", titulo: "1. O que é o Navid", texto: <>
+    <p>O Navid · Plataforma de Psicologia (“Navid”, “nós”) oferece, pela internet, ferramentas para psicólogas, psicólogos e clínicas organizarem o atendimento: agenda, cadastro e prontuário de pacientes, documentos, financeiro, sala de atendimento on-line, espaço do paciente e página ou site da clínica.</p>
     <p>Estes Termos valem para quem cria uma clínica, para as pessoas da equipe que ela convida e para os pacientes que entram pelo convite da clínica. Ao criar uma conta ou usá-la, você concorda com eles e com a <L para="/privacidade">Política de Privacidade</L>.</p>
   </> },
   { id: "contas", titulo: "2. Contas e acesso", texto: <>
     <ul>
       <li>A clínica é criada por um(a) psicólogo(a), que responde por ela e pelas pessoas que convida para a equipe.</li>
-      <li>Cada conta é pessoal. Não empreste a senha nem os códigos que chegam por e-mail ou SMS; a equipe da Navid nunca pede nenhum dos dois.</li>
+      <li>Cada conta é pessoal. Não empreste a senha nem os códigos que chegam por e-mail ou SMS; a equipe do Navid nunca pede nenhum dos dois.</li>
       <li>Num aparelho novo, a entrada da clínica pede um código ou o aplicativo autenticador. Marque “Confiar neste aparelho” só em aparelhos que só você usa.</li>
-      <li>Avise a Navid se perceber um acesso que não reconhece.</li>
+      <li>Avise a equipe do Navid se perceber um acesso que não reconhece.</li>
     </ul>
   </> },
   { id: "responsabilidades", titulo: "3. O que cabe a quem atende", texto: <>
-    <p>A Navid é uma ferramenta: o atendimento, as decisões clínicas e o que fica registrado são do(a) psicólogo(a), que segue o Código de Ética Profissional e as normas do Conselho Federal de Psicologia, inclusive as que tratam do registro documental e do atendimento on-line. Cabe a quem atende:</p>
+    <p>O Navid é uma ferramenta: o atendimento, as decisões clínicas e o que fica registrado são do(a) psicólogo(a), que segue o Código de Ética Profissional e as normas do Conselho Federal de Psicologia, inclusive as que tratam do registro documental e do atendimento on-line. Cabe a quem atende:</p>
     <ul>
       <li>ter registro ativo no Conselho Regional de Psicologia;</li>
       <li>registrar só o necessário, com cuidado, e manter o prontuário pelo prazo que as normas exigem;</li>
@@ -48,7 +53,7 @@ const TERMOS: Secao[] = [
     </ul>
   </> },
   { id: "dados", titulo: "4. Dados dos pacientes: quem é responsável pelo quê", texto: <>
-    <p>Pela Lei Geral de Proteção de Dados (Lei 13.709/2018), a clínica é a <b>controladora</b> dos dados dos seus pacientes: decide por que e como eles são usados. A Navid é a <b>operadora</b>: trata esses dados só em nome da clínica e só para prestar o serviço. Como operadora, a Navid se compromete a:</p>
+    <p>Pela Lei Geral de Proteção de Dados (Lei 13.709/2018), a clínica é a <b>controladora</b> dos dados dos seus pacientes: decide por que e como eles são usados. O Navid é o <b>operador</b>: trata esses dados só em nome da clínica e só para prestar o serviço. Como operador, o Navid se compromete a:</p>
     <ul>
       <li>usar os dados dos pacientes só conforme as instruções da clínica e estes Termos, nunca para fins próprios, publicidade ou venda;</li>
       <li>manter sigilo e limitar o acesso da própria equipe ao indispensável para operar, dar suporte ou cumprir a lei;</li>
@@ -66,30 +71,30 @@ const TERMOS: Secao[] = [
     <p>Durante a fase de testes, o uso é gratuito. Quando houver cobrança, o preço, o período grátis e a forma de pagamento aparecem na tela do plano antes de qualquer pagamento, e a mudança é avisada com antecedência. Sem pagamento depois do período grátis, a área da clínica fica pausada até a ativação do plano; os pacientes continuam entrando no seu espaço e nada é apagado por isso.</p>
   </> },
   { id: "uso", titulo: "7. Uso adequado", texto: <>
-    <p>Não é permitido usar a Navid para algo ilegal ou contrário à ética profissional, enviar mensagens em massa sem consentimento, tentar acessar dados de outras clínicas ou contas, nem prejudicar o funcionamento do serviço. Nesses casos a Navid pode suspender o acesso, avisando o motivo sempre que possível.</p>
+    <p>Não é permitido usar o Navid para algo ilegal ou contrário à ética profissional, enviar mensagens em massa sem consentimento, tentar acessar dados de outras clínicas ou contas, nem prejudicar o funcionamento do serviço. Nesses casos o Navid pode suspender o acesso, avisando o motivo sempre que possível.</p>
   </> },
   { id: "servico", titulo: "8. Disponibilidade e mudanças no serviço", texto: <>
-    <p>Trabalhamos para manter a Navid no ar e com cópias de segurança diárias, mas pode haver pausas para manutenção ou falhas fora do nosso controle. Os recursos podem mudar e melhorar com o tempo; o que tirar algo importante do seu trabalho será avisado com antecedência.</p>
+    <p>Trabalhamos para manter o Navid no ar e com cópias de segurança diárias, mas pode haver pausas para manutenção ou falhas fora do nosso controle. Os recursos podem mudar e melhorar com o tempo; o que tirar algo importante do seu trabalho será avisado com antecedência.</p>
   </> },
   { id: "encerrar", titulo: "9. Encerramento", texto: <>
-    <p>A clínica pode encerrar a conta quando quiser, falando com a equipe da Navid. Antes, pode pedir uma cópia dos dados. O prontuário deve ser guardado pelo prazo exigido pelas normas da profissão: combine com a Navid como mantê-lo durante esse prazo. Cópias de segurança cifradas podem permanecer pelo tempo descrito na Política de Privacidade e depois são apagadas.</p>
+    <p>A clínica pode encerrar a conta quando quiser, falando com a equipe do Navid. Antes, pode pedir uma cópia dos dados. O prontuário deve ser guardado pelo prazo exigido pelas normas da profissão: combine com a equipe do Navid como mantê-lo durante esse prazo. Cópias de segurança cifradas podem permanecer pelo tempo descrito na Política de Privacidade e depois são apagadas.</p>
   </> },
   { id: "responsabilidade", titulo: "10. Responsabilidade", texto: <>
-    <p>A Navid responde pelo serviço que presta, nos termos da lei. Não responde pelo conteúdo que a clínica registra, pelas decisões clínicas, pelo uso indevido de senhas pelos próprios usuários, nem por serviços de terceiros que a clínica escolher conectar (como meios de pagamento e emissores de nota fiscal), que seguem os termos deles.</p>
+    <p>O Navid responde pelo serviço que presta, nos termos da lei. Não responde pelo conteúdo que a clínica registra, pelas decisões clínicas, pelo uso indevido de senhas pelos próprios usuários, nem por serviços de terceiros que a clínica escolher conectar (como meios de pagamento e emissores de nota fiscal), que seguem os termos deles.</p>
   </> },
   { id: "alteracoes", titulo: "11. Alterações destes Termos", texto: <>
     <p>Se estes Termos mudarem, a nova versão fica nesta página com a data, e mudanças importantes são avisadas antes de valer. Quando for preciso, pediremos um novo aceite.</p>
   </> },
   { id: "lei", titulo: "12. Lei e foro", texto: <>
-    <p>Estes Termos seguem as leis brasileiras. Para quem usa a Navid como consumidor, vale o foro do seu domicílio.</p>
+    <p>Estes Termos seguem as leis brasileiras. Para quem usa o Navid como consumidor, vale o foro do seu domicílio.</p>
   </> },
 ];
 
 const PRIVACIDADE: Secao[] = [
   { id: "papeis", titulo: "1. Quem cuida de quais dados", texto: <>
     <ul>
-      <li><b>Psicólogos, equipes e visitantes do site da Navid:</b> a Navid Plataforma de Psicologia é a controladora desses dados.</li>
-      <li><b>Pacientes e quem preenche o formulário da página de uma clínica:</b> a clínica é a controladora. A Navid é a operadora, que guarda e processa os dados em nome da clínica. Para pedidos sobre esses dados, fale primeiro com a clínica; a Navid ajuda a clínica a responder.</li>
+      <li><b>Psicólogos, equipes e visitantes do site do Navid:</b> o Navid · Plataforma de Psicologia é o controlador desses dados.</li>
+      <li><b>Pacientes e quem preenche o formulário da página de uma clínica:</b> a clínica é a controladora. O Navid é o operador, que guarda e processa os dados em nome da clínica. Para pedidos sobre esses dados, fale primeiro com a clínica; o Navid ajuda a clínica a responder.</li>
     </ul>
   </> },
   { id: "quais", titulo: "2. Quais dados", texto: <>
@@ -111,7 +116,7 @@ const PRIVACIDADE: Secao[] = [
     <p>Não vendemos dados, não fazemos publicidade com eles e não os usamos para treinar inteligência artificial.</p>
   </> },
   { id: "bases", titulo: "4. Bases legais", texto: <>
-    <p>Tratamos os dados para executar o contrato com quem usa a Navid, cumprir obrigações legais, proteger as contas (legítimo interesse) e, quando for o caso, com consentimento. Os dados de saúde dos pacientes são tratados pela clínica para a tutela da saúde, em procedimento realizado por profissional de saúde (LGPD, art. 11, II, f), e pelas demais bases que a clínica indicar. Consentimentos específicos, como o da transcrição de sessões e o dos lembretes por WhatsApp, podem ser retirados a qualquer momento.</p>
+    <p>Tratamos os dados para executar o contrato com quem usa o Navid, cumprir obrigações legais, proteger as contas (legítimo interesse) e, quando for o caso, com consentimento. Os dados de saúde dos pacientes são tratados pela clínica para a tutela da saúde, em procedimento realizado por profissional de saúde (LGPD, art. 11, II, f), e pelas demais bases que a clínica indicar. Consentimentos específicos, como o da transcrição de sessões e o dos lembretes por WhatsApp, podem ser retirados a qualquer momento.</p>
   </> },
   { id: "compartilhamento", titulo: "5. Com quem compartilhamos", texto: <>
     <p>Só com fornecedores que nos ajudam a prestar o serviço, cada um com acesso ao necessário para a sua parte:</p>
@@ -150,13 +155,13 @@ const PRIVACIDADE: Secao[] = [
     </ul>
   </> },
   { id: "direitos", titulo: "9. Os seus direitos", texto: <>
-    <p>Você pode pedir confirmação de que tratamos os seus dados, acesso, correção, anonimização, bloqueio ou eliminação do que for desnecessário, portabilidade, informação sobre com quem compartilhamos e a revogação de consentimentos (LGPD, art. 18). Pacientes fazem esses pedidos à sua clínica. Psicólogos e equipes corrigem boa parte dos dados na própria plataforma e podem pedir o resto à Navid.</p>
+    <p>Você pode pedir confirmação de que tratamos os seus dados, acesso, correção, anonimização, bloqueio ou eliminação do que for desnecessário, portabilidade, informação sobre com quem compartilhamos e a revogação de consentimentos (LGPD, art. 18). Pacientes fazem esses pedidos à sua clínica. Psicólogos e equipes corrigem boa parte dos dados na própria plataforma e podem pedir o resto ao Navid.</p>
   </> },
   { id: "criancas", titulo: "10. Crianças e adolescentes", texto: <>
     <p>Quando o paciente é criança ou adolescente, a clínica trata os dados no melhor interesse dele, com a participação do responsável, como pede a lei.</p>
   </> },
   { id: "cookies", titulo: "11. Cookies e armazenamento no navegador", texto: <>
-    <p>Usamos só o necessário para funcionar: o cookie da sessão (até 30 dias), o do aparelho de confiança (30 dias, quando você marca) e o da área administrativa da Navid. O navegador também guarda preferências e rascunhos do que você está escrevendo. Não usamos cookies de publicidade nem de rastreamento.</p>
+    <p>Usamos só o necessário para funcionar: o cookie da sessão (até 30 dias), o do aparelho de confiança (30 dias, quando você marca) e o da área administrativa do Navid. O navegador também guarda preferências e rascunhos do que você está escrevendo. Não usamos cookies de publicidade nem de rastreamento.</p>
   </> },
   { id: "mudancas", titulo: "12. Mudanças nesta Política", texto: <>
     <p>Quando esta Política mudar, a nova versão fica nesta página com a data, e mudanças importantes são avisadas antes de valer.</p>
@@ -184,16 +189,15 @@ export default function Legal({ pagina }: { pagina: "termos" | "privacidade" }) 
         <h1>{titulo}</h1>
         <p className="muted small">Versão {VERSAO}, em vigor desde {VIGENCIA}.</p>
         <p className="legal-lead">{termos
-          ? "As regras para usar a Navid, em linguagem direta: o que a plataforma faz, o que cabe a quem atende e como cuidamos dos dados dos pacientes."
-          : "Como a Navid trata dados pessoais, de quem é a responsabilidade por eles e como exercer os seus direitos."}</p>
+          ? "As regras para usar o Navid, em linguagem direta: o que a plataforma faz, o que cabe a quem atende e como cuidamos dos dados dos pacientes."
+          : "Como o Navid trata dados pessoais, de quem é a responsabilidade por eles e como exercer os seus direitos."}</p>
         <nav aria-label="Nesta página" className="legal-indice">
           <ol>{secoes.map((s) => <li key={s.id}><a href={`#${s.id}`}>{s.titulo.replace(/^\d+\.\s*/, "")}</a></li>)}</ol>
         </nav>
         {secoes.map((s) => <section key={s.id} id={s.id} aria-labelledby={`${s.id}-t`}><h2 id={`${s.id}-t`}>{s.titulo}</h2>{s.texto}</section>)}
         <section id="contato" aria-labelledby="contato-t">
           <h2 id="contato-t">{termos ? "Contato" : "Encarregado e contato"}</h2>
-          {!termos && <p>Para falar sobre privacidade e proteção de dados, inclusive com o encarregado pelo tratamento de dados da Navid:</p>}
-          <Canais c={contato} />
+          {contato && <Canais c={contato} privacidade={!termos} />}
         </section>
       </main>
     </div>
