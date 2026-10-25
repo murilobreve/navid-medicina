@@ -8,7 +8,7 @@ import { api } from "../lib/api";
 import { enderecoPublico } from "../lib/marca";
 import { ago, dm, first, parse, plural } from "../lib/format";
 import { navigate, onLink } from "../lib/router";
-import { changed, Chip, Drawer, Field, Loading, useAction, useData, useToast } from "../components/ui";
+import { changed, Chip, Drawer, Field, Loading, useAction, useConfirmar, useData, useToast } from "../components/ui";
 import { ScaleChart } from "./Patient";
 import { PLANO_PASSOS, PlanoForm } from "./Jornada";
 import type { Medida, Patient, PlanoCampos, Scale, ScaleDef, Task } from "../lib/types";
@@ -165,7 +165,7 @@ function ItemEnviado({ t, p, cat, hoje, now, acesso }: { t: Task; p: Patient; ca
             <span className="small">Cancelar {ehQ ? (def?.proprio ? `o questionário "${titulo}"` : `o ${titulo}`) : `"${t.titulo}"`}? Sai do app de {nome} agora.</span>
             <div className="row wrap" style={{ gap: 6 }}>
               <button type="button" className="btn sm danger" autoFocus onClick={() => act(() => api.del(`/tasks/${t.id}`), ehQ ? "Questionário cancelado." : "Tarefa cancelada.")}>{ehQ ? "Cancelar o questionário" : "Cancelar a tarefa"}</button>
-              <button type="button" className="btn sm ghost" onClick={() => setCancelar(false)}>Voltar</button>
+              <button type="button" className="btn sm ghost" onClick={() => setCancelar(false)}>{ehQ ? "Manter o questionário" : "Manter a tarefa"}</button>
             </div>
           </div>
         )}
@@ -594,6 +594,13 @@ export function AltaDrawer({ p, agora, onClose }: { p: Patient; agora: string; o
   const [desmarcar, setDesmarcar] = useState(true);
   const temApp = p.acesso.estado === "ativo";
   const escrita = carta.trim() !== inicio.trim();
+  const confirmar = useConfirmar();
+  // the footer's "Cancelar" asks before the letter goes, as the window's X and Esc do
+  const cancelar = async () => {
+    if (escrita && !(await confirmar({ titulo: "Descartar o que foi escrito?", texto: "O que você digitou nesta janela ainda não foi salvo.",
+      confirmar: "Descartar", cancelar: "Continuar escrevendo", perigo: true }))) return;
+    onClose();
+  };
   const dar = async () => {
     const r = await act(() => api.patch(`/patients/${p.id}`, { status: "alta", alta_mensagem: escrita ? carta : "", alta_followup: seguir, alta_desmarcar: futuras > 0 && desmarcar }),
       escrita && temApp ? `Alta registrada. ${nome} vê a carta no app.` : "Alta registrada.");
@@ -605,7 +612,7 @@ export function AltaDrawer({ p, agora, onClose }: { p: Patient; agora: string; o
   };
   return (
     <Drawer title={`Alta de ${p.nome}`} onClose={onClose} sujo={escrita}
-      footer={<><button type="button" className="btn" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" onClick={dar}>Dar alta</button></>}>
+      footer={<><button type="button" className="btn" onClick={cancelar}>Cancelar</button><button type="button" className="btn primary" onClick={dar}>Dar alta</button></>}>
       <Cena nome="alta" className="cena-lado" />
       <p className="small" style={{ margin: 0 }}>O prontuário fica guardado. {temApp ? `${nome} vê a carta no app.` : `${nome} não tem o app: a carta fica registrada aqui, e você pode mandar pelo WhatsApp ou copiar.`}</p>
       <div className="form">
