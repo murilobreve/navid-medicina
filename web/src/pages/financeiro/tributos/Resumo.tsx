@@ -4,8 +4,11 @@ import { useApp } from "../../../App";
 import { dm } from "../../../lib/format";
 import { onLink } from "../../../lib/router";
 import { ErrorBox, Kpi, Loading, useData } from "../../../components/ui";
-import type { ResumoFiscal } from "../../../lib/types";
+import type { ResumoFiscal as ResumoFiscalBase } from "../../../lib/types";
 import { LinkSecao, ListaDatas, PerfilFiscalDrawer, brl, descricaoPerfil, mesNome, pct, quando } from "./comum";
+
+/** darf_previsto: the month in progress, if what is expected comes in (app/tributos.darf_previsto). */
+type ResumoFiscal = ResumoFiscalBase & { darf_previsto?: number | null };
 
 /** The month at a glance: the profile, what came in and what goes to taxes, the next dates and what deserves a look. */
 export default function Resumo() {
@@ -34,7 +37,8 @@ export default function Resumo() {
       </section>
 
       <div className="kstrip">
-        <Kpi lead label={`Recebido em ${mes}`} value={brl(data.recebido)} sub={corrente ? "até hoje" : "no mês"} />
+        <Kpi lead label={`Receita bruta de ${mes}`} value={brl(data.recebido)} sub={corrente ? "até hoje, a base dos impostos" : "a base dos impostos"}
+          hint="Tudo o que você recebeu no mês, de pacientes, empresas, convênios e do exterior, antes do imposto retido na fonte. É sobre ela que os impostos são calculados." />
         <Kpi label="Impostos estimados" value={brl(data.total)} sub={compoe} />
         {data.proporcao === null ? <Kpi label="Do que entrou" value="Nada ainda" sub={`nenhuma entrada em ${mes}`} />
           : <Kpi label="Do que entrou" value={pct(data.proporcao, 1)} sub="vai para impostos" />}
@@ -55,6 +59,9 @@ export default function Resumo() {
             {data.itens.map((i) => <div key={i.chave}><dt>{i.nome}<span>{i.detalhe}</span></dt><dd className="num">{brl(i.valor)}</dd></div>)}
             <div className="total"><dt>Total estimado{data.proporcao !== null && <span>{pct(data.proporcao, 1)} do que entrou</span>}</dt><dd className="num">{brl(data.total)}</dd></div>
           </dl>
+          {corrente && data.darf_previsto != null && data.carne_leao && (
+            <p className="small trib-previsto">Até hoje, o DARF do Carnê-Leão fica em {brl(data.carne_leao.darf ?? 0)}. Se entrar o previsto até o fim do mês, fica em torno de <b className="num">{brl(data.darf_previsto)}</b>.</p>
+          )}
           <p className="tiny muted">Estimativa para planejar, com as regras de 2026{data.carne_leao?.redutor ? " e o redutor da Lei 15.270/2025" : ""}. Confirme com o seu contador.</p>
           <div className="row wrap" style={{ gap: 8 }}>
             {pf && <LinkSecao secao="carne-leao">Ver o ano mês a mês</LinkSecao>}
@@ -73,7 +80,7 @@ export default function Resumo() {
               <h2 className="h3" id="trib-rec">Receita Saúde</h2>
               <p className="small">{data.receita_pendentes ? <><b className="num">{data.receita_pendentes}</b> {data.receita_pendentes === 1 ? "pagamento ainda sem recibo." : "pagamentos ainda sem recibo."}</>
                 : "Todos os pagamentos de pacientes têm recibo."}</p>
-              <LinkSecao secao="receita" className={`btn sm ${data.receita_pendentes ? "primary" : ""}`}>{data.receita_pendentes ? "Ver os pagos sem recibo" : "Abrir o Receita Saúde"}</LinkSecao>
+              <a className={`btn sm ${data.receita_pendentes ? "primary" : ""}`} href="/financeiro?aba=receita" onClick={onLink("/financeiro?aba=receita")}>{data.receita_pendentes ? "Ver os pagos sem recibo" : "Abrir o Receita Saúde"}</a>
             </section>
           )}
         </div>

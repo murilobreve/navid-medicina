@@ -377,8 +377,9 @@ def valida_perfil(body: dict) -> dict:
             raise HTTPException(422, "Esse CNPJ não confere. Confira os números.")
         f["cnpj"] = cnpj
     if "cpf" in body:
-        cpf = re.sub(r"\D", "", str(body["cpf"] or ""))
-        if cpf and not jornada.cpf_valido(cpf):
+        bruto = str(body["cpf"] or "").strip()
+        cpf = re.sub(r"\D", "", bruto)
+        if (bruto and not cpf) or re.search(r"[^\d.\-\s]", bruto) or (cpf and not jornada.cpf_valido(cpf)):
             raise HTTPException(422, "Esse CPF não confere. Confira os números.")
         f["cpf"] = cpf
     if "registro" in body:
@@ -683,8 +684,26 @@ class _Estimativas:
         return s["das"]
 
 
+def darf_previsto(f: dict | None = None) -> float | None:
+    """This month's DARF if what is expected comes in (or, when larger, the recent months' average): the calendar's
+    value, shown beside the one until today so the two never read as a contradiction. None for a company."""
+    f = f or perfil()
+    if not e_pf(f):
+        return None
+    est = _Estimativas(f)
+    return est.darf(est.atual)
+
+
+def _com_previsto(meses: list[dict], f: dict | None = None) -> list[dict]:
+    """The month in progress of a Carnê-Leão list gets its projected DARF (darf_previsto)."""
+    for x in meses:
+        if x.get("situacao") == "em_andamento":
+            x["darf_previsto"] = darf_previsto(f)
+    return meses
+
+
 # ------------------------------------------------------------------ the calendar
-LINK = {"resumo": "/financeiro?aba=tributos", "receita": "/financeiro?aba=tributos&secao=receita",
+LINK = {"resumo": "/financeiro?aba=tributos", "receita": "/financeiro?aba=receita",
         "carne": "/financeiro?aba=tributos&secao=carne-leao", "simulador": "/financeiro?aba=tributos&secao=simulador",
         "calendario": "/financeiro?aba=tributos&secao=calendario", "contador": "/financeiro?aba=tributos&secao=contador",
         "entenda": "/financeiro?aba=tributos&secao=entenda"}
@@ -741,13 +760,19 @@ def vencimentos(de: date, ate: date) -> list[dict]:
             venc = ultimo_dia_util(sa, sm)
             if de <= venc <= ate:
                 valor = est.darf(m)
+                # the month in progress has two numbers: what came in until today, and with what is expected
+                ate_hoje = est.cl(ano)["meses"][mes - 1]["darf"] if m == ref and m >= CARNE_LEAO_DESDE else None
                 if valor is None or valor >= DARF_MINIMO:
                     detalhe = ("Código 0190, gerado no Carnê-Leão Web. " + (
                         "Antes de maio de 2025 a tabela era outra: confira o valor no Carnê-Leão Web." if m < CARNE_LEAO_DESDE else
                         "Estimativa pelo que entrou no mês." if m < ref else
+                        f"Até hoje, {_brl(ate_hoje or 0)}. O valor ao lado é se entrar o previsto: as sessões marcadas ou, se for maior, "
+                        "a média dos últimos três meses." if valor is not None and ate_hoje is not None else
                         "Estimativa com o que já entrou, o que está marcado e a média dos últimos meses." if valor is not None else
                         "O valor depende do que você receber de pacientes no mês."))
                     add(venc, f"DARF do Carnê-Leão de {nome}", detalhe, valor, "darf", LINK["carne"], "carne_leao", m)
+                    if ate_hoje is not None and out and out[-1]["competencia"] == m and out[-1]["tipo"] == "darf":
+                        out[-1]["ate_hoje"] = ate_hoje
             plano = inss_autonomo(f["inss"]["plano"], f["inss"]["base"], ano)
             if plano:
                 cod = "1163" if f["inss"]["plano"] == "11" else "1007"
@@ -949,6 +974,8 @@ def resumo(mes: str | None = None) -> dict:
         itens.append({"chave": "inss", "nome": "INSS do pró-labore", "valor": inss["total"],
                       "detalhe": "11% do sócio" + (" e 20% da empresa" if inss["empresa"] else "")})
     total = _c(sum(i["valor"] for i in itens))
+    if "carne_leao" in extra and m == atual:
+        extra["darf_previsto"] = darf_previsto(f)
     proximas = vencimentos(hoje, hoje + timedelta(days=150))[:4]
     return {"mes": m, "atual": atual, "perfil": f, "perfil_nome": PERFIS[f["perfil"]], **d, "recebido": recebido, "itens": itens, "total": total,
             "proporcao": round(total / recebido, 4) if recebido else None, "proximas": proximas,
@@ -1110,11 +1137,12 @@ def _linha_receita_l(r: dict) -> dict:
             "outro_pagador": pag_cpf != pac_cpf and bool(pag_cpf), "falta_cpf": not pag_cpf}
 
 
-_SEL_CH = ("SELECT ch.id, ch.valor, ch.descricao, ch.pago_em, ch.receita_em, p.id patient_id, p.nome, p.cpf, p.responsavel_nome, p.responsavel_cpf "
-           "FROM charges ch JOIN patients p ON p.id = ch.patient_id WHERE ch.pago_em IS NOT NULL AND ch.cancelada_em IS NULL AND ch.convenio_id IS NULL ")
+_DE_CH = "FROM charges ch JOIN patients p ON p.id = ch.patient_id WHERE ch.pago_em IS NOT NULL AND ch.cancelada_em IS NULL AND ch.convenio_id IS NULL "
+_DE_L = ("FROM lancamentos l JOIN patients p ON p.id = l.patient_id WHERE l.tipo = 'entrada' AND l.origem = 'paciente' "
+         "AND l.pago_em IS NOT NULL AND " + _DE_PESSOA.format(t="l.") + " ")
+_SEL_CH = "SELECT ch.id, ch.valor, ch.descricao, ch.pago_em, ch.receita_em, p.id patient_id, p.nome, p.cpf, p.responsavel_nome, p.responsavel_cpf " + _DE_CH
 _SEL_L = ("SELECT l.id, l.valor, l.descricao, l.pago_em, l.receita_em, l.pagador, l.pagador_doc, p.id patient_id, p.nome, p.cpf, p.responsavel_nome, "
-          "p.responsavel_cpf FROM lancamentos l JOIN patients p ON p.id = l.patient_id WHERE l.tipo = 'entrada' AND l.origem = 'paciente' "
-          "AND l.pago_em IS NOT NULL AND " + _DE_PESSOA.format(t="l.") + " ")
+          "p.responsavel_cpf " + _DE_L)
 
 
 def receita_linhas(mes: str | None = None, pendentes: bool = False) -> list[dict]:
@@ -1412,7 +1440,9 @@ def ver_resumo(mes: str | None = None):
 
 @router.get("/tributos/carne-leao")
 def ver_carne_leao(ano: int | None = None):
-    return carne_leao(_ano_carne_leao(ano))
+    r = carne_leao(_ano_carne_leao(ano))
+    _com_previsto(r["meses"])
+    return r
 
 
 @router.get("/tributos/livro-caixa")
@@ -1431,7 +1461,7 @@ def ver_livro_caixa(mes: str):
              for d in db.rows(f"SELECT id, descricao, origem, categoria, valor, data, pago_em, comprovante FROM lancamentos WHERE tipo = 'saida' AND dedutivel = 1 "
                               f"AND substr(pago_em, 1, 7) = ? AND categoria NOT IN ({fora}) ORDER BY pago_em, id", m)]
     calc = [c for c in custos.calculados(m) if c["dedutivel"] and c["categoria"] not in LC_FORA]
-    cl = carne_leao(int(m[:4]))["meses"][int(m[5:]) - 1]
+    cl = _com_previsto([carne_leao(int(m[:4]))["meses"][int(m[5:]) - 1]])[0]
     return {"mes": m, "carne_leao": cl, "recebimentos": rec, "despesas": desp, "calculados": calc}
 
 
@@ -1610,13 +1640,38 @@ def ver_receita(mes: str | None = None):
 
 
 @router.get("/tributos/receita-pendentes")
-def ver_receita_pendentes():
-    linhas = receita_linhas(pendentes=True)
+def ver_receita_pendentes(mes: str | None = None, limite: int = 50, depois: int = 0):
+    """The payments still without a Receita Saúde receipt, of every month: the summary (how many and how much each month,
+    who lacks a CPF) worked out in the database, and the payments themselves a page at a time, oldest first: `limite`
+    of them from the `depois`-th on, of one month with `mes`. A busy practice that never ticks receipts has thousands;
+    the CSV (receita-pendentes.csv) keeps the whole list."""
+    m = _mes_param(mes)
+    limite, depois = max(0, min(limite, 500)), max(0, depois)
     meses: dict[str, int] = {}
-    for x in linhas:
-        meses[x["pago_em"][:7]] = meses.get(x["pago_em"][:7], 0) + 1
-    return {"total": len(linhas), "valor": _c(sum(x["valor"] for x in linhas)), "meses": meses, "linhas": linhas,
-            "sem_cpf": len({x["patient_id"] for x in linhas if x["falta_cpf"]})}
+    valores: dict[str, float] = {}
+    for de, t in ((_DE_CH, "ch"), (_DE_L, "l")):
+        for r in db.rows(f"SELECT substr({t}.pago_em, 1, 7) m, COUNT(*) n, SUM({t}.valor) v {de}AND {t}.receita_em IS NULL GROUP BY m"):
+            meses[r["m"]] = meses.get(r["m"], 0) + r["n"]
+            valores[r["m"]] = _c(valores.get(r["m"], 0) + r["v"])
+    # who lacks a CPF: one line per patient (and payer of an entry), not per payment
+    sem: dict[int, str] = {}
+    for r in db.rows("SELECT DISTINCT p.id, p.nome, p.cpf, p.responsavel_cpf " + _DE_CH + "AND ch.receita_em IS NULL"):
+        if not (jornada.cpf_formatado(r["responsavel_cpf"]) or jornada.cpf_formatado(r["cpf"])):
+            sem[r["id"]] = r["nome"]
+    for r in db.rows("SELECT DISTINCT p.id, p.nome, p.cpf, p.responsavel_cpf, l.pagador_doc " + _DE_L + "AND l.receita_em IS NULL"):
+        if not (jornada.cpf_formatado(r["pagador_doc"]) or jornada.cpf_formatado(r["responsavel_cpf"]) or jornada.cpf_formatado(r["cpf"])):
+            sem[r["id"]] = r["nome"]
+    filtro_ch, filtro_l, args = "AND ch.receita_em IS NULL ", "AND l.receita_em IS NULL ", []
+    if m:
+        filtro_ch, filtro_l, args = filtro_ch + "AND substr(ch.pago_em, 1, 7) = ? ", filtro_l + "AND substr(l.pago_em, 1, 7) = ? ", [m]
+    ate = depois + limite
+    linhas = [_linha_receita_ch(r) for r in db.rows(_SEL_CH + filtro_ch + "ORDER BY ch.pago_em, ch.id LIMIT ?", *args, ate)] if ate else []
+    linhas += [_linha_receita_l(r) for r in db.rows(_SEL_L + filtro_l + "ORDER BY l.pago_em, l.id LIMIT ?", *args, ate)] if ate else []
+    linhas = sorted(linhas, key=lambda x: (x["pago_em"], x["fonte"], x["id"]))[depois:ate]
+    total = sum(meses.values())
+    return {"total": total, "valor": _c(sum(valores.values())), "meses": meses, "valores": valores, "mes": m,
+            "linhas": linhas, "total_linhas": meses.get(m, 0) if m else total, "depois": depois,
+            "sem_cpf": len(sem), "sem_cpf_pacientes": [{"patient_id": k, "nome": v} for k, v in sorted(sem.items(), key=lambda x: x[1])]}
 
 
 @router.get("/tributos/receita-pendentes.csv")

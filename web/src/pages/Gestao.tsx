@@ -1,10 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { api } from "../lib/api";
-import { money, monthName, monthShort, plural, dm } from "../lib/format";
+import { monthName, monthShort, plural, dm } from "../lib/format";
 import { onLink } from "../lib/router";
-import { Kpi, Loading, PageHead, useAction, useData } from "../components/ui";
-import type { Gestao, Profile } from "../lib/types";
+import { ErrorBox, Kpi, Loading, PageHead, useAction, useData } from "../components/ui";
+import type { Gestao as GestaoBase, Profile } from "../lib/types";
+import { numero, reais as money } from "./financeiro/comum";
+
+/** sem_primeira: registered, never seen and nothing booked (app/gestao.py), apart from the ones drifting away. */
+type Gestao = GestaoBase & { pacientes: GestaoBase["pacientes"] & { sem_primeira: { id: number; nome: string; desde: string | null }[] } };
 
 const DIAS_SEMANA = ["seg.", "ter.", "qua.", "qui.", "sex.", "sáb.", "dom."];  // Python's weekday(): 0 is Monday
 const PERIODOS: [Gestao["periodo"], string][] = [["3", "3 meses"], ["6", "6 meses"], ["12", "12 meses"]];
@@ -28,31 +32,40 @@ function useLargura<T extends HTMLElement>() {
   return [ref, w] as const;
 }
 
-/** One tooltip per chart: the value first, then what it is. */
+/** One tooltip per chart: the value first, then what it is. The pointer shows it over a column or cell; the keyboard
+ *  reaches the chart once (one Tab stop) and the arrows move along it, the tooltip being read aloud (role status). */
 type Linha = { cor?: string; valor: string; nome: string };
 function useDica() {
   const [d, setD] = useState<{ x: number; y: number; titulo: string; linhas: Linha[] } | null>(null);
   const caixa = useRef<HTMLDivElement>(null);
-  const mostrar = (titulo: string, linhas: Linha[]) => (e: React.PointerEvent | React.FocusEvent) => {
+  const mostrar = (titulo: string, linhas: Linha[]) => (e: React.PointerEvent) => {
     const box = caixa.current?.getBoundingClientRect();
     if (!box) return;
-    const alvo = (e.target as Element).getBoundingClientRect();
-    const px = "clientX" in e ? e.clientX : alvo.left + alvo.width / 2;
-    const py = "clientY" in e ? e.clientY : alvo.top;
-    setD({ x: px - box.left, y: py - box.top, titulo, linhas });
+    setD({ x: e.clientX - box.left, y: e.clientY - box.top, titulo, linhas });
   };
   const esconder = () => setD(null);
-  const no = (titulo: string, linhas: Linha[]) => ({
-    tabIndex: 0, onPointerMove: mostrar(titulo, linhas), onPointerLeave: esconder, onFocus: mostrar(titulo, linhas), onBlur: esconder,
-    "aria-label": `${titulo}: ${linhas.map((l) => `${l.nome} ${l.valor}`).join(", ")}`,
-  });
+  /** For the keyboard: the tooltip over an element of the chart. */
+  const mostrarSobre = (el: Element | null | undefined, titulo: string, linhas: Linha[]) => {
+    const box = caixa.current?.getBoundingClientRect(), r = el?.getBoundingClientRect();
+    if (box && r) setD({ x: r.left + r.width / 2 - box.left, y: r.top - box.top + 8, titulo, linhas });
+  };
+  const no = (titulo: string, linhas: Linha[]) => ({ onPointerMove: mostrar(titulo, linhas), onPointerLeave: esconder });
   const balao = d && (
     <div className="g-dica" style={{ left: Math.min(d.x + 12, (caixa.current?.clientWidth ?? 0) - 180), top: Math.max(d.y - 12, 0) }} role="status">
       <span className="t">{d.titulo}</span>
       {d.linhas.map((l) => <span key={l.nome} className="r">{l.cor && <i style={{ background: l.cor }} />}<b>{l.valor}</b>{l.nome}</span>)}
     </div>
   );
-  return { caixa, no, balao };
+  return { caixa, no, balao, mostrarSobre, esconder };
+}
+
+/** The arrows (and Home, End) along `n` items; null: the key is not one of them. */
+function passo(e: KeyboardEvent, i: number, n: number, colunas = n): number | null {
+  const j = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "ArrowDown" && colunas < n ? i + colunas
+    : e.key === "ArrowUp" && colunas < n ? i - colunas : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : null;
+  if (j === null) return null;
+  e.preventDefault();
+  return Math.min(n - 1, Math.max(0, j));
 }
 
 /** Round ticks for the y axis: 0 and three steps up to just above the largest value. */
@@ -78,7 +91,9 @@ function Colunas({ meses, series, pilha, dinheiro, titulo, extra }: {
   extra?: (m: Gestao["serie"][number]) => Linha[];  // more lines in the tooltip (what was left)
 }) {
   const [ref, w] = useLargura<HTMLDivElement>();
-  const { caixa, no, balao } = useDica();
+  const { caixa, no, balao, mostrarSobre, esconder } = useDica();
+  const [ativo, setAtivo] = useState<number | null>(null);  // the month the keyboard is on
+  const svg = useRef<SVGSVGElement>(null);
   const H = 220, esq = 64, dir = 8, topo = 12, base = 26;
   const valor = (m: Gestao["serie"][number], k: string) => Number((m as Record<string, unknown>)[k] ?? 0);
   const max = Math.max(0, ...meses.map((m) => (pilha ? series.reduce((s, x) => s + valor(m, x.chave), 0) : Math.max(...series.map((x) => valor(m, x.chave))))));
@@ -87,11 +102,15 @@ function Colunas({ meses, series, pilha, dinheiro, titulo, extra }: {
   const y = (v: number) => topo + (H - topo - base) * (1 - v / vmax);
   const larg = Math.min(24, (banda * 0.7) / (pilha ? 1 : series.length));
   const fmt = (v: number) => (dinheiro ? money(v) : String(v));
+  const linhasDe = (m: Gestao["serie"][number]) => [...series.map((s) => ({ cor: s.cor, nome: s.nome, valor: fmt(valor(m, s.chave)) })), ...(extra?.(m) ?? [])];
+  const ir = (i: number) => { setAtivo(i); mostrarSobre(svg.current?.querySelector(`[data-i="${i}"]`), mesLongo(meses[i].mes), linhasDe(meses[i])); };
   return (
     <div className="g-grafico" ref={caixa}>
       <div ref={ref} style={{ width: "100%" }}>
         {w > 0 && (
-          <svg width={w} height={H} role="img" aria-label={titulo}>
+          <svg ref={svg} width={w} height={H} role="img" aria-label={`${titulo}. Use as setas para ler cada mês.`} tabIndex={0} className="g-svg"
+            onFocus={() => ir(ativo ?? meses.length - 1)} onBlur={() => { setAtivo(null); esconder(); }}
+            onKeyDown={(e) => { const j = passo(e, ativo ?? meses.length - 1, meses.length); if (j !== null) ir(j); }}>
             {ticks.map((t) => (
               <g key={t}>
                 <line x1={esq} x2={w - dir} y1={y(t)} y2={y(t)} className="g-grade" />
@@ -100,7 +119,7 @@ function Colunas({ meses, series, pilha, dinheiro, titulo, extra }: {
             ))}
             {meses.map((m, i) => {
               const cx = esq + banda * i + banda / 2;
-              const linhas = [...series.map((s) => ({ cor: s.cor, nome: s.nome, valor: fmt(valor(m, s.chave)) })), ...(extra?.(m) ?? [])];
+              const linhas = linhasDe(m);
               let acumulado = 0;
               return (
                 <g key={m.mes}>
@@ -122,7 +141,8 @@ function Colunas({ meses, series, pilha, dinheiro, titulo, extra }: {
                     if (h <= 0) return null;
                     return <path key={s.chave} d={ultimo ? coluna(x0, y0, larg, h) : `M${x0},${y0}h${larg}v${h}h${-larg}Z`} fill={s.cor} />;
                   })}
-                  <rect x={cx - banda / 2} y={topo} width={banda} height={H - topo - base} fill="transparent" className="g-alvo" {...no(mesLongo(m.mes), linhas)} />
+                  <rect x={cx - banda / 2} y={topo} width={banda} height={H - topo - base} fill="transparent" className={`g-alvo ${ativo === i ? "ativo" : ""}`} data-i={i}
+                    {...no(mesLongo(m.mes), linhas)} />
                   <text x={cx} y={H - 8} textAnchor="middle" className="g-eixo">{mesCurto(m.mes)}</text>
                 </g>
               );
@@ -139,22 +159,33 @@ function Colunas({ meses, series, pilha, dinheiro, titulo, extra }: {
 
 /** When in the week the sessions happen: one hue, lighter to darker with the count. */
 function Mapa({ mapa }: { mapa: Gestao["mapa"] }) {
-  const { caixa, no, balao } = useDica();
+  const { caixa, no, balao, mostrarSobre, esconder } = useDica();
+  const [ativo, setAtivo] = useState<number | null>(null);  // the cell the keyboard is on: hora x dia, row by row
+  const grade = useRef<HTMLDivElement>(null);
   const n = (d: number, h: number) => mapa.celulas.find((c) => c.dia === d && c.hora === h)?.n ?? 0;
   const max = Math.max(1, ...mapa.celulas.map((c) => c.n));
   const tom = (v: number) => (v === 0 ? "var(--surface-2)" : `color-mix(in oklab, var(--viz-1) ${Math.round(18 + 82 * (v / max))}%, var(--surface))`);
   if (!mapa.dias.length) return <p className="small muted">Sem horários de atendimento definidos em Configurações, Atendimento.</p>;
+  const nd = mapa.dias.length, total = nd * mapa.horas.length;
+  const celula = (i: number) => {
+    const d = mapa.dias[i % nd], h = mapa.horas[Math.floor(i / nd)], v = n(d, h);
+    return [`${DIAS_SEMANA[d]} às ${h}h`, [{ nome: v === 1 ? "sessão" : "sessões", valor: String(v) }]] as const;
+  };
+  const ir = (i: number) => { setAtivo(i); const [t, l] = celula(i); mostrarSobre(grade.current?.querySelector(`[data-i="${i}"]`), t, [...l]); };
   return (
     <div className="g-grafico" ref={caixa}>
-      <div className="g-mapa" style={{ gridTemplateColumns: `44px repeat(${mapa.dias.length}, minmax(28px, 1fr))` }} role="img" aria-label="Sessões por dia da semana e hora">
+      <div ref={grade} className="g-mapa" style={{ gridTemplateColumns: `44px repeat(${mapa.dias.length}, minmax(28px, 1fr))` }} role="img"
+        aria-label="Sessões por dia da semana e hora. Use as setas para ler cada horário." tabIndex={0}
+        onFocus={() => ir(ativo ?? 0)} onBlur={() => { setAtivo(null); esconder(); }}
+        onKeyDown={(e) => { const j = passo(e, ativo ?? 0, total, nd); if (j !== null) ir(j); }}>
         <span />
         {mapa.dias.map((d) => <span key={d} className="g-eixo c">{DIAS_SEMANA[d]}</span>)}
-        {mapa.horas.map((h) => (
+        {mapa.horas.map((h, k) => (
           <div key={h} style={{ display: "contents" }}>
             <span className="g-eixo r">{String(h).padStart(2, "0")}h</span>
-            {mapa.dias.map((d) => {
-              const v = n(d, h);
-              return <span key={d} className="g-cel" style={{ background: tom(v) }} {...no(`${DIAS_SEMANA[d]} às ${h}h`, [{ nome: v === 1 ? "sessão" : "sessões", valor: String(v) }])} />;
+            {mapa.dias.map((d, j) => {
+              const v = n(d, h), i = k * nd + j;
+              return <span key={d} data-i={i} className={`g-cel ${ativo === i ? "ativo" : ""}`} style={{ background: tom(v) }} {...no(`${DIAS_SEMANA[d]} às ${h}h`, [{ nome: v === 1 ? "sessão" : "sessões", valor: String(v) }])} />;
             })}
           </div>
         ))}
@@ -183,10 +214,11 @@ function Categorias({ categorias }: { categorias: Gestao["categorias"] }) {
   );
 }
 
-/** A bar that fills toward a limit: accent while there is room, warning near it, danger past it. */
-function Medidor({ valor, total, rotulo, alerta = 0.9 }: { valor: number; total: number; rotulo: string; alerta?: number }) {
+/** A bar that fills toward a limit: accent while there is room, warning near it, danger past it. `acimaBom`: a goal, where
+ *  reaching it is good (revenue, the sessions that pay the month's costs): never red, full and done once reached. */
+function Medidor({ valor, total, rotulo, alerta = 0.9, acimaBom }: { valor: number; total: number; rotulo: string; alerta?: number; acimaBom?: boolean }) {
   const r = total > 0 ? valor / total : 0;
-  const tipo = r > 1 ? "bad" : r >= alerta ? "warn" : "ok";
+  const tipo = acimaBom ? (r >= 1 ? "ok cheio" : "ok") : r > 1 ? "bad" : r >= alerta ? "warn" : "ok";
   return (
     <div className={`g-medidor ${tipo}`} role="meter" aria-valuemin={0} aria-valuemax={total} aria-valuenow={valor} aria-label={rotulo}>
       <i style={{ width: `${Math.min(100, r * 100)}%` }} />
@@ -197,43 +229,50 @@ function Medidor({ valor, total, rotulo, alerta = 0.9 }: { valor: number; total:
 /** Goals the psychologist sets: revenue for the month and the sessions a week that are still healthy. */
 function Metas({ perfil, onSalvo }: { perfil: Profile; onSalvo: () => void }) {
   const act = useAction();
-  const [f, setF] = useState({ receita: String(perfil.metas?.receita_mensal ?? ""), semana: String(perfil.metas?.sessoes_semana ?? 25) });
+  const [f, setF] = useState({ receita: perfil.metas?.receita_mensal ? perfil.metas.receita_mensal.toLocaleString("pt-BR") : "", semana: String(perfil.metas?.sessoes_semana ?? 25) });
+  const receita = f.receita.trim() ? numero(f.receita) : null;
+  const semana = f.semana.trim() ? numero(f.semana) : null;
+  const erroReceita = receita === null ? "" : Number.isNaN(receita) ? "Escreva só o valor, como 12.000." : receita <= 0 || receita > 10_000_000 ? "Use um valor entre R$ 1 e R$ 10 milhões." : "";
+  const erroSemana = semana === null ? "" : Number.isNaN(semana) || !Number.isInteger(semana) ? "Escreva um número inteiro, como 25." : semana < 1 || semana > 60 ? "Use um número entre 1 e 60." : "";
   const salvar = async () => {
-    const ok = await act(() => api.put("/profile", { metas: { receita_mensal: f.receita ? Number(f.receita.replace(/\./g, "").replace(",", ".")) : null, sessoes_semana: Number(f.semana) || null } }), "Metas salvas.");
-    if (ok) onSalvo();
+    if (await act(() => api.put("/profile", { metas: { receita_mensal: receita, sessoes_semana: semana } }), "Metas salvas.")) onSalvo();
   };
   return (
-    <div className="row wrap" style={{ gap: 10, alignItems: "flex-end" }}>
-      <label className="field" style={{ minWidth: 150 }}><span>Meta de receita por mês</span>
-        <input id="meta-receita" className="input" inputMode="decimal" placeholder="Ex.: 12000" value={f.receita} onChange={(e) => setF({ ...f, receita: e.target.value })} /></label>
-      <label className="field" style={{ minWidth: 150 }}><span>Limite de sessões por semana</span>
-        <input id="meta-semana" className="input" inputMode="numeric" value={f.semana} onChange={(e) => setF({ ...f, semana: e.target.value })} /></label>
-      <button type="button" className="btn" onClick={salvar}>Salvar metas</button>
+    <div className="row wrap g-metas" style={{ gap: 10, alignItems: "flex-start" }}>
+      <label className="field" style={{ minWidth: 170 }}><span>Meta de receita por mês</span>
+        <input id="meta-receita" className="input" inputMode="decimal" placeholder="Sem meta" value={f.receita} aria-invalid={!!erroReceita} onChange={(e) => setF({ ...f, receita: e.target.value })} />
+        {erroReceita ? <span className="fin-lido erro" role="alert">{erroReceita}</span> : receita !== null && <span className="fin-lido">= {money(receita)}</span>}</label>
+      <label className="field" style={{ minWidth: 170 }}><span>Limite de sessões por semana</span>
+        <input id="meta-semana" className="input" inputMode="numeric" placeholder="Sem limite" value={f.semana} aria-invalid={!!erroSemana} onChange={(e) => setF({ ...f, semana: e.target.value })} />
+        {erroSemana && <span className="fin-lido erro" role="alert">{erroSemana}</span>}</label>
+      <button type="button" className="btn" style={{ marginTop: 22 }} disabled={!!erroReceita || !!erroSemana} onClick={salvar}>Salvar metas</button>
     </div>
   );
 }
 
 export default function GestaoPage() {
   const [periodo, setPeriodo] = useState<Gestao["periodo"]>("6");
-  const { data: g, reload } = useData<Gestao>(`/gestao?periodo=${periodo}`, 0, true);
-  const { data: perfil, reload: reloadPerfil } = useData<Profile>("/profile");
+  const { data: g, error, reload } = useData<Gestao>(`/gestao?periodo=${periodo}`, 0, true);
+  const { data: perfil, error: erroPerfil, reload: reloadPerfil } = useData<Profile>("/profile");
   const [tabela, setTabela] = useState(false);
   const [editarMetas, setEditarMetas] = useState(false);
-  if (!g || !perfil) return <Loading />;
+  const cabeca = <PageHead title="Gestão" sub="Dinheiro, agenda e pacientes, com os números da sua própria clínica." />;
+  if ((error && !g) || (erroPerfil && !perfil)) return <>{cabeca}<ErrorBox msg={error ?? erroPerfil ?? ""} retry={() => { reload(); reloadPerfil(); }} /></>;
+  if (!g || !perfil) return <>{cabeca}<Loading /></>;
   const d = g.dinheiro, s = g.sessoes, p = g.pacientes;
   const previsao = d.recebido_mes + d.a_receber_mes;
   return (
     <>
-      <PageHead eyebrow="Clínica" title="Gestão" sub="Dinheiro, agenda e pacientes, com os números da sua própria clínica." />
+      {cabeca}
 
       <section className="g-agora">
         <div className="card col" style={{ gap: 8 }}>
-          <span className="small muted">Recebido este mês</span>
+          <span className="small muted">Recebido de sessões este mês</span>
           <b className="g-heroi">{money(d.recebido_mes)}</b>
           <span className="small">Previsão até o fim do mês: <b>{money(previsao)}</b> ({money(d.a_receber_mes)} a receber)</span>
           {d.meta_mes ? (
             <>
-              <Medidor valor={d.recebido_mes} total={d.meta_mes} rotulo="Recebido em relação à meta do mês" alerta={2} />
+              <Medidor valor={d.recebido_mes} total={d.meta_mes} rotulo="Recebido em relação à meta do mês" acimaBom />
               <span className="small muted">{pct(d.recebido_mes / d.meta_mes)} da meta de {money(d.meta_mes)}{previsao >= d.meta_mes ? ". Com o que falta receber, a meta fecha." : `. Faltam ${money(d.meta_mes - previsao)} além do previsto.`}</span>
             </>
           ) : <span className="small muted">Sem meta definida.</span>}
@@ -248,14 +287,14 @@ export default function GestaoPage() {
           </span>
         </div>
         <a className="card col g-link" href="/financeiro?aba=custos" onClick={onLink("/financeiro?aba=custos")} style={{ gap: 8 }}>
-          <span className="small muted row" style={{ justifyContent: "space-between" }}>{d.lucro_mes >= 0 ? "Sobrou este mês" : "Faltou este mês"}<ArrowUpRight size={16} /></span>
+          <span className="small muted row" style={{ justifyContent: "space-between" }}>Sessões menos custos, este mês<ArrowUpRight size={16} /></span>
           {d.tem_custos ? (
             <>
-              <b className={`g-heroi ${d.lucro_mes < 0 ? "bad" : ""}`}>{money(Math.abs(d.lucro_mes))}</b>
+              <b className={`g-heroi ${d.lucro_mes < 0 ? "bad" : ""}`}>{d.lucro_mes < 0 ? "-" : ""}{money(Math.abs(d.lucro_mes))}</b>
               <span className="small">{money(d.recebido_mes)} recebidos, {money(d.custos_mes)} de custos</span>
               {d.equilibrio.sessoes ? (
                 <>
-                  <Medidor valor={d.realizadas_mes} total={d.equilibrio.sessoes} rotulo="Sessões feitas em relação às que pagam os custos do mês" alerta={2} />
+                  <Medidor valor={d.realizadas_mes} total={d.equilibrio.sessoes} rotulo="Sessões feitas em relação às que pagam os custos do mês" acimaBom />
                   <span className="small muted">{d.realizadas_mes >= d.equilibrio.sessoes
                     ? `As ${d.equilibrio.sessoes} sessões que pagam os custos do mês já foram feitas.`
                     : `${d.equilibrio.sessoes} sessões pagam os custos do mês; ${d.realizadas_mes === 0 ? "nenhuma feita ainda" : `já foram ${d.realizadas_mes}`}.`}</span>
@@ -269,10 +308,10 @@ export default function GestaoPage() {
             </>
           )}
         </a>
-        <a className="card col g-link" href="/financeiro" onClick={onLink("/financeiro")} style={{ gap: 8 }}>
+        <a className="card col g-link" href="/financeiro?aba=cobranca&filtro=atrasadas" onClick={onLink("/financeiro?aba=cobranca&filtro=atrasadas")} style={{ gap: 8 }}>
           <span className="small muted row" style={{ justifyContent: "space-between" }}>Em atraso<ArrowUpRight size={16} /></span>
           <b className={`g-heroi ${d.atrasado > 0 ? "bad" : ""}`}>{money(d.atrasado)}</b>
-          <span className="small muted">{d.atrasado > 0 ? "Cobranças vencidas e não pagas. Abra o Financeiro para cobrar." : "Nada vencido."}</span>
+          <span className="small muted">{d.atrasado > 0 ? "Cobranças vencidas e não pagas. Abra a Cobrança para cobrar." : "Nada vencido."}</span>
         </a>
       </section>
       <div className="row wrap" style={{ gap: 10, justifyContent: "center" }}>
@@ -286,11 +325,13 @@ export default function GestaoPage() {
       </div>
 
       <section className="kstrip k6" aria-label="Indicadores do período">
-        <Kpi lead label="Recebido" value={money(d.recebido)} sub={`de ${money(d.previsto)} previstos`} />
+        <Kpi lead label="Recebido de sessões" value={money(d.recebido)} sub={`de ${money(d.previsto)} previstos`}
+          hint="Cobranças de pacientes e convênios pagas no período, menos o que o convênio glosou. As outras entradas do caixa estão no fluxo de caixa." />
         <Kpi label="Custos" value={money(d.custos)} href="/financeiro?aba=custos" onClick={onLink("/financeiro?aba=custos")}
           sub={d.tem_custos ? `${plural(g.categorias.length, "categoria", "categorias")}` : "nenhum custo cadastrado"} />
-        <Kpi label={d.lucro >= 0 ? "Sobrou" : "Faltou"} value={money(Math.abs(d.lucro))} bad={d.lucro < 0}
-          sub={d.margem === null ? "recebido menos os custos" : d.margem >= 0 ? `${pct(d.margem)} do que entrou` : "os custos passaram do que entrou"} />
+        <Kpi label="Sessões menos custos" value={`${d.lucro < 0 ? "-" : ""}${money(Math.abs(d.lucro))}`} bad={d.lucro < 0}
+          hint="Recebido de sessões menos os custos do período, pagos ou não. Não é o caixa: a sobra do caixa está no Resumo do Financeiro."
+          sub={d.margem === null ? "recebido de sessões menos os custos" : d.margem >= 0 ? `${pct(d.margem)} do recebido` : "os custos passaram do recebido"} />
         <Kpi label="Valor médio por sessão" value={money(d.ticket_medio)} sub="sobre os pagamentos recebidos" />
         <Kpi label="Custo por sessão" value={d.custo_por_sessao !== null ? money(d.custo_por_sessao) : "Sem sessões"} sub={d.custo_por_sessao !== null ? "custos divididos pelas sessões feitas" : "aparece quando houver sessões feitas"} />
         <Kpi label="Sessões realizadas" value={s.realizadas} sub={`${plural(s.futuras, "marcada", "marcadas")} até o fim do mês`} />
@@ -304,7 +345,7 @@ export default function GestaoPage() {
           <h2 className="h3">Recebido e custos por mês</h2>
           <Colunas titulo="Dinheiro recebido e custos por mês" dinheiro meses={g.serie}
             series={[{ chave: "recebido", nome: "Recebido", cor: "var(--viz-1)" }, { chave: "custos", nome: "Custos", cor: "var(--viz-2)" }]}
-            extra={(m) => [{ nome: m.recebido - m.custos >= 0 ? "sobrou" : "faltou", valor: money(Math.abs(m.recebido - m.custos)) }]} />
+            extra={(m) => [{ nome: "sessões menos custos", valor: `${m.recebido - m.custos < 0 ? "-" : ""}${money(Math.abs(m.recebido - m.custos))}` }]} />
         </section>
         <section className="card col" style={{ gap: 10 }}>
           <h2 className="h3">Sessões por mês</h2>
@@ -316,7 +357,7 @@ export default function GestaoPage() {
       {tabela && (
         <section className="card flush" style={{ overflowX: "auto" }}>
           <table className="t">
-            <thead><tr><th>Mês</th><th className="r">Recebido</th><th className="r">Previsto</th><th className="r">Custos</th><th className="r">Sobrou</th><th className="r">Realizadas</th><th className="r">Faltas</th><th className="r">Novos</th><th className="r">Altas</th></tr></thead>
+            <thead><tr><th>Mês</th><th className="r">Recebido</th><th className="r">Previsto</th><th className="r">Custos</th><th className="r">Sessões menos custos</th><th className="r">Realizadas</th><th className="r">Faltas</th><th className="r">Novos</th><th className="r">Altas</th></tr></thead>
             <tbody>{g.serie.map((m) => (
               <tr key={m.mes}><td>{mesLongo(m.mes)}</td><td className="r num">{money(m.recebido)}</td><td className="r num">{money(m.previsto)}</td>
                 <td className="r num">{money(m.custos)}</td><td className="r num">{money(m.recebido - m.custos)}</td>
@@ -346,12 +387,21 @@ export default function GestaoPage() {
         <section className="card col" style={{ gap: 14 }}>
           <div className="col" style={{ gap: 6 }}>
             <h2 className="h3">Sem sessão há 30 dias</h2>
-            {p.sumidos.length === 0 ? <p className="small muted">Todos os pacientes ativos tiveram sessão no último mês ou têm uma marcada.</p> : (
+            {p.sumidos.length === 0 ? <p className="small muted">Quem já começou teve sessão no último mês ou tem uma marcada.</p> : (
               <ul className="g-lista">{p.sumidos.map((x) => (
-                <li key={x.id}><a href={`/pacientes/${x.id}`} onClick={onLink(`/pacientes/${x.id}`)}>{x.nome}</a><span className="small muted">{x.ultima ? `última em ${dm(x.ultima)}` : "nenhuma sessão ainda"}</span></li>
+                <li key={x.id}><a href={`/pacientes/${x.id}`} onClick={onLink(`/pacientes/${x.id}`)}>{x.nome}</a><span className="small muted">última em {dm(x.ultima ?? "")}</span></li>
               ))}</ul>
             )}
           </div>
+          {p.sem_primeira.length > 0 && (
+            <div className="col" style={{ gap: 6 }}>
+              <h2 className="h3">Cadastrados sem primeira sessão</h2>
+              <ul className="g-lista">{p.sem_primeira.map((x) => (
+                <li key={x.id}><a href={`/pacientes/${x.id}`} onClick={onLink(`/pacientes/${x.id}`)}>{x.nome}</a>
+                  <span className="small muted">{x.desde ? `desde ${dm(x.desde)}, ` : ""}<a href={`/pacientes/${x.id}`} onClick={onLink(`/pacientes/${x.id}`)}>marcar a primeira</a></span></li>
+              ))}</ul>
+            </div>
+          )}
           <div className="col" style={{ gap: 6 }}>
             <h2 className="h3">Faltaram 2 vezes ou mais</h2>
             {p.faltosos.length === 0 ? <p className="small muted">Ninguém faltou duas vezes no período.</p> : (

@@ -285,7 +285,7 @@ def test_acoes_da_cobranca(api):
     linha = next(c for c in api.get("/api/cobrancas?filtro=todas&busca=davi").json()["linhas"] if c["appointment_id"] == aid)
     assert linha["nota"] == "falta" and linha["status"] == "atrasado"
     dev = next(d for d in api.get("/api/cobrancas").json()["devedores"] if d["patient_id"] == pid)
-    assert dev["n"] == 1 and dev["mensagem"].startswith("Oi, Davi. A sessão de 02/10 ficou em aberto. Dá para pagar pelo Pix de R$ 200")
+    assert dev["n"] == 1 and dev["mensagem"].startswith("Oi, Davi. O pagamento da sessão de 02/10, de R$ 200, está em aberto. Dá para pagar pelo Pix de R$ 200")
 
 
 def test_filtros_da_cobranca_e_quem_deve(api):

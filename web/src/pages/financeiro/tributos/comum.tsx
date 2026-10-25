@@ -1,20 +1,22 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import { api } from "../../../lib/api";
-import { DIAS, MESES_LONGOS, money, parse } from "../../../lib/format";
+import { DIAS, MESES_LONGOS, parse } from "../../../lib/format";
 import { onLink } from "../../../lib/router";
 import { Chip, Drawer, Field, Loading, useAction, useData } from "../../../components/ui";
 import type { PerfilFiscal, PerfilFiscalResposta, PerfilFiscalTipo, TipoVencimento, Vencimento } from "../../../lib/types";
+import { numero, reais } from "../comum";
 
 export const SECOES = [
-  ["resumo", "Resumo"], ["receita", "Receita Saúde"], ["carne-leao", "Carnê-Leão e livro-caixa"], ["simulador", "Simulador"],
+  ["resumo", "Resumo"], ["carne-leao", "Carnê-Leão e livro-caixa"], ["simulador", "Simulador"],
   ["calendario", "Calendário"], ["contador", "Para o contador"], ["entenda", "Entenda os tributos"], ["regulatorio", "CFP e LGPD"],
 ] as const;
 export type Secao = (typeof SECOES)[number][0];
-export const linkSecao = (s: Secao) => `/financeiro?aba=tributos${s === "resumo" ? "" : `&secao=${s}`}`;
+/** A section of Impostos; the Receita Saúde is a Financeiro tab of its own. */
+export const linkSecao = (s: Secao | "receita") => (s === "receita" ? "/financeiro?aba=receita" : `/financeiro?aba=tributos${s === "resumo" ? "" : `&secao=${s}`}`);
 
-/** Money always with cents here: taxes are read to the cent. */
-export const brl = (v: number) => money(v, true);
+/** Money always with cents, as in the whole Financeiro. */
+export const brl = reais;
 /** 0.0368 -> "3,68%" */
 export const pct = (v: number, casas = 2) => `${(v * 100).toLocaleString("pt-BR", { maximumFractionDigits: casas })}%`;
 export const mesNome = (m: string) => MESES_LONGOS[Number(m.slice(5, 7)) - 1];
@@ -46,16 +48,35 @@ export const TIPO: Record<TipoVencimento, string> = {
   darf: "DARF", inss: "INSS", das: "DAS", iss: "ISS", dmed: "DMED", irpf: "Declaração", reforma: "Reforma", receita_saude: "Receita Saúde",
 };
 
-/** A number field that takes "1.234,56" and keeps what is typed while typing. */
-export function Dinheiro({ valor, onChange, id, min, max, step = 0.01, sufixo, label }: {
-  valor: number | ""; onChange: (v: number | "") => void; id?: string; min?: number; max?: number; step?: number; sufixo?: string; label?: string;
+const escrito = (v: number | "", pct: boolean) =>
+  v === "" || Number.isNaN(v) ? "" : v.toLocaleString("pt-BR", { minimumFractionDigits: pct ? 0 : 2, maximumFractionDigits: 2 });
+/** A money (or rate) field read the Brazilian way ("2.500", "12.500,00", "R$ 1.234,56"): what is typed stays as typed
+ *  while typing, and turns into "2.500,00" on leaving it. Something that is not a number, or out of its range, says so
+ *  under the field and reaches the screen as NaN, so the screen can hold the save; never as 0 or a cut value. */
+export function Dinheiro({ valor, onChange, id, min, max, sufixo, label }: {
+  valor: number | ""; onChange: (v: number | "") => void; id?: string; min?: number; max?: number; sufixo?: string; label?: string;
 }) {
+  const pct = sufixo === "%";
+  const [txt, setTxt] = useState(() => escrito(valor, pct));
+  const foco = useRef(false);
+  const erroId = useId();
+  useEffect(() => { if (!foco.current && !(Number.isNaN(valor) && txt)) setTxt(escrito(valor, pct)); }, [valor]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const v = txt.trim() ? numero(txt) : "";
+  const fmt = (n: number) => (pct ? `${n.toLocaleString("pt-BR")}%` : brl(n));
+  const erro = v === "" ? "" : Number.isNaN(v) ? `Escreva só o número, como ${pct ? "2,5" : "2.500,00"}.`
+    : (min != null && v < min) || (max != null && v > max) ? `Use um valor ${min != null && max != null ? `entre ${fmt(min)} e ${fmt(max)}` : min != null ? `a partir de ${fmt(min)}` : `até ${fmt(max!)}`}.` : "";
   return (
-    <span className={`trib-num ${sufixo ? "suf" : ""}`}>
-      {!sufixo && <i aria-hidden>R$</i>}
-      <input id={id} className="input num" type="number" inputMode="decimal" min={min} max={max} step={step} value={valor} aria-label={label}
-        onChange={(e) => onChange(e.target.value === "" ? "" : Number(e.target.value))} />
-      {sufixo && <i aria-hidden className="suf">{sufixo}</i>}
+    <span className="trib-num-campo">
+      <span className={`trib-num ${sufixo ? "suf" : ""}`}>
+        {!sufixo && <i aria-hidden>R$</i>}
+        <input id={id} className="input num" type="text" inputMode="decimal" autoComplete="off" value={txt} aria-label={label}
+          aria-invalid={!!erro} aria-describedby={erro ? erroId : undefined}
+          onFocus={() => { foco.current = true; }}
+          onBlur={() => { foco.current = false; if (typeof v === "number" && !Number.isNaN(v)) setTxt(escrito(v, pct)); }}
+          onChange={(e) => { setTxt(e.target.value); onChange(e.target.value.trim() ? numero(e.target.value) : ""); }} />
+        {sufixo && <i aria-hidden className="suf">{sufixo}</i>}
+      </span>
+      {erro && <span id={erroId} className="fin-lido erro" role="alert">{erro}</span>}
     </span>
   );
 }
@@ -84,6 +105,7 @@ export function PerfilFiscalDrawer({ onClose }: { onClose: () => void }) {
   if (!data || !f) return <Drawer title="Seu perfil fiscal" onClose={onClose}><Loading /></Drawer>;
   const pf = f.perfil === "pf" || f.perfil === "pf_2027";
   const set = <K extends keyof PerfilFiscal>(k: K, v: PerfilFiscal[K]) => setF({ ...f, [k]: v });
+  const invalido = [f.folha_mensal, f.iss.valor, f.inss.base].some((v) => Number.isNaN(v));
   const salvar = async () => {
     if (await act(() => api.put("/tributos/perfil", { ...f, cnpj }), "Perfil fiscal salvo.")) onClose();
   };
@@ -96,7 +118,7 @@ export function PerfilFiscalDrawer({ onClose }: { onClose: () => void }) {
   );
   return (
     <Drawer title="Seu perfil fiscal" sub="Com ele as contas e o calendário seguem o seu caso." onClose={onClose}
-      footer={<><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" onClick={salvar}>Salvar</button></>}>
+      footer={<><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={invalido} onClick={salvar}>Salvar</button></>}>
       <div className="form">
         <fieldset className="field trib-fs">
           <legend>Você atende como pessoa física (CPF) ou tem empresa (CNPJ)?</legend>
@@ -148,7 +170,7 @@ export function PerfilFiscalDrawer({ onClose }: { onClose: () => void }) {
         )}
         {f.iss.modo === "percentual" && (
           <Field label="Alíquota do ISS" hint="Entre 2% e 5%, conforme a prefeitura.">
-            <Dinheiro valor={f.iss.valor} onChange={(v) => set("iss", { ...f.iss, valor: v === "" ? 0 : v })} min={2} max={5} step={0.5} sufixo="%" label="Alíquota do ISS" />
+            <Dinheiro valor={f.iss.valor} onChange={(v) => set("iss", { ...f.iss, valor: v === "" ? 0 : v })} min={2} max={5} sufixo="%" label="Alíquota do ISS" />
           </Field>
         )}
         {f.iss.modo !== "isento" && (
@@ -188,8 +210,9 @@ export function PerfilFiscalDrawer({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** The due dates, with how far each one is, its estimated value and the way into the fluxo de caixa. */
-export function ListaDatas({ itens, hoje, compacta }: { itens: Vencimento[]; hoje: string; compacta?: boolean }) {
+/** The due dates, with how far each one is, its estimated value and the way into the fluxo de caixa. The DARF of the
+ *  month in progress shows both of its numbers: until today (ate_hoje) and if what is expected comes in (valor). */
+export function ListaDatas({ itens, hoje, compacta }: { itens: (Vencimento & { ate_hoje?: number | null })[]; hoje: string; compacta?: boolean }) {
   const act = useAction();
   const lancar = (v: Vencimento) => act(() => api.post("/tributos/lancar", { data: v.data, titulo: v.titulo, valor: v.valor, categoria: v.categoria, competencia: v.competencia }),
     v.lancado ? "Valor atualizado no fluxo de caixa." : "Lançado no fluxo de caixa como saída prevista.");
@@ -215,6 +238,7 @@ export function ListaDatas({ itens, hoje, compacta }: { itens: Vencimento[]; hoj
             </span>
             <span className="fim">
               {v.valor !== null && <b className="num">{brl(v.valor)}</b>}
+              {v.valor !== null && v.ate_hoje != null && <span className="tiny muted">se entrar o previsto; até hoje, {brl(v.ate_hoje)}</span>}
               {v.valor === null && (v.tipo === "darf" || v.tipo === "das") && <span className="tiny muted">valor a confirmar</span>}
               {v.pago ? <Chip tone="ok">Pago</Chip>
                 : v.lancado ? <Chip tone="brand"><Check size={12} />No fluxo de caixa</Chip>
@@ -234,6 +258,6 @@ export function ListaDatas({ itens, hoje, compacta }: { itens: Vencimento[]; hoj
   );
 }
 
-export function LinkSecao({ secao, children, className = "btn sm" }: { secao: Secao; children: React.ReactNode; className?: string }) {
+export function LinkSecao({ secao, children, className = "btn sm" }: { secao: Secao | "receita"; children: React.ReactNode; className?: string }) {
   return <a className={className} href={linkSecao(secao)} onClick={onLink(linkSecao(secao))}>{children}</a>;
 }

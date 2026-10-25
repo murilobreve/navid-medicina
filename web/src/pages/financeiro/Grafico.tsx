@@ -1,7 +1,8 @@
 /** "Entradas, saídas e saldo": one column per day (or week), money in going up and money out going down from the same
- *  zero, what is still expected hatched, and the period's running result as a line on the same axis in reais. From
- *  today on the line is dashed: it adds what is expected to come in and go out. */
-import { useEffect, useId, useRef, useState } from "react";
+ *  zero, what is still expected hatched; below, on a panel and a scale of its own (a running result of thousands would
+ *  flatten a day's few hundreds), the period's running result as a line. From today on the line is dashed: it adds
+ *  what is expected to come in and go out. */
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { DIAS, DIAS_CURTOS, dm, monthShort, parse } from "../../lib/format";
 import type { DiaFluxo, SemanaFluxo } from "../../lib/types";
 import { reais } from "./comum";
@@ -41,10 +42,10 @@ function useLargura<T extends HTMLElement>() {
   return [ref, w] as const;
 }
 
-/** Round ticks from below the smallest value (the outgoings go under zero) to above the largest. */
-function escala(min: number, max: number) {
+/** Round ticks from below the smallest value (the outgoings go under zero) to above the largest, in about `partes` steps. */
+function escala(min: number, max: number, partes = 4) {
   const span = Math.max(max - min, 1);
-  const bruto = span / 4;
+  const bruto = span / partes;
   const mag = 10 ** Math.floor(Math.log10(bruto));
   const passo = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((p) => p >= bruto) ?? 10 * mag;
   const lo = Math.floor(min / passo) * passo, hi = Math.max(lo + passo, Math.ceil(max / passo) * passo);
@@ -71,6 +72,7 @@ export function GraficoFluxo({ grupos, hoje, previstos, compacto: pequeno, titul
   const [ref, w] = useLargura<HTMLDivElement>();
   const caixa = useRef<HTMLDivElement>(null);
   const [dica, setDica] = useState<{ x: number; y: number; i: number } | null>(null);
+  const [ativo, setAtivo] = useState<number | null>(null);  // the column the keyboard is on (one Tab stop, the arrows move)
   const [tabela, setTabela] = useState(false);
   const uid = useId().replace(/:/g, "");
   const n = grupos.length;
@@ -80,23 +82,28 @@ export function GraficoFluxo({ grupos, hoje, previstos, compacto: pequeno, titul
   const temProjecao = previstos && ultimoReal < n - 1;
   const saldoDe = (i: number) => (i <= ultimoReal || !temProjecao ? grupos[i].acumulado : grupos[i].projetado ?? grupos[i].acumulado);
 
-  const H = pequeno ? 210 : 260, esq = 62, dir = 14, topo = 18, base = 28;
-  const valores = grupos.flatMap((g, i) => [g.entrou + (previstos ? g.previsto_entrar : 0), -(g.saiu + (previstos ? g.previsto_sair : 0)), saldoDe(i)]);
-  const { lo, hi, ticks } = escala(Math.min(0, ...valores), Math.max(0, ...valores));
+  // two panels on one x axis: the columns on top, the running result below
+  const Hb = pequeno ? 140 : 170, Hl = pequeno ? 72 : 92, vao = 26, esq = 62, dir = 14, topo = 18, base = 28;
+  const H = topo + Hb + vao + Hl + base, topoL = topo + Hb + vao;
+  const colunas = grupos.flatMap((g) => [g.entrou + (previstos ? g.previsto_entrar : 0), -(g.saiu + (previstos ? g.previsto_sair : 0))]);
+  const { lo, hi, ticks } = escala(Math.min(0, ...colunas), Math.max(0, ...colunas));
+  const saldos = grupos.map((_, i) => saldoDe(i));
+  const L = escala(Math.min(0, ...saldos), Math.max(0, ...saldos), 2);
   const area = Math.max(0, w - esq - dir), banda = n ? area / n : 0;
-  const y = (v: number) => topo + (H - topo - base) * ((hi - v) / (hi - lo));
+  const y = (v: number) => topo + Hb * ((hi - v) / (hi - lo));
+  const yl = (v: number) => topoL + Hl * ((L.hi - v) / (L.hi - L.lo));
   const larg = Math.max(2, Math.min(24, banda * 0.62));
   const cx = (i: number) => esq + banda * i + banda / 2;
   const passoRotulo = Math.max(1, Math.ceil((pequeno ? 40 : 34) / Math.max(banda, 1)));
 
-  const pontos = (de: number, ate: number) => grupos.slice(de, ate + 1).map((_, k) => `${k ? "L" : "M"}${cx(de + k).toFixed(1)},${y(saldoDe(de + k)).toFixed(1)}`).join("");
+  const pontos = (de: number, ate: number) => grupos.slice(de, ate + 1).map((_, k) => `${k ? "L" : "M"}${cx(de + k).toFixed(1)},${yl(saldoDe(de + k)).toFixed(1)}`).join("");
   const solida = ultimoReal >= 0 ? pontos(0, ultimoReal) : "";
   const tracejada = temProjecao ? pontos(Math.max(0, ultimoReal), n - 1) : "";
   const fim = n - 1;
   // the line's last value, written beside its point on the side the line does not come from (it would cross the text)
   const iRotulo = temProjecao ? fim : Math.max(0, ultimoReal);
   const desce = iRotulo > 0 && saldoDe(iRotulo - 1) > saldoDe(iRotulo);
-  const yRotulo = n ? Math.min(H - base - 4, Math.max(topo + 10, y(saldoDe(iRotulo)) + (desce ? 20 : -10))) : 0;
+  const yRotulo = n ? Math.min(topoL + Hl - 4, Math.max(topoL + 10, yl(saldoDe(iRotulo)) + (desce ? 18 : -8))) : 0;
   const linhas = (i: number): Linha[] => {
     const g = grupos[i];
     const l: Linha[] = [{ cor: "var(--viz-1)", nome: "entrou", valor: reais(g.entrou) }];
@@ -106,20 +113,25 @@ export function GraficoFluxo({ grupos, hoje, previstos, compacto: pequeno, titul
     l.push({ cor: "var(--ink)", nome: i > ultimoReal && temProjecao ? "saldo do período previsto" : "saldo do período", valor: reais(saldoDe(i)) });
     return l;
   };
-  const mostrar = (i: number) => (e: React.PointerEvent | React.FocusEvent) => {
+  const mostrar = (i: number) => (e: React.PointerEvent) => {
     const box = caixa.current?.getBoundingClientRect();
-    if (!box) return;
-    const alvo = (e.target as Element).getBoundingClientRect();
-    const px = "clientX" in e ? e.clientX : alvo.left + alvo.width / 2;
-    const py = "clientY" in e ? e.clientY : alvo.top + 20;
-    setDica({ x: px - box.left, y: py - box.top, i });
+    if (box) setDica({ x: e.clientX - box.left, y: e.clientY - box.top, i });
+  };
+  const ir = (i: number) => { setAtivo(i); setDica({ x: cx(i), y: topo + 24, i }); };
+  const tecla = (e: KeyboardEvent) => {
+    const i = ativo ?? Math.max(0, ultimoReal);
+    const j = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : null;
+    if (j === null) return;
+    e.preventDefault();
+    ir(Math.min(n - 1, Math.max(0, j)));
   };
 
   return (
     <div className="g-grafico fin-grafico" ref={caixa}>
       <div ref={ref} style={{ width: "100%" }}>
         {w > 0 && n > 0 && (
-          <svg width={w} height={H} role="img" aria-label={titulo}>
+          <svg width={w} height={H} role="img" aria-label={`${titulo}. Use as setas para ler cada ${grupos[0]?.de !== grupos[0]?.ate ? "semana" : "dia"}.`} tabIndex={0}
+            onFocus={() => ir(ativo ?? Math.max(0, ultimoReal))} onBlur={() => { setAtivo(null); setDica(null); }} onKeyDown={tecla}>
             <defs>
               {(["viz-1", "viz-2"] as const).map((c) => (
                 <pattern key={c} id={`${uid}-${c}`} patternUnits="userSpaceOnUse" width="5" height="5" patternTransform="rotate(45)">
@@ -134,9 +146,16 @@ export function GraficoFluxo({ grupos, hoje, previstos, compacto: pequeno, titul
                 <text x={esq - 8} y={y(t) + 4} textAnchor="end" className="g-eixo">{compacto(t)}</text>
               </g>
             ))}
+            {L.ticks.map((t) => (
+              <g key={`l${t}`}>
+                <line x1={esq} x2={w - dir} y1={yl(t)} y2={yl(t)} className={t === 0 ? "g-base" : "g-grade"} />
+                <text x={esq - 8} y={yl(t) + 4} textAnchor="end" className="g-eixo">{compacto(t)}</text>
+              </g>
+            ))}
+            <text x={esq} y={topoL - 9} className="g-eixo fin-painel">Saldo do período</text>
             {iHoje >= 0 && n > 1 && (
               <g className="fin-hoje" aria-hidden>
-                <line x1={cx(iHoje)} x2={cx(iHoje)} y1={topo - 6} y2={H - base} />
+                <line x1={cx(iHoje)} x2={cx(iHoje)} y1={topo - 6} y2={topoL + Hl} />
                 <text x={cx(iHoje)} y={topo - 8} textAnchor="middle">hoje</text>
               </g>
             )}
@@ -161,13 +180,12 @@ export function GraficoFluxo({ grupos, hoje, previstos, compacto: pequeno, titul
             <line x1={esq} x2={w - dir} y1={y(0)} y2={y(0)} className="g-base" />
             {solida && <path d={solida} className="fin-linha" />}
             {tracejada && <path d={tracejada} className="fin-linha proj" />}
-            {ultimoReal >= 0 && <circle cx={cx(ultimoReal)} cy={y(saldoDe(ultimoReal))} r={4} className="fin-ponto" />}
-            {temProjecao && <circle cx={cx(fim)} cy={y(saldoDe(fim))} r={4} className="fin-ponto proj" />}
+            {ultimoReal >= 0 && <circle cx={cx(ultimoReal)} cy={yl(saldoDe(ultimoReal))} r={4} className="fin-ponto" />}
+            {temProjecao && <circle cx={cx(fim)} cy={yl(saldoDe(fim))} r={4} className="fin-ponto proj" />}
             {(solida || tracejada) && <text x={cx(iRotulo) + (iRotulo > n / 2 ? -8 : 8)} y={yRotulo} textAnchor={iRotulo > n / 2 ? "end" : "start"} className="fin-rotulo">{compacto(saldoDe(iRotulo))}</text>}
             {grupos.map((g, i) => (
-              <rect key={g.chave} x={esq + banda * i} y={topo} width={banda} height={H - topo - base} fill="transparent" className="g-alvo"
-                tabIndex={0} onPointerMove={mostrar(i)} onPointerLeave={() => setDica(null)} onFocus={mostrar(i)} onBlur={() => setDica(null)}
-                aria-label={`${g.titulo}: ${linhas(i).map((l) => `${l.nome} ${l.valor}`).join(", ")}`} />
+              <rect key={g.chave} x={esq + banda * i} y={topo} width={banda} height={topoL + Hl - topo} fill="transparent" className={`g-alvo ${ativo === i ? "ativo" : ""}`}
+                onPointerMove={mostrar(i)} onPointerLeave={() => { if (ativo === null) setDica(null); }} />
             ))}
           </svg>
         )}

@@ -3,23 +3,28 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, MoreHorizontal, Paperclip, X } from "lucide-react";
 import { useApp } from "../../App";
-import { api } from "../../lib/api";
+import { api, type ApiError } from "../../lib/api";
 import { DIAS, dm, isoDate, money, monthName, parse } from "../../lib/format";
-import { useLocation } from "../../lib/router";
-import { Drawer, Field, useAction, useToast } from "../../components/ui";
+import { onLink, useLocation } from "../../lib/router";
+import { Drawer, Field, useAction, useConfirmar, useToast } from "../../components/ui";
 import { linkWhatsapp, numeroWhatsapp } from "../../components/WhatsApp";
 import { Icone } from "../../components/Desenhos";
 import type { Charge, Devedor, FormaPg, LinhaCobranca, Periodo } from "../../lib/types";
+import { numero } from "./numero";
 import "./financeiro.css";
 
 /* ---------------------------------------------------------------- numbers and days */
-/** "1.234,56", "8.000", "1234.56" and "150" all read as numbers; NaN for anything else. */
-export function numero(s: string): number {
-  const t = s.trim().replace(/^R\$\s*/, "");
-  if (t.includes(",")) return Number(t.replace(/\./g, "").replace(",", ".") || "NaN");
-  return Number((/^-?\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, "") : t) || "NaN");  // a dot every three digits is thousands
+export { numero };
+/** Money always with its cents, in tables, numbers and documents alike; the short "R$ 5 mil" only on a chart's axis. */
+export const reais = (v: number) => money(v, true);
+
+/** Under a money field: how it was read ("= R$ 2.500,00"), or why it can't be, before anything is saved. */
+export function Lido({ texto, pct }: { texto: string; pct?: boolean }) {
+  if (!texto.trim()) return null;
+  const v = numero(texto);
+  if (Number.isNaN(v)) return <span className="fin-lido erro" role="alert">Escreva só o número, como {pct ? "6 ou 2,5" : "2.500 ou 2.500,50"}.</span>;
+  return <span className="fin-lido">= {pct ? `${v.toLocaleString("pt-BR")}%` : reais(v)}</span>;
 }
-export const reais = (v: number) => money(v, Math.round(v * 100) % 100 !== 0);
 export const somaDias = (d: string, n: number) => { const x = parse(d); x.setDate(x.getDate() + n); return isoDate(x); };
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** "14 de outubro", with the year when it is not this year's. */
@@ -60,13 +65,14 @@ export function rotuloPeriodo(p: Periodo, de: string, ate: string, hoje: string)
   if (a.getMonth() === b.getMonth()) return `${a.getDate()} a ${b.getDate()} de ${monthName(b.getMonth())}${ano}`;
   return `${a.getDate()} de ${monthName(a.getMonth())}${de.slice(0, 4) !== ate.slice(0, 4) ? ` de ${de.slice(0, 4)}` : ""} a ${b.getDate()} de ${monthName(b.getMonth())}${ano}`;
 }
-/** The overview's title: "Financeiro de outubro", "Financeiro da semana", "Financeiro de hoje"... */
-export function tituloFinanceiro(p: Periodo, de: string, hoje: string): string {
-  if (p === "mes") return `Financeiro de ${monthName(parse(de).getMonth())}${de.slice(0, 4) !== hoje.slice(0, 4) ? ` de ${de.slice(0, 4)}` : ""}`;
-  if (p === "semana") return "Financeiro da semana";
-  if (de === hoje) return "Financeiro de hoje";
-  if (de === somaDias(hoje, -1)) return "Financeiro de ontem";
-  return `Financeiro de ${diaLongo(de, hoje)}`;
+/** A choice of the screen kept in the address (the period, Cobrança's filter, Custos' month): a new entry, so a reload
+ *  keeps it and Back returns to the one before. null takes the parameter out. */
+export function mudarEndereco(mudar: Record<string, string | null>) {
+  const q = new URLSearchParams(location.search);
+  for (const [k, v] of Object.entries(mudar)) { if (v === null) q.delete(k); else q.set(k, v); }
+  const s = q.toString();
+  history.pushState(null, "", `${location.pathname}${s ? `?${s}` : ""}`);
+  window.dispatchEvent(new Event("diva:nav"));
 }
 
 /** The period chosen, from the address (&periodo=dia|semana|mes&data=YYYY-MM-DD): a link opens it, Back goes back. */
@@ -77,15 +83,18 @@ export function usePeriodo(hoje: string) {
   const bruto = loc.params.get("data") ?? "";
   const data = /^\d{4}-\d{2}-\d{2}$/.test(bruto) && !Number.isNaN(parse(bruto).getTime()) ? isoDate(parse(bruto)) : hoje;
   const [de, ate] = intervalo(periodo, data);
-  const ir = (p: Periodo, d: string) => {
-    const q = new URLSearchParams(loc.search);
-    if (p === "mes") q.delete("periodo"); else q.set("periodo", p);
-    if (d === hoje) q.delete("data"); else q.set("data", d);
-    const s = q.toString();
-    history.pushState(null, "", `${loc.path}${s ? `?${s}` : ""}`);  // a new entry, so Back returns to the period before
-    window.dispatchEvent(new Event("diva:nav"));
-  };
-  return { periodo, data, de, ate, ir, atual: de <= hoje && hoje <= ate, hoje };
+  const ir = (p: Periodo, d: string) => mudarEndereco({ periodo: p === "mes" ? null : p, data: d === hoje ? null : d });
+  return { periodo, data, de, ate, ir, atual: de <= hoje && hoje <= ate, futuro: de > hoje, hoje };
+}
+
+/** A tab's first line, under the tabs: what it is (or its period) on the left, its actions on the right. */
+export function Ferramentas({ children, acoes }: { children?: ReactNode; acoes?: ReactNode }) {
+  return (
+    <div className="fin-ferramentas">
+      <div className="fin-ferramentas-t">{children}</div>
+      {acoes && <div className="fin-ferramentas-a">{acoes}</div>}
+    </div>
+  );
 }
 export type PeriodoEscolhido = ReturnType<typeof usePeriodo>;
 
@@ -175,42 +184,68 @@ export function Opcoes<T extends string>({ rotulo, opcoes, value, onChange }: { 
 export const FORMAS: [FormaPg, string][] = [["pix", "Pix"], ["dinheiro", "Dinheiro"], ["debito", "Débito"], ["credito", "Crédito"], ["transferencia", "Transferência"], ["link", "Link de pagamento"]];
 export const nomeForma = (f?: string) => ({ pix: "Pix", dinheiro: "dinheiro", debito: "débito", credito: "crédito", transferencia: "transferência", link: "link de pagamento", convenio: "convênio" } as Record<string, string>)[f ?? ""] ?? "";
 
-type Cobravel = Pick<Charge, "id" | "descricao" | "valor" | "vencimento" | "convenio_id"> & { nome?: string; sem_convenio?: boolean };
+/** `informado_em`: the patient said they paid (app/financeiro.informar), waiting for the psychologist to find it. */
+type Cobravel = Pick<Charge, "id" | "descricao" | "valor" | "vencimento" | "convenio_id"> & { nome?: string; sem_convenio?: boolean; informado_em?: string | null };
 
 type RespostaCobrar = Charge & { cobranca?: { automatico: boolean; texto: string; telefone: string } };
+const CONFIGURAR_PIX = "/configuracoes?aba=pagamentos";
 
 /** "Cobrar via Pix": Navid's WhatsApp sends it by itself when it can (whatsapp.py); otherwise the psychologist's own
- *  WhatsApp opens with the message. The tab is opened on the click itself: one opened after the answer is blocked. */
-export async function cobrarPix(act: ReturnType<typeof useAction>, toast: ReturnType<typeof useToast>, c: Pick<Charge, "id">, primeiro: string) {
-  const aba = window.open("", "_blank");
-  const r = await act(() => api.post<RespostaCobrar>(`/charges/${c.id}/cobrar`, { manual: true }));
-  const cb = r?.cobranca;
-  if (!r || !cb || cb.automatico || !numeroWhatsapp(cb.telefone)) {
-    aba?.close();
-    if (r) toast(cb?.automatico ? `Cobrança enviada pelo WhatsApp para ${primeiro}.` : `Cobrança registrada. Falta o WhatsApp de ${primeiro} no cadastro para enviar.`);
-    return;
-  }
-  if (aba) aba.location.href = linkWhatsapp(cb.telefone, cb.texto);
-  else window.location.href = linkWhatsapp(cb.telefone, cb.texto);
-  toast(`Mensagem de cobrança pronta no seu WhatsApp para ${primeiro}.`);
+ *  WhatsApp opens with the message. The tab is opened on the click itself: one opened after the answer is blocked.
+ *  Without a Pix key (nor the Pix automático) the server refuses it: a window offers the key, or a plain reminder that
+ *  asks how the patient prefers to pay. Render `janela` where the button is. */
+export function useCobrarPix() {
+  const act = useAction();
+  const toast = useToast();
+  const [semChave, setSemChave] = useState<{ c: Pick<Charge, "id">; primeiro: string } | null>(null);
+  const cobrar = async (c: Pick<Charge, "id">, primeiro: string, semPix = false) => {
+    const aba = window.open("", "_blank");
+    let faltaChave = false;
+    const r = await act(async () => {
+      try { return await api.post<RespostaCobrar>(`/charges/${c.id}/cobrar`, { manual: true, ...(semPix ? { sem_pix: true } : {}) }); }
+      catch (e) { if ((e as ApiError).status === 409 && /chave Pix/.test((e as Error).message)) { faltaChave = true; return null; } throw e; }
+    });
+    const cb = r?.cobranca;
+    if (!r || !cb || cb.automatico || !numeroWhatsapp(cb.telefone)) {
+      aba?.close();
+      if (faltaChave) setSemChave({ c, primeiro });
+      else if (r) toast(cb?.automatico ? `Cobrança enviada pelo WhatsApp para ${primeiro}.` : `Cobrança registrada. Falta o WhatsApp de ${primeiro} no cadastro para enviar.`);
+      return;
+    }
+    if (aba) aba.location.href = linkWhatsapp(cb.telefone, cb.texto);
+    else window.location.href = linkWhatsapp(cb.telefone, cb.texto);
+    toast(`Mensagem de cobrança pronta no seu WhatsApp para ${primeiro}.`);
+  };
+  const janela = semChave && (
+    <Drawer centro pequeno title="Falta a sua chave Pix" onClose={() => setSemChave(null)} footer={<>
+      <button type="button" className="btn ghost" onClick={() => setSemChave(null)}>Agora não</button>
+      <a className="btn" href={CONFIGURAR_PIX} onClick={(e) => { setSemChave(null); onLink(CONFIGURAR_PIX)(e); }}>Cadastrar chave Pix</a>
+      <button type="button" className="btn primary" onClick={() => { const x = semChave; setSemChave(null); void cobrar(x.c, x.primeiro, true); }}>Enviar só o lembrete</button>
+    </>}>
+      <p style={{ margin: 0 }}>Sem a chave, a mensagem não diz para onde pagar. Cadastre a chave em Configurações, Pagamentos, ou envie só um lembrete do pagamento, pedindo que {semChave.primeiro} diga como prefere pagar.</p>
+    </Drawer>
+  );
+  return { cobrar, janela };
 }
 
 /** A plan's session that did not happen (missed, called off too late) charged to the patient: a private charge with
  *  the patient's price and the Pix. */
-export function cobrarDoPaciente(act: ReturnType<typeof useAction>, c: Cobravel) {
-  const quem = c.nome ? ` para ${c.nome}` : " para o paciente";
-  if (window.confirm(`Passar a cobrança “${c.descricao}”${quem}? O convênio não paga sessão que não aconteceu. Ela vira uma cobrança particular, com o valor do paciente e o Pix.`))
+export async function cobrarDoPaciente(act: ReturnType<typeof useAction>, confirmar: ReturnType<typeof useConfirmar>, c: Cobravel) {
+  if (await confirmar({ titulo: `Passar a cobrança para ${c.nome ?? "o paciente"}?`, confirmar: "Passar para o paciente",
+    texto: `${c.descricao}. O convênio não paga sessão que não aconteceu: ela vira uma cobrança particular, com o valor do paciente e o Pix.` }))
     act(() => api.post(`/charges/${c.id}/particular`, {}), "A cobrança passou para o paciente.");
 }
 
-/** "Recebi": how it was paid (the plan's sessions: what it refused, the glosa) and when. */
+/** "Recebi": how it was paid (the plan's sessions: what it refused, the glosa) and when. What the patient said they paid
+ *  comes filled in (Pix, on the day they said it), to be confirmed against the bank. */
 export function ReceberDrawer({ c, onClose }: { c: Cobravel; onClose: () => void }) {
   const { ov } = useApp();
   const act = useAction();
   const hoje = ov?.agora.slice(0, 10) ?? "";
   const conv = !!c.convenio_id;
+  const avisou = !conv && c.informado_em ? c.informado_em.slice(0, 10) : "";
   const [forma, setForma] = useState<FormaPg>(conv ? "convenio" : "pix");
-  const [quando, setQuando] = useState(hoje);
+  const [quando, setQuando] = useState(avisou && avisou <= hoje ? avisou : hoje);
   const [glosa, setGlosa] = useState("");
   const [motivo, setMotivo] = useState("");
   const g = glosa.trim() ? numero(glosa) : 0;
@@ -221,9 +256,10 @@ export function ReceberDrawer({ c, onClose }: { c: Cobravel; onClose: () => void
     if (await act(() => api.post(`/charges/${c.id}/pagar`, body), "Recebimento registrado.") !== null) onClose();
   };
   return (
-    <Drawer title={c.nome ? `Recebi de ${c.nome.split(" ")[0]}` : "Registrar recebimento"} sub={`${c.descricao}, ${reais(c.valor)}`} onClose={onClose}
-      footer={<><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={!!erro} onClick={salvar}>Registrar recebimento</button></>}>
+    <Drawer title={c.nome ? `${avisou ? "Confirmar o pagamento" : "Recebi"} de ${c.nome.split(" ")[0]}` : "Registrar recebimento"} sub={`${c.descricao}, ${reais(c.valor)}`} onClose={onClose}
+      footer={<><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={!!erro} onClick={salvar}>{avisou ? "Confirmar recebimento" : "Registrar recebimento"}</button></>}>
       <div className="form">
+        {avisou && <p className="note small" style={{ margin: 0 }}>{c.nome?.split(" ")[0] ?? "O paciente"} avisou em {dm(avisou)} que pagou. Confira no extrato do banco antes de confirmar.</p>}
         {conv ? <p className="small muted">Sessão paga pelo convênio. Se ele pagou menos, escreva a diferença como glosa.</p> : (
           <Opcoes rotulo="Como foi pago" opcoes={FORMAS} value={forma} onChange={setForma} />
         )}
@@ -240,24 +276,55 @@ export function ReceberDrawer({ c, onClose }: { c: Cobravel; onClose: () => void
   );
 }
 
+/** "Paciente avisou": the patient said they paid; the psychologist didn't find it in the bank. The charge stays open. */
+export function useNaoEncontrei() {
+  const act = useAction();
+  const confirmar = useConfirmar();
+  return async (c: Pick<Cobravel, "id" | "nome" | "descricao" | "valor">) => {
+    const primeiro = c.nome?.split(" ")[0] ?? "O paciente";
+    if (await confirmar({ titulo: `Não encontrou o pagamento de ${primeiro}?`, confirmar: "Não encontrei", cancelar: "Voltar",
+      texto: `${c.descricao}, ${reais(c.valor)}. O aviso sai daqui e a cobrança continua em aberto. ${primeiro} vê no app que o pagamento não foi confirmado e pode avisar de novo.` }))
+      act(() => api.post(`/charges/${c.id}/nao-encontrei`, {}), "Aviso retirado. A cobrança continua em aberto.");
+  };
+}
+
+/** A charge's state in words: paid, due today, overdue, not due yet (neutral: nothing to do yet), cancelled. */
+export function situacaoCobranca(c: Pick<Charge, "status" | "vencimento">, hoje: string): [string, "ok" | "warn" | "bad" | "outline"] {
+  if (c.status === "pago") return ["Pago", "ok"];
+  if (c.status === "cancelada") return ["Cancelada", "outline"];
+  if (c.status === "atrasado") return ["Atrasado", "bad"];
+  return c.vencimento === hoje ? ["Vence hoje", "warn"] : ["A vencer", "outline"];
+}
+
 /** A charge's actions where it is listed: collect (Pix), received, receipt; less used ones in the menu (cancel,
- *  undo a payment registered by mistake). */
+ *  undo a payment registered by mistake, reopen a cancelled one). What the patient said they paid: confirm or not found. */
 export function AcoesCobranca({ c }: { c: Cobravel & Pick<Charge, "status" | "cobrado_em" | "recibo_em" | "pago_em" | "valor_original"> }) {
   const act = useAction();
   const toast = useToast();
+  const confirmar = useConfirmar();
+  const { cobrar, janela } = useCobrarPix();
+  const naoEncontrei = useNaoEncontrei();
   const [receber, setReceber] = useState(false);
   const primeiro = c.nome?.split(" ")[0] ?? "o paciente";
   const conv = !!c.convenio_id;
-  const cancelar = () => {
-    if (window.confirm(`Cancelar a cobrança “${c.descricao}”${c.nome ? ` de ${c.nome}` : ""}? Ela sai do que falta receber.`))
-      act(() => api.post(`/charges/${c.id}/cancelar`, {}), "Cobrança cancelada.");
+  const reabrir = () => act(() => api.post(`/charges/${c.id}/reabrir`, {}), "Cobrança reaberta.");
+  const cancelar = async () => {
+    if (!(await confirmar({ titulo: "Cancelar esta cobrança?", confirmar: "Cancelar cobrança", cancelar: "Voltar", perigo: true,
+      texto: `${c.descricao}${c.nome ? `, de ${c.nome}` : ""}, ${reais(c.valor)}. Ela sai do que falta receber e para de ser cobrada.` }))) return;
+    if (await act(() => api.post(`/charges/${c.id}/cancelar`, {})) !== null) toast("Cobrança cancelada.", false, { rotulo: "Desfazer", fazer: reabrir });
   };
-  const desfazer = () => {
+  const desfazer = async () => {
     const volta = c.valor_original != null && Math.abs(c.valor_original - c.valor) >= 0.01 ? `, com o valor de antes do pacote (${reais(c.valor_original)})` : "";
-    if (window.confirm(`Desfazer o recebimento de ${reais(c.valor)}? A cobrança volta a ficar em aberto${volta}.`))
+    if (await confirmar({ titulo: `Desfazer o recebimento de ${reais(c.valor)}?`, confirmar: "Desfazer recebimento", cancelar: "Voltar", perigo: true,
+      texto: `${c.descricao}. A cobrança volta a ficar em aberto${volta}.${c.recibo_em ? ` O comprovante já enviado a ${primeiro} não é desfeito.` : ""}` }))
       act(() => api.post(`/charges/${c.id}/desfazer`, {}), "Recebimento desfeito.");
   };
-  if (c.status === "cancelada") return <span className="tiny muted">cancelada</span>;
+  if (c.status === "cancelada") return (
+    <span className="fin-acoes">
+      <span className="tiny muted">cancelada</span>
+      <Menu rotulo={`Mais ações: ${c.descricao}`} itens={[{ texto: "Reabrir cobrança", fazer: reabrir }]} />
+    </span>
+  );
   if (c.status === "pago") return (
     <span className="fin-acoes">
       {conv ? null : c.recibo_em ? <span className="tiny muted">recibo enviado</span>
@@ -268,22 +335,33 @@ export function AcoesCobranca({ c }: { c: Cobravel & Pick<Charge, "status" | "co
   // the plan won't pay a session that did not happen: the patient pays it, or nobody
   if (conv && c.sem_convenio) return (
     <span className="fin-acoes">
-      <button type="button" className="btn sm" onClick={() => cobrarDoPaciente(act, c)}>Cobrar do paciente</button>
+      <button type="button" className="btn sm" onClick={() => cobrarDoPaciente(act, confirmar, c)}>Cobrar do paciente</button>
       <Menu rotulo={`Mais ações: ${c.descricao}`} itens={[{ texto: "Cancelar cobrança", perigo: true, fazer: cancelar }]} />
     </span>
   );
-  return (
+  // the patient said they paid: find it in the bank, then confirm (the receipt goes) or say it wasn't there
+  if (!conv && c.informado_em) return (
     <span className="fin-acoes">
-      {!conv && <button type="button" className="btn sm" onClick={() => cobrarPix(act, toast, c, primeiro)}>{c.cobrado_em ? "Cobrar de novo" : "Cobrar via Pix"}</button>}
-      <button type="button" className="btn sm" onClick={() => setReceber(true)}>Recebi</button>
+      <button type="button" className="btn sm primary" onClick={() => setReceber(true)}>Confirmar recebimento</button>
+      <button type="button" className="btn sm" onClick={() => naoEncontrei(c)}>Não encontrei</button>
       <Menu rotulo={`Mais ações: ${c.descricao}`} itens={[{ texto: "Cancelar cobrança", perigo: true, fazer: cancelar }]} />
       {receber && <ReceberDrawer c={c} onClose={() => setReceber(false)} />}
     </span>
   );
+  return (
+    <span className="fin-acoes">
+      {!conv && <button type="button" className="btn sm" onClick={() => cobrar(c, primeiro)}>{c.cobrado_em ? "Cobrar de novo" : "Cobrar via Pix"}</button>}
+      <button type="button" className="btn sm" onClick={() => setReceber(true)}>Recebi</button>
+      <Menu rotulo={`Mais ações: ${c.descricao}`} itens={[{ texto: "Cancelar cobrança", perigo: true, fazer: cancelar }]} />
+      {receber && <ReceberDrawer c={c} onClose={() => setReceber(false)} />}
+      {janela}
+    </span>
+  );
 }
 
-/** "Cobrar tudo": everything a patient owes in one message, from the psychologist's own WhatsApp. */
-export function CobrarTudo({ d, onClose }: { d: Devedor; onClose: () => void }) {
+/** "Cobrar tudo": everything a patient owes in one message, from the psychologist's own WhatsApp. Without a Pix key the
+ *  message asks how the patient prefers to pay (financeiro.mensagem_devedor), and says so here. */
+export function CobrarTudo({ d, chavePix, onClose }: { d: Devedor; chavePix: boolean; onClose: () => void }) {
   const act = useAction();
   const toast = useToast();
   const [texto, setTexto] = useState(d.mensagem);
@@ -299,6 +377,10 @@ export function CobrarTudo({ d, onClose }: { d: Devedor; onClose: () => void }) 
         {fone ? <a className="btn primary" href={linkWhatsapp(d.telefone, texto)} target="_blank" rel="noopener noreferrer" onClick={() => { marcar(); onClose(); }}><Icone nome="contato-whatsapp" size={16} />Abrir no WhatsApp</a>
           : <button type="button" className="btn primary" disabled>Abrir no WhatsApp</button>}
       </>}>
+      {!chavePix && (
+        <p className="note small" style={{ margin: 0 }}>Falta a sua chave Pix, então a mensagem pede que {d.nome.split(" ")[0]} diga como prefere pagar.{" "}
+          <a href={CONFIGURAR_PIX} onClick={onLink(CONFIGURAR_PIX)}>Cadastrar chave Pix</a></p>
+      )}
       <Field label="Mensagem"><textarea className="input" rows={6} value={texto} onChange={(e) => setTexto(e.target.value)} /></Field>
       <p className="small muted">{fone ? "A conversa abre no seu WhatsApp com o texto pronto. Você confere e envia de lá." : "Falta o WhatsApp no cadastro do paciente. Dá para copiar o texto."}</p>
     </Drawer>

@@ -1,27 +1,31 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { ArrowRight, Plus } from "lucide-react";
 import { useApp } from "../../App";
 import { dm, plural } from "../../lib/format";
 import { navigate, onLink } from "../../lib/router";
-import { ErrorBox, Kpi, Loading, PageHead, useAction, useData, useToast } from "../../components/ui";
+import { ErrorBox, Kpi, Loading, useData } from "../../components/ui";
 import type { ResumoFinanceiro } from "../../lib/types";
-import { Barras, cobrarPix, diaCurto, reais, rotuloPeriodo, SeletorPeriodo, tituloFinanceiro, usePeriodo, type ItemBarra } from "./comum";
+import { Barras, diaCurto, Ferramentas, reais, rotuloPeriodo, SeletorPeriodo, useCobrarPix, usePeriodo, type ItemBarra } from "./comum";
 import { GraficoFluxo, gruposDias, gruposSemanas } from "./Grafico";
 import { LinhaMovimento } from "./Fluxo";
 
-/** Financeiro, the overview: the period's money at a glance, its chart, who owes and the next bills. */
-export default function Geral({ abas }: { abas: ReactNode }) {
+type Resumo = ResumoFinanceiro & { cobranca: ResumoFinanceiro["cobranca"] & { n_avisados?: number } };
+
+/** Financeiro, the summary: the period's money at a glance, its chart, who owes and the next bills. Its numbers are
+ *  the fluxo de caixa's (money that reached or left the bank), as their labels say. */
+export default function Geral() {
   const { ov } = useApp();
   const hoje = ov?.agora.slice(0, 10) ?? "";
   const per = usePeriodo(hoje);
-  const { data, error, reload } = useData<ResumoFinanceiro>(hoje ? `/financeiro/resumo?periodo=${per.periodo}&data=${per.data}` : null, 0, true);
-  const titulo = hoje ? tituloFinanceiro(per.periodo, per.de, hoje) : "Financeiro";
-  const cabeca = <><PageHead title={titulo} sub="O que entrou, o que saiu e o que ainda vem, com as cobranças e as contas." />{abas}{hoje && <SeletorPeriodo per={per} />}</>;
+  const { data, error, reload } = useData<Resumo>(hoje ? `/financeiro/resumo?periodo=${per.periodo}&data=${per.data}` : null, 0, true);
+  const cabeca = <Ferramentas>{hoje && <SeletorPeriodo per={per} />}</Ferramentas>;
   if (error && !data) return <>{cabeca}<ErrorBox msg={error} retry={reload} /></>;
   if (!data || !ov) return <>{cabeca}<Loading /></>;
   const k = data.kpis;
   const nome = per.periodo === "dia" ? "no dia" : per.periodo === "semana" ? "na semana" : "no mês";
+  const sobra = per.periodo === "dia" ? "do dia" : per.periodo === "semana" ? "da semana" : "do mês";
   const fluxoLink = `/financeiro?aba=fluxo${per.periodo !== "mes" ? `&periodo=${per.periodo}` : ""}${per.data !== hoje ? `&data=${per.data}` : ""}`;
+  const aEntrar = data.grafico.totais.previsto_entrar;
 
   return (
     <div className={`fin-pagina ${data.de !== per.de ? "carregando-periodo" : ""}`}>
@@ -33,12 +37,29 @@ export default function Geral({ abas }: { abas: ReactNode }) {
         </div>
       )}
       <div className="kstrip">
-        <Kpi lead label={`Entrou ${nome}`} value={reais(k.entrou)} sub={k.previsto_entrar > k.entrou ? `de ${reais(k.previsto_entrar)} previstos` : k.entrou > 0 ? "tudo o que era previsto" : "nada previsto"} />
-        <Kpi label={per.atual ? "A receber" : "A receber hoje"} value={reais(k.a_receber)} sub={k.atrasado > 0 ? <span style={{ color: "var(--bad)" }}>{reais(k.atrasado)} em atraso</span> : "nada em atraso"}
-          href="/financeiro?aba=cobranca" onClick={onLink("/financeiro?aba=cobranca")} />
-        <Kpi label={`Saiu ${nome}`} value={reais(k.saiu)} sub={k.previsto_sair > k.saiu ? `de ${reais(k.previsto_sair)} previstos` : "custos e saídas pagos"} />
-        <Kpi label={k.sobrou >= 0 ? "Sobrou" : "Faltou"} value={reais(Math.abs(k.sobrou))} bad={k.sobrou < 0} sub="o que entrou menos o que saiu" />
+        <Kpi lead label={`Entrou no caixa ${nome}`} value={reais(k.entrou)} sub={k.previsto_entrar > k.entrou ? `de ${reais(k.previsto_entrar)} previstos` : k.entrou > 0 ? "tudo o que era previsto" : "nada previsto"}
+          hint="Tudo o que chegou ao banco no período: sessões e convênios (sem o que o convênio reteve ou glosou) e as outras entradas do fluxo de caixa." />
+        {/* what is still open, for the period on the screen: up to today in the current one, what fell due in a past one, what is expected in a coming one */}
+        {per.atual ? (
+          <Kpi label="Em aberto até hoje" value={reais(k.a_receber)} sub={k.atrasado > 0 ? <span style={{ color: "var(--bad)" }}>{reais(k.atrasado)} em atraso</span> : "nada em atraso"}
+            hint="Cobranças e entradas que venceram até hoje e ainda não chegaram ao banco, sem o que o convênio retém." href="/financeiro?aba=cobranca" onClick={onLink("/financeiro?aba=cobranca")} />
+        ) : per.futuro ? (
+          <Kpi label="Previsto a entrar" value={reais(aEntrar)} sub="vence no período" hint="Cobranças e entradas que vencem no período, sem o que o convênio retém." />
+        ) : (
+          <Kpi label="Ficou em aberto" value={reais(aEntrar)} bad={aEntrar > 0} sub={aEntrar > 0 ? "venceu no período e não entrou" : "tudo o que venceu entrou"}
+            hint="Cobranças e entradas que venceram no período e ainda não chegaram ao banco." href="/financeiro?aba=cobranca&filtro=atrasadas" onClick={onLink("/financeiro?aba=cobranca&filtro=atrasadas")} />
+        )}
+        <Kpi label={`Saiu do caixa ${nome}`} value={reais(k.saiu)} sub={k.previsto_sair > k.saiu ? `de ${reais(k.previsto_sair)} previstos` : "custos e saídas pagos"}
+          hint="Custos, impostos e outras saídas pagos no período, como no fluxo de caixa." />
+        <Kpi label={k.sobrou >= 0 ? `Sobra ${sobra}` : `Faltou ${nome}`} value={reais(Math.abs(k.sobrou))} bad={k.sobrou < 0} sub="o que entrou no caixa menos o que saiu"
+          hint="Entrou no caixa menos saiu do caixa, no período. É o mesmo número do fluxo de caixa." />
       </div>
+      {(data.cobranca.n_avisados ?? 0) > 0 && (
+        <div className="note row wrap" style={{ justifyContent: "space-between" }}>
+          <span><b>{data.cobranca.n_avisados === 1 ? "Um paciente avisou que pagou." : `${data.cobranca.n_avisados} pacientes avisaram que pagaram.`}</b> Confira no banco e confirme o recebimento.</span>
+          <a className="btn sm" href="/financeiro?aba=cobranca" onClick={onLink("/financeiro?aba=cobranca")}>Conferir</a>
+        </div>
+      )}
 
       <div className="grid g-wide" style={{ alignItems: "start" }}>
         <div className="col" style={{ gap: 20, minWidth: 0 }}>
@@ -91,8 +112,7 @@ function ListaDia({ data, hoje, link }: { data: ResumoFinanceiro; hoje: string; 
 }
 
 function CobrancaConcisa({ data }: { data: ResumoFinanceiro }) {
-  const act = useAction();
-  const toast = useToast();
+  const { cobrar, janela } = useCobrarPix();
   const c = data.cobranca;
   return (
     <section className="card fin-secao fin-concisa">
@@ -108,7 +128,7 @@ function CobrancaConcisa({ data }: { data: ResumoFinanceiro }) {
                   <span className="tiny muted">{plural(x.dias ?? 0, "dia", "dias")} de atraso{x.convenio_nome ? `, ${x.convenio_nome}` : ""}</span>
                 </span>
                 <b className="num">{reais(x.valor)}</b>
-                {!x.convenio_id && <button type="button" className="btn sm" onClick={() => cobrarPix(act, toast, x, x.nome.split(" ")[0])}>{x.cobrado_em ? "Cobrar de novo" : "Cobrar via Pix"}</button>}
+                {!x.convenio_id && <button type="button" className="btn sm" onClick={() => cobrar(x, x.nome.split(" ")[0])}>{x.cobrado_em ? "Cobrar de novo" : "Cobrar via Pix"}</button>}
               </li>
             ))}
           </ul>
@@ -116,6 +136,7 @@ function CobrancaConcisa({ data }: { data: ResumoFinanceiro }) {
       )}
       <p className="small muted fin-rodape">Próximos 7 dias: <b className="num">{reais(c.proximos)}</b> em {plural(c.n_proximos, "sessão", "sessões")}</p>
       <a className="btn sm ghost fin-ver" href="/financeiro?aba=cobranca" onClick={onLink("/financeiro?aba=cobranca")}>Ver cobrança<ArrowRight size={14} /></a>
+      {janela}
     </section>
   );
 }

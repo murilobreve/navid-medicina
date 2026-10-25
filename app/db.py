@@ -987,6 +987,7 @@ COLUNAS_NOVAS = [
     ("charges", "asaas_id", "TEXT NOT NULL DEFAULT ''"),              # the charge's Asaas payment (pay_...)
     ("charges", "asaas_status", "TEXT NOT NULL DEFAULT ''"),          # as Asaas last said: PENDING, OVERDUE, RECEIVED, DELETED...
     ("charges", "pago_via", "TEXT NOT NULL DEFAULT ''"),              # 'asaas': the Pix automático confirmed it, nobody marked it
+    ("charges", "informado_em", "TEXT"),                              # the patient said they paid; paid only once the psychologist confirms
     # documentos do CFP (app/documentos.py)
     ("patients", "nome_social", "TEXT NOT NULL DEFAULT ''"),            # the name the documents use when there is one (Resolução CFP 06/2019)
     ("documentos", "extra", "TEXT NOT NULL DEFAULT '{}'"),              # {"equipe": [{nome, profissao, registro}]}: who else signs a team's report

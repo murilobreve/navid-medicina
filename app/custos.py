@@ -419,6 +419,8 @@ def editar_despesa(d: dict, body: dict) -> None:
         campos["paga_em"] = (d["paga_em"] or _paga_em(body, d["data"])) if body["paga"] else None
     if "comprovante" in body:
         campos["comprovante"] = body["comprovante"] or None
+    if "pulada" in body and d["custo_id"]:  # "Não houve neste mês" undone: the month's bill is back
+        campos["pulada"] = int(bool(body["pulada"]))
     if campos:
         with db.tx() as c:
             c.execute(f"UPDATE despesas SET {', '.join(f'{k} = ?' for k in campos)} WHERE id = ?", (*campos.values(), d["id"]))

@@ -101,7 +101,7 @@ export default function Entenda() {
           <ul>
             <li>É obrigatório desde 1º/01/2025 (IN RFB 2.240/2024). Gera-se um recibo por pagamento, inclusive por parcela, pelo app ou pelo Carnê-Leão Web. Os dados vão para a declaração pré-preenchida do paciente. Nada mudou em 2026.</li>
             <li>O recibo leva os dois CPFs: de quem paga e de quem foi atendido.</li>
-            <li>Um representante, como a secretária, pode emitir por procuração no e-CAC. O profissional precisa de gov.br prata ou ouro e de cadastro no Carnê-Leão Web, e há penalidade para recibo não emitido ou com erro.</li>
+            <li>Um representante, como a pessoa da secretaria, pode emitir por procuração no e-CAC. O profissional precisa de gov.br prata ou ouro e de cadastro no Carnê-Leão Web, e há penalidade para recibo não emitido ou com erro.</li>
           </ul>
           <a className="small" href={linkSecao("receita")} onClick={onLink(linkSecao("receita"))}>Ver os pagos sem recibo</a>
         </Sanfona>
@@ -183,7 +183,7 @@ export default function Entenda() {
         <p>A ideia central é tratar cada pagamento como um evento fiscal e gerar o documento certo conforme o perfil (pessoa física hoje, pessoa física contribuinte em 2027, Simples dentro ou fora do DAS, Lucro Presumido) e o município. Abaixo, o que já está no Navid.</p>
         <h3>Fiscal para quem atende pelo CPF</h3>
         <ul className="trib-oferta">
-          <Oferta s="sim" titulo="Receita Saúde a partir de cada pagamento" link={linkSecao("receita")} rotulo="Abrir o Receita Saúde">Com os dois CPFs, um recibo por pagamento ou parcela, a fila de pagos sem recibo e o passo a passo para a secretária emitir por procuração.</Oferta>
+          <Oferta s="sim" titulo="Receita Saúde a partir de cada pagamento" link={linkSecao("receita")} rotulo="Abrir o Receita Saúde">Com os dois CPFs, um recibo por pagamento ou parcela, a fila de pagos sem recibo e o passo a passo para a secretaria emitir por procuração.</Oferta>
           <Oferta s="breve" titulo="Emissão automática do recibo">Não há API oficial pública. Há fornecedores privados que automatizam a emissão; é preciso avaliar segurança, LGPD e risco de a integração quebrar. Por enquanto o Navid prepara os dados e você emite. <span className="trib-fontes-in">Fonte: Rebots.</span></Oferta>
           <Oferta s="sim" titulo="Livro-caixa com comprovantes anexados, cálculo do Carnê-Leão já com o redutor de 2026 e lembrete do DARF 0190" link={linkSecao("carne-leao")} rotulo="Ver o Carnê-Leão">O ano mês a mês, com as despesas de cada mês e o DARF no calendário. Cada conta de Custos aceita a foto do comprovante, e o livro-caixa mostra o comprovante de cada despesa que tiver um.</Oferta>
           <Oferta s="sim" titulo="Separação entre recebimentos de pacientes e de empresas, que já chegam com retenção" link={linkSecao("resumo")} rotulo="Ver o resumo do mês">No fluxo de caixa, diga se quem pagou foi uma pessoa ou uma empresa: o que vem de empresa fica fora do Carnê-Leão.</Oferta>

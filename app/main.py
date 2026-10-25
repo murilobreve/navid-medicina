@@ -2002,8 +2002,11 @@ def finance():
 
 @app.post("/api/charges/{cid}/{acao}")
 def charge_action(cid: int, acao: str, body: dict = Body(default={})):
-    """pagar (with forma, pago_em and, for a plan's session, glosa), cobrar, recibo, cancelar (not a paid one),
-    desfazer (a payment registered by mistake) and particular (a plan's session the plan won't pay, charged to the patient)."""
+    """pagar (with forma, pago_em and, for a plan's session, glosa), cobrar (sem_pix: without a Pix key, a reminder that
+    asks how the patient prefers to pay), recibo, cancelar (not a paid one), reabrir (a cancelled one), desfazer (a payment
+    registered by mistake), particular (a plan's session the plan won't pay, charged to the patient) and nao-encontrei
+    (the payment the patient informed is not in the bank). The patient's "pagar" only informs it (financeiro.informar):
+    {ok, informado}; with desfazer, the patient takes it back."""
     ch = db.row("SELECT ch.*, p.nome FROM charges ch JOIN patients p ON p.id = ch.patient_id WHERE ch.id = ?", cid)
     if not ch:
         raise HTTPException(404, "Cobrança não encontrada.")
@@ -2011,7 +2014,7 @@ def charge_action(cid: int, acao: str, body: dict = Body(default={})):
         own_patient(ch["patient_id"])
         if ch["convenio_id"] is not None:
             raise HTTPException(403, "Essa sessão é paga pelo convênio.")
-        body = {"por": "pac"}
+        body = {"por": "pac", "desfazer": bool(body.get("desfazer"))}
     # the message of "cobrar" carries the charge's own Pix when Asaas is on (asaas.py): asked before the write, never inside it
     pix = asaas.pix_texto(ch) if acao == "cobrar" else None
     # and who sends it: Navid's WhatsApp by itself (whatsapp.py), or the psychologist, whose WhatsApp the screen opens
@@ -2023,11 +2026,12 @@ def charge_action(cid: int, acao: str, body: dict = Body(default={})):
                 return _charge(ch)
             if ch["cancelada_em"]:
                 raise HTTPException(409, "Essa cobrança foi cancelada.")
-            quem = body.get("por", "psi")
-            financeiro.receber(c, ch, body, quem, logic.primeiro_nome(ch["nome"]) if quem == "pac" else _me())
-            if quem == "pac":  # one notice per patient: "Já paguei" informs each open charge in turn, the newest replaces the others
-                push.ao_psicologo(c, "Pagamento informado", f"{logic.primeiro_nome(ch['nome'])} informou que pagou pelo Pix. Confira no banco.",
-                                  "/financeiro", f"pagamento-{ch['patient_id']}")
+            if body.get("por") == "pac" and paciente() is not None:  # nothing is paid until the psychologist confirms it
+                informado = financeiro.informar(c, ch, bool(body.get("desfazer")))
+                return {"ok": True, "informado": bool(informado), "informado_em": informado}
+            financeiro.receber(c, ch, body, "psi", _me())
+        elif acao == "nao-encontrei":
+            financeiro.nao_encontrei(c, ch)
         elif acao == "desfazer":
             if not ch["pago_em"]:
                 raise HTTPException(409, "Essa cobrança não está paga.")
@@ -2039,8 +2043,13 @@ def charge_action(cid: int, acao: str, body: dict = Body(default={})):
                 raise HTTPException(409, "Essa sessão é paga pelo convênio: o pagamento vem pelo faturamento, não por Pix.")
             if ch["pago_em"] or ch["cancelada_em"]:
                 raise HTTPException(409, "Essa cobrança não está em aberto.")
+            chave = c.execute("SELECT chave_pix FROM profile WHERE id = 1").fetchone()[0] or ""
+            if not pix and not chave and not body.get("sem_pix"):  # a "Pix" with nowhere to pay: the screen offers the key or a plain reminder
+                raise HTTPException(409, "Falta a sua chave Pix. Cadastre em Configurações, Pagamentos, ou envie só o lembrete do pagamento.")
             c.execute("UPDATE charges SET cobrado_em = ? WHERE id = ?", (iso(db.now()), cid))
-            texto_cobranca = logic.texto("cobranca", ch["nome"], descricao=ch["descricao"].lower(), pix=pix or logic.pix_texto(ch["valor"]))
+            texto_cobranca = logic.texto("cobranca", ch["nome"], descricao=financeiro.descricao_msg(ch["descricao"]),
+                                         pix=pix or (logic.pix_texto(ch["valor"]) if chave else financeiro.SEM_PIX),
+                                         valor=logic.reais(ch["valor"]), vencimento=logic.fmt_dia(ch["vencimento"]))
             logic.enviar(c, ch["patient_id"], "WhatsApp", logic.assunto("cobranca"), texto_cobranca, "cobranca",
                          dados={"modelo": "navid_pagamento", "charge_id": cid})
             if body.get("manual") and not zap_auto:  # going out now from the psychologist's WhatsApp, with the older ones it covers
@@ -2053,7 +2062,13 @@ def charge_action(cid: int, acao: str, body: dict = Body(default={})):
             if ch["pago_em"]:
                 raise HTTPException(409, "Essa cobrança já foi paga. Desfaça o recebimento antes de cancelar.")
             c.execute("UPDATE charges SET cancelada_em = COALESCE(cancelada_em, ?) WHERE id = ?", (iso(db.now()), cid))
+            financeiro.fechar_aviso(c, cid)
             log(c, "psi", _me(), f"Cancelou a cobrança de {ch['nome']} ({ch['descricao']}).")
+        elif acao == "reabrir":
+            if not ch["cancelada_em"]:
+                raise HTTPException(409, "Essa cobrança não está cancelada.")
+            c.execute("UPDATE charges SET cancelada_em = NULL WHERE id = ?", (cid,))
+            log(c, "psi", _me(), f"Reabriu a cobrança de {ch['nome']} ({ch['descricao']}).")
         else:
             raise HTTPException(404, "Ação desconhecida.")
     asaas.depois_da_acao(cid, acao)  # paid by hand or cancelled: the pending Pix automático goes (best effort)
