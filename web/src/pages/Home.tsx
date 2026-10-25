@@ -78,7 +78,7 @@ export default function Home() {
         {p ? (
           <section className="card dark heroi-sessao inicio-heroi" aria-labelledby="next-h">
             <div className="conteudo">
-              <span className="sobre" id="next-h">{p.status === "andamento" ? "Sessão em andamento" : p.primeira ? "Próxima sessão, a primeira" : "Próxima sessão"}</span>
+              <span className="sobre" id="next-h">{p.status === "andamento" ? "Sessão em andamento" : p.primeira ? "Próxima: primeira sessão" : "Próxima sessão"}</span>
               <span className="hora">{hm(p.inicio)}<small>até {fimDe(p.inicio, p.duracao)}</small></span>
               <h2>{p.nome}</h2>
               <StatusChip s={p.status} />
