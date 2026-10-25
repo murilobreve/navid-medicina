@@ -247,16 +247,16 @@ function Item({ it, dia, hoje, editar }: { it: ItemPendencia; dia: string; hoje:
   const adiar = () => act(() => api.post("/pendencias/adiar", { chave: it.chave, dia, origem: it.origem }), hoje ? "Adiado para amanhã." : "Adiado por mais um dia.");
   const a = it.acao;
   const abrir = it.link && (!a || a.tipo !== "link" || a.url !== it.link) ? it.link : null;
-  const caixa = `pend-c-${it.chave.replace(/[^a-z0-9]/gi, "-")}`;
+  const rotulo = `pend-t-${it.chave.replace(/[^a-z0-9]/gi, "-")}`;
   return (
     <li className={`pend-item ${feita ? "feita" : ""} ${it.prioridade}`}>
       {/* the box has a finger-sized area around it; the title only reads (a tap to read it used to check the line) */}
       <label className="pend-alvo">
-        <input type="checkbox" className="pend-check" checked={feita} disabled={it.sozinha} aria-labelledby={caixa}
+        <input type="checkbox" className="pend-check" checked={feita} disabled={it.sozinha} aria-labelledby={rotulo}
           title={it.sozinha ? "Já foi feito" : feita ? "Desmarcar" : "Marcar como feito"} onChange={(e) => marcar(e.target.checked)} />
       </label>
       <div className="grow">
-        <span id={caixa} className="pend-titulo">
+        <span id={rotulo} className="pend-titulo">
           {it.prioridade === "alta" && !feita && <i className="pend-alta" aria-hidden />}
           <span>{it.titulo}</span>
           {it.prioridade === "alta" && !feita && <span className="sr-only"> (importante)</span>}
