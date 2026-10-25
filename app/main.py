@@ -880,6 +880,10 @@ def list_patients():
         serie = pontos.get(p["id"], [])
         p["pontos"] = [x for _, x in serie]
         p["fora_trajetoria"] = bool(p["status"] == "ativo" and p["abordagem"] in mede and logic.trajetoria(serie))
+    # the CPF, for the search by it and the sign-up's check of a CPF already in a record, only to whoever sees the sign-up
+    cpfs = {r["id"]: r["cpf"] or "" for r in db.rows("SELECT id, cpf FROM patients")} if not equipe.eh_membro() or equipe.pode("pacientes_ver") else {}
+    for p in pacs:
+        p["cpf"] = cpfs.get(p["id"], "")
     # SQLite orders by bytes, which puts Ângela and Ítalo after Zélia: order as people read names
     pacs.sort(key=lambda p: (p["status"] != "ativo", _sem_acento(p["nome"])))
     return equipe.filtrar_lista(pacs)
@@ -916,6 +920,18 @@ def _nascimento(v) -> str | None:
     return d.isoformat()
 
 
+def _responsavel(body: dict) -> dict:
+    """The guardian of a minor (or whoever pays): the name and a CPF that holds, with its own message."""
+    out = {}
+    if "responsavel_nome" in body:
+        out["responsavel_nome"] = str(body["responsavel_nome"] or "").strip()[:120]
+    if "responsavel_cpf" in body:
+        out["responsavel_cpf"] = re.sub(r"\D", "", str(body["responsavel_cpf"] or ""))
+        if out["responsavel_cpf"] and not jornada.cpf_valido(out["responsavel_cpf"]):
+            raise HTTPException(422, "O CPF do responsável não confere. Confira os números.")
+    return out
+
+
 def _cpf_unico(cpf: str | None, pid: int) -> None:
     """One record per CPF in the consultório: a second one would split the same person's history in two."""
     if cpf and (outro := db.value("SELECT nome FROM patients WHERE cpf = ? AND id != ?", cpf, pid)):
@@ -946,7 +962,7 @@ def _novo_paciente(body: dict, conferir: bool) -> dict:
              str(body.get("demanda") or "").strip()[:4000], body.get("frequencia", "semanal"), _numero(body.get("valor") or perfil["valor_sessao"], "O valor da sessão", 1, 100000),
              body.get("escala") if body.get("escala") in logic.ESCALAS else "PHQ-9", db.now().date().isoformat(), abord))
         pid = cur.lastrowid
-        extra = _cadastro(body)
+        extra = {**_cadastro(body), **_responsavel(body)}
         _cpf_unico(extra.get("cpf"), pid)
         if "endereco" in extra:
             extra["endereco"] = _endereco_linha(extra)
@@ -961,7 +977,8 @@ def _novo_paciente(body: dict, conferir: bool) -> dict:
 FREQUENCIAS = {"semanal": 7, "quinzenal": 14, "mensal": 28}  # monthly: every 4 weeks, on the same weekday
 CONTATOS = ("whatsapp", "ligacao", "email")
 ENDERECO = ("cep", "rua", "numero", "complemento", "bairro", "cidade", "uf", "pais")
-VINCULOS = ("Pai", "Mãe", "Filho(a)", "Amigo(a)", "Outros")
+VINCULOS = ("Cônjuge ou companheiro(a)", "Mãe", "Pai", "Irmão ou irmã", "Filho ou filha", "Amigo ou amiga", "Outro")
+VINCULOS_ANTES = {"Filho(a)": "Filho ou filha", "Amigo(a)": "Amigo ou amiga", "Outros": "Outro"}  # older records and screens
 ESCOLHAS = {  # the closed lists of the sign-up; the screens show the same ones
     "genero": ("Feminino", "Masculino", "Não binário", "Outro", "Prefere não informar"),
     "estado_civil": ("Solteiro(a)", "Casado(a)", "União estável", "Separado(a)", "Divorciado(a)", "Viúvo(a)"),
@@ -1090,14 +1107,15 @@ def _cadastro(body: dict) -> dict:
         if body["tipo"] == "particular":
             out["convenio"] = ""
     if "emergencia_vinculo" in body:
-        if body["emergencia_vinculo"] not in ("", *VINCULOS):
-            raise HTTPException(422, "Vínculo: pai, mãe, filho, amigo ou outros.")
-        out["emergencia_vinculo"] = body["emergencia_vinculo"]
+        vinc = VINCULOS_ANTES.get(body["emergencia_vinculo"], body["emergencia_vinculo"])
+        if vinc not in ("", *VINCULOS):
+            raise HTTPException(422, "Vínculo: cônjuge ou companheiro(a), mãe, pai, irmão ou irmã, filho ou filha, amigo ou amiga, ou outro.")
+        out["emergencia_vinculo"] = vinc
     out.update(financeiro.cadastro_convenio(body, out))
     if "emergencia_nome" in out or "emergencia_telefone" in out or "emergencia_vinculo" in out:
         nome = out.get("emergencia_nome", body.get("emergencia_nome") or "")
         vinc = out.get("emergencia_vinculo", "")
-        quem = f"{nome} ({vinc})" if nome and vinc and vinc != "Outros" else nome
+        quem = f"{nome} ({vinc})" if nome and vinc and vinc != "Outro" else nome
         out["contato_emergencia"] = ", ".join(x for x in (quem, out.get("emergencia_telefone", "")) if x)
     return out
 
@@ -1172,6 +1190,8 @@ def get_patient(pid: int):
     p["medidas"] = jornada.medidas_do_paciente(pid)
     p["plano"] = jornada.plano_do_paciente(pid)
     p["documentos"] = jornada.documentos_do_paciente(pid)
+    if paciente() is None:  # what became of each one: hidden, annulled, replaced by a new version
+        p["documentos"] = documentos.com_estado(p["documentos"])
     # what the patient has to accept: the contract sent and still waiting (sending is the psychologist's call)
     pend = contrato.pendente(pid)
     p["contrato_pendente"] = bool(pend)
@@ -1249,15 +1269,13 @@ def patch_patient(pid: int, request: Request, body: dict = Body(...)):
             sets["endereco"] = _endereco_linha({**p, **sets})
         if "telefone" in sets:
             sets["telefone"] = celular(sets["telefone"])
-    for k in ("cpf", "responsavel_cpf"):
-        if k in sets:
-            sets[k] = re.sub(r"\D", "", str(sets[k] or ""))
-            if sets[k] and not jornada.cpf_valido(sets[k]):
-                raise HTTPException(422, "Esse CPF não confere. Confira os números.")
+    if "cpf" in sets:
+        sets["cpf"] = re.sub(r"\D", "", str(sets["cpf"] or ""))
+        if sets["cpf"] and not jornada.cpf_valido(sets["cpf"]):
+            raise HTTPException(422, "Esse CPF não confere. Confira os números.")
+    sets.update(_responsavel(sets))
     if sets.get("cpf") and sets["cpf"] != p.get("cpf"):
         _cpf_unico(sets["cpf"], pid)
-    if "responsavel_nome" in sets:
-        sets["responsavel_nome"] = str(sets["responsavel_nome"] or "").strip()[:120]
     desmarcar: list[int] = []
     if sets.get("status") == "alta" and p["status"] != "alta":
         sets["alta_em"] = iso(db.now())
@@ -2113,7 +2131,8 @@ def activity(limit: int = 200):
 
 
 # ------------------------------------------------------------------ waiting list
-CAMPOS_ESPERA = ("email", "nascimento", "demanda", "contato_emergencia", "frequencia", "valor", "escala", "abordagem", "convenio_id", "carteirinha", *CADASTRO)
+CAMPOS_ESPERA = ("email", "nascimento", "demanda", "contato_emergencia", "frequencia", "valor", "escala", "abordagem", "convenio_id", "carteirinha",
+                 "responsavel_nome", "responsavel_cpf", *CADASTRO)
 
 
 @app.get("/api/waitlist")
@@ -2160,12 +2179,48 @@ def add_waitlist(body: dict = Body(...)):
     if "disponibilidade" in dados:
         dados["disponibilidade"] = json.dumps(disponibilidade(dados["disponibilidade"]))
     dados = {k: str(dados[k])[:2000] for k in CAMPOS_ESPERA if dados.get(k) not in (None, "", "{}")}
-    if "convenio_id" in dados and not (dados["convenio_id"].isdigit() and db.value("SELECT 1 FROM convenios WHERE id = ?", int(dados["convenio_id"]))):
-        raise HTTPException(422, "Esse convênio não está cadastrado.")
+    _conferir_espera(dados)
     with db.tx() as c:
         c.execute("INSERT INTO waitlist (nome, telefone, preferencia, criado_em, dados) VALUES (?, ?, ?, ?, ?)",
                   (nome, telefone, body.get("preferencia", ""), iso(db.now()), json.dumps(dados)))
         log(c, "psi", _me(), f"Pôs {nome} na lista de espera.")
+    return waitlist()
+
+
+def _conferir_espera(dados: dict) -> None:
+    if "convenio_id" in dados and not (dados["convenio_id"].isdigit() and db.value("SELECT 1 FROM convenios WHERE id = ?", int(dados["convenio_id"]))):
+        raise HTTPException(422, "Esse convênio não está cadastrado.")
+    for k, quem in (("cpf", "Esse CPF"), ("responsavel_cpf", "O CPF do responsável")):
+        if dados.get(k) and not jornada.cpf_valido(re.sub(r"\D", "", dados[k])):
+            raise HTTPException(422, f"{quem} não confere. Confira os números.")
+
+
+@app.patch("/api/waitlist/{wid}")
+def edit_waitlist(wid: int, body: dict = Body(...)):
+    """Correcting what someone left on the list (a number typed wrong, the CPF, the demand). What is not sent stays;
+    a field sent empty is cleared."""
+    w = db.row("SELECT * FROM waitlist WHERE id = ?", wid)
+    if not w:
+        raise HTTPException(404, "Essa pessoa não está mais na lista.")
+    nome = str(body.get("nome", w["nome"]) or "").strip()[:120]
+    if not nome:
+        raise HTTPException(422, "Escreva o nome.")
+    telefone = celular(body["telefone"]) if "telefone" in body else w["telefone"]
+    dados = db.loads(w.get("dados"), {})
+    novos = body.get("dados") if isinstance(body.get("dados"), dict) else {}
+    if "disponibilidade" in novos:
+        novos["disponibilidade"] = json.dumps(disponibilidade(novos["disponibilidade"]))
+    for k in CAMPOS_ESPERA:
+        if k in novos:
+            if novos[k] in (None, "", "{}"):
+                dados.pop(k, None)
+            else:
+                dados[k] = str(novos[k])[:2000]
+    _conferir_espera(dados)
+    preferencia = str(body.get("preferencia", w["preferencia"]) or "")[:500]
+    with db.tx() as c:
+        c.execute("UPDATE waitlist SET nome = ?, telefone = ?, preferencia = ?, dados = ? WHERE id = ?", (nome, telefone, preferencia, json.dumps(dados), wid))
+        log(c, "psi", _me(), f"Corrigiu os dados de {nome} na lista de espera.")
     return waitlist()
 
 
