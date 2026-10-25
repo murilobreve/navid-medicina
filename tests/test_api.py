@@ -185,8 +185,8 @@ def test_invite_gives_the_patient_only_their_own_space(api):
         assert any("retirou a autorização" in a["titulo"] for a in api.get(f"/api/patients/{marina['id']}").json()["alertas"])
         api.delete(f"/api/transcricoes/{tid}")
         api.put("/api/transcricao", json={"ativa": False})
-        # the invite works once
-        assert pac.post(f"/api/c/{SLUG['rafael']}/convites/{token}", json={"email": "b@teste.com", "senha": "12345678"}).status_code == 404
+        # the invite works once (410: used, so the page leads to the login instead of asking for a new link)
+        assert pac.post(f"/api/c/{SLUG['rafael']}/convites/{token}", json={"email": "b@teste.com", "senha": "12345678"}).status_code == 410
         pac.post("/api/auth/sair", json={})
         assert pac.get("/api/me").status_code == 401
         assert pac.post("/api/auth/entrar", json={"email": "marina@teste.com", "senha": "errada-123"}).status_code == 401

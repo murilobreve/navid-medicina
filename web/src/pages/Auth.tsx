@@ -889,21 +889,24 @@ function Termo({ texto, aceito, setAceito }: { texto: string[]; aceito: boolean;
 /** A member of the team opens the link the psychologist sent: the consultório, the função, the term and the password. */
 export function ConviteEquipe({ slug, token, onDone, logado }: { slug: string; token: string; onDone: () => void; logado?: User | null }) {
   const [inv, setInv] = useState<ConviteEquipeInfo | null>(null);
-  const [bad, setBad] = useState<string | null>(null);
+  const [bad, setBad] = useState<{ msg: string; usado: boolean } | null>(null);
   const [senha, setSenha] = useState("");
   const [repetir, setRepetir] = useState("");
   const [aceito, setAceito] = useState(false);
   useEffect(() => {
-    api.get<ConviteEquipeInfo>(`/c/${slug}/equipe/${token}`).then((d) => { setInv(d); setAceito(d.termo_aceito); }, (e: Error) => setBad(e.message));
+    api.get<ConviteEquipeInfo>(`/c/${slug}/equipe/${token}`).then((d) => { setInv(d); setAceito(d.termo_aceito); },
+      (e: ApiError) => setBad({ msg: e.message, usado: e.status === 410 }));
   }, [slug, token]);
   const [pedido, setPedido] = useState<CodigoConvite | null>(null);
   const enviar = (codigo?: string) => api.post(`/c/${slug}/equipe/${token}`, { senha, termo: aceito, codigo });
   const entrar = () => { navigate("/", true); onDone(); };
   const s = useSubmit(async () => { const r = await enviar(); if (pediuCodigo(r)) setPedido(r); else entrar(); }, () => {});
-  // the link was used or expired (the server doesn't tell them apart yet): whoever already made the password just logs in
+  // 410: the password was already made with this link; otherwise used or expired alike, so whoever made it just logs in
   if (bad) return (
-    <Frame aba="Acesso à equipe | Navid" title="Este link não vale mais" sub={<>{/não vale mais/.test(bad) ? "Peça um link novo a quem convidou você." : bad} Se você já criou a sua senha
-      por ele, é só entrar com o seu e-mail. Esqueceu a senha? Na entrada, toque em “Esqueci a senha”.</>}>
+    <Frame aba="Acesso à equipe | Navid" title={bad.usado ? "Você já criou a sua senha" : "Este link não vale mais"} sub={bad.usado
+      ? "Entre com o seu e-mail e a senha que você criou. Esqueceu a senha? Na entrada, toque em “Esqueci a senha”."
+      : <>{/não vale mais/.test(bad.msg) ? "Peça um link novo a quem convidou você." : bad.msg} Se você já criou a sua senha por ele, é só entrar com o seu e-mail.
+        Esqueceu a senha? Na entrada, toque em “Esqueci a senha”.</>}>
       <a className="btn primary lg" href="/entrar" onClick={onLink("/entrar")}>Ir para a entrada</a>
     </Frame>
   );
