@@ -111,7 +111,7 @@ def test_sessoes_eventos_pedidos_e_sugestoes_da_agenda(api):
     assert x["acao2"] == {"rotulo": "Já confirmou", "tipo": "post", "url": f"/appointments/{a1}", "corpo": {"status": "confirmada"},
                           "metodo": "PATCH", "ok": "Sessão confirmada."}
     assert x["link"] == f"/agenda?semana=2026-10-05&sessao={a1}"
-    assert it[f"sessao:{a2}"]["titulo"] == "Primeira consulta de Bia Lima" and it[f"sessao:{a2}"]["acao"]["url"] == f"/pacientes/{bia}?aba=cadastro"
+    assert it[f"sessao:{a2}"]["titulo"] == "Primeira sessão de Bia Lima" and it[f"sessao:{a2}"]["acao"]["url"] == f"/pacientes/{bia}?aba=cadastro"
     assert it[f"sessao:{a3}"]["titulo"] == "Registrar a sessão de Caio Reis" and "faltou" in it[f"sessao:{a3}"]["texto"]
     # tomorrow at 9h: a morning session, confirmed the day before by default; with "no dia", only on tomorrow's list
     assert it[f"sessao:{a4}"]["texto"] == "Sessão amanhã às 9h. Ainda sem confirmação." and it[f"sessao:{a4}"]["hora"] is None
@@ -168,6 +168,48 @@ def test_sessoes_eventos_pedidos_e_sugestoes_da_agenda(api):
     _, it = lista(api)
     assert it["sugestao:conflito"]["titulo"] == "2 sessões precisam de outro horário" and it["sugestao:conflito"]["texto"].startswith("Ana e Bia.")
     assert not any(k.startswith("sugestao:conflito:") for k in it)
+
+
+def test_sessao_sem_registro_continua_na_lista_depois_da_meia_noite(api, monkeypatch):
+    """A session whose time passed with nothing recorded asks for it every day, for two weeks, not only on its own day."""
+    limpar()
+    ana = paciente(api, "Ana Souza")
+    sab, _ = sessao(ana, "2026-10-03T19:00", "confirmada")
+    dom, _ = sessao(ana, "2026-10-04T10:00")
+    sessao(ana, "2026-10-02T10:00", "realizada")                            # recorded
+    sessao(ana, "2026-10-02T11:00", "cancelada")
+    antiga, _ = sessao(ana, "2026-09-20T10:00", "confirmada")               # past the two weeks
+    aberta, _ = sessao(ana, "2026-10-01T10:00", "confirmada")               # the room was opened
+    sql("UPDATE appointments SET iniciada_em = '2026-10-01T10:01' WHERE id = ?", aberta)
+    _, it = lista(api)
+    x = it[f"sessao:{sab}"]
+    assert x["titulo"] == "Registrar a sessão de Ana Souza (sábado, 03/10)" and x["texto"] == "Era sábado, 03/10, às 19h. Diga se aconteceu ou se Ana faltou."
+    assert x["prioridade"] == "alta" and x["hora"] is None and x["grupo"] == "agenda" and x["patient_id"] == ana
+    assert x["link"] == f"/agenda?semana=2026-09-28&sessao={sab}" and x["acao"] == {"rotulo": "Abrir na agenda", "tipo": "link", "url": x["link"]}
+    assert it[f"sessao:{dom}"]["titulo"] == "Registrar a sessão de Ana Souza (ontem)" and it[f"sessao:{dom}"]["texto"].startswith("Era ontem às 10h.")
+    assert not {f"sessao:{antiga}", f"sessao:{aberta}"} & set(it)
+    assert f"sessao:{sab}" not in lista(api, AMANHA)[1]                       # a day ahead plans that day only
+    # marked done or missed, as the agenda does, it is gone
+    assert api.patch(f"/api/appointments/{dom}", json={"status": "faltou"}).status_code == 200
+    assert f"sessao:{dom}" not in lista(api)[1]
+
+    # tonight's session, not recorded: at 23:58 it asks today, and after midnight it is still there, as yesterday's
+    hoje, _ = sessao(ana, f"{HOJE}T19:00", "confirmada")
+    monkeypatch.setenv("DIVA_NOW", f"{HOJE}T23:58")
+    assert lista(api)[1][f"sessao:{hoje}"]["titulo"] == "Registrar a sessão de Ana Souza"
+    monkeypatch.setenv("DIVA_NOW", f"{AMANHA}T00:01")
+    assert lista(api)[1][f"sessao:{hoje}"]["titulo"] == "Registrar a sessão de Ana Souza (ontem)"
+
+    # many of them: the five most recent one by one, the others in one line
+    bia = paciente(api, "Bia Lima")
+    for dia in range(22, 31):
+        sessao(bia, f"2026-09-{dia}T15:00", "agendada")
+    d, it = lista(api)
+    linhas = [k for k in it if k.startswith("sessao:")]
+    assert len(linhas) == pendencias.MAX_SEM_REGISTRO and f"sessao:{hoje}" in linhas
+    resto = it["sem_registro:outras"]
+    assert resto["titulo"] == "Mais 6 sessões sem registro" and resto["texto"] == "Bia. A mais antiga foi em 22/09." and resto["prioridade"] == "alta"
+    assert resto["link"] == "/agenda?semana=2026-09-21"
 
 
 # ------------------------------------------------------------------ the patients

@@ -104,8 +104,8 @@ def test_aniversario_e_sessao_adiados_voltam(api, monkeypatch):
     dia(monkeypatch, AMANHA)
     _, it = lista(api)
     assert it[aniv]["texto"] == "Faz 36 anos ontem. Adiado de ontem."
-    # the session's time passed with nothing recorded: it comes back as the session to register
-    assert it[sessao]["titulo"] == "Registrar a sessão de Bia Nunes" and it[sessao]["texto"].endswith("Adiado de ontem.")
+    # the session's time passed with nothing recorded: it comes back as yesterday's session to register
+    assert it[sessao]["titulo"] == "Registrar a sessão de Bia Nunes (ontem)" and it[sessao]["texto"].startswith("Era ontem às 18h.")
     # registered, it is gone
     sql("UPDATE appointments SET status = 'realizada' WHERE id = ?", aid)
     assert sessao not in lista(api)[1]

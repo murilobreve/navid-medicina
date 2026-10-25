@@ -26,6 +26,7 @@ REPETE = {"": "Não repete", "diaria": "Todo dia", "semanal": "Toda semana", "me
 LIMITE = 25                  # items on the list; past it, each group says "e mais N"
 MAX_COBRANCAS = 5            # patients owing, one line each; the others in one line that opens Cobrança
 MAX_CPF = 3
+MAX_SEM_REGISTRO = 5         # past sessions with nothing recorded, one line each; the others in one line
 ADIANTE = 60                 # how far ahead a day can be planned
 UMA_VEZ = ("escala",)        # seen once is enough: a mark on any day keeps it done
 CHAVE = re.compile(r"[a-z_]{1,30}(:[A-Za-z0-9:_.-]{1,80})?")
@@ -107,7 +108,7 @@ def _confirmar(a: dict, d: date, agora: datetime) -> dict:
     dia_sessao = ini.date()
     perto = dia_sessao == hoje and ini - agora <= timedelta(hours=3)
     enviada = bool(a["lembrete_enviado_em"] or a["wa_enviado"])
-    texto = ("Primeira consulta, " if a["primeira"] else "Sessão ") + f"{_rel(dia_sessao, hoje)} às {_hora(hora)}. " + \
+    texto = ("Primeira sessão, " if a["primeira"] else "Sessão ") + f"{_rel(dia_sessao, hoje)} às {_hora(hora)}. " + \
         ("Lembrete enviado pelo WhatsApp do Navid, falta a resposta." if a["wa_enviado"] and not a["lembrete_enviado_em"]
          else "Mensagem enviada, falta a resposta." if enviada else "Ainda sem confirmação.")
     msg = logic.texto("lembrete24", nome, quando=logic.quando_txt(a["inicio"], agora), hora=hora)
@@ -148,12 +149,36 @@ def _sessoes(d: date, agora: datetime) -> list[dict]:
             out.append(_confirmar(a, d, agora))  # due today, or late when it was for yesterday
         elif a["primeira"]:
             cad = f"/pacientes/{pid}?aba=cadastro"
-            out.append(_item(chave, "agenda", f"Primeira consulta de {nome}",
+            out.append(_item(chave, "agenda", f"Primeira sessão de {nome}",
                              f"{_rel(d, hoje).capitalize()} às {_hora(hora)}. Vale ler o cadastro antes de começar.", cad, "media", hora, pid,
                              _link("Ver cadastro", cad)))
     for a in db.rows(SQL_SESSOES, (d + UM_DIA).isoformat(), (d + 2 * UM_DIA).isoformat()):
         if a["status"] == "agendada" and logic.confirma_na_vespera(a["inicio"], regra):
             out.append(_confirmar(a, d, agora))
+    return out
+
+
+def _sem_registro(d: date, agora: datetime) -> list[dict]:
+    """Sessions of the last two weeks (before today) whose time passed with nothing recorded: they stay on today's list
+    until marked as done, missed or cancelled, instead of vanishing at midnight. Past MAX_SEM_REGISTRO, one line."""
+    hoje = agora.date()
+    sessoes = [a for a in db.rows(SQL_SESSOES, (hoje - timedelta(days=14)).isoformat(), hoje.isoformat()) if not a["iniciada_em"]]
+    sessoes.reverse()  # the most recent first: the one still fresh in memory
+    out = []
+    for a in sessoes[:MAX_SEM_REGISTRO]:
+        dia = date.fromisoformat(a["inicio"][:10])
+        nome, quando = a["nome"], _rel(dia, hoje)
+        na_agenda = f"/agenda?semana={_segunda(dia).isoformat()}&sessao={a['id']}"
+        out.append(_item(f"sessao:{a['id']}", "agenda", f"Registrar a sessão de {nome} ({quando})",
+                         f"Era {quando}{',' if ',' in quando else ''} às {_hora(a['inicio'])}. Diga se aconteceu ou se {_primeiro(nome)} faltou.",
+                         na_agenda, "alta", None, a["patient_id"], _link("Abrir na agenda", na_agenda)))
+    resto = sessoes[MAX_SEM_REGISTRO:]
+    if resto:
+        dia = date.fromisoformat(resto[-1]["inicio"][:10])
+        na_agenda = f"/agenda?semana={_segunda(dia).isoformat()}"
+        nomes = list(dict.fromkeys(_primeiro(a["nome"]) for a in resto))
+        out.append(_item("sem_registro:outras", "agenda", f"Mais {_plural(len(resto), 'sessão', 'sessões')} sem registro",
+                         f"{_juntar(nomes)}. A mais antiga foi em {_ddmm(dia)}.", na_agenda, "alta", acao=_link("Abrir na agenda", na_agenda)))
     return out
 
 
@@ -599,10 +624,10 @@ def _lotes(d: date, agora: datetime) -> list[dict]:
 
 # today's list has everything; a day ahead (planning) only what belongs to that day
 FONTES_DO_DIA = [_sessoes, _eventos, _aniversarios, _contratos, _contas, _entradas, _impostos]
-FONTES_DE_HOJE = [_mensagens, _pedidos, _sugestoes, _evolucoes, _registros, _tarefas, _escalas, _cpfs, _cobrancas, _receita, _lotes]
+FONTES_DE_HOJE = [_sem_registro, _mensagens, _pedidos, _sugestoes, _evolucoes, _registros, _tarefas, _escalas, _cpfs, _cobrancas, _receita, _lotes]
 # what a member of the team sees of the day (equipe.py): each source by the switch of its area. The clinical ones
 # (None) only with clinical access, and then only the lines of the patients it covers
-PERMISSAO = {_sessoes: "agenda_confirmar", _mensagens: "agenda_confirmar", _eventos: "agenda_ver", _sugestoes: "agenda_ver",
+PERMISSAO = {_sessoes: "agenda_confirmar", _sem_registro: "agenda_confirmar", _mensagens: "agenda_confirmar", _eventos: "agenda_ver", _sugestoes: "agenda_ver",
              _pedidos: "espera", _aniversarios: "pacientes_ver", _contratos: "pacientes_ver", _cpfs: "pacientes_ver",
              _cobrancas: "financeiro_cobrar", _lotes: "financeiro_cobrar", _contas: "financeiro_caixa", _entradas: "financeiro_caixa",
              _impostos: "financeiro_caixa", _receita: "financeiro_caixa",
