@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from "rea
 import { createPortal } from "react-dom";
 import { Maximize, Mic, MicOff, Minimize, MonitorUp, MonitorX, PictureInPicture2, RefreshCw, Settings, Video, VideoOff, Volume2, WifiOff } from "lucide-react";
 import { avisosMidia, suportaAlto, suportaTela, type Midia } from "../lib/chamada";
-import { Drawer } from "./ui";
+import { Drawer, useToast } from "./ui";
 import { Tela } from "./Tela";
 
 /* ---------------------------------------------------------------- the microphone's level */
@@ -84,6 +84,8 @@ async function testarSom(alto?: string) {
   a.onended = () => URL.revokeObjectURL(url);
   await a.play().catch(() => URL.revokeObjectURL(url));
 }
+/** The same chime, softly, when the patient arrives in the waiting room. */
+export const somDeChegada = (alto?: string) => testarSom(alto);
 
 /* ---------------------------------------------------------------- the devices */
 const idDe = (t: MediaStreamTrack | null | undefined) => t?.getSettings().deviceId;
@@ -102,6 +104,8 @@ export function PainelAparelhos({ midia }: { midia: Midia }) {
     </label>
   );
   const erros = avisosMidia(midia.erros);
+  // nothing to play the test on: no speaker listed (the list comes with the permission) and no sound open
+  const semSaida = !midia.audio && !ap.alto.length;
   return (
     <div className="midia-painel">
       {erros.map((x) => <p key={x} className="midia-erro" role="alert">{x}</p>)}
@@ -115,11 +119,13 @@ export function PainelAparelhos({ midia }: { midia: Midia }) {
       )}
       {lista("cam", "Câmera", ap.cam, camAtual)}
       {suportaAlto && lista("alto", "Alto-falante", ap.alto, e.alto)}
-      <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
-        <button type="button" className="btn sm" onClick={() => void testarSom(e.alto)}><Volume2 size={14} />Testar o som</button>
-        {!suportaAlto && <span className="tiny muted">Para trocar a saída de som, use as configurações do aparelho.</span>}
-      </div>
-      {midia.pediu && !ap.mic.length && !ap.cam.length && <span className="tiny muted">Nenhum aparelho de som ou vídeo apareceu. Confira se o fone ou a câmera estão conectados.</span>}
+      {!semSaida && (
+        <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
+          <button type="button" className="btn sm" onClick={() => void testarSom(e.alto)}><Volume2 size={14} />Testar o som</button>
+          {!suportaAlto && <span className="tiny muted">Para trocar a saída de som, use as configurações do aparelho.</span>}
+        </div>
+      )}
+      {midia.pediu && !erros.length && !ap.mic.length && !ap.cam.length && <span className="tiny muted">Nenhum aparelho de som ou vídeo apareceu. Confira se o fone ou a câmera estão conectados.</span>}
     </div>
   );
 }
@@ -191,29 +197,41 @@ export function Qualidade({ q, nome }: { q: "boa" | "fraca" | null; nome: string
 }
 
 /* ---------------------------------------------------------------- the bar */
-/** Microphone, camera, screen, devices, full screen and the floating window, plus the page's own end button. */
-export function Barra({ midia, palco, remoto, conectado, children }: {
-  midia: Midia; palco: RefObject<HTMLElement | null>; remoto: RefObject<HTMLVideoElement | null>; conectado: boolean; children: ReactNode;
+/** Microphone, camera, screen, devices, full screen and the floating window, plus the page's own end button.
+ *  `ativo`: in the call. Before it, nothing is shown in red (nothing is wrong yet) and the shortcuts stay the browser's. */
+export function Barra({ midia, palco, remoto, conectado, ativo = true, children }: {
+  midia: Midia; palco: RefObject<HTMLElement | null>; remoto: RefObject<HTMLVideoElement | null>; conectado: boolean; ativo?: boolean; children: ReactNode;
 }) {
   const [config, setConfig] = useState(false);
   const [cheia, setCheia] = useState(false);
+  const toast = useToast();
   const atual = useRef(midia);
   atual.current = midia;
   useEffect(() => {
     const mudou = () => setCheia(!!document.fullscreenElement);
     document.addEventListener("fullscreenchange", mudou);
-    // Meet's shortcuts: Ctrl+D the microphone, Ctrl+E the camera (Cmd on a Mac)
-    const tecla = (e: KeyboardEvent) => {
+    return () => document.removeEventListener("fullscreenchange", mudou);
+  }, []);
+  useEffect(() => {
+    if (!ativo) return;
+    // Meet's shortcuts: Ctrl+D the microphone, Ctrl+E the camera (Cmd on a Mac); never while typing (the notes)
+    const tecla = async (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      const alvo = e.target as HTMLElement | null;
+      if (alvo?.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']")) return;
       const k = e.key.toLowerCase();
-      if (k === "d") { e.preventDefault(); if (atual.current.audio) atual.current.alternarMic(); }
-      if (k === "e") { e.preventDefault(); void atual.current.alternarCam(); }
+      if (k === "d") {
+        e.preventDefault();
+        if (atual.current.audio) toast(atual.current.alternarMic() ? "Microfone ligado (Ctrl+D)." : "Microfone desligado (Ctrl+D).");
+      }
+      if (k === "e") { e.preventDefault(); toast(await atual.current.alternarCam() ? "Câmera ligada (Ctrl+E)." : "Câmera desligada (Ctrl+E)."); }
     };
     document.addEventListener("keydown", tecla);
-    return () => { document.removeEventListener("fullscreenchange", mudou); document.removeEventListener("keydown", tecla); };
-  }, []);
+    return () => document.removeEventListener("keydown", tecla);
+  }, [ativo, toast]);
   const semMic = !midia.audio;
   const micLigado = midia.mic && !semMic;
+  const off = ativo ? "off" : "neutro";
   const telaCheia = () => (document.fullscreenElement ? document.exitFullscreen() : palco.current?.requestFullscreen())?.catch(() => {});
   const flutuante = () => {
     const v = remoto.current as (HTMLVideoElement & { requestPictureInPicture?: () => Promise<unknown> }) | null;
@@ -223,12 +241,12 @@ export function Barra({ midia, palco, remoto, conectado, children }: {
   return (
     <>
       <div className="bar">
-        <button type="button" className={micLigado ? "" : "off"} aria-pressed={!micLigado} title={semMic ? "Abrir o microfone" : micLigado ? "Desligar o microfone (Ctrl+D)" : "Ligar o microfone (Ctrl+D)"}
-          aria-label={semMic ? "Sem microfone" : micLigado ? "Silenciar" : "Microfone desligado"}
+        <button type="button" className={micLigado ? "" : off} aria-pressed={!micLigado} title={semMic ? "Abrir o microfone" : micLigado ? "Desligar o microfone (Ctrl+D)" : "Ligar o microfone (Ctrl+D)"}
+          aria-label={semMic ? (ativo ? "Sem microfone" : "Microfone fechado") : micLigado ? "Silenciar" : "Microfone desligado"}
           onClick={() => (semMic ? setConfig(true) : midia.alternarMic())}>
-          {micLigado ? <Mic size={17} /> : <MicOff size={17} />}<span className="rot">{semMic ? "Sem microfone" : micLigado ? "Silenciar" : "Microfone desligado"}</span>
+          {micLigado ? <Mic size={17} /> : <MicOff size={17} />}<span className="rot">{semMic ? (ativo ? "Sem microfone" : "Microfone fechado") : micLigado ? "Silenciar" : "Microfone desligado"}</span>
         </button>
-        <button type="button" className={midia.cam ? "" : "off"} aria-pressed={!midia.cam} title={midia.cam ? "Desligar a câmera (Ctrl+E)" : "Ligar a câmera (Ctrl+E)"}
+        <button type="button" className={midia.cam ? "" : off} aria-pressed={!midia.cam} title={midia.cam ? "Desligar a câmera (Ctrl+E)" : "Ligar a câmera (Ctrl+E)"}
           aria-label={midia.cam ? "Desligar câmera" : "Ligar câmera"}
           onClick={() => void midia.alternarCam()}>
           {midia.cam ? <Video size={17} /> : <VideoOff size={17} />}<span className="rot">{midia.cam ? "Desligar câmera" : "Ligar câmera"}</span>

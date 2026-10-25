@@ -50,6 +50,14 @@ export async function capturarAbaDoMeet(): Promise<MediaStream> {
 
 const TRECHO_MS = 15000;
 
+/** The browser's speech recognition failures (Web Speech API codes), in words that say what to do. */
+const ERROS_VOZ: Record<string, string> = {
+  "audio-capture": "O microfone não está disponível para transcrever. Confira em Aparelhos.",
+  network: "O serviço de voz do navegador não respondeu. Confira a internet.",
+  "language-not-supported": "O navegador não transcreve em português neste aparelho. Use o Chrome ou o Edge atualizados.",
+  "bad-grammar": "O reconhecimento de voz do navegador falhou.",
+};
+
 async function enviarTexto(tid: number, quem: QuemFala, t_ms: number, texto: string) {
   const r = await fetch(`/api/transcricoes/${tid}/trechos`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ quem, t_ms, texto }) });
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail ?? `Erro ${r.status}`);
@@ -66,6 +74,7 @@ async function enviarSom(tid: number, quem: QuemFala, t_ms: number, som: Blob): 
 export function useTranscritor(tid: number | null, inicio: number, motor: MotorTranscricao, fontes: Fonte[], onParou: (motivo: string) => void) {
   const [linhas, setLinhas] = useState<Linha[]>([]);
   const [erro, setErro] = useState<string | null>(null);
+  const [vez, setVez] = useState(0);  // "Tentar de novo": the recognition starts over
   const parou = useRef(onParou);
   useEffect(() => { parou.current = onParou; });
   const juntar = useCallback((l: Linha) => setLinhas((xs) => [...xs.filter((x) => !(x.provisoria && x.quem === l.quem)), l].slice(-6)), []);
@@ -75,6 +84,7 @@ export function useTranscritor(tid: number | null, inicio: number, motor: MotorT
   fontesRef.current = fontes;
 
   useEffect(() => {
+    setErro(null);
     if (!tid) { setLinhas([]); return; }
     let vivo = true;
     const ms = () => Math.max(0, Date.now() - inicio);
@@ -99,7 +109,7 @@ export function useTranscritor(tid: number | null, inicio: number, motor: MotorT
       };
       rec.onerror = (e) => {
         if (e.error === "not-allowed" || e.error === "service-not-allowed") { vivo = false; parou.current("O navegador não deixou usar o microfone para transcrever."); }
-        else if (e.error !== "no-speech" && e.error !== "aborted") setErro(`Reconhecimento de voz: ${e.error}`);
+        else if (e.error !== "no-speech" && e.error !== "aborted") setErro(ERROS_VOZ[e.error] ?? "O navegador parou de transcrever.");
       };
       rec.onend = () => { if (vivo) { try { rec.start(); } catch { /* already starting */ } } };  // it stops by itself after silence
       try { rec.start(); } catch { /* already started */ }
@@ -141,7 +151,8 @@ export function useTranscritor(tid: number | null, inicio: number, motor: MotorT
       // the last stretch still goes: stopping sends what was said up to now
       for (const g of [...gravadores]) if (g.state === "recording") g.stop();
     };
-  }, [tid, inicio, motor, chave, juntar]);
+  }, [tid, inicio, motor, chave, juntar, vez]);
 
-  return { linhas, erro };
+  const tentar = useCallback(() => setVez((v) => v + 1), []);
+  return { linhas, erro, tentar };
 }

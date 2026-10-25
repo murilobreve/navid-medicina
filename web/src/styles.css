@@ -380,7 +380,10 @@ html.sem-rolar, html.sem-rolar body { overflow: hidden; }
 .room .self { position: absolute; right: 30px; top: 30px; width: 168px; aspect-ratio: 4 / 3; border-radius: 10px; overflow: hidden; background: #141D2C; border: 2px solid var(--brand); display: grid; place-items: center; font-size: 12px; color: #9AA6B8; }
 .room .self video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
 .room .timer { position: absolute; left: 30px; top: 30px; background: rgb(0 0 0 / .55); padding: 6px 12px; border-radius: 8px; font-weight: 600; font-variant-numeric: tabular-nums; font-size: 14px; }
-.room .timer.late { background: var(--brand); color: var(--on-brand); }
+/* ten minutes left in amber, time up in red: told apart at a glance, with one pulse when it changes */
+.room .timer.late { --pulso: 245 181 68; background: #F5B544; color: #241A00; animation: pulso-uma 1.4s ease-out 1; }
+.room .timer.esgotado { --pulso: 217 58 47; background: #D93A2F; color: #fff; }
+@keyframes pulso-uma { from { box-shadow: 0 0 0 0 rgb(var(--pulso) / .75); } to { box-shadow: 0 0 0 16px rgb(var(--pulso) / 0); } }
 .room .bar { position: absolute; left: 0; right: 0; bottom: 30px; display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; padding: 0 16px; }
 .room .bar button { border: 0; border-radius: 99px; padding: 10px 16px; font-weight: 600; cursor: pointer; background: #1C2638; color: #DDE4EE; display: inline-flex; gap: 8px; align-items: center; }
 .room .bar button:hover { background: #3A3E43; }
@@ -735,6 +738,36 @@ body.salvando, body.salvando button { cursor: progress; }
 }
 .room .checkin-p { display: grid; gap: 3px; font-size: 13.5px; color: #DDE4EE; background: color-mix(in srgb, var(--brand) 14%, #0A101B); border: 1px solid color-mix(in srgb, var(--brand) 40%, #253145); border-radius: 10px; padding: 10px 12px; }
 .room .checkin-p b { color: #EEF2F8; }
+/* the room's title in one line, so the room itself fits the window */
+.sala-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; margin-bottom: 14px; }
+.sala-topo h1 { font-size: 22px; line-height: 1.2; }
+/* the notices over the video stack under the timer (the patient's, with no timer, centred): never one over another */
+.room .avisos-topo { position: absolute; left: 30px; top: 72px; z-index: 3; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: calc(100% - 240px); }
+.room .avisos-topo .transcrevendo, .room .avisos-topo .aviso-midia { position: static; transform: none; max-width: 100%; white-space: normal; }
+.room.chamada .avisos-topo { left: 50%; top: 30px; transform: translateX(-50%); align-items: center; max-width: calc(100% - 440px); }
+/* a notice in the room rises above the bar of the call */
+@media (min-width: 861px) { body:has(.room .bar) .toast { bottom: 116px; } }
+/* the patient in the waiting room, the moment they arrive */
+.room .remote p.na-espera { display: inline-flex; align-items: center; gap: 8px; margin: 12px auto 0; padding: 7px 14px; border-radius: 999px; background: color-mix(in srgb, var(--brand) 18%, #0B1220);
+  border: 1px solid color-mix(in srgb, var(--brand) 55%, #253145); color: #EEF2F8; font-weight: 600; }
+.room .na-espera i { width: 9px; height: 9px; border-radius: 50%; background: #3FCF8E; flex: none; animation: pulsa 1.6s ease-in-out infinite; }
+/* before the call nothing is wrong yet: the switched-off devices are not red */
+.room .bar button.neutro, .room .bar button.neutro[aria-pressed="true"] { background: #1C2638; color: #9AA6B8; }
+.room .bar button.neutro:hover { background: #26324A; color: #DDE4EE; }
+@media (min-width: 861px) { .room .bar .end { margin-left: 14px; } }
+.room .btn.ghost, .room .linkbtn.mudo { color: #9AA6B8; }
+.room .linkish { color: #DDE4EE; }
+.room .btn.ghost:hover { background: #1C2638; color: #EEF2F8; }
+.room .pessoais-aviso { color: #F2C46D; }
+.room .pessoais { border-top: 1px solid #253145; padding-top: 10px; color: #BCC5D3; }
+/* the patient's page before the session: the way back, and the check-in's shortcut where the form is far below */
+.sessao-voltar { align-self: flex-start; }
+.sessao-ck-atalho { display: none; }
+@media (max-width: 860px) {
+  .room .avisos-topo { max-width: calc(100% - 170px); }
+  .room.chamada .avisos-topo { left: 18px; top: 18px; transform: none; align-items: flex-start; max-width: calc(100% - 150px); }
+  .sessao-ck-atalho { display: block; }
+}
 
 /* the overview's end-of-day list */
 .pendencias ul { list-style: none; margin: 0; padding: 0; display: grid; }

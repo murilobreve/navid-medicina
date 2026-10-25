@@ -1,25 +1,43 @@
 /** The patient's side of the video session: get ready (camera, a breath, the check-in), wait, talk. */
 import { useEffect, useRef, useState } from "react";
-import { ExternalLink, MicOff, MonitorUp, PhoneOff } from "lucide-react";
+import { ArrowLeft, ExternalLink, MicOff, MonitorUp, PhoneOff, Settings } from "lucide-react";
 import { useApp } from "../App";
 import { api } from "../lib/api";
-import { first, hm, isoMin, parse } from "../lib/format";
-import { navigate } from "../lib/router";
-import { useChamada, useMidia } from "../lib/chamada";
-import { Loading, useAction, useData } from "../components/ui";
+import { dm, first, hm, isoMin, parse, when } from "../lib/format";
+import { navigate, onLink } from "../lib/router";
+import { avisosMidia, useChamada, useMidia } from "../lib/chamada";
+import { Drawer, ErrorBox, Loading, useAction, useData, Vazio } from "../components/ui";
 import { Tela } from "../components/Tela";
 import { CheckinFeito, CheckinForm, janelaCheckin, Respirar } from "./Jornada";
-import type { Patient } from "../lib/types";
+import type { Appointment, Patient } from "../lib/types";
 import { chegouPeloMeet } from "../components/Meet";
 import { Barra, PainelAparelhos, Previa, Qualidade, Remoto } from "../components/Chamada";
 
+/** The session's room: open from 10 minutes before until an hour after its end, and while it runs (app/sala.py), so a
+ *  session at 23:45 that goes past midnight lets the patient back in. */
+function janelaDaSala(a: Appointment, agora: string): "cedo" | "aberta" | "fechou" {
+  if (a.status === "andamento") return "aberta";
+  const t = parse(agora).getTime(), ini = parse(a.inicio).getTime();
+  if (t < ini - 10 * 60000) return "cedo";
+  return t <= ini + (a.duracao + 60) * 60000 ? "aberta" : "fechou";
+}
+
+/** "às 09:50", "amanhã (25/10) às 09:50", "em 28/10, às 09:50": when the room (or the link) opens. */
+function abreEm(abre: number, agora: string): string {
+  const s = isoMin(new Date(abre)), q = when(s, agora);
+  return q.startsWith("hoje") ? `às ${hm(s)}` : q.startsWith("amanhã") ? `amanhã (${dm(s)}) às ${hm(s)}` : `em ${dm(s)}, às ${hm(s)}`;
+}
+
 export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
   const { pub, marca, user } = useApp();
-  const { data: p } = useData<Patient>(`/patients/${pid}`, 20000);
+  const [dentro, setDentro] = useState(false);
+  // in the call the room's own messages say when it ends: the page stops asking every 20 seconds
+  const { data: p, error, reload } = useData<Patient>(`/patients/${pid}`, dentro ? 0 : 20000, true);
   const act = useAction();
   const midia = useMidia();
-  const [dentro, setDentro] = useState(false);
   const [mudarCk, setMudarCk] = useState(false);
+  const [ajustar, setAjustar] = useState(false);  // the device lists, folded under the preview
+  const [parar, setParar] = useState(false);  // stopping the transcript: this session only, or the authorization
   // the psychologist's "Ver como paciente" shows this page, but the call is the patient's own
   const previa = user?.papel === "psi";
   const ch = useChamada(aid, "pac", dentro && !previa, midia.stream);
@@ -28,10 +46,10 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
   // the psychologist sees at once when the camera or the microphone goes off, or the screen is shared
   useEffect(() => { ch.avisarMidia(midia.cam, midia.mic && !!midia.audio, midia.tela); }, [midia.cam, midia.mic, midia.audio, midia.tela]);  // eslint-disable-line react-hooks/exhaustive-deps
   // camera and microphone allowed before (another session, this browser): the preview opens by itself, as in Meet,
-  // once the room is open (today, from 10 minutes before); a page opened days ahead keeps the camera off
+  // once the room is open (from 10 minutes before); a page opened days ahead keeps the camera off
   const sessao = p?.sessoes.find((s) => s.id === aid);
-  const salaAberta = !!sessao && !!pub && sessao.sala?.tipo !== "meet" && sessao.inicio.slice(0, 10) === pub.agora.slice(0, 10)
-    && parse(pub.agora).getTime() >= parse(sessao.inicio).getTime() - 10 * 60000;
+  const janela = sessao && pub ? janelaDaSala(sessao, pub.agora) : null;
+  const salaAberta = !!sessao && sessao.sala?.tipo !== "meet" && janela === "aberta";
   useEffect(() => {
     if (!salaAberta || previa || !navigator.permissions?.query) return;
     let vivo = true;
@@ -39,47 +57,95 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
       .then((st) => { if (vivo && st.every((x) => x === "granted")) void midia.ligar(true); }, () => {});
     return () => { vivo = false; };
   }, [salaAberta]);  // eslint-disable-line react-hooks/exhaustive-deps
-  const terminou = ch.estado === "encerrada" || p?.sessoes.find((s) => s.id === aid)?.status === "realizada";
-  // the call ended (by the message, or seen on the next refresh), moved to another tab or was refused: camera off
+  // the end, by the room's message or seen on the refresh, stays the end: the page never offers the room again
+  const [fim, setFim] = useState(false);
+  useEffect(() => {
+    if (ch.estado === "encerrada") setFim(true);
+    if (ch.estado === "encerrada" || ch.estado === "negada") reload();  // refused: most often, it ended meanwhile
+  }, [ch.estado, reload]);
+  const terminou = fim || sessao?.status === "realizada";
+  // the call ended, moved to another tab or was refused: camera off
   useEffect(() => {
     if (terminou || ch.estado === "outra_aba" || ch.estado === "negada") midia.desligar();
     if (terminou) setDentro(false);
   }, [terminou, ch.estado]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const entrar = async () => {
+    if (!sessao) return;
+    // what is not open yet opens now; without a camera the patient talks with the microphone, or just listens
+    if (!midia.audio && !midia.camera) await midia.ligar(true);
+    if (!sessao.sala_espera_em && sessao.status !== "andamento") await act(() => api.patch(`/appointments/${sessao.id}`, { status: "sala_espera" }));
+    setDentro(true);
+  };
+  // "Trazer a sessão para cá" reloads this tab: it goes straight back in (the camera was already allowed)
+  const voltar = useRef(false);
+  useEffect(() => {
+    if (!sessao || !janela || voltar.current) return;
+    voltar.current = true;
+    let marcado = false;
+    try { marcado = sessionStorage.getItem(`navid:entrar:${aid}`) === "1"; sessionStorage.removeItem(`navid:entrar:${aid}`); } catch { /* no storage */ }
+    if (marcado && janela === "aberta" && !previa && !terminou) void entrar();
+  }, [sessao, janela]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (error && !p) return <ErrorBox msg={error} retry={reload} />;
   if (!p || !pub) return <Loading />;
   const psi = pub.perfil.nome || "seu psicólogo";
-  const a = p.sessoes.find((s) => s.id === aid);
+  const a = sessao;
   const now = pub.agora;
-  if (!a) return <div className="card empty"><b>Sessão não encontrada.</b><button type="button" className="btn" onClick={() => navigate("/paciente")}>Voltar</button></div>;
+  const voltarInicio = <a className="small muted wiki-voltar sessao-voltar" href="/paciente" onClick={onLink("/paciente")}><ArrowLeft size={14} />Voltar ao início</a>;
+  if (!a) return (
+    <div className="card">
+      <Vazio cena="pagina-nao-encontrada" titulo="Sessão não encontrada" acao={<button type="button" className="btn" onClick={() => navigate("/paciente")}>Voltar ao início</button>}>
+        O link pode estar incompleto. As suas sessões aparecem no início.
+      </Vazio>
+    </div>
+  );
   const abre = parse(a.inicio).getTime() - 10 * 60000;
-  const cedo = parse(now).getTime() < abre;
-  const hoje = a.inicio.slice(0, 10) === now.slice(0, 10);
-  const acabou = terminou;
+  const quando = when(a.inicio, now);
   const ck = janelaCheckin(p, a, now);
   // on Google Meet the call happens in Meet's own tab: this page keeps the check-in and the minute to arrive
   const meet = a.sala?.tipo === "meet" ? a.sala.link : null;
 
-  const entrar = async () => {
-    // what is not open yet opens now; without a camera the patient talks with the microphone, or just listens
-    if (!midia.audio && !midia.camera) await midia.ligar(true);
-    if (!a.sala_espera_em && a.status !== "andamento") await act(() => api.patch(`/appointments/${a.id}`, { status: "sala_espera" }));
-    setDentro(true);
-  };
   const sair = () => {
     setDentro(false); midia.desligar();
     // left before the session began: the home and the psychologist stop showing them as waiting
     if (!previa && a.sala_espera_em && a.status !== "andamento") api.patch(`/appointments/${a.id}`, { status: "saiu_espera" }).catch(() => { /* the next visit fixes it */ });
     navigate("/paciente");
   };
-  const retirar = async () => {
-    if (!window.confirm(`Parar a transcrição e retirar a autorização? ${first(psi)} recebe o aviso, e nenhuma sessão nova é transcrita.`)) return;
-    await act(() => api.post(`/patients/${pid}/transcricao/consentimento`, { aceito: false }), "Autorização retirada. A transcrição parou.");
+  const pararSoAgora = () => {
+    setParar(false);
+    ch.pararTranscricao(false);  // the server pauses it as the message passes
   };
+  const retirar = async () => {
+    setParar(false);
+    if (await act(() => api.post(`/patients/${pid}/transcricao/consentimento`, { aceito: false }), "Autorização retirada. A transcrição parou e nenhuma sessão nova será transcrita.")) ch.pararTranscricao(true);
+  };
+  const trazerParaCa = () => {
+    try { sessionStorage.setItem(`navid:entrar:${aid}`, "1"); } catch { /* it reloads all the same */ }
+    location.reload();
+  };
+  const janelaTxt = janela === "cedo" ? `A sala abre ${abreEm(abre, now)}, 10 minutos antes.`
+    : janela === "fechou" ? `A sala desta sessão já fechou. Se precisar, fale com ${first(psi)}.`
+    : "Use fone de ouvido, num lugar reservado, onde ninguém escute.";
+  const pararDialogo = parar && (
+    <Drawer centro pequeno={!dentro} title="Parar a transcrição?" onClose={() => setParar(false)} footer={<>
+      <button type="button" className="btn ghost" onClick={() => setParar(false)}>Voltar</button>
+      <span className="row wrap" style={{ gap: 8 }}>
+        <button type="button" className="btn" onClick={() => void retirar()}>Retirar a autorização</button>
+        {dentro && <button type="button" className="btn primary" onClick={pararSoAgora}>Parar só nesta sessão</button>}
+      </span>
+    </>}>
+      <p style={{ margin: 0 }}>{dentro
+        ? `Você pode parar só nesta sessão, ou retirar a autorização: aí nenhuma sessão nova é transcrita. Nos dois casos, ${first(psi)} recebe o aviso na hora.`
+        : `Retirar a autorização para a transcrição: ${first(psi)} recebe o aviso, e nenhuma sessão nova é transcrita. Para parar só nesta sessão, diga a ${first(psi)} no Meet.`}</p>
+    </Drawer>
+  );
 
   if (a.status === "cancelada" || a.status === "faltou") return (
-    <div className="card empty"><b>{a.status === "cancelada" ? "Esta sessão foi desmarcada." : "Esta sessão já passou."}</b>
-      <button type="button" className="btn" onClick={() => navigate("/paciente")}>Voltar</button></div>
+    <div className="card">
+      <Vazio cena="agenda" titulo={a.status === "cancelada" ? "Esta sessão foi desmarcada." : "Esta sessão já passou."} acao={<button type="button" className="btn" onClick={() => navigate("/paciente")}>Voltar ao início</button>} />
+    </div>
   );
-  if (acabou) return (
+  if (terminou) return (
     <div className="col" style={{ gap: 14, maxWidth: 720 }}>
       <section className="card col" style={{ gap: 6 }}>
         <h1 className="h3" style={{ fontSize: 24 }}>A sessão terminou</h1>
@@ -89,18 +155,24 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
     </div>
   );
 
+  // the check-in sits above the button: on a phone the form itself is far below
+  const checkin = ck.aberta && (ck.feito && !mudarCk ? <CheckinFeito c={ck.feito} psi={psi} onMudar={() => setMudarCk(true)} claro />
+    : !mudarCk && <span className="small sessao-ck-atalho">Antes de entrar, conte como você chega hoje. <a href="#checkin" onClick={(e) => { e.preventDefault(); document.getElementById("checkin")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>Fazer o check-in</a></span>);
+  const verAparelhos = midia.pediu && (ajustar || avisosMidia(midia.erros).length > 0);
+
   if (!dentro) return (
     <div className="grid g-wide" style={{ alignItems: "start" }}>
       {meet ? (
         <section className="card col" style={{ gap: 14 }}>
+          {voltarInicio}
           <div className="col" style={{ gap: 2 }}>
             <span className="contexto">{marca && marca.nome_consultorio !== psi ? `${marca.nome_consultorio}, sessão pelo Google Meet` : "Sessão pelo Google Meet"}</span>
-            <h1 style={{ fontSize: "clamp(24px, 3vw, 30px)" }}>Sua sessão com {psi}, {hoje ? "hoje" : "em " + a.inicio.slice(8, 10) + "/" + a.inicio.slice(5, 7)} às {hm(a.inicio)}</h1>
+            <h1 style={{ fontSize: "clamp(24px, 3vw, 30px)" }}>Sua sessão com {psi}, {quando}</h1>
           </div>
           {p.transcricao.autorizada && p.transcricao.agora.includes(a.id) && (
             <div className="transcrevendo pac fixo" role="status">
               <i />Esta sessão está sendo transcrita em texto
-              <button type="button" onClick={retirar}>Parar</button>
+              <button type="button" onClick={() => setParar(true)}>Parar</button>
             </div>
           )}
           <p className="meet-frase">Você vai pedir para entrar e {first(psi)} aceita.</p>
@@ -109,51 +181,55 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
             <li>Escreva o seu nome e toque em <b>Pedir para participar</b>.</li>
             <li>Espere {first(psi)} aceitar. Não precisa ter conta no Google.</li>
           </ol>
+          {checkin}
           <div className="row wrap">
-            {cedo || !hoje || previa || a.status === "realizada"
+            {janela !== "aberta" || previa
               ? <button type="button" className="btn primary lg" disabled><ExternalLink size={16} />Entrar pelo Google Meet</button>
               : <a className="btn primary lg" href={meet} target="_blank" rel="noopener noreferrer" onClick={() => chegouPeloMeet(a)}><ExternalLink size={16} />Entrar pelo Google Meet</a>}
           </div>
           {previa && <p className="note small">Esta é a prévia do que o paciente vê. Você abre o Meet pela sala de atendimento, na agenda.</p>}
-          <span className="small muted">{!hoje ? `O link abre no dia da sessão, às ${hm(isoMin(new Date(abre)))}.` : cedo ? `O link abre às ${hm(isoMin(new Date(abre)))}, 10 minutos antes.`
-            : "Use fone de ouvido, num lugar reservado, onde ninguém escute."}</span>
-          {ck.aberta && ck.feito && !mudarCk && <CheckinFeito c={ck.feito} psi={psi} onMudar={() => setMudarCk(true)} claro />}
+          <span className="small muted">{janela === "cedo" ? `O link abre ${abreEm(abre, now)}, 10 minutos antes.` : janelaTxt}</span>
           {p.transcricao.autorizada && <p className="tiny muted">Nada é gravado em áudio. Você autorizou a transcrição em texto: quando ela estiver ligada, o aviso aparece aqui e no chat do Meet.</p>}
         </section>
       ) : (
       <section className="card col" style={{ gap: 14 }}>
+        {voltarInicio}
         <div className="col" style={{ gap: 2 }}>
           <span className="contexto">{marca && marca.nome_consultorio !== psi ? `${marca.nome_consultorio}, sessão por vídeo` : "Sessão por vídeo"}</span>
-          <h1 style={{ fontSize: "clamp(24px, 3vw, 30px)" }}>Sua sessão com {psi}, {hoje ? "hoje" : "em " + a.inicio.slice(8, 10) + "/" + a.inicio.slice(5, 7)} às {hm(a.inicio)}</h1>
+          <h1 style={{ fontSize: "clamp(24px, 3vw, 30px)" }}>Sua sessão com {psi}, {quando}</h1>
         </div>
         <Previa midia={midia} />
-        {midia.pediu && <PainelAparelhos midia={midia} />}
+        {checkin}
         <div className="row wrap">
-          {!midia.pediu && <button type="button" className="btn" onClick={() => void midia.ligar(true)}>Ligar câmera e microfone</button>}
-          <button type="button" className="btn primary lg" disabled={cedo || !hoje || previa} onClick={entrar}>{a.status === "andamento" ? "Entrar na sessão" : "Entrar na sala de espera"}</button>
+          <button type="button" className="btn primary lg" disabled={janela !== "aberta" || previa} onClick={entrar}>{a.status === "andamento" ? "Entrar na sessão" : "Entrar na sala de espera"}</button>
+          {!midia.pediu ? <button type="button" className="btn" onClick={() => void midia.ligar(true)}>Ligar câmera e microfone</button>
+            : <button type="button" className="btn ghost" aria-expanded={verAparelhos} onClick={() => setAjustar(!verAparelhos)}><Settings size={15} />Ajustar câmera e som</button>}
         </div>
+        {verAparelhos && <PainelAparelhos midia={midia} />}
         {previa && <p className="note small">Esta é a prévia do que o paciente vê. A chamada acontece pela sala de atendimento, na agenda.</p>}
-        <span className="small muted">{cedo ? `A sala abre às ${hm(isoMin(new Date(abre)))}, 10 minutos antes.` : "Use fone de ouvido, num lugar reservado, onde ninguém escute."}</span>
-        {ck.aberta && ck.feito && !mudarCk && <CheckinFeito c={ck.feito} psi={psi} onMudar={() => setMudarCk(true)} claro />}
+        <span className="small muted">{janelaTxt}</span>
         <p className="tiny muted">A chamada vai direto do seu aparelho para o de {first(psi)}, criptografada. Nada é gravado{p.transcricao.autorizada ? " em áudio. Você autorizou a transcrição em texto e vê na tela quando ela estiver ligada" : ""}.</p>
       </section>
       )}
       <div className="col" style={{ gap: 14 }}>
-        {ck.aberta && (!ck.feito || mudarCk) && <CheckinForm a={a} now={now} psi={psi} inicial={ck.feito} onFeito={() => setMudarCk(false)} onVoltar={ck.feito ? () => setMudarCk(false) : undefined} />}
+        {ck.aberta && (!ck.feito || mudarCk) && <div id="checkin"><CheckinForm a={a} now={now} psi={psi} inicial={ck.feito} onFeito={() => setMudarCk(false)} onVoltar={ck.feito ? () => setMudarCk(false) : undefined} /></div>}
         <section className="card col" style={{ gap: 10, alignItems: "center" }}>
           <h2 className="h3" style={{ alignSelf: "flex-start" }}>Um minuto para chegar</h2>
           <Respirar />
         </section>
       </div>
+      {pararDialogo}
     </div>
   );
 
   const conectado = ch.remoto && (ch.estado === "conectada" || ch.estado === "instavel");
   const transcrevendo = p.transcricao.autorizada && (ch.transcrevendo ?? p.transcricao.agora.includes(aid));
-  const aviso = ch.estado === "outra_aba" ? "A sala foi aberta em outra aba ou aparelho. Feche a outra ou recarregue esta página."
-    : ch.estado === "negada" ? "Esta sala não está aberta para a sua conta agora."
+  const aviso = ch.estado === "outra_aba" ? "A sala foi aberta em outra aba ou aparelho. Feche a outra, ou use esta aba para a sessão."
+    : ch.estado === "negada" ? "A sala desta sessão não está aberta agora."
     : ch.estado === "conectando" ? "Abrindo a sala"
     : ch.estado === "ligando" ? `Conectando com ${first(psi)}`
+    : ch.saiuEm ? `${first(psi)} saiu da chamada por um instante. Fique nesta tela: o vídeo volta sozinho.`
+    : a.status === "andamento" ? `A sessão já começou. ${first(psi)} volta em instantes: fique nesta tela.`
     : `Você está na sala de espera. ${first(psi)} entra em instantes.`;
   return (
     <section className="room chamada" aria-label="Sessão por vídeo">
@@ -163,28 +239,34 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
             <div className="col" style={{ alignItems: "center", gap: 14 }}>
               {ch.estado !== "outra_aba" && ch.estado !== "negada" && <Respirar escuro />}
               <p aria-live="polite">{aviso}</p>
-              {ch.estado === "outra_aba" && <button type="button" className="btn primary" onClick={() => location.reload()}>Trazer a sessão para cá</button>}
+              {ch.estado === "outra_aba" && <button type="button" className="btn primary" onClick={trazerParaCa}>Usar esta aba</button>}
             </div>
           )}
-          {conectado && ch.estado === "instavel" ? <span className="aviso-midia">Conexão instável, reconectando</span>
-            : conectado && ch.midiaOutro.tela ? <span className="aviso-midia"><MonitorUp size={14} />{first(psi)} está apresentando a tela</span>
-            : conectado && !ch.midiaOutro.mic ? <span className="aviso-midia"><MicOff size={14} />Microfone de {first(psi)} desligado</span> : null}
           {conectado && <Qualidade q={ch.qualidade} nome={first(psi)} />}
-          {transcrevendo && (
-            <div className="transcrevendo pac" role="status">
-              <i />Esta sessão está sendo transcrita em texto
-              <button type="button" onClick={retirar}>Parar</button>
-            </div>
-          )}
         </div>
+        {/* the notices over the video, one under the other: they never cover each other */}
+        {(transcrevendo || conectado) && (
+          <div className="avisos-topo">
+            {transcrevendo && (
+              <div className="transcrevendo pac" role="status">
+                <i />Esta sessão está sendo transcrita em texto
+                <button type="button" onClick={() => setParar(true)}>Parar</button>
+              </div>
+            )}
+            {conectado && ch.estado === "instavel" ? <span className="aviso-midia">Conexão instável, reconectando</span>
+              : conectado && ch.midiaOutro.tela ? <span className="aviso-midia"><MonitorUp size={14} />{first(psi)} está apresentando a tela</span>
+              : conectado && !ch.midiaOutro.mic ? <span className="aviso-midia"><MicOff size={14} />Microfone de {first(psi)} desligado</span> : null}
+          </div>
+        )}
         <div className="self">{midia.tela ? <Tela stream={midia.telaStream} muted rotulo="Sua tela" className="tela" />
           : midia.camera ? <Tela stream={midia.camera} muted rotulo="Sua câmera" />
           : <span>{midia.erros.cam ? "Câmera indisponível" : midia.audio || midia.camera ? "Câmera desligada" : "Sem câmera"}</span>}</div>
         {midia.erro && !midia.audio && <p className="midia-erro flutua" role="alert">{midia.erro}</p>}
         <Barra midia={midia} palco={palco} remoto={remotoEl} conectado={!!conectado}>
-          <button type="button" className="end" onClick={sair}><PhoneOff size={17} /><span className="rot">Sair</span></button>
+          <button type="button" className="end" onClick={sair} aria-label="Sair da chamada"><PhoneOff size={17} /><span className="rot">Sair da chamada</span></button>
         </Barra>
       </div>
+      {pararDialogo}
     </section>
   );
 }
