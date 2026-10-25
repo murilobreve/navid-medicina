@@ -223,9 +223,17 @@ function Resumo({ p, now }: { p: Patient; now: string }) {
   const anamnese = (p.questionario_inicial?.respostas ?? []).filter((r) => String(r.valor ?? "").trim());
   const cadastro = `/pacientes/${p.id}?aba=cadastro`;
   // a session held without an evolution: its draft starts on the server (with the room's notes) and opens here
+  const vazia = useRef<number | null>(null);  // that draft, while it came with nothing in it
   const escrever = async (s: Appointment) => {
     const r = await act(() => api.post<{ id: number; texto: string }>(`/patients/${p.id}/notes`, { rascunho: true, appointment_id: s.id }));
-    if (r) setEv({ id: r.id, patient_id: p.id, appointment_id: s.id, data: s.inicio.slice(0, 10), texto: r.texto, criada_em: now, rascunho: 1 });
+    if (r) { vazia.current = r.texto.trim() ? null : r.id; setEv({ id: r.id, patient_id: p.id, appointment_id: s.id, data: s.inicio.slice(0, 10), texto: r.texto, criada_em: now, rascunho: 1 }); }
+  };
+  // closed without a word, it goes away: it would stay as an evolution to write
+  const fechar = () => {
+    const id = vazia.current, m = id !== null && ev?.id === id ? rascunhos.get(id) : undefined;
+    if (id !== null && m && !m.txt.trim()) { rascunhos.delete(id); api.del(`/notes/${id}`).then(changed, () => {}); }
+    vazia.current = null;
+    setEv(null);
   };
   return (
     <>
@@ -307,7 +315,7 @@ function Resumo({ p, now }: { p: Patient; now: string }) {
           </table>
         </div>
       </section>
-      {aberta && <Evolucao key={aberta.id} p={p} nota={aberta} onClose={() => setEv(null)} />}
+      {aberta && <Evolucao key={aberta.id} p={p} nota={aberta} onClose={fechar} />}
     </>
   );
 }
@@ -493,7 +501,7 @@ function ItemEvolucao({ p, s, n, now }: { p: Patient; s?: Appointment; n?: Note;
     setHistorico(await api.get<{ texto: string; salva_em: string }[]>(`/notes/${n!.id}/versoes`));
   };
   const desmarcar = async () => {
-    if (await confirmar({ titulo: `A sessão de ${dm(s!.inicio)} não aconteceu?`, texto: "Ela fica como desmarcada e a cobrança dela é cancelada.", confirmar: "Registrar como desmarcada", cancelar: "Voltar" }))
+    if (await confirmar({ titulo: `A sessão de ${dm(s!.inicio)} não aconteceu?`, texto: "Ela fica como desmarcada e a cobrança dela é cancelada.", confirmar: "Registrar como desmarcada", cancelar: "Cancelar" }))
       act(() => api.patch(`/appointments/${s!.id}`, { status: "cancelada", por: "psi" }), "Sessão registrada como desmarcada. A cobrança dela foi cancelada.");
   };
   return (
@@ -547,10 +555,13 @@ function ItemEvolucao({ p, s, n, now }: { p: Patient; s?: Appointment; n?: Note;
 // back) starts from what was typed, even before the patient's data on screen is fetched again
 const rascunhos = new Map<number, { txt: string; salvo: string }>();
 
-/** A draft's text when the screen or the browser tab is going away: the request goes even if the page closes. */
-function enviarAoSair(metodo: "PATCH" | "POST", caminho: string, corpo: unknown) {
-  try { void fetch(`/api${caminho}`, { method: metodo, headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo), keepalive: true }).catch(() => {}); }
-  catch { /* nothing more to try */ }
+/** A draft's text when the screen or the browser tab is going away: the request goes even if the page closes. It
+ *  resolves to the server's answer (the record created, for a POST), or null when the text did not get there. */
+function enviarAoSair(metodo: "PATCH" | "POST", caminho: string, corpo: unknown): Promise<{ id?: number } | null> {
+  try {
+    return fetch(`/api${caminho}`, { method: metodo, headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo), keepalive: true })
+      .then((r) => (r.ok ? r.json().catch(() => ({})) : null), () => null);
+  } catch { return Promise.resolve(null); }
 }
 
 /** Writing an evolution: a draft is saved as it is typed, and at once when the screen or the tab is left, so the last
@@ -606,12 +617,20 @@ function EditorEvolucao({ p, n, final, onFim, onSujo, onCriado }: { p: Patient; 
     const sair = () => {
       const t = atual.current;
       if (fim.current || t === noServidor.current) return;
-      if (voando.current) void voando.current.then(() => { if (id.current !== null) enviarAoSair("PATCH", `/notes/${id.current}`, { texto: t }); });
-      else if (id.current !== null) enviarAoSair("PATCH", `/notes/${id.current}`, { texto: t });
-      else if (t.trim()) enviarAoSair("POST", `/patients/${p.id}/notes`, { texto: t, rascunho: true, avulsa: true });
-      else return;
-      noServidor.current = t;
-      guardar(t);
+      // saved only once the server answers: a text that did not get there goes again when the editor opens
+      const salvou = (r: { id?: number } | null) => {
+        if (!r) return;
+        if (id.current === null && r.id) { id.current = r.id; onCriado?.(r.id); changed(); }
+        noServidor.current = t;
+        if (id.current !== null && (rascunhos.get(id.current)?.txt ?? t) === t) rascunhos.set(id.current, { txt: t, salvo: t });
+      };
+      if (voando.current) void voando.current.then(() => (id.current !== null ? enviarAoSair("PATCH", `/notes/${id.current}`, { texto: t }).then(salvou) : undefined));
+      else if (id.current !== null) void enviarAoSair("PATCH", `/notes/${id.current}`, { texto: t }).then(salvou);
+      else if (t.trim()) {
+        const antes = noServidor.current;
+        noServidor.current = t;  // meanwhile the autosave does not create a second record
+        void enviarAoSair("POST", `/patients/${p.id}/notes`, { texto: t, rascunho: true, avulsa: true }).then((r) => { if (!r && noServidor.current === t) noServidor.current = antes; salvou(r); });
+      }
     };
     const escondida = () => { if (document.visibilityState === "hidden") sair(); };
     document.addEventListener("visibilitychange", escondida);
@@ -900,16 +919,20 @@ function AccessDrawer({ p, now, onClose }: { p: Patient; now: string; onClose: (
   const [remover, setRemover] = useState(false);
   const a = p.acesso;
   const nome = first(p.nome);
-  const gerar = async (): Promise<string> => {
+  const link = l?.caminho ? enderecoPublico(l.slug, ov?.perfil.dominio, l.caminho) : "";
+  // the consultório's own invite text (Configurações, Mensagens), with the link in place of {link}
+  const comLink = (m: string, lk: string) => (m.includes("{link}") ? m.replace("{link}", lk) : `${m} ${lk}`.trim());
+  const msg = (lk: string) => (l ? comLink(l.mensagem, lk) : "");
+  // a new invite, and its text: without an invite before ("sem"), the text only comes once the link exists
+  const gerar = async (): Promise<{ link: string; texto: string }> => {
     const r = await api.post<{ caminho: string; slug: string }>(`/patients/${p.id}/convite`);
+    const lk = enderecoPublico(r.slug, ov?.perfil.dominio, r.caminho);
+    const agora = await api.get<LinkAcesso>(`/patients/${p.id}/convite`).catch(() => l);
     setNovo("");
     reload();
     changed();
-    return enderecoPublico(r.slug, ov?.perfil.dominio, r.caminho);
+    return { link: lk, texto: agora?.mensagem ? comLink(agora.mensagem, lk) : lk };
   };
-  const link = l?.caminho ? enderecoPublico(l.slug, ov?.perfil.dominio, l.caminho) : "";
-  // the consultório's own invite text (Configurações, Mensagens), with the link in place of {link}
-  const msg = (lk: string) => (l ? (l.mensagem.includes("{link}") ? l.mensagem.replace("{link}", lk) : `${l.mensagem} ${lk}`) : "");
   // what waits after the account, said before the patient creates it
   const depois = [p.questionario_inicial?.ativo && p.questionario_inicial.perguntas.length > 0 ? "responde o questionário inicial" : "",
     p.contrato_pendente ? "lê e aceita o contrato" : ""].filter(Boolean);
@@ -962,22 +985,22 @@ function AccessDrawer({ p, now, onClose }: { p: Patient; now: string; onClose: (
 }
 
 /** One link to send: the address itself, "Copiar link" and the conversation on WhatsApp with the message ready.
- *  `gerar`: the link does not exist yet and is made by the click on either one. */
-function LinkDeAcesso({ titulo, link, msg, telefone, dica, gerar }: { titulo: string; link: string; msg: (link: string) => string; telefone: string; dica: string; gerar?: () => Promise<string> }) {
+ *  `gerar`: the link does not exist yet and is made by the click on either one, with the message that goes with it. */
+function LinkDeAcesso({ titulo, link, msg, telefone, dica, gerar }: { titulo: string; link: string; msg: (link: string) => string; telefone: string; dica: string; gerar?: () => Promise<{ link: string; texto: string }> }) {
   const toast = useToast();
   const [copiado, setCopiado] = useState(false);
   const [indo, setIndo] = useState(false);
   const caixa = useRef<HTMLDivElement>(null);
   const selecionar = () => { const el = caixa.current; if (el) { const r = document.createRange(); r.selectNodeContents(el); getSelection()?.removeAllRanges(); getSelection()?.addRange(r); } };
-  const pedir = (): Promise<string> => {
-    if (!gerar) return Promise.resolve(link);
+  const pedir = (): Promise<{ link: string; texto: string }> => {
+    if (!gerar) return Promise.resolve({ link, texto: msg(link) });
     setIndo(true);
     const r = gerar();
     r.catch(() => {}).finally(() => setIndo(false));
     return r;
   };
   const copiar = async () => {
-    const pronto = pedir();
+    const pronto = pedir().then((g) => g.link);
     try { await copiarDepois(pronto); setCopiado(true); window.setTimeout(() => setCopiado(false), 2500); if (gerar) toast("Link do convite copiado. Ele vale por 7 dias."); }
     catch { try { await pronto; selecionar(); } catch (e) { toast((e as Error).message, true); } }
   };
@@ -989,7 +1012,7 @@ function LinkDeAcesso({ titulo, link, msg, telefone, dica, gerar }: { titulo: st
       <div className="row wrap">
         <button type="button" className="btn primary" disabled={indo} onClick={copiar}><Copy size={15} />{copiado ? "Link copiado" : "Copiar link"}</button>
         {!zap ? <button type="button" className="btn" disabled title="Falta o WhatsApp no cadastro"><Icone nome="contato-whatsapp" size={16} />Enviar pelo WhatsApp</button>
-          : gerar ? <button type="button" className="btn" disabled={indo} onClick={() => { abrirWhatsappDepois(telefone, pedir().then(msg)).catch((e: Error) => toast(e.message, true)); }}><Icone nome="contato-whatsapp" size={16} />Enviar pelo WhatsApp</button>
+          : gerar ? <button type="button" className="btn" disabled={indo} onClick={() => { abrirWhatsappDepois(telefone, pedir().then((g) => g.texto)).catch((e: Error) => toast(e.message, true)); }}><Icone nome="contato-whatsapp" size={16} />Enviar pelo WhatsApp</button>
           : <a className="btn" href={linkWhatsapp(telefone, msg(link))} target="_blank" rel="noopener noreferrer"><Icone nome="contato-whatsapp" size={16} />Enviar pelo WhatsApp</a>}
       </div>
       <span className="tiny muted">{zap ? dica : `${dica} Para enviar pelo WhatsApp, coloque o número no cadastro.`}</span>

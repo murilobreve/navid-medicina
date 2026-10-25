@@ -77,7 +77,9 @@ function Jornada() {
 
 type Ordem = { col: "nome" | "proxima" | "quest" | "atraso" | "ultima"; asc: boolean };
 const ORDEM_PADRAO: Ordem = { col: "nome", asc: true };
-const lerOrdem = (): Ordem => { try { const o = JSON.parse(localStorage.getItem("navid:pacientes:ordem") ?? "null"); return o && typeof o.col === "string" ? o : ORDEM_PADRAO; } catch { return ORDEM_PADRAO; } };
+const COLUNAS: Ordem["col"][] = ["nome", "proxima", "quest", "atraso", "ultima"];
+const lerOrdem = (): Ordem => { try { const o = JSON.parse(localStorage.getItem("navid:pacientes:ordem") ?? "null"); return o && COLUNAS.includes(o.col) ? { col: o.col, asc: !!o.asc } : ORDEM_PADRAO; } catch { return ORDEM_PADRAO; } };
+const tela = (q: string) => !!window.matchMedia?.(q).matches;
 
 function PatientList({ data, st, q, limpar, onNovo }: { data: Linha[]; st: Exclude<Aba, "espera">; q: string; limpar: () => void; onNovo: () => void }) {
   const { ov } = useApp();
@@ -85,7 +87,11 @@ function PatientList({ data, st, q, limpar, onNovo }: { data: Linha[]; st: Exclu
   // a member of the team: the questionnaire column with some clinical access, the money with its switch
   const acesso = useAcesso();
   const colQuest = acesso.algumClinico, colAtraso = acesso.pode("financeiro_ver");
-  const [ordem, setOrdem] = useState<Ordem>(lerOrdem);
+  const [salva, setOrdem] = useState<Ordem>(lerOrdem);
+  // a column that is not on screen orders nothing (the last session below 1440 px, the phone's rows, a member's columns)
+  const naTela = (c: Ordem["col"]) => c === "quest" ? colQuest && !tela("(max-width: 760px)") : c === "atraso" ? colAtraso && !tela("(max-width: 760px)")
+    : c === "ultima" ? tela("(min-width: 1440px)") : true;
+  const ordem = naTela(salva.col) ? salva : ORDEM_PADRAO;
   if (!ov) return <Loading />;
   const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   // the phone or the CPF of whoever called, typed any way ("11 9", "529.982")
@@ -241,8 +247,9 @@ function NewPatient({ inicial, pacientes, onClose, valor, dias, editar }: { inic
   // what is missing so far: the first step checks the person, the second also the emergency contact, the last the
   // price. Required: the full name, the mobile and the CPF (the waiting list goes without the CPF); the rest can wait
   const exigir = { cpf: !espera };
+  // a second record is blocked; on the waiting list (a former patient coming back, say) it is only said
   const faltaAte = (e: number) => pendencias({ ...f, emergencia_telefone: e >= 1 ? f.emergencia_telefone : "", valor: e >= 2 ? f.valor : undefined }, exigir)
-    || (repetido ? `Esse CPF já está no cadastro de ${repetido.nome}.` : "");
+    || (repetido && !espera ? `Esse CPF já está no cadastro de ${repetido.nome}.` : "");
   const falta = faltaAte(etapa);
   const ultima = etapa === ETAPAS.length - 1;
   const [salvando, setSalvando] = useState(false);
@@ -265,10 +272,13 @@ function NewPatient({ inicial, pacientes, onClose, valor, dias, editar }: { inic
     setSalvando(true);
     try {
       if (espera) {
-        const { nome, telefone, preferencia: _p, ...dados } = f;
+        const { nome, telefone, preferencia: _p, ...resto } = f;
         const resumo = resumoDisponibilidade(f.disponibilidade).join(", ");
+        const todos: Record<string, unknown> = { ...resto, valor: String(resto.valor).trim() };
+        // a correction sends only what changed: a default never typed (today's price, the country) stays out of the entry
+        const dados = editar ? Object.fromEntries(Object.entries(todos).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify((antes as Record<string, unknown>)[k]))) : todos;
         // a request from the page keeps what the person wrote about the times, unless the grid says it now
-        const corpo = { nome, telefone, preferencia: resumo || (editar?.preferencia ?? ""), dados: { ...dados, valor: String(dados.valor).trim() } };
+        const corpo = { nome, telefone, preferencia: resumo || (editar?.preferencia ?? ""), dados };
         if (editar) await api.patch(`/waitlist/${editar.id}`, corpo);
         else await api.post("/waitlist", corpo);
         toast(editar ? `Dados de ${nome.trim()} salvos.` : `${nome} está na lista de espera.`);
@@ -323,7 +333,7 @@ function NewPatient({ inicial, pacientes, onClose, valor, dias, editar }: { inic
           <Field label="Nome completo" obrigatorio><input className="input" name="nome" value={f.nome} onChange={set("nome")} autoFocus aria-required /></Field>
           <div className="tres">
             <Celular label="Celular (WhatsApp)" name="telefone" marcar value={f.telefone} onChange={(v) => setF((x) => ({ ...x, telefone: v }))} />
-            <Cpf name="cpf" value={f.cpf} obrigatorio={!espera} onChange={(v) => setF((x) => ({ ...x, cpf: v }))}
+            <Cpf name="cpf" value={f.cpf} obrigatorio={!espera} leve={espera} onChange={(v) => setF((x) => ({ ...x, cpf: v }))}
               aviso={repetido && <>Já está no cadastro de {repetido.nome}. <a href={`/pacientes/${repetido.id}`} onClick={(e) => { onClose(); onLink(`/pacientes/${repetido.id}`)(e); }}>Abrir a ficha</a></>} />
             <Field label="E-mail" hint={erroEmail || undefined}><input className={`input ${erroEmail ? "erro" : ""}`} name="email" type="email" value={f.email} onChange={set("email")} onBlur={sair("email")} aria-invalid={!!erroEmail} /></Field>
           </div>
@@ -383,7 +393,7 @@ function WaitList({ data: todos, q, onNovo, onEditar }: { data: Waiting[]; q: st
   const [dia, setDia] = useState(preH.slice(0, 10));
   const [hora, setHora] = useState(preH.slice(11, 16));
   if (!ov) return <Loading />;
-  const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const data = todos.filter((w) => !q || norm(w.nome + " " + (w.preferencia || "")).includes(norm(q)));
   // what someone left on the list goes with them: asked first, in the app's own window
   const tirar = async (w: Waiting) => {

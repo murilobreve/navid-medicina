@@ -273,6 +273,7 @@ _ROTAS: list[tuple[str, str, tuple]] = [
     ("GET", rf"/api/patients/{PID}/documentos/material", (CPAC,)),
     ("POST", rf"/api/patients/{PID}/documentos/ia", (CPAC,)),
     ("GET", rf"/api/documentos/{ID}(/folha|/word)?", (("doc",),)),
+    ("PATCH", rf"/api/documentos/{ID}", (("doc",),)),
     ("PUT", rf"/api/documentos/modelos/(?P<tipo>{S})", (("modelo",),)),
     ("POST", rf"/api/documentos/modelos/(?P<tipo>{S})/importar", (("modelo",),)),
     # clinical, always
@@ -315,6 +316,7 @@ _ROTAS: list[tuple[str, str, tuple]] = [
     ("GET", r"/api/waitlist", (ESPERA,)),
     ("POST", r"/api/waitlist", (ESPERA,)),
     ("POST", rf"/api/waitlist/{ID}/(agendar|cadastrar|contatado)", (ESPERA,)),
+    ("PATCH", rf"/api/waitlist/{ID}", (ESPERA,)),
     ("DELETE", rf"/api/waitlist/{ID}", (ESPERA,)),
     ("POST", rf"/api/outbox/{ID}/enviada", (CONFIRMAR, MSG)),
 

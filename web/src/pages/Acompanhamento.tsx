@@ -8,7 +8,7 @@ import { api } from "../lib/api";
 import { enderecoPublico } from "../lib/marca";
 import { ago, dm, first, parse, plural } from "../lib/format";
 import { navigate, onLink } from "../lib/router";
-import { Chip, Drawer, Field, Loading, useAction, useData, useToast } from "../components/ui";
+import { changed, Chip, Drawer, Field, Loading, useAction, useData, useToast } from "../components/ui";
 import { ScaleChart } from "./Patient";
 import { PLANO_PASSOS, PlanoForm } from "./Jornada";
 import type { Medida, Patient, PlanoCampos, Scale, ScaleDef, Task } from "../lib/types";
@@ -224,6 +224,7 @@ function EnviarTarefa({ p, now }: { p: Patient; now: string }) {
 
 function EnviarQuestionario({ p, now, cat, onCriar }: { p: Patient; now: string; cat: Record<string, ScaleDef>; onCriar: () => void }) {
   const act = useAction();
+  const toast = useToast();
   const hoje = now.slice(0, 10);
   const nome = first(p.nome);
   const sugeridos = p.questionarios_sugeridos.filter((k) => cat[k]);
@@ -237,12 +238,12 @@ function EnviarQuestionario({ p, now, cat, onCriar }: { p: Patient; now: string;
   const abrir = (k: string) => { setEscolhendo(k); setPrazo(proxima?.inicio.slice(0, 10) ?? ""); };
   const enviar = async (d: ScaleDef) => {
     const qual = d.proprio ? `Questionário "${d.nome}"` : d.nome;
-    const r = await act(async () => {
-      const t = await api.post<{ id: number }>(`/patients/${p.id}/questionarios`, { chave: d.chave });
-      if (prazo) await api.patch(`/tasks/${t.id}`, { prazo });
-      return t;
-    }, p.acesso.estado === "ativo" ? `${qual} enviado. Já aparece como pendência no app de ${nome}.` : `${qual} guardado. Aparece no app quando ${nome} criar o acesso.`);
-    if (r) setEscolhendo(null);
+    const ok = p.acesso.estado === "ativo" ? `${qual} enviado. Já aparece como pendência no app de ${nome}.` : `${qual} guardado. Aparece no app quando ${nome} criar o acesso.`;
+    const t = await act(() => api.post<{ id: number }>(`/patients/${p.id}/questionarios`, { chave: d.chave }), prazo ? undefined : ok);
+    if (!t) return;
+    setEscolhendo(null);
+    // the deadline goes right after: if it fails, the questionnaire is already with the patient, and the message says so
+    if (prazo) await api.patch(`/tasks/${t.id}`, { prazo }).then(() => { toast(ok); changed(); }, (e: Error) => toast(`${qual} ${p.acesso.estado === "ativo" ? "enviado" : "guardado"}, mas sem prazo: ${e.message}`, true));
   };
   const linha = (d: ScaleDef) => {
     const espera = pend(d.chave);

@@ -1,11 +1,12 @@
 """QA of the patients' area, second round: the CPF in the list (the search, and the sign-up's check of a CPF already
-in a record); the guardian of
-a minor saved at sign-up, with a message of its own for a CPF that does not hold; the emergency contact's bonds
-(spouse, sibling) and the old names still read; the waiting list corrected in place; the CPF in the list for the search;
-an issued document hidden from the patient, annulled with its reason or replaced by a new version (never deleted); the
+in a record); the guardian of a minor saved at sign-up, with a message of its own for a CPF that does not hold; the
+emergency contact's bonds (spouse, sibling) and the old names still read; the waiting list corrected in place; an
+issued document hidden from the patient, annulled with its reason or replaced by a new version (never deleted); the
 declaration's weekdays with the right article; a line like "CPF: 166.314.838-40" never taken for a heading; a
 questionnaire with a deadline."""
+import io
 import json
+import zipfile
 
 import pytest
 from fastapi.testclient import TestClient
@@ -164,3 +165,37 @@ def test_questionario_com_prazo(api, bia):
     t = next(x for x in api.get(f"/api/patients/{pid}").json()["tarefas"] if x["id"] == tid)
     assert (t["questionario"], t["prazo"], t["feita_em"]) == ("PHQ-9", "2026-10-09", None)
     assert api.patch(f"/api/tasks/{tid}", json={"prazo": "2026-10-01"}).status_code == 422  # never in the past
+
+
+def test_versao_nova_de_um_documento_que_nao_e_numero(api, bia):
+    pid, _ = bia
+    r = api.post(f"/api/patients/{pid}/documentos", json={"tipo": "prontuario", "texto": "Evoluções.", "substitui": "abc"})
+    assert r.status_code == 422
+
+
+def test_word_do_documento_anulado_diz_que_foi_anulado(api, bia):
+    pid, _ = bia
+    did = api.post(f"/api/patients/{pid}/documentos", json={"tipo": "prontuario", "texto": "PRONTUÁRIO\n\nEvoluções."}).json()["id"]
+    assert api.patch(f"/api/documentos/{did}", json={"anular": True, "motivo": "Data errada."}).status_code == 200
+    r = api.get(f"/api/documentos/{did}/word")
+    assert r.status_code == 200 and "-anulado.docx" in r.headers["content-disposition"]
+    xml = zipfile.ZipFile(io.BytesIO(r.content)).read("word/document.xml").decode()
+    assert "DOCUMENTO ANULADO EM" in xml and "Motivo: Data errada." in xml
+
+
+def test_equipe_corrige_a_espera_e_cuida_da_declaracao(api, bia):
+    """The new routes reach the team by their switches: the waiting list's correction with 'espera'; hiding, annulling
+    and a new version of a declaration with documentos_adm, never of a clinical document."""
+    pid, _ = bia
+    d = api.post("/api/colaboradores", json={"nome": "Lia Secretária", "email": "lia.qa-pacientes@exemplo.com.br", "funcao": "secretario"}).json()
+    m = TestClient(main.app)
+    assert m.post(f"/api/c/{SLUG['s']}/equipe/{d['token']}", json={"senha": "segredo123", "termo": True}).status_code == 200
+    w = next(x for x in api.post("/api/waitlist", json={"nome": "Nina Lopes", "telefone": "11984719027"}).json() if x["nome"] == "Nina Lopes")
+    assert m.patch(f"/api/waitlist/{w['id']}", json={"telefone": "11984719028"}).status_code == 200
+    texto = "DECLARAÇÃO\n\nDeclaro, para fins de trabalho, que Bia Souza está em acompanhamento psicológico comigo."
+    dec = api.post(f"/api/patients/{pid}/documentos", json={"tipo": "declaracao", "texto": texto, "visivel": True}).json()["id"]
+    assert m.patch(f"/api/documentos/{dec}", json={"visivel": False}).status_code == 200
+    clinico = api.post(f"/api/patients/{pid}/documentos", json={"tipo": "prontuario", "texto": "Evoluções."}).json()["id"]
+    assert m.patch(f"/api/documentos/{clinico}", json={"anular": True, "motivo": "Teste."}).status_code == 403
+    assert m.post(f"/api/patients/{pid}/documentos", json={"tipo": "declaracao", "texto": texto, "substitui": clinico}).status_code == 403
+    assert m.post(f"/api/patients/{pid}/documentos", json={"tipo": "declaracao", "texto": texto, "substitui": dec}).status_code == 200

@@ -494,9 +494,12 @@ def novo_documento(pid: int, body: dict = Body(...)):
     # a new version of a document issued before (a wrong date, a name): the old one stays, annulled, pointing to this one
     antigo = None
     if body.get("substitui"):
+        if not str(body["substitui"]).isdigit():
+            raise HTTPException(422, "O documento a substituir não foi encontrado.")
         antigo = db.row("SELECT * FROM documentos WHERE id = ? AND patient_id = ?", int(body["substitui"]), pid)
         if not antigo:
             raise HTTPException(404, "O documento a substituir não foi encontrado.")
+        equipe.exigir_documento(antigo["tipo"], pid)  # a declaration's switch does not annul a report
         if db.loads(antigo.get("extra"), {}).get("anulado_em"):
             raise HTTPException(409, "Esse documento já foi anulado.")
         eq = eq or _equipe(db.loads(antigo.get("extra"), {}).get("equipe"))
@@ -604,5 +607,10 @@ def folha(did: int):
 @router.get("/documentos/{did}/word")
 def word(did: int):
     f = folha_documento(did)
+    vida = _estado(_documento(did))
+    if vida["anulado_em"]:  # the copy kept says it no longer holds, as the screen and the print do
+        f["blocos"] = [{"tipo": "clausula", "pecas": [{"t": f"DOCUMENTO ANULADO EM {_data(vida['anulado_em'])}"}]},
+                       {"tipo": "p", "pecas": [{"t": f"Motivo: {vida['anulado_motivo']}"}]}, *f["blocos"]]
+        f["arquivo"] = f["arquivo"].replace(".docx", "-anulado.docx")
     return Response(contrato_folha.docx(f), media_type=contrato_folha.MIME,
                     headers={"Content-Disposition": f'attachment; filename="{f["arquivo"]}"', "Cache-Control": "no-store"})

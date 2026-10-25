@@ -109,17 +109,18 @@ export function Celular({ label, value, onChange, obrigatorio = true, hint, marc
 
 /** `obrigatorio`: the asterisk, and a word once the field was left empty. `aviso`: a line under the field, such as the
  *  record that already has this CPF, with its link. */
-export function Cpf({ value, onChange, hint, obrigatorio, label = "CPF", aviso, name }: { value: string; onChange: (v: string) => void; hint?: string; obrigatorio?: boolean;
-  label?: string; aviso?: ReactNode; name?: string }) {
+export function Cpf({ value, onChange, hint, obrigatorio, label = "CPF", aviso, leve, name }: { value: string; onChange: (v: string) => void; hint?: string; obrigatorio?: boolean;
+  label?: string; aviso?: ReactNode; leve?: boolean; name?: string }) {
   const [tocado, setTocado] = useState(false);
   const n = digitos(value);
   const erro = n.length === 11 && !cpfOk(n) ? "Esse CPF não confere. Confira os números." : n.length > 0 && n.length < 11 ? `${n.length} de 11 números.`
     : obrigatorio && tocado && !n ? "O CPF é obrigatório." : "";
+  const marcar = !!erro || (!!aviso && !leve);  // `leve`: the notice only informs, the field is not wrong
   const fmt = n.length > 9 ? `${n.slice(0, 3)}.${n.slice(3, 6)}.${n.slice(6, 9)}-${n.slice(9)}` : n.length > 6 ? `${n.slice(0, 3)}.${n.slice(3, 6)}.${n.slice(6)}` : n.length > 3 ? `${n.slice(0, 3)}.${n.slice(3)}` : n;
   return (
     <label className="field"><span>{label}{obrigatorio && <i className="obrig" aria-hidden> *</i>}</span>
-      <input name={name} className={`input ${erro || aviso ? "erro" : ""}`} inputMode="numeric" maxLength={14} placeholder="000.000.000-00" value={fmt}
-        onChange={(e) => onChange(digitos(e.target.value).slice(0, 11))} onBlur={() => setTocado(true)} aria-invalid={!!erro || !!aviso} aria-required={obrigatorio} />
+      <input name={name} className={`input ${marcar ? "erro" : ""}`} inputMode="numeric" maxLength={14} placeholder="000.000.000-00" value={fmt}
+        onChange={(e) => onChange(digitos(e.target.value).slice(0, 11))} onBlur={() => setTocado(true)} aria-invalid={marcar} aria-required={obrigatorio} />
       {(erro || hint) && <span className="hint">{erro || hint}</span>}
       {!erro && aviso && <span className="hint" role="status">{aviso}</span>}
     </label>

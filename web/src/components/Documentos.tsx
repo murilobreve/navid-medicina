@@ -10,7 +10,7 @@ import { api } from "../lib/api";
 import { dm, first, monthName } from "../lib/format";
 import { guardarRascunho, lerRascunho } from "../lib/rascunho";
 import { navigate, onLink } from "../lib/router";
-import { Chip, ErrorBox, Field, Loading, useAction, useData, Vazio } from "./ui";
+import { Chip, ErrorBox, Field, Loading, useAction, useConfirmar, useData, Vazio } from "./ui";
 import { CamposParaInserir, ContratoTexto, rotulosDe } from "./Contrato";
 import { EditorContrato, type EditorContratoApi } from "./EditorContrato";
 import { CotaIA, useCotaIA } from "./CotaIA";
@@ -59,6 +59,7 @@ const algoEscrito = (e: Escrito, cat: CatalogoDocumentos) => Object.entries(e.te
 
 function Documentos({ p, cat, reload }: { p: Patient; cat: CatalogoDocumentos; reload: () => void }) {
   const act = useAction();
+  const confirmar = useConfirmar();
   const { user } = useApp();
   // what is being written in each tab stays while another one is open, and in this browser when the patient's tab
   // changes or the page closes: a report takes hours (the same draft store as the sign-up, gone on logout)
@@ -76,6 +77,10 @@ function Documentos({ p, cat, reload }: { p: Patient; cat: CatalogoDocumentos; r
   const guardar = (e: Escrito) => guardarRascunho(guardado, algoEscrito(e, cat) ? e : null);
   useEffect(() => { guardar({ chave, textos, origem, visivel, campos, equipe }); }, [chave, textos, origem, visivel, campos, equipe]);  // eslint-disable-line react-hooks/exhaustive-deps
   const recomecar = () => { setTextos({}); setOrigem({}); setVisivel({}); setCampos({}); setEquipe(EQUIPE_VAZIA); setAntes({}); setAvisos({}); setRasc(null); };
+  // the whole draft, every kind of document: the button in the editor goes back to the model of just the one open
+  const descartar = async () => {
+    if (await confirmar({ titulo: "Descartar o rascunho?", texto: "O que foi escrito em todos os tipos de documento é apagado, e cada um volta ao modelo. Não dá para desfazer.", confirmar: "Descartar", cancelar: "Continuar escrevendo", perigo: true })) recomecar();
+  };
   const emitidos: DocEmitido[] = p.documentos;  // with what became of each one (app/documentos.py com_estado)
   const pagos = p.cobrancas.filter((c) => c.status === "pago" && c.pago_em);
   const meses = [...new Set(pagos.map((c) => c.pago_em!.slice(0, 7)))].sort().reverse();
@@ -133,7 +138,7 @@ function Documentos({ p, cat, reload }: { p: Patient; cat: CatalogoDocumentos; r
         {rasc && (
           <p className="note small row wrap" role="status" style={{ gap: 8, margin: 0 }}>
             <span className="grow">Continuando o rascunho de {new Date(rasc.em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}, guardado neste navegador.</span>
-            <button type="button" className="btn sm ghost" onClick={recomecar}><RotateCcw size={14} aria-hidden />Recomeçar do modelo</button>
+            <button type="button" className="btn sm ghost" onClick={descartar}><RotateCcw size={14} aria-hidden />Descartar o rascunho</button>
           </p>
         )}
         <div className="doc-abas" role="tablist" aria-label="Tipo de documento" ref={barra}>
