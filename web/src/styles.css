@@ -799,6 +799,7 @@ body.salvando, body.salvando button { cursor: progress; }
 .wiki-indice { position: sticky; top: 88px; display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; }
 .wiki-indice a { color: var(--muted); text-decoration: none; }
 .wiki-indice a:hover { color: var(--ink); }
+.wiki-indice a.on { color: var(--ink); font-weight: 600; }
 .wiki-texto { display: flex; flex-direction: column; gap: 34px; min-width: 0; max-width: 72ch; }
 .wiki-texto section { display: flex; flex-direction: column; gap: 12px; scroll-margin-top: 88px; }
 .wiki-texto h2 { font-size: 26px; }
@@ -1735,6 +1736,42 @@ table.t td { padding: 15px 16px; }
   .lp-preco-card { padding: 22px; }
 }
 
+/* ------------------------------------------------------------------ automações */
+.auto-regras > li { flex-direction: column; align-items: stretch; gap: 6px; }
+.auto-regra { display: flex; align-items: center; gap: 14px; }
+.auto-regra-pe { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.auto-regra-msgs { display: flex; flex-direction: column; gap: 10px; padding: 4px 0 2px; }
+.auto-filtros { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.auto-filtros select.input { width: auto; min-height: 38px; }
+.auto-filtros input.input { flex: 1 1 200px; max-width: 280px; min-height: 38px; }
+/* one message per row: when, who, the text, what happened to it and the ways to send it */
+.auto-msgs { list-style: none; margin: 0; padding: 0; }
+.auto-msgs > li { display: grid; grid-template-columns: 92px minmax(130px, 190px) minmax(0, 1fr) auto; grid-template-areas: "quando para txt estado" ". . acoes acoes";
+  gap: 8px 16px; align-items: start; padding: 14px 20px; border-bottom: 1px solid var(--line-soft); }
+.auto-msgs > li:last-child { border-bottom: 0; }
+.auto-msg-quando { grid-area: quando; color: var(--muted); white-space: nowrap; padding-top: 1px; }
+.auto-msg-para { grid-area: para; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; font-size: 14px; }
+.auto-msg-para b { font-weight: 500; overflow-wrap: anywhere; }
+.auto-msg-txt { grid-area: txt; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.auto-msg-abrir { align-self: flex-start; background: none; border: 0; padding: 0; font: 500 14px/1.4 var(--font-body); color: var(--ink); text-align: left; cursor: pointer; }
+.auto-msg-abrir:hover { text-decoration: underline; text-underline-offset: 2px; }
+.auto-msg-abrir:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 3px; }
+.auto-msg-txt > div { overflow-wrap: anywhere; white-space: pre-line; cursor: pointer; }
+.auto-msg-corte { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.auto-msg-estado { grid-area: estado; justify-self: end; }
+.auto-msg-acoes { grid-area: acoes; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.auto-mais { display: flex; justify-content: center; padding: 14px; border-top: 1px solid var(--line-soft); }
+.auto-legenda { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: -4px 0 6px; }
+.auto-legenda span { display: inline-flex; align-items: center; gap: 6px; }
+.auto-dia + .auto-dia { margin-top: 14px; }
+.auto-dia h3 { margin: 6px 0 2px; }
+@media (max-width: 760px) {
+  .auto-msgs > li { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "para quando" "txt txt" "estado estado" "acoes acoes"; padding: 14px 16px; }
+  .auto-msg-para { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .auto-msg-estado { justify-self: start; }
+  .auto-filtros input.input { max-width: none; }
+}
+
 /* ------------------------------------------------------------------ admin e domínio */
 /* the admin area alone (an admin login of its own): a plain top bar instead of the consultório's menu */
 .adm-pagina { min-height: 100vh; background: var(--bg); }
@@ -1747,7 +1784,7 @@ table.t td { padding: 15px 16px; }
 .adm-ia-tot { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
 .adm-ia-tot .mini-facts dd { font-size: 15px; }
 table.t.adm-mini th, table.t.adm-mini td { padding: 8px 4px; }
-table.t.adm-mini th { background: none; }
+table.t.adm-mini th { background: none; position: static; }  /* transparent: a sticky one would sit over the rows */
 .adm-card-h { padding: 16px 20px 10px; }
 .adm-pad { padding: 0 20px 18px; }
 .adm-acoes { text-align: right; white-space: nowrap; }
@@ -1787,6 +1824,16 @@ table.t.adm-mini th { background: none; }
 .adm-admins { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .adm-admins li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line-soft); }
 .adm-admins li:first-child { border-top: 0; padding-top: 0; }
+/* the team's actions (admin_log): when, what, who */
+.adm-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; max-height: 420px; overflow: auto; }
+.adm-log li { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-top: 1px solid var(--line-soft); }
+.adm-log li:first-child { border-top: 0; }
+.adm-alerta { border-color: var(--bad); background: var(--bad-soft); margin-bottom: 14px; }
+.adm-alerta a { font-weight: 600; color: var(--ink); }
+.adm-sigilo { margin: -4px 0 0; }
+.adm-resolver { align-items: center; }
+.adm-gravado { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+.adm-gravado dd { font-size: 14px; font-weight: 500; }
 /* the tables become one card per row on the phone, each value under its own label */
 @media (max-width: 760px) {
   .adm-tab, .adm-tab tbody { display: block; }
