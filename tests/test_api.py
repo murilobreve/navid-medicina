@@ -10,7 +10,7 @@ os.environ.setdefault("DIVA_NOW", "2026-10-05T13:00")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import abordagens, central, db, jornada, logic, main  # noqa: E402
+from app import abordagens, central, db, logic, main, pendencias  # noqa: E402
 
 from . import exemplo  # noqa: E402
 
@@ -22,10 +22,14 @@ def consultorio():
     return db.usar(central.caminho(SLUG["rafael"]))
 
 
-def _pendencias() -> dict:
-    """The end-of-day list (jornada.pendencias) by its key."""
+def _pendencias() -> dict[str, list[dict]]:
+    """The day's list (pendencias.do_dia, what GET /api/pendencias answers), its lines by kind ("evolucao", "pedido"...)."""
     with consultorio():
-        return {p["chave"]: p for p in jornada.pendencias()}
+        itens = [i for g in pendencias.do_dia(todos=True)["grupos"] for i in g["itens"]]
+    por: dict[str, list[dict]] = {}
+    for i in itens:
+        por.setdefault(i["chave"].split(":")[0], []).append(i)
+    return por
 
 
 def recarregar_exemplo(manter: tuple[str, ...] | None = None):
@@ -506,9 +510,9 @@ def test_public_page_offers_free_times_and_books_the_one_asked(api):
     assert any(a["titulo"].startswith("Carla Dias quer marcar uma conversa (") for a in api.get("/api/alerts").json())
     pedido = next(m for m in api.get("/api/outbox").json() if m["origem"] == "pedido" and m["nome"] == "Carla Dias")
     assert pedido["texto"].startswith("Oi, Carla.")
-    assert _pendencias()["pedidos"]["n"] == 2                                      # Bianca (example) and Carla
+    assert len(_pendencias()["pedido"]) == 2                                       # Bianca (example) and Carla
     assert next(x for x in api.post(f"/api/waitlist/{w['id']}/contatado", json={}).json() if x["id"] == w["id"])["contatado_em"]
-    assert _pendencias()["pedidos"]["n"] == 1
+    assert len(_pendencias()["pedido"]) == 1
     novo = api.post(f"/api/waitlist/{w['id']}/agendar", json={}).json()["patient_id"]     # the time she asked for
     assert _sessoes(api, novo)[0]["inicio"] == livres[0]
     with TestClient(main.app) as anon:
@@ -657,8 +661,8 @@ def test_overview_lists_what_is_left_to_do(api):
     recarregar_exemplo()
     api.get("/api/overview")  # the automations of the reloaded example (the trajectory alert below)
     pend = _pendencias()
-    assert pend["evolucoes"]["n"] == 2 and {i["nome"] for i in pend["evolucoes"]["itens"]} == {"Gustavo Ribeiro", "Iara Teixeira"}
-    assert pend["receita"]["n"] >= 1 and pend["pedidos"]["n"] == 1 and pend["registros"]["n"] >= 1
+    assert {i["titulo"] for i in pend["evolucao"]} == {"Escrever a evolução de Gustavo Ribeiro", "Escrever a evolução de Iara Teixeira"}
+    assert len(pend["receita"]) == 1 and len(pend["pedido"]) == 1 and pend["registros"]
     gus = next(p for p in api.get("/api/patients").json() if p["nome"] == "Gustavo Ribeiro")
     assert gus["fora_trajetoria"] is True
     assert api.get(f"/api/patients/{gus['id']}").json()["trajetoria"] == {"inicio": 15, "atual": 13, "semanas": 6}

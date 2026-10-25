@@ -318,13 +318,15 @@ def mudar(qid: int, body: dict = Body(...)):
 
 @router.post("/patients/{pid}/questionarios")
 def enviar(pid: int, body: dict = Body(...)):
-    """The questionnaire goes to the patient's app as a pending item, with the same notice a task gets."""
-    from . import logic  # logic imports this module
+    """{chave, prazo?}: the questionnaire goes to the patient's app as a pending item, with the same notice a task gets,
+    and the deadline a task can have (today or later)."""
+    from . import logic, main  # both import this module
     from .db import log
     p = db.row("SELECT id, nome FROM patients WHERE id = ?", pid)
     d = definicao(str(body.get("chave") or ""))
     if not p or not d or d["arquivado"]:
         raise HTTPException(404, "Questionário não encontrado.")
+    prazo = main._prazo(body.get("prazo"))
     # one's own questionnaire has a name of its own ("Como foi a semana"): "o questionário ..." reads right either way
     o_nome = f"o questionário \"{d['nome']}\"" if d.get("proprio") else f"o {d['nome']}"
     n = len(d["itens"])
@@ -332,9 +334,10 @@ def enviar(pid: int, body: dict = Body(...)):
         # checked in the transaction: two quick clicks send it once
         if c.execute("SELECT 1 FROM tasks WHERE patient_id = ? AND feita_em IS NULL AND questionario = ?", (pid, d["chave"])).fetchone():
             raise HTTPException(409, f"{o_nome[0].upper()}{o_nome[1:]} já está esperando resposta.")
-        cur = c.execute("INSERT INTO tasks (patient_id, titulo, descricao, enviada_em, questionario) VALUES (?, ?, ?, ?, ?)",
+        cur = c.execute("INSERT INTO tasks (patient_id, titulo, descricao, enviada_em, questionario, prazo) VALUES (?, ?, ?, ?, ?, ?)",
                         (pid, f"Responder {o_nome}" if d.get("proprio") else f"Responder {d['nome']}", (d["sobre"] + ". " if d["sobre"] else "") + (f"{n} perguntas." if n != 1 else "1 pergunta."),
-                         iso(db.now()), d["chave"]))
+                         iso(db.now()), d["chave"], prazo))
         log(c, "psi", (db.value("SELECT nome FROM profile WHERE id = 1") or "").strip() or "Psicólogo", f"Enviou {o_nome} para {logic.primeiro_nome(p['nome'])}.")
-        logic.enviar(c, pid, "WhatsApp", logic.assunto("questionario"), logic.texto("questionario", p["nome"], questionario=d["nome"]), "questionario")
+        logic.enviar(c, pid, "WhatsApp", logic.assunto("questionario"),
+                     logic.texto("questionario", p["nome"], sem_acesso=not logic.tem_acesso(pid), questionario=d["nome"]), "questionario")
     return {"id": cur.lastrowid}

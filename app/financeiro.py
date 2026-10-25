@@ -621,8 +621,8 @@ def cobrancas(filtro: str = "aberto", busca: str = "", limite: int = 150):
     avisados = [linha_cobranca(c, hoje) for c in db.rows(
         _cobranca_sql() + "WHERE ch.informado_em IS NOT NULL AND ch.pago_em IS NULL AND ch.cancelada_em IS NULL ORDER BY ch.informado_em, ch.id")]
     return {
-        "filtro": filtro, "busca": busca, "contagens": contagens, "linhas": grupos[filtro][:limite], "total_linhas": len(grupos[filtro]),
-        "avisados": avisados,
+        "filtro": filtro, "busca": busca, "contagens": contagens, "linhas": logic.com_recibo_enviado(grupos[filtro][:limite]),
+        "total_linhas": len(grupos[filtro]), "avisados": logic.com_recibo_enviado(avisados),
         "kpis": {"em_aberto": k["em_aberto"], "em_atraso": k["em_atraso"], "recebido_mes": _r(k["recebido_mes"]),
                  "inadimplencia": _r(k["atrasado_90"] / k["faturado_90"]) if k["faturado_90"] else 0.0,
                  "faturado_90": k["faturado_90"], "atrasado_90": k["atrasado_90"]},
@@ -631,12 +631,8 @@ def cobrancas(filtro: str = "aberto", busca: str = "", limite: int = 150):
     }
 
 
-SEM_PIX = "Me avise como prefere pagar."  # a charge's message without a Pix key: never a "Pix" with nowhere to pay
-
-
-def descricao_msg(descricao: str) -> str:
-    """A charge's description inside a sentence: "Sessão de 24/10" reads "sessão de 24/10"; anything else as typed."""
-    return descricao[:1].lower() + descricao[1:] if re.match(r"sess[ãa]o\b", descricao, re.I) else descricao
+SEM_PIX = logic.SEM_PIX
+descricao_msg = logic.descricao_msg
 
 
 def mensagem_devedor(nome: str, n: int, total: float, desde: str, pix: str) -> str:
@@ -872,7 +868,7 @@ def editar_cobranca(cid: int, body: dict = Body(...)):
     if sets:
         with db.tx() as c:
             c.execute(f"UPDATE charges SET {', '.join(k + ' = ?' for k in sets)} WHERE id = ?", (*sets.values(), cid))
-    return linha_cobranca(db.row(_cobranca_sql() + "WHERE ch.id = ?", cid))
+    return logic.com_recibo_enviado([linha_cobranca(db.row(_cobranca_sql() + "WHERE ch.id = ?", cid))])[0]
 
 
 # ------------------------------------------------------------------ lançamentos: income and outgoings outside sessions and costs

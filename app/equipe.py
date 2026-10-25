@@ -125,6 +125,12 @@ def funcao_nome(m: dict) -> str:
     return (m.get("funcao_outra") or "").strip() or FUNCOES["outro"] if m["funcao"] == "outro" else FUNCOES.get(m["funcao"], FUNCOES["outro"])
 
 
+def funcao_na_frase(m: dict) -> str:
+    """The função inside a sentence ("como recepcionista"); an acronym stays as written."""
+    f = funcao_nome(m)
+    return f if f[1:2].isupper() else f[:1].lower() + f[1:]
+
+
 def publico(m: dict) -> dict:
     """What the member's own screens need: the switches, the clinical access and the term."""
     return {"funcao": m["funcao"], "funcao_nome": funcao_nome(m), "permissoes": m["permissoes"], "clinico": m["clinico"],
@@ -551,12 +557,6 @@ def filtrar_lista(pacs: list[dict]) -> list[dict]:
     return pacs
 
 
-def pendencia_visivel(chave: str) -> bool:
-    """The end-of-day list on the overview (jornada.pendencias): evolutions and records are clinical, for every patient."""
-    return {"evolucoes": ve_clinico(None), "registros": ve_clinico(None), "receita": pode("financeiro_caixa"),
-            "pedidos": pode("espera")}.get(chave, not eh_membro())
-
-
 PERFIL_FISCAL = ("fiscal", "metas", "saldo_inicial", "saldo_inicial_em")
 
 
@@ -688,9 +688,11 @@ def _novo_convite(c, uid: int) -> tuple[str, str]:
 def _convite_resposta(m: dict, token: str, expira: str) -> dict:
     slug = auth.slug_atual()
     caminho = f"/c/{slug}/equipe/{token}"
-    nome_c = (db.value("SELECT nome_consultorio FROM profile WHERE id = 1") or "").strip() or logic.psicologo()
-    texto = (f"Oi, {logic.primeiro_nome(m['nome'])}. {logic.psicologo()} chamou você para a equipe de {nome_c} na Navid, como "
-             f"{funcao_nome(m)}. Crie a sua senha neste link, que vale por {CONVITE_DIAS} dias: {{link}}")
+    # a clinic with no name of its own: "a equipe de Helena Duarte" would repeat who invited
+    proprio = (db.value("SELECT nome_consultorio FROM profile WHERE id = 1") or "").strip()
+    onde = f"para a equipe de {proprio}" if proprio else "para a equipe da clínica"
+    texto = (f"Oi, {logic.primeiro_nome(m['nome'])}. {logic.psicologo()} chamou você {onde} no Navid, como "
+             f"{funcao_na_frase(m)}. Crie a sua senha neste link, que vale por {CONVITE_DIAS} dias: {{link}}")
     return {"id": m["id"], "token": token, "slug": slug, "caminho": caminho, "expira_em": expira, "mensagem": texto}
 
 
@@ -720,7 +722,7 @@ def convidar(body: dict = Body(...)):
     perms = _permissoes(body["permissoes"]) if "permissoes" in body else PADRAO[funcao]
     tel = _telefone(body.get("telefone"))
     if db.value("SELECT 1 FROM users WHERE email = ?", email) or central.tem_conta(email):
-        raise HTTPException(409, "Esse e-mail já tem uma conta na Navid, de psicólogo(a), de paciente ou de outra equipe. Use outro e-mail.")
+        raise HTTPException(409, "Esse e-mail já tem uma conta no Navid, de psicólogo(a), de paciente ou de outra equipe. Use outro e-mail.")
     agora = iso(db.now())
     with db.tx() as c:
         uid = c.execute("INSERT INTO users (email, nome, senha, papel, criado_em) VALUES (?, ?, '!', 'equipe', ?)", (email, nome, agora)).lastrowid
@@ -728,7 +730,7 @@ def convidar(body: dict = Body(...)):
                   (uid, funcao, outra, tel, json.dumps(perms), agora))
         token, expira = _novo_convite(c, uid)
         m = {"id": uid, "nome": nome, "funcao": funcao, "funcao_outra": outra}
-        _historico(c, "equipe", f"Convidou {nome} para a equipe, como {funcao_nome(m)}.")
+        _historico(c, "equipe", f"Convidou {nome} para a equipe, como {funcao_na_frase(m)}.")
     central.conta(email, auth.slug_atual(), "equipe")
     return _convite_resposta(m, token, expira)
 
@@ -915,6 +917,8 @@ def aceitar_termo(request: Request, body: dict = Body(...)):
 def _convite(token: str) -> dict:
     r = db.row("SELECT user_id FROM colaboradores WHERE convite = ? AND convite_expira > ? AND ativo = 1", _h(token), iso(db.now()))
     if not r:
+        if db.value("SELECT 1 FROM colaboradores WHERE convite = ? AND ativo = 1", "usado:" + _h(token)):
+            raise HTTPException(410, "Você já criou a sua senha por este link. Entre com o seu e-mail.")
         raise HTTPException(404, "Este link não vale mais. Peça um link novo a quem convidou você.")
     return colaborador(r["user_id"])
 
@@ -923,7 +927,7 @@ def _convite(token: str) -> dict:
 def ver_convite(slug: str, token: str):
     with auth._no_consultorio(slug):
         m = _convite(token)
-        return {"nome": m["nome"], "email": m["email"], "funcao": funcao_nome(m), "psicologo": logic.psicologo(), "marca": auth.marca(),
+        return {"nome": m["nome"], "email": m["email"], "funcao": funcao_na_frase(m), "psicologo": logic.psicologo(), "marca": auth.marca(),
                 "senha_nova": db.value("SELECT senha != '!' FROM users WHERE id = ?", m["id"]) == 1,
                 "termo": {"versao": TERMO_VERSAO, "texto": TERMO}, "termo_aceito": m["termo_versao"] >= TERMO_VERSAO}
 
@@ -947,7 +951,8 @@ def aceitar_convite(slug: str, token: str, request: Request, response: Response,
         try:
             with db.tx() as c:
                 c.execute("UPDATE users SET senha = ? WHERE id = ?", (auth.hash_senha(body["senha"]), m["id"]))
-                c.execute("UPDATE colaboradores SET convite = NULL, convite_expira = NULL WHERE user_id = ?", (m["id"],))
+                # kept as used, so opening the link again says the password exists instead of "expired"
+                c.execute("UPDATE colaboradores SET convite = 'usado:' || convite, convite_expira = NULL WHERE user_id = ?", (m["id"],))
                 _derrubar(c, m["id"])
                 if not termo:
                     _aceitar_termo(c, m["id"], ip)

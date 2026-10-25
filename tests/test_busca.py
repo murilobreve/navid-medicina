@@ -6,7 +6,7 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
-from app import auth, main
+from app import auth, busca, main
 
 SLUG: dict[str, str] = {}
 
@@ -97,3 +97,18 @@ def test_horario_pedido_fica_guardado_para_quem_pediu(api):
     wid = next(w["id"] for w in api.get("/api/waitlist").json() if w["nome"] == "Ana Souza")
     api.delete(f"/api/waitlist/{wid}")
     assert livres[0] in anon.get(f"/api/c/{SLUG['s']}/livres").json()["livres"]
+
+
+def test_previa_do_link_usa_a_foto_da_psicologa_quando_a_clinica_nao_tem_imagem(api):
+    png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
+    assert api.put("/api/profile", json={"foto": "", "foto_psi": png}).status_code == 200
+    with TestClient(main.app) as anon:  # public, as on the page that already shows it
+        r = anon.get(f"/api/c/{SLUG['s']}/foto-psi")
+        assert r.status_code == 200 and r.headers["content-type"] == "image/png" and r.content.startswith(b"\x89PNG")
+        assert anon.get(f"/api/c/{SLUG['s']}/foto").status_code == 404
+    m = {"foto": "", "foto_psi": png}
+    assert busca._imagem(m, "x", "https://b") == "https://b/api/c/x/foto-psi"
+    assert busca._imagem({**m, "foto": png}, "x", "https://b") == "https://b/api/c/x/foto"
+    assert busca._imagem({**m, "capa": "/api/c/x/img/abc"}, "x", "https://b") == "https://b/api/c/x/img/abc"
+    assert busca._imagem({"foto": "", "foto_psi": ""}, "x", "https://b") == ""
+    api.put("/api/profile", json={"foto_psi": ""})

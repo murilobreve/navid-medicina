@@ -379,7 +379,7 @@ def segundo_fator(request: Request, email: str, uid: int | None = None, admin: b
         return {"segundo_fator": True, "metodo": "email", "login": str(login), "email": envio.mascara_email(email),
                 "celular": envio.mascara_celular(cel) if cel else None, "mesmo": True, "espera": max(0, ESPERA_REENVIO - int(passou))}
     auth._reservar(f"codigo-entrar|{email}")
-    with db._lock:
+    with db._lock, auth.bloqueio_registrado(request, email):
         _cota_destino("email", email, "entrar")
         codigo = _novo_codigo("entrar" if uid is not None else "admin", "email", email, ref)
     if uid is not None and admin:
@@ -411,10 +411,11 @@ def _conferir_app(r: dict, slug: str, codigo) -> str | None:
     with auth._no_consultorio(slug):
         uid = db.value("SELECT id FROM users WHERE email = ? AND papel IN ('psi', 'equipe')", r["destino"])
         ok = bool(uid) and autenticador.conferir(uid, codigo)
+        usado = not ok and bool(uid) and autenticador.ja_usado(uid, codigo)
     if not ok:
         if r["tentativas"] + 1 >= MAX_TENTATIVAS:
             return "O código não confere, e as tentativas acabaram. Entre de novo com o e-mail e a senha."
-        return "O código não confere. Digite o código que o aplicativo mostra agora, ou um código de recuperação."
+        return autenticador.USADO if usado else "O código não confere. Digite o código que o aplicativo mostra agora, ou um código de recuperação."
     if not central._n("UPDATE codigos SET usado_em = ? WHERE id = ? AND usado_em IS NULL", _s(_agora()), r["id"]):
         return "O código já foi usado. Entre de novo com o e-mail e a senha."
     return None
@@ -423,9 +424,10 @@ def _conferir_app(r: dict, slug: str, codigo) -> str | None:
 @router.post("/auth/entrar/codigo")
 def entrar_codigo(request: Request, response: Response, body: dict = Body(...)):
     chave = f"codigo|{auth._ip(request)}"
-    auth._limite(chave)
     ref = _h(str(body.get("login") or ""))
     r, admin = _pedido(ref)
+    with auth.bloqueio_registrado(request, (r or {}).get("destino", "")):
+        auth._limite(chave)
     if not r or r["usado_em"]:
         raise HTTPException(410, "Este código não vale mais. Entre de novo com o e-mail e a senha.")
     # the admin alone (finalidade 'admin') never opens a consultório, even one under the same e-mail
@@ -435,6 +437,8 @@ def entrar_codigo(request: Request, response: Response, body: dict = Body(...)):
     erro = _conferir_app(r, slug, body.get("codigo")) if r["canal"] == "app" else _conferir(r, body.get("codigo"))
     if erro:
         _falhou_se_errou(chave, [erro])
+        # the right password and a wrong code: the strongest sign of a leaked password, so the access log keeps it
+        auth.acesso_registrado(request, email, slug or "", "", False, motivo="codigo")
         raise HTTPException(422, erro)
     if slug:
         with auth._no_consultorio(slug):
@@ -555,9 +559,10 @@ def senha_trocar(request: Request, body: dict = Body(...)):
 @router.post("/auth/entrar/reenviar")
 def entrar_reenviar(request: Request, body: dict = Body(...)):
     ip = f"codigo-reenviar|{auth._ip(request)}"
-    auth._limite(ip)
     ref = _h(str(body.get("login") or ""))
     r, _ = _pedido(ref)
+    with auth.bloqueio_registrado(request, (r or {}).get("destino", "")):
+        auth._limite(ip)
     if r and r["canal"] == "app":
         raise HTTPException(409, "O código vem do aplicativo autenticador: abra o aplicativo e use o código que aparece agora.")
     fin = r["finalidade"] if r else "entrar"
@@ -568,7 +573,7 @@ def entrar_reenviar(request: Request, body: dict = Body(...)):
     if r["usado_em"] or (fin == "entrar" and not slug):
         raise HTTPException(410, "Este código não vale mais. Entre de novo com o e-mail e a senha.")
     auth._reservar(ip, f"codigo-entrar|{r['destino']}")
-    with db._lock:
+    with db._lock, auth.bloqueio_registrado(request, r["destino"]):
         _pode_reenviar({k: v for k, v in _ultimos(ref, fin).items() if k == "email"}, ref, fin)
         _cota_destino("email", r["destino"], fin)
         _vencer(ref, fin, "email")

@@ -70,7 +70,10 @@ def _entrar_membro(slug: str, token: str, email: str) -> TestClient:
     # the term is part of creating the password
     assert m.post(f"/api/c/{slug}/equipe/{token}", json={"senha": SENHA}).status_code == 422
     assert m.post(f"/api/c/{slug}/equipe/{token}", json={"senha": SENHA, "termo": True}).status_code == 200
-    assert m.get(f"/api/c/{slug}/equipe/{token}").status_code == 404  # the link works once
+    # the link works once; opened again, it says the password was already created (Auth.tsx shows "Ir para a entrada")
+    r = m.get(f"/api/c/{slug}/equipe/{token}")
+    assert r.status_code == 410 and "já criou a sua senha" in r.json()["detail"]
+    assert m.post(f"/api/c/{slug}/equipe/{token}", json={"senha": SENHA, "termo": True}).status_code == 410
     return m
 
 

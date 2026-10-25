@@ -200,7 +200,7 @@ def responder_medidas(pid: int, body: dict = Body(...)):
 # ------------------------------------------------------------------ safety plan
 PLANO = [
     ("sinais", "Sinais de que uma crise pode estar começando"),
-    ("estrategias", "O que eu posso fazer sozinho para atravessar o momento"),
+    ("estrategias", "O que eu posso fazer por conta própria para atravessar o momento"),
     ("distracoes", "Pessoas e lugares que me ajudam a mudar o foco"),
     ("contatos", "Pessoas para quem eu posso pedir ajuda"),
     ("profissionais", "Profissionais e serviços para procurar numa crise"),
@@ -299,36 +299,6 @@ def marcar_receita(cid: int, body: dict = Body(...)):
     with db.tx() as c:
         c.execute("UPDATE charges SET receita_em = ? WHERE id = ?", (iso(db.now()) if body.get("emitido") else None, cid))
     return {"ok": True}
-
-
-# ------------------------------------------------------------------ what is left to do
-def pendencias() -> list[dict]:
-    """The psychologist's list for the end of the day: each item says how many and where to go."""
-    agora = db.now()
-    out: list[dict] = []
-    sem_nota = db.rows(
-        "SELECT a.id, a.inicio, p.id patient_id, p.nome FROM appointments a JOIN patients p ON p.id = a.patient_id "
-        "WHERE a.status = 'realizada' AND a.inicio >= ? AND a.inicio <= ? AND NOT EXISTS (SELECT 1 FROM notes n WHERE n.appointment_id = a.id) "
-        "ORDER BY a.inicio DESC LIMIT 20", iso(agora - timedelta(days=7)), iso(agora))
-    if sem_nota:
-        nomes = ", ".join(dict.fromkeys(_primeiro(r["nome"]) for r in sem_nota))
-        out.append({"chave": "evolucoes", "n": len(sem_nota), "titulo": f"{len(sem_nota)} {'evolução' if len(sem_nota) == 1 else 'evoluções'} para escrever",
-                    "texto": f"Sessões da última semana sem registro no prontuário: {nomes}.", "link": f"/pacientes/{sem_nota[0]['patient_id']}?aba=prontuario",
-                    "itens": [{"nome": r["nome"], "inicio": r["inicio"], "link": f"/pacientes/{r['patient_id']}?aba=prontuario"} for r in sem_nota[:6]]})
-    rec = db.value("SELECT COUNT(*) FROM charges WHERE pago_em IS NOT NULL AND receita_em IS NULL AND cancelada_em IS NULL AND convenio_id IS NULL AND pago_em >= ?",
-                   iso(agora - timedelta(days=62)))
-    if rec:
-        out.append({"chave": "receita", "n": rec, "titulo": f"{rec} {'recibo' if rec == 1 else 'recibos'} para emitir no Receita Saúde",
-                    "texto": "Pagamentos recebidos sem o recibo do Receita Saúde. Os dados estão prontos para copiar.", "link": "/financeiro?aba=receita"})
-    pedidos = db.value("SELECT COUNT(*) FROM waitlist WHERE origem = 'pagina' AND contatado_em IS NULL")
-    if pedidos:
-        out.append({"chave": "pedidos", "n": pedidos, "titulo": f"{pedidos} {'pessoa' if pedidos == 1 else 'pessoas'} pela sua página esperando resposta",
-                    "texto": "Responda pelo WhatsApp e confirme o horário que pediram.", "link": "/agenda?aba=pedidos"})
-    regs = db.value("SELECT COUNT(*) FROM registros WHERE lido_em IS NULL AND privado = 0")
-    if regs:
-        out.append({"chave": "registros", "n": regs, "titulo": f"{regs} {'registro novo' if regs == 1 else 'registros novos'} de pacientes",
-                    "texto": "Diários, registros de pensamentos e sonhos que chegaram e você ainda não leu.", "link": "/pacientes"})
-    return out
 
 
 # ------------------------------------------------------------------ posts sent to the phone

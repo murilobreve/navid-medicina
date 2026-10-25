@@ -1158,10 +1158,14 @@ def receita_linhas(mes: str | None = None, pendentes: bool = False) -> list[dict
     return sorted(linhas, key=lambda x: (x["pago_em"], x["fonte"], x["id"]))
 
 
-def _pendentes_contagem() -> int:
-    return (db.value("SELECT COUNT(*) FROM charges WHERE pago_em IS NOT NULL AND receita_em IS NULL AND cancelada_em IS NULL AND convenio_id IS NULL")
+def _pendentes_contagem(antes: str = "") -> int:
+    """The payments still without a Receita Saúde receipt (the rows receita_linhas(pendentes=True) would build), counted;
+    `antes`: only those paid before that day or month ("2026-10")."""
+    ate, args = ("AND pago_em < ? ", [antes]) if antes else ("", [])
+    return (db.value("SELECT COUNT(*) FROM charges WHERE pago_em IS NOT NULL AND receita_em IS NULL AND cancelada_em IS NULL AND convenio_id IS NULL "
+                     + ate, *args)
             + db.value("SELECT COUNT(*) FROM lancamentos WHERE tipo = 'entrada' AND origem = 'paciente' AND patient_id IS NOT NULL "
-                       "AND pago_em IS NOT NULL AND receita_em IS NULL AND " + _DE_PESSOA.format(t="")))
+                       "AND pago_em IS NOT NULL AND receita_em IS NULL AND " + _DE_PESSOA.format(t="") + " " + ate, *args))
 
 
 # ------------------------------------------------------------------ CSV for the accountant
@@ -1669,9 +1673,10 @@ def ver_receita_pendentes(mes: str | None = None, limite: int = 50, depois: int 
     linhas += [_linha_receita_l(r) for r in db.rows(_SEL_L + filtro_l + "ORDER BY l.pago_em, l.id LIMIT ?", *args, ate)] if ate else []
     linhas = sorted(linhas, key=lambda x: (x["pago_em"], x["fonte"], x["id"]))[depois:ate]
     total = sum(meses.values())
-    return {"total": total, "valor": _c(sum(valores.values())), "meses": meses, "valores": valores, "mes": m,
-            "linhas": linhas, "total_linhas": meses.get(m, 0) if m else total, "depois": depois,
-            "sem_cpf": len(sem), "sem_cpf_pacientes": [{"patient_id": k, "nome": v} for k, v in sorted(sem.items(), key=lambda x: x[1])]}
+    from .main import _Json  # late: main imports this module. A long list, written as JSON in this thread
+    return _Json({"total": total, "valor": _c(sum(valores.values())), "meses": meses, "valores": valores, "mes": m,
+                  "linhas": linhas, "total_linhas": meses.get(m, 0) if m else total, "depois": depois,
+                  "sem_cpf": len(sem), "sem_cpf_pacientes": [{"patient_id": k, "nome": v} for k, v in sorted(sem.items(), key=lambda x: x[1])]})
 
 
 @router.get("/tributos/receita-pendentes.csv")

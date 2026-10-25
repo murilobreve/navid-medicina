@@ -90,8 +90,13 @@ def test_dois_cliques_no_mesmo_horario_remarcam_uma_vez(api):
 def test_confirmacao_do_psicologo_e_estados_que_nao_voltam(api):
     pid = paciente(api, "Carla Confirma")
     aid = marcar(api, pid, "2026-10-27T10:00")["ids"][0]
-    assert api.patch(f"/api/appointments/{aid}", json={"status": "confirmada"}).status_code == 200
+    r = api.patch(f"/api/appointments/{aid}", json={"status": "confirmada"})
+    assert r.status_code == 200 and r.json()["confirmada_por"] == "Lívia Prado"  # the drawer: "Confirmada por Lívia Prado"
     assert atividade("Marcou a sessão de Carla Confirma") and not atividade("Confirmou a sessão de terça, 27/10")
+    # a new time asks for a new confirmation, by whoever gives it
+    outra = marcar(api, pid, "2026-10-29T10:00")["ids"][0]
+    api.patch(f"/api/appointments/{outra}", json={"status": "confirmada"})
+    assert api.patch(f"/api/appointments/{outra}", json={"inicio": "2026-10-29T15:00"}).json()["confirmada_por"] == ""
     with consultorio():
         assert db.value("SELECT tipo FROM activity WHERE texto LIKE '%Carla Confirma%como confirmada%'") == "psi"
     # a session ahead can't be a missed one; a missed one isn't reopened by a stray "confirmada"

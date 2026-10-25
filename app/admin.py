@@ -187,9 +187,19 @@ def _contagens(desde: str, agora: str) -> dict:
     }
 
 
-def _consultorio(slug: str, caminho: Path, emails: dict, acessos: dict, ia: dict, doms: dict) -> dict:
-    agora = db.iso(db.now())
-    n = _no_arquivo(caminho, lambda: _contagens(_antes(30), agora), {"nome": "", "psicologo": "", "pacientes": 0, "sessoes_30": 0})
+CONTAGENS_SEGUNDOS = 300  # how long a clinic's counts stand in the list: 150 clinics do not reopen 150 files every minute
+_contagens_cache: dict[str, tuple[float, dict]] = {}  # slug -> (time.monotonic() when counted, the counts)
+
+
+def _consultorio(slug: str, caminho: Path, emails: dict, acessos: dict, ia: dict, doms: dict, fresco: bool = False) -> dict:
+    """`fresco`: counted now (one clinic, after the team changed it), not from the last five minutes."""
+    guardado = _contagens_cache.get(slug)
+    if guardado and not fresco and time.monotonic() - guardado[0] < CONTAGENS_SEGUNDOS:
+        n = guardado[1]
+    else:
+        agora = db.iso(db.now())
+        n = _no_arquivo(caminho, lambda: _contagens(_antes(30), agora), {"nome": "", "psicologo": "", "pacientes": 0, "sessoes_30": 0})
+        _contagens_cache[slug] = (time.monotonic(), n)
     a = central.assinatura(slug)
     cota = central.cota_ia(slug)
     return {
@@ -222,7 +232,7 @@ def consultorios():
 
 
 def _um_consultorio(slug: str) -> dict:
-    return _consultorio(slug, central.caminho(slug), *_dados_centrais())
+    return _consultorio(slug, central.caminho(slug), *_dados_centrais(), fresco=True)
 
 
 @router.post("/admin/consultorios/{slug}/plano")

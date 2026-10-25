@@ -33,12 +33,15 @@ def paciente(api, nome: str, email: str, abordagem: str = "tcc") -> tuple[TestCl
 
 def test_registro_longo_e_recusado_e_nada_se_perde_calado(api):
     pac, pid = paciente(api, "Rita Longa", "rita.longa@teste.com")
-    r = pac.post(f"/api/patients/{pid}/registros", json={"tipo": "livre", "campos": {"texto": "x" * 4001}, "privado": True})
-    assert r.status_code == 422 and "4.000 caracteres" in r.json()["detail"]
+    # a free text (a diary) holds 20 thousand characters; a short line, 4 thousand
+    r = pac.post(f"/api/patients/{pid}/registros", json={"tipo": "livre", "campos": {"texto": "x" * 20001}, "privado": True})
+    assert r.status_code == 422 and "20.000 caracteres" in r.json()["detail"]
     assert pac.get(f"/api/patients/{pid}").json()["registros"] == []          # nothing saved, cut or not
-    assert pac.post(f"/api/patients/{pid}/registros", json={"tipo": "livre", "campos": {"texto": "y" * 4000}, "privado": True}).status_code == 200
+    r = pac.post(f"/api/patients/{pid}/registros", json={"tipo": "rpd", "campos": {"situacao": "Reunião", "emocao": "e" * 4001}, "privado": True})
+    assert r.status_code == 422 and "4.000 caracteres" in r.json()["detail"]
+    assert pac.post(f"/api/patients/{pid}/registros", json={"tipo": "livre", "campos": {"texto": "y" * 20000}, "privado": True}).status_code == 200
     salvo = pac.get(f"/api/patients/{pid}").json()["registros"][0]
-    assert len(salvo["campos"][0]["valor"]) == 4000
+    assert len(salvo["campos"][0]["valor"]) == 20000
     assert pac.post(f"/api/patients/{pid}/registros", json={"tipo": "livre", "campos": "texto"}).status_code == 422
 
 

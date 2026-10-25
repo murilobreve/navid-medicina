@@ -386,11 +386,19 @@ def com_recurso(recurso: str) -> list[str]:
     return [k for k, a in ABORDAGENS.items() if a["recursos"][recurso]]
 
 
+CAMPO_MAX = {"texto": 20000}  # characters of a field: a free text (a diary, a dream) runs long; a line or a 0 to 10 is short
+CAMPO_MAX_PADRAO = 4000
+
+
+def campo_max(tipo_campo: str) -> int:
+    return CAMPO_MAX.get(tipo_campo, CAMPO_MAX_PADRAO)
+
+
 def registro_valido(chave_abordagem: str, tipo: str, campos: dict) -> dict:
     """Only this approach's forms, only their fields, as text."""
     if tipo not in ABORDAGENS.get(chave_abordagem, ABORDAGENS[PADRAO])["registros"]:
         raise ValueError(f"registro {tipo} fora da abordagem")
-    limpos = {c: str(campos.get(c, "")).strip()[:4000] for c, _, _ in REGISTROS[tipo]["campos"]}
+    limpos = {c: str(campos.get(c, "")).strip()[:campo_max(t)] for c, _, t in REGISTROS[tipo]["campos"]}
     if not any(limpos.values()):
         raise ValueError("registro vazio")
     return limpos

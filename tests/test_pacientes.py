@@ -197,17 +197,25 @@ def test_o_nome_da_plataforma_nao_volta():
     assert achados == []
 
 
-def test_mensagens_com_o_nome_da_plataforma(api):
+def test_mensagens_ao_paciente_falam_da_clinica(api):
+    """The patient's messages speak of the clinic (or the psychologist, without a clinic name), never of the platform."""
     pid = api.post("/api/patients", json={"nome": "Bruno Tavares", "telefone": "11987654321"}).json()["id"]
     cadastro = next(m for m in api.get("/api/outbox").json() if m["patient_id"] == pid and m["origem"] == "cadastro")
-    assert cadastro["texto"] == ("Oi, Bruno. Boas-vindas ao espaço de Clara Moura na Navid Plataforma de Psicologia. Em seguida mando o link "
+    assert cadastro["texto"] == ("Oi, Bruno. Boas-vindas ao espaço de Clara Moura. Em seguida mando o link "
                                  "para você criar o seu acesso, com o questionário inicial e o contrato para preencher antes da primeira sessão.")
     conv = api.post(f"/api/patients/{pid}/convite", json={}).json()
-    assert f"Aqui é Clara Moura. Este é o link para criar o seu acesso na {NOME}:" in conv["mensagem"]
-    assert ultima_atividade(api)["texto"] == f"Convidou Bruno Tavares para a {NOME}."
-    assert api.get("/api/mensagens").json()["mensagens"][0]["assunto"] == f"Convite para a {NOME}"
+    assert conv["mensagem"].startswith("Oi, Bruno. Este é o link para criar o seu acesso ao espaço de Clara Moura: {link}")
+    assert ultima_atividade(api)["texto"] == "Gerou o link para Bruno Tavares criar o acesso ao app."
+    assert api.get("/api/mensagens").json()["mensagens"][0]["assunto"] == "Convite para criar o acesso"
     zap = api.get(f"/api/patients/{pid}/whatsapp").json()["modelos"]
-    assert f"Criei o seu acesso à {NOME}," in next(m for m in zap if m["chave"] == "boas-vindas")["texto"]
+    boas = next(m for m in zap if m["chave"] == "boas-vindas")["texto"]
+    # only what is really waiting for the patient: no contract was sent, so it isn't promised
+    assert "Este é o link para você criar o seu acesso, onde ficam as suas sessões e o questionário inicial:\n{convite}" in boas
+    assert NOME not in boas and "contrato" not in boas
+    api.put("/api/profile", json={"nome_consultorio": "Clínica Moura"})
+    zap = api.get(f"/api/patients/{pid}/whatsapp").json()["modelos"]
+    assert "criar o seu acesso ao espaço de Clínica Moura, onde ficam" in next(m for m in zap if m["chave"] == "boas-vindas")["texto"]
+    api.put("/api/profile", json={"nome_consultorio": ""})
 
 
 def test_texto_padrao_antigo_salvo_vira_o_novo(api):
@@ -219,8 +227,7 @@ def test_texto_padrao_antigo_salvo_vira_o_novo(api):
     with consultorio():
         seed.ensure()
         msgs = db.loads(db.value("SELECT mensagens FROM profile WHERE id = 1"), {})
-    assert msgs == {"cadastro": logic.MENSAGENS["cadastro"][2], "tarefa": proprio}
-    assert NOME in msgs["cadastro"]
+    assert msgs == {"tarefa": proprio}  # the old default leaves the saved ones: the current default applies
     # the welcome that promised a link it didn't carry, saved as it was, follows the new one too
     sem_link = ("Oi, {nome}. Aqui está o seu acesso ao espaço de {psicologo} na Navid Plataforma de Psicologia: a anamnese e o contrato "
                 "estão lá para você preencher antes da primeira sessão.")
@@ -228,5 +235,5 @@ def test_texto_padrao_antigo_salvo_vira_o_novo(api):
         c.execute("UPDATE profile SET mensagens = ? WHERE id = 1", (json.dumps({"cadastro": sem_link}),))
     with consultorio():
         seed.ensure()
-        assert db.loads(db.value("SELECT mensagens FROM profile WHERE id = 1"), {})["cadastro"] == logic.MENSAGENS["cadastro"][2]
+        assert "cadastro" not in db.loads(db.value("SELECT mensagens FROM profile WHERE id = 1"), {})
     api.put("/api/profile", json={"mensagens": {}})
