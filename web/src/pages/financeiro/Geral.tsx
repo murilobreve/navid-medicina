@@ -4,12 +4,16 @@ import { useApp } from "../../App";
 import { dm, plural } from "../../lib/format";
 import { navigate, onLink } from "../../lib/router";
 import { ErrorBox, Kpi, Loading, useData } from "../../components/ui";
-import type { ResumoFinanceiro } from "../../lib/types";
-import { Barras, diaCurto, Ferramentas, reais, rotuloPeriodo, SeletorPeriodo, useCobrarPix, usePeriodo, type ItemBarra } from "./comum";
+import type { LinhaCobranca, ResumoFinanceiro } from "../../lib/types";
+import { Barras, diaCurto, Ferramentas, reais, ReceberDrawer, rotuloPeriodo, SeletorPeriodo, useCobrarPix, usePeriodo, type ItemBarra } from "./comum";
 import { GraficoFluxo, gruposDias, gruposSemanas } from "./Grafico";
 import { LinhaMovimento } from "./Fluxo";
 
-type Resumo = ResumoFinanceiro & { cobranca: ResumoFinanceiro["cobranca"] & { n_avisados?: number } };
+/** informado_em: the patient said they paid, waiting for the psychologist to find it in the bank. A bill's `link`: where
+ *  it lives when it is not a cost's (a tax launched in the fluxo de caixa). */
+type Antiga = LinhaCobranca & { informado_em?: string | null };
+type Resumo = Omit<ResumoFinanceiro, "cobranca" | "contas"> & { cobranca: Omit<ResumoFinanceiro["cobranca"], "antigas"> & { n_avisados?: number; antigas: Antiga[] };
+  contas: (ResumoFinanceiro["contas"][number] & { link?: string })[] };
 
 /** Financeiro, the summary: the period's money at a glance, its chart, who owes and the next bills. Its numbers are
  *  the fluxo de caixa's (money that reached or left the bank), as their labels say. */
@@ -111,8 +115,9 @@ function ListaDia({ data, hoje, link }: { data: ResumoFinanceiro; hoje: string; 
   );
 }
 
-function CobrancaConcisa({ data }: { data: ResumoFinanceiro }) {
+function CobrancaConcisa({ data }: { data: Resumo }) {
   const { cobrar, janela } = useCobrarPix();
+  const [receber, setReceber] = useState<Antiga | null>(null);
   const c = data.cobranca;
   return (
     <section className="card fin-secao fin-concisa">
@@ -125,10 +130,13 @@ function CobrancaConcisa({ data }: { data: ResumoFinanceiro }) {
               <li key={x.id}>
                 <span className="col" style={{ gap: 0, minWidth: 0 }}>
                   <a className="fin-link" href={`/pacientes/${x.patient_id}?aba=financeiro`} onClick={onLink(`/pacientes/${x.patient_id}?aba=financeiro`)}>{x.nome}</a>
-                  <span className="tiny muted">{plural(x.dias ?? 0, "dia", "dias")} de atraso{x.convenio_nome ? `, ${x.convenio_nome}` : ""}</span>
+                  {/* the patient said they paid: it waits for the bank, never charged again meanwhile */}
+                  {!x.convenio_id && x.informado_em ? <span className="tiny muted">Avisou que pagou em {dm(x.informado_em)}, aguardando confirmação</span>
+                    : <span className="tiny muted">{plural(x.dias ?? 0, "dia", "dias")} de atraso{x.convenio_nome ? `, ${x.convenio_nome}` : ""}</span>}
                 </span>
                 <b className="num">{reais(x.valor)}</b>
-                {!x.convenio_id && <button type="button" className="btn sm" onClick={() => cobrar(x, x.nome.split(" ")[0])}>{x.cobrado_em ? "Cobrar de novo" : "Cobrar via Pix"}</button>}
+                {!x.convenio_id && (x.informado_em ? <button type="button" className="btn sm" onClick={() => setReceber(x)}>Confirmar recebimento</button>
+                  : <button type="button" className="btn sm" onClick={() => cobrar(x, x.nome.split(" ")[0])}>{x.cobrado_em ? "Cobrar de novo" : "Cobrar via Pix"}</button>)}
               </li>
             ))}
           </ul>
@@ -137,19 +145,22 @@ function CobrancaConcisa({ data }: { data: ResumoFinanceiro }) {
       <p className="small muted fin-rodape">Próximos 7 dias: <b className="num">{reais(c.proximos)}</b> em {plural(c.n_proximos, "sessão", "sessões")}</p>
       <a className="btn sm ghost fin-ver" href="/financeiro?aba=cobranca" onClick={onLink("/financeiro?aba=cobranca")}>Ver cobrança<ArrowRight size={14} /></a>
       {janela}
+      {receber && <ReceberDrawer c={receber} onClose={() => setReceber(null)} />}
     </section>
   );
 }
 
-function ProximasContas({ data, hoje }: { data: ResumoFinanceiro; hoje: string }) {
+function ProximasContas({ data, hoje }: { data: Resumo; hoje: string }) {
+  // a monthly cost is one line: its first bill still open (the overdue one, else the next), not one per month
+  const contas = data.contas.filter((d, i, xs) => !d.custo_id || xs.findIndex((x) => x.custo_id === d.custo_id) === i);
   return (
     <section className="card fin-secao fin-concisa">
       <div className="fin-secao-h"><h2 className="h3">Próximas contas</h2></div>
-      {data.contas.length === 0 ? <p className="small muted">Nenhuma conta a pagar por enquanto.</p> : (
+      {contas.length === 0 ? <p className="small muted">Nenhuma conta a pagar por enquanto.</p> : (
         <ul className="fin-mini">
-          {data.contas.map((d) => (
-            <li key={d.id}>
-              <button type="button" className="linkbtn mudo fin-conta" onClick={() => navigate(`/financeiro?aba=custos&mes=${d.data.slice(0, 7)}`)}>
+          {contas.map((d) => (
+            <li key={`${d.link ? "l" : "d"}${d.id}`}>
+              <button type="button" className="linkbtn mudo fin-conta" onClick={() => navigate(d.link ?? `/financeiro?aba=custos&mes=${d.data.slice(0, 7)}`)}>
                 <span className="col" style={{ gap: 0, minWidth: 0, textAlign: "left" }}>
                   <b>{d.descricao}</b>
                   <span className="tiny" style={{ color: d.vencida ? "var(--bad)" : "var(--muted)" }}>{d.vencida ? `venceu ${dm(d.data)}` : d.data === hoje ? "vence hoje" : `vence ${diaCurto(d.data, hoje).toLowerCase()}`}</span>

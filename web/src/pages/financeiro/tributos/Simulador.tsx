@@ -6,6 +6,9 @@ import { Dinheiro, brl, pct } from "./comum";
 
 type Campo = "faturamento" | "despesas" | "folha" | "contador" | "iss" | "cbs" | "preco";
 type Entrada = Record<Campo, number | "">;
+/** Each field's range, the same the field says and checks (the ISS of 2% to 5% of the law): out of it, nothing is asked. */
+const FAIXA: Record<Campo, [number, number?]> = { faturamento: [0], despesas: [0], folha: [0], contador: [0], iss: [2, 5], cbs: [0, 30], preco: [0] };
+const fora = (e: Entrada) => (Object.entries(e) as [Campo, number | ""][]).some(([k, v]) => v !== "" && (Number.isNaN(v) || v < FAIXA[k][0] || (FAIXA[k][1] != null && v > FAIXA[k][1]!)));
 
 /** An empty amount is zero (never the average behind a blank field); an empty rate keeps the reference one, which
  *  the note under the price says. */
@@ -21,8 +24,8 @@ export default function Simulador() {
   useEffect(() => {
     if (data && !e) { const x = { ...data.entrada, preco: data.preco.preco }; inicial.current = x; setE(x); }
   }, [data, e]);
-  useEffect(() => {  // a pause in the typing asks again, not each key; nothing while a field can't be read, nor for the first values
-    if (!e || Object.values(e).some((v) => Number.isNaN(v))) return;
+  useEffect(() => {  // a pause in the typing asks again, not each key; nothing while a field can't be read or is out of range, nor for the first values
+    if (!e || fora(e)) return;
     const t = window.setTimeout(() => setQ((atual) => (atual || consulta(e) !== consulta(inicial.current ?? e) ? consulta(e) : atual)), 350);
     return () => window.clearTimeout(t);
   }, [e]);
@@ -46,10 +49,10 @@ export default function Simulador() {
           <Field label="Despesas dedutíveis por mês"><Dinheiro valor={e.despesas} onChange={set("despesas")} min={0} label="Despesas dedutíveis por mês" /></Field>
           <Field label="Pró-labore e salários por mês" hint="Só para os regimes com CNPJ."><Dinheiro valor={e.folha} onChange={set("folha")} min={0} label="Pró-labore e salários por mês" /></Field>
           <Field label="Contador da empresa por mês" hint="Opcional. Entra só nos regimes com CNPJ."><Dinheiro valor={e.contador} onChange={set("contador")} min={0} label="Contador da empresa por mês" /></Field>
-          <Field label="ISS da empresa" hint="De 2% a 5%, no Lucro Presumido."><Dinheiro valor={e.iss} onChange={set("iss")} min={0} max={5} sufixo="%" label="ISS da empresa" /></Field>
-          <Field label="CBS de referência" hint="Depende de resolução do Senado."><Dinheiro valor={e.cbs} onChange={set("cbs")} min={0} max={30} sufixo="%" label="CBS de referência" /></Field>
+          <Field label="ISS da empresa" hint="De 2% a 5%, no Lucro Presumido."><Dinheiro valor={e.iss} onChange={set("iss")} min={FAIXA.iss[0]} max={FAIXA.iss[1]} sufixo="%" label="ISS da empresa" /></Field>
+          <Field label="CBS de referência" hint="Depende de resolução do Senado."><Dinheiro valor={e.cbs} onChange={set("cbs")} min={FAIXA.cbs[0]} max={FAIXA.cbs[1]} sufixo="%" label="CBS de referência" /></Field>
         </div>
-        {error && <div className="note small" role="alert">{error}</div>}
+        {error && !fora(e) && <div className="note small" role="alert">{error}</div>}
       </section>
 
       <section className="card col" style={{ gap: 16 }} aria-labelledby="sim-result">

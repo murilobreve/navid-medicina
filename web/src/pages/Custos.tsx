@@ -5,7 +5,7 @@ import { dm, monthName, plural } from "../lib/format";
 import { useLocation } from "../lib/router";
 import { useApp } from "../App";
 import { Chip, Drawer, ErrorBox, Field, Hint, Kpi, Loading, useAction, useConfirmar, useData, useToast } from "../components/ui";
-import { Comprovante, Ferramentas, Lido, mudarEndereco, numero, Opcoes, reais } from "./financeiro/comum";
+import { Comprovante, erroValor, Ferramentas, Lido, mudarEndereco, numero, Opcoes, reais } from "./financeiro/comum";
 import type { CategoriaCusto, ContaMes, Custos as CustosT, RegraCusto, TipoCusto } from "../lib/types";
 import { Vazio } from "../components/ui";
 
@@ -182,7 +182,8 @@ function FormCusto({ data, inicial, regra, onClose }: { data: CustosT; inicial?:
   const pct = f.tipo === "percentual";
   const repete = ["mensal", "anual", "parcelada"].includes(f.tipo);
   const valor = numero(f.valor);
-  const ok = f.categoria && f.descricao.trim() && valor > 0 && (!pct || valor <= 100);
+  const erro = erroValor(f.valor, pct);
+  const ok = f.categoria && f.descricao.trim() && valor > 0 && !erro;
 
   const salvar = async () => {
     const corpo: Record<string, unknown> = { descricao: f.descricao, categoria: f.categoria, valor, dedutivel: f.dedutivel, no_fluxo: f.fluxo };
@@ -224,7 +225,7 @@ function FormCusto({ data, inicial, regra, onClose }: { data: CustosT; inicial?:
         <div className="two">
           <Field label={pct ? "Porcentagem (%)" : f.tipo === "parcelada" ? "Valor de cada parcela (R$)" : f.tipo === "por_sessao" ? "Valor por sessão (R$)" : "Valor (R$)"}
             hint={f.tipo === "mensal" ? "Muda todo mês? Use uma média e ajuste quando a conta chegar." : pct ? "Calculado sobre o que você recebe no mês." : f.tipo === "por_sessao" ? "Multiplicado pelas sessões feitas no mês." : undefined}>
-            <input className="input" inputMode="decimal" value={f.valor} onChange={(e) => set("valor", e.target.value)} placeholder={pct ? "6" : "0,00"} aria-invalid={!!f.valor.trim() && Number.isNaN(valor)} />
+            <input className="input" inputMode="decimal" value={f.valor} onChange={(e) => set("valor", e.target.value)} placeholder={pct ? "6" : "0,00"} aria-invalid={!!erro} />
             <Lido texto={f.valor} pct={pct} />
           </Field>
           {repete && <Field label="Dia do vencimento"><input className="input" inputMode="numeric" value={f.dia} onChange={(e) => set("dia", e.target.value.replace(/\D/g, "").slice(0, 2))} /></Field>}
@@ -242,7 +243,7 @@ function FormCusto({ data, inicial, regra, onClose }: { data: CustosT; inicial?:
           <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.passados} onChange={(e) => set("passados", e.target.checked)} />As contas que já venceram foram pagas</label>
         )}
         {!regra && f.tipo === "avulsa" && (
-          <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.paga} onChange={(e) => set("paga", e.target.checked)} />Já paguei</label>
+          <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.paga} onChange={(e) => set("paga", e.target.checked)} />Já está pago</label>
         )}
         <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.dedutivel} onChange={(e) => set("dedutivel", e.target.checked)} />Dedutível no livro-caixa<Hint text={DEDUTIVEL} /></label>
         <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.fluxo} onChange={(e) => set("fluxo", e.target.checked)} />Lançar no fluxo de caixa<Hint text={FLUXO} /></label>
@@ -256,7 +257,7 @@ function FormCusto({ data, inicial, regra, onClose }: { data: CustosT; inicial?:
             </div>
           </div>
         )}
-        {regra && <button type="button" className="btn sm ghost danger" style={{ alignSelf: "flex-start" }} onClick={apagar}>Cadastrei errado: apagar de vez</button>}
+        {regra && <button type="button" className="btn sm ghost danger" style={{ alignSelf: "flex-start" }} onClick={apagar}>Apagar o custo e todas as contas dele</button>}
       </div>
     </Drawer>
   );
@@ -291,7 +292,7 @@ function FormConta({ conta, catalogo, onClose }: { conta: ContaMes; catalogo: Ca
         <Field label="Descrição"><input className="input" value={f.descricao} maxLength={120} onChange={(e) => set("descricao", e.target.value)} /></Field>
         {!conta.custo_id && <Field label="Categoria"><Categorias catalogo={catalogo} value={f.categoria} onChange={(v) => set("categoria", v)} /></Field>}
         <div className="two">
-          <Field label="Valor (R$)"><input className="input" inputMode="decimal" value={f.valor} onChange={(e) => set("valor", e.target.value)} autoFocus aria-invalid={!!f.valor.trim() && Number.isNaN(valor)} /><Lido texto={f.valor} /></Field>
+          <Field label="Valor (R$)"><input className="input" inputMode="decimal" value={f.valor} onChange={(e) => set("valor", e.target.value)} autoFocus aria-invalid={!!erroValor(f.valor)} /><Lido texto={f.valor} /></Field>
           <Field label="Data"><input className="input" type="date" value={f.data} onChange={(e) => set("data", e.target.value)} /></Field>
         </div>
         <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.paga} onChange={(e) => set("paga", e.target.checked)} />Paga</label>

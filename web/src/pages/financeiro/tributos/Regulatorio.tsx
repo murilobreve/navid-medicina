@@ -35,7 +35,7 @@ export default function Regulatorio() {
           ))}
         </ul>
       </section>
-      <p className="small muted">A pessoa da secretaria pode ter o próprio acesso ao Navid, sem ver o prontuário (Configurações, Equipe). Contrato de operador e plano para incidentes ainda não estão no Navid. Nunca compartilhe a sua senha. <LinkSecao secao="entenda" className="">Ler o texto completo</LinkSecao></p>
+      <p className="small muted">A pessoa da secretaria pode ter o próprio acesso ao Navid, sem ver o prontuário (<a href="/configuracoes?aba=equipe" onClick={onLink("/configuracoes?aba=equipe")}>Configurações, Equipe e acessos</a>). Contrato de operador e plano para incidentes ainda não estão no Navid. Nunca compartilhe a sua senha. <LinkSecao secao="entenda" className="">Ler o texto completo</LinkSecao></p>
     </>
   );
 }

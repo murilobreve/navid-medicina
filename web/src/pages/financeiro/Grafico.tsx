@@ -9,7 +9,7 @@ import { reais } from "./comum";
 
 export interface GrupoFluxo {
   chave: string; rotulo: string; titulo: string; de: string; ate: string;
-  entrou: number; saiu: number; previsto_entrar: number; previsto_sair: number; acumulado: number; projetado: number | null;
+  entrou: number; saiu: number; previsto_entrar: number; previsto_sair: number; acumulado: number; projetado: number | null; saldo: number;
 }
 
 /** The days of a week or month as the chart's groups ("seg. 5" in a week, "5" in a month). */
@@ -66,8 +66,11 @@ function coluna(x: number, y0: number, w: number, h: number, cima: boolean, redo
 
 type Linha = { cor?: string; traco?: boolean; valor: string; nome: string };
 
-export function GraficoFluxo({ grupos, hoje, previstos, compacto: pequeno, titulo }: {
-  grupos: GrupoFluxo[]; hoje: string; previstos: boolean; compacto?: boolean; titulo: string;
+/** `emCaixa`: a starting balance was given, so the line below is the bank's ("Saldo em caixa", from each day's `saldo`)
+ *  instead of the period's running result; from today on it ends at `previstoFim`, the KPI's "Saldo previsto" (which also
+ *  counts what was late before the period). */
+export function GraficoFluxo({ grupos, hoje, previstos, compacto: pequeno, titulo, emCaixa, previstoFim }: {
+  grupos: GrupoFluxo[]; hoje: string; previstos: boolean; compacto?: boolean; titulo: string; emCaixa?: boolean; previstoFim?: number | null;
 }) {
   const [ref, w] = useLargura<HTMLDivElement>();
   const caixa = useRef<HTMLDivElement>(null);
@@ -80,7 +83,12 @@ export function GraficoFluxo({ grupos, hoje, previstos, compacto: pequeno, titul
   const iHoje = grupos.findIndex((g) => g.de <= hoje && hoje <= g.ate);
   const ultimoReal = iHoje >= 0 ? iHoje : grupos.length && grupos[0].de > hoje ? -1 : n - 1;
   const temProjecao = previstos && ultimoReal < n - 1;
-  const saldoDe = (i: number) => (i <= ultimoReal || !temProjecao ? grupos[i].acumulado : grupos[i].projetado ?? grupos[i].acumulado);
+  const fim = n - 1;
+  // the bank before the period plus what moved in it; the projection adds what is expected (the late ones too, from today)
+  const antes = (i: number) => (emCaixa ? grupos[i].saldo - grupos[i].acumulado : 0);
+  const ajuste = emCaixa && previstoFim != null && n ? previstoFim - (antes(fim) + (grupos[fim].projetado ?? grupos[fim].acumulado)) : 0;
+  const saldoDe = (i: number) => (i <= ultimoReal || !temProjecao ? antes(i) + grupos[i].acumulado : antes(i) + (grupos[i].projetado ?? grupos[i].acumulado) + ajuste);
+  const nomeSaldo = emCaixa ? "Saldo em caixa" : "Saldo do período";
 
   // two panels on one x axis: the columns on top, the running result below
   const Hb = pequeno ? 140 : 170, Hl = pequeno ? 72 : 92, vao = 26, esq = 62, dir = 14, topo = 18, base = 28;
@@ -99,7 +107,6 @@ export function GraficoFluxo({ grupos, hoje, previstos, compacto: pequeno, titul
   const pontos = (de: number, ate: number) => grupos.slice(de, ate + 1).map((_, k) => `${k ? "L" : "M"}${cx(de + k).toFixed(1)},${yl(saldoDe(de + k)).toFixed(1)}`).join("");
   const solida = ultimoReal >= 0 ? pontos(0, ultimoReal) : "";
   const tracejada = temProjecao ? pontos(Math.max(0, ultimoReal), n - 1) : "";
-  const fim = n - 1;
   // the line's last value, written beside its point on the side the line does not come from (it would cross the text)
   const iRotulo = temProjecao ? fim : Math.max(0, ultimoReal);
   const desce = iRotulo > 0 && saldoDe(iRotulo - 1) > saldoDe(iRotulo);
@@ -110,7 +117,7 @@ export function GraficoFluxo({ grupos, hoje, previstos, compacto: pequeno, titul
     if (previstos && g.previsto_entrar) l.push({ cor: "var(--viz-1)", traco: true, nome: "a entrar", valor: reais(g.previsto_entrar) });
     l.push({ cor: "var(--viz-2)", nome: "saiu", valor: reais(g.saiu) });
     if (previstos && g.previsto_sair) l.push({ cor: "var(--viz-2)", traco: true, nome: "a pagar", valor: reais(g.previsto_sair) });
-    l.push({ cor: "var(--ink)", nome: i > ultimoReal && temProjecao ? "saldo do período previsto" : "saldo do período", valor: reais(saldoDe(i)) });
+    l.push({ cor: "var(--ink)", nome: `${nomeSaldo.toLowerCase()}${i > ultimoReal && temProjecao ? " previsto" : ""}`, valor: reais(saldoDe(i)) });
     return l;
   };
   const mostrar = (i: number) => (e: React.PointerEvent) => {
@@ -152,7 +159,7 @@ export function GraficoFluxo({ grupos, hoje, previstos, compacto: pequeno, titul
                 <text x={esq - 8} y={yl(t) + 4} textAnchor="end" className="g-eixo">{compacto(t)}</text>
               </g>
             ))}
-            <text x={esq} y={topoL - 9} className="g-eixo fin-painel">Saldo do período</text>
+            <text x={esq} y={topoL - 9} className="g-eixo fin-painel">{nomeSaldo}</text>
             {iHoje >= 0 && n > 1 && (
               <g className="fin-hoje" aria-hidden>
                 <line x1={cx(iHoje)} x2={cx(iHoje)} y1={topo - 6} y2={topoL + Hl} />
@@ -194,7 +201,7 @@ export function GraficoFluxo({ grupos, hoje, previstos, compacto: pequeno, titul
         <span><i style={{ background: "var(--viz-1)" }} />Entradas</span>
         <span><i style={{ background: "var(--viz-2)" }} />Saídas</span>
         {previstos && <span><i className="fin-hachura" />Previsto</span>}
-        <span><i className="fin-traco" />Saldo do período</span>
+        <span><i className="fin-traco" />{nomeSaldo}</span>
         {temProjecao && <span><i className="fin-traco proj" />Com o previsto</span>}
         <button type="button" className="linkish small" onClick={() => setTabela(!tabela)} aria-expanded={tabela}>{tabela ? "Esconder a tabela" : "Ver em tabela"}</button>
       </div>
@@ -207,7 +214,7 @@ export function GraficoFluxo({ grupos, hoje, previstos, compacto: pequeno, titul
       {tabela && (
         <div className="fin-tabela-wrap">
           <table className="t fin-t">
-            <thead><tr><th>{grupos[0]?.de !== grupos[0]?.ate ? "Semana" : "Dia"}</th><th className="r">Entrou</th>{previstos && <th className="r">A entrar</th>}<th className="r">Saiu</th>{previstos && <th className="r">A pagar</th>}<th className="r">Saldo do período</th></tr></thead>
+            <thead><tr><th>{grupos[0]?.de !== grupos[0]?.ate ? "Semana" : "Dia"}</th><th className="r">Entrou</th>{previstos && <th className="r">A entrar</th>}<th className="r">Saiu</th>{previstos && <th className="r">A pagar</th>}<th className="r">{nomeSaldo}</th></tr></thead>
             <tbody>
               {grupos.map((g, i) => (
                 <tr key={g.chave}>
@@ -216,7 +223,7 @@ export function GraficoFluxo({ grupos, hoje, previstos, compacto: pequeno, titul
                   {previstos && <td className="r num" data-rotulo="A entrar">{reais(g.previsto_entrar)}</td>}
                   <td className="r num" data-rotulo="Saiu">{reais(g.saiu)}</td>
                   {previstos && <td className="r num" data-rotulo="A pagar">{reais(g.previsto_sair)}</td>}
-                  <td className="r num" data-rotulo="Saldo do período">{reais(saldoDe(i))}</td>
+                  <td className="r num" data-rotulo={nomeSaldo}>{reais(saldoDe(i))}</td>
                 </tr>
               ))}
             </tbody>
