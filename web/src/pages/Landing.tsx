@@ -8,6 +8,7 @@ import { aplicarMarca } from "../lib/marca";
 import { Assinatura, Cena, Emblema, Icone, Simbolo, temEmblema, type NomeIcone } from "../components/Desenhos";
 import { LinksLegais } from "./Auth";
 import type { AbordagemResumo } from "../lib/types";
+import "../landing.css";
 
 /** What the server says about Navid itself (auth.navid_publico): the team's contacts, when set up, and the plan's price. */
 type Navid = { email: string; whatsapp: string; preco: number | null };
@@ -67,7 +68,7 @@ function Contato({ href, rotulo, children }: { href: string; rotulo: string; chi
 
 /** Navid's public page: what a psychologist gets, by area beside real screens, the approaches, the price and the way in. */
 export default function Landing({ cobranca = false }: { cobranca?: boolean }) {
-  useEffect(() => { aplicarMarca(null); document.title = "Navid Plataforma de Psicologia"; }, []);
+  useEffect(() => { aplicarMarca(null); document.title = "Navid · Plataforma de Psicologia"; }, []);
   const [cat, setCat] = useState<AbordagemResumo[]>([]);
   const [navid, setNavid] = useState<Navid | null>(null);
   useEffect(() => { api.get<AbordagemResumo[]>("/abordagens").then(setCat, () => {}); }, []);
@@ -87,9 +88,10 @@ export default function Landing({ cobranca = false }: { cobranca?: boolean }) {
         </nav>
       </header>
 
+      <main id="conteudo">
       <section className="lp-hero">
         <div className="lp-hero-t">
-          <span className="contexto">NAVID PLATAFORMA DE PSICOLOGIA</span>
+          <span className="contexto">Navid · Plataforma de Psicologia</span>
           <h1>Gestão ágil e inteligente<br /><span className="lp-para">para você.</span><br />Experiência personalizada<br /><span className="lp-para">para seus pacientes.</span></h1>
           <p className="lp-lead">Tenha tudo o que precisa para gerir sua clínica em um só lugar: agenda inteligente, controle financeiro e tributário e uma página exclusiva com a sua identidade, para oferecer uma experiência mais próxima e personalizada aos seus pacientes.</p>
           <div className="row wrap" style={{ gap: 10 }}>
@@ -154,11 +156,12 @@ export default function Landing({ cobranca = false }: { cobranca?: boolean }) {
           <a className="btn lg" href="/entrar" onClick={onLink("/entrar")}>Já tenho clínica</a>
         </div>
       </section>
+      </main>
 
       <footer className="lp-foot">
         <div className="lp-foot-col">
-          <span className="row" style={{ gap: 8 }}><Simbolo largura={34} /><span>Navid Plataforma de Psicologia</span></span>
-          <span>© {new Date().getFullYear()} Navid Plataforma de Psicologia. Todos os direitos reservados.</span>
+          <span className="row" style={{ gap: 8 }}><Simbolo largura={34} /><span>Navid · Plataforma de Psicologia</span></span>
+          <span>© {new Date().getFullYear()} Navid · Plataforma de Psicologia. Todos os direitos reservados.</span>
         </div>
         <div className="lp-foot-col">
           <b>Navid</b>
