@@ -95,7 +95,7 @@ def test_desfazer_recebimento_leva_o_aviso_e_o_comprovante(api, monkeypatch):
     assert api.post(f"/api/charges/{cid}/recibo", json={}).status_code == 409  # no "Recebi de..." for what did not come in
 
 
-def test_comprovante_de_pacote_sem_crase(api):
+def test_comprovante_de_sessao_com_crase(api):
     pid = paciente(api, "Gustavo Pacote")
     cid = sql("INSERT INTO charges (patient_id, descricao, valor, vencimento, pago_em) VALUES (?, 'Sessão de 21/10', 160, '2026-10-01', '2026-10-01T10:00')", pid)
     api.post(f"/api/charges/{cid}/recibo", json={})
@@ -308,6 +308,14 @@ def test_contato_de_privacidade_cai_no_whatsapp_sem_inventar_email(api, monkeypa
 def test_hora_dos_textos_guardados_como_as_telas():
     assert logic.dia_hora("2026-10-06T15:00") == "terça, 06/10 às 15h" and logic.dia_hora("2026-10-06T09:30") == "terça, 06/10 às 9h30"
     assert date(2026, 10, 6).weekday() == 1
+
+
+def test_hora_da_mensagem_de_sessao_marcada_como_as_outras(api):
+    pid = paciente(api, "Otávio Hora")
+    sql("""UPDATE profile SET mensagens = '{"marcada": "Oi, {nome}. Ficou para {quando}, começa às {hora}."}' WHERE id = 1""")
+    api.post("/api/appointments", json={"patient_id": pid, "inicio": "2026-10-07T16:30"})
+    sql("UPDATE profile SET mensagens = '{}' WHERE id = 1")
+    assert saidas(pid, "agenda")[-1]["texto"] == "Oi, Otávio. Ficou para quarta, 07/10 às 16h30, começa às 16h30."
 
 
 def test_conflitos_da_semana_nao_repetem_horario_enquanto_ha_outros(api):

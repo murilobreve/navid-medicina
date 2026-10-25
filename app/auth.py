@@ -875,13 +875,15 @@ def interesse(slug: str, request: Request, body: dict = Body(...)):
             o_que = ("uma sessão extra" if freq == "unica" else "um novo horário fixo") if paciente_ja else "uma conversa"
             db.log(c, "pac", logic.primeiro_nome(nome), ("Pediu " + o_que + " pela página da clínica" if paciente_ja else "Deixou o contato pela página da clínica")
                    + (f" ({logic.dia_hora(horario)})." if horario else "."))
-            pedido = f" Pediu {logic.dia_hora(horario)}: confirme em Agenda, Pedidos do site, e a sessão fica marcada." if horario else ""
+            pedido = f" Pediu {logic.dia_hora(horario)}: confirme em Agenda, Pedidos de horário, e a sessão fica marcada." if horario else ""
             titulo = (f"{nome} pediu {o_que}" if paciente_ja else f"{nome} quer marcar uma conversa") + (f" ({logic.dia_hora(horario)})" if horario else "")
             logic.alertar(c, "ok", titulo,
                           # the number was typed by whoever filled the form: it points to a record, it doesn't prove who it is
                           ("Chegou pela página da clínica." + (f" O WhatsApp bate com o cadastro de {quem}: confirme com a pessoa." if pid
                                                                    else " O WhatsApp não bate com um paciente só: confira quem é.")
-                           if paciente_ja else "Chegou pela página da clínica (link na bio). Está na lista de espera com o WhatsApp.") + pedido,
+                           # with a time chosen it is answered in Pedidos de horário, not on the waiting list
+                           if paciente_ja else "Chegou pela página da clínica." if horario
+                           else "Chegou pela página da clínica (link na bio). Está na lista de espera com o WhatsApp.") + pedido,
                           pid, "/agenda?aba=pedidos")
             from . import push  # it imports this module
             push.ao_psicologo(c, "Pedido pela sua página", f"{logic.primeiro_nome(nome)} " + (f"pediu {o_que}." if paciente_ja else "quer marcar uma conversa."),

@@ -1598,7 +1598,7 @@ def create_appointment(body: dict = Body(...)):
             log(c, "psi", _me(), f"Marcou {p['nome']} {quando}" + (f" e mais {mais} {'sessão' if mais == 1 else 'sessões'}" if mais else "")
                 + (f", {len(puladas)} {'data ficou' if len(puladas) == 1 else 'datas ficaram'} de fora." if puladas else "."))
         if futuras and inicio > agora:  # a date already gone gets no "sua sessão ficou para..."
-            logic.enviar(c, pid, "WhatsApp", logic.assunto("marcada"), logic.texto("marcada", p["nome"], quando=quando, hora=inicio.strftime("%H:%M")), "agenda",
+            logic.enviar(c, pid, "WhatsApp", logic.assunto("marcada"), logic.texto("marcada", p["nome"], quando=quando, hora=logic.hora_txt(inicio)), "agenda",
                          dados={"modelo": "navid_horario_marcado", "aid": criadas[0]})
             aviso = _aviso_paciente(c, pid, True)
     video.depois_de_marcar(futuras, pid, p["nome"])  # the Meet room, when Google creates one per session (after the commit: no lock held on the network)

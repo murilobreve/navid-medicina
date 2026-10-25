@@ -125,7 +125,7 @@ def _confirmar(a: dict, d: date, agora: datetime) -> dict:
     texto = ("Primeira sessão, " if a["primeira"] else "Sessão ") + f"{_rel(dia_sessao, hoje)} às {_hora(hora)}. " + \
         ("Lembrete enviado pelo WhatsApp do Navid, falta a resposta." if a["wa_enviado"] and not a["lembrete_enviado_em"]
          else "Mensagem enviada, falta a resposta." if enviada else "Ainda sem confirmação.")
-    msg = logic.texto("lembrete24", nome, quando=logic.quando_txt(a["inicio"], agora), hora=hora)
+    msg = logic.texto("lembrete24", nome, quando=logic.quando_txt(a["inicio"], agora), hora=logic.hora_txt(ini))
     na_agenda = f"/agenda?semana={_segunda(dia_sessao).isoformat()}&sessao={a['id']}"
     return _item(f"sessao:{a['id']}", "agenda", f"Confirmar a sessão de {nome}", texto, na_agenda, "alta" if perto else "media",
                  hora if dia_sessao == d else None, a["patient_id"],
