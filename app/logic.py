@@ -1,8 +1,9 @@
 """What the consultório does on its own and the rules every screen shares: a charge's state,
 the questionnaires and their scores, the automations and the messages they write.
 
-Nothing leaves this computer: a message the platform "sends" is written to the outbox, so the
-psychologist sees exactly what a patient would get once a WhatsApp or e-mail account is connected."""
+A message the platform prepares is written to the outbox. Navid's WhatsApp (whatsapp.py) sends the reminders and
+charges of the patients who agreed, and the server's e-mail (emails_da_fila) the receipts; everything else, and all of
+it on a server without them, goes from the psychologist's own WhatsApp or e-mail (Pendências, Automações, Mensagens)."""
 
 import json
 import math
@@ -44,19 +45,44 @@ def confirma_na_vespera(inicio: str, regra: str | None = None) -> bool:
 
 
 # ------------------------------------------------------------------ automations
+# Each rule says what really happens: the message is prepared, and who sends it depends on the server (automacoes()).
 AUTOMACOES = [
-    ("lembrete", "Lembrete antes da sessão", "WhatsApp 24 horas e 1 hora antes, com o link da sala e o botão para confirmar."),
+    ("lembrete", "Lembrete antes da sessão", "Fica pronto 24 horas e 1 hora antes, para você enviar pelo seu WhatsApp. A confirmação aparece nas Pendências do dia."),
     ("escala", "Aviso de piora", "Quando o PHQ-9 ou o GAD-7 sobe 4 pontos ou mais desde a última resposta, ou o humor registrado é 3 ou menos."),
-    ("questionario", "Questionário a cada 4 semanas", "Envia o PHQ-9 ou o GAD-7 do paciente quando a última resposta tem mais de 28 dias."),
-    ("cobranca", "Cobrança de atraso", "Mensagem com o Pix 3 dias depois do vencimento."),
-    ("recibo", "Comprovante de pagamento", "Enviado por e-mail quando o pagamento é registrado. Não substitui o recibo do Receita Saúde, que é o que vale no Imposto de Renda."),
-    ("espera", "Lista de espera", "Quando uma sessão é desmarcada, oferece o horário para a primeira pessoa da lista."),
-    ("followup", "Follow-up de quem sumiu", "Mensagem para quem está sem sessão há 21 dias e sem nada marcado."),
+    ("questionario", "Questionário a cada 4 semanas", "Põe o PHQ-9 ou o GAD-7 no acesso do paciente quando a última resposta tem mais de 28 dias, com uma mensagem pronta para avisar."),
+    ("cobranca", "Cobrança de atraso", "Fica pronta 3 dias depois do vencimento, com o Pix, para você enviar pelas Pendências."),
+    ("recibo", "Comprovante de pagamento", "Fica pronto quando o pagamento é registrado, para você enviar por e-mail ou WhatsApp em Mensagens. Não substitui o recibo do Receita Saúde, que é o que vale no Imposto de Renda."),
+    ("espera", "Lista de espera", "Quando uma sessão é desmarcada, prepara a mensagem que oferece o horário à primeira pessoa da lista e avisa você."),
+    ("followup", "Follow-up de quem sumiu", "Prepara uma mensagem para quem está sem sessão há 21 dias e sem nada marcado, e avisa você."),
     ("trajetoria", "Melhora abaixo do esperado", "Aviso quando, depois de 6 semanas, o questionário do paciente caiu menos de 20% desde a primeira resposta. Monitorar e conversar sobre o processo ajuda quem não está melhorando."),
-    ("pedido", "Resposta a quem pede horário", "Mensagem para quem deixa o contato pela sua página: o pedido chegou e você responde em breve."),
-    ("alta", "Contato depois da alta", "Mensagem 3 meses depois da alta, só para quem aceitou ser procurado."),
+    ("pedido", "Resposta a quem pede horário", "Prepara a resposta para quem deixa o contato pela sua página: o pedido chegou e você responde em breve."),
+    ("alta", "Contato depois da alta", "Prepara uma mensagem 3 meses depois da alta, só para quem aceitou ser procurado."),
     ("receita", "Lembrete do Receita Saúde", "No começo do mês, avisa quantos recibos do mês anterior ainda faltam emitir no Receita Saúde."),
 ]
+# with Navid's WhatsApp on (whatsapp.py) or the server's e-mail set up (envio.py), these go out by themselves
+AUTOMACOES_ZAP = {
+    "lembrete": "Sai sozinho pelo WhatsApp do Navid 24 horas e 1 hora antes, com o botão para confirmar, para quem aceitou. Para os outros, fica pronto para você enviar.",
+    "cobranca": "Sai sozinha pelo WhatsApp do Navid 3 dias depois do vencimento, para quem aceitou. Para os outros, fica pronta com o Pix nas Pendências.",
+}
+AUTOMACAO_EMAIL = ("recibo", "Sai por e-mail quando o pagamento é registrado. Sem e-mail no cadastro, fica em Mensagens para você enviar. "
+                             "Não substitui o recibo do Receita Saúde, que é o que vale no Imposto de Renda.")
+# the messages each rule prepares (Configurações, Mensagens): the rules show them and link to them
+MENSAGENS_DA_REGRA = {"lembrete": ["lembrete24", "lembrete1h"], "questionario": ["questionario_mes"], "cobranca": ["cobranca"], "recibo": ["recibo"],
+                      "espera": ["espera"], "followup": ["followup"], "pedido": ["pedido"], "alta": ["alta"]}
+
+
+def automacoes() -> list[tuple[str, str, str]]:
+    """The rules, each saying how its message leaves on this server."""
+    from . import whatsapp  # it imports this module
+    zap = whatsapp.ligado()
+    out = []
+    for k, t, d in AUTOMACOES:
+        if zap and k in AUTOMACOES_ZAP:
+            d = AUTOMACOES_ZAP[k]
+        elif k == AUTOMACAO_EMAIL[0] and envio.status()["email"]:
+            d = AUTOMACAO_EMAIL[1]
+        out.append((k, t, d))
+    return out
 
 
 def ligada(chave: str) -> bool:
@@ -92,21 +118,29 @@ MENSAGENS = {
                  "Oi, {nome}. {Psicologo} enviou o contrato de atendimento para você ler e aceitar. Ele está no seu acesso e leva poucos minutos."),
     "marcada": ("Sessão marcada", "Quando você marca uma sessão",
                 "Oi, {nome}. Sua sessão com {psicologo} ficou para {quando}. O link da sala chega no lembrete."),
+    # sent by hand from the psychologist's own WhatsApp: no "reply 1 or 2" (that is the automatic template's, whatsapp.py)
     "lembrete24": ("Lembrete da sua sessão", "24 horas antes da sessão",
-                   "Oi, {nome}. Lembrete da sua sessão com {psicologo} {quando}. Responda 1 para confirmar ou 2 para remarcar."),
+                   "Oi, {nome}. Passando para lembrar da nossa sessão {quando}. Pode me confirmar por aqui?"),
     "lembrete1h": ("Sua sessão começa em 1 hora", "1 hora antes da sessão",
                    "Oi, {nome}. Sua sessão com {psicologo} é às {hora}. A sala de espera abre 10 minutos antes, pelo link do seu acesso."),
     "tarefa": ("Nova tarefa", "Quando você envia uma tarefa",
                "Oi, {nome}. {Psicologo} enviou uma tarefa: {titulo}. Ela está no seu acesso."),
     "questionario": ("Novo questionário", "Quando você envia um questionário",
                      "Oi, {nome}. {Psicologo} enviou um questionário para você responder: {questionario}. Ele está no seu acesso e leva poucos minutos."),
+    "questionario_mes": ("Questionário do mês", "A cada 4 semanas, para quem responde o PHQ-9 ou o GAD-7",
+                         "Oi, {nome}. Quando puder, responda o questionário do mês no seu acesso. Leva 2 minutos."),
     "cobranca": ("Pagamento em aberto", "3 dias depois do vencimento, e quando você cobra",
                  "Oi, {nome}. A {descricao} ficou em aberto. {pix} Se já pagou, pode ignorar esta mensagem."),
+    "recibo": ("Comprovante de pagamento", "Quando um pagamento é registrado",
+               "Recebi de {paciente} a quantia de {valor}, referente à {descricao}. {assinatura}. "
+               "O recibo para o Imposto de Renda é emitido pelo Receita Saúde."),
+    "espera": ("Abriu um horário", "Quando uma sessão é desmarcada, para a primeira pessoa da lista de espera",
+               "Oi, {nome}. Abriu um horário {quando} com {psicologo}. Quer ficar com ele?"),
     "followup": ("Como você está?", "Para quem está sem sessão há 21 dias",
                  "Oi, {nome}. Faz um tempo desde a nossa última sessão e queria saber como você está. Se quiser voltar, é só responder esta mensagem."),
     "pedido": ("Recebi o seu contato", "Quando alguém deixa o contato pela sua página",
                "Oi, {nome}. Aqui é {psicologo}, recebi o seu contato pela minha página. Respondo por aqui para combinarmos um horário."),
-    "alta": ("Como você está?", "3 meses depois da alta, para quem aceitou",
+    "alta": ("Notícias depois da alta", "3 meses depois da alta, para quem aceitou",
              "Oi, {nome}. Faz três meses que encerramos o nosso processo e queria saber como você está. Se quiser conversar, é só responder."),
 }
 # the welcome when the questionário inicial is off (Configurações, Questionário inicial): it does not promise one
@@ -114,7 +148,8 @@ CADASTRO_SEM_QUESTIONARIO = ("Oi, {nome}. Boas-vindas ao espaço de {psicologo} 
                              "Em seguida mando o link para você criar o seu acesso, com o contrato para ler antes da primeira sessão.")
 CAMPOS_MSG = {"nome": "primeiro nome do paciente", "psicologo": "seu nome", "consultorio": "nome da clínica",
               "quando": "dia e hora da sessão", "hora": "hora da sessão", "titulo": "nome da tarefa", "questionario": "nome do questionário",
-              "descricao": "a cobrança", "pix": "valor e chave Pix", "link": "o link do convite"}
+              "descricao": "a cobrança", "pix": "valor e chave Pix", "link": "o link do convite",
+              "paciente": "nome completo do paciente", "valor": "valor pago", "assinatura": "seu nome e CRP"}
 
 class _Lacuna(dict):
     def __missing__(self, k):  # a {word} the psychologist made up stays as written
@@ -198,6 +233,8 @@ DIAS = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
 
 
 def quando_txt(inicio: str, ref: datetime | None = None) -> str:
+    """"hoje às 14:00", "amanhã às 14:00": only for text made the moment it is shown or sent. Text that is kept (the
+    log, the outbox, an alert) says the date with dia_hora(), or it lies the next day."""
     d = datetime.fromisoformat(inicio)
     ref = ref or db.now()
     if d.date() == ref.date():
@@ -249,15 +286,15 @@ def run_automations() -> int:
                 if faltam <= timedelta(minutes=60):
                     if once(c, f"lembrete1h:{a['id']}"):
                         enviar(c, a["pid"], "WhatsApp", assunto("lembrete1h"),
-                               texto("lembrete1h", a["nome"], hora=ini.strftime("%H:%M"), quando=quando_txt(a["inicio"], agora)), "lembrete",
+                               texto("lembrete1h", a["nome"], hora=ini.strftime("%H:%M"), quando=dia_hora(a["inicio"])), "lembrete",
                                dados={"modelo": "navid_lembrete_1h", "aid": a["id"]}, aviso={"inicio": a["inicio"], "aid": a["id"], "em_breve": True})
-                        log(c, "auto", MARCA, f"Lembrete de 1 hora para {a['nome']}.")
+                        log(c, "auto", MARCA, f"Preparou o lembrete de 1 hora de {a['nome']}.")
                         feitos += 1
                 elif once(c, f"lembrete24:{a['id']}"):
                     enviar(c, a["pid"], "WhatsApp", assunto("lembrete24"),
-                           texto("lembrete24", a["nome"], quando=quando_txt(a["inicio"], agora), hora=ini.strftime("%H:%M")), "lembrete",
+                           texto("lembrete24", a["nome"], quando=dia_hora(a["inicio"]), hora=ini.strftime("%H:%M")), "lembrete",
                            dados={"modelo": "navid_lembrete_24h", "aid": a["id"]}, aviso={"inicio": a["inicio"], "aid": a["id"]})
-                    log(c, "auto", MARCA, f"Lembrete para {a['nome']}: sessão {quando_txt(a['inicio'], agora)}.")
+                    log(c, "auto", MARCA, f"Preparou o lembrete de {a['nome']}: sessão de {dia_hora(a['inicio'])}.")
                     feitos += 1
 
         if ligada("cobranca"):
@@ -271,7 +308,7 @@ def run_automations() -> int:
                 enviar(c, ch["pid"], "WhatsApp", assunto("cobranca"),
                        texto("cobranca", ch["nome"], descricao=ch["descricao"].lower(), pix=pix_texto(ch["valor"])), "cobranca",
                        dados={"modelo": "navid_pagamento", "charge_id": ch["id"]})
-                log(c, "auto", MARCA, f"Cobrança com Pix para {ch['nome']}: {reais(ch['valor'])}, vencida em {fmt_dia(ch['vencimento'])}.")
+                log(c, "auto", MARCA, f"Preparou a cobrança com Pix para {ch['nome']}: {reais(ch['valor'])}, vencida em {fmt_dia(ch['vencimento'])}.")
                 feitos += 1
 
         if ligada("followup"):
@@ -286,7 +323,7 @@ def run_automations() -> int:
                 if once(c, f"followup:{p['id']}:{p['ultima'][:10]}"):
                     dias = (agora - datetime.fromisoformat(p["ultima"])).days
                     enviar(c, p["id"], "WhatsApp", assunto("followup"), texto("followup", p["nome"]), "followup")
-                    log(c, "auto", MARCA, f"Follow-up para {p['nome']}, sem sessão há {dias} dias.")
+                    log(c, "auto", MARCA, f"Preparou o follow-up de {p['nome']}, sem sessão há {dias} dias.")
                     alertar(c, "aviso", f"{p['nome']} está sem sessão há {dias} dias",
                             "A mensagem de follow-up está pronta: envie pelas Pendências do dia. Se a pessoa responder, marque um horário na agenda.", p["id"], f"/pacientes/{p['id']}")
                     feitos += 1
@@ -304,9 +341,8 @@ def run_automations() -> int:
                 if once(c, f"questionario:{p['id']}:{agora.date().isoformat()[:7]}"):
                     c.execute("INSERT INTO tasks (patient_id, titulo, descricao, enviada_em, questionario) VALUES (?, ?, ?, ?, ?)",
                               (p["id"], f"Responder {p['escala']}", ESCALAS[p["escala"]]["sobre"] + ", leva 2 minutos.", iso(agora), p["escala"]))
-                    enviar(c, p["id"], "WhatsApp", "Questionário do mês",
-                           f"Oi, {primeiro_nome(p['nome'])}. Quando puder, responda o questionário do mês no seu acesso. Leva 2 minutos.", "questionario")
-                    log(c, "auto", MARCA, f"{p['escala']} enviado para {p['nome']}.")
+                    enviar(c, p["id"], "WhatsApp", assunto("questionario_mes"), texto("questionario_mes", p["nome"], questionario=p["escala"]), "questionario")
+                    log(c, "auto", MARCA, f"Pôs o {p['escala']} no acesso de {p['nome']}.")
                     feitos += 1
 
         if ligada("trajetoria"):
@@ -330,7 +366,7 @@ def run_automations() -> int:
                                (agora.date().isoformat(),)).fetchall():
                 if once(c, f"alta:{p['id']}"):
                     enviar(c, p["id"], "WhatsApp", assunto("alta"), texto("alta", p["nome"]), "alta")
-                    log(c, "auto", MARCA, f"Mensagem de 3 meses depois da alta para {p['nome']}.")
+                    log(c, "auto", MARCA, f"Preparou a mensagem de 3 meses depois da alta para {p['nome']}.")
                     alertar(c, "ok", f"Três meses da alta de {p['nome']}", "A mensagem perguntando como a pessoa está ficou pronta: envie pelas Pendências do dia.", p["id"], f"/pacientes/{p['id']}")
                     feitos += 1
 
@@ -460,13 +496,73 @@ def depois_do_pagamento(c, charge_id: int) -> None:
 
 
 def emitir_recibo(c, ch, tipo: str) -> None:
+    """The payment receipt, written to the outbox: the minute loop e-mails it when the server has e-mail and the patient
+    an address (emails_da_fila); otherwise it waits in Automações, Mensagens, for the psychologist to send."""
     c.execute("UPDATE charges SET recibo_em = ? WHERE id = ?", (iso(db.now()), ch["id"]))
     prof = c.execute("SELECT nome, crp FROM profile WHERE id = 1").fetchone()
     quem = (prof["nome"] or "Psicólogo(a)") + (f", CRP {prof['crp']}" if prof["crp"] else "")
-    enviar(c, ch["patient_id"], "E-mail", "Comprovante de pagamento",
-           f"Recebi de {ch['nome']} a quantia de {reais(ch['valor'])}, referente à {ch['descricao'].lower()}. {quem}. "
-           "O recibo para o Imposto de Renda é emitido pelo Receita Saúde.", "recibo")
-    log(c, tipo, MARCA if tipo == "auto" else (prof["nome"] or "Psicólogo"), f"Comprovante enviado para {ch['nome']} ({reais(ch['valor'])}).")
+    enviar(c, ch["patient_id"], "E-mail", assunto("recibo"),
+           texto("recibo", ch["nome"], paciente=ch["nome"], valor=reais(ch["valor"]), descricao=ch["descricao"].lower(), assinatura=quem), "recibo",
+           dados={"recibo": ch["id"]})  # not "charge_id": that one means "drop it once the charge is paid" (pendencias, whatsapp)
+    email = c.execute("SELECT email FROM patients WHERE id = ?", (ch["patient_id"],)).fetchone()
+    vai = envio.status()["email"] and "@" in ((email[0] if email else "") or "")
+    log(c, tipo, MARCA if tipo == "auto" else (prof["nome"] or "Psicólogo"),
+        f"Comprovante para {ch['nome']} ({reais(ch['valor'])}): " + ("sai por e-mail em seguida." if vai else "pronto para enviar, em Automações, Mensagens."))
+
+
+def recibos_enviados(charge_ids: list[int]) -> dict[int, str]:
+    """When each charge's receipt really went out (the server's e-mail, or the psychologist marked it sent): what the
+    screens need before saying "recibo enviado". A receipt only written to the outbox is not in it."""
+    if not charge_ids:
+        return {}
+    return {int(r["cid"]): r["em"] for r in db.rows(
+        f"SELECT json_extract(dados, '$.recibo') cid, MAX(enviada_em) em FROM outbox WHERE origem = 'recibo' AND enviada_em IS NOT NULL "
+        f"AND json_extract(dados, '$.recibo') IN ({', '.join('?' * len(charge_ids))}) GROUP BY cid", *charge_ids)}
+
+
+EMAIL_POR_MINUTO = 20
+EMAIL_VALIDADE = timedelta(days=3)    # an old one (the server's e-mail set up later) is not sent out of the blue
+EMAIL_TENTATIVAS = 3                  # a mail server that refused is tried again, half an hour apart
+EMAIL_INTERVALO = timedelta(minutes=30)
+
+
+def emails_da_fila() -> int:
+    """The e-mails the automations wrote (the receipts), sent by the server's mail when there is one, to the patient's
+    address. One that didn't go stays in Mensagens with the reason (no address in the cadastro, the mail server refused)
+    for the psychologist to send; it goes by itself once the address is filled in, or at the next try. Marked before the
+    call, so a crash in the middle never sends one twice."""
+    if not envio.status()["email"]:
+        return 0
+    agora = db.now()
+    linhas = db.rows("SELECT o.id, o.assunto, o.texto, o.dados, p.email FROM outbox o JOIN patients p ON p.id = o.patient_id "
+                     "WHERE o.canal = 'E-mail' AND o.enviada_em IS NULL AND o.quando >= ? AND (json_extract(o.dados, '$.email') IS NULL "
+                     "  OR (json_extract(o.dados, '$.email') = 'sem_email' AND p.email LIKE '%@%') "
+                     "  OR (json_extract(o.dados, '$.email') = 'falhou' AND json_extract(o.dados, '$.email_tentativas') < ? "
+                     "      AND json_extract(o.dados, '$.email_em') < ?)) ORDER BY o.id LIMIT ?",
+                     iso(agora - EMAIL_VALIDADE), EMAIL_TENTATIVAS, iso(agora - EMAIL_INTERVALO), EMAIL_POR_MINUTO)
+    if not linhas:
+        return 0
+    prof = db.row("SELECT nome, nome_consultorio, email FROM profile WHERE id = 1") or {}
+    de = (prof.get("nome_consultorio") or "").strip() or (prof.get("nome") or "").strip() or "Navid"
+    feitos = 0
+    for o in linhas:
+        d = db.loads(o["dados"], {})
+        destino = (o["email"] or "").strip()
+        if "@" not in destino:
+            _email_marcar(o["id"], {**d, "email": "sem_email"})
+            continue
+        d = {**d, "email_tentativas": int(d.get("email_tentativas") or 0) + 1, "email_em": iso(db.now(seconds=True))}
+        _email_marcar(o["id"], {**d, "email": "enviando"})
+        ok = envio.email(destino, o["assunto"], o["texto"], de=de, responder=(prof.get("email") or "").strip())
+        _email_marcar(o["id"], {**d, "email": "enviado" if ok else "falhou"}, enviada=ok)
+        feitos += ok
+    return feitos
+
+
+def _email_marcar(oid: int, dados: dict, enviada: bool = False) -> None:
+    with db.tx() as c:
+        c.execute("UPDATE outbox SET dados = ?, enviada_em = CASE WHEN ? THEN ? ELSE enviada_em END WHERE id = ?",
+                  (json.dumps(dados), int(enviada), iso(db.now(seconds=True)), oid))
 
 
 def depois_do_cancelamento(c, appt) -> None:
@@ -475,12 +571,24 @@ def depois_do_cancelamento(c, appt) -> None:
     w = c.execute("SELECT * FROM waitlist ORDER BY criado_em, id LIMIT 1").fetchone()
     if not w:
         return
-    enviar(c, None, "WhatsApp", "Abriu um horário",
-           f"Oi, {primeiro_nome(w['nome'])}. Abriu um horário {quando_txt(appt['inicio'])} com {psicologo()}. Quer ficar com ele?", "espera",
-           para=w["nome"])
-    log(c, "auto", MARCA, f"Ofereceu o horário de {quando_txt(appt['inicio'])} para {w['nome']}, da lista de espera.")
+    quando = dia_hora(appt["inicio"])  # kept in the outbox and the log: a fixed date, never "amanhã"
+    enviar(c, None, "WhatsApp", assunto("espera"), texto("espera", w["nome"], quando=quando), "espera",
+           para=w["nome"], dados={"telefone": w["telefone"], "waitlist_id": w["id"]})
+    log(c, "auto", MARCA, f"Preparou a mensagem que oferece o horário de {quando} para {w['nome']}, da lista de espera.")
     alertar(c, "ok", f"Horário oferecido para {w['nome']}",
-            f"Abriu {quando_txt(appt['inicio'])}. Se a pessoa aceitar, marque pela lista de espera.", None, f"/pacientes?aba=espera&w={w['id']}&h={appt['inicio']}")
+            f"Abriu {quando}. A mensagem está pronta em Automações, Mensagens. Se a pessoa aceitar, marque pela lista de espera.",
+            None, f"/pacientes?aba=espera&w={w['id']}&h={appt['inicio']}")
+
+
+def previa_msg(chave: str) -> str:
+    """A message as Marina would get it now, in the consultório's own wording (the rules show it)."""
+    amanha = (db.now() + timedelta(days=1)).replace(hour=14, minute=0)
+    prof = db.row("SELECT nome, crp, valor_sessao FROM profile WHERE id = 1") or {}
+    quem = (prof.get("nome") or "Psicólogo(a)") + (f", CRP {prof['crp']}" if prof.get("crp") else "")
+    valor = prof.get("valor_sessao") or 160
+    return texto(chave, "Marina Souza", quando=dia_hora(iso(amanha)), hora="14:00", questionario="PHQ-9", titulo="Registro de pensamentos",
+                 descricao=f"sessão de {amanha.day:02d}/{amanha.month:02d}", pix=pix_texto(valor), paciente="Marina Souza",
+                 valor=reais(valor), assinatura=quem, link="")
 
 
 # ------------------------------------------------------------------ charges

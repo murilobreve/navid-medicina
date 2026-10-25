@@ -33,7 +33,8 @@ export function MapaTabela({ t, catalogo, salvar, ocupado, aberto }: {
     <details className="mig-mapa" open={aberto}>
       <summary>
         <span className="grow">Como li <b>{titulo}</b></span>
-        <span className="tiny muted">{plural(t.linhas, t.unidade === "linha" ? "linha" : t.unidade, t.unidade === "linha" ? "linhas" : `${t.unidade}s`)}, {ORIGEM_MAPA[mapa.origem] ?? ""}</span>
+        <span className="tiny muted">{plural(t.linhas, t.unidade === "linha" ? "linha" : t.unidade, t.unidade === "linha" ? "linhas" : `${t.unidade}s`)}, {
+          mapa.origem === "sinonimos" && (mapa as MigMapa & { pelos_valores?: boolean }).pelos_valores ? "pelo que há nas colunas" : ORIGEM_MAPA[mapa.origem] ?? ""}</span>
       </summary>
       <div className="mig-mapa-corpo" aria-busy={ocupado}>
         <label className="field mig-ent">
@@ -66,7 +67,7 @@ export function MapaTabela({ t, catalogo, salvar, ocupado, aberto }: {
                     <select className="input" aria-label={`Formato de ${c.coluna}`} value={c.formato} disabled={ocupado} onChange={(e) => mudarColuna(c.coluna, { formato: e.target.value })}>
                       {formatos.map((f) => <option key={f.chave} value={f.chave}>{f.rotulo}</option>)}
                     </select>
-                  ) : <span className="tiny faint mig-sem-formato">Não precisa</span>}
+                  ) : <span className="tiny faint mig-sem-formato" aria-hidden>Não precisa</span>}
                 </li>
               );
             })}

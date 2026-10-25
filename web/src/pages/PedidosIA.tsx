@@ -10,7 +10,7 @@ import type { CompraIA, CotaRecurso } from "../lib/types";
 const reais = (v: number) => money(v, true);
 const dmy = (s: string) => `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`;
 const STATUS: Record<CompraIA["status"], [string, "warn" | "ok" | "bad"]> = {
-  informado: ["Esperando confirmação", "warn"], confirmado: ["Confirmada", "ok"], recusado: ["Não encontrada", "bad"],
+  informado: ["Esperando confirmação", "warn"], confirmado: ["Confirmada", "ok"], recusado: ["Pagamento não encontrado", "bad"],
 };
 
 export default function PedidosIA() {
@@ -51,7 +51,7 @@ export default function PedidosIA() {
                 <span className="grow col" style={{ gap: 2 }}>
                   <b>{nPedidos(x.qtd)} de IA {data.recursos[x.recurso]?.para ?? `para ${x.nome.toLowerCase()}`}</b>
                   <span className="tiny muted">Avisada em {dmy(x.informado_em)}{x.resolvido_em ? `, ${x.status === "confirmado" ? "confirmada" : "respondida"} em ${dmy(x.resolvido_em)}` : ""}</span>
-                  {x.status === "recusado" && x.observacao && <span className="tiny muted">{x.observacao}</span>}
+                  {x.status === "recusado" && x.observacao && <span className="tiny muted">Recado da equipe: {x.observacao}</span>}
                 </span>
                 <Chip tone={STATUS[x.status][1]}>{STATUS[x.status][0]}</Chip>
                 <span className="num strong">{reais(x.valor)}</span>
@@ -79,7 +79,7 @@ function Recurso({ c, ia, compra, comprar }: { c: CotaRecurso; ia: boolean; comp
       </header>
       <div className="pia-total">
         <b className="num">{c.restantes.toLocaleString("pt-BR")}</b>
-        <span className="small muted">{c.restantes === 1 ? "pedido para usar agora" : "pedidos para usar agora"}</span>
+        <span className="small muted">{c.restantes === 1 ? "pedido" : "pedidos"} {ia ? "para usar agora" : "para quando a IA for ligada"}</span>
       </div>
       {c.gratis > 0 && (
         <div className="col" style={{ gap: 6 }}>
@@ -91,10 +91,12 @@ function Recurso({ c, ia, compra, comprar }: { c: CotaRecurso; ia: boolean; comp
           </div>
         </div>
       )}
-      <dl className="pia-fatos">
-        <div><dt>{c.comprados === 0 && c.dados > 0 ? "Extras para usar" : "Comprados para usar"}</dt><dd className="num">{c.creditos.toLocaleString("pt-BR")}</dd></div>
-        {compra && <div><dt>Cada pedido</dt><dd className="num">{reais(c.preco)}</dd></div>}
-      </dl>
+      {(compra || c.creditos > 0) && (
+        <dl className="pia-fatos">
+          <div><dt>{c.comprados === 0 && c.dados > 0 ? "Extras para usar" : "Comprados para usar"}</dt><dd className="num">{c.creditos.toLocaleString("pt-BR")}</dd></div>
+          {compra && <div><dt>Cada pedido</dt><dd className="num">{reais(c.preco)}</dd></div>}
+        </dl>
+      )}
       <div className="pia-acao">
         {c.compra_pendente ? (
           <>

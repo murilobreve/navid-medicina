@@ -289,7 +289,7 @@ def test_lista_de_consultorios_sem_nada_clinico(adm):
     assert r.status_code == 200
     meu = next(x for x in r.json() if x["slug"] == slug)
     assert set(meu) == {"slug", "nome", "psicologo", "email", "criado_em", "plano", "pacientes", "sessoes_30", "ultimo_acesso", "ia", "dominios"}
-    assert set(meu["plano"]) == {"status", "ate", "dias", "isento", "gratis_ate", "pago_ate", "pagamento_informado"}
+    assert set(meu["plano"]) == {"status", "ate", "dias", "isento", "isento_gravado", "gratis_ate", "pago_ate", "pagamento_informado", "cobranca"}
     assert set(meu["ia"]) == {"usados", "restantes", "extra", "pedidos", "custo"}
     assert meu["pacientes"] == 1 and meu["sessoes_30"] == 1 and meu["email"] == PSI and meu["nome"] == "Espaço Helena Teste Admin"
     texto = json.dumps(r.json(), ensure_ascii=False)

@@ -107,7 +107,7 @@ def test_sessoes_eventos_pedidos_e_sugestoes_da_agenda(api):
     assert x["texto"] == "Sessão hoje às 15h. Ainda sem confirmação."
     # the message goes from the psychologist's own WhatsApp; "Já confirmou" marks it
     assert x["acao"]["tipo"] == "whatsapp" and x["acao"]["rotulo"] == "Enviar confirmação" and x["acao"]["url"] == f"/appointments/{a1}/lembrete"
-    assert x["acao"]["texto"].startswith("Oi, Ana. Lembrete da sua sessão") and "hoje às 15:00" in x["acao"]["texto"]
+    assert x["acao"]["texto"].startswith("Oi, Ana. Passando para lembrar da nossa sessão") and "hoje às 15:00" in x["acao"]["texto"]
     assert x["acao2"] == {"rotulo": "Já confirmou", "tipo": "post", "url": f"/appointments/{a1}", "corpo": {"status": "confirmada"},
                           "metodo": "PATCH", "ok": "Sessão confirmada."}
     assert x["link"] == f"/agenda?semana=2026-10-05&sessao={a1}"

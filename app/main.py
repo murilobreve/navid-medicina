@@ -42,6 +42,7 @@ def _minuto() -> None:
         try:
             with db.usar(arq):
                 logic.run_automations()
+                logic.emails_da_fila()       # the receipts just queued, by the server's e-mail to the patients with an address
                 logic.riscos_por_email()     # a risk alert, also by e-mail: only that there is one
                 asaas.vigiar()               # the Pix automático's safety net under the webhook
                 whatsapp.enviar_fila(slug)   # the reminders just queued, by WhatsApp to the patients who agreed
@@ -2233,13 +2234,21 @@ def resolve_alert(aid: int):
     return {"ok": True}
 
 
+# sent: by the psychologist (marked), by the server's e-mail, or by Navid's WhatsApp
+_ENVIADA = "(o.enviada_em IS NOT NULL OR o.wa_status IN ('enviado', 'entregue', 'lido'))"
+
+
 @app.get("/api/automations")
 def list_automations():
+    """Each rule, how its message leaves on this server, what it prepared in 30 days (and how much of it went out), and
+    its messages as Marina would get them."""
     lig = {r["chave"]: bool(r["ligada"]) for r in db.rows("SELECT * FROM automations")}
-    contagem = {r["origem"]: r["n"] for r in db.rows("SELECT origem, COUNT(*) n FROM outbox WHERE quando >= ? GROUP BY origem",
-                                                       iso(db.now() - timedelta(days=30)))}
-    return [{"chave": k, "titulo": t, "descricao": d, "ligada": lig.get(k, True), "envios_30d": contagem.get(k, 0)}
-            for k, t, d in logic.AUTOMACOES]
+    contagem = {r["origem"]: (r["n"], r["enviadas"]) for r in db.rows(
+        f"SELECT o.origem, COUNT(*) n, SUM({_ENVIADA}) enviadas FROM outbox o WHERE o.quando >= ? GROUP BY o.origem", iso(db.now() - timedelta(days=30)))}
+    return [{"chave": k, "titulo": t, "descricao": d, "ligada": lig.get(k, True), "envios_30d": contagem.get(k, (0, 0))[0],
+             "enviadas_30d": contagem.get(k, (0, 0))[1] or 0,
+             "mensagens": [{"chave": m, "assunto": logic.assunto(m), "previa": logic.previa_msg(m)} for m in logic.MENSAGENS_DA_REGRA.get(k, [])]}
+            for k, t, d in logic.automacoes()]
 
 
 @app.patch("/api/automations/{chave}")
@@ -2255,9 +2264,35 @@ def toggle_automation(chave: str, body: dict = Body(...)):
 
 
 @app.get("/api/outbox")
-def outbox(limit: int = 200):
-    return db.rows("SELECT o.*, COALESCE(p.nome, NULLIF(o.para, '')) AS nome FROM outbox o LEFT JOIN patients p ON p.id = o.patient_id "
-                   "ORDER BY o.quando DESC, o.id DESC LIMIT ?", min(limit, 1000))
+def outbox(limit: int = 200, estado: str = "todas", canal: str = "", busca: str = "", antes: str = ""):
+    """The messages the consultório prepared, newest first, with where each can go (the patient's phone and e-mail).
+    estado: pendentes (still to send), enviadas or todas; antes: "quando|id" of the last one shown (Carregar mais)."""
+    onde, args = ["1"], []
+    if estado == "pendentes":  # what Navid's WhatsApp is sending, or dropped (the session passed), is not asked again
+        onde.append(f"NOT {_ENVIADA} AND o.wa_status NOT IN ('enviando', 'vencido')")
+    elif estado == "enviadas":
+        onde.append(_ENVIADA)
+    if canal in ("WhatsApp", "E-mail"):
+        onde.append("o.canal = ?")
+        args.append(canal)
+    if busca.strip():
+        alvo = _sem_acento(busca.strip())
+        pids = [p["id"] for p in db.rows("SELECT id, nome FROM patients") if alvo in _sem_acento(p["nome"])]
+        paras = [r["para"] for r in db.rows("SELECT DISTINCT para FROM outbox WHERE para != ''") if alvo in _sem_acento(r["para"])]
+        onde.append(f"(o.patient_id IN ({', '.join('?' * len(pids)) or 'NULL'}) OR o.para IN ({', '.join('?' * len(paras)) or 'NULL'}))")
+        args += pids + paras
+    quando, _, oid = antes.rpartition("|")
+    if quando and oid.isdigit():
+        onde.append("(o.quando < ? OR (o.quando = ? AND o.id < ?))")
+        args += [quando, quando, int(oid)]
+    out = db.rows("SELECT o.*, COALESCE(p.nome, NULLIF(o.para, '')) AS nome, COALESCE(p.email, '') AS email, COALESCE(p.telefone, '') AS telefone "
+                  f"FROM outbox o LEFT JOIN patients p ON p.id = o.patient_id WHERE {' AND '.join(onde)} "
+                  "ORDER BY o.quando DESC, o.id DESC LIMIT ?", *args, max(1, min(limit, 1000)))
+    for m in out:
+        d = db.loads(m.get("dados"), {})
+        m["telefone"] = m["telefone"] or str(d.get("telefone") or "")  # someone on the waiting list is not a patient yet
+        m["email_status"] = d.get("email", "")  # logic.emails_da_fila: enviado, falhou, sem_email
+    return out
 
 
 @app.get("/api/activity")
