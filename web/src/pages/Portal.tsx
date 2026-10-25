@@ -197,7 +197,7 @@ export function PortalHome({ pid }: { pid: number }) {
       {marca && !alta && <BoasVindasPac m={marca} pid={pid} />}
       {!alta && <SeuDia p={p} now={now} psi={psi} />}
       {!alta && <ConsentimentoPaciente pid={pid} t={p.transcricao} psi={quem(psi, true)} />}
-      {!alta && <LembretesPortal pid={pid} w={p.whatsapp} psi={quem(psi, true)} />}
+      {!alta && <LembretesPortal pid={pid} w={p.whatsapp} psi={quem(psi)} />}
       {(p.plano || p.documentos.length > 0) && (
         <div className="grid g2">
           {p.plano && (
