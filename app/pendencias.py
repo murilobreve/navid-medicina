@@ -491,14 +491,18 @@ def _cobrancas(d: date, agora: datetime) -> list[dict]:
     pix = db.value("SELECT chave_pix FROM profile WHERE id = 1") or ""
     # no Pix key and no Asaas: the message asks how the patient prefers to pay, and the button says "Enviar lembrete"
     sem_pix = not pix and bool(grupos) and not asaas.ligado()
+    vale, vale_args = logic.mensagem_vale(agora)
     out = []
     for pid, g in grupos[:MAX_COBRANCAS]:
         n = len(g["ids"])
         dias = (hoje - date.fromisoformat(g["desde"])).days
         coisa = _plural(n, "sessão", "sessões") if g["sessoes"] else _plural(n, "cobrança", "cobranças")
-        # the automatic reminder writes the message; until someone sends it (or Navid's WhatsApp did), it isn't charged
-        falta_enviar = bool(db.value("SELECT 1 FROM outbox WHERE patient_id = ? AND origem = 'cobranca' AND enviada_em IS NULL "
-                                     "AND wa_status NOT IN ('enviando', 'enviado', 'entregue', 'lido') AND quando >= ?", pid, hoje.isoformat()))
+        # the automatic reminder writes the message; until someone sends it (or Navid's WhatsApp did), it isn't charged.
+        # Only one about a charge of this line that still holds: a dispensed one is not offered, so it is not "pronta"
+        falta_enviar = bool(db.value("SELECT 1 FROM outbox o WHERE o.patient_id = ? AND o.origem = 'cobranca' AND o.enviada_em IS NULL "
+                                     "AND o.wa_status NOT IN ('enviando', 'enviado', 'entregue', 'lido') AND o.quando >= ? "
+                                     f"AND json_extract(o.dados, '$.charge_id') IN ({', '.join('?' * n)}) AND {vale}",
+                                     pid, hoje.isoformat(), *g["ids"], *vale_args))
         hoje_cobrado = g["cobrado"][:10] == hoje.isoformat() and not falta_enviar
         texto = f"Em atraso desde {_ddmm(g['desde'])}, há {_plural(dias, 'dia', 'dias')}."
         if falta_enviar:

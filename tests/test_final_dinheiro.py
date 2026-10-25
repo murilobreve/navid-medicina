@@ -111,6 +111,34 @@ def test_pagamentos_de_antes_da_coluna_guardam_a_retencao_uma_vez():
     c.close()
 
 
+# ------------------------------------------------------------------ a charge message of before, with a Pix and no key
+@pytest.mark.parametrize("chave, depois", [("", "Me avise como prefere pagar."), ("helena@exemplo.com.br", "Pix de R$ 1.234,50 para a chave helena@exemplo.com.br.")])
+def test_cobranca_de_antes_sem_chave_pix_ganha_a_chave_ou_pergunta_como_pagar(tmp_path, chave, depois):
+    """The previous version wrote "Pix de R$ X." when the consultório had no key: a message nobody sent gets the key
+    the consultório has now, or asks how the patient prefers to pay. What went out, other messages and a message that
+    already carries a key stay as they were."""
+    arq = tmp_path / "antigo.db"
+    with db.usar(arq):
+        db.value("SELECT 1")
+    db._fechar(str(arq))
+    c = sqlite3.connect(arq, isolation_level=None)
+    c.execute("INSERT OR IGNORE INTO profile (id) VALUES (1)")
+    c.execute("UPDATE profile SET chave_pix = ? WHERE id = 1", (chave,))
+    c.execute("INSERT INTO patients (id, nome, desde) VALUES (1, 'Gustavo Ribeiro', '2026-01-01')")
+    velho = "Oi, Gustavo. A sessão de 21/10 ficou em aberto. Pix de R$ 1.234,50. Se já pagou, pode ignorar esta mensagem."
+    com_chave = "Oi, Gustavo. A sessão de 21/10 ficou em aberto. Pix de R$ 160 para a chave outra@exemplo.com.br. Se já pagou, pode ignorar."
+    linhas = [("cobranca", velho, None), ("cobranca", velho, "2026-10-22T10:00"), ("cobranca", com_chave, None), ("followup", velho, None)]
+    for origem, texto, enviada in linhas:
+        c.execute("INSERT INTO outbox (patient_id, canal, assunto, texto, origem, quando, enviada_em, dados) VALUES (1, 'WhatsApp', 'Pagamento em aberto', "
+                  "?, ?, '2026-10-24T23:34', ?, '{}')", (texto, origem, enviada))
+    c.execute("PRAGMA user_version = 1")
+    c.close()
+    with db.usar(arq):
+        textos = [r["texto"] for r in db.rows("SELECT texto FROM outbox ORDER BY id")]
+    assert textos == [velho.replace("Pix de R$ 1.234,50.", depois), velho, com_chave, velho]
+    db._fechar(str(arq))
+
+
 # ------------------------------------------------------------------ the Visão geral and the Gestão, as the Financeiro counts
 def test_visao_geral_e_gestao_contam_glosa_e_faltas_do_convenio_como_o_financeiro():
     with novo("visao") as (api, usar):
