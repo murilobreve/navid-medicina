@@ -263,7 +263,8 @@ def _pedidos(d: date, agora: datetime) -> list[dict]:
             texto += f", {agenda.quando(p['horario'])}"
         texto += "."
         if p["reservado"] and p["reserva_ate"]:
-            texto += f" O horário fica guardado até {agenda.quando(p['reserva_ate'])}."
+            # the hold never outlasts the time asked for (agenda.reserva_ate): ending there, it needs no second date
+            texto += f" O horário fica guardado até {agenda.quando(p['reserva_ate'])}." if p["reserva_ate"][:16] < (p["horario"] or "")[:16] else " O horário fica guardado até lá."
         out.append(_item(f"pedido:{p['id']}", "agenda", f"Responder o pedido de {nome}", texto, p["link"], "alta" if p["reservado"] else "media",
                          None, p["patient_id"], _link("Responder", p["link"])))
     return out
@@ -464,8 +465,11 @@ def _cpfs(d: date, agora: datetime) -> list[dict]:
     out = []
     for p in sem:
         link = f"/pacientes/{p['id']}?aba=cadastro"
-        out.append(_item(f"cpf:{p['id']}", "pacientes", f"Falta o CPF de {p['nome']}", "Sem ele, o recibo do Receita Saúde não sai. Peça e complete o cadastro.",
-                         link, "media", None, p["id"], _link("Completar cadastro", link)))
+        # a member who only reads patients can't save the cadastro: they see it and pass the CPF on
+        edita = equipe.pode("pacientes_editar")
+        out.append(_item(f"cpf:{p['id']}", "pacientes", f"Falta o CPF de {p['nome']}", "Sem ele, o recibo do Receita Saúde não sai. "
+                         + ("Peça e complete o cadastro." if edita else "Peça o CPF e passe para quem edita o cadastro."),
+                         link, "media", None, p["id"], _link("Completar cadastro" if edita else "Ver o cadastro", link)))
     return out
 
 

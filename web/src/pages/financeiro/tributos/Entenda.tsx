@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { CheckCircle2, CircleDashed, Clock } from "lucide-react";
-import { useApp } from "../../../App";
+import { useAcesso, useApp } from "../../../App";
+import { abreConfig } from "../../../lib/configuracoes";
 import { onLink } from "../../../lib/router";
 import { Loading } from "../../../components/ui";
 import { daqui, linkSecao } from "./comum";
@@ -40,6 +41,9 @@ const SIT: Record<Situacao, [string, ReactNode]> = {
 };
 
 function Oferta({ s, titulo, children, link, rotulo }: { s: Situacao; titulo: string; children?: ReactNode; link?: string; rotulo?: string }) {
+  const acesso = useAcesso();
+  // a tab of Configurações the person can't open is no link at all (its text still says what Navid does)
+  if (link?.startsWith("/configuracoes") && !abreConfig(acesso, new URLSearchParams(link.split("?")[1] ?? "").get("aba") ?? "consultorio")) link = undefined;
   return (
     <li className={`trib-oferta-i ${s}`}>
       <span className="sit">{SIT[s][1]}{SIT[s][0]}</span>

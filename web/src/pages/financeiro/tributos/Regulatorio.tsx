@@ -1,4 +1,6 @@
 import { CheckCircle2, CircleAlert } from "lucide-react";
+import { useAcesso } from "../../../App";
+import { abreConfig } from "../../../lib/configuracoes";
 import { onLink } from "../../../lib/router";
 import { ErrorBox, Loading, useData } from "../../../components/ui";
 import type { Regulatorio as RegulatorioT } from "../../../lib/types";
@@ -6,6 +8,7 @@ import { LinkSecao } from "./comum";
 
 /** The consultório's own checklist for the CFP's resolutions and the LGPD: what is in order and where to fix the rest. */
 export default function Regulatorio() {
+  const acesso = useAcesso();
   const { data, error, reload } = useData<RegulatorioT>("/tributos/regulatorio");
   if (error) return <ErrorBox msg={error} retry={reload} />;
   if (!data) return <Loading />;
@@ -35,7 +38,7 @@ export default function Regulatorio() {
           ))}
         </ul>
       </section>
-      <p className="small muted">A pessoa da secretaria pode ter o próprio acesso ao Navid, sem ver o prontuário (<a href="/configuracoes?aba=equipe" onClick={onLink("/configuracoes?aba=equipe")}>Configurações, Equipe e acessos</a>). Contrato de operador e plano para incidentes ainda não estão no Navid. Nunca compartilhe a sua senha. <LinkSecao secao="entenda" className="">Ler o texto completo</LinkSecao></p>
+      <p className="small muted">A pessoa da secretaria pode ter o próprio acesso ao Navid, sem ver o prontuário{abreConfig(acesso, "equipe") ? <> (<a href="/configuracoes?aba=equipe" onClick={onLink("/configuracoes?aba=equipe")}>Configurações, Equipe e acessos</a>)</> : ""}. Contrato de operador e plano para incidentes ainda não estão no Navid. Nunca compartilhe a sua senha. <LinkSecao secao="entenda" className="">Ler o texto completo</LinkSecao></p>
     </>
   );
 }

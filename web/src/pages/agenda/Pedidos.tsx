@@ -203,7 +203,7 @@ export default function Pedidos() {
         </div>
       )}
       {data.length === 0 ? (
-        <section className="card"><Vazio cena="em-espera" titulo="Nenhum pedido esperando">Quem escolhe um horário na sua página aparece aqui. O horário fica reservado por até 72 horas, até você confirmar ou oferecer outro.</Vazio></section>
+        <section className="card"><Vazio cena="em-espera" titulo="Nenhum pedido esperando">Quem escolhe um horário na sua página aparece aqui. Enquanto você não confirma nem oferece outro, o horário fica reservado por até 72 horas.</Vazio></section>
       ) : (
         <ol className="ag-pedidos">
           {data.map((p) => <CartaoPedido key={p.id} p={p} agora={ov.agora} aberto={p.id === aberto} onFeito={(f) => { setFeito(f); if (aberto) navigate("/agenda?aba=pedidos", true); }} />)}

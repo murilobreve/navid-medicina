@@ -340,7 +340,7 @@ def test_arquivo_antigo_ganha_o_papel_equipe_sem_perder_sessoes(tmp_path):
 def test_pendencia_de_contrato_so_envia_quem_pode_editar_pacientes():
     """The day's list offers "Enviar contrato" to whom the server lets send it; one who only sees patients opens it."""
     with TestClient(main.app) as c:
-        slug, pid, _ = _consultorio(c, "Rita Equipe Contrato", "rita.contrato@exemplo.com.br")
+        slug, pid, pid2 = _consultorio(c, "Rita Equipe Contrato", "rita.contrato@exemplo.com.br")
         assert c.post("/api/appointments", json={"patient_id": pid, "inicio": "2026-10-06T10:00"}).status_code == 200
         acao = lambda cl: next(i for g in cl.get("/api/pendencias?todos=1").json()["grupos"] for i in g["itens"] if i["chave"] == f"contrato:{pid}")["acao"]
         assert acao(c)["tipo"] == "post"
@@ -348,5 +348,11 @@ def test_pendencia_de_contrato_so_envia_quem_pode_editar_pacientes():
         m = _entrar_membro(slug, token, "ver.contrato@exemplo.com.br")
         a = acao(m)
         assert a["tipo"] == "link" and m.post(f"/api/patients/{pid}/contrato/enviar", json={}).status_code == 403
+        # paid without a CPF: the one who only reads patients sees the cadastro and passes the CPF on
+        with db.usar(central.caminho(slug)), db.tx() as t:
+            t.execute("INSERT INTO charges (patient_id, descricao, valor, vencimento, pago_em) VALUES (?, 'Sessão', 200, '2026-10-02', '2026-10-02T11:00')", (pid2,))
+        cpf = lambda cl: next(i for g in cl.get("/api/pendencias?todos=1").json()["grupos"] for i in g["itens"] if i["chave"] == f"cpf:{pid2}")
+        assert cpf(c)["acao"]["rotulo"] == "Completar cadastro"
+        assert cpf(m)["acao"]["rotulo"] == "Ver o cadastro" and "passe para quem edita" in cpf(m)["texto"]
         assert c.patch(f"/api/colaboradores/{uid}", json={"permissoes": ["pacientes_ver", "pacientes_editar"]}).status_code == 200
-        assert acao(m)["tipo"] == "post"
+        assert acao(m)["tipo"] == "post" and cpf(m)["acao"]["rotulo"] == "Completar cadastro"

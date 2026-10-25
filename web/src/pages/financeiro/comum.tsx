@@ -2,7 +2,8 @@
  *  "Registrar recebimento" panel, the bars of where the money comes from and goes, and the receipt of a payment. */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, MoreHorizontal, Paperclip, X } from "lucide-react";
-import { useApp } from "../../App";
+import { useAcesso, useApp } from "../../App";
+import { abreConfig, PECA_AO_RESPONSAVEL } from "../../lib/configuracoes";
 import { api, type ApiError } from "../../lib/api";
 import { DIAS, dm, isoDate, money, monthName, parse } from "../../lib/format";
 import { navigate, onLink, useLocation } from "../../lib/router";
@@ -199,11 +200,24 @@ type Cobravel = Pick<Charge, "id" | "descricao" | "valor" | "vencimento" | "conv
 type RespostaCobrar = Charge & { cobranca?: { automatico: boolean; texto: string; telefone: string } };
 const CONFIGURAR_PIX = "/configuracoes?aba=pagamentos";
 
+/** "Falta a sua chave Pix": the way to it for whoever opens Configurações, Pagamentos; the others read who to ask. */
+export function FaltaChavePix({ children }: { children: ReactNode }) {
+  const acesso = useAcesso();
+  return (
+    <div className="note brand row wrap" style={{ justifyContent: "space-between" }}>
+      <span><b>Falta a chave Pix da clínica.</b> {children}</span>
+      {abreConfig(acesso, "pagamentos") ? <a className="btn sm primary" href={CONFIGURAR_PIX} onClick={onLink(CONFIGURAR_PIX)}>Cadastrar chave Pix</a>
+        : <span className="small muted">{PECA_AO_RESPONSAVEL}</span>}
+    </div>
+  );
+}
+
 /** "Cobrar via Pix": Navid's WhatsApp sends it by itself when it can (whatsapp.py); otherwise the psychologist's own
  *  WhatsApp opens with the message. The tab is opened on the click itself: one opened after the answer is blocked.
  *  Without a Pix key (nor the Pix automático) the server refuses it: a window offers the key, or a plain reminder that
  *  asks how the patient prefers to pay. Render `janela` where the button is. */
 export function useCobrarPix() {
+  const acesso = useAcesso();
   const act = useAction();
   const toast = useToast();
   const [semChave, setSemChave] = useState<{ c: Pick<Charge, "id">; primeiro: string } | null>(null);
@@ -228,10 +242,10 @@ export function useCobrarPix() {
   const janela = semChave && (
     <Drawer centro pequeno title="Falta a sua chave Pix" onClose={() => setSemChave(null)} footer={<>
       <button type="button" className="btn ghost" onClick={() => setSemChave(null)}>Agora não</button>
-      <a className="btn" href={CONFIGURAR_PIX} onClick={(e) => { setSemChave(null); onLink(CONFIGURAR_PIX)(e); }}>Cadastrar chave Pix</a>
+      {abreConfig(acesso, "pagamentos") && <a className="btn" href={CONFIGURAR_PIX} onClick={(e) => { setSemChave(null); onLink(CONFIGURAR_PIX)(e); }}>Cadastrar chave Pix</a>}
       <button type="button" className="btn primary" onClick={() => { const x = semChave; setSemChave(null); void cobrar(x.c, x.primeiro, true); }}>Enviar só o lembrete</button>
     </>}>
-      <p style={{ margin: 0 }}>Sem a chave, a mensagem não diz para onde pagar. Cadastre a chave em Configurações, Pagamentos, ou envie só um lembrete do pagamento, pedindo que {semChave.primeiro} diga como prefere pagar.</p>
+      <p style={{ margin: 0 }}>Sem a chave, a mensagem não diz para onde pagar. {abreConfig(acesso, "pagamentos") ? "Cadastre a chave em Configurações, Pagamentos, ou envie" : "Peça ao(à) responsável pela clínica para cadastrar a chave, ou envie"} só um lembrete do pagamento, pedindo que {semChave.primeiro} diga como prefere pagar.</p>
     </Drawer>
   );
   return { cobrar, janela };
@@ -388,6 +402,7 @@ export function AcoesCobranca({ c }: { c: Cobravel & Recibos & Pick<Charge, "sta
 /** "Cobrar tudo": everything a patient owes in one message, from the psychologist's own WhatsApp. Without a Pix key the
  *  message asks how the patient prefers to pay (financeiro.mensagem_devedor), and says so here. */
 export function CobrarTudo({ d, chavePix, onClose }: { d: Devedor; chavePix: boolean; onClose: () => void }) {
+  const acesso = useAcesso();
   const act = useAction();
   const toast = useToast();
   const [texto, setTexto] = useState(d.mensagem);
@@ -405,7 +420,7 @@ export function CobrarTudo({ d, chavePix, onClose }: { d: Devedor; chavePix: boo
       </>}>
       {!chavePix && (
         <p className="note small" style={{ margin: 0 }}>Falta a sua chave Pix, então a mensagem pede que {d.nome.split(" ")[0]} diga como prefere pagar.{" "}
-          <a href={CONFIGURAR_PIX} onClick={onLink(CONFIGURAR_PIX)}>Cadastrar chave Pix</a></p>
+          {abreConfig(acesso, "pagamentos") ? <a href={CONFIGURAR_PIX} onClick={onLink(CONFIGURAR_PIX)}>Cadastrar chave Pix</a> : PECA_AO_RESPONSAVEL}</p>
       )}
       <Field label="Mensagem"><textarea className="input" rows={6} value={texto} onChange={(e) => setTexto(e.target.value)} /></Field>
       <p className="small muted">{fone ? "A conversa abre no seu WhatsApp com o texto pronto. Você confere e envia de lá." : "Falta o WhatsApp no cadastro do paciente. Dá para copiar o texto."}</p>

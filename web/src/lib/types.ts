@@ -311,7 +311,7 @@ export interface AdminConsultorio {
   ia: { usados: number; restantes: number; extra: number; pedidos: number; custo: number };
   dominios: string[];
 }
-export interface AdminConta { email: string; slug: string; papel: "psi" | "pac"; admin: boolean; embutido: boolean; ultimo_acesso: string | null; falhas_7d: number }
+export interface AdminConta { email: string; slug: string; papel: "psi" | "pac" | "equipe"; admin: boolean; embutido: boolean; ultimo_acesso: string | null; falhas_7d: number }
 export interface AdminAcesso { id: number; quando: string; email: string; slug: string; papel: string; ok: boolean; ip: string; agente: string; navegador: string }
 export interface AdminIa {
   dias: number; totais: IaTotais; por_dia: IaDia[];

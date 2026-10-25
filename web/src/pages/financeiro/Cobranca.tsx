@@ -5,7 +5,7 @@ import { onLink, useLocation } from "../../lib/router";
 import { Chip, ErrorBox, Kpi, Loading, Vazio, useData } from "../../components/ui";
 import type { Cobrancas as CobrancasT, Devedor, FiltroCobranca, LinhaCobranca } from "../../lib/types";
 import { AvisoNotaFiscal, NotaDaCobranca, useNotasDasCobrancas } from "../../components/NotaFiscal";
-import { AcoesCobranca, CobrarTudo, Ferramentas, mudarEndereco, NotaSessao, nomeForma, reais, ReceberDrawer, Secao, situacaoCobranca, useNaoEncontrei } from "./comum";
+import { AcoesCobranca, CobrarTudo, FaltaChavePix, Ferramentas, mudarEndereco, NotaSessao, nomeForma, reais, ReceberDrawer, Secao, situacaoCobranca, useNaoEncontrei } from "./comum";
 import { EscolherReembolso, RelatorioReembolso } from "./Reembolso";
 
 const FILTROS: [FiltroCobranca, string][] = [["aberto", "Em aberto"], ["atrasadas", "Atrasadas"], ["pagas", "Pagas"], ["todas", "Todas"]];
@@ -57,12 +57,7 @@ function Painel() {
   return (
     <>
       {ferramentas}
-      {!data.chave_pix && (
-        <div className="note brand row wrap" style={{ justifyContent: "space-between" }}>
-          <span><b>Falta a sua chave Pix.</b> Sem ela, o paciente não vê o QR code e a cobrança não diz para onde pagar.</span>
-          <a className="btn sm primary" href="/configuracoes?aba=pagamentos" onClick={onLink("/configuracoes?aba=pagamentos")}>Cadastrar chave Pix</a>
-        </div>
-      )}
+      {!data.chave_pix && <FaltaChavePix>Sem ela, o paciente não vê o QR code e a cobrança não diz para onde pagar.</FaltaChavePix>}
       <div className="kstrip">
         <Kpi lead label="Em aberto" value={reais(k.em_aberto)} sub="até hoje e nos próximos 7 dias" hint="Cobranças não pagas que vencem até daqui a 7 dias, as atrasadas incluídas." />
         <Kpi label="Em atraso" value={reais(k.em_atraso)} bad={k.em_atraso > 0} sub="venceu e não foi pago" hint="Cobranças que venceram antes de hoje e não foram pagas." />

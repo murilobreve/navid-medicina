@@ -222,7 +222,7 @@ export default function Semana({ semana, sessaoInicial, onResumo }: { semana?: s
   const [mostrar, setMostrar] = useLocal<Mostrar>("navid:agenda:mostrar", { sessoes: true, pessoais: true, financeiro: true });
   const [novo, setNovo] = useState<{ inicio: string; bloquear?: boolean; patientId?: number; repetir?: number; frequencia?: string } | null>(null);
   const [evento, setEvento] = useState<{ id?: number; inicio?: string; dia?: string } | null>(null);
-  const texto = useRef<TextoNovo>(textoNovo());  // what was typed in a new entry, while its windows switch; cleared on closing
+  const texto = useRef<TextoNovo>(textoNovo());  // what was typed or chosen in a new entry (patient, Repetir, duration), while its windows switch; cleared on closing
   const [sel, setSel] = useState<number | null>(sessaoInicial ?? null);
   const [remarcarPara, setRemarcarPara] = useState<string | null>(null);  // a session dragged to a free time: its window opens on Remarcar
   const [soltar, setSoltar] = useState<string | null>(null);

@@ -5,7 +5,7 @@ import { dm, plural } from "../../lib/format";
 import { navigate, onLink } from "../../lib/router";
 import { ErrorBox, Kpi, Loading, useData } from "../../components/ui";
 import type { LinhaCobranca, ResumoFinanceiro } from "../../lib/types";
-import { Barras, diaCurto, Ferramentas, reais, ReceberDrawer, rotuloPeriodo, SeletorPeriodo, useCobrarPix, usePeriodo, type ItemBarra } from "./comum";
+import { Barras, diaCurto, FaltaChavePix, Ferramentas, reais, ReceberDrawer, rotuloPeriodo, SeletorPeriodo, useCobrarPix, usePeriodo, type ItemBarra } from "./comum";
 import { GraficoFluxo, gruposDias, gruposSemanas } from "./Grafico";
 import { LinhaMovimento } from "./Fluxo";
 
@@ -34,12 +34,7 @@ export default function Geral() {
   return (
     <div className={`fin-pagina ${data.de !== per.de ? "carregando-periodo" : ""}`}>
       {cabeca}
-      {!data.chave_pix && (
-        <div className="note brand row wrap" style={{ justifyContent: "space-between" }}>
-          <span><b>Falta a sua chave Pix.</b> Sem ela, o paciente não vê o QR code para pagar.</span>
-          <a className="btn sm primary" href="/configuracoes?aba=pagamentos" onClick={onLink("/configuracoes?aba=pagamentos")}>Cadastrar chave Pix</a>
-        </div>
-      )}
+      {!data.chave_pix && <FaltaChavePix>Sem ela, o paciente não vê o QR code para pagar.</FaltaChavePix>}
       <div className="kstrip">
         <Kpi lead label={`Entrou no caixa ${nome}`} value={reais(k.entrou)} sub={k.previsto_entrar > k.entrou ? `de ${reais(k.previsto_entrar)} previstos` : k.entrou > 0 ? "tudo o que era previsto" : "nada previsto"}
           hint="Tudo o que chegou ao banco no período: sessões e convênios (sem o que o convênio reteve ou glosou) e as outras entradas do fluxo de caixa." />
