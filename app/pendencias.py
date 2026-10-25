@@ -438,7 +438,8 @@ def _contratos(d: date, agora: datetime) -> list[dict]:
         if not p["enviado"]:
             quando += "O contrato ainda não foi enviado"
             quando += f", e {_primeiro(p['nome'])} ainda não tem acesso ao app: envie o convite também." if not p["acesso"] else "."
-            acao = _post("Enviar contrato", f"/patients/{p['id']}/contrato/enviar", {}, f"Contrato enviado para {_primeiro(p['nome'])}.")
+            if equipe.pode("pacientes_editar"):  # a member who only sees patients opens it instead (a 403 otherwise)
+                acao = _post("Enviar contrato", f"/patients/{p['id']}/contrato/enviar", {}, f"Contrato enviado para {_primeiro(p['nome'])}.")
         elif p["acesso"]:
             quando += f"O contrato está no acesso de {_primeiro(p['nome'])} para aceitar."
         else:

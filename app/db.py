@@ -5,6 +5,7 @@ consultório never waits for another."""
 import contextvars
 import json
 import os
+import re
 import sqlite3
 import threading
 import zlib
@@ -97,7 +98,7 @@ CREATE TABLE IF NOT EXISTS blocks (
   motivo TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS notes (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   patient_id INTEGER NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
   appointment_id INTEGER REFERENCES appointments(id) ON DELETE SET NULL,
   data TEXT NOT NULL,
@@ -833,6 +834,7 @@ def connect() -> sqlite3.Connection:
             if c.execute("PRAGMA user_version").fetchone()[0] != VERSAO:  # migrated already: reopening it costs nothing more
                 _migrar(c)               # an older file: its tables get the newer columns first
                 _users_com_equipe(c)     # an older file: users takes papel 'equipe' too
+                _notes_sem_reuso(c)      # an older file: a deleted evolution's id is never given again
                 c.executescript(SCHEMA)
                 _migrar(c)               # a new file: the tables just created get them too
                 c.execute(f"PRAGMA user_version = {VERSAO}")
@@ -1086,7 +1088,7 @@ PREENCHER = {("charges", "retido"): _retido_antigo}
 # what SCHEMA and COLUNAS_NOVAS make of a file, written in it (PRAGMA user_version) once it is migrated: a change in
 # either changes it, so every file is migrated once more. A migration written only as code (like _users_com_equipe)
 # changes neither: raise MIGRACOES_EM_CODIGO with it, or the files already migrated never run it
-MIGRACOES_EM_CODIGO = 1
+MIGRACOES_EM_CODIGO = 2
 VERSAO = zlib.crc32((SCHEMA + repr(COLUNAS_NOVAS) + str(MIGRACOES_EM_CODIGO)).encode()) & 0x7FFFFFFF or 1
 
 
@@ -1109,6 +1111,36 @@ def _users_com_equipe(c: sqlite3.Connection) -> None:
             c.execute("ALTER TABLE users_novo RENAME TO users")
             if c.execute("PRAGMA foreign_key_check").fetchone():
                 raise sqlite3.IntegrityError("users: chaves estrangeiras quebradas na migração")
+            c.execute("COMMIT")
+        except BaseException:
+            c.execute("ROLLBACK")
+            raise
+    finally:
+        c.execute("PRAGMA foreign_keys = ON")
+
+
+def _notes_sem_reuso(c: sqlite3.Connection) -> None:
+    """notes was created with a plain INTEGER PRIMARY KEY: a draft thrown away gave its id to the next evolution, and a
+    tab still open on the old one wrote into it. Rebuilt with AUTOINCREMENT (ids never come back), the same rows and
+    versions, as _users_com_equipe does; the indexes come back with SCHEMA."""
+    r = c.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'notes'").fetchone()
+    if not r or "AUTOINCREMENT" in r[0].upper():
+        return
+    c.execute("PRAGMA foreign_keys = OFF")
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            cols = [x[1] for x in c.execute("PRAGMA table_info(notes)")]
+            novo = re.sub(r"CREATE TABLE \"?notes\"?", "CREATE TABLE notes_novo", r[0], count=1)
+            novo = re.sub(r"\bid INTEGER PRIMARY KEY\b", "id INTEGER PRIMARY KEY AUTOINCREMENT", novo, count=1)
+            if "AUTOINCREMENT" not in novo:
+                raise sqlite3.OperationalError("notes: chave primária inesperada na migração")
+            c.execute(novo)
+            c.execute(f"INSERT INTO notes_novo ({', '.join(cols)}) SELECT {', '.join(cols)} FROM notes")
+            c.execute("DROP TABLE notes")
+            c.execute("ALTER TABLE notes_novo RENAME TO notes")
+            if c.execute("PRAGMA foreign_key_check").fetchone():
+                raise sqlite3.IntegrityError("notes: chaves estrangeiras quebradas na migração")
             c.execute("COMMIT")
         except BaseException:
             c.execute("ROLLBACK")

@@ -1142,6 +1142,57 @@ def test_psychologist_edits_an_evolution(api):
     assert api.patch("/api/notes/999999", json={"texto": "x"}).status_code == 404
 
 
+def test_uma_aba_desatualizada_nao_grava_no_prontuario_de_outro(api, tmp_path):
+    """A draft thrown away in one tab, a new one for another patient, and the old tab still typing: its id is never given
+    again (AUTOINCREMENT), and the editor says which note it opened, so the server answers 404/409 and B stays as it is."""
+    from app import db
+    a = api.post("/api/patients", json={"nome": "Ana Aba", "telefone": "11987654321"}).json()["id"]
+    b = api.post("/api/patients", json={"nome": "Bruno Aba", "telefone": "11987654321"}).json()["id"]
+    r = api.post(f"/api/patients/{a}/notes", json={"texto": "Rascunho de A.", "rascunho": True, "avulsa": True}).json()
+    velha, criada = r["id"], r["criada_em"]
+    assert api.delete(f"/api/notes/{velha}", params={"patient_id": a, "criada_em": criada}).status_code == 200
+    nova = api.post(f"/api/patients/{b}/notes", json={"texto": "Rascunho de B.", "rascunho": True, "avulsa": True}).json()["id"]
+    assert nova != velha
+    for corpo in ({"texto": "Evolução de A.", "patient_id": a, "criada_em": criada}, {"texto": "Evolução de A.", "finalizar": True, "patient_id": a}):
+        assert api.patch(f"/api/notes/{velha}", json=corpo).status_code == 404
+        # the same id with another owner (a file not migrated yet, or a request forged): 409, nothing written
+        assert api.patch(f"/api/notes/{nova}", json=corpo).status_code == 409
+    assert api.delete(f"/api/notes/{nova}", params={"patient_id": a}).status_code == 409
+    assert api.delete(f"/api/notes/{nova}", params={"patient_id": b, "criada_em": "2020-01-01T00:00:00"}).status_code == 409
+    nb = next(x for x in api.get(f"/api/patients/{b}").json()["notas"] if x["id"] == nova)
+    assert (nb["texto"], nb["rascunho"]) == ("Rascunho de B.", 1)
+    assert api.patch(f"/api/notes/{nova}", json={"texto": "B continua.", "patient_id": b, "criada_em": nb["criada_em"]}).status_code == 200
+    assert api.patch(f"/api/notes/{nova}", json={"texto": "x", "patient_id": "abc"}).status_code == 422
+    # a file from before: notes rebuilt with AUTOINCREMENT, the rows and their versions kept
+    arq = tmp_path / "antigo.db"
+    with db.usar(arq):
+        db.value("SELECT 1")
+    db._fechar(str(arq))
+    import sqlite3
+    c = sqlite3.connect(arq, isolation_level=None)
+    c.execute("PRAGMA foreign_keys = OFF")
+    c.execute("PRAGMA legacy_alter_table = ON")  # nota_versoes keeps pointing at "notes", as in a file of before
+    sql = c.execute("SELECT sql FROM sqlite_master WHERE name = 'notes'").fetchone()[0]
+    c.executescript(f"ALTER TABLE notes RENAME TO notes_velha; {sql.replace('AUTOINCREMENT', '')}; DROP TABLE notes_velha;")
+    c.execute("INSERT INTO patients (id, nome, desde) VALUES (1, 'Antigo', '2026-01-01')")
+    c.execute("INSERT INTO notes (id, patient_id, data, texto, criada_em) VALUES (7, 1, '2026-01-01', 'Velha.', '2026-01-01T10:00:00')")
+    c.execute("INSERT INTO nota_versoes (note_id, texto, salva_em) VALUES (7, 'Antes.', '2026-01-01T09:00:00')")
+    c.execute("INSERT INTO notes (id, patient_id, data, texto, criada_em, rascunho) VALUES (9, 1, '2026-01-02', '', '2026-01-02T10:00:00', 1)")
+    c.execute("DELETE FROM notes WHERE id = 9")
+    c.execute("PRAGMA user_version = 1")
+    c.close()
+    with db.usar(arq):
+        assert "AUTOINCREMENT" in db.value("SELECT sql FROM sqlite_master WHERE name = 'notes'")
+        assert db.value("SELECT texto FROM notes WHERE id = 7") == "Velha."
+        assert db.value("SELECT COUNT(*) FROM nota_versoes WHERE note_id = 7") == 1
+        assert db.value("SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name IN ('notes_patient', 'notes_appointment')") == 2
+        with db.tx() as t:
+            t.execute("DELETE FROM notes WHERE id = 7")
+            novo = t.execute("INSERT INTO notes (patient_id, data, texto, criada_em) VALUES (1, '2026-01-03', 'Nova.', '2026-01-03T10:00:00')").lastrowid
+        assert novo == 8   # not 7: the id of a deleted note is never given again
+    db._fechar(str(arq))
+
+
 def test_evolution_by_session_draft_versions_and_record(api):
     from app import db
     pid = api.post("/api/patients", json={"nome": "Nina Rocha", "telefone": "11987654321", "demanda": "Luto"}).json()["id"]

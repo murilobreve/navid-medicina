@@ -274,7 +274,7 @@ function RascunhoNaTranscricao({ t, nota, onFeito, onUsado }: { t: Transcricao; 
   const usar = async () => {
     const texto = t.ia!.evolucao;
     const r = nota
-      ? await act(() => api.patch(`/notes/${nota.id}`, { texto: nota.texto.trim() ? `${nota.texto.trimEnd()}\n\n${texto}` : texto }), ok)
+      ? await act(() => api.patch(`/notes/${nota.id}`, { texto: nota.texto.trim() ? `${nota.texto.trimEnd()}\n\n${texto}` : texto, patient_id: nota.patient_id, criada_em: nota.criada_em }), ok)
       : await act(() => api.post(`/patients/${t.patient_id}/notes`, { rascunho: true, appointment_id: t.appointment_id, texto }), ok);
     if (r !== null) onUsado();
   };

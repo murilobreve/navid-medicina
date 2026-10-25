@@ -335,3 +335,18 @@ def test_arquivo_antigo_ganha_o_papel_equipe_sem_perder_sessoes(tmp_path):
         assert db.value("SELECT COUNT(*) FROM auth_sessions") == 1
         assert db.value("SELECT COUNT(*) FROM users") == 2
         assert "'equipe'" in db.value("SELECT sql FROM sqlite_master WHERE name = 'users'")
+
+
+def test_pendencia_de_contrato_so_envia_quem_pode_editar_pacientes():
+    """The day's list offers "Enviar contrato" to whom the server lets send it; one who only sees patients opens it."""
+    with TestClient(main.app) as c:
+        slug, pid, _ = _consultorio(c, "Rita Equipe Contrato", "rita.contrato@exemplo.com.br")
+        assert c.post("/api/appointments", json={"patient_id": pid, "inicio": "2026-10-06T10:00"}).status_code == 200
+        acao = lambda cl: next(i for g in cl.get("/api/pendencias?todos=1").json()["grupos"] for i in g["itens"] if i["chave"] == f"contrato:{pid}")["acao"]
+        assert acao(c)["tipo"] == "post"
+        uid, token = _convidar(c, slug, "ver.contrato@exemplo.com.br", "outro", funcao_outra="Apoio", permissoes=["pacientes_ver"])
+        m = _entrar_membro(slug, token, "ver.contrato@exemplo.com.br")
+        a = acao(m)
+        assert a["tipo"] == "link" and m.post(f"/api/patients/{pid}/contrato/enviar", json={}).status_code == 403
+        assert c.patch(f"/api/colaboradores/{uid}", json={"permissoes": ["pacientes_ver", "pacientes_editar"]}).status_code == 200
+        assert acao(m)["tipo"] == "post"

@@ -20,7 +20,7 @@ import re
 import secrets
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Body, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Body, HTTPException, Request, Response
 
 from . import auth, autenticador, central, db, envio
 
@@ -505,9 +505,9 @@ def convite_confirmado(request: Request, convite: str, email: str, codigo) -> di
 
 # ------------------------------------------------------------------ a forgotten password
 @router.post("/auth/senha/pedir")
-def senha_pedir(request: Request, body: dict = Body(...)):
+def senha_pedir(request: Request, tarefas: BackgroundTasks, body: dict = Body(...)):
     """"Esqueci a senha": a code to the e-mail. The answer is the same whether the e-mail has an account or not, so the
-    screen never tells who is a patient where."""
+    screen never tells who is a patient where; the e-mail goes after the answer, so neither does the time it takes."""
     email = (body.get("email") or "").strip().lower()
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
         raise HTTPException(422, "Escreva o seu e-mail.")
@@ -521,7 +521,7 @@ def senha_pedir(request: Request, body: dict = Body(...)):
             except HTTPException:  # the day's codes went out already: the same answer, so it still tells no one who has an account
                 return resposta
             codigo = _novo_codigo("senha", "email", email, _h(token))
-        envio.mensagem(email, f"{codigo} é o código para criar uma senha nova", "O seu código para criar uma senha nova", [
+        tarefas.add_task(envio.mensagem, email, f"{codigo} é o código para criar uma senha nova", "O seu código para criar uma senha nova", [
             f"Ele vale por {CODIGO_MINUTOS} minutos. Digite na tela de \"Esqueci a senha\".",
             "Se não foi você que pediu, ignore este e-mail: a sua senha continua a mesma."], codigo)
         if envio.codigos_na_tela():

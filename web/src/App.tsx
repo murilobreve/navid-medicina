@@ -186,8 +186,15 @@ export default function App() {
   }, [st?.user]);
   // a logged-in person who lands on a public address goes to their consultório
   useEffect(() => { if (st?.user && publica) navigate(st.user.papel === "pac" ? "/paciente" : "/", true); }, [st, publica]);
+  // an address inside the app opened without a session (a bookmark, a link sent, the session gone in another tab): the
+  // login right there, never Navid's front page, and back to that address once logged in
+  const naApp = !(pagina || artigosC || posts || invite || conviteEquipe || paginaEntrar || artigosHost || publica || porta
+    || ["/", "/termos", "/privacidade", "/admin"].includes(loc.path));
+  useEffect(() => {
+    if (st && !st.user && !st.admin && naApp && !aba.get(VOLTAR)) aba.set(VOLTAR, location.pathname + location.search);
+  }, [st, naApp]);
   // on a door, while the person types: the first screen after it, so logging in doesn't wait for it
-  const naPorta = !!st && !st.user && (loc.path === "/entrar" || expirou || !!paginaEntrar);
+  const naPorta = !!st && !st.user && (loc.path === "/entrar" || expirou || naApp || !!paginaEntrar);
   useEffect(() => {
     if (!naPorta) return;
     const t = window.setTimeout(() => { void DEPOIS_DA_PORTA[paginaEntrar ? "portal" : "home"](); }, 1500);
@@ -228,8 +235,8 @@ export default function App() {
     const app = loc.params.get("app") === "1" || window.matchMedia("(display-mode: standalone)").matches;
     if (clinica && (loc.path === "/paciente" || loc.path.startsWith("/paciente/") || (loc.path === "/" && app))) return <Redirecionar para={`/c/${clinica}/entrar`} />;
     if (loc.path === "/criar") return <Setup onDone={load} codigo={st.codigo} sms={st.sms !== false} cobranca={!!st.cobranca} />;
-    // /admin: an admin login that expired; anywhere in the app after the session ended, the login right there
-    if (loc.path === "/entrar" || loc.path === "/admin" || expirou) return <Avisando aviso={aviso} visto={visto}><Login onDone={load} cobranca={!!st.cobranca} /></Avisando>;
+    // /admin: an admin login that expired; anywhere in the app without a session (or the app on the phone), the login
+    if (loc.path === "/entrar" || loc.path === "/admin" || expirou || naApp || app) return <Avisando aviso={aviso} visto={visto}><Login onDone={load} cobranca={!!st.cobranca} /></Avisando>;
     return <Landing cobranca={!!st.cobranca} />;
   }
   // a patient goes back to the consultório's own door; the psychologist and the team to the login

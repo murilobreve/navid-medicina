@@ -4,7 +4,7 @@ import { CalendarPlus, ClipboardList, Copy, KeyRound, Phone } from "lucide-react
 import { useAcesso, useApp } from "../App";
 import type { Acesso } from "../lib/acesso";
 import { enderecoPublico } from "../lib/marca";
-import { api } from "../lib/api";
+import { api, ApiError } from "../lib/api";
 import { ago, dm, dmy, first, hm, hora, isoMin, minus, money, parse, plural, scaleMax, when } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
 import { Avatar, changed, CHARGE, Chip, Drawer, ErrorBox, Field, Kpi, Loading, StatusChip, useAction, useAvisoAoSair, useConfirmar, useData, useToast } from "../components/ui";
@@ -243,14 +243,14 @@ function Resumo({ p, now }: { p: Patient; now: string }) {
   // a session held without an evolution: its draft starts on the server (with the room's notes) and opens here
   const vazia = useRef<number | null>(null);  // that draft, while it came with nothing in it
   const escrever = async (s: Appointment) => {
-    const r = await act(() => api.post<{ id: number; texto: string }>(`/patients/${p.id}/notes`, { rascunho: true, appointment_id: s.id }));
+    const r = await act(() => api.post<{ id: number; texto: string; criada_em: string }>(`/patients/${p.id}/notes`, { rascunho: true, appointment_id: s.id }));
     // a note just created: words kept for a deleted one that had the same id are not its own
-    if (r) { rascunhos.delete(r.id); vazia.current = r.texto.trim() ? null : r.id; setEv({ id: r.id, patient_id: p.id, appointment_id: s.id, data: s.inicio.slice(0, 10), texto: r.texto, criada_em: now, rascunho: 1 }); }
+    if (r) { rascunhos.delete(r.id); vazia.current = r.texto.trim() ? null : r.id; setEv({ id: r.id, patient_id: p.id, appointment_id: s.id, data: s.inicio.slice(0, 10), texto: r.texto, criada_em: r.criada_em, rascunho: 1 }); }
   };
   // closed without a word, it goes away: it would stay as an evolution to write
   const fechar = () => {
     const id = vazia.current, m = id !== null && ev?.id === id ? rascunhos.get(id) : undefined;
-    if (id !== null && m && !m.txt.trim()) { rascunhos.delete(id); api.del(`/notes/${id}`).then(changed, () => {}); }
+    if (id !== null && ev && m && !m.txt.trim()) { rascunhos.delete(id); api.del(`/notes/${id}?${daNota(ev)}`).then(changed, () => {}); }
     vazia.current = null;
     setEv(null);
   };
@@ -595,7 +595,8 @@ function ItemEvolucao({ p, s, n, now }: { p: Patient; s?: Appointment; n?: Note;
 type Memo = { pid: number; aid: number | null; txt: string; salvo: string; vistos: Set<number> };
 const rascunhos = new Map<number, Memo>();
 const abertos = new Set<number>();  // drafts with an editor on screen now
-const cifra = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+// the server keeps a draft trimmed: what was typed with a trailing space or line is the same text it has
+const cifra = (t: string) => { const s = t.trim(); let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
 
 /** The words kept for a draft, only while they are still this note's: the same patient and session, and the text the
  *  screen has for it one the server had while it was written. Anything else is dropped. */
@@ -611,9 +612,16 @@ function podarRascunhos(p: Patient) {
   for (const [id, m] of rascunhos) if (m.pid === p.id && !abertos.has(id) && !p.notas.some((n) => n.id === id && n.rascunho)) rascunhos.delete(id);
 }
 
+/** Which evolution an editor opened, sent with each change (and as the query of a DELETE): the server answers 409
+ *  when the id is no longer that one's, so a tab left open never writes into another record. */
+function quem(n: { patient_id: number; appointment_id?: number | null; criada_em?: string | null }) {
+  return { patient_id: n.patient_id, ...(n.appointment_id ? { appointment_id: n.appointment_id } : {}), ...(n.criada_em ? { criada_em: n.criada_em } : {}) };
+}
+const daNota = (n: Parameters<typeof quem>[0]) => new URLSearchParams(Object.entries(quem(n)).map(([k, v]) => [k, String(v)])).toString();
+
 /** A draft's text when the screen or the browser tab is going away: the request goes even if the page closes. It
  *  resolves to the server's answer (the record created, for a POST), or null when the text did not get there. */
-function enviarAoSair(metodo: "PATCH" | "POST", caminho: string, corpo: unknown): Promise<{ id?: number } | null> {
+function enviarAoSair(metodo: "PATCH" | "POST", caminho: string, corpo: unknown): Promise<{ id?: number; criada_em?: string } | null> {
   try {
     return fetch(`/api${caminho}`, { method: metodo, headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo), keepalive: true })
       .then((r) => (r.ok ? r.json().catch(() => ({})) : null), () => null);
@@ -628,8 +636,11 @@ function EditorEvolucao({ p, n, final, onFim, onSujo, onCriado }: { p: Patient; 
   const confirmar = useConfirmar();
   const [memo] = useState(() => (n && !final ? lembrado(n, p.id) : undefined));
   const [txt, setTxt] = useState(memo?.txt ?? n?.texto ?? "");
-  const [salvo, setSalvo] = useState<"" | "salvando" | "salvo" | "erro">("");
+  const [salvo, setSalvo] = useState<"" | "salvando" | "salvo" | "erro" | "perdido">("");
   const id = useRef<number | null>(n?.id ?? null);
+  const criada = useRef<string | null>(n?.criada_em ?? null);  // with the patient and the session: the note this editor opened
+  const aberta = () => ({ patient_id: p.id, appointment_id: n?.appointment_id, criada_em: criada.current });
+  const eu = () => quem(aberta());
   const noServidor = useRef(memo?.salvo ?? n?.texto ?? "");
   const vistos = useRef(new Set([...(memo?.vistos ?? []), cifra(n?.texto ?? "")]));
   const atual = useRef(txt);
@@ -657,17 +668,20 @@ function EditorEvolucao({ p, n, final, onFim, onSujo, onCriado }: { p: Patient; 
     voando.current = (async () => {
       try {
         if (id.current === null) {
-          const r = await api.post<{ id: number }>(`/patients/${p.id}/notes`, { texto: t, rascunho: true, avulsa: true });
+          const r = await api.post<{ id: number; criada_em: string }>(`/patients/${p.id}/notes`, { texto: t, rascunho: true, avulsa: true });
           id.current = r.id;
+          criada.current = r.criada_em;
           if (!fim.current) abertos.add(r.id);
           onCriado?.(r.id);
           changed();
-        } else await api.patch(`/notes/${id.current}`, { texto: t });
+        } else await api.patch(`/notes/${id.current}`, { texto: t, ...eu() });
         noServidor.current = t;
         guardar(atual.current);
         setSalvo(atual.current === t ? "salvo" : "salvando");
-      } catch {
-        setSalvo("erro");
+      } catch (e) {
+        // thrown away or finished in another tab: nothing more goes, and the words stay on screen to be copied
+        if (e instanceof ApiError && (e.status === 404 || e.status === 409)) { fim.current = true; if (id.current !== null) rascunhos.delete(id.current); setSalvo("perdido"); changed(); }
+        else setSalvo("erro");
       }
     })().finally(() => { voando.current = null; });
     return voando.current;
@@ -689,14 +703,14 @@ function EditorEvolucao({ p, n, final, onFim, onSujo, onCriado }: { p: Patient; 
       const t = atual.current;
       if (fim.current || t === noServidor.current) return;
       // saved only once the server answers: a text that did not get there goes again when the editor opens
-      const salvou = (r: { id?: number } | null) => {
+      const salvou = (r: { id?: number; criada_em?: string } | null) => {
         if (!r) return;
-        if (id.current === null && r.id) { id.current = r.id; onCriado?.(r.id); changed(); }
+        if (id.current === null && r.id) { id.current = r.id; criada.current = r.criada_em ?? null; onCriado?.(r.id); changed(); }
         noServidor.current = t;
         if (id.current !== null && (rascunhos.get(id.current)?.txt ?? t) === t) lembrar(t, t);
       };
-      if (voando.current) void voando.current.then(() => (id.current !== null ? enviarAoSair("PATCH", `/notes/${id.current}`, { texto: t }).then(salvou) : undefined));
-      else if (id.current !== null) void enviarAoSair("PATCH", `/notes/${id.current}`, { texto: t }).then(salvou);
+      if (voando.current) void voando.current.then(() => (id.current !== null ? enviarAoSair("PATCH", `/notes/${id.current}`, { texto: t, ...eu() }).then(salvou) : undefined));
+      else if (id.current !== null) void enviarAoSair("PATCH", `/notes/${id.current}`, { texto: t, ...eu() }).then(salvou);
       else if (t.trim()) {
         const antes = noServidor.current;
         noServidor.current = t;  // meanwhile the autosave does not create a second record
@@ -719,7 +733,7 @@ function EditorEvolucao({ p, n, final, onFim, onSujo, onCriado }: { p: Patient; 
     fim.current = true;
     if (voando.current) await voando.current;
     if (id.current === null) { onFim(); return; }
-    if (await act(() => api.del(`/notes/${id.current}`), "Rascunho descartado.") === null) { fim.current = false; return; }
+    if (await act(() => api.del(`/notes/${id.current}?${daNota(aberta())}`), "Rascunho descartado.") === null) { fim.current = false; return; }
     rascunhos.delete(id.current);
     onFim();
   };
@@ -734,7 +748,7 @@ function EditorEvolucao({ p, n, final, onFim, onSujo, onCriado }: { p: Patient; 
     if (voando.current) await voando.current;
     const r = id.current === null
       ? await act(() => api.post(`/patients/${p.id}/notes`, { texto: txt, avulsa: true }), "Registro avulso salvo no prontuário.")
-      : await act(() => api.patch(`/notes/${id.current}`, { texto: txt, finalizar: true }), "Evolução finalizada no prontuário.");
+      : await act(() => api.patch(`/notes/${id.current}`, { texto: txt, finalizar: true, ...eu() }), "Evolução finalizada no prontuário.");
     if (r === null) { fim.current = false; return; }
     if (id.current !== null) rascunhos.delete(id.current);
     noServidor.current = txt;
@@ -761,13 +775,14 @@ function EditorEvolucao({ p, n, final, onFim, onSujo, onCriado }: { p: Patient; 
       )}
       <textarea className="input" rows={7} value={txt} onChange={(e) => setTxt(e.target.value)} autoFocus aria-label={n ? "Evolução" : "Registro avulso"} placeholder={n ? "Como foi a sessão, o que foi trabalhado, o combinado para a próxima." : "Uma ligação, um contato com a família, um encaminhamento."} />
       <div className="row wrap" style={{ gap: 8, justifyContent: "space-between" }}>
-        <span className={`tiny ${salvo === "erro" ? "msg-falhou" : "muted"}`} role="status">{final ? "A versão de agora fica guardada no histórico."
+        <span className={`tiny ${salvo === "erro" || salvo === "perdido" ? "msg-falhou" : "muted"}`} role="status">{final ? "A versão de agora fica guardada no histórico."
           : salvo === "salvando" ? "Salvando o rascunho" : salvo === "salvo" ? "Rascunho salvo" : salvo === "erro" ? "O rascunho não foi salvo agora: confira a conexão. O texto continua aqui."
+          : salvo === "perdido" ? "Este rascunho foi descartado ou finalizado em outra aba ou aparelho. O texto continua aqui: copie o que quiser guardar."
           : n ? "O rascunho é salvo enquanto você escreve." : "Entra no prontuário quando você começar a escrever."}</span>
         <div className="row" style={{ gap: 6 }}>
           {final ? <>
             <button type="button" className="btn sm" onClick={cancelarEdicao}>Cancelar</button>
-            <button type="button" className="btn sm primary" disabled={!txt.trim() || txt.trim() === n?.texto} onClick={async () => { if (await act(() => api.patch(`/notes/${n!.id}`, { texto: txt }), "Evolução atualizada. A versão anterior ficou no histórico.") !== null) onFim(); }}>Salvar alterações</button>
+            <button type="button" className="btn sm primary" disabled={!txt.trim() || txt.trim() === n?.texto} onClick={async () => { if (await act(() => api.patch(`/notes/${n!.id}`, { texto: txt, ...quem(n!) }), "Evolução atualizada. A versão anterior ficou no histórico.") !== null) onFim(); }}>Salvar alterações</button>
           </> : <>
             <button type="button" className="btn sm ghost" onClick={descartar}>Descartar</button>
             <button type="button" className="btn sm primary" disabled={!txt.trim()} onClick={finalizar}>{n ? "Finalizar evolução" : "Salvar no prontuário"}</button>

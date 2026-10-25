@@ -225,8 +225,17 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: Estado; inicio: Pass
     jeito: true,
   };
   const primeiraVez = !e.rascunho && i === 0;
+  // what the server has: an answer changed after it asks before the screen goes (the "Cancelar" too)
+  const salvoB = useRef(JSON.stringify(b));
+  const salvoCad = useRef(JSON.stringify(editaveis(cad)));
+  const sujo = JSON.stringify(b) !== salvoB.current || JSON.stringify(editaveis(cad)) !== salvoCad.current;
+  useAvisoAoSair(sujo && !trabalhando);
+  const confirmar = useConfirmar();
   const salvar = async (cadastro: Editaveis & FotosCadastro = editaveis(cad)) => {
+    const enviado = JSON.stringify(b);
     const r = await api.put<SiteEstado>("/site/respostas", { base: b, cadastro });
+    salvoB.current = enviado;
+    salvoCad.current = JSON.stringify(editaveis(cad));
     setFaltas(r.faltas);
     return r;
   };
@@ -237,7 +246,8 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: Estado; inicio: Pass
   useEffect(() => {
     if (!mudouB.current) { mudouB.current = true; return; }
     if (e.rascunho && !ultimo) return;
-    const t = window.setTimeout(() => { api.put<SiteEstado>("/site/respostas", { base: b }).then((r) => setFaltas(r.faltas), () => { /* kept again on the next step */ }); }, 1200);
+    const enviado = JSON.stringify(b);
+    const t = window.setTimeout(() => { api.put<SiteEstado>("/site/respostas", { base: b }).then((r) => { salvoB.current = enviado; setFaltas(r.faltas); }, () => { /* kept again on the next step */ }); }, 1200);
     return () => window.clearTimeout(t);
   }, [b]);  // eslint-disable-line react-hooks/exhaustive-deps
   const ir = async (n: number) => {
@@ -345,7 +355,10 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: Estado; inicio: Pass
       {erro && <p className="note" role="alert" style={{ background: "var(--bad-soft)", borderColor: "transparent", color: "var(--bad)" }}>{erro}</p>}
       <div className="row wrap assistente-acoes">
         {i > 0 ? <button type="button" className="btn" onClick={() => ir(i - 1)}>Voltar</button>
-          : onVoltar ? <button type="button" className="btn ghost" onClick={() => onVoltar()}>Cancelar</button> : null}
+          : onVoltar ? <button type="button" className="btn ghost" onClick={async () => {
+            if (sujo && !(await confirmar({ titulo: "Sair sem salvar?", texto: "O que você mudou neste passo ainda não foi salvo.", confirmar: "Sair sem salvar", cancelar: "Continuar aqui", perigo: true }))) return;
+            onVoltar();
+          }}>Cancelar</button> : null}
         <div className="grow" />
         {e.rascunho && (!ultimo || atalho) && <button type="button" className={`btn ${atalho ? "primary" : "ghost"}`} disabled={!!trabalhando} onClick={voltarAoEditor}>
           {trabalhando === "salvando" ? "Salvando" : "Salvar e voltar ao editor"}</button>}

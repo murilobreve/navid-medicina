@@ -1986,16 +1986,32 @@ def create_note(pid: int, body: dict = Body(...)):
                         (pid, aid, data, texto, agora, int(rascunho), None if rascunho else agora, int(bool(body.get("avulsa")) and not aid)))
         if not rascunho:
             log(c, "psi", _me(), f"Salvou evolução no prontuário de {p['nome']}.")
-    return {"id": cur.lastrowid, "texto": texto}
+    return {"id": cur.lastrowid, "texto": texto, "criada_em": agora}
+
+
+def _nota_aberta(nid: int, patient_id, appointment_id=None, criada_em=None) -> dict:
+    """The evolution an editor opened, checked against what it says it opened (the patient, the session, when it was
+    created): a tab left open on a draft thrown away elsewhere never writes into another record."""
+    n = db.row("SELECT * FROM notes WHERE id = ?", nid)
+    if not n:
+        raise HTTPException(404, "Esta evolução não existe mais: foi descartada em outra aba ou aparelho. Recarregue a página.")
+    try:
+        outra = ((patient_id not in (None, "") and int(patient_id) != n["patient_id"])
+                 or (appointment_id not in (None, "") and int(appointment_id) != n["appointment_id"])
+                 or (bool(criada_em) and criada_em != n["criada_em"]))
+    except (TypeError, ValueError):
+        raise HTTPException(422, "Evolução inválida.")
+    if outra:
+        raise HTTPException(409, "Esta evolução não existe mais: foi descartada em outra aba ou aparelho. Recarregue a página.")
+    return n
 
 
 @app.patch("/api/notes/{nid}")
 def update_note(nid: int, body: dict = Body(...)):
     """While a draft: saved as it is typed, then `finalizar`. Once finished, a change keeps the previous text in
-    nota_versoes and marks the note as edited: nothing written in a record is lost."""
-    n = db.row("SELECT * FROM notes WHERE id = ?", nid)
-    if not n:
-        raise HTTPException(404, "Evolução não encontrada.")
+    nota_versoes and marks the note as edited: nothing written in a record is lost. The editor sends the patient, the
+    session and `criada_em` it opened (_nota_aberta)."""
+    n = _nota_aberta(nid, body.get("patient_id"), body.get("appointment_id"), body.get("criada_em"))
     p = _patient(n["patient_id"])
     texto = (body["texto"] if "texto" in body else n["texto"] or "").strip()
     finalizar = bool(body.get("finalizar"))
@@ -2021,11 +2037,9 @@ def update_note(nid: int, body: dict = Body(...)):
 
 
 @app.delete("/api/notes/{nid}")
-def delete_draft(nid: int):
+def delete_draft(nid: int, patient_id: int | None = None, appointment_id: int | None = None, criada_em: str | None = None):
     """Only a draft can be thrown away; a finished evolution stays in the record."""
-    n = db.row("SELECT * FROM notes WHERE id = ?", nid)
-    if not n:
-        raise HTTPException(404, "Evolução não encontrada.")
+    n = _nota_aberta(nid, patient_id, appointment_id, criada_em)
     if not n["rascunho"]:
         raise HTTPException(409, "Uma evolução finalizada fica no prontuário. Dá para editar, e a versão anterior fica no histórico.")
     with db.tx() as c:
