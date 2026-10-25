@@ -186,6 +186,19 @@ def total_mes(m: str) -> float:
     return round(sum(d["valor"] for d in _lancadas(m)) + sum(c["valor"] for c in calculados(m)), 2)
 
 
+def totais(de: str, ate: str) -> dict[str, float]:
+    """total_mes() of each month from `de` to `ate` ("YYYY-MM"): the bills in one query (Gestão asked month by month);
+    the costs worked out from the sessions only when some rule makes them."""
+    out = {r["m"]: r["v"] for r in db.rows("SELECT substr(data, 1, 7) m, SUM(valor) v FROM despesas WHERE pulada = 0 AND data >= ? AND data < ? "
+                                           "GROUP BY m", de + "-01", soma(ate, 1) + "-01")}
+    if db.value("SELECT 1 FROM custos WHERE tipo IN ('por_sessao', 'percentual') LIMIT 1"):
+        m = de
+        while m <= ate:
+            out[m] = out.get(m, 0) + sum(c["valor"] for c in calculados(m))
+            m = soma(m, 1)
+    return {k: round(v, 2) for k, v in out.items()}
+
+
 def _parcela(regra: dict | None, mes: str | None) -> str:
     if not regra or regra["tipo"] != "parcelada" or not mes or not regra["fim"]:
         return ""

@@ -219,6 +219,13 @@ def test_arquivos_das_telas_com_cache_304_e_compressao_feita_uma_vez(api, tmp_pa
     pagina = api.get("/pacientes/3")
     assert pagina.status_code == 200 and pagina.headers["cache-control"] == "no-cache" and "<title>Navid" in pagina.text
     assert api.get("/pacientes/3", headers={"If-None-Match": pagina.headers["etag"]}).status_code == 304
+    # no hash in the name, a new content at each build: never a week in the cache (by its own path too)
+    (tmp_path / "tema.js").write_text("document.documentElement.dataset.tema = 'claro';")
+    (tmp_path / "offline.html").write_text("<!doctype html><title>Sem conexão</title>")
+    for sem_hash in ("/index.html", "/tema.js", "/offline.html"):
+        r = api.get(sem_hash)
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-cache", sem_hash
+        assert api.get(sem_hash, headers={"If-None-Match": r.headers["etag"]}).status_code == 304, sem_hash
 
 
 # ------------------------------------------------------------------ the overview
@@ -316,8 +323,9 @@ def test_copias_menores_para_o_avatar_e_o_srcset(api):
     # the menu's avatar: the small copy made with the picture, at the same version
     foto, mini = _jpeg(90_000, 3), _jpeg(4_000, 4)
     url = api.post("/api/fotos/perfil", json={"campo": "foto_psi", "dados": foto, "menores": {
-        "160": mini, "999": mini, "abc": mini, "²": mini}}).json()["url"]  # only the widths asked for
+        "160": mini, "320": mini, "999": mini, "abc": mini, "²": mini}}).json()["url"]  # only the widths asked for (160, 320 and 640)
     with TestClient(main.app) as anon:
+        assert anon.get(url + "&w=320").content == base64.b64decode(mini.split(",")[1])  # the public page's portrait, not the whole photo
         p = anon.get(url + "&w=160")
         assert p.content == base64.b64decode(mini.split(",")[1]) and p.headers["cache-control"] == "public, max-age=31536000, immutable"
         assert p.headers["etag"] != anon.get(url).headers["etag"]
@@ -345,9 +353,12 @@ def test_copias_menores_para_o_avatar_e_o_srcset(api):
         assert anon.get(f"/api/c/{SLUG['a']}/img/{e['id']}?w=640").content == base64.b64decode(menor.split(",")[1])
         assert anon.get(f"/api/c/{SLUG['a']}/img/{e['id']}?w=300").content == base64.b64decode(png.split(",")[1])
         assert anon.get(f"/api/c/{SLUG['a']}/img/{e['id']}?w=640").headers["cache-control"] == "public, max-age=31536000, immutable"
-        # only for the photos that have them, and taken off with the photo
+        # the cover's srcset too (a 1920 px cover never goes whole to a phone); only for the photos that have them, and
+        # taken off with the photo
         capa = api.post("/api/fotos", json={"papel": "capa", "dados": png}).json()
-        assert api.post(f"/api/fotos/{capa['id']}/menores", json={"menores": {"640": menor}}).status_code == 404
+        assert api.post(f"/api/fotos/{capa['id']}/menores", json={"menores": {"640": menor, "1024": menor, "1600": menor, "160": menor}}).json()["larguras"] == [640, 1024, 1600]
+        logo = api.post("/api/fotos", json={"papel": "logo", "dados": png}).json()
+        assert api.post(f"/api/fotos/{logo['id']}/menores", json={"menores": {"640": menor}}).status_code == 404
         assert api.post("/api/fotos/nao-existe-aqui/menores", json={"menores": {"640": menor}}).status_code == 404
         assert api.delete(f"/api/fotos/{e['id']}").json()["ok"]
         assert anon.get(f"/api/c/{SLUG['a']}/img/{e['id']}?w=640").status_code == 404

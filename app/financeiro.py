@@ -388,7 +388,8 @@ def fluxo(de: str = "", ate: str = ""):
         _, _, d0, d1 = _periodo("mes", "")
     else:
         d0, d1 = _faixa(de, ate)
-    return fluxo_dados(d0, d1)
+    from .main import _Json  # late: main imports this module. A long list, written as JSON in this thread
+    return _Json(fluxo_dados(d0, d1))
 
 
 def _csv_texto(s: str) -> str:

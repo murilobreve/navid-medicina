@@ -2030,7 +2030,8 @@ def sugestoes_resumo() -> list[dict]:
 
 @router.get("/agenda/sugestoes")
 def rota_sugestoes():
-    return sugestoes()
+    from .main import _Json  # late: main imports this module. A long answer, written as JSON in this thread
+    return _Json(sugestoes())
 
 
 @router.post("/agenda/sugestoes/{chave}/dispensar")
