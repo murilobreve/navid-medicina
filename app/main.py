@@ -2478,11 +2478,27 @@ def _arquivo(request: Request, f: Path, cab: dict, media_type: str | None = None
                                                               "Content-Encoding": cod[1], **vary})
 
 
+_MODULOS: dict[float, tuple[str, ...]] = {}
+
+
+def _modulos_do_site(index: Path) -> tuple[str, ...]:
+    """The built script of the site's pages (pages/Site.tsx and the text it draws), for the page to fetch at once."""
+    feito = index.stat().st_mtime
+    if feito not in _MODULOS:
+        _MODULOS.clear()
+        _MODULOS[feito] = tuple(f"/assets/{f.name}" for nome in ("Site", "Corpo")
+                                for f in sorted((DIST / "assets").glob(f"{nome}-*.js"), key=lambda f: f.stat().st_mtime)[-1:])
+    return _MODULOS[feito]
+
+
 def _com_previa(index: Path, slug: str, request: Request, lista: bool = False, artigo: str | None = None) -> HTMLResponse | None:
     """The consultório's page (or its articles, or one of them) with its own title, description, link preview
-    (Instagram, WhatsApp) and the data Google reads (busca.py)."""
-    pagina = busca.cabecalho(index.read_text(encoding="utf-8"), slug, request, lista, artigo)
-    return HTMLResponse(pagina, headers={"Cache-Control": "no-cache"}) if pagina else None
+    (Instagram, WhatsApp) and the data Google reads (busca.py). An article that is not on the air answers 404."""
+    r = busca.cabecalho(index.read_text(encoding="utf-8"), slug, request, lista, artigo, _modulos_do_site(index))
+    if not r:
+        return None
+    pagina, status = r
+    return HTMLResponse(pagina, status_code=status, headers={"Cache-Control": "no-cache"} | ({"X-Robots-Tag": "noindex"} if status == 404 else {}))
 
 
 # the installable app (web/public): their own types, and checked again on every visit so a new worker or icon reaches the phones
@@ -2509,6 +2525,8 @@ def spa(path: str, request: Request):
         slug = (rota["slug"] or auth.slug_do_endereco(request)) if rota else None
         if slug and (r := _com_previa(index, slug, request, bool(rota["lista"]), rota["artigo"])):
             return r
+        if rota and rota["slug"]:  # /c/<a consultório that does not exist>: the page says so, and it is not a page to index
+            return FileResponse(index, status_code=404, headers={"Cache-Control": "no-cache", "X-Robots-Tag": "noindex"})
         # the app's screens (and invites) stay out of search engines; the front page and the consultórios' pages don't
         cab = {"Cache-Control": "no-cache"} | ({} if busca.PUBLICAS.fullmatch(path) else {"X-Robots-Tag": "noindex"})
         return _arquivo(request, index, cab)

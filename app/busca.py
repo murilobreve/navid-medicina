@@ -5,6 +5,7 @@ the psychologist chose to make public on the page."""
 import html
 import json
 import re
+from datetime import datetime
 
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
@@ -100,20 +101,28 @@ def dados_estruturados(m: dict, slug: str, url: str, base: str, descricao: str) 
     if m.get("instagram"):
         d["sameAs"] = [f"https://www.instagram.com/{m['instagram']}"]
     if m.get("nome"):
-        pessoa: dict = {"@type": "Person", "name": m["nome"], "jobTitle": m.get("titulo_prof") or "Psicólogo"}
+        pessoa: dict = {"@type": "Person", "name": m["nome"], "jobTitle": m.get("titulo_prof") or "Psicologia"}
         if m.get("crp"):
             pessoa["identifier"] = {"@type": "PropertyValue", "propertyID": "CRP", "value": m["crp"]}
         d["founder"] = pessoa
     return d
 
 
+def _data(s: str | None) -> str | None:
+    """"2026-10-25T00:31", kept in the consultório's own time, with its offset: "2026-10-25T00:31:00-03:00"."""
+    try:
+        return datetime.fromisoformat(s).replace(tzinfo=db.TZ).isoformat() if s else s
+    except ValueError:
+        return s
+
+
 def _artigo_ld(a: dict, m: dict, url: str, url_site: str, img: str) -> dict:
     """schema.org for one article: who wrote it (with the CRP) and whose site it is."""
-    autor: dict = {"@type": "Person", "name": m.get("nome") or m.get("nome_consultorio"), "jobTitle": m.get("titulo_prof") or "Psicólogo", "url": url_site}
+    autor: dict = {"@type": "Person", "name": m.get("nome") or m.get("nome_consultorio"), "jobTitle": m.get("titulo_prof") or "Psicologia", "url": url_site}
     if m.get("crp"):
         autor["identifier"] = {"@type": "PropertyValue", "propertyID": "CRP", "value": m["crp"]}
     d = {"@context": "https://schema.org", "@type": "BlogPosting", "headline": a["titulo"][:110], "description": a["resumo"], "inLanguage": "pt-BR",
-         "datePublished": a["publicado_em"], "dateModified": a["atualizado_em"] or a["publicado_em"], "mainEntityOfPage": url, "url": url,
+         "datePublished": _data(a["publicado_em"]), "dateModified": _data(a["atualizado_em"] or a["publicado_em"]), "mainEntityOfPage": url, "url": url,
          "author": autor, "publisher": {"@type": "Organization", "name": m.get("nome_consultorio"), "url": url_site}}
     if img:
         d["image"] = img
@@ -129,9 +138,46 @@ def _noscript(a: dict) -> str:
     return "<noscript><article>" + "".join(partes) + "</article></noscript>"
 
 
-def cabecalho(pagina: str, slug: str, request: Request, lista: bool = False, artigo: str | None = None) -> str | None:
-    """The page's HTML (index.html) with the consultório's title, description, link preview and structured data.
-    `lista`: its articles; `artigo`: one of them (None when it is not published: the page then says so itself)."""
+def _noscript_site(m: dict) -> str:
+    """The site's words for whoever reads the page without running its script: the name, the signature and the
+    sections' texts, as published."""
+    esc = html.escape
+    quem = (m.get("titulo_prof") or "Psicologia") + (f" {m['nome']}" if m.get("nome") and m["nome"] != m["nome_consultorio"] else "")
+    partes = [f"<h1>{esc(m['nome_consultorio'])}</h1>", f"<p>{esc(quem)}{esc(', CRP ' + m['crp']) if m.get('crp') else ''}</p>"]
+    for s in (m.get("site") or {}).get("secoes") or []:
+        if s["tipo"] == "capa":
+            if s.get("frase") or m.get("frase"):
+                partes.insert(1, f"<p>{esc(s.get('frase') or m.get('frase'))}</p>")
+            continue
+        itens = [". ".join(x for x in (i.get("titulo") or i.get("pergunta"), i.get("texto") or i.get("resposta")) if x)
+                 for i in (s.get("itens") or []) + (s.get("passos") or [])]
+        linhas = [t for t in (s.get("texto"), s.get("intro"), *itens) if t]
+        if linhas:
+            partes.append(f"<h2>{esc(s.get('titulo') or '')}</h2>" + "".join(f"<p>{esc(t)}</p>" for t in linhas))
+    return "<noscript><main>" + "".join(partes) + "</main></noscript>"
+
+
+def _heroi(m: dict) -> str:
+    """The cover photo the page opens with, when it has one: fetched with the page, not after its script."""
+    v = ((m.get("site") or {}).get("visual") or {}).get("capa") or ""
+    if not m.get("capa") or v == "texto" or (v == "lado" and m.get("foto_psi")):
+        return ""
+    return m["capa"] if v in ("fundo", "lado") or (m.get("estilo") or {}).get("capa") == "foto" else ""
+
+
+def _sem_tag(d) -> str:
+    # no "<" at all inside a script: a text with "</script>" (or "<!--") can never end or bend it
+    return json.dumps(d, ensure_ascii=False).replace("<", "\\u003c")
+
+
+def cabecalho(pagina: str, slug: str, request: Request, lista: bool = False, artigo: str | None = None,
+              modulos: tuple[str, ...] = ()) -> tuple[str, int] | None:
+    """The page's HTML (index.html) with the consultório's title, description, link preview and structured data, and
+    the answer's status: 404 for an article that does not exist or is off the air (out of search engines too).
+    `lista`: its articles; `artigo`: one of them. `modulos`: the script of the site's pages, fetched with the page.
+    The page's own data goes along (what /api/c/slug answers, the title and description of its front page, and the
+    articles or the article it shows), so it draws without asking for it again and keeps the title chosen in
+    Divulgação, No Google."""
     from . import artigos, meusite, personalizar  # they import this module
     arq = central.caminho(slug)
     if not arq:
@@ -140,9 +186,10 @@ def cabecalho(pagina: str, slug: str, request: Request, lista: bool = False, art
         m = auth.marca()
         m["site"] = meusite.publico()
         titulo, desc = textos(m)
+        seo = {"titulo": titulo, "descricao": desc}
         base = _base(request)
         url_site = url_do_consultorio(m["slug"] or slug, request)
-        url, ld, tipo, corpo = url_site, dados_estruturados(m, slug, url_site, base, desc), "website", ""
+        url, ld, tipo, corpo, status = url_site, dados_estruturados(m, slug, url_site, base, desc), "website", "", 200
         img = _imagem(m, slug, base)
         a = db.row("SELECT * FROM artigos WHERE slug = ? AND status = 'publicado'", artigo) if artigo else None
         if a:
@@ -156,22 +203,38 @@ def cabecalho(pagina: str, slug: str, request: Request, lista: bool = False, art
             url = url_do_consultorio(m["slug"] or slug, request, "artigos")
             titulo, desc = f"Artigos | {m['nome_consultorio']}", f"Textos de {m.get('nome') or m['nome_consultorio']} sobre saúde mental, terapia e o dia a dia."
             ld = None
+            if artigo:  # gone, or taken off the air: the page says so, and search engines drop the address
+                titulo, status = f"Artigo não encontrado | {m['nome_consultorio']}", 404
+        elif m["site"]:
+            corpo = _noscript_site(m)
+        heroi = "" if lista or artigo else _heroi(m)
+    dados = {"slug": m["slug"] or slug, **seo, "marca": auth.consultorio_publico(slug, request)}
+    if a:
+        dados["artigo"] = artigos.artigo_publico(slug, a["slug"], request)
+    elif lista and not artigo:
+        dados["lista"] = artigos.artigos_publicos(slug)["artigos"]
     esc = lambda s: html.escape(s or "", quote=True)
     nome_og = a["titulo"] if a else m["nome_consultorio"]
-    meta = [f'<link rel="canonical" href="{esc(url)}" />',
-            f'<meta property="og:title" content="{esc(nome_og)}" />', f'<meta property="og:description" content="{esc(desc)}" />',
-            f'<meta property="og:type" content="{tipo}" />', '<meta property="og:locale" content="pt_BR" />',
-            f'<meta property="og:url" content="{esc(url)}" />', f'<meta property="og:site_name" content="{esc(m["nome_consultorio"])}" />',
-            f'<meta name="twitter:card" content="{"summary_large_image" if (a and img) or m.get("capa") else "summary"}" />']
+    meta = ['<meta name="robots" content="noindex" />'] if status == 404 else [f'<link rel="canonical" href="{esc(url)}" />']
+    meta += [f'<meta property="og:title" content="{esc(nome_og)}" />', f'<meta property="og:description" content="{esc(desc)}" />',
+             f'<meta property="og:type" content="{tipo}" />', '<meta property="og:locale" content="pt_BR" />',
+             f'<meta property="og:url" content="{esc(url)}" />', f'<meta property="og:site_name" content="{esc(m["nome_consultorio"])}" />',
+             f'<meta name="twitter:card" content="{"summary_large_image" if (a and img) or m.get("capa") else "summary"}" />']
     if img:
         meta.append(f'<meta property="og:image" content="{esc(img)}" />')
     if ld:
-        # no "<" at all inside the script: a text with "</script>" (or "<!--") can never end or bend it
-        meta.append('<script type="application/ld+json">' + json.dumps(ld, ensure_ascii=False).replace("<", "\\u003c") + "</script>")
+        meta.append('<script type="application/ld+json">' + _sem_tag(ld) + "</script>")
+    # what the page asks for first, asked along with it: who is here, the site's script and the cover photo
+    meta.append('<link rel="preload" href="/api/auth/estado" as="fetch" crossorigin="anonymous" />')
+    if m["site"] or lista or artigo:
+        meta += [f'<link rel="modulepreload" href="{esc(x)}" />' for x in modulos]
+    if heroi:
+        meta.append(f'<link rel="preload" href="{esc(heroi)}" as="image" />')
     pagina = re.sub(r"<title>.*?</title>", f"<title>{esc(titulo)}</title>", pagina, count=1)
     pagina = re.sub(r'<meta name="description" content="[^"]*" />', f'<meta name="description" content="{esc(desc)}" />', pagina, count=1)
     pagina = pagina.replace("</head>", "    " + "\n    ".join(meta) + "\n  </head>", 1)
-    return pagina.replace("</body>", corpo + "</body>", 1) if corpo else pagina
+    corpo += f'<script type="application/json" id="navid-pagina">{_sem_tag(dados)}</script>'
+    return pagina.replace("</body>", corpo + "</body>", 1), status
 
 
 def resumo_do_corpo(corpo: str) -> str:

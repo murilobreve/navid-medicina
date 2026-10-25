@@ -116,6 +116,12 @@
 .formacao-linha:has(select) { grid-template-columns: 132px minmax(0, 1.3fr) minmax(0, 1.1fr) 78px 36px; }
 .formacao-linha + .formacao-linha { margin-top: 8px; }
 .formacao-linha > .icon-btn { width: 36px; height: 36px; display: grid; place-items: center; }
+/* what each column is: above the rows on a computer, above each field on a phone (where the fields wrap) */
+.formacao-linha.formacao-cabeca { font-size: 12px; font-weight: 500; color: var(--muted); align-items: end; }
+.formacao-linha.formacao-cabeca.com-tipo { grid-template-columns: 132px minmax(0, 1.3fr) minmax(0, 1.1fr) 78px 36px; }
+.formacao-linha.formacao-cabeca + .formacao-linha { margin-top: 4px; }
+.formacao-campo { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.formacao-rotulo { display: none; font-size: 12px; font-weight: 500; color: var(--muted); }
 /* the institution: the list from the MEC census opens under the field */
 .ies-campo { position: relative; min-width: 0; }
 .ies-lista { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; width: max(100%, min(440px, calc(100vw - 32px))); max-height: 320px; overflow-y: auto;
@@ -132,6 +138,9 @@
   .formacao-linha { position: relative; }
   .formacao-linha .ies-campo { position: static; }
   .formacao-linha .ies-lista { left: 0; right: 0; width: auto; top: calc(100% - 6px); }
+  .formacao-linha.formacao-cabeca { display: none; }
+  .formacao-rotulo { display: block; }
+  .formacao-linha { align-items: end; }
 }
 .idade-campo { gap: 8px; align-items: center; font-size: 14px; color: var(--muted); }
 .idade-campo .input { width: 84px; }
@@ -194,6 +203,7 @@
 .mini-logo { display: grid; place-items: center; width: 100%; height: 56px; border-radius: 8px; background: var(--surface-2); }
 .mini-logo > i, .mini-logo > img { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font: 600 14px/1 var(--font-body); font-style: normal; object-fit: cover; background: var(--surface); }
 .mini-logo > .nada { background: none; border: 1.5px dashed var(--line); }
+.mini-logo > .falta-logo { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border: 1.5px dashed var(--line); border-radius: 8px; font: 500 12px/1.2 var(--font-body); color: var(--muted); }
 .amostra-fonte { display: block; font: 600 30px/1.1 var(--font-display); color: var(--ink); padding: 4px 2px; }
 .amostra-fonte[data-fonte-site="classica"] { font-family: "Newsreader", Georgia, serif; font-weight: 500; }
 .amostra-fonte[data-fonte-site="moderna"] { font-family: "Inter Tight", "IBM Plex Sans", system-ui, sans-serif; font-weight: 650; }
@@ -202,6 +212,39 @@
 .foto-psi-mini { width: 96px; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); flex: none; background: var(--surface-2); }
 .foto-psi-mini.vazia { border-style: dashed; }
 .previa-site.compacta .moldura.celular { border-width: 6px; border-radius: 26px; }
+/* narrower than 1100 px the preview opens over the page, from a button that stays at hand (MeuSite.tsx PreviaAoLado) */
+.btn.ver-previa { position: fixed; z-index: 35; right: 16px; bottom: 20px; box-shadow: var(--lift-pop); border-radius: 99px; padding-inline: 16px; }
+@media (max-width: 860px) { .btn.ver-previa { bottom: calc(56px + 14px + env(safe-area-inset-bottom, 0px)); } }
+.editor-site:has(> .btn.ver-previa), .assistente-site:has(.btn.ver-previa) { margin-bottom: 64px; }  /* the last buttons are never under it */
+.previa-site.na-janela { position: static; }
+
+/* ---------------------------------------------------------------- the editor: warnings, order, undo */
+.site-status .desfazer-site { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; margin: 0; padding-top: 10px; border-top: 1px solid var(--line-soft); width: 100%; }
+/* the CFP's rules apart from what was only left blank, and stronger when something is not allowed */
+.card.avisos-site.avisos-cfp { background: var(--surface); border-color: color-mix(in oklab, var(--warn) 45%, var(--line)); }
+.card.avisos-site.avisos-cfp.grave { background: var(--bad-soft); border-color: color-mix(in oklab, var(--bad) 40%, transparent); }
+.avisos-cfp li.grave > .small::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); margin-right: 8px; vertical-align: 1px; }
+.avisos-site q, .avisos-secao q, .avisos-confirmar q { font-style: italic; color: var(--ink); }
+.avisos-site .faltas-site select.input { width: auto; flex: none; min-height: 32px; padding-block: 4px; font-size: 13px; }
+.avisos-confirmar { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; }
+.note.avisos-secao { background: var(--warn-soft); border-color: transparent; display: flex; flex-direction: column; gap: 6px; }
+.note.avisos-secao ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+/* one target big enough for a finger: "Mover" (and "Mais ações") open a short list */
+.menu-acoes { position: relative; flex: none; }
+.secoes-site .menu-acoes > .icon-btn, .barra-artigo .menu-acoes > .icon-btn { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; border: 1px solid var(--line); background: var(--surface); }
+.menu-acoes-lista { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; min-width: 210px; display: flex; flex-direction: column; padding: 4px; background: var(--surface);
+  border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--lift-pop); }
+.barra-artigo .menu-acoes-lista { top: auto; bottom: calc(100% + 6px); left: auto; right: 0; }
+.menu-acoes-lista > button { all: unset; box-sizing: border-box; padding: 11px 12px; min-height: 44px; display: flex; align-items: center; border-radius: 7px; font: 500 14px/1.2 var(--font-body); color: var(--ink); cursor: pointer; }
+.menu-acoes-lista > button:hover:not(:disabled), .menu-acoes-lista > button:focus-visible { background: var(--surface-2); }
+.menu-acoes-lista > button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.menu-acoes-lista > button:disabled { color: var(--faint); cursor: default; }
+.menu-acoes-lista > button.perigo { color: var(--bad); }
+@media (max-width: 640px) {
+  .secoes-site .menu-acoes > .icon-btn { width: 44px; height: 44px; }
+  .secoes-site li { gap: 6px; padding: 6px 8px; }
+  .item-site .icon-btn { width: 40px; height: 40px; justify-content: center; align-items: center; }
+}
 
 /* ---------------------------------------------------------------- the public site, as chosen in "Visual do site" */
 .site[data-fonte-site="classica"] { --font-display: "Newsreader", Georgia, serif; }
@@ -269,10 +312,10 @@
 .site-onde-linha > svg { flex: none; margin-top: 2px; color: var(--brand-ink); }
 .site-onde-linha b { font-weight: 600; }
 
-/* ---------------------------------------------------------------- the articles: justified paragraphs, hyphenated
-   (the page is lang="pt-BR"); subtitles, lists and quotes stay on the left; no indent on any first line */
+/* ---------------------------------------------------------------- the articles: paragraphs on the left (justified,
+   a narrow column and browsers without Portuguese hyphenation open rivers of space), no indent on any first line */
 div.corpo-artigo { hyphens: auto; -webkit-hyphens: auto; overflow-wrap: break-word; }
-div.corpo-artigo p { text-align: justify; text-wrap: pretty; text-indent: 0; margin: 0 0 1.05em; hyphenate-limit-chars: 6 3 3; }
+div.corpo-artigo p { text-align: left; text-wrap: pretty; text-indent: 0; margin: 0 0 1.05em; hyphenate-limit-chars: 6 3 3; }
 div.corpo-artigo h2 { text-align: left; hyphens: manual; -webkit-hyphens: manual; line-height: 1.25; text-wrap: balance; }
 div.corpo-artigo ul, div.corpo-artigo ol { text-align: left; margin: 0 0 1.05em; }
 div.corpo-artigo li { padding-left: 2px; }
@@ -282,17 +325,21 @@ div.corpo-artigo blockquote { margin: 0 0 1.05em; padding: 2px 0 2px 18px; borde
 div.corpo-artigo blockquote p { text-align: left; font-style: italic; margin: 0 0 .5em; }
 div.corpo-artigo blockquote p:last-child { margin-bottom: 0; }
 div.corpo-artigo > :last-child { margin-bottom: 0; }
-/* a phone's column holds fewer words: a touch smaller, so the justified lines keep even spaces */
+/* a phone's column holds fewer words: a touch smaller */
 @media (max-width: 420px) { div.corpo-artigo { font-size: 16.5px; line-height: 1.7; } }
 .artigo-lead { text-wrap: pretty; }
 canvas.artigo-capa { height: auto; }
 
-/* the article's action bar on a phone: one row (the status chip, delete, take off, save), not two */
+/* the article's action bar on a phone: one row (the status chip, the main button, and "Mais ações" with taking it off
+   the air and deleting), out of the way while the keyboard is open */
+.barra-artigo > .menu-acoes.no-menu { display: none; }
 @media (max-width: 520px) {
-  .barra-artigo { gap: 6px; padding: 8px 10px; }
+  .barra-artigo { gap: 6px; padding: 8px 10px; flex-wrap: nowrap; }
+  .barra-artigo > .tiny { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .barra-artigo > .tiny:empty { display: none; }
-  .barra-artigo .btn { padding-inline: 11px; font-size: 13.5px; }
-  .barra-artigo .btn.ghost.danger { padding-inline: 8px; }
+  .barra-artigo > .fora-do-menu { display: none; }
+  .barra-artigo > .menu-acoes.no-menu { display: block; }
+  .barra-artigo.teclado { display: none; }
 }
 
 /* the wizard's last step, nothing answered yet: why the AI waits, and where to answer */
