@@ -178,8 +178,13 @@ def termo_novo(pid: int) -> bool:
     return bool(c) and c["versao"] >= VERSAO_PACIENTE
 
 
-def pode_transcrever(pid: int, meet: bool = False) -> str | None:
-    """Why a session of this patient cannot be transcribed now (`meet`: through the Meet tab), or None."""
+def chave_parada(aid: int) -> str:
+    """The patient's "Parar só nesta sessão", from the call (app/sala.py): this session is not transcribed again."""
+    return f"transcricao:parada:{aid}"
+
+
+def pode_transcrever(pid: int, meet: bool = False, aid: int | None = None) -> str | None:
+    """Why a session of this patient (`aid`: this one) cannot be transcribed now (`meet`: through the Meet tab), or None."""
     cfg = config()
     if not cfg["ativa"]:
         return "A transcrição está desligada nas configurações."
@@ -187,6 +192,8 @@ def pode_transcrever(pid: int, meet: bool = False) -> str | None:
         return "O termo da transcrição mudou: aceite de novo nas configurações."
     if not consentimento(pid):
         return "O paciente ainda não autorizou a transcrição (ou retirou a autorização)."
+    if aid and db.value("SELECT 1 FROM meta WHERE chave = ?", chave_parada(aid)):
+        return "O paciente pediu para parar a transcrição desta sessão. Na próxima, dá para transcrever de novo."
     if meet and not termo_novo(pid):
         return "Para transcrever pelo Google Meet, o paciente precisa renovar a autorização: o termo agora fala do Meet e da IA. O pedido já aparece no app dele."
     if db.so_no_brasil() and not meet and cfg["motor"] == "navegador":
