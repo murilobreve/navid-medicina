@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Copy, Mail } from "lucide-react";
 import { useAcesso, useApp } from "../App";
 import { api } from "../lib/api";
-import { DIAS, dm, hm, plural } from "../lib/format";
+import { DIAS, dm, first, hm, plural } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
 import { Chip, ErrorBox, Loading, PageHead, useData, useToast } from "../components/ui";
 import type { Activity, Automation, Message, WhatsappConfig } from "../lib/types";
@@ -21,17 +21,18 @@ export default function Automations() {
   const pedida = loc.params.get("aba") ?? "regras";
   const aba = pedida === "registro" && !registro ? "regras" : pedida;
   const tabs = ([["regras", "Regras"], ["mensagens", "Mensagens"], ["registro", "Registro de atividade"]] as [string, string][]).filter(([k]) => k !== "registro" || registro);
-  // on a phone the tabs scroll sideways: the one open stays in sight
-  useEffect(() => { document.querySelector('.tabs[role="tablist"] button.on')?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [aba]);
+  // the same header as Financeiro: the title, the tabs right below (the arrows walk them, components/ui), then the tab
   return (
     <>
       <PageHead eyebrow="Clínica" title="Automações" sub="O que a plataforma faz sozinha e as mensagens que ela prepara para os pacientes." />
-      <div className="tabs" role="tablist">
-        {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={aba === k} className={aba === k ? "on" : ""} onClick={() => navigate(`/automacoes${k === "regras" ? "" : `?aba=${k}`}`, true)}>{l}</button>)}
+      <div className="toggle-row" role="tablist" aria-label="Partes das Automações">
+        {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={aba === k} className={`opt ${aba === k ? "on" : ""}`} onClick={() => navigate(`/automacoes${k === "regras" ? "" : `?aba=${k}`}`, true)}>{l}</button>)}
       </div>
-      {aba === "regras" && <Rules />}
-      {aba === "mensagens" && <Messages />}
-      {aba === "registro" && <Log />}
+      <div role="tabpanel" aria-label={tabs.find(([k]) => k === aba)?.[1]} className="col" style={{ gap: "inherit", minWidth: 0 }}>
+        {aba === "regras" && <Rules />}
+        {aba === "mensagens" && <Messages />}
+        {aba === "registro" && <Log />}
+      </div>
     </>
   );
 }
@@ -301,8 +302,8 @@ function Log() {
                 {itens.map((a) => (
                   <li key={a.id}>
                     <span className="t" title={a.quando.replace("T", " ")}>{hm(a.quando)}</span>
-                    <i className={`who-mark ${a.tipo}`} aria-label={a.tipo === "auto" ? "plataforma" : a.tipo === "psi" ? "psicólogo" : a.tipo === "equipe" ? "equipe" : "paciente"} />
-                    <span><b style={{ fontWeight: 600 }}>{a.tipo === "auto" ? "Navid" : a.autor.split(" ")[0]}</b> {a.texto}</span>
+                    <i className={`who-mark ${a.tipo}`} aria-hidden />
+                    <span><span className="sr-only">{a.tipo === "auto" ? "plataforma" : QUEM.find(([t]) => t === a.tipo)?.[1]}: </span><b style={{ fontWeight: 600 }}>{a.tipo === "auto" ? "Navid" : first(a.autor)}</b> {a.texto}</span>
                   </li>
                 ))}
               </ul>

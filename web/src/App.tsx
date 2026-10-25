@@ -4,12 +4,12 @@ import {
 } from "lucide-react";
 import { Assinatura, Icone, Simbolo, type NomeIcone } from "./components/Desenhos";
 import { navigate, onLink, useLocation } from "./lib/router";
-import { useData, useToast, Loading, ToastHost, Vazio } from "./components/ui";
+import { useData, useJanela, useToast, Loading, ToastHost, Vazio } from "./components/ui";
 import { DIAS, MESES_LONGOS, first, plural } from "./lib/format";
 import { api } from "./lib/api";
 import type { AuthState, Espaco, Overview, PlanoNavid, Pub, User } from "./lib/types";
 import { acessoDe, areaPermitida } from "./lib/acesso";
-import { aplicarMarca, type Marca } from "./lib/marca";
+import { aplicarMarca, iniciais, type Marca } from "./lib/marca";
 import { Lockup, Retrato } from "./components/Marca";
 import { limparRascunhos } from "./lib/rascunho";
 // every screen loads the first time it opens: the public doors, the login and the patient's space never download the
@@ -182,6 +182,10 @@ export default function App() {
     const t = window.setTimeout(() => { void (paginaEntrar ? import("./pages/Portal") : import("./pages/Home")); }, 1500);
     return () => window.clearTimeout(t);
   }, [naPorta, !!paginaEntrar]);  // eslint-disable-line react-hooks/exhaustive-deps
+  // the consultório's page and its articles open for everyone, so they draw without waiting for who is here: the
+  // psychologist previewing them logged in gets `logado` when the answer comes
+  if (pagina) return <ConsultorioPage slug={pagina[1]} onDone={load} logado={st?.user ?? null} />;
+  if (artigosC) return <PaginaArtigos slug={artigosC[1]} artigo={artigosC[2]} logado={st?.user ?? null} onDone={load} />;
   if (err && !st) return <div className="auth-wrap"><div className="card" role="alert" style={{ width: "min(520px, 100%)" }}><Vazio cena="sem-conexao" titulo="Não deu para abrir o Navid"
     acao={<button type="button" className="btn sm" onClick={load}>Tentar de novo</button>}>{err}</Vazio></div></div>;
   // the posts sent to the phone open without a login (a random link that lasts half an hour). The screens below load
@@ -193,14 +197,11 @@ export default function App() {
   if (invite) return <Invite slug={invite[1]} token={invite[2]} onDone={load} logado={st.user} />;
   if (conviteEquipe) return <ConviteEquipe slug={conviteEquipe[1]} token={conviteEquipe[2]} onDone={load} logado={st.user} />;
   if (st.user && porta) return <JaConectado user={st.user} sair={() => sair("/entrar", null)} />;
-  // the consultório's page and its articles open for everyone: the psychologist previews them logged in
-  if (pagina) return <ConsultorioPage slug={pagina[1]} onDone={load} logado={st.user} />;
   if (paginaEntrar) {
     // someone else logged in on this browser: going on as them, or leaving to log in here
     if (st.user) return <JaConectado user={st.user} sair={() => sair(null, null)} />;
     return <Avisando aviso={aviso} visto={visto}><ConsultorioPage key="entrar" slug={paginaEntrar[1]} onDone={load} logado={null} entrar /></Avisando>;
   }
-  if (artigosC) return <PaginaArtigos slug={artigosC[1]} artigo={artigosC[2]} logado={st.user} onDone={load} />;
   if (st.host_slug && artigosHost) return <PaginaArtigos slug={st.host_slug} artigo={artigosHost[1]} logado={st.user} onDone={load} />;
   // gustavodaniel.navid.com.br (or gustavodaniel.localhost): the consultório's own address opens its page
   if (!st.user && st.host_slug && loc.path === "/") return <ConsultorioPage slug={st.host_slug} onDone={load} logado={null} />;
@@ -245,8 +246,9 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
   const isPac = user.papel === "pac";
   const acesso = acessoDe(user);
   const pode = acesso.pode;
-  const { data: ov, reload: reloadOv } = useData<Overview>(isPac ? null : "/overview", 30000);
-  const { data: mine } = useData<Pub>(isPac ? "/me" : null, 30000);
+  // during a call the top bar needs little: it asks less often, and keeps what it has while the interval changes
+  const { data: ov, reload: reloadOv } = useData<Overview>(isPac ? null : "/overview", loc.path.startsWith("/sala/") ? 120000 : 30000, true);
+  const { data: mine } = useData<Pub>(isPac ? "/me" : null, loc.path.startsWith("/paciente/sessao/") ? 120000 : 60000, true);
   const pub: Pub | null = isPac ? mine : ov ? { agora: ov.agora, perfil: ov.perfil } : null;
   // the consultório's own name, photo and colours, kept fresh as the psychologist edits them
   const marca: Marca | null = isPac ? mine?.marca ?? inicial : ov ? { ...(inicial ?? {} as Marca), ...ov.perfil,
@@ -269,26 +271,19 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
   const comTarefas = !esp || esp.recursos.tarefas || esp.tem_tarefas;
   const comQuest = !esp || esp.recursos.questionarios || esp.questionarios > 0;
 
-  // the phone's menu: focus goes into it, the page behind stops (no scrolling, no tabbing through it), Esc or the veil
-  // close it and the focus goes back to the button that opened it
+  // the phone's menu is a window over the page (useJanela): the focus goes to its first link and stays inside, the page
+  // behind stops, Esc or the veil close it and the focus goes back to the button that opened it. A link chosen in it
+  // leaves the focus on the new screen instead
   const menuRef = useRef<HTMLElement>(null);
-  const abriu = useRef<HTMLElement | null>(null);
-  const voltarFoco = useRef(false);
-  const abrirMenu = (e: React.MouseEvent<HTMLElement>) => { abriu.current = e.currentTarget; setOpen(true); };
-  const fecharMenu = () => { voltarFoco.current = true; setOpen(false); };
+  const porLink = useRef(false);
+  const abrirMenu = () => setOpen(true);
+  const fecharMenu = () => setOpen(false);
+  const escolheu = () => { porLink.current = open; setOpen(false); };
+  useJanela(menuRef, fecharMenu, open);
   useEffect(() => { setOpen(false); }, [loc.path, loc.search]);
   useEffect(() => {
-    if (!open) return;
-    document.documentElement.classList.add("menu-aberto");
-    menuRef.current?.querySelector<HTMLElement>("nav a, nav button")?.focus();
-    const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") fecharMenu(); };
-    document.addEventListener("keydown", tecla);
-    return () => {
-      document.removeEventListener("keydown", tecla);
-      document.documentElement.classList.remove("menu-aberto");
-      // after the page behind is no longer inert (a link chosen in the menu leaves the focus to the new screen)
-      if (voltarFoco.current) { voltarFoco.current = false; abriu.current?.focus(); }
-    };
+    if (open) menuRef.current?.querySelector<HTMLElement>("nav a, nav button")?.focus();
+    else if (porLink.current) { porLink.current = false; document.getElementById("conteudo")?.focus({ preventScroll: true }); }
   }, [open]);
 
   let page: ReactNode;
@@ -301,22 +296,29 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
         acao={<a className="btn primary" href="/" onClick={onLink("/")}>Ir para a visão geral</a>}>Se precisar dela para o seu trabalho, peça ao(à) responsável pela clínica.</Vazio></div>
     );
   } else if (isPac) {
-    if (!pid) page = <div className="card empty"><b>Este acesso não está ligado a um paciente.</b><span>Fale com a clínica para receber um convite novo.</span></div>;
+    if (!pid) page = <div className="card"><Vazio cena="pagina-nao-encontrada" titulo="Este acesso não está ligado a um paciente">Fale com a clínica para receber um convite novo.</Vazio></div>;
     else if (seg[1] === "tarefas") page = <PortalTasks pid={pid} />;
     else if (seg[1] === "questionarios") page = <PortalScales pid={pid} />;
     else if (seg[1] === "pagamentos") page = <PortalPay pid={pid} />;
     else if (seg[1] === "registros") page = <PortalRegistros key={loc.search} pid={pid} />;
-    else if (seg[1] === "sessao" && seg[2]) page = <Sessao key={seg[2]} pid={pid} aid={Number(seg[2])} />;
+    else if (seg[1] === "sessao" && numero(seg[2])) page = <Sessao key={seg[2]} pid={pid} aid={Number(seg[2])} />;
     else if (seg[1] === "plano") page = <PortalPlano pid={pid} />;
-    else if (seg[1] === "documentos" && seg[2]) page = <Documento key={seg[2]} id={Number(seg[2])} voltar={() => navigate("/paciente/documentos")} />;
-    else if (seg[1] === "documentos") page = <PortalDocumentos pid={pid} />;
+    else if (seg[1] === "documentos" && numero(seg[2])) page = <Documento key={seg[2]} id={Number(seg[2])} voltar={() => navigate("/paciente/documentos")} />;
+    else if (seg[1] === "documentos" && !seg[2]) page = <PortalDocumentos pid={pid} />;
     else if (seg[1] === "conta") page = <MinhaConta email={user.email} />;
-    else page = <PortalHome pid={pid} />;
+    else if (seg.length === 1) page = <PortalHome pid={pid} />;
+    else {
+      titulo = "Página não encontrada";
+      page = (
+        <div className="card"><Vazio cena="pagina-nao-encontrada" titulo="Esta página não existe"
+          acao={<a className="btn primary" href="/paciente" onClick={onLink("/paciente")}>Ir para o início</a>}>O endereço pode ter mudado. O seu espaço continua no menu.</Vazio></div>
+      );
+    }
   } else if (seg[0] === "agenda") page = <Agenda />;
   // keyed by id: going from one patient or room to another must not carry the last one's notes along
-  else if (seg[0] === "pacientes" && seg[1]) page = <PatientPage key={seg[1]} id={Number(seg[1])} />;
-  else if (seg[0] === "pacientes") page = <Patients />;
-  else if (seg[0] === "sala" && seg[1]) page = <Room key={seg[1]} id={Number(seg[1])} />;
+  else if (seg[0] === "pacientes" && numero(seg[1])) page = <PatientPage key={seg[1]} id={Number(seg[1])} />;
+  else if (seg[0] === "pacientes" && !seg[1]) page = <Patients />;
+  else if (seg[0] === "sala" && numero(seg[1])) page = <Room key={seg[1]} id={Number(seg[1])} />;
   // tasks and questionnaires live inside each patient now; an old link lands on the patients
   else if (seg[0] === "tarefas") page = <Redirecionar para="/pacientes" />;
   else if (seg[0] === "financeiro") page = <Finance />;
@@ -329,7 +331,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
   else if (seg[0] === "divulgacao") page = <Divulgacao />;
   else if (seg[0] === "site") page = <MeuSite />;
   else if (seg[0] === "importar") page = <Migracao />;
-  else if (seg[0] === "documento" && seg[1]) page = <Documento key={seg[1]} id={Number(seg[1])} voltar={() => history.back()} />;
+  else if (seg[0] === "documento" && numero(seg[1])) page = <Documento key={seg[1]} id={Number(seg[1])} voltar={() => history.back()} />;
   else if (seg.length === 0) page = <Home />;
   else {
     titulo = "Página não encontrada";
@@ -343,7 +345,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
   const alertas = ov?.alertas.length ?? 0;
   const waiting = ov?.sala_espera ?? [];
   const nav = (to: string, label: string, icon: ReactNode | NomeIcone, on: boolean, extra?: ReactNode) => (
-    <a className={`nav ${on ? "on" : ""}`} href={to} onClick={(e) => { onLink(to)(e); setOpen(false); }} aria-current={on ? "page" : undefined} title={collapsed ? label : undefined}>
+    <a className={`nav ${on ? "on" : ""}`} href={to} onClick={(e) => { onLink(to)(e); escolheu(); }} aria-current={on ? "page" : undefined} title={collapsed ? label : undefined}>
       {typeof icon === "string" ? <Icone nome={icon as NomeIcone} size={19} aceso={on} /> : icon}<span className="label">{label}</span>{extra}
     </a>
   );
@@ -365,7 +367,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
       <ToastHost>
         <a className="skip" href="#conteudo">Pular para o conteúdo</a>
         <div className={`shell ${collapsed ? "collapsed" : ""}`}>
-          <aside className={`side ${open ? "open" : ""}`} id="menu-lateral" aria-label="Menu" ref={menuRef}>
+          <aside className={`side ${open ? "open" : ""}`} id="menu-lateral" aria-label="Menu" ref={menuRef} {...(open ? { role: "dialog", "aria-modal": true } : {})}>
             {isPac ? (
               <a className="lockup" href="/paciente" onClick={onLink("/paciente")}>{marca ? <Lockup m={marca} /> : <span className="logo"><Assinatura /></span>}</a>
             ) : (
@@ -412,7 +414,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
             <div className="spacer" />
             <div className="who">
               {isPac ? <div className="col grow" style={{ gap: 0, minWidth: 0 }}><b className="ellipsis">{user.nome}</b><span className="ellipsis" title={user.email}>{user.email}</span></div> : acesso.membro ? (
-                <a className="who-conta" href={minhaConta} onClick={(e) => { onLink(minhaConta)(e); setOpen(false); }} title="Minha conta: senha e entrada em duas etapas">
+                <a className="who-conta" href={minhaConta} onClick={(e) => { onLink(minhaConta)(e); escolheu(); }} title="Minha conta: senha e entrada em duas etapas">
                   <span className="retrato ini" style={{ width: 34, height: 34, fontSize: 14 }} aria-hidden>{(user.nome || "?")[0].toUpperCase()}</span>
                   <span className="col grow" style={{ gap: 0, minWidth: 0 }}><b className="ellipsis">{user.nome}</b><span className="ellipsis">{user.equipe?.funcao_nome}</span></span>
                 </a>
@@ -422,7 +424,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
                   <div className="col grow" style={{ gap: 0, minWidth: 0 }}><b className="ellipsis">{ov?.perfil.nome || user.nome}</b><span>Minha clínica</span></div>
                 </>
               )}
-              <button type="button" className="icon-btn sair" onClick={logout} title="Sair" aria-label="Sair"><LogOut size={16} /></button>
+              <button type="button" className="icon-btn sair" onClick={logout} title="Sair da conta" aria-label="Sair da conta"><LogOut size={16} /><span className="so-cel" aria-hidden>Sair</span></button>
             </div>
             {/* the single mention of the platform inside the app, without a link: logged in, Navid's address is this same app */}
             <div className="rodape"><span className="feito-com">Navid · Plataforma de Psicologia</span></div>
@@ -466,7 +468,8 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
                 </a>
               )}
               {!isPac && !acesso.membro && ov && marca && (
-                <a className="eu" href="/configuracoes" onClick={onLink("/configuracoes")} aria-label="Seus dados e a clínica" title="Configurações">
+                <a className="eu" href="/configuracoes" onClick={onLink("/configuracoes")} title="Configurações"
+                  aria-label={`${marca.foto_psi ? "" : `${iniciais(ov.perfil.nome || user.nome) || "C"}: `}Seus dados e a clínica`}>
                   <Retrato m={{ foto: marca.foto_psi || "", foto_tipo: "foto", nome_consultorio: ov.perfil.nome || user.nome }} size={34} />
                 </a>
               )}
@@ -490,6 +493,9 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
     </AppCtx.Provider>
   );
 }
+
+/** An id in the address (/pacientes/12): anything else is a page that does not exist, not a request for /api/patients/NaN. */
+const numero = (s?: string) => !!s && /^\d+$/.test(s);
 
 /** An old address that moved: replaces it in the history and goes to the new one. */
 function Redirecionar({ para }: { para: string }) {

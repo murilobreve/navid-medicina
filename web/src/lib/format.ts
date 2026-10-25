@@ -57,8 +57,9 @@ export function ago(s: string, now: string): string {
   if (min < 60) return `há ${min} min`;
   const h = Math.round(min / 60);
   if (h < 24) return `há ${h} h`;
-  const d = Math.round(h / 24);
-  return d === 1 ? "ontem" : `há ${d} dias`;
+  // by the calendar, as when(): last night at 23h is "ontem" this morning, not "há 0 dias"
+  const d = Math.round((parse(isoDate(parse(now))).getTime() - parse(isoDate(parse(s))).getTime()) / 86400000);
+  return d <= 1 ? "ontem" : `há ${d} dias`;
 }
 
 export function until(s: string, now: string): string {
@@ -75,7 +76,9 @@ export function initials(nome: string): string {
   return ((p[0]?.[0] ?? "") + (p.length > 1 ? p[p.length - 1][0] : "")).toUpperCase();
 }
 
-export const first = (nome: string) => nome.split(" ")[0];
+/** The first name, past a title written before it ("Dra. Helena Duarte" -> "Helena"). */
+const TITULO = /^(dra?|psic?|prof[aª]?|me|ma|sr[aª]?)\.?$/i;
+export const first = (nome: string) => { const p = (nome || "").trim().split(/\s+/); return (p.length > 1 && TITULO.test(p[0]) ? p[1] : p[0]) || ""; };
 
 export function signedPct(v: number): string {
   const s = (v * 100).toLocaleString("pt-BR", { maximumFractionDigits: 0 });

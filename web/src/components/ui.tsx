@@ -8,8 +8,19 @@ import type { Status } from "../lib/types";
 import { Cena, type NomeCena } from "./Desenhos";
 
 /* ---------------------------------------------------------------- data */
-/** Tell every open screen the data changed (after a save): they fetch again. */
-export const changed = () => window.dispatchEvent(new Event("diva:changed"));
+// the answers on their way, by path: screens that ask for the same thing at the same time share one request
+const emVoo = new Map<string, Promise<unknown>>();
+
+/** Tell every open screen the data changed (after a save): they fetch again. Its argument is ignored, so it can be a
+ *  .then() callback. */
+export const changed = () => recarregar();
+/** After a save that touches only some data: the screens whose path starts with one of `caminhos` fetch again
+ *  (["/pendencias", "/overview"]); without it, all of them. */
+export function recarregar(caminhos?: string[]) {
+  // an answer asked before the save may not have it: whoever asks next starts a new request
+  for (const p of [...emVoo.keys()]) if (!caminhos || caminhos.some((c) => p.startsWith(c))) emVoo.delete(p);
+  window.dispatchEvent(new CustomEvent<string[] | undefined>("diva:changed", { detail: caminhos }));
+}
 
 // each useData's reload and the HTTP status of its last error: an <ErrorBox retry={reload}> knows a 404 without being told
 const statusDoErro = new WeakMap<() => void, number>();
@@ -25,7 +36,13 @@ export function useData<T>(path: string | null, every = 0, keep = false) {
   const load = useCallback(function carregar() {
     if (!path) return;
     const n = ++seq.current;
-    api.get<T>(path).then(
+    let pedido = emVoo.get(path) as Promise<T> | undefined;
+    if (!pedido) {
+      const novo: Promise<T> = api.get<T>(path).finally(() => { if (emVoo.get(path) === novo) emVoo.delete(path); });
+      emVoo.set(path, novo);
+      pedido = novo;
+    }
+    pedido.then(
       (d) => { if (n === seq.current) { setData(d); setError(null); setStatus(undefined); statusDoErro.delete(carregar); } },
       (e: ApiError) => {
         if (n !== seq.current) return;
@@ -41,16 +58,17 @@ export function useData<T>(path: string | null, every = 0, keep = false) {
     let stale = false;
     const tick = () => { if (document.hidden) stale = true; else load(); };  // a hidden tab asks nothing
     const back = () => { if (!document.hidden && stale) { stale = false; load(); } };
-    window.addEventListener("diva:changed", load);
+    const mudou = (e: Event) => { const c = (e as CustomEvent<string[] | undefined>).detail; if (!c || (path && c.some((x) => path.startsWith(x)))) load(); };
+    window.addEventListener("diva:changed", mudou);
     document.addEventListener("visibilitychange", back);
     const t = every ? window.setInterval(tick, every) : 0;
     return () => {
       seq.current++;  // an answer still on its way is for a screen that is gone
-      window.removeEventListener("diva:changed", load);
+      window.removeEventListener("diva:changed", mudou);
       document.removeEventListener("visibilitychange", back);
       if (t) window.clearInterval(t);
     };
-  }, [load, every, keep]);
+  }, [load, path, every, keep]);
   return { data, error, status, reload: load };
 }
 
@@ -251,20 +269,20 @@ export function useAvisoAoSair(sujo: boolean, tambemNaTela = false) {
   }, [sujo, tambemNaTela]);
 }
 
-/** Run a save, report it, refresh the screens. Returns the result or null on error.
+/** Run a save, report it, refresh the screens (`escopo`: only those, as in recarregar()). Returns the result or null on error.
  *  A second click while the first save is still on its way is ignored (no duplicate notes,
  *  tasks, patients or WhatsApp messages). */
 export function useAction() {
   const toast = useToast();
   const busy = useRef(false);
-  return useCallback(async <T,>(fn: () => Promise<T>, ok?: string): Promise<T | null> => {
+  return useCallback(async <T,>(fn: () => Promise<T>, ok?: string, escopo?: string[]): Promise<T | null> => {
     if (busy.current) return null;
     busy.current = true;
     document.body.classList.add("salvando");
     try {
       const r = await fn();
       if (ok) toast(ok);
-      changed();
+      recarregar(escopo);
       return r;
     } catch (e) {
       toast((e as Error).message, true);
@@ -361,14 +379,14 @@ export function StatusChip({ s, primeira }: { s: Status; primeira?: number }) {
   const [label, tone] = STATUS[s];
   return (
     <span className="row" style={{ gap: 6 }}>
-      {primeira ? <Chip tone="brand">Primeira vez</Chip> : null}
+      {primeira ? <Chip tone="brand">Primeira sessão</Chip> : null}
       <Chip tone={tone} dot={s === "andamento"}>{label}</Chip>
     </span>
   );
 }
 
 export const CHARGE: Record<string, [string, "ok" | "warn" | "bad" | "outline"]> = {
-  pago: ["Pago", "ok"], pendente: ["Pendente", "warn"], atrasado: ["Atrasado", "bad"], cancelada: ["Cancelada", "outline"],
+  pago: ["Pago", "ok"], pendente: ["Pendente", "outline"], atrasado: ["Atrasado", "bad"], cancelada: ["Cancelada", "outline"],
 };
 
 export function Avatar({ nome, lg }: { nome: string; lg?: boolean }) {

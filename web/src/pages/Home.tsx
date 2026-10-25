@@ -9,17 +9,6 @@ import { Cena, type NomeCena } from "../components/Desenhos";
 import { useSala } from "../components/Meet";
 import type { Activity, Appointment, MigracoesLista, Overview } from "../lib/types";
 
-// what GET /api/overview also answers for this screen (app/main.py overview)
-declare module "../lib/types" {
-  interface Overview {
-    /** the authenticator app is on for whoever is logged in */
-    autenticador?: boolean;
-    /** the first steps: a new consultório (no session done yet), the hours changed from the default, and the steps skipped
-     *  ("todos": the card hidden) */
-    primeiros_passos?: { nova: boolean; horarios: boolean; feitos: string[] } | null;
-  }
-}
-
 /** A session whose time passed with nothing recorded: neither done nor missed, and its room never opened. */
 const semRegistro = (s: Appointment, agora: string) => ["agendada", "confirmada"].includes(s.status) && !s.iniciada_em
   && parse(s.inicio).getTime() + s.duracao * 60000 <= parse(agora).getTime();
@@ -117,11 +106,11 @@ export default function Home() {
             : !p ? (todasFeitas ? (faltas ? `${plural(faltas, "falta", "faltas")}, as outras feitas` : "todas feitas") : k.sessoes_hoje ? "nenhuma outra hoje" : "nenhuma marcada")
             : p.status === "andamento" ? `começou às ${hm(p.iniciada_em ?? p.inicio)}`
             : p.inicio > ov.agora ? `a próxima às ${hm(p.inicio)}` : `a das ${hm(p.inicio)} ainda não começou`} />
-        {fin && <Kpi label={`Recebido em ${mes}`} value={money(k.recebido_mes)}
+        {fin && <Kpi label={`Recebido de sessões em ${mes}`} value={money(k.recebido_mes, true)}
           sub={delta !== null ? <span><b className="num" style={{ color: delta >= 0 ? "var(--ok)" : "var(--bad)" }}>{signedPct(delta)}</b> sobre o mesmo ponto do mês passado</span>
             : k.recebido_mes > 0 ? "primeiro mês com recebimentos" : "nenhum recebimento ainda"} />}
-        {fin && <Kpi label="A receber até hoje" value={money(k.a_receber)} href="/financeiro" onClick={onLink("/financeiro")}
-          sub={k.atrasado > 0 ? <span style={{ color: "var(--bad)" }}>{money(k.atrasado)} em atraso</span> : "nada em atraso"} />}
+        {fin && <Kpi label="Em aberto até hoje" value={money(k.a_receber, true)} href="/financeiro?aba=cobranca" onClick={onLink("/financeiro?aba=cobranca")}
+          sub={k.atrasado > 0 ? <span style={{ color: "var(--bad)" }}>{money(k.atrasado, true)} em atraso</span> : "nada em atraso"} />}
         <Kpi label="Pacientes em atendimento" value={k.ativos} sub={`${plural(k.proximos_7_dias, "sessão", "sessões")} nos próximos 7 dias`} />
         </div>}
 
@@ -153,7 +142,7 @@ export default function Home() {
   );
 }
 
-const ADIADO = "navid:autenticador-adiado";   // "Agora não": the same key Configurações, Segurança reads
+const ADIADO = "navid:autenticador-adiado";   // "Agora não", on this browser
 const lerAdiado = () => { try { return Number(localStorage.getItem(ADIADO)) || 0; } catch { return 0; } };
 
 /** Until the authenticator app is on: the e-mail code depends on the inbox staying safe, the app doesn't. "Agora não"
@@ -185,7 +174,7 @@ function PrimeirosPassos({ ov }: { ov: Overview }) {
   const { data: importacoes } = useData<MigracoesLista>("/migracoes");
   const importou = !!importacoes?.migracoes.some((x) => x.status === "importada");
   const feitos = ov.primeiros_passos?.feitos ?? [];
-  const marcar = (passo: string) => act(() => api.post("/pendencias/marcar", { chave: `passo:${passo}`, feita: true }));
+  const marcar = (passo: string) => act(() => api.post("/pendencias/marcar", { chave: `passo:${passo}`, feita: true }), undefined, ["/pendencias", "/overview"]);
   const passos: { cena: NomeCena; titulo: string; texto: string; link: string; feito: boolean; acao: string; pular?: [string, string] }[] = [
     { cena: "inicio-endereco", titulo: "Seus dados e o link", texto: "Nome, CRP e o endereço da página da sua clínica.", link: "/configuracoes", feito: !!(ov.perfil.nome && ov.perfil.crp), acao: "Completar" },
     { cena: "documentos", titulo: "Trazer seus dados", texto: "Pacientes, agenda e finanças de outro sistema ou planilha. A primeira importação é grátis.",
@@ -240,6 +229,9 @@ function Cuidando({ items }: { items: Activity[] }) {
   );
 }
 
+// who did it, said to a screen reader before the name (the mark beside it only shows it)
+const QUEM_E: Record<Activity["tipo"], string> = { auto: "Plataforma", psi: "Psicólogo(a)", equipe: "Equipe", pac: "Paciente" };
+
 export function Feed({ items, now, full }: { items: Activity[]; now: string; full?: boolean }) {
   if (!items.length) return <p className="muted small">Nada registrado ainda hoje.</p>;
   return (
@@ -247,8 +239,8 @@ export function Feed({ items, now, full }: { items: Activity[]; now: string; ful
       {items.map((a) => (
         <li key={a.id}>
           <span className="t" title={a.quando.replace("T", " ")}>{full && a.quando.slice(0, 10) !== now.slice(0, 10) ? ago(a.quando, now) : hm(a.quando)}</span>
-          <i className={`who-mark ${a.tipo}`} aria-label={a.tipo === "auto" ? "plataforma" : a.tipo === "psi" ? "psicólogo" : a.tipo === "equipe" ? "equipe" : "paciente"} />
-          <span><b style={{ fontWeight: 600 }}>{a.tipo === "auto" ? "Navid" : first(a.autor)}</b> {a.texto}</span>
+          <i className={`who-mark ${a.tipo}`} aria-hidden />
+          <span><span className="sr-only">{QUEM_E[a.tipo]}: </span><b style={{ fontWeight: 600 }}>{a.tipo === "auto" ? "Navid" : first(a.autor)}</b> {a.texto}</span>
         </li>
       ))}
     </ul>
