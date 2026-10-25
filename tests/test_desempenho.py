@@ -1,0 +1,221 @@
+"""What keeps the server fast with many consultórios and years of data: each file has its own lock and is migrated once,
+the gate reads the database outside the event loop, the built files are cached and compressed once, the overview is
+light and the money queries use their indexes. The clock is Monday, 2026-10-05, 13:00 (tests/conftest.py)."""
+import asyncio
+import gzip
+import threading
+from datetime import date
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import auth, central, db, financeiro, gestao, main
+from tests import exemplo
+
+SLUG: dict[str, str] = {}
+
+
+@pytest.fixture(scope="module")
+def api():
+    with TestClient(main.app) as c:
+        r = c.post("/api/auth/criar-consultorio", json={"nome": "Davi Desempenho", "email": "davi.desempenho@exemplo.com.br",
+                                                       "senha": "senha-desempenho-1"})
+        assert r.status_code == 200, r.text
+        SLUG["a"] = r.json()["slug"]
+        with consultorio():
+            exemplo.preencher()
+        yield c
+
+
+def consultorio():
+    return db.usar(central.caminho(SLUG["a"]))
+
+
+# ------------------------------------------------------------------ files and locks
+def test_arquivo_migrado_uma_vez_so(tmp_path, monkeypatch):
+    arq = tmp_path / "uma-vez.db"
+    chamadas = []
+    original = db._migrar
+    monkeypatch.setattr(db, "_migrar", lambda c: (chamadas.append(1), original(c)))
+    with db.usar(arq):
+        assert db.value("SELECT COUNT(*) FROM patients") == 0
+        assert db.value("PRAGMA user_version") == db.VERSAO
+    assert len(chamadas) == 2                  # a new file: before and after the tables are created
+    db._fechar(str(arq))
+    with db.usar(arq):                         # opened again (the admin's list, the minute loop): nothing to migrate
+        assert db.value("SELECT COUNT(*) FROM patients") == 0
+    assert len(chamadas) == 2
+    db._fechar(str(arq))
+    monkeypatch.setattr(db, "VERSAO", db.VERSAO + 1)  # a newer SCHEMA or column: every file migrates once more
+    with db.usar(arq):
+        assert db.value("PRAGMA user_version") == db.VERSAO
+    assert len(chamadas) == 4
+    db._fechar(str(arq))
+
+
+def test_um_consultorio_nao_espera_pelo_outro(tmp_path):
+    a, b = tmp_path / "a.db", tmp_path / "b.db"
+    for arq in (a, b):
+        with db.usar(arq):
+            db.value("SELECT 1")
+    segurando, soltar, em_b, em_a = threading.Event(), threading.Event(), threading.Event(), threading.Event()
+
+    def transacao_longa():  # an import in consultório A
+        with db.usar(a), db.tx():
+            segurando.set()
+            soltar.wait(10)
+
+    def ler(arq, feito):
+        with db.usar(arq):
+            db.value("SELECT COUNT(*) FROM patients")
+        feito.set()
+
+    t = threading.Thread(target=transacao_longa)
+    t.start()
+    try:
+        assert segurando.wait(5)
+        threading.Thread(target=ler, args=(b, em_b)).start()
+        assert em_b.wait(5), "consultório B esperou pela transação de A"
+        threading.Thread(target=ler, args=(a, em_a)).start()
+        assert not em_a.wait(0.3)  # A's own file waits for its transaction, as it always did
+    finally:
+        soltar.set()
+        t.join()
+    assert em_a.wait(5)
+
+
+def test_arquivo_em_uso_nao_fecha_quando_abrem_outros(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "MAX_ABERTAS", 2)
+    usado, outro = tmp_path / "usado.db", tmp_path / "de-outra-thread.db"
+    segurando, soltar = threading.Event(), threading.Event()
+
+    def segurar():
+        with db.usar(outro), db.tx() as c:
+            segurando.set()
+            soltar.wait(10)
+            c.execute("INSERT INTO blocks (inicio, fim) VALUES ('2026-10-05T10:00', '2026-10-05T11:00')")
+
+    t = threading.Thread(target=segurar)
+    t.start()
+    assert segurando.wait(5)
+    with db.usar(usado), db.tx() as c:  # this thread's own file, and another thread's, while many others open
+        for i in range(5):
+            with db.usar(tmp_path / f"mais-{i}.db"):
+                db.value("SELECT 1")
+        c.execute("INSERT INTO blocks (inicio, fim) VALUES ('2026-10-05T10:00', '2026-10-05T11:00')")
+    soltar.set()
+    t.join()
+    for arq in (usado, outro):
+        with db.usar(arq):
+            assert db.value("SELECT COUNT(*) FROM blocks") == 1
+
+
+def test_porteiro_le_o_banco_fora_do_event_loop(api, monkeypatch):
+    no_loop = []
+
+    def onde(fn):
+        def espia(*args):
+            try:
+                asyncio.get_running_loop()
+                no_loop.append(fn.__name__)
+            except RuntimeError:
+                pass
+            return fn(*args)
+        return espia
+
+    monkeypatch.setattr(auth, "user_da_sessao", onde(auth.user_da_sessao))
+    monkeypatch.setattr(central, "assinatura", onde(central.assinatura))
+    monkeypatch.setattr(central, "canonico", onde(central.canonico))
+    assert api.get("/api/patients").status_code == 200
+    assert api.get("/api/admin/consultorios").status_code == 403  # the admin's gate too
+    assert no_loop == []
+
+
+# ------------------------------------------------------------------ the built files
+def test_arquivos_das_telas_com_cache_304_e_compressao_feita_uma_vez(api, tmp_path, monkeypatch):
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "fonts").mkdir()
+    js = "console.log('navid');\n" * 200
+    (tmp_path / "assets" / "index-abc123.js").write_text(js)
+    (tmp_path / "fonts" / "fonte.woff2").write_bytes(b"wOF2" + bytes(3000))
+    (tmp_path / "index.html").write_text("<!doctype html><title>Navid</title>" + " " * 1200)
+    monkeypatch.setattr(main, "DIST", tmp_path)
+
+    url = "/assets/index-abc123.js"
+    r = api.get(url, headers={"Accept-Encoding": "gzip"})
+    assert r.status_code == 200 and r.text == js and r.headers["content-encoding"] == "gzip"
+    assert r.headers["cache-control"] == "public, max-age=31536000, immutable" and r.headers["vary"] == "Accept-Encoding"
+    assert str(tmp_path / "assets" / "index-abc123.js") in main._gzip  # compressed once, then kept
+    volta = api.get(url, headers={"Accept-Encoding": "gzip", "If-None-Match": r.headers["etag"]})
+    assert volta.status_code == 304 and volta.content == b""
+    assert api.get(url, headers={"Accept-Encoding": "identity"}).headers.get("content-encoding") is None
+
+    # the build's own .gz and .br, when there, go as they are
+    (tmp_path / "assets" / "index-abc123.js.gz").write_bytes(gzip.compress(b"feito pelo build"))
+    assert api.get(url, headers={"Accept-Encoding": "gzip"}).text == "feito pelo build"
+    (tmp_path / "assets" / "index-abc123.js.br").write_bytes(b"brotli")
+    with api.stream("GET", url, headers={"Accept-Encoding": "gzip, br"}) as s:
+        assert s.headers["content-encoding"] == "br" and s.headers["etag"].endswith('-br"')
+
+    # fonts, icons and lists: a week, then asked again with the ETag
+    f = api.get("/fonts/fonte.woff2")
+    assert f.status_code == 200 and f.headers["cache-control"] == "public, max-age=604800" and "content-encoding" not in f.headers
+    assert api.get("/fonts/fonte.woff2", headers={"If-None-Match": f.headers["etag"]}).status_code == 304
+    assert api.get("/fonts/fonte.woff2", headers={"If-Modified-Since": f.headers["last-modified"]}).status_code == 304
+
+    # a file that is not there is a 404, never the app's page
+    for faltando in ("/fonts/nao-tem.woff2", "/assets/nao-tem.js", "/icones/nao-tem.png", "/instituicoes.json"):
+        assert api.get(faltando).status_code == 404, faltando
+    pagina = api.get("/pacientes/3")
+    assert pagina.status_code == 200 and pagina.headers["cache-control"] == "no-cache" and "<title>Navid" in pagina.text
+    assert api.get("/pacientes/3", headers={"If-None-Match": pagina.headers["etag"]}).status_code == 304
+
+
+# ------------------------------------------------------------------ the overview
+def test_visao_geral_leve(api):
+    with consultorio(), db.tx() as c:
+        for h in range(8, 13):
+            for m in ("00", "30"):
+                c.execute("INSERT INTO activity (quando, tipo, autor, texto) VALUES (?, 'psi', 'Davi', ?)", (f"2026-10-05T{h:02d}:{m}", f"Feito às {h}:{m}"))
+    o = api.get("/api/overview").json()
+    assert set(o["perfil"]) <= set(main.PERFIL_VISAO) and o["perfil"]["slug"] == SLUG["a"] and o["perfil"]["horarios"]
+    assert not {"contrato_padrao", "contrato_texto", "site_rascunho", "site_publicado", "site_respostas", "google", "nfse"} & set(o["perfil"])
+    with consultorio():  # the home shows the latest six
+        assert o["atividade"] == db.rows("SELECT * FROM activity WHERE quando >= '2026-10-05' ORDER BY quando DESC, id DESC LIMIT 6")
+    assert api.get("/api/profile").json()["contrato_padrao"]  # the screens that need the rest still read it there
+
+
+def test_resposta_longa_escrita_direto_em_json():
+    assert main._Json({"dia": date(2026, 10, 5), "b": b"x", "c": {1}, "n": None}).body == b'{"dia":"2026-10-05","b":"x","c":[1],"n":null}'
+
+
+# ------------------------------------------------------------------ money
+def test_dinheiro_por_faixa_no_indice_e_por_mes_numa_consulta(api):
+    with consultorio():
+        pid = db.value("SELECT id FROM patients ORDER BY id LIMIT 1")
+        with db.tx() as c:
+            c.execute("DELETE FROM charges")
+            for venc, pago, valor, glosa, cancelada in (("2026-09-30", "2026-09-30T23:59", 100, 0, None), ("2026-09-15", "2026-09-15", 50, 10, None),
+                                                        ("2026-10-01", "2026-10-01T00:00", 70, 0, None), ("2026-10-02", "2026-10-02T09:00", 30, 0, "2026-10-03T10:00"),
+                                                        ("2026-10-20", None, 90, 0, None)):
+                c.execute("INSERT INTO charges (patient_id, descricao, valor, vencimento, pago_em, glosa, cancelada_em) VALUES (?, 'Sessão', ?, ?, ?, ?, ?)",
+                          (pid, valor, venc, pago, glosa, cancelada))
+        assert financeiro.recebido("2026-09-01", "2026-09-30") == 140.0
+        assert financeiro.recebido("2026-09-01", "2026-09-31") == 140.0   # a 31st that September lacks, as the overview asks
+        assert financeiro.recebido("2026-10-01", "2026-10-01") == 70.0
+        assert financeiro.recebido_por_mes("2026-08-01", "2026-10-31") == {"2026-09": 140.0, "2026-10": 70.0}
+        assert financeiro.previsto_por_mes("2026-08-01", "2026-10-31") == {"2026-09": 150.0, "2026-10": 160.0}
+        plano = " ".join(r["detail"] for r in db.rows("EXPLAIN QUERY PLAN SELECT SUM(valor) FROM charges WHERE cancelada_em IS NULL "
+                                                       "AND pago_em >= ? AND pago_em < ?", "2026-09-01", "2026-09-30~"))
+        assert "charges_pago" in plano
+        plano = " ".join(r["detail"] for r in db.rows("EXPLAIN QUERY PLAN SELECT a.id FROM appointments a WHERE a.status = 'realizada' "
+                                                       "AND NOT EXISTS (SELECT 1 FROM notes n WHERE n.appointment_id = a.id)"))
+        assert "notes_appointment" in plano
+        p = gestao.painel("3")
+        assert [m["mes"] for m in p["serie"]] == ["2026-08", "2026-09", "2026-10"]
+        for m in p["serie"]:  # the month-by-month queries give what each month's own query gives
+            assert m["recebido"] == financeiro.recebido(f"{m['mes']}-01", f"{m['mes']}-31")
+            assert m["previsto"] == financeiro.previsto(f"{m['mes']}-01", f"{m['mes']}-31")
+            assert m["realizadas"] == db.value("SELECT COUNT(*) FROM appointments WHERE status = 'realizada' AND substr(inicio, 1, 7) = ? "
+                                               "AND inicio <= '2026-10-05T13:00'", m["mes"])
+        assert p["sessoes"]["realizadas"] == sum(m["realizadas"] for m in p["serie"])
