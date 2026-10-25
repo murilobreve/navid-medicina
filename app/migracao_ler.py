@@ -226,6 +226,10 @@ def _ler(nome: str, dados: bytes, dentro: bool = False) -> dict:
         else:
             tabelas = ler_csv(txt, avisos)
             if tabelas and tabelas[0]["tipo"] == "texto":
+                # loose text under a spreadsheet's name: a broken file (or a renamed one), not notes for the AI
+                if re.search(r"\.(xlsx|xlsm|xls|ods|csv|tsv)$", nome or "", re.I):
+                    raise ErroLeitura("Este arquivo não parece uma planilha (pode estar corrompido). Abra no Excel ou no programa de origem, "
+                                      "salve de novo e envie.")
                 tipo = "texto"
     tabelas = [t for t in tabelas if t["linhas"]]
     if not tabelas:

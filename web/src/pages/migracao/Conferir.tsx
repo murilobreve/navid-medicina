@@ -43,13 +43,19 @@ export function Conferir({ m, setM, ocupado, setOcupado, onImportar, onVoltar, o
   };
   if (!previa) return null;
   const tot = previa.total;
+  // the charges of the sessions come in with them: counted, so the button says what really goes in
+  const cobrancas = (tot as typeof tot & { cobrancas_sessoes?: number }).cobrancas_sessoes ?? 0;
+  const entram = tot.novos + cobrancas;
   const porTabela = (ids: string[]) => m.tabelas.filter((t) => ids.includes(t.id) && t.mapa && t.mapa.entidade !== "ignorar");
-  const deFora = m.tabelas.filter((t) => t.mapa?.entidade === "ignorar");
+  // loose text no AI will read here is no table to map: it is said apart, without a choice that can't work
+  const semIa = !m.ia.configurada || m.ia.so_brasil || !m.usar_ia;
+  const textos = m.tabelas.filter((t) => t.mapa?.entidade === "ignorar" && t.tipo === "texto" && semIa);
+  const deFora = m.tabelas.filter((t) => t.mapa?.entidade === "ignorar" && !textos.includes(t));
   const alertas = [...(m.conferencia?.alertas ?? []), ...previa.alertas].filter((x, i, xs) => xs.indexOf(x) === i);
   const pendentes = m.arquivos.filter((a) => a.extrair);
   const imagens = m.arquivos.filter((a) => a.tipo === "imagem" && a.guardado && !a.tabelas.length);
   const cartoes = previa.cartoes.filter((c) => c.chave !== "fotos");
-  const nada = tot.novos + tot.completados === 0;
+  const nada = entram + tot.completados === 0;
   const mostraIa = m.ia.configurada && (m.ia.duvidas.length > 0 || pendentes.length > 0);
   // what one import's request still lets the AI do: read the files waiting, or look at the columns again
   const iaAinda = (pendentes.length > 0 && m.ia.pode_ler) || (m.ia.duvidas.length > 0 && m.ia.pode_mapear);
@@ -57,7 +63,8 @@ export function Conferir({ m, setM, ocupado, setOcupado, onImportar, onVoltar, o
   return (
     <div className="mig-conferir">
       <div className="kstrip mig-kpis">
-        <Kpi lead label="Vão entrar" value={tot.novos.toLocaleString("pt-BR")} sub="registros novos" />
+        <Kpi lead label="Vão entrar" value={entram.toLocaleString("pt-BR")}
+          sub={cobrancas ? `${plural(tot.novos, "registro novo", "registros novos")} e ${plural(cobrancas, "cobrança", "cobranças")} das sessões` : "registros novos"} />
         <Kpi label="Completam cadastros" value={tot.completados.toLocaleString("pt-BR")} sub="só o que está vazio" />
         <Kpi label="Já estavam aqui" value={tot.iguais.toLocaleString("pt-BR")} sub="não se repetem" />
         <Kpi label="Ficam de fora" value={tot.erros.toLocaleString("pt-BR")} sub={tot.erros ? "veja os motivos abaixo" : "nenhum problema"} bad={tot.erros > 0} />
@@ -131,6 +138,14 @@ export function Conferir({ m, setM, ocupado, setOcupado, onImportar, onVoltar, o
         </section>
       )}
 
+      {textos.length > 0 && (
+        <section className="card mig-fora" aria-labelledby="mig-textos-h">
+          <div className="card-h"><h2 id="mig-textos-h" className="h3">Não entra sem a IA</h2>
+            <span className="small muted">Texto solto não vira registro sem a IA. Volte e tire {textos.length === 1 ? "o arquivo" : "os arquivos"} da lista, ou importe o resto assim mesmo.</span></div>
+          <ul className="mig-alertas">{[...new Set(textos.map((t) => t.arquivo))].map((a) => <li key={a}>{a}</li>)}</ul>
+        </section>
+      )}
+
       {deFora.length > 0 && (
         <section className="card mig-fora" aria-labelledby="mig-fora-h">
           <div className="card-h"><h2 id="mig-fora-h" className="h3">Ficou de fora</h2>
@@ -148,7 +163,7 @@ export function Conferir({ m, setM, ocupado, setOcupado, onImportar, onVoltar, o
         </button>
         <span className="grow" />
         <button type="button" className="btn primary lg" onClick={onImportar} disabled={ocupado || nada}>
-          {ocupado ? "Atualizando a prévia" : `Importar ${plural(tot.novos + tot.completados, "registro", "registros")}`}
+          {ocupado ? "Atualizando a prévia" : `Importar ${plural(entram + tot.completados, "registro", "registros")}`}
         </button>
       </div>
     </div>

@@ -411,6 +411,10 @@ def mapear(t: dict, estat: list[dict], nome_arquivo: str) -> dict:
     confianca = 0.9 if not faltam and pontos >= 1.5 * max(segundo, 0.1) else 0.7 if not faltam and pontos > segundo else 0.4
     mapa = {"entidade": ent, "confianca": confianca, "origem": "sinonimos", "colunas": colunas, "valores": {}, "liga_paciente_por": "",
             "observacoes": "", "duvidas": [], "sem_paciente": "criar"}
+    # titles like "col1": the columns were recognized by what is in them (an e-mail, a CPF), and the screen says so
+    sins = {k: s for k, _, _, s in CAMPOS.get(ent, [])}
+    escolhidas = [(c["coluna"], c["campo"]) for c in colunas if c["campo"]]
+    mapa["pelos_valores"] = bool(escolhidas) and 2 * sum(1 for col, campo in escolhidas if _pontos_titulo(col, ent, campo, sins.get(campo, ()))) < len(escolhidas)
     _completar_mapa(mapa, t, estat)
     mapa["duvidas"] = duvidas(mapa, t, estat, faltam)
     return mapa
@@ -2602,6 +2606,7 @@ class Plano:
     def resumo(self) -> dict:
         cards = [c.json() for c in self.cartoes.values() if c.novos or c.completados or c.iguais or c.erros or c.avisos or c.tabelas]
         total = {k: sum(getattr(c, k) for c in self.cartoes.values()) for k in ("novos", "completados", "iguais", "erros", "avisos")}
+        total["cobrancas_sessoes"] = self.cartoes["sessoes"].extra.get("cobrancas", 0)  # created with the sessions: they come in too
         return {"cartoes": cards, "total": total, "alertas": self.alertas(), "agregados": self.agregados()}
 
     def agregados(self) -> dict:
@@ -3141,20 +3146,43 @@ def _sem_cota(e: SemCota) -> JSONResponse:
     return JSONResponse({"detail": str(e) or MSG_SEM_COTA, "cota": "migracao"}, status_code=402)
 
 
+# Spreadsheets to fill in, with the column titles the map understands without the AI, and one example line
+MODELOS = {
+    "pacientes.csv": ("Nome;Celular;E-mail;CPF;Data de nascimento;Valor da sessão;Frequência;Situação;Convênio;Observações",
+                      "Maria Exemplo da Silva;(11) 98765-4321;maria@exemplo.com.br;;12/03/1990;R$ 180,00;Semanal;Ativo;;Ansiedade"),
+    "agenda.csv": ("Paciente;Data;Hora;Duração;Situação;Valor;Pago;Forma de pagamento",
+                   "Maria Exemplo da Silva;05/10/2026;14:00;50;Realizada;R$ 180,00;Sim;Pix"),
+    "financeiro.csv": ("Data;Descrição;Categoria;Valor;Todo mês;Pago",
+                       "10/10/2026;Aluguel da sala;Aluguel da clínica;R$ 1.500,00;Sim;Sim"),
+}
+# what gives each example line away, wherever it lands (also saved again from Excel, with dates and money as values)
+EXEMPLO_SINAIS = [("maria exemplo da silva",), ("aluguel da sala", "aluguel da clinica")]
+
+
+def _sem_exemplos(lido: dict) -> None:
+    """A template sent as it came, or filled in below its example: the example line is not a patient, a session paid
+    or a cost. It leaves before anything is read, and the file says so."""
+    tirou = False
+    for t in lido["tabelas"]:
+        fica = [i for i, linha in enumerate(t["linhas"])
+                if not any(set(s) <= {L.norm(L.texto(v)) for v in linha if v is not None} for s in EXEMPLO_SINAIS)]
+        if len(fica) < len(t["linhas"]):
+            tirou = True
+            t["linhas"] = [t["linhas"][i] for i in fica]
+            t["origem"] = [t["origem"][i] for i in fica if i < len(t["origem"])]
+    if tirou:
+        lido["tabelas"] = [t for t in lido["tabelas"] if t["linhas"]]
+        if not lido["tabelas"]:
+            raise HTTPException(422, "Esse é o modelo só com a linha de exemplo. Preencha os seus dados abaixo dos títulos e envie de novo.")
+        lido["avisos"].insert(0, "A linha de exemplo do modelo ficou de fora.")
+
+
 @router.get("/migracoes/modelos/{nome}")
 def modelo(nome: str):
     """Spreadsheets to fill in, with the column titles the map understands without the AI."""
-    modelos = {
-        "pacientes.csv": ("Nome;Celular;E-mail;CPF;Data de nascimento;Valor da sessão;Frequência;Situação;Convênio;Observações",
-                          "Maria Exemplo da Silva;(11) 98765-4321;maria@exemplo.com.br;;12/03/1990;R$ 180,00;Semanal;Ativo;;Ansiedade"),
-        "agenda.csv": ("Paciente;Data;Hora;Duração;Situação;Valor;Pago;Forma de pagamento",
-                       "Maria Exemplo da Silva;05/10/2026;14:00;50;Realizada;R$ 180,00;Sim;Pix"),
-        "financeiro.csv": ("Data;Descrição;Categoria;Valor;Todo mês;Pago",
-                           "10/10/2026;Aluguel da sala;Aluguel da clínica;R$ 1.500,00;Sim;Sim"),
-    }
-    if nome not in modelos:
+    if nome not in MODELOS:
         raise HTTPException(404, "Modelo não encontrado.")
-    titulo, exemplo = modelos[nome]
+    titulo, exemplo = MODELOS[nome]
     corpo = ("﻿" + titulo + "\r\n" + exemplo + "\r\n").encode("utf-8")
     return Response(corpo, media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="Modelo de {nome}"'})
@@ -3169,7 +3197,10 @@ def listar():
         res = db.loads(m.pop("resultado"), {})
         pode, ate = _pode_desfazer({**m, "status": m["status"]})
         out.append({**m, "ia_usada": bool(m["ia_usada"]), "contagem": res.get("contagem", {}), "desfeito": res.get("desfeito"),
-                    "arquivos": [{"nome": a["nome"], "tipo": a["tipo"]} for a in db.rows("SELECT nome, tipo FROM migracao_arquivos WHERE migracao_id = ? ORDER BY id", m["id"])],
+                    # a photo, PDF or loose text nothing came from (the AI didn't read it, it isn't a photo of the clinic) is not listed
+                    "arquivos": [{"nome": a["nome"], "tipo": a["tipo"]} for a in db.rows(
+                        "SELECT nome, tipo FROM migracao_arquivos WHERE migracao_id = ? AND NOT (tipo IN ('imagem', 'pdf', 'texto') "
+                        "AND extraido_em IS NULL AND foto = '') ORDER BY id", m["id"])],
                     "pode_desfazer": pode, "desfazer_ate": ate})
     cota = central.cota_migracao(_slug()) if ia.configurada("migracao", mascarado=True) else {"restantes": 0, "gratis": central.MIGRACAO_GRATIS, "usados": 0}
     return {"migracoes": out, "aberta": abertas[0]["id"] if abertas else None,
@@ -3241,6 +3272,7 @@ def enviar(mid: int, body: dict = Body(...)):
     except Exception as e:  # a file broken in a way no reader expected: say so, never a 500
         print("migração, leitura:", type(e).__name__)  # not the message: it may quote the file's contents
         raise HTTPException(422, "Não deu para ler esse arquivo. Confira se ele abre no computador e envie de novo.")
+    _sem_exemplos(lido)
     repetido = db.row("SELECT m.id, m.importado_em FROM migracao_arquivos a JOIN migracoes m ON m.id = a.migracao_id "
                       "WHERE a.hash = ? AND m.status = 'importada' ORDER BY m.id DESC LIMIT 1", h)
     resumo = {"tabelas": [{"nome": t["nome"], "linhas": len(t["linhas"]), "colunas": len(t["colunas"])} for t in lido["tabelas"]],

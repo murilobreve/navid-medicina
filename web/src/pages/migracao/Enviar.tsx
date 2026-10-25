@@ -27,6 +27,10 @@ export function Enviar({ m, limites, iaLista, garantir, setM, usarIa, setUsarIa,
   const enviando = envios.some((e) => !e.erro);
   const ia = m?.ia ?? { configurada: iaLista.configurada, so_brasil: iaLista.so_brasil, restantes: iaLista.restantes, gratis: iaLista.gratis, usada: false };
   const precisaIa = arquivos.some((a) => ["imagem", "pdf", "texto"].includes(a.tipo));
+  // the AI can read whole files here only when it is on and the data may leave the country
+  const leArquivos = usarIa && ia.configurada && !ia.so_brasil;
+  const fora = (a: MigArquivo) => ["pdf", "texto"].includes(a.tipo) && !a.extraido && !leArquivos;
+  const paraLer = arquivos.filter((a) => !fora(a)).length;
 
   const atualizar = (chave: string, d: Partial<Envio>) => setEnvios((xs) => xs.map((x) => (x.chave === chave ? { ...x, ...d } : x)));
 
@@ -74,9 +78,9 @@ export function Enviar({ m, limites, iaLista, garantir, setM, usarIa, setUsarIa,
 
   return (
     <div className="mig-envio">
-      {inicio && (
-        <p className="note brand mig-boas"><b>Sua primeira importação é grátis.</b> Traga a planilha de pacientes, a agenda e o financeiro do sistema antigo. Nada entra antes de você conferir.</p>
-      )}
+      {inicio && (ia.configurada && !ia.usada && ia.restantes > 0 && ia.gratis > 0
+        ? <p className="note brand mig-boas"><b>Sua primeira importação com IA é grátis.</b> Traga a planilha de pacientes, a agenda e o financeiro do sistema antigo. Nada entra antes de você conferir.</p>
+        : <p className="note brand mig-boas"><b>Traga os dados do sistema antigo.</b> A planilha de pacientes, a agenda e o financeiro. Nada entra antes de você conferir.</p>)}
       <section className={`card mig-soltar ${arrastando ? "on" : ""}`} aria-label="Enviar arquivos"
         onDragOver={(e) => { e.preventDefault(); setArrastando(true); }} onDragLeave={() => setArrastando(false)} onDrop={soltar}>
         <UploadCloud size={30} aria-hidden />
@@ -96,17 +100,22 @@ export function Enviar({ m, limites, iaLista, garantir, setM, usarIa, setUsarIa,
           <ul className="mig-arqs">
             {arquivos.map((a) => {
               const Ico = ICONES[tipoIcone(a.tipo)];
+              const naoEntra = fora(a);
               return (
-                <li key={a.id}>
+                <li key={a.id} className={naoEntra ? "fora" : ""}>
                   <span className="mig-ico" aria-hidden><Ico size={18} /></span>
                   <div className="grow col" style={{ gap: 2 }}>
                     <b className="ellipsis">{a.nome}</b>
                     <span className="tiny muted">{a.tipo_nome} · {tamanho(a.bytes)}</span>
-                    <span className="small">{resumoArquivo(a, usarIa && ia.configurada)}</span>
+                    <span className={`small${naoEntra ? " mig-aviso" : ""}`}>{naoEntra
+                      ? (ia.configurada && !ia.so_brasil ? "Não vai entrar sem a IA: ligue a IA aqui embaixo ou tire o arquivo da lista." : "Não vai entrar: sem a IA, este tipo de arquivo não é lido. Tire da lista.")
+                      : resumoArquivo(a, leArquivos)}</span>
                     {a.repetido && <span className="small mig-aviso">Esse arquivo já foi importado em {dataCurta(a.repetido.quando)}. O que já está na clínica não se repete.</span>}
                     {a.avisos.map((x) => <span key={x} className="tiny muted">{x}</span>)}
                   </div>
-                  <button type="button" className="icon-btn" onClick={() => tirar(a)} disabled={tirando === a.id} aria-label={`Tirar ${a.nome}`}><Trash2 size={16} /></button>
+                  {naoEntra
+                    ? <button type="button" className="btn sm" onClick={() => tirar(a)} disabled={tirando === a.id}><Trash2 size={14} aria-hidden />Tirar</button>
+                    : <button type="button" className="icon-btn" onClick={() => tirar(a)} disabled={tirando === a.id} aria-label={`Tirar ${a.nome}`}><Trash2 size={16} /></button>}
                 </li>
               );
             })}
@@ -142,22 +151,27 @@ export function Enviar({ m, limites, iaLista, garantir, setM, usarIa, setUsarIa,
         </label>
         <p className="small">{textoIa}{ia.configurada && (ia.usada || ia.restantes > 0) ? " Planilhas com títulos claros entram sem gastar nada." : ""}</p>
         {precisaIa && ia.so_brasil && <p className="small mig-aviso">Neste servidor os dados dos pacientes não saem do Brasil, então a IA não lê fotos, PDFs nem textos soltos (iriam inteiros). Ela só olha as colunas das planilhas, mascaradas. Mande a agenda como planilha ou exportação.</p>}
-        {precisaIa && !ia.so_brasil && !(usarIa && ia.configurada) && <p className="small mig-aviso">Fotos, PDFs e textos soltos só entram com a IA. Sem ela, uma foto pode virar foto da clínica.</p>}
+        {precisaIa && !ia.so_brasil && !(usarIa && ia.configurada) && <p className="small mig-aviso">{ia.configurada
+          ? "PDFs e textos soltos só entram com a IA ligada. Sem ela, uma foto pode virar foto da clínica."
+          : "Sem a IA neste servidor, PDFs e textos soltos não entram: tire-os da lista. Uma foto pode virar foto da clínica."}</p>}
         <CotaIA recurso="migracao" compacto />
       </section>
 
       <div className="mig-rodape">
         <p className="tiny muted mig-lgpd"><Lock size={13} aria-hidden />Os arquivos ficam guardados cifrados só até a importação terminar, ou por {limites.dias} dias se ela parar no meio. Depois são apagados.</p>
-        <p className="tiny muted mig-modelos">
-          <Download size={13} aria-hidden />Não tem planilha? Comece por um modelo:{" "}
-          <a href="/api/migracoes/modelos/pacientes.csv" download>pacientes</a>, <a href="/api/migracoes/modelos/agenda.csv" download>agenda</a>{" "}
-          e <a href="/api/migracoes/modelos/financeiro.csv" download>financeiro</a>.
-        </p>
+        <div className="mig-modelos">
+          <span className="small muted">Não tem planilha? Comece por um modelo:</span>
+          <div className="row wrap" style={{ gap: 6, justifyContent: "center" }}>
+            {(["pacientes", "agenda", "financeiro"] as const).map((k) => (
+              <a key={k} className="btn sm" href={`/api/migracoes/modelos/${k}.csv`} download><Download size={14} aria-hidden />Modelo de {k}</a>
+            ))}
+          </div>
+        </div>
       </div>
 
       <div className="mig-acoes">
-        <button type="button" className="btn primary lg" disabled={!arquivos.length || enviando} onClick={onLer}>
-          {enviando ? "Esperando o envio terminar" : arquivos.length ? `Ler ${plural(arquivos.length, "arquivo", "arquivos")}` : "Ler os arquivos"}
+        <button type="button" className="btn primary lg" disabled={!paraLer || enviando} onClick={onLer}>
+          {enviando ? "Esperando o envio terminar" : paraLer ? `Ler ${plural(paraLer, "arquivo", "arquivos")}` : arquivos.length ? "Nada para ler sem a IA" : "Ler os arquivos"}
         </button>
       </div>
     </div>

@@ -139,14 +139,19 @@ export function CotaIA({ recurso, compacto }: { recurso: string; compacto?: bool
 /** The purchase of one feature's requests: the package, Navid's Pix (QR code and "copia e cola") and "Já paguei".
  *  Then it waits for the team. In a portal: a line inside a blurred bar or a label would trap the window. */
 export function CompraIA({ recurso, fechar }: { recurso: string; fechar: () => void }) {
-  if (dados?.compra === false) return createPortal(
-    <Drawer title="Pedidos de IA" onClose={fechar}>
-      <p className="small">Os pedidos grátis desta parte acabaram. Na fase de testes não há compra de pedidos: para liberar mais, fale com a equipe do Navid.</p>
-    </Drawer>, document.body);
-  const { data } = useCotasIA();
+  const { data } = useCotasIA();  // before any return: the hooks run in the same order every time
   const c = data?.recursos[recurso];
   // a click in the window is not a click on what holds the line it opened from (keys still reach the Drawer's Escape)
   const parar = (e: { stopPropagation: () => void }) => e.stopPropagation();
+  if (data?.compra === false) return createPortal(
+    <div style={{ display: "contents" }} onClick={parar}>
+      <Drawer title={c ? `Pedidos de IA: ${c.nome}` : "Pedidos de IA"} onClose={fechar}>
+        {c && <p className="small">{textoCotaIA(c)}</p>}
+        <p className="small muted">Na fase de testes não há compra de pedidos. {c && c.restantes <= 0 && c.periodo === "mes" ? "Os grátis voltam no dia 1º. " : ""}
+          Se precisar de mais, fale com a equipe do Navid.</p>
+        {c && <Saldo c={c} compra={false} />}
+      </Drawer>
+    </div>, document.body);
   return createPortal(
     <div style={{ display: "contents" }} onClick={parar}>
       {data && c ? <Compra d={data} c={c} fechar={fechar} />
@@ -244,12 +249,12 @@ function Compra({ d, c, fechar }: { d: CotasIA; c: CotaRecurso; fechar: () => vo
   );
 }
 
-/** Where the feature stands, inside the purchase. */
-function Saldo({ c }: { c: CotaRecurso }): ReactNode {
+/** Where the feature stands, inside the purchase. Without purchases (the test phase), only the extras the team gave. */
+function Saldo({ c, compra = true }: { c: CotaRecurso; compra?: boolean }): ReactNode {
   return (
     <dl className="mini-facts ia-saldo">
       <div><dt>{c.periodo === "mes" ? "Grátis que restam este mês" : "Grátis que restam"}</dt><dd className="num">{c.restantes_gratis} de {c.gratis}</dd></div>
-      <div><dt>{c.comprados === 0 && c.dados > 0 ? "Extras para usar" : "Comprados para usar"}</dt><dd className="num">{c.creditos.toLocaleString("pt-BR")}</dd></div>
+      {(compra || c.creditos > 0) && <div><dt>{c.comprados === 0 && c.dados > 0 ? "Extras para usar" : "Comprados para usar"}</dt><dd className="num">{c.creditos.toLocaleString("pt-BR")}</dd></div>}
     </dl>
   );
 }
