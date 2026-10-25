@@ -14,9 +14,12 @@ const CAMPOS: Record<string, string> = {
   titulo: "Título", texto: "Texto", nascimento: "Data de nascimento", cep: "CEP", codigo: "Código",
 };
 
+// the framework's own sentences, in English, are not for the person using the app
+const PADRAO_EN = /^(Not Found|Method Not Allowed|Bad Request|Unauthorized|Forbidden|Too Many Requests|Internal Server Error)$/;
+
 /** Why a request failed, in words for the person using it (never only "Erro 502"). */
 function motivo(status: number, detail: unknown): string {
-  if (typeof detail === "string") return detail;
+  if (typeof detail === "string" && !PADRAO_EN.test(detail)) return detail;
   if (Array.isArray(detail) && detail.length) {
     const loc: unknown[] = Array.isArray(detail[0]?.loc) ? detail[0].loc : [];
     // a broken address (a letter where the patient's number goes): nothing on the form to fix
@@ -28,6 +31,7 @@ function motivo(status: number, detail: unknown): string {
   if (status === 401) return "Sua sessão terminou. Entre de novo para continuar.";
   if (status === 403) return "Você não tem acesso a isto.";
   if (status === 404) return "Não encontramos o que você procurou.";
+  if (status === 405) return "Esta página ficou desatualizada. Recarregue e tente de novo.";
   if (status === 413) return "O arquivo é grande demais para enviar.";
   if (status === 429) return "Muitas tentativas seguidas. Espere um pouco e tente de novo.";
   if (status >= 500) return "O Navid está instável agora. Tente de novo em alguns instantes.";

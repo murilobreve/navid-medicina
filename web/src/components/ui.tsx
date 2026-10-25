@@ -320,7 +320,7 @@ export function Hint({ text }: { text: string }) {
   const [onde, setOnde] = useState<{ x: number; y: number } | null>(null);
   const id = useId();
   const abrir = (el: HTMLElement) => {
-    const r = el.getBoundingClientRect(), meio = Math.min(150, innerWidth / 2);  // the bubble is at most 300 px wide
+    const r = el.getBoundingClientRect(), meio = Math.min(162, innerWidth / 2);  // half the bubble (300 px at most) and 12 px to the edge
     setOnde({ x: Math.min(Math.max(r.left + r.width / 2, meio), innerWidth - meio), y: r.bottom + 6 });
   };
   useEffect(() => {
