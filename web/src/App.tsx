@@ -49,6 +49,7 @@ const PortalRegistros = lazy(() => import("./pages/Portal").then((m) => ({ defau
 const Sessao = lazy(() => import("./pages/Sessao"));
 const Documento = lazy(() => import("./pages/Documento"));
 const PostsCelular = lazy(() => import("./pages/PostsCelular"));
+const Legal = lazy(() => import("./pages/Legal"));
 // the consultório's articles, public (at /c/slug/artigos or /artigos at its own address)
 const PaginaArtigos = lazy(() => import("./pages/Site").then((m) => ({ default: m.PaginaArtigos })));
 const MeuSite = lazy(() => import("./pages/MeuSite"));
@@ -186,6 +187,8 @@ export default function App() {
   // the posts sent to the phone open without a login (a random link that lasts half an hour). The screens below load
   // on first use, under the one Suspense around the app (main.tsx)
   if (posts) return <PostsCelular token={posts[1]} />;
+  // Navid's Terms of Use and Privacy Policy: public, the same logged in or not
+  if (loc.path === "/termos" || loc.path === "/privacidade") return <Legal pagina={loc.path === "/termos" ? "termos" : "privacidade"} />;
   if (!st) return null;
   if (invite) return <Invite slug={invite[1]} token={invite[2]} onDone={load} logado={st.user} />;
   if (conviteEquipe) return <ConviteEquipe slug={conviteEquipe[1]} token={conviteEquipe[2]} onDone={load} logado={st.user} />;
