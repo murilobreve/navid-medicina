@@ -15,15 +15,25 @@ import urllib.request
 from datetime import timedelta
 from pathlib import Path
 
+from concurrent.futures import ThreadPoolExecutor
+
 from fastapi import APIRouter, Body, HTTPException, Request
 
-from . import auth, backup, central, db
+from . import auth, backup, central, db, envio
 
 router = APIRouter(prefix="/api")
 
 
 def _antes(dias: float) -> str:
     return db.iso(db.now() - timedelta(days=dias))
+
+
+def _eu() -> str:
+    return auth.admin_eu() or ""
+
+
+def _dia(s: str | None) -> str:
+    return f"{s[8:10]}/{s[5:7]}/{s[:4]}" if s else ""
 
 
 def _q1(sql: str, *args):
@@ -87,12 +97,22 @@ SERVICOS = [
     ("cadastro", "Código de cadastro", ["NAVID_CODIGO_CADASTRO"], None),
     ("senha_admin", "Senha do admin em segredo", ["NAVID_ADMIN_SENHA_HASH"], None),
 ]
+# off in production, these are a risk, not an option left out (the same reasons main._avisos prints at each start)
+RISCO = {
+    "chave": "A chave mestra fica no mesmo disco que os bancos, e nas cópias do disco.",
+    "backup": "Nenhuma cópia dos dados sai do Fly: um problema no disco perde tudo.",
+    "cadastro": "Qualquer pessoa cria uma clínica.",
+    "senha_admin": "A senha do admin embutido é a que está no código.",
+}
 
 
 def _servicos() -> list[dict]:
     out = []
     for chave, nome, precisa, extra in SERVICOS:
-        item = {"chave": chave, "nome": nome, "ligado": all(bool(os.environ.get(v)) for v in precisa), "variaveis": precisa}
+        item = {"chave": chave, "nome": nome, "ligado": all(bool(os.environ.get(v)) for v in precisa), "variaveis": precisa,
+                "grupo": "seguranca" if chave in RISCO else "integracao"}
+        if chave in RISCO:
+            item["risco"] = RISCO[chave]
         if extra:
             item["extra"] = {"variavel": extra, "ligado": bool(os.environ.get(extra))}
         if chave == "backup" and (u := backup.ultima()):
@@ -125,27 +145,34 @@ def _ia_por_dia(dias: int) -> list[dict]:
 
 @router.get("/admin/resumo")
 def resumo():
-    planos = {"gratis": 0, "ativo": 0, "bloqueado": 0, "isentos": 0, "nome": central.PLANOS["basico"]["nome"], "preco": central.PLANOS["basico"]["preco"]}
+    planos = {"gratis": 0, "ativo": 0, "bloqueado": 0, "isentos": 0, "isentos_gravados": 0, "nome": central.PLANOS["basico"]["nome"],
+              "preco": central.PLANOS["basico"]["preco"]}
     for slug, _ in central.todos():
         a = central.assinatura(slug)
         planos[a["status"]] += 1
         planos["isentos"] += int(a["isento"])
+        planos["isentos_gravados"] += int(a["isento_gravado"])
     papeis = dict(central._q("SELECT papel, COUNT(*) FROM contas GROUP BY papel"))
     acessos = []
     for rotulo, dias in (("24 h", 1), ("7 dias", 7), ("30 dias", 30)):
-        r = central._q("SELECT COALESCE(SUM(ok), 0), COALESCE(SUM(1 - ok), 0) FROM acessos WHERE quando >= ?", _antes(dias))[0]
-        acessos.append({"periodo": rotulo, "dias": dias, "certos": r[0], "errados": r[1]})
+        r = central._q("SELECT COALESCE(SUM(ok), 0), COALESCE(SUM(1 - ok), 0), COALESCE(SUM(motivo = 'codigo'), 0), COALESCE(SUM(motivo = 'bloqueado'), 0) "
+                       "FROM acessos WHERE quando >= ?", _antes(dias))[0]
+        acessos.append({"periodo": rotulo, "dias": dias, "certos": r[0], "errados": r[1], "codigo_errado": r[2], "bloqueados": r[3]})
     return {
         "agora": db.iso(db.now()),
         "consultorios": {"total": _q1("SELECT COUNT(*) FROM consultorios"), "novos_30": _q1("SELECT COUNT(*) FROM consultorios WHERE criado_em >= ?", _antes(30))},
         "contas": {"psi": papeis.get("psi", 0), "pac": papeis.get("pac", 0)},
         "acessos": acessos,
+        # the password right and the code wrong: the strongest sign of a leaked password (who, in Acessos)
+        "codigo_errado_24h": [r[0] for r in central._q("SELECT DISTINCT email FROM acessos WHERE motivo = 'codigo' AND papel != 'pac' AND quando >= ? LIMIT 5",
+                                                       _antes(1))],
         "ia": {"mes": _ia_totais(db.now().strftime("%Y-%m-01")), "total": _ia_totais(), "por_dia": _ia_por_dia(30)},
-        "plano": planos,
+        "plano": {**planos, "cobranca": central.cobranca()},
         "pagamentos_a_confirmar": _q1("SELECT COUNT(*) FROM pagamentos WHERE status = 'informado'"),
         "compras_ia_a_confirmar": _q1("SELECT COUNT(*) FROM ia_compras WHERE status = 'informado'"),
         "dominios_novos": _q1("SELECT COUNT(*) FROM pedidos_dominio WHERE status = 'novo'"),
         "servicos": _servicos(),
+        "producao": bool(os.environ.get("FLY_APP_NAME")),
     }
 
 
@@ -168,7 +195,7 @@ def _consultorio(slug: str, caminho: Path, emails: dict, acessos: dict, ia: dict
     return {
         "slug": slug, "nome": n["nome"] or slug, "psicologo": n["psicologo"], "email": emails.get(slug, ""),
         "criado_em": central.criado_em(slug),
-        "plano": {k: a[k] for k in ("status", "ate", "dias", "isento", "gratis_ate", "pago_ate", "pagamento_informado")},
+        "plano": {k: a[k] for k in ("status", "ate", "dias", "isento", "isento_gravado", "gratis_ate", "pago_ate", "pagamento_informado", "cobranca")},
         "pacientes": n["pacientes"], "sessoes_30": n["sessoes_30"],
         "ultimo_acesso": acessos.get(slug),
         "ia": {"usados": cota["usados"], "restantes": cota["restantes"], "extra": cota["extra"], "pedidos": ia.get(slug, (0, 0))[0],
@@ -202,12 +229,18 @@ def _um_consultorio(slug: str) -> dict:
 def mudar_plano(slug: str, body: dict = Body(...)):
     slug = _slug(slug)
     acao = body.get("acao")
+    antes = central.assinatura(slug)
     if acao == "estender_gratis":
-        dias = int(body.get("dias") or 30)
+        d = body.get("dias")  # no default: an empty field or 0 is a mistake, not 30 days
+        dias = d if isinstance(d, int) and not isinstance(d, bool) else int(d) if isinstance(d, str) and d.strip().isdigit() else 0
         if not 1 <= dias <= 365:
             raise HTTPException(422, "Escolha de 1 a 365 dias.")
         central.estender_gratis(slug, dias)
+        central.registrar_admin(_eu(), f"Estendeu o grátis em {dias} {'dia' if dias == 1 else 'dias'}", slug,
+                                antes=_dia(antes["gratis_ate"]), depois=_dia(central.assinatura(slug)["gratis_ate"]))
     elif acao == "marcar_pago":
+        if not central.cobranca():
+            raise HTTPException(409, "Na fase de testes não há cobrança, então não há pagamento para registrar.")
         meses = int(body.get("meses") or 1)
         if not 1 <= meses <= 24:
             raise HTTPException(422, "Escolha de 1 a 24 meses.")
@@ -216,9 +249,13 @@ def mudar_plano(slug: str, body: dict = Body(...)):
         pid = central.informar_pagamento(slug, meses, "Marcado como pago pela equipe.")
         if pid is None:
             raise HTTPException(409, "Esta clínica avisou um pagamento que está esperando. Confirme ou recuse na aba Pagamentos.")
-        central.resolver_pagamento(pid, True, auth.admin_eu() or "", (body.get("observacao") or "").strip()[:300])
+        central.resolver_pagamento(pid, True, _eu(), (body.get("observacao") or "").strip()[:300])
+        central.registrar_admin(_eu(), f"Registrou um pagamento de {meses} {'mês' if meses == 1 else 'meses'} recebido fora do app", slug,
+                                alvo=f"pagamento {pid}", antes=_dia(antes["pago_ate"]) or "sem pagamento", depois=_dia(central.assinatura(slug)["pago_ate"]))
     elif acao in ("isentar", "tirar_isencao"):
         central.isentar(slug, acao == "isentar")
+        central.registrar_admin(_eu(), "Isentou do plano" if acao == "isentar" else "Tirou a isenção do plano", slug,
+                                antes="isenta" if antes["isento_gravado"] else "não isenta", depois="isenta" if acao == "isentar" else "não isenta")
     else:
         raise HTTPException(422, "Escolha o que fazer com o plano.")
     return _um_consultorio(slug)
@@ -237,9 +274,11 @@ def dar_ia(slug: str, body: dict = Body(...)):
     recurso = str(body.get("recurso") or "personalizacao")
     if recurso not in central.recursos_ia(slug):
         raise HTTPException(422, "Escolha para qual parte da IA são os pedidos.")
-    mudou = central.dar_pedidos_ia(slug, recurso, n, auth.admin_eu() or "")
+    mudou = central.dar_pedidos_ia(slug, recurso, n, _eu())
     if not mudou:  # taking back: only the bought and given ones that are left
         raise HTTPException(422, f"Não há pedidos de {central.recurso_ia(recurso)['nome']} para tirar: os comprados e os dados já foram usados.")
+    central.registrar_admin(_eu(), f"{'Deu' if mudou > 0 else 'Tirou'} {abs(mudou)} {'pedido' if abs(mudou) == 1 else 'pedidos'} de IA "
+                                   f"{central.recurso_ia(recurso)['para']}", slug, alvo=recurso)
     return {**_um_consultorio(slug), "mudou": mudou}
 
 
@@ -271,7 +310,7 @@ def _host_para_ligar(valor: str, slug: str) -> str:
         raise HTTPException(422, "Escreva um domínio válido, por exemplo consultoriohelena.com.br.")
     base = auth.dominio()
     if host == "localhost" or host.endswith(".localhost") or (base and (host == base or host.endswith("." + base))):
-        raise HTTPException(422, "Esse endereço já é do Navid. Use o domínio própria da clínica.")
+        raise HTTPException(422, "Esse endereço já é do Navid. Use o domínio próprio da clínica.")
     dono = central.slug_do_dominio(host)
     if dono and dono != slug:
         raise HTTPException(409, f"Esse domínio já está ligado à clínica {dono}.")
@@ -283,6 +322,8 @@ def ligar_dominio(slug: str, body: dict = Body(...)):
     slug = _slug(slug)
     host = _host_para_ligar(str(body.get("host") or ""), slug)
     central.ligar_dominio(host, slug)
+    central.registrar_admin(_eu(), "Ligou um domínio à clínica", slug, alvo=host)
+    _estado_dom.pop(host, None)
     return _um_consultorio(slug)
 
 
@@ -293,7 +334,34 @@ def desligar_dominio(slug: str, host: str):
     if central.slug_do_dominio(host) != slug:
         raise HTTPException(404, "Esse domínio não está ligado a esta clínica.")
     central.desligar_dominio(host)
+    central.registrar_admin(_eu(), "Desligou um domínio da clínica", slug, alvo=host)
     return _um_consultorio(slug)
+
+
+# a domain linked here is on the air only once its DNS points at Navid and the certificate came out: asked of the domain
+# itself (its /api/health answering as Navid), kept 10 minutes
+ESTADO_DOM_S = 600
+_estado_dom: dict[str, tuple[float, str]] = {}
+
+
+def _no_ar(host: str) -> str:
+    with _trava:
+        c = _estado_dom.get(host)
+        if c and time.time() - c[0] < ESTADO_DOM_S:
+            return c[1]
+    st, j = _http(f"https://{host}/api/health")
+    estado = "no_ar" if st == 200 and isinstance(j, dict) and j.get("ok") is True else "aguardando"
+    with _trava:
+        _estado_dom[host] = (time.time(), estado)
+    return estado
+
+
+@router.get("/admin/dominios/estado")
+def estado_dominios(hosts: str = ""):
+    """no_ar or aguardando (DNS and certificate) for each linked domain asked; one not linked to any clinic is not asked."""
+    lista = [h for h in dict.fromkeys(x.strip().lower().removeprefix("www.") for x in hosts.split(",")) if h and central.slug_do_dominio(h)][:20]
+    with ThreadPoolExecutor(max_workers=max(1, min(8, len(lista)))) as ex:
+        return dict(zip(lista, ex.map(_no_ar, lista)))
 
 
 # ------------------------------------------------------------------ accounts and logins
@@ -313,16 +381,34 @@ def _like(s: str) -> str:
     return "%" + s.strip().lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
+# Being someone's patient is health data (LGPD, art. 11) the team doesn't need to run Navid: a patient's e-mail shows
+# masked, and its network left out, unless the exact address is searched to help that person, which is recorded.
+def _so_pacientes() -> set[str]:
+    return {r[0] for r in central._q("SELECT email FROM contas GROUP BY email HAVING MAX(papel != 'pac') = 0")}
+
+
+def _paciente_consultado(email: str, slug: str, o_que: str) -> None:
+    central.registrar_admin(_eu(), f"Consultou {o_que} de um paciente", slug, alvo=email)
+
+
 @router.get("/admin/contas")
 def contas(busca: str = ""):
     b = _like(busca)
+    exato = busca.strip().lower()
     rs = central._q("SELECT c.email, c.slug, c.papel, a.email IS NOT NULL AS admin, COALESCE(a.embutido, 0) AS embutido "
                     "FROM contas c LEFT JOIN admins a ON a.email = c.email "
                     "WHERE c.email LIKE ? ESCAPE '\\' OR c.slug LIKE ? ESCAPE '\\' ORDER BY c.papel = 'psi' DESC, c.email LIMIT 300", b, b)
     ultimo = {(r[0], r[1]): r[2] for r in central._q("SELECT email, slug, MAX(quando) FROM acessos WHERE ok = 1 GROUP BY email, slug")}
     falhas = dict(central._q("SELECT email, COUNT(*) FROM acessos WHERE ok = 0 AND quando >= ? GROUP BY email", _antes(7)))
-    return [{"email": r["email"], "slug": r["slug"], "papel": r["papel"], "admin": bool(r["admin"]), "embutido": bool(r["embutido"]),
-             "ultimo_acesso": ultimo.get((r["email"], r["slug"])), "falhas_7d": falhas.get(r["email"], 0)} for r in rs]
+    out = []
+    for r in rs:
+        oculto = r["papel"] == "pac" and r["email"] != exato
+        if r["papel"] == "pac" and not oculto:
+            _paciente_consultado(r["email"], r["slug"], "a conta")
+        out.append({"email": envio.mascara_email(r["email"]) if oculto else r["email"], "mascarado": oculto, "slug": r["slug"], "papel": r["papel"],
+                    "admin": bool(r["admin"]), "embutido": bool(r["embutido"]), "ultimo_acesso": ultimo.get((r["email"], r["slug"])),
+                    "falhas_7d": falhas.get(r["email"], 0)})
+    return out
 
 
 @router.get("/admin/acessos")
@@ -336,9 +422,27 @@ def acessos(email: str = "", slug: str = "", falhas: int = 0, limite: int = 100)
         args.append(_like(slug))
     if falhas:
         onde.append("ok = 0")
-    rs = central._q(f"SELECT id, quando, email, slug, papel, ok, ip, agente FROM acessos {'WHERE ' + ' AND '.join(onde) if onde else ''} "
+    rs = central._q(f"SELECT id, quando, email, slug, papel, ok, ip, agente, motivo FROM acessos {'WHERE ' + ' AND '.join(onde) if onde else ''} "
                     "ORDER BY id DESC LIMIT ?", *args, max(1, min(500, int(limite))))
-    return [{**dict(r), "ok": bool(r["ok"]), "navegador": navegador(r["agente"])} for r in rs]
+    pacientes, exato, consultado = _so_pacientes(), email.strip().lower(), False
+    out = []
+    for r in rs:
+        a = {**dict(r), "ok": bool(r["ok"]), "navegador": navegador(r["agente"]), "mascarado": False}
+        if r["papel"] == "pac" or (not r["papel"] and r["email"] in pacientes):
+            if r["email"] == exato:
+                if not consultado:  # once per search, not once per line
+                    _paciente_consultado(r["email"], r["slug"], "os acessos")
+                    consultado = True
+            else:
+                a.update(email=envio.mascara_email(r["email"]), ip="", agente="", mascarado=True)
+        out.append(a)
+    return out
+
+
+@router.get("/admin/log")
+def log_da_equipe(slug: str = "", limite: int = 100):
+    """What the team did: everything, or one clinic's history (the Gerenciar window)."""
+    return central.log_admin(_slug(slug) if slug else None, limite)
 
 
 # ------------------------------------------------------------------ AI spending
@@ -398,7 +502,9 @@ def dar_admin(body: dict = Body(...)):
     email = str(body.get("email") or "").strip().lower()
     if not central.psi_existe(email):
         raise HTTPException(422, "Só dá para dar admin a uma conta de psicólogo que já existe no Navid.")
-    central.dar_admin(email, auth.admin_eu() or "")
+    if not central.admin(email):
+        central.dar_admin(email, _eu())
+        central.registrar_admin(_eu(), "Deu admin", alvo=email)
     return lista_admins()
 
 
@@ -410,8 +516,10 @@ def tirar_admin(email: str):
         raise HTTPException(404, "Essa conta não é admin.")
     if a["embutido"]:
         raise HTTPException(422, "O admin embutido do Navid não pode ser tirado.")
+    eu = _eu()
     central.tirar_admin(email)
-    return {**lista_admins(), "saiu": email == auth.admin_eu()}
+    central.registrar_admin(eu, "Tirou o próprio admin" if email == eu else "Tirou o admin", alvo=email)
+    return {**lista_admins(), "saiu": email == eu}
 
 
 @router.post("/admin/senha")
@@ -432,6 +540,7 @@ def trocar_senha(request: Request, body: dict = Body(...)):
     # other browsers logged in with the old password leave; this one stays
     token = request.cookies.get(auth.COOKIE_ADMIN) or ""
     central._w("DELETE FROM admin_sessoes WHERE email = ? AND token != ?", eu, central._h(token))
+    central.registrar_admin(eu, "Trocou a própria senha do admin", alvo=eu)
     return {"ok": True}
 
 
@@ -455,9 +564,14 @@ def pagamentos(status: str = "informado"):
 def resolver_pagamento(pid: int, body: dict = Body(...)):
     if not isinstance(body.get("confirmar"), bool):
         raise HTTPException(422, "Diga se o pagamento foi confirmado ou recusado.")
-    p = central.resolver_pagamento(pid, body["confirmar"], auth.admin_eu() or "", str(body.get("observacao") or "").strip()[:300])
+    obs = str(body.get("observacao") or "").strip()[:300]
+    if not body["confirmar"] and not obs:  # the psychologist reads it as the reason
+        raise HTTPException(422, "Escreva o motivo da recusa: o psicólogo vê esse recado.")
+    p = central.resolver_pagamento(pid, body["confirmar"], _eu(), obs)
     if not p:
         raise HTTPException(404, "Esse pagamento já foi resolvido ou não existe.")
+    central.registrar_admin(_eu(), f"{'Confirmou' if body['confirmar'] else 'Recusou'} o pagamento de {p['meses']} {'mês' if p['meses'] == 1 else 'meses'} "
+                                   f"do plano", p["slug"], alvo=f"pagamento {pid}", depois=obs)
     return {"ok": True, "assinatura": central.assinatura(p["slug"])}
 
 
@@ -483,9 +597,14 @@ def resolver_compra_ia(cid: int, body: dict = Body(...)):
     """Confirmed (the Pix is in Navid's statement), the requests are the consultório's from now on."""
     if not isinstance(body.get("confirmar"), bool):
         raise HTTPException(422, "Diga se a compra foi confirmada ou recusada.")
-    p = central.resolver_compra_ia(cid, body["confirmar"], auth.admin_eu() or "", str(body.get("observacao") or "").strip()[:300])
+    obs = str(body.get("observacao") or "").strip()[:300]
+    if not body["confirmar"] and not obs:  # the psychologist reads it as the reason
+        raise HTTPException(422, "Escreva o motivo da recusa: o psicólogo vê esse recado.")
+    p = central.resolver_compra_ia(cid, body["confirmar"], _eu(), obs)
     if not p:
         raise HTTPException(404, "Essa compra já foi resolvida ou não existe.")
+    central.registrar_admin(_eu(), f"{'Confirmou' if body['confirmar'] else 'Recusou'} a compra de {p['qtd']} {'pedido' if p['qtd'] == 1 else 'pedidos'} "
+                                   f"de IA {central.recurso_ia(p['recurso'])['para']}", p["slug"], alvo=f"compra {cid}", depois=obs)
     if central.caminho(p["slug"]):
         with db.usar(central.caminho(p["slug"])), db.tx() as c:  # the psychologist's day record says it, like a payment
             r = central.recurso_ia(p["recurso"])
@@ -528,8 +647,14 @@ def mudar_pedido(pid: int, body: dict = Body(...)):
             raise HTTPException(422, "Para ligar o domínio à clínica, marque o pedido como concluído.")
         if not central.caminho(p["slug"]):
             raise HTTPException(404, "A clínica desse pedido não existe mais.")
-        central.ligar_dominio(_host_para_ligar(str(body.get("host") or p["dominio"]), p["slug"]), p["slug"])
+        host = _host_para_ligar(str(body.get("host") or p["dominio"]), p["slug"])
+        central.ligar_dominio(host, p["slug"])
+        central.registrar_admin(_eu(), "Ligou um domínio à clínica", p["slug"], alvo=host)
     central._w("UPDATE pedidos_dominio SET status = ?, resposta = ?, atualizado_em = ? WHERE id = ?", status, resposta, db.iso(db.now()), pid)
+    if status != p["status"] or resposta != p["resposta"]:
+        nome = {"novo": "novo", "andamento": "em andamento", "concluido": "concluído", "recusado": "recusado"}
+        central.registrar_admin(_eu(), "Mudou o pedido de domínio" if status != p["status"] else "Escreveu um recado no pedido de domínio", p["slug"],
+                                alvo=p["dominio"], antes=nome.get(p["status"], p["status"]), depois=nome[status])
     nome = _nomes()
     return {**_pedido(central._q("SELECT * FROM pedidos_dominio WHERE id = ?", pid)[0]), **nome(p["slug"]), "ligados": central.dominios_de(p["slug"])}
 
