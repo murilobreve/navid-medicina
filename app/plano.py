@@ -569,3 +569,83 @@ def paguei(body: dict = Body(...)):
     with db.tx() as c:
         db.log(c, "psi", auth.eu()["nome"], f"Avisou o pagamento do Plano Básico ({meses} {'mês' if meses == 1 else 'meses'}).")
     return ver_plano()
+
+
+# ------------------------------------------------------------------ one's own devices: where the account is open, the trusted ones, the logins
+def _eu_conta() -> dict:
+    u = auth.eu()
+    if not u or u["papel"] not in ("psi", "equipe"):
+        raise HTTPException(403, "Essa área é só do psicólogo e da equipe.")
+    return u
+
+
+def _aparelho(agente: str) -> str:
+    """'Chrome no Windows', from the browser's user agent ('' when it says nothing known)."""
+    a = agente or ""
+    nav = next((n for rx, n in (("Edg/", "Edge"), ("OPR/|Opera", "Opera"), ("SamsungBrowser", "Samsung Internet"), ("Firefox/|FxiOS", "Firefox"),
+                                ("Chrome/|CriOS", "Chrome"), ("Safari/", "Safari")) if re.search(rx, a)), "")
+    so = next((n for rx, n in (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"), ("Windows", "Windows"), ("Macintosh|Mac OS X", "Mac"),
+                               ("CrOS", "Chromebook"), ("Linux", "Linux")) if re.search(rx, a)), "")
+    return f"{nav} no {so}" if nav and so else nav or so
+
+
+def _token_atual(request: Request) -> str:
+    ck = auth._cookie(request.cookies.get(auth.COOKIE))
+    return _h(ck[1]) if ck else ""
+
+
+@router.get("/conta/aparelhos")
+def meus_aparelhos(request: Request):
+    """Where the account is open now (each login matched to its line in central.acessos, which knows the browser and
+    the network), how many devices skip the code, and the latest logins, the failed ones too."""
+    u = _eu_conta()
+    email, slug, atual, agora = u["email"].lower(), u["slug"], _token_atual(request), db.iso(db.now())
+    acessos = [dict(r) for r in central._q("SELECT quando, slug, ok, ip, agente FROM acessos WHERE email = ? ORDER BY id DESC LIMIT 300", email)]
+    livres = [a for a in reversed(acessos) if a["ok"] and a["slug"] == slug]  # the oldest first, each one opened one session
+
+    sessoes = []
+    for s in db.rows("SELECT token, criado_em FROM auth_sessions WHERE user_id = ? AND expira_em > ? ORDER BY criado_em, rowid", u["id"], agora):
+        # the login that opened it: the same consultório, at that minute or the next one
+        fim = db.iso(datetime.fromisoformat(s["criado_em"]) + timedelta(minutes=2))
+        a = next((a for a in livres if s["criado_em"] <= a["quando"][:16] < fim), None)
+        if a:
+            livres.remove(a)
+        sessoes.append({"id": s["token"][:16], "desde": s["criado_em"], "atual": s["token"] == atual,
+                        "aparelho": _aparelho(a["agente"]) if a else "", "rede": a["ip"] if a else ""})
+    sessoes = [s for s in sessoes if s["atual"]] + sorted((s for s in sessoes if not s["atual"]), key=lambda s: s["desde"], reverse=True)
+    confiaveis = central._q("SELECT COUNT(*) FROM dispositivos WHERE email = ? AND expira_em > ?", email, agora)[0][0]
+    entradas = [{"quando": a["quando"], "ok": bool(a["ok"]), "aparelho": _aparelho(a["agente"]), "rede": a["ip"]} for a in acessos[:10]]
+    return {"sessoes": sessoes, "confiaveis": confiaveis, "este_confiavel": aparelho_confiavel(request, email), "entradas": entradas}
+
+
+@router.delete("/conta/aparelhos/{sid}")
+def sair_de_um(sid: str, request: Request):
+    """One other device leaves the account at once (its next click asks for the login)."""
+    u = _eu_conta()
+    if not re.fullmatch(r"[0-9a-f]{16}", sid):
+        raise HTTPException(404, "Esse aparelho já tinha saído da conta.")
+    if _token_atual(request).startswith(sid):
+        raise HTTPException(409, "Este é o aparelho que você está usando. Para sair dele, use Sair, no menu.")
+    with db.tx() as c:
+        n = c.execute("DELETE FROM auth_sessions WHERE user_id = ? AND substr(token, 1, 16) = ?", (u["id"], sid)).rowcount
+    if not n:
+        raise HTTPException(404, "Esse aparelho já tinha saído da conta.")
+    auth.historico_entrada(request, u["id"], "saiu", "Tirou outro aparelho da conta.")
+    return meus_aparelhos(request)
+
+
+@router.post("/conta/aparelhos/sair-dos-outros")
+def sair_dos_outros(request: Request):
+    """Every other device leaves the account, in every consultório of the e-mail, and the trusted ones ask for the code
+    again; this browser stays in (a lost phone, without changing the password)."""
+    u = _eu_conta()
+    email, atual = u["email"].lower(), _token_atual(request)
+    n = 0
+    for slug in central.consultorios_do_email(email):
+        with auth._no_consultorio(slug), db.tx() as c:
+            ids = [x[0] for x in c.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchall()]
+            n += sum(c.execute("DELETE FROM auth_sessions WHERE user_id = ? AND token != ?", (i, atual)).rowcount for i in ids)
+    este = request.cookies.get(COOKIE_APARELHO)
+    central._w("DELETE FROM dispositivos WHERE email = ? AND token != ?", email, _h(este) if este else "")
+    auth.historico_entrada(request, u["id"], "saiu", f"Tirou da conta todos os outros aparelhos ({n}).")
+    return meus_aparelhos(request)
