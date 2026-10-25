@@ -14,7 +14,7 @@ import json
 
 from fastapi import APIRouter, Body, HTTPException
 
-from . import db
+from . import abordagens, db
 from .db import iso
 
 router = APIRouter(prefix="/api")
@@ -225,14 +225,26 @@ def pontuar(d: dict, respostas: list) -> tuple[int, list[dict]]:
     return total, subs
 
 
+TEXTO_MAX = 4000  # a written answer
+
+
+def milhar(n: int) -> str:
+    """A limit as the patient reads it in a refusal: 4000 as "4.000"."""
+    return f"{n:_}".replace("_", ".")
+
+
 def validar(d: dict, bruto: list) -> list:
-    """The answers, one per item: a value among the item's options, or a text when the item asks for writing."""
+    """The answers, one per item: a value among the item's options, or a text when the item asks for writing
+    (refused over the limit, never cut)."""
     if not isinstance(bruto, list) or len(bruto) != len(d["itens"]):
         raise HTTPException(422, "Responda todas as perguntas.")
     out: list = []
-    for item, r in zip(d["itens"], bruto):
+    for i, (item, r) in enumerate(zip(d["itens"], bruto), 1):
         if item["opcoes"] is None:
-            out.append(str(r or "").strip()[:4000])
+            texto = str(r or "").strip()
+            if len(texto) > TEXTO_MAX:
+                raise HTTPException(422, f"A resposta da pergunta {i} passou de {milhar(TEXTO_MAX)} caracteres.")
+            out.append(texto)
             continue
         try:
             v = int(r)
@@ -242,6 +254,17 @@ def validar(d: dict, bruto: list) -> list:
             raise HTTPException(422, "Responda todas as perguntas.")
         out.append(v)
     return out
+
+
+def disponivel(p: dict, chave: str) -> bool:
+    """What the patient may answer: one sent and still waiting, or their usual one while in care and their approach
+    uses questionnaires (a page opened by its address does not open the others)."""
+    from . import logic  # logic imports this module
+    if db.value("SELECT 1 FROM tasks WHERE patient_id = ? AND feita_em IS NULL AND questionario = ?", p["id"], chave):
+        return True
+    lista = logic.abordagens_do_consultorio()
+    abordagem = p["abordagem"] if p["abordagem"] in lista else lista[0]
+    return p["status"] != "alta" and chave == p["escala"] and abordagens.config(abordagem)["recursos"]["questionarios"]
 
 
 # ------------------------------------------------------------------ the psychologist's own questionnaires
@@ -310,7 +333,7 @@ def enviar(pid: int, body: dict = Body(...)):
         if c.execute("SELECT 1 FROM tasks WHERE patient_id = ? AND feita_em IS NULL AND questionario = ?", (pid, d["chave"])).fetchone():
             raise HTTPException(409, f"{o_nome[0].upper()}{o_nome[1:]} já está esperando resposta.")
         cur = c.execute("INSERT INTO tasks (patient_id, titulo, descricao, enviada_em, questionario) VALUES (?, ?, ?, ?, ?)",
-                        (pid, f"Responder {d['nome']}", (d["sobre"] + ". " if d["sobre"] else "") + (f"{n} perguntas." if n != 1 else "1 pergunta."),
+                        (pid, f"Responder {o_nome}" if d.get("proprio") else f"Responder {d['nome']}", (d["sobre"] + ". " if d["sobre"] else "") + (f"{n} perguntas." if n != 1 else "1 pergunta."),
                          iso(db.now()), d["chave"]))
         log(c, "psi", (db.value("SELECT nome FROM profile WHERE id = 1") or "").strip() or "Psicólogo", f"Enviou {o_nome} para {logic.primeiro_nome(p['nome'])}.")
         logic.enviar(c, pid, "WhatsApp", logic.assunto("questionario"), logic.texto("questionario", p["nome"], questionario=d["nome"]), "questionario")

@@ -1256,6 +1256,10 @@ def get_patient(pid: int):
         p["formulacao"] = {}
         p["trajetoria"] = None
         p["alta_followup_em"] = None
+        # the answers without the psychologist's reading of them (bands, subscales)
+        p["escalas"] = [{k: v for k, v in e.items() if k not in ("faixa", "subescalas")} for e in p["escalas"]]
+        # only what the portal shows: the approach's switches and forms, not its guides for the psychologist
+        p["config"] = {k: p["config"][k] for k in ("chave", "nome", "curto", "recursos", "registros", "tarefas")}
         return p
     return equipe.filtrar_paciente(p)  # a member of the team: the clinical part only with clinical access to this patient
 
@@ -1281,8 +1285,10 @@ def patient_space(pid: int):
     p = _patient(pid)
     cfg = abordagens.config(p["abordagem"])
     pend = db.rows("SELECT questionario FROM tasks WHERE patient_id = ? AND feita_em IS NULL", pid)
+    # after the discharge, questionnaires only when one was sent and still waits
+    recursos = {**cfg["recursos"], "questionarios": False} if p["status"] == "alta" else cfg["recursos"]
     return {
-        "abordagem": cfg["chave"], "recursos": cfg["recursos"], "registros": [r["nome"] for r in cfg["registros"]],
+        "abordagem": cfg["chave"], "recursos": recursos, "registros": [r["nome"] for r in cfg["registros"]],
         "tarefas": len([t for t in pend if not t["questionario"]]),
         "questionarios": len([t for t in pend if t["questionario"]]),
         "tem_tarefas": bool(db.value("SELECT 1 FROM tasks WHERE patient_id = ?", pid)),
@@ -1844,6 +1850,9 @@ def _tarefa(tid: int) -> dict:
     return t
 
 
+TAREFA_MAX = 4000  # the patient's comment on a task
+
+
 @app.patch("/api/tasks/{tid}")
 def patch_task(tid: int, body: dict = Body(...)):
     """The patient marks their own task done, with a comment. The psychologist can also mark it done (it is recorded as
@@ -1860,13 +1869,15 @@ def patch_task(tid: int, body: dict = Body(...)):
     if "feita" in body and t["questionario"]:
         raise HTTPException(409, "Responda o questionário para concluir." if pac
                             else "Um questionário fica feito quando é respondido. Para tirar do app, cancele.")
+    if pac and len(str(body.get("resposta") or "")) > TAREFA_MAX:  # refused, never cut
+        raise HTTPException(422, f"O comentário passou de {questionarios.milhar(TAREFA_MAX)} caracteres.")
     nome = logic.primeiro_nome(t["nome"])
     agora = iso(db.now())
     with db.tx() as c:
         if "feita" in body:
             feita = bool(body["feita"])
             if pac and feita:
-                resposta = str(body.get("resposta", t["resposta"]) or "")[:4000]
+                resposta = str(body.get("resposta", t["resposta"]) or "")
                 if c.execute("UPDATE tasks SET feita_em = ?, resposta = ?, feita_por = 'pac' WHERE id = ? AND feita_em IS NULL",
                              (agora, resposta, tid)).rowcount:
                     log(c, "pac", nome, f"Concluiu a tarefa \"{t['titulo']}\".")
@@ -1916,6 +1927,8 @@ def answer_scale(pid: int, body: dict = Body(...)):
     d = questionarios.definicao(tipo)
     if not d:
         raise HTTPException(422, "Questionário desconhecido.")
+    if paciente() is not None and not questionarios.disponivel(p, tipo):
+        raise HTTPException(409, "Este questionário não está disponível para você agora.")
     resp = questionarios.validar(d, body.get("respostas"))
     pontos, subs = questionarios.pontuar(d, resp)
     with db.tx() as c:
@@ -1926,19 +1939,31 @@ def answer_scale(pid: int, body: dict = Body(...)):
         log(c, "pac", logic.primeiro_nome(p["nome"]), f"Respondeu o {d['nome']}" + (f": {pontos} pontos." if d["max"] else "."))
         if tipo in logic.ESCALAS:
             logic.depois_da_escala(c, pid, p["nome"], tipo, pontos, resp)
-    return {"pontos": pontos, "faixa": questionarios.faixa(tipo, pontos, d), "subescalas": subs,
-            "item9": tipo == "PHQ-9" and resp[8] > 0}
+    item9 = tipo == "PHQ-9" and resp[8] > 0
+    if paciente() is not None:  # the patient's thanks screen, without the psychologist's reading (band, subscales)
+        return {"pontos": pontos, "item9": item9}
+    return {"pontos": pontos, "faixa": questionarios.faixa(tipo, pontos, d), "subescalas": subs, "item9": item9}
+
+
+HUMOR_MAX = 1000  # the comment that comes with a mood
+REGISTRO_MAX = 4000  # each field of a registro (abordagens.registro_valido keeps at most this)
 
 
 @app.post("/api/patients/{pid}/moods")
 def add_mood(pid: int, body: dict = Body(...)):
     own_patient(pid)
     p = _patient(pid)
-    v = int(body.get("valor", -1))
+    try:
+        v = int(body.get("valor", -1))
+    except (TypeError, ValueError):
+        v = -1
     if not 0 <= v <= 10:
         raise HTTPException(422, "Escolha um valor de 0 a 10.")
+    texto = str(body.get("texto") or "").strip()
+    if len(texto) > HUMOR_MAX:
+        raise HTTPException(422, f"O comentário passou de {questionarios.milhar(HUMOR_MAX)} caracteres. Encurte um pouco ou escreva o resto em Registros.")
     with db.tx() as c:
-        c.execute("INSERT INTO moods (patient_id, valor, texto, criado_em) VALUES (?, ?, ?, ?)", (pid, v, body.get("texto", ""), iso(db.now())))
+        c.execute("INSERT INTO moods (patient_id, valor, texto, criado_em) VALUES (?, ?, ?, ?)", (pid, v, texto, iso(db.now())))
         c.execute("UPDATE tasks SET feita_em = ?, feita_por = 'pac' WHERE patient_id = ? AND feita_em IS NULL AND questionario = '' "
                   "AND titulo = 'Diário de humor' AND enviada_em < ?",
                   (iso(db.now()), pid, iso(db.now() - timedelta(days=6))))
@@ -1952,9 +1977,16 @@ def add_registro(pid: int, body: dict = Body(...)):
     """A form the patient fills in on the phone: thought record, dream diary, ABC..."""
     own_patient(pid)
     p = _patient(pid)
-    tipo = body.get("tipo", "")
+    tipo = str(body.get("tipo") or "")
+    bruto = body.get("campos") or {}
+    if not isinstance(bruto, dict):
+        raise HTTPException(422, "O registro veio num formato inesperado.")
+    # a text over the limit is refused, never cut: what the patient wrote is not lost behind a "saved"
+    for chave, rotulo, _ in abordagens.REGISTROS.get(tipo, {}).get("campos", []):
+        if len(str(bruto.get(chave) or "").strip()) > REGISTRO_MAX:
+            raise HTTPException(422, f"\"{rotulo}\" passou de {questionarios.milhar(REGISTRO_MAX)} caracteres. Divida o texto em dois registros.")
     try:
-        campos = abordagens.registro_valido(p["abordagem"], tipo, body.get("campos") or {})
+        campos = abordagens.registro_valido(p["abordagem"], tipo, bruto)
     except ValueError:
         raise HTTPException(422, "Preencha pelo menos um campo do registro.") from None
     privado = bool(body.get("privado"))

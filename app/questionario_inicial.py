@@ -13,7 +13,7 @@ import secrets
 
 from fastapi import APIRouter, Body, HTTPException
 
-from . import abordagens, db, logic
+from . import abordagens, db, logic, questionarios
 from .db import log
 
 router = APIRouter(prefix="/api")
@@ -21,6 +21,7 @@ router = APIRouter(prefix="/api")
 TIPOS = ("curta", "longa", "escolha")
 MAX_PERGUNTAS = 40
 MAX_OPCOES = 12
+RESPOSTA_MAX = 4000  # each answer of the patient
 
 # (chave, pergunta, tipo, dica, obrigatória): the keys are the ones the answers have always been saved with
 PADRAO = [
@@ -119,9 +120,13 @@ def resposta_do_paciente(p: dict, corpo) -> tuple[str, str]:
         raise HTTPException(409, "O questionário inicial não está ativo.")
     if not isinstance(corpo, dict):
         raise HTTPException(422, "As respostas vieram num formato inesperado.")
+    if db.loads(p.get("anamnese"), {}):  # answered once: a second send would overwrite what the psychologist read
+        raise HTTPException(409, "Você já respondeu o questionário inicial.")
     out = {}
     for q in perguntas:
-        v = re.sub(r"[ \t]+", " ", str(corpo.get(q["chave"]) or "")).strip()[:4000]
+        v = re.sub(r"[ \t]+", " ", str(corpo.get(q["chave"]) or "")).strip()
+        if len(v) > RESPOSTA_MAX:  # refused, never cut: the end of the answer would be lost behind a "sent"
+            raise HTTPException(422, f"A resposta de \"{q['rotulo']}\" passou de {questionarios.milhar(RESPOSTA_MAX)} caracteres.")
         if q["tipo"] == "escolha" and v and v not in q["opcoes"]:
             raise HTTPException(422, f"Escolha uma das opções em \"{q['rotulo']}\".")
         if q["obrigatoria"] and not v:

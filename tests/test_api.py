@@ -1201,7 +1201,7 @@ def test_own_questionnaire_goes_to_the_app_and_comes_back(api):
     assert api.post(f"/api/patients/{pid}/questionarios", json={"chave": q["chave"]}).status_code == 409  # already waiting
     mine = pac.get(f"/api/patients/{pid}").json()
     t = next(x for x in mine["tarefas"] if x["questionario"] == q["chave"])
-    assert t["titulo"] == "Responder Como foi a semana" and not t["feita_em"]
+    assert t["titulo"] == 'Responder o questionário "Como foi a semana"' and not t["feita_em"]
     assert q["chave"] in pac.get("/api/scales").json()
     assert pac.post(f"/api/patients/{pid}/scales", json={"tipo": q["chave"], "respostas": [7, "x"]}).status_code == 422
     r = pac.post(f"/api/patients/{pid}/scales", json={"tipo": q["chave"], "respostas": [3, "O trabalho"]}).json()

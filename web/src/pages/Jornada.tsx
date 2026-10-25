@@ -1,28 +1,96 @@
 /** The patient's side of before, during and after each session: the check-in before, the return after,
  *  the daily questions, rescheduling by themselves, the safety plan, documents, the contract and the discharge letter. */
-import { useEffect, useId, useState } from "react";
-import { FileText, Phone } from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { FileText, Phone, X } from "lucide-react";
 import { useApp } from "../App";
 import { api } from "../lib/api";
 import { DIAS, DIAS_CURTOS, dm, first, hm, parse, when } from "../lib/format";
+import type { Marca } from "../lib/marca";
+import { guardarRascunho, lerRascunho } from "../lib/rascunho";
 import { navigate, onLink } from "../lib/router";
-import { Chip, Field, Loading, PageHead, useAction, useData } from "../components/ui";
+import { Chip, ErrorBox, Field, Loading, PageHead, useAction, useConfirmar, useData, Vazio } from "../components/ui";
 import type { Appointment, Checkin, Contato, Livres, Patient, PlanoCampos } from "../lib/types";
 import { ContratosAceitos } from "../components/Contrato";
 
 /* ---------------------------------------------------------------- small pieces */
-/** A 0 to 10 answer. Not inside a <label>: a label would lend its text to the first button. */
-export function Escala10({ titulo, valor, set, min, max }: { titulo: string; valor: number | null; set: (v: number | null) => void; min?: string; max?: string }) {
+/** The patient's own data, shared by the portal's screens: a screen opens at once with the last answer (no blank page on
+ *  every tab) and asks again in the background, after each save and every `every` ms while the tab is visible. Kept per
+ *  login, so another person on the same browser never sees it. */
+const guardados = new Map<string, Patient>();
+export function usePaciente(pid: number, every = 60000) {
+  const { user } = useApp();
+  const chave = `${user?.slug}:${user?.id}:${pid}`;
+  const r = useData<Patient>(`/patients/${pid}`, every);
+  useEffect(() => { if (r.data) guardados.set(chave, r.data); }, [chave, r.data]);
+  const data = r.data ?? guardados.get(chave) ?? null;
+  return { data, error: data ? null : r.error, reload: r.reload };
+}
+
+/** Who the patient's screens name: the psychologist's first name, or the clinic while the profile has no name. */
+export const quem = (nome: string | undefined, inicio = false) => (nome?.trim() ? first(nome.trim()) : inicio ? "A clínica" : "a clínica");
+/** quem() after "de" or "por", which the clinic contracts: "de Helena", "da clínica", "pela clínica". */
+export const quemCom = (prep: "de" | "por", nome: string | undefined) => (nome?.trim() ? `${prep} ${first(nome.trim())}` : prep === "de" ? "da clínica" : "pela clínica");
+
+/** The clinic's WhatsApp, when the psychologist shows it (Configurações): the link to write there, or null. */
+export function zapDaClinica(m: Marca | null): string | null {
+  const d = (m?.whatsapp ?? "").replace(/\D/g, "");
+  return d.length >= 10 ? `https://wa.me/${d.length <= 11 ? `55${d}` : d}` : null;
+}
+
+/** What is left of a field with a limit, from 80% of it on (over the limit the text is refused, never cut). */
+export function Limite({ n, max }: { n: number; max: number }) {
+  if (n < max * 0.8) return null;
+  return <span className={`limite ${n >= max ? "cheio" : ""}`}>{n.toLocaleString("pt-BR")}/{max.toLocaleString("pt-BR")}</span>;
+}
+
+/** A form kept in this browser while it is written (lib/rascunho: one login, 7 days, gone at logout): a reload, the phone
+ *  switching apps or another tab does not lose it. Back to `vazio`, the draft goes away. Keyed by clinic and user: ids
+ *  restart in each clinic, and a session that expires leaves its drafts behind for whoever signs in next. */
+export function useRascunho<T>(chave: string, vazio: T): [T, (v: T) => void, () => void] {
+  const { user } = useApp();
+  const k = `portal:${user?.slug}:${user?.id}:${chave}`;
+  const [v, setV] = useState<T>(() => lerRascunho<T>(k)?.dados ?? vazio);
+  const base = useRef(JSON.stringify(vazio));
+  const set = useCallback((x: T) => { setV(x); guardarRascunho(k, JSON.stringify(x) === base.current ? null : x); }, [k]);
+  const limpar = useCallback(() => { setV(JSON.parse(base.current) as T); guardarRascunho(k, null); }, [k]);
+  return [v, set, limpar];
+}
+
+/** The crisis numbers as buttons that dial: on the phone, one tap. `children`: more buttons on the same row. */
+export function Crise({ lg, children }: { lg?: boolean; children?: ReactNode }) {
+  return (
+    <div className="row wrap" style={{ gap: 8 }}>
+      <a className={`btn primary ${lg ? "lg" : ""}`} href="tel:188"><Phone size={16} aria-hidden />CVV 188</a>
+      <a className={`btn ${lg ? "lg" : ""}`} href="tel:192"><Phone size={16} aria-hidden />SAMU 192</a>
+      {children}
+    </div>
+  );
+}
+
+/** A 0 to 10 answer: one group of radio buttons, one Tab stop, the arrows move along it; 44 px to touch, 6 + 5 on the
+ *  phone. Not inside a <label>: a label would lend its text to the first button. `oculto`: the title only for screen readers.
+ *  `extra`: shown beside the title, left out of the group's name. */
+export function Escala10({ titulo, extra, valor, set, min, max, oculto }: { titulo: ReactNode; extra?: ReactNode; valor: number | null; set: (v: number | null) => void; min?: string; max?: string; oculto?: boolean }) {
   const id = useId();
+  const grupo = useRef<HTMLDivElement>(null);
+  const tecla = (e: KeyboardEvent, i: number) => {
+    const para = ({ ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: 10 } as Record<string, number>)[e.key];
+    if (para === undefined) return;
+    e.preventDefault();
+    const n = Math.max(0, Math.min(10, para));
+    set(n);
+    grupo.current?.querySelectorAll<HTMLButtonElement>("button")[n]?.focus();
+  };
   return (
     <div className="field">
-      <span id={id}>{titulo}</span>
-      <div className="scale10" role="group" aria-labelledby={id}>
+      <span className={oculto ? "sr-only" : undefined}><span id={id}>{titulo}</span>{extra && <> {extra}</>}</span>
+      <div className="scale10" role="radiogroup" aria-labelledby={id} ref={grupo}>
         {Array.from({ length: 11 }, (_, i) => (
-          <button key={i} type="button" aria-pressed={valor === i} onClick={() => set(valor === i ? null : i)}>{i}</button>
+          <button key={i} type="button" role="radio" aria-checked={valor === i} tabIndex={(valor ?? 0) === i ? 0 : -1}
+            onClick={() => set(valor === i ? null : i)} onKeyDown={(e) => tecla(e, i)}>{i}</button>
         ))}
       </div>
-      {(min || max) && <div className="row tiny muted" style={{ justifyContent: "space-between", maxWidth: 420 }}><span>0, {min}</span><span>10, {max}</span></div>}
+      {(min || max) && <div className="row tiny muted escala10-pontas"><span>0, {min}</span><span>10, {max}</span></div>}
     </div>
   );
 }
@@ -57,21 +125,22 @@ export function janelaCheckin(p: Patient, a: Appointment | undefined, now: strin
 /** How the person arrives (0 to 10) and what they want to bring. Only the psychologist reads it, before the session. */
 export function CheckinForm({ a, now, psi, inicial, onFeito, onVoltar }: { a: Appointment; now: string; psi: string; inicial?: Checkin; onFeito?: () => void; onVoltar?: () => void }) {
   const act = useAction();
-  const [chegada, setChegada] = useState<number | null>(inicial?.chegada ?? null);
-  const [trazer, setTrazer] = useState(inicial?.trazer ?? "");
+  const [ck, setCk, limpar] = useRascunho(`${a.patient_id}:checkin:${a.id}`, { chegada: inicial?.chegada ?? null, trazer: inicial?.trazer ?? "" });
+  const { chegada, trazer } = ck;
   return (
     <section className="card col" style={{ gap: 12, borderColor: "var(--brand-line)" }}>
       <div className="col" style={{ gap: 2 }}>
         <h2 className="h3">Antes da sessão de {quandoSessao(a.inicio, now)}</h2>
-        <span className="small muted">Um minuto para chegar com mais clareza. Só {first(psi)} vê.</span>
+        <span className="small muted">Um minuto para chegar com mais clareza. Só {quem(psi)} vê.</span>
       </div>
-      <Escala10 titulo="Como você está chegando para esta sessão?" valor={chegada} set={setChegada} min="muito mal" max="muito bem" />
+      <Escala10 titulo="Como você está chegando para esta sessão?" valor={chegada} set={(x) => setCk({ ...ck, chegada: x })} min="muito mal" max="muito bem" />
       <Field label="O que você quer trazer? (opcional)">
-        <textarea className="input" rows={2} maxLength={600} value={trazer} onChange={(e) => setTrazer(e.target.value)} placeholder="Um assunto, uma situação da semana, uma pergunta" />
+        <textarea className="input" rows={2} maxLength={600} value={trazer} onChange={(e) => setCk({ ...ck, trazer: e.target.value })} placeholder="Um assunto, uma situação da semana, uma pergunta" />
+        <Limite n={trazer.length} max={600} />
       </Field>
       <div className="row wrap">
         <button type="button" className="btn primary" disabled={chegada === null && !trazer.trim()}
-          onClick={async () => { if (await act(() => api.post(`/appointments/${a.id}/checkin`, { chegada, trazer }), "Check-in enviado.")) onFeito?.(); }}>Enviar check-in</button>
+          onClick={async () => { if (await act(() => api.post(`/appointments/${a.id}/checkin`, { chegada, trazer }), "Check-in enviado.")) { limpar(); onFeito?.(); } }}>Enviar check-in</button>
         {onVoltar && <button type="button" className="btn ghost" onClick={onVoltar}>Voltar</button>}
       </div>
     </section>
@@ -82,56 +151,72 @@ export function CheckinForm({ a, now, psi, inicial, onFeito, onVoltar }: { a: Ap
 export function CheckinFeito({ c, psi, onMudar, claro }: { c: Checkin; psi: string; onMudar: () => void; claro?: boolean }) {
   return (
     <span className="small row wrap" style={{ gap: 8, color: claro ? undefined : "#DDE4EE" }}>
-      <span>Check-in feito{c.chegada !== null ? `: você chega ${c.chegada} de 10` : ""}. {first(psi)} lê antes da sessão.</span>
+      <span>Check-in feito{c.chegada !== null ? `: você chega ${c.chegada} de 10` : ""}. {quem(psi, true)} lê antes da sessão.</span>
       <button type="button" className="btn sm ghost" style={claro ? undefined : { color: "#DDE4EE" }} onClick={onMudar}>Mudar</button>
     </span>
   );
 }
 
 /* ---------------------------------------------------------------- the daily questions */
-export function SeuDia({ p, now }: { p: Patient; now: string }) {
+export function SeuDia({ p, now, psi }: { p: Patient; now: string; psi: string }) {
   const act = useAction();
   const hoje = now.slice(0, 10);
   const ativas = p.medidas.filter((m) => m.ativa);
+  // what was changed on the screen; the rest shows today's answer, so a partial send keeps what went
   const [v, setV] = useState<Record<number, number | null>>({});
   const [mudar, setMudar] = useState(false);
   if (!ativas.length) return null;
   const deHoje = (id: number) => ativas.find((m) => m.id === id)?.respostas.find((r) => r.data === hoje)?.valor;
+  const valor = (id: number) => (id in v ? v[id] : deHoje(id) ?? null);
   const tudo = ativas.every((m) => deHoje(m.id) !== undefined);
   if (tudo && !mudar) return (
     <section className="card col" style={{ gap: 8 }}>
       <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">Seu dia</h2><Chip tone="ok">Respondido</Chip></div>
       {ativas.map((m) => <span key={m.id} className="small"><span className="muted">{m.pergunta}</span> <b className="num">{deHoje(m.id)}</b></span>)}
-      <div><button type="button" className="btn sm ghost" onClick={() => { setV(Object.fromEntries(ativas.map((m) => [m.id, deHoje(m.id) ?? null]))); setMudar(true); }}>Mudar as respostas</button></div>
+      <div><button type="button" className="btn sm ghost" onClick={() => setMudar(true)}>Mudar as respostas</button></div>
     </section>
   );
-  const preenchidas = Object.entries(v).filter(([, x]) => x !== null && x !== undefined);
+  const novas = ativas.filter((m) => valor(m.id) !== null && valor(m.id) !== deHoje(m.id));
+  const faltam = ativas.filter((m) => valor(m.id) === null).length;
+  const enviadas = !faltam ? "Respostas de hoje enviadas." : `${novas.length === 1 ? "Resposta enviada" : "Respostas enviadas"}. ${faltam === 1 ? "A outra fica" : "As outras ficam"} para quando quiser.`;
   return (
     <section className="card col" style={{ gap: 14 }}>
       <div className="col" style={{ gap: 2 }}>
         <h2 className="h3">Seu dia</h2>
-        <span className="small muted">{ativas.length === 1 ? "Uma pergunta" : `${ativas.length} perguntas`} combinadas com o seu psicólogo. Leva alguns segundos, uma vez por dia.</span>
+        <span className="small muted">{ativas.length === 1 ? "Uma pergunta" : `${ativas.length} perguntas`} combinadas com {quem(psi)}. Leva alguns segundos, uma vez por dia.</span>
       </div>
       {ativas.map((m) => (
-        <Escala10 key={m.id} titulo={m.pergunta} valor={v[m.id] ?? null} set={(x) => setV({ ...v, [m.id]: x })} min={m.rotulo_min || "nada"} max={m.rotulo_max || "muito"} />
+        <Escala10 key={m.id} titulo={m.pergunta} extra={deHoje(m.id) !== undefined && <Chip tone="ok">Respondida</Chip>}
+          valor={valor(m.id)} set={(x) => setV({ ...v, [m.id]: x })} min={m.rotulo_min || "nada"} max={m.rotulo_max || "muito"} />
       ))}
-      <div><button type="button" className="btn primary" disabled={preenchidas.length === 0}
-        onClick={async () => { if (await act(() => api.post(`/patients/${p.id}/medidas/respostas`, { respostas: Object.fromEntries(preenchidas) }), "Respostas de hoje enviadas.")) { setMudar(false); setV({}); } }}>Enviar</button></div>
+      <div className="row wrap">
+        <button type="button" className="btn primary" disabled={novas.length === 0}
+          onClick={async () => { if (await act(() => api.post(`/patients/${p.id}/medidas/respostas`, { respostas: Object.fromEntries(novas.map((m) => [m.id, valor(m.id)])) }), enviadas)) { setMudar(false); setV({}); } }}>Enviar</button>
+        {mudar && <button type="button" className="btn ghost" onClick={() => { setMudar(false); setV({}); }}>Voltar</button>}
+      </div>
     </section>
   );
 }
 
 /* ---------------------------------------------------------------- moving a session */
 export function Remarcar({ a, now, onFim }: { a: Appointment; now: string; onFim: () => void }) {
-  const { data } = useData<Livres>(`/livres?dias=21&sessao=${a.id}`);  // where this session fits whole, at its own length
+  const { pub, marca } = useApp();
+  const { data, error, reload } = useData<Livres>(`/livres?dias=21&sessao=${a.id}`);  // where this session fits whole, at its own length
   const act = useAction();
   const [dia, setDia] = useState<string | null>(null);
   const [h, setH] = useState<string | null>(null);
+  if (error && !data) return <p className="small row wrap" style={{ gap: 8 }}>Não deu para ver os horários livres. <button type="button" className="btn sm" onClick={reload}>Tentar de novo</button><button type="button" className="btn sm" onClick={onFim}>Voltar</button></p>;
   if (!data) return <Loading />;
   const porDia = new Map<string, string[]>();
-  for (const x of data.livres) porDia.set(x.slice(0, 10), [...(porDia.get(x.slice(0, 10)) ?? []), x]);
+  for (const x of data.livres.filter((x) => x !== a.inicio)) porDia.set(x.slice(0, 10), [...(porDia.get(x.slice(0, 10)) ?? []), x]);
   const dias = [...porDia.keys()].slice(0, 12);
-  if (!dias.length) return <p className="small">Não há horários livres nas próximas semanas. Fale com o seu psicólogo pelo WhatsApp.</p>;
+  const zap = zapDaClinica(marca);
+  if (!dias.length) return (
+    <div className="col" style={{ gap: 8 }}>
+      <p className="small">Não há horários livres nas próximas semanas. Para combinar outro, fale com {quem(pub?.perfil.nome)}{zap ? <> pelo <a href={zap} target="_blank" rel="noopener noreferrer">WhatsApp da clínica</a></> : ""}.</p>
+      <div><button type="button" className="btn sm" onClick={onFim}>Voltar</button></div>
+    </div>
+  );
   const d = dia ?? dias[0];
   return (
     <div className="col remarcar" style={{ gap: 10 }}>
@@ -154,14 +239,16 @@ export function Remarcar({ a, now, onFim }: { a: Appointment; now: string; onFim
 
 /* ---------------------------------------------------------------- the discharge (the contract is in components/Contrato) */
 export function CartaAlta({ p, psi }: { p: Patient; psi: string }) {
+  const { marca } = useApp();
   if (p.status !== "alta") return null;
+  const zap = zapDaClinica(marca);
   return (
     <section className="card col carta" style={{ gap: 10 }}>
       <span className="contexto">Encerramos o processo em {p.alta_em ? `${dm(p.alta_em)}/${p.alta_em.slice(0, 4)}` : "comum acordo"}</span>
       {p.alta_mensagem ? <p style={{ whiteSpace: "pre-wrap", fontFamily: "var(--font-display)", fontSize: 19, lineHeight: 1.5 }}>{p.alta_mensagem}</p>
         : <p>O nosso processo terminou. O que você construiu aqui continua com você.</p>}
       <span className="small muted">{psi}</span>
-      <span className="tiny muted">Se quiser voltar a conversar, mande uma mensagem pelo WhatsApp da clínica. Seus registros continuam guardados.</span>
+      <span className="tiny muted">Se quiser voltar a conversar, {zap ? <>mande uma mensagem pelo <a href={zap} target="_blank" rel="noopener noreferrer">WhatsApp da clínica</a></> : `fale com ${quem(psi)}`}. Seus registros continuam guardados.</span>
     </section>
   );
 }
@@ -178,35 +265,66 @@ export const PLANO_PASSOS: [keyof PlanoCampos, string, string][] = [
 ];
 
 const tel = (t: string) => `tel:${t.replace(/[^\d+]/g, "")}`;
+const PLANO_MAX = 1500;  // each written step (app/jornada.py)
+/** A phone the "call" button can dial: the area code and the number (10 to 13 digits). Empty is fine: no phone. */
+export const telValido = (t: string) => !t.trim() || (/^[\d\s()+.-]+$/.test(t.trim()) && t.replace(/\D/g, "").length >= 10 && t.replace(/\D/g, "").length <= 13);
+const telBonito = (t: string) => {
+  const d = t.replace(/\D/g, "");
+  return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : t.trim();
+};
+/** What keeps the plan from being saved: a phone that would not dial, a phone without a name, a step over the limit. */
+export function problemaDoPlano(c: PlanoCampos): string | null {
+  for (const x of c.contatos) {
+    if (!telValido(x.telefone)) return `Confira o telefone de ${x.nome.trim() || "um dos contatos"}: o DDD e o número.`;
+    if (x.telefone.trim() && !x.nome.trim()) return `Escreva o nome de quem atende no ${x.telefone.trim()}.`;
+  }
+  const longo = PLANO_PASSOS.find(([k]) => k !== "contatos" && (c[k] as string).trim().length > PLANO_MAX);
+  return longo ? `"${longo[1]}" passou de 1.500 caracteres.` : null;
+}
+const PLANO_VAZIO: PlanoCampos = { sinais: "", estrategias: "", distracoes: "", contatos: [], profissionais: "", ambiente: "", razoes: "" };
 
 export function PortalPlano({ pid }: { pid: number }) {
   const { pub } = useApp();
-  const { data: p } = useData<Patient>(`/patients/${pid}`);
+  const { data: p, error, reload } = usePaciente(pid);
   const act = useAction();
-  const [ed, setEd] = useState<PlanoCampos | null>(null);
+  const confirmar = useConfirmar();
+  // the plan being written, kept on this phone until it is saved (with the version it started from: the other person may save meanwhile)
+  const [ed, setEd, descartar] = useRascunho<{ campos: PlanoCampos; versao: number } | null>(`${pid}:plano`, null);
+  const [tentou, setTentou] = useState(false);
+  if (error && !p) return <ErrorBox msg={error} retry={reload} />;
   if (!p || !pub) return <Loading />;
-  const psi = pub.perfil.nome || "seu psicólogo";
+  const psi = pub.perfil.nome;
   const c = p.plano?.campos;
-  const salvar = async () => { if (ed && await act(() => api.put(`/patients/${pid}/plano`, { campos: ed, versao: p.plano?.versao ?? 0 }), "Plano salvo.")) setEd(null); };
+  const problema = ed ? problemaDoPlano(ed.campos) : null;
+  const salvar = async () => {
+    setTentou(true);
+    if (ed && !problema && await act(() => api.put(`/patients/${pid}/plano`, { campos: ed.campos, versao: ed.versao }), "Plano salvo.")) { descartar(); setTentou(false); }
+  };
+  const cancelar = async () => {
+    const mudou = ed && JSON.stringify(ed.campos) !== JSON.stringify(c ?? PLANO_VAZIO);
+    if (!mudou || await confirmar({ titulo: "Descartar o que você escreveu?", texto: "As mudanças no plano ainda não foram salvas.", confirmar: "Descartar", cancelar: "Continuar escrevendo", perigo: true })) descartar();
+  };
+  const ligaveis = (c?.contatos ?? []).filter((x) => x.telefone.trim() && telValido(x.telefone));
   return (
     <>
-      <PageHead title="Seu plano de segurança" sub={`Feito com ${psi}, para os momentos difíceis. Fica aqui no seu acesso, para abrir quando precisar.`} />
+      <PageHead title="Seu plano de segurança" sub={`Feito com ${quem(psi)}, para os momentos difíceis. Fica aqui no seu acesso, para abrir quando precisar.`} />
       <section className="card dark col sos" style={{ gap: 10 }}>
         <b style={{ color: "#EEF2F8" }}>Se estiver em perigo agora</b>
-        <div className="row wrap" style={{ gap: 8 }}>
-          <a className="btn primary lg" href="tel:188"><Phone size={16} />CVV 188</a>
-          <a className="btn lg" href="tel:192"><Phone size={16} />SAMU 192</a>
-          {(c?.contatos ?? []).filter((x) => x.telefone).slice(0, 2).map((x) => <a key={x.nome + x.telefone} className="btn lg" href={tel(x.telefone)}><Phone size={16} />{first(x.nome)}</a>)}
-        </div>
+        <Crise lg>
+          {ligaveis.slice(0, 2).map((x) => <a key={x.nome + x.telefone} className="btn lg" href={tel(x.telefone)}><Phone size={16} aria-hidden />{first(x.nome) || x.telefone}</a>)}
+        </Crise>
         <span className="small muted">O CVV atende de graça, 24 horas, pelo 188. Também tem chat em cvv.org.br.</span>
       </section>
       {!c && !ed ? (
-        <div className="card empty"><b>Ainda não há um plano.</b><span>Ele é escrito junto com {first(psi)}, numa sessão. Se quiser, comece por aqui e leve para conversar.</span>
-          <button type="button" className="btn" onClick={() => setEd({ sinais: "", estrategias: "", distracoes: "", contatos: [], profissionais: "", ambiente: "", razoes: "" })}>Começar</button></div>
+        <div className="card"><Vazio compacto cena="plano-de-seguranca" titulo="Ainda não há um plano"
+          acao={<button type="button" className="btn" onClick={() => setEd({ campos: PLANO_VAZIO, versao: p.plano?.versao ?? 0 })}>Começar</button>}>
+          Ele é escrito junto com {quem(psi)}, numa sessão. Se quiser, comece por aqui e leve para conversar.</Vazio></div>
       ) : ed ? (
         <section className="card col" style={{ gap: 14 }}>
-          <PlanoForm campos={ed} set={setEd} />
-          <div className="row wrap"><button type="button" className="btn primary" onClick={salvar}>Salvar o plano</button><button type="button" className="btn ghost" onClick={() => setEd(null)}>Cancelar</button></div>
+          <PlanoForm campos={ed.campos} set={(x) => setEd({ ...ed, campos: x })} />
+          {tentou && problema && <p className="small" role="alert" style={{ color: "var(--bad)", margin: 0 }}>{problema}</p>}
+          <div className="row wrap"><button type="button" className="btn primary" onClick={salvar}>Salvar o plano</button><button type="button" className="btn ghost" onClick={cancelar}>Cancelar</button>
+            <span className="tiny muted">O que você escreve fica guardado neste aparelho até salvar.</span></div>
         </section>
       ) : (
         <>
@@ -217,15 +335,17 @@ export function PortalPlano({ pid }: { pid: number }) {
                 <div className="col" style={{ gap: 4 }}>
                   <b>{t}</b>
                   {k === "contatos" ? ((c!.contatos ?? []).length === 0 ? <span className="small muted">Ainda vazio.</span> : (
-                    <ul className="contatos">{c!.contatos.map((x: Contato) => <li key={x.nome + x.telefone}><span>{x.nome}</span>{x.telefone && <a className="btn sm" href={tel(x.telefone)}><Phone size={13} />{x.telefone}</a>}</li>)}</ul>
+                    <ul className="contatos">{c!.contatos.map((x: Contato) => <li key={x.nome + x.telefone}><span>{x.nome}</span>
+                      {x.telefone && (telValido(x.telefone) ? <a className="btn sm" href={tel(x.telefone)}><Phone size={13} aria-hidden />{x.telefone}</a>
+                        : <span className="small muted">{x.telefone} (confira o número)</span>)}</li>)}</ul>
                   )) : <p className="small" style={{ whiteSpace: "pre-wrap" }}>{(c![k] as string) || <span className="muted">Ainda vazio.</span>}</p>}
                 </div>
               </li>
             ))}
           </ol>
           <div className="row wrap">
-            <button type="button" className="btn" onClick={() => setEd(JSON.parse(JSON.stringify(c)))}>Completar o plano</button>
-            {p.plano && <span className="tiny muted">Atualizado por {p.plano.atualizado_por === "pac" ? "você" : first(psi)} em {dm(p.plano.atualizado_em)}.</span>}
+            <button type="button" className="btn" onClick={() => setEd({ campos: JSON.parse(JSON.stringify(c)), versao: p.plano?.versao ?? 0 })}>Completar o plano</button>
+            {p.plano && <span className="tiny muted">Atualizado {p.plano.atualizado_por === "pac" ? "por você" : quemCom("por", psi)} em {dm(p.plano.atualizado_em)}.</span>}
           </div>
         </>
       )}
@@ -237,23 +357,39 @@ export function PortalPlano({ pid }: { pid: number }) {
 export function PlanoForm({ campos, set }: { campos: PlanoCampos; set: (c: PlanoCampos) => void }) {
   const contatos = campos.contatos.length ? campos.contatos : [{ nome: "", telefone: "" }];
   const mudarContato = (i: number, k: keyof Contato, v: string) => set({ ...campos, contatos: contatos.map((x, j) => (j === i ? { ...x, [k]: v } : x)) });
+  const [foco, setFoco] = useState<number | null>(null);  // the phone being typed: its error waits for the person to leave it
+  const antes = useRef("");  // that phone as it was on focus: only a number typed now is formatted, a saved one stays as is
   return (
     <div className="form">
       {PLANO_PASSOS.map(([k, t, dica], i) => k === "contatos" ? (
         <fieldset key={k} className="field" style={{ border: 0, padding: 0, margin: 0 }}>
           <span>{i + 1}. {t}</span>
-          {contatos.map((x, j) => (
-            <div key={j} className="two" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-              <input className="input" aria-label={`Nome ${j + 1}`} placeholder="Nome" value={x.nome} onChange={(e) => mudarContato(j, "nome", e.target.value)} />
-              <input className="input" aria-label={`Telefone ${j + 1}`} placeholder="Telefone" inputMode="tel" value={x.telefone} onChange={(e) => mudarContato(j, "telefone", e.target.value)} />
-            </div>
-          ))}
+          {contatos.map((x, j) => {
+            const errado = !telValido(x.telefone) && foco !== j;
+            return (
+              <div key={j} className="col" style={{ gap: 4 }}>
+                <div className="plano-contato">
+                  <input className="input" aria-label={`Nome ${j + 1}`} placeholder="Nome" maxLength={60} value={x.nome} onChange={(e) => mudarContato(j, "nome", e.target.value)} />
+                  <input className="input" aria-label={`Telefone ${j + 1}`} placeholder="(11) 98765-4321" inputMode="tel" autoComplete="off" maxLength={20} value={x.telefone}
+                    aria-invalid={errado || undefined} aria-describedby={errado ? `tel-erro-${j}` : undefined}
+                    onChange={(e) => mudarContato(j, "telefone", e.target.value)} onFocus={() => { setFoco(j); antes.current = x.telefone; }}
+                    onBlur={() => { setFoco(null); if (x.telefone !== antes.current && telValido(x.telefone) && x.telefone.trim()) mudarContato(j, "telefone", telBonito(x.telefone)); }} />
+                  {(x.nome || x.telefone || contatos.length > 1) && (
+                    <button type="button" className="btn sm ghost" aria-label={`Tirar ${x.nome.trim() || `o contato ${j + 1}`}`} title="Tirar"
+                      onClick={() => set({ ...campos, contatos: contatos.filter((_, n) => n !== j) })}><X size={15} /></button>
+                  )}
+                </div>
+                {errado && <span id={`tel-erro-${j}`} className="small" style={{ color: "var(--bad)" }}>Escreva o DDD e o número, como (11) 98765-4321.</span>}
+              </div>
+            );
+          })}
           {contatos.length < 6 && <div><button type="button" className="btn sm ghost" onClick={() => set({ ...campos, contatos: [...contatos, { nome: "", telefone: "" }] })}>Mais uma pessoa</button></div>}
           <span className="hint">{dica}</span>
         </fieldset>
       ) : (
         <Field key={k} label={`${i + 1}. ${t}`} hint={dica}>
-          <textarea className="input" rows={2} value={campos[k] as string} onChange={(e) => set({ ...campos, [k]: e.target.value })} />
+          <textarea className="input" rows={2} maxLength={PLANO_MAX} value={campos[k] as string} onChange={(e) => set({ ...campos, [k]: e.target.value })} />
+          <Limite n={(campos[k] as string).length} max={PLANO_MAX} />
         </Field>
       ))}
     </div>
@@ -262,13 +398,18 @@ export function PlanoForm({ campos, set }: { campos: PlanoCampos; set: (c: Plano
 
 /* ---------------------------------------------------------------- documents */
 export function PortalDocumentos({ pid }: { pid: number }) {
-  const { data: p } = useData<Patient>(`/patients/${pid}`);
+  const { pub } = useApp();
+  const { data: p, error, reload } = usePaciente(pid);
+  if (error && !p) return <ErrorBox msg={error} retry={reload} />;
   if (!p) return <Loading />;
   return (
     <>
       <PageHead title="Seus documentos" sub="Declarações, comprovantes e cartas da clínica. Abra e salve em PDF pelo botão de imprimir." />
       <ContratosAceitos lista={p.contratos_aceitos} pid={p.id} />
-      {p.documentos.length === 0 ? p.contratos_aceitos.length > 0 ? null : <div className="card empty"><b>Nenhum documento ainda.</b><span>Precisa de uma declaração de acompanhamento ou de um comprovante? Peça ao seu psicólogo.</span></div> : (
+      {p.documentos.length === 0 ? p.contratos_aceitos.length > 0 ? null : (
+        <div className="card"><Vazio compacto cena="documentos" titulo="Nenhum documento ainda">
+          Precisa de uma declaração de acompanhamento ou de um comprovante? Fale com {quem(pub?.perfil.nome)}.</Vazio></div>
+      ) : (
         <section className="card flush">
           <ul className="list" style={{ padding: "4px 16px" }}>
             {p.documentos.map((d) => (

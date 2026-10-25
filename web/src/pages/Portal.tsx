@@ -1,131 +1,209 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import QRCode from "qrcode";
 import { useApp } from "../App";
 import { api } from "../lib/api";
-import { dm, first, hm, money, parse, until, when } from "../lib/format";
+import { DIAS_CURTOS, dm, first, hm, money, parse, until, when } from "../lib/format";
 import { onLink, useLocation } from "../lib/router";
 import { pixCode } from "../lib/pix";
 import { PixAutomatico } from "../components/PixAsaas";
-import { CHARGE, Chip, Field, Loading, PageHead, useAction, useData } from "../components/ui";
+import { CHARGE, Chip, Drawer, ErrorBox, Field, Loading, PageHead, useAction, useConfirmar, useData, Vazio } from "../components/ui";
 import { BoasVindas, FaixaConsultorio } from "../components/Marca";
 import { RegistroItem } from "./Patient";
-import { CartaAlta, CheckinFeito, CheckinForm, Escala10, janelaCheckin, Remarcar, SeuDia } from "./Jornada";
+import { CartaAlta, CheckinFeito, CheckinForm, Crise, Escala10, janelaCheckin, Limite, quem, quemCom, Remarcar, SeuDia, useRascunho, usePaciente, zapDaClinica } from "./Jornada";
 import { ContratoPendente } from "../components/Contrato";
-import { FileText, ShieldCheck } from "lucide-react";
-import type { Campo, Patient, ScaleDef } from "../lib/types";
+import { ClipboardList, FileCheck, FileText, Lock, ShieldCheck, X } from "lucide-react";
+import type { Appointment, Campo, Charge, Patient, ScaleDef } from "../lib/types";
+import type { Marca } from "../lib/marca";
 import { ConsentimentoPaciente } from "../components/Transcricao";
 import { LembretesPortal } from "../components/Lembretes";
 import { chegouPeloMeet } from "../components/Meet";
 import { AvisosAparelho } from "../components/Avisos";
 import { LinkNotaFiscal, useNotasDoPaciente } from "../components/NotaFiscal";
 
-function usePatient(pid: number) {
-  return useData<Patient>(`/patients/${pid}`, 20000);
+// the limits the server keeps (app/main.py, app/questionario_inicial.py): over them a text is refused, never cut
+const REGISTRO_MAX = 4000;
+const RESPOSTA_MAX = 4000;
+const HUMOR_MAX = 1000;
+const TAREFA_MAX = 4000;
+
+/** A charge as the patient sees it: `informado_em` once they said they paid and the psychologist has not confirmed yet. */
+type Cobranca = Charge & { informado_em?: string | null; receita_em?: string | null };
+
+/** The sessions still ahead (and the one going on), the nearest first. A room left open long after its end does not count. */
+function vivas(p: Patient, now: string): Appointment[] {
+  return p.sessoes.filter((s) => s.status === "andamento" ? addMin(s.inicio, s.duracao + 60) > now
+    : ["agendada", "confirmada"].includes(s.status) && addMin(s.inicio, s.duracao) > now).sort((a, b) => a.inicio.localeCompare(b.inicio));
 }
 
 export function PortalHome({ pid }: { pid: number }) {
   const { pub: ov, marca } = useApp();
-  const { data: p } = usePatient(pid);
+  const [perto, setPerto] = useState(false);
+  // near the session the screen asks more often: the psychologist opening the room shows up quickly
+  const { data: p, error, reload } = usePaciente(pid, perto ? 20000 : 60000);
   const act = useAction();
+  // the number is of this moment; only what was written waits on the phone (a reload or switching apps does not lose it)
   const [humor, setHumor] = useState<number | null>(null);
-  const [txt, setTxt] = useState("");
+  const [humorTxt, setHumorTxt, limparHumorTxt] = useRascunho(`${pid}:humor`, "");
+  const [outroHumor, setOutroHumor] = useState(false);
   const [desmarcar, setDesmarcar] = useState(false);
   const [remarcar, setRemarcar] = useState(false);
   const [mudarCk, setMudarCk] = useState(false);
+  const [aberto, setAberto] = useState<"contrato" | "intake" | null>(null);
+  const lista = p && ov ? vivas(p, ov.agora) : [];
+  const prox = lista[0];
+  const pertoAgora = !!prox && !!ov && (prox.status === "andamento" || (ov.agora >= addMin(prox.inicio, -15) && ov.agora <= addMin(prox.inicio, prox.duracao)));
+  useEffect(() => { setPerto(pertoAgora); }, [pertoAgora]);
+  // the contract accepted or the form sent: its window goes, and a new one later does not open by itself
+  const temContrato = !!p?.contrato_atual && p.status !== "alta";
+  const novo = !!p && p.status !== "alta" && !!p.questionario_inicial?.ativo && p.questionario_inicial.perguntas.length > 0 && Object.keys(p.anamnese ?? {}).length === 0;
+  useEffect(() => { if ((aberto === "contrato" && !temContrato) || (aberto === "intake" && !novo)) setAberto(null); }, [aberto, temContrato, novo]);
+  if (error && !p) return <ErrorBox msg={error} retry={reload} />;
   if (!p || !ov) return <Loading />;
   const now = ov.agora;
-  const psi = ov.perfil.nome || "seu psicólogo";
-  const prox = p.sessoes.filter((s) => ["agendada", "confirmada", "andamento"].includes(s.status) && addMin(s.inicio, s.duracao) > now).sort((a, b) => a.inicio.localeCompare(b.inicio))[0];
+  const psi = ov.perfil.nome;
+  const Psi = quem(psi, true);
+  const zap = zapDaClinica(marca);
   const abre = prox ? addMin(prox.inicio, -10) : "";
   const pode = prox && now >= abre;
   const hoursLeft = prox ? (parse(prox.inicio).getTime() - parse(now).getTime()) / 3600000 : 0;
   const limite = ov.perfil.antecedencia_cancelamento;
   const humorHoje = p.humor.find((m) => m.criado_em.slice(0, 10) === now.slice(0, 10));
   const pendentes = p.tarefas.filter((t) => !t.feita_em);
-  const aberto = p.cobrancas.filter((c) => c.status === "pendente" && c.vencimento <= now.slice(0, 10) || c.status === "atrasado");
-  // the questionário inicial, while it waits (the psychologist may have switched it off)
-  const novo = p.status !== "alta" && !!p.questionario_inicial?.ativo && p.questionario_inicial.perguntas.length > 0 && Object.keys(p.anamnese ?? {}).length === 0;
-  const podeRemarcar = !!prox && prox.status !== "andamento" && !prox.sala_espera_em && (limite === 0 || hoursLeft >= limite);
+  const emAberto = (p.cobrancas as Cobranca[]).filter((c) => c.status === "pendente" && c.vencimento <= now.slice(0, 10) || c.status === "atrasado");
+  const aPagar = emAberto.filter((c) => !c.informado_em);
   const alta = p.status === "alta";
+  const emCurso = prox?.status === "andamento";
+  const hoje = !!prox && prox.inicio.slice(0, 10) === now.slice(0, 10);
+  // moving it: not while it happens or once the patient is in the waiting room; within the rule only by talking to the psychologist
+  const podeMexer = !!prox && !emCurso && !prox.sala_espera_em && !alta;
+  const naRegra = limite > 0 && hoursLeft < limite;
   // 24 hours before, the check-in takes the place of "how are you now": the same question, about the session
   const ck = janelaCheckin(p, prox, now);
   const formCk = ck.aberta && (!ck.feito || mudarCk);
   // a session on Google Meet: the patient opens the link (a new tab) and asks to join; opening it counts as arriving
   const meetProx = prox?.sala?.tipo === "meet" ? prox.sala.link : null;
+  const comHumor = formCk || (p.config.recursos.humor && !alta);
+  const nova = p.contratos_aceitos.length > 0 || !!p.contrato_aceito_em;
+  const zapLink = zap && <> pelo <a href={zap} target="_blank" rel="noopener noreferrer">WhatsApp da clínica</a></>;
+
+  const cartao = prox ? (
+    <section className="card dark next">
+      <h2 className="h3" style={{ color: "#EEF2F8" }}>{emCurso ? "Sua sessão está acontecendo" : "Sua próxima sessão"}</h2>
+      <span className="when">{hm(prox.inicio)}</span>
+      <span className="who">{emCurso ? (meetProx ? "Pelo Google Meet" : "Por vídeo") : `${when(prox.inicio, now).replace(/ às.*/, "")}, ${meetProx ? "pelo Google Meet" : "por vídeo"}`}</span>
+      {prox.status === "confirmada" && <Chip tone="ok">Presença confirmada</Chip>}
+      {meetProx ? <span className="small muted">{pode || emCurso ? `O link já está aberto. Você vai pedir para entrar e ${quem(psi)} aceita.` : `O link abre às ${hm(abre)}, ${until(abre, now)}.`}</span>
+        : emCurso ? <span className="wait"><i />{Psi} já está na sala esperando você.</span>
+        : prox.sala_espera_em ? <span className="wait"><i />Você está na sala de espera. {Psi} entra em instantes.</span>
+        : <span className="small muted">{pode ? "A sala de espera já está aberta." : `A sala de espera abre às ${hm(abre)}, ${until(abre, now)}.`}</span>}
+      {ck.aberta && ck.feito && !mudarCk && <CheckinFeito c={ck.feito} psi={psi} onMudar={() => setMudarCk(true)} />}
+      <div className="row wrap" style={{ marginTop: 4 }}>
+        {(hoje || emCurso) && meetProx ? <>
+          {(pode || emCurso) && <a className="btn primary" href={meetProx} target="_blank" rel="noopener noreferrer" onClick={() => chegouPeloMeet(prox)}>Entrar pelo Google Meet</a>}
+          <a className="btn" href={`/paciente/sessao/${prox.id}`} onClick={onLink(`/paciente/sessao/${prox.id}`)}>Preparar a sessão</a>
+        </> : (hoje || emCurso) && <a className="btn primary" href={`/paciente/sessao/${prox.id}`} onClick={onLink(`/paciente/sessao/${prox.id}`)}>
+          {emCurso ? "Entrar na sessão" : pode ? "Entrar na sala de espera" : "Preparar a sessão"}</a>}
+        {prox.status === "agendada" && <button type="button" className="btn" onClick={() => act(() => api.patch(`/appointments/${prox.id}`, { status: "confirmada" }), "Presença confirmada.")}>Confirmar presença</button>}
+        {podeMexer && !remarcar && !desmarcar && (naRegra
+          ? <button type="button" className="btn" disabled aria-describedby="remarcar-regra">Remarcar</button>
+          : <button type="button" className="btn" onClick={() => setRemarcar(true)}>Remarcar</button>)}
+        {!emCurso && !desmarcar && !remarcar && <button type="button" className="btn" onClick={() => setDesmarcar(true)}>Desmarcar</button>}
+      </div>
+      {podeMexer && naRegra && !remarcar && !desmarcar && <span id="remarcar-regra" className="small muted">Faltam menos de {limite} horas: para remarcar, fale com {quem(psi)}{zapLink}.</span>}
+      {remarcar && <div className="next-acao" style={{ borderTop: "1px solid #2A3650", paddingTop: 10 }}><Remarcar a={prox} now={now} onFim={() => setRemarcar(false)} /></div>}
+      {desmarcar && (
+        <div className="col next-acao" style={{ gap: 8, borderTop: "1px solid #2A3650", paddingTop: 10 }}>
+          <span className="small">{naRegra ? `Faltam menos de ${limite} horas: pela regra combinada, a sessão continua cobrada.` : (limite > 0 ? `Sem custo: faltam mais de ${limite} horas.` : "Sem custo.")}</span>
+          <div className="row"><button type="button" className="btn sm primary" onClick={async () => { if (await act(() => api.patch(`/appointments/${prox.id}`, { status: "cancelada", por: "pac" }), `Sessão desmarcada. ${Psi} recebeu o aviso.`)) setDesmarcar(false); }}>Desmarcar sessão</button>
+            <button type="button" className="btn sm" onClick={() => setDesmarcar(false)}>Voltar</button></div>
+        </div>
+      )}
+      <SessoesDepois lista={lista.slice(1, 5)} now={now} limite={limite} psi={psi} />
+    </section>
+  ) : !alta && (
+    <section className="card dark next">
+      <h2 className="h3" style={{ color: "#EEF2F8" }}>Sessões</h2>
+      <p className="muted">Nada marcado por enquanto. Para marcar, fale com {quem(psi)}{zapLink}.</p>
+    </section>
+  );
+
+  const humorCard = formCk && prox ? <CheckinForm key={prox.id} a={prox} now={now} psi={psi} inicial={ck.feito} onFeito={() => setMudarCk(false)} onVoltar={ck.feito ? () => setMudarCk(false) : undefined} />
+    : comHumor && (
+      <section className="card col" style={{ gap: 12 }}>
+        <h2 className="h3">Como você está agora?</h2>
+        {humorHoje && !outroHumor ? (
+          <>
+            <p className="muted">Hoje você registrou <b style={{ color: "var(--ink)" }}>{humorHoje.valor} de 10</b> às {hm(humorHoje.criado_em)}. {Psi} vê isso antes da sessão.</p>
+            <div><button type="button" className="btn sm ghost" onClick={() => setOutroHumor(true)}>Registrar de novo</button></div>
+          </>
+        ) : (
+          <>
+            <Escala10 titulo="Como você está agora, de 0 a 10" oculto valor={humor} set={setHumor} min="muito mal" max="muito bem" />
+            <label className="sr-only" htmlFor="humor-txt">Quer contar algo?</label>
+            <textarea id="humor-txt" className="input" rows={2} maxLength={HUMOR_MAX} placeholder="Quer contar algo? (opcional)" value={humorTxt} onChange={(e) => setHumorTxt(e.target.value)} />
+            <Limite n={humorTxt.length} max={HUMOR_MAX} />
+            <div className="row wrap">
+              <button type="button" className="btn primary" disabled={humor === null} onClick={async () => { if (await act(() => api.post(`/patients/${pid}/moods`, { valor: humor, texto: humorTxt }), "Humor registrado.")) { setHumor(null); limparHumorTxt(); setOutroHumor(false); } }}>Registrar humor</button>
+              {outroHumor && <button type="button" className="btn ghost" onClick={() => setOutroHumor(false)}>Voltar</button>}
+            </div>
+          </>
+        )}
+      </section>
+    );
 
   return (
     <>
       <FaixaConsultorio m={marca} />
       <div className="portal-hello">
-        <span className="contexto">Seu espaço com {psi}</span>
+        <span className="contexto">Seu espaço com {psi || "a clínica"}</span>
         <h1>Olá, {first(p.nome)}</h1>
       </div>
-      {marca && p.status !== "alta" && <BoasVindas m={marca} style={{ maxWidth: 720 }} />}
       <CartaAlta p={p} psi={psi} />
-      {/* what the patient has to do comes first: the contract sent for acceptance, then the questionário inicial */}
-      <ContratoPendente key={p.contrato_atual?.id ?? 0} p={p} psi={psi} />
-      {novo && <Intake p={p} psi={psi} />}
-      <div className={`grid ${formCk || (p.config.recursos.humor && !alta) ? "g2" : ""}`} style={{ alignItems: "start" }}>
-        <section className="card dark next">
-          <h2 className="h3" style={{ color: "#EEF2F8" }}>{prox ? "Sua próxima sessão" : "Sessões"}</h2>
-          {prox ? (
-            <>
-              <span className="when">{hm(prox.inicio)}</span>
-              <span className="who">{when(prox.inicio, now).replace(/ às.*/, "")}, {meetProx ? "pelo Google Meet" : "por vídeo"}</span>
-              {meetProx ? <span className="small muted">{pode || prox.status === "andamento" ? `O link já está aberto. Você vai pedir para entrar e ${first(psi)} aceita.` : `O link abre às ${hm(abre)}, ${until(abre, now)}.`}</span>
-                : prox.status === "andamento" ? <span className="wait"><i />{first(psi)} está com você na sala</span>
-                : prox.sala_espera_em ? <span className="wait"><i />Você está na sala de espera. {psi} entra em instantes.</span>
-                : <span className="small muted">{pode ? "A sala de espera já está aberta." : `A sala de espera abre às ${hm(abre)}, ${until(abre, now)}.`}</span>}
-              {ck.aberta && ck.feito && !mudarCk && <CheckinFeito c={ck.feito} psi={psi} onMudar={() => setMudarCk(true)} />}
-              <div className="row wrap" style={{ marginTop: 4 }}>
-                {prox.inicio.slice(0, 10) === now.slice(0, 10) && meetProx ? <>
-                  {(pode || prox.status === "andamento") && <a className="btn primary" href={meetProx} target="_blank" rel="noopener noreferrer" onClick={() => chegouPeloMeet(prox)}>Entrar pelo Google Meet</a>}
-                  <a className="btn" href={`/paciente/sessao/${prox.id}`} onClick={onLink(`/paciente/sessao/${prox.id}`)}>Preparar a sessão</a>
-                </> : prox.inicio.slice(0, 10) === now.slice(0, 10) && <a className="btn primary" href={`/paciente/sessao/${prox.id}`} onClick={onLink(`/paciente/sessao/${prox.id}`)}>
-                  {prox.status === "andamento" ? "Entrar na sessão" : pode ? "Entrar na sala de espera" : "Preparar a sessão"}</a>}
-                {prox.status === "agendada" && <button type="button" className="btn" onClick={() => act(() => api.patch(`/appointments/${prox.id}`, { status: "confirmada" }), "Presença confirmada.")}>Confirmar presença</button>}
-                {podeRemarcar && !alta && !remarcar && !desmarcar && <button type="button" className="btn" onClick={() => setRemarcar(true)}>Remarcar</button>}
-                {prox.status !== "andamento" && !desmarcar && !remarcar && <button type="button" className="btn" onClick={() => setDesmarcar(true)}>Desmarcar</button>}
-              </div>
-              {remarcar && <div className="next-acao" style={{ borderTop: "1px solid #2A3650", paddingTop: 10 }}><Remarcar a={prox} now={now} onFim={() => setRemarcar(false)} /></div>}
-              {desmarcar && (
-                <div className="col next-acao" style={{ gap: 8, borderTop: "1px solid #2A3650", paddingTop: 10 }}>
-                  <span className="small">{hoursLeft < limite && limite > 0 ? `Faltam menos de ${limite} horas: pela regra combinada, a sessão continua cobrada.` : (limite > 0 ? `Sem custo: faltam mais de ${limite} horas.` : "Sem custo.")}</span>
-                  <div className="row"><button type="button" className="btn sm primary" onClick={async () => { if (await act(() => api.patch(`/appointments/${prox.id}`, { status: "cancelada", por: "pac" }), "Sessão desmarcada. Seu psicólogo foi avisado.")) setDesmarcar(false); }}>Desmarcar sessão</button>
-                    <button type="button" className="btn sm" onClick={() => setDesmarcar(false)}>Voltar</button></div>
-                </div>
-              )}
-            </>
-          ) : <p className="muted">{p.status === "alta" ? "Sem sessões marcadas." : `Nada marcado por enquanto. Fale com ${psi} para marcar.`}</p>}
-        </section>
-
-        {formCk && prox ? <CheckinForm a={prox} now={now} psi={psi} inicial={ck.feito} onFeito={() => setMudarCk(false)} onVoltar={ck.feito ? () => setMudarCk(false) : undefined} />
-          : p.config.recursos.humor && !alta && <section className="card col" style={{ gap: 12 }}>
-          <h2 className="h3">Como você está agora?</h2>
-          {humorHoje && humor === null ? (
-            <p className="muted">Hoje você registrou <b style={{ color: "var(--ink)" }}>{humorHoje.valor} de 10</b> às {hm(humorHoje.criado_em)}. {first(psi)} vê isso antes da sessão.</p>
-          ) : (
-            <>
-              <div className="mood" role="group" aria-label="De 0 a 10">
-                {Array.from({ length: 11 }, (_, i) => <button key={i} type="button" aria-pressed={humor === i} onClick={() => setHumor(i)}>{i}</button>)}
-              </div>
-              <div className="row tiny muted" style={{ justifyContent: "space-between" }}><span>0, muito mal</span><span>10, muito bem</span></div>
-              <label className="sr-only" htmlFor="humor-txt">Quer contar algo?</label>
-              <textarea id="humor-txt" className="input" rows={2} placeholder="Quer contar algo? (opcional)" value={txt} onChange={(e) => setTxt(e.target.value)} />
-              <div><button type="button" className="btn primary" disabled={humor === null} onClick={async () => { if (await act(() => api.post(`/patients/${pid}/moods`, { valor: humor, texto: txt }), "Humor registrado.")) { setHumor(null); setTxt(""); } }}>Registrar humor</button></div>
-            </>
+      {(cartao || humorCard || temContrato || novo) && (
+        <div className={`grid portal-topo ${cartao && humorCard ? "g2" : ""}`} style={{ alignItems: "start" }}>
+          {cartao}
+          {/* what the patient has to do, short: each opens in its own window */}
+          {(temContrato || novo) && (
+            <section className="card col pac-pend" style={{ gap: 4 }} aria-labelledby="pac-pend-t">
+              <h2 className="h3" id="pac-pend-t">Para você responder</h2>
+              <ul className="list">
+                {temContrato && (
+                  <li><FileCheck size={18} aria-hidden /><span className="grow col" style={{ gap: 0 }}><b>{nova ? "O contrato de atendimento mudou" : "Contrato de atendimento"}</b>
+                    <span className="small muted">{Psi} enviou em {dm(p.contrato_atual!.enviado_em)}. Para ler e aceitar.</span></span>
+                    <button type="button" className="btn sm primary" onClick={() => setAberto("contrato")}>Ler e aceitar</button></li>
+                )}
+                {novo && (
+                  <li><ClipboardList size={18} aria-hidden /><span className="grow col" style={{ gap: 0 }}><b>Questionário inicial</b>
+                    <span className="small muted">Leva poucos minutos, antes da primeira sessão.</span></span>
+                    <button type="button" className="btn sm primary" onClick={() => setAberto("intake")}>Responder</button></li>
+                )}
+              </ul>
+            </section>
           )}
-        </section>}
-      </div>
-      {!alta && <SeuDia p={p} now={now} />}
-      {!alta && <ConsentimentoPaciente pid={pid} t={p.transcricao} psi={first(psi)} />}
-      {!alta && <LembretesPortal pid={pid} w={p.whatsapp} psi={first(psi)} />}
+          {humorCard}
+        </div>
+      )}
+      {aberto === "contrato" && temContrato && (
+        <Drawer title="Contrato de atendimento" onClose={() => setAberto(null)}>
+          <div className="leitor-contrato"><ContratoPendente key={p.contrato_atual?.id ?? 0} p={p} psi={psi || "Clínica"} /></div>
+        </Drawer>
+      )}
+      {aberto === "intake" && novo && (
+        <Drawer title="Questionário inicial" sub={`Para ${quem(psi)} conhecer um pouco de você. Responda do seu jeito.`} onClose={() => setAberto(null)}>
+          <Intake p={p} psi={psi} onFim={() => setAberto(null)} />
+        </Drawer>
+      )}
+      {marca && !alta && <BoasVindasPac m={marca} pid={pid} />}
+      {!alta && <SeuDia p={p} now={now} psi={psi} />}
+      {!alta && <ConsentimentoPaciente pid={pid} t={p.transcricao} psi={quem(psi, true)} />}
+      {!alta && <LembretesPortal pid={pid} w={p.whatsapp} psi={quem(psi)} />}
       {(p.plano || p.documentos.length > 0) && (
         <div className="grid g2">
           {p.plano && (
             <a className="card col" style={{ gap: 4, textDecoration: "none", color: "inherit" }} href="/paciente/plano" onClick={onLink("/paciente/plano")}>
               <span className="small muted row" style={{ gap: 6 }}><ShieldCheck size={15} />Seu plano de segurança</span><b style={{ fontSize: 20 }}>Abrir o plano</b>
-              <span className="small muted">Os passos combinados com {first(psi)} para um momento difícil, com os telefones.</span>
+              <span className="small muted">Os passos combinados com {quem(psi)} para um momento difícil, com os telefones.</span>
             </a>
           )}
           {p.documentos.length > 0 && (
@@ -139,8 +217,8 @@ export function PortalHome({ pid }: { pid: number }) {
       <div className="grid g3">
         {p.config.recursos.tarefas || pendentes.length > 0 ? (
           <a className="card col" style={{ gap: 4, textDecoration: "none", color: "inherit" }} href="/paciente/tarefas" onClick={onLink("/paciente/tarefas")}>
-            <span className="small muted">Tarefas</span><b style={{ fontSize: 20 }} className="num">{pendentes.length ? `${pendentes.length} para fazer` : "Tudo feito"}</b>
-            <span className="small muted">{pendentes[0]?.titulo ?? "Nada pendente"}</span>
+            <span className="small muted">Tarefas</span><b style={{ fontSize: 20 }} className="num">{pendentes.length ? `${pendentes.length} para fazer` : p.tarefas.length ? "Tudo feito" : "Nenhuma ainda"}</b>
+            <span className="small muted">{pendentes[0]?.titulo ?? (p.tarefas.length ? "Nada pendente" : `Quando ${quem(psi)} enviar, aparece aqui`)}</span>
           </a>
         ) : (
           <a className="card col" style={{ gap: 4, textDecoration: "none", color: "inherit" }} href="/paciente/registros" onClick={onLink("/paciente/registros")}>
@@ -149,72 +227,136 @@ export function PortalHome({ pid }: { pid: number }) {
           </a>
         )}
         <a className="card col" style={{ gap: 4, textDecoration: "none", color: "inherit" }} href="/paciente/pagamentos" onClick={onLink("/paciente/pagamentos")}>
-          <span className="small muted">Pagamentos</span><b style={{ fontSize: 20 }} className="num">{aberto.length ? money(aberto.reduce((a, c) => a + c.valor, 0)) : "Em dia"}</b>
-          <span className="small muted">{aberto.length ? "pagar com Pix" : "nada em aberto"}</span>
+          <span className="small muted">Pagamentos</span>
+          <b style={{ fontSize: 20 }} className="num">{aPagar.length ? money(aPagar.reduce((a, c) => a + c.valor, 0)) : emAberto.length ? "Aguardando" : "Em dia"}</b>
+          <span className="small muted">{aPagar.length ? (ov.perfil.chave_pix ? "pagar com Pix" : "em aberto") : emAberto.length ? `${Psi} confere o seu aviso` : "nada em aberto"}</span>
         </a>
-        <div className="card col" style={{ gap: 4 }}>
-          <span className="small muted">Se precisar de ajuda agora</span><b style={{ fontSize: 20 }}>CVV 188</b>
-          <span className="small muted">24 horas, ligação gratuita. Em emergência, SAMU 192.</span>
-        </div>
+        <section className="card col" style={{ gap: 8 }} aria-labelledby="ajuda-t">
+          <span className="small muted" id="ajuda-t">Se precisar de ajuda agora</span>
+          <Crise />
+          <span className="small muted">O CVV atende 24 horas, de graça. Em emergência, o SAMU.</span>
+        </section>
       </div>
       {!alta && <AvisosAparelho papel="pac" />}
     </>
   );
 }
 
-/** The questionário inicial: the psychologist's questions (Configurações, Questionário inicial), before the first session. */
-function Intake({ p, psi }: { p: Patient; psi: string }) {
+/** The sessions after the next one (up to four), each with the same actions within the rule. */
+function SessoesDepois({ lista, now, limite, psi }: { lista: Appointment[]; now: string; limite: number; psi: string }) {
+  const act = useAction();
+  const [desm, setDesm] = useState<number | null>(null);
+  if (!lista.length) return null;
+  return (
+    <div className="col next-depois next-acao" style={{ gap: 4 }}>
+      <span className="small muted">Depois</span>
+      <ul className="list">
+        {lista.map((s) => {
+          const naRegra = limite > 0 && (parse(s.inicio).getTime() - parse(now).getTime()) / 3600000 < limite;
+          return (
+            <li key={s.id}>
+              {desm === s.id ? (
+                <span className="col grow" style={{ gap: 6 }}>
+                  <span className="small">Desmarcar a sessão de {when(s.inicio, now)}? {naRegra ? `Faltam menos de ${limite} horas: pela regra combinada, ela continua cobrada.` : "Sem custo."}</span>
+                  <span className="row">
+                    <button type="button" className="btn sm primary" onClick={async () => { if (await act(() => api.patch(`/appointments/${s.id}`, { status: "cancelada", por: "pac" }), `Sessão de ${dm(s.inicio)} desmarcada. ${quem(psi, true)} recebeu o aviso.`)) setDesm(null); }}>Desmarcar sessão</button>
+                    <button type="button" className="btn sm" onClick={() => setDesm(null)}>Voltar</button>
+                  </span>
+                </span>
+              ) : (
+                <>
+                  <span className="grow">{DIAS_CURTOS[parse(s.inicio).getDay()]} {dm(s.inicio)}, {hm(s.inicio)}</span>
+                  {s.status === "confirmada" ? <Chip tone="ok">Confirmada</Chip>
+                    : <button type="button" className="btn sm" onClick={() => act(() => api.patch(`/appointments/${s.id}`, { status: "confirmada" }), `Presença confirmada para ${dm(s.inicio)}.`)}>Confirmar</button>}
+                  <button type="button" className="btn sm" onClick={() => setDesm(s.id)}>Desmarcar</button>
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/** The psychologist's welcome note: it can be put away, and comes back only when the psychologist writes a new one. */
+function BoasVindasPac({ m, pid }: { m: Marca; pid: number }) {
+  const chave = `navid:boas-vindas:${m.slug}:${pid}`;
+  const marcaTexto = m.boas_vindas.slice(0, 80);
+  const [fechada, setFechada] = useState(() => { try { return !!marcaTexto && localStorage.getItem(chave) === marcaTexto; } catch { return false; } });
+  if (fechada) return null;
+  if (!m.boas_vindas) return <BoasVindas m={m} style={{ maxWidth: 720 }} />;
+  return (
+    <div className="boas-vindas-pac">
+      <BoasVindas m={m} />
+      <button type="button" className="icon-btn" aria-label="Fechar as boas-vindas" title="Fechar"
+        onClick={() => { try { localStorage.setItem(chave, marcaTexto); } catch { /* private window: closed for now */ } setFechada(true); }}><X size={16} /></button>
+    </div>
+  );
+}
+
+/** The questionário inicial: the psychologist's questions (Configurações, Questionário inicial), before the first session.
+ *  What is typed stays on this phone until it is sent. */
+function Intake({ p, psi, onFim }: { p: Patient; psi: string; onFim: () => void }) {
   const act = useAction();
   const perguntas = p.questionario_inicial.perguntas;
-  const [f, setF] = useState<Record<string, string>>(() => Object.fromEntries(perguntas.map((q) => [q.chave, p.anamnese?.[q.chave] ?? ""])));
-  const [cpf, setCpf] = useState(p.cpf ?? "");
-  const done = Object.keys(p.anamnese ?? {}).length > 0;
-  const falta = perguntas.some((q) => q.obrigatoria && !(f[q.chave] ?? "").trim());
-  const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
+  const [d, setD, limpar] = useRascunho<{ f: Record<string, string>; cpf: string }>(`${p.id}:intake`, { f: {}, cpf: "" });
+  const v = (k: string) => d.f[k] ?? "";
+  const falta = perguntas.some((q) => q.obrigatoria && !v(q.chave).trim());
+  const set = (k: string, x: string) => setD({ ...d, f: { ...d.f, [k]: x } });
   return (
-    <section className="card col" style={{ gap: 12, borderColor: "var(--brand-line)" }}>
-      <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">Questionário inicial</h2><Chip tone="brand">{done ? "Pronto" : "Leva poucos minutos"}</Chip></div>
-      {!done && <p className="small muted" style={{ marginTop: -4 }}>Antes da primeira sessão, para {first(psi)} conhecer um pouco de você. Responda do seu jeito.</p>}
-      {!done && (
-        <div className="form">
-          {perguntas.map((q) => (
-            <Field key={q.chave} label={q.obrigatoria ? q.rotulo : `${q.rotulo} (opcional)`}>
-              {q.tipo === "escolha" ? (
-                <div className="toggle-row" role="radiogroup" aria-label={q.rotulo} style={{ flexWrap: "wrap" }}>
-                  {q.opcoes.map((o) => <button key={o} type="button" role="radio" aria-checked={f[q.chave] === o} className={`opt ${f[q.chave] === o ? "on" : ""}`}
-                    onClick={() => set(q.chave, f[q.chave] === o ? "" : o)}>{o}</button>)}
-                </div>
-              ) : q.tipo === "curta" ? <input className="input" value={f[q.chave] ?? ""} onChange={(e) => set(q.chave, e.target.value)} placeholder={q.dica || undefined} />
-                : <textarea className="input" rows={3} value={f[q.chave] ?? ""} onChange={(e) => set(q.chave, e.target.value)} placeholder={q.dica || undefined} />}
-            </Field>
-          ))}
-          {!p.cpf && <Field label="CPF (opcional)" hint="Vai no recibo do Receita Saúde, o que vale no Imposto de Renda. Se quem paga é outra pessoa, combine com o seu psicólogo.">
-            <input className="input" inputMode="numeric" autoComplete="off" maxLength={14} value={cpf} onChange={(e) => setCpf(e.target.value)} placeholder="000.000.000-00" />
-          </Field>}
-        </div>
-      )}
-      <div><button type="button" className="btn primary" disabled={!done && falta}
-        onClick={() => act(() => api.patch(`/patients/${p.id}`, { ...(done ? {} : { anamnese: f }), ...(cpf.trim() && !p.cpf ? { cpf } : {}) }), "Enviado para o seu psicólogo.")}>Enviar para {first(psi)}</button></div>
-    </section>
+    <div className="col" style={{ gap: 14 }}>
+      <div className="form">
+        {perguntas.map((q) => (
+          <Field key={q.chave} label={q.obrigatoria ? q.rotulo : `${q.rotulo} (opcional)`}>
+            {q.tipo === "escolha" ? (
+              <div className="toggle-row" role="radiogroup" aria-label={q.rotulo} style={{ flexWrap: "wrap" }}>
+                {q.opcoes.map((o) => <button key={o} type="button" role="radio" aria-checked={v(q.chave) === o} className={`opt ${v(q.chave) === o ? "on" : ""}`}
+                  onClick={() => set(q.chave, v(q.chave) === o ? "" : o)}>{o}</button>)}
+              </div>
+            ) : q.tipo === "curta" ? <input className="input" maxLength={RESPOSTA_MAX} value={v(q.chave)} onChange={(e) => set(q.chave, e.target.value)} placeholder={q.dica || undefined} />
+              : <><textarea className="input" rows={3} maxLength={RESPOSTA_MAX} value={v(q.chave)} onChange={(e) => set(q.chave, e.target.value)} placeholder={q.dica || undefined} />
+                <Limite n={v(q.chave).length} max={RESPOSTA_MAX} /></>}
+          </Field>
+        ))}
+        {!p.cpf && <Field label="CPF (opcional)" hint={`Vai no recibo do Receita Saúde, o que vale no Imposto de Renda. Se quem paga é outra pessoa, combine com ${quem(psi)}.`}>
+          <input className="input" inputMode="numeric" autoComplete="off" maxLength={14} value={d.cpf} onChange={(e) => setD({ ...d, cpf: e.target.value })} placeholder="000.000.000-00" />
+        </Field>}
+      </div>
+      <span className="tiny muted">O que você escreve fica guardado neste aparelho até enviar.</span>
+      <div className="row wrap">
+        <button type="button" className="btn primary" disabled={falta}
+          onClick={async () => { if (await act(() => api.patch(`/patients/${p.id}`, { anamnese: Object.fromEntries(perguntas.map((q) => [q.chave, v(q.chave)])), ...(d.cpf.trim() && !p.cpf ? { cpf: d.cpf } : {}) }), `Enviado para ${quem(psi)}.`)) { limpar(); onFim(); } }}>Enviar para {quem(psi)}</button>
+        {falta && <span className="small muted">Falta responder as perguntas sem “(opcional)”.</span>}
+      </div>
+    </div>
   );
 }
 
 export function PortalTasks({ pid }: { pid: number }) {
   const { pub: ov } = useApp();
-  const { data: p } = usePatient(pid);
+  const { data: p, error, reload } = usePaciente(pid);
   const act = useAction();
-  const [resp, setResp] = useState<Record<number, string>>({});
+  const [resp, setResp] = useRascunho<Record<number, string>>(`${pid}:tarefas`, {});
+  if (error && !p) return <ErrorBox msg={error} retry={reload} />;
   if (!p || !ov) return <Loading />;
+  const psi = ov.perfil.nome;
   const hoje = ov.agora.slice(0, 10);
   // what is closest to its deadline first, then the newest
   const pend = p.tarefas.filter((t) => !t.feita_em).sort((a, b) => (a.prazo ?? "9").localeCompare(b.prazo ?? "9") || b.enviada_em.localeCompare(a.enviada_em));
   const feitas = p.tarefas.filter((t) => t.feita_em);
   // a task made from a template that has a form opens that form
   const form = (titulo: string) => p.config.tarefas.find((x) => x.titulo === titulo)?.registro ?? null;
+  const noZap = p.whatsapp.disponivel && p.whatsapp.autorizado ? " e no seu WhatsApp" : "";
+  const comentar = (id: number, x: string) => { const n = { ...resp }; if (x) n[id] = x; else delete n[id]; setResp(n); };
   return (
     <>
-      <PageHead title="Suas tarefas" sub={`Combinadas com ${ov.perfil.nome || "seu psicólogo"} para fazer entre as sessões.`} />
-      {pend.length === 0 && <div className="card empty"><b>Nada pendente.</b><span>Quando chegar uma tarefa nova, ela aparece aqui e no seu WhatsApp.</span></div>}
+      <PageHead title="Suas tarefas" sub={p.status === "alta" ? `As tarefas combinadas com ${quem(psi)} durante o acompanhamento.` : `Combinadas com ${quem(psi)} para fazer entre as sessões.`} />
+      {pend.length === 0 && (
+        <div className="card"><Vazio compacto cena="tarefas" titulo={feitas.length ? "Tudo feito por aqui" : "Nenhuma tarefa por enquanto"}
+          acao={<a className="btn sm" href="/paciente" onClick={onLink("/paciente")}>Voltar ao início</a>}>
+          {feitas.length ? `Quando chegar uma tarefa nova, ela aparece aqui${noZap}.` : `Quando ${quem(psi)} enviar uma tarefa, ela aparece aqui${noZap}.`}</Vazio></div>
+      )}
       <div className="grid g2">
         {pend.map((t) => (
           <section key={t.id} className="card col" style={{ gap: 10 }}>
@@ -226,8 +368,9 @@ export function PortalTasks({ pid }: { pid: number }) {
               : form(t.titulo) ? <div><a className="btn primary" href={`/paciente/registros?tipo=${form(t.titulo)}`} onClick={onLink(`/paciente/registros?tipo=${form(t.titulo)}`)}>Preencher o registro</a></div> : (
               <>
                 <label className="sr-only" htmlFor={`r${t.id}`}>Comentário</label>
-                <textarea id={`r${t.id}`} className="input" rows={2} placeholder="Quer deixar um comentário? (opcional)" value={resp[t.id] ?? ""} onChange={(e) => setResp({ ...resp, [t.id]: e.target.value })} />
-                <div><button type="button" className="btn primary" onClick={() => act(() => api.patch(`/tasks/${t.id}`, { feita: true, resposta: resp[t.id] ?? "" }), "Tarefa marcada como feita.")}>Marcar como feita</button></div>
+                <textarea id={`r${t.id}`} className="input" rows={2} maxLength={TAREFA_MAX} placeholder="Quer deixar um comentário? (opcional)" value={resp[t.id] ?? ""} onChange={(e) => comentar(t.id, e.target.value)} />
+                <Limite n={(resp[t.id] ?? "").length} max={TAREFA_MAX} />
+                <div><button type="button" className="btn primary" onClick={async () => { if (await act(() => api.patch(`/tasks/${t.id}`, { feita: true, resposta: resp[t.id] ?? "" }), "Tarefa marcada como feita.")) comentar(t.id, ""); }}>Marcar como feita</button></div>
               </>
             )}
           </section>
@@ -236,7 +379,17 @@ export function PortalTasks({ pid }: { pid: number }) {
       {feitas.length > 0 && (
         <section className="card">
           <div className="card-h"><h2 className="h3">Feitas</h2></div>
-          <ul className="list">{feitas.map((t) => <li key={t.id} className="done"><span className="grow">{t.titulo}</span><Chip tone="ok">Feita em {dm(t.feita_em!)}</Chip></li>)}</ul>
+          <ul className="list">{feitas.map((t) => (
+            <li key={t.id} style={{ flexWrap: "wrap" }}>
+              <span className="grow col" style={{ gap: 2, minWidth: 0 }}>
+                <span className="muted">{t.titulo}</span>
+                {t.resposta && <span className="small muted" style={{ whiteSpace: "pre-wrap" }}>Seu comentário: {t.resposta}</span>}
+              </span>
+              <Chip tone="ok">Feita em {dm(t.feita_em!)}</Chip>
+              {/* only what the patient marked comes back; a questionnaire is done by its answers */}
+              {t.feita_por !== "psi" && !t.questionario && <button type="button" className="btn sm ghost" onClick={() => act(() => api.patch(`/tasks/${t.id}`, { feita: false }), "A tarefa voltou para a lista.")}>Desfazer</button>}
+            </li>
+          ))}</ul>
         </section>
       )}
     </>
@@ -244,49 +397,68 @@ export function PortalTasks({ pid }: { pid: number }) {
 }
 
 export function PortalScales({ pid }: { pid: number }) {
-  const { data: p } = usePatient(pid);
-  const { data: cat } = useData<Record<string, ScaleDef>>("/scales");
+  const { pub: ov } = useApp();
+  const { data: p, error, reload } = usePaciente(pid);
+  const catalogo = useData<Record<string, ScaleDef>>("/scales");
+  const cat = catalogo.data;
   const act = useAction();
   const loc = useLocation();
   const [tipo, setTipo] = useState<string | null>(loc.params.get("q"));
   const [resp, setResp] = useState<(number | string | null)[]>([]);
-  const [res, setRes] = useState<{ pontos: number; faixa: string; item9: boolean } | null>(null);
-  // what the psychologist sent and is waiting, then the patient's usual one
+  // the thanks screen of what was just sent (sent, it leaves the pending ones: the screen must not jump away)
+  const [enviado, setEnviado] = useState<{ tipo: string; item9: boolean } | null>(null);
+  // what the psychologist sent and is waiting, then the patient's usual one while in care and the approach uses them
   const pendentes = (p?.tarefas ?? []).filter((x) => !x.feita_em && x.questionario).map((x) => x.questionario!).filter((k) => cat?.[k]);
-  const abas = [...new Set([...pendentes, p?.escala ?? "PHQ-9"])];
-  const t = tipo && cat?.[tipo] ? tipo : abas[0];
-  if (tipo && cat?.[tipo] && !abas.includes(tipo)) abas.unshift(tipo);
+  const habitual = p && p.status !== "alta" && p.config.recursos.questionarios && cat?.[p.escala] ? [p.escala] : [];
+  const abas = [...new Set([...pendentes, ...habitual])];
+  const t = tipo && abas.includes(tipo) ? tipo : abas[0] ?? null;
   const ready = !!cat;
-  // a new questionnaire starts blank; a refresh of the catalog after sending must not wipe the result
-  useEffect(() => { if (cat && cat[t]) setResp(cat[t].itens.map((i) => (i.opcoes ? null : ""))); setRes(null); }, [t, ready]);
-  if (!p || !cat) return <Loading />;
-  const def = cat[t];
-  const missing = def.itens.filter((it, i) => it.opcoes && resp[i] === null).length;
+  useEffect(() => { if (cat && t && cat[t]) setResp(cat[t].itens.map((i) => (i.opcoes ? null : ""))); }, [t, ready]);  // eslint-disable-line react-hooks/exhaustive-deps
+  if (error && !p) return <ErrorBox msg={error} retry={reload} />;
+  if (catalogo.error && !cat) return <ErrorBox msg={catalogo.error} retry={catalogo.reload} />;
+  if (!p || !cat || !ov) return <Loading />;
+  const psi = ov.perfil.nome;
+  const def = t ? cat[t] : null;
+  const missing = def ? def.itens.filter((it, i) => it.opcoes && resp[i] === null).length : 0;
   const set = (i: number, v: number | string) => setResp(resp.map((r, j) => (j === i ? v : r)));
+  const jaHoje = !!t && !pendentes.includes(t) && p.escalas.some((e) => e.tipo === t && e.data === ov.agora.slice(0, 10));
+  const proximo = pendentes.find((k) => k !== enviado?.tipo);
+  const comTarefas = p.config.recursos.tarefas || p.tarefas.some((x) => !x.feita_em && !x.questionario);
 
   return (
     <>
       <PageHead title="Questionários" sub="Ajudam a ver como você está ao longo das semanas. Não existe resposta certa." >
-        {abas.length > 1 && (
+        {!enviado && abas.length > 1 && (
           <div className="toggle-row" role="group" aria-label="Questionário">
-            {abas.map((k) => <button key={k} type="button" className={`opt ${t === k ? "on" : ""}`} onClick={() => setTipo(k)}>{cat[k].nome}</button>)}
+            {abas.map((k) => <button key={k} type="button" className={`opt ${t === k ? "on" : ""}`} aria-pressed={t === k} onClick={() => setTipo(k)}>{cat[k].nome}</button>)}
           </div>
         )}
       </PageHead>
-      {res ? (
-        <section className="card col" style={{ gap: 10, maxWidth: 720 }}>
+      {enviado ? (
+        <section className="card col" style={{ gap: 12, maxWidth: 720 }}>
           <h2>Obrigado, {first(p.nome)}.</h2>
-          <p>Suas respostas foram para o seu psicólogo, que vai conversar sobre elas na próxima sessão.</p>
-          {res.item9 && (
-            <div className="note" style={{ background: "var(--bad-soft)", borderColor: "color-mix(in srgb, var(--bad) 40%, transparent)" }}>
-              <b>Você marcou que pensou em se ferir.</b> Se estiver em perigo agora, ligue para o CVV no 188 (24 horas, gratuito) ou para o SAMU no 192. Seu psicólogo foi avisado.
+          <p>{quem(psi, true)} vai ver as suas respostas e conversar sobre elas com você.</p>
+          {enviado.item9 && (
+            <div className="note col" style={{ gap: 10, background: "var(--bad-soft)", borderColor: "color-mix(in srgb, var(--bad) 40%, transparent)" }}>
+              <span><b>Você marcou que pensou em se ferir.</b> {quem(psi, true)} vai ver o seu aviso, mas pode não ver na hora. Se estiver em perigo agora, ligue para o CVV (24 horas, de graça) ou para o SAMU:</span>
+              <Crise />
+              <a href="/paciente/plano" onClick={onLink("/paciente/plano")}>Abrir meu plano de segurança</a>
             </div>
           )}
-          <div><button type="button" className="btn" onClick={() => { setRes(null); setResp(def.itens.map((i) => (i.opcoes ? null : ""))); }}>Responder de novo</button></div>
+          <div className="row wrap">
+            <a className="btn primary" href="/paciente" onClick={onLink("/paciente")}>Voltar ao início</a>
+            {proximo && cat[proximo] && <button type="button" className="btn" onClick={() => { setEnviado(null); setTipo(proximo); }}>{cat[proximo].proprio ? `Responder o questionário “${cat[proximo].nome}”` : `Responder o ${cat[proximo].nome}`}</button>}
+            {!proximo && comTarefas && <a className="btn" href="/paciente/tarefas" onClick={onLink("/paciente/tarefas")}>Ver tarefas</a>}
+          </div>
         </section>
+      ) : !def || !t ? (
+        <div className="card"><Vazio compacto cena="medidas" titulo="Nenhum questionário para responder agora"
+          acao={<a className="btn sm" href="/paciente" onClick={onLink("/paciente")}>Voltar ao início</a>}>
+          Quando {quem(psi)} enviar um questionário, ele aparece aqui e nas suas tarefas.</Vazio></div>
       ) : (
         <section className="card" style={{ maxWidth: 880 }}>
-          <div className="card-h"><h2 className="h3">{def.nome}{def.sobre ? `: ${def.sobre.toLowerCase()}` : ""}</h2><span className="small muted">{def.itens.length === 1 ? "1 pergunta" : `${def.itens.length} perguntas`}</span></div>
+          <div className="card-h"><h2 className="h3">{def.nome}</h2>{def.sobre && <span className="small muted">{def.sobre}</span>}<span className="small muted">{def.itens.length === 1 ? "1 pergunta" : `${def.itens.length} perguntas`}</span></div>
+          {jaHoje && <p className="note small">Você já respondeu este questionário hoje. Não precisa responder de novo.</p>}
           {def.pergunta && <p className="muted">{def.pergunta}</p>}
           {def.itens.map((item, i) => (
             <fieldset key={i} className="q-item" style={{ border: 0, margin: 0, padding: "14px 0", borderBottom: "1px solid var(--line-soft)" }}>
@@ -297,12 +469,15 @@ export function PortalScales({ pid }: { pid: number }) {
                     <label key={o.valor}><input type="radio" name={`q${i}`} checked={resp[i] === o.valor} onChange={() => set(i, o.valor)} />{o.rotulo}</label>
                   ))}
                 </div>
-              ) : <textarea className="input" rows={3} value={String(resp[i] ?? "")} onChange={(e) => set(i, e.target.value)} aria-label={item.texto} />}
+              ) : <>
+                <textarea className="input" rows={3} maxLength={RESPOSTA_MAX} value={String(resp[i] ?? "")} onChange={(e) => set(i, e.target.value)} aria-label={item.texto} />
+                <Limite n={String(resp[i] ?? "").length} max={RESPOSTA_MAX} />
+              </>}
             </fieldset>
           ))}
           <div className="row wrap" style={{ marginTop: 14 }}>
             <button type="button" className="btn primary" disabled={missing > 0}
-              onClick={async () => { setTipo(t); const r = await act(() => api.post<{ pontos: number; faixa: string; item9: boolean }>(`/patients/${pid}/scales`, { tipo: t, respostas: resp }), "Respostas enviadas."); if (r) setRes(r); }}>Enviar respostas</button>
+              onClick={async () => { const r = await act(() => api.post<{ item9: boolean }>(`/patients/${pid}/scales`, { tipo: t, respostas: resp }), "Respostas enviadas."); if (r) setEnviado({ tipo: t, item9: r.item9 }); }}>Enviar respostas</button>
             {missing > 0 && <span className="small muted">{missing === 1 ? "Falta 1 pergunta." : `Faltam ${missing} perguntas.`}</span>}
           </div>
         </section>
@@ -311,24 +486,48 @@ export function PortalScales({ pid }: { pid: number }) {
   );
 }
 
-export function PortalPay({ pid }: { pid: number }) {
-  const { pub: ov } = useApp();
-  const { data: p } = usePatient(pid);
+/** "Avisar que paguei", one charge at a time: the psychologist confirms it in the bank; until then nothing says "paid". */
+function AvisarPago({ c, psi }: { c: Cobranca; psi: string }) {
   const act = useAction();
+  const confirmar = useConfirmar();
+  return (
+    <button type="button" className="btn sm" onClick={async () => {
+      if (await confirmar({ titulo: `Você já pagou ${money(c.valor, true)}?`, texto: `${c.descricao}. ${quem(psi, true)} confere no banco e confirma o recebimento.`, confirmar: "Sim, já paguei", cancelar: "Ainda não" }))
+        await act(() => api.post(`/charges/${c.id}/pagar`, { por: "pac" }), `Aviso enviado. ${quem(psi, true)} confere e confirma o recebimento.`);
+    }}>Avisar que paguei</button>
+  );
+}
+
+const data = (s: string) => `${dm(s)}/${s.slice(0, 4)}`;
+
+export function PortalPay({ pid }: { pid: number }) {
+  const { pub: ov, marca } = useApp();
+  const { data: p, error, reload } = usePaciente(pid);
   const [qr, setQr] = useState<string>("");
   const [copied, setCopied] = useState(false);
+  const [todos, setTodos] = useState(false);
+  const [folha, setFolha] = useState<{ c: Cobranca; n: number } | null>(null);
   const notas = useNotasDoPaciente(pid);
   const hoje = ov?.agora.slice(0, 10) ?? "";
-  const aberto = (p?.cobrancas ?? []).filter((c) => (c.status === "pendente" && c.vencimento <= hoje) || c.status === "atrasado").sort((a, b) => a.vencimento.localeCompare(b.vencimento));
-  const total = aberto.reduce((a, c) => a + c.valor, 0);
+  const cobrancas = (p?.cobrancas ?? []) as Cobranca[];
+  const aberto = cobrancas.filter((c) => (c.status === "pendente" && c.vencimento <= hoje) || c.status === "atrasado").sort((a, b) => a.vencimento.localeCompare(b.vencimento));
+  const aPagar = aberto.filter((c) => !c.informado_em);
+  const total = aPagar.reduce((a, c) => a + c.valor, 0);
   const chave = ov?.perfil.chave_pix ?? "";
-  const code = chave && total > 0 ? pixCode({ chave, nome: ov!.perfil.nome, cidade: ov!.perfil.cidade, valor: total, txid: `NAVID${pid}` }) : "";
+  // the transaction id names the charges it pays, so the psychologist matches it in the bank statement; it holds 25
+  // characters, so a batch that does not fit names only the patient (a cut id would point to another charge)
+  const txid = `NAVID${pid}C${aPagar.map((c) => c.id).join("C")}`;
+  const code = chave && total > 0 ? pixCode({ chave, nome: ov!.perfil.nome, cidade: ov!.perfil.cidade, valor: total, txid: txid.length <= 25 ? txid : `NAVID${pid}` }) : "";
   useEffect(() => {
     if (!code) { setQr(""); return; }
     QRCode.toDataURL(code, { margin: 1, width: 360, color: { dark: "#0A101B", light: "#FFFFFF" } }).then(setQr, () => setQr(""));
   }, [code]);
+  if (error && !p) return <ErrorBox msg={error} retry={reload} />;
   if (!p || !ov) return <Loading />;
-  const pagos = p.cobrancas.filter((c) => c.status === "pago").slice(0, 8);
+  const psi = ov.perfil.nome;
+  const pagos = cobrancas.filter((c) => c.status === "pago").sort((a, b) => (b.pago_em ?? "").localeCompare(a.pago_em ?? ""));
+  // on the phone that pays, the code to copy comes first and the QR code is for paying from another device
+  const celular = window.matchMedia("(max-width: 640px)").matches;
 
   const copy = async () => {
     try { await navigator.clipboard.writeText(code); setCopied(true); window.setTimeout(() => setCopied(false), 2500); }
@@ -336,43 +535,101 @@ export function PortalPay({ pid }: { pid: number }) {
   };
 
   // the consultório's static Pix (BR Code for its key): the whole flow when Asaas is off, the way out when it fails
-  const estatico = chave ? (
-    <div className="pix-box">
-      {qr ? <img src={qr} alt="QR code do Pix" /> : <div style={{ width: 180, height: 180 }} />}
-      <div className="col" style={{ gap: 8 }}>
-        <b>Pix copia e cola</b>
-        <div className="code" id="pix-code">{code}</div>
-        <div className="row wrap">
-          <button type="button" className="btn" onClick={copy}>{copied ? "Código copiado" : "Copiar código"}</button>
-          <button type="button" className="btn primary" onClick={() => act(async () => { for (const c of aberto) await api.post(`/charges/${c.id}/pagar`, { por: "pac" }); return true; }, "Pagamento informado. O recibo chega no seu e-mail.")}>Já paguei</button>
-        </div>
-        <span className="tiny muted">O valor vai para {ov.perfil.nome || "a clínica"}, chave {chave}.</span>
-      </div>
+  const estatico = !chave ? <p className="note small">A clínica ainda não cadastrou a chave Pix. Combine o pagamento com {quem(psi)}.</p> : code ? (
+    <div className="pix-pac col" style={{ gap: 10 }}>
+      <b>Pix copia e cola, {money(total, true)}</b>
+      <div><button type="button" className="btn primary lg pix-copiar" onClick={copy}>{copied ? "Código copiado" : "Copiar código Pix"}</button></div>
+      <div className="code" id="pix-code">{code}</div>
+      <span className="tiny muted">Cole no app do seu banco, em Pix copia e cola. O valor vai para {ov.perfil.nome || "a clínica"}, chave {chave}.</span>
+      <details className="pix-qr" open={!celular}>
+        <summary>Pagar de outro aparelho (QR code)</summary>
+        {qr ? <img src={qr} alt="QR code do Pix" width={180} height={180} /> : <div style={{ width: 180, height: 180 }} />}
+      </details>
+      <span className="small muted">Depois de pagar, toque em “Avisar que paguei” {aPagar.length > 1 ? "em cada sessão paga" : "na sessão"}.</span>
+      {p.pix_automatico && (
+        <ul className="list">{aPagar.map((c) => <li key={c.id}><span className="grow">{c.descricao}</span><span className="num">{money(c.valor)}</span><AvisarPago c={c} psi={psi} /></li>)}</ul>
+      )}
     </div>
-  ) : <p className="note small">A clínica ainda não cadastrou a chave Pix. Combine o pagamento direto com seu psicólogo.</p>;
+  ) : null;
 
   return (
     <>
-      <PageHead title="Pagamentos" sub="Pague pelo Pix da clínica. O recibo chega no seu e-mail." />
+      <PageHead title="Pagamentos" sub={chave ? "Pague pelo Pix da clínica e avise aqui. Quando o pagamento for confirmado, o comprovante chega no seu e-mail." : "O que está em aberto e o que já foi pago. Quando um pagamento é confirmado, o comprovante chega no seu e-mail."} />
       {aberto.length === 0 ? (
-        <div className="card empty"><b>Tudo em dia.</b><span>Nenhum pagamento em aberto.</span></div>
+        <div className="card"><Vazio compacto cena="chave-pix" titulo="Tudo em dia">Nenhum pagamento em aberto.</Vazio></div>
       ) : (
         <section className="card col" style={{ gap: 14, maxWidth: 820 }}>
-          <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">Em aberto</h2><b className="num" style={{ fontSize: 20 }}>{money(total)}</b></div>
-          <ul className="list">{aberto.map((c) => <li key={c.id}><span className="grow">{c.descricao}</span><Chip tone={CHARGE[c.status][1]}>{c.status === "atrasado" ? "Atrasado" : `Vence ${dm(c.vencimento)}`}</Chip><span className="num strong">{money(c.valor)}</span></li>)}</ul>
-          {p.pix_automatico ? <PixAutomatico pid={pid} cobrancas={aberto} temChave={!!chave} estatico={estatico} /> : estatico}
+          <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">Em aberto</h2><b className="num" style={{ fontSize: 20 }}>{money(aberto.reduce((a, c) => a + c.valor, 0))}</b></div>
+          <ul className="list">{aberto.map((c) => (
+            <li key={c.id} className="cobranca-pac">
+              <span className="grow col" style={{ gap: 4, minWidth: 0 }}>
+                <span className="row wrap" style={{ gap: 8 }}>{c.descricao}
+                  <Chip tone={c.informado_em ? "outline" : CHARGE[c.status][1]}>{c.informado_em ? "Aguardando" : c.status === "atrasado" ? "Em atraso" : c.vencimento === hoje ? "Vence hoje" : `Vence ${dm(c.vencimento)}`}</Chip></span>
+                {c.informado_em && <span className="small muted">Você avisou em {dm(c.informado_em)}. Aguardando a confirmação {quemCom("de", psi)}.</span>}
+              </span>
+              <span className="col" style={{ gap: 6, alignItems: "flex-end" }}>
+                <span className="num strong">{money(c.valor)}</span>
+                {!c.informado_em && !p.pix_automatico && <AvisarPago c={c} psi={psi} />}
+              </span>
+            </li>
+          ))}</ul>
+          {aPagar.length > 0 ? (p.pix_automatico ? <PixAutomatico pid={pid} cobrancas={aPagar} temChave={!!chave} estatico={estatico} /> : estatico)
+            : <p className="small muted">Você avisou de tudo o que estava em aberto. {quem(psi, true)} confere e confirma o recebimento.</p>}
         </section>
       )}
       {pagos.length > 0 && (
-        <section className="card" style={{ maxWidth: 820 }}>
-          <div className="card-h"><h2 className="h3">Pagos</h2></div>
-          <ul className="list">{pagos.map((c) => {
+        <section className="card col" style={{ gap: 8, maxWidth: 820 }}>
+          <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">Pagos</h2></div>
+          <ul className="list">{(todos ? pagos : pagos.slice(0, 8)).map((c) => {
             const nota = notas?.find((n) => n.charge_id === c.id);
-            return <li key={c.id} style={{ flexWrap: "wrap" }}><span className="grow">{c.descricao}</span>{nota ? <LinkNotaFiscal n={nota} /> : <span className="small muted">{c.recibo_em ? "recibo enviado" : ""}</span>}<span className="num">{money(c.valor)}</span></li>;
+            return (
+              <li key={c.id}>
+                <span className="grow col" style={{ gap: 2, minWidth: 0 }}>
+                  <span>{c.descricao}</span>
+                  <span className="small muted">{c.pago_em ? `Pago em ${data(c.pago_em)}` : "Pago"}</span>
+                  {(c.receita_em || c.recibo_em) && <span className="tiny muted">{c.receita_em ? "Recibo emitido no Receita Saúde" : "Comprovante enviado por e-mail"}</span>}
+                </span>
+                <span className="col" style={{ gap: 4, alignItems: "flex-end" }}>
+                  <span className="num">{money(c.valor)}</span>
+                  {nota && <LinkNotaFiscal n={nota} />}
+                  {c.recibo_em && <button type="button" className="linkbtn" onClick={() => setFolha({ c, n: Date.now() })}>Comprovante</button>}
+                </span>
+              </li>
+            );
           })}</ul>
+          {pagos.length > 8 && <div><button type="button" className="btn sm ghost" onClick={() => setTodos(!todos)}>{todos ? "Mostrar só os últimos" : `Ver todos (${pagos.length})`}</button></div>}
+          <p className="tiny muted" style={{ margin: 0 }}>O comprovante vai para o seu e-mail quando {quem(psi)} confirma o pagamento. O recibo para o Imposto de Renda é emitido {quemCom("por", psi)} no Receita Saúde.</p>
         </section>
       )}
+      {folha && <FolhaComprovante key={folha.n} c={folha.c} p={p} marca={marca} onFim={() => setFolha(null)} />}
     </>
+  );
+}
+
+/** The payment's comprovante on paper (print or save as PDF): the same words as the e-mail the clinic sent. */
+function FolhaComprovante({ c, p, marca, onFim }: { c: Cobranca; p: Patient; marca: Marca | null; onFim: () => void }) {
+  useEffect(() => {
+    document.body.classList.add("imprimindo-comprovante");
+    const fim = () => { document.body.classList.remove("imprimindo-comprovante"); onFim(); };
+    window.addEventListener("afterprint", fim);
+    const t = window.setTimeout(() => window.print(), 60);
+    return () => { window.clearTimeout(t); window.removeEventListener("afterprint", fim); document.body.classList.remove("imprimindo-comprovante"); };
+  }, []);  // eslint-disable-line react-hooks/exhaustive-deps
+  const quemAssina = marca?.nome || "Clínica";
+  const desc = c.descricao.charAt(0).toLowerCase() + c.descricao.slice(1);
+  const dia = (c.recibo_em ?? c.pago_em ?? "").slice(0, 10);
+  return createPortal(
+    <div id="folha-comprovante">
+      <article className="folha" aria-label="Comprovante de pagamento">
+        <header className="folha-topo"><b>{marca?.nome_consultorio || quemAssina}</b></header>
+        <h1>Comprovante de pagamento</h1>
+        <p className="folha-texto">Recebi de {p.nome} a quantia de {money(c.valor, true)}, referente à {desc}.</p>
+        {dia && <p className="folha-data">{marca?.cidade ? `${marca.cidade}, ` : ""}{data(dia)}</p>}
+        <div className="folha-assina"><span className="linha" /><b>{quemAssina}</b>{marca?.crp && <span>CRP {marca.crp}</span>}</div>
+        <footer className="folha-rodape">O recibo para o Imposto de Renda é emitido pelo Receita Saúde.</footer>
+      </article>
+    </div>,
+    document.body,
   );
 }
 
@@ -382,34 +639,58 @@ function addMin(s: string, m: number) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
+/** A long text cut to a few lines, with "Ler tudo". */
+function Recolhido({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [longo, setLongo] = useState(false);
+  const [aberto, setAberto] = useState(false);
+  useLayoutEffect(() => { const el = ref.current; if (el && !aberto) setLongo(el.scrollHeight > el.clientHeight + 4); });
+  return (
+    <div className="col" style={{ gap: 4 }}>
+      <div ref={ref} className={`recolhido ${aberto ? "aberto" : longo ? "cortado" : ""}`}>{children}</div>
+      {longo && <div><button type="button" className="linkbtn" aria-expanded={aberto} onClick={() => setAberto(!aberto)}>{aberto ? "Mostrar menos" : "Ler tudo"}</button></div>}
+    </div>
+  );
+}
+
 /** The forms of the patient's approach: thought record, dream diary, ABC... */
 export function PortalRegistros({ pid }: { pid: number }) {
   const { pub: ov } = useApp();
   const loc = useLocation();
-  const { data: p } = usePatient(pid);
+  const { data: p, error, reload } = usePaciente(pid);
   const act = useAction();
+  const confirmar = useConfirmar();
   const [tipo, setTipo] = useState<string | null>(loc.params.get("tipo"));
-  const [f, setF] = useState<Record<string, string>>({});
+  // what is being written, per form, kept on this phone until it is sent: switching forms or apps loses nothing
+  const [rasc, setRasc] = useRascunho<Record<string, Record<string, string>>>(`${pid}:registros`, {});
   const [privado, setPrivado] = useState(false);
+  if (error && !p) return <ErrorBox msg={error} retry={reload} />;
   if (!p || !ov) return <Loading />;
-  const psi = first(ov.perfil.nome || "Seu psicólogo");
+  const psi = ov.perfil.nome;
+  const Psi = quem(psi, true);
+  // after the discharge, what is written stays with the patient
+  const alta = p.status === "alta";
+  const soMeu = privado || alta;
   const form = p.config.registros.find((r) => r.chave === tipo) ?? p.config.registros[0];
+  const f = rasc[form.chave] ?? {};
+  const setF = (x: Record<string, string>) => { const n = { ...rasc }; if (Object.values(x).some((v) => v.trim())) n[form.chave] = x; else delete n[form.chave]; setRasc(n); };
   const algo = form.campos.some((c) => (f[c.chave] ?? "").trim());
+  const umCampo = (t: string) => p.config.registros.find((r) => r.chave === t)?.campos.length === 1;
   const campo = (c: Campo) => {
     const v = f[c.chave] ?? "";
     const set = (x: string) => setF({ ...f, [c.chave]: x });
     if (c.tipo === "0a10") return (
       <Escala10 key={c.chave} titulo={c.rotulo} valor={v === "" ? null : Number(v)} set={(x) => set(x === null ? "" : String(x))} />
     );
-    if (c.tipo === "linha") return <Field key={c.chave} label={c.rotulo}><input className="input" value={v} onChange={(e) => set(e.target.value)} /></Field>;
-    return <Field key={c.chave} label={c.rotulo}><textarea className="input" rows={3} value={v} onChange={(e) => set(e.target.value)} /></Field>;
+    if (c.tipo === "linha") return <Field key={c.chave} label={c.rotulo}><input className="input" maxLength={REGISTRO_MAX} value={v} onChange={(e) => set(e.target.value)} /></Field>;
+    return <Field key={c.chave} label={c.rotulo}><textarea className="input" rows={form.campos.length === 1 ? 6 : 3} maxLength={REGISTRO_MAX} value={v} onChange={(e) => set(e.target.value)} /><Limite n={v.length} max={REGISTRO_MAX} /></Field>;
   };
   return (
     <>
-      <PageHead title="Seus registros" sub={`Escreva quando quiser. Você escolhe se envia para ${psi} ou guarda só para você.`}>
+      <PageHead title="Seus registros" sub={alta ? "Escreva quando quiser. O que você escrever aqui fica guardado só para você." : `Escreva quando quiser. Você escolhe se envia para ${quem(psi)} ou guarda só para você.`}>
         {p.config.registros.length > 1 && (
           <div className="toggle-row" role="group" aria-label="Registro">
-            {p.config.registros.map((r) => <button key={r.chave} type="button" className={`opt ${form.chave === r.chave ? "on" : ""}`} onClick={() => { setTipo(r.chave); setF({}); }}>{r.nome}</button>)}
+            {p.config.registros.map((r) => <button key={r.chave} type="button" className={`opt ${form.chave === r.chave ? "on" : ""}`} aria-pressed={form.chave === r.chave} onClick={() => setTipo(r.chave)}>{r.nome}</button>)}
           </div>
         )}
       </PageHead>
@@ -417,27 +698,41 @@ export function PortalRegistros({ pid }: { pid: number }) {
         <section className="card col" style={{ gap: 12 }}>
           <div className="col" style={{ gap: 2 }}><h2 className="h3">{form.nome}</h2><span className="small muted">{form.intro}</span></div>
           <div className="form">{form.campos.map(campo)}</div>
-          <div className="toggle-row" role="radiogroup" aria-label="Quem lê">
-            <button type="button" role="radio" aria-checked={!privado} className={`opt ${!privado ? "on" : ""}`} onClick={() => setPrivado(false)}>Enviar para {psi}</button>
-            <button type="button" role="radio" aria-checked={privado} className={`opt ${privado ? "on" : ""}`} onClick={() => setPrivado(true)}>Guardar só para mim</button>
+          {!alta && (
+            <div className="toggle-row" role="radiogroup" aria-label="Quem lê">
+              <button type="button" role="radio" aria-checked={!privado} className={`opt ${!privado ? "on" : ""}`} onClick={() => setPrivado(false)}>Enviar para {quem(psi)}</button>
+              <button type="button" role="radio" aria-checked={privado} className={`opt ${privado ? "on" : ""}`} onClick={() => setPrivado(true)}>Guardar só para mim</button>
+            </div>
+          )}
+          <p className="small muted">{alta ? "O acompanhamento terminou: o registro fica guardado só para você."
+            : privado ? `Só você vê. ${Psi} não recebe nem fica sabendo. Se quiser, envia depois.`
+            : <>{Psi} lê antes da sessão. Não é um canal de urgência: em crise, ligue <a href="tel:188">188 (CVV)</a> ou <a href="tel:192">192 (SAMU)</a>.</>}</p>
+          <div className="row wrap">
+            <button type="button" className="btn primary" disabled={!algo}
+              onClick={async () => { if (await act(() => api.post(`/patients/${pid}/registros`, { tipo: form.chave, campos: f, privado: soMeu }), soMeu ? "Guardado só para você." : `Registro enviado para ${quem(psi)}.`)) setF({}); }}>{soMeu ? "Guardar" : "Enviar registro"}</button>
+            {algo && <span className="tiny muted">Rascunho guardado neste aparelho.</span>}
           </div>
-          <p className="small muted">{privado ? `Só você vê. ${psi} não recebe nem fica sabendo. Se quiser, envia depois.` : `${psi} lê antes da sessão. Não é um canal de urgência: em crise, ligue 188 (CVV) ou 192 (SAMU).`}</p>
-          <div><button type="button" className="btn primary" disabled={!algo}
-            onClick={async () => { if (await act(() => api.post(`/patients/${pid}/registros`, { tipo: form.chave, campos: f, privado }), privado ? "Guardado só para você." : `Registro enviado para ${psi}.`)) setF({}); }}>{privado ? "Guardar" : "Enviar registro"}</button></div>
         </section>
         <section className="card col" style={{ gap: 14 }}>
-          <h2 className="h3">Seus registros</h2>
+          <h2 className="h3">Escritos anteriores</h2>
           {p.registros.length === 0 ? <p className="small muted">O que você escrever aparece aqui.</p>
             : p.registros.slice(0, 20).map((r) => (
-              <div key={r.id} className="col" style={{ gap: 6 }}>
-                <RegistroItem r={r} now={ov.agora} novo={false} />
+              <div key={r.id} className={`col reg-pac ${r.privado ? "privado" : ""}`} style={{ gap: 6 }}>
+                {/* a form of one field: its question is the form itself, not repeated on every item */}
+                <Recolhido><RegistroItem r={umCampo(r.tipo) ? { ...r, campos: r.campos.map((c) => ({ ...c, rotulo: "" })) } : r} now={ov.agora} novo={false} /></Recolhido>
                 {r.privado ? (
-                  <div className="row wrap" style={{ gap: 6, alignItems: "center" }}>
-                    <span className="tiny muted">Só para você</span>
-                    <button type="button" className="btn sm" onClick={() => act(() => api.patch(`/registros/${r.id}`, { privado: false }), `Enviado para ${psi}.`)}>Enviar para {psi}</button>
-                    <button type="button" className="btn sm ghost" onClick={() => { if (window.confirm("Apagar este registro? Não dá para desfazer.")) act(() => api.del(`/registros/${r.id}`), "Registro apagado."); }}>Apagar</button>
+                  <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
+                    <span className="tiny muted row" style={{ gap: 4 }}><Lock size={12} aria-hidden />Só para você</span>
+                    <span className="grow" />
+                    {!alta && <button type="button" className="btn sm" onClick={async () => {
+                      if (await confirmar({ titulo: `Enviar para ${quem(psi)}?`, texto: "Depois de enviado, o registro não pode mais ser apagado.", confirmar: "Enviar", cancelar: "Agora não" }))
+                        act(() => api.patch(`/registros/${r.id}`, { privado: false }), `Enviado para ${quem(psi)}.`);
+                    }}>Enviar para {quem(psi)}</button>}
+                    <button type="button" className="btn sm ghost" onClick={async () => {
+                      if (await confirmar({ titulo: "Apagar este registro?", texto: "Não dá para desfazer.", confirmar: "Apagar", perigo: true })) act(() => api.del(`/registros/${r.id}`), "Registro apagado.");
+                    }}>Apagar</button>
                   </div>
-                ) : <span className="tiny muted">Enviado para {psi}</span>}
+                ) : <span className="tiny muted">Enviado para {quem(psi)}</span>}
               </div>
             ))}
         </section>
