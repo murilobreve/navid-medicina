@@ -619,8 +619,8 @@ function PedidosDoConsultorio({ slug, nome, custo, mudou }: { slug: string; nome
     if (!await confirmar(extra > 0
       ? { titulo: `Dar ${plural(extra, "pedido", "pedidos")} de ${qual} para ${nome}?`, confirmar: "Dar pedidos",
           texto: "Eles se somam aos que a clínica já tem, como pedidos da equipe. Enquanto não forem usados, dá para tirar com um número negativo." }
-      : { titulo: `Tirar ${plural(-extra, "pedido", "pedidos")} de ${qual} de ${nome}?`, confirmar: "Tirar pedidos", perigo: true,
-          texto: "Só saem pedidos que ainda não foram usados, comprados ou dados pela equipe. Os grátis da clínica ficam como estão." })) return;
+      : { titulo: `Tirar ${plural(-extra, "pedido", "pedidos")} de ${nome}?`, confirmar: "Tirar pedidos", perigo: true,
+          texto: `Pedidos de ${qual}: só saem os comprados ou dados pela equipe que ainda não foram usados. Os grátis da clínica ficam como estão.` })) return;
     // taking back gives back only what is left: the toast says what really changed
     const r = await act(() => api.post<Consultorio & { mudou: number }>(`/admin/consultorios/${slug}/ia`, { recurso, extra }), undefined, DA_CLINICA);
     if (r) mudou(r);

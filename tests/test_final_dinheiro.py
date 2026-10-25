@@ -127,7 +127,12 @@ def test_cobranca_de_antes_sem_chave_pix_ganha_a_chave_ou_pergunta_como_pagar(tm
     c.execute("INSERT INTO patients (id, nome, desde) VALUES (1, 'Gustavo Ribeiro', '2026-01-01')")
     velho = "Oi, Gustavo. A sessão de 21/10 ficou em aberto. Pix de R$ 1.234,50. Se já pagou, pode ignorar esta mensagem."
     com_chave = "Oi, Gustavo. A sessão de 21/10 ficou em aberto. Pix de R$ 160 para a chave outra@exemplo.com.br. Se já pagou, pode ignorar."
-    linhas = [("cobranca", velho, None), ("cobranca", velho, "2026-10-22T10:00"), ("cobranca", com_chave, None), ("followup", velho, None)]
+    # a value of a thousand or more: the dot of "R$ 1.200" is not the end of the sentence
+    milhar = "Oi, Gustavo. O pacote de outubro ficou em aberto. Pix de R$ 1.200 para a chave outra@exemplo.com.br. Se já pagou, pode ignorar."
+    asaas = ("Oi, Gustavo. O pacote de outubro ficou em aberto. Pague pelo Pix de R$ 1.500 com este código copia e cola, e o pagamento é "
+             "confirmado sozinho:\n00020126580014br.gov.bcb.pix\n Se já pagou, pode ignorar.")
+    linhas = [("cobranca", velho, None), ("cobranca", velho, "2026-10-22T10:00"), ("cobranca", com_chave, None), ("followup", velho, None),
+              ("cobranca", milhar, None), ("cobranca", asaas, None)]
     for origem, texto, enviada in linhas:
         c.execute("INSERT INTO outbox (patient_id, canal, assunto, texto, origem, quando, enviada_em, dados) VALUES (1, 'WhatsApp', 'Pagamento em aberto', "
                   "?, ?, '2026-10-24T23:34', ?, '{}')", (texto, origem, enviada))
@@ -135,7 +140,7 @@ def test_cobranca_de_antes_sem_chave_pix_ganha_a_chave_ou_pergunta_como_pagar(tm
     c.close()
     with db.usar(arq):
         textos = [r["texto"] for r in db.rows("SELECT texto FROM outbox ORDER BY id")]
-    assert textos == [velho.replace("Pix de R$ 1.234,50.", depois), velho, com_chave, velho]
+    assert textos == [velho.replace("Pix de R$ 1.234,50.", depois), velho, com_chave, velho, milhar, asaas]
     db._fechar(str(arq))
 
 

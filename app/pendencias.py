@@ -498,11 +498,11 @@ def _cobrancas(d: date, agora: datetime) -> list[dict]:
         dias = (hoje - date.fromisoformat(g["desde"])).days
         coisa = _plural(n, "sessão", "sessões") if g["sessoes"] else _plural(n, "cobrança", "cobranças")
         # the automatic reminder writes the message; until someone sends it (or Navid's WhatsApp did), it isn't charged.
-        # Only one about a charge of this line that still holds: a dispensed one is not offered, so it is not "pronta"
+        # Only one _mensagens still offers, about a charge of this line: a dispensed or older one is not "pronta"
         falta_enviar = bool(db.value("SELECT 1 FROM outbox o WHERE o.patient_id = ? AND o.origem = 'cobranca' AND o.enviada_em IS NULL "
                                      "AND o.wa_status NOT IN ('enviando', 'enviado', 'entregue', 'lido') AND o.quando >= ? "
                                      f"AND json_extract(o.dados, '$.charge_id') IN ({', '.join('?' * n)}) AND {vale}",
-                                     pid, hoje.isoformat(), *g["ids"], *vale_args))
+                                     pid, iso(agora - timedelta(days=3)), *g["ids"], *vale_args))
         hoje_cobrado = g["cobrado"][:10] == hoje.isoformat() and not falta_enviar
         texto = f"Em atraso desde {_ddmm(g['desde'])}, há {_plural(dias, 'dia', 'dias')}."
         if falta_enviar:

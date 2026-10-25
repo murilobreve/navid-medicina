@@ -408,6 +408,13 @@ def test_mensagem_de_cobranca_pronta_so_a_que_ainda_vale(api):
     mb = sql(lembrete, bia, f"{HOJE}T10:00", f'{{"modelo": "navid_pagamento", "charge_id": {b}}}')
     _, it = lista(api)
     assert it[f"cobranca:p{bia}"]["texto"].endswith("falta enviar.") and f"mensagem:{mb}" in it
+    # written yesterday and still offered: still ready; older than what Pendências offers, no longer
+    sql("UPDATE outbox SET quando = ? WHERE id = ?", "2026-10-04T10:00", mb)
+    _, it = lista(api)
+    assert it[f"cobranca:p{bia}"]["texto"].endswith("falta enviar.") and f"mensagem:{mb}" in it
+    sql("UPDATE outbox SET quando = ? WHERE id = ?", "2026-10-01T10:00", mb)
+    _, it = lista(api)
+    assert it[f"cobranca:p{bia}"]["texto"] == "Em atraso desde 02/10, há 3 dias." and f"mensagem:{mb}" not in it
 
 
 def test_impostos_que_vencem_em_cinco_dias(api):

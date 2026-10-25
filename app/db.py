@@ -1150,13 +1150,15 @@ def _notes_sem_reuso(c: sqlite3.Connection) -> None:
         c.execute("PRAGMA foreign_keys = ON")
 
 
-_PIX_SEM_CHAVE = re.compile(r"Pix de (R\$ \d[\d.]*(?:,\d\d)?)\.")  # "Pix de R$ 160." and nothing after the value
+# "Pix de R$ 160." and nothing after the value; never the thousands' dot of "Pix de R$ 1.200 para a chave"
+_PIX_SEM_CHAVE = re.compile(r"Pix de (R\$ \d[\d.]*(?:,\d\d)?)\.(?!\d)")
 
 
 def _pix_sem_chave(c: sqlite3.Connection) -> None:
     """The charge messages written before a Pix without a key was left out (logic.pix_texto) said "Pix de R$ 160." with
     nowhere to pay. One nobody sent yet gets the consultório's key, or, without one, asks how the patient prefers to pay."""
-    velhas = c.execute("SELECT id, texto FROM outbox WHERE origem = 'cobranca' AND enviada_em IS NULL AND texto LIKE '%Pix de R$%'").fetchall()
+    velhas = c.execute("SELECT id, texto FROM outbox WHERE origem = 'cobranca' AND enviada_em IS NULL AND texto LIKE '%Pix de R$%' "
+                       "AND texto NOT LIKE '%para a chave%'").fetchall()
     if not velhas:
         return
     from .logic import SEM_PIX  # late: logic builds on this module
