@@ -31,9 +31,9 @@ export default function Agenda() {
   const pedida = loc.params.get("aba");
   const aba: Aba = abas.find(([k]) => k === pedida)?.[0] ?? abas[0]?.[0] ?? "semana";
   const hoje = (ov?.agora ?? isoMin(new Date())).slice(0, 10);
-  // the counts on the tabs: the week brings them along; the other tabs ask only for the counts, once a minute
+  // the counts on the tabs: the week brings them along; the other tabs ask only for the counts (again after a change)
   const [daSemana, setDaSemana] = useState<SemanaAgenda["resumo"] | null>(null);
-  const { data: res } = useData<{ resumo: SemanaAgenda["resumo"] }>(ov && aba !== "semana" && acesso.pode("agenda_ver") ? `/agenda/semana?inicio=${hoje}&fim=${hoje}&resumo=true` : null, 60000, true);
+  const { data: res } = useData<{ resumo: SemanaAgenda["resumo"] }>(ov && aba !== "semana" && acesso.pode("agenda_ver") ? `/agenda/semana?inicio=${hoje}&fim=${hoje}&resumo=true` : null, 0, true);
   const resumo = aba === "semana" ? daSemana : res?.resumo ?? daSemana;
   const cont: Partial<Record<Aba, number>> = { pedidos: resumo?.pedidos, sugestoes: resumo?.sugestoes };
   // on a phone the tabs slide sideways in one line: the one open comes into view
