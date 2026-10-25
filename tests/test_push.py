@@ -341,7 +341,7 @@ def test_tarefa_documento_contrato_e_cobranca_com_texto_generico(api):
     aid = sessao(api, pid, "2026-10-12T10:00")
     with consultorio():
         cid = db.value("SELECT id FROM charges WHERE appointment_id = ?", aid)
-    assert api.post(f"/api/charges/{cid}/cobrar", json={}).status_code == 200
+    assert api.post(f"/api/charges/{cid}/cobrar", json={"sem_pix": True}).status_code == 200  # no Pix key here: a plain reminder
     f = fila_de(sub["endpoint"])
     assert [(x["titulo"], x["corpo"], x["url"]) for x in f] == [
         ("Espaço Clara", "Você tem uma tarefa nova", "/paciente/tarefas"),
@@ -367,12 +367,12 @@ def test_pedido_da_pagina_e_pagamento_avisam_o_psicologo(api):
     ids = [sessao(api, pid, "2026-10-13T10:00"), sessao(api, pid, "2026-10-20T10:00")]
     with consultorio():
         cobrancas = [db.value("SELECT id FROM charges WHERE appointment_id = ?", a) for a in ids]
-    for cid in cobrancas:  # "Já paguei" informs each open charge in turn
+    for cid in cobrancas:  # "Avisar que paguei" on each open charge: informed, not paid, until the psychologist confirms
         assert pac.post(f"/api/charges/{cid}/pagar", json={}).status_code == 200
     f = fila_de(sub["endpoint"])
     assert [(x["titulo"], x["corpo"], x["url"]) for x in f] == [
         ("Pedido pela sua página", "Bruna quer marcar uma conversa.", "/agenda?aba=pedidos"),
-        ("Pagamento informado", "Otávio informou que pagou pelo Pix. Confira no banco.", "/financeiro"),  # one notice for both
+        ("Pagamento informado", "Otávio avisou que pagou pelo Pix. Confira no banco e confirme o recebimento.", "/financeiro?aba=cobranca"),  # one notice for both
     ]
     api.request("DELETE", "/api/push/inscricao", json={"endpoint": sub["endpoint"]})
 

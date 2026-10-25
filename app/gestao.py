@@ -3,6 +3,7 @@ of whole months. Everything comes from the consultório's own sessions, charges 
 from outside data."""
 
 import json
+import math
 from datetime import date, datetime, time, timedelta
 
 from . import custos, db, financeiro
@@ -136,13 +137,18 @@ def painel(periodo: str = "6") -> dict:
     novos = db.value("SELECT COUNT(*) FROM patients WHERE desde >= ? AND desde <= ?", de_s, agora_s)
     altas = db.value("SELECT COUNT(*) FROM patients WHERE alta_em >= ? AND alta_em <= ?", de_s, agora_s)
     corte = iso(agora - timedelta(days=30))
-    # active, nothing in the last 30 days and nothing booked: the ones to call before they are lost
+    # active, a session once but none in the last 30 days, and nothing booked: the ones to call before they are lost
     sumidos = db.rows(
-        "SELECT p.id, p.nome, (SELECT MAX(inicio) FROM appointments a WHERE a.patient_id = p.id AND a.status = 'realizada') ultima "
+        "SELECT * FROM (SELECT p.id, p.nome, (SELECT MAX(inicio) FROM appointments a WHERE a.patient_id = p.id AND a.status = 'realizada') ultima "
         "FROM patients p WHERE p.status = 'ativo' "
-        "AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND a.status = 'realizada' AND a.inicio >= ?) "
+        "AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND a.status IN ('agendada', 'confirmada') AND a.inicio > ?)) "
+        "WHERE ultima IS NOT NULL AND ultima < ? ORDER BY ultima LIMIT 12", agora_s, corte)
+    # registered, never seen and nothing booked: a first session to set, not someone drifting away
+    sem_primeira = db.rows(
+        "SELECT p.id, p.nome, p.desde FROM patients p WHERE p.status = 'ativo' "
+        "AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND a.status = 'realizada') "
         "AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND a.status IN ('agendada', 'confirmada') AND a.inicio > ?) "
-        "ORDER BY ultima LIMIT 12", corte, agora_s)
+        "ORDER BY p.desde DESC, p.id DESC LIMIT 12", agora_s)
     faltosos = db.rows(
         "SELECT p.id, p.nome, COUNT(*) faltas FROM appointments a JOIN patients p ON p.id = a.patient_id "
         "WHERE a.status = 'faltou' AND a.inicio >= ? AND a.inicio <= ? GROUP BY p.id HAVING COUNT(*) >= 2 ORDER BY faltas DESC, p.nome LIMIT 12",
@@ -184,6 +190,7 @@ def painel(periodo: str = "6") -> dict:
         "pacientes": {
             "ativos": ativos, "novos": novos, "altas": altas, "media_sessoes": round(media_sessoes, 1),
             "sumidos": [{"id": r["id"], "nome": r["nome"], "ultima": r["ultima"]} for r in sumidos],
+            "sem_primeira": [{"id": r["id"], "nome": r["nome"], "desde": r["desde"]} for r in sem_primeira],
             "faltosos": [{"id": r["id"], "nome": r["nome"], "faltas": r["faltas"]} for r in faltosos],
         },
     }
@@ -194,14 +201,19 @@ def valida_metas(metas) -> str:
     if not isinstance(metas, dict) or set(metas) - {"receita_mensal", "sessoes_semana"}:
         raise ValueError("Meta desconhecida.")
     out = {}
+    # a number or nothing (null clears the goal): text is refused by name, never saved as "no goal"
     if metas.get("receita_mensal") not in (None, ""):
-        v = float(metas["receita_mensal"])
+        v = metas["receita_mensal"]
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+            raise ValueError("A meta de receita precisa ser um valor em reais, como 12.000.")
         if not 0 < v <= 10_000_000:
             raise ValueError("A meta de receita precisa estar entre R$ 1 e R$ 10 milhões.")
-        out["receita_mensal"] = round(v, 2)
+        out["receita_mensal"] = round(float(v), 2)
     if metas.get("sessoes_semana") not in (None, ""):
-        n = int(metas["sessoes_semana"])
+        n = metas["sessoes_semana"]
+        if isinstance(n, bool) or not isinstance(n, (int, float)) or not math.isfinite(n) or n != int(n):
+            raise ValueError("O limite de sessões por semana precisa ser um número inteiro, como 25.")
         if not 1 <= n <= 60:
             raise ValueError("O limite de sessões por semana precisa estar entre 1 e 60.")
-        out["sessoes_semana"] = n
+        out["sessoes_semana"] = int(n)
     return json.dumps(out)

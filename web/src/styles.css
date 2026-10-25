@@ -843,7 +843,11 @@ body.salvando, body.salvando button { cursor: progress; }
 span.g-eixo.c { text-align: center; }
 span.g-eixo.r { text-align: right; padding-right: 6px; align-self: center; }
 .g-alvo { cursor: default; outline: none; }
-.g-alvo:hover, .g-alvo:focus-visible { fill: color-mix(in srgb, var(--ink) 5%, transparent); }
+.g-alvo:hover { fill: color-mix(in srgb, var(--ink) 5%, transparent); }
+/* one Tab stop per chart: the svg (or the heat map) takes the focus, the arrows move the marked column or cell */
+:is(.g-grafico svg, .g-mapa)[tabindex]:focus { outline: none; }
+:is(.g-grafico svg, .g-mapa)[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+.g-alvo.ativo { fill: color-mix(in srgb, var(--ink) 7%, transparent); stroke: var(--ink); stroke-width: 1.5; }
 .g-legenda { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; font-size: 13px; color: var(--muted); margin-top: 6px; }
 .g-legenda i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
 .g-legenda i.g-passo { margin: 0; width: 18px; height: 12px; }
@@ -855,7 +859,7 @@ span.g-eixo.r { text-align: right; padding-right: 6px; align-self: center; }
 .g-dica .r i { width: 12px; height: 2px; border-radius: 1px; }
 .g-mapa { display: grid; gap: 3px; }
 .g-cel { height: 22px; border-radius: 4px; outline: none; }
-.g-cel:hover, .g-cel:focus-visible { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--ink); }
+.g-cel:hover, .g-cel.ativo { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--ink); }
 .g-medidor { height: 8px; border-radius: 99px; background: color-mix(in oklab, var(--viz-1) 18%, var(--surface)); overflow: hidden; }
 .g-medidor i { display: block; height: 100%; border-radius: 99px; background: var(--viz-1); }
 .g-medidor.warn { background: var(--warn-soft); }

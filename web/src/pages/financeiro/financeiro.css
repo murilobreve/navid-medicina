@@ -1,6 +1,24 @@
 /* Financeiro: overview, fluxo de caixa, cobrança, convênios (pages/financeiro). Tokens from styles.css, so light and
    dark follow the app; the chart's two hues are --viz-1 (in) and --viz-2 (out), as in Gestão. */
 
+/* ---------------------------------------------------------------- the tab under the fixed title and tabs: its first line
+   holds what it is (or its period) and its actions, so the tabs never move from one tab to another */
+.fin-aba { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
+.fin-ferramentas { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; min-height: 40px; }
+.fin-ferramentas-t { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; min-width: 0; }
+.fin-ferramentas-a { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.fin-ferramentas .fin-periodo { flex-direction: row; flex-wrap: wrap; gap: 8px 12px; }
+@media (max-width: 640px) {
+  .fin-ferramentas { flex-direction: column; align-items: stretch; }
+  .fin-ferramentas-t { justify-content: center; }
+  .fin-ferramentas .fin-periodo { justify-content: center; }
+  .fin-ferramentas-a { margin-left: 0; }
+  .fin-ferramentas-a > .btn { flex: 1 1 0; justify-content: center; }
+}
+/* under a money field: how it was read, or why not */
+.fin-lido { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.fin-lido.erro { color: var(--bad); }
+
 /* ---------------------------------------------------------------- the period */
 .fin-periodo { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .fin-nav { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; }
@@ -149,6 +167,10 @@ table.fin-t td { vertical-align: middle; }
 .fin-devedores li:first-child { border-top: 0; }
 .fin-devedores b.num { font-variant-numeric: tabular-nums; }
 @media (max-width: 480px) { .fin-devedores li { grid-template-columns: minmax(0, 1fr) auto; } .fin-devedores li .btn { grid-column: 1 / -1; justify-self: start; } }
+/* what the patient said they paid: the one an alert opened stands out */
+.fin-avisados li.destaque { background: var(--brand-soft); border-radius: 8px; padding-inline: 10px; margin-inline: -10px; }
+@media (max-width: 480px) { .fin-avisados li .fin-acoes { grid-column: 1 / -1; justify-content: flex-start; } .fin-avisados li .fin-acoes .btn { grid-column: auto; } }
+.fin-anteriores { align-self: center; }
 
 /* ---------------------------------------------------------------- convênios */
 .fin-convenios { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px; }

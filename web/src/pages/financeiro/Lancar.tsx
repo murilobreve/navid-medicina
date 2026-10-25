@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { api } from "../../lib/api";
 import { onLink } from "../../lib/router";
-import { Drawer, ErrorBox, Field, Hint, Loading, useAction, useData } from "../../components/ui";
+import { Drawer, ErrorBox, Field, Hint, Loading, useAction, useConfirmar, useData } from "../../components/ui";
 import { ConvenioRapido } from "../../components/Convenio";
 import { cpfOk, digitos } from "../../components/CadastroCampos";
 import type { CatalogoFinanceiro, FormaPg, Lancamento, TipoCusto } from "../../lib/types";
@@ -249,6 +249,7 @@ export function EditarLancamento({ id, hoje, onClose }: { id: number; hoje: stri
 
 function FormLancamento({ l, hoje, onClose }: { l: Lancamento; hoje: string; onClose: () => void }) {
   const act = useAction();
+  const confirmar = useConfirmar();
   const entrada = l.tipo === "entrada";
   const [f, setF] = useState({ descricao: l.descricao, valor: String(l.valor).replace(".", ","), data: l.data, pago: !!l.pago_em, pago_em: l.pago_em ?? hoje,
     pagador: l.pagador, doc: l.pagador_doc_fmt || l.pagador_doc, retido: l.retido ? String(l.retido).replace(".", ",") : "", dedutivel: l.dedutivel,
@@ -271,7 +272,7 @@ function FormLancamento({ l, hoje, onClose }: { l: Lancamento; hoje: string; onC
   };
   const apagar = async () => {
     const msg = escopo === "proximos" ? `Apagar “${l.descricao}” e os ${l.depois} seguintes que não foram pagos?` : `Apagar “${l.descricao}”?`;
-    if (!window.confirm(msg)) return;
+    if (!(await confirmar({ titulo: msg, confirmar: "Apagar", cancelar: "Voltar", perigo: true, texto: "Sai do fluxo de caixa. Não dá para desfazer." }))) return;
     if (await act(() => api.del(`/lancamentos/${l.id}?escopo=${escopo}`), "Lançamento apagado.") !== null) onClose();
   };
   return (

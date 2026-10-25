@@ -683,8 +683,26 @@ class _Estimativas:
         return s["das"]
 
 
+def darf_previsto(f: dict | None = None) -> float | None:
+    """This month's DARF if what is expected comes in (or, when larger, the recent months' average): the calendar's
+    value, shown beside the one until today so the two never read as a contradiction. None for a company."""
+    f = f or perfil()
+    if not e_pf(f):
+        return None
+    est = _Estimativas(f)
+    return est.darf(est.atual)
+
+
+def _com_previsto(meses: list[dict], f: dict | None = None) -> list[dict]:
+    """The month in progress of a Carnê-Leão list gets its projected DARF (darf_previsto)."""
+    for x in meses:
+        if x.get("situacao") == "em_andamento":
+            x["darf_previsto"] = darf_previsto(f)
+    return meses
+
+
 # ------------------------------------------------------------------ the calendar
-LINK = {"resumo": "/financeiro?aba=tributos", "receita": "/financeiro?aba=tributos&secao=receita",
+LINK = {"resumo": "/financeiro?aba=tributos", "receita": "/financeiro?aba=receita",
         "carne": "/financeiro?aba=tributos&secao=carne-leao", "simulador": "/financeiro?aba=tributos&secao=simulador",
         "calendario": "/financeiro?aba=tributos&secao=calendario", "contador": "/financeiro?aba=tributos&secao=contador",
         "entenda": "/financeiro?aba=tributos&secao=entenda"}
@@ -741,13 +759,19 @@ def vencimentos(de: date, ate: date) -> list[dict]:
             venc = ultimo_dia_util(sa, sm)
             if de <= venc <= ate:
                 valor = est.darf(m)
+                # the month in progress has two numbers: what came in until today, and with what is expected
+                ate_hoje = est.cl(ano)["meses"][mes - 1]["darf"] if m == ref and m >= CARNE_LEAO_DESDE else None
                 if valor is None or valor >= DARF_MINIMO:
                     detalhe = ("Código 0190, gerado no Carnê-Leão Web. " + (
                         "Antes de maio de 2025 a tabela era outra: confira o valor no Carnê-Leão Web." if m < CARNE_LEAO_DESDE else
                         "Estimativa pelo que entrou no mês." if m < ref else
+                        f"Até hoje, {_brl(ate_hoje or 0)}. O valor ao lado é se entrar o previsto: as sessões marcadas ou, se for maior, "
+                        "a média dos últimos três meses." if valor is not None and ate_hoje is not None else
                         "Estimativa com o que já entrou, o que está marcado e a média dos últimos meses." if valor is not None else
                         "O valor depende do que você receber de pacientes no mês."))
                     add(venc, f"DARF do Carnê-Leão de {nome}", detalhe, valor, "darf", LINK["carne"], "carne_leao", m)
+                    if ate_hoje is not None and out and out[-1]["competencia"] == m and out[-1]["tipo"] == "darf":
+                        out[-1]["ate_hoje"] = ate_hoje
             plano = inss_autonomo(f["inss"]["plano"], f["inss"]["base"], ano)
             if plano:
                 cod = "1163" if f["inss"]["plano"] == "11" else "1007"
@@ -949,6 +973,8 @@ def resumo(mes: str | None = None) -> dict:
         itens.append({"chave": "inss", "nome": "INSS do pró-labore", "valor": inss["total"],
                       "detalhe": "11% do sócio" + (" e 20% da empresa" if inss["empresa"] else "")})
     total = _c(sum(i["valor"] for i in itens))
+    if "carne_leao" in extra and m == atual:
+        extra["darf_previsto"] = darf_previsto(f)
     proximas = vencimentos(hoje, hoje + timedelta(days=150))[:4]
     return {"mes": m, "atual": atual, "perfil": f, "perfil_nome": PERFIS[f["perfil"]], **d, "recebido": recebido, "itens": itens, "total": total,
             "proporcao": round(total / recebido, 4) if recebido else None, "proximas": proximas,
@@ -1412,7 +1438,9 @@ def ver_resumo(mes: str | None = None):
 
 @router.get("/tributos/carne-leao")
 def ver_carne_leao(ano: int | None = None):
-    return carne_leao(_ano_carne_leao(ano))
+    r = carne_leao(_ano_carne_leao(ano))
+    _com_previsto(r["meses"])
+    return r
 
 
 @router.get("/tributos/livro-caixa")
@@ -1431,7 +1459,7 @@ def ver_livro_caixa(mes: str):
              for d in db.rows(f"SELECT id, descricao, origem, categoria, valor, data, pago_em, comprovante FROM lancamentos WHERE tipo = 'saida' AND dedutivel = 1 "
                               f"AND substr(pago_em, 1, 7) = ? AND categoria NOT IN ({fora}) ORDER BY pago_em, id", m)]
     calc = [c for c in custos.calculados(m) if c["dedutivel"] and c["categoria"] not in LC_FORA]
-    cl = carne_leao(int(m[:4]))["meses"][int(m[5:]) - 1]
+    cl = _com_previsto([carne_leao(int(m[:4]))["meses"][int(m[5:]) - 1]])[0]
     return {"mes": m, "carne_leao": cl, "recebimentos": rec, "despesas": desp, "calculados": calc}
 
 

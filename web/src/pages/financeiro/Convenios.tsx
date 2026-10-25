@@ -1,4 +1,4 @@
-/** Convênios in the Cobrança tab: the plans the practice works with, and each month's billing: the sessions to send
+/** Convênios, a tab of the Financeiro: the plans the practice works with, and each month's billing: the sessions to send
  *  in a batch (with their guide numbers and a spreadsheet for the plan's portal), the ones waiting for payment, the
  *  payment with what the plan refused (glosas). */
 import { useState } from "react";
@@ -7,7 +7,7 @@ import { useApp } from "../../App";
 import { api } from "../../lib/api";
 import { dm, monthName, plural } from "../../lib/format";
 import { onLink } from "../../lib/router";
-import { Chip, Drawer, ErrorBox, Field, Loading, Vazio, useAction, useData } from "../../components/ui";
+import { Chip, Drawer, ErrorBox, Field, Loading, Vazio, useAction, useConfirmar, useData, useToast } from "../../components/ui";
 import type { Convenio, ConvenioMes, Faturamento, LinhaConvenio } from "../../lib/types";
 import { cobrarDoPaciente, Menu, numero, reais, Secao } from "./comum";
 
@@ -59,6 +59,7 @@ export default function Convenios() {
 
 function FormConvenio({ c, onClose }: { c: Convenio | null; onClose: () => void }) {
   const act = useAction();
+  const confirmar = useConfirmar();
   const [f, setF] = useState({ nome: c?.nome ?? "", registro_ans: c?.registro_ans ?? "", cnpj: c?.cnpj_fmt || c?.cnpj || "", valor_sessao: c?.valor_sessao ? String(c.valor_sessao).replace(".", ",") : "",
     prazo_dias: String(c?.prazo_dias ?? 30), retencao: c?.retencao ? String(c.retencao).replace(".", ",") : "", observacao: c?.observacao ?? "", ativo: c?.ativo ?? true });
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -70,7 +71,8 @@ function FormConvenio({ c, onClose }: { c: Convenio | null; onClose: () => void 
     if (await act(() => (c ? api.put(`/convenios/${c.id}`, body) : api.post("/convenios", body)), c ? "Convênio atualizado." : "Convênio cadastrado.") !== null) onClose();
   };
   const apagar = async () => {
-    if (!c || !window.confirm(`Apagar o convênio ${c.nome}?`)) return;
+    if (!c || !(await confirmar({ titulo: `Apagar o convênio ${c.nome}?`, confirmar: "Apagar", cancelar: "Voltar", perigo: true,
+      texto: "Nenhum paciente está nele. O cadastro sai da lista; as sessões já faturadas continuam no histórico." }))) return;
     if (await act(() => api.del(`/convenios/${c.id}`), "Convênio apagado.") !== null) onClose();
   };
   return (
@@ -197,6 +199,8 @@ function TabelaSessoes({ linhas, marcadas, alternar, guia, enviado, cancelar }: 
   linhas: LinhaConvenio[]; marcadas?: Set<number>; alternar?: (id: number) => void; guia?: boolean; enviado?: boolean; cancelar?: boolean;
 }) {
   const act = useAction();
+  const toast = useToast();
+  const confirmar = useConfirmar();
   return (
     <table className="t fin-t">
       <thead><tr>{marcadas && <th><span className="sr-only">No lote</span></th>}<th>Sessão</th><th>Paciente</th><th>Carteirinha</th><th>Guia</th>{enviado && <th>Enviada</th>}<th className="r">Valor</th>{cancelar && <th />}</tr></thead>
@@ -211,9 +215,12 @@ function TabelaSessoes({ linhas, marcadas, alternar, guia, enviado, cancelar }: 
             {enviado && <td className="num" data-rotulo="Enviada">{x.enviado_em ? dm(x.enviado_em) : ""}<span className="tiny muted"> paga até {dm(x.vencimento)}</span></td>}
             <td className="r num" data-rotulo="Valor">{reais(x.valor)}{cancelar && x.nota && <span className="tiny muted fin-sub-linha">{x.nota}</span>}</td>
             {cancelar && <td className="r" data-rotulo=""><span className="fin-acoes">
-              <button type="button" className="btn sm" onClick={() => cobrarDoPaciente(act, x)}>Cobrar do paciente</button>
-              <Menu rotulo={`Mais ações: sessão de ${x.nome}`} itens={[{ texto: "Cancelar a cobrança", perigo: true, fazer: () => {
-                if (window.confirm(`Cancelar a cobrança da sessão de ${x.nome} em ${dm(x.sessao_em ?? "")}? Ninguém paga por ela.`)) act(() => api.post(`/charges/${x.id}/cancelar`, {}), "Cobrança cancelada.");
+              <button type="button" className="btn sm" onClick={() => cobrarDoPaciente(act, confirmar, x)}>Cobrar do paciente</button>
+              <Menu rotulo={`Mais ações: sessão de ${x.nome}`} itens={[{ texto: "Cancelar a cobrança", perigo: true, fazer: async () => {
+                if (!(await confirmar({ titulo: "Cancelar a cobrança desta sessão?", confirmar: "Cancelar cobrança", cancelar: "Voltar", perigo: true,
+                  texto: `Sessão de ${x.nome} em ${dm(x.sessao_em ?? "")}. Ninguém paga por ela: nem o convênio, nem o paciente.` }))) return;
+                if (await act(() => api.post(`/charges/${x.id}/cancelar`, {})) !== null)
+                  toast("Cobrança cancelada.", false, { rotulo: "Desfazer", fazer: () => act(() => api.post(`/charges/${x.id}/reabrir`, {}), "Cobrança reaberta.") });
               } }]} />
             </span></td>}
           </tr>
