@@ -466,7 +466,8 @@ def test_link_in_bio_page_and_interest_form(api):
     w = api.get("/api/waitlist").json()
     assert "Robô" not in [x["nome"] for x in w] and "Bruna Lima" in [x["nome"] for x in w if x["origem"] == "pagina"]  # the robot isn't there
     assert next(x for x in w if x["nome"] == "Bruna Lima")["mensagem"] == "Ansiedade no trabalho."
-    assert any(a["titulo"] == "Bruna Lima quer marcar uma conversa" for a in api.get("/api/alerts").json())
+    alerta = next(a for a in api.get("/api/alerts").json() if a["titulo"] == "Bruna Lima quer marcar uma conversa")
+    assert alerta["texto"] == "Chegou pela página da clínica (link na bio). Está na lista de espera com o WhatsApp."
     with TestClient(main.app) as spam:                                                                   # ten from one address, then a pause
         codes = [spam.post(url, json={"nome": f"S{i}", "telefone": "(21) 97777-1234", "aceite": True}).status_code for i in range(12)]
         assert codes.count(429) >= 1
@@ -509,7 +510,8 @@ def test_public_page_offers_free_times_and_books_the_one_asked(api):
         assert anon.post(url, json={**base, "horario": livres[0]}).status_code == 200
     w = next(x for x in api.get("/api/waitlist").json() if x["nome"] == "Carla Dias")
     assert w["horario"] == livres[0] and w["origem"] == "pagina" and w["contatado_em"] is None
-    assert any(a["titulo"].startswith("Carla Dias quer marcar uma conversa (") for a in api.get("/api/alerts").json())
+    alerta = next(a for a in api.get("/api/alerts").json() if a["titulo"].startswith("Carla Dias quer marcar uma conversa ("))
+    assert "Pedidos de horário" in alerta["texto"] and "lista de espera" not in alerta["texto"]  # not in Pacientes, Em espera
     pedido = next(m for m in api.get("/api/outbox").json() if m["origem"] == "pedido" and m["nome"] == "Carla Dias")
     assert pedido["texto"].startswith("Oi, Carla.")
     assert len(_pendencias()["pedido"]) == 2                                       # Bianca (example) and Carla

@@ -201,8 +201,8 @@ def _parametros(modelo: str, d: dict, nome: str, slug: str) -> list[str] | None:
     cancelled or has passed, the charge was paid)."""
     primeiro, consultorio = logic.primeiro_nome(nome), _consultorio()
     if modelo == "navid_pagamento":
-        ch = db.row("SELECT valor, pago_em, cancelada_em FROM charges WHERE id = ?", d.get("charge_id"))
-        if not ch or ch["pago_em"] or ch["cancelada_em"]:
+        ch = db.row("SELECT valor, pago_em, cancelada_em, informado_em FROM charges WHERE id = ?", d.get("charge_id"))
+        if not ch or ch["pago_em"] or ch["cancelada_em"] or ch["informado_em"]:  # informed: it waits for the psychologist to check
             return None
         return [primeiro, consultorio, logic.reais(ch["valor"]), _base(slug) + "/paciente"]
     a = db.row("SELECT inicio, status FROM appointments WHERE id = ?", d.get("aid"))

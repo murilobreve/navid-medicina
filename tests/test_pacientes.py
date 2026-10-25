@@ -202,7 +202,7 @@ def test_mensagens_ao_paciente_falam_da_clinica(api):
     pid = api.post("/api/patients", json={"nome": "Bruno Tavares", "telefone": "11987654321"}).json()["id"]
     cadastro = next(m for m in api.get("/api/outbox").json() if m["patient_id"] == pid and m["origem"] == "cadastro")
     assert cadastro["texto"] == ("Oi, Bruno. Boas-vindas ao espaço de Clara Moura. Em seguida mando o link "
-                                 "para você criar o seu acesso, com o questionário inicial e o contrato para preencher antes da primeira sessão.")
+                                 "para você criar o seu acesso, com o questionário inicial para preencher antes da primeira sessão.")
     conv = api.post(f"/api/patients/{pid}/convite", json={}).json()
     assert conv["mensagem"].startswith("Oi, Bruno. Este é o link para criar o seu acesso ao espaço de Clara Moura: {link}")
     assert ultima_atividade(api)["texto"] == "Gerou o link para Bruno Tavares criar o acesso ao app."

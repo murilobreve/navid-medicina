@@ -110,11 +110,19 @@ def test_made_again_it_can_keep_what_was_written_and_says_what_it_replaced(api):
     d = e["rascunho"]
     secao(d, "sobre")["texto"] = "Escrevi este texto com as minhas palavras."
     secao(d, "contato")["texto"] = ""
-    d = api.put("/api/site", json={"secoes": d["secoes"]}).json()["rascunho"]
-    # only the empty sections: Sobre stays, Contato gets the model's words
+    r = api.put("/api/site", json={"secoes": d["secoes"]}).json()
+    d = r["rascunho"]
+    # what "Só as seções vazias" can promise: the empty sections the answers fill (Contato), never one they can't
+    assert "contato" in r["preenchiveis"] and "sobre" not in r["preenchiveis"]
+    assert all(not secao(d, t).get("itens") for t in r["preenchiveis"] if t == "temas")
+    # only the empty sections: Sobre stays, Contato gets the model's words, and the answer says what it filled
     e = api.post("/api/site/padrao", json={"so_vazias": True}).json()
     assert secao(e["rascunho"], "sobre")["texto"] == "Escrevi este texto com as minhas palavras."
     assert secao(e["rascunho"], "contato")["texto"]
+    assert "contato" in e["preenchidas"] and "sobre" not in e["preenchidas"] and e["mudou"] is True and e["preenchiveis"] == []
+    # again, with nothing left to fill: nothing changed, so nothing to undo
+    e2 = api.post("/api/site/padrao", json={"so_vazias": True}).json()
+    assert e2["preenchidas"] == [] and e2["mudou"] is False
     # everything again: what was written comes back with the words before ("Desfazer")
     e = api.post("/api/site/padrao", json={}).json()
     assert secao(e["rascunho"], "sobre")["texto"] != "Escrevi este texto com as minhas palavras."

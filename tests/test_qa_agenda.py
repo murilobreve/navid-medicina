@@ -79,6 +79,7 @@ def test_data_que_ja_passou_registra_a_sessao_sem_mensagem_nem_cobranca_vencida(
 def test_dois_cliques_no_mesmo_horario_remarcam_uma_vez(api):
     pid = paciente(api, "Rafaela Dupla")
     aid = marcar(api, pid, "2026-10-26T09:00")["ids"][0]
+    api.post(f"/api/outbox/{outbox(pid)[-1]['id']}/enviada", json={})  # the patient got the first time: a new one is "remarcada"
     antes = len(outbox(pid))
     r1 = api.patch(f"/api/appointments/{aid}", json={"inicio": "2026-10-28T16:00"})
     r2 = api.patch(f"/api/appointments/{aid}", json={"inicio": "2026-10-28T16:00"})

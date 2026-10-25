@@ -856,7 +856,7 @@ class SemCota(Exception):
     pass
 
 
-MSG_SEM_COTA = "Os pedidos de IA de Importação de dados acabaram. Compre mais em Configurações, Pedidos de IA."
+MSG_SEM_COTA = "Os pedidos de IA de Importação de dados acabaram. Compre mais em Configurações, Uso da IA."
 
 
 def _slug() -> str:
@@ -2561,7 +2561,7 @@ class Plano:
                     continue
                 limite_n = personalizar.MAX_ATIVAS.get(a["foto"])
                 if limite_n and self.imagens_ativas.get(a["foto"], 0) >= limite_n:
-                    card.problema(None, None, f"{a['nome']}: a clínica já tem {limite_n} imagens desse tipo. Tire alguma em Configurações, Personalizar")
+                    card.problema(None, None, f"{a['nome']}: a clínica já tem {limite_n} imagens desse tipo. Tire alguma em Configurações, Personalizar com IA.")
                     continue
                 self.imagens_ativas[a["foto"]] = self.imagens_ativas.get(a["foto"], 0) + 1
                 self.fotos.append({"arquivo_id": a["id"], "papel": a["foto"], "mime": a["mime"]})
@@ -2871,7 +2871,7 @@ def aplicar(c, plano: Plano, mid: int) -> dict:
         dados = _decifrar(bruto[0], f"arquivo:{f['arquivo_id']}")
         limite = personalizar.MAX_ATIVAS.get(f["papel"])
         if limite and c.execute("SELECT COUNT(*) FROM imagens WHERE papel = ? AND tirada_em IS NULL", (f["papel"],)).fetchone()[0] >= limite:
-            raise HTTPException(409, "Já tem fotos demais desse tipo na clínica. Tire alguma em Configurações, Personalizar, ou deixe a foto de fora.")
+            raise HTTPException(409, "Já tem fotos demais desse tipo na clínica. Tire alguma em Configurações, Personalizar com IA, ou deixe a foto de fora.")
         iid = secrets.token_urlsafe(9)
         c.execute("INSERT INTO imagens (id, papel, mime, dados, bytes, criado_em) VALUES (?, ?, ?, ?, ?, ?)",
                   (iid, f["papel"], f["mime"], dados, len(dados), iso(db.now(seconds=True))))

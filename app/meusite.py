@@ -736,7 +736,7 @@ def padrao(base=None) -> dict:
         {"tipo": "temas", "ligada": bool(b["temas"]), "intro": "", "itens": [{"titulo": t, "texto": ""} for t in b["temas"]]},
         {"tipo": "primeira", "passos": [
             {"titulo": "Você entra em contato", "texto": "Escolha um horário ou deixe uma mensagem. Não precisa explicar tudo agora."},
-            {"titulo": "A primeira conversa", "texto": "Você conta o que te trouxe, do seu jeito, e tira as dúvidas sobre como funciona."},
+            {"titulo": "A primeira conversa", "texto": "Você conta, do seu jeito, o que fez você procurar terapia e tira as dúvidas sobre como funciona."},
             {"titulo": "Combinamos juntos", "texto": "Se fizer sentido, combinamos a frequência, o horário e os próximos passos."}]},
         {"tipo": "horarios", "ligada": bool(p.get("mostrar_horarios"))},
         {"tipo": "equipe", "ligada": p["equipe"] > 0 and bool(p.get("mostrar_equipe", 1))},
@@ -934,6 +934,7 @@ def _estado(request: Request, avisos: list[str] | None = None) -> dict:
             "avisos": avisos if avisos is not None else (avisos_de(r) + avisos_endereco(r) if r else []), "faltas": faltas(r),
             # the same, for the editor: the CFP's rules quoting each sentence, apart from what only asks for a look
             "cfp": cfp(r),
+            "preenchiveis": _preenchiveis(r) if r else [],
             "atencao": avisos_endereco(r, por_secao=True) + avisos_modalidade(r) if r else [],
             "respostas": r["base"] if r else respostas(), "cadastro": cadastro(),
             "url": busca.url_do_consultorio(slug, request), "ia": ia.configurada(),
@@ -974,6 +975,21 @@ def _vazia(s: dict) -> bool:
     return not any(s.get(k) for k in ("texto", "intro", "itens", "passos", "formacao"))
 
 
+def _preenchiveis(r: dict) -> list[str]:
+    """The sections still empty that the answers can fill: "Só as seções vazias" promises only these (Com o que posso
+    ajudar stays empty until Quem você atende is answered)."""
+    novas = {s["tipo"]: s for s in padrao(r["base"])["secoes"]}
+    return [s["tipo"] for s in r["secoes"] if s["tipo"] in COM_IA and _vazia(s) and not _vazia(novas.get(s["tipo"], {}))]
+
+
+def _o_que_mudou(antes: dict | None, depois: dict) -> dict:
+    """What a making of the site really changed, for the screen to say it (and to offer "Desfazer" only then):
+    `preenchidas`, the sections that were empty and now have words; `mudou`, whether any word changed."""
+    vazias = {s["tipo"] for s in antes["secoes"] if _vazia(s)} if antes else {s["tipo"] for s in depois["secoes"]}
+    return {"preenchidas": [s["tipo"] for s in depois["secoes"] if s["tipo"] in vazias and not _vazia(s)],
+            "mudou": not antes or antes["secoes"] != depois["secoes"]}
+
+
 def _de_novo(atual: dict, novas: dict[str, dict], so_vazias: bool = False) -> list[dict]:
     """A site made again over one already started: the new words in each section that has them, in the
     psychologist's order and with what they turned on and off. A section that was empty and now has words turns on;
@@ -1009,7 +1025,7 @@ def site_padrao(request: Request, body: dict = Body(default={})):
             d = normalizar({"secoes": _de_novo(atual, novas, bool(body.get("so_vazias"))), "base": d["base"], "pautas": atual["pautas"]})
         _gravar(c, d)
         log(c, "psi", logic.psicologo(), "Montou o rascunho do site sem IA, a partir do cadastro e das respostas.")
-    return {**_estado(request), "anterior": _anterior(atual)}
+    return {**_estado(request), "anterior": _anterior(atual), **_o_que_mudou(atual, rascunho())}
 
 
 @router.post("/site/ia")
@@ -1039,7 +1055,7 @@ def site_com_ia(request: Request, body: dict = Body(...)):
     with db.tx() as c:
         _gravar(c, d)
         log(c, "psi", logic.psicologo(), "Montou o rascunho do site com IA.")
-    return {**_estado(request), "avisos_ia": list(dict.fromkeys(avisos)), "anterior": _anterior(antes)}
+    return {**_estado(request), "avisos_ia": list(dict.fromkeys(avisos)), "anterior": _anterior(antes), **_o_que_mudou(antes, rascunho())}
 
 
 @router.post("/site/modalidade")

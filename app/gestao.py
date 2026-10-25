@@ -77,13 +77,14 @@ def painel(periodo: str = "6") -> dict:
     # ---------------------------------------------------------------- money
     # the Financeiro's rules (app/financeiro.py): what a health plan refused (glosa) never came in, and a plan's session
     # that did not happen is neither expected nor late (it waits in Cobrança, under the plan's missed sessions)
-    hoje_s, ontem_s = hoje.isoformat(), (hoje - timedelta(days=1)).isoformat()
-    recebido = financeiro.recebido(de_s, hoje_s)
+    # each number grouped by month in one query; the period's totals are their sums (no payment is after today)
+    ontem_s = (hoje - timedelta(days=1)).isoformat()
+    rec, prev = financeiro.recebido_por_mes(de_s, ate.isoformat()), financeiro.previsto_por_mes(de_s, ate.isoformat())
+    recebido, previsto = round(sum(rec.values()), 2), round(sum(prev.values()), 2)
     pagas = db.value("SELECT COUNT(*) FROM charges WHERE pago_em >= ? AND pago_em <= ?", de_s, agora_s)
-    previsto = financeiro.previsto(de_s, ate.isoformat())
     atrasado = financeiro.em_aberto(ontem_s)
     mes0 = hoje.replace(day=1).isoformat()
-    recebido_mes = financeiro.recebido(mes0, hoje_s)
+    recebido_mes = rec.get(mes0[:7], 0.0)
     a_receber_mes = financeiro.em_aberto(ate.isoformat(), mes0)
 
     # ---------------------------------------------------------------- sessions
@@ -123,7 +124,7 @@ def painel(periodo: str = "6") -> dict:
 
     # ---------------------------------------------------------------- month by month
     # each number in one query grouped by month (it was one query per number per month)
-    rec, prev = financeiro.recebido_por_mes(de_s, ate.isoformat()), financeiro.previsto_por_mes(de_s, ate.isoformat())
+    gastos = custos.totais(de_s[:7], ate.isoformat()[:7])
     novos_mes = {r["m"]: r["n"] for r in db.rows(
         "SELECT substr(desde, 1, 7) m, COUNT(*) n FROM patients WHERE desde >= ? AND desde <= ? GROUP BY m", de_s, ate_s)}
     altas_mes = {r["m"]: r["n"] for r in db.rows(
@@ -136,7 +137,7 @@ def painel(periodo: str = "6") -> dict:
             "mes": m,
             "recebido": rec.get(m, 0.0), "previsto": prev.get(m, 0.0),
             "realizadas": s.get("realizada", 0), "faltas": s.get("faltou", 0),
-            "custos": custos.total_mes(m),
+            "custos": gastos.get(m, 0.0),
             "novos": novos_mes.get(m, 0),
             "altas": altas_mes.get(m, 0),
         })
@@ -152,18 +153,20 @@ def painel(periodo: str = "6") -> dict:
         "FROM patients p WHERE p.status = 'ativo' "
         "AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND a.status IN ('agendada', 'confirmada') AND a.inicio > ?)) "
         "WHERE ultima IS NOT NULL AND ultima < ? ORDER BY ultima LIMIT 12", agora_s, corte)
-    # registered, never seen and nothing booked: a first session to set, not someone drifting away
+    # registered, never seen and nothing booked: a first session to set, not someone drifting away. A session whose time
+    # passed with nothing recorded is not "no first session": it is one to register (the day's list asks for it)
     sem_primeira = db.rows(
         "SELECT p.id, p.nome, p.desde FROM patients p WHERE p.status = 'ativo' "
-        "AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND a.status = 'realizada') "
+        "AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND a.status IN ('realizada', 'agendada', 'confirmada') "
+        "                AND (a.status = 'realizada' OR a.inicio <= ?)) "
         "AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND a.status IN ('agendada', 'confirmada') AND a.inicio > ?) "
-        "ORDER BY p.desde DESC, p.id DESC LIMIT 12", agora_s)
+        "ORDER BY p.desde DESC, p.id DESC LIMIT 12", agora_s, agora_s)
     faltosos = db.rows(
         "SELECT p.id, p.nome, COUNT(*) faltas FROM appointments a JOIN patients p ON p.id = a.patient_id "
         "WHERE a.status = 'faltou' AND a.inicio >= ? AND a.inicio <= ? GROUP BY p.id HAVING COUNT(*) >= 2 ORDER BY faltas DESC, p.nome LIMIT 12",
         de_s, agora_s)
-    media_sessoes = db.value(
-        "SELECT AVG(n) FROM (SELECT COUNT(*) n FROM appointments WHERE status = 'realizada' GROUP BY patient_id)") or 0
+    # the sessions done per patient who had one: counted once, not grouped patient by patient (twice as fast)
+    media_sessoes = db.value("SELECT COUNT(*) * 1.0 / COUNT(DISTINCT patient_id) FROM appointments WHERE status = 'realizada'") or 0
 
     # ---------------------------------------------------------------- costs and what is left
     gasto = round(sum(m["custos"] for m in serie), 2)

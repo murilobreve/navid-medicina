@@ -53,6 +53,7 @@ PACIENTE = [
     ("PATCH", r"/api/registros/\d+"),
     ("DELETE", r"/api/registros/\d+"),
     ("GET", r"/api/patients/\d+/espaco"),
+    ("GET", r"/api/patients/\d+/pulso"),   # the app's minute: small, and the whole record only when it changed
     ("PATCH", r"/api/appointments/\d+"),
     ("PATCH", r"/api/tasks/\d+"),
     ("POST", r"/api/charges/\d+/pagar"),
@@ -83,8 +84,9 @@ PUBLICO = [r"/api/health", r"/api/auth/.*", r"/api/abordagens", r"/api/whatsapp/
            r"/api/asaas/webhook/[a-z0-9-]+",  # Asaas's notices: the consultório's own token checks them (asaas.py)
            r"/api/c/[a-z0-9-]+/equipe/[A-Za-z0-9_-]+"]  # the invite of a member of the team (equipe.py)
 
-# what a psychologist whose free month ended (and who hasn't paid) can still call: the plan screen and leaving
-PLANO_LIVRE = [r"/api/me", r"/api/plano(/.*)?", r"/api/profile", r"/api/conta/senha"]
+# what a psychologist whose free month ended (and who hasn't paid) can still call: the plan screen, leaving, and taking
+# the clinic's data with them (exportar.py)
+PLANO_LIVRE = [r"/api/me", r"/api/plano(/.*)?", r"/api/profile", r"/api/conta/senha", r"/api/exportar"]
 
 router = APIRouter(prefix="/api")
 
@@ -539,9 +541,13 @@ def estado(request: Request):
 @router.get("/auth/navid")
 def navid_publico():
     """What Navid's own pages (the landing page, the Terms, the Privacy Policy) show: how to reach the team
-    (NAVID_CONTATO_EMAIL, NAVID_SUPORTE_WHATSAPP; nothing shows while unset) and the plan's price when it is charged."""
-    return {"email": (os.environ.get("NAVID_CONTATO_EMAIL") or "").strip(),
-            "whatsapp": re.sub(r"\D", "", os.environ.get("NAVID_SUPORTE_WHATSAPP") or ""),
+    (NAVID_CONTATO_EMAIL, NAVID_SUPORTE_WHATSAPP; nothing shows while unset) and the plan's price when it is charged.
+    `privacidade`: the channel of the person in charge of the data (LGPD, art. 41), the e-mail or, without one, the
+    support's WhatsApp; never an address made up here (the admin's "Serviços do servidor" says when it is missing)."""
+    email = (os.environ.get("NAVID_CONTATO_EMAIL") or "").strip()
+    zap = re.sub(r"\D", "", os.environ.get("NAVID_SUPORTE_WHATSAPP") or "")
+    return {"email": email, "whatsapp": zap,
+            "privacidade": {"tipo": "email", "valor": email} if email else {"tipo": "whatsapp", "valor": zap} if zap else None,
             "preco": central.PLANOS["basico"]["preco"] if central.cobranca() else None, "termos": TERMOS_VERSAO}
 
 
@@ -869,13 +875,15 @@ def interesse(slug: str, request: Request, body: dict = Body(...)):
             o_que = ("uma sessão extra" if freq == "unica" else "um novo horário fixo") if paciente_ja else "uma conversa"
             db.log(c, "pac", logic.primeiro_nome(nome), ("Pediu " + o_que + " pela página da clínica" if paciente_ja else "Deixou o contato pela página da clínica")
                    + (f" ({logic.dia_hora(horario)})." if horario else "."))
-            pedido = f" Pediu {logic.dia_hora(horario)}: confirme em Agenda, Pedidos do site, e a sessão fica marcada." if horario else ""
+            pedido = f" Pediu {logic.dia_hora(horario)}: confirme em Agenda, Pedidos de horário, e a sessão fica marcada." if horario else ""
             titulo = (f"{nome} pediu {o_que}" if paciente_ja else f"{nome} quer marcar uma conversa") + (f" ({logic.dia_hora(horario)})" if horario else "")
             logic.alertar(c, "ok", titulo,
                           # the number was typed by whoever filled the form: it points to a record, it doesn't prove who it is
                           ("Chegou pela página da clínica." + (f" O WhatsApp bate com o cadastro de {quem}: confirme com a pessoa." if pid
                                                                    else " O WhatsApp não bate com um paciente só: confira quem é.")
-                           if paciente_ja else "Chegou pela página da clínica (link na bio). Está na lista de espera com o WhatsApp.") + pedido,
+                           # with a time chosen it is answered in Pedidos de horário, not on the waiting list
+                           if paciente_ja else "Chegou pela página da clínica." if horario
+                           else "Chegou pela página da clínica (link na bio). Está na lista de espera com o WhatsApp.") + pedido,
                           pid, "/agenda?aba=pedidos")
             from . import push  # it imports this module
             push.ao_psicologo(c, "Pedido pela sua página", f"{logic.primeiro_nome(nome)} " + (f"pediu {o_que}." if paciente_ja else "quer marcar uma conversa."),
@@ -903,6 +911,10 @@ def criar_convite(pid: int):
         from . import contrato  # late: contrato builds on auth
         if not db.value("SELECT 1 FROM contratos WHERE patient_id = ?", pid):
             contrato.ao_cadastrar(c, pid)  # with the automatic sending on, an older patient's invite brings it too
+        # the automatic welcome said "em seguida mando o link": the link (the drawer's welcome or invite) takes its place,
+        # so a second, different welcome is never offered
+        c.execute("DELETE FROM outbox WHERE patient_id = ? AND origem = 'cadastro' AND enviada_em IS NULL "
+                  "AND wa_status NOT IN ('enviando', 'enviado', 'entregue', 'lido')", (pid,))
     return {"token": token, "slug": slug_atual(), "caminho": f"/c/{slug_atual()}/convite/{token}",
             "expira_em": iso(agora + timedelta(days=CONVITE_DIAS)),
             "mensagem": logic.texto("convite", p["nome"], link="{link}")}

@@ -102,6 +102,27 @@ def test_sala_de_espera_segue_a_regra_da_sala(api, monkeypatch):
         pac.__exit__(None, None, None)
 
 
+def test_paciente_atrasado_espera_e_a_agenda_sabe(api, monkeypatch):
+    """Late, past the planned end: the room is still open (sala.sala_aberta), so the waiting room records it and the
+    psychologist's agenda shows the patient waiting; once the session is ended, it closes."""
+    pid = _paciente(api, "Beatriz Atrasada")
+    aid = _sessao(api, pid, "2026-10-09T13:56")
+    pac = _entra(api, pid, "beatriz-atrasada@exemplo.com.br")
+    try:
+        monkeypatch.setenv("DIVA_NOW", "2026-10-09T14:51")
+        r = pac.patch(f"/api/appointments/{aid}", json={"status": "sala_espera"})
+        assert r.status_code == 200 and r.json()["sala_espera_em"] == "2026-10-09T14:51"
+        assert [a["id"] for a in api.get("/api/overview").json()["sala_espera"]] == [aid]
+        assert pac.patch(f"/api/appointments/{aid}", json={"status": "saiu_espera"}).status_code == 200
+        # confirming or cancelling a session whose time is over still isn't the patient's
+        assert pac.patch(f"/api/appointments/{aid}", json={"status": "confirmada"}).status_code == 409
+        assert api.post(f"/api/appointments/{aid}/encerrar", json={"nota": ""}).status_code == 200
+        r = pac.patch(f"/api/appointments/{aid}", json={"status": "sala_espera"})
+        assert r.status_code == 409 and "não está aberta" in r.json()["detail"]
+    finally:
+        pac.__exit__(None, None, None)
+
+
 def test_realizada_depois_do_horario_guarda_o_horario_da_sessao(api):
     # the prontuário's "Realizada" for a session nobody began in the room: its own hours, not the moment of the click
     pid = _paciente(api, "Rui Tavares")

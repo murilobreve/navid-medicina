@@ -197,6 +197,9 @@ def test_envio_automatico_e_para_todos(api):
     assert d["situacao"]["estado"] == "enviado" and d["situacao"]["pendente"]["via"] == "automatico"
     with consultorio():   # the sign-up message already says the contract is there: no second message
         assert db.value("SELECT COUNT(*) FROM outbox WHERE patient_id = ? AND origem = 'contrato'", novo) == 0
+        # the welcome promises the contract only to whom it went
+        boas = {p: db.value("SELECT texto FROM outbox WHERE patient_id = ? AND origem = 'cadastro'", p) for p in (antes, novo)}
+    assert "o contrato para aceitar" in boas[novo] and "contrato" not in boas[antes]
     assert api.get(f"/api/patients/{antes}/contrato").json()["situacao"]["estado"] == "nao_enviado"
     api.post(f"/api/patients/{antes}/convite", json={})   # an older patient's invite brings it along
     assert api.get(f"/api/patients/{antes}/contrato").json()["situacao"]["estado"] == "enviado"

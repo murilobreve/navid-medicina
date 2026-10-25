@@ -254,6 +254,7 @@ _ROTAS: list[tuple[str, str, tuple]] = [
     ("*", r"/api/dominio/.*", (MASTER,)),
     ("*", r"/api/migracoes(/.*)?", (MASTER,)),
     ("POST", r"/api/reset", (MASTER,)),
+    ("GET", r"/api/exportar", (MASTER,)),              # every record of the clinic in one file (exportar.py)
     ("*", r"/api/endereco(/disponivel)?", (MASTER,)),
     ("*", r"/api/google/.*", (MASTER,)),
     ("*", r"/api/transcricao", (MASTER,)),               # turning transcripts on is the psychologist's term to accept
@@ -284,6 +285,7 @@ _ROTAS: list[tuple[str, str, tuple]] = [
     ("POST", rf"/api/documentos/modelos/(?P<tipo>{S})/importar", (("modelo",),)),
     # clinical, always
     ("GET", rf"/api/patients/{PID}/espaco", (CPAC,)),
+    ("GET", rf"/api/patients/{PID}/pulso", (CPAC,)),
     ("POST", rf"/api/patients/{PID}/(notes|moods|scales|registros|registros/lidos|medidas|medidas/respostas|questionarios)", (CPAC,)),
     ("POST", rf"/api/patients/{PID}/transcricao/consentimento", (CPAC,)),
     ("GET", rf"/api/patients/{PID}/prontuario/montar", (CPAC,)),

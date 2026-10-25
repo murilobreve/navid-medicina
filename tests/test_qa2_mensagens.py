@@ -50,7 +50,7 @@ def test_hora_como_as_telas_escrevem():
     assert logic.quando_txt("2026-10-05T19:00", ref) == "hoje às 19h"
     assert logic.quando_txt("2026-10-06T09:30", ref) == "amanhã às 9h30"
     assert logic.quando_txt("2026-10-08T14:05", ref) == "quinta, 08/10 às 14h05"
-    assert logic.dia_hora("2026-10-06T09:30") == "terça, 06/10 às 09:30"  # what is kept: a fixed date
+    assert logic.dia_hora("2026-10-06T09:30") == "terça, 06/10 às 9h30"  # what is kept: a fixed date, the hour as the screens say it
 
 
 def test_cobranca_diz_o_valor_e_o_vencimento_e_sem_chave_pede_como_pagar(api):
@@ -71,18 +71,25 @@ def test_cobranca_diz_o_valor_e_o_vencimento_e_sem_chave_pede_como_pagar(api):
     with consultorio(), db.tx() as c:
         c.execute("UPDATE charges SET pago_em = '2026-10-01T10:00', descricao = 'Pacote de 4 sessões' WHERE id = ?", (cid,))
     api.post(f"/api/charges/{cid}/recibo", json={})
-    assert "referente a: Pacote de 4 sessões." in ultima(pid, "recibo")["texto"]
+    assert "referente a Pacote de 4 sessões." in ultima(pid, "recibo")["texto"]
 
 
 def test_o_que_fica_guardado_diz_a_data(api):
     pid = paciente(api, "Caio Lemos")
     aid = api.post("/api/appointments", json={"patient_id": pid, "inicio": "2026-10-06T10:00"}).json()["ids"][0]
-    assert ultima(pid, "agenda")["texto"] == "Oi, Caio. Sua sessão com Dra. Helena Duarte ficou para terça, 06/10 às 10:00. O link da sala chega no lembrete."
+    assert ultima(pid, "agenda")["texto"] == "Oi, Caio. Sua sessão com Dra. Helena Duarte ficou para terça, 06/10 às 10h. O link da sala chega no lembrete."
     api.patch(f"/api/appointments/{aid}", json={"inicio": "2026-10-07T15:00", "forcar": True})
-    assert ultima(pid, "agenda")["texto"] == "Oi, Caio. Sua sessão foi remarcada para quarta, 07/10 às 15:00."
+    # the first message was never sent: it goes away, and the patient gets one "marcada" with the new time
+    with consultorio():
+        agenda = [r["texto"] for r in db.rows("SELECT texto FROM outbox WHERE patient_id = ? AND origem = 'agenda'", pid)]
+    assert agenda == ["Oi, Caio. Sua sessão com Dra. Helena Duarte ficou para quarta, 07/10 às 15h. O link da sala chega no lembrete."]
     with consultorio():
         textos = [r["texto"] for r in db.rows("SELECT texto FROM activity ORDER BY id DESC LIMIT 3")]
-    assert any("de terça, 06/10 às 10:00 para quarta, 07/10 às 15:00" in t for t in textos) and not any("amanhã" in t for t in textos)
+    assert any("de terça, 06/10 às 10h para quarta, 07/10 às 15h" in t for t in textos) and not any("amanhã" in t for t in textos)
+    # once sent, a new time is a "remarcada"
+    api.post(f"/api/outbox/{ultima(pid, 'agenda')['id']}/enviada", json={})
+    api.patch(f"/api/appointments/{aid}", json={"inicio": "2026-10-08T15:00", "forcar": True})
+    assert ultima(pid, "agenda")["texto"] == "Oi, Caio. Sua sessão foi remarcada para quinta, 08/10 às 15h."
 
 
 def test_tarefa_e_questionario_para_quem_nao_tem_o_app(api):

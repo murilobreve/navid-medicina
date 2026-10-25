@@ -121,7 +121,7 @@ def gerar_json(slug: str, recurso: str, sistema: str, conteudo: list, schema: di
         c = central.conta_ia(slug, recurso, por_mes)
         if c["restantes"] <= 0:
             quando = "deste mês " if c["periodo"] == "mes" else ""
-            raise SemCota(recurso, f"Os pedidos de IA {quando}{c['para']} acabaram. Compre mais em Configurações, Pedidos de IA.")
+            raise SemCota(recurso, f"Os pedidos de IA {quando}{c['para']} acabaram. Compre mais em Configurações, Uso da IA.")
         central.fixar_gratis_ia(slug, recurso, c["gratis"])  # this month keeps its free count when the setting changes later
     chave = f"{slug}:{recurso}"
     with _lock:
