@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { UploadCloud } from "lucide-react";
+import { useAcesso } from "../App";
 import { api } from "../lib/api";
 import { dm, dmHora, isoMin, plural } from "../lib/format";
 import { guardarRascunho, lerRascunho, type Rascunho } from "../lib/rascunho";
@@ -27,7 +28,9 @@ export default function ContratoModelo() {
   const act = useAction();
   const toast = useToast();
   const { data: m, error, reload } = useData<ModeloContrato>("/contrato");
-  const { data: pts } = useData<PatientRow[]>("/patients");
+  const acesso = useAcesso();
+  // the real patients for the preview, for whoever reaches the list somewhere (app/equipe.py): no 403 in the background
+  const { data: pts } = useData<PatientRow[]>((["pacientes_ver", "agenda_ver", "financeiro_ver", "espera"] as const).some((k) => acesso.pode(k)) ? "/patients" : null);
   const { data: perfil } = useData<Profile>("/profile");
   // a draft left in this browser (the page closed or reloaded before saving), offered back once
   const [guardado, setGuardado] = useState<Rascunho<RascunhoContrato> | null>(() => lerRascunho<RascunhoContrato>("contrato"));

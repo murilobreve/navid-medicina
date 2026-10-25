@@ -411,6 +411,8 @@ html.sem-rolar, html.sem-rolar body { overflow: hidden; }
 fieldset.cad-campos { display: contents; }
 /* read-only, the data still reads at full contrast (the browsers fade disabled fields) */
 fieldset.cad-campos:disabled .input { color: var(--ink); -webkit-text-fill-color: var(--ink); background: var(--surface-2); opacity: 1; }
+/* ...but an empty field stays empty: an example ("000.000.000-00") at full ink would read as the patient's data */
+fieldset.cad-campos:disabled .input::placeholder { color: transparent; -webkit-text-fill-color: transparent; }
 .anamnese-resumo { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
 .anamnese-resumo dd { font-weight: 400; font-size: 14px; white-space: pre-wrap; }
 .msg-falhou { color: var(--bad); }

@@ -16,9 +16,11 @@ const NOMES: Record<string, string> = Object.fromEntries(GRUPOS_CONFIG.flatMap((
 /** The address of a tab: /configuracoes for the first one, /configuracoes?aba=<key> for the others. */
 export const linkConfig = (aba: string) => `/configuracoes${aba === "consultorio" ? "" : `?aba=${aba}`}`;
 
-/** "Configurações, Textos das mensagens": where a text sends the person, with the tab's current name. */
-export const ondeConfig = (aba: string) => `Configurações, ${NOMES[aba] ?? aba}`;
+/** "Textos das mensagens": the tab's current name. */
 export const nomeConfig = (aba: string) => NOMES[aba] ?? aba;
+
+/** "Configurações, Textos das mensagens": where a text sends the person, with the tab's current name. */
+export const ondeConfig = (aba: string) => `Configurações, ${nomeConfig(aba)}`;
 
 /** The tabs a member of the team opens, by the switch each one needs (app/equipe.py checks every save anyway).
  *  Segurança is everyone's own account; the others stay with the psychologist. */

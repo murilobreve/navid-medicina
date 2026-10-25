@@ -263,10 +263,12 @@ export function useNotasDasCobrancas(ids: number[]) {
 
 /** Above the paid charges, for whoever works with a CNPJ and can't issue yet: why, and where to set it up. */
 export function AvisoNotaFiscal({ nf }: { nf: NotasDasCobrancas }) {
-  const master = useAcesso().master;  // the company and its certificate stay with the psychologist (app/equipe.py)
+  const acesso = useAcesso();  // the company and its certificate stay with the psychologist (app/equipe.py)
   if (nf.pronta || !nf.perfil_pj) return null;
   if (!nf.servidor) return <div className="note small">{EM_BREVE}</div>;
-  if (!master) return <div className="note small"><b>A clínica atende com CNPJ.</b> Depois que o(a) responsável pela clínica configurar a nota fiscal, a NFS-e de cada pagamento sai por aqui.</div>;
+  // whoever doesn't charge doesn't issue either (NotaDaCobranca): they only see the notes others issue
+  if (!acesso.master) return <div className="note small"><b>A clínica atende com CNPJ.</b> Depois que o(a) responsável pela clínica configurar a nota fiscal, {acesso.pode("financeiro_cobrar")
+    ? "a NFS-e de cada pagamento sai por aqui." : "a NFS-e de cada pagamento aparece aqui quando for emitida."}</div>;
   return (
     <div className="note brand row wrap" style={{ justifyContent: "space-between" }}>
       <span><b>Você atende com CNPJ.</b> Configure a nota fiscal e emita a NFS-e de cada pagamento por aqui.</span>

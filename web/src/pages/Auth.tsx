@@ -639,9 +639,6 @@ type FreqPaciente = "extra" | "fixo";
 export function Interesse({ m, slug, inicial, onVoltar, onEnviado, semTitulo, onSujo }: { m: Marca; slug: string; inicial?: string | null; onVoltar: () => void; onEnviado: (nome: string, horario: string | null) => void; semTitulo?: boolean;
   onSujo?: (sujo: boolean) => void }) {
   const [f, setF] = useState({ nome: "", telefone: "", preferencia: "", mensagem: "", aceite: false, site: "" });
-  // something typed: the window around the form asks before closing over it (Site.tsx)
-  const escrito = !!(f.nome.trim() || f.telefone.trim() || f.preferencia.trim() || f.mensagem.trim());
-  useEffect(() => onSujo?.(escrito), [escrito]);  // eslint-disable-line react-hooks/exhaustive-deps
   const [quem, setQuem] = useState<QuemPede>("novo");
   const [freqNovo, setFreqNovo] = useState<FreqNovo>("unica");
   const [freqPac, setFreqPac] = useState<FreqPaciente>("extra");
@@ -649,6 +646,9 @@ export function Interesse({ m, slug, inicial, onVoltar, onEnviado, semTitulo, on
   const consulta = quem === "novo" ? (freqNovo === "unica" ? "" : freqNovo) : freqPac === "fixo" ? "semanal" : "";
   const [horario, setHorario] = useState<string | null>(inicial ?? null);
   const [aviso, setAviso] = useState<string | null>(null);
+  // something typed: the window around the form asks before closing over it (Site.tsx)
+  const escrito = !!(f.nome.trim() || f.telefone.trim() || f.preferencia.trim() || f.mensagem.trim());
+  useEffect(() => onSujo?.(escrito), [escrito]);  // eslint-disable-line react-hooks/exhaustive-deps
   const { dados, recarregar } = useLivresPublicos(slug, !!m.mostrar_horarios, consulta);
   const livres = dados?.livres ?? null;
   // the time picked is no longer on the list (taken meanwhile, or not free every week): say so, keep what was typed

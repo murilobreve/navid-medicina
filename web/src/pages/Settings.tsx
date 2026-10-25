@@ -175,7 +175,8 @@ export default function Settings() {
   // an address of a tab that is not there (or not for this person): the first one, and the address says so
   useEffect(() => {
     if (aba === pedida || loc.path !== "/configuracoes") return;
-    if (acesso.membro && GRUPOS.some(([, itens]) => itens.some(([k]) => k === pedida))) setFora({ pedida, em: aba });
+    // only when the address names the tab: the menu's plain /configuracoes asks for none
+    setFora(acesso.membro && loc.params.has("aba") && GRUPOS.some(([, itens]) => itens.some(([k]) => k === pedida)) ? { pedida, em: aba } : null);
     navigate(caminho(aba), true);
   }, [aba, pedida, loc.path]);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (fora && aba !== fora.em) setFora(null); }, [aba, fora]);
