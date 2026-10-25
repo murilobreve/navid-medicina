@@ -14,14 +14,15 @@ export { NewSession, SessionDrawer } from "./agenda/Sessao";
 
 const ABAS = [["semana", "Semana"], ["pedidos", "Pedidos de horário"], ["sugestoes", "Sugestões"]] as const;
 type Aba = (typeof ABAS)[number][0];
-const SUB: Partial<Record<Aba, string>> = {
+const SUB: Record<Aba, string> = {
+  semana: "Sessões, eventos e bloqueios, semana a semana.",
   pedidos: "Quem pediu um horário pela sua página. O horário fica reservado por 72 horas.",
   sugestoes: "Ideias para a agenda render mais e cansar menos, cada uma com o que fazer.",
 };
 
 /** Agenda: the week (?aba=semana, the default; ?semana=YYYY-MM-DD&sessao=ID open a week and a session), the requests
- *  from the site (?aba=pedidos&p=ID) and the suggestions (?aba=sugestoes&s=chave). A short head, the tabs beside it:
- *  the week's grid starts high on a laptop's screen. */
+ *  from the site (?aba=pedidos&p=ID) and the suggestions (?aba=sugestoes&s=chave). The same head as the other pages
+ *  with tabs: the title, what the tab is for, the tabs under them. */
 export default function Agenda() {
   const loc = useLocation();
   const { ov } = useApp();
@@ -41,21 +42,20 @@ export default function Agenda() {
   if (!ov) return <Loading />;  // the week starts from the server's clock, never the browser's
   return (
     <>
-      <div className="ag-topo">
-        <PageHead title="Agenda" />
-        <div className="toggle-row ag-abas" role="tablist" aria-label="Agenda">
-          {abas.map(([k, l]) => (
-            <button key={k} type="button" role="tab" aria-selected={aba === k} className={`opt ${aba === k ? "on" : ""}`}
-              onClick={() => navigate(`/agenda${k === "semana" ? "" : `?aba=${k}`}`, true)}>
-              {l}{cont[k] ? <span className="ag-conta num">{cont[k]}</span> : null}
-            </button>
-          ))}
-        </div>
+      <PageHead title="Agenda" sub={SUB[aba]} />
+      <div className="toggle-row ag-abas" role="tablist" aria-label="Agenda">
+        {abas.map(([k, l]) => (
+          <button key={k} type="button" role="tab" id={`ag-aba-${k}`} aria-controls="agenda-painel" aria-selected={aba === k} className={`opt ${aba === k ? "on" : ""}`}
+            onClick={() => navigate(`/agenda${k === "semana" ? "" : `?aba=${k}`}`, true)}>
+            {l}{cont[k] ? <span className="ag-conta num">{cont[k]}</span> : null}
+          </button>
+        ))}
       </div>
-      {SUB[aba] && <p className="small muted ag-sub">{SUB[aba]}</p>}
-      {aba === "pedidos" ? <Pedidos /> : aba === "sugestoes" ? <Sugestoes aberta={loc.params.get("s")} /> : (
-        <Semana semana={loc.params.get("semana")} sessaoInicial={Number(loc.params.get("sessao")) || null} onResumo={setDaSemana} />
-      )}
+      <div role="tabpanel" id="agenda-painel" aria-labelledby={`ag-aba-${aba}`} className="ag-painel-aba">
+        {aba === "pedidos" ? <Pedidos /> : aba === "sugestoes" ? <Sugestoes aberta={loc.params.get("s")} /> : (
+          <Semana semana={loc.params.get("semana")} sessaoInicial={Number(loc.params.get("sessao")) || null} onResumo={setDaSemana} />
+        )}
+      </div>
     </>
   );
 }

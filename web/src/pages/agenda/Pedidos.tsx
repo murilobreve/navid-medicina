@@ -1,4 +1,4 @@
-/** Pedidos do site: whoever asked for a time on the consultório's page. Each with the time asked for (held for 72 hours),
+/** Pedidos de horário: whoever asked for a time on the consultório's page. Each with the time asked for (held for 72 hours),
  *  the alternatives the agenda suggests, and what to do: confirm, offer other times on WhatsApp, or say no. */
 import { useEffect, useState } from "react";
 import { CheckCircle2, Clock } from "lucide-react";
@@ -123,7 +123,7 @@ function CartaoPedido({ p, agora, aberto, onFeito }: { p: Pedido; agora: string;
           <div className="row wrap">
             <button type="button" className="btn sm primary" onClick={confirmar}>Mudar o horário fixo</button>
             <ZapLink tel={p.telefone} texto={`Oi, ${first(nomeQuem)}. Recebi o seu pedido pela minha página: passar as nossas sessões para ${art("as", fixoTxt(inicio))}, a partir de ${dm(inicio)}. Confirma?`}>Confirmar com {first(nomeQuem)} no WhatsApp</ZapLink>
-            <button type="button" className="btn sm ghost" onClick={() => setMudar(false)}>Voltar</button>
+            <button type="button" className="btn sm ghost" onClick={() => setMudar(false)}>Cancelar</button>
           </div>
         </div>
       )}
@@ -139,7 +139,7 @@ function CartaoPedido({ p, agora, aberto, onFeito }: { p: Pedido; agora: string;
           <div className="row wrap">
             <ZapLink tel={p.telefone} texto={p.texto_recusa ?? ""} className="btn sm danger" onAbrir={() => { void act(() => api.post(`/agenda/pedidos/${p.id}/recusar`), `Pedido de ${p.nome} recusado.`); }}>Recusar e avisar no WhatsApp</ZapLink>
             <button type="button" className="btn sm danger" onClick={() => act(() => api.post(`/agenda/pedidos/${p.id}/recusar`), `Pedido de ${p.nome} recusado.`)}>Só recusar</button>
-            <button type="button" className="btn sm ghost" onClick={() => setRecusar(false)}>Voltar</button>
+            <button type="button" className="btn sm ghost" onClick={() => setRecusar(false)}>Manter o pedido</button>
           </div>
         </div>
       ) : (

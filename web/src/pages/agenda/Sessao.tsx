@@ -12,7 +12,7 @@ import { Icone } from "../../components/Desenhos";
 import { MeetDaSessao, useSala } from "../../components/Meet";
 import { WhatsAppDrawer } from "../../components/WhatsApp";
 import type { Block, Conferencia, Horario, Melhores, PatientRow } from "../../lib/types";
-import { HorarioBotao, Motivos, SessoesSob, TipoNovo, art, avisar, fixoTxt, horaTxt, quandoTxt, reais, sessaoTxt, sessoesDe, useSessoesSob, type AvisoPaciente, type SessaoAgenda, type TextoNovo } from "./comum";
+import { HorarioBotao, Motivos, SessoesSob, TipoNovo, art, avisar, fixoTxt, horaTxt, quandoTxt, reais, sessaoTxt, sessoesDe, useDescartar, useSessoesSob, type AvisoPaciente, type SessaoAgenda, type TextoNovo } from "./comum";
 
 const REPETIR: [number, string][] = [[1, "Só esta sessão"], [4, "4 sessões"], [8, "8 sessões"], [12, "12 sessões"], [26, "26 sessões"]];
 const PASSO: Record<string, string> = { semanal: "Toda semana", quinzenal: "A cada 2 semanas", mensal: "A cada 4 semanas" };
@@ -46,16 +46,23 @@ function sugeridos(mel: Melhores | null): Horario[] {
   return out.slice(0, 5);
 }
 
-/** The patient, found by typing part of the name or of the phone; two with the same name show the end of the phone. */
-function EscolhaPaciente({ pacientes, valor, fixo, onEscolher }: { pacientes: PatientRow[]; valor: number | ""; fixo?: boolean; onEscolher: (id: number | "") => void }) {
+/** The patient, found by typing part of the name or of the phone; two with the same name show the end of the phone and
+ *  of the CPF (the CPF's when the phone is the same too: a family's shared number). */
+function EscolhaPaciente({ pacientes, valor, fixo, onEscolher }: { pacientes: (PatientRow & { cpf_fim?: string })[]; valor: number | ""; fixo?: boolean; onEscolher: (id: number | "") => void }) {
   const id = useId();
   const [q, setQ] = useState("");
   const [aberto, setAberto] = useState(false);
   const [ativo, setAtivo] = useState(0);
   const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
   const dig = q.replace(/\D/g, "");
-  const fim = (p: PatientRow) => p.telefone.replace(/\D/g, "").slice(-4);
+  const fone = (p: PatientRow) => p.telefone.replace(/\D/g, "").slice(-4);
   const repetidos = new Set(pacientes.filter((p, i) => pacientes.findIndex((x) => norm(x.nome) === norm(p.nome)) !== i).map((p) => norm(p.nome)));
+  // "final 1234", and "CPF final 123" when another one of the same name has that phone too (or none)
+  const fim = (p: PatientRow & { cpf_fim?: string }) => {
+    const f = fone(p);
+    const unico = !!f && !pacientes.some((x) => x.id !== p.id && norm(x.nome) === norm(p.nome) && fone(x) === f);
+    return unico ? `final ${f}` : p.cpf_fim ? `CPF final ${p.cpf_fim}` : f ? `final ${f}` : "";
+  };
   const achados = pacientes.filter((p) => !norm(q) || norm(p.nome).includes(norm(q)) || (dig.length >= 3 && p.telefone.replace(/\D/g, "").includes(dig))).slice(0, 8);
   const escolhido = pacientes.find((p) => p.id === valor);
   const escolher = (p: PatientRow) => { onEscolher(p.id); setQ(""); setAberto(false); };
@@ -64,7 +71,7 @@ function EscolhaPaciente({ pacientes, valor, fixo, onEscolher }: { pacientes: Pa
       <span id={`${id}-r`}>Paciente</span>
       {escolhido ? (
         <div className="ag-escolhido">
-          <b className="grow ellipsis">{escolhido.nome}{repetidos.has(norm(escolhido.nome)) && fim(escolhido) && <span className="muted num"> · final {fim(escolhido)}</span>}</b>
+          <b className="grow ellipsis">{escolhido.nome}{repetidos.has(norm(escolhido.nome)) && fim(escolhido) && <span className="muted num"> · {fim(escolhido)}</span>}</b>
           {!fixo && <button type="button" className="btn sm ghost" onClick={() => { onEscolher(""); setAberto(true); }}>Trocar</button>}
         </div>
       ) : (
@@ -85,7 +92,7 @@ function EscolhaPaciente({ pacientes, valor, fixo, onEscolher }: { pacientes: Pa
                 <li key={p.id} id={`${id}-${p.id}`} role="option" aria-selected={i === ativo} className={i === ativo ? "on" : ""}
                   onMouseDown={(e) => { e.preventDefault(); escolher(p); }} onMouseEnter={() => setAtivo(i)}>
                   <span className="grow ellipsis">{p.nome}</span>
-                  {(repetidos.has(norm(p.nome)) || dig.length >= 3) && fim(p) && <span className="tiny muted num">final {fim(p)}</span>}
+                  {repetidos.has(norm(p.nome)) ? fim(p) && <span className="tiny muted num">{fim(p)}</span> : dig.length >= 3 && fone(p) && <span className="tiny muted num">final {fone(p)}</span>}
                 </li>
               ))}
             </ul>
@@ -96,11 +103,12 @@ function EscolhaPaciente({ pacientes, valor, fixo, onEscolher }: { pacientes: Pa
   );
 }
 
-/** `inicio` with no time ("2026-10-21T"): a day already gone, with the time to choose. `repetir`: the series asked for
- *  (a fixed time picked in Melhores horários). A date already gone records the session as done, with no message.
- *  `texto`: what was typed in the new entry's windows (the week keeps it while the tabs switch windows). */
-export function NewSession({ inicio, bloquear, patientId, repetir, onClose, onEvento, texto }: { inicio: string; bloquear?: boolean; patientId?: number; repetir?: number;
-  onClose: () => void; onEvento?: (inicio: string) => void; texto?: { current: TextoNovo } }) {
+/** `inicio` with no time ("2026-10-21T"): a day already gone, with the time to choose (`sugerido`: the best suggested
+ *  time is chosen as they arrive). `repetir` and `frequencia`: the series asked for (a fixed time picked in Melhores
+ *  horários or in Encaixar: "A cada 15 dias" for someone who comes every week). A date already gone records the session
+ *  as done, with no message. `texto`: what was typed in the new entry's windows (the week keeps it while the tabs switch). */
+export function NewSession({ inicio, bloquear, patientId, repetir, frequencia, sugerido, onClose, onEvento, texto }: { inicio: string; bloquear?: boolean; patientId?: number; repetir?: number;
+  frequencia?: string; sugerido?: boolean; onClose: () => void; onEvento?: (inicio: string) => void; texto?: { current: TextoNovo } }) {
   const { data: pts } = useData<PatientRow[]>("/patients");
   const { ov } = useApp();
   const act = useAction();
@@ -125,6 +133,13 @@ export function NewSession({ inicio, bloquear, patientId, repetir, onClose, onEv
   // from the week that was open (a time clicked three weeks ahead suggests that week), never before today
   const { data: mel } = useData<Melhores>(mode === "sessao" && pid ? `/agenda/melhores?patient_id=${pid}&n=4&perto=${inicio.slice(0, 10)}` : null);
   const sug = sugeridos(mel);
+  // opened without a time ("Marcar outra sessão"): the best free time near that week, once they arrive, unless one was
+  // picked (the usual fixed time's next free date may be weeks ahead: it stays among the buttons)
+  useEffect(() => {
+    const h = mel?.melhores[0] ?? sug[0];
+    if (sugerido && !hora && h) { setDia(h.inicio.slice(0, 10)); setHora(h.inicio.slice(11, 16)); }
+  }, [mel]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const freq = frequencia ?? p?.frequencia;
   const quando = dia && hora ? `${dia}T${hora}` : "";
   const passou = mode === "sessao" && !!quando && quando < agora;
   const reps = passou ? 1 : rep;
@@ -136,10 +151,10 @@ export function NewSession({ inicio, bloquear, patientId, repetir, onClose, onEv
     if (mode !== "sessao" || !pid || !quando) { setConf(null); return; }
     let vivo = true;
     const t = window.setTimeout(() => {
-      api.post<Conf>("/agenda/conferir", { patient_id: pid, inicio: quando, repetir: reps, duracao: dur }).then((c) => { if (vivo) setConf(c); }, () => { if (vivo) setConf(null); });
+      api.post<Conf>("/agenda/conferir", { patient_id: pid, inicio: quando, repetir: reps, duracao: dur, frequencia }).then((c) => { if (vivo) setConf(c); }, () => { if (vivo) setConf(null); });
     }, 250);
     return () => { vivo = false; window.clearTimeout(t); };
-  }, [mode, pid, quando, reps, dur]);
+  }, [mode, pid, quando, reps, dur, frequencia]);
 
   const primeira = conf?.datas[0];
   const resto = conf?.datas.slice(1) ?? [];
@@ -157,13 +172,14 @@ export function NewSession({ inicio, bloquear, patientId, repetir, onClose, onEv
   const sob = useSessoesSob(quando, `${ateDia}T${fim}`, mode === "bloqueio" && completo);
   // closed before the screens refresh: the window's own lists (the patients, its suggested times) aren't fetched again
   const fechar = () => flushSync(onClose);
+  const cancelar = useDescartar(!!motivo.trim(), onClose);
 
   const save = async () => {
     if (!completo || bloqueado) return;
     if (mode === "sessao") {
       const r = await act(async () => {
         const r = await api.post<{ ids: number[]; puladas: { inicio: string; motivo: string }[]; aviso: AvisoPaciente | null }>("/appointments",
-          passou ? { patient_id: pid, inicio: quando, duracao: dur, realizada: true, forcar } : { patient_id: pid, inicio: quando, duracao: dur, repetir: rep, forcar, pular_feriados: pular });
+          passou ? { patient_id: pid, inicio: quando, duracao: dur, realizada: true, forcar } : { patient_id: pid, inicio: quando, duracao: dur, repetir: rep, forcar, pular_feriados: pular, ...(rep > 1 && frequencia ? { frequencia } : {}) });
         fechar();
         return r;
       });
@@ -210,7 +226,7 @@ export function NewSession({ inicio, bloquear, patientId, repetir, onClose, onEv
   return (
     <Drawer title={mode === "sessao" ? (passou ? "Registrar sessão" : "Nova sessão") : "Bloquear horário"} sub={quando ? when(quando, agora) : "Escolha o dia e o horário"} onClose={onClose}
       sujo={!!motivo.trim()}
-      footer={<><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>
+      footer={<><button type="button" className="btn ghost" onClick={cancelar}>Cancelar</button>
         <button type="button" className="btn primary" disabled={!completo || bloqueado} onClick={save}>{rotulo}</button></>}>
       {!patientId && onEvento && <TipoNovo modo={mode} onEscolher={(m) => (m === "evento" ? onEvento(quando || `${inicio.slice(0, 10)}T09:00`) : setMode(m))} />}
       <div className="form">
@@ -240,7 +256,7 @@ export function NewSession({ inicio, bloquear, patientId, repetir, onClose, onEv
               </select>
             </Field>
             {!passou && (
-              <Field label="Repetir" hint={p && rep > 1 ? `${PASSO[p.frequencia] ?? "Toda semana"}${hora ? ` às ${horaTxt(quando || `${dia}T${hora}`)}` : ""}, ${rep} sessões, ${valor} cada${p.convenio_nome ? `, pagas pelo convênio ${p.convenio_nome}` : ""}.` : undefined}>
+              <Field label="Repetir" hint={p && rep > 1 ? `${PASSO[freq ?? ""] ?? "Toda semana"}${hora ? ` às ${horaTxt(quando || `${dia}T${hora}`)}` : ""}, ${rep} sessões, ${valor} cada${p.convenio_nome ? `, pagas pelo convênio ${p.convenio_nome}` : ""}.` : undefined}>
                 <select className="input" value={rep} onChange={(e) => setRep(Number(e.target.value))}>
                   {REPETIR.map(([n, l]) => <option key={n} value={n}>{l}</option>)}
                 </select>
@@ -300,7 +316,7 @@ export function NewSession({ inicio, bloquear, patientId, repetir, onClose, onEv
                     {fixoNovo.feriados.length > 0 && ` ${fixoNovo.feriados.map((f) => `${dm(f.inicio)} (${f.feriado})`).join(", ")} ${fixoNovo.feriados.length === 1 ? "fica" : "ficam"} sem sessão, por ser feriado.`}
                     {" "}As cobranças em aberto acompanham, e a mensagem com o novo horário fica pronta para você enviar.</span>
                   <div className="row wrap"><button type="button" className="btn sm primary" onClick={mudarFixo}>Mudar o horário fixo</button>
-                    <button type="button" className="btn sm ghost" onClick={() => setFixoNovo(null)}>Voltar</button></div>
+                    <button type="button" className="btn sm ghost" onClick={() => setFixoNovo(null)}>Cancelar</button></div>
                 </div>
               )}
             </div>
@@ -361,8 +377,9 @@ export function SessionDrawer({ appt, now, remarcarPara, onClose }: { appt: ComC
 
   if (zap) return <WhatsAppDrawer pid={appt.patient_id} sessao={appt.id} onClose={() => setZap(false)} />;
   if (outra) {
+    // near a week later (a weekly patient's next session is there: the suggestions skip it), at the first suggested time
     const semana = somaMin(appt.inicio, 7 * 24 * 60);
-    return <NewSession inicio={semana > now ? semana : `${now.slice(0, 10)}T${appt.inicio.slice(11, 16)}`} patientId={appt.patient_id} onClose={onClose} />;
+    return <NewSession inicio={`${(semana > now ? semana : now).slice(0, 10)}T`} sugerido patientId={appt.patient_id} onClose={onClose} />;
   }
 
   const fechar = () => flushSync(onClose);
@@ -382,7 +399,7 @@ export function SessionDrawer({ appt, now, remarcarPara, onClose }: { appt: ComC
   const desmarcarSessao = async () => {
     const r = await act(async () => { const r = await status({ status: "cancelada", por: quem, ...(perdoar ? { cobrar: false } : {}) }); fechar(); return r; });
     if (!r) return;
-    const msg = r.aviso ? ` O aviso para ${first(appt.nome)} está pronto para sair do seu WhatsApp, nas pendências de hoje.` : "";
+    const msg = !r.aviso ? "" : r.aviso.automatico ? ` ${first(appt.nome)} recebe o aviso no WhatsApp.` : ` O aviso para ${first(appt.nome)} está pronto para sair do seu WhatsApp, nas pendências de hoje.`;
     toast(`Sessão desmarcada.${msg}`, false, { rotulo: "Desfazer", fazer: reabrir });
   };
 
@@ -394,6 +411,7 @@ export function SessionDrawer({ appt, now, remarcarPara, onClose }: { appt: ComC
   const ocupado = !!c0?.firme;
   const brando = !!c0 && !c0.firme && !!c0.tipo;
   const mesmo = novo === appt.inicio;
+  const jaPassou = !mesmo && !!dia && !!hora && novo < now;
   const desfaz = editar && (appt.status === "faltou" || (appt.status === "cancelada" && fim > now) || (appt.status === "realizada" && !appt.iniciada_em && !appt.encerrada_em));
   const cobTxt = !cob ? "" : cob.estado === "pago" ? `Cobrança de ${reais(cob.valor)} paga.` : cob.estado === "cancelada" ? "Cobrança cancelada." : `Cobrança de ${reais(cob.valor)} em aberto.`;
 
@@ -424,12 +442,13 @@ export function SessionDrawer({ appt, now, remarcarPara, onClose }: { appt: ComC
           {!started && appt.status === "agendada" && confirmar && (
             <button type="button" className="btn" onClick={() => act(() => status({ status: "confirmada" }), "Sessão marcada como confirmada.")}>Marcar como confirmada</button>
           )}
-          {salaInfo && <MeetDaSessao s={salaInfo} onWhatsapp={() => setZap(true)} />}
+          {salaInfo && (editar ? <MeetDaSessao s={salaInfo} onWhatsapp={() => setZap(true)} />
+            : meet && !sala && <a className="small meet-link" href={meet} target="_blank" rel="noopener noreferrer">Link do Meet desta sessão<ExternalLink size={13} aria-hidden /></a>)}
           {modo === "falta" && (
             <div className="confirm neutro">
               <span className="small">Registrar falta de {appt.nome}? {cob ? (cob.convenio ? "O convênio não paga a falta." : cob.estado === "aberta" ? `A cobrança de ${reais(cob.valor)} continua.` : cobTxt) : ""}</span>
               <div className="row wrap"><button type="button" className="btn sm primary" onClick={falta}>Registrar falta</button>
-                <button type="button" className="btn sm ghost" onClick={() => setModo("")}>Voltar</button></div>
+                <button type="button" className="btn sm ghost" onClick={() => setModo("")}>Cancelar</button></div>
             </div>
           )}
           {modo === "remarcar" && (
@@ -447,18 +466,18 @@ export function SessionDrawer({ appt, now, remarcarPara, onClose }: { appt: ComC
                 <Field label="Horário"><input className="input" type="time" step={900} value={hora} onChange={(e) => setHora(e.target.value)} /></Field>
               </div></div>
               <div aria-live="polite" className="col" style={{ gap: 6 }}>
-                {!mesmo && ocupado && <p className="note small ag-ruim" role="alert" style={{ margin: 0 }}>Esse horário já está ocupado: {c0!.motivo}. Escolha outro.</p>}
-                {!mesmo && brando && (
+                {jaPassou ? <p className="note small ag-ruim" role="alert" style={{ margin: 0 }}>Esse horário já passou. Escolha um dia e um horário a partir de agora.</p>
+                  : !mesmo && ocupado && <p className="note small ag-ruim" role="alert" style={{ margin: 0 }}>Esse horário já está ocupado: {c0!.motivo}. Escolha outro.</p>}
+                {!mesmo && !jaPassou && brando && (
                   <label className="note small row" style={{ gap: 10, alignItems: "flex-start", margin: 0 }}>
                     <input type="checkbox" checked={forcar} onChange={(e) => setForcar(e.target.checked)} style={{ marginTop: 2 }} />
                     <span>Nesse horário: {c0!.motivo}. <b>Remarcar mesmo assim</b>.</span>
                   </label>
                 )}
-                {!mesmo && !ocupado && c0?.fora_do_expediente && <p className="small muted" style={{ margin: 0 }}>Esse horário está fora do seu horário de atendimento.</p>}
-                {!mesmo && novo < now && <p className="small muted" style={{ margin: 0 }}>Esse horário já passou.</p>}
+                {!mesmo && !jaPassou && !ocupado && c0?.fora_do_expediente && <p className="small muted" style={{ margin: 0 }}>Esse horário está fora do seu horário de atendimento.</p>}
               </div>
               <div className="row wrap">
-                <button type="button" className="btn primary sm" disabled={!dia || !hora || mesmo || !conf || ocupado || (brando && !forcar)} onClick={mudar}>
+                <button type="button" className="btn primary sm" disabled={!dia || !hora || mesmo || jaPassou || !conf || ocupado || (brando && !forcar)} onClick={mudar}>
                   {conf?.zap_auto ? "Remarcar e avisar" : "Remarcar"}</button>
                 <button type="button" className="btn ghost sm" onClick={() => setModo("")}>Cancelar</button></div>
               {conf && !conf.zap_auto && <p className="tiny muted" style={{ margin: 0 }}>A mensagem com o novo horário fica pronta para você enviar do seu WhatsApp.</p>}
@@ -500,6 +519,7 @@ export function SessionDrawer({ appt, now, remarcarPara, onClose }: { appt: ComC
           {editar && modo === "" && appt.status !== "andamento" && (
             <button type="button" className="linkbtn ag-perigo" onClick={() => setModo("desmarcar")}>Desmarcar a sessão</button>
           )}
+          {!confirmar && <p className="small muted" style={{ margin: 0 }}>Pelo seu acesso, a agenda é só para consulta.</p>}
         </div>
       )}
       {!live && (
@@ -537,6 +557,7 @@ export function BlockDrawer({ b, onClose }: { b: Block; onClose: () => void }) {
   const mesmoDia = b.inicio.slice(0, 10) === b.fim.slice(0, 10);
   const periodo = mesmoDia ? `${dm(b.inicio)}, ${hm(b.inicio)} a ${hm(b.fim)}` : `de ${dm(b.inicio)} a ${dm(b.fim)}`;
   const sob = useSessoesSob(inicio, fim, editar && mudou && valido);
+  const fechar = useDescartar(editar && mudou, onClose);
   const salvar = async () => {
     const r = await act(async () => { const r = await api.post<{ sessoes: { nome: string; inicio: string }[] }>("/blocks", { id: b.id, inicio, fim, motivo }); flushSync(onClose); return r; });
     if (r) avisoSob(toast, "Bloqueio atualizado", r.sessoes);
@@ -545,7 +566,7 @@ export function BlockDrawer({ b, onClose }: { b: Block; onClose: () => void }) {
     <Drawer title={b.motivo || "Horário bloqueado"} sub={mesmoDia ? periodo : `De ${dm(b.inicio)}, ${hm(b.inicio)} a ${dm(b.fim)}, ${hm(b.fim)}`} onClose={onClose} sujo={editar && mudou}
       footer={editar ? <>
         {!liberar && <button type="button" className="btn danger" style={{ marginRight: "auto" }} onClick={() => setLiberar(true)}>Liberar horário</button>}
-        <button type="button" className="btn ghost" onClick={onClose}>Fechar</button>
+        <button type="button" className="btn ghost" onClick={fechar}>{mudou ? "Cancelar" : "Fechar"}</button>
         <button type="button" className="btn primary" disabled={!mudou || !valido} onClick={salvar}>Salvar</button></> : undefined}>
       {liberar && (
         <div className="confirm">

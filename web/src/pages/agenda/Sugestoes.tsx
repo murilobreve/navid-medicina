@@ -164,7 +164,7 @@ function Passos({ chave, passos }: { chave: string; passos: PassoMudanca[] }) {
                 {aviso && <span className="small ag-ruim" role="alert">{aviso}</span>}
                 <div className="row wrap">{aviso ? <button type="button" className="btn sm primary" onClick={() => mover(p, true)}>Mudar mesmo assim</button>
                   : <button type="button" className="btn sm primary" onClick={() => mover(p)}>Mudar</button>}
-                  <button type="button" className="btn sm ghost" onClick={() => { setConfirma(null); setAviso(null); }}>Voltar</button></div>
+                  <button type="button" className="btn sm ghost" onClick={() => { setConfirma(null); setAviso(null); }}>Cancelar</button></div>
               </div>
             ) : (
               <div className="row wrap" style={{ gap: 6 }}>
@@ -237,7 +237,7 @@ function ItemSugestao({ s, onMarcar, aberto }: { s: Sugestao; onMarcar: (pid: nu
             <span className="small">Remarcar a sessão de {quem || "paciente"} para <b>{quandoTxt(remarcar.inicio)}</b>? Se ainda não combinou com {quem || "o paciente"}, proponha antes pelo WhatsApp.</span>
             <div className="row wrap">
               <button type="button" className="btn sm primary" onClick={() => mover(remarcar)}>Remarcar</button>
-              <button type="button" className="btn sm ghost" onClick={() => setRemarcar(null)}>Voltar</button>
+              <button type="button" className="btn sm ghost" onClick={() => setRemarcar(null)}>Cancelar</button>
             </div>
           </div>
         ) : (
@@ -285,13 +285,14 @@ function Grupo({ tipo, itens, onMarcar, aberta }: { tipo: TipoSugestao; itens: S
 /* ---------------------------------------------------------------- where does someone fit */
 const PERIODOS: [string, number[]][] = [["Manhã", [7, 8, 9, 10, 11]], ["Tarde", [12, 13, 14, 15, 16, 17]], ["Noite", [18, 19, 20, 21]]];
 
-function Encaixar({ onMarcar }: { onMarcar: (pid: number, inicio: string) => void }) {
+function Encaixar({ onMarcar }: { onMarcar: (pid: number, inicio: string, repetir?: number, frequencia?: string) => void }) {
   const act = useAction();
   const { ov } = useApp();  // Sunday only for whoever works on Sundays
-  const editar = useAcesso().pode("agenda_editar");
+  const acesso = useAcesso();
+  const editar = acesso.pode("agenda_editar");
   const toast = useToast();
   const { data: pts } = useData<PatientRow[]>("/patients");
-  const { data: todos } = useData<Waiting[]>("/waitlist");
+  const { data: todos } = useData<Waiting[]>(acesso.pode("espera") ? "/waitlist" : null);
   const fila = todos?.filter((w) => w.tipo !== "recorrente");  // someone already in care is answered in Pedidos de horário
   const [quem, setQuem] = useState("novo");
   const [freq, setFreq] = useState<"semanal" | "quinzenal">("semanal");
@@ -308,7 +309,7 @@ function Encaixar({ onMarcar }: { onMarcar: (pid: number, inicio: string) => voi
   const { data, error } = useData<Encaixe>(pronto ? `/agenda/encaixe?${q}` : null);
   const alterna = <T,>(lista: T[], v: T) => (lista.includes(v) ? lista.filter((x) => x !== v) : [...lista, v]);
   const marcar = async (inicio: string) => {
-    if (quem.startsWith("p")) onMarcar(Number(quem.slice(1)), inicio);
+    if (quem.startsWith("p")) onMarcar(Number(quem.slice(1)), inicio, 12, freq);
     else if (quem.startsWith("w")) await marcarDaEspera(act, toast, Number(quem.slice(1)), inicio, 12);
   };
   return (
@@ -416,7 +417,7 @@ function Preferencias({ p }: { p: PrefsAgenda }) {
 export default function Sugestoes({ aberta }: { aberta: string | null }) {
   const { ov } = useApp();
   const { data, error, reload } = useData<SugestoesAgenda>("/agenda/sugestoes", 60000, true);
-  const [novo, setNovo] = useState<{ pid: number; inicio: string } | null>(null);
+  const [novo, setNovo] = useState<{ pid: number; inicio: string; repetir?: number; frequencia?: string } | null>(null);
   useEffect(() => {
     if (aberta && data) document.getElementById(`sug-${aberta}`)?.scrollIntoView({ block: "center" });
   }, [aberta, data]);
@@ -425,7 +426,7 @@ export default function Sugestoes({ aberta }: { aberta: string | null }) {
   const grupos = new Map<TipoSugestao, Sugestao[]>();
   for (const s of data.sugestoes) grupos.set(s.tipo, [...(grupos.get(s.tipo) ?? []), s]);
   const ordem = [...grupos.entries()].sort((a, b) => b[1][0].prioridade - a[1][0].prioridade);
-  const marcar = (pid: number, inicio: string) => setNovo({ pid, inicio });
+  const marcar = (pid: number, inicio: string, repetir?: number, frequencia?: string) => setNovo({ pid, inicio, repetir, frequencia });
   return (
     <>
       <div className="kstrip">
@@ -452,7 +453,7 @@ export default function Sugestoes({ aberta }: { aberta: string | null }) {
           <Preferencias p={data.preferencias} />
         </div>
       </div>
-      {novo && <NewSession inicio={novo.inicio} patientId={novo.pid} onClose={() => setNovo(null)} />}
+      {novo && <NewSession inicio={novo.inicio} patientId={novo.pid} repetir={novo.repetir} frequencia={novo.frequencia} onClose={() => setNovo(null)} />}
     </>
   );
 }

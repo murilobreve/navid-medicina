@@ -6,7 +6,7 @@ import { api } from "../../lib/api";
 import { dm, first, isoMin, parse } from "../../lib/format";
 import { navigate } from "../../lib/router";
 import { linkWhatsapp } from "../../components/WhatsApp";
-import { changed, type useAction, type useToast } from "../../components/ui";
+import { changed, useConfirmar, type useAction, type useToast } from "../../components/ui";
 import type { Appointment, Horario, MarcadoDaEspera } from "../../lib/types";
 
 /** A session as the week brings it: its charge too, for whoever sees the money (main.list_appointments). */
@@ -27,6 +27,16 @@ export function avisar(toast: ReturnType<typeof useToast>, feito: string, aviso?
     window.open(linkWhatsapp(aviso.telefone, aviso.texto), "_blank", "noopener");
     if (aviso.outbox_id) api.post(`/outbox/${aviso.outbox_id}/enviada`).then(changed, () => {});
   } });
+}
+
+/** A window's own "Cancelar" with something typed and not saved: it asks first, as the window's X and Esc do. */
+export function useDescartar(sujo: boolean, onClose: () => void) {
+  const confirmar = useConfirmar();
+  return async () => {
+    if (sujo && !(await confirmar({ titulo: "Descartar o que foi escrito?", texto: "O que você digitou nesta janela ainda não foi salvo.",
+      confirmar: "Descartar", cancelar: "Continuar escrevendo", perigo: true }))) return;
+    onClose();
+  };
 }
 
 /** "a sessão de Ana (12/11, 14:00) continua marcada", "as sessões de Ana e Bia continuam marcadas": no gender to guess. */
