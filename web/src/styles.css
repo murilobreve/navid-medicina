@@ -289,6 +289,14 @@ table.t .r { text-align: right; }
 .toast button:hover { color: #EEF2F8; }
 .toast button svg { color: inherit; }
 .toast.err svg { color: #EF8A80; }
+.toast button.toast-acao { color: var(--brand); font-weight: 600; font-size: 14px; padding: 4px 8px; margin-left: 4px; }
+.toast button.toast-acao:hover { color: #EEF2F8; }
+/* a window open: the page behind stays still */
+html.sem-rolar, html.sem-rolar body { overflow: hidden; }
+.drawer.centro.pequeno { width: min(460px, calc(100vw - 32px)); }
+.btn.perigo { background: var(--bad); border-color: var(--bad); color: #fff; }
+.btn.perigo:hover:not(:disabled) { filter: brightness(.94); }
+.btn.perigo:disabled { opacity: .5; cursor: not-allowed; }
 @keyframes rise { from { transform: translate(-50%, 10px); opacity: 0 } }
 .confirm { border: 1px solid var(--bad); background: var(--bad-soft); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
 
@@ -1171,6 +1179,8 @@ ol.transcricao li.pac b { color: var(--brand-ink, var(--ink)); }
 .toggle-row .opt.on { background: var(--brand-soft); color: var(--brand-ink); font-weight: 600; box-shadow: none; }
 .toggle-row .opt .n { margin-left: 6px; font-weight: 500; opacity: .8; font-variant-numeric: tabular-nums; }
 .toggle-row[role="tablist"] { width: 100%; justify-content: center; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+/* on a phone the tabs scroll sideways: centred, the first ones would sit before the start and could never be reached */
+@media (max-width: 640px) { .toggle-row[role="tablist"] { justify-content: flex-start; } }
 .form .toggle-row, .field .toggle-row { padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .tabs { gap: 2px; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
 .tabs button { border-bottom: 0; margin: 0; border-radius: 8px; padding: 7px 10px; font-size: 13px; }
