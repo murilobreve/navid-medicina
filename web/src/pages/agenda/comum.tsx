@@ -3,11 +3,37 @@
 import { useState, type ReactNode } from "react";
 import { Info } from "lucide-react";
 import { api } from "../../lib/api";
-import { dm, parse } from "../../lib/format";
+import { dm, first, parse } from "../../lib/format";
 import { navigate } from "../../lib/router";
 import { linkWhatsapp } from "../../components/WhatsApp";
-import type { useAction, useToast } from "../../components/ui";
-import type { Horario, MarcadoDaEspera } from "../../lib/types";
+import { changed, type useAction, type useToast } from "../../components/ui";
+import type { Appointment, Horario, MarcadoDaEspera } from "../../lib/types";
+
+/** A session as the week brings it: its charge too, for whoever sees the money (main.list_appointments). */
+export type SessaoAgenda = Appointment & { cobranca?: { valor: number; estado: "aberta" | "pago" | "cancelada"; convenio: boolean } | null };
+
+/** The message a change queued for the patient (main._aviso_paciente): Navid's WhatsApp sends it by itself
+ *  (`automatico`), or it waits for the psychologist's own WhatsApp. */
+export type AvisoPaciente = { automatico: boolean; texto: string; telefone: string; outbox_id: number | null; nome: string };
+
+/** The notice after a change that tells the patient: says who sends the message, never that it went when it didn't.
+ *  Waiting for the psychologist's WhatsApp, the notice opens it with the text ready (and marks it sent). */
+export function avisar(toast: ReturnType<typeof useToast>, feito: string, aviso?: AvisoPaciente | null) {
+  if (!aviso) { toast(feito); return; }
+  const nome = first(aviso.nome);
+  if (aviso.automatico) { toast(`${feito} ${nome} recebe o aviso no WhatsApp.`); return; }
+  if (!aviso.telefone) { toast(`${feito} O aviso para ${nome} ficou pronto, mas o cadastro está sem WhatsApp.`); return; }
+  toast(`${feito} O aviso para ${nome} está pronto para sair do seu WhatsApp.`, false, { rotulo: "Enviar pelo WhatsApp", fazer: () => {
+    window.open(linkWhatsapp(aviso.telefone, aviso.texto), "_blank", "noopener");
+    if (aviso.outbox_id) api.post(`/outbox/${aviso.outbox_id}/enviada`).then(changed, () => {});
+  } });
+}
+
+/** "a sessão de Ana (12/11, 14:00) continua marcada", "as sessões de Ana e Bia continuam marcadas": no gender to guess. */
+export function sessoesDe(nomes: string[]): string {
+  const lista = nomes.length === 1 ? nomes[0] : `${nomes.slice(0, -1).join(", ")} e ${nomes[nomes.length - 1]}`;
+  return nomes.length === 1 ? `a sessão de ${lista} continua marcada` : `as sessões de ${lista} continuam marcadas`;
+}
 
 /** Booking someone from the waiting list: a new patient opens their sign-up to complete; someone already in care
  *  (a request from the page) keeps their own record, and the toast says so. */
