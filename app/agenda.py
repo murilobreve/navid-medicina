@@ -184,9 +184,11 @@ class Item:
 
 
 def reserva_ate(w: dict) -> datetime:
-    """A request's slot is held for 72 hours after it arrived, or after the psychologist last answered it."""
+    """A request's slot is held for 72 hours after it arrived, or after the psychologist last answered it, and never past
+    the time asked for (a hold that outlasts the session's start means nothing)."""
     base = max(w.get("criado_em") or "", w.get("contatado_em") or "")
-    return datetime.fromisoformat(base) + timedelta(hours=RESERVA_HORAS)
+    ate = datetime.fromisoformat(base) + timedelta(hours=RESERVA_HORAS)
+    return min(ate, datetime.fromisoformat(w["horario"])) if w.get("horario") else ate
 
 
 def reservas(agora: datetime | None = None) -> list[dict]:

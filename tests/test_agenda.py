@@ -238,6 +238,31 @@ def test_livres_do_site_para_horario_fixo_e_reserva_em_todas_as_listas(api, monk
     auth._tentativas.clear()
 
 
+def test_reserva_do_pedido_acaba_no_horario_pedido(api, monkeypatch):
+    """A hold never outlasts the time asked for: a time two days ahead is held until it starts, not for 72 hours, and an
+    answer from the psychologist doesn't push it past it either. The week says the same end as the requests."""
+    limpar()
+    anon = TestClient(main.app)
+    url = f"/api/c/{SLUG['a']}/interesse"
+    perto, longe = "2026-10-07T10:00", "2026-10-09T10:00"   # 45 h and 93 h after Monday 13:00
+    for nome, fone, h in (("Lia Mota", "(11) 97777-0000", perto), ("Davi Rocha", "(11) 96666-0000", longe)):
+        r = anon.post(url, json={"nome": nome, "telefone": fone, "aceite": True, "tipo": "novo", "frequencia": "unica", "horario": h})
+        assert r.status_code == 200, r.text
+    ps = {p["nome"]: p for p in api.get("/api/agenda/pedidos").json()}
+    assert (ps["Lia Mota"]["reserva_ate"], ps["Lia Mota"]["reservado"]) == (perto, True)
+    assert (ps["Davi Rocha"]["reserva_ate"], ps["Davi Rocha"]["reservado"]) == ("2026-10-08T13:00", True)
+    semana = api.get("/api/agenda/semana?inicio=2026-10-05&fim=2026-10-11").json()
+    assert {r["nome"]: r["reserva_ate"] for r in semana["reservas"]} == {"Lia Mota": perto, "Davi Rocha": "2026-10-08T13:00"}
+    # answered on Wednesday morning: 72 hours more would end on Saturday, after Friday's time
+    monkeypatch.setenv("DIVA_NOW", "2026-10-07T09:00")
+    assert api.post(f"/api/waitlist/{ps['Davi Rocha']['id']}/contatado", json={}).status_code == 200
+    davi = next(p for p in api.get("/api/agenda/pedidos").json() if p["nome"] == "Davi Rocha")
+    assert (davi["reserva_ate"], davi["reservado"]) == (longe, True)
+    monkeypatch.setenv("DIVA_NOW", "2026-10-05T13:00")
+    anon.close()
+    auth._tentativas.clear()
+
+
 def test_pedido_de_quem_ja_e_paciente_reconhecido_pelo_telefone(api):
     limpar()
     marina = paciente(api, "Marina Lopes", "11987612093")
