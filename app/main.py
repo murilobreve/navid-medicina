@@ -1442,10 +1442,21 @@ def patch_patient(pid: int, request: Request, body: dict = Body(...)):
 # ------------------------------------------------------------------ appointments
 @app.get("/api/appointments")
 def list_appointments(inicio: str, fim: str):
+    """`cobranca` on each session (its value and whether it is open, paid or called off), for whoever sees the money:
+    the agenda's window says what a missed or cancelled session does to it."""
+    sessoes = equipe.filtrar_sessoes([_status_vivo(a) for a in db.rows(
+        "SELECT a.*, p.nome, p.status pstatus FROM appointments a JOIN patients p ON p.id = a.patient_id "
+        "WHERE a.inicio >= ? AND a.inicio < ? ORDER BY a.inicio", inicio[:10], _dia(fim[:10])[1])])
+    if sessoes and equipe.pode("financeiro_ver"):
+        cob = {r["appointment_id"]: r for r in db.rows(
+            "SELECT appointment_id, valor, pago_em, cancelada_em, convenio_id FROM charges WHERE appointment_id IN (SELECT id FROM appointments "
+            "WHERE inicio >= ? AND inicio < ?) ORDER BY id DESC", inicio[:10], _dia(fim[:10])[1])}
+        for a in sessoes:
+            ch = cob.get(a["id"])
+            a["cobranca"] = {"valor": ch["valor"], "estado": "pago" if ch["pago_em"] else "cancelada" if ch["cancelada_em"] else "aberta",
+                             "convenio": ch["convenio_id"] is not None} if ch else None
     return {
-        "sessoes": equipe.filtrar_sessoes([_status_vivo(a) for a in db.rows(
-            "SELECT a.*, p.nome, p.status pstatus FROM appointments a JOIN patients p ON p.id = a.patient_id "
-            "WHERE a.inicio >= ? AND a.inicio < ? ORDER BY a.inicio", inicio[:10], _dia(fim[:10])[1])]),
+        "sessoes": sessoes,
         "bloqueios": db.rows("SELECT * FROM blocks WHERE substr(inicio, 1, 10) <= ? AND substr(fim, 1, 10) >= ? ORDER BY inicio", fim, inicio),
     }
 
@@ -1458,11 +1469,23 @@ def _conflito(c, inicio: datetime, dur: int, ignorar: int | None = None, ignorar
     return r[0] if r else None
 
 
+def _aviso_paciente(c, pid: int, modelo: bool) -> dict:
+    """What the screen says about the message just queued for the patient: Navid's WhatsApp sends it by itself (a
+    template message, WhatsApp on, the patient agreed, a usable number: whatsapp.py), or it waits for the psychologist's
+    own WhatsApp, with the text, the number and the id to mark it sent (/outbox/{id}/enviada)."""
+    o = c.execute("SELECT id, texto FROM outbox WHERE patient_id = ? ORDER BY id DESC LIMIT 1", (pid,)).fetchone()
+    p = dict(c.execute("SELECT nome, telefone, wa_autorizado_em, wa_saiu_em FROM patients WHERE id = ?", (pid,)).fetchone())
+    auto = modelo and whatsapp.ligado() and whatsapp.autorizado(p) and bool(whatsapp.telefone(p["telefone"]))
+    return {"automatico": auto, "texto": o["texto"] if o else "", "telefone": p["telefone"] or "", "outbox_id": o["id"] if o else None, "nome": p["nome"]}
+
+
 @app.post("/api/appointments")
 def create_appointment(body: dict = Body(...)):
     """One session or a series (`repetir`, at the patient's frequency). The first date must be free; a later one with a
     conflict is skipped and comes back in `puladas`, so the screen can say which. `forcar` books over an event or a
-    held request; `pular_feriados` skips the repeats that fall on a national holiday."""
+    held request; `pular_feriados` skips the repeats that fall on a national holiday. `realizada`: a session that
+    already happened, recorded after the fact (no message, and its charge is due from today, not overdue at once).
+    A date already gone never gets the "marcada" message."""
     try:
         pid = int(body["patient_id"])
     except (KeyError, TypeError, ValueError):
@@ -1474,11 +1497,20 @@ def create_appointment(body: dict = Body(...)):
         repetir = max(1, min(int(body.get("repetir") or 1), 26))
     except (KeyError, TypeError, ValueError):
         raise HTTPException(422, "Confira o dia, o horário e quantas vezes repetir.") from None
+    if body.get("duracao") and not 15 <= dur <= 240:
+        raise HTTPException(422, "A duração vai de 15 minutos a 4 horas.")
+    agora = db.now()
+    realizada = bool(body.get("realizada"))
+    if realizada:
+        if inicio >= agora:
+            raise HTTPException(422, "Só dá para registrar como realizada uma sessão que já passou.")
+        repetir = 1
     passo = FREQUENCIAS.get(p["frequencia"], 7)
     conv = financeiro.convenio_do_paciente(p)  # the plan pays: its value, after its payment term
     wid = int(body["waitlist_id"]) if body.get("waitlist_id") else None
     forcar, pular_feriados = bool(body.get("forcar")), bool(body.get("pular_feriados"))
-    criadas, puladas = [], []
+    criadas, puladas, futuras = [], [], []
+    aviso = None
     with db.tx() as c:
         for i in range(repetir):
             ini = inicio + timedelta(days=passo * i)
@@ -1490,28 +1522,41 @@ def create_appointment(body: dict = Body(...)):
                 puladas.append({"inicio": iso(ini), "motivo": conflito})
                 continue
             primeira = not c.execute("SELECT 1 FROM appointments WHERE patient_id = ? AND status = 'realizada'", (pid,)).fetchone() and i == 0
-            cur = c.execute("INSERT INTO appointments (patient_id, inicio, duracao, status, primeira) VALUES (?, ?, ?, 'agendada', ?)",
-                            (pid, iso(ini), dur, int(primeira)))
-            valor, vencimento, convenio_id = financeiro.cobranca_da_sessao(p, ini.date(), conv)
+            cur = c.execute("INSERT INTO appointments (patient_id, inicio, duracao, status, primeira) VALUES (?, ?, ?, ?, ?)",
+                            (pid, iso(ini), dur, "realizada" if realizada else "agendada", int(primeira)))
+            # recorded after the fact, it is due from today: the collection message doesn't go out at once for an old date
+            valor, vencimento, convenio_id = financeiro.cobranca_da_sessao(p, max(ini.date(), agora.date()) if realizada and not conv else ini.date(), conv)
             c.execute("INSERT INTO charges (patient_id, appointment_id, descricao, valor, vencimento, convenio_id) VALUES (?, ?, ?, ?, ?, ?)",
                       (pid, cur.lastrowid, f"Sessão de {ini.strftime('%d/%m')}", valor, vencimento, convenio_id))
             criadas.append(cur.lastrowid)
+            if ini > agora:
+                futuras.append(cur.lastrowid)
         if wid:
             c.execute("DELETE FROM waitlist WHERE id = ?", (wid,))
         quando = logic.quando_txt(iso(inicio))
         mais = len(criadas) - 1
-        log(c, "psi", _me(), f"Marcou {p['nome']} {quando}" + (f" e mais {mais} {'sessão' if mais == 1 else 'sessões'}" if mais else "")
-            + (f", {len(puladas)} {'data ficou' if len(puladas) == 1 else 'datas ficaram'} de fora." if puladas else "."))
-        logic.enviar(c, pid, "WhatsApp", logic.assunto("marcada"), logic.texto("marcada", p["nome"], quando=quando, hora=inicio.strftime("%H:%M")), "agenda",
-                     dados={"modelo": "navid_horario_marcado", "aid": criadas[0]} if criadas else None)
-    video.depois_de_marcar(criadas, pid, p["nome"])  # the Meet room, when Google creates one per session (after the commit: no lock held on the network)
-    return {"ids": criadas, "puladas": puladas}
+        if realizada:
+            log(c, "psi", _me(), f"Registrou a sessão de {p['nome']} de {logic.dia_hora(iso(inicio))} como realizada.")
+        else:
+            log(c, "psi", _me(), f"Marcou {p['nome']} {quando}" + (f" e mais {mais} {'sessão' if mais == 1 else 'sessões'}" if mais else "")
+                + (f", {len(puladas)} {'data ficou' if len(puladas) == 1 else 'datas ficaram'} de fora." if puladas else "."))
+        if futuras and inicio > agora:  # a date already gone gets no "sua sessão ficou para..."
+            logic.enviar(c, pid, "WhatsApp", logic.assunto("marcada"), logic.texto("marcada", p["nome"], quando=quando, hora=inicio.strftime("%H:%M")), "agenda",
+                         dados={"modelo": "navid_horario_marcado", "aid": criadas[0]})
+            aviso = _aviso_paciente(c, pid, True)
+    video.depois_de_marcar(futuras, pid, p["nome"])  # the Meet room, when Google creates one per session (after the commit: no lock held on the network)
+    return {"ids": criadas, "puladas": puladas, "aviso": aviso}
+
+
+_JA_ESTA = {"realizada": "Essa sessão já foi registrada como realizada.", "faltou": "Essa sessão já está registrada como falta.",
+            "cancelada": "Essa sessão já foi desmarcada."}
 
 
 @app.patch("/api/appointments/{aid}")
 def patch_appointment(aid: int, body: dict = Body(...)):
     a = _appt(aid)
-    if paciente() is not None:
+    pelo_paciente = paciente() is not None
+    if pelo_paciente:
         own_patient(a["patient_id"])
         if "inicio" in body:
             jornada.remarcar_pelo_paciente(a, str(body["inicio"]))
@@ -1532,23 +1577,43 @@ def patch_appointment(aid: int, body: dict = Body(...)):
         # a member of the team: the room's notes are clinical; moving or cancelling needs the agenda's switch
         if "rascunho" in body:
             equipe.exigir_clinico(a["patient_id"])
-        if "inicio" in body or body.get("status") in ("cancelada", "faltou"):
+        if "inicio" in body or body.get("status") in ("cancelada", "faltou", "reabrir", "realizada"):
             equipe.exigir("agenda_editar")
         elif body.get("status") in ("confirmada", "sala_espera") and not equipe.pode("agenda_editar"):
             equipe.exigir("agenda_confirmar")
     agora = db.now()
+    st = body.get("status")
+    inicio_dt = datetime.fromisoformat(a["inicio"])
+    if not pelo_paciente:
+        # what each change starts from: a session that happened, was missed or was called off isn't reopened by a stray
+        # "confirmada", and only a missed or cancelled one goes back on the agenda (reabrir, the screen's "Desfazer")
+        vivas = ("agendada", "confirmada")
+        if st in ("confirmada", "faltou", "realizada", "cancelada") and a["status"] not in vivas:
+            raise HTTPException(409, _JA_ESTA.get(a["status"], "Essa sessão não pode mais ser mudada."))
+        if st in ("faltou", "realizada") and inicio_dt > agora:
+            raise HTTPException(409, "Essa sessão ainda não aconteceu.")
+        if st == "reabrir":
+            # a session recorded as done by the button (never in the room) can be taken back too
+            if a["status"] not in ("faltou", "cancelada") and not (a["status"] == "realizada" and not a.get("iniciada_em") and not a.get("encerrada_em")):
+                raise HTTPException(409, "Só uma falta, uma sessão desmarcada ou uma registrada à mão volta para a agenda.")
+            if a["status"] == "cancelada" and inicio_dt + timedelta(minutes=a["duracao"]) <= agora:
+                raise HTTPException(409, "Essa sessão desmarcada já passou. Para registrar que aconteceu, marque uma sessão nova como realizada.")
+    aviso = None
     with db.tx() as c:
+        atual = dict(c.execute("SELECT inicio, status FROM appointments WHERE id = ?", (aid,)).fetchone())
         if "rascunho" in body:
             c.execute("UPDATE appointments SET rascunho = ? WHERE id = ?", (body["rascunho"], aid))
-        if "inicio" in body:
-            if a["status"] in ("realizada", "faltou", "cancelada"):
+        novo = datetime.fromisoformat(body["inicio"]) if "inicio" in body else None
+        # read again inside the transaction: a second click (or two requests at once) on the same new time changes
+        # nothing, logs nothing and sends no second message
+        if novo is not None and iso(novo) != atual["inicio"]:
+            if atual["status"] in ("realizada", "faltou", "cancelada"):
                 # its note, its charge and the patient's history belong to that day: a new time is a new session
                 raise HTTPException(409, "Essa sessão já aconteceu ou foi desmarcada. Para outro horário, marque uma sessão nova.")
-            novo = datetime.fromisoformat(body["inicio"])
-            conflito = _conflito(c, novo, a["duracao"], ignorar=aid, forcar=bool(body.get("forcar")) and paciente() is None)
+            conflito = _conflito(c, novo, a["duracao"], ignorar=aid, forcar=bool(body.get("forcar")) and not pelo_paciente)
             if conflito:
                 # the reason is for the psychologist only: it names another patient, an event of their own, a block
-                raise HTTPException(409, conflito if paciente() is None else "Esse horário não está mais livre. Escolha outro.")
+                raise HTTPException(409, conflito if not pelo_paciente else "Esse horário não está mais livre. Escolha outro.")
             c.execute("UPDATE appointments SET inicio = ?, status = 'agendada', confirmada_em = NULL, lembrete_enviado_em = NULL WHERE id = ?", (iso(novo), aid))
             # the reminders go out again for the new time
             c.execute("DELETE FROM automation_runs WHERE chave IN (?, ?)", (f"lembrete24:{aid}", f"lembrete1h:{aid}"))
@@ -1559,52 +1624,91 @@ def patch_appointment(aid: int, body: dict = Body(...)):
                       "WHERE appointment_id = ? AND pago_em IS NULL AND enviado_em IS NULL AND convenio_id IN (SELECT id FROM convenios)", (aid,))
             quem = body.get("por", "psi")
             log(c, quem, _me() if quem == "psi" else logic.primeiro_nome(a["nome"]),
-                f"Remarcou a sessão de {a['nome']} de {logic.quando_txt(a['inicio'])} para {logic.quando_txt(iso(novo))}.")
+                f"Remarcou a sessão de {a['nome']} de {logic.quando_txt(atual['inicio'])} para {logic.quando_txt(iso(novo))}.")
             if quem == "psi":
                 logic.enviar(c, a["patient_id"], "WhatsApp", "Sessão remarcada",
                              f"Oi, {logic.primeiro_nome(a['nome'])}. Sua sessão foi remarcada para {logic.quando_txt(iso(novo))}.", "agenda",
                              dados={"modelo": "navid_horario_remarcado", "aid": aid})
+                aviso = _aviso_paciente(c, a["patient_id"], True)
             else:
                 logic.alertar(c, "ok", f"{logic.primeiro_nome(a['nome'])} remarcou a sessão",
-                              f"De {logic.quando_txt(a['inicio'])} para {logic.quando_txt(iso(novo))}, pelo celular, dentro da regra de antecedência.",
+                              f"De {logic.quando_txt(atual['inicio'])} para {logic.quando_txt(iso(novo))}, pelo celular, dentro da regra de antecedência.",
                               a["patient_id"], "/agenda")
-        st = body.get("status")
         if st == "confirmada":
-            c.execute("UPDATE appointments SET status = 'confirmada', confirmada_em = ? WHERE id = ?", (iso(agora), aid))
-            log(c, "pac", logic.primeiro_nome(a["nome"]), f"Confirmou a sessão de {logic.quando_txt(a['inicio'])}.")
+            c.execute("UPDATE appointments SET status = 'confirmada', confirmada_em = COALESCE(confirmada_em, ?) WHERE id = ?", (iso(agora), aid))
+            if atual["status"] != "confirmada":
+                if pelo_paciente:
+                    log(c, "pac", logic.primeiro_nome(a["nome"]), f"Confirmou a sessão de {logic.quando_txt(a['inicio'])}.")
+                else:  # the patient said yes on the phone or in person: the psychologist (or the team) records it
+                    log(c, "psi", _me(), f"Marcou a sessão de {a['nome']} de {logic.quando_txt(a['inicio'])} como confirmada.")
         elif st == "sala_espera":
             c.execute("UPDATE appointments SET sala_espera_em = ? WHERE id = ?", (iso(agora), aid))
             log(c, "pac", logic.primeiro_nome(a["nome"]), "Entrou na sala de espera.")
         elif st == "saiu_espera":  # left before the session began: no longer waiting, on both screens
             c.execute("UPDATE appointments SET sala_espera_em = NULL WHERE id = ? AND iniciada_em IS NULL", (aid,))
             log(c, "pac", logic.primeiro_nome(a["nome"]), "Saiu da sala de espera.")
-        elif st == "cancelada":
-            quem = body.get("por", "psi")
-            antecedencia = (datetime.fromisoformat(a["inicio"]) - agora).total_seconds() / 3600
+        elif st == "cancelada" and atual["status"] != "cancelada":
+            # `por`: who called it off. The psychologist may record that the patient did (by WhatsApp, in person): then the
+            # rule of hours applies, unless `cobrar` is false ("Não cobrar desta vez")
+            quem = body.get("por") or ("pac" if pelo_paciente else "psi")
+            antecedencia = (inicio_dt - agora).total_seconds() / 3600
             limite = _profile()["antecedencia_cancelamento"]
             c.execute("UPDATE appointments SET status = 'cancelada' WHERE id = ?", (aid,))
             cobra = quem == "pac" and antecedencia < limite
+            perdoa = cobra and not pelo_paciente and body.get("cobrar") is False
+            if perdoa:
+                cobra = False
             if not cobra:
                 c.execute("UPDATE charges SET cancelada_em = ? WHERE appointment_id = ? AND pago_em IS NULL", (iso(agora), aid))
-            autor = _me() if quem == "psi" else logic.primeiro_nome(a["nome"])
-            log(c, quem, autor, f"Desmarcou a sessão de {a['nome']} de {logic.quando_txt(a['inicio'])}."
-                + (f" Menos de {limite} horas antes: a sessão continua cobrada." if cobra else ""))
-            if datetime.fromisoformat(a["inicio"]) > agora:
-                if quem == "psi":  # in Pendências and Automações, for the psychologist's WhatsApp
-                    logic.enviar(c, a["patient_id"], "WhatsApp", "Sessão desmarcada",
-                                 f"Oi, {logic.primeiro_nome(a['nome'])}. A sua sessão de {logic.quando_txt(a['inicio'])} foi desmarcada. "
-                                 f"{logic.psicologo()} vai combinar um novo horário com você.", "agenda")
+            regra = f" Menos de {limite} horas antes: a sessão continua cobrada." if cobra else f" Menos de {limite} horas antes, sem cobrança desta vez." if perdoa else ""
+            if pelo_paciente:
+                log(c, "pac", logic.primeiro_nome(a["nome"]), f"Desmarcou a sessão de {a['nome']} de {logic.quando_txt(a['inicio'])}.{regra}")
+            elif quem == "pac":
+                log(c, "psi", _me(), f"Registrou que {a['nome']} desmarcou a sessão de {logic.quando_txt(a['inicio'])}.{regra}")
+            else:
+                log(c, "psi", _me(), f"Desmarcou a sessão de {a['nome']} de {logic.quando_txt(a['inicio'])}.")
+            if inicio_dt > agora:
+                if not pelo_paciente:  # in Pendências and Automações, for the psychologist's WhatsApp
+                    texto = (f"Oi, {logic.primeiro_nome(a['nome'])}. A sua sessão de {logic.quando_txt(a['inicio'])} foi desmarcada. "
+                             f"{logic.psicologo()} vai combinar um novo horário com você." if quem == "psi" else
+                             f"Oi, {logic.primeiro_nome(a['nome'])}. Combinado: a sua sessão de {logic.quando_txt(a['inicio'])} foi desmarcada."
+                             + (f" Como foi com menos de {limite} horas de antecedência, ela continua cobrada, pela regra que combinamos." if cobra else ""))
+                    # `desmarcada`, not `aid`: Pendências still offers it, and an undo ("reabrir") takes it back while unsent
+                    logic.enviar(c, a["patient_id"], "WhatsApp", "Sessão desmarcada", texto, "agenda", dados={"desmarcada": aid})
+                    aviso = _aviso_paciente(c, a["patient_id"], False)
                 else:  # the patient's screen says the psychologist was told: this is how
                     logic.alertar(c, "aviso", f"{logic.primeiro_nome(a['nome'])} desmarcou a sessão",
                                   f"A sessão de {logic.quando_txt(a['inicio'])} foi desmarcada pelo celular."
                                   + (f" Menos de {limite} horas antes: continua cobrada." if cobra else ""), a["patient_id"], "/agenda")
-            if datetime.fromisoformat(a["inicio"]) > agora:
                 logic.depois_do_cancelamento(c, a)
-        elif st == "faltou":
+        elif st == "faltou" and atual["status"] in ("agendada", "confirmada"):
             c.execute("UPDATE appointments SET status = 'faltou' WHERE id = ?", (aid,))
             log(c, "psi", _me(), f"Registrou falta de {a['nome']} na sessão de {logic.quando_txt(a['inicio'])}.")
+        elif st == "realizada" and atual["status"] in ("agendada", "confirmada"):  # happened outside the room (in person, by phone): no notes from the room, the evolution goes in the prontuário
+            c.execute("UPDATE appointments SET status = 'realizada' WHERE id = ?", (aid,))
+            log(c, "psi", _me(), f"Registrou a sessão de {a['nome']} de {logic.quando_txt(a['inicio'])} como realizada.")
+        elif st == "reabrir" and atual["status"] in ("faltou", "cancelada", "realizada"):
+            if atual["status"] == "cancelada":
+                conflito = _conflito(c, inicio_dt, a["duracao"], ignorar=aid, forcar=True)
+                if conflito:
+                    raise HTTPException(409, f"Não dá para desfazer: {conflito[0].lower()}{conflito[1:]}")
+                # the charge the cancellation called off comes back; a message still unsent about it goes away
+                c.execute("UPDATE charges SET cancelada_em = NULL WHERE appointment_id = ? AND pago_em IS NULL", (aid,))
+                apagadas = c.execute("DELETE FROM outbox WHERE json_extract(dados, '$.desmarcada') = ? AND enviada_em IS NULL AND wa_status = ''",
+                                     (aid,)).rowcount
+                if inicio_dt > agora and not apagadas and c.execute("SELECT 1 FROM outbox WHERE json_extract(dados, '$.desmarcada') = ?", (aid,)).fetchone():
+                    logic.enviar(c, a["patient_id"], "WhatsApp", "Sessão mantida",
+                                 f"Oi, {logic.primeiro_nome(a['nome'])}. Pode desconsiderar a mensagem anterior: a sua sessão de "
+                                 f"{logic.quando_txt(a['inicio'])} continua marcada.", "agenda", dados={"aid": aid})
+                    aviso = _aviso_paciente(c, a["patient_id"], False)
+            c.execute("UPDATE appointments SET status = CASE WHEN confirmada_em IS NOT NULL THEN 'confirmada' ELSE 'agendada' END WHERE id = ?", (aid,))
+            desfeito = {"faltou": "a falta", "cancelada": "o cancelamento", "realizada": "o registro como realizada"}[atual["status"]]
+            log(c, "psi", _me(), f"Desfez {desfeito} da sessão de {a['nome']} de {logic.quando_txt(a['inicio'])}.")
     out = _status_vivo(_appt(aid))
-    return _para_paciente(out) if paciente() is not None else out
+    if pelo_paciente:
+        return _para_paciente(out)
+    out["aviso"] = aviso
+    return out
 
 
 def _segundos() -> str:
@@ -1715,22 +1819,32 @@ def get_appointment(aid: int):
 @app.post("/api/blocks")
 def create_block(body: dict = Body(...)):
     """A stretch of time closed (a whole holiday too: `fim` can be days later). The sessions already booked in it stay;
-    they come back in `sessoes` so the screen warns, and the agenda's suggestions offer to move them."""
+    they come back in `sessoes` so the screen warns, and the agenda's suggestions offer to move them. With `id`, that
+    block changes (its days, hours or reason) instead of a new one."""
     try:
         ini, fim = datetime.fromisoformat(str(body["inicio"])), datetime.fromisoformat(str(body["fim"]))
-    except (KeyError, ValueError):
+        bid = int(body["id"]) if body.get("id") else None
+    except (KeyError, TypeError, ValueError):
         raise HTTPException(422, "Confira o dia e o horário do começo e do fim.") from None
     if fim <= ini:
         raise HTTPException(422, "O fim precisa ser depois do início.")
+    motivo = str(body.get("motivo") or "").strip()[:120]
+    ate = fim.strftime('%H:%M') if fim.date() == ini.date() else logic.dia_hora(iso(fim))
     with db.tx() as c:
-        cur = c.execute("INSERT INTO blocks (inicio, fim, motivo) VALUES (?, ?, ?)", (iso(ini), iso(fim), str(body.get("motivo") or "").strip()[:120]))
-        log(c, "psi", _me(), f"Bloqueou {logic.quando_txt(iso(ini))} até " + (fim.strftime('%H:%M') if fim.date() == ini.date() else logic.dia_hora(iso(fim))) + ".")
+        if bid:
+            if not c.execute("SELECT 1 FROM blocks WHERE id = ?", (bid,)).fetchone():
+                raise HTTPException(404, "Bloqueio não encontrado.")
+            c.execute("UPDATE blocks SET inicio = ?, fim = ?, motivo = ? WHERE id = ?", (iso(ini), iso(fim), motivo, bid))
+            log(c, "psi", _me(), f"Mudou o bloqueio para {logic.quando_txt(iso(ini))} até {ate}.")
+        else:
+            bid = c.execute("INSERT INTO blocks (inicio, fim, motivo) VALUES (?, ?, ?)", (iso(ini), iso(fim), motivo)).lastrowid
+            log(c, "psi", _me(), f"Bloqueou {logic.quando_txt(iso(ini))} até {ate}.")
     sob = [{"id": a["id"], "inicio": a["inicio"], "nome": a["nome"]} for a in db.rows(
         "SELECT a.id, a.inicio, a.duracao, p.nome FROM appointments a JOIN patients p ON p.id = a.patient_id "
         "WHERE a.status IN ('agendada', 'confirmada') AND a.inicio >= ? AND a.inicio < ? ORDER BY a.inicio",
         iso(ini - timedelta(hours=4)), iso(fim))
         if datetime.fromisoformat(a["inicio"]) + timedelta(minutes=a["duracao"]) > ini]
-    return {"id": cur.lastrowid, "sessoes": sob}
+    return {"id": bid, "sessoes": sob}
 
 
 @app.delete("/api/blocks/{bid}")

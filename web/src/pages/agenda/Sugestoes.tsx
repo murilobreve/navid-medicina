@@ -1,14 +1,14 @@
 /** Sugestões: what could be better in the agenda, the most useful first, each with what to do. No AI: open rules the
  *  psychologist can adjust (sessions a day, a pause every few hours, holidays, how many weeks make a fixed time). */
 import { useEffect, useRef, useState } from "react";
-import { useApp } from "../../App";
+import { useAcesso, useApp } from "../../App";
 import { api } from "../../lib/api";
 import { dm, first, plural } from "../../lib/format";
 import { navigate, onLink } from "../../lib/router";
 import { changed, Chip, ErrorBox, Field, Kpi, Loading, useAction, useData, useToast, Vazio } from "../../components/ui";
 import type { AcaoSugestao, Encaixe, Ocupacao, PassoMudanca, PatientRow, PrefsAgenda, Sugestao, SugestoesAgenda, TipoSugestao, Waiting } from "../../lib/types";
 import { NewSession } from "./Sessao";
-import { DIAS_SEG, DIAS_SEG_CURTOS, HorarioBotao, Motivos, ZapLink, art, haQuanto, marcarDaEspera, quandoTxt } from "./comum";
+import { DIAS_SEG, DIAS_SEG_CURTOS, HorarioBotao, Motivos, ZapLink, art, avisar, haQuanto, marcarDaEspera, quandoTxt, type AvisoPaciente } from "./comum";
 
 const GRUPOS: Record<TipoSugestao, [string, string]> = {
   conflito: ["Conflitos", "Sessões num feriado, num evento seu, num horário bloqueado ou em cima de outra."],
@@ -106,28 +106,36 @@ function SessoesPorDia({ oc, titulo }: { oc: Ocupacao; titulo: string }) {
 /* ---------------------------------------------------------------- moving a patient: propose, then move */
 function Passos({ chave, passos }: { chave: string; passos: PassoMudanca[] }) {
   const { ov } = useApp();
+  const act = useAction();  // a second click on "Mudar" while the first is on its way does nothing (no move, no message twice)
   const toast = useToast();
+  const editar = useAcesso().pode("agenda_editar");
   const [confirma, setConfirma] = useState<number | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);  // the new time falls on an event of the psychologist's own: move anyway?
+  const [feriados, setFeriados] = useState<string[]>([]);  // a fixed time moving: the dates left without a session, said before
+  const abrir = (i: number, p: PassoMudanca) => {
+    setConfirma(i); setAviso(null); setFeriados([]);
+    if (p.modo === "serie") api.post<{ feriados: { inicio: string; feriado: string }[] }>("/agenda/mover-serie",
+      { patient_id: p.patient_id, de_inicio: p.de_inicio, para_inicio: p.para_inicio, a_partir: p.a_partir, forcar: true, simular: true })
+      .then((r) => setFeriados(r.feriados.map((f) => `${dm(f.inicio)} (${f.feriado})`)), () => {});
+  };
   const mover = async (p: PassoMudanca, forcar = false) => {
-    try {
-      if (p.modo === "serie") {
-        const r = await api.post<{ feriados?: { inicio: string; feriado: string }[] }>("/agenda/mover-serie",
-          { patient_id: p.patient_id, de_inicio: p.de_inicio, para_inicio: p.para_inicio, a_partir: p.a_partir, forcar });
-        const fer = r.feriados ?? [];
-        toast(`Horário de ${first(p.nome)} mudado. ${first(p.nome)} recebe a mensagem com o novo horário.`
-          + (fer.length ? ` Atenção: ${fer.map((f) => `${dm(f.inicio)} (${f.feriado})`).join(", ")} ${fer.length === 1 ? "é feriado" : "são feriados"}.` : ""), fer.length > 0);
-      } else {
-        await api.patch(`/appointments/${p.appointment_id}`, { inicio: p.para_inicio, forcar });
-        toast(`Sessão de ${first(p.nome)} remarcada. O paciente foi avisado.`);
+    type Movido = { feriados?: { inicio: string; feriado: string }[]; aviso?: AvisoPaciente | null };
+    const r = await act(async () => {
+      try {
+        return p.modo === "serie"
+          ? await api.post<Movido>("/agenda/mover-serie", { patient_id: p.patient_id, de_inicio: p.de_inicio, para_inicio: p.para_inicio, a_partir: p.a_partir, forcar })
+          : await api.patch<Movido>(`/appointments/${p.appointment_id}`, { inicio: p.para_inicio, forcar });
+      } catch (e) {
+        if ((e as Error).message.includes("mesmo assim")) { setAviso((e as Error).message); return null; }
+        throw e;
       }
-      changed();
-      setConfirma(null);
-      setAviso(null);
-    } catch (e) {
-      const m = (e as Error).message;
-      if (m.includes("mesmo assim")) setAviso(m); else toast(m, true);
-    }
+    });
+    if (!r) return;
+    const fer = r.feriados ?? [];
+    avisar(toast, (p.modo === "serie" ? `Horário de ${first(p.nome)} mudado.` : `Sessão de ${first(p.nome)} remarcada.`)
+      + (fer.length ? ` Sem sessão no feriado: ${fer.map((f) => `${dm(f.inicio)} (${f.feriado})`).join(", ")}.` : ""), r.aviso);
+    setConfirma(null);
+    setAviso(null);
   };
   return (
     <ol className="ag-passos">
@@ -140,9 +148,10 @@ function Passos({ chave, passos }: { chave: string; passos: PassoMudanca[] }) {
               {p.confirmar && <Chip tone="warn">Sem disponibilidade cadastrada: confirme com {first(p.nome)}</Chip>}
               {p.proposta_em && ov && <Chip tone="outline">Proposto {haQuanto(p.proposta_em, ov.agora)}</Chip>}
             </div>
-            {confirma === i ? (
-              <div className="confirm" style={{ borderColor: "var(--line)", background: "var(--surface-2)" }}>
-                <span className="small">{p.modo === "serie" ? `Mudar as sessões de ${first(p.nome)} a partir de ${dm(p.para_inicio)}?` : `Remarcar a sessão de ${first(p.nome)}?`} As cobranças em aberto acompanham e {first(p.nome)} recebe uma mensagem com o novo horário.</span>
+            {!editar ? null : confirma === i ? (
+              <div className="confirm neutro">
+                <span className="small">{p.modo === "serie" ? `Mudar as sessões de ${first(p.nome)} a partir de ${dm(p.para_inicio)}?` : `Remarcar a sessão de ${first(p.nome)}?`} As cobranças em aberto acompanham.
+                  {feriados.length > 0 && ` ${feriados.join(", ")} ${feriados.length === 1 ? "fica" : "ficam"} sem sessão, por ser feriado.`}</span>
                 {aviso && <span className="small ag-ruim" role="alert">{aviso}</span>}
                 <div className="row wrap">{aviso ? <button type="button" className="btn sm primary" onClick={() => mover(p, true)}>Mudar mesmo assim</button>
                   : <button type="button" className="btn sm primary" onClick={() => mover(p)}>Mudar</button>}
@@ -152,7 +161,7 @@ function Passos({ chave, passos }: { chave: string; passos: PassoMudanca[] }) {
               <div className="row wrap" style={{ gap: 6 }}>
                 <ZapLink tel={p.telefone} texto={p.texto_whatsapp} onAbrir={() => { if (p.modo === "serie") api.post(`/agenda/sugestoes/${chave}/proposta`, { patient_id: p.patient_id }).then(changed, () => {}); }}>
                   Propor a {first(p.nome)} pelo WhatsApp</ZapLink>
-                <button type="button" className="btn sm" onClick={() => { setConfirma(i); setAviso(null); }}>{first(p.nome)} aceitou: mudar</button>
+                <button type="button" className="btn sm" onClick={() => abrir(i, p)}>{first(p.nome)} aceitou: mudar</button>
               </div>
             )}
           </div>
@@ -166,7 +175,9 @@ function Passos({ chave, passos }: { chave: string; passos: PassoMudanca[] }) {
 function ItemSugestao({ s, onMarcar, aberto }: { s: Sugestao; onMarcar: (pid: number, inicio: string) => void; aberto: boolean }) {
   const act = useAction();
   const toast = useToast();
+  const editar = useAcesso().pode("agenda_editar");  // a member who only sees the agenda reads the suggestions
   const [opc, setOpc] = useState<string | null>(null);
+  const [remarcar, setRemarcar] = useState<Extract<AcaoSugestao, { tipo: "remarcar" }> | null>(null);  // moving a session asks first
   const escolhida = s.opcoes?.find((o) => o.inicio === opc);
   const fazer = async (a: AcaoSugestao) => {
     if (a.tipo === "abrir") return navigate(a.link);
@@ -174,12 +185,17 @@ function ItemSugestao({ s, onMarcar, aberto }: { s: Sugestao; onMarcar: (pid: nu
       const r = await act(() => api.post<{ ids: number[]; fora: { inicio: string; motivo: string }[] }>("/agenda/renovar", { patient_id: a.patient_id, n: a.n }));
       if (r) toast(`${plural(r.ids.length, "sessão marcada", "sessões marcadas")}.${r.fora.length ? ` ${r.fora.length === 1 ? "1 data ficou" : `${r.fora.length} datas ficaram`} de fora.` : ""}`);
     } else if (a.tipo === "perfil") await act(() => api.put("/profile", a.campos), "Pronto. Os horários livres aparecem na sua página.");
-    else if (a.tipo === "remarcar") await act(() => api.patch(`/appointments/${a.appointment_id}`, { inicio: a.inicio }), "Sessão remarcada. O paciente foi avisado.");
+    else if (a.tipo === "remarcar") setRemarcar(a);
     else if (a.tipo === "espera") await marcarDaEspera(act, toast, a.waitlist_id, a.inicio, a.repetir);
     else if (a.tipo === "marcar") onMarcar(a.patient_id, a.inicio);
   };
+  const mover = async (a: Extract<AcaoSugestao, { tipo: "remarcar" }>) => {
+    const r = await act(() => api.patch<{ aviso: AvisoPaciente | null }>(`/appointments/${a.appointment_id}`, { inicio: a.inicio }));
+    if (r) { setRemarcar(null); avisar(toast, `Sessão remarcada para ${quandoTxt(a.inicio)}.`, r.aviso); }
+  };
   const comOpcoes = (s.tipo === "semproxima" || s.tipo === "faltas") && !!s.opcoes?.length;
-  const acoes = s.acoes.filter((a) => !(comOpcoes && a.tipo === "marcar"));
+  const acoes = s.acoes.filter((a) => !(comOpcoes && a.tipo === "marcar") && (editar || a.tipo === "abrir"));
+  const quem = first(s.paciente?.nome ?? "");
   return (
     <li className={`ag-sug ${s.impacto} ${aberto ? "destaque" : ""}`} id={`sug-${s.chave}`}>
       <i className="sev" aria-hidden />
@@ -193,13 +209,13 @@ function ItemSugestao({ s, onMarcar, aberto }: { s: Sugestao; onMarcar: (pid: nu
             <span>{s.tipo === "faltas" ? "Horários fixos livres que cabem" : "Melhores horários"}</span>
             <div className="ag-horas">
               {s.opcoes!.map((o) => <HorarioBotao key={o.inicio} h={o} on={o.inicio === opc} rotulo={s.tipo === "faltas" && o.fixo ? o.fixo : undefined}
-                onClick={() => s.tipo === "semproxima" && s.paciente ? onMarcar(s.paciente.id, o.inicio) : setOpc(opc === o.inicio ? null : o.inicio)} />)}
+                onClick={() => s.tipo === "semproxima" && s.paciente && editar ? onMarcar(s.paciente.id, o.inicio) : setOpc(opc === o.inicio ? null : o.inicio)} />)}
             </div>
             {escolhida && <Motivos h={escolhida} compacto />}
           </div>
         )}
         {s.passos && <Passos chave={s.chave} passos={s.passos} />}
-        {s.destino?.waitlist_id && (
+        {s.destino?.waitlist_id && editar && (
           <div className="row wrap small" style={{ gap: 8 }}>
             <span className="muted">Depois que {s.passos && s.passos.length > 1 ? "todos aceitarem" : "a mudança for feita"}:</span>
             <button type="button" className="btn sm primary" onClick={() => fazer({ tipo: "espera", rotulo: "", waitlist_id: s.destino!.waitlist_id!, inicio: s.destino!.inicio, repetir: s.destino!.repetir ?? 12 })}>
@@ -207,14 +223,24 @@ function ItemSugestao({ s, onMarcar, aberto }: { s: Sugestao; onMarcar: (pid: nu
           </div>
         )}
         {!!s.outras?.length && <p className="tiny muted">Outra opção: {s.outras.map((o) => o.titulo).join("; ")}.</p>}
-        <div className="row wrap" style={{ gap: 6 }}>
-          {acoes.map((a, i) => a.tipo === "whatsapp" ? (
-            <ZapLink key={i} tel={a.telefone} texto={a.texto} onAbrir={() => { if (a.waitlist_id) api.post(`/waitlist/${a.waitlist_id}/contatado`).then(changed, () => {}); }}>{a.rotulo}</ZapLink>
-          ) : (
-            <button key={i} type="button" className={`btn sm ${i === 0 && a.tipo !== "abrir" ? "primary" : ""}`} onClick={() => fazer(a)}>{a.rotulo}</button>
-          ))}
-          <button type="button" className="btn sm ghost" onClick={() => act(() => api.post(`/agenda/sugestoes/${encodeURIComponent(s.chave)}/dispensar`), "Sugestão dispensada por 14 dias.")}>Dispensar</button>
-        </div>
+        {remarcar ? (
+          <div className="confirm neutro">
+            <span className="small">Remarcar a sessão de {quem || "paciente"} para <b>{quandoTxt(remarcar.inicio)}</b>? Se ainda não combinou com {quem || "o paciente"}, proponha antes pelo WhatsApp.</span>
+            <div className="row wrap">
+              <button type="button" className="btn sm primary" onClick={() => mover(remarcar)}>Remarcar</button>
+              <button type="button" className="btn sm ghost" onClick={() => setRemarcar(null)}>Voltar</button>
+            </div>
+          </div>
+        ) : (
+          <div className="row wrap" style={{ gap: 6 }}>
+            {acoes.map((a, i) => a.tipo === "whatsapp" ? (
+              <ZapLink key={i} className={`btn sm ${i === 0 ? "primary" : ""}`} tel={a.telefone} texto={a.texto} onAbrir={() => { if (a.waitlist_id) api.post(`/waitlist/${a.waitlist_id}/contatado`).then(changed, () => {}); }}>{a.rotulo}</ZapLink>
+            ) : (
+              <button key={i} type="button" className={`btn sm ${i === 0 && a.tipo !== "abrir" ? "primary" : ""}`} onClick={() => fazer(a)}>{a.rotulo}</button>
+            ))}
+            {editar && <button type="button" className="btn sm ghost" onClick={() => act(() => api.post(`/agenda/sugestoes/${encodeURIComponent(s.chave)}/dispensar`), "Sugestão dispensada por 14 dias.")}>Dispensar</button>}
+          </div>
+        )}
       </div>
     </li>
   );
@@ -222,6 +248,7 @@ function ItemSugestao({ s, onMarcar, aberto }: { s: Sugestao; onMarcar: (pid: nu
 
 function Grupo({ tipo, itens, onMarcar, aberta }: { tipo: TipoSugestao; itens: Sugestao[]; onMarcar: (pid: number, inicio: string) => void; aberta: string | null }) {
   const act = useAction();
+  const editar = useAcesso().pode("agenda_editar");
   const [todas, setTodas] = useState(false);
   const [nome, sobre] = GRUPOS[tipo];
   const vis = todas || itens.some((s) => s.chave === aberta) ? itens : itens.slice(0, 4);
@@ -237,7 +264,7 @@ function Grupo({ tipo, itens, onMarcar, aberta }: { tipo: TipoSugestao; itens: S
     <section className="card ag-grupo" aria-labelledby={`g-${tipo}`}>
       <div className="card-h">
         <h2 className="h3" id={`g-${tipo}`}>{nome} <span className="muted num">({itens.length})</span></h2>
-        {tipo === "serie" && itens.length > 1 && <button type="button" className="btn sm" onClick={renovarTodas}>Renovar todas</button>}
+        {tipo === "serie" && itens.length > 1 && editar && <button type="button" className="btn sm" onClick={renovarTodas}>Renovar todas</button>}
       </div>
       <p className="small muted" style={{ margin: "-6px 0 6px" }}>{sobre}</p>
       <ul className="ag-sug-lista">{vis.map((s) => <ItemSugestao key={s.chave} s={s} onMarcar={onMarcar} aberto={s.chave === aberta} />)}</ul>
@@ -252,6 +279,7 @@ const PERIODOS: [string, number[]][] = [["Manhã", [7, 8, 9, 10, 11]], ["Tarde",
 function Encaixar({ onMarcar }: { onMarcar: (pid: number, inicio: string) => void }) {
   const act = useAction();
   const { ov } = useApp();  // Sunday only for whoever works on Sundays
+  const editar = useAcesso().pode("agenda_editar");
   const toast = useToast();
   const { data: pts } = useData<PatientRow[]>("/patients");
   const { data: todos } = useData<Waiting[]>("/waitlist");
@@ -314,7 +342,7 @@ function Encaixar({ onMarcar }: { onMarcar: (pid: number, inicio: string) => voi
                   <li key={h.inicio}>
                     <i className="rank" aria-hidden>{i + 1}</i>
                     <div className="col grow" style={{ gap: 2 }}><b>{h.fixo ? `${h.fixo[0].toUpperCase()}${h.fixo.slice(1)}` : quandoTxt(h.inicio)}, a partir de {dm(h.inicio)}</b><Motivos h={h} compacto /></div>
-                    {quem !== "novo" && <button type="button" className="btn sm" onClick={() => marcar(h.inicio)}>Marcar</button>}
+                    {quem !== "novo" && editar && <button type="button" className="btn sm" onClick={() => marcar(h.inicio)}>Marcar</button>}
                   </li>
                 ))}
               </ul>
@@ -339,6 +367,7 @@ function Encaixar({ onMarcar }: { onMarcar: (pid: number, inicio: string) => voi
 /* ---------------------------------------------------------------- the rules */
 function Preferencias({ p }: { p: PrefsAgenda }) {
   const act = useAction();
+  const ajustar = useAcesso().pode("configuracoes");  // the rules are the consultório's settings: a member without them reads
   const [f, setF] = useState(p);
   useEffect(() => setF(p), [p]);
   const mudou = JSON.stringify(f) !== JSON.stringify(p);
@@ -346,7 +375,7 @@ function Preferencias({ p }: { p: PrefsAgenda }) {
     <section className="card" aria-labelledby="pref-t">
       <div className="card-h"><h2 className="h3" id="pref-t">Como as sugestões são feitas</h2></div>
       <p className="small muted" style={{ marginTop: -6 }}>Sem IA: a agenda pontua cada horário livre. Ganha ponto o que fica colado a outra sessão, dentro da disponibilidade da pessoa e no dia mais leve. Perde o que deixa buraco ou passa do seu limite.</p>
-      <div className="form">
+      <fieldset className="form ag-sem-borda" disabled={!ajustar}>
         <div className="two">
           <Field label="Máximo de sessões por dia">
             <select className="input" value={f.max_dia} onChange={(e) => setF({ ...f, max_dia: Number(e.target.value) })}>
@@ -368,15 +397,16 @@ function Preferencias({ p }: { p: PrefsAgenda }) {
           <input type="checkbox" className="switch" checked={f.feriados} onChange={(e) => setF({ ...f, feriados: e.target.checked })} />
           <span>Não sugerir em feriados<span className="hint" style={{ display: "block" }}>Feriados nacionais, com Carnaval, Sexta-feira Santa e Corpus Christi. Também ficam fora da sua página.</span></span>
         </label>
-        <div><button type="button" className="btn primary sm" disabled={!mudou} onClick={() => act(() => api.put("/agenda/preferencias", f), "Pronto. As sugestões seguem as suas regras.")}>Salvar</button></div>
-      </div>
+        {ajustar ? <div><button type="button" className="btn primary sm" disabled={!mudou} onClick={() => act(() => api.put("/agenda/preferencias", f), "Pronto. As sugestões seguem as suas regras.")}>Salvar</button></div>
+          : <p className="small muted" style={{ margin: 0 }}>Quem muda essas regras é quem tem acesso às configurações.</p>}
+      </fieldset>
     </section>
   );
 }
 
 export default function Sugestoes({ aberta }: { aberta: string | null }) {
   const { ov } = useApp();
-  const { data, error, reload } = useData<SugestoesAgenda>("/agenda/sugestoes", 30000, true);
+  const { data, error, reload } = useData<SugestoesAgenda>("/agenda/sugestoes", 60000, true);
   const [novo, setNovo] = useState<{ pid: number; inicio: string } | null>(null);
   useEffect(() => {
     if (aberta && data) document.getElementById(`sug-${aberta}`)?.scrollIntoView({ block: "center" });

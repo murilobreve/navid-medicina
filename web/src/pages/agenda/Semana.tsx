@@ -1,19 +1,26 @@
 /** The week: sessions, the psychologist's own events, blocks, the times held for requests from the site, and a
- *  "dia todo" strip with the money's dates (bills, entries, taxes) and holidays. Refreshes itself every 15 seconds. */
-import { useEffect, useMemo, useRef, useState } from "react";
+ *  "dia todo" strip with the money's dates (bills, entries, taxes) and holidays. Refreshes itself every minute and after
+ *  any change. The week open goes in the address (?semana=), so a reload or Voltar comes back to it. */
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowDownLeft, CalendarPlus, ChevronLeft, ChevronRight, Flag, Landmark, Lock, Plus, Sparkles, Wallet, X } from "lucide-react";
 import { useAcesso, useApp } from "../../App";
 import { DIAS, DIAS_CURTOS, dm, hm, isoDate, isoMin, monthName, parse, plural } from "../../lib/format";
 import { navigate, onLink } from "../../lib/router";
-import { ErrorBox, Field, Loading, StatusChip, useAction, useData, useToast, Vazio } from "../../components/ui";
+import { ErrorBox, Field, Loading, StatusChip, useAction, useData, useToast } from "../../components/ui";
 import type { Block, Horario, Marco, Melhores, PatientRow, SemanaAgenda, Waiting } from "../../lib/types";
 import { BlockDrawer, NewSession, SessionDrawer } from "./Sessao";
 import { EventoDrawer, IconeEvento } from "./Evento";
-import { Motivos, marcarDaEspera, quandoTxt, reais, useLocal } from "./comum";
+import { Motivos, marcarDaEspera, quandoTxt, reais, useLocal, type SessaoAgenda } from "./comum";
 
 const HOUR = 56;
+const SLOT = 30;                 // a free time on the grid: half an hour
+const MAX_COLS = 3;              // side by side at most; more at the same time go under "+N"
+const ESTREITO = 22;             // a missed or cancelled session beside live ones: a narrow strip
+const ARRASTO = "text/x-navid-sessao";  // a session dragged onto a free time
 const toMin = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 const pad = (n: number) => String(n).padStart(2, "0");
+const hhmm = (m: number) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+const horaTxt = (m: number) => `${Math.floor(m / 60)}h${m % 60 ? pad(m % 60) : ""}`;
 
 function monday(d: Date) {
   const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -22,7 +29,54 @@ function monday(d: Date) {
 }
 
 type Mostrar = { sessoes: boolean; pessoais: boolean; financeiro: boolean };
-type Menu = { ds: string; hr: number; onde: "grade" | "lista" };
+type Menu = { ds: string; min: number | null; onde: "grade" | "lista" | "novo" };
+type Opcao = "sessao" | "evento" | "bloquear" | "melhores";
+/** Something with a time on a day's column: where it starts and ends (minutes), and how it draws itself there. */
+type Item = { k: string; a: number; z: number; p?: number; morto?: boolean; titulo: string; abrir: () => void; el: (pos: CSSProperties, estreito: boolean, lado: string) => ReactNode };
+type Posto = Item & { pos: CSSProperties; estreito: boolean; lado: string };
+
+/** Items at the same time share the column's width (each gets col/n of it), as in any calendar. A missed or cancelled
+ *  session doesn't take a column from live ones: beside them it is a narrow strip at the right. Over MAX_COLS live ones
+ *  at once, the last column says "+N" and lists the rest. */
+function arrumar(itens: Item[]): { postos: Posto[]; mais: { a: number; itens: Item[]; esq: string; larg: string }[] } {
+  const ord = [...itens].sort((x, y) => x.a - y.a || (x.p ?? 1) - (y.p ?? 1) || (y.z - y.a) - (x.z - x.a));  // at the same time, sessions first
+  const grupos: Item[][] = [];
+  let fim = -1;
+  for (const it of ord) {
+    if (!grupos.length || it.a >= fim) grupos.push([]);
+    grupos[grupos.length - 1].push(it);
+    fim = Math.max(grupos[grupos.length - 1].length === 1 ? it.z : fim, it.z);
+  }
+  const colunas = (xs: Item[]) => {
+    const fins: number[] = [];
+    return xs.map((it) => {
+      let c = fins.findIndex((e) => e <= it.a);
+      if (c < 0) { c = fins.length; fins.push(it.z); } else fins[c] = it.z;
+      return { it, c };
+    });
+  };
+  const postos: Posto[] = [], mais: { a: number; itens: Item[]; esq: string; larg: string }[] = [];
+  for (const g of grupos) {
+    const vivos = colunas(g.filter((x) => !x.morto)), mortos = colunas(g.filter((x) => x.morto));
+    const nv = vivos.length ? Math.max(...vivos.map((v) => v.c)) + 1 : 0;
+    const nm = mortos.length ? Math.max(...mortos.map((v) => v.c)) + 1 : 0;
+    const reserva = nv && nm ? nm * ESTREITO : 0;
+    const n = Math.min(nv, MAX_COLS);
+    const esq = (c: number, de: number) => `calc((100% - ${reserva}px) * ${c} / ${de} + 3px)`;
+    const larg = (de: number) => `calc((100% - ${reserva}px) / ${de} - 6px)`;
+    const escondidos: Item[] = [];
+    for (const { it, c } of vivos) {
+      if (nv > MAX_COLS && c >= MAX_COLS - 1) { escondidos.push(it); continue; }
+      postos.push({ ...it, estreito: false, lado: n > 1 ? "lado" : "", pos: { left: esq(c, n), width: larg(n), right: "auto" } });
+    }
+    if (escondidos.length) mais.push({ a: Math.min(...escondidos.map((x) => x.a)), itens: escondidos, esq: esq(MAX_COLS - 1, n), larg: larg(n) });
+    for (const { it, c } of mortos) {
+      postos.push(reserva ? { ...it, estreito: true, lado: "", pos: { left: `calc(100% - ${reserva - c * ESTREITO}px)`, width: ESTREITO - 3, right: "auto" } }
+        : { ...it, estreito: false, lado: nm > 1 ? "lado" : "", pos: { left: `calc(100% * ${c} / ${nm} + 3px)`, width: `calc(100% / ${nm} - 6px)`, right: "auto" } });
+    }
+  }
+  return { postos, mais };
+}
 
 function IconeMarco({ m }: { m: Marco }) {
   if (m.tipo === "feriado") return <Flag size={12} aria-hidden />;
@@ -31,21 +85,37 @@ function IconeMarco({ m }: { m: Marco }) {
   return <Wallet size={12} aria-hidden />;
 }
 
-function ChipMarco({ m }: { m: Marco }) {
+/** "Vence: DARF do Carnê-Leão de outubro" -> "DARF do Carnê-Leão": short enough for a day's column (the whole one in the tip). */
+function curto(titulo: string): string {
+  const t = titulo.replace(/^(Vence|Imposto|Entra|Feriado):\s*/, "");
+  if (t.length <= 18) return t;
+  const corte = t.slice(3).search(/ de | - | \(|: |, /);
+  if (corte >= 0 && corte + 3 <= 22) return t.slice(0, corte + 3);
+  let out = "";
+  for (const w of t.split(" ")) { if (`${out} ${w}`.trim().length > 18) break; out = `${out} ${w}`.trim(); }
+  return out.replace(/ (de|do|da|dos|das|e|para)$/, "") || t.slice(0, 18);
+}
+
+function ChipMarco({ m, dia }: { m: Marco; dia?: string }) {
   const titulo = `${m.titulo}${m.valor != null ? `, ${reais(m.valor)}` : ""}. ${m.detalhe}`;
-  const dentro = <><IconeMarco m={m} /><span className="t">{m.titulo}</span>{m.valor != null && <span className="v">{reais(m.valor)}</span>}</>;
+  const dentro = <><IconeMarco m={m} />{dia && <span className="d">{dia}</span>}<span className="t">{curto(m.titulo)}</span>{m.valor != null && <span className="v">{reais(m.valor)}</span>}</>;
   if (!m.link) return <span className={`ag-marco ${m.tipo}`} title={titulo}>{dentro}</span>;
   return <a className={`ag-marco ${m.tipo}`} href={m.link} onClick={onLink(m.link)} title={titulo} aria-label={titulo}>{dentro}</a>;
 }
 
-/** "Sessão / Evento / Bloquear" where a free time was clicked. */
-function MenuMarcar({ onEscolher, onFechar, style }: { onEscolher: (o: "sessao" | "evento" | "bloquear") => void; onFechar: () => void; style?: React.CSSProperties }) {
+const OPCOES: Record<Opcao, [string, ReactNode]> = {
+  sessao: ["Sessão", <Plus key="s" size={14} aria-hidden />], evento: ["Evento", <CalendarPlus key="e" size={14} aria-hidden />],
+  bloquear: ["Bloquear", <Lock key="b" size={14} aria-hidden />], melhores: ["Melhores horários", <Sparkles key="m" size={14} aria-hidden />],
+};
+
+/** "Sessão / Evento / Bloquear" where a free time was clicked (and, on a phone, everything the toolbar offers). */
+function MenuMarcar({ opcoes = ["sessao", "evento", "bloquear"], onEscolher, onFechar, style }: { opcoes?: Opcao[]; onEscolher: (o: Opcao) => void; onFechar: () => void; style?: CSSProperties }) {
   const ref = useRef<HTMLDivElement>(null);
-  const origem = useRef(document.activeElement as HTMLElement | null);  // the empty time that opened it: the focus goes back there
+  const origem = useRef(document.activeElement as HTMLElement | null);  // what opened it: the focus goes back there
   useEffect(() => { ref.current?.querySelector("button")?.focus(); }, []);  // once: a refresh of the week doesn't pull the focus back
   useEffect(() => {
-    const fora = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) onFechar(); };
-    const tecla = (e: KeyboardEvent) => {
+    const fora = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node) && !origem.current?.contains(e.target as Node)) onFechar(); };
+    const tecla = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape") { onFechar(); origem.current?.focus(); return; }
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
       const itens = [...(ref.current?.querySelectorAll<HTMLButtonElement>("[role=menuitem]") ?? [])];
@@ -60,9 +130,7 @@ function MenuMarcar({ onEscolher, onFechar, style }: { onEscolher: (o: "sessao" 
   }, [onFechar]);
   return (
     <div className="ag-menu" role="menu" ref={ref} style={style}>
-      <button type="button" role="menuitem" onClick={() => onEscolher("sessao")}><Plus size={14} aria-hidden />Sessão</button>
-      <button type="button" role="menuitem" onClick={() => onEscolher("evento")}><CalendarPlus size={14} aria-hidden />Evento</button>
-      <button type="button" role="menuitem" onClick={() => onEscolher("bloquear")}><Lock size={14} aria-hidden />Bloquear</button>
+      {opcoes.map((o) => <button key={o} type="button" role="menuitem" onClick={() => onEscolher(o)}>{OPCOES[o][1]}{OPCOES[o][0]}</button>)}
     </div>
   );
 }
@@ -125,39 +193,99 @@ function PainelMelhores({ semana, onFechar, onResultado, onMarcar }: { semana: s
   );
 }
 
-export default function Semana({ semanaInicial, sessaoInicial }: { semanaInicial?: string | null; sessaoInicial?: number | null }) {
+export default function Semana({ semana, sessaoInicial, onResumo }: { semana?: string | null; sessaoInicial?: number | null; onResumo?: (r: SemanaAgenda["resumo"]) => void }) {
   const { ov } = useApp();
   const editar = useAcesso().pode("agenda_editar");  // a member of the team who only sees the agenda doesn't book
   const act = useAction();
   const toast = useToast();
   const now = ov?.agora ?? isoMin(new Date());
-  const [start, setStart] = useState(() => monday(parse(semanaInicial || now)));
+  const inicioSemana = isoDate(monday(parse(semana && /^\d{4}-\d{2}-\d{2}$/.test(semana) ? semana : now)));
+  const start = useMemo(() => parse(inicioSemana), [inicioSemana]);
   const end = new Date(start); end.setDate(end.getDate() + 6);
-  const { data, error, reload } = useData<SemanaAgenda>(`/agenda/semana?inicio=${isoDate(start)}&fim=${isoDate(end)}`, 15000, true);
+  const path = `/agenda/semana?inicio=${inicioSemana}&fim=${isoDate(end)}`;
+  const { data, error, reload } = useData<SemanaAgenda>(path, 60000, true);
+  // the week asked for is still on its way: the previous one stays, faded, instead of a blank grid or wrong counts
+  const [carregada, setCarregada] = useState<string | null>(null);
+  useEffect(() => { if (data) { setCarregada(path); onResumo?.(data.resumo); } }, [data]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const carregando = !!data && carregada !== path;
   const [mostrar, setMostrar] = useLocal<Mostrar>("navid:agenda:mostrar", { sessoes: true, pessoais: true, financeiro: true });
-  const [novo, setNovo] = useState<{ inicio: string; bloquear?: boolean; patientId?: number } | null>(null);
+  const [novo, setNovo] = useState<{ inicio: string; bloquear?: boolean; patientId?: number; repetir?: number } | null>(null);
   const [evento, setEvento] = useState<{ id?: number; inicio?: string; dia?: string } | null>(null);
   const [sel, setSel] = useState<number | null>(sessaoInicial ?? null);
+  const [remarcarPara, setRemarcarPara] = useState<string | null>(null);  // a session dragged to a free time: its window opens on Remarcar
+  const [soltar, setSoltar] = useState<string | null>(null);
+  useEffect(() => { if (sessaoInicial) setSel(sessaoInicial); }, [sessaoInicial]);
   const [selBlock, setSelBlock] = useState<Block | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
+  const [mais, setMais] = useState<{ ds: string; a: number } | null>(null);
   const [painel, setPainel] = useState(false);
   const [destaque, setDestaque] = useState<{ h: Horario[]; passo: number }>({ h: [], passo: 0 });
+  const [foco, setFoco] = useState<string | null>(null);  // the one free time the Tab key lands on; the arrows move from there
+  const caixa = useRef<HTMLDivElement>(null);
+  const [altura, setAltura] = useState<number | null>(null);
+  const rolada = useRef<string | null>(null);
   const h = ov?.perfil.horarios;
+  const today = now.slice(0, 10);
+  const nowMin = toMin(now.slice(11, 16));
+  const atual = inicioSemana === isoDate(monday(parse(now)));
+
+  const irPara = (d: Date | null) => { setMenu(null); setMais(null); navigate(d && isoDate(monday(d)) !== isoDate(monday(parse(now))) ? `/agenda?semana=${isoDate(monday(d))}` : "/agenda", true); };
+  const shift = (n: number) => { const d = new Date(start); d.setDate(d.getDate() + n); irPara(d); };
+  const fecharSessao = () => { setSel(null); setRemarcarPara(null); if (sessaoInicial) navigate(atual ? "/agenda" : `/agenda?semana=${inicioSemana}`, true); };
+
+  // ← and → change the week, T comes back to this one (not while typing, nor with a window open)
+  useEffect(() => {
+    const tecla = (e: globalThis.KeyboardEvent) => {
+      const alvo = e.target as HTMLElement;
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || document.querySelector(".drawer") || alvo.closest("input, textarea, select, [contenteditable=true], .week, [role=menu]")) return;
+      if (e.key === "ArrowLeft") shift(-7);
+      else if (e.key === "ArrowRight") shift(7);
+      else if (e.key === "t" || e.key === "T") irPara(null);
+      else return;
+      e.preventDefault();
+    };
+    document.addEventListener("keydown", tecla);
+    return () => document.removeEventListener("keydown", tecla);
+  });
 
   const eventosVis = useMemo(() => (mostrar.pessoais ? data?.eventos ?? [] : []), [data, mostrar.pessoais]);
   const marcosVis = useMemo(() => (data?.marcos ?? []).filter((m) => m.tipo === "feriado" || mostrar.financeiro), [data, mostrar.financeiro]);
-  const sessoesVis = useMemo(() => (mostrar.sessoes ? data?.sessoes ?? [] : []), [data, mostrar.sessoes]);
+  const sessoesVis = useMemo(() => (mostrar.sessoes ? (data?.sessoes ?? []) as SessaoAgenda[] : []), [data, mostrar.sessoes]);
   const days = useMemo(() => {
     const out: Date[] = [];
     for (let i = 0; i < 7; i++) {
       const d = new Date(start); d.setDate(d.getDate() + i);
       const ds = isoDate(d), wd = (d.getDay() + 6) % 7;
-      const tem = sessoesVis.some((s) => s.inicio.slice(0, 10) === ds) || eventosVis.some((o) => o.data === ds && !o.dia_todo)
-        || (data?.reservas ?? []).some((r) => r.inicio.slice(0, 10) === ds) || marcosVis.some((m) => m.data === ds && m.tipo !== "feriado");
+      // a day off opens a column only for something with a time, a block or a whole-day event (a bill alone goes above)
+      const tem = sessoesVis.some((s) => s.inicio.slice(0, 10) === ds) || eventosVis.some((o) => (o.dia_todo ? o.inicio <= ds && o.fim >= ds : o.data === ds))
+        || (data?.reservas ?? []).some((r) => r.inicio.slice(0, 10) === ds) || (data?.bloqueios ?? []).some((b) => b.inicio.slice(0, 10) <= ds && b.fim.slice(0, 10) >= ds);
       if ((h?.dias ?? [0, 1, 2, 3, 4]).includes(wd) || tem) out.push(d);
     }
     return out;
-  }, [start, data, h, sessoesVis, eventosVis, marcosVis]);
+  }, [start, data, h, sessoesVis, eventosVis]);
+
+  // the box of the grid down to the bottom of the window, from where it really starts: one scroll for the hours
+  useLayoutEffect(() => {
+    const medir = () => {
+      const el = caixa.current;
+      if (el) setAltura(Math.max(380, window.innerHeight - (el.getBoundingClientRect().top + window.scrollY) - 16));
+    };
+    medir();
+    window.addEventListener("resize", medir);
+    return () => window.removeEventListener("resize", medir);
+  }, [!!data, painel]);
+
+  // the first time a week shows: the hours scroll to now (this week) or to the first thing booked
+  useEffect(() => {
+    const el = caixa.current;
+    if (!el || !data || !h || carregando || rolada.current === inicioSemana) return;
+    rolada.current = inicioSemana;
+    const ts = [...sessoesVis.map((s) => toMin(hm(s.inicio))), ...eventosVis.filter((o) => !o.dia_todo).map((o) => toMin(hm(o.inicio)))];
+    const primeira = Math.floor(Math.min(toMin(h.inicio), ...ts) / 60) * 60;
+    const hojeTrabalha = h.dias.includes((parse(today).getDay() + 6) % 7);
+    const alvo = atual && hojeTrabalha && nowMin > toMin(h.inicio) && nowMin < toMin(h.fim) ? nowMin - 60 : Math.min(toMin(h.inicio), ...ts);
+    el.scrollTop = Math.max(0, ((alvo - primeira) / 60) * HOUR - 8);
+  }, [data, carregando, inicioSemana]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   if (error && !data) return <ErrorBox msg={error} retry={reload} />;
   if (!ov || !data || !h) return <Loading />;
@@ -168,35 +296,42 @@ export default function Semana({ semanaInicial, sessaoInicial }: { semanaInicial
   const last = Math.ceil(Math.max(toMin(h.fim), ...times.map((t) => t + 60)) / 60) * 60;
   const hours = Array.from({ length: (last - first) / 60 }, (_, i) => first / 60 + i);
   const top = (m: number) => ((m - first) / 60) * HOUR;
-  const today = now.slice(0, 10);
-  const nowMin = toMin(now.slice(11, 16));
   const title = start.getMonth() === end.getMonth()
     ? `${start.getDate()} a ${end.getDate()} de ${monthName(start.getMonth())}`
     : `${start.getDate()} de ${monthName(start.getMonth())} a ${end.getDate()} de ${monthName(end.getMonth())}`;
-  const shift = (n: number) => { const d = new Date(start); d.setDate(d.getDate() + n); setStart(d); };
   const count = data.sessoes.filter((s) => s.status !== "cancelada").length;
-  // the next sensible start for the toolbar's buttons: later today, or the next working day's first hour
+  const trabalha = (d: Date) => h.dias.includes((d.getDay() + 6) % 7);
+  // the toolbar's buttons start in the week on screen: later today in this one (on a working day), or the first working day
   const proximo = (() => {
+    if (!atual) {
+      const d = new Date(start);
+      for (let i = 0; i < 7 && !trabalha(d); i++) d.setDate(d.getDate() + 1);
+      return `${isoDate(d)}T${h.inicio}`;
+    }
     const hr = Math.ceil(nowMin / 60);
-    if (hr * 60 + dur <= toMin(h.fim)) return `${today}T${pad(Math.max(hr, Number(h.inicio.slice(0, 2))))}:00`;
+    if (trabalha(parse(today)) && hr * 60 + dur <= toMin(h.fim)) return `${today}T${pad(Math.max(hr, Number(h.inicio.slice(0, 2))))}:00`;
     const d = parse(today);
-    for (let i = 1; i < 8; i++) { d.setDate(d.getDate() + 1); if (h.dias.includes((d.getDay() + 6) % 7)) break; }
+    for (let i = 1; i < 8; i++) { d.setDate(d.getDate() + 1); if (trabalha(d)) break; }
     return `${isoDate(d)}T${h.inicio}`;
   })();
-  const escolher = (m: Menu, o: "sessao" | "evento" | "bloquear") => {
-    const ini = `${m.ds}T${pad(m.hr)}:00`;
+  const escolher = (m: Menu, o: Opcao) => {
+    const ini = `${m.ds}T${m.min === null ? "" : hhmm(m.min)}`;
     setMenu(null);
-    if (o === "evento") setEvento({ inicio: ini });
+    if (o === "melhores") setPainel(true);
+    else if (o === "evento") setEvento({ inicio: m.min === null ? `${m.ds}T09:00` : ini });
     else setNovo({ inicio: ini, bloquear: o === "bloquear" });
   };
   const marcarMelhor = async (inicio: string, pid?: number, wid?: number, repetir?: number) => {
     if (wid) await marcarDaEspera(act, toast, wid, inicio, repetir);  // a fixed time: the series (12), as the waiting list books it elsewhere
-    else setNovo({ inicio, patientId: pid });
+    else setNovo({ inicio, patientId: pid, repetir });
   };
-  const allday = (ds: string) => [...marcosVis.filter((m) => m.data === ds)];
+  const diasVis = new Set(days.map(isoDate));
+  const allday = (ds: string) => marcosVis.filter((m) => m.data === ds);
   const alldayEv = (ds: string) => eventosVis.filter((o) => o.dia_todo && o.inicio <= ds && o.fim >= ds);
   const temAllday = days.some((d) => allday(isoDate(d)).length + alldayEv(isoDate(d)).length > 0);
-  const selAppt = sel ? data.sessoes.find((s) => s.id === sel) : undefined;
+  // the money's dates on a day off (no column): above the grid, with the day
+  const marcosFora = marcosVis.filter((m) => m.tipo !== "feriado" && !diasVis.has(m.data));
+  const selAppt = sel ? (data.sessoes as SessaoAgenda[]).find((s) => s.id === sel) : undefined;
   // a fixed time lights up on the weeks it repeats in (checked free for at least the next 4 repeats), not only the first
   const destaqueVis = !painel ? [] : destaque.h.flatMap((x, i) => {
     const dia0 = x.inicio.slice(0, 10);
@@ -208,203 +343,241 @@ export default function Semana({ semanaInicial, sessaoInicial }: { semanaInicial
   });
   const mostrarOpc: [keyof Mostrar, string][] = [["sessoes", "Sessões"], ["pessoais", "Eventos"], ["financeiro", "Financeiro"]];
 
+  // what has a time on each day, laid out side by side when at the same time
+  const itensDoDia = (ds: string): Item[] => [
+    ...data.bloqueios.filter((b) => b.inicio.slice(0, 10) <= ds && b.fim.slice(0, 10) >= ds).map((b): Item => {
+      const a = b.inicio.slice(0, 10) === ds ? toMin(hm(b.inicio)) : first, z = b.fim.slice(0, 10) === ds ? toMin(hm(b.fim)) : last;
+      return { k: `b${b.id}`, a, z, titulo: `${b.motivo || "Bloqueado"}, ${hm(b.inicio)} a ${hm(b.fim)}`, abrir: () => setSelBlock(b), el: (pos, _e, lado) => (
+        <button key={`b${b.id}`} type="button" className={`ev block ${lado}`} style={{ ...pos, top: top(a) + 2, height: Math.max(20, ((z - a) / 60) * HOUR - 4) }} onClick={() => setSelBlock(b)}>
+          <b>{b.motivo || "Bloqueado"}</b><span>{hm(b.inicio)} a {hm(b.fim)}</span>
+        </button>) };
+    }),
+    ...timedEv.filter((o) => o.data === ds).map((o): Item => {
+      const a = toMin(hm(o.inicio)), z = o.fim.slice(0, 10) === ds ? toMin(hm(o.fim)) : last;
+      const abrir = () => setEvento({ id: o.id, dia: o.data });
+      if (!o.bloqueia) return { k: o.chave, a, z: a + 25, titulo: `${o.titulo}, ${hm(o.inicio)}`, abrir, el: (pos) => (
+        <button key={o.chave} type="button" className={`ag-lembrete ${o.tipo}`} style={{ ...pos, top: top(a) + 2 }} onClick={abrir} title={`${o.titulo}, ${hm(o.inicio)}`}>
+          <IconeEvento tipo={o.tipo} size={12} /><span>{hm(o.inicio)} {o.titulo}</span>
+        </button>) };
+      return { k: o.chave, a, z, titulo: `${o.titulo}, ${hm(o.inicio)} a ${hm(o.fim)}`, abrir, el: (pos, _e, lado) => (
+        <button key={o.chave} type="button" className={`ev ag-evento ${o.tipo} ${lado}`} style={{ ...pos, top: top(a) + 2, height: Math.max(20, ((z - a) / 60) * HOUR - 4) }}
+          onClick={abrir} aria-label={`${o.titulo}, ${hm(o.inicio)} a ${hm(o.fim)}`}>
+          <b><IconeEvento tipo={o.tipo} size={12} /><span className="t">{o.titulo}</span></b><span>{hm(o.inicio)} a {hm(o.fim)}</span>
+        </button>) };
+    }),
+    ...data.reservas.filter((r) => r.inicio.slice(0, 10) === ds).map((r): Item => {
+      const a = toMin(hm(r.inicio));
+      const abrir = () => navigate(`/agenda?aba=pedidos&p=${r.id}`);
+      return { k: `r${r.id}`, a, z: a + dur, titulo: `Pedido de ${r.nome}, ${hm(r.inicio)}`, abrir, el: (pos, _e, lado) => (
+        <button key={`r${r.id}`} type="button" className={`ev ag-pedido ${lado}`} style={{ ...pos, top: top(a) + 2, height: (dur / 60) * HOUR - 4 }}
+          onClick={abrir} aria-label={`Pedido de ${r.nome}, ${hm(r.inicio)}, reservado`}>
+          <b>Pedido de {r.nome.split(" ")[0]}</b><span>{hm(r.inicio)}, reservado</span>
+        </button>) };
+    }),
+    ...sessoesVis.filter((s) => s.inicio.slice(0, 10) === ds).map((s): Item => {
+      const a = toMin(hm(s.inicio));
+      const nome = s.nome.split(" ").slice(0, 2).join(" ");
+      const extra = s.sala_espera_em && ["agendada", "confirmada"].includes(s.status) ? ", na sala de espera" : s.primeira && s.status !== "realizada" ? ", primeira vez" : "";
+      const morto = s.status === "cancelada" || s.status === "faltou";
+      const rotulo = `${s.nome}, ${hm(s.inicio)}${morto ? `, ${s.status === "faltou" ? "faltou" : "desmarcada"}` : extra}`;
+      const arrasta = editar && ["agendada", "confirmada"].includes(s.status) && !s.iniciada_em;
+      return { k: `s${s.id}`, a, z: a + s.duracao, p: 0, morto, titulo: rotulo, abrir: () => setSel(s.id), el: (pos, estreito, lado) => (
+        <button key={s.id} type="button" className={`ev ${s.status} ${estreito ? "estreito" : lado}`} style={{ ...pos, top: top(a) + 2, height: (s.duracao / 60) * HOUR - 4 }}
+          onClick={() => setSel(s.id)} aria-label={rotulo} title={estreito ? rotulo : undefined} draggable={arrasta || undefined}
+          onDragStart={arrasta ? (e) => { e.dataTransfer.setData(ARRASTO, String(s.id)); e.dataTransfer.effectAllowed = "move"; } : undefined}>
+          <b>{nome}</b><span>{hm(s.inicio)}{extra}</span>
+        </button>) };
+    }),
+    ...destaqueVis.filter((x) => x.inicio.slice(0, 10) === ds).map((x): Item => {
+      const a = toMin(hm(x.inicio));
+      return { k: `m${x.inicio}`, a, z: a + dur, titulo: `Melhor horário ${x.rank}: ${hm(x.inicio)}`, abrir: () => setNovo({ inicio: x.inicio }), el: (pos, _e, lado) => (
+        <button key={`m${x.inicio}`} type="button" className={`ev ag-sugerido ${lado}`} style={{ ...pos, top: top(a) + 2, height: (dur / 60) * HOUR - 4 }}
+          onClick={() => setNovo({ inicio: x.inicio })} title={x.motivos.join(". ")} aria-label={`Melhor horário ${x.rank}: ${quandoTxt(x.inicio)}. ${x.motivos.join(". ")}`}>
+          <b><i className="rank" aria-hidden>{x.rank}</i>{hm(x.inicio)}</b><span>{x.motivos[0] ?? "Horário livre"}</span>
+        </button>) };
+    }),
+  ];
+
+  // the free half hours still ahead, for a click or the keyboard (none in the past: nothing to book there)
+  const slotsDe = (ds: string) => {
+    const out: number[] = [];
+    for (let m = first; m < last; m += SLOT) if (`${ds}T${hhmm(m)}` >= now) out.push(m);
+    return out;
+  };
+  const slots = new Map(days.map((d) => [isoDate(d), editar ? slotsDe(isoDate(d)) : []]));
+  const chaves = [...slots.entries()].flatMap(([ds, ms]) => ms.map((m) => `${ds}|${m}`));
+  const tabular = foco && chaves.includes(foco) ? foco : chaves[0] ?? null;
+  const moverFoco = (e: KeyboardEvent<HTMLDivElement>) => {
+    const alvo = (e.target as HTMLElement).dataset.slot;
+    if (!alvo || !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
+    const [ds, m] = [alvo.split("|")[0], Number(alvo.split("|")[1])];
+    const ordem = days.map(isoDate);
+    let prox: string | undefined;
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      const ms = slots.get(ds) ?? [];
+      const i = ms.indexOf(m) + (e.key === "ArrowDown" ? 1 : -1);
+      if (ms[i] !== undefined) prox = `${ds}|${ms[i]}`;
+    } else if (e.key === "Home" || e.key === "End") {
+      const ms = slots.get(ds) ?? [];
+      prox = `${ds}|${e.key === "Home" ? ms[0] : ms[ms.length - 1]}`;
+    } else {
+      for (let j = ordem.indexOf(ds) + (e.key === "ArrowRight" ? 1 : -1); j >= 0 && j < ordem.length; j += e.key === "ArrowRight" ? 1 : -1) {
+        const ms = slots.get(ordem[j]) ?? [];
+        if (!ms.length) continue;
+        const perto = ms.reduce((x, y) => (Math.abs(y - m) < Math.abs(x - m) ? y : x));
+        prox = `${ordem[j]}|${perto}`;
+        break;
+      }
+    }
+    if (prox) { setFoco(prox); caixa.current?.querySelector<HTMLButtonElement>(`[data-slot="${prox}"]`)?.focus(); }
+  };
+
+  const resumo = (data.resumo.sugestoes > 0 || data.resumo.pedidos > 0) && (
+    <div className="row wrap ag-resumo">
+      {data.resumo.pedidos > 0 && (
+        <a className="ag-resumo-item" href="/agenda?aba=pedidos" onClick={onLink("/agenda?aba=pedidos")}>
+          <b>{data.resumo.pedidos === 1 ? "1 pedido do site" : `${data.resumo.pedidos} pedidos do site`}</b><span>esperando resposta</span>
+        </a>
+      )}
+      {data.resumo.sugestoes > 0 && (
+        <a className="ag-resumo-item" href="/agenda?aba=sugestoes" onClick={onLink("/agenda?aba=sugestoes")} title={data.resumo.top.map((t) => t.titulo).join("; ")}>
+          <b>{plural(data.resumo.sugestoes, "sugestão", "sugestões")}</b><span>para a agenda</span>
+        </a>
+      )}
+    </div>
+  );
+
   return (
     <>
       <div className="ag-barra">
         <div className="row semana-nav">
-          <button type="button" className="icon-btn" onClick={() => shift(-7)} aria-label="Semana anterior"><ChevronLeft size={18} /></button>
-          <b className="num">{title}</b>
-          <button type="button" className="icon-btn" onClick={() => shift(7)} aria-label="Próxima semana"><ChevronRight size={18} /></button>
-          {isoDate(start) !== isoDate(monday(parse(now))) && <button type="button" className="btn sm ghost" onClick={() => setStart(monday(parse(now)))}>Esta semana</button>}
-          <span className="small muted">{plural(count, "sessão", "sessões")}</span>
+          <button type="button" className="icon-btn" onClick={() => shift(-7)} aria-label="Semana anterior" title="Semana anterior (←)"><ChevronLeft size={18} /></button>
+          <b className="num" aria-live="polite">{title}</b>
+          <button type="button" className="icon-btn" onClick={() => shift(7)} aria-label="Próxima semana" title="Próxima semana (→)"><ChevronRight size={18} /></button>
+          {!atual && <button type="button" className="btn sm ghost" onClick={() => irPara(null)} title="Voltar para esta semana (T)">Hoje</button>}
+          <span className="small muted">{carregando ? "Carregando" : count === 0 ? "Nenhuma sessão" : plural(count, "sessão", "sessões")}</span>
         </div>
-        <div className="row wrap ag-acoes">
-          {editar && <>
-          <button type="button" className={`btn ${painel ? "on" : ""}`} aria-pressed={painel} onClick={() => setPainel(!painel)}><Sparkles size={15} />Melhores horários</button>
-          <button type="button" className="btn" onClick={() => setEvento({ inicio: proximo })}><CalendarPlus size={15} />Novo evento</button>
-          <button type="button" className="btn" onClick={() => setNovo({ inicio: proximo, bloquear: true })}><Lock size={15} />Bloquear horário</button>
-          <button type="button" className="btn primary" onClick={() => setNovo({ inicio: proximo })}><Plus size={16} />Nova sessão</button>
-          </>}
+        {editar && (
+          <div className="row wrap ag-acoes">
+            <button type="button" className={`btn ag-so-pc ${painel ? "on" : ""}`} aria-pressed={painel} onClick={() => setPainel(!painel)}><Sparkles size={15} />Melhores horários</button>
+            <button type="button" className="btn ag-so-pc" onClick={() => setEvento({ inicio: proximo })}><CalendarPlus size={15} />Novo evento</button>
+            <button type="button" className="btn ag-so-pc" onClick={() => setNovo({ inicio: proximo, bloquear: true })}><Lock size={15} />Bloquear horário</button>
+            <button type="button" className="btn primary ag-so-pc" onClick={() => setNovo({ inicio: proximo })}><Plus size={16} />Nova sessão</button>
+            <div className="ag-marcar ag-so-cel">
+              <button type="button" className="btn primary" aria-haspopup="menu" aria-expanded={menu?.onde === "novo"} onClick={() => setMenu(menu?.onde === "novo" ? null : { ds: proximo.slice(0, 10), min: toMin(proximo.slice(11, 16)), onde: "novo" })}>
+                <Plus size={16} />Novo</button>
+              {menu?.onde === "novo" && <MenuMarcar opcoes={["sessao", "evento", "bloquear", "melhores"]} style={{ top: 48, right: 0 }} onFechar={() => setMenu(null)} onEscolher={(o) => escolher(menu, o)} />}
+            </div>
+          </div>
+        )}
+      </div>
+      <div className="row wrap ag-filtro">
+        <div className="row wrap" role="group" aria-label="Mostrar na agenda" style={{ gap: 6 }}>
+          <span className="small muted">Mostrar:</span>
+          {mostrarOpc.map(([k, l]) => (
+            <label key={k} className={`ag-filtro-op ${mostrar[k] ? "on" : ""}`}>
+              <input type="checkbox" checked={mostrar[k]} onChange={(e) => setMostrar({ ...mostrar, [k]: e.target.checked })} />{l}
+            </label>
+          ))}
         </div>
+        {resumo}
       </div>
-      <div className="row wrap ag-filtro" role="group" aria-label="Mostrar na agenda">
-        <span className="small muted">Mostrar:</span>
-        {mostrarOpc.map(([k, l]) => (
-          <label key={k} className={`ag-filtro-op ${mostrar[k] ? "on" : ""}`}>
-            <input type="checkbox" checked={mostrar[k]} onChange={(e) => setMostrar({ ...mostrar, [k]: e.target.checked })} />{l}
-          </label>
-        ))}
-      </div>
-
-      {(data.resumo.sugestoes > 0 || data.resumo.pedidos > 0) && (
-        <div className="ag-resumo">
-          {data.resumo.pedidos > 0 && (
-            <a className="ag-resumo-item" href="/agenda?aba=pedidos" onClick={onLink("/agenda?aba=pedidos")}>
-              <b>{data.resumo.pedidos === 1 ? "1 pedido do site" : `${data.resumo.pedidos} pedidos do site`}</b><span>esperando resposta</span>
-            </a>
-          )}
-          {data.resumo.sugestoes > 0 && (
-            <a className="ag-resumo-item" href="/agenda?aba=sugestoes" onClick={onLink("/agenda?aba=sugestoes")}>
-              <b>{plural(data.resumo.sugestoes, "sugestão", "sugestões")}</b>
-              <span className="ellipsis">{data.resumo.top.map((t) => t.titulo).join("; ")}</span>
-            </a>
-          )}
+      {count === 0 && !eventosVis.length && !carregando && (
+        <p className="note small ag-vazio">Nenhuma sessão nesta semana.{editar && <>
+          <span className="ag-so-pc"> Clique num horário livre da grade para marcar, ou use Nova sessão.</span>
+          <span className="ag-so-cel"> Toque em Marcar num dia, ou em Novo.</span></>}</p>
+      )}
+      {marcosFora.length > 0 && (
+        <div className="row wrap ag-fora-dias">
+          <span className="small muted">Em dia sem atendimento:</span>
+          {marcosFora.map((m) => <ChipMarco key={m.chave} m={m} dia={`${DIAS_CURTOS[parse(m.data).getDay()]} ${Number(m.data.slice(8, 10))}`} />)}
         </div>
       )}
-      {painel && <PainelMelhores semana={isoDate(start)} onFechar={() => setPainel(false)} onResultado={(h, passo) => setDestaque({ h, passo })} onMarcar={marcarMelhor} />}
-      {count === 0 && !eventosVis.length && <section className="card"><Vazio compacto cena="agenda" titulo="Semana sem sessões">Clique num horário livre da grade para marcar uma sessão ou um evento, ou use Nova sessão.</Vazio></section>}
 
-      <section className="card flush week-wrap">
-        <div className="table-scroll" style={{ maxHeight: "calc(100vh - 230px)" }}>
-          <div className="week" style={{ ["--days" as string]: days.length, ["--hour" as string]: `${HOUR}px` }}>
-            <div className="dayh" style={{ borderLeft: 0 }} />
-            {days.map((d) => (
-              <div key={isoDate(d)} className={`dayh ${isoDate(d) === today ? "today" : ""}`}>
-                <span className="muted">{DIAS_CURTOS[d.getDay()]}</span><b>{d.getDate()}</b>
+      <div className={`ag-corpo ${painel ? "com-painel" : ""}`}>
+        <section className={`card flush week-wrap ${carregando ? "ag-carregando" : ""}`} aria-busy={carregando || undefined}>
+          <div className="table-scroll" ref={caixa} style={{ maxHeight: altura ?? "calc(100vh - 230px)" }}>
+            <div className="week" style={{ ["--days" as string]: days.length, ["--hour" as string]: `${HOUR}px` }} onKeyDown={moverFoco}>
+              <div className="dayh" style={{ borderLeft: 0 }} />
+              {days.map((d) => (
+                <div key={isoDate(d)} className={`dayh ${isoDate(d) === today ? "today" : ""}`}>
+                  <span className="muted">{DIAS_CURTOS[d.getDay()]}</span><b>{d.getDate()}</b>
+                </div>
+              ))}
+              {temAllday && <>
+                <div className="ag-diatodo-l">Dia todo</div>
+                {days.map((d) => {
+                  const ds = isoDate(d);
+                  return (
+                    <div key={`t${ds}`} className="ag-diatodo">
+                      {alldayEv(ds).map((o) => (
+                        <button key={o.chave} type="button" className={`ag-marco evento ${o.tipo}`} onClick={() => setEvento({ id: o.id, dia: ds })} title={o.titulo}>
+                          <IconeEvento tipo={o.tipo} size={12} /><span className="t">{o.titulo}</span>
+                        </button>
+                      ))}
+                      {allday(ds).map((m) => <ChipMarco key={m.chave} m={m} />)}
+                    </div>
+                  );
+                })}
+              </>}
+              <div className="hours" style={{ height: hours.length * HOUR }}>
+                {hours.map((hr, i) => <span key={hr} className={i === 0 ? "primeira" : ""} style={{ top: i * HOUR }}>{hr}h</span>)}
               </div>
-            ))}
-            {temAllday && <>
-              <div className="ag-diatodo-l">Dia todo</div>
               {days.map((d) => {
                 const ds = isoDate(d);
+                const working = trabalha(d);
+                const feriado = data.marcos.find((m) => m.data === ds && m.tipo === "feriado");
+                const { postos, mais: grupos } = arrumar(itensDoDia(ds));
                 return (
-                  <div key={`t${ds}`} className="ag-diatodo">
-                    {alldayEv(ds).map((o) => (
-                      <button key={o.chave} type="button" className={`ag-marco evento ${o.tipo}`} onClick={() => setEvento({ id: o.id, dia: o.data })} title={o.titulo}>
-                        <IconeEvento tipo={o.tipo} size={12} /><span className="t">{o.titulo}</span>
-                      </button>
+                  <div key={ds} className={`daycol ${feriado ? "ag-feriado" : ""}`} style={{ height: hours.length * HOUR }}>
+                    {!working && <div className="off" style={{ top: 0, height: hours.length * HOUR }} />}
+                    {working && toMin(h.inicio) > first && <div className="off" style={{ top: 0, height: top(toMin(h.inicio)) }} />}
+                    {working && toMin(h.fim) < last && <div className="off" style={{ top: top(toMin(h.fim)), height: top(last) - top(toMin(h.fim)) }} />}
+                    {working && h.intervalo.length === 2 && <div className="off" style={{ top: top(toMin(h.intervalo[0])), height: ((toMin(h.intervalo[1]) - toMin(h.intervalo[0])) / 60) * HOUR }} />}
+                    {(slots.get(ds) ?? []).map((m) => {
+                      const k = `${ds}|${m}`;
+                      return (
+                        <button key={m} type="button" className={`slot ${soltar === k ? "soltar" : ""}`} data-slot={k} tabIndex={k === tabular ? 0 : -1} style={{ top: top(m), height: (SLOT / 60) * HOUR }} aria-haspopup="menu"
+                          data-label={soltar === k ? `Remarcar para ${horaTxt(m)}` : `Marcar ${horaTxt(m)}`} aria-label={`Marcar ${DIAS[d.getDay()]} ${dm(ds)} às ${horaTxt(m)}`}
+                          onFocus={() => setFoco(k)} onClick={() => setMenu({ ds, min: m, onde: "grade" })}
+                          onDragOver={(e) => { if (e.dataTransfer.types.includes(ARRASTO)) { e.preventDefault(); if (soltar !== k) setSoltar(k); } }}
+                          onDragLeave={() => setSoltar((x) => (x === k ? null : x))}
+                          onDrop={(e) => { const id = Number(e.dataTransfer.getData(ARRASTO)); setSoltar(null); if (id) { e.preventDefault(); setRemarcarPara(`${ds}T${hhmm(m)}`); setSel(id); } }} />
+                      );
+                    })}
+                    {postos.map((p) => p.el(p.pos, p.estreito, p.lado))}
+                    {grupos.map((g) => (
+                      <button key={`mais${g.a}`} type="button" className="ag-mais-n" style={{ top: top(g.a) + 2, left: g.esq, width: g.larg }} aria-haspopup="menu"
+                        aria-expanded={mais?.ds === ds && mais.a === g.a} onClick={() => setMais(mais?.ds === ds && mais.a === g.a ? null : { ds, a: g.a })}
+                        aria-label={`Mais ${g.itens.length} nesse horário`}>+{g.itens.length}</button>
                     ))}
-                    {allday(ds).map((m) => <ChipMarco key={m.chave} m={m} />)}
+                    {grupos.filter((g) => mais?.ds === ds && mais.a === g.a).map((g) => (
+                      <ListaMais key="lista" style={{ top: Math.min(top(g.a) + 30, hours.length * HOUR - 40 * g.itens.length - 10), right: 4 }} itens={g.itens} onFechar={() => setMais(null)} />
+                    ))}
+                    {ds === today && nowMin >= first && nowMin <= last && <div className="now-line" style={{ top: top(nowMin) }} aria-hidden />}
+                    {menu?.onde === "grade" && menu.ds === ds && menu.min !== null && (
+                      <MenuMarcar style={{ top: Math.min(top(menu.min) + 8, hours.length * HOUR - 120) }} onFechar={() => setMenu(null)} onEscolher={(o) => escolher(menu, o)} />
+                    )}
                   </div>
                 );
               })}
-            </>}
-            <div className="hours" style={{ height: hours.length * HOUR }}>
-              {hours.map((hr, i) => i > 0 && <span key={hr} style={{ top: i * HOUR }}>{hr}h</span>)}
             </div>
-            {days.map((d) => {
-              const ds = isoDate(d);
-              const wd = (d.getDay() + 6) % 7;
-              const working = h.dias.includes(wd);
-              const feriado = data.marcos.find((m) => m.data === ds && m.tipo === "feriado");
-              return (
-                <div key={ds} className={`daycol ${feriado ? "ag-feriado" : ""}`} style={{ height: hours.length * HOUR }}>
-                  {!working && <div className="off" style={{ top: 0, height: hours.length * HOUR }} />}
-                  {working && toMin(h.inicio) > first && <div className="off" style={{ top: 0, height: top(toMin(h.inicio)) }} />}
-                  {working && toMin(h.fim) < last && <div className="off" style={{ top: top(toMin(h.fim)), height: top(last) - top(toMin(h.fim)) }} />}
-                  {working && h.intervalo.length === 2 && <div className="off" style={{ top: top(toMin(h.intervalo[0])), height: ((toMin(h.intervalo[1]) - toMin(h.intervalo[0])) / 60) * HOUR }} />}
-                  {editar && hours.map((hr) => (
-                    <button key={hr} type="button" className="slot" style={{ top: (hr * 60 - first) / 60 * HOUR, height: HOUR }} aria-haspopup="menu"
-                      data-label={`Marcar ${hr}h`} aria-label={`Marcar ${DIAS[d.getDay()]} ${dm(ds)} às ${hr}h`} onClick={() => setMenu({ ds, hr, onde: "grade" })} />
-                  ))}
-                  {data.bloqueios.filter((b) => b.inicio.slice(0, 10) <= ds && b.fim.slice(0, 10) >= ds).map((b) => {
-                    const a = b.inicio.slice(0, 10) === ds ? toMin(hm(b.inicio)) : first;
-                    const z = b.fim.slice(0, 10) === ds ? toMin(hm(b.fim)) : last;
-                    return <button key={`b${b.id}`} type="button" className="ev block" style={{ top: top(a) + 2, height: Math.max(20, ((z - a) / 60) * HOUR - 4) }} onClick={() => setSelBlock(b)}>
-                      <b>{b.motivo || "Bloqueado"}</b><span>{hm(b.inicio)} a {hm(b.fim)}</span>
-                    </button>;
-                  })}
-                  {timedEv.filter((o) => o.data === ds && o.bloqueia).map((o) => {
-                    const a = toMin(hm(o.inicio)), z = o.fim.slice(0, 10) === ds ? toMin(hm(o.fim)) : last;
-                    return (
-                      <button key={o.chave} type="button" className={`ev ag-evento ${o.tipo}`} style={{ top: top(a) + 2, height: Math.max(20, ((z - a) / 60) * HOUR - 4) }}
-                        onClick={() => setEvento({ id: o.id, dia: o.data })} aria-label={`${o.titulo}, ${hm(o.inicio)} a ${hm(o.fim)}`}>
-                        <b><IconeEvento tipo={o.tipo} size={12} /><span className="t">{o.titulo}</span></b><span>{hm(o.inicio)} a {hm(o.fim)}</span>
-                      </button>
-                    );
-                  })}
-                  {data.reservas.filter((r) => r.inicio.slice(0, 10) === ds).map((r) => (
-                    <button key={`r${r.id}`} type="button" className="ev ag-pedido" style={{ top: top(toMin(hm(r.inicio))) + 2, height: (dur / 60) * HOUR - 4 }}
-                      onClick={() => navigate(`/agenda?aba=pedidos&p=${r.id}`)} aria-label={`Pedido de ${r.nome}, ${hm(r.inicio)}, reservado`}>
-                      <b>Pedido de {r.nome.split(" ")[0]}</b><span>{hm(r.inicio)}, reservado</span>
-                    </button>
-                  ))}
-                  {sessoesVis.filter((s) => s.inicio.slice(0, 10) === ds).map((s) => (
-                    <button key={s.id} type="button" className={`ev ${s.status}`} style={{ top: top(toMin(hm(s.inicio))) + 2, height: (s.duracao / 60) * HOUR - 4 }} onClick={() => setSel(s.id)}>
-                      <b>{s.nome.split(" ").slice(0, 2).join(" ")}</b>
-                      <span>{hm(s.inicio)}{s.sala_espera_em && ["agendada", "confirmada"].includes(s.status) ? ", na sala de espera" : s.primeira && s.status !== "realizada" ? ", primeira vez" : ""}</span>
-                    </button>
-                  ))}
-                  {timedEv.filter((o) => o.data === ds && !o.bloqueia).map((o) => (
-                    <button key={o.chave} type="button" className={`ag-lembrete ${o.tipo}`} style={{ top: top(toMin(hm(o.inicio))) + 2 }}
-                      onClick={() => setEvento({ id: o.id, dia: o.data })} title={`${o.titulo}, ${hm(o.inicio)}`}>
-                      <IconeEvento tipo={o.tipo} size={12} /><span>{hm(o.inicio)} {o.titulo}</span>
-                    </button>
-                  ))}
-                  {destaqueVis.filter((x) => x.inicio.slice(0, 10) === ds).map((x) => {
-                    const rank = x.rank;
-                    return (
-                      <button key={`m${x.inicio}`} type="button" className="ev ag-sugerido" style={{ top: top(toMin(hm(x.inicio))) + 2, height: (dur / 60) * HOUR - 4 }}
-                        onClick={() => setNovo({ inicio: x.inicio })} title={x.motivos.join(". ")} aria-label={`Melhor horário ${rank}: ${quandoTxt(x.inicio)}. ${x.motivos.join(". ")}`}>
-                        <b><i className="rank" aria-hidden>{rank}</i>{hm(x.inicio)}</b><span>{x.motivos[0] ?? "Horário livre"}</span>
-                      </button>
-                    );
-                  })}
-                  {ds === today && nowMin >= first && nowMin <= last && <div className="now-line" style={{ top: top(nowMin) }} aria-hidden />}
-                  {menu?.onde === "grade" && menu.ds === ds && (
-                    <MenuMarcar style={{ top: Math.min(top(menu.hr * 60) + 8, hours.length * HOUR - 120) }} onFechar={() => setMenu(null)} onEscolher={(o) => escolher(menu, o)} />
-                  )}
-                </div>
-              );
-            })}
           </div>
-        </div>
-      </section>
-
-      <div className="daylist">
-        {days.map((d) => {
-          const ds = isoDate(d);
-          type Linha = { k: string; t: string; el: React.ReactNode };
-          const linhas: Linha[] = [
-            ...sessoesVis.filter((s) => s.inicio.slice(0, 10) === ds).map((s) => ({ k: `s${s.id}`, t: s.inicio, el: (
-              <li key={`s${s.id}`} className={["realizada", "cancelada", "faltou"].includes(s.status) ? "done" : ""}>
-                <button type="button" className="ag-linha" onClick={() => setSel(s.id)}><span className="time">{hm(s.inicio)}</span><span className="grow ellipsis">{s.nome}</span><StatusChip s={s.status} /></button>
-              </li>) })),
-            ...timedEv.filter((o) => o.data === ds).map((o) => ({ k: o.chave, t: o.inicio, el: (
-              <li key={o.chave}>
-                <button type="button" className="ag-linha" onClick={() => setEvento({ id: o.id, dia: o.data })}>
-                  <span className="time">{hm(o.inicio)}</span><span className={`ag-ponto ${o.tipo}`} aria-hidden /><span className="grow ellipsis">{o.titulo}</span>
-                  <span className="tiny muted">{o.bloqueia ? `até ${hm(o.fim)}` : "lembrete"}</span>
-                </button>
-              </li>) })),
-            ...data.reservas.filter((r) => r.inicio.slice(0, 10) === ds).map((r) => ({ k: `r${r.id}`, t: r.inicio, el: (
-              <li key={`r${r.id}`}>
-                <button type="button" className="ag-linha" onClick={() => navigate(`/agenda?aba=pedidos&p=${r.id}`)}>
-                  <span className="time">{hm(r.inicio)}</span><span className="grow ellipsis">Pedido de {r.nome}</span><span className="chip outline ag-chip-pedido">Reservado</span>
-                </button>
-              </li>) })),
-            ...data.bloqueios.filter((b) => b.inicio.slice(0, 10) <= ds && b.fim.slice(0, 10) >= ds).map((b) => ({ k: `b${b.id}`, t: b.inicio.slice(0, 10) === ds ? b.inicio : `${ds}T00:00`, el: (
-              <li key={`b${b.id}`}>
-                <button type="button" className="ag-linha" onClick={() => setSelBlock(b)}>
-                  <span className="time">{b.inicio.slice(0, 10) === ds ? hm(b.inicio) : ""}</span><Lock size={13} aria-hidden /><span className="grow ellipsis">{b.motivo || "Bloqueado"}</span>
-                  <span className="tiny muted">até {b.fim.slice(0, 10) === ds ? hm(b.fim) : dm(b.fim)}</span>
-                </button>
-              </li>) })),
-          ].sort((a, b) => a.t.localeCompare(b.t));
-          const chips = [...alldayEv(ds).map((o) => (
-            <button key={o.chave} type="button" className={`ag-marco evento ${o.tipo}`} onClick={() => setEvento({ id: o.id, dia: o.data })}><IconeEvento tipo={o.tipo} size={12} /><span className="t">{o.titulo}</span></button>
-          )), ...allday(ds).map((m) => <ChipMarco key={m.chave} m={m} />)];
-          return (
-            <section key={ds} className="card ag-dia">
-              <div className="card-h"><h2 className="h3">{DIAS[d.getDay()]}, {d.getDate()}{ds === today ? " (hoje)" : ""}</h2>
-                <div className="ag-marcar">
-                  <button type="button" className="btn sm" aria-haspopup="menu" aria-expanded={menu?.onde === "lista" && menu.ds === ds}
-                    onClick={() => setMenu(menu?.onde === "lista" && menu.ds === ds ? null : { ds, hr: Number((ds === today ? proximo : `${ds}T${h.inicio}`).slice(11, 13)), onde: "lista" })}><Plus size={14} />Marcar</button>
-                  {menu?.onde === "lista" && menu.ds === ds && <MenuMarcar style={{ top: 40, right: 0 }} onFechar={() => setMenu(null)} onEscolher={(o) => escolher(menu, o)} />}
-                </div>
-              </div>
-              {chips.length > 0 && <div className="ag-chips-dia">{chips}</div>}
-              {linhas.length === 0 ? <p className="small muted">Nada marcado.</p> : <ul className="list">{linhas.map((l) => l.el)}</ul>}
-            </section>
-          );
-        })}
+        </section>
+        {painel && <PainelMelhores semana={inicioSemana} onFechar={() => setPainel(false)} onResultado={(x, passo) => setDestaque({ h: x, passo })} onMarcar={marcarMelhor} />}
       </div>
 
-      <div className="legend">
+      <ListaDias days={days} hoje={today} atual={atual} agora={now} carregando={carregando} editar={editar} menu={menu} setMenu={setMenu} escolher={escolher}
+        proximo={proximo} inicioDia={h.inicio} sessoes={sessoesVis} eventos={timedEv} data={data} alldayEv={alldayEv} allday={allday}
+        onSessao={setSel} onEvento={(id, dia) => setEvento({ id, dia })} onBloqueio={setSelBlock} />
+
+      <div className="legend ag-legenda">
         <span><i className="ag-leg-confirmada" />Confirmada</span>
         <span><i style={{ border: "1.5px dashed var(--ink)" }} />A confirmar</span>
         <span><i style={{ background: "var(--brand)" }} />Em andamento</span>
         <span><i className="ag-leg-realizada" />Realizada</span>
+        <span><i className="ag-leg-riscada" />Faltou ou desmarcada</span>
         <span><i className="ag-leg pessoal" />Pessoal</span>
         <span><i className="ag-leg consultorio" />Da clínica</span>
         <span><i className="ag-leg pedido" />Pedido do site</span>
@@ -412,12 +585,105 @@ export default function Semana({ semanaInicial, sessaoInicial }: { semanaInicial
         <span><i className="ag-leg-fora" />Fora do horário ou bloqueado</span>
       </div>
 
-      {novo && <NewSession inicio={novo.inicio} bloquear={novo.bloquear} patientId={novo.patientId} onClose={() => setNovo(null)}
+      {novo && <NewSession inicio={novo.inicio} bloquear={novo.bloquear} patientId={novo.patientId} repetir={novo.repetir} onClose={() => setNovo(null)}
         onEvento={(ini) => { setNovo(null); setEvento({ inicio: ini }); }} />}
       {evento && <EventoDrawer id={evento.id} inicio={evento.inicio} dia={evento.dia} onClose={() => setEvento(null)}
         onTrocar={(m, ini) => { setEvento(null); setNovo({ inicio: ini, bloquear: m === "bloqueio" }); }} />}
-      {selAppt && <SessionDrawer appt={selAppt} now={now} onClose={() => setSel(null)} />}
+      {selAppt && <SessionDrawer key={`${selAppt.id}${remarcarPara ?? ""}`} appt={selAppt} now={now} remarcarPara={remarcarPara} onClose={fecharSessao} />}
       {selBlock && <BlockDrawer b={selBlock} onClose={() => setSelBlock(null)} />}
     </>
+  );
+}
+
+/** What didn't fit side by side ("+N"): each one opens its own window. */
+function ListaMais({ itens, onFechar, style }: { itens: Item[]; onFechar: () => void; style: CSSProperties }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { ref.current?.querySelector("button")?.focus(); }, []);
+  useEffect(() => {
+    const fora = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node) && !(e.target as HTMLElement).closest(".ag-mais-n")) onFechar(); };
+    const tecla = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape") onFechar(); };
+    document.addEventListener("mousedown", fora);
+    document.addEventListener("keydown", tecla);
+    return () => { document.removeEventListener("mousedown", fora); document.removeEventListener("keydown", tecla); };
+  }, [onFechar]);
+  return (
+    <div className="ag-menu ag-menu-mais" role="menu" ref={ref} style={style}>
+      {itens.map((it) => <button key={it.k} type="button" role="menuitem" onClick={() => { onFechar(); it.abrir(); }}>{it.titulo}</button>)}
+    </div>
+  );
+}
+
+/** The phone: one card per day. In this week, the days already gone fold up at the top and today comes first. */
+function ListaDias({ days, hoje, atual, agora, carregando, editar, menu, setMenu, escolher, proximo, inicioDia, sessoes, eventos, data, alldayEv, allday, onSessao, onEvento, onBloqueio }: {
+  days: Date[]; hoje: string; atual: boolean; agora: string; carregando: boolean; editar: boolean; menu: Menu | null; setMenu: (m: Menu | null) => void;
+  escolher: (m: Menu, o: Opcao) => void; proximo: string; inicioDia: string; sessoes: SessaoAgenda[]; eventos: SemanaAgenda["eventos"]; data: SemanaAgenda;
+  alldayEv: (ds: string) => SemanaAgenda["eventos"]; allday: (ds: string) => Marco[]; onSessao: (id: number) => void; onEvento: (id: number, dia: string) => void; onBloqueio: (b: Block) => void }) {
+  const cartao = (d: Date | null, ds: string) => {
+    type Linha = { k: string; t: string; el: ReactNode };
+    const linhas: Linha[] = [
+      ...sessoes.filter((s) => s.inicio.slice(0, 10) === ds).map((s) => ({ k: `s${s.id}`, t: s.inicio, el: (
+        <li key={`s${s.id}`} className={["realizada", "cancelada", "faltou"].includes(s.status) ? "done" : ""}>
+          <button type="button" className="ag-linha" onClick={() => onSessao(s.id)}><span className="time">{hm(s.inicio)}</span><span className="grow ellipsis">{s.nome}</span><StatusChip s={s.status} /></button>
+        </li>) })),
+      ...eventos.filter((o) => o.data === ds).map((o) => ({ k: o.chave, t: o.inicio, el: (
+        <li key={o.chave}>
+          <button type="button" className="ag-linha" onClick={() => onEvento(o.id, o.data)}>
+            <span className="time">{hm(o.inicio)}</span><span className={`ag-ponto ${o.tipo}`} aria-hidden /><span className="grow ellipsis">{o.titulo}</span>
+            <span className="tiny muted">{o.bloqueia ? `até ${hm(o.fim)}` : "lembrete"}</span>
+          </button>
+        </li>) })),
+      ...data.reservas.filter((r) => r.inicio.slice(0, 10) === ds).map((r) => ({ k: `r${r.id}`, t: r.inicio, el: (
+        <li key={`r${r.id}`}>
+          <button type="button" className="ag-linha" onClick={() => navigate(`/agenda?aba=pedidos&p=${r.id}`)}>
+            <span className="time">{hm(r.inicio)}</span><span className="grow ellipsis">Pedido de {r.nome}</span><span className="chip outline ag-chip-pedido">Reservado</span>
+          </button>
+        </li>) })),
+      ...data.bloqueios.filter((b) => b.inicio.slice(0, 10) <= ds && b.fim.slice(0, 10) >= ds).map((b) => ({ k: `b${b.id}`, t: b.inicio.slice(0, 10) === ds ? b.inicio : `${ds}T00:00`, el: (
+        <li key={`b${b.id}`}>
+          <button type="button" className="ag-linha" onClick={() => onBloqueio(b)}>
+            <span className="time">{b.inicio.slice(0, 10) === ds ? hm(b.inicio) : ""}</span><Lock size={13} aria-hidden /><span className="grow ellipsis">{b.motivo || "Bloqueado"}</span>
+            <span className="tiny muted">até {b.fim.slice(0, 10) === ds ? hm(b.fim) : dm(b.fim)}</span>
+          </button>
+        </li>) })),
+    ].sort((a, b) => a.t.localeCompare(b.t));
+    const chips = [...alldayEv(ds).map((o) => (
+      <button key={o.chave} type="button" className={`ag-marco evento ${o.tipo}`} onClick={() => onEvento(o.id, ds)}><IconeEvento tipo={o.tipo} size={12} /><span className="t">{o.titulo}</span></button>
+    )), ...allday(ds).map((m) => <ChipMarco key={m.chave} m={m} />)];
+    const dd = d ?? parse(ds);
+    const passou = ds < hoje;
+    // a day gone has no time to suggest: the window asks for it (and records the session as done)
+    const min = passou ? null : ds === hoje ? toMin(proximo.slice(0, 10) === hoje ? proximo.slice(11, 16) : agora.slice(11, 16)) : toMin(inicioDia);
+    const vazio = linhas.length === 0 && chips.length === 0;
+    return (
+      <section key={ds} id={`dia-${ds}`} className={`card ag-dia ${vazio ? "ag-dia-vazio" : ""} ${ds === hoje ? "hoje" : ""}`}>
+        <div className="card-h"><h2 className="h3">{DIAS[dd.getDay()]}, {dd.getDate()}{ds === hoje ? " (hoje)" : ""}</h2>
+          {vazio && <span className="small muted grow">{d ? "Nada marcado." : "Dia de folga."}</span>}
+          {editar && (
+            <div className="ag-marcar">
+              <button type="button" className="btn sm" aria-haspopup="menu" aria-expanded={menu?.onde === "lista" && menu.ds === ds}
+                onClick={() => setMenu(menu?.onde === "lista" && menu.ds === ds ? null : { ds, min, onde: "lista" })}><Plus size={14} />Marcar</button>
+              {menu?.onde === "lista" && menu.ds === ds && <MenuMarcar style={{ top: 48, right: 0 }} onFechar={() => setMenu(null)} onEscolher={(o) => escolher(menu, o)} />}
+            </div>
+          )}
+        </div>
+        {chips.length > 0 && <div className="ag-chips-dia">{chips}</div>}
+        {linhas.length > 0 && <ul className="list">{linhas.map((l) => l.el)}</ul>}
+      </section>
+    );
+  };
+  const passados = atual ? days.filter((d) => isoDate(d) < hoje) : [];
+  const resto = days.filter((d) => !passados.includes(d));
+  const hojeFolga = atual && !days.some((d) => isoDate(d) === hoje);
+  return (
+    <div className={`daylist ${carregando ? "ag-carregando" : ""}`}>
+      {passados.length > 0 && (
+        <details className="card ag-passados">
+          <summary>{passados.length === 1 ? "1 dia anterior desta semana" : `${passados.length} dias anteriores desta semana`}</summary>
+          <div className="col" style={{ gap: 10 }}>{passados.map((d) => cartao(d, isoDate(d)))}</div>
+        </details>
+      )}
+      {hojeFolga && cartao(null, hoje)}
+      {resto.map((d) => cartao(d, isoDate(d)))}
+    </div>
   );
 }

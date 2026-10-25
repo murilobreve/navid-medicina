@@ -356,12 +356,13 @@ html.sem-rolar, html.sem-rolar body { overflow: hidden; }
 
 /* ---------------------------------------------------------------- agenda */
 .week { display: grid; grid-template-columns: 52px repeat(var(--days, 5), minmax(120px, 1fr)); min-width: 720px; }
-.week .dayh { padding: 10px 10px 8px; border-bottom: 1px solid var(--line); border-left: 1px solid var(--line-soft); font-size: 13px; position: sticky; top: 0; background: var(--surface); z-index: 2; }
+.week .dayh { padding: 10px 10px 8px; border-bottom: 1px solid var(--line); border-left: 1px solid var(--line-soft); font-size: 13px; position: sticky; top: 0; background: var(--surface); z-index: 5; }
 .week .dayh b { display: block; font: 500 20px/1.1 var(--font-display); }
 .week .dayh.today { box-shadow: inset 0 -2px 0 var(--brand-line); }
 .week .dayh.today b::after { content: " hoje"; font: 500 11px var(--font-body); color: var(--brand-ink); background: var(--brand-soft); border-radius: 4px; padding: 1px 5px; vertical-align: middle; margin-left: 6px; }
 .week .hours { position: relative; }
 .week .hours span { position: absolute; right: 8px; font-size: 11.5px; color: var(--faint); transform: translateY(-50%); font-variant-numeric: tabular-nums; }
+.week .hours span.primeira { transform: translateY(3px); }
 /* signature-ok: dot-grid the hour lines of a calendar, one per hour, read by the user to place sessions */
 .week .daycol { position: relative; border-left: 1px solid var(--line-soft); background-image: repeating-linear-gradient(to bottom, var(--line-soft) 0 1px, transparent 1px var(--hour)); }
 .week .daycol .slot { position: absolute; left: 0; right: 0; border: 0; background: none; cursor: pointer; padding: 0; }
