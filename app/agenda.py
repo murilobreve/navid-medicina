@@ -2120,14 +2120,17 @@ def encaixe(patient_id: int | None = None, waitlist_id: int | None = None, frequ
 @router.post("/agenda/conferir")
 def conferir(body: dict = Body(...)):
     """Before booking: each date of the series and what is there. `firme`: it will be skipped; otherwise the psychologist
-    may book over it (an event, a held request); a holiday is skipped only when asked."""
+    may book over it (an event, a held request); a holiday is skipped only when asked. `frequencia`: the step the screen
+    picked, as POST /appointments takes it (otherwise the patient's own)."""
     pid = int(body["patient_id"]) if body.get("patient_id") else None
     inicio = datetime.fromisoformat(str(body["inicio"]))
     p = db.row("SELECT frequencia, nome FROM patients WHERE id = ?", pid) if pid else None
     exp = Expediente()
     dur = int(body.get("duracao") or exp.dur)
     repetir = max(1, min(int(body.get("repetir") or 1), 26))
-    passo = PASSOS.get((p or {}).get("frequencia") or "semanal", 7)
+    if body.get("frequencia") and str(body["frequencia"]) not in PASSOS:
+        raise HTTPException(422, "Escolha a frequência: toda semana, a cada 2 semanas ou a cada 4 semanas.")
+    passo = PASSOS.get(body.get("frequencia") or (p or {}).get("frequencia") or "semanal", 7)
     m = Mapa(inicio.date(), inicio.date() + timedelta(days=passo * repetir + 1))
     datas = []
     for i in range(repetir):

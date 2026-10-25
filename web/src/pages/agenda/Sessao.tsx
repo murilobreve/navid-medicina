@@ -443,7 +443,7 @@ export function SessionDrawer({ appt, now, remarcarPara, onClose }: { appt: ComC
             <button type="button" className="btn" onClick={() => act(() => status({ status: "confirmada" }), "Sessão marcada como confirmada.")}>Marcar como confirmada</button>
           )}
           {salaInfo && (editar ? <MeetDaSessao s={salaInfo} onWhatsapp={() => setZap(true)} />
-            : meet && !sala && <a className="small meet-link" href={meet} target="_blank" rel="noopener noreferrer">Link do Meet desta sessão<ExternalLink size={13} aria-hidden /></a>)}
+            : meet && !sala && <a className="small ag-meet-link" href={meet} target="_blank" rel="noopener noreferrer">Link do Meet desta sessão<ExternalLink size={13} aria-hidden /></a>)}
           {modo === "falta" && (
             <div className="confirm neutro">
               <span className="small">Registrar falta de {appt.nome}? {cob ? (cob.convenio ? "O convênio não paga a falta." : cob.estado === "aberta" ? `A cobrança de ${reais(cob.valor)} continua.` : cobTxt) : ""}</span>

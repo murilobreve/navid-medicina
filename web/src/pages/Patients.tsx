@@ -415,16 +415,18 @@ function WaitList({ data: todos, q, emPedidos, onNovo, onEditar }: { data: Waiti
   const [hora, setHora] = useState(preH.slice(11, 16));
   const [conf, setConf] = useState<Conferencia["datas"][number] | null>(null);
   const [forcar, setForcar] = useState(false);
+  // only for the open date form (a patient's request has none) and for whoever may book: the check is the agenda's
+  const conferir = useAcesso().pode("agenda_editar") && todos.some((w) => w.id === open && w.tipo !== "recorrente");
   useEffect(() => {
     setConf(null);
     setForcar(false);
-    if (open === null || !dia || !hora) return;
+    if (!conferir || open === null || !dia || !hora) return;
     let vivo = true;
     const t = window.setTimeout(() => {
       api.post<Conferencia>("/agenda/conferir", { inicio: `${dia}T${hora}`, waitlist_id: open }).then((c) => { if (vivo) setConf(c.datas[0] ?? null); }, () => {});
     }, 250);
     return () => { vivo = false; window.clearTimeout(t); };
-  }, [open, dia, hora]);
+  }, [conferir, open, dia, hora]);
   if (!ov) return <Loading />;
   const passou = !!dia && !!hora && `${dia}T${hora}` < ov.agora;
   const brando = !!conf && !conf.firme && !!conf.tipo;
@@ -487,7 +489,7 @@ function WaitList({ data: todos, q, emPedidos, onNovo, onEditar }: { data: Waiti
                     </>}
                     <button type="button" className="btn sm ghost tirar" onClick={() => tirar(w)}>Tirar da lista</button>
                   </div>
-                  {open === w.id && (
+                  {open === w.id && w.tipo !== "recorrente" && (
                     <div className="card col" style={{ width: "100%", gap: 10, marginTop: 6 }}>
                       <div className="form"><div className="two">
                         <Field label="Dia"><input className="input" type="date" value={dia} onChange={(e) => setDia(e.target.value)} /></Field>

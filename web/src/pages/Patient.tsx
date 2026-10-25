@@ -244,7 +244,8 @@ function Resumo({ p, now }: { p: Patient; now: string }) {
   const vazia = useRef<number | null>(null);  // that draft, while it came with nothing in it
   const escrever = async (s: Appointment) => {
     const r = await act(() => api.post<{ id: number; texto: string }>(`/patients/${p.id}/notes`, { rascunho: true, appointment_id: s.id }));
-    if (r) { vazia.current = r.texto.trim() ? null : r.id; setEv({ id: r.id, patient_id: p.id, appointment_id: s.id, data: s.inicio.slice(0, 10), texto: r.texto, criada_em: now, rascunho: 1 }); }
+    // a note just created: words kept for a deleted one that had the same id are not its own
+    if (r) { rascunhos.delete(r.id); vazia.current = r.texto.trim() ? null : r.id; setEv({ id: r.id, patient_id: p.id, appointment_id: s.id, data: s.inicio.slice(0, 10), texto: r.texto, criada_em: now, rascunho: 1 }); }
   };
   // closed without a word, it goes away: it would stay as an evolution to write
   const fechar = () => {
@@ -572,7 +573,8 @@ function ItemEvolucao({ p, s, n, now }: { p: Patient; s?: Appointment; n?: Note;
       ) : s && s.status === "cancelada" ? (
         <span className="small faint">Sessão desmarcada.</span>
       ) : liberada ? (
-        <div><button type="button" className="btn sm primary" onClick={() => act(() => api.post(`/patients/${p.id}/notes`, { rascunho: true, appointment_id: s!.id }))}>Escrever evolução</button></div>
+        <div><button type="button" className="btn sm primary" onClick={() => act(() => api.post<{ id: number }>(`/patients/${p.id}/notes`, { rascunho: true, appointment_id: s!.id })
+          .then((r) => { rascunhos.delete(r.id); }))}>Escrever evolução</button></div>
       ) : (
         <div className="row wrap" style={{ gap: 10 }}>
           <span className="small muted">A evolução abre quando a sessão começar.</span>
@@ -850,11 +852,12 @@ function Financeiro({ p }: { p: Patient }) {
                   {c.convenio_id && <span className="tiny muted fin-sub-linha">pelo convênio{c.guia ? `, guia ${c.guia}` : ""}</span>}</td>
                 <td className="num" data-rotulo="Vencimento">{dmy(c.vencimento)}</td>
                 <td className="r num" data-rotulo="Valor">{reais(c.valor)}{c.glosa ? <span className="tiny muted fin-sub-linha">glosa {reais(c.glosa)}</span> : null}</td>
-                <td data-rotulo="Situação"><Chip tone={CHARGE[c.status][1]}>{CHARGE[c.status][0]}</Chip>
+                {/* the patient said they paid: that is where it stands (not late) until the payment is confirmed */}
+                <td data-rotulo="Situação">{c.informado_em && c.status !== "pago" && c.status !== "cancelada" && !c.convenio_id
+                  ? <Chip tone="brand">Avisou que pagou em {dm(c.informado_em)}</Chip> : <Chip tone={CHARGE[c.status][1]}>{CHARGE[c.status][0]}</Chip>}
                   {c.status === "pago" && c.pago_em && <span className="tiny muted"> {dm(c.pago_em)}{c.forma ? `, ${nomeForma(c.forma)}` : ""}</span>}
                   {c.status === "pago" && c.pago_via === "asaas" && <> <Chip tone="brand">Pix automático</Chip></>}
-                  {c.cobrado_em && c.status !== "pago" && c.status !== "cancelada" && <span className="tiny muted"> cobrado {dm(c.cobrado_em)}</span>}
-                  {c.informado_em && c.status !== "pago" && c.status !== "cancelada" && !c.convenio_id && <> <Chip tone="brand">Avisou que pagou em {dm(c.informado_em)}</Chip></>}</td>
+                  {c.cobrado_em && c.status !== "pago" && c.status !== "cancelada" && <span className="tiny muted"> cobrado {dm(c.cobrado_em)}</span>}</td>
                 <td className="r" data-rotulo=""><AcoesCobranca c={{ ...c, nome: p.nome, sem_convenio: !!c.convenio_id && !!nota(c.appointment_id) }} /></td>
               </tr>
             ))}

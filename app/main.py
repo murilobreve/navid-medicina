@@ -1511,7 +1511,7 @@ def create_appointment(body: dict = Body(...)):
         if inicio >= agora:
             raise HTTPException(422, "Só dá para registrar como realizada uma sessão que já passou.")
         repetir = 1
-    if body.get("frequencia") and body["frequencia"] not in FREQUENCIAS:
+    if body.get("frequencia") and str(body["frequencia"]) not in FREQUENCIAS:
         raise HTTPException(422, "Escolha a frequência: toda semana, a cada 2 semanas ou a cada 4 semanas.")
     passo = FREQUENCIAS.get(body.get("frequencia") or p["frequencia"], 7)
     conv = financeiro.convenio_do_paciente(p)  # the plan pays: its value, after its payment term

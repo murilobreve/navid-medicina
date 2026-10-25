@@ -1,7 +1,7 @@
 """Wave 2 of the QA review, the clinic's screens: a series booked "a cada 15 dias" for someone who comes every week keeps
-that step (Melhores horários, Encaixar), a frequency the server does not know is refused, and the waiting list points to
-Agenda, Pedidos de horário (the tab's name) for someone who says they are already a patient. The clock is Monday,
-2026-10-05, 13:00."""
+that step (Melhores horários, Encaixar) in the preview as in the booking, a frequency the server does not know is
+refused, and the waiting list points to Agenda, Pedidos de horário (the tab's name) for someone who says they are
+already a patient. The clock is Monday, 2026-10-05, 13:00."""
 from fastapi.testclient import TestClient
 import pytest
 
@@ -55,10 +55,37 @@ def test_serie_com_frequencia_escolhida_na_tela(api):
         assert db.value("SELECT frequencia FROM patients WHERE id = ?", pid) == "semanal"
 
 
+def test_conferir_ve_as_datas_da_frequencia_escolhida(api):
+    """The preview checks the dates the booking will use: a weekly patient booked "a cada 15 dias" on the free week of a
+    quinzenal one has nothing left out, and the series goes in whole."""
+    vera = paciente(api, "Vera Dias", "11987650003", "quinzenal")
+    r = api.post("/api/appointments", json={"patient_id": vera, "inicio": "2026-10-20T16:00", "repetir": 3})
+    assert r.status_code == 200, r.text
+    assert datas(vera) == ["2026-10-20T16:00", "2026-11-03T16:00", "2026-11-17T16:00"]
+    ivo = paciente(api, "Ivo Reis", "11987650004")
+    corpo = {"patient_id": ivo, "inicio": "2026-10-13T16:00", "repetir": 4}
+    r = api.post("/api/agenda/conferir", json={**corpo, "frequencia": "quinzenal"})
+    assert r.status_code == 200, r.text
+    assert [d["inicio"] for d in r.json()["datas"]] == ["2026-10-13T16:00", "2026-10-27T16:00", "2026-11-10T16:00", "2026-11-24T16:00"]
+    assert not any(d["tipo"] for d in r.json()["datas"])
+    # without it, the patient's own (weekly): every other date is Vera's
+    r = api.post("/api/agenda/conferir", json=corpo)
+    assert [d["inicio"][:10] for d in r.json()["datas"] if d["firme"]] == ["2026-10-20", "2026-11-03"]
+    r = api.post("/api/appointments", json={**corpo, "frequencia": "quinzenal"})
+    assert r.status_code == 200 and r.json()["puladas"] == [], r.text
+    assert datas(ivo) == ["2026-10-13T16:00", "2026-10-27T16:00", "2026-11-10T16:00", "2026-11-24T16:00"]
+    # and the reverse: "toda semana" for someone who comes every 15 days
+    r = api.post("/api/agenda/conferir", json={"patient_id": vera, "inicio": "2026-10-21T08:00", "repetir": 3, "frequencia": "semanal"})
+    assert [d["inicio"] for d in r.json()["datas"]] == ["2026-10-21T08:00", "2026-10-28T08:00", "2026-11-04T08:00"]
+
+
 def test_frequencia_desconhecida_recusada(api):
     pid = paciente(api, "Sara Lins", "11987650002")
-    r = api.post("/api/appointments", json={"patient_id": pid, "inicio": "2026-10-15T09:00", "repetir": 4, "frequencia": "diaria"})
-    assert r.status_code == 422 and "frequência" in r.json()["detail"]
+    for f in ("diaria", ["quinzenal"], {"a": 1}):
+        r = api.post("/api/appointments", json={"patient_id": pid, "inicio": "2026-10-15T09:00", "repetir": 4, "frequencia": f})
+        assert r.status_code == 422 and "frequência" in r.json()["detail"]
+        r = api.post("/api/agenda/conferir", json={"patient_id": pid, "inicio": "2026-10-15T09:00", "repetir": 4, "frequencia": f})
+        assert r.status_code == 422 and "frequência" in r.json()["detail"]
     assert datas(pid) == []
 
 

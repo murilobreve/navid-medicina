@@ -152,7 +152,7 @@ function CobrancaConcisa({ data }: { data: Resumo }) {
 
 function ProximasContas({ data, hoje }: { data: Resumo; hoje: string }) {
   // a monthly cost is one line: its first bill still open (the overdue one, else the next), not one per month
-  const contas = data.contas.filter((d, i, xs) => !d.custo_id || xs.findIndex((x) => x.custo_id === d.custo_id) === i);
+  const contas = data.contas.filter((d, i, xs) => !d.custo_id || xs.findIndex((x) => x.custo_id === d.custo_id) === i).slice(0, 3);
   return (
     <section className="card fin-secao fin-concisa">
       <div className="fin-secao-h"><h2 className="h3">Próximas contas</h2></div>

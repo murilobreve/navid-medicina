@@ -164,7 +164,11 @@ function PainelMelhores({ semana, onFechar, onResultado, onMarcar }: { semana: s
       </div>
       <div className="ag-painel-campos">
         <Field label="Para quem">
-          <select className="input" value={quem} onChange={(e) => setQuem(e.target.value)}>
+          <select className="input" value={quem} onChange={(e) => {
+            const f = pts?.find((p) => `p${p.id}` === e.target.value)?.frequencia;  // a fixed time starts at the patient's own frequency
+            setQuem(e.target.value);
+            if (freq && (f === "semanal" || f === "quinzenal")) setFreq(f);
+          }}>
             <option value="">Qualquer pessoa</option>
             <optgroup label="Pacientes">{(pts ?? []).filter((p) => p.status === "ativo").map((p) => <option key={p.id} value={`p${p.id}`}>{p.nome}</option>)}</optgroup>
             {!!fila?.length && <optgroup label="Lista de espera">{fila.map((w) => <option key={w.id} value={`w${w.id}`}>{w.nome}</option>)}</optgroup>}

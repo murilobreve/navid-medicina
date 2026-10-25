@@ -317,7 +317,11 @@ function Encaixar({ onMarcar }: { onMarcar: (pid: number, inicio: string, repeti
       <div className="card-h"><h2 className="h3" id="enc-t">Encaixar alguém com horário fixo</h2></div>
       <div className="form">
         <Field label="Quem">
-          <select className="input" value={quem} onChange={(e) => setQuem(e.target.value)}>
+          <select className="input" value={quem} onChange={(e) => {
+            const f = pts?.find((p) => `p${p.id}` === e.target.value)?.frequencia;  // starts at the patient's own frequency
+            setQuem(e.target.value);
+            if (f === "semanal" || f === "quinzenal") setFreq(f);
+          }}>
             <option value="novo">Alguém novo</option>
             {!!fila?.length && <optgroup label="Lista de espera">{fila.map((w) => <option key={w.id} value={`w${w.id}`}>{w.nome}</option>)}</optgroup>}
             <optgroup label="Pacientes">{(pts ?? []).filter((p) => p.status === "ativo").map((p) => <option key={p.id} value={`p${p.id}`}>{p.nome}</option>)}</optgroup>
