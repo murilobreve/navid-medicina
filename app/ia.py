@@ -60,8 +60,8 @@ def problema_chave() -> str | None:
         return "É o token de login do Claude (assinatura), não uma chave de API. Crie uma chave em console.anthropic.com, em API Keys."
     if k.startswith("sk-ant-admin"):
         return "É uma chave de administrador da Anthropic, que não faz pedidos à IA. Crie uma chave de API comum em console.anthropic.com."
-    if not k.startswith("sk-ant-api"):
-        return "Não parece uma chave de API da Anthropic: elas começam com sk-ant-api."
+    if not k.startswith("sk-ant-"):  # sk-ant-api03-, sk-ant-usr-: the API takes more than one kind
+        return "Não parece uma chave da Anthropic: elas começam com sk-ant-."
     return None
 
 
