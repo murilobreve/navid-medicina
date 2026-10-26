@@ -39,8 +39,9 @@ const tipoCandidato = (c: string) => / typ (host|srflx|prflx|relay)/.exec(c)?.[1
 
 // how long a connection may take to come up before the screen says so and the psychologist's side tries a fresh one
 const ESPERA_CONEXAO = 15000;
-/** The room's socket checked every 10 s; silent for 25 s (no answer to two pings) it is taken for dead and replaced. */
-const PING_A_CADA = 10000, SILENCIO_MAX = 25000;
+/** The room's socket checked every 10 s; a ping unanswered for 15 s means it is dead and is replaced. Counted from the
+ *  ping, not from the last message: a hidden tab's timers may run once a minute, and a slow tick is not a dead socket. */
+const PING_A_CADA = 10000, SEM_RESPOSTA_MAX = 15000;
 const sala = (aid: number, extra = "") => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/sala/${aid}/ws${extra}`;
 const agoraHm = () => new Date().toTimeString().slice(0, 5);
 
@@ -221,15 +222,15 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
       s.onopen = () => { if (ws.current === s) setDiag((d) => ({ ...d, sala: true })); };
       // a socket can die without a word (the phone changed networks, Wi-Fi came back): the server answers each ping,
       // and a socket silent for too long is replaced at once, not when the next message happens to fail
-      let ouvido = Date.now();
+      let esperando = 0;  // when the ping still unanswered went (0: none)
       const batimento = window.setInterval(() => {
         if (ws.current !== s) { window.clearInterval(batimento); return; }
         if (s.readyState !== WebSocket.OPEN) return;
-        if (Date.now() - ouvido > SILENCIO_MAX) { window.clearInterval(batimento); trocarSocket(s); return; }
-        s.send(JSON.stringify({ tipo: "ping" }));
+        if (esperando && Date.now() - esperando > SEM_RESPOSTA_MAX) { window.clearInterval(batimento); trocarSocket(s); return; }
+        if (!esperando) { esperando = Date.now(); s.send(JSON.stringify({ tipo: "ping" })); }
       }, PING_A_CADA);
       s.onmessage = (ev) => {
-        ouvido = Date.now();
+        esperando = 0;  // anything that arrives says the socket is alive
         let m: Msg;
         try { m = JSON.parse(ev.data); } catch { return; }
         tentativas = 0;
