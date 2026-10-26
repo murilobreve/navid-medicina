@@ -2,12 +2,12 @@
  *  entering, the devices, the microphone's level, the other person's video and the bar of controls. Built after
  *  Google Meet, so what a person already knows from it works the same here: join with the camera off, choose the
  *  microphone, camera and speaker, test the sound, share the screen, Ctrl+D and Ctrl+E. */
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Maximize, Mic, MicOff, Minimize, MonitorUp, MonitorX, PictureInPicture2, RefreshCw, Settings, Video, VideoOff, Volume2, WifiOff } from "lucide-react";
 import { avisosMidia, suportaAlto, suportaTela, type DiagChamada, type Midia } from "../lib/chamada";
 import { Drawer, useToast } from "./ui";
-import { Tela } from "./Tela";
+import { Som, Tela } from "./Tela";
 
 /* ---------------------------------------------------------------- the microphone's level */
 type CtxAudio = typeof AudioContext;
@@ -174,9 +174,14 @@ export function Remoto({ stream, nome, outro, alto, elRef }: {
   stream: MediaStream | null; nome: string; outro: { cam: boolean; mic: boolean; tela: boolean }; alto?: string; elRef: RefObject<HTMLVideoElement | null>;
 }) {
   const [semSom, setSemSom] = useState(false);
+  const somEl = useRef<HTMLAudioElement | null>(null);
+  // the picture and the sound apart: with the other camera off or busy the video never starts, and the sound must not wait
+  const imagem = useMemo(() => (stream ? new MediaStream(stream.getVideoTracks()) : null), [stream]);
+  const som = useMemo(() => (stream ? new MediaStream(stream.getAudioTracks()) : null), [stream]);
   return (
     <>
-      <Tela stream={stream} className={`remoto ${outro.tela ? "tela" : ""}`} rotulo={`Vídeo de ${nome}`} alto={alto} elRef={elRef} onSemSom={() => setSemSom(true)} />
+      <Tela stream={imagem} muted className={`remoto ${outro.tela ? "tela" : ""}`} rotulo={`Vídeo de ${nome}`} elRef={elRef} />
+      <Som stream={som} alto={alto} elRef={somEl} onSemSom={() => setSemSom(true)} />
       {!outro.cam && !outro.tela && (
         <div className="remoto-off" aria-hidden="true">
           <span className="ini">{(nome || "?")[0].toUpperCase()}</span>
@@ -184,7 +189,7 @@ export function Remoto({ stream, nome, outro, alto, elRef }: {
         </div>
       )}
       {semSom && (
-        <button type="button" className="btn primary som-bloqueado" onClick={() => elRef.current?.play().then(() => setSemSom(false), () => {})}>
+        <button type="button" className="btn primary som-bloqueado" onClick={() => somEl.current?.play().then(() => setSemSom(false), () => {})}>
           <Volume2 size={16} />Toque para ouvir {nome}
         </button>
       )}
