@@ -50,8 +50,9 @@ export async function limpar(faixa: MediaStreamTrack, { ruido, limite }: { ruido
       limite !== null ? ctx.audioWorklet.addModule(portaoUrl) : null]);
     const fonte = ctx.createMediaStreamSource(new MediaStream([faixa]));
     const saida = ctx.createMediaStreamDestination();
+    saida.channelCount = 1;  // a voice: the destination's default stereo only doubled what is sent
     let ultimo: AudioNode = fonte;
-    const rn = bin ? new RnnoiseWorkletNode(ctx, { wasmBinary: bin, maxChannels: 2 }) : null;
+    const rn = bin ? new RnnoiseWorkletNode(ctx, { wasmBinary: bin, maxChannels: 1 }) : null;
     if (rn) { ultimo.connect(rn); ultimo = rn; }
     const gate = limite !== null ? new AudioWorkletNode(ctx, "navid-portao") : null;
     if (gate) { gate.parameters.get("limite")?.setValueAtTime(limite!, ctx.currentTime); ultimo.connect(gate); ultimo = gate; }
@@ -71,7 +72,8 @@ export async function limpar(faixa: MediaStreamTrack, { ruido, limite }: { ruido
         return a >= 0.05 ? false : null;
       },
       limite: (db) => { gate?.parameters.get("limite")?.setValueAtTime(db, ctx.currentTime); },
-      aoNivel: (cb) => { nivel = cb; },
+      // the gate reports its level only while a meter looks at it (about 30 messages a second otherwise, for nothing)
+      aoNivel: (cb) => { nivel = cb; gate?.port.postMessage({ ouvir: !!cb }); },
       parar: () => { fonte.disconnect(); rn?.destroy(); if (gate) gate.port.onmessage = null; limpa.stop(); void ctx.close().catch(() => {}); },
     };
   } catch (e) {

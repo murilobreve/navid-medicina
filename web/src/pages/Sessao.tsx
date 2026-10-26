@@ -46,7 +46,7 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
   const [dentro, setDentro] = useState(false);
   const act = useAction();
   const confirmar = useConfirmar();
-  const midia = useMidia();
+  const midia = useMidia(dentro);  // the noise reduction and the gate run only in the room (or while their panel is open)
   const [mudarCk, setMudarCk] = useState(false);
   const [ajustar, setAjustar] = useState(false);  // the device lists, folded under the preview
   const [parar, setParar] = useState(false);  // stopping the transcript: this session only, or the authorization
@@ -262,7 +262,7 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
             : <button type="button" className="btn ghost" aria-expanded={verAparelhos} onClick={() => setAjustar(!verAparelhos)}><Settings size={15} />Ajustar câmera e som</button>}
         </div>
         {checkin}
-        {verAparelhos && <PainelAparelhos midia={midia} />}
+        {verAparelhos && <PainelAparelhos midia={midia} comPrevia />}
         {previa && <p className="note small">Esta é a prévia do que o paciente vê. A chamada acontece pela sala de atendimento, na agenda.</p>}
         <span className="small muted">{janelaTxt}</span>
         <p className="tiny muted">A chamada vai direto do seu aparelho para o {quemCom("de", nome)}, criptografada. Nada é gravado{p.transcricao.autorizada ? " em áudio. Você autorizou a transcrição em texto e vê na tela quando ela estiver ligada" : ""}.</p>
