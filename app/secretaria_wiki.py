@@ -88,7 +88,7 @@ Para que serve: o dia num lugar só, com a próxima sessão, as pendências, os 
 - Quem é da equipe vê só as linhas das suas áreas.
 
 # Agenda
-Onde: /agenda (Semana), /agenda?aba=pedidos (Pedidos de horário), /agenda?aba=sugestoes (Sugestões). Uma sessão abre direto com /agenda?semana=AAAA-MM-DD&sessao=número da sessão, com a segunda-feira da semana dela.
+Onde: /agenda (Semana), /agenda?aba=pedidos (Pedidos de horário), /agenda?aba=sugestoes (Sugestões). Uma sessão abre direto com /agenda?semana=AAAA-MM-DD&sessao=número da sessão, com o dia da sessão.
 Para que serve: sessões, eventos e bloqueios, semana a semana; os pedidos da página; e ideias para a agenda render mais.
 
 ## Semana
@@ -222,7 +222,7 @@ Onde: /pacientes/{id} (Resumo) e /pacientes/{id}?aba= prontuario, formulacao, re
 - Prontuário (?aba=prontuario): uma evolução por sessão, que abre quando a sessão começa. Rascunho salvo enquanto digita, depois "Finalizar evolução". Finalizada pode ser editada ("Salvar alterações"), com a anterior no histórico. "Presença a registrar" pergunta "Como foi esta sessão?": "Realizada", "Faltou" ou "Desmarcada" (desmarcada cancela a cobrança). "Iniciar sessão", "Citar registro", "Registro avulso" (contato fora de sessão). "Gerar prontuário" ("Montar a partir das evoluções" ou "Escrever do zero", depois "Salvar e abrir"): vira um documento em Documentos.
 - Formulação do caso (?aba=formulacao): campos do modelo da abordagem; o paciente não vê. "Salvar formulação".
 - Registros (?aba=registros): diários, registros e humor que o paciente envia. Abrir a aba marca como lidos. O que ele guarda "só para mim" não aparece.
-- Medidas (?aba=medidas): questionários e o gráfico do PHQ-9 ou GAD-7 (10 ou mais: moderada ou acima). "Perguntas do dia": até três perguntas próprias (escala de 0 a 10 ou escrita), com "Adicionar pergunta", "Pausar", "Ativar", "Ver respostas".
+- Medidas (?aba=medidas): questionários e o gráfico do PHQ-9 ou GAD-7 (10 ou mais: moderada ou acima). "Perguntas do dia": perguntas próprias, até três ativas (escala de 0 a 10 ou escrita), com "Adicionar pergunta", "Pausar", "Ativar", "Ver respostas".
 - Tarefas e questionários (?aba=tarefas): "Tarefa" ("Título", "Como fazer", "Prazo (opcional)", "Enviar para o app") ou "Questionário" (prontos ou "Criar questionário"; "Enviar questionário"). O paciente vê no app e o aviso fica pronto. Cada tarefa: "Marcar como feita", "Lembrar pelo WhatsApp".
 - Plano de segurança (?aba=plano): "Salvar o plano". O paciente vê e completa no app.
 - Documentos (?aba=documentos): veja abaixo.
@@ -272,7 +272,7 @@ Onde: /financeiro?aba=cobranca (atrasadas: /financeiro?aba=cobranca&filtro=atras
 - Filtros "Em aberto", "Atrasadas", "Pagas", "Todas" e busca.
 - Em aberto: "Cobrar via Pix" (ou "Cobrar de novo"), "Registrar recebimento" e, no menu, "Cancelar cobrança". Paga: "Enviar comprovante" e, no menu, "Desfazer recebimento". Cancelada: "Reabrir cobrança". Convênio que não paga: "Cobrar do paciente".
 - "Registrar recebimento": "Como foi pago" (Pix, Dinheiro, Débito, Crédito, Transferência, Link de pagamento) e "Recebido em". Convênio: "Glosa (R$)" e "Motivo da glosa".
-- Ao registrar: o comprovante fica pronto (e-mail ou Automações, Mensagens), a nota fiscal sai se estiver no automático, e o Pix automático pendente é cancelado. O comprovante não substitui o recibo do Receita Saúde.
+- Ao registrar: o comprovante fica pronto se a automação estiver ligada (sai por e-mail ou espera em Automações, Mensagens), a nota fiscal sai se estiver no automático, e o Pix automático pendente é cancelado. O comprovante não substitui o recibo do Receita Saúde.
 - "Cobrar via Pix" precisa da chave Pix ou do Pix automático. Sai sozinha pelo WhatsApp do Navid ou abre o WhatsApp do psicólogo. Sem chave: "Cadastrar chave Pix" ou "Enviar só o lembrete" (pede que o paciente diga como prefere pagar).
 - "Relatório para reembolso": paciente, "De", "Até", "Abrir relatório". Entram as sessões pagas, sem as de convênio.
 - Com nota fiscal configurada: "Emitir nota" e "Cancelar nota".
@@ -300,7 +300,7 @@ Onde: /financeiro?aba=fluxo (lançando: ?aba=fluxo&novo=entrada ou &novo=saida)
 ## Custos
 Onde: /financeiro?aba=custos
 - As contas do mês, "Novo custo" e os meses. "Como se repete": "Todo mês", "Uma vez por ano", "Em parcelas", "Só uma vez", "Por sessão atendida" ou "% do que eu recebo".
-- Clicar numa conta ajusta o valor do mês e marca como paga. "Parou de pagar?" encerra o custo; "Apagar o custo e todas as contas dele" apaga de vez. Cada conta aceita a foto do comprovante.
+- A coluna "Paga" marca o pagamento; clicar numa conta ajusta o valor do mês, como a conta de luz. "Parou de pagar?" encerra o custo; "Apagar o custo e todas as contas dele" apaga de vez. Cada conta aceita a foto do comprovante.
 
 ## Impostos
 Onde: /financeiro?aba=tributos, com &secao=carne-leao (Carnê-Leão e livro-caixa), simulador (Simulador), calendario (Prazos de impostos), contador (Para o contador) e entenda (Entenda os tributos).
@@ -369,7 +369,7 @@ Onde: /configuracoes, abas em Perfil e marca, Atendimento, Financeiro, e Conta e
 - Personalizar com IA (?aba=personalizar): prints, logo, fotos e site antigo; a IA propõe cores, letras, capa e textos com prévia. "Aplicar à clínica", "Ajustar", "Versões". "Profissionais na página" mostra pessoas na página, sem dar acesso ao Navid.
 
 ## Atendimento
-- Sessões e horários (?aba=atendimento): "Valor padrão da sessão (R$)", "Duração da sessão (minutos)", "Cancelamento sem cobrança até", "Antecedência para marcar e remarcar", "Dias de atendimento", "Primeira sessão às", "Última termina às", "Intervalo para almoço". "Salvar". Também "Sala da sessão" ("Sala do Navid" ou "Google Meet", com link fixo ou "Conectar o Google") e "Ver a agenda no Google Agenda ou no celular" ("Criar o link"; lá só se vê, marcar continua no Navid).
+- Sessões e horários (?aba=atendimento): "Valor padrão da sessão (R$)", "Duração da sessão (minutos)", "Cancelamento sem cobrança até", "Antecedência para marcar e remarcar", "Dias de atendimento", "Primeira sessão às", "Última termina às", "Intervalo para almoço". "Salvar". Também "Sala da sessão" ("Sala do Navid" ou "Google Meet", com link fixo ou "Conectar o Google") e, só para o psicólogo, "Ver a agenda no Google Agenda ou no celular" ("Criar o link"; lá só se vê, marcar continua no Navid; quem tiver o link vê os horários).
 - Abordagens (?aba=abordagens): TCC, Psicanálise, Centrada na Pessoa, Sistêmica, Gestalt, ACT e DBT, Junguiana, Comportamental, Sócio-Histórica. A principal ("Tornar principal") vai para os pacientes novos. Muda modelos de evolução e formulação, roteiro da sala, tarefas, registros do app e se há humor e questionários. "Salvar abordagens".
 - Questionário inicial (?aba=questionario): "Enviar o questionário inicial aos pacientes", perguntas, "Adicionar pergunta", "Salvar perguntas", "Voltar ao padrão do Navid".
 - Contrato (?aba=contrato): "Enviar o contrato automaticamente ao cadastrar o paciente", campos de "Para completar o contrato", o texto do modelo ("Salvar o modelo", "Voltar ao modelo do Navid"), "Já tem um contrato seu?" (importar com IA) e "Enviar para todos os pacientes que ainda não aceitaram". Quem aceitou fica com a versão aceita.
@@ -439,7 +439,7 @@ Depois: "Gerar códigos de recuperação novos", "Trocar de celular" ou "Desliga
 
 # O que o paciente vê
 O paciente usa o app no celular ou no computador e entra pela página da clínica ("Já sou paciente, entrar"). O psicólogo não abre essas telas: num endereço do paciente, volta para a Visão geral. Os caminhos servem para explicar ao paciente.
-- Início (/paciente): "Sua próxima sessão" (por vídeo, pelo Google Meet ou no consultório, com o endereço), com "Confirmar presença", "Remarcar" (só com mais tempo que a regra; senão, falar com o psicólogo pelo "WhatsApp da clínica"), "Desmarcar" (diz se vai ser cobrada; "Desmarcar sessão" ou "Manter a sessão"), "Preparar a sessão" e, no dia, "Ir para a sessão" ou "Entrar pelo Google Meet". Presencial: "Hoje é por vídeo? Entrar na sala". Também o check-in 24 horas antes, "Como você está agora?" (humor de 0 a 10), "Para você responder" (contrato "Ler e aceitar" e "Questionário inicial"), a autorização da transcrição ("Autorizo a transcrição", "Retirar a autorização") e "Se precisar de ajuda agora" (CVV 188, SAMU 192).
+- Início (/paciente): "Sua próxima sessão" (por vídeo, pelo Google Meet ou no consultório, com o endereço), com "Confirmar presença", "Remarcar" (só com mais tempo que a regra; senão, falar com o psicólogo pelo "WhatsApp da clínica"), "Desmarcar" (diz se vai ser cobrada; "Desmarcar sessão" ou "Manter a sessão"), e, no dia, "Preparar a sessão" (antes de a sala abrir), "Ir para a sessão" ou "Entrar pelo Google Meet". Presencial: "Hoje é por vídeo? Entrar na sala". Também o check-in 24 horas antes, "Como você está agora?" (humor de 0 a 10), "Para você responder" (contrato "Ler e aceitar" e "Questionário inicial"), a autorização da transcrição ("Autorizo a transcrição", "Retirar a autorização") e "Se precisar de ajuda agora" (CVV 188, SAMU 192).
 - Registros (/paciente/registros): diários e registros da abordagem; "Guardar só para mim" ou enviar ao psicólogo (enviado, não se apaga).
 - Tarefas (/paciente/tarefas) e Questionários (/paciente/questionarios): "Marcar como feita", "Preencher o registro", "Enviar respostas".
 - Pagamentos (/paciente/pagamentos, "Pagar" no celular): o Pix (QR code e copia e cola) e "Avisar que paguei" ("Sim, já paguei"), que avisa o psicólogo; "Desfazer o aviso". Com o Pix automático, confirma sozinho. Em "Pagos", o "Comprovante".
@@ -462,3 +462,93 @@ Caminho do paciente: /paciente/sessao/ e o número da sessão, também pelo link
 Onde: /abordagens/humanista. Textos para o psicólogo sobre as abordagens (o que é, história, sessão, pesquisa). Hoje há o da Abordagem Centrada na Pessoa, com o link em Configurações, Abordagens.
 """
 
+# The screens the secretary may link to: a path (with ?aba=/?passo= when it opens a tab) and its label. A patient's
+# tabs carry {id}, the patient's number. The patient's own screens are left out: the psychologist never opens them.
+TELAS: dict[str, str] = {
+    "/": "Visão geral",
+    # agenda
+    "/agenda": "Agenda, Semana",
+    "/agenda?aba=pedidos": "Agenda, Pedidos de horário",
+    "/agenda?aba=sugestoes": "Agenda, Sugestões",
+    # patients
+    "/pacientes": "Pacientes, Em atendimento",
+    "/pacientes?aba=espera": "Pacientes, Lista de espera",
+    "/pacientes?aba=alta": "Pacientes, Alta",
+    "/pacientes?aba=todos": "Pacientes, Todos",
+    "/pacientes?novo=1": "Pacientes, Novo paciente",
+    "/pacientes/{id}": "Ficha do paciente, Resumo",
+    "/pacientes/{id}?aba=resumo": "Ficha do paciente, Resumo",
+    "/pacientes/{id}?aba=prontuario": "Ficha do paciente, Prontuário",
+    "/pacientes/{id}?aba=formulacao": "Ficha do paciente, Formulação do caso",
+    "/pacientes/{id}?aba=registros": "Ficha do paciente, Registros",
+    "/pacientes/{id}?aba=medidas": "Ficha do paciente, Medidas",
+    "/pacientes/{id}?aba=tarefas": "Ficha do paciente, Tarefas e questionários",
+    "/pacientes/{id}?aba=plano": "Ficha do paciente, Plano de segurança",
+    "/pacientes/{id}?aba=documentos": "Ficha do paciente, Documentos",
+    "/pacientes/{id}?aba=financeiro": "Ficha do paciente, Financeiro",
+    "/pacientes/{id}?aba=cadastro": "Ficha do paciente, Cadastro",
+    "/sala/{id}": "Sala de atendimento",  # {id}: the session's number (ver_agenda), not the patient's
+    # money
+    "/financeiro": "Financeiro, Resumo",
+    "/financeiro?aba=geral": "Financeiro, Resumo",
+    "/financeiro?aba=cobranca": "Financeiro, Cobrança",
+    "/financeiro?aba=cobranca&filtro=atrasadas": "Financeiro, Cobranças atrasadas",
+    "/financeiro?aba=convenios": "Financeiro, Convênios",
+    "/financeiro?aba=receita": "Financeiro, Receita Saúde",
+    "/financeiro?aba=fluxo": "Financeiro, Fluxo de caixa",
+    "/financeiro?aba=fluxo&novo=entrada": "Financeiro, Nova entrada",
+    "/financeiro?aba=fluxo&novo=saida": "Financeiro, Nova saída",
+    "/financeiro?aba=custos": "Financeiro, Custos",
+    "/financeiro?aba=tributos": "Financeiro, Impostos",
+    "/financeiro?aba=tributos&secao=carne-leao": "Impostos, Carnê-Leão e livro-caixa",
+    "/financeiro?aba=tributos&secao=simulador": "Impostos, Simulador",
+    "/financeiro?aba=tributos&secao=calendario": "Impostos, Prazos de impostos",
+    "/financeiro?aba=tributos&secao=contador": "Impostos, Para o contador",
+    "/financeiro?aba=tributos&secao=entenda": "Impostos, Entenda os tributos",
+    "/gestao": "Gestão",
+    # automations
+    "/automacoes": "Automações, Regras",
+    "/automacoes?aba=regras": "Automações, Regras",
+    "/automacoes?aba=mensagens": "Automações, Mensagens",
+    "/automacoes?aba=registro": "Automações, Registro de atividade",
+    # divulgação and the site
+    "/divulgacao": "Divulgação, Posts",
+    "/divulgacao?aba=posts": "Divulgação, Posts",
+    "/divulgacao?aba=bio": "Divulgação, Link na bio",
+    "/divulgacao?aba=cartao": "Divulgação, Cartão e QR code",
+    "/divulgacao?aba=google": "Divulgação, No Google",
+    "/divulgacao?aba=calendario": "Divulgação, Datas de saúde mental",
+    "/site": "Meu site",
+    "/site?aba=artigos": "Meu site, Artigos",
+    "/site?passo=sobre": "Meu site, Sobre você",
+    "/site?passo=formacao": "Meu site, Formação",
+    "/site?passo=publico": "Meu site, Quem você atende",
+    "/site?passo=onde": "Meu site, Como e onde",
+    "/site?passo=visual": "Meu site, Visual do site",
+    "/site?passo=jeito": "Meu site, Do seu jeito",
+    "/importar": "Importar dados",
+    # settings
+    "/configuracoes": "Configurações, Perfil profissional",
+    "/configuracoes?aba=consultorio": "Configurações, Perfil profissional",
+    "/configuracoes?aba=aparencia": "Configurações, Aparência",
+    "/configuracoes?aba=layout": "Configurações, Layout",
+    "/configuracoes?aba=endereco": "Configurações, Link da página",
+    "/configuracoes?aba=personalizar": "Configurações, Personalizar com IA",
+    "/configuracoes?aba=atendimento": "Configurações, Sessões e horários",
+    "/configuracoes?aba=abordagens": "Configurações, Abordagens",
+    "/configuracoes?aba=questionario": "Configurações, Questionário inicial",
+    "/configuracoes?aba=contrato": "Configurações, Contrato",
+    "/configuracoes?aba=transcricao": "Configurações, Transcrição",
+    "/configuracoes?aba=mensagens": "Configurações, Textos das mensagens",
+    "/configuracoes?aba=pagamentos": "Configurações, Pagamentos",
+    "/configuracoes?aba=nota-fiscal": "Configurações, Nota fiscal",
+    "/configuracoes?aba=plano": "Configurações, Plano",
+    "/configuracoes?aba=ia": "Configurações, Uso da IA",
+    "/configuracoes?aba=equipe": "Configurações, Equipe e acessos",
+    "/configuracoes?aba=seguranca": "Configurações, Segurança",
+    "/configuracoes?aba=dados": "Configurações, Dados",
+    # reading
+    "/abordagens/humanista": "Wiki das abordagens, Centrada na Pessoa",
+    "/termos": "Termos de uso",
+    "/privacidade": "Política de privacidade",
+}
