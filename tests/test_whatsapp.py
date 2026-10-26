@@ -87,6 +87,12 @@ def test_so_vai_para_quem_aceitou(meta):
     assert [p["text"] for p in corpo] == ["Carla", "Espaço Zé Lima", "amanhã às 10h"]
     assert [b["parameters"][0]["payload"] for b in envio["template"]["components"][1:]] == ["confirmar", "remarcar"]
     assert "terapia" not in json.dumps(envio).lower()  # no clinical word on the lock screen
+    # the hour before: the link opens that session's room, in that clinic
+    with db.usar(central.caminho(slug)), db.tx() as cx:
+        logic.enviar(cx, pid, "WhatsApp", "Lembrete", "texto", "lembrete", dados={"modelo": "navid_lembrete_1h", "aid": aid})
+    _minuto(slug)
+    uma = next(b for _, _, b in meta if b and b.get("type") == "template" and b["template"]["name"] == "navid_lembrete_1h")
+    assert uma["template"]["components"][0]["parameters"][3]["text"].endswith(f"/paciente/sessao/{aid}?c={slug}")
     with db.usar(central.caminho(slug)):
         o = db.row("SELECT wa_status, wa_id FROM outbox WHERE dados LIKE '%navid_lembrete_24h%'")
     assert o["wa_status"] == "enviado" and central._q("SELECT slug FROM whatsapp_msgs WHERE wamid = ?", o["wa_id"])[0][0] == slug

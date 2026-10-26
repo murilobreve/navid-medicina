@@ -1067,6 +1067,25 @@ export function TermoEquipe({ user, marca, onDone, sair }: { user: User; marca: 
 }
 
 /** The consultório's plan is paused: a member can't do anything about it, only the psychologist. */
+/** A patient's link from another clinic (a patient of two): its session is in the other login. The link may carry this
+ *  clinic's old address, or a clinic that does not exist: then it simply goes on. */
+export function OutraClinica({ slug, meu, atual, seguir, trocar }: { slug: string; meu: string; atual: string; seguir: () => void; trocar: () => void }) {
+  const [m, setM] = useState<Marca | null>(null);
+  useEffect(() => {
+    api.get<Marca>(`/c/${slug}`).then((d) => { if (d.slug === meu) seguir(); else setM(d); }, () => seguir());
+  }, [slug, meu]);  // eslint-disable-line react-hooks/exhaustive-deps
+  if (!m) return <Frame title="Abrindo"><p className="muted">Um instante.</p></Frame>;
+  return (
+    <Frame marca={m} aba={`${m.nome_consultorio} | Navid`} title={`Este link é de ${m.nome_consultorio}`}
+      sub={`Você está na sua conta de ${atual || "outra clínica"}. Para ver o que ${m.nome_consultorio} mandou, entre com a sua conta de lá.`}>
+      <div className="col" style={{ gap: 10 }}>
+        <button type="button" className="btn primary lg" onClick={trocar}>Entrar em {m.nome_consultorio}</button>
+        <button type="button" className="btn lg" onClick={seguir}>Continuar em {atual || "minha clínica"}</button>
+      </div>
+    </Frame>
+  );
+}
+
 export function EquipePausada({ user, psicologo, sair }: { user: User; psicologo: string; sair: () => void }) {
   return (
     <Frame title="O acesso à clínica está pausado" sub={`${first(user.nome)}, a clínica de ${psicologo || "quem chamou você"} está com o plano pausado. Assim que o plano for reativado, o seu acesso volta como estava.`}>

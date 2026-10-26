@@ -18,6 +18,7 @@ const auth = () => import("./pages/Auth");
 const ConsultorioPage = lazy(() => auth().then((m) => ({ default: m.ConsultorioPage })));
 const ConviteEquipe = lazy(() => auth().then((m) => ({ default: m.ConviteEquipe })));
 const EquipePausada = lazy(() => auth().then((m) => ({ default: m.EquipePausada })));
+const OutraClinica = lazy(() => auth().then((m) => ({ default: m.OutraClinica })));
 const Invite = lazy(() => auth().then((m) => ({ default: m.Invite })));
 const JaConectado = lazy(() => auth().then((m) => ({ default: m.JaConectado })));
 const Login = lazy(() => auth().then((m) => ({ default: m.Login })));
@@ -235,7 +236,9 @@ export default function App() {
   if (!st.user) {
     // a patient whose session ended (or who logged out) never sees Navid's door: back to their clinic's login. The app
     // installed on the phone opens at /?app=1, which is theirs too
-    const clinica = store.get(CLINICA_PACIENTE);
+    // the clinic named in the link (reminders carry ?c=), else the one remembered on this browser
+    const doLink = loc.params.get("c");
+    const clinica = (doLink && /^[a-z0-9-]{1,60}$/.test(doLink) ? doLink : null) ?? store.get(CLINICA_PACIENTE);
     const app = loc.params.get("app") === "1" || window.matchMedia("(display-mode: standalone)").matches;
     if (clinica && (loc.path === "/paciente" || loc.path.startsWith("/paciente/") || (loc.path === "/" && app))) return <Redirecionar para={`/c/${clinica}/entrar`} />;
     if (loc.path === "/criar") return <Setup onDone={load} codigo={st.codigo} sms={st.sms !== false} cobranca={!!st.cobranca} />;
@@ -249,6 +252,14 @@ export default function App() {
     const para = pac ? `/c/${st.user!.slug}/entrar` : "/entrar";
     void podeSair(para).then((ok) => { if (ok) sair(para, "Você saiu. Até a próxima."); });
   };
+  // a link of another clinic (a patient of two): its session is not in this login, so say whose it is and how to get there
+  const doLink = loc.params.get("c");
+  if (pac && doLink && doLink !== st.user.slug && /^[a-z0-9-]{1,60}$/.test(doLink) && loc.path.startsWith("/paciente")) {
+    const seguir = () => { const q = new URLSearchParams(loc.params); q.delete("c"); navigate(loc.path + (q.size ? `?${q}` : ""), true); };
+    const aqui = loc.path + loc.search;
+    return <OutraClinica slug={doLink} meu={st.user.slug} atual={st.marca?.nome_consultorio ?? ""} seguir={seguir}
+      trocar={() => sair(`/c/${doLink}/entrar`, null, () => aba.set(VOLTAR, aqui))} />;
+  }
   // the free month ended without a payment: the psychologist's area waits for the plan (patients keep coming in).
   // A team member whose own consultório is blocked still reaches the admin area
   if (st.user.papel === "psi" && st.assinatura?.status === "bloqueado") {
@@ -269,12 +280,15 @@ const TITULOS: [string, string][] = [["/agenda", "Agenda"], ["/pacientes", "Paci
 function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logout: () => void; inicial: Marca | null; admin: string | null; assinatura: PlanoNavid | null }) {
   const loc = useLocation();
   const isPac = user.papel === "pac";
+  const minePronto = useRef(false);
   const acesso = acessoDe(user);
   const pode = acesso.pode;
   // during a call the top bar needs little: it asks less often, and keeps what it has while the interval changes
   const { data: ov, reload: reloadOv } = useData<Overview>(isPac ? null : "/overview", loc.path.startsWith("/sala/") ? 120000 : 30000, true);
-  // in the patient's call, nothing of the top bar changes: it does not ask again until the call is left
-  const { data: mine } = useData<Pub>(isPac ? "/me" : null, loc.path.startsWith("/paciente/sessao/") ? 0 : 60000, true);
+  // in the patient's call, nothing of the top bar changes: it does not ask again until the call is left (the session page
+  // keeps the time going by itself); a first answer that failed (a weak signal) is asked again, never a page left loading
+  const { data: mine } = useData<Pub>(isPac ? "/me" : null, loc.path.startsWith("/paciente/sessao/") ? (minePronto.current ? 0 : 5000) : 60000, true);
+  if (mine) minePronto.current = true;
   const pub: Pub | null = isPac ? mine : ov ? { agora: ov.agora, perfil: ov.perfil } : null;
   // the consultório's own name, photo and colours, kept fresh as the psychologist edits them
   const marca: Marca | null = isPac ? mine?.marca ?? inicial : ov ? { ...(inicial ?? {} as Marca), ...ov.perfil,
@@ -333,6 +347,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
     else if (["tarefas", "questionarios", "pagamentos", "plano"].includes(seg[1])) page = <PortalAba aba={seg[1] as AbaPortal} pid={pid} />;
     else if (seg[1] === "registros") page = <PortalAba key={loc.search} aba="registros" pid={pid} />;
     else if (seg[1] === "sessao" && numero(seg[2])) page = <Sessao key={seg[2]} pid={pid} aid={Number(seg[2])} />;
+    else if (seg[1] === "sessao" && !seg[2]) page = <Redirecionar para="/paciente" />;  // reminders sent before they carried the session
     else if (seg[1] === "documentos" && numero(seg[2])) page = <Documento key={seg[2]} id={Number(seg[2])} voltar={() => navigate("/paciente/documentos")} />;
     else if (seg[1] === "documentos" && !seg[2]) page = <PortalAba aba="documentos" pid={pid} />;
     else if (seg[1] === "conta") page = <MinhaConta email={user.email} />;
