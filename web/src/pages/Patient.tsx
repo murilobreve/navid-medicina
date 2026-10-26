@@ -12,7 +12,7 @@ import { Avatar, changed, CHARGE, Chip, Drawer, ErrorBox, Field, Kpi, Loading, S
 import { NewSession } from "./Agenda";
 import { AltaDrawer, TabMedidas, TabPlano, TabTarefas, useLargura } from "./Acompanhamento";
 import { TabDocumentos } from "../components/Documentos";
-import type { Alert, Appointment, ChaveModelo, LinkAcesso, Message, Note, Patient, Registro, Scale } from "../lib/types";
+import type { Alert, Appointment, Charge, ChaveModelo, LinkAcesso, Message, Note, Patient, Registro, Scale } from "../lib/types";
 import { abrirWhatsappDepois, copiarDepois, linkWhatsapp, MODELOS, numeroWhatsapp, WhatsAppDrawer } from "../components/WhatsApp";
 import { TranscricoesDoPaciente } from "../components/Transcricao";
 import { LembretesPaciente } from "../components/Lembretes";
@@ -109,7 +109,8 @@ export default function PatientPage({ id }: { id: number }) {
             {p.idade !== null && <span>{p.idade} anos</span>}
             {/* only what needs attention: nothing shows when all is in order */}
             {p.nascimento && p.nascimento.slice(5, 7) === now.slice(5, 7) && <Chip tone="brand">Faz aniversário este mês, dia {Number(p.nascimento.slice(8, 10))}</Chip>}
-            {(() => { const v = p.cobrancas.filter((c) => c.status === "atrasado" && !c.informado_em).reduce((t, c) => t + c.valor, 0); return v > 0 ? <Chip tone="bad">{money(v)} em atraso</Chip> : null; })()}
+            {/* the patient's own debt: a plan's charge is the plan's to pay */}
+            {(() => { const v = p.cobrancas.filter((c) => c.status === "atrasado" && !c.informado_em && !c.convenio_id).reduce((t, c) => t + c.valor, 0); return v > 0 ? <Chip tone="bad">{money(v)} em atraso</Chip> : null; })()}
             {p.cobrancas.some((c) => c.informado_em && c.status !== "pago" && c.status !== "cancelada") && <Chip tone="brand">Avisou que pagou: confirme o recebimento</Chip>}
             {clin && acesso.pode("agenda_editar") && semPresenca.length > 0 && (
               <a className="chip warn" href={`/pacientes/${p.id}?aba=prontuario`} onClick={onLink(`/pacientes/${p.id}?aba=prontuario`)}>
@@ -387,7 +388,7 @@ function ResumoAdm({ p, now }: { p: Patient; now: string }) {
   const real = p.sessoes.filter((s) => s.status === "realizada");
   const futuras = p.sessoes.filter((s) => ["agendada", "confirmada", "andamento"].includes(s.status) && s.inicio >= now.slice(0, 16)).sort((a, b) => a.inicio.localeCompare(b.inicio));
   const faltas = p.sessoes.filter((s) => s.status === "faltou").length;
-  const atraso = p.cobrancas.filter((c) => c.status === "atrasado" && !c.informado_em).reduce((a, c) => a + c.valor, 0);
+  const atraso = p.cobrancas.filter((c) => c.status === "atrasado" && !c.informado_em && !c.convenio_id).reduce((a, c) => a + c.valor, 0);
   return (
     <>
       {p.alertas.map((a) => <div key={a.id} className="note"><b>{a.titulo}.</b> {a.texto}</div>)}
@@ -871,7 +872,9 @@ function Financeiro({ p }: { p: Patient }) {
   const [reembolso, setReembolso] = useState(false);
   const pago = p.cobrancas.filter((c) => c.status === "pago").reduce((a, c) => a + c.valor - (c.glosa ?? 0), 0);
   const sessao = new Map(p.sessoes.map((s) => [s.id, s.status]));
-  const nota = (aid: number | null) => ({ faltou: "falta", cancelada: "desmarcada em cima da hora" } as Record<string, string>)[sessao.get(aid ?? 0) ?? ""] ?? "";
+  // the same words as the finance screens (financeiro._nota_sessao): "em cima da hora" only when the cancellation kept the charge
+  const nota = (c: Charge) => c.credito ? "crédito para a próxima sessão" : sessao.get(c.appointment_id ?? 0) === "faltou" ? "falta"
+    : sessao.get(c.appointment_id ?? 0) === "cancelada" && c.mantida ? "desmarcada em cima da hora" : "";
   const abertas = p.cobrancas.filter((c) => (c.status === "pendente" || c.status === "atrasado") && !c.convenio_id);
   const convenio = p.tipo === "convenio";
   return (
@@ -890,7 +893,7 @@ function Financeiro({ p }: { p: Patient }) {
           <tbody>
             {p.cobrancas.map((c) => (
               <tr key={c.id}>
-                <td data-rotulo="">{c.descricao}{nota(c.appointment_id) && c.status !== "cancelada" && <span className="fin-nota">{nota(c.appointment_id)}</span>}
+                <td data-rotulo="">{c.descricao}{nota(c) && c.status !== "cancelada" && <span className="fin-nota">{nota(c)}</span>}
                   {c.convenio_id && <span className="tiny muted fin-sub-linha">pelo convênio{c.guia ? `, guia ${c.guia}` : ""}</span>}</td>
                 <td className="num" data-rotulo="Vencimento">{dmy(c.vencimento)}</td>
                 <td className="r num" data-rotulo="Valor">{reais(c.valor)}{c.glosa ? <span className="tiny muted fin-sub-linha">glosa {reais(c.glosa)}</span> : null}</td>
@@ -900,7 +903,7 @@ function Financeiro({ p }: { p: Patient }) {
                   {c.status === "pago" && c.pago_em && <span className="tiny muted"> {dm(c.pago_em)}{c.forma ? `, ${nomeForma(c.forma)}` : ""}</span>}
                   {c.status === "pago" && c.pago_via === "asaas" && <> <Chip tone="brand">Pix automático</Chip></>}
                   {c.cobrado_em && c.status !== "pago" && c.status !== "cancelada" && <span className="tiny muted"> cobrado {dm(c.cobrado_em)}</span>}</td>
-                <td className="r" data-rotulo=""><AcoesCobranca c={{ ...c, nome: p.nome, sem_convenio: !!c.convenio_id && !!nota(c.appointment_id) }} /></td>
+                <td className="r" data-rotulo=""><AcoesCobranca c={{ ...c, nome: p.nome, sem_convenio: !!c.convenio_id && !!nota(c) && !c.credito }} /></td>
               </tr>
             ))}
           </tbody>

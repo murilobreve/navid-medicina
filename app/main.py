@@ -973,7 +973,9 @@ def list_patients():
         "(SELECT MAX(inicio) FROM appointments a WHERE a.patient_id = p.id AND a.status = 'realizada') ultima, "
         "(SELECT COUNT(*) FROM appointments a WHERE a.patient_id = p.id AND a.status = 'realizada') sessoes, "
         "(SELECT tipo FROM alerts al WHERE al.patient_id = p.id AND al.resolvido_em IS NULL ORDER BY al.tipo = 'risco' DESC LIMIT 1) alerta, "
-        "(SELECT COALESCE(SUM(valor), 0) FROM charges ch WHERE ch.patient_id = p.id AND ch.pago_em IS NULL AND ch.cancelada_em IS NULL AND ch.vencimento < ?) em_aberto, "
+        # what the patient owes: not the plan's charges (the plan pays them), nor one the patient said they paid
+        "(SELECT COALESCE(SUM(valor), 0) FROM charges ch WHERE ch.patient_id = p.id AND ch.pago_em IS NULL AND ch.cancelada_em IS NULL AND ch.vencimento < ? "
+        " AND ch.convenio_id IS NULL AND ch.informado_em IS NULL) em_aberto, "
         "CASE WHEN EXISTS (SELECT 1 FROM users u WHERE u.patient_id = p.id) THEN 'ativo' "
         "     WHEN EXISTS (SELECT 1 FROM invites i WHERE i.patient_id = p.id AND i.usado_em IS NULL AND i.expira_em > ?) THEN 'convidado' "
         "     WHEN EXISTS (SELECT 1 FROM invites i WHERE i.patient_id = p.id AND i.usado_em IS NULL) THEN 'vencido' "
@@ -1511,7 +1513,8 @@ def patch_patient(pid: int, request: Request, body: dict = Body(...)):
             if sets.get("status") == "alta":
                 for aid in desmarcar:
                     c.execute("UPDATE appointments SET status = 'cancelada' WHERE id = ?", (aid,))
-                    c.execute("UPDATE charges SET cancelada_em = ? WHERE appointment_id = ? AND pago_em IS NULL", (iso(db.now()), aid))
+                    c.execute("UPDATE charges SET cancelada_em = ?, pela_sessao = 1 WHERE appointment_id = ? AND pago_em IS NULL AND cancelada_em IS NULL "
+                              "AND informado_em IS NULL", (iso(db.now()), aid))
                 log(c, "psi", _me(), f"Deu alta para {p['nome']}." + (f" {len(desmarcar)} {'sessão futura desmarcada' if len(desmarcar) == 1 else 'sessões futuras desmarcadas'}." if desmarcar else ""))
             elif "formulacao" in sets:
                 log(c, "psi", _me(), f"Atualizou a formulação do caso de {p['nome']}.")
@@ -1621,8 +1624,15 @@ def create_appointment(body: dict = Body(...)):
                             (pid, iso(ini), dur, "realizada" if realizada else "agendada", int(primeira)))
             # recorded after the fact, it is due from today: the collection message doesn't go out at once for an old date
             valor, vencimento, convenio_id = financeiro.cobranca_da_sessao(p, max(ini.date(), agora.date()) if realizada and not conv else ini.date(), conv)
-            c.execute("INSERT INTO charges (patient_id, appointment_id, descricao, valor, vencimento, convenio_id) VALUES (?, ?, ?, ?, ?, ?)",
-                      (pid, cur.lastrowid, f"Sessão de {ini.strftime('%d/%m')}", valor, vencimento, convenio_id))
+            credito = None if realizada or conv else c.execute(
+                "SELECT id, valor FROM charges WHERE patient_id = ? AND credito = 1 AND pago_em IS NOT NULL ORDER BY pago_em, id LIMIT 1", (pid,)).fetchone()
+            if credito:  # a session paid and then called off: its payment is this session's (never charged twice)
+                c.execute("UPDATE charges SET appointment_id = ?, descricao = ?, vencimento = ?, credito = 0 WHERE id = ?",
+                          (cur.lastrowid, f"Sessão de {ini.strftime('%d/%m')}", vencimento, credito["id"]))
+                log(c, "psi", _me(), f"O pagamento de {logic.reais(credito['valor'])} de uma sessão desmarcada de {p['nome']} ficou para a de {ini.strftime('%d/%m')}.")
+            else:
+                c.execute("INSERT INTO charges (patient_id, appointment_id, descricao, valor, vencimento, convenio_id) VALUES (?, ?, ?, ?, ?, ?)",
+                          (pid, cur.lastrowid, f"Sessão de {ini.strftime('%d/%m')}", valor, vencimento, convenio_id))
             criadas.append(cur.lastrowid)
             if ini > agora:
                 futuras.append(cur.lastrowid)
@@ -1777,7 +1787,13 @@ def patch_appointment(aid: int, body: dict = Body(...)):
             if perdoa:
                 cobra = False
             if not cobra:
-                c.execute("UPDATE charges SET cancelada_em = ? WHERE appointment_id = ? AND pago_em IS NULL", (iso(agora), aid))
+                # only what this cancellation calls off (one cancelled by hand stays so when it is undone); a payment the
+                # patient said they made stays to be confirmed or not; one already paid becomes credit for the next session
+                c.execute("UPDATE charges SET cancelada_em = ?, pela_sessao = 1 WHERE appointment_id = ? AND pago_em IS NULL "
+                          "AND cancelada_em IS NULL AND informado_em IS NULL", (iso(agora), aid))
+                c.execute("UPDATE charges SET credito = 1 WHERE appointment_id = ? AND pago_em IS NOT NULL AND convenio_id IS NULL", (aid,))
+            else:
+                c.execute("UPDATE charges SET mantida = 1 WHERE appointment_id = ? AND cancelada_em IS NULL", (aid,))
             regra = f" Menos de {limite} horas antes: a sessão continua cobrada." if cobra else f" Menos de {limite} horas antes, sem cobrança desta vez." if perdoa else ""
             if pelo_paciente:
                 log(c, "pac", logic.primeiro_nome(a["nome"]), f"Desmarcou a sessão de {a['nome']} de {logic.dia_hora(a['inicio'])}.{regra}")
@@ -1806,12 +1822,29 @@ def patch_appointment(aid: int, body: dict = Body(...)):
             c.execute("UPDATE appointments SET status = 'realizada' WHERE id = ?", (aid,))
             log(c, "psi", _me(), f"Registrou a sessão de {a['nome']} de {logic.dia_hora(a['inicio'])} como realizada.")
         elif st == "reabrir" and atual["status"] in ("faltou", "cancelada", "realizada"):
+            if atual["status"] == "faltou":
+                # a plan's missed session passed on to the patient ("Faltas"): undoing the miss gives it back to the plan
+                pac = dict(c.execute("SELECT * FROM patients WHERE id = ?", (a["patient_id"],)).fetchone())
+                conv = financeiro.convenio_do_paciente(pac)
+                if conv:
+                    valor, venc, cid = financeiro.cobranca_da_sessao(pac, inicio_dt.date(), conv)
+                    c.execute("UPDATE charges SET valor = ?, vencimento = ?, convenio_id = ? WHERE appointment_id = ? AND pago_em IS NULL "
+                              "AND cancelada_em IS NULL AND enviado_em IS NULL", (valor, venc, cid, aid))
             if atual["status"] == "cancelada":
                 conflito = _conflito(c, inicio_dt, a["duracao"], ignorar=aid, forcar=True)
                 if conflito:
                     raise HTTPException(409, f"Não dá para desfazer: {conflito[0].lower()}{conflito[1:]}")
-                # the charge the cancellation called off comes back; a message still unsent about it goes away
-                c.execute("UPDATE charges SET cancelada_em = NULL WHERE appointment_id = ? AND pago_em IS NULL", (aid,))
+                # the charge the cancellation called off comes back (one cancelled by hand before it stays so); a payment that
+                # had become credit is this session's again; a message still unsent about it goes away
+                volta = c.execute("UPDATE charges SET cancelada_em = NULL, pela_sessao = 0 WHERE appointment_id = ? AND pago_em IS NULL AND pela_sessao = 1",
+                                  (aid,)).rowcount
+                c.execute("UPDATE charges SET mantida = 0, credito = 0 WHERE appointment_id = ?", (aid,))
+                if not volta and not c.execute("SELECT 1 FROM charges WHERE appointment_id = ?", (aid,)).fetchone():
+                    # its credit went to another session meanwhile: this one is charged again
+                    pac = dict(c.execute("SELECT * FROM patients WHERE id = ?", (a["patient_id"],)).fetchone())
+                    valor, venc, cid = financeiro.cobranca_da_sessao(pac, inicio_dt.date(), financeiro.convenio_do_paciente(pac))
+                    c.execute("INSERT INTO charges (patient_id, appointment_id, descricao, valor, vencimento, convenio_id) VALUES (?, ?, ?, ?, ?, ?)",
+                              (a["patient_id"], aid, f"Sessão de {inicio_dt.strftime('%d/%m')}", valor, venc, cid))
                 apagadas = c.execute("DELETE FROM outbox WHERE json_extract(dados, '$.desmarcada') = ? AND enviada_em IS NULL AND wa_status = ''",
                                      (aid,)).rowcount
                 if inicio_dt > agora and not apagadas and c.execute("SELECT 1 FROM outbox WHERE json_extract(dados, '$.desmarcada') = ?", (aid,)).fetchone():

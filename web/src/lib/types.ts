@@ -855,7 +855,7 @@ export interface PixCobranca {
   mensagem?: string; pago_em?: string; automatico?: boolean;
 }
 // these merge into Charge and Patient above: a charge the Pix automático confirmed, and the portal's switch
-export interface Charge { pago_via?: string; asaas_status?: string }
+export interface Charge { pago_via?: string; asaas_status?: string; mantida?: number; credito?: number; pela_sessao?: number }
 export interface Patient { pix_automatico?: boolean }
 
 /* ---------------------------------------------------------------- a equipe do consultório (app/equipe.py) */

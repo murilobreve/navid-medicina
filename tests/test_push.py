@@ -306,6 +306,8 @@ def test_lembrete_so_para_quem_ligou_os_avisos(api, rede, monkeypatch):
     a1 = sessao(api, p1, "2026-10-06T12:00")  # tomorrow, inside the 24 hours
     sessao(api, p2, "2026-10-06T11:00")
     esvaziar_fila()
+    with consultorio(), db.tx() as c:  # as if booked days ago (booked today, the "marcada" itself counts as the reminder)
+        c.execute("DELETE FROM automation_runs WHERE chave LIKE 'lembrete%'")
     with consultorio():
         logic.run_automations()
         todas = db.rows("SELECT f.*, i.endpoint FROM push_fila f JOIN push_inscricoes i ON i.id = f.inscricao_id")

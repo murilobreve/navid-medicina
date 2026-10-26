@@ -1483,7 +1483,9 @@ def mover_serie(body: dict) -> dict:
             c.execute("UPDATE appointments SET inicio = ?, status = ?, confirmada_em = NULL, confirmada_por = '', lembrete_enviado_em = NULL WHERE id = ?",
                       (iso(novo), "cancelada" if s["id"] in fer else "agendada", s["id"]))
             if s["id"] in fer:
-                c.execute("UPDATE charges SET cancelada_em = ? WHERE appointment_id = ? AND pago_em IS NULL", (iso(agora), s["id"]))
+                c.execute("UPDATE charges SET cancelada_em = ?, pela_sessao = 1 WHERE appointment_id = ? AND pago_em IS NULL AND cancelada_em IS NULL "
+                          "AND informado_em IS NULL", (iso(agora), s["id"]))
+                c.execute("UPDATE charges SET credito = 1 WHERE appointment_id = ? AND pago_em IS NOT NULL AND convenio_id IS NULL", (s["id"],))
             c.execute("DELETE FROM automation_runs WHERE chave IN (?, ?)", (f"lembrete24:{s['id']}", f"lembrete1h:{s['id']}"))
             logic.descartar_da_sessao(c, s["id"])  # a reminder or "marcada" not sent yet would give the old time
             c.execute("UPDATE charges SET descricao = ? WHERE appointment_id = ? AND descricao LIKE 'Sessão de %'", (f"Sessão de {novo.strftime('%d/%m')}", s["id"]))
