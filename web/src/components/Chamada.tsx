@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Maximize, MessageSquare, Mic, MicOff, Minimize, MonitorUp, MonitorX, PictureInPicture2, RefreshCw, Send, Settings, Video, VideoOff, Volume2, WifiOff, X } from "lucide-react";
-import { avisosMidia, MAX_CHAT, suportaAlto, suportaTela, type DiagChamada, type Midia, type MsgChat } from "../lib/chamada";
+import { avisosMidia, MAX_CHAT, suportaAlto, suportaRuido, suportaTela, type DiagChamada, type Midia, type MsgChat } from "../lib/chamada";
 import { Drawer, useToast } from "./ui";
 import { Som, Tela } from "./Tela";
 
@@ -117,6 +117,15 @@ export function PainelAparelhos({ midia }: { midia: Midia }) {
           <MedidorMic faixa={midia.audio} ligado={midia.mic} />
           <span className="tiny muted">{midia.mic ? "Fale algo: a barra deve se mexer." : "Microfone desligado: ligue para ver a barra."}</span>
         </div>
+      )}
+      {midia.audio && suportaRuido && (
+        <label className="row ruido-opcao" style={{ gap: 10, alignItems: "flex-start" }}>
+          <input type="checkbox" className="switch" checked={midia.ruido} onChange={(x) => midia.alternarRuido(x.target.checked)} />
+          <span className="col" style={{ gap: 2 }}>
+            <span>Reduzir ruído com IA</span>
+            <span className="tiny muted">Tira barulho de teclado, rua, ventilador e louça e deixa a voz. Roda neste aparelho: o som não vai para outro lugar.{midia.ruido && !midia.ruidoAtivo ? " Começa no primeiro toque na tela." : ""}</span>
+          </span>
+        </label>
       )}
       {lista("cam", "Câmera", ap.cam, camAtual)}
       {suportaAlto && lista("alto", "Alto-falante", ap.alto, e.alto)}
