@@ -136,7 +136,9 @@ export default function Room({ id }: { id: number }) {
     ? [{ quem: "psi", stream: micSala }, ...(abaMeet ? [{ quem: "pac" as const, stream: abaMeet }] : [])]
     : conectadoAgora && midia.stream
     ? [{ quem: "psi", stream: midia.stream }, { quem: "pac", stream: ch.remoto! }]
-    : midia.stream ? [{ quem: naChamada ? "psi" : "sala", stream: midia.stream }] : micSala ? [{ quem: "sala", stream: micSala }] : [];
+    // in person, the microphone as it is: the voice gate is for a call, and would drop the patient's quieter speech
+    : naChamada && midia.stream ? [{ quem: "psi", stream: midia.stream }] : midia.audio ? [{ quem: "sala", stream: new MediaStream([midia.audio]) }]
+    : micSala ? [{ quem: "sala", stream: micSala }] : [];
   const pararTranscricao = async (aviso?: string) => {
     if (!tr) return;
     setTr(null);

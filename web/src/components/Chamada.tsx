@@ -119,7 +119,8 @@ function PortaoVoz({ midia }: { midia: Midia }) {
           <input type="range" className="portao-limite" min={LIMITE_MIN} max={LIMITE_MAX} step={1} value={midia.limite}
             onChange={(x) => midia.mudarLimite(Number(x.target.value))} aria-label="Limite para abrir o microfone" aria-valuetext={`${midia.limite} dB`} />
           <span className="tiny muted" role="status">
-            {!midia.mic ? "Microfone desligado." : !midia.portaoAtivo ? "Toque na tela e fale para ver a barra."
+            {!midia.mic ? "Microfone desligado." : midia.processamentoFalhou ? "Não funcionou neste aparelho: o microfone vai como está."
+              : !midia.portaoAtivo ? "Toque na tela e fale para ver a barra."
               : aberto ? "Aberto: a sua voz está passando." : "Fechado: o som está abaixo do limite."} Limite: {midia.limite} dB. Arraste até a barra ficar verde só quando você fala.
           </span>
         </div>
@@ -159,7 +160,8 @@ export function PainelAparelhos({ midia }: { midia: Midia }) {
           <input type="checkbox" className="switch" checked={midia.ruido} onChange={(x) => midia.alternarRuido(x.target.checked)} />
           <span className="col" style={{ gap: 2 }}>
             <span>Reduzir ruído com IA</span>
-            <span className="tiny muted">Tira barulho de teclado, rua, ventilador e louça e deixa a voz. Roda neste aparelho: o som não vai para outro lugar.{midia.ruido && !midia.ruidoAtivo ? " Começa no primeiro toque na tela." : ""}</span>
+            <span className="tiny muted">Tira barulho de teclado, rua, ventilador e louça e deixa a voz. Roda neste aparelho: o som não vai para outro lugar.{midia.processamentoFalhou ? " Não funcionou neste aparelho: o microfone vai como está."
+              : midia.ruido && !midia.ruidoAtivo ? " Começa quando você fala, depois de um toque na tela." : ""}</span>
           </span>
         </label>
       )}
