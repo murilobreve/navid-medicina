@@ -84,6 +84,52 @@ def test_sem_codigos_o_convite_entra_direto():
     assert TestClient(main.app).post(f"/api/c/{slug}/convites/{tok}", json={"email": "ivo.direto@exemplo.com.br", "senha": SENHA}).json() == {"ok": True}
 
 
+def test_convite_mandado_antes_de_mudar_o_endereco():
+    """The link keeps the old address: the account goes under the new one, and the login and "Esqueci a senha" find it."""
+    auth._tentativas.clear()
+    c, slug = _psi("rita.endereco@exemplo.com.br")
+    pid = c.post("/api/patients", json={"nome": "Caio Endereço", "telefone": "11987650013"}).json()["id"]
+    tok = c.post(f"/api/patients/{pid}/convite", json={}).json()["token"]
+    novo = f"{slug}-novo"[:40]
+    assert c.post("/api/endereco", json={"slug": novo}).status_code == 200
+    p = TestClient(main.app)
+    assert p.post(f"/api/c/{slug}/convites/{tok}", json={"email": "caio.endereco@exemplo.com.br", "senha": SENHA}).json() == {"ok": True}
+    assert central.consultorios_do_email("caio.endereco@exemplo.com.br") == [novo]
+    r = TestClient(main.app).post("/api/auth/entrar", json={"email": "caio.endereco@exemplo.com.br", "senha": SENHA})
+    assert r.status_code == 200 and r.json()["slug"] == novo
+    auth._tentativas.clear()
+
+
+def test_convite_nunca_preso_ao_email(monkeypatch):
+    """On the server without e-mail set up there is no code; when the code's e-mail fails, the account is made without it."""
+    auth._tentativas.clear()
+    from app import plano
+    c, slug = _psi("rita.semail@exemplo.com.br")
+    monkeypatch.setenv("NAVID_2FA", "1")
+    monkeypatch.setenv("FLY_APP_NAME", "navid-teste")
+    monkeypatch.delenv("NAVID_SMTP_HOST", raising=False)
+    pid = c.post("/api/patients", json={"nome": "Edu Sem Email", "telefone": "11987650014"}).json()["id"]
+    tok = c.post(f"/api/patients/{pid}/convite", json={}).json()["token"]
+    assert TestClient(main.app).post(f"/api/c/{slug}/convites/{tok}", json={"email": "edu.semail@exemplo.com.br", "senha": SENHA}).json() == {"ok": True}
+    monkeypatch.setenv("NAVID_SMTP_HOST", "smtp.exemplo.com.br")
+    monkeypatch.setattr(plano, "_mandar", lambda *a: False)  # the mail server down
+    pid = c.post("/api/patients", json={"nome": "Lia Falhou", "telefone": "11987650015"}).json()["id"]
+    tok = c.post(f"/api/patients/{pid}/convite", json={}).json()["token"]
+    p = TestClient(main.app)
+    corpo = {"email": "lia.falhou@exemplo.com.br", "senha": SENHA}
+    r = p.post(f"/api/c/{slug}/convites/{tok}", json=corpo).json()
+    assert r["confirmar"] is True and r["enviado"] is False
+    assert p.post(f"/api/c/{slug}/convites/{tok}", json={**corpo, "pular": True}).json() == {"ok": True}
+    # with the e-mail sent, "pular" does not skip the code
+    monkeypatch.setattr(plano, "_mandar", lambda *a: True)
+    pid = c.post("/api/patients", json={"nome": "Rui Chegou", "telefone": "11987650016"}).json()["id"]
+    tok = c.post(f"/api/patients/{pid}/convite", json={}).json()["token"]
+    corpo = {"email": "rui.chegou@exemplo.com.br", "senha": SENHA}
+    assert p.post(f"/api/c/{slug}/convites/{tok}", json=corpo).json()["enviado"] is True
+    assert p.post(f"/api/c/{slug}/convites/{tok}", json={**corpo, "pular": True}).status_code == 422
+    auth._tentativas.clear()
+
+
 def test_trocar_a_senha_de_dentro(monkeypatch):
     auth._tentativas.clear()
     avisos = _avisos(monkeypatch)

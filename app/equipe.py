@@ -939,6 +939,7 @@ def aceitar_convite(slug: str, token: str, request: Request, response: Response,
     """{senha, termo: true}: the password (a new one, when the link was sent for that) and the confidentiality term.
     Every other session of the person ends, and this browser comes in."""
     auth._limite(f"equipe-convite|{auth._ip(request)}")
+    slug = central.canonico(slug) or slug  # a link sent before the clinic changed its address
     with auth._no_consultorio(slug):
         m = _convite(token)
         auth._valida(m["email"], body.get("senha", ""))
@@ -946,7 +947,7 @@ def aceitar_convite(slug: str, token: str, request: Request, response: Response,
         if not termo and body.get("termo") is not True:
             raise HTTPException(422, "Leia e marque que aceita o termo de confidencialidade.")
         from . import plano  # the codes live there (it imports auth)
-        if pede := plano.convite_confirmado(request, f"{slug}:{token}", m["email"], body.get("codigo")):
+        if pede := plano.convite_confirmado(request, f"{slug}:{token}", m["email"], body.get("codigo"), body.get("pular") is True):
             return pede
         ip = auth._ip_curto(request)
         quem = db.quem.set({"user_id": m["id"], "nome": m["nome"], "papel": "equipe", "ip": ip})
@@ -960,9 +961,9 @@ def aceitar_convite(slug: str, token: str, request: Request, response: Response,
                     _aceitar_termo(c, m["id"], ip)
                     _historico(c, "termo", f"Aceitou o termo de confidencialidade (versão {TERMO_VERSAO}).")
                 _historico(c, "equipe", "Criou a senha pelo link de acesso.")
+                central.conta(m["email"], slug, "equipe")  # inside: refused, the password and the link stay as they were
         finally:
             db.quem.reset(quem)
-        central.conta(m["email"], slug, "equipe")
         auth._entrar(response, request, m["id"], slug)
         auth.historico_entrada(request, m["id"])
     auth.acesso_registrado(request, m["email"], slug, "equipe", True)

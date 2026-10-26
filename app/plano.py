@@ -182,9 +182,12 @@ def _pode_reenviar(ultimos: dict[str, dict], ref: str, finalidade: str) -> None:
     mais_novo = max(r["criado_em"] for r in ultimos.values())
     if mais_novo > _s(_agora() - timedelta(seconds=ESPERA_REENVIO)):
         raise HTTPException(429, "Espere um minuto para pedir um código novo.")
-    n = central._q("SELECT COUNT(*) FROM codigos WHERE ref = ? AND finalidade = ?", ref, finalidade)[0][0]
+    # within the last hour: the oldest code leaves the count first, and the screen says when that is
+    n, primeiro = central._q("SELECT COUNT(*), MIN(criado_em) FROM codigos WHERE ref = ? AND finalidade = ? AND criado_em > ?",
+                             ref, finalidade, _s(_agora() - timedelta(hours=1)))[0]
     if n >= MAX_CODIGOS * len(ultimos):
-        raise HTTPException(429, "Você já pediu muitos códigos. Comece de novo daqui a alguns minutos.")
+        falta = _espera((datetime.fromisoformat(primeiro) + timedelta(hours=1) - _agora()).total_seconds())
+        raise HTTPException(429, f"Você já pediu muitos códigos. Tente de novo em {falta}.")
 
 
 def _vencer(ref: str, finalidade: str, canal: str) -> None:
@@ -467,14 +470,25 @@ def entrar_codigo(request: Request, response: Response, body: dict = Body(...)):
 
 
 # ------------------------------------------------------------------ an invite's e-mail, confirmed
-def convite_confirmado(request: Request, convite: str, email: str, codigo) -> dict | None:
+_SEM_EMAIL: dict[str, datetime] = {}  # an invite's code whose e-mail did not go out: the account may be made without it
+SEM_EMAIL_MINUTOS = 30
+
+
+def convite_confirmado(request: Request, convite: str, email: str, codigo, pular: bool = False) -> dict | None:
     """A patient's or a team member's invite makes the account only once the e-mail answers, so "Esqueci a senha" and
     the login codes reach the person. Without "codigo" one goes to the e-mail (asking again sends a new one) and this
     returns what the screen shows; with it, None when it is right. convite: the consultório and the invite's token.
-    The same e-mail again within the minute ("Corrigir o e-mail" without changing it): the code sent stands ("mesmo")."""
-    if not envio.dois_fatores():
+    The same e-mail again within the minute ("Corrigir o e-mail" without changing it): the code sent stands ("mesmo").
+    The e-mail never stands between a patient and the account: with no e-mail service there is no code, and when the code's
+    e-mail failed `pular` makes the account all the same (the link itself came from the psychologist)."""
+    if not envio.dois_fatores() or not envio.email_ligado():
         return None
     ref = _h(f"convite:{convite}:{email}")
+    if pular:
+        quando = _SEM_EMAIL.get(ref)
+        if quando and (_agora() - quando).total_seconds() < SEM_EMAIL_MINUTOS * 60:
+            return None
+        raise HTTPException(422, "Digite o código que mandamos para o seu e-mail.")
     if not str(codigo or "").strip():
         auth._reservar(f"convite|{email}", f"convite|{auth._ip(request)}")
         with db._lock:
@@ -488,8 +502,13 @@ def convite_confirmado(request: Request, convite: str, email: str, codigo) -> di
             _cota_destino("email", email, "convite")
             _vencer(ref, "convite", "email")
             novo = _novo_codigo("convite", "email", email, ref)
+        enviado = _mandar("email", email, novo, "cadastro")
+        if enviado is False:
+            _SEM_EMAIL[ref] = _agora()
+        else:
+            _SEM_EMAIL.pop(ref, None)
         return {"confirmar": True, "email": envio.mascara_email(email), "minutos": CODIGO_MINUTOS, "espera": ESPERA_REENVIO,
-                "enviado": _mandar("email", email, novo, "cadastro"), **({"codigo": novo} if envio.codigos_na_tela() else {})}
+                "enviado": enviado, **({"codigo": novo} if envio.codigos_na_tela() else {})}
     chave = f"convite-codigo|{auth._ip(request)}"
     auth._limite(chave)
     r = _ultimos(ref, "convite").get("email")

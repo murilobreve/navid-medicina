@@ -388,13 +388,16 @@ const pediuCodigo = (r: unknown): r is CodigoConvite => !!r && typeof r === "obj
 
 /** An invite's last step (a patient's, a team member's): the code that went to the e-mail. The account is made only
  *  once it's right, so "Esqueci a senha" and the login codes reach this person. "Reenviar" sends the form again. */
-function CodigoDoConvite({ pedido, marca, enviar, voltar, voltarRotulo, pronto, onNovo }: { pedido: CodigoConvite; marca: Marca; enviar: (codigo?: string) => Promise<unknown>;
+function CodigoDoConvite({ pedido, marca, enviar, voltar, voltarRotulo, pronto, onNovo }: { pedido: CodigoConvite; marca: Marca; enviar: (codigo?: string, pular?: boolean) => Promise<unknown>;
   voltar: () => void; voltarRotulo: string; pronto: () => void; onNovo?: (p: CodigoConvite) => void }) {
   const [p, setP] = useState(pedido);
   const [codigo, setCodigo] = useState("");
   const [novo, setNovo] = useState<string | null>(pedido.mesmo ? "O código que mandamos continua valendo." : null);
   const espera = useEspera(pedido.espera);
   const s = useSubmit(() => enviar(codigo), pronto);
+  // the e-mail did not go out (the server's mail is down): the account is made without the code, never a dead end
+  const semCodigo = useSubmit(() => enviar(undefined, true), pronto);
+  const falhou = p.enviado === false && !p.codigo;
   const reenviar = async () => {
     setNovo(null);
     try {
@@ -404,14 +407,20 @@ function CodigoDoConvite({ pedido, marca, enviar, voltar, voltarRotulo, pronto, 
     } catch (e) { setNovo((e as Error).message); }
   };
   return (
-    <Frame marca={marca} aba={`Convite | ${marca.nome_consultorio}`} title="Confirme o seu e‑mail" sub={`Mandamos um código de 6 números para ${p.email}. Ele vale por ${p.minutos} minutos.`}>
+    <Frame marca={marca} aba={`Convite | ${marca.nome_consultorio}`} title="Confirme o seu e‑mail" sub={falhou
+      ? `Não conseguimos mandar o código para ${p.email} agora. Você pode criar a conta mesmo assim.`
+      : `Mandamos um código de 6 números para ${p.email}. Ele vale por ${p.minutos} minutos.`}>
       <form className="form" onSubmit={s.submit}>
         {p.codigo && <p className="note brand small"><b>Modo de teste.</b> O código é {p.codigo}.</p>}
-        <Field label="Código do e-mail"><CodigoInput label="Código do e-mail" value={codigo} set={setCodigo} autoFocus /></Field>
-        <FalhaEnvio enviado={{ email: p.enviado ?? null, sms: null }} teste={!!p.codigo} />
+        {falhou && <>
+          <button type="button" className="btn primary lg" disabled={semCodigo.busy} onClick={semCodigo.submit}>{semCodigo.busy ? "Criando" : "Criar a conta sem o código"}</button>
+          <Err msg={semCodigo.err} />
+          <p className="tiny muted" style={{ margin: 0 }}>Se o código chegar depois, também pode digitar aqui embaixo.</p>
+        </>}
+        <Field label="Código do e-mail"><CodigoInput label="Código do e-mail" value={codigo} set={setCodigo} autoFocus={!falhou} /></Field>
         {novo && <p className="small muted" role="status">{novo}</p>}
         <Err msg={s.err} />
-        <button type="submit" className="btn primary lg" disabled={s.busy || codigo.length < 6}>{s.busy ? "Conferindo" : "Confirmar e entrar"}</button>
+        <button type="submit" className={`btn ${falhou ? "" : "primary"} lg`} disabled={s.busy || codigo.length < 6}>{s.busy ? "Conferindo" : "Confirmar e entrar"}</button>
         <div className="row wrap" style={{ justifyContent: "space-between" }}>
           <button type="button" className="btn ghost" onClick={voltar}>{voltarRotulo}</button>
           <Reenviar espera={espera} onClick={reenviar} rotulo="Reenviar o código" />
@@ -859,23 +868,31 @@ const lista = (xs: string[]) => xs.length > 1 ? `${xs.slice(0, -1).join(", ")} e
 export function Invite({ slug, token, onDone, logado }: { slug: string; token: string; onDone: () => void; logado?: User | null }) {
   const [inv, setInv] = useState<ConviteInfo | null>(null);
   // an invite that can't be used: 410 when the account was already made with it, else expired. The clinic's look stays
-  const [bad, setBad] = useState<{ msg: string; usado: boolean; marca: Marca | null; semClinica?: boolean } | null>(null);
+  // `falha`: the link could not be read (no signal, the server restarting): a retry, never "vencido"
+  const [bad, setBad] = useState<{ msg: string; usado: boolean; marca: Marca | null; semClinica?: boolean; falha?: boolean } | null>(null);
   const [f, setF] = useState({ email: "", senha: "", whatsapp: false });
   const [repetir, setRepetir] = useState("");
+  const [tentativa, setTentativa] = useState(0);
   useEffect(() => {
     api.get<ConviteInfo>(`/c/${slug}/convites/${token}`).then(
       (d) => { setInv(d); aplicarTemaPaciente(d.marca.estilo); setF((x) => ({ ...x, email: d.email && !d.email.endsWith("@exemplo.com.br") ? d.email : "" })); },
       (e: ApiError) => {
+        if (e.status !== 404 && e.status !== 410) { setBad({ msg: e.message, usado: false, marca: null, falha: true }); return; }
         const usado = e.status === 410;
         // the clinic's look, or that the link points to no clinic at all (then there is no page to send them to)
         api.get<Marca>(`/c/${slug}`).then((m) => { aplicarTemaPaciente(m.estilo); setBad({ msg: e.message, usado, marca: m }); },
           (e2: ApiError) => setBad({ msg: e.message, usado, marca: null, semClinica: e2.status === 404 }));
       });
-  }, [slug, token]);
+  }, [slug, token, tentativa]);
   const [pedido, setPedido] = useState<CodigoConvite | null>(null);
   // "Corrigir o e-mail" without changing it: straight back to the code that was sent (it lasts 15 minutes)
   const [anterior, setAnterior] = useState<{ email: string; pedido: CodigoConvite; em: number } | null>(null);
-  const enviar = (codigo?: string) => api.post(`/c/${slug}/convites/${token}`, { ...f, codigo });
+  // the account made and the answer lost on the way (a weak signal): pressing again leads to the login, not to an error
+  const enviar = (codigo?: string, pular?: boolean) => api.post(`/c/${slug}/convites/${token}`, { ...f, codigo, pular }).catch((e: ApiError) => {
+    if (e.status === 410 && /já criou a sua conta/.test(e.message)) setBad({ msg: e.message, usado: true, marca: inv?.marca ?? null });
+    throw e;
+  });
+  const sairDaConta = () => { api.post("/auth/sair").catch(() => {}).finally(() => location.reload()); };
   const entrar = () => { navigate("/paciente", true); onDone(); };
   const s = useSubmit(async () => {
     if (anterior && anterior.email === f.email.trim().toLowerCase() && Date.now() - anterior.em < anterior.pedido.minutos * 60000) {
@@ -891,6 +908,11 @@ export function Invite({ slug, token, onDone, logado }: { slug: string; token: s
         sub="Entre com o e-mail e a senha que você criou. Esqueceu a senha? Na entrada, toque em “Esqueci a senha”.">
         {logado?.papel === "pac" ? <button type="button" className="btn primary lg" onClick={() => navigate("/paciente", true)}>Ir para o meu espaço</button>
           : <a className="btn primary lg" href={`/c/${slug}/entrar`} onClick={onLink(`/c/${slug}/entrar`)}>Entrar na clínica</a>}
+      </Frame>
+    );
+    if (bad.falha) return (
+      <Frame aba="Convite | Navid" title="Não deu para abrir o convite" sub={`${bad.msg} O seu convite continua valendo.`}>
+        <button type="button" className="btn primary lg" onClick={() => { setBad(null); setTentativa((n) => n + 1); }}>Tentar de novo</button>
       </Frame>
     );
     if (bad.semClinica) return (
@@ -914,6 +936,7 @@ export function Invite({ slug, token, onDone, logado }: { slug: string; token: s
   if (logado && logado.papel !== "pac") return (
     <Frame marca={m} aba={`Convite | ${m.nome_consultorio}`} title="Este link é do paciente" sub={`Este navegador está na conta de ${logado.nome}. Este convite é para ${inv.nome} criar a própria conta, no celular ou no computador que for usar. Envie o link em vez de abri-lo aqui.`}>
       <button type="button" className="btn primary lg" onClick={() => navigate("/", true)}>Voltar à clínica</button>
+      <button type="button" className="btn lg" onClick={sairDaConta}>Sair da minha conta e criar a de {first(inv.nome)} aqui</button>
     </Frame>
   );
   const pode = lista(["ver as sessões", "entrar na sala de espera", "fazer as tarefas", ...(inv.pix ? ["pagar pelo Pix"] : [])]);
@@ -974,7 +997,7 @@ export function ConviteEquipe({ slug, token, onDone, logado }: { slug: string; t
       (e: ApiError) => setBad({ msg: e.message, usado: e.status === 410 }));
   }, [slug, token]);
   const [pedido, setPedido] = useState<CodigoConvite | null>(null);
-  const enviar = (codigo?: string) => api.post(`/c/${slug}/equipe/${token}`, { senha, termo: aceito, codigo });
+  const enviar = (codigo?: string, pular?: boolean) => api.post(`/c/${slug}/equipe/${token}`, { senha, termo: aceito, codigo, pular });
   const entrar = () => { navigate("/", true); onDone(); };
   const s = useSubmit(async () => { const r = await enviar(); if (pediuCodigo(r)) setPedido(r); else entrar(); }, () => {});
   // 410: the password was already made with this link; otherwise used or expired alike, so whoever made it just logs in

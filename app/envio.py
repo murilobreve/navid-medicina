@@ -43,6 +43,11 @@ def sms_ligado() -> bool:
     return _env("NAVID_SMS") != "0" and (bool(_env("NAVID_TWILIO_SID")) or not _env("FLY_APP_NAME"))
 
 
+def email_ligado() -> bool:
+    """E-mails go out: on the server only with SMTP set up (on one's own computer the code shows in the log)."""
+    return bool(_env("NAVID_SMTP_HOST")) or not _env("FLY_APP_NAME")
+
+
 def codigos_na_tela() -> bool:
     return _env("NAVID_CODIGOS_NA_TELA") == "1"
 

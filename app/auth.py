@@ -996,6 +996,7 @@ def ver_convite(slug: str, token: str):
 
 @router.post("/c/{slug}/convites/{token}")
 def aceitar_convite(slug: str, token: str, request: Request, response: Response, body: dict = Body(...)):
+    slug = central.canonico(slug) or slug  # a link sent before the clinic changed its address: the account goes under the new one
     with _no_consultorio(slug):
         inv = _convite(token)
         email = _valida(body.get("email", ""), body.get("senha", ""))
@@ -1004,7 +1005,7 @@ def aceitar_convite(slug: str, token: str, request: Request, response: Response,
         if central.psi_existe(email) or central.equipe_existe(email):  # a psychologist's or a team's e-mail: one login would open two areas
             raise HTTPException(409, "Esse e-mail já tem uma conta no Navid. Use outro e-mail para a conta do paciente.")
         from . import plano  # the codes live there (it imports this module)
-        if pede := plano.convite_confirmado(request, f"{slug}:{token}", email, body.get("codigo")):
+        if pede := plano.convite_confirmado(request, f"{slug}:{token}", email, body.get("codigo"), body.get("pular") is True):
             return pede
         with db.tx() as c:
             cur = c.execute("INSERT INTO users (email, nome, senha, papel, patient_id, criado_em) VALUES (?, ?, ?, 'pac', ?, ?)",
@@ -1015,7 +1016,7 @@ def aceitar_convite(slug: str, token: str, request: Request, response: Response,
                 from . import whatsapp
                 whatsapp.autorizar(c, inv["patient_id"], True, "convite")
             db.log(c, "pac", logic.primeiro_nome(inv["nome"]), "Criou a conta e entrou no app.")
-        central.conta(email, slug, "pac")
+            central.conta(email, slug, "pac")  # inside: if the e-mail index refuses it, the account and the invite stay as they were
         _entrar(response, request, cur.lastrowid, slug)
     acesso_registrado(request, email, slug, "pac", True)
     return {"ok": True}
