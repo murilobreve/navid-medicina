@@ -7,6 +7,7 @@ import { onLink } from "../../lib/router";
 import { Chip, ErrorBox, Field, Loading, Vazio, useAction, useData, useToast } from "../../components/ui";
 import type { ItemLote, LinhaReceita, ReceitaLote, ReceitaMes, ReceitaPendentes } from "../../lib/types";
 import { cpfOk } from "../../components/CadastroCampos";
+import { AjudaTrib } from "./tributos/ajudas";
 
 const chave = (l: LinhaReceita) => `${l.fonte}-${l.id}`;
 const cpfFmt = (s: string) => s.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4");
@@ -60,12 +61,12 @@ function LoteMes({ mes }: { mes: string }) {
       {form ? (
         <div className="form">
           <div className="two">
-            <Field label="Seu CPF" hint="O mesmo que você usa para entrar no Carnê-Leão. Vai em cada linha do arquivo.">
+            <Field label="Seu CPF" hint="O mesmo que você usa para entrar no Carnê-Leão. Vai em cada linha do arquivo." ajuda={<AjudaTrib k="cpf" />}>
               <input className="input" inputMode="numeric" value={form.cpf} placeholder="000.000.000-00" maxLength={14} aria-invalid={!!erroCpf}
                 onChange={(e) => setDados({ ...form, cpf: /[^\d.\-\s]/.test(e.target.value) ? e.target.value : mascaraCpf(e.target.value) })} />
               {erroCpf && <span className="fin-lido erro" role="alert">{erroCpf}</span>}
             </Field>
-            <Field label="Registro profissional (opcional)" hint="Só se o Carnê-Leão tiver mais de um registro seu. Com um só, fica em branco.">
+            <Field label="Registro profissional (opcional)" ajuda={<AjudaTrib k="registro" />} hint="Só se o Carnê-Leão tiver mais de um registro seu. Com um só, fica em branco.">
               <input className="input" value={form.registro} maxLength={15} onChange={(e) => setDados({ ...form, registro: e.target.value })} />
             </Field>
           </div>

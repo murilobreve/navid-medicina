@@ -233,3 +233,61 @@ table.t.trib-cl th:last-child, table.t.trib-cl td:last-child { padding-right: 16
 .row.trib-check-l { gap: 10px; font-size: 13.5px; align-items: flex-start; }
 .trib-check-l input { margin-top: 3px; }
 .trib-mesbloco h2 { text-transform: none; }
+
+/* the simulator for someone who has never done taxes: steps, the two sides with what is left, one sentence, a bar each */
+.sim-passo { border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px 16px; margin: 0; min-width: 0; }
+.sim-passo > legend, .sim-passo > summary { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 0 6px; margin-left: -6px; font: 600 14px/1.3 var(--font-body); color: var(--ink); }
+.sim-passo > legend .tiny, .sim-passo > summary .tiny { font-weight: 400; }
+.sim-passo .n { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--brand-soft); color: var(--brand-ink); font: 600 12px/1 var(--font-body); flex: none; }
+.sim-passo > legend + .trib-campos { margin-top: 10px; }
+.trib-campos.dois { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 520px) { .trib-campos.dois { grid-template-columns: minmax(0, 1fr); } }
+details.sim-passo > summary { list-style: none; cursor: pointer; margin: 0; padding: 0; }
+details.sim-passo > summary::-webkit-details-marker { display: none; }
+details.sim-passo > summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 4px; border-radius: 6px; }
+details.sim-passo[open] > summary { margin-bottom: 12px; }
+.sim-q { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid currentColor; font: 700 10px/1 var(--font-body); vertical-align: 1px; }
+
+.sim-result-cab { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.sim-veredito { margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--brand-soft); color: var(--ink); font-size: var(--fs-lg); line-height: 1.4; text-align: center; }
+.sim-veredito b { color: var(--brand-ink); }
+.sim-lados { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 620px) { .sim-lados { grid-template-columns: minmax(0, 1fr); } }
+.sim-lado { display: flex; flex-direction: column; gap: 4px; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); min-width: 0; }
+.sim-lado.melhor { border: 2px solid var(--brand-line); padding: 15px 17px; }
+.sim-lado .t { font-size: var(--fs-lg); }
+.sim-lado .fica { margin-top: 10px; }
+.sim-lado .v { font: 600 var(--fs-2xl)/1.15 var(--font-display); letter-spacing: -.01em; overflow-wrap: anywhere; }
+.sim-lado .v .small { font-family: var(--font-body); font-weight: 400; letter-spacing: 0; }
+.sim-sub { font: 600 14px/1.3 var(--font-body); margin: 0; }
+.sim-barras { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.sim-barras li { display: grid; grid-template-columns: minmax(160px, 1.2fr) minmax(80px, 2fr) 150px; gap: 12px; align-items: center; font-size: 13.5px; }
+.sim-barras .trilho { height: 16px; position: relative; background: var(--surface-2); border-radius: 4px; }
+.sim-barras .trilho i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: color-mix(in oklab, var(--muted) 45%, var(--surface)); }
+.sim-barras li.menor .trilho i { background: var(--viz-1); }
+.sim-barras .val { text-align: right; font-weight: 600; }
+@media (max-width: 620px) {
+  .sim-barras li { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; }
+  .sim-barras .nome { grid-column: 1 / -1; }
+}
+.sim-calculo { border-top: 1px solid var(--line); padding-top: 12px; }
+.sim-calculo > summary { list-style: none; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 600; font-size: 14px; color: var(--brand-ink); min-height: 32px; }
+.sim-calculo > summary::-webkit-details-marker { display: none; }
+.sim-calculo > summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 6px; }
+.sim-calculo .seta { transition: transform .15s; }
+.sim-calculo[open] .seta { transform: rotate(90deg); }
+.sim-mais > summary { cursor: pointer; color: var(--brand-ink); font-weight: 500; margin-bottom: 4px; }
+
+/* the CNPJ técnico: the card on the Resumo and the calendar, and its part in Entenda */
+.trib-cnpjt { display: flex; gap: 14px; align-items: flex-start; border: 1px solid var(--info-line); background: var(--info-soft); }
+.trib-cnpjt-i { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: var(--surface); color: var(--info); flex: none; }
+.trib-cnpjt h2 { margin: 0; text-align: left; }
+.trib-cnpjt p { margin: 0; }
+.trib-cnpjt-l { font-weight: 600; margin-top: 2px; width: fit-content; }
+.trib-cnpjt-grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 760px) { .trib-cnpjt-grade { grid-template-columns: minmax(0, 1fr); } }
+.trib-nao, .trib-checklist { list-style: none; padding: 0 !important; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.trib-nao li, .trib-checklist li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 8px; align-items: start; }
+.trib-nao svg { color: var(--bad); margin-top: 3px; }
+.trib-checklist svg { color: var(--ok); margin-top: 3px; }
+.trib-agora { border-color: var(--brand-line); }

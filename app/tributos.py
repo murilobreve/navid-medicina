@@ -714,8 +714,8 @@ REFORMA = [
      "Até 31/12, a nota sem esses campos ainda não é rejeitada.", "todos", False),
     ("2026-10-30", "Simples: IBS e CBS fora do DAS", "Último dia para a empresa do Simples optar por recolher IBS e CBS fora do DAS "
      "de janeiro a junho de 2027.", "simples", False),
-    ("2026-11-01", "Sistema do CNPJ cadastral para pessoa física", "Previsto para novembro de 2026, sem dia marcado: a inscrição "
-     "simplificada no CNPJ, só de cadastro, para quem vai apurar IBS e CBS.", "pf", True),
+    ("2026-11-01", "Sistema do CNPJ técnico para pessoa física", "Previsto para novembro de 2026, sem dia marcado: a inscrição "
+     "simplificada no CNPJ, só de cadastro, para quem vai apurar IBS e CBS. Não é abrir empresa.", "pf", True),
     ("2026-11-03", "Simples: abre o prazo para cancelar a opção", "De 3/11 a 20/12 dá para cancelar a opção de recolher IBS e CBS "
      "fora do DAS.", "simples", False),
     ("2026-12-15", "Senado: alíquota da CBS", "Prazo da resolução do Senado que fixa a alíquota da CBS. As estimativas de 2027 "
@@ -977,8 +977,10 @@ def resumo(mes: str | None = None) -> dict:
     if "carne_leao" in extra and m == atual:
         extra["darf_previsto"] = darf_previsto(f)
     proximas = vencimentos(hoje, hoje + timedelta(days=150))[:4]
+    # the last 12 months, for the card on the CNPJ técnico: on which side of the nanoempreendedor's R$ 40,5 mil
+    doze = _c(sum(receitas_por_mes(custos.soma(atual, -11), atual).values()))
     return {"mes": m, "atual": atual, "perfil": f, "perfil_nome": PERFIS[f["perfil"]], **d, "recebido": recebido, "itens": itens, "total": total,
-            "proporcao": round(total / recebido, 4) if recebido else None, "proximas": proximas,
+            "proporcao": round(total / recebido, 4) if recebido else None, "proximas": proximas, "receita_12m": doze,
             "alertas": alertas(f), "receita_pendentes": _pendentes_contagem(), **extra}
 
 

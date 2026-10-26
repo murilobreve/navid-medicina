@@ -512,14 +512,18 @@ export function Drawer({ title, sub, onClose, children, footer, centro, pequeno,
 }
 
 /** `obrigatorio`: the asterisk after the label (the form says below what it means). The hint describes the field
- *  (aria-describedby) instead of joining its name: a screen reader says "E-mail", then the hint. */
-export function Field({ label, hint, children, obrigatorio }: { label: string; hint?: string; children: ReactNode; obrigatorio?: boolean }) {
+ *  (aria-describedby) instead of joining its name: a screen reader says "E-mail", then the hint. `ajuda`: an <Ajuda>
+ *  (components/Ajuda) beside the label, for a field that needs explaining in plain words; the control is then named by
+ *  the label's own words (aria-labelledby), never by the "O que é isto?" of the button. */
+export function Field({ label, hint, children, obrigatorio, ajuda }: { label: string; hint?: string; children: ReactNode; obrigatorio?: boolean; ajuda?: ReactNode }) {
   const ref = useRef<HTMLLabelElement>(null);
   const dica = useId();
+  const rotulo = useId();
   // the field may be any child (a password with its eye, a masked CPF): the first control inside gets the description
   useEffect(() => {
     const c = ref.current?.querySelector<HTMLElement>("input, select, textarea");
     if (!c) return;
+    if (ajuda && !c.hasAttribute("aria-label")) c.setAttribute("aria-labelledby", rotulo);
     const ids = (c.getAttribute("aria-describedby") ?? "").split(" ").filter((x) => x && x !== dica);
     if (hint) ids.push(dica);
     if (ids.length) c.setAttribute("aria-describedby", ids.join(" "));
@@ -527,7 +531,8 @@ export function Field({ label, hint, children, obrigatorio }: { label: string; h
   });
   return (
     <label className="field" ref={ref}>
-      <span>{label}{obrigatorio && <i className="obrig" aria-hidden> *</i>}</span>
+      {ajuda ? <span className="com-ajuda"><span id={rotulo}>{label}</span>{obrigatorio && <i className="obrig" aria-hidden> *</i>}{ajuda}</span>
+        : <span>{label}{obrigatorio && <i className="obrig" aria-hidden> *</i>}</span>}
       {children}
       {hint && <span className="hint" id={dica} aria-hidden>{hint}</span>}
     </label>

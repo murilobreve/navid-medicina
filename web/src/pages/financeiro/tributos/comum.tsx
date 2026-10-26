@@ -6,6 +6,7 @@ import { onLink } from "../../../lib/router";
 import { Chip, Drawer, Field, Loading, useAction, useData } from "../../../components/ui";
 import type { PerfilFiscal, PerfilFiscalResposta, PerfilFiscalTipo, TipoVencimento, Vencimento } from "../../../lib/types";
 import { numero, reais } from "../comum";
+import { AjudaTrib } from "./ajudas";
 
 export const SECOES = [
   ["resumo", "Resumo"], ["carne-leao", "Carnê-Leão e livro-caixa"], ["simulador", "Simulador"],
@@ -121,28 +122,28 @@ export function PerfilFiscalDrawer({ onClose }: { onClose: () => void }) {
       footer={<><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={invalido} onClick={salvar}>Salvar</button></>}>
       <div className="form">
         <fieldset className="field trib-fs">
-          <legend>Você atende como pessoa física (CPF) ou tem empresa (CNPJ)?</legend>
+          <legend className="com-ajuda">Você atende como pessoa física (CPF) ou tem empresa (CNPJ)?<AjudaTrib k="perfil" /></legend>
           {opcoes("Pessoa física ou empresa", pf ? "pf" : "pj", [["pf", "Pessoa física (CPF)"], ["pj", "Empresa (CNPJ)"]],
             (v) => set("perfil", v === "pf" ? "pf" : (f.perfil === "presumido" ? "presumido" : "simples")))}
         </fieldset>
         {pf ? (
           <label className="row trib-check-l">
             <input type="checkbox" checked={f.perfil === "pf_2027"} onChange={(e) => set("perfil", e.target.checked ? "pf_2027" : "pf")} />
-            <span>Incluir a CBS e o IBS a partir de 2027, como pessoa física contribuinte</span>
+            <span>Incluir a CBS e o IBS a partir de 2027, como pessoa física contribuinte</span><AjudaTrib k="pf_2027" />
           </label>
         ) : (
           <>
             <fieldset className="field trib-fs">
-              <legend>Qual o regime da empresa?</legend>
+              <legend className="com-ajuda">Qual o regime da empresa?<AjudaTrib k="regime" /></legend>
               {opcoes("Regime", f.perfil as "simples" | "presumido", [["simples", "Simples Nacional"], ["presumido", "Lucro Presumido"]], (v) => set("perfil", v))}
             </fieldset>
-            <Field label="CNPJ"><input className="input" value={cnpj} onChange={(e) => setCnpj(e.target.value.toUpperCase())} placeholder="00.000.000/0000-00" autoComplete="off" /></Field>
-            <Field label="Pró-labore e salários por mês" hint="Entra no Fator R do Simples e no INSS da empresa.">
+            <Field label="CNPJ" ajuda={<AjudaTrib k="cnpj" />}><input className="input" value={cnpj} onChange={(e) => setCnpj(e.target.value.toUpperCase())} placeholder="00.000.000/0000-00" autoComplete="off" /></Field>
+            <Field label="Pró-labore e salários por mês" hint="Entra no Fator R do Simples e no INSS da empresa." ajuda={<AjudaTrib k="folha" />}>
               <Dinheiro valor={f.folha_mensal} onChange={(v) => set("folha_mensal", v === "" ? 0 : v)} min={0} label="Pró-labore e salários por mês" />
             </Field>
             {f.perfil === "simples" && (
               <fieldset className="field trib-fs">
-                <legend>Em 2027, IBS e CBS da empresa</legend>
+                <legend className="com-ajuda">Em 2027, IBS e CBS da empresa<AjudaTrib k="simples_das" /></legend>
                 {opcoes("IBS e CBS em 2027", f.simples.dentro_das ? "dentro" : "fora", [["dentro", "Dentro do DAS"], ["fora", "Fora do DAS"]],
                   (v) => set("simples", { dentro_das: v === "dentro" }))}
               </fieldset>
@@ -150,18 +151,18 @@ export function PerfilFiscalDrawer({ onClose }: { onClose: () => void }) {
           </>
         )}
         <div className="two">
-          <Field label="Cidade onde você atende"><input className="input" value={f.municipio} onChange={(e) => set("municipio", e.target.value)} placeholder="São Paulo" /></Field>
-          <Field label="Estado"><input className="input" value={f.uf} maxLength={2} onChange={(e) => set("uf", e.target.value.toUpperCase())} placeholder="SP" /></Field>
+          <Field label="Cidade onde você atende" ajuda={<AjudaTrib k="municipio" />}><input className="input" value={f.municipio} onChange={(e) => set("municipio", e.target.value)} placeholder="São Paulo" /></Field>
+          <Field label="Estado" ajuda={<AjudaTrib k="uf" />}><input className="input" value={f.uf} maxLength={2} onChange={(e) => set("uf", e.target.value.toUpperCase())} placeholder="SP" /></Field>
         </div>
         <fieldset className="field trib-fs">
-          <legend>Como a prefeitura cobra o seu ISS?</legend>
+          <legend className="com-ajuda">Como a prefeitura cobra o seu ISS?<AjudaTrib k="iss_modo" /></legend>
           {opcoes("ISS", f.iss.modo, [["isento", "Isento"], ["fixo", "Valor fixo"], ["percentual", "Percentual"]],
             (v) => set("iss", { ...f.iss, modo: v, valor: v === "percentual" ? Math.min(5, Math.max(2, f.iss.valor || 2)) : v === "fixo" ? f.iss.valor : 0 }))}
         </fieldset>
         {f.iss.modo === "fixo" && (
           <div className="two">
-            <Field label="Valor do ISS"><Dinheiro valor={f.iss.valor} onChange={(v) => set("iss", { ...f.iss, valor: v === "" ? 0 : v })} min={0} label="Valor do ISS" /></Field>
-            <Field label="Cobrado">
+            <Field label="Valor do ISS" ajuda={<AjudaTrib k="iss_valor" />}><Dinheiro valor={f.iss.valor} onChange={(v) => set("iss", { ...f.iss, valor: v === "" ? 0 : v })} min={0} label="Valor do ISS" /></Field>
+            <Field label="Cobrado" ajuda={<AjudaTrib k="iss_periodo" />}>
               <select className="input" value={f.iss.periodo} onChange={(e) => set("iss", { ...f.iss, periodo: e.target.value as "mes" | "ano" })}>
                 <option value="mes">Todo mês</option><option value="ano">Uma vez por ano</option>
               </select>
@@ -169,15 +170,15 @@ export function PerfilFiscalDrawer({ onClose }: { onClose: () => void }) {
           </div>
         )}
         {f.iss.modo === "percentual" && (
-          <Field label="Alíquota do ISS" hint="Entre 2% e 5%, conforme a prefeitura.">
+          <Field label="Alíquota do ISS" hint="Entre 2% e 5%, conforme a prefeitura." ajuda={<AjudaTrib k="iss_aliquota" />}>
             <Dinheiro valor={f.iss.valor} onChange={(v) => set("iss", { ...f.iss, valor: v === "" ? 0 : v })} min={2} max={5} sufixo="%" label="Alíquota do ISS" />
           </Field>
         )}
         {f.iss.modo !== "isento" && (
           <div className="two">
-            <Field label="Dia do vencimento"><input className="input" type="number" min={1} max={31} value={f.iss.dia} onChange={(e) => set("iss", { ...f.iss, dia: Number(e.target.value) })} /></Field>
+            <Field label="Dia do vencimento" ajuda={<AjudaTrib k="iss_dia" />}><input className="input" type="number" min={1} max={31} value={f.iss.dia} onChange={(e) => set("iss", { ...f.iss, dia: Number(e.target.value) })} /></Field>
             {f.iss.modo === "fixo" && f.iss.periodo === "ano" ? (
-              <Field label="Mês do vencimento">
+              <Field label="Mês do vencimento" ajuda={<AjudaTrib k="iss_dia" />}>
                 <select className="input" value={f.iss.mes} onChange={(e) => set("iss", { ...f.iss, mes: Number(e.target.value) })}>
                   {MESES_LONGOS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
                 </select>
@@ -188,18 +189,18 @@ export function PerfilFiscalDrawer({ onClose }: { onClose: () => void }) {
         {pf && (
           <>
             <fieldset className="field trib-fs">
-              <legend>Como você contribui para o INSS?</legend>
+              <legend className="com-ajuda">Como você contribui para o INSS?<AjudaTrib k="inss" /></legend>
               {opcoes("INSS", f.inss.plano, [["20", "20%"], ["11", "11% do mínimo"], ["nenhum", "Não contribuo"]], (v) => set("inss", { ...f.inss, plano: v }))}
               <span className="hint">{f.inss.plano === "11" ? `${brl(data.salario_minimo * 0.11)} por mês. Só garante aposentadoria por idade de um salário mínimo.`
                 : f.inss.plano === "20" ? `Sobre um valor entre ${brl(data.salario_minimo)} e ${brl(data.teto_inss)}.` : "Sem a guia de autônomo."}</span>
             </fieldset>
             {f.inss.plano === "20" && (
-              <Field label="Sobre quanto você contribui por mês?" hint={`De ${brl(data.salario_minimo * 0.2)} a ${brl(data.teto_inss * 0.2)} de INSS.`}>
+              <Field label="Sobre quanto você contribui por mês?" ajuda={<AjudaTrib k="inss_base" />} hint={`De ${brl(data.salario_minimo * 0.2)} a ${brl(data.teto_inss * 0.2)} de INSS.`}>
                 <Dinheiro valor={f.inss.base} onChange={(v) => set("inss", { ...f.inss, base: v === "" ? 0 : v })} min={data.salario_minimo} max={data.teto_inss} label="Base do INSS" />
               </Field>
             )}
             <fieldset className="field trib-fs">
-              <legend>No Carnê-Leão, deduzir</legend>
+              <legend className="com-ajuda">No Carnê-Leão, deduzir<AjudaTrib k="deducao" /></legend>
               {opcoes("Dedução", f.desconto, [["auto", "O que for melhor"], ["livro_caixa", "Livro-caixa"], ["simplificado", "Desconto simplificado"]], (v) => set("desconto", v))}
               <span className="hint">{`O desconto simplificado é de ${brl(data.desconto_simplificado)} por mês e substitui o livro-caixa e o INSS.`}</span>
             </fieldset>
