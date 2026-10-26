@@ -2,15 +2,24 @@ import { loadRnnoise, RnnoiseWorkletNode } from "@sapphi-red/web-noise-suppresso
 import worklet from "@sapphi-red/web-noise-suppressor/rnnoiseWorklet.js?url";
 import wasm from "@sapphi-red/web-noise-suppressor/rnnoise.wasm?url";
 import wasmSimd from "@sapphi-red/web-noise-suppressor/rnnoise_simd.wasm?url";
+import portaoUrl from "./portao.worklet.js?url&no-inline";  // a file of its own: the CSP takes no data: script
 
-/** The microphone through RNNoise, a small neural network that takes out keyboard, street and fan noise and keeps the
- *  voice. It runs on the device itself (an AudioWorklet): the sound goes nowhere else. Loaded only when a call needs it
- *  (about 150 KB), once per visit. The browser's own echo cancellation and noise suppression come before it. */
+/** The microphone made cleaner on the device itself (AudioWorklets: the sound goes nowhere else), after the browser's own
+ *  echo cancellation and noise suppression:
+ *  - RNNoise, a small neural network that takes out keyboard, street and fan noise and keeps the voice (about 150 KB,
+ *    loaded once per visit, only when a call needs it);
+ *  - the gate (portao.worklet.js), Discord's input sensitivity: nothing passes below the limit, in dB. */
 let binario: Promise<ArrayBuffer> | null = null;
 
+export interface NivelPortao { nivel: number; aberto: boolean }
+
 /** `funciona`: false when the microphone has sound and the cleaned one is all silence (a browser whose audio graph does not
- *  pass the sound on, as some older iPhones); null when there was nothing to compare (the microphone itself quiet). */
-export interface Limpeza { faixa: MediaStreamTrack; ctx: AudioContext; parar: () => void; funciona: () => boolean | null }
+ *  pass the sound on, as some older iPhones); null when there was nothing to compare. `limite`: the gate's, changed live.
+ *  `aoNivel`: the gate's level and whether it is open, about 30 times a second, for its meter. */
+export interface Limpeza {
+  faixa: MediaStreamTrack; ctx: AudioContext; parar: () => void; funciona: () => boolean | null;
+  limite: (db: number) => void; aoNivel: (cb: ((n: NivelPortao) => void) | null) => void;
+}
 
 const ouvir = (ctx: AudioContext, no: AudioNode) => {
   const a = ctx.createAnalyser();
@@ -20,21 +29,31 @@ const ouvir = (ctx: AudioContext, no: AudioNode) => {
   return () => { a.getFloatTimeDomainData(buf); let m = 0; for (const x of buf) m = Math.max(m, Math.abs(x)); return m; };
 };
 
-export async function limpar(faixa: MediaStreamTrack): Promise<Limpeza> {
-  binario ??= loadRnnoise({ url: wasm, simdUrl: wasmSimd }).catch((e) => { binario = null; throw e; });
+export async function limpar(faixa: MediaStreamTrack, { ruido, limite }: { ruido: boolean; limite: number | null }): Promise<Limpeza> {
+  if (ruido) binario ??= loadRnnoise({ url: wasm, simdUrl: wasmSimd }).catch((e) => { binario = null; throw e; });
   const ctx = new AudioContext({ sampleRate: 48000 });  // RNNoise works on 48 kHz frames
   try {
-    const [bin] = await Promise.all([binario, ctx.audioWorklet.addModule(worklet)]);
+    const [bin] = await Promise.all([ruido ? binario : null, ruido ? ctx.audioWorklet.addModule(worklet) : null,
+      limite !== null ? ctx.audioWorklet.addModule(portaoUrl) : null]);
     const fonte = ctx.createMediaStreamSource(new MediaStream([faixa]));
-    const no = new RnnoiseWorkletNode(ctx, { wasmBinary: bin, maxChannels: 2 });
     const saida = ctx.createMediaStreamDestination();
-    fonte.connect(no);
-    no.connect(saida);
+    let ultimo: AudioNode = fonte;
+    const rn = bin ? new RnnoiseWorkletNode(ctx, { wasmBinary: bin, maxChannels: 2 }) : null;
+    if (rn) { ultimo.connect(rn); ultimo = rn; }
+    const antes = ouvir(ctx, fonte), depois = rn ? ouvir(ctx, rn) : null;
+    const gate = limite !== null ? new AudioWorkletNode(ctx, "navid-portao") : null;
+    if (gate) { gate.parameters.get("limite")?.setValueAtTime(limite!, ctx.currentTime); ultimo.connect(gate); ultimo = gate; }
+    ultimo.connect(saida);
     const limpa = saida.stream.getAudioTracks()[0];
-    const antes = ouvir(ctx, fonte), depois = ouvir(ctx, no);
-    // a clear sound in (a voice, not the room's hiss, which the cleaning may well take to nothing) and nothing at all out
-    const funciona = () => (antes() < 0.05 ? null : depois() > 0);
-    return { faixa: limpa, ctx, funciona, parar: () => { fonte.disconnect(); no.destroy(); limpa.stop(); void ctx.close().catch(() => {}); } };
+    return {
+      faixa: limpa, ctx,
+      // a clear sound in (a voice, not the room's hiss, which the cleaning may well take to nothing) and nothing at all out
+      // of the noise reduction; the gate is silent on purpose, so it is not judged
+      funciona: () => (!depois || antes() < 0.05 ? null : depois() > 0),
+      limite: (db) => { gate?.parameters.get("limite")?.setValueAtTime(db, ctx.currentTime); },
+      aoNivel: (cb) => { if (gate) gate.port.onmessage = cb ? (e: MessageEvent<NivelPortao>) => cb(e.data) : null; },
+      parar: () => { fonte.disconnect(); rn?.destroy(); if (gate) gate.port.onmessage = null; limpa.stop(); void ctx.close().catch(() => {}); },
+    };
   } catch (e) {
     void ctx.close().catch(() => {});
     throw e;

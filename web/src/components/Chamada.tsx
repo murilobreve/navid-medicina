@@ -5,7 +5,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Maximize, MessageSquare, Mic, MicOff, Minimize, MonitorUp, MonitorX, PictureInPicture2, RefreshCw, Send, Settings, Video, VideoOff, Volume2, WifiOff, X } from "lucide-react";
-import { avisosMidia, MAX_CHAT, suportaAlto, suportaRuido, suportaTela, type DiagChamada, type Midia, type MsgChat } from "../lib/chamada";
+import { avisosMidia, LIMITE_MAX, LIMITE_MIN, MAX_CHAT, suportaAlto, suportaRuido, suportaTela, type DiagChamada, type Midia, type MsgChat } from "../lib/chamada";
+import type { NivelPortao } from "../lib/ruido";
 import { Drawer, useToast } from "./ui";
 import { Som, Tela } from "./Tela";
 
@@ -92,6 +93,41 @@ export const somDeChegada = (alto?: string) => testarSom(alto, 0.5);
 const idDe = (t: MediaStreamTrack | null | undefined) => t?.getSettings().deviceId;
 
 /** The microphone, camera and speaker lists, the microphone's level, the speaker's test and what went wrong. */
+/** The gate, as Discord's input sensitivity: on, and the limit dragged until the bar turns green only when the person
+ *  speaks. The bar is the level the gate hears (after the noise reduction), its mark the limit. */
+function PortaoVoz({ midia }: { midia: Midia }) {
+  const [n, setN] = useState<NivelPortao | null>(null);
+  const { assinarNivel } = midia;
+  useEffect(() => assinarNivel(setN), [assinarNivel]);
+  const pos = (db: number) => Math.max(0, Math.min(1, (db - LIMITE_MIN) / (LIMITE_MAX - LIMITE_MIN))) * 100;
+  const aberto = midia.portaoAtivo && !!n?.aberto;
+  return (
+    <div className="col" style={{ gap: 8 }}>
+      <label className="row" style={{ gap: 10, alignItems: "flex-start" }}>
+        <input type="checkbox" className="switch" checked={midia.portao} onChange={(x) => midia.alternarPortao(x.target.checked)} />
+        <span className="col" style={{ gap: 2 }}>
+          <span>Só transmitir quando você fala</span>
+          <span className="tiny muted">Como a sensibilidade de entrada do Discord: o microfone abre quando o som passa do limite e fecha logo depois que você para. Fala muito baixa pode ser cortada.</span>
+        </span>
+      </label>
+      {midia.portao && (
+        <div className="portao-ajuste col" style={{ gap: 6 }}>
+          <div className={`portao-barra ${aberto ? "aberto" : ""}`} aria-hidden="true">
+            <i className="nivel" style={{ width: `${midia.portaoAtivo && n ? pos(n.nivel) : 0}%` }} />
+            <i className="marca" style={{ left: `${pos(midia.limite)}%` }} />
+          </div>
+          <input type="range" className="portao-limite" min={LIMITE_MIN} max={LIMITE_MAX} step={1} value={midia.limite}
+            onChange={(x) => midia.mudarLimite(Number(x.target.value))} aria-label="Limite para abrir o microfone" aria-valuetext={`${midia.limite} dB`} />
+          <span className="tiny muted" role="status">
+            {!midia.mic ? "Microfone desligado." : !midia.portaoAtivo ? "Toque na tela e fale para ver a barra."
+              : aberto ? "Aberto: a sua voz está passando." : "Fechado: o som está abaixo do limite."} Limite: {midia.limite} dB. Arraste até a barra ficar verde só quando você fala.
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function PainelAparelhos({ midia }: { midia: Midia }) {
   const { aparelhos: ap, escolhidos: e } = midia;
   const micAtual = idDe(midia.audio) ?? e.mic;
@@ -127,6 +163,7 @@ export function PainelAparelhos({ midia }: { midia: Midia }) {
           </span>
         </label>
       )}
+      {midia.audio && suportaRuido && <PortaoVoz midia={midia} />}
       {lista("cam", "Câmera", ap.cam, camAtual)}
       {suportaAlto && lista("alto", "Alto-falante", ap.alto, e.alto)}
       {!semSaida && (
