@@ -80,3 +80,48 @@ def test_presencial_leva_o_endereco_e_nunca_uma_sala():
         assert _onde(pid)["video"] is True
         _sql(slug, "UPDATE patients SET modalidade = 'online' WHERE id = ?", pid)
         assert _onde(pid) is None and "/convite/" in logic.com_link_da_sessao("Oi.", pid, aid)  # online again: the way in (an account first)
+
+
+def test_horario_livre_vai_para_quem_pode_e_sai_com_quem_deixa_a_lista():
+    c, slug = _psi("espera-integracao@exemplo.com.br", "Marta Leme")
+    pa = c.post("/api/patients", json={"nome": "Ana Quarta", "telefone": "11987654321"}).json()["id"]
+    pb = c.post("/api/patients", json={"nome": "Bento Quinta", "telefone": "11987654322"}).json()["id"]
+    pc = c.post("/api/patients", json={"nome": "Cris Junto", "telefone": "11987654323"}).json()["id"]
+    c.post("/api/waitlist", json={"nome": "Bia Noite", "telefone": "11955550001", "preferencia": "à noite"})
+    lista = c.post("/api/waitlist", json={"nome": "Caio Manhã", "telefone": "11955550002", "preferencia": "quarta ou quinta de manhã"}).json()
+    caio = next(w["id"] for w in lista if w["nome"] == "Caio Manhã")
+    a = c.post("/api/appointments", json={"patient_id": pa, "inicio": "2026-10-07T10:00", "repetir": 1}).json()["ids"][0]
+    assert c.patch(f"/api/appointments/{a}", json={"status": "cancelada"}).status_code == 200
+    ofertas = _ler(slug, "SELECT para, dados FROM outbox WHERE origem = 'espera'")
+    assert [o["para"] for o in ofertas] == ["Caio Manhã"]  # Bia came first, but only in the evening
+    # a time someone else still holds is offered to nobody
+    b = c.post("/api/appointments", json={"patient_id": pb, "inicio": "2026-10-08T10:00", "repetir": 1}).json()["ids"][0]
+    _sql(slug, "INSERT INTO appointments (patient_id, inicio, duracao, status) VALUES (?, '2026-10-08T10:30', 50, 'agendada')", pc)  # an old overlap
+    assert c.patch(f"/api/appointments/{b}", json={"status": "cancelada"}).status_code == 200
+    assert not _ler(slug, "SELECT 1 FROM alerts WHERE titulo LIKE 'Outro horário livre%'")
+    assert len(_ler(slug, "SELECT 1 FROM outbox WHERE origem = 'espera'")) == 1
+    # Caio taken off the list: the offer waiting to be sent goes, and so does its alert
+    assert c.delete(f"/api/waitlist/{caio}").status_code == 200
+    assert not _ler(slug, "SELECT 1 FROM outbox WHERE origem = 'espera'")
+    assert not _ler(slug, "SELECT 1 FROM alerts WHERE link LIKE ? AND resolvido_em IS NULL", f"/pacientes?aba=espera&w={caio}&%")
+
+
+def test_toda_mudanca_da_equipe_fica_no_historico():
+    c, slug = _psi("historico-integracao@exemplo.com.br", "Sara Nunes")
+    pid = c.post("/api/patients", json={"nome": "Téo Campos", "telefone": "11987654321"}).json()["id"]
+    cid = _sql(slug, "INSERT INTO charges (patient_id, valor, vencimento, descricao) VALUES (?, 200, '2026-10-01', 'Sessão de 01/10')", pid)
+    w = c.post("/api/waitlist", json={"nome": "Lu Espera", "telefone": "11955550003"}).json()[0]["id"]
+    _, token = _convidar(c, slug, "rui.fin@exemplo.com.br", "outro", permissoes=["financeiro_cobrar", "espera"])
+    m = _entrar_membro(slug, token, "rui.fin@exemplo.com.br")
+    # the route says what changed, from what to what
+    assert m.patch(f"/api/charges/{cid}", json={"valor": 150}).status_code == 200
+    hist = [h["texto"] for h in _ler(slug, "SELECT texto FROM historico WHERE papel = 'equipe' ORDER BY id")]
+    assert "Mudou na cobrança de Téo Campos (Sessão de 01/10) o valor de R$ 200 para R$ 150." in hist
+    # a route that writes nothing of its own still leaves where, who and when
+    antes = len(hist)
+    assert m.post(f"/api/waitlist/{w}/contatado", json={}).status_code == 200
+    hist = _ler(slug, "SELECT nome, texto FROM historico WHERE papel = 'equipe' ORDER BY id")
+    assert len(hist) == antes + 1 and hist[-1]["texto"] == "Mexeu na lista de espera." and hist[-1]["nome"] == "Lia Recepção"
+    # one's own day list is not a change of the clinic; a refused change is not in it either
+    assert m.patch(f"/api/charges/{cid}", json={"valor": -1}).status_code == 422
+    assert len(_ler(slug, "SELECT 1 FROM historico WHERE papel = 'equipe'")) == antes + 1

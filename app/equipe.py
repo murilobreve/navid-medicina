@@ -345,7 +345,7 @@ _ROTAS: list[tuple[str, str, tuple]] = [
 
     # money
     ("GET", r"/api/(finance|charges|cobrancas|financeiro/resumo|financeiro/catalogo|convenios/faturamento)", (FIN,)),
-    ("GET", r"/api/convenios", (FIN, VER_PAC)),          # the patient's sign-up lists the health plans
+    ("GET", r"/api/convenios", (FIN, VER_PAC, ESPERA)),  # the patient's sign-up (and the waiting list's) lists the health plans
     ("POST", r"/api/charges", (COBRAR,)),
     ("PATCH", rf"/api/charges/{ID}", (COBRAR,)),
     ("POST", rf"/api/charges/{ID}/{S}", (COBRAR,)),
@@ -479,9 +479,37 @@ def registrar_visto(pid: int, metodo: str, caminho: str) -> None:
                                     q["user_id"], pid, (agora - timedelta(minutes=VISTO_MINUTOS)).isoformat(timespec="seconds")):
         return
     texto = f"Abriu dados clínicos de {nome}." if metodo == "GET" else f"Mexeu em dados clínicos de {nome}."
+    if metodo != "GET":
+        q["registrado"] = True
     with db.tx() as c:
         c.execute("INSERT INTO historico (quando, user_id, nome, papel, acao, texto, patient_id, ip) VALUES (?, ?, ?, 'equipe', 'clinico', ?, ?, ?)",
                   (agora.isoformat(timespec="seconds"), q["user_id"], q["nome"], texto, pid, q.get("ip", "")))
+
+
+# what a member's change the route itself did not write in the history says there: where it was, by whom and when
+ESCRITA_AREAS = ((("/api/appointments", "/api/agenda", "/api/blocks", "/api/eventos"), "Mexeu na agenda"),
+                 (("/api/waitlist",), "Mexeu na lista de espera"),
+                 (("/api/patients",), "Mexeu no cadastro de pacientes"),
+                 (("/api/charges", "/api/cobrancas", "/api/convenios", "/api/despesas", "/api/lancamentos", "/api/custos",
+                   "/api/financeiro", "/api/notas"), "Mexeu no financeiro"),
+                 (("/api/outbox",), "Mexeu nas mensagens"),
+                 (("/api/documentos",), "Mexeu nos documentos"),
+                 (("/api/profile", "/api/meusite", "/api/personalizar"), "Mexeu nas configurações"))
+# one's own account, the day's list and the alerts: nothing of the clinic changes
+SEM_HISTORICO = ("/api/auth/", "/api/conta/", "/api/push/", "/api/meu-acesso", "/api/pendencias/", "/api/alerts/")
+
+
+def registrar_escrita(caminho: str) -> None:
+    q = db.quem.get()
+    if not q or q.get("registrado") or caminho.startswith(SEM_HISTORICO):
+        return
+    frase = next((f for prefixos, f in ESCRITA_AREAS if caminho.startswith(prefixos)), "Fez uma alteração")
+    pid = int(m[1]) if (m := re.match(r"/api/patients/(\d+)", caminho)) else None
+    nome = db.value("SELECT nome FROM patients WHERE id = ?", pid) if pid else None
+    with db.tx() as c:
+        c.execute("INSERT INTO historico (quando, user_id, nome, papel, acao, texto, patient_id, ip) VALUES (?, ?, ?, 'equipe', 'alteracao', ?, ?, ?)",
+                  (db.now(seconds=True).isoformat(timespec="seconds"), q["user_id"], q["nome"],
+                   f"{frase}{f' ({nome})' if nome else ''}.", pid if nome else None, q.get("ip", "")))
 
 
 # ------------------------------------------------------------------ what shared routes leave out

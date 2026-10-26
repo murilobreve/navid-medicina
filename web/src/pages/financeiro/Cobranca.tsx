@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
+import { useAcesso } from "../../App";
 import { FileText, Search } from "lucide-react";
 import { dm, plural } from "../../lib/format";
-import { onLink, useLocation } from "../../lib/router";
+import { useLocation } from "../../lib/router";
 import { Chip, ErrorBox, Kpi, Loading, Vazio, useData } from "../../components/ui";
 import type { Cobrancas as CobrancasT, Devedor, FiltroCobranca, LinhaCobranca } from "../../lib/types";
 import { AvisoNotaFiscal, NotaDaCobranca, useNotasDasCobrancas } from "../../components/NotaFiscal";
-import { AcoesCobranca, CobrarTudo, FaltaChavePix, Ferramentas, mudarEndereco, NotaSessao, nomeForma, reais, ReceberDrawer, Secao, situacaoCobranca, useNaoEncontrei } from "./comum";
+import { AcoesCobranca, CobrarTudo, FaltaChavePix, Ferramentas, mudarEndereco, NomePaciente, NotaSessao, nomeForma, reais, ReceberDrawer, Secao, situacaoCobranca, useNaoEncontrei } from "./comum";
 import { EscolherReembolso, RelatorioReembolso } from "./Reembolso";
 
 const FILTROS: [FiltroCobranca, string][] = [["aberto", "Em aberto"], ["atrasadas", "Atrasadas"], ["pagas", "Pagas"], ["todas", "Todas"]];
@@ -26,6 +27,7 @@ export default function Cobranca() {
 }
 
 function Painel() {
+  const cobra = useAcesso().pode("financeiro_cobrar");
   const loc = useLocation();
   // the filter lives in the address (&filtro=): a reload or Back keeps it
   const filtro = FILTROS.find(([f]) => f === loc.params.get("filtro"))?.[0] ?? "aberto";
@@ -74,11 +76,11 @@ function Painel() {
             {data.devedores.map((d) => (
               <li key={d.patient_id}>
                 <span className="col" style={{ gap: 2, minWidth: 0 }}>
-                  <a className="fin-link" href={`/pacientes/${d.patient_id}?aba=financeiro`} onClick={onLink(`/pacientes/${d.patient_id}?aba=financeiro`)}>{d.nome}</a>
+                  <NomePaciente id={d.patient_id} nome={d.nome} />
                   <span className="tiny muted">{plural(d.n, "sessão", "sessões")} desde {dm(d.mais_antiga)}, há {plural(d.dias, "dia", "dias")}{d.cobrado_em ? `. Cobrado em ${dm(d.cobrado_em)}` : ""}</span>
                 </span>
                 <b className="num">{reais(d.total)}</b>
-                <button type="button" className="btn sm" onClick={() => setCobrar(d)}>Cobrar tudo</button>
+                {cobra && <button type="button" className="btn sm" onClick={() => setCobrar(d)}>Cobrar tudo</button>}
               </li>
             ))}
           </ul>
@@ -117,7 +119,7 @@ function Painel() {
                 const aberta = c.status === "pendente" || c.status === "atrasado";
                 return (
                   <tr key={c.id}>
-                    <td data-rotulo=""><a className="fin-link" href={`/pacientes/${c.patient_id}?aba=financeiro`} onClick={onLink(`/pacientes/${c.patient_id}?aba=financeiro`)}>{c.nome}</a>
+                    <td data-rotulo=""><NomePaciente id={c.patient_id} nome={c.nome} />
                       {c.convenio_nome && <span className="tiny muted fin-sub-linha">{c.convenio_nome}{c.guia ? `, guia ${c.guia}` : ""}</span>}</td>
                     <td data-rotulo="Referente a">{c.descricao} <NotaSessao c={c} /></td>
                     <td className="num" data-rotulo="Vencimento">{dm(c.vencimento)}</td>
@@ -148,6 +150,7 @@ function Painel() {
 
 /** What patients said they paid, oldest first: find each one in the bank, then confirm it (the receipt goes) or not. */
 function Avisados({ linhas, destaque }: { linhas: Linha[]; destaque: number }) {
+  const cobra = useAcesso().pode("financeiro_cobrar");
   const [receber, setReceber] = useState<Linha | null>(null);
   const naoEncontrei = useNaoEncontrei();
   return (
@@ -156,14 +159,14 @@ function Avisados({ linhas, destaque }: { linhas: Linha[]; destaque: number }) {
         {linhas.map((c) => (
           <li key={c.id} id={`aviso-${c.id}`} className={destaque === c.id ? "destaque" : ""}>
             <span className="col" style={{ gap: 2, minWidth: 0 }}>
-              <a className="fin-link" href={`/pacientes/${c.patient_id}?aba=financeiro`} onClick={onLink(`/pacientes/${c.patient_id}?aba=financeiro`)}>{c.nome}</a>
+              <NomePaciente id={c.patient_id} nome={c.nome} />
               <span className="tiny muted">{c.descricao}, avisou em {dm(c.informado_em ?? "")}</span>
             </span>
             <b className="num">{reais(c.valor)}</b>
-            <span className="fin-acoes">
+            {cobra && <span className="fin-acoes">
               <button type="button" className="btn sm primary" onClick={() => setReceber(c)}>Confirmar recebimento</button>
               <button type="button" className="btn sm" onClick={() => naoEncontrei(c)}>Não encontrei</button>
-            </span>
+            </span>}
           </li>
         ))}
       </ul>

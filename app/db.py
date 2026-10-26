@@ -1274,6 +1274,7 @@ def log(c: sqlite3.Connection, tipo: str, autor: str, texto: str, quando: dateti
     c.execute("INSERT INTO activity (quando, tipo, autor, texto) VALUES (?, ?, ?, ?)",
               (iso(quando or now()), tipo, autor, texto))
     if q and tipo in ("psi", "equipe") and q["papel"] in ("psi", "equipe"):
+        q["registrado"] = True  # auth.gate: this request is in the history already
         c.execute("INSERT INTO historico (quando, user_id, nome, papel, acao, texto, ip) VALUES (?, ?, ?, ?, 'alteracao', ?, ?)",
                   (now(seconds=True).isoformat(timespec="seconds"), q["user_id"], q["nome"], q["papel"], texto, q.get("ip", "")))
 

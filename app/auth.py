@@ -339,6 +339,9 @@ async def gate(request: Request, call_next):
             if visto and resposta.status_code == 200:
                 from . import equipe
                 await run_in_threadpool(equipe.registrar_visto, visto, request.method, path)
+            if user["papel"] == "equipe" and request.method in ("POST", "PUT", "PATCH", "DELETE") and resposta.status_code < 400:
+                from . import equipe  # every change a member makes is in the history, even where the route wrote nothing
+                await run_in_threadpool(equipe.registrar_escrita, path)
             return resposta
         finally:
             db.quem.reset(tok_quem)

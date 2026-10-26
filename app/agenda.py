@@ -1387,6 +1387,7 @@ def confirmar_pedido(wid: int, body: dict = Body(default={})):
             r = mover_serie({"patient_id": pid, "de_inicio": serie[0]["inicio"], "para_inicio": inicio, "forcar": forcar, "waitlist_id": wid})
             with db.tx() as c:
                 c.execute("DELETE FROM waitlist WHERE id = ?", (wid,))
+                logic.retirar_ofertas(c, wid)
         else:
             if body.get("simular"):
                 return {"feriados": []}
@@ -1403,6 +1404,7 @@ def recusar_pedido(wid: int):
     w = _pedido(wid)
     with db.tx() as c:
         c.execute("DELETE FROM waitlist WHERE id = ?", (wid,))
+        logic.retirar_ofertas(c, wid)
         _resolver_alertas(c, w)
         log(c, "psi", _me(), f"Recusou o pedido de {w['nome']} pela página" + (f" ({logic.dia_hora(w['horario'])})." if w["horario"] else "."))
     return {"ok": True, "texto_whatsapp": _texto_recusa(w), "telefone": w["telefone"]}

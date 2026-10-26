@@ -886,8 +886,16 @@ def editar_cobranca(cid: int, body: dict = Body(...)):
             _erro("Essa cobrança já foi paga. Desfaça o recebimento antes de mudar o valor.", 409)
         sets["valor"] = _valor(body.get("valor"))
     if sets:
+        # what changed, from what to what: a value lowered or a description rewritten is in the history by name
+        mudou = [f"o valor de {logic.reais(ch['valor'])} para {logic.reais(sets['valor'])}" if "valor" in sets and abs(sets["valor"] - ch["valor"]) >= 0.005 else "",
+                 f"a descrição para \"{sets['descricao']}\"" if sets.get("descricao", ch["descricao"]) != ch["descricao"] else "",
+                 "o número da guia" if sets.get("guia", ch["guia"] or "") != (ch["guia"] or "") else ""]
+        mudou = [m for m in mudou if m]
         with db.tx() as c:
             c.execute(f"UPDATE charges SET {', '.join(k + ' = ?' for k in sets)} WHERE id = ?", (*sets.values(), cid))
+            if mudou:
+                nome = db.value("SELECT nome FROM patients WHERE id = ?", ch["patient_id"]) or "paciente"
+                log(c, "psi", _me(), f"Mudou na cobrança de {nome} ({ch['descricao']}) " + ", ".join(mudou) + ".")
     return logic.com_recibo_enviado([linha_cobranca(db.row(_cobranca_sql() + "WHERE ch.id = ?", cid))])[0]
 
 

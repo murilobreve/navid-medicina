@@ -1659,6 +1659,7 @@ def create_appointment(body: dict = Body(...)):
                 futuras.append(cur.lastrowid)
         if wid:
             c.execute("DELETE FROM waitlist WHERE id = ?", (wid,))
+            logic.retirar_ofertas(c, wid)
         quando = logic.dia_hora(iso(inicio))
         mais = len(criadas) - 1
         if realizada:
@@ -2816,6 +2817,7 @@ def waitlist_contacted(wid: int):
 def remove_waitlist(wid: int):
     with db.tx() as c:
         c.execute("DELETE FROM waitlist WHERE id = ?", (wid,))
+        logic.retirar_ofertas(c, wid)
     return waitlist()
 
 
@@ -2882,6 +2884,7 @@ def start_waitlist(wid: int):
     novo = _novo_paciente(_ficha(w), conferir=False)
     with db.tx() as c:
         c.execute("DELETE FROM waitlist WHERE id = ?", (wid,))
+        logic.retirar_ofertas(c, wid)
     return {"patient_id": novo["id"]}
 
 

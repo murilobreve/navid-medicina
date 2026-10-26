@@ -773,9 +773,23 @@ def _email_marcar(oid: int, dados: dict, enviada: bool = False) -> None:
 
 
 def depois_do_cancelamento(c, appt) -> None:
+    """The time a cancellation freed, offered to the first person on the waiting list who can come then (the days and
+    hours they gave; none given, any time). Never a time someone else took meanwhile, nor to a request from the page
+    that already asked for a time of its own (the agenda's Pedidos answers those)."""
     if not ligada("espera"):
         return
-    w = c.execute("SELECT * FROM waitlist ORDER BY criado_em, id LIMIT 1").fetchone()
+    from . import agenda  # late: it builds on this module
+    ini = datetime.fromisoformat(appt["inicio"])
+    fim = iso(ini + timedelta(minutes=int(appt.get("duracao") or 50)))
+    if c.execute("SELECT 1 FROM appointments WHERE id != ? AND status IN ('agendada', 'confirmada') AND inicio < ? "
+                 "AND strftime('%Y-%m-%dT%H:%M', inicio, '+' || duracao || ' minutes') > ?", (appt["id"], fim, appt["inicio"])).fetchone():
+        return
+    w = None
+    for x in c.execute("SELECT * FROM waitlist WHERE NOT (origem = 'pagina' AND horario IS NOT NULL) ORDER BY criado_em, id").fetchall():
+        disp = agenda.disponibilidade((db.loads(x["dados"], {}) or {}).get("disponibilidade")) or agenda.disponibilidade(x["preferencia"] or "")
+        if disp is None or agenda.dentro(disp, ini):
+            w = x
+            break
     if not w:
         return
     quando = dia_hora(appt["inicio"])  # kept in the outbox and the log: a fixed date, never "amanhã"
@@ -795,6 +809,14 @@ def depois_do_cancelamento(c, appt) -> None:
     alertar(c, "ok", f"Horário oferecido para {w['nome']}",
             f"Abriu {quando}. A mensagem está pronta em Automações, Mensagens. Se a pessoa aceitar, marque pela lista de espera.",
             None, f"/pacientes?aba=espera&w={w['id']}&h={appt['inicio']}")
+
+
+def retirar_ofertas(c, wid: int) -> None:
+    """Someone leaves the waiting list (booked, signed up, taken off it): the offers to them nobody sent yet go, with
+    the alerts about them (a time offered to someone no longer waiting)."""
+    c.execute("DELETE FROM outbox WHERE origem = 'espera' AND json_extract(dados, '$.waitlist_id') = ? AND enviada_em IS NULL "
+              "AND wa_status NOT IN ('enviando', 'enviado', 'entregue', 'lido')", (wid,))
+    c.execute("UPDATE alerts SET resolvido_em = ? WHERE link LIKE ? AND resolvido_em IS NULL", (iso(db.now()), f"/pacientes?aba=espera&w={wid}&%"))
 
 
 def previa_campos() -> dict:
