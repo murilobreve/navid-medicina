@@ -2,10 +2,10 @@
  *  entering, the devices, the microphone's level, the other person's video and the bar of controls. Built after
  *  Google Meet, so what a person already knows from it works the same here: join with the camera off, choose the
  *  microphone, camera and speaker, test the sound, share the screen, Ctrl+D and Ctrl+E. */
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { Maximize, Mic, MicOff, Minimize, MonitorUp, MonitorX, PictureInPicture2, RefreshCw, Settings, Video, VideoOff, Volume2, WifiOff } from "lucide-react";
-import { avisosMidia, suportaAlto, suportaTela, type DiagChamada, type Midia } from "../lib/chamada";
+import { Maximize, MessageSquare, Mic, MicOff, Minimize, MonitorUp, MonitorX, PictureInPicture2, RefreshCw, Send, Settings, Video, VideoOff, Volume2, WifiOff, X } from "lucide-react";
+import { avisosMidia, MAX_CHAT, suportaAlto, suportaTela, type DiagChamada, type Midia, type MsgChat } from "../lib/chamada";
 import { Drawer, useToast } from "./ui";
 import { Som, Tela } from "./Tela";
 
@@ -228,11 +228,63 @@ export function DetalhesConexao({ d, retransmissao, nome, psi }: { d: DiagChamad
   );
 }
 
+/* ---------------------------------------------------------------- the text chat */
+/** Chat da chamada: a link, an address, a word said badly by the microphone. Over the video, beside the bar; the words go
+ *  only while the other person is in the call and stay nowhere. */
+export function ChatChamada({ mensagens, enviar, nome, pode, onFechar }: {
+  mensagens: MsgChat[]; enviar: (t: string) => boolean; nome: string; pode: boolean; onFechar: () => void;
+}) {
+  const [txt, setTxt] = useState("");
+  const campo = useRef<HTMLInputElement>(null);
+  const lista = useRef<HTMLOListElement>(null);
+  const painel = useRef<HTMLElement>(null);
+  useEffect(() => { campo.current?.focus(); }, []);
+  // always above the bar, which takes two lines on a narrow screen
+  useLayoutEffect(() => {
+    const bar = painel.current?.parentElement?.querySelector<HTMLElement>(":scope > .bar");
+    if (!bar || !painel.current) return;
+    const acima = () => { if (painel.current) painel.current.style.bottom = `${bar.offsetHeight + 42}px`; };
+    acima();
+    const ro = new ResizeObserver(acima);
+    ro.observe(bar);
+    return () => ro.disconnect();
+  }, []);
+  useEffect(() => { lista.current?.scrollTo({ top: lista.current.scrollHeight }); }, [mensagens.length]);
+  const mandar = (e: FormEvent) => {
+    e.preventDefault();
+    if (enviar(txt)) setTxt("");
+    campo.current?.focus();  // the button turns off once the field is empty: the typing goes on in the field
+  };
+  return (
+    <section ref={painel} className="chat-chamada" aria-label="Mensagens da chamada" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onFechar(); } }}>
+      <header>
+        <b>Mensagens</b>
+        <button type="button" className="fechar" aria-label="Fechar as mensagens" onClick={onFechar}><X size={16} /></button>
+      </header>
+      <ol ref={lista} role="log" aria-live="polite" aria-label="Conversa">
+        {mensagens.length === 0 && <li className="vazio">O que for escrito aqui aparece para {nome} na hora. As mensagens não ficam guardadas: somem quando a página fecha.</li>}
+        {mensagens.map((m) => (
+          <li key={m.id} className={m.meu ? "meu" : ""}>
+            <span className="quem">{m.meu ? "Você" : nome}, {m.em}</span>
+            <p>{m.texto}</p>
+          </li>
+        ))}
+      </ol>
+      <form onSubmit={mandar}>
+        <input ref={campo} className="input" value={txt} maxLength={MAX_CHAT} onChange={(e) => setTxt(e.target.value)} disabled={!pode}
+          aria-label={`Mensagem para ${nome}`} placeholder={pode ? `Mensagem para ${nome}` : `${nome} ainda não está na chamada`} />
+        <button type="submit" className="enviar" disabled={!pode || !txt.trim()} aria-label="Enviar"><Send size={16} /></button>
+      </form>
+    </section>
+  );
+}
+
 /* ---------------------------------------------------------------- the bar */
 /** Microphone, camera, screen, devices, full screen and the floating window, plus the page's own end button.
  *  `ativo`: in the call. Before it, nothing is shown in red (nothing is wrong yet) and the shortcuts stay the browser's. */
-export function Barra({ midia, palco, remoto, conectado, ativo = true, children }: {
-  midia: Midia; palco: RefObject<HTMLElement | null>; remoto: RefObject<HTMLVideoElement | null>; conectado: boolean; ativo?: boolean; children: ReactNode;
+export function Barra({ midia, palco, remoto, conectado, ativo = true, chat, children }: {
+  midia: Midia; palco: RefObject<HTMLElement | null>; remoto: RefObject<HTMLVideoElement | null>; conectado: boolean; ativo?: boolean;
+  chat?: { aberto: boolean; alternar: () => void; novas: number }; children: ReactNode;
 }) {
   const [config, setConfig] = useState(false);
   const [cheia, setCheia] = useState(false);
@@ -288,6 +340,13 @@ export function Barra({ midia, palco, remoto, conectado, ativo = true, children 
             aria-label={midia.tela ? "Parar de apresentar" : "Apresentar a tela"}
             onClick={() => void (midia.tela ? midia.pararTela() : midia.compartilharTela())}>
             {midia.tela ? <MonitorX size={17} /> : <MonitorUp size={17} />}<span className="rot">{midia.tela ? "Parar de apresentar" : "Apresentar"}</span>
+          </button>
+        )}
+        {chat && (
+          <button type="button" className={`chat-botao ${chat.aberto ? "ativo" : ""}`} aria-pressed={chat.aberto} title="Mensagens" onClick={chat.alternar}
+            aria-label={chat.novas ? `Mensagens, ${chat.novas} ${chat.novas === 1 ? "nova" : "novas"}` : "Mensagens"}>
+            <MessageSquare size={17} /><span className="rot">Mensagens</span>
+            {chat.novas > 0 && !chat.aberto && <i className="novas" aria-hidden>{chat.novas > 9 ? "9+" : chat.novas}</i>}
           </button>
         )}
         <button type="button" title="Câmera, microfone e alto-falante" aria-label="Câmera, microfone e alto-falante" onClick={() => setConfig(true)}>

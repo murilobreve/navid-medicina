@@ -777,6 +777,13 @@ def test_video_room_introduces_the_two_and_passes_messages(api):
                 eu.send_text("não é json")
                 eu.send_json({"tipo": "ice", "c": {"candidate": "x"}})
                 assert psi.receive_json()["tipo"] == "ice"
+                # the text chat: only the words go on (never kept); empty, too long or not text is dropped
+                for ruim in ({"tipo": "chat", "texto": "  "}, {"tipo": "chat", "texto": "x" * 2001}, {"tipo": "chat", "texto": {"html": 1}}):
+                    psi.send_json(ruim)
+                psi.send_json({"tipo": "chat", "texto": "O link do questionário: navid.com.br/q", "html": "<b>x</b>"})
+                assert eu.receive_json() == {"tipo": "chat", "texto": "O link do questionário: navid.com.br/q", "de": "psi"}
+                eu.send_json({"tipo": "chat", "texto": "Recebi, obrigada!"})
+                assert psi.receive_json() == {"tipo": "chat", "texto": "Recebi, obrigada!", "de": "pac"}
             assert psi.receive_json() == {"tipo": "saiu", "papel": "pac"}
     finally:
         pac.__exit__(None, None, None)

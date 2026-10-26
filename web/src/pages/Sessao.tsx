@@ -11,7 +11,7 @@ import { Tela } from "../components/Tela";
 import { CheckinFeito, CheckinForm, janelaCheckin, quem, quemCom, Respirar } from "./Jornada";
 import type { Appointment, Patient } from "../lib/types";
 import { chegouPeloMeet } from "../components/DoPaciente";
-import { Barra, DetalhesConexao, PainelAparelhos, Previa, Qualidade, Remoto } from "../components/Chamada";
+import { Barra, ChatChamada, DetalhesConexao, PainelAparelhos, Previa, Qualidade, Remoto } from "../components/Chamada";
 
 /** The session's room: open from 10 minutes before until an hour after its end, and while it runs, up to three hours past
  *  its length (app/sala.py), so a session at 23:45 that goes past midnight lets the patient back in. */
@@ -36,9 +36,14 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
   const [mudarCk, setMudarCk] = useState(false);
   const [ajustar, setAjustar] = useState(false);  // the device lists, folded under the preview
   const [parar, setParar] = useState(false);  // stopping the transcript: this session only, or the authorization
+  // the call's text chat: open or not, and how many of the other person's messages were seen
+  const [chatAberto, setChatAberto] = useState(false);
+  const [vistas, setVistas] = useState(0);
   // the psychologist's "Ver como paciente" shows this page, but the call is the patient's own
   const previa = user?.papel === "psi";
   const ch = useChamada(aid, "pac", dentro && !previa, midia.stream);
+  useEffect(() => { if (chatAberto) setVistas(ch.chat.length); }, [chatAberto, ch.chat.length]);
+  const novas = ch.chat.slice(vistas).filter((m) => !m.meu).length;
   // talking with the psychologist, the room's own messages say when it ends: the page stops asking for the whole record.
   // Waiting in the room, once a minute, for an end made outside the call (the session marked as done from the agenda)
   const emConversa = dentro && !!ch.remoto && (ch.estado === "conectada" || ch.estado === "instavel");
@@ -280,7 +285,8 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
           : midia.camera ? <Tela stream={midia.camera} muted rotulo="Sua câmera" />
           : <span>{midia.erros.cam ? "Câmera indisponível" : midia.audio || midia.camera ? "Câmera desligada" : "Sem câmera"}</span>}</div>
         {midia.erro && !midia.audio && <p className="midia-erro flutua" role="alert">{midia.erro}</p>}
-        <Barra midia={midia} palco={palco} remoto={remotoEl} conectado={!!conectado}>
+        {chatAberto && <ChatChamada mensagens={ch.chat} enviar={ch.enviarChat} nome={psi} pode={ch.diag.outro} onFechar={() => setChatAberto(false)} />}
+        <Barra midia={midia} palco={palco} remoto={remotoEl} conectado={!!conectado} chat={{ aberto: chatAberto, alternar: () => setChatAberto((x) => !x), novas }}>
           <button type="button" className="end" onClick={sair} aria-label="Sair da chamada"><PhoneOff size={17} /><span className="rot">Sair da chamada</span></button>
         </Barra>
       </div>

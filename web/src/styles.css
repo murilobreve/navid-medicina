@@ -859,6 +859,25 @@ body.salvando, body.salvando button { cursor: progress; }
 .room .bar button.off:hover { background: #B02E24; }
 .room .bar button.ativo { background: var(--brand); color: var(--on-brand); }
 .room .bar button[aria-pressed="true"].off { background: #C9362B; color: #fff; }
+/* the text chat: a panel over the video beside the bar, the count of new messages on its button */
+.room .bar .chat-botao { position: relative; }
+.room .bar .chat-botao .novas { position: absolute; top: -3px; right: -3px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: #F5B544; color: #241A00; font: 700 11px/18px var(--font-body); font-style: normal; }
+.room .chat-chamada { position: absolute; right: 30px; top: 30px; bottom: 96px; width: min(340px, calc(100% - 60px)); z-index: 4; display: flex; flex-direction: column; background: #111A2A; border: 1px solid #2A3650; border-radius: 12px; box-shadow: 0 12px 32px rgb(4 7 13 / .5); overflow: hidden; }
+.room .chat-chamada header { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 10px 14px; border-bottom: 1px solid #253145; color: #EEF2F8; }
+.room .chat-chamada .fechar { border: 0; background: transparent; color: #BCC5D3; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; }
+.room .chat-chamada .fechar:hover { background: #1C2638; color: #fff; }
+.room .chat-chamada ol { list-style: none; margin: 0; padding: 12px; flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+.room .chat-chamada li { max-width: 85%; align-self: flex-start; display: grid; gap: 2px; }
+.room .chat-chamada li.meu { align-self: flex-end; text-align: right; }
+.room .chat-chamada li.vazio { max-width: none; align-self: stretch; text-align: center; color: #9AA6B8; font-size: 13px; margin: auto 0; }
+.room .chat-chamada .quem { font-size: 11.5px; color: #94A0B4; }
+.room .chat-chamada li p { margin: 0; padding: 8px 11px; border-radius: 12px; background: #1C2638; color: #EEF2F8; font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; }
+.room .chat-chamada li.meu p { background: var(--brand); color: var(--on-brand); }
+.room .chat-chamada form { display: flex; gap: 8px; padding: 10px; border-top: 1px solid #253145; }
+.room .chat-chamada .input { flex: 1; min-width: 0; background: #0B1220; color: #EEF2F8; border-color: #2A3650; }
+.room .chat-chamada .enviar { border: 0; width: 40px; flex: none; border-radius: 10px; background: var(--brand); color: var(--on-brand); display: grid; place-items: center; cursor: pointer; }
+.room .chat-chamada .enviar:disabled { opacity: .45; cursor: default; }
+@media (max-width: 640px) { .room .chat-chamada { left: 12px; right: 12px; width: auto; top: auto; height: min(55%, 400px); bottom: 90px; } }
 .room .stage:fullscreen { background: #0B1220; padding: 16px; }
 .room .stage:fullscreen .remote { height: 100%; }
 /* round icon buttons, as in Meet; the end button keeps its words */
