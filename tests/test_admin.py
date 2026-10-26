@@ -325,6 +325,10 @@ def test_chave_da_ia_limpa_e_diagnosticada(adm, monkeypatch):
     for bruto in ('"sk-ant-api03-abc"', " sk-ant-api03-abc\n", "ANTHROPIC_API_KEY=sk-ant-api03-abc", "'sk-ant-api03-abc'"):
         monkeypatch.setenv("ANTHROPIC_API_KEY", bruto)
         assert ia.chave() == "sk-ant-api03-abc" and ia.problema_chave() is None
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-usr-abc")  # a newer kind the API takes
+    assert ia.problema_chave() is None
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "chave-qualquer")
+    assert "sk-ant-" in ia.problema_chave()
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-oat01-xyz")
     ia_item = next(s for s in adm.get("/api/admin/resumo").json()["servicos"] if s["chave"] == "ia")
     assert "token de login" in ia_item["aviso"] and "oat01-xyz" not in str(ia_item)
