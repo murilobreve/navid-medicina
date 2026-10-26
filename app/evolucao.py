@@ -17,7 +17,7 @@ import os
 
 from fastapi import APIRouter, HTTPException
 
-from . import abordagens, auth, central, db, ia, personalizar, transcricao
+from . import abordagens, auth, central, db, ia, personalizar, sala, transcricao
 from .db import iso, log
 
 router = APIRouter(prefix="/api")
@@ -163,7 +163,10 @@ def rascunhar(t: dict, slug: str) -> dict:
     a = db.row("SELECT rascunho FROM appointments WHERE id = ?", t["appointment_id"]) or {}
     nota = db.value("SELECT texto FROM notes WHERE appointment_id = ? ORDER BY id DESC LIMIT 1", t["appointment_id"])
     cfg = abordagens.config(db.value("SELECT abordagem FROM patients WHERE id = ?", t["patient_id"]))
-    texto = pedido(cfg["nome"], cfg["notas"], (nota or a.get("rascunho") or "").strip(), corpo, t.get("via") == "meet")
+    # the psychologist's notes as material, never their "Notas pessoais" part (kept apart, encrypted, only for them: it
+    # does not go to the model, nor come back inside the draft that becomes the evolution)
+    anot = sala.separar_pessoais((nota or a.get("rascunho") or "").strip(), cfg["notas"])[0]
+    texto = pedido(cfg["nome"], cfg["notas"], anot, corpo, t.get("via") == "meet")
     dados = normalizar(ia.gerar_json(slug, RECURSO, SISTEMA, [{"type": "text", "text": texto}], SCHEMA, esforco=ESFORCO.get(MODELO, "medium"),
                                      max_tokens=16000, modelo=MODELO, por_mes=POR_MES, se_recusar=RESERVA, esforco_reserva="medium"))
     if not dados["evolucao"]:

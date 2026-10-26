@@ -138,7 +138,8 @@ def test_remarcar_leva_as_mensagens_da_data_antiga(api):
         logic.esquecer_ultima()
         logic.run_automations()  # the reminder of 24 hours before
         assert db.value("SELECT 1 FROM automation_runs WHERE chave = ?", f"lembrete24:{aid}")
-    assert [m["origem"] for m in saidas(pid) if m["origem"] in ("agenda", "lembrete")] == ["agenda", "lembrete"]
+    # booked 21 hours ahead: the "marcada" already says the time and the way in, and counts as the day-before reminder
+    assert [m["origem"] for m in saidas(pid) if m["origem"] in ("agenda", "lembrete")] == ["agenda"]
     api.patch(f"/api/appointments/{aid}", json={"inicio": "2026-10-08T10:00"})
     textos = [m["texto"] for m in saidas(pid) if m["origem"] in ("agenda", "lembrete")]
     assert [t.split("\n")[0] for t in textos] == ["Oi, Marina. Sua sessão com Helena Duarte ficou para quinta, 08/10 às 10h."]
@@ -245,6 +246,11 @@ def test_gestao_nao_poe_quem_teve_sessao_entre_os_sem_primeira(api):
 def test_exportar_os_dados_da_clinica(api):
     pid = paciente(api, "Ana Exporta")
     api.post(f"/api/patients/{pid}/notes", json={"texto": "Primeira evolução.", "avulsa": True})
+    api.post("/api/tasks", json={"patient_id": pid, "titulo": "Registro de pensamentos"})
+    with consultorio(), db.tx() as c:
+        c.execute("INSERT INTO scales (patient_id, tipo, pontos, respostas, data) VALUES (?, 'PHQ-9', 11, '[1,1,1,1,1,1,2,2,1]', '2026-10-01')", (pid,))
+        c.execute("INSERT INTO moods (patient_id, valor, texto, criado_em) VALUES (?, 4, 'cansada', '2026-10-02T09:00')", (pid,))
+        c.execute("INSERT INTO registros (patient_id, tipo, campos, criado_em, privado) VALUES (?, 'diario', '[{\"rotulo\": \"Hoje\", \"valor\": \"SÓ-PARA-MIM\"}]', '2026-10-02T10:00', 1)", (pid,))
     r = api.get("/api/exportar")
     assert r.status_code == 200 and r.headers["content-type"] == "application/zip" and "attachment" in r.headers["content-disposition"]
     z = zipfile.ZipFile(io.BytesIO(r.content))
@@ -252,6 +258,9 @@ def test_exportar_os_dados_da_clinica(api):
     assert {"pacientes.csv", "sessoes.csv", "cobrancas.csv", "pagamentos.csv", "LEIA-ME.txt", f"prontuarios/{pid}-ana-exporta.txt"} <= nomes
     assert "Ana Exporta" in z.read("pacientes.csv").decode("utf-8-sig")
     assert "Primeira evolução." in z.read(f"prontuarios/{pid}-ana-exporta.txt").decode()
+    # the rest of what the record holds, in its own file; a private registro stays out, as on every screen
+    clin = z.read(f"dados-clinicos/{pid}-ana-exporta.txt").decode()
+    assert "PHQ-9, 11 pontos" in clin and "4 de 10. cansada" in clin and "Registro de pensamentos" in clin and "SÓ-PARA-MIM" not in clin
     with consultorio():
         assert db.value("SELECT texto FROM activity ORDER BY id DESC LIMIT 1").startswith("Baixou todos os dados da clínica")
 

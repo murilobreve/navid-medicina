@@ -126,7 +126,7 @@ def material(pid: int, desde: str | None = None, fontes=FONTES) -> tuple[str, di
         # with the wording the patient saw (app/questionario_inicial.py)
         linhas = [f"{r['rotulo']}: {r['valor'].strip()}" for r in questionario_inicial.respostas(pac) if r["valor"].strip()]
         form = db.loads(pac.get("formulacao"), {}) or {}
-        fl = [f"{f['rotulo']}: {str(form.get(f['chave']) or '').strip()}" for f in cfg["formulacao"] if str(form.get(f["chave"]) or "").strip()]
+        fl = [f"{f['rotulo']}: {f['valor']}" for f in abordagens.formulacao_completa(cfg["chave"], form) if f["valor"]]
         if linhas:
             partes += ["", "ANAMNESE (respondida pelo paciente)", *linhas]
         if fl:
@@ -211,6 +211,8 @@ def rascunho_ia(pid: int, body: dict = Body(...)):
     if not documentos.TIPOS[tipo]["ia"]:
         raise HTTPException(422, "A declaração registra só o acompanhamento, sem conteúdo clínico: ela não sai do prontuário."
                             if tipo == "declaracao" else "Este documento não é escrito com a IA.")
+    if ia.clinica_desligada():  # before reading the record at all (ia.gerar_json refuses it too)
+        raise HTTPException(503, "Neste servidor a IA não lê dados de pacientes: eles não saem do Brasil.")
     fontes = body.get("fontes") if isinstance(body.get("fontes"), list) else list(FONTES)
     texto_mat, usado = material(pid, _desde(body.get("desde")), fontes)
     if _vazio(usado) and not (pac.get("demanda") or "").strip():
@@ -262,7 +264,7 @@ def importar(tipo: str, body: dict = Body(...)):
     r = ia.gerar_json(slug, RECURSO, SISTEMA_IMPORTAR, [
         {"type": "text", "text": _estrutura(tipo) + "\n\n" + _catalogo()}, bloco,
         {"type": "text", "text": f"Converta o documento acima ({documentos.TIPOS[tipo]['titulo']}) no modelo do Navid, no formato pedido."}],
-        SCHEMA_IMPORTAR, esforco="medium", max_tokens=16000)
+        SCHEMA_IMPORTAR, esforco="medium", max_tokens=16000, mascarado=True)  # a model of their own: no patient's record
     avisos_ia = _avisos(r.get("avisos"))
     if not r.get("encontrou") or len(str(r.get("modelo") or "").strip()) < MIN_MODELO:
         central.ia_nao_contar(slug, RECURSO, "não é documento")

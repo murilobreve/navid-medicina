@@ -115,7 +115,13 @@ def checkin(aid: int, body: dict = Body(...)):
         raise HTTPException(409, "O check-in abre 24 horas antes da sessão.")
     chegada = _int(body.get("chegada"), "Como você chega") if body.get("chegada") is not None else None
     trazer = (body.get("trazer") or "").strip()[:600]
+    antes = db.value("SELECT chegada FROM checkins WHERE appointment_id = ?", aid)
     with db.tx() as c:
+        # it takes the mood card's place in the day before a session: a very low arrival is worth the same look
+        if chegada is not None and chegada <= 3 and not (antes is not None and antes <= 3):
+            logic.alertar(c, "risco", f"{_primeiro(a['nome'])} chega para a sessão em {chegada} de 10",
+                          f"Check-in da sessão de {logic.dia_hora(a['inicio'])}. Vale ler o check-in antes de começar.",
+                          a["patient_id"], f"/sala/{aid}")
         c.execute("INSERT INTO checkins (appointment_id, patient_id, chegada, trazer, criado_em) VALUES (?, ?, ?, ?, ?) "
                   "ON CONFLICT(appointment_id) DO UPDATE SET chegada = excluded.chegada, trazer = excluded.trazer, criado_em = excluded.criado_em",
                   (aid, a["patient_id"], chegada, trazer, iso(db.now())))

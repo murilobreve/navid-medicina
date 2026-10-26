@@ -421,7 +421,10 @@ function WaitList({ data: todos, q, emPedidos, onNovo, onEditar }: { data: Waiti
   const [conf, setConf] = useState<Conferencia["datas"][number] | null>(null);
   const [forcar, setForcar] = useState(false);
   // only for the open date form (a patient's request has none) and for whoever may book: the check is the agenda's
-  const conferir = useAcesso().pode("agenda_editar") && todos.some((w) => w.id === open && w.tipo !== "recorrente");
+  const acessoEspera = useAcesso();
+  const conferir = acessoEspera.pode("agenda_editar") && todos.some((w) => w.id === open && w.tipo !== "recorrente");
+  // after booking or signing someone up: their record, for whoever may open it (a member who only handles the list stays here)
+  const irPara = (pid: number) => { if (acessoEspera.pode("pacientes_ver")) navigate(`/pacientes/${pid}`); };
   useEffect(() => {
     setConf(null);
     setForcar(false);
@@ -487,9 +490,9 @@ function WaitList({ data: todos, q, emPedidos, onNovo, onEditar }: { data: Waiti
                       // already in care: never a second record; the request is answered (and the patient confirmed) in Pedidos de horário
                       <a className="btn sm primary" href={`/agenda?aba=pedidos&p=${w.id}`} onClick={onLink(`/agenda?aba=pedidos&p=${w.id}`)}>Responder em Pedidos de horário</a>
                     ) : <>
-                      {pediu && <button type="button" className="btn sm primary" onClick={async () => { const r = await act(() => api.post<{ patient_id: number }>(`/waitlist/${w.id}/agendar`, {}), `Primeira sessão de ${first(w.nome)} marcada ${when(pediu, ov.agora)}; o cadastro foi criado.`); if (r) navigate(`/pacientes/${r.patient_id}`); }}>Confirmar o horário</button>}
+                      {pediu && <button type="button" className="btn sm primary" onClick={async () => { const r = await act(() => api.post<{ patient_id: number }>(`/waitlist/${w.id}/agendar`, {}), `Primeira sessão de ${first(w.nome)} marcada ${when(pediu, ov.agora)}; o cadastro foi criado.`); if (r) irPara(r.patient_id); }}>Confirmar o horário</button>}
                       <button type="button" className="btn sm" onClick={() => setOpen(open === w.id ? null : w.id)}>{pediu ? "Outro horário" : "Marcar horário"}</button>
-                      <button type="button" className="btn sm" onClick={async () => { const r = await act(() => api.post<{ patient_id: number }>(`/waitlist/${w.id}/cadastrar`, {}), `${w.nome} agora está em atendimento.`); if (r) navigate(`/pacientes/${r.patient_id}`); }}>Começar sem horário</button>
+                      <button type="button" className="btn sm" onClick={async () => { const r = await act(() => api.post<{ patient_id: number }>(`/waitlist/${w.id}/cadastrar`, {}), `${w.nome} agora está em atendimento.`); if (r) irPara(r.patient_id); }}>Começar sem horário</button>
                       <button type="button" className="btn sm ghost" onClick={() => onEditar(w)}>Editar</button>
                     </>}
                     <button type="button" className="btn sm ghost tirar" onClick={() => tirar(w)}>Tirar da lista</button>
@@ -512,7 +515,7 @@ function WaitList({ data: todos, q, emPedidos, onNovo, onEditar }: { data: Waiti
                       </div>
                       <div className="row wrap">
                         <button type="button" className="btn primary sm" disabled={!dia || !hora || passou || !!conf?.firme || (brando && !forcar)}
-                          onClick={async () => { const r = await act(() => api.post<{ patient_id: number }>(`/waitlist/${w.id}/agendar`, { inicio: `${dia}T${hora}`, forcar }), `Primeira sessão de ${first(w.nome)} marcada; o cadastro foi criado.`); if (r) navigate(`/pacientes/${r.patient_id}`); }}>
+                          onClick={async () => { const r = await act(() => api.post<{ patient_id: number }>(`/waitlist/${w.id}/agendar`, { inicio: `${dia}T${hora}`, forcar }), `Primeira sessão de ${first(w.nome)} marcada; o cadastro foi criado.`); if (r) irPara(r.patient_id); }}>
                           Cadastrar e marcar a primeira sessão</button>
                         <span className="tiny muted">A pessoa vira paciente; depois, envie o convite para o app.</span>
                       </div>

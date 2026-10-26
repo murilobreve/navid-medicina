@@ -1387,6 +1387,7 @@ def confirmar_pedido(wid: int, body: dict = Body(default={})):
             r = mover_serie({"patient_id": pid, "de_inicio": serie[0]["inicio"], "para_inicio": inicio, "forcar": forcar, "waitlist_id": wid})
             with db.tx() as c:
                 c.execute("DELETE FROM waitlist WHERE id = ?", (wid,))
+                logic.retirar_ofertas(c, wid)
         else:
             if body.get("simular"):
                 return {"feriados": []}
@@ -1403,6 +1404,7 @@ def recusar_pedido(wid: int):
     w = _pedido(wid)
     with db.tx() as c:
         c.execute("DELETE FROM waitlist WHERE id = ?", (wid,))
+        logic.retirar_ofertas(c, wid)
         _resolver_alertas(c, w)
         log(c, "psi", _me(), f"Recusou o pedido de {w['nome']} pela página" + (f" ({logic.dia_hora(w['horario'])})." if w["horario"] else "."))
     return {"ok": True, "texto_whatsapp": _texto_recusa(w), "telefone": w["telefone"]}
@@ -1480,13 +1482,15 @@ def mover_serie(body: dict) -> dict:
     with db.tx() as c:
         for s in serie:
             novo = datetime.fromisoformat(s["inicio"]) + delta
-            c.execute("UPDATE appointments SET inicio = ?, status = ?, confirmada_em = NULL, confirmada_por = '' WHERE id = ?",
+            c.execute("UPDATE appointments SET inicio = ?, status = ?, confirmada_em = NULL, confirmada_por = '', lembrete_enviado_em = NULL WHERE id = ?",
                       (iso(novo), "cancelada" if s["id"] in fer else "agendada", s["id"]))
             if s["id"] in fer:
-                c.execute("UPDATE charges SET cancelada_em = ? WHERE appointment_id = ? AND pago_em IS NULL", (iso(agora), s["id"]))
+                c.execute("UPDATE charges SET cancelada_em = ?, pela_sessao = 1 WHERE appointment_id = ? AND pago_em IS NULL AND cancelada_em IS NULL "
+                          "AND informado_em IS NULL", (iso(agora), s["id"]))
+                c.execute("UPDATE charges SET credito = 1 WHERE appointment_id = ? AND pago_em IS NOT NULL AND convenio_id IS NULL", (s["id"],))
             c.execute("DELETE FROM automation_runs WHERE chave IN (?, ?)", (f"lembrete24:{s['id']}", f"lembrete1h:{s['id']}"))
             logic.descartar_da_sessao(c, s["id"])  # a reminder or "marcada" not sent yet would give the old time
-            c.execute("UPDATE charges SET descricao = ? WHERE appointment_id = ? AND pago_em IS NULL", (f"Sessão de {novo.strftime('%d/%m')}", s["id"]))
+            c.execute("UPDATE charges SET descricao = ? WHERE appointment_id = ? AND descricao LIKE 'Sessão de %'", (f"Sessão de {novo.strftime('%d/%m')}", s["id"]))
             c.execute("UPDATE charges SET vencimento = ? WHERE appointment_id = ? AND pago_em IS NULL AND enviado_em IS NULL",
                       (novo.date().isoformat(), s["id"]))  # one billed to the plan keeps the batch's due day
             # a plan pays after its own term, as when a single session is rescheduled

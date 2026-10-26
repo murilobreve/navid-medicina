@@ -91,6 +91,16 @@ def ligada(chave: str) -> bool:
     return bool(v) if v is not None else True
 
 
+def ja_avisada(c, aid: int, inicio: datetime) -> None:
+    """The booking (or the new time) was just told to the patient, with the way in: a reminder due within the day (or
+    the hour) would only repeat it, so it is counted as gone."""
+    falta = inicio - db.now()
+    if falta <= timedelta(hours=24):
+        once(c, f"lembrete24:{aid}")
+    if falta <= timedelta(minutes=70):
+        once(c, f"lembrete1h:{aid}")
+
+
 def once(c, chave: str) -> bool:
     """True the first time a key is seen: each reminder, charge or follow-up goes out once."""
     if c.execute("SELECT 1 FROM automation_runs WHERE chave = ?", (chave,)).fetchone():
@@ -151,6 +161,8 @@ MENSAGENS = {
     "alta": ("Notícias depois da alta", "3 meses depois da alta, para quem aceitou",
              "Oi, {nome}. Faz três meses que encerramos o nosso processo e queria saber como você está. Se quiser conversar, é só responder."),
 }
+CONVITE_PRESENCIAL = MENSAGENS["convite"][2].replace("As nossas sessões por vídeo acontecem no espaço de {consultorio}.",
+                                                      "No espaço de {consultorio} ficam os nossos horários e o que eu enviar para você.")
 # the welcome promises only what is on its way: the questionário inicial when it is on, the contract when it goes
 CADASTRO_SEM = "Oi, {nome}. Boas-vindas ao espaço de {consultorio}. Em seguida mando o link para você criar o seu acesso"
 CADASTRO_FIM = {(True, True): MENSAGENS["cadastro"][2].removeprefix(CADASTRO_SEM),
@@ -164,6 +176,26 @@ CAMPOS_MSG = {"nome": "primeiro nome do paciente", "psicologo": "seu nome", "con
               "descricao": "descrição da cobrança", "pix": "valor e chave Pix", "link": "o link do convite",
               "paciente": "nome completo do paciente", "valor": "valor pago ou cobrado", "vencimento": "dia do vencimento",
               "assinatura": "seu nome e CRP"}
+# the words each message really fills, besides {nome}, {psicologo}, {Psicologo} and {consultorio}: what Configurações
+# offers, previews and accepts for it (a word another message has would reach the patient as typed, braces and all)
+PALAVRAS_MSG = {"convite": {"link"}, "marcada": {"quando", "hora"}, "lembrete24": {"quando", "hora"}, "lembrete1h": {"quando", "hora", "link"},
+                "tarefa": {"titulo"}, "questionario": {"questionario"}, "questionario_mes": {"questionario"},
+                "cobranca": {"descricao", "pix", "valor", "vencimento"}, "recibo": {"paciente", "valor", "descricao", "assinatura"},
+                "espera": {"quando"}}
+PALAVRAS_SEMPRE = {"nome", "psicologo", "Psicologo", "consultorio"}
+
+
+def palavras_da(chave: str) -> set[str]:
+    return PALAVRAS_SEMPRE | PALAVRAS_MSG.get(chave, set())
+
+
+def palavras_estranhas(chave: str, texto_: str) -> list[str]:
+    """The known {words} a message's text uses that this message never fills (another message's {quando} would look
+    filled in the preview and reach the patient in braces). A word the psychologist made up stays as written, as before."""
+    conhecidas = set(CAMPOS_MSG) | PALAVRAS_SEMPRE
+    return sorted({w for w in re.findall(r"\{(\w+)\}", texto_ or "") if w in conhecidas and w not in palavras_da(chave)})
+
+
 # what the app holds for the patient, said to someone who has not created the access yet (the invite comes apart)
 SEM_ACESSO = {
     "tarefa": "Oi, {nome}. {Psicologo} enviou uma tarefa: {titulo}. Ela aparece no app quando você criar o seu acesso pelo convite.",
@@ -192,12 +224,30 @@ def texto(chave: str, nome: str, sem_acesso: bool = False, pid: int | None = Non
         return modelo
 
 
+def presencial(pid: int) -> bool:
+    """This patient's sessions happen at the consultório (contrato._modalidade: the consultório's way, narrowed by what
+    the patient chose): their messages carry the address, never a video room."""
+    from . import contrato  # late: it builds on this module
+    p = db.row("SELECT modalidade, mostrar_endereco, end_logradouro FROM profile WHERE id = 1") or {}
+    return contrato._modalidade(p, db.row("SELECT modalidade FROM patients WHERE id = ?", pid) or {}) == "presencial"
+
+
+def endereco_consultorio() -> str:
+    from . import contrato  # late: it builds on this module
+    return contrato._endereco_consultorio(db.row("SELECT end_logradouro, end_bairro, cidade, end_uf, end_cep FROM profile WHERE id = 1") or {})
+
+
 def com_link_da_sessao(texto_: str, pid: int, aid: int, convite: str | None = None) -> str:
     """The way into the session at the end of a message the psychologist sends by hand: the room's link, or, for a
     patient with no account yet, the link to create it (the room is reached through it). A text with {link} already has
     it; a text of the psychologist's own without it gets it on a line of its own. `convite`: an invite link made before
-    (booking a session makes one); otherwise only one already open is used, never inviting on its own."""
+    (booking a session makes one); otherwise only one already open is used, never inviting on its own. A session at
+    the consultório (`presencial`) gets the address instead."""
     from . import auth, whatsapp  # late: they build on this module
+    if presencial(pid):
+        onde = endereco_consultorio()
+        texto_ = texto_.replace("{link}", onde)
+        return texto_ if not onde or onde in texto_ else f"{texto_}\nEndereço: {onde}"
     if convite is None and not db.value("SELECT 1 FROM users WHERE patient_id = ?", pid) \
             and db.value("SELECT 1 FROM invites WHERE patient_id = ? AND usado_em IS NULL AND expira_em > ?", pid, iso(db.now())):
         convite = auth.link_convite(pid)  # the open one: nothing is written
@@ -217,6 +267,10 @@ def padrao_msg(chave: str, pid: int | None = None) -> str:
         from . import contrato, questionario_inicial  # late: they build on this module
         vai = bool(contrato.pendente(pid)) if pid else bool(db.value("SELECT contrato_auto FROM profile WHERE id = 1"))
         return CADASTRO_SEM + CADASTRO_FIM[(questionario_inicial.ativo(), vai)]
+    if chave == "convite":  # "por vídeo" only where every session is
+        from . import meusite  # late: it builds on this module
+        if meusite.modalidade(db.row("SELECT modalidade, mostrar_endereco, end_logradouro FROM profile WHERE id = 1") or {}) != "online":
+            return CONVITE_PRESENCIAL
     return MENSAGENS[chave][2]
 
 
@@ -300,9 +354,35 @@ def hora_txt(d: datetime) -> str:
 SEM_PIX = "Me avise como prefere pagar."  # a charge's message without a Pix key: never a "Pix" with nowhere to pay
 
 
+def pix_da_cobranca(valor: float, pid: int) -> str:
+    """The Pix in a charge's message. With Asaas on, the charge's own Pix, which confirms by itself, is in the patient's
+    space (asked there, never over the network from here); else the consultório's static key."""
+    from . import asaas, auth, whatsapp  # late: they build on this module
+    if asaas.ligado():
+        slug = auth.slug_atual()
+        link = auth.convite_aberto(pid) or f"{whatsapp._base(slug)}/paciente?c={slug}"
+        return f"O Pix desta cobrança está no seu acesso e se confirma sozinho:\n{link}\n"
+    return pix_texto(valor)
+
+
 def pix_texto(valor: float) -> str:
     chave = db.value("SELECT chave_pix FROM profile WHERE id = 1") or ""
     return f"Pix de {reais(valor)} para a chave {chave}." if chave else SEM_PIX
+
+
+def trocar_chave_pix(c, antes: str, depois: str) -> int:
+    """The charge messages nobody sent yet carry the Pix as it was written: a new key goes into them, and a removed one
+    leaves "Me avise como prefere pagar" (never a key that no longer receives). How many changed."""
+    def pix(valor: float, chave: str) -> str:
+        return f"Pix de {reais(valor)} para a chave {chave}." if chave else SEM_PIX
+    n = 0
+    for o in c.execute("SELECT o.id, o.texto, ch.valor FROM outbox o JOIN charges ch ON ch.id = json_extract(o.dados, '$.charge_id') "
+                       "WHERE o.origem = 'cobranca' AND o.enviada_em IS NULL").fetchall():
+        velho = pix(o["valor"], antes)
+        if velho in o["texto"]:
+            c.execute("UPDATE outbox SET texto = ? WHERE id = ?", (o["texto"].replace(velho, pix(o["valor"], depois)), o["id"]))
+            n += 1
+    return n
 
 
 def descricao_msg(descricao: str) -> str:
@@ -335,11 +415,12 @@ def run_automations() -> int:
     _ultima[str(db.db_path())] = time.monotonic()
     agora = db.now()
     hoje, mes = agora.date().isoformat(), agora.date().isoformat()[:7]
+    # a session already confirmed gets the hour-before reminder only: the day-before one asks to confirm it
     lembretes = db.rows(
         "SELECT a.id, a.inicio, p.id pid, p.nome FROM appointments a JOIN patients p ON p.id = a.patient_id "
-        "WHERE a.status IN ('agendada', 'confirmada') AND a.inicio > ? AND a.inicio <= ? AND NOT EXISTS (SELECT 1 FROM automation_runs r "
-        "WHERE r.chave = (CASE WHEN a.inicio <= ? THEN 'lembrete1h:' ELSE 'lembrete24:' END) || a.id)",
-        iso(agora), iso(agora + timedelta(hours=24)), iso(agora + timedelta(minutes=60))) if ligada("lembrete") else []
+        "WHERE (a.status = 'agendada' OR (a.status = 'confirmada' AND a.inicio <= ?)) AND a.inicio > ? AND a.inicio <= ? "
+        "AND NOT EXISTS (SELECT 1 FROM automation_runs r WHERE r.chave = (CASE WHEN a.inicio <= ? THEN 'lembrete1h:' ELSE 'lembrete24:' END) || a.id)",
+        iso(agora + timedelta(minutes=60)), iso(agora), iso(agora + timedelta(hours=24)), iso(agora + timedelta(minutes=60))) if ligada("lembrete") else []
     cobrancas = db.rows(
         "SELECT ch.id, ch.valor, ch.descricao, ch.vencimento, p.id pid, p.nome FROM charges ch JOIN patients p ON p.id = ch.patient_id "
         "WHERE ch.pago_em IS NULL AND ch.cancelada_em IS NULL AND ch.cobrado_em IS NULL AND ch.informado_em IS NULL AND ch.convenio_id IS NULL "
@@ -363,8 +444,13 @@ def run_automations() -> int:
             "AND EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND a.status = 'realizada' AND a.inicio <= ?) "
             "AND NOT EXISTS (SELECT 1 FROM scales s WHERE s.patient_id = p.id AND s.data > ?) "
             "AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.patient_id = p.id AND t.feita_em IS NULL AND t.questionario != '') "
-            "AND NOT EXISTS (SELECT 1 FROM automation_runs r WHERE r.chave = 'questionario:' || p.id || ':' || ?)",
-            *ks, iso(agora - timedelta(days=28)), (agora - timedelta(days=28)).date().isoformat(), mes)
+            "AND NOT EXISTS (SELECT 1 FROM automation_runs r WHERE r.chave = 'questionario:' || p.id || ':' || ?) "
+            # still coming: a session in the last five weeks or one ahead (a patient away gets the follow-up, not a
+            # questionnaire the same minute), and an account to answer it in
+            "AND EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND ((a.status = 'realizada' AND a.inicio >= ?) "
+            "            OR (a.status IN ('agendada', 'confirmada') AND a.inicio > ?))) "
+            "AND EXISTS (SELECT 1 FROM users u WHERE u.patient_id = p.id AND u.papel = 'pac')",
+            *ks, iso(agora - timedelta(days=28)), (agora - timedelta(days=28)).date().isoformat(), mes, iso(agora - timedelta(days=35)), iso(agora))
     altas = db.rows("SELECT id, nome FROM patients WHERE status = 'alta' AND alta_followup_em IS NOT NULL AND alta_followup_em <= ? "
                     "AND NOT EXISTS (SELECT 1 FROM automation_runs r WHERE r.chave = 'alta:' || patients.id)", hoje) if ligada("alta") else []
     diario = not db.value("SELECT 1 FROM automation_runs WHERE chave = ?", f"dia:{hoje}")
@@ -395,16 +481,17 @@ def run_automations() -> int:
             ini = datetime.fromisoformat(a["inicio"])
             faltam_min = ini - agora
             if faltam_min <= timedelta(minutes=60):
-                if once(c, f"lembrete1h:{a['id']}"):
+                # at the consultório there is no room to open: the reminder of the day before was the one
+                if once(c, f"lembrete1h:{a['id']}") and not presencial(a["pid"]):
                     enviar(c, a["pid"], "WhatsApp", assunto("lembrete1h"),
                            com_link_da_sessao(texto("lembrete1h", a["nome"], hora=hora_txt(ini), quando=dia_hora(a["inicio"])), a["pid"], a["id"]), "lembrete",
-                           dados={"modelo": "navid_lembrete_1h", "aid": a["id"]}, aviso={"inicio": a["inicio"], "aid": a["id"], "em_breve": True})
+                           dados={"modelo": "navid_lembrete_1h", "aid": a["id"], "inicio": a["inicio"]}, aviso={"inicio": a["inicio"], "aid": a["id"], "em_breve": True})
                     log(c, "auto", MARCA, f"Preparou o lembrete de 1 hora de {a['nome']}.")
                     feitos += 1
             elif once(c, f"lembrete24:{a['id']}"):
                 enviar(c, a["pid"], "WhatsApp", assunto("lembrete24"),
                        texto("lembrete24", a["nome"], quando=dia_hora(a["inicio"]), hora=hora_txt(ini)), "lembrete",
-                       dados={"modelo": "navid_lembrete_24h", "aid": a["id"]}, aviso={"inicio": a["inicio"], "aid": a["id"]})
+                       dados={"modelo": "navid_lembrete_24h", "aid": a["id"], "inicio": a["inicio"]}, aviso={"inicio": a["inicio"], "aid": a["id"]})
                 log(c, "auto", MARCA, f"Preparou o lembrete de {a['nome']}: sessão de {dia_hora(a['inicio'])}.")
                 feitos += 1
 
@@ -413,7 +500,7 @@ def run_automations() -> int:
             if not c.execute("UPDATE charges SET cobrado_em = ? WHERE id = ? AND cobrado_em IS NULL", (iso(agora), ch["id"])).rowcount:
                 continue
             enviar(c, ch["pid"], "WhatsApp", assunto("cobranca"),
-                   texto("cobranca", ch["nome"], descricao=descricao_msg(ch["descricao"]), pix=pix_texto(ch["valor"]),
+                   texto("cobranca", ch["nome"], descricao=descricao_msg(ch["descricao"]), pix=pix_da_cobranca(ch["valor"], ch["pid"]),
                          valor=reais(ch["valor"]), vencimento=fmt_dia(ch["vencimento"])), "cobranca",
                    dados={"modelo": "navid_pagamento", "charge_id": ch["id"]})
             log(c, "auto", MARCA, f"Preparou a cobrança com Pix para {ch['nome']}: {reais(ch['valor'])}, vencida em {fmt_dia(ch['vencimento'])}.")
@@ -424,9 +511,10 @@ def run_automations() -> int:
                 dias = (agora - datetime.fromisoformat(p["ultima"])).days
                 enviar(c, p["id"], "WhatsApp", assunto("followup"), texto("followup", p["nome"]), "followup")
                 log(c, "auto", MARCA, f"Preparou a mensagem para {p['nome']}, sem sessão há {dias} dias.")
+                # Pendências shows a message for three days; Automações, Mensagens, until it is sent (and sending it closes this)
                 alertar(c, "aviso", f"{p['nome']} está sem sessão há {dias} dias",
-                        "A mensagem perguntando como a pessoa está ficou pronta: envie pelas Pendências do dia. Se ela responder, marque um horário na agenda.",
-                        p["id"], f"/pacientes/{p['id']}")
+                        "A mensagem perguntando como a pessoa está ficou pronta: envie em Automações, Mensagens. Se ela responder, marque um horário na agenda.",
+                        p["id"], ALERTA_MENSAGEM)
                 feitos += 1
 
         for p in questionarios_mes:
@@ -448,7 +536,7 @@ def run_automations() -> int:
             if once(c, f"alta:{p['id']}"):
                 enviar(c, p["id"], "WhatsApp", assunto("alta"), texto("alta", p["nome"]), "alta")
                 log(c, "auto", MARCA, f"Preparou a mensagem de 3 meses depois da alta para {p['nome']}.")
-                alertar(c, "ok", f"Três meses da alta de {p['nome']}", "A mensagem perguntando como a pessoa está ficou pronta: envie pelas Pendências do dia.", p["id"], f"/pacientes/{p['id']}")
+                alertar(c, "ok", f"Três meses da alta de {p['nome']}", "A mensagem perguntando como a pessoa está ficou pronta: envie em Automações, Mensagens.", p["id"], ALERTA_MENSAGEM)
                 feitos += 1
 
         if faltam and once(c, f"receita:{mes_ant}"):
@@ -457,6 +545,8 @@ def run_automations() -> int:
                     "Os dados de cada um estão prontos para copiar no Financeiro.", None, "/financeiro?aba=receita")
             feitos += 1
     return feitos
+
+ALERTA_MENSAGEM = "/automacoes?aba=mensagens"  # an alert about a message waiting to be sent: marking it sent closes it
 
 MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
 
@@ -683,12 +773,35 @@ def _email_marcar(oid: int, dados: dict, enviada: bool = False) -> None:
 
 
 def depois_do_cancelamento(c, appt) -> None:
+    """The time a cancellation freed, offered to the first person on the waiting list who can come then (the days and
+    hours they gave; none given, any time). Never a time someone else took meanwhile, nor to a request from the page
+    that already asked for a time of its own (the agenda's Pedidos answers those)."""
     if not ligada("espera"):
         return
-    w = c.execute("SELECT * FROM waitlist ORDER BY criado_em, id LIMIT 1").fetchone()
+    from . import agenda  # late: it builds on this module
+    ini = datetime.fromisoformat(appt["inicio"])
+    fim = iso(ini + timedelta(minutes=int(appt.get("duracao") or 50)))
+    if c.execute("SELECT 1 FROM appointments WHERE id != ? AND status IN ('agendada', 'confirmada') AND inicio < ? "
+                 "AND strftime('%Y-%m-%dT%H:%M', inicio, '+' || duracao || ' minutes') > ?", (appt["id"], fim, appt["inicio"])).fetchone():
+        return
+    w = None
+    for x in c.execute("SELECT * FROM waitlist WHERE NOT (origem = 'pagina' AND horario IS NOT NULL) ORDER BY criado_em, id").fetchall():
+        disp = agenda.disponibilidade((db.loads(x["dados"], {}) or {}).get("disponibilidade")) or agenda.disponibilidade(x["preferencia"] or "")
+        if disp is None or agenda.dentro(disp, ini):
+            w = x
+            break
     if not w:
         return
     quando = dia_hora(appt["inicio"])  # kept in the outbox and the log: a fixed date, never "amanhã"
+    # an offer to this person still waiting to be sent: no second message (three cancellations made three offers to
+    # the same person); the psychologist hears of the new time and can add it to the one waiting
+    if c.execute("SELECT 1 FROM outbox WHERE origem = 'espera' AND json_extract(dados, '$.waitlist_id') = ? AND enviada_em IS NULL "
+                 "AND wa_status NOT IN ('enviando', 'enviado', 'entregue', 'lido')", (w["id"],)).fetchone():
+        log(c, "auto", MARCA, f"Abriu {quando}; {w['nome']}, da lista de espera, já tem uma oferta esperando para ser enviada.")
+        alertar(c, "ok", f"Outro horário livre: {quando}",
+                f"{w['nome']} já tem uma oferta esperando em Automações, Mensagens. Se fizer sentido, ofereça este horário junto.",
+                None, f"/pacientes?aba=espera&w={w['id']}&h={appt['inicio']}")
+        return
     # `vaga`, not `aid`: the session is cancelled, which would drop the offer; undoing the cancellation takes it back
     enviar(c, None, "WhatsApp", assunto("espera"), texto("espera", w["nome"], quando=quando), "espera",
            para=w["nome"], dados={"telefone": w["telefone"], "waitlist_id": w["id"], "vaga": appt["id"]})
@@ -696,6 +809,14 @@ def depois_do_cancelamento(c, appt) -> None:
     alertar(c, "ok", f"Horário oferecido para {w['nome']}",
             f"Abriu {quando}. A mensagem está pronta em Automações, Mensagens. Se a pessoa aceitar, marque pela lista de espera.",
             None, f"/pacientes?aba=espera&w={w['id']}&h={appt['inicio']}")
+
+
+def retirar_ofertas(c, wid: int) -> None:
+    """Someone leaves the waiting list (booked, signed up, taken off it): the offers to them nobody sent yet go, with
+    the alerts about them (a time offered to someone no longer waiting)."""
+    c.execute("DELETE FROM outbox WHERE origem = 'espera' AND json_extract(dados, '$.waitlist_id') = ? AND enviada_em IS NULL "
+              "AND wa_status NOT IN ('enviando', 'enviado', 'entregue', 'lido')", (wid,))
+    c.execute("UPDATE alerts SET resolvido_em = ? WHERE link LIKE ? AND resolvido_em IS NULL", (iso(db.now()), f"/pacientes?aba=espera&w={wid}&%"))
 
 
 def previa_campos() -> dict:
@@ -713,7 +834,8 @@ def previa_campos() -> dict:
 
 def previa_msg(chave: str) -> str:
     """A message as Marina would get it now, in the consultório's own wording (the rules show it)."""
-    return texto(chave, "Marina Souza", link="", **previa_campos())
+    # only the words this message really fills: the preview never shows a date the message itself would leave as {quando}
+    return texto(chave, "Marina Souza", **{k: v for k, v in {**previa_campos(), "link": ""}.items() if k in palavras_da(chave)})
 
 
 # ------------------------------------------------------------------ charges

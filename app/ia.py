@@ -40,7 +40,8 @@ _andando: set[str] = set()  # one request at a time per consultório: two clicks
 # NAVID_DADOS_NO_BRASIL=1 (db.so_no_brasil), since Claude runs outside the country. The site, the articles and the
 # personalization carry only the psychologist's own material and stay on, and so do the calls that send only masked
 # data (`mascarado`: the column titles and a few rows with initials and scrambled digits of an import, or its counts).
-CLINICOS = {"sessao", "migracao", "migracao_extra"}
+# A document's draft reads the record; importing one's own model of a document carries no patient (`mascarado`).
+CLINICOS = {"sessao", "migracao", "migracao_extra", "documento"}
 
 
 def chave() -> str:

@@ -112,7 +112,8 @@ export default function Home() {
         {fin && <Kpi label={`Recebido de sessões em ${mes}`} value={money(k.recebido_mes, true)}
           sub={delta !== null ? <span><b className="num" style={{ color: delta >= 0 ? "var(--ok)" : "var(--bad)" }}>{signedPct(delta)}</b> sobre o mesmo ponto do mês passado</span>
             : k.recebido_mes > 0 ? "primeiro mês com recebimentos" : "nenhum recebimento ainda"} />}
-        {fin && <Kpi label="Em aberto até hoje" value={money(k.a_receber, true)} href="/financeiro?aba=cobranca" onClick={onLink("/financeiro?aba=cobranca")}
+        {/* the cash view (charges less what plans withhold, plus other entries): the same base as the fluxo it opens */}
+        {fin && <Kpi label="Em aberto até hoje" value={money(k.a_receber, true)} href="/financeiro?aba=fluxo" onClick={onLink("/financeiro?aba=fluxo")}
           sub={k.atrasado > 0 ? <span style={{ color: "var(--bad)" }}>{money(k.atrasado, true)} em atraso</span> : "nada em atraso"} />}
         <Kpi label="Pacientes em atendimento" value={k.ativos} sub={`${plural(k.proximos_7_dias, "sessão", "sessões")} nos próximos 7 dias`} />
         </div>}

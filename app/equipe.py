@@ -74,7 +74,7 @@ AREAS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
 PERMISSOES = [k for _, _, itens in AREAS for k, _, _ in itens]
 # a switch that does something needs the one that shows it
 DEPENDE = {"agenda_editar": "agenda_ver", "agenda_confirmar": "agenda_ver", "pacientes_editar": "pacientes_ver",
-           "financeiro_cobrar": "financeiro_ver", "financeiro_caixa": "financeiro_ver"}
+           "financeiro_cobrar": "financeiro_ver", "financeiro_caixa": "financeiro_ver", "documentos_adm": "pacientes_ver"}
 PADRAO = {
     "recepcionista": ["agenda_ver", "agenda_editar", "agenda_confirmar", "pacientes_ver", "pacientes_editar", "espera"],
     "secretario": ["agenda_ver", "agenda_editar", "agenda_confirmar", "pacientes_ver", "pacientes_editar", "espera",
@@ -165,6 +165,21 @@ def ve_clinico(pid: int | None = None) -> bool:
     if not m:
         return u["papel"] == "pac" and pid is not None and u.get("patient_id") == pid
     return m["clinico"] == "todos" or (m["clinico"] == "alguns" and pid is not None and pid in m["pacientes"])
+
+
+# what a message says about the patient: the clinical ones (a task's title, a questionnaire, the follow-up after an
+# absence or a discharge) and the money ones (what is owed or paid)
+ORIGENS_CLINICAS = ("tarefa", "questionario", "followup", "alta", "contrato")
+ORIGENS_DINHEIRO = ("cobranca", "recibo")
+
+
+def ve_mensagem(origem: str, pid: int | None) -> bool:
+    """Whether this member may see a message: the same rule as the screens it speaks of (Pendências, Automações)."""
+    if not eh_membro():
+        return True
+    if origem in ORIGENS_DINHEIRO and not pode("financeiro_ver"):
+        return False
+    return not (origem in ORIGENS_CLINICAS and not ve_clinico(pid))
 
 
 def algum_clinico() -> bool:
@@ -330,7 +345,7 @@ _ROTAS: list[tuple[str, str, tuple]] = [
 
     # money
     ("GET", r"/api/(finance|charges|cobrancas|financeiro/resumo|financeiro/catalogo|convenios/faturamento)", (FIN,)),
-    ("GET", r"/api/convenios", (FIN, VER_PAC)),          # the patient's sign-up lists the health plans
+    ("GET", r"/api/convenios", (FIN, VER_PAC, ESPERA)),  # the patient's sign-up (and the waiting list's) lists the health plans
     ("POST", r"/api/charges", (COBRAR,)),
     ("PATCH", rf"/api/charges/{ID}", (COBRAR,)),
     ("POST", rf"/api/charges/{ID}/{S}", (COBRAR,)),
@@ -464,9 +479,37 @@ def registrar_visto(pid: int, metodo: str, caminho: str) -> None:
                                     q["user_id"], pid, (agora - timedelta(minutes=VISTO_MINUTOS)).isoformat(timespec="seconds")):
         return
     texto = f"Abriu dados clínicos de {nome}." if metodo == "GET" else f"Mexeu em dados clínicos de {nome}."
+    if metodo != "GET":
+        q["registrado"] = True
     with db.tx() as c:
         c.execute("INSERT INTO historico (quando, user_id, nome, papel, acao, texto, patient_id, ip) VALUES (?, ?, ?, 'equipe', 'clinico', ?, ?, ?)",
                   (agora.isoformat(timespec="seconds"), q["user_id"], q["nome"], texto, pid, q.get("ip", "")))
+
+
+# what a member's change the route itself did not write in the history says there: where it was, by whom and when
+ESCRITA_AREAS = ((("/api/appointments", "/api/agenda", "/api/blocks", "/api/eventos"), "Mexeu na agenda"),
+                 (("/api/waitlist",), "Mexeu na lista de espera"),
+                 (("/api/patients",), "Mexeu no cadastro de pacientes"),
+                 (("/api/charges", "/api/cobrancas", "/api/convenios", "/api/despesas", "/api/lancamentos", "/api/custos",
+                   "/api/financeiro", "/api/notas"), "Mexeu no financeiro"),
+                 (("/api/outbox",), "Mexeu nas mensagens"),
+                 (("/api/documentos",), "Mexeu nos documentos"),
+                 (("/api/profile", "/api/meusite", "/api/personalizar"), "Mexeu nas configurações"))
+# one's own account, the day's list and the alerts: nothing of the clinic changes
+SEM_HISTORICO = ("/api/auth/", "/api/conta/", "/api/push/", "/api/meu-acesso", "/api/pendencias/", "/api/alerts/")
+
+
+def registrar_escrita(caminho: str) -> None:
+    q = db.quem.get()
+    if not q or q.get("registrado") or caminho.startswith(SEM_HISTORICO):
+        return
+    frase = next((f for prefixos, f in ESCRITA_AREAS if caminho.startswith(prefixos)), "Fez uma alteração")
+    pid = int(m[1]) if (m := re.match(r"/api/patients/(\d+)", caminho)) else None
+    nome = db.value("SELECT nome FROM patients WHERE id = ?", pid) if pid else None
+    with db.tx() as c:
+        c.execute("INSERT INTO historico (quando, user_id, nome, papel, acao, texto, patient_id, ip) VALUES (?, ?, ?, 'equipe', 'alteracao', ?, ?, ?)",
+                  (db.now(seconds=True).isoformat(timespec="seconds"), q["user_id"], q["nome"],
+                   f"{frase}{f' ({nome})' if nome else ''}.", pid if nome else None, q.get("ip", "")))
 
 
 # ------------------------------------------------------------------ what shared routes leave out
@@ -522,8 +565,8 @@ def filtrar_paciente(p: dict) -> dict:
     clin = ve_clinico(p["id"])
     if not clin:
         p.update({"notas": [], "tarefas": [], "escalas": [], "humor": [], "registros": [], "checkins": [], "medidas": [],
-                  "plano": None, "formulacao": {}, "anamnese": {}, "demanda": "", "trajetoria": None, "questionarios_sugeridos": [],
-                  "alta_mensagem": ""})
+                  "plano": None, "formulacao": {}, "formulacao_outras": [], "anamnese": {}, "demanda": "", "trajetoria": None, "questionarios_sugeridos": [],
+                  "alta_mensagem": "", "escala": ""})  # the questionnaire followed says something clinical too (as the list blanks it)
         if p.get("questionario_inicial"):  # the answers are clinical; whether it is on is not
             p["questionario_inicial"] = {**p["questionario_inicial"], "respostas": []}
         p["alertas"] = [a for a in p["alertas"] if alerta_visivel(a)]

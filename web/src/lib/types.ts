@@ -120,7 +120,7 @@ export interface QuestionarioConfig { ativo: boolean; perguntas: PerguntaConfig[
 export interface QuestionarioDoPaciente { ativo: boolean; perguntas: PerguntaInicial[]; respostas: { chave: string; rotulo: string; valor: string }[] }
 
 export interface Patient extends Omit<PatientRow, "proxima" | "ultima" | "sessoes" | "pontos" | "alerta" | "em_aberto" | "acesso" | "registros_novos" | "fora_trajetoria"> {
-  acesso: Access; config: AbordagemConfig; formulacao: Record<string, string>; registros: Registro[]; questionarios_sugeridos: string[];
+  acesso: Access; config: AbordagemConfig; formulacao: Record<string, string>; formulacao_outras?: { chave: string; rotulo: string; valor: string; outra: string }[]; registros: Registro[]; questionarios_sugeridos: string[];
   contato_emergencia: string; contrato_aceito_em: string | null;
   endereco?: string; cep?: string; rua?: string; numero?: string; complemento?: string; bairro?: string; cidade?: string; uf?: string; pais?: string;
   contato_preferido?: "whatsapp" | "ligacao" | "email"; genero?: string; estado_civil?: string; religiao?: string; religiao_outra?: string; profissao?: string; escolaridade?: string;
@@ -201,7 +201,7 @@ export interface Gestao {
     sumidos: { id: number; nome: string; ultima: string | null }[]; faltosos: { id: number; nome: string; faltas: number }[];
     sem_primeira?: { id: number; nome: string; desde: string | null }[] };
 }
-export interface MensagemPadrao { chave: string; assunto: string; quando: string; padrao: string }
+export interface MensagemPadrao { chave: string; assunto: string; quando: string; padrao: string; palavras?: string[] }
 
 export type TipoCusto = "mensal" | "anual" | "parcelada" | "avulsa" | "por_sessao" | "percentual";
 export interface CategoriaCusto { grupo: string; chave: string; nome: string; dedutivel: boolean; tipo: TipoCusto }
@@ -272,7 +272,9 @@ export interface MensagemWhatsapp {
   sessao: { id: number; inicio: string; quando: string; sala: SalaSessao } | null; modelos: ModeloWhatsapp[];
 }
 // each session row carries its own Meet link; the patient's also say where the session happens
-export interface Appointment { meet_link?: string; meet_origem?: "" | "manual" | "google"; sala?: SalaSessao }
+export interface Appointment { meet_link?: string; meet_origem?: "" | "manual" | "google"; sala?: SalaSessao;
+  /** the patient's own view: a patient seen at the consultório (the address; `video`: the room still opens, for a session by video now and then) */
+  presencial?: { endereco: string; video: boolean } | null }
 
 // ------------------------------------------------------------------ plano e verificação (app/plano.py)
 export interface PagamentoNavid { id: number; valor: number; meses: number; status: "informado" | "confirmado" | "recusado"; informado_em: string;
@@ -797,6 +799,7 @@ export interface TipoDocumento {
 export interface CatalogoDocumentos {
   tipos: TipoDocumento[]; gerais: string[]; variaveis: { chave: string; rotulo: string; grupo: string }[];
   rotulos: Record<string, string>; blocos: Record<string, string>; ia: boolean;
+  ia_prontuario: boolean; so_brasil: boolean;  // a draft from the record (off where patients' data stays in Brazil); `ia`: importing one's model
 }
 export interface PreviaDocumento { pecas: PecaContrato[]; faltam: FaltaContrato[]; completar: string[]; menor: boolean }
 export interface MaterialDocumento { evolucoes: number; anamnese: boolean; escalas: number; tarefas: number; transcricoes: number; sessoes: number; fora?: number; demanda?: boolean }
@@ -855,7 +858,7 @@ export interface PixCobranca {
   mensagem?: string; pago_em?: string; automatico?: boolean;
 }
 // these merge into Charge and Patient above: a charge the Pix automático confirmed, and the portal's switch
-export interface Charge { pago_via?: string; asaas_status?: string }
+export interface Charge { pago_via?: string; asaas_status?: string; mantida?: number; credito?: number; pela_sessao?: number }
 export interface Patient { pix_automatico?: boolean }
 
 /* ---------------------------------------------------------------- a equipe do consultório (app/equipe.py) */

@@ -157,6 +157,7 @@ def test_dados_no_brasil_desliga_o_que_sai_do_pais(app_, monkeypatch):
     monkeypatch.setenv("NAVID_DADOS_NO_BRASIL", "1")
     assert not ia.configurada("sessao") and not ia.configurada("migracao") and not ia.configurada("migracao_extra")
     assert ia.configurada("site") and ia.configurada()  # the site and the articles carry only the psychologist's own material
+    assert not ia.configurada("documento") and ia.configurada("documento", mascarado=True)  # a draft reads the record; a model does not
     with pytest.raises(HTTPException) as e:
         ia.gerar_json("x", "migracao", "", [], {})
     assert e.value.status_code == 503 and "Brasil" in e.value.detail
@@ -166,6 +167,11 @@ def test_dados_no_brasil_desliga_o_que_sai_do_pais(app_, monkeypatch):
     r = c.put("/api/transcricao", json={"ativa": True, "aceito": True})
     assert r.status_code == 422 and "Brasil" in r.json()["detail"]
     assert c.get("/api/transcricao").json()["so_no_brasil"] is True
+    cat = c.get("/api/documentos/tipos").json()
+    assert cat["ia"] is True and cat["ia_prontuario"] is False and cat["so_brasil"] is True
+    pid = c.post("/api/patients", json={"nome": "Paula Brasil", "telefone": "11987654321"}).json()["id"]
+    r = c.post(f"/api/patients/{pid}/documentos/ia", json={"tipo": "relatorio", "campos": {"solicitante": "a paciente"}})
+    assert r.status_code == 503 and "Brasil" in r.json()["detail"]
 
 
 def test_no_brasil_a_ia_ainda_le_planilha_mascarada(monkeypatch):

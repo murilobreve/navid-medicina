@@ -167,9 +167,15 @@ def nome_categoria(tipo: str, origem: str, categoria: str) -> str:
     return custos.NOMES.get(categoria, categoria or "Outros")
 
 
-def _nota_sessao(status: str | None) -> str:
-    """A session charged although it did not happen: the patient missed it, or called it off too late."""
-    return {"faltou": "falta", "cancelada": "desmarcada em cima da hora"}.get(status or "", "")
+def _nota_sessao(status: str | None, ch: dict | None = None) -> str:
+    """A session charged although it did not happen: the patient missed it, or called it off too late (only when the
+    cancellation kept the charge: a paid session called off by the psychologist is credit for the next one)."""
+    ch = ch or {}
+    if ch.get("credito"):
+        return "crédito para a próxima sessão"
+    if status == "faltou":
+        return "falta"
+    return "desmarcada em cima da hora" if status == "cancelada" and ch.get("mantida") else ""
 
 
 # a plan's charge for a session that did not happen (missed, or called off too late) and is not paid: the plan will not
@@ -220,7 +226,7 @@ def movimentos(de: date, ate: date, todos: bool = False) -> list[dict]:
         # what the plan keeps (a tax withheld) never reaches the bank, as with a company's entry: a payment keeps what
         # was withheld on its day (a later change of the plan's rate leaves it alone), an open one expects today's rate
         retido = (ch["retido"] if pago else retencao(ch["valor"], ch["retencao"])) if conv else 0
-        nota = _nota_sessao(ch["sessao_status"])
+        nota = _nota_sessao(ch["sessao_status"], ch)
         out.append({"id": f"c{ch['id']}", "fonte": "cobranca", "ref": ch["id"], "tipo": "entrada", "origem": "convenio" if conv else "paciente",
                     "categoria": "sessao" if ch["appointment_id"] else "avulsa",
                     "nome_categoria": (ch["convenio_nome"] or "Convênio") if conv else ("Sessão" if ch["appointment_id"] else "Cobrança avulsa"),
@@ -450,7 +456,7 @@ def linha_cobranca(ch: dict, hoje: str | None = None) -> dict:
     """A charge as the screens show it: its state, and what the session was (missed, called off too late)."""
     ch = dict(ch)
     ch["status"] = logic.charge_status(ch, hoje)
-    ch["nota"] = _nota_sessao(ch.get("sessao_status")) if ch.get("appointment_id") else ""
+    ch["nota"] = _nota_sessao(ch.get("sessao_status"), ch) if ch.get("appointment_id") else ""
     ch["forma_nome"] = FORMAS.get(ch.get("forma") or "", "")
     # the plan will not pay it (see _SEM_CONVENIO): charge the patient or cancel
     ch["sem_convenio"] = bool(ch.get("convenio_id") and not ch.get("pago_em") and not ch.get("cancelada_em")
@@ -880,8 +886,16 @@ def editar_cobranca(cid: int, body: dict = Body(...)):
             _erro("Essa cobrança já foi paga. Desfaça o recebimento antes de mudar o valor.", 409)
         sets["valor"] = _valor(body.get("valor"))
     if sets:
+        # what changed, from what to what: a value lowered or a description rewritten is in the history by name
+        mudou = [f"o valor de {logic.reais(ch['valor'])} para {logic.reais(sets['valor'])}" if "valor" in sets and abs(sets["valor"] - ch["valor"]) >= 0.005 else "",
+                 f"a descrição para \"{sets['descricao']}\"" if sets.get("descricao", ch["descricao"]) != ch["descricao"] else "",
+                 "o número da guia" if sets.get("guia", ch["guia"] or "") != (ch["guia"] or "") else ""]
+        mudou = [m for m in mudou if m]
         with db.tx() as c:
             c.execute(f"UPDATE charges SET {', '.join(k + ' = ?' for k in sets)} WHERE id = ?", (*sets.values(), cid))
+            if mudou:
+                nome = db.value("SELECT nome FROM patients WHERE id = ?", ch["patient_id"]) or "paciente"
+                log(c, "psi", _me(), f"Mudou na cobrança de {nome} ({ch['descricao']}) " + ", ".join(mudou) + ".")
     return logic.com_recibo_enviado([linha_cobranca(db.row(_cobranca_sql() + "WHERE ch.id = ?", cid))])[0]
 
 
@@ -1412,7 +1426,8 @@ def reembolso(pid: int, de: str = "", ate: str = ""):
     sessoes = db.rows(
         "SELECT ch.id, ch.descricao, ch.valor, ch.pago_em, ch.forma, substr(COALESCE(ap.inicio, ch.vencimento), 1, 10) data "
         "FROM charges ch LEFT JOIN appointments ap ON ap.id = ch.appointment_id WHERE ch.patient_id = ? AND ch.pago_em IS NOT NULL "
-        "AND ch.cancelada_em IS NULL AND ch.convenio_id IS NULL AND substr(COALESCE(ap.inicio, ch.vencimento), 1, 10) BETWEEN ? AND ? "
+        "AND ch.cancelada_em IS NULL AND ch.convenio_id IS NULL AND COALESCE(ap.status, '') NOT IN ('cancelada', 'faltou') AND ch.credito = 0 "
+        "AND substr(COALESCE(ap.inicio, ch.vencimento), 1, 10) BETWEEN ? AND ? "
         "ORDER BY data, ch.id", pid, d0.isoformat(), d1.isoformat())
     for s in sessoes:
         s["forma_nome"] = FORMAS.get(s["forma"] or "", "")

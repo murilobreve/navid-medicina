@@ -259,11 +259,16 @@ def test_sessao_encerrada_sem_querer_reabre_por_algumas_horas(api, monkeypatch):
     with db.usar(central.caminho(SLUG["s"])):
         a = db.row("SELECT * FROM appointments WHERE id = ?", aid)
         assert sala.sala_aberta(a, db.now())
+        assert a["rascunho"] == "Falou da mudança."        # the room's notes come back: what is typed next joins them
     monkeypatch.setenv("DIVA_NOW", "2026-10-17T10:52")
     api.post(f"/api/appointments/{aid}/encerrar", json={"nota": "Falou da mudança.\nCombinamos a tarefa."})
     notas = [n for n in api.get(f"/api/patients/{pid}").json()["notas"] if n["appointment_id"] == aid]
     assert len(notas) == 1 and "Combinamos a tarefa" in notas[0]["texto"] and notas[0]["texto"].count("Falou da mudança") == 1
     assert api.get(f"/api/appointments/{aid}").json()["iniciada_em"] == "2026-10-17T10:02:00"
+    # a tab left open closing it again with other notes: refused in words, the evolution stays
+    r = api.post(f"/api/appointments/{aid}/encerrar", json={"nota": "Só isto."})
+    assert r.status_code == 409 and "já foi encerrada" in r.json()["detail"]
+    assert api.post(f"/api/appointments/{aid}/encerrar", json={"nota": "Falou da mudança.\nCombinamos a tarefa."}).status_code == 200  # a retry
     monkeypatch.setenv("DIVA_NOW", "2026-10-17T14:00")
     r = api.post(f"/api/appointments/{aid}/retomar", json={})
     assert r.status_code == 409 and "3 horas" in r.json()["detail"]
