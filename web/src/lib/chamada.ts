@@ -19,6 +19,8 @@ export type EstadoChamada =
 
 type Msg = { tipo: string; [k: string]: unknown };
 
+// how long a connection may take to come up before the screen says so and the psychologist's side tries a fresh one
+const ESPERA_CONEXAO = 15000;
 const sala = (aid: number, extra = "") => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/sala/${aid}/ws${extra}`;
 const agoraHm = () => new Date().toTimeString().slice(0, 5);
 
@@ -30,6 +32,9 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
   const minhaMidia = useRef<{ cam: boolean; mic: boolean; tela: boolean } | null>(null);
   const [transcrevendo, setTranscrevendo] = useState<boolean | null>(null);  // null: no word from the psychologist's room yet  // the patient's screen: the psychologist is transcribing
   const [saiuEm, setSaiuEm] = useState<string | null>(null);  // "10:32": the other person left the call on purpose
+  // both in the room and the video not coming up: the networks don't let the two devices meet (no relay, a strict Wi-Fi)
+  const [demorando, setDemorando] = useState(false);
+  const [retransmissao, setRetransmissao] = useState<boolean | null>(null);  // the server gave this call a TURN relay
   // the psychologist's room: the patient stopped the transcript of this session (or took the authorization back)
   const [pedidoParar, setPedidoParar] = useState<{ retirada: boolean; n: number } | null>(null);
   const ws = useRef<WebSocket | null>(null);
@@ -58,17 +63,34 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
 
   useEffect(() => {
     if (!ativo) return;
-    let vivo = true, tentativas = 0, timer = 0, queda = 0;
+    let vivo = true, tentativas = 0, timer = 0, queda = 0, espera = 0;
+    let tentandoDesde = 0;  // when this round of trying to connect began (fresh offers included); 0: not trying
     // every offer has a number; answers and candidates carry it, so one meant for an older offer is dropped
     let numero = 0;
     let presente = false;  // the other person's room socket is open
 
     const fechar = () => {
       window.clearTimeout(queda);
+      window.clearTimeout(espera);
       pc.current?.close();
       pc.current = null;
       fila.current = [];
       setRemoto(null);
+    };
+    const sozinho = () => { fechar(); setEstado("sozinho"); setDemorando(false); tentandoDesde = 0; };
+    /** A connection that does not come up in a while (ICE may never even fail: no route at all) is said on the screen,
+     *  and the psychologist's side makes a fresh offer: a network that changed may let the next one through. */
+    const vigiar = (p: RTCPeerConnection) => {
+      window.clearTimeout(espera);
+      tentandoDesde ||= Date.now();
+      // the psychologist's side offers again now and then; the patient's counts from the first offer, which those reset
+      const em = papel === "psi" ? ESPERA_CONEXAO : Math.max(1000, tentandoDesde + ESPERA_CONEXAO - Date.now());
+      espera = window.setTimeout(() => {
+        if (pc.current !== p || p.connectionState === "connected") return;
+        setDemorando(true);
+        // a relay can take a while: the fresh offer only after as long again
+        if (papel === "psi") espera = window.setTimeout(() => { if (pc.current === p && p.connectionState !== "connected" && presente) void oferecer(); }, ESPERA_CONEXAO);
+      }, em);
     };
     const novaConexao = () => {
       fechar();
@@ -86,6 +108,9 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
         const s = p.connectionState;
         window.clearTimeout(queda);
         if (s === "connected") {
+          window.clearTimeout(espera);
+          tentandoDesde = 0;
+          setDemorando(false);
           setEstado("conectada");
           const v = localRef.current?.getVideoTracks()[0], a = localRef.current?.getAudioTracks()[0];
           enviar({ tipo: "midia", ...(minhaMidia.current ?? { cam: !!v?.enabled, mic: !!a?.enabled, tela: false }) });
@@ -94,7 +119,7 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
           // a short drop comes back by itself; a long one gets a new connection, if the other person is still there
           queda = window.setTimeout(() => {
             if (pc.current !== p) return;
-            if (!presente) { fechar(); setEstado("sozinho"); return; }
+            if (!presente) { sozinho(); return; }
             recomecar();
           }, s === "failed" ? 0 : 5000);
         }
@@ -117,6 +142,7 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
         if (pc.current !== p) return;
         await p.setLocalDescription(o);
         enviar({ tipo: "oferta", sdp: p.localDescription, n: numero });
+        vigiar(p);
       } catch { /* a newer offer replaced this one */ }
     };
     const responder = async (sdp: RTCSessionDescriptionInit, n: number) => {
@@ -132,6 +158,7 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
         await p.setLocalDescription(r);
         enviar({ tipo: "resposta", sdp: p.localDescription, n });
         setEstado((e) => (e === "conectada" ? e : "ligando"));
+        vigiar(p);
       } catch { /* the offer was replaced while this one was being answered */ }
     };
     const aceitar = async (sdp: RTCSessionDescriptionInit, n: number) => {
@@ -161,10 +188,11 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
         const n = Number(m.n) || 0;
         if (m.tipo === "estado") {
           ice.current = (m.ice as RTCIceServer[]) ?? [];
+          setRetransmissao(m.retransmissao === true);
           presente = !!m.outro;
           if (m.outro) setSaiuEm(null);
           const ligado = pc.current?.connectionState === "connected";
-          if (!m.outro) { if (!ligado) setEstado("sozinho"); }
+          if (!m.outro) { if (!ligado) { setEstado("sozinho"); setDemorando(false); tentandoDesde = 0; } }
           else if (papel === "psi" && !ligado) void oferecer();
           else if (papel === "pac" && !ligado) setEstado("ligando");
         } else if (m.tipo === "chegou") {
@@ -174,12 +202,11 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
         } else if (m.tipo === "saiu") {
           presente = false;
           // the video may keep flowing (only the room's socket blinked); a connection that is not up ends here
-          if (pc.current?.connectionState !== "connected") { fechar(); setEstado("sozinho"); }
+          if (pc.current?.connectionState !== "connected") sozinho();
         } else if (m.tipo === "tchau") {
           // left on purpose (Sair, closed or reloaded the page): no frozen picture while waiting for the connection to time out
           presente = false;
-          fechar();
-          setEstado("sozinho");
+          sozinho();
           setSaiuEm(agoraHm());
         } else if (m.tipo === "oferta" && papel === "pac") {
           void responder(m.sdp as RTCSessionDescriptionInit, n);
@@ -252,6 +279,7 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
       setEstado((e) => (e === "encerrada" ? e : "desligada"));  // the end stays the end: the patient's page must not offer the room again
       setMidiaOutro({ cam: true, mic: true, tela: false });
       setSaiuEm(null);
+      setDemorando(false);
     };
   }, [aid, papel, ativo, enviar, colocarFaixas]);
 
@@ -268,7 +296,7 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
     enviar({ tipo: "transcricao", ativo: false, pedido: !retirada, retirada });
     setTranscrevendo(false);
   }, [enviar]);
-  return { estado, remoto, midiaOutro, qualidade, avisarMidia, encerrar, transcrevendo, avisarTranscricao, pararTranscricao, saiuEm, pedidoParar };
+  return { estado, remoto, midiaOutro, qualidade, avisarMidia, encerrar, transcrevendo, avisarTranscricao, pararTranscricao, saiuEm, pedidoParar, demorando, retransmissao };
 }
 
 /** The room's page before the psychologist joins the call: whether the patient is in the room, the moment it changes.

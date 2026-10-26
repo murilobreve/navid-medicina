@@ -765,6 +765,7 @@ def test_video_room_introduces_the_two_and_passes_messages(api):
         with api.websocket_connect(f"/api/sala/{hoje['id']}/ws") as psi:
             est = psi.receive_json()
             assert est["tipo"] == "estado" and est["papel"] == "psi" and est["outro"] is False and est["ice"][0]["urls"]
+            assert est["retransmissao"] is False  # no TURN in the tests: the room's screen says so when the video does not come up
             with pac.websocket_connect(f"/api/sala/{hoje['id']}/ws") as eu:
                 assert eu.receive_json() == {**est, "papel": "pac", "outro": True}
                 assert psi.receive_json() == {"tipo": "chegou", "papel": "pac"}

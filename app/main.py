@@ -2778,7 +2778,8 @@ def reset(body: dict = Body(...)):
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "agora": iso(db.now())}
+    # retransmissao: the video's TURN relay is set up (sala.py); without it, calls across strict networks don't connect
+    return {"ok": True, "agora": iso(db.now()), "retransmissao": sala.retransmissao_configurada()}
 
 
 # ------------------------------------------------------------------ the screens

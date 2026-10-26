@@ -240,7 +240,9 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
   const aviso = ch.estado === "outra_aba" ? "A sala foi aberta em outra aba ou aparelho. Feche a outra, ou use esta aba para a sessão."
     : ch.estado === "negada" ? "A sala desta sessão não está aberta agora."
     : ch.estado === "conectando" ? "Abrindo a sala"
+    : ch.estado === "ligando" && ch.demorando ? `A conexão com ${psi} está demorando. Fique nesta tela: a sala continua tentando. Se não conectar, troque de rede (Wi-Fi ou dados do celular) e recarregue a página.`
     : ch.estado === "ligando" ? `Conectando com ${psi}`
+    : ch.estado === "instavel" ? `Reconectando com ${psi}`
     : ch.saiuEm ? `${Psi} saiu da chamada por um instante. Fique nesta tela: o vídeo volta sozinho.`
     : a.status === "andamento" ? `A sessão já começou. ${Psi} volta em instantes: fique nesta tela.`
     : `Você está na sala de espera. ${Psi} entra em instantes.`;
