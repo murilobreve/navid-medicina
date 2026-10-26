@@ -92,10 +92,13 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
     let numero = 0;
     let presente = false;  // the other person's room socket is open
     let ofertaEm = 0;  // when the psychologist's side last offered: a "reiniciar" right after it is the same request
+    let ouvidoEm = 0, checando = 0;  // when the current room socket last spoke; a pending quick check of it
     let envioFraco = false, envioBons = 0;  // what the other side receives from this one is suffering (remote-inbound-rtp)
+    let qRuins = 0, qBoas = 0;  // windows in a row of a weak and of a good link, for the badge
 
     const fechar = () => {
       window.clearTimeout(queda);
+      window.clearTimeout(checando); checando = 0;
       window.clearTimeout(espera);
       pc.current?.close();
       pc.current = null;
@@ -122,7 +125,6 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
       fechar();
       const p = new RTCPeerConnection({ iceServers: ice.current });
       pc.current = p;
-      const meu = numero;
       setDiag((d) => ({ ...d, oferta: false, resposta: false, meus: {}, deles: {}, ice: "new" }));
       p.oniceconnectionstatechange = () => { if (pc.current === p) setDiag((d) => ({ ...d, ice: p.iceConnectionState })); };
       const stream = new MediaStream();
@@ -134,7 +136,7 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
         if (!e.candidate || pc.current !== p) return;
         const t = tipoCandidato(e.candidate.candidate);
         setDiag((d) => ({ ...d, meus: { ...d.meus, [t]: (d.meus[t] ?? 0) + 1 } }));
-        enviar({ tipo: "ice", c: e.candidate.toJSON(), n: meu });
+        enviar({ tipo: "ice", c: e.candidate.toJSON(), n: numero });  // the current offer: an ICE restart keeps this connection
       };
       p.onconnectionstatechange = () => {
         if (pc.current !== p) return;
@@ -150,25 +152,55 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
           enviar({ tipo: "midia", ...(minhaMidia.current ?? { cam: !!v?.enabled, mic: !!a?.enabled, tela: false }) });
         } else if (s === "disconnected" || s === "failed") {
           setEstado("instavel");
-          // a short drop comes back by itself; a long one gets a new connection, if the other person is still there
+          checarSocket();  // the network that dropped the media probably took the room's socket with it
+          // ICE comes back by itself from drops of up to ~15 s (Chrome calls it failed after that): wait for it,
+          // then new network paths on this same connection (ICE restart), not a new one
           queda = window.setTimeout(() => {
             if (pc.current !== p) return;
             if (!presente) { sozinho(); return; }
             recomecar();
-          }, s === "failed" ? 0 : 5000);
+          }, s === "failed" ? 0 : 10000);
         }
       };
       return p;
     };
     const recomecar = () => {
-      if (papel === "psi") void oferecer();
+      if (papel === "psi") void reiniciarIce();
       else enviar({ tipo: "reiniciar" });
+    };
+    /** New network paths for the connection that exists (keeps tracks, stream, encryption): an ICE restart. */
+    const reiniciarIce = async () => {
+      const p = pc.current;
+      if (!p || p.signalingState !== "stable" || !p.remoteDescription) { void oferecer(); return; }
+      numero += 1;
+      ofertaEm = Date.now();
+      const meu = numero;
+      try {
+        const o = await p.createOffer({ iceRestart: true });
+        if (pc.current !== p || numero !== meu) return;
+        await p.setLocalDescription(o);
+        enviar({ tipo: "oferta", sdp: p.localDescription, n: numero, reinicio: true });
+        vigiar(p);
+      } catch { void oferecer(); }
+    };
+    /** A quick check of the room's socket: no word back in 3 s and it is replaced now. */
+    const checarSocket = () => {
+      const s = ws.current;
+      if (!s || s.readyState !== WebSocket.OPEN || checando) return;
+      const desde = Date.now();
+      s.send(JSON.stringify({ tipo: "ping" }));
+      checando = window.setTimeout(() => { checando = 0; if (ws.current === s && ouvidoEm < desde) trocarSocket(s); }, 3000);
     };
     const oferecer = async () => {
       numero += 1;
       ofertaEm = Date.now();
       const p = novaConexao();
-      p.addTransceiver("audio", { direction: "sendrecv" });
+      const ta = p.addTransceiver("audio", { direction: "sendrecv" });
+      // audio redundancy (RED) first: each packet carries the one before, so lost packets cost far less of the voice
+      // (concealed audio at 10% loss: 7% without, 0.6% with; it costs about one more voice's worth of bits)
+      const cs = RTCRtpReceiver.getCapabilities?.("audio")?.codecs ?? [];
+      const red = cs.filter((c) => /\/red$/i.test(c.mimeType));
+      if (red.length && "setCodecPreferences" in ta) try { ta.setCodecPreferences([...red, ...cs.filter((c) => !/\/red$/i.test(c.mimeType))]); } catch { /* an older browser: Opus with its own FEC */ }
       p.addTransceiver("video", { direction: "sendrecv" });
       colocarFaixas();
       setEstado("ligando");
@@ -181,7 +213,21 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
         vigiar(p);
       } catch { /* a newer offer replaced this one */ }
     };
-    const responder = async (sdp: RTCSessionDescriptionInit, n: number) => {
+    const responder = async (sdp: RTCSessionDescriptionInit, n: number, reinicio = false) => {
+      const atual = pc.current;
+      if (reinicio && atual && atual.signalingState === "stable" && atual.remoteDescription) {  // an ICE restart: the same connection, new paths
+        numero = n;
+        try {
+          await atual.setRemoteDescription(sdp);
+          for (const c of fila.current.splice(0)) await atual.addIceCandidate(c).catch(() => {});
+          const r = await atual.createAnswer();
+          if (pc.current !== atual) return;
+          await atual.setLocalDescription(r);
+          enviar({ tipo: "resposta", sdp: atual.localDescription, n });
+          vigiar(atual);
+        } catch { enviar({ tipo: "reiniciar" }); }
+        return;
+      }
       numero = n;
       const p = novaConexao();
       try {
@@ -233,6 +279,7 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
       }, PING_A_CADA);
       s.onmessage = (ev) => {
         esperando = 0;  // anything that arrives says the socket is alive
+        if (ws.current === s) ouvidoEm = Date.now();
         let m: Msg;
         try { m = JSON.parse(ev.data); } catch { return; }
         tentativas = 0;
@@ -272,14 +319,14 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
           sozinho();
           setSaiuEm(agoraHm());
         } else if (m.tipo === "oferta" && papel === "pac") {
-          void responder(m.sdp as RTCSessionDescriptionInit, n);
+          void responder(m.sdp as RTCSessionDescriptionInit, n, m.reinicio === true);
         } else if (m.tipo === "resposta" && papel === "psi") {
           void aceitar(m.sdp as RTCSessionDescriptionInit, n);
         } else if (m.tipo === "ice") {
           void candidato(m.c as RTCIceCandidateInit, n);
         } else if (m.tipo === "reiniciar" && papel === "psi") {
           // the patient lost the connection; an offer of mine already on its way answers that
-          if (pc.current?.signalingState !== "have-local-offer" && Date.now() - ofertaEm > 3000) void oferecer();
+          if (pc.current?.signalingState !== "have-local-offer" && Date.now() - ofertaEm > 3000) void reiniciarIce();
         } else if (m.tipo === "chat" && typeof m.texto === "string") {
           const texto = m.texto.slice(0, MAX_CHAT);
           setChat((c) => [...c, { id: c.length + 1, meu: false, texto, em: agoraHm() }]);
@@ -320,7 +367,7 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
     // the network is back: a socket waiting for its next try opens now; an open one is checked
     const voltouRede = () => {
       if (!vivo) return;
-      if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify({ tipo: "ping" }));
+      if (ws.current?.readyState === WebSocket.OPEN) checarSocket();
       else if (!ws.current) { window.clearTimeout(timer); tentativas = 0; abrir(); }
     };
     window.addEventListener("online", voltouRede);
@@ -335,19 +382,29 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
       const p = pc.current;
       if (!p || p.connectionState !== "connected") { setQualidade(null); return; }
       try {
-        let rtt = 0, perdidos = 0, recebidos = 0, perdaEnvio = 0;
+        let rtt = 0, perdidos = 0, recebidos = 0, perdaEnvio = 0, saida = Infinity;
         (await p.getStats()).forEach((r) => {
           if (r.type === "remote-inbound-rtp" && r.kind === "video" && typeof r.fractionLost === "number") perdaEnvio = r.fractionLost;
-          if (r.type === "candidate-pair" && r.state === "succeeded" && r.nominated && r.currentRoundTripTime) rtt = r.currentRoundTripTime;
+          if (r.type === "candidate-pair" && r.state === "succeeded" && r.nominated) {
+            if (r.currentRoundTripTime) rtt = r.currentRoundTripTime;
+            if (typeof r.availableOutgoingBitrate === "number") saida = r.availableOutgoingBitrate;  // this side's upload, as the call measures it
+          }
           if (r.type === "inbound-rtp") { perdidos += r.packetsLost ?? 0; recebidos += r.packetsReceived ?? 0; }
         });
-        if (antes.conexao !== p) antes = { perdidos, recebidos, conexao: p };  // a new connection counts from zero
+        if (antes.conexao !== p) { antes = { perdidos, recebidos, conexao: p }; qRuins = qBoas = 0; }  // a new connection counts from zero
         const dp = Math.max(0, perdidos - antes.perdidos), dr = Math.max(0, recebidos - antes.recebidos);
         antes = { perdidos, recebidos, conexao: p };
         const perda = dp + dr > 0 ? dp / (dp + dr) : 0;
-        setQualidade(rtt > 0.6 || perda > 0.08 ? "fraca" : "boa");
-        // what this side sends: down at once when the other side loses it, back up only after ~12 s of good link
-        const ruim = perdaEnvio >= 0.05 || rtt > 0.6;
+        // the badge: on after two weak windows (8 s), off after three good ones; a weak link is said once, not every 4 s
+        // (it flapped 9 to 20 times in 90 s). A choked upload counts too: on 4G it freezes the other side's picture
+        // with little loss or delay to show for it
+        const ruimQ = rtt > 0.6 || perda > 0.08 || saida < 150_000, boaQ = rtt < 0.4 && perda < 0.04 && saida >= 200_000;
+        qRuins = ruimQ ? qRuins + 1 : 0;
+        qBoas = boaQ ? qBoas + 1 : 0;
+        setQualidade((q) => (qRuins >= 2 ? "fraca" : q === "fraca" && qBoas < 3 ? "fraca" : "boa"));
+        // what this side sends: down at once when the other side loses it and the upload has little room (random loss
+        // with bandwidth to spare keeps the picture), back up only after ~12 s of good link
+        const ruim = rtt > 0.6 || saida < 200_000 || (perdaEnvio >= 0.05 && saida < 2 * VIDEO_MAX);  // the estimate starts near 300k: not below it
         envioBons = ruim ? 0 : envioBons + 1;
         if (ruim !== envioFraco && (ruim || envioBons >= 3)) { envioFraco = ruim; ajustarEnvio(p, envioFraco, !!minhaMidia.current?.tela); }
       } catch { /* the connection closed meanwhile */ }
