@@ -57,18 +57,29 @@ function negrito(t: string): ReactNode[] {
   return t.split(/(\*\*[^*]+\*\*)/g).map((p, i) => p.startsWith("**") && p.endsWith("**") ? <strong key={i}>{p.slice(2, -2)}</strong> : p);
 }
 
-function Texto({ t }: { t: string }) {
+/** A link written in the text ([Pagamentos](/configuracoes?aba=pagamentos), in older answers; the server now turns them
+ *  into buttons): only a screen of Navid opens, in the page; anything else shows only its words. */
+function comLinks(t: string, irPara?: (c: string) => void): ReactNode[] {
+  return t.split(/(\[[^\]\n]{1,80}\]\(\s*\/[^)\s]*\s*\))/g).map((p, i) => {
+    const m = p.match(/^\[([^\]]+)\]\(\s*(\/[^)\s]*)\s*\)$/);
+    if (!m) return <span key={i}>{negrito(p)}</span>;
+    if (!irPara || !/^\/[\w\-/]*(\?[\w=&\-%.]*)?$/.test(m[2])) return <span key={i}>{m[1]}</span>;
+    return <a key={i} href={m[2]} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); irPara(m[2]); }}>{m[1]}</a>;
+  });
+}
+
+function Texto({ t, irPara }: { t: string; irPara?: (c: string) => void }) {
   const blocos: ReactNode[] = [];
   let lista: string[] = [];
   const fecharLista = () => {
-    if (lista.length) blocos.push(<ul key={`l${blocos.length}`}>{lista.map((x, i) => <li key={i}>{negrito(x)}</li>)}</ul>);
+    if (lista.length) blocos.push(<ul key={`l${blocos.length}`}>{lista.map((x, i) => <li key={i}>{comLinks(x, irPara)}</li>)}</ul>);
     lista = [];
   };
   for (const linha of t.split("\n")) {
     const m = linha.match(/^\s*[-•]\s+(.*)$/);
     if (m) { lista.push(m[1]); continue; }
     fecharLista();
-    if (linha.trim()) blocos.push(<p key={`p${blocos.length}`}>{negrito(linha)}</p>);
+    if (linha.trim()) blocos.push(<p key={`p${blocos.length}`}>{comLinks(linha, irPara)}</p>);
   }
   fecharLista();
   return <>{blocos}</>;
@@ -261,7 +272,7 @@ export default function Secretaria() {
               <div className="sec-boas">
                 <div className="sec-bolha ela">
                   <p>Oi! Eu sou a {nome}, a secretária do consultório.</p>
-                  <p>Posso olhar e organizar a agenda, marcar e desmarcar sessões, pôr compromissos pessoais, registrar pagamentos, cadastrar pacientes e explicar qualquer parte do Navid. {vozDisponivel ? "Pode escrever ou falar comigo pelo microfone." : ""}</p>
+                  <p>Faço por você o que você faria nas telas: agenda e compromissos, cadastros dos pacientes, cobranças e pagamentos, mensagens e configurações. Também explico qualquer parte do Navid. {vozDisponivel ? "Pode escrever ou falar comigo pelo microfone." : ""}</p>
                   <p>Antes de mudar qualquer coisa, eu mostro o que vou fazer e espero o seu sim.</p>
                 </div>
                 <div className="sec-sugestoes" role="group" aria-label="Sugestões">
@@ -307,7 +318,7 @@ function Resposta({ m, nome, irPara, onPropostas }: {
     <div className="sec-resposta">
       <span className="sec-avatar" aria-hidden>{nome[0]}</span>
       <div className="sec-resposta-corpo">
-        <div className="sec-bolha ela"><Texto t={m.texto} /></div>
+        <div className="sec-bolha ela"><Texto t={m.texto} irPara={irPara} /></div>
         {m.propostas.length > 0 && <Cartao ps={m.propostas} irPara={irPara} onPropostas={onPropostas} />}
         {(m.links.length > 0 || m.whatsapp.length > 0) && (
           <div className="sec-botoes">
