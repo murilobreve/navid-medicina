@@ -1570,6 +1570,14 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); }
 .room .cena-sala { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .room .cena-sala .cena { width: 250px; max-width: 70%; }
 .room .cena-sala b { font: 650 17px var(--font-display); letter-spacing: -0.02em; color: #EEF2F8; }
+/* a call that does not come up: where it stops, small and folded under the notice */
+.room .diag-chamada { margin-top: 10px; max-width: min(440px, 100%); text-align: left; font-size: 12.5px; color: #B9C3D3; }
+.room .diag-chamada summary { cursor: pointer; text-align: center; color: #DDE4EE; text-decoration: underline; text-underline-offset: 3px; }
+.room .diag-chamada dl { margin: 10px 0 0; padding: 10px 12px; display: grid; gap: 4px; border-radius: 10px; background: rgb(255 255 255 / .06); }
+.room .diag-chamada dl div { display: flex; gap: 10px; justify-content: space-between; }
+.room .diag-chamada dt { color: #94A0B4; }
+.room .diag-chamada dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.room .cena-sala:has(.diag-chamada[open]) .cena, .room .remote:has(.diag-chamada[open]) .respirar { display: none; }  /* room for the details */
 
 /* ---------------------------------------------------------------- the approaches */
 .ab-card .emblema { width: 56px; flex: none; }

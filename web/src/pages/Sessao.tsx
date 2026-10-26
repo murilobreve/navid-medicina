@@ -11,7 +11,7 @@ import { Tela } from "../components/Tela";
 import { CheckinFeito, CheckinForm, janelaCheckin, quem, quemCom, Respirar } from "./Jornada";
 import type { Appointment, Patient } from "../lib/types";
 import { chegouPeloMeet } from "../components/DoPaciente";
-import { Barra, PainelAparelhos, Previa, Qualidade, Remoto } from "../components/Chamada";
+import { Barra, DetalhesConexao, PainelAparelhos, Previa, Qualidade, Remoto } from "../components/Chamada";
 
 /** The session's room: open from 10 minutes before until an hour after its end, and while it runs, up to three hours past
  *  its length (app/sala.py), so a session at 23:45 that goes past midnight lets the patient back in. */
@@ -255,6 +255,7 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
             <div className="col" style={{ alignItems: "center", gap: 14 }}>
               {ch.estado !== "outra_aba" && ch.estado !== "negada" && <Respirar escuro />}
               <p aria-live="polite">{aviso}</p>
+              {ch.demorando && <DetalhesConexao d={ch.diag} retransmissao={ch.retransmissao} nome={psi} psi={false} />}
               {ch.estado === "outra_aba" && <button type="button" className="btn primary" onClick={trazerParaCa}>Usar esta aba</button>}
             </div>
           )}

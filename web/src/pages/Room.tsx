@@ -13,7 +13,7 @@ import { MeetDaSessao, useSala } from "../components/Meet";
 import { WhatsAppDrawer } from "../components/WhatsApp";
 import { RascunhoDrawer, useRascunho } from "../components/Transcricao";
 import { CotaIA, useCotaIA } from "../components/CotaIA";
-import { Barra, ConfigAparelhos, Qualidade, Remoto, somDeChegada } from "../components/Chamada";
+import { Barra, ConfigAparelhos, DetalhesConexao, Qualidade, Remoto, somDeChegada } from "../components/Chamada";
 
 /** What the psychologist pastes in Meet's chat: the patient in Meet does not see this room's notice. */
 const AVISO_CHAT = "Aviso do Navid: esta sessão está sendo transcrita em texto, com a sua autorização. Nenhum áudio é gravado. "
@@ -394,6 +394,7 @@ export default function Room({ id }: { id: number }) {
                 <b>{started ? a.nome : "Tudo pronto para receber"}</b>
                 {naChamada ? <>
                     <p aria-live="polite">{situacao}</p>
+                    {ch.demorando && <DetalhesConexao d={ch.diag} retransmissao={ch.retransmissao} nome={nome} psi />}
                     {ch.estado === "outra_aba" && <button type="button" className="btn primary" style={{ marginTop: 12 }} onClick={trazerParaCa}>Usar esta aba</button>}
                   </>
                   : espera}
