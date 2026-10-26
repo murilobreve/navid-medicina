@@ -93,8 +93,9 @@ EXPLICA = {
     "gestalt": "Na Gestalt-terapia, o foco está no aqui e agora: perceber o que você sente, pensa e faz no momento, às vezes com experimentos na própria sessão.",
     "contextuais": "Nas terapias contextuais, como a ACT e a DBT, trabalhamos a aceitação do que não dá para controlar e ações guiadas pelo que importa para você.",
     "junguiana": "Na psicologia analítica, de Jung, sonhos, imagens e símbolos ajudam a entender o que se passa por dentro.",
-    "comportamental": "Na análise do comportamento, entendemos juntos o que acontece antes e depois dos comportamentos que você quer mudar e "
-                      "planejamos mudanças possíveis, passo a passo.",
+    "comportamental": "Na análise do comportamento, a abordagem de B. F. Skinner, entendemos juntos o que acontece antes e depois dos "
+                      "comportamentos que você quer mudar e o que os mantém. Com metas claras e pequenos registros entre as sessões, "
+                      "planejamos mudanças possíveis, passo a passo, e acompanhamos o que de fato muda no seu dia a dia.",
     "socio_historica": "Na psicologia sócio-histórica, olhamos para você na sua história e nas suas relações: o que vive em casa, no trabalho, "
                        "na escola e na sua comunidade, e os sentidos que dá a tudo isso.",
 }

@@ -1575,11 +1575,12 @@ def list_appointments(inicio: str, fim: str):
     }
 
 
-def _conflito(c, inicio: datetime, dur: int, ignorar: int | None = None, ignorar_pedido: int | None = None, forcar: bool = False) -> str | None:
-    """Why a session can't go there: another session or a block (always), an event that holds the time or a slot held
-    for a request from the site (unless `forcar`: the psychologist chose to book over it). agenda.conflito reads it all;
-    inside a transaction it sees what this one already wrote (same connection)."""
-    r = agenda.conflito(inicio, dur, ignorar=ignorar, ignorar_pedido=ignorar_pedido, forcar=forcar)
+def _conflito(c, inicio: datetime, dur: int, ignorar: int | None = None, ignorar_pedido: int | None = None, forcar: bool = False,
+              forcar_firme: bool = False) -> str | None:
+    """Why a session can't go there: another session or a block (unless `forcar_firme`), an event that holds the time or
+    a slot held for a request from the site (unless `forcar`: the psychologist chose to book over it). agenda.conflito
+    reads it all; inside a transaction it sees what this one already wrote (same connection)."""
+    r = agenda.conflito(inicio, dur, ignorar=ignorar, ignorar_pedido=ignorar_pedido, forcar=forcar, forcar_firme=forcar_firme)
     return r[0] if r else None
 
 
@@ -1596,9 +1597,10 @@ def _aviso_paciente(c, pid: int, modelo: bool) -> dict:
 @app.post("/api/appointments")
 def create_appointment(body: dict = Body(...)):
     """One session or a series (`repetir`, at the patient's frequency, or at `frequencia` when the screen picked one: a fixed
-    time every 15 days for someone who comes weekly). The first date must be free; a later one with a
-    conflict is skipped and comes back in `puladas`, so the screen can say which. `forcar` books over an event or a
-    held request; `pular_feriados` skips the repeats that fall on a national holiday. `realizada`: a session that
+    time every 15 days for someone who comes weekly). The first date must be free, unless `forcar`: the psychologist saw
+    the warning and books it over whatever is there (another session too: the agenda warns, it never forbids). A later
+    date with a conflict is skipped and comes back in `puladas`, so the screen can say which; `forcar` books those over
+    an event or a held request only (never a second session on every date of a series). `pular_feriados` skips the repeats that fall on a national holiday. `realizada`: a session that
     already happened, recorded after the fact (no message, and its charge is due from today, not overdue at once).
     A date already gone never gets the "marcada" message."""
     try:
@@ -1635,7 +1637,7 @@ def create_appointment(body: dict = Body(...)):
         for i in range(repetir):
             ini = inicio + timedelta(days=passo * i)
             nome_feriado = agenda.feriado(ini.date()) if i and pular_feriados else None
-            conflito = f"Feriado ({nome_feriado})." if nome_feriado else _conflito(c, ini, dur, ignorar_pedido=wid, forcar=forcar)
+            conflito = f"Feriado ({nome_feriado})." if nome_feriado else _conflito(c, ini, dur, ignorar_pedido=wid, forcar=forcar, forcar_firme=forcar and i == 0)
             if conflito:
                 if i == 0:
                     raise HTTPException(409, conflito)
@@ -1711,7 +1713,7 @@ def patch_appointment(aid: int, body: dict = Body(...)):
         # a member of the team: the room's notes are clinical; moving or cancelling needs the agenda's switch
         if "rascunho" in body:
             equipe.exigir_clinico(a["patient_id"])
-        if "inicio" in body or body.get("status") in ("cancelada", "faltou", "reabrir", "realizada"):
+        if "inicio" in body or "duracao" in body or body.get("status") in ("cancelada", "faltou", "reabrir", "realizada"):
             equipe.exigir("agenda_editar")
         elif body.get("status") in ("confirmada", "sala_espera") and not equipe.pode("agenda_editar"):
             equipe.exigir("agenda_confirmar")
@@ -1732,12 +1734,35 @@ def patch_appointment(aid: int, body: dict = Body(...)):
                 raise HTTPException(409, "Só uma falta, uma sessão desmarcada ou uma registrada à mão volta para a agenda.")
             if a["status"] == "cancelada" and inicio_dt + timedelta(minutes=a["duracao"]) <= agora:
                 raise HTTPException(409, "Essa sessão desmarcada já passou. Para registrar que aconteceu, marque uma sessão nova como realizada.")
+    # a new length (the psychologist only): 15 minutes to 4 hours, for a session still to happen or under way
+    dur = a["duracao"]
+    if "duracao" in body and not pelo_paciente:
+        try:
+            dur = int(body["duracao"])
+        except (TypeError, ValueError):
+            raise HTTPException(422, "A duração vai de 15 minutos a 4 horas.") from None
+        if not 15 <= dur <= 240:
+            raise HTTPException(422, "A duração vai de 15 minutos a 4 horas.")
+        if dur != a["duracao"] and a["status"] not in ("agendada", "confirmada", "andamento"):
+            raise HTTPException(409, "Essa sessão já aconteceu ou foi desmarcada: a duração dela fica como está.")
+    # the psychologist saw the warning and moves it over whatever is there (another session too); the patient never
+    forcar = bool(body.get("forcar")) and not pelo_paciente
+    try:
+        novo = datetime.fromisoformat(str(body["inicio"])) if "inicio" in body else None
+    except ValueError:
+        raise HTTPException(422, "Confira o dia e o horário.") from None
     aviso = oferta = None
     with db.tx() as c:
-        atual = dict(c.execute("SELECT inicio, status FROM appointments WHERE id = ?", (aid,)).fetchone())
+        atual = dict(c.execute("SELECT inicio, status, duracao FROM appointments WHERE id = ?", (aid,)).fetchone())
         if "rascunho" in body:
             c.execute("UPDATE appointments SET rascunho = ? WHERE id = ?", (body["rascunho"], aid))
-        novo = datetime.fromisoformat(body["inicio"]) if "inicio" in body else None
+        if dur != atual["duracao"] and (novo is None or iso(novo) == atual["inicio"]):
+            # only the length: what it now runs into is said first, unless confirmed
+            conflito = _conflito(c, datetime.fromisoformat(atual["inicio"]), dur, ignorar=aid, forcar=forcar, forcar_firme=forcar)
+            if conflito:
+                raise HTTPException(409, conflito)
+            c.execute("UPDATE appointments SET duracao = ? WHERE id = ?", (dur, aid))
+            log(c, "psi", _me(), f"Mudou a sessão de {a['nome']} de {logic.dia_hora(atual['inicio'])} para {dur} minutos.")
         # read again inside the transaction: a second click (or two requests at once) on the same new time changes
         # nothing, logs nothing and sends no second message
         if novo is not None and iso(novo) != atual["inicio"]:
@@ -1746,12 +1771,12 @@ def patch_appointment(aid: int, body: dict = Body(...)):
                 raise HTTPException(409, "Essa sessão já aconteceu ou foi desmarcada. Para outro horário, marque uma sessão nova.")
             if novo < agora:  # no "remarcada para" a day gone, nor a charge overdue the moment it moves
                 raise HTTPException(409, "Esse horário já passou.")
-            conflito = _conflito(c, novo, a["duracao"], ignorar=aid, forcar=bool(body.get("forcar")) and not pelo_paciente)
+            conflito = _conflito(c, novo, dur, ignorar=aid, forcar=forcar, forcar_firme=forcar)
             if conflito:
                 # the reason is for the psychologist only: it names another patient, an event of their own, a block
                 raise HTTPException(409, conflito if not pelo_paciente else "Esse horário não está mais livre. Escolha outro.")
-            c.execute("UPDATE appointments SET inicio = ?, status = 'agendada', confirmada_em = NULL, confirmada_por = '', lembrete_enviado_em = NULL "
-                      "WHERE id = ?", (iso(novo), aid))
+            c.execute("UPDATE appointments SET inicio = ?, duracao = ?, status = 'agendada', confirmada_em = NULL, confirmada_por = '', lembrete_enviado_em = NULL "
+                      "WHERE id = ?", (iso(novo), dur, aid))
             # the reminders go out again for the new time; what was prepared for the old one, and not sent, goes away
             c.execute("DELETE FROM automation_runs WHERE chave IN (?, ?)", (f"lembrete24:{aid}", f"lembrete1h:{aid}"))
             descartadas = logic.descartar_da_sessao(c, aid)
@@ -2005,6 +2030,116 @@ def finish_appointment(aid: int, body: dict = Body(default={})):
     return {"ok": True, "nota": bool(texto), "evolucao": bool(texto) or ja is not None, "pessoais": bool(pessoais)}
 
 
+def _outras_agora(aid: int | None, agora: datetime | None = None) -> list[dict]:
+    """The other sessions happening right now: one under way in its room, or one whose booked time holds this minute.
+    Opening a session (or a new one on top) only warns about them: two at once is the psychologist's call."""
+    agora = agora or db.now()
+    out = []
+    for s in db.rows("SELECT a.id, a.inicio, a.duracao, a.iniciada_em, a.encerrada_em, a.status, p.nome FROM appointments a "
+                     "JOIN patients p ON p.id = a.patient_id WHERE a.id != ? AND a.status IN ('agendada', 'confirmada') "
+                     "AND a.inicio >= ? AND a.inicio <= ? ORDER BY a.inicio", aid or 0, iso(agora - timedelta(hours=8)), iso(agora + timedelta(minutes=1))):
+        ini = datetime.fromisoformat(s["inicio"])
+        andamento = bool(s["iniciada_em"]) and not s["encerrada_em"]
+        if andamento or ini <= agora < ini + timedelta(minutes=s["duracao"]):
+            out.append({"id": s["id"], "nome": s["nome"], "inicio": s["inicio"], "andamento": andamento})
+    return out
+
+
+def _aviso_agora(outras: list[dict]) -> str | None:
+    if not outras:
+        return None
+    o = outras[0]
+    return (f"A sessão de {o['nome']} está em andamento agora." if o["andamento"]
+            else f"Você tem a sessão de {o['nome']} às {o['inicio'][11:16]} agora.")
+
+
+@app.post("/api/appointments/agora")
+def appointment_now(body: dict = Body(...)):
+    """A session starting this minute, for the same patient or another (right after ending one, or in its place): the
+    psychologist opens the room and goes. What is happening now (another session, an event, a block) comes back in
+    `conflito` with nothing created, unless `forcar`: then it is booked over it all."""
+    try:
+        pid = int(body["patient_id"])
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(422, "Escolha o paciente.") from None
+    p = _patient(pid)
+    if p["status"] != "ativo":
+        raise HTTPException(409, f"{p['nome']} não está em atendimento. Reative o cadastro para marcar uma sessão.")
+    try:
+        dur = int(body.get("duracao") or _profile()["duracao"])
+    except (TypeError, ValueError):
+        raise HTTPException(422, "A duração vai de 15 minutos a 4 horas.") from None
+    if not 15 <= dur <= 240:
+        raise HTTPException(422, "A duração vai de 15 minutos a 4 horas.")
+    agora = db.now()
+    if not body.get("forcar"):
+        aviso = _aviso_agora(_outras_agora(None, agora))
+        with db.tx() as c:
+            aviso = aviso or _conflito(c, agora, dur)
+        if aviso:
+            return {"id": None, "conflito": aviso}
+    r = create_appointment({"patient_id": pid, "inicio": iso(agora), "duracao": dur, "forcar": True})
+    return {"id": r["ids"][0], "conflito": None}
+
+
+def _por_que_nao_excluir(a: dict) -> str | None:
+    """What keeps a session from being deleted: its clinical or financial history (an evolution, personal notes, a
+    payment made, said or billed). One still to happen can be called off ("Desmarcar"), which keeps the record."""
+    fica = " Dá para desmarcar, e o registro fica." if a["status"] in ("agendada", "confirmada") else " O registro dela fica no histórico."
+    if a["iniciada_em"] and not a["encerrada_em"] and a["status"] in ("agendada", "confirmada", "andamento"):
+        return "A sessão está em andamento. Encerre a sessão antes de excluir."
+    if db.value("SELECT 1 FROM notes WHERE appointment_id = ?", a["id"]):
+        return "Essa sessão tem evolução no prontuário, então não pode ser excluída." + fica
+    if db.value("SELECT 1 FROM meta WHERE chave = ?", f"sala:pessoal:{a['id']}"):
+        return "Essa sessão tem notas pessoais suas, então não pode ser excluída." + fica
+    if db.value("SELECT 1 FROM charges WHERE appointment_id = ? AND (pago_em IS NOT NULL OR informado_em IS NOT NULL OR enviado_em IS NOT NULL "
+                "OR (asaas_id != '' AND cancelada_em IS NULL))", a["id"]):
+        return "A cobrança dessa sessão já foi paga, informada ou enviada, então ela não pode ser excluída." + fica
+    return None
+
+
+def _seguintes(a: dict) -> list[dict]:
+    """The patient's next sessions at the same weekday and time, still to happen: "esta e as próximas"."""
+    ini = datetime.fromisoformat(a["inicio"])
+    return [s for s in db.rows("SELECT * FROM appointments WHERE patient_id = ? AND id != ? AND status IN ('agendada', 'confirmada') "
+                               "AND iniciada_em IS NULL AND inicio > ? ORDER BY inicio", a["patient_id"], a["id"], a["inicio"])
+            if datetime.fromisoformat(s["inicio"]).weekday() == ini.weekday() and s["inicio"][11:16] == a["inicio"][11:16]
+            and _por_que_nao_excluir(s) is None]
+
+
+@app.get("/api/appointments/{aid}/exclusao")
+def appointment_delete_check(aid: int):
+    """Before the "Tem certeza da exclusão?": whether it can go, and how many of the next ones at its time could go with it."""
+    a = _appt(aid)
+    motivo = _por_que_nao_excluir(a)
+    return {"pode": motivo is None, "motivo": motivo, "seguintes": 0 if motivo else len(_seguintes(a))}
+
+
+@app.delete("/api/appointments/{aid}")
+def delete_appointment(aid: int, seguintes: bool = False):
+    """A session booked by mistake goes away, with its charge still open and the messages about it not sent yet. One
+    with clinical or financial history is refused (_por_que_nao_excluir): it is called off instead. `seguintes`: the
+    patient's next sessions at the same weekday and time go too. Nobody is told: the screen says so."""
+    if equipe.eh_membro():
+        equipe.exigir("agenda_editar")
+    a = _appt(aid)
+    motivo = _por_que_nao_excluir(a)
+    if motivo:
+        raise HTTPException(409, motivo)
+    ids = [aid] + ([s["id"] for s in _seguintes(a)] if seguintes else [])
+    with db.tx() as c:
+        for i in ids:
+            logic.descartar_da_sessao(c, i)
+            c.execute("DELETE FROM outbox WHERE json_extract(dados, '$.desmarcada') = ? AND enviada_em IS NULL AND wa_status = ''", (i,))
+            c.execute("DELETE FROM automation_runs WHERE chave IN (?, ?)", (f"lembrete24:{i}", f"lembrete1h:{i}"))
+            c.execute("DELETE FROM charges WHERE appointment_id = ? AND pago_em IS NULL AND informado_em IS NULL AND enviado_em IS NULL", (i,))
+            c.execute("DELETE FROM appointments WHERE id = ?", (i,))
+        mais = len(ids) - 1
+        log(c, "psi", _me(), f"Excluiu a sessão de {a['nome']} de {logic.dia_hora(a['inicio'])}"
+            + (f" e as {mais} seguintes no mesmo horário." if mais > 1 else " e a seguinte no mesmo horário." if mais else "."))
+    return {"ok": True, "excluidas": len(ids)}
+
+
 @app.get("/api/appointments/{aid}")
 def get_appointment(aid: int):
     a = _status_vivo(_appt(aid))
@@ -2018,6 +2153,8 @@ def get_appointment(aid: int):
     a["escala_pontos"] = [e["pontos"] for e in db.rows("SELECT pontos FROM scales WHERE patient_id = ? AND tipo = ? ORDER BY data, id", a["patient_id"], a["escala"])]
     a["humor"] = db.rows("SELECT * FROM moods WHERE patient_id = ? ORDER BY criado_em DESC LIMIT 3", a["patient_id"])
     a["agora"] = db.now(seconds=True).isoformat(timespec="seconds")
+    # the other sessions happening right now: opening this one only warns about them
+    a["outras_agora"] = _outras_agora(aid)
     cfg = abordagens.config(db.value("SELECT abordagem FROM patients WHERE id = ?", a["patient_id"]))
     a["abordagem"] = {k: cfg[k] for k in ("chave", "curto", "notas", "roteiro", "recursos")}
     a["checkin"] = db.row("SELECT chegada, trazer, criado_em FROM checkins WHERE appointment_id = ?", aid)

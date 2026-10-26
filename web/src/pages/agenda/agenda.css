@@ -134,8 +134,8 @@ a.ag-marco:hover, button.ag-marco:hover { filter: brightness(.98); box-shadow: i
 .ag-mais-n:hover, .ag-mais-n[aria-expanded="true"] { border-color: var(--faint); }
 .ag-mais-n:focus-visible { outline: 2px solid var(--brand-line); outline-offset: 1px; }
 /* a session dragged over a free time: where it would go */
-.week .daycol .slot.soltar { background: var(--brand-soft); box-shadow: inset 0 0 0 2px var(--brand-line); border-radius: 6px; }
-.week .daycol .slot.soltar::after { content: attr(data-label); position: absolute; left: 8px; top: 4px; font-size: 11.5px; color: var(--brand-ink); }
+.week .daycol .ag-soltar { position: absolute; left: 2px; right: 2px; z-index: 6; pointer-events: none; background: color-mix(in srgb, var(--brand-soft) 88%, transparent);
+  box-shadow: inset 0 0 0 2px var(--brand-line); border-radius: 6px; padding: 4px 8px; font-size: 11.5px; color: var(--brand-ink); }
 .ag-menu.ag-menu-mais { left: auto; width: max-content; max-width: 260px; }
 .ag-menu.ag-menu-mais button { white-space: normal; }
 

@@ -223,3 +223,30 @@ def test_desligada_sem_chave_e_no_brasil(monkeypatch):
     # the voice for browsers without their own recognition: audio is accepted by the door, refused without an engine
     r = c.post("/api/secretaria/voz", content=b"\x1aE\xdf\xa3", headers={"content-type": "audio/webm"})
     assert r.status_code == 503 and "voz" in r.json()["detail"]
+
+
+def test_por_cima_so_depois_do_sim_e_excluir_o_que_foi_engano(roteiro):
+    """The agenda warns and never forbids: a busy time is asked first, then booked over with the warning on the card.
+    A session booked by mistake can be deleted; one with history is called off instead."""
+    c, slug = _psi("sec-porcima@exemplo.com.br", "Nina Prado")
+    a = c.post("/api/patients", json={"nome": "Lara Dias", "telefone": "11987654321"}).json()["id"]
+    b = c.post("/api/patients", json={"nome": "Téo Reis", "telefone": "11987654322"}).json()["id"]
+    c.post("/api/appointments", json={"patient_id": a, "inicio": "2026-10-08T14:00", "repetir": 1})
+    roteiro["respostas"] = [ferramenta("marcar_sessao", {"patient_id": b, "inicio": "2026-10-08T14:00", "mesmo_com_conflito": True}),
+                            texto("Preparei, por cima da Lara, como você pediu.")]
+    p = c.post("/api/secretaria/conversa", json={"texto": "marca o Téo quinta 14h mesmo assim"}).json()["mensagem"]["propostas"][0]
+    assert p["detalhe"].startswith("Atenção: Já existe a sessão de Lara Dias às 14:00")
+    assert c.post("/api/secretaria/propostas/aprovar", json={"ids": [p["id"]]}).json()["propostas"][0]["estado"] == "feita"
+    assert len(_ler(slug, "SELECT 1 FROM appointments WHERE inicio = '2026-10-08T14:00'")) == 2
+    # deleting: the one booked by mistake goes; one with a payment is refused, with the way out
+    aid = _ler(slug, "SELECT id FROM appointments WHERE patient_id = ?", b)[0]["id"]
+    pago = _ler(slug, "SELECT id FROM appointments WHERE patient_id = ?", a)[0]["id"]
+    _sql(slug, "UPDATE charges SET pago_em = '2026-10-05', forma = 'pix' WHERE appointment_id = ?", pago)
+    roteiro["respostas"] = [ferramenta("excluir_sessao", {"appointment_id": pago}, 1), ferramenta("excluir_sessao", {"appointment_id": aid}, 2),
+                            texto("A da Lara não dá para excluir; a do Téo está no cartão.")]
+    m = c.post("/api/secretaria/conversa", json={"texto": "exclui as duas de quinta, foi engano"}).json()["mensagem"]
+    recusa = _resultados(roteiro["pedidos"][-2])[0]
+    assert recusa["is_error"] and "paga" in recusa["content"] and "desmarcar" in recusa["content"]
+    assert [x["resumo"] for x in m["propostas"]] == ["Excluir da agenda a sessão de Téo Reis de quinta, 08/10 às 14h"]
+    c.post("/api/secretaria/propostas/aprovar", json={"ids": [m["propostas"][0]["id"]]})
+    assert not _ler(slug, "SELECT 1 FROM appointments WHERE id = ?", aid) and _ler(slug, "SELECT 1 FROM appointments WHERE id = ?", pago)

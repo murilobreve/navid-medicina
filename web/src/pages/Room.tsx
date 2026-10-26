@@ -11,6 +11,7 @@ import type { QuemFala, RascunhoIA, Room as RoomT } from "../lib/types";
 import { Cena } from "../components/Desenhos";
 import { MeetDaSessao, useSala } from "../components/Meet";
 import { WhatsAppDrawer } from "../components/WhatsApp";
+import { SessaoAgora } from "./agenda/Sessao";
 import { RascunhoDrawer, useRascunho } from "../components/Transcricao";
 import { CotaIA, useCotaIA } from "../components/CotaIA";
 import { Barra, ChatChamada, ConfigAparelhos, DetalhesConexao, Qualidade, Remoto, somDeChegada } from "../components/Chamada";
@@ -23,7 +24,9 @@ const AVISO_CHAT = "Aviso do Navid: esta sessão está sendo transcrita em texto
 const PESSOAIS = /^\s*notas pessoais\b(?:[^:\n]*:|\s*(?:\([^)\n]*\))?\s*$)/im;
 /** The room's data, with this session's own evolution (finished or still a draft) and the psychologist's personal
  *  notes kept out of it, once the session is closed. */
-type Sala = RoomT & { evolucao?: { data: string; rascunho: number } | null; notas_pessoais?: string };
+type Sala = RoomT & { evolucao?: { data: string; rascunho: number } | null; notas_pessoais?: string;
+  /** the other sessions happening right now: opening this one only warns about them */
+  outras_agora?: { id: number; nome: string; inicio: string; andamento: boolean }[] };
 const ler = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const gravar = (k: string, v: string | null) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* private window: it lasts this visit */ } };
 
@@ -106,6 +109,7 @@ export default function Room({ id }: { id: number }) {
   const chaveRoteiro = `navid:roteiro:${id}`;
   const [feito, setFeito] = useState<number[]>(() => { try { return JSON.parse(ler(chaveRoteiro) || "[]") as number[]; } catch { return []; } });
   const [zap, setZap] = useState(false);
+  const [outraAgora, setOutraAgora] = useState(false);  // "Abrir outra sessão agora": a new one starting this minute
   const [esperando, setEsperando] = useState(false);  // in the call before the session began: it begins when the patient connects
   const midia = useMidia(naChamada);  // the noise reduction and the gate run only in the call (or while their panel is open)
   const fechada = !!a && ["realizada", "cancelada", "faltou"].includes(a.status);
@@ -311,11 +315,18 @@ export default function Room({ id }: { id: number }) {
     setRasc(null);
     toast(juntar ? "Rascunho juntado às anotações. Revise antes de encerrar." : "Rascunho nas anotações. Revise antes de encerrar.");
   };
-  // a session of another day (from a link, or the agenda) starts only when the psychologist says so
-  const outroDia = async () => hojeNaSala || confirmar({
-    titulo: "Começar a sessão agora?", confirmar: "Começar agora",
-    texto: `Esta sessão ${a.inicio > a.agora ? "está" : "estava"} marcada para ${dm(a.inicio)}, às ${hm(a.inicio)}. O tempo da sessão passa a contar a partir de agora.`,
-  });
+  // any time, early or late: a session of another day (from a link, or the agenda) starts when the psychologist says so,
+  // and another session happening now is only said, never a reason to stop
+  const outroDia = async () => {
+    const outra = (a.outras_agora ?? [])[0];
+    const choque = outra ? (outra.andamento ? `A sessão de ${first(outra.nome)} está em andamento agora.` : `Você tem a sessão de ${first(outra.nome)} às ${hm(outra.inicio)} agora.`) : "";
+    if (hojeNaSala && !outra) return true;
+    return confirmar({
+      titulo: outra ? "Abrir mesmo assim?" : "Começar a sessão agora?", confirmar: outra ? "Abrir mesmo assim" : "Começar agora",
+      texto: [choque, hojeNaSala ? "" : `Esta sessão ${a.inicio > a.agora ? "está" : "estava"} marcada para ${dm(a.inicio)}, às ${hm(a.inicio)}.`,
+        "O tempo da sessão passa a contar a partir de agora."].filter(Boolean).join(" "),
+    });
+  };
   const comecar = async () => {
     if (!(await outroDia())) return;
     if (await act(() => api.post(`/appointments/${a.id}/iniciar`), `Sessão com ${nome} começou.`)) await entrar();
@@ -332,18 +343,17 @@ export default function Room({ id }: { id: number }) {
     if (!(await outroDia())) return;
     await act(() => api.post(`/appointments/${a.id}/iniciar`), `Sessão com ${nome} começou. O tempo conta a partir de agora.`);
   };
-  // ending is not leaving: it asks first, says what happens to the notes and, long before the session's end, asks for the
-  // word typed (a click meant for "Sair da chamada" never ends it). Ended by mistake, it reopens for a few hours
+  // ending is not leaving: it asks first and says what happens to the notes (a click meant for "Sair da chamada" never
+  // ends it). Any time after it began, even a minute in. Ended by mistake, it reopens for a few hours
   const end = async () => {
     if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});  // the question is not seen in full screen
     const vazio = !txt.trim();
     const cedo = Date.now() < parse(a.inicio).getTime() + (a.duracao - 10) * 60000;
     const ok = await confirmar({
       titulo: `Encerrar a sessão com ${nome}?`, perigo: true, confirmar: "Encerrar sessão", cancelar: "Continuar a sessão",
-      digitar: cedo ? "ENCERRAR" : undefined,
       texto: <>
         {conectado && !meet && <b>{nome} ainda está na chamada. Para só sair dela, use Sair da chamada. </b>}
-        {(vazio ? "Você ainda não escreveu nada nas anotações, então nenhuma evolução será criada. " : "As anotações viram a evolução no prontuário. ")
+        {(vazio ? "As anotações estão vazias: a evolução pode ser escrita depois, no prontuário. " : "As anotações viram a evolução no prontuário. ")
           + (comPessoais ? "A parte de notas pessoais fica fora dela, guardada só para você. " : "")
           + (meet ? "A chamada no Meet continua aberta: saia dela por lá." : "A chamada termina para os dois.")}
         {cedo && <> Ainda faltam {Math.max(1, Math.round((parse(a.inicio).getTime() + a.duracao * 60000 - Date.now()) / 60000))} minutos da sessão.</>}
@@ -357,10 +367,10 @@ export default function Room({ id }: { id: number }) {
     toast(r.nota ? `Sessão encerrada. Evolução de ${nome} salva no prontuário${r.pessoais ? ", sem as notas pessoais" : ""}.`
       : r.evolucao ? `Sessão encerrada. A evolução de ${nome} já está no prontuário.`
       : r.pessoais ? "Sessão encerrada. As notas pessoais ficaram guardadas só para você, e nenhuma evolução foi criada."
-      : "Sessão encerrada, sem evolução: as anotações estavam vazias.");
+      : "Sessão encerrada. A evolução pode ser escrita depois, no prontuário.");
     gravar(chaveRoteiro, null);
-    ch.encerrar(); midia.desligar(); navigate(`/pacientes/${a.patient_id}?aba=prontuario`, false, true);  // ended: nothing to ask
-    toast("Encerrou sem querer? Dá para reabrir a sessão.", false, { rotulo: "Reabrir", fazer: () => void reabrir(true) });
+    // the room stays, ended: the evolution, reopening and a next session right away are a click from here
+    ch.encerrar(); midia.desligar(); setNaChamada(false); reload();
   };
   // the wrong button: back in progress, and into the room again (the patient's page offers the room again by itself)
   const reabrir = async (voltar = false) => {
@@ -424,8 +434,12 @@ export default function Room({ id }: { id: number }) {
                 <Cena nome="sessao-encerrada" />
                 <b>Sessão encerrada</b>
                 <p>{a.encerrada_em ? `Encerrada às ${hm(a.encerrada_em)}${duracaoReal ? `, ${duracaoReal} min` : ""}.` : "Esta sessão já foi encerrada."}</p>
+                <div className="row wrap" style={{ gap: 8, marginTop: 16, justifyContent: "center" }}>
+                  <button type="button" className="btn primary" onClick={() => setOutraAgora(true)}>Abrir outra sessão agora</button>
+                  <a className="btn" href={`/pacientes/${a.patient_id}?aba=prontuario`} onClick={onLink(`/pacientes/${a.patient_id}?aba=prontuario`)}>{evolucao ? "Ver evolução" : "Escrever a evolução"}</a>
+                </div>
                 {reabreAte > parse(a.agora).getTime() && <>
-                  <button type="button" className="btn" style={{ marginTop: 16 }} onClick={() => void reabrir()}>Reabrir a sessão</button>
+                  <button type="button" className="btn ghost" style={{ marginTop: 8 }} onClick={() => void reabrir()}>Reabrir a sessão</button>
                   <p className="tiny">Encerrou sem querer? Dá para reabrir até as {`${String((Number(a.encerrada_em!.slice(11, 13)) + 3) % 24).padStart(2, "0")}:${a.encerrada_em!.slice(14, 16)}`}.</p>
                 </>}
               </div>
@@ -538,6 +552,7 @@ export default function Room({ id }: { id: number }) {
                     : "Salva a evolução e fecha a sala para os dois. Para só sair da chamada, use o botão vermelho."}</span>
                 </div>
               )}
+              <button type="button" className="linkish small" style={{ alignSelf: "flex-start" }} onClick={() => setOutraAgora(true)}>Abrir outra sessão agora</button>
             </div>
           )}
           {realizada && a.notas_pessoais && (
@@ -629,6 +644,7 @@ export default function Room({ id }: { id: number }) {
         </div>
       </section>
       {zap && <WhatsAppDrawer pid={a.patient_id} sessao={a.id} onClose={() => setZap(false)} />}
+      {outraAgora && <SessaoAgora pacienteId={a.patient_id} onClose={() => setOutraAgora(false)} />}
       {conferir && <ConfigAparelhos midia={midia} onClose={() => setConferir(false)} />}
       {rasc && (
         <RascunhoDrawer r={rasc} onClose={() => setRasc(null)} acoes={txt.trim() ? (

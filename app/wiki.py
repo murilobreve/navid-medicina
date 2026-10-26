@@ -1,7 +1,8 @@
 """The approaches' wiki: what each approach is, where it comes from, how it works in session and what research says,
 for the psychologist to read inside the consultório. Blocks are plain data the screen lays out:
 p (paragraph, **bold** allowed), lista (bullets), linha (a timeline of (year, text)), dados ((figure, caption)),
-nota (a highlighted remark). Sources are listed at the end and cited in the text by author and year."""
+nota (a highlighted remark). Sources are listed at the end and cited in the text by author and year;
+a book with no page of its own to link to goes with an empty link."""
 
 WIKI: dict[str, dict] = {
     "humanista": {
@@ -189,6 +190,190 @@ WIKI: dict[str, dict] = {
             ["Homenagem a Rachel Rosenberg.", "https://www.redalyc.org/pdf/3051/305123726012.pdf"],
             ["Carl Rogers no Brasil, de Eduardo Bandeira (2012), comentado.",
              "https://dialnet.unirioja.es/descarga/articulo/5119837.pdf"],
+        ],
+        "aviso": "Resumo para estudo, feito a partir das fontes listadas. Confira os números no texto original antes de citar.",
+    },
+    "comportamental": {
+        "titulo": "Análise do Comportamento",
+        "resumo": "A ciência do comportamento de B. F. Skinner levada à clínica: o sofrimento é entendido pelas relações entre o que "
+                  "a pessoa faz e o ambiente em que vive, e a mudança é planejada e acompanhada pelo que de fato muda.",
+        "atualizado": "outubro de 2026",
+        "secoes": [
+            {"id": "o-que-e", "titulo": "O que é", "blocos": [
+                {"tipo": "p", "texto": "A Análise do Comportamento é a abordagem que nasce do **behaviorismo radical** de B. F. "
+                 "Skinner. Ela estuda o comportamento como relação: o que a pessoa faz, sente e pensa, sempre junto das situações "
+                 "em que isso acontece e das consequências que vêm depois."},
+                {"tipo": "p", "texto": "No Brasil, a prática clínica dessa abordagem costuma ser chamada de **Terapia "
+                 "Analítico-Comportamental (TAC)**. Não é o mesmo que a Terapia Cognitivo-Comportamental (TCC): na TAC, "
+                 "pensamentos e sentimentos também são comportamentos, chamados de eventos privados, e não as causas do resto. "
+                 "As causas são procuradas na história da pessoa e no ambiente de hoje."},
+                {"tipo": "p", "texto": "O \"radical\" do nome quer dizer \"pela raiz\", e não extremo: diferente do behaviorismo "
+                 "metodológico de Watson, Skinner incluiu na análise tudo o que a pessoa vive por dentro, sem tratá-lo como uma "
+                 "mente separada do corpo."},
+            ]},
+            {"id": "historia", "titulo": "História", "blocos": [
+                {"tipo": "linha", "itens": [
+                    ["1913", "John B. Watson publica o manifesto behaviorista: a psicologia deveria estudar o comportamento "
+                             "observável."],
+                    ["1938", "Skinner publica The Behavior of Organisms e descreve o comportamento operante, aquele que é "
+                             "controlado pelas suas consequências."],
+                    ["1945", "No artigo sobre a análise operacional dos termos psicológicos, Skinner trata os eventos privados "
+                             "como comportamento: é o ponto de partida do behaviorismo radical."],
+                    ["1953", "Ciência e Comportamento Humano (Science and Human Behavior) leva a análise para a vida diária, a "
+                             "clínica, a educação e o governo."],
+                    ["1957", "O Comportamento Verbal (Verbal Behavior) analisa a linguagem como comportamento operante."],
+                    ["1968", "Baer, Wolf e Risley definem a análise do comportamento aplicada, no primeiro número do Journal of "
+                             "Applied Behavior Analysis."],
+                    ["1973", "Charles Ferster propõe uma análise funcional da depressão: perda de reforçadores e excesso de "
+                             "esquiva. É a semente da ativação comportamental."],
+                    ["1974", "Sobre o Behaviorismo (About Behaviorism) responde às críticas mais comuns à abordagem."],
+                    ["1981", "Na revista Science, Skinner descreve a seleção pelas consequências, em três níveis: biológico, "
+                             "individual e cultural."],
+                    ["1990", "Morre B. F. Skinner."],
+                    ["1991", "Kohlenberg e Tsai publicam a Psicoterapia Analítica Funcional (FAP), que usa a própria relação "
+                             "terapêutica para modelar o comportamento na sessão."],
+                    ["2006", "O ensaio de Dimidjian e colegas encontra a ativação comportamental tão eficaz quanto a medicação "
+                             "para depressão."],
+                    ["2016", "O ensaio COBRA, na Inglaterra, mostra a ativação comportamental não inferior à TCC, com custo "
+                             "menor."],
+                ]},
+            ]},
+            {"id": "brasil", "titulo": "No Brasil", "blocos": [
+                {"tipo": "p", "texto": "A história brasileira começa em **1961**, quando Fred S. Keller, colega de Skinner, veio "
+                 "à Universidade de São Paulo como professor visitante e deu o que é considerado o primeiro curso de análise do "
+                 "comportamento da América Latina. Dele saiu a primeira geração de analistas do país, como **Carolina Bori**, "
+                 "**Rodolpho Azzi** e **Maria Amélia Matos**."},
+                {"tipo": "p", "texto": "Em 1964, Keller, Bori e Azzi ajudaram a criar o curso de psicologia da Universidade de "
+                 "Brasília, onde nasceu o Sistema Personalizado de Ensino, conhecido como Plano Keller."},
+                {"tipo": "lista", "itens": [
+                    "**ABPMC (1991):** a Associação Brasileira de Psicologia e Medicina Comportamental, hoje Associação "
+                    "Brasileira de Ciências do Comportamento, organiza o encontro anual da área e a coleção Sobre Comportamento e "
+                    "Cognição.",
+                    "**Revista Brasileira de Terapia Comportamental e Cognitiva:** a revista científica mantida pela associação.",
+                    "**Terapia por Contingências de Reforçamento:** o modelo clínico de Hélio Guilhardi, em Campinas, que "
+                    "enfatiza a história de reforçamento e a relação terapêutica.",
+                    "**Formação:** Moreira e Medeiros (Princípios Básicos de Análise do Comportamento) e Borges e Cassas "
+                    "(Clínica Analítico-Comportamental, 2012) são leituras de base na graduação.",
+                ]},
+            ]},
+            {"id": "conceitos", "titulo": "Conceitos centrais", "blocos": [
+                {"tipo": "lista", "itens": [
+                    "**Contingência de três termos:** antecedente (a situação), resposta (o que a pessoa faz) e consequência (o "
+                    "que vem depois). É a unidade da análise, o famoso ABC.",
+                    "**Análise funcional:** perguntar para que o comportamento serve, e não só como ele é. Duas pessoas podem "
+                    "fazer a mesma coisa por razões diferentes, e duas coisas diferentes podem ter a mesma função.",
+                    "**Reforçamento positivo:** algo é acrescentado depois do comportamento e ele passa a acontecer mais "
+                    "(atenção, elogio, alívio de tédio).",
+                    "**Reforçamento negativo:** algo desagradável é retirado ou evitado e o comportamento aumenta. Está por trás "
+                    "da **esquiva**, que alivia na hora e mantém o problema, como na ansiedade.",
+                    "**Punição:** uma consequência que diminui o comportamento. Suprime sem ensinar o que fazer no lugar, e por "
+                    "isso a clínica prefere reforçar alternativas.",
+                    "**Extinção:** quando o reforço que mantinha um comportamento deixa de vir, ele diminui, muitas vezes depois "
+                    "de piorar por um tempo.",
+                    "**Modelagem:** ensinar um comportamento novo reforçando aproximações sucessivas, passo a passo, até "
+                    "chegar ao que se quer.",
+                    "**Comportamento verbal e regras:** muito do que fazemos é guiado por regras (\"se eu falar, vão rir de "
+                    "mim\"), que podem deixar a pessoa insensível ao que de fato acontece.",
+                    "**Operações motivadoras:** condições como privação, sono ou dor, que mudam o valor das consequências.",
+                    "**Linha de base:** medir o comportamento antes de intervir, em frequência, duração ou intensidade, para "
+                    "saber depois se algo mudou.",
+                ]},
+                {"tipo": "nota", "texto": "A pergunta clínica de sempre: em que situação isso acontece, o que a pessoa faz e o "
+                 "que vem depois? E, a partir daí: que outras formas de conseguir o mesmo a pessoa pode aprender?"},
+            ]},
+            {"id": "tecnicas", "titulo": "Procedimentos mais usados", "blocos": [
+                {"tipo": "lista", "itens": [
+                    "**Ativação comportamental:** aumentar o contato com atividades reforçadoras e reduzir a esquiva, com agenda "
+                    "de atividades e monitoramento. É a principal intervenção para depressão.",
+                    "**Exposição gradual:** aproximar-se aos poucos do que é evitado, sem fugir antes do tempo, para que a "
+                    "esquiva perca força.",
+                    "**Treino de habilidades sociais:** ensaio, modelação e retorno na sessão para pedir, recusar, expressar "
+                    "afeto e resolver conflitos.",
+                    "**Reforço diferencial:** reforçar um comportamento alternativo e deixar de reforçar o problema.",
+                    "**Autocontrole e manejo de contingências:** a própria pessoa arranja o ambiente e as consequências do que "
+                    "quer mudar.",
+                    "**Psicoterapia Analítica Funcional (FAP):** os comportamentos clinicamente relevantes aparecem na sessão, e "
+                    "o terapeuta responde a eles ali mesmo, de forma natural.",
+                ]},
+                {"tipo": "p", "texto": "A Terapia de Aceitação e Compromisso (ACT) e a DBT também vêm desta família e têm, no "
+                 "Navid, uma abordagem própria: Terapias contextuais."},
+            ]},
+            {"id": "sessao", "titulo": "Na sessão e no Navid", "blocos": [
+                {"tipo": "p", "texto": "A sessão analítico-comportamental costuma revisar os registros da semana, escolher um "
+                 "episódio para a análise funcional, observar o que acontece na própria relação, treinar algo novo e combinar a "
+                 "tarefa e o registro da semana seguinte. As metas são escritas de forma que dê para contar."},
+                {"tipo": "p", "texto": "Na Análise do Comportamento, o Navid traz:"},
+                {"tipo": "lista", "itens": [
+                    "**Prontuário:** modelos para comportamento-alvo, antecedentes, consequências, função, dados dos registros, "
+                    "comportamento na sessão, intervenção e combinado.",
+                    "**Formulação do caso:** queixa em termos comportamentais, análise funcional e contingências mantenedoras, "
+                    "história de reforçamento, repertório, variáveis motivacionais, metas operacionalizadas, linha de base, "
+                    "plano de intervenção e critério de alta.",
+                    "**Celular do paciente:** registro ABC e registro de frequência, além de tarefas prontas como a agenda de "
+                    "atividades reforçadoras, a exposição gradual e o treino da habilidade combinada.",
+                    "**Medidas próprias:** uma pergunta por dia, como quantas vezes o comportamento aconteceu, para ver a "
+                    "mudança em relação à linha de base.",
+                ]},
+            ]},
+            {"id": "pesquisa", "titulo": "O que a pesquisa mostra", "blocos": [
+                {"tipo": "dados", "itens": [
+                    ["26 ensaios", "na metanálise de ativação comportamental para depressão (1.524 pessoas; Ekers e colegas, 2014)"],
+                    ["0,74", "vantagem da ativação sobre os grupos de comparação ao fim do tratamento (diferença média padronizada)"],
+                    ["440 pessoas", "no ensaio COBRA: a ativação não foi inferior à TCC e custou cerca de 21% menos"],
+                ]},
+                {"tipo": "p", "texto": "A evidência mais forte da abordagem clínica é a da **ativação comportamental para "
+                 "depressão**. Uma análise de componentes de Jacobson e colegas (1996) mostrou que a parte comportamental da "
+                 "terapia cognitiva funcionava tão bem quanto o pacote completo. Depois, Dimidjian e colegas (2006) encontraram a "
+                 "ativação comparável à medicação e melhor que a terapia cognitiva para quem tinha depressão mais grave."},
+                {"tipo": "p", "texto": "As metanálises de Cuijpers e colegas (2007) e de Ekers e colegas (2014) confirmam o "
+                 "efeito. Ekers avisa que a maioria dos estudos tinha qualidade baixa e acompanhamento curto. O ensaio **COBRA** "
+                 "(Richards e colegas, Lancet, 2016), com 440 adultos na Inglaterra, mostrou que a ativação, aplicada por "
+                 "profissionais com menos tempo de formação, não foi inferior à TCC, e saiu mais barata."},
+                {"tipo": "p", "texto": "Fora da depressão, a **exposição** é a base dos tratamentos com melhor evidência para "
+                 "fobias, pânico e TOC, e a análise do comportamento aplicada tem ampla pesquisa no autismo e no desenvolvimento. "
+                 "A FAP tem estudos promissores, mas ainda poucos ensaios grandes."},
+            ]},
+            {"id": "debates", "titulo": "Críticas e debates", "blocos": [
+                {"tipo": "lista", "itens": [
+                    "**\"Behaviorismo ignora sentimentos\":** é a crítica mais comum, e não vale para o behaviorismo radical, que "
+                    "inclui pensamentos e sentimentos como comportamento. Skinner escreveu Sobre o Behaviorismo para responder a "
+                    "ela.",
+                    "**Pesquisa clínica brasileira:** há muita produção em análise do comportamento no país, mas poucos ensaios "
+                    "clínicos controlados da TAC como um todo.",
+                    "**Relação terapêutica:** a FAP e a Terapia por Contingências de Reforçamento puseram a relação no centro, "
+                    "como lugar onde o comportamento-alvo aparece e muda.",
+                    "**Ética e controle:** a abordagem discute abertamente o controle do comportamento, e defende que é melhor "
+                    "conhecer as contingências do que fingir que elas não existem.",
+                ]},
+                {"tipo": "nota", "texto": "No Brasil, o atendimento on-line segue a Resolução CFP nº 9/2024: registro ativo no "
+                 "CRP, contrato e registro documental de cada atendimento."},
+            ]},
+        ],
+        "fontes": [
+            ["Skinner (1953). Ciência e Comportamento Humano (Science and Human Behavior). B. F. Skinner Foundation.",
+             "https://www.bfskinner.org/product/science-and-human-behavior-extended-edition-pdf/"],
+            ["Skinner: bibliografia completa, com Sobre o Behaviorismo (1974) e O Comportamento Verbal (1957). B. F. Skinner Foundation.",
+             "https://www.bfskinner.org/publications/full-bibliography/"],
+            ["Skinner (1981). Selection by consequences. Science 213:501-504.", "https://pubmed.ncbi.nlm.nih.gov/7244649/"],
+            ["Baer, Wolf e Risley (1968). Some current dimensions of applied behavior analysis. Journal of Applied Behavior "
+             "Analysis.", "https://pubmed.ncbi.nlm.nih.gov/16795165/"],
+            ["Moreira e Medeiros. Princípios Básicos de Análise do Comportamento, 2ª ed. Artmed.", ""],
+            ["Borges e Cassas, orgs. (2012). Clínica Analítico-Comportamental: aspectos teóricos e práticos. Artmed.", ""],
+            ["Kohlenberg e Tsai (1991). Functional Analytic Psychotherapy. Springer.", "https://doi.org/10.1007/978-0-387-70855-3"],
+            ["Guilhardi, H. J. Terapia por Contingências de Reforçamento. Instituto de Terapia por Contingências de "
+             "Reforçamento, Campinas.", ""],
+            ["Jacobson e colegas (1996). A component analysis of cognitive-behavioral treatment for depression. Journal of "
+             "Consulting and Clinical Psychology.", "https://pubmed.ncbi.nlm.nih.gov/8871414/"],
+            ["Dimidjian e colegas (2006). Randomized trial of behavioral activation, cognitive therapy, and antidepressant "
+             "medication in the acute treatment of adults with major depression.", "https://pubmed.ncbi.nlm.nih.gov/16881773/"],
+            ["Cuijpers, van Straten e Warmerdam (2007). Behavioral activation treatments of depression: a meta-analysis. "
+             "Clinical Psychology Review.", "https://pubmed.ncbi.nlm.nih.gov/17184887/"],
+            ["Ekers e colegas (2014). Behavioural activation for depression: an update of meta-analysis. PLoS One.",
+             "https://pubmed.ncbi.nlm.nih.gov/24936656/"],
+            ["Richards e colegas (2016). COBRA: behavioural activation versus cognitive behavioural therapy for depression. "
+             "Lancet 388:871-880.", "https://doi.org/10.1016/S0140-6736(16)31140-0"],
+            ["Associação Brasileira de Ciências do Comportamento (ABPMC).", "https://abpmc.org.br/"],
+            ["Revista Brasileira de Terapia Comportamental e Cognitiva.", "https://rbtcc.com.br/"],
         ],
         "aviso": "Resumo para estudo, feito a partir das fontes listadas. Confira os números no texto original antes de citar.",
     },

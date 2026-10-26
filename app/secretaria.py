@@ -115,10 +115,16 @@ def _cobranca(cid) -> dict:
     return ch
 
 
-def _conflito(inicio: datetime, dur: int, ignorar: int | None = None) -> None:
+def _conflito(inicio: datetime, dur: int, ignorar: int | None = None, forcar: bool = False) -> str:
+    """The agenda warns and never forbids (another session, a block, an event): without `forcar` she asks first; with
+    it, the card says what is there. '' when the time is free."""
     r = agenda.conflito(inicio, dur, ignorar=ignorar)
-    if r:
-        raise Recusa(f"Esse horário não está livre: {r[0]} Ofereça outro (horarios_livres).")
+    if not r:
+        return ""
+    if not forcar:
+        raise Recusa(f"Esse horário não está livre: {r[0]} Conte isso e pergunte se a pessoa quer marcar mesmo assim "
+                     "(mesmo_com_conflito) ou se prefere outro horário (horarios_livres).")
+    return f"Atenção: {r[0]} Vai por cima, como você pediu. "
 
 
 def _http(fn, *args, **kw):
@@ -284,13 +290,15 @@ def prep_marcar_sessao(e: dict):
     if not 15 <= dur <= 240:
         raise Recusa("A duração vai de 15 minutos a 4 horas.")
     repetir = max(1, min(int(e.get("repetir") or 1), 26))
-    _conflito(ini, dur)
+    forcar = bool(e.get("mesmo_com_conflito"))
+    aviso = _conflito(ini, dur, forcar=forcar)
     freq = {"semanal": "toda semana", "quinzenal": "a cada 15 dias", "mensal": "a cada 4 semanas"}.get(p["frequencia"] or "semanal", "toda semana")
     resumo = f"Marcar sessão de {p['nome']}: {_quando(iso(ini))}" + (f", e mais {repetir - 1} {freq}" if repetir > 1 else "")
     valor = p["valor"] or perfil.get("valor_sessao")
-    detalhe = (f"{logic.primeiro_nome(p['nome'])} recebe o aviso da sessão marcada. "
+    detalhe = (aviso + f"{logic.primeiro_nome(p['nome'])} recebe o aviso da sessão marcada. "
                + ("A sessão é cobrada do convênio." if p["convenio_id"] else f"A cobrança de {logic.reais(valor)} por sessão é criada." if valor else ""))
-    return "adicionar", resumo, detalhe.strip(), {"patient_id": p["id"], "inicio": iso(ini), "duracao": dur, "repetir": repetir}
+    args = {"patient_id": p["id"], "inicio": iso(ini), "duracao": dur, "repetir": repetir}
+    return "adicionar", resumo, detalhe.strip(), {**args, "forcar": True} if aviso else args
 
 
 def exec_marcar_sessao(a: dict):
@@ -311,13 +319,14 @@ def prep_remarcar_sessao(e: dict):
     novo = _inicio(e.get("novo_inicio"), "o novo horário")
     if novo <= db.now():
         raise Recusa("Esse horário já passou.")
-    _conflito(novo, a["duracao"], ignorar=a["id"])
+    aviso = _conflito(novo, a["duracao"], ignorar=a["id"], forcar=bool(e.get("mesmo_com_conflito")))
+    args = {"appointment_id": a["id"], "inicio": iso(novo)}
     return ("alterar", f"Remarcar a sessão de {a['nome']} de {_quando(a['inicio'])} para {_quando(iso(novo))}",
-            f"{logic.primeiro_nome(a['nome'])} recebe o aviso do novo horário.", {"appointment_id": a["id"], "inicio": iso(novo)})
+            aviso + f"{logic.primeiro_nome(a['nome'])} recebe o aviso do novo horário.", {**args, "forcar": True} if aviso else args)
 
 
 def exec_remarcar_sessao(a: dict):
-    r = _rota_main().patch_appointment(a["appointment_id"], {"inicio": a["inicio"]})
+    r = _rota_main().patch_appointment(a["appointment_id"], {"inicio": a["inicio"], **({"forcar": True} if a.get("forcar") else {})})
     return "Sessão remarcada.", {"whatsapp": _zap(r.get("aviso"))}
 
 
@@ -344,6 +353,28 @@ def prep_desmarcar_sessao(e: dict):
 def exec_desmarcar_sessao(a: dict):
     r = _rota_main().patch_appointment(a["appointment_id"], {"status": "cancelada", "por": a["por"]})
     return "Sessão desmarcada.", {"whatsapp": _zap(r.get("aviso"))}
+
+
+def prep_excluir_sessao(e: dict):
+    a = _sessao(e.get("appointment_id"))
+    _exigir("DELETE", f"/api/appointments/{a['id']}")
+    if equipe.eh_membro() and not equipe.pode("agenda_editar"):
+        raise Recusa("O acesso de quem está falando não inclui excluir sessões.")
+    m = _rota_main()
+    motivo = m._por_que_nao_excluir(m._appt(a["id"]))
+    if motivo:
+        raise Recusa(motivo + " Ofereça desmarcar (desmarcar_sessao).")
+    seguintes = e.get("escopo") == "esta_e_proximas"
+    n = len(m._seguintes(m._appt(a["id"]))) if seguintes else 0
+    mais = f", e as {n} seguintes no mesmo dia e horário" if n > 1 else ", e a seguinte no mesmo dia e horário" if n else ""
+    return ("remover", f"Excluir da agenda a sessão de {a['nome']} de {_quando(a['inicio'])}{mais}",
+            "Some da agenda sem deixar registro e sem aviso ao paciente. Para manter o registro, o caminho é desmarcar.",
+            {"appointment_id": a["id"], "seguintes": seguintes})
+
+
+def exec_excluir_sessao(a: dict):
+    r = _rota_main().delete_appointment(a["appointment_id"], seguintes=bool(a.get("seguintes")))
+    return ("Sessão excluída." if r["excluidas"] == 1 else f"{r['excluidas']} sessões excluídas."), {}
 
 
 STATUS_SESSAO = {"confirmada": "Confirmar a presença de {nome} na sessão de {quando}",
@@ -713,6 +744,7 @@ PROPOSTAS = {
     "marcar_sessao": (prep_marcar_sessao, exec_marcar_sessao),
     "remarcar_sessao": (prep_remarcar_sessao, exec_remarcar_sessao),
     "desmarcar_sessao": (prep_desmarcar_sessao, exec_desmarcar_sessao),
+    "excluir_sessao": (prep_excluir_sessao, exec_excluir_sessao),
     "mudar_situacao_sessao": (prep_mudar_situacao_sessao, exec_mudar_situacao_sessao),
     "criar_compromisso": (prep_criar_compromisso, exec_criar_compromisso),
     "remover_compromisso": (prep_remover_compromisso, exec_remover_compromisso),
@@ -763,6 +795,7 @@ _T = {"type": "string"}
 _I = {"type": "integer"}
 _DATA = {"type": "string", "description": "AAAA-MM-DD"}
 _HORA = {"type": "string", "description": "AAAA-MM-DDTHH:MM (24h, horário de Brasília)"}
+_POR_CIMA = {"type": "boolean", "description": "true só depois que a pessoa disse para marcar por cima do que já está nesse horário"}
 
 FERRAMENTAS = [
     _ferramenta("buscar_pacientes", "Procura pacientes pelo nome (parte do nome serve). Devolve id, telefone, próxima sessão e, para quem vê o "
@@ -781,10 +814,13 @@ FERRAMENTAS = [
                 "modalidade, endereço) e as automações ligadas ou desligadas.", {}, []),
     _ferramenta("marcar_sessao", "PREPARA a marcação de uma sessão (ou de uma série que repete na frequência do paciente). Não marca: cria um "
                 "cartão para a pessoa aprovar.",
-                {"patient_id": _I, "inicio": _HORA, "duracao_min": _I, "repetir": {"type": "integer", "description": "quantas sessões no total, 1 a 26"}},
-                ["patient_id", "inicio"]),
-    _ferramenta("remarcar_sessao", "PREPARA a mudança de horário de uma sessão marcada.", {"appointment_id": _I, "novo_inicio": _HORA},
-                ["appointment_id", "novo_inicio"]),
+                {"patient_id": _I, "inicio": _HORA, "duracao_min": _I, "repetir": {"type": "integer", "description": "quantas sessões no total, 1 a 26"},
+                 "mesmo_com_conflito": _POR_CIMA}, ["patient_id", "inicio"]),
+    _ferramenta("remarcar_sessao", "PREPARA a mudança de horário de uma sessão marcada.",
+                {"appointment_id": _I, "novo_inicio": _HORA, "mesmo_com_conflito": _POR_CIMA}, ["appointment_id", "novo_inicio"]),
+    _ferramenta("excluir_sessao", "PREPARA a exclusão de uma sessão marcada por engano: some da agenda sem registro e sem aviso. Só quando a pessoa "
+                "pedir para excluir ou disser que foi engano; para o resto, desmarcar_sessao. escopo: so_esta ou esta_e_proximas (mesmo dia e horário).",
+                {"appointment_id": _I, "escopo": {"type": "string", "enum": ["so_esta", "esta_e_proximas"]}}, ["appointment_id"]),
     _ferramenta("desmarcar_sessao", "PREPARA o cancelamento de uma sessão. quem_pediu: psicologo (sem cobrança) ou paciente (vale a regra de "
                 "cancelamento).", {"appointment_id": _I, "quem_pediu": {"type": "string", "enum": ["psicologo", "paciente"]}},
                 ["appointment_id", "quem_pediu"]),
@@ -858,7 +894,10 @@ registrar_pagamento, mudar_configuracao e as outras). Elas não mudam nada: mont
 que foi pedido e termine com uma ou duas frases dizendo o que preparou e pedindo para conferir e aprovar no cartão. Nunca diga que já fez \
 algo que ainda espera aprovação. O histórico mostra o que foi aprovado e feito.
 - Se faltar algo essencial (quem, que dia, que horário), pergunte uma coisa por vez, oferecendo opções (por exemplo, horários livres).
-- Se uma ferramenta recusar (horário ocupado, acesso, regra), explique em palavras simples e ofereça uma alternativa.
+- A agenda avisa e não proíbe: se o horário estiver ocupado (outra sessão, bloqueio, compromisso), diga o que há nele e pergunte se quer \
+marcar mesmo assim ou prefere outro horário. Só depois do sim use mesmo_com_conflito.
+- Para tirar uma sessão, o normal é desmarcar (fica o registro). Excluir só quando a pessoa pedir para excluir ou disser que marcou por engano.
+- Se uma ferramenta recusar (acesso, regra), explique em palavras simples e ofereça uma alternativa.
 - Configurações: mude pelo cartão só os campos que mudar_configuracao aceita. Para as outras, explique o passo a passo em poucas linhas \
 e mostre o botão da tela (abrir_tela). Sempre que mandar a pessoa a uma tela, mostre o botão.
 - Dúvidas sobre o Navid: responda pelo guia abaixo. Se não estiver no guia, diga que não tem certeza e indique a tela mais provável.
@@ -1095,8 +1134,9 @@ def aprovar(body: dict = Body(...)):
 
 def _args_para_prep(acao: str, args: dict) -> dict:
     """The kept arguments in the names the preparation reads (a few differ: what is kept is what the screen's function takes)."""
-    return {"remarcar_sessao": {"novo_inicio": args.get("inicio")},
-            "marcar_sessao": {"duracao_min": args.get("duracao")},
+    return {"remarcar_sessao": {"novo_inicio": args.get("inicio"), "mesmo_com_conflito": args.get("forcar")},
+            "marcar_sessao": {"duracao_min": args.get("duracao"), "mesmo_com_conflito": args.get("forcar")},
+            "excluir_sessao": {"escopo": "esta_e_proximas" if args.get("seguintes") else "so_esta"},
             "desmarcar_sessao": {"quem_pediu": "paciente" if args.get("por") == "pac" else "psicologo"},
             "mudar_situacao_sessao": {"situacao": args.get("status")},
             "remover_compromisso": {"escopo": "seguintes" if args.get("seguintes") else "dia" if args.get("dia") else "todos"},

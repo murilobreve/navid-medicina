@@ -893,6 +893,23 @@ def test_humanist_approach_has_its_wiki(api):
         assert anon.get("/api/abordagens/humanista/wiki").status_code == 401  # not public
 
 
+def test_behavior_analysis_is_named_as_skinners_and_has_its_wiki(api):
+    cat = {a["chave"]: a for a in api.get("/api/abordagens").json()}
+    ac = cat["comportamental"]                                               # the key stays, for the data already saved
+    assert ac["curto"] == "Análise do Comportamento" and "Skinner" in ac["nome"] and ac["wiki"]
+    assert "Registro de frequência" in ac["exemplos"]["registros"]
+    w = api.get("/api/abordagens/comportamental/wiki").json()
+    assert w["titulo"] == "Análise do Comportamento" and len(w["secoes"]) >= 6
+    assert all(url == "" or url.startswith("https://") for _, url in w["fontes"])  # a book with no page of its own: no link
+    assert {b["tipo"] for s in w["secoes"] for b in s["blocos"]} <= {"p", "nota", "lista", "linha", "dados"}
+    texto = str(w)
+    assert "Skinner (1953)" in texto and "Kohlenberg e Tsai" in texto and "Moreira e Medeiros" in texto and "Borges e Cassas" in texto
+    form = [c["chave"] for c in abordagens.config("comportamental")["formulacao"]]
+    assert {"alvos", "funcional", "linha_base", "repertorio", "plano"} <= set(form)   # the fields written before keep their place
+    assert {"queixa", "historia_reforco", "motivacionais", "metas", "alta"} <= set(form)
+    assert abordagens.registro_valido("comportamental", "frequencia", {"vezes": "3", "duracao": "10 min"})["vezes"] == "3"
+
+
 def test_management_panel_adds_up(api):
     g = api.get("/api/gestao?periodo=3").json()
     assert g["periodo"] == "3" and len(g["serie"]) == 3
