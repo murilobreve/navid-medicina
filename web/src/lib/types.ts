@@ -885,3 +885,17 @@ export interface EquipeLista extends CatalogoEquipe { membros: Colaborador[]; pa
 export interface ConviteEquipe { id: number; token: string; slug: string; caminho: string; expira_em: string; mensagem: string }
 export interface HistoricoItem { id: number; quando: string; user_id: number | null; nome: string; papel: "psi" | "equipe"; acao: string; texto: string; patient_id: number | null; ip: string }
 export interface Historico { itens: HistoricoItem[]; mais: boolean; pessoas: { user_id: number; nome: string; papel: string; ultimo: string }[] }
+
+/** The AI secretary (app/secretaria.py, components/Secretaria.tsx). A change she prepared waits for "Aprovar". */
+export interface PropostaSecretaria {
+  id: number; tipo: "adicionar" | "alterar" | "remover"; resumo: string; detalhe: string;
+  estado: "pendente" | "feita" | "recusada" | "erro" | "vencida"; resultado: string;
+  extra: { whatsapp?: ZapSecretaria; link?: LinkSecretaria };
+}
+export interface LinkSecretaria { caminho: string; rotulo: string }
+export interface ZapSecretaria { telefone: string; texto: string; nome: string; outbox_id: number | null }
+export interface MensagemSecretaria {
+  id: number; papel: "user" | "assistant"; texto: string; criado_em: string;
+  propostas: PropostaSecretaria[]; links: LinkSecretaria[]; whatsapp: ZapSecretaria[];
+}
+export interface EstadoSecretaria { nome: string; ligada: boolean; motivo: string; mensagens: MensagemSecretaria[]; sugestoes: string[]; voz_servidor: boolean }

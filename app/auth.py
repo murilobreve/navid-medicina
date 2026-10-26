@@ -317,7 +317,7 @@ async def gate(request: Request, call_next):
     if not path.startswith("/api/") or any(re.fullmatch(p, path) for p in PUBLICO):
         return await call_next(request)
     tipo = request.headers.get("content-type", "").split(";")[0].strip().lower()
-    som = tipo.startswith("audio/") and re.fullmatch(r"/api/transcricoes/\d+/audio", path)
+    som = tipo.startswith("audio/") and re.fullmatch(r"/api/transcricoes/\d+/audio|/api/secretaria/voz", path)
     if request.method in ("POST", "PUT", "PATCH") and tipo != "application/json" and not som:
         # a form on another site cannot send JSON (nor audio) without the browser asking first
         return JSONResponse({"detail": "Envie os dados como JSON."}, status_code=415)

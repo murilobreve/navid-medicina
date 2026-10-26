@@ -647,6 +647,9 @@ RECURSOS_IA: dict[str, dict] = {
     "contrato": {"nome": "Importar contrato", "para": "para importar o contrato", "periodo": "mes", "gratis": 3, "custo": 0.08},
     # the documents of the Resolução CFP 06/2019: a draft from the patient's record, or the psychologist's own model (app/documentos_ia.py)
     "documento": {"nome": "Documentos", "para": "para documentos", "periodo": "mes", "gratis": 10, "custo": 0.06},
+    # each message to the AI secretary (app/secretaria.py) is one request, whatever it looked up to answer it
+    "secretaria": {"nome": "Secretária", "para": "para a secretária", "periodo": "mes", "gratis": 300, "env": "NAVID_IA_SECRETARIA_MES",
+                   "custo": 0.003},
 }
 OUTROS_IA = {"periodo": "mes", "gratis": 10, "custo": 0.05}
 SEM_COTA_IA = {"migracao_extra"}  # helper calls of a request that already counted: only their cost, in the admin area

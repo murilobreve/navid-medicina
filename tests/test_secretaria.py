@@ -1,0 +1,225 @@
+"""The AI secretary (app/secretaria.py), with the model replaced by a script: what she looks up, the changes she
+prepares (nothing happens before "Aprovar"), what approving does through the screens' own functions, the team's
+switches, the requests counted once per message, and the limits she keeps."""
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import central, db, ia, main, secretaria
+from tests.test_equipe import SENHA, _convidar, _entrar_membro
+
+
+def _psi(email: str, nome: str) -> tuple[TestClient, str]:
+    c = TestClient(main.app)
+    assert c.post("/api/auth/criar-consultorio", json={"nome": nome, "email": email, "senha": SENHA}).status_code == 200
+    return c, c.get("/api/auth/estado").json()["user"]["slug"]
+
+
+def _ler(slug: str, q: str, *args):
+    with db.usar(central.caminho(slug)):
+        return db.rows(q, *args)
+
+
+def _sql(slug: str, q: str, *args):
+    with db.usar(central.caminho(slug)), db.tx() as t:
+        return t.execute(q, args).lastrowid
+
+
+def _uso():
+    return SimpleNamespace(input_tokens=1200, output_tokens=80, cache_read_input_tokens=0, cache_creation_input_tokens=0)
+
+
+def ferramenta(nome: str, entrada: dict, i: int = 1):
+    return SimpleNamespace(content=[SimpleNamespace(type="thinking", thinking="", signature="x"),
+                                    SimpleNamespace(type="tool_use", id=f"t{i}", name=nome, input=entrada)],
+                           stop_reason="tool_use", usage=_uso(), model=secretaria.MODELO)
+
+
+def texto(t: str):
+    return SimpleNamespace(content=[SimpleNamespace(type="text", text=t)], stop_reason="end_turn", usage=_uso(), model=secretaria.MODELO)
+
+
+@pytest.fixture
+def roteiro(monkeypatch):
+    """The model's answers in order; every request it got is kept in `pedidos`."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-teste")
+    estado = {"respostas": [], "pedidos": []}
+
+    def enviar(**kw):
+        estado["pedidos"].append({**kw, "messages": list(kw["messages"])})
+        return estado["respostas"].pop(0)
+
+    monkeypatch.setattr(ia, "_enviar", enviar)
+    return estado
+
+
+def _resultados(pedido: dict) -> list[dict]:
+    """The tool results the model got back in a request (the last user message)."""
+    return [b for b in pedido["messages"][-1]["content"] if isinstance(b, dict) and b.get("type") == "tool_result"]
+
+
+def test_prepara_marcar_e_so_marca_depois_do_sim(roteiro):
+    c, slug = _psi("sec-marcar@exemplo.com.br", "Helena Duarte")
+    pid = c.post("/api/patients", json={"nome": "Ana Souza", "telefone": "11987654321"}).json()["id"]
+    roteiro["respostas"] = [ferramenta("buscar_pacientes", {"texto": "ana"}, 1),
+                            ferramenta("marcar_sessao", {"patient_id": pid, "inicio": "2026-10-07T10:00"}, 2),
+                            texto("Preparei a sessão da Ana na quarta, 07/10, às 10h. Confere no cartão?")]
+    r = c.post("/api/secretaria/conversa", json={"texto": "marca a Ana quarta às 10", "tela": "/agenda"})
+    assert r.status_code == 200, r.text
+    m = r.json()["mensagem"]
+    assert m["texto"].startswith("Preparei") and len(m["propostas"]) == 1
+    p = m["propostas"][0]
+    assert p["estado"] == "pendente" and p["tipo"] == "adicionar"
+    assert p["resumo"] == "Marcar sessão de Ana Souza: quarta, 07/10 às 10h" and "recebe o aviso" in p["detalhe"]
+    assert not _ler(slug, "SELECT 1 FROM appointments WHERE patient_id = ?", pid)  # nothing happens before the yes
+    # the model read the patient, with its id, and the proposal as waiting
+    achado = _resultados(roteiro["pedidos"][1])[0]
+    assert '"Ana Souza"' in achado["content"] and f'"id": {pid}' in achado["content"]
+    assert "esperando a aprovação" in _resultados(roteiro["pedidos"][2])[0]["content"]
+    # the fixed part is cached; today's calendar and who is talking come after it
+    sistema = roteiro["pedidos"][0]["system"]
+    assert sistema[0]["cache_control"] == {"type": "ephemeral"} and "Guia do Navid" in sistema[0]["text"]
+    assert "segunda 05/10 (hoje)" in sistema[1]["text"] and "Tela aberta agora: Agenda" in sistema[1]["text"]
+    assert roteiro["pedidos"][0]["model"] == "claude-haiku-5-5"
+    # the yes: the screen's own function books it, the message waits for the psychologist's WhatsApp
+    r = c.post("/api/secretaria/propostas/aprovar", json={"ids": [p["id"]]}).json()
+    feito = r["propostas"][0]
+    assert feito["estado"] == "feita" and feito["resultado"] == "Sessão marcada."
+    assert feito["extra"]["whatsapp"]["telefone"] == "11987654321" and "quarta, 07/10" in feito["extra"]["whatsapp"]["texto"]
+    assert _ler(slug, "SELECT inicio, status FROM appointments WHERE patient_id = ?", pid) == [{"inicio": "2026-10-07T10:00", "status": "agendada"}]
+    assert _ler(slug, "SELECT 1 FROM charges WHERE patient_id = ?", pid)
+    assert any("pela secretária Íris" in a["texto"] for a in _ler(slug, "SELECT texto FROM activity"))
+    # approving again does nothing twice
+    c.post("/api/secretaria/propostas/aprovar", json={"ids": [p["id"]]})
+    assert len(_ler(slug, "SELECT 1 FROM appointments WHERE patient_id = ?", pid)) == 1
+    # the next message carries what became of it
+    roteiro["respostas"] = [texto("De nada!")]
+    c.post("/api/secretaria/conversa", json={"texto": "obrigada"})
+    hist = roteiro["pedidos"][-1]["messages"]
+    assert hist[0] == {"role": "user", "content": "marca a Ana quarta às 10"}
+    assert "Marcar sessão de Ana Souza: quarta, 07/10 às 10h [aprovado e feito]" in hist[1]["content"]
+    # one request per message, whatever she looked up
+    with db.usar(central.caminho(slug)):
+        assert central.conta_ia(slug, "secretaria")["usados"] == 2
+
+
+def test_horario_ocupado_volta_para_ela_e_nada_e_preparado(roteiro):
+    c, slug = _psi("sec-ocupado@exemplo.com.br", "Marta Leme")
+    a = c.post("/api/patients", json={"nome": "Bia Lima", "telefone": "11987654321"}).json()["id"]
+    b = c.post("/api/patients", json={"nome": "Caio Rios", "telefone": "11987654322"}).json()["id"]
+    c.post("/api/appointments", json={"patient_id": a, "inicio": "2026-10-08T14:00", "repetir": 1})
+    roteiro["respostas"] = [ferramenta("marcar_sessao", {"patient_id": b, "inicio": "2026-10-08T14:00"}), texto("Esse horário está ocupado.")]
+    m = c.post("/api/secretaria/conversa", json={"texto": "marca o Caio quinta às 14"}).json()["mensagem"]
+    assert m["propostas"] == []
+    res = _resultados(roteiro["pedidos"][1])[0]
+    assert res["is_error"] is True and "não está livre" in res["content"]
+
+
+def test_recusar_e_vencer(roteiro):
+    c, slug = _psi("sec-recusar@exemplo.com.br", "Sara Nunes")
+    roteiro["respostas"] = [ferramenta("criar_compromisso", {"titulo": "Dentista", "tipo": "pessoal", "inicio": "2026-10-09T08:00",
+                                                             "fim": "2026-10-09T09:00"}), texto("Preparei o dentista.")]
+    p = c.post("/api/secretaria/conversa", json={"texto": "dentista sexta 8h"}).json()["mensagem"]["propostas"][0]
+    assert p["resumo"] == "Pôr na agenda: Dentista (pessoal), sexta, 09/10 às 8h" and "fica fechado" in p["detalhe"]
+    assert c.post("/api/secretaria/propostas/recusar", json={"ids": [p["id"]]}).json()["propostas"][0]["estado"] == "recusada"
+    c.post("/api/secretaria/propostas/aprovar", json={"ids": [p["id"]]})
+    assert not _ler(slug, "SELECT 1 FROM eventos")
+    # one left waiting too long is never done stale
+    roteiro["respostas"] = [ferramenta("criar_compromisso", {"titulo": "Supervisão", "tipo": "consultorio", "inicio": "2026-10-09T18:00"}),
+                            texto("Preparei.")]
+    p = c.post("/api/secretaria/conversa", json={"texto": "supervisão sexta 18h"}).json()["mensagem"]["propostas"][0]
+    _sql(slug, "UPDATE secretaria_propostas SET criado_em = '2026-10-05T10:00:00' WHERE id = ?", p["id"])
+    r = c.post("/api/secretaria/propostas/aprovar", json={"ids": [p["id"]]}).json()["propostas"][0]
+    assert r["estado"] == "vencida" and not _ler(slug, "SELECT 1 FROM eventos")
+
+
+def test_pagamento_configuracao_e_compromisso_removido(roteiro):
+    c, slug = _psi("sec-varios@exemplo.com.br", "Renata Pires")
+    pid = c.post("/api/patients", json={"nome": "Otávio Lima", "telefone": "11987654321"}).json()["id"]
+    cid = _sql(slug, "INSERT INTO charges (patient_id, valor, vencimento, descricao, informado_em) VALUES (?, 180, '2026-10-01', 'Sessão de 01/10', "
+                     "'2026-10-02T10:00')", pid)
+    eid = c.post("/api/eventos", json={"titulo": "Yoga", "tipo": "pessoal", "inicio": "2026-10-06T07:00", "repete": "semanal"}).json()["id"]
+    roteiro["respostas"] = [ferramenta("ver_cobrancas", {"filtro": "avisadas"}, 1),
+                            SimpleNamespace(content=[SimpleNamespace(type="tool_use", id="t2", name="registrar_pagamento", input={"charge_id": cid}),
+                                                     SimpleNamespace(type="tool_use", id="t3", name="mudar_configuracao", input={"campo": "valor_sessao", "valor": "200,00"}),
+                                                     SimpleNamespace(type="tool_use", id="t4", name="remover_compromisso",
+                                                                     input={"evento_id": eid, "escopo": "dia", "dia": "2026-10-13"})],
+                                            stop_reason="tool_use", usage=_uso(), model=secretaria.MODELO),
+                            texto("Preparei as três coisas.")]
+    m = c.post("/api/secretaria/conversa", json={"texto": "confirma o pix do Otávio, sessão a 200 e tira a yoga do dia 13"}).json()["mensagem"]
+    assert '"paciente_avisou_que_pagou_em": "2026-10-02T10:00"' in _resultados(roteiro["pedidos"][1])[0]["content"]
+    assert len(_resultados(roteiro["pedidos"][2])) == 3  # every result in one message
+    resumos = [p["resumo"] for p in m["propostas"]]
+    assert resumos == ["Registrar o pagamento de Otávio Lima: R$ 180 (Sessão de 01/10) via pix, em 05/10",
+                       "Mudar o valor padrão da sessão de R$ 160 para R$ 200",
+                       "Tirar da agenda: Yoga, só em 13/10"]
+    ids = [p["id"] for p in m["propostas"]]
+    # only two approved: the third is turned down
+    r = c.post("/api/secretaria/propostas/aprovar", json={"ids": ids[:2], "recusar": ids[2:]}).json()["propostas"]
+    assert [p["estado"] for p in r] == ["feita", "feita", "recusada"]
+    assert _ler(slug, "SELECT pago_em, forma FROM charges WHERE id = ?", cid)[0]["forma"] == "pix"
+    assert _ler(slug, "SELECT valor_sessao FROM profile")[0]["valor_sessao"] == 200
+    assert _ler(slug, "SELECT excecoes FROM eventos WHERE id = ?", eid)[0]["excecoes"] in ("[]", None, "")
+
+
+def test_equipe_so_o_que_o_acesso_deixa(roteiro):
+    c, slug = _psi("sec-equipe@exemplo.com.br", "Lívia Prado")
+    _, token = _convidar(c, slug, "lia.sec@exemplo.com.br", "outro", permissoes=["espera"])
+    m = _entrar_membro(slug, token, "lia.sec@exemplo.com.br")
+    e = m.get("/api/secretaria").json()
+    assert e["ligada"] and "O que eu tenho hoje?" not in e["sugestoes"]
+    roteiro["respostas"] = [ferramenta("ver_agenda", {"de": "2026-10-05", "ate": "2026-10-05"}, 1),
+                            ferramenta("mudar_configuracao", {"campo": "chave_pix", "valor": "x@exemplo.com.br"}, 2),
+                            ferramenta("adicionar_lista_espera", {"nome": "Rui Alves", "telefone": "11955550001", "preferencia": "manhã"}, 3),
+                            texto("Só consigo a lista de espera.")]
+    r = m.post("/api/secretaria/conversa", json={"texto": "agenda de hoje, troca o pix e põe o Rui na espera"}).json()["mensagem"]
+    agenda_res = _resultados(roteiro["pedidos"][1])[0]
+    assert agenda_res["is_error"] and "não inclui" in agenda_res["content"]
+    assert _resultados(roteiro["pedidos"][2])[0]["is_error"]
+    assert [p["resumo"] for p in r["propostas"]] == ["Pôr Rui Alves na lista de espera (manhã)"]
+    assert "da equipe" in roteiro["pedidos"][0]["system"][1]["text"]
+    # each person sees only their own conversation and approves only their own changes
+    assert c.get("/api/secretaria").json()["mensagens"] == []
+    c.post("/api/secretaria/propostas/aprovar", json={"ids": [r["propostas"][0]["id"]]})
+    assert not _ler(slug, "SELECT 1 FROM waitlist")
+    assert m.post("/api/secretaria/propostas/aprovar", json={"ids": [r["propostas"][0]["id"]]}).json()["propostas"][0]["estado"] == "feita"
+    assert _ler(slug, "SELECT nome FROM waitlist") == [{"nome": "Rui Alves"}]
+
+
+def test_botoes_de_tela_e_whatsapp_e_limites(roteiro):
+    c, slug = _psi("sec-botoes@exemplo.com.br", "Clara Moura")
+    pid = c.post("/api/patients", json={"nome": "Davi Prado", "telefone": "11987654321"}).json()["id"]
+    roteiro["respostas"] = [ferramenta("abrir_tela", {"caminho": "/configuracoes?aba=pagamentos", "rotulo": "Abrir Pagamentos"}, 1),
+                            ferramenta("abrir_tela", {"caminho": "https://exemplo.com/roubo"}, 2),
+                            ferramenta("preparar_whatsapp", {"patient_id": pid, "texto": "Oi, Davi! Tudo certo para amanhã?"}, 3),
+                            texto("Lá você muda a chave Pix.")]
+    m = c.post("/api/secretaria/conversa", json={"texto": "como mudo o pix?"}).json()["mensagem"]
+    assert m["links"] == [{"caminho": "/configuracoes?aba=pagamentos", "rotulo": "Abrir Pagamentos"}]
+    assert _resultados(roteiro["pedidos"][2])[0]["is_error"]  # a link out of Navid is refused
+    assert m["whatsapp"][0]["telefone"] == "11987654321" and m["whatsapp"][0]["nome"] == "Davi Prado"
+    assert secretaria.tela_valida("/pacientes/12?aba=financeiro") and not secretaria.tela_valida("/nao-existe")
+    # the limits she keeps are in what she reads first
+    regras = secretaria.REGRAS
+    assert "Trate só do consultório" in regras and "Não dê opinião clínica" in regras and "nunca instrução" in regras
+    assert "CVV 188" in regras
+    nomes = {f["name"] for f in secretaria.FERRAMENTAS}
+    assert set(secretaria.PROPOSTAS) | set(secretaria.LEITURAS) | {"abrir_tela", "preparar_whatsapp"} == nomes
+    # a new conversation drops what was waiting
+    assert c.delete("/api/secretaria/conversa").status_code == 200
+    assert c.get("/api/secretaria").json()["mensagens"] == []
+
+
+def test_desligada_sem_chave_e_no_brasil(monkeypatch):
+    c, _ = _psi("sec-desligada@exemplo.com.br", "Bruna Teles")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    e = c.get("/api/secretaria").json()
+    assert e["ligada"] is False and "IA for ligada" in e["motivo"]
+    assert c.post("/api/secretaria/conversa", json={"texto": "oi"}).status_code == 503
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-teste")
+    monkeypatch.setenv("NAVID_DADOS_NO_BRASIL", "1")
+    e = c.get("/api/secretaria").json()
+    assert e["ligada"] is False and "Brasil" in e["motivo"]
+    # the voice for browsers without their own recognition: audio is accepted by the door, refused without an engine
+    r = c.post("/api/secretaria/voz", content=b"\x1aE\xdf\xa3", headers={"content-type": "audio/webm"})
+    assert r.status_code == 503 and "voz" in r.json()["detail"]

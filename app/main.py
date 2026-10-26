@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 
 from . import (abordagens, admin, agenda, artigos, asaas, auth, autenticador, backup, busca, calendario, central, contrato, contrato_ia, creditos, custos, db,
                documentos, documentos_ia, envio, equipe, estilo, evolucao, exportar, financeiro, gestao, ia, jornada, logic, meusite, migracao, nfse, pendencias,
-               personalizar, plano, push, questionario_inicial, questionarios, sala, seed, transcricao, tributos, video, whatsapp, wiki)
+               personalizar, plano, push, questionario_inicial, questionarios, sala, secretaria, seed, transcricao, tributos, video, whatsapp, wiki)
 from .auth import own_patient, paciente
 from .db import iso, log
 
@@ -206,6 +206,7 @@ app.include_router(video.router)
 app.include_router(admin.router)
 app.include_router(plano.router)
 app.include_router(autenticador.router)
+app.include_router(secretaria.router)
 app.include_router(whatsapp.router)
 app.include_router(busca.router)
 app.include_router(busca.api)
