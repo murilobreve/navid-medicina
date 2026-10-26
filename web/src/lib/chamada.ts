@@ -387,7 +387,7 @@ export type TipoErroMidia = "bloqueado" | "sistema" | "ocupado" | "ausente" | "i
 export interface ErroMidia { tipo: TipoErroMidia; texto: string }
 export interface Aparelho { id: string; nome: string }
 export interface Aparelhos { mic: Aparelho[]; cam: Aparelho[]; alto: Aparelho[] }
-type Escolhidos = { mic?: string; cam?: string; alto?: string };
+type Escolhidos = { mic?: string; cam?: string; alto?: string; ruido?: boolean };
 
 const PREF = "navid:aparelhos";
 const lerPref = (): Escolhidos => { try { return JSON.parse(localStorage.getItem(PREF) || "{}") as Escolhidos; } catch { return {}; } };
@@ -401,6 +401,8 @@ const pedir = (tipo: "audio" | "video", id?: string, exato = true): MediaTrackCo
   return tipo === "video" ? { ...base, facingMode: "user" } : base;
 };
 
+// the microphone's noise reduction with AI (lib/ruido.ts) needs an AudioWorklet; without one, the browser's own stays
+export const suportaRuido = typeof window !== "undefined" && typeof window.AudioWorkletNode !== "undefined" && typeof WebAssembly !== "undefined";
 export const suportaAlto = typeof HTMLMediaElement !== "undefined" && "setSinkId" in HTMLMediaElement.prototype;
 export const suportaTela = typeof navigator !== "undefined" && !!navigator.mediaDevices?.getDisplayMedia && !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
@@ -463,6 +465,9 @@ export function useMidia() {
   const [aparelhos, setAparelhos] = useState<Aparelhos>({ mic: [], cam: [], alto: [] });
   const [escolhidos, setEscolhidos] = useState<Escolhidos>(lerPref);
   const [pediu, setPediu] = useState(false);  // asked at least once: the page says what failed only after that
+  // noise reduction with AI, on unless turned off on this browser; `limpa` is the cleaned microphone once it is running
+  const [ruido, setRuido] = useState(() => lerPref().ruido !== false);
+  const [limpa, setLimpa] = useState<MediaStreamTrack | null>(null);
   const pedindo = useRef(false);
   const vivo = useRef(true);
   const faixas = useRef<{ audio: MediaStreamTrack | null; video: MediaStreamTrack | null; tela: MediaStreamTrack | null }>({ audio: null, video: null, tela: null });
@@ -613,11 +618,52 @@ export function useMidia() {
   }, []);
   const pararTela = useCallback(() => { faixas.current.tela?.stop(); setTela(null); }, []);
 
-  // what the call sends: the microphone, and the screen when shared, else the camera
+  // the microphone through the noise reduction. Until its audio is running (a phone starts it only after a tap) and
+  // whenever it stops, the call sends the microphone as it is: never a silent one. Muting switches the microphone itself
+  // off, so the cleaned sound goes quiet with it
+  useEffect(() => {
+    setLimpa(null);
+    if (!audio || !ruido || !suportaRuido) return;
+    let vivo = true, conferir = 0, feito: import("./ruido").Limpeza | null = null;
+    const acordar = () => { void feito?.ctx.resume().catch(() => {}); };
+    import("./ruido").then((m) => m.limpar(audio)).then((l) => {
+      if (!vivo) { l.parar(); return; }
+      feito = l;
+      const pronto = () => { if (vivo) setLimpa(l.ctx.state === "running" ? l.faixa : null); };
+      l.ctx.onstatechange = pronto;
+      pronto();
+      acordar();
+      // the microphone with sound and the cleaned one silent, three times: this browser does not pass it on, the plain one
+      // goes. Seen working three times, it is left alone
+      let ruins = 0, bons = 0;
+      conferir = window.setInterval(() => {
+        if (l.ctx.state !== "running") return;
+        const ok = l.funciona();
+        if (ok === false && ++ruins >= 3) { window.clearInterval(conferir); l.ctx.onstatechange = null; setLimpa(null); }
+        else if (ok && ++bons >= 3) window.clearInterval(conferir);
+      }, 1500);
+      document.addEventListener("pointerdown", acordar);
+      document.addEventListener("keydown", acordar);
+    }, () => { /* no worklet, a blocked download: the browser's own noise suppression stays */ });
+    return () => {
+      vivo = false;
+      window.clearInterval(conferir);
+      document.removeEventListener("pointerdown", acordar);
+      document.removeEventListener("keydown", acordar);
+      feito?.parar();
+      setLimpa(null);
+    };
+  }, [audio, ruido]);
+  const alternarRuido = useCallback((v: boolean) => {
+    gravarPref({ ...lerPref(), ruido: v });
+    setRuido(v);
+  }, []);
+
+  // what the call sends: the microphone (cleaned when the noise reduction runs), and the screen when shared, else the camera
   const stream = useMemo(() => {
-    const t = [audio, tela ?? video].filter((x): x is MediaStreamTrack => !!x);
+    const t = [limpa ?? audio, tela ?? video].filter((x): x is MediaStreamTrack => !!x);
     return t.length ? new MediaStream(t) : null;
-  }, [audio, video, tela]);
+  }, [audio, limpa, video, tela]);
   // the self-view and the level meter
   const camera = useMemo(() => (video ? new MediaStream([video]) : null), [video]);
 
@@ -625,6 +671,6 @@ export function useMidia() {
   const erro = avisosMidia(erros).join(" ") || null;
   return { stream, camera, audio, tela: !!tela, telaStream,
     cam: cam && !!video, mic, erro, erros, pediu, aparelhos, escolhidos, ligar, desligar, alternarCam, alternarMic, trocar,
-    compartilharTela, pararTela, listar };
+    compartilharTela, pararTela, listar, ruido, ruidoAtivo: !!limpa, alternarRuido };
 }
 export type Midia = ReturnType<typeof useMidia>;

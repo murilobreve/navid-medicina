@@ -191,7 +191,7 @@ async def _seguranca(request: Request, call_next):
         host = (request.headers.get("host") or "").split(":")[0]
         ws = f" wss://{host} ws://{host}" if re.fullmatch(r"[a-z0-9.-]+", host or "") else ""
         h.setdefault("Content-Security-Policy",
-                     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; "
+                     "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; "
                      f"font-src 'self' data:; connect-src 'self'{ws}; media-src 'self' blob:; frame-src 'self'; frame-ancestors 'self'; "
                      "object-src 'none'; base-uri 'self'; form-action 'self'")
     return r
