@@ -39,6 +39,8 @@ const tipoCandidato = (c: string) => / typ (host|srflx|prflx|relay)/.exec(c)?.[1
 
 // how long a connection may take to come up before the screen says so and the psychologist's side tries a fresh one
 const ESPERA_CONEXAO = 15000;
+/** The room's socket checked every 10 s; silent for 25 s (no answer to two pings) it is taken for dead and replaced. */
+const PING_A_CADA = 10000, SILENCIO_MAX = 25000;
 const sala = (aid: number, extra = "") => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/sala/${aid}/ws${extra}`;
 const agoraHm = () => new Date().toTimeString().slice(0, 5);
 
@@ -88,6 +90,7 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
     // every offer has a number; answers and candidates carry it, so one meant for an older offer is dropped
     let numero = 0;
     let presente = false;  // the other person's room socket is open
+    let ofertaEm = 0;  // when the psychologist's side last offered: a "reiniciar" right after it is the same request
 
     const fechar = () => {
       window.clearTimeout(queda);
@@ -160,6 +163,7 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
     };
     const oferecer = async () => {
       numero += 1;
+      ofertaEm = Date.now();
       const p = novaConexao();
       p.addTransceiver("audio", { direction: "sendrecv" });
       p.addTransceiver("video", { direction: "sendrecv" });
@@ -215,10 +219,21 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
       const s = new WebSocket(sala(aid));
       ws.current = s;
       s.onopen = () => { if (ws.current === s) setDiag((d) => ({ ...d, sala: true })); };
+      // a socket can die without a word (the phone changed networks, Wi-Fi came back): the server answers each ping,
+      // and a socket silent for too long is replaced at once, not when the next message happens to fail
+      let ouvido = Date.now();
+      const batimento = window.setInterval(() => {
+        if (ws.current !== s) { window.clearInterval(batimento); return; }
+        if (s.readyState !== WebSocket.OPEN) return;
+        if (Date.now() - ouvido > SILENCIO_MAX) { window.clearInterval(batimento); trocarSocket(s); return; }
+        s.send(JSON.stringify({ tipo: "ping" }));
+      }, PING_A_CADA);
       s.onmessage = (ev) => {
+        ouvido = Date.now();
         let m: Msg;
         try { m = JSON.parse(ev.data); } catch { return; }
         tentativas = 0;
+        if (m.tipo === "pong") return;
         const n = Number(m.n) || 0;
         if (m.tipo === "estado") {
           ice.current = (m.ice as RTCIceServer[]) ?? [];
@@ -229,12 +244,19 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
           const ligado = pc.current?.connectionState === "connected";
           if (!m.outro) { if (!ligado) sozinho(); }
           else if (papel === "psi" && !ligado) void oferecer();
-          else if (papel === "pac" && !ligado) setEstado("ligando");
+          else if (papel === "pac" && !ligado) {
+            setEstado("ligando");
+            // back in a room where the psychologist already is, with no video: ask for an offer (the psychologist's
+            // side keeps a video that still flows when only the patient's socket blinked)
+            enviar({ tipo: "reiniciar" });
+          }
         } else if (m.tipo === "chegou") {
           presente = true;
           setDiag((d) => ({ ...d, outro: true }));
           setSaiuEm(null);
-          if (papel === "psi") void oferecer();  // the patient (re)opened the room: always a fresh connection
+          // the patient (re)opened the room: a fresh connection, unless the video is still flowing (only the patient's
+          // socket blinked); a patient page that lost its video asks with "reiniciar"
+          if (papel === "psi" && pc.current?.connectionState !== "connected") void oferecer();
         } else if (m.tipo === "saiu") {
           presente = false;
           setDiag((d) => ({ ...d, outro: false }));
@@ -254,7 +276,7 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
           void candidato(m.c as RTCIceCandidateInit, n);
         } else if (m.tipo === "reiniciar" && papel === "psi") {
           // the patient lost the connection; an offer of mine already on its way answers that
-          if (pc.current?.signalingState !== "have-local-offer") void oferecer();
+          if (pc.current?.signalingState !== "have-local-offer" && Date.now() - ofertaEm > 3000) void oferecer();
         } else if (m.tipo === "chat" && typeof m.texto === "string") {
           const texto = m.texto.slice(0, MAX_CHAT);
           setChat((c) => [...c, { id: c.length + 1, meu: false, texto, em: agoraHm() }]);
@@ -283,6 +305,22 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
         timer = window.setTimeout(abrir, Math.min(10000, 1000 * 2 ** Math.min(tentativas, 3)));
       };
     };
+    /** A socket that stopped answering: let it go and open a new one now (the video may keep flowing meanwhile). */
+    const trocarSocket = (s: WebSocket) => {
+      if (ws.current !== s) return;
+      ws.current = null;
+      setDiag((d) => ({ ...d, sala: false }));
+      try { s.close(); } catch { /* already gone */ }
+      window.clearTimeout(timer);
+      abrir();
+    };
+    // the network is back: a socket waiting for its next try opens now; an open one is checked
+    const voltouRede = () => {
+      if (!vivo) return;
+      if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify({ tipo: "ping" }));
+      else if (!ws.current) { window.clearTimeout(timer); tentativas = 0; abrir(); }
+    };
+    window.addEventListener("online", voltouRede);
     abrir();
     // closing or reloading the page is leaving too: the other side hears it now, not when the video times out
     const tchau = () => { if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify({ tipo: "tchau" })); };
@@ -311,6 +349,7 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
       vivo = false;
       window.clearInterval(medir);
       window.removeEventListener("pagehide", tchau);
+      window.removeEventListener("online", voltouRede);
       setQualidade(null);
       window.clearTimeout(timer);
       tchau();  // leaving the call on purpose

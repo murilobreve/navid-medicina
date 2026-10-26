@@ -49,14 +49,14 @@ def _turn_cloudflare() -> list[dict]:
     try:
         with urllib.request.urlopen(req, timeout=5) as r:
             ice = json.loads(r.read()).get("iceServers") or []
-    except (OSError, ValueError) as e:
+        ice = [s for s in (ice if isinstance(ice, list) else [ice]) if isinstance(s, dict)]
+        for s in ice:  # browsers block port 53: that URL only makes the call wait for its timeout
+            if isinstance(s.get("urls"), list):
+                s["urls"] = [u for u in s["urls"] if not str(u).split("?")[0].endswith(":53")]
+        return [s for s in ice if s.get("username")]  # the STUN entry is already in the list
+    except Exception as e:  # no answer, or an answer of another shape: never the room's failure
         print("TURN da Cloudflare:", repr(e))
         return []
-    ice = ice if isinstance(ice, list) else [ice]
-    for s in ice:  # browsers block port 53: that URL only makes the call wait for its timeout
-        if isinstance(s.get("urls"), list):
-            s["urls"] = [u for u in s["urls"] if not u.split("?")[0].endswith(":53")]
-    return [s for s in ice if s.get("username")]  # the STUN entry is already in the list
 
 
 def retransmissao_configurada() -> bool:
@@ -146,6 +146,9 @@ async def sala(ws: WebSocket, aid: int):
         await _recusar(ws, 4401 if not u else 4404)
         return
     papel = u["papel"]
+    if papel not in ("psi", "pac"):
+        await _recusar(ws, 4403)  # the call is the psychologist's and the patient's: a team account is not a third side
+        return
     if papel == "pac" and (u["patient_id"] != a["patient_id"] or not sala_aberta(a, agora)):
         await _recusar(ws, 4403)  # a patient enters only their own session, while its room is open
         return
@@ -153,26 +156,30 @@ async def sala(ws: WebSocket, aid: int):
     if papel == "psi" and ws.query_params.get("vigiar"):
         await _vigiar(ws, chave)
         return
+    # Cloudflare's TURN is a call over the network: before joining the room, never between joining and saying who is here
+    ice = await asyncio.to_thread(ice_servers, f"{slug}-{papel}")
     await ws.accept()
-    async with _lock:
-        sala_ = _salas.setdefault(chave, {})
-        velho = sala_.get(papel)
-        sala_[papel] = ws
-        presente = outro in sala_
-    if velho is not None:  # the same person opened the room in another tab: the newest one stays
-        try:
-            await velho.close(code=4000)
-        except Exception:
-            pass
-    if papel == "pac" and not presente:
-        push.sala_espera(slug, arq, aid)  # the psychologist's phone, from a thread: the socket doesn't wait for it
-    if papel == "pac":
-        await _aos_vigias(chave, {"tipo": "chegou", "papel": "pac"})
-    ice = await asyncio.to_thread(ice_servers, f"{slug}-{papel}")  # Cloudflare's TURN is a call over the network
-    await _enviar(ws, {"tipo": "estado", "papel": papel, "outro": presente, "ice": ice, "retransmissao": tem_retransmissao(ice)})
-    if presente:
-        await _enviar(_salas.get(chave, {}).get(outro), {"tipo": "chegou", "papel": papel})
     try:
+        async with _lock:
+            sala_ = _salas.setdefault(chave, {})
+            velho = sala_.get(papel)
+            sala_[papel] = ws
+            presente = outro in sala_
+            # "estado" is the first message on this socket, and it goes before the other side hears "chegou": the
+            # other side's offer can never reach this page before it knows the other person is here (both arriving at
+            # once, or both coming back after a deploy, used to tear down the call just built)
+            await _enviar(ws, {"tipo": "estado", "papel": papel, "outro": presente, "ice": ice, "retransmissao": tem_retransmissao(ice)})
+            if presente:
+                await _enviar(sala_.get(outro), {"tipo": "chegou", "papel": papel})
+        if velho is not None:  # the same person opened the room in another tab: the newest one stays
+            try:
+                await velho.close(code=4000)
+            except Exception:
+                pass
+        if papel == "pac" and not presente:
+            push.sala_espera(slug, arq, aid)  # the psychologist's phone, from a thread: the socket doesn't wait for it
+        if papel == "pac":
+            await _aos_vigias(chave, {"tipo": "chegou", "papel": "pac"})
         while True:
             texto = await ws.receive_text()
             if len(texto) > MAX_MSG:
@@ -181,7 +188,12 @@ async def sala(ws: WebSocket, aid: int):
                 msg = json.loads(texto)
             except ValueError:
                 continue
-            if isinstance(msg, dict) and msg.get("tipo") == "chat":
+            if not isinstance(msg, dict) or not isinstance(msg.get("tipo"), str):
+                continue
+            if msg["tipo"] == "ping":  # the page checks the socket is alive (a half-open one shows nothing otherwise)
+                await _enviar(ws, {"tipo": "pong"})
+                continue
+            if msg.get("tipo") == "chat":
                 texto = msg.get("texto")
                 if not isinstance(texto, str) or not texto.strip() or len(texto) > MAX_CHAT:
                     continue

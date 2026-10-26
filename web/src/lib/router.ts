@@ -1,21 +1,31 @@
 import { useMemo, useSyncExternalStore } from "react";
 
-/** Screens with unsaved changes (ui.useAvisoAoSair): each says whether going from `de` to `to` would lose them. */
-export const saidaGuardas = new Set<(to: string, de: string) => boolean>();
+/** What a screen asks before it is left, in its own words (the call in progress), instead of "Sair sem salvar?". */
+export type PerguntaSaida = { titulo: string; texto: string; confirmar: string; cancelar: string };
+/** Screens with unsaved changes (ui.useAvisoAoSair), or a call in progress: each says whether going from `de` to `to`
+ *  would lose something, and may say it in its own words. */
+export const saidaGuardas = new Set<(to: string, de: string) => boolean | PerguntaSaida>();
 
 /** How the app asks before throwing unsaved changes away: in its own window once a ToastHost is up (ui.tsx), the
  *  browser's before that. definirPergunta returns what takes it back. */
-const perguntas: (() => Promise<boolean>)[] = [];
-export function definirPergunta(fn: () => Promise<boolean>) {
+const perguntas: ((p?: PerguntaSaida) => Promise<boolean>)[] = [];
+export function definirPergunta(fn: (p?: PerguntaSaida) => Promise<boolean>) {
   perguntas.push(fn);
   return () => { const i = perguntas.lastIndexOf(fn); if (i >= 0) perguntas.splice(i, 1); };
 }
-const perguntar = () => perguntas[perguntas.length - 1]?.() ?? Promise.resolve(window.confirm("Há alterações não salvas nesta tela. Sair mesmo assim?"));
+const perguntar = (p: boolean | PerguntaSaida = true) => {
+  const propria = typeof p === "object" ? p : undefined;
+  return perguntas[perguntas.length - 1]?.(propria) ?? Promise.resolve(window.confirm(propria?.texto ?? "Há alterações não salvas nesta tela. Sair mesmo assim?"));
+};
 
 const endereco = () => location.pathname + location.search;
 let atual = endereco();   // the address the screens show
 let liberado = false;     // the next Back was already confirmed (the person chose to leave)
-const perde = (to: string) => [...saidaGuardas].some((g) => g(to, atual));
+/** false when nothing is lost going to `to`; else what to ask (true: the unsaved changes' question). */
+const perde = (to: string): boolean | PerguntaSaida => {
+  for (const g of saidaGuardas) { const r = g(to, atual); if (r) return r; }
+  return false;
+};
 
 // registered before any screen listens: the address changed by navigate() or by a screen of its own (mudarEndereco)
 window.addEventListener("diva:nav", () => { atual = endereco(); });
@@ -24,20 +34,22 @@ window.addEventListener("diva:nav", () => { atual = endereco(); });
 window.addEventListener("popstate", (e) => {
   const to = endereco();
   if (to === atual) return;   // only the #fragment changed
-  if (liberado || !perde(to)) { liberado = false; atual = to; return; }
+  const p = liberado ? false : perde(to);
+  if (!p) { liberado = false; atual = to; return; }
   e.stopImmediatePropagation();
   history.pushState(null, "", atual);
-  void perguntar().then((sair) => { if (sair) { liberado = true; history.back(); } });
+  void perguntar(p).then((sair) => { if (sair) { liberado = true; history.back(); } });
 });
 
 /** Whether the screen may go to `to`: at once without unsaved changes, else the person's answer. */
-export const podeSair = (to: string) => (perde(to) ? perguntar() : Promise.resolve(true));
+export const podeSair = (to: string) => { const p = perde(to); return p ? perguntar(p) : Promise.resolve(true); };
 
 /** A small history router: paths like /pacientes/3 and a query string. `forcar`: already asked (logging out). */
 export function navigate(to: string, replace = false, forcar = false) {
   if (to === endereco()) return;
-  if (forcar || !perde(to)) { ir(to, replace); return; }
-  void perguntar().then((sair) => { if (sair) ir(to, replace); });
+  const p = forcar ? false : perde(to);
+  if (!p) { ir(to, replace); return; }
+  void perguntar(p).then((sair) => { if (sair) ir(to, replace); });
 }
 function ir(to: string, replace: boolean) {
   if (replace) history.replaceState(null, "", to);
