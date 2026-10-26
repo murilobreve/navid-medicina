@@ -89,6 +89,8 @@ export function PortalHome({ pid }: { pid: number }) {
   const formCk = ck.aberta && (!ck.feito || mudarCk);
   // a session on Google Meet: the patient opens the link (a new tab) and asks to join; opening it counts as arriving
   const meetProx = prox?.sala?.tipo === "meet" ? prox.sala.link : null;
+  // at the consultório: the address, and the room only as a way out for a session that turns out to be by video
+  const local = prox?.presencial ?? null;
   const comHumor = formCk || (p.config.recursos.humor && !alta);
   const nova = p.contratos_aceitos.length > 0 || !!p.contrato_aceito_em;
   const zapLink = zap && <> pelo <a href={zap} target="_blank" rel="noopener noreferrer">WhatsApp da clínica</a></>;
@@ -97,15 +99,17 @@ export function PortalHome({ pid }: { pid: number }) {
     <section className="card dark next">
       <h2 className="h3" style={{ color: "#EEF2F8" }}>{emCurso ? "Sua sessão está acontecendo" : "Sua próxima sessão"}</h2>
       <span className="when">{hm(prox.inicio)}</span>
-      <span className="who">{emCurso ? (meetProx ? "Pelo Google Meet" : "Por vídeo") : `${when(prox.inicio, now).replace(/ às.*/, "")}, ${meetProx ? "pelo Google Meet" : "por vídeo"}`}</span>
+      <span className="who">{emCurso ? (local ? "No consultório" : meetProx ? "Pelo Google Meet" : "Por vídeo") : `${when(prox.inicio, now).replace(/ às.*/, "")}, ${local ? "no consultório" : meetProx ? "pelo Google Meet" : "por vídeo"}`}</span>
       {prox.status === "confirmada" && <Chip tone="ok">Presença confirmada</Chip>}
-      {meetProx ? <span className="small muted">{pode || emCurso ? `O link já está aberto. Você vai pedir para entrar e ${quem(psi)} aceita.` : `O link abre às ${hm(abre)}, ${until(abre, now)}.`}</span>
+      {local ? (local.endereco && <span className="small muted">{local.endereco}</span>)
+        : meetProx ? <span className="small muted">{pode || emCurso ? `O link já está aberto. Você vai pedir para entrar e ${quem(psi)} aceita.` : `O link abre às ${hm(abre)}, ${until(abre, now)}.`}</span>
         : emCurso ? <span className="wait"><i />{Psi} já está na sala esperando você.</span>
         : prox.sala_espera_em ? <span className="wait"><i />Você está na sala de espera. {prox.inicio > now ? `${Psi} entra às ${hm(prox.inicio)}.` : `${Psi} entra em instantes.`}</span>
         : <span className="small muted">{pode ? "A sala de espera já está aberta." : `A sala de espera abre às ${hm(abre)}, ${until(abre, now)}.`}</span>}
       {ck.aberta && ck.feito && !mudarCk && <CheckinFeito c={ck.feito} psi={psi} onMudar={() => setMudarCk(true)} />}
       <div className="row wrap" style={{ marginTop: 4 }}>
-        {(hoje || emCurso) && meetProx ? <>
+        {local ? ((local.video && hoje || emCurso) && <a className="btn" href={`/paciente/sessao/${prox.id}`} onClick={onLink(`/paciente/sessao/${prox.id}`)}>Hoje é por vídeo? Entrar na sala</a>)
+        : (hoje || emCurso) && meetProx ? <>
           {(pode || emCurso) && <a className="btn primary" href={meetProx} target="_blank" rel="noopener noreferrer" onClick={() => chegouPeloMeet(prox)}>Entrar pelo Google Meet</a>}
           <a className="btn" href={`/paciente/sessao/${prox.id}`} onClick={onLink(`/paciente/sessao/${prox.id}`)}>Preparar a sessão</a>
         </> : (hoje || emCurso) && <a className="btn primary" href={`/paciente/sessao/${prox.id}`} onClick={onLink(`/paciente/sessao/${prox.id}`)}>

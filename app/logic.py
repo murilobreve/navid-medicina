@@ -161,6 +161,8 @@ MENSAGENS = {
     "alta": ("Notícias depois da alta", "3 meses depois da alta, para quem aceitou",
              "Oi, {nome}. Faz três meses que encerramos o nosso processo e queria saber como você está. Se quiser conversar, é só responder."),
 }
+CONVITE_PRESENCIAL = MENSAGENS["convite"][2].replace("As nossas sessões por vídeo acontecem no espaço de {consultorio}.",
+                                                      "No espaço de {consultorio} ficam os nossos horários e o que eu enviar para você.")
 # the welcome promises only what is on its way: the questionário inicial when it is on, the contract when it goes
 CADASTRO_SEM = "Oi, {nome}. Boas-vindas ao espaço de {consultorio}. Em seguida mando o link para você criar o seu acesso"
 CADASTRO_FIM = {(True, True): MENSAGENS["cadastro"][2].removeprefix(CADASTRO_SEM),
@@ -222,12 +224,30 @@ def texto(chave: str, nome: str, sem_acesso: bool = False, pid: int | None = Non
         return modelo
 
 
+def presencial(pid: int) -> bool:
+    """This patient's sessions happen at the consultório (contrato._modalidade: the consultório's way, narrowed by what
+    the patient chose): their messages carry the address, never a video room."""
+    from . import contrato  # late: it builds on this module
+    p = db.row("SELECT modalidade, mostrar_endereco, end_logradouro FROM profile WHERE id = 1") or {}
+    return contrato._modalidade(p, db.row("SELECT modalidade FROM patients WHERE id = ?", pid) or {}) == "presencial"
+
+
+def endereco_consultorio() -> str:
+    from . import contrato  # late: it builds on this module
+    return contrato._endereco_consultorio(db.row("SELECT end_logradouro, end_bairro, cidade, end_uf, end_cep FROM profile WHERE id = 1") or {})
+
+
 def com_link_da_sessao(texto_: str, pid: int, aid: int, convite: str | None = None) -> str:
     """The way into the session at the end of a message the psychologist sends by hand: the room's link, or, for a
     patient with no account yet, the link to create it (the room is reached through it). A text with {link} already has
     it; a text of the psychologist's own without it gets it on a line of its own. `convite`: an invite link made before
-    (booking a session makes one); otherwise only one already open is used, never inviting on its own."""
+    (booking a session makes one); otherwise only one already open is used, never inviting on its own. A session at
+    the consultório (`presencial`) gets the address instead."""
     from . import auth, whatsapp  # late: they build on this module
+    if presencial(pid):
+        onde = endereco_consultorio()
+        texto_ = texto_.replace("{link}", onde)
+        return texto_ if not onde or onde in texto_ else f"{texto_}\nEndereço: {onde}"
     if convite is None and not db.value("SELECT 1 FROM users WHERE patient_id = ?", pid) \
             and db.value("SELECT 1 FROM invites WHERE patient_id = ? AND usado_em IS NULL AND expira_em > ?", pid, iso(db.now())):
         convite = auth.link_convite(pid)  # the open one: nothing is written
@@ -247,6 +267,10 @@ def padrao_msg(chave: str, pid: int | None = None) -> str:
         from . import contrato, questionario_inicial  # late: they build on this module
         vai = bool(contrato.pendente(pid)) if pid else bool(db.value("SELECT contrato_auto FROM profile WHERE id = 1"))
         return CADASTRO_SEM + CADASTRO_FIM[(questionario_inicial.ativo(), vai)]
+    if chave == "convite":  # "por vídeo" only where every session is
+        from . import meusite  # late: it builds on this module
+        if meusite.modalidade(db.row("SELECT modalidade, mostrar_endereco, end_logradouro FROM profile WHERE id = 1") or {}) != "online":
+            return CONVITE_PRESENCIAL
     return MENSAGENS[chave][2]
 
 
@@ -346,6 +370,21 @@ def pix_texto(valor: float) -> str:
     return f"Pix de {reais(valor)} para a chave {chave}." if chave else SEM_PIX
 
 
+def trocar_chave_pix(c, antes: str, depois: str) -> int:
+    """The charge messages nobody sent yet carry the Pix as it was written: a new key goes into them, and a removed one
+    leaves "Me avise como prefere pagar" (never a key that no longer receives). How many changed."""
+    def pix(valor: float, chave: str) -> str:
+        return f"Pix de {reais(valor)} para a chave {chave}." if chave else SEM_PIX
+    n = 0
+    for o in c.execute("SELECT o.id, o.texto, ch.valor FROM outbox o JOIN charges ch ON ch.id = json_extract(o.dados, '$.charge_id') "
+                       "WHERE o.origem = 'cobranca' AND o.enviada_em IS NULL").fetchall():
+        velho = pix(o["valor"], antes)
+        if velho in o["texto"]:
+            c.execute("UPDATE outbox SET texto = ? WHERE id = ?", (o["texto"].replace(velho, pix(o["valor"], depois)), o["id"]))
+            n += 1
+    return n
+
+
 def descricao_msg(descricao: str) -> str:
     """A charge's description inside a sentence: "Sessão de 24/10" reads "sessão de 24/10"; anything else as typed."""
     return descricao[:1].lower() + descricao[1:] if re.match(r"sess[ãa]o\b", descricao, re.I) else descricao
@@ -442,7 +481,8 @@ def run_automations() -> int:
             ini = datetime.fromisoformat(a["inicio"])
             faltam_min = ini - agora
             if faltam_min <= timedelta(minutes=60):
-                if once(c, f"lembrete1h:{a['id']}"):
+                # at the consultório there is no room to open: the reminder of the day before was the one
+                if once(c, f"lembrete1h:{a['id']}") and not presencial(a["pid"]):
                     enviar(c, a["pid"], "WhatsApp", assunto("lembrete1h"),
                            com_link_da_sessao(texto("lembrete1h", a["nome"], hora=hora_txt(ini), quando=dia_hora(a["inicio"])), a["pid"], a["id"]), "lembrete",
                            dados={"modelo": "navid_lembrete_1h", "aid": a["id"], "inicio": a["inicio"]}, aviso={"inicio": a["inicio"], "aid": a["id"], "em_breve": True})

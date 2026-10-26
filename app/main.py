@@ -310,11 +310,22 @@ def _idade(nasc: str | None) -> int | None:
 PARA_PACIENTE = ("id", "patient_id", "inicio", "duracao", "status", "primeira", "confirmada_em", "sala_espera_em", "iniciada_em", "encerrada_em")
 
 
-def _para_paciente(a: dict, cfg: dict | None = None) -> dict:
+def _onde(pid: int) -> dict | None:
+    """A patient seen at the consultório: the address, and whether the room still opens (a consultório that sees people
+    both ways may have a session by video now and then; one that only sees them in person never does)."""
+    if not logic.presencial(pid):
+        return None
+    p = db.row("SELECT modalidade, mostrar_endereco, end_logradouro FROM profile WHERE id = 1") or {}
+    return {"endereco": logic.endereco_consultorio(), "video": meusite.modalidade(p) != "presencial"}
+
+
+def _para_paciente(a: dict, cfg: dict | None = None, onde: dict | None | bool = False) -> dict:
     """An appointment as the patient may see it: without the notes the psychologist is typing in the room,
-    and with where it happens (Navid's room or the Meet link: video.link_da_sessao)."""
+    and with where it happens (Navid's room or the Meet link: video.link_da_sessao; at the consultório: `presencial`).
+    `onde`: _onde() read once for a list of the same patient's sessions."""
     out = {k: a[k] for k in PARA_PACIENTE if k in a}  # what it may see, named: a new column stays out until it's added here
     out["sala"] = video.link_da_sessao(a, cfg)
+    out["presencial"] = _onde(a["patient_id"]) if onde is False and "patient_id" in a else (onde or None)
     return out
 
 
@@ -578,7 +589,7 @@ def put_profile(body: dict = Body(...)):
                 sets.pop("foto_tipo", None)
         if sets.get(k) and (not re.fullmatch(r"data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+", sets[k]) or len(sets[k]) > 400_000):
             raise HTTPException(422, "A imagem precisa ser JPG, PNG ou WebP de até 300 KB.")
-    antigo = db.row("SELECT telefone, foto, foto_psi FROM profile WHERE id = 1") or {}
+    antigo = db.row("SELECT telefone, foto, foto_psi, chave_pix FROM profile WHERE id = 1") or {}
     if "telefone" in sets:
         fone = re.sub(r"\D", "", str(sets["telefone"] or ""))
         # checked when it changes (the site's wizard and the page's WhatsApp button need the area code)
@@ -620,6 +631,8 @@ def put_profile(body: dict = Body(...)):
             raise HTTPException(422, "Escolha pelo menos uma abordagem.")
         sets.pop("abordagem", None)  # the text follows the list
     soltos: list[str] = []
+    rotulados = [k for k in sets if k in ROTULOS_PERFIL]  # what the history names as changed
+    antes_perfil = (db.row(f"SELECT {', '.join(rotulados)} FROM profile WHERE id = 1") or {}) if rotulados else {}
     if sets or novas:
         with db.tx() as c:
             if sets:
@@ -628,10 +641,17 @@ def put_profile(body: dict = Body(...)):
                 soltos = meusite.soltar_recortes(c, trocadas)
             if "contrato_em" in sets:  # the first screen's text: who had accepted gets the new one, as before
                 contrato.modelo_mudou(c, reenviar=True)
+            if "chave_pix" in sets and sets["chave_pix"] != (antigo.get("chave_pix") or ""):
+                logic.trocar_chave_pix(c, antigo.get("chave_pix") or "", sets["chave_pix"])
+                if equipe.eh_membro():  # where the patients' money goes: the psychologist hears of it
+                    logic.alertar(c, "aviso", "A chave Pix mudou", f"{(db.quem.get() or {}).get('nome') or 'Alguém da equipe'} trocou a chave Pix da clínica para "
+                                  f"{sets['chave_pix'] or 'nenhuma'}. Confira se está certa.", link="/configuracoes?aba=pagamentos")
             if novas and novas != logic.abordagens_do_consultorio():
                 logic.definir_abordagens(c, novas)
                 log(c, "psi", _me(), "Mudou as abordagens da clínica: " + ", ".join(abordagens.ABORDAGENS[k]["curto"] for k in novas) + ".")
-            log(c, "psi", _me() if "nome" not in sets else (sets["nome"] or "Psicólogo"), "Atualizou as configurações da clínica.")
+            mudou = list(dict.fromkeys(ROTULOS_PERFIL[k] for k in sets if k in ROTULOS_PERFIL and k in antes_perfil and not _igual(sets[k], antes_perfil[k])))
+            log(c, "psi", _me() if "nome" not in sets else (sets["nome"] or "Psicólogo"), "Atualizou as configurações da clínica"
+                + (": " + ", ".join(mudou) + "." if mudou else "."))
     meusite.descartar_originais(soltos)
     return equipe.filtrar_perfil(_profile())
 
@@ -1336,7 +1356,8 @@ def get_patient(pid: int):
         p["notas"], p["alertas"], p["mensagens"] = [], [], []
         p["cobrancas"] = [c for c in p["cobrancas"] if c.get("convenio_id") is None]  # the plan pays those
         cfg_video = video.config()  # read once for every session
-        p["sessoes"] = [_para_paciente(a, cfg_video) for a in p["sessoes"]]
+        onde = _onde(pid)
+        p["sessoes"] = [_para_paciente(a, cfg_video, onde) for a in p["sessoes"]]
         p["contato_emergencia"] = ""
         p["demanda"] = ""  # the psychologist's own words for why the patient came
         p["formulacao"], p["formulacao_outras"] = {}, []
@@ -1421,7 +1442,7 @@ def patient_pulse(pid: int):
                        "AND convenio_id IS NULL AND vencimento <= ?", pid, agora.date().isoformat())
     pend = db.rows("SELECT questionario FROM tasks WHERE patient_id = ? AND feita_em IS NULL", pid)
     return {"agora": iso(agora), "versao": hashlib.sha256(repr(marca).encode()).hexdigest()[:16],
-            "proxima": _para_paciente(_status_vivo(proxima)) if proxima else None,
+            "proxima": _para_paciente(_status_vivo(proxima), onde=_onde(pid)) if proxima else None,
             "tarefas": len([t for t in pend if not t["questionario"]]), "questionarios": len([t for t in pend if t["questionario"]]),
             "cobrancas_abertas": abertas, "contrato": bool(contrato.pendente(pid))}
 
@@ -1608,7 +1629,7 @@ def create_appointment(body: dict = Body(...)):
     aviso = None
     # a patient with no account yet: the "sessão marcada" message carries the link to create it (made here, before the
     # transaction below)
-    convite = auth.link_convite(pid) if not realizada and inicio > agora else None
+    convite = auth.link_convite(pid) if not realizada and inicio > agora and not logic.presencial(pid) else None
     with db.tx() as c:
         for i in range(repetir):
             ini = inicio + timedelta(days=passo * i)

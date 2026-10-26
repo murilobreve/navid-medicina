@@ -286,7 +286,7 @@ def catalogo() -> dict:
                        "instrucoes": {"resumo": t["resumo"], "itens": t["itens"], "cuidados": t["cuidados"], "norma": t["norma"]}}
                       for k, t in TIPOS.items()],
             "gerais": GERAIS, "variaveis": [{"chave": k, "rotulo": r, "grupo": g} for k, (r, g, _) in VARIAVEIS.items()],
-            **rotulos(), "ia": ia.configurada()}
+            **rotulos(), "ia": ia.configurada(), "ia_prontuario": ia.configurada("documento"), "so_brasil": ia.clinica_desligada()}
 
 
 # ------------------------------------------------------------------ the values, for one patient

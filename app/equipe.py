@@ -74,7 +74,7 @@ AREAS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
 PERMISSOES = [k for _, _, itens in AREAS for k, _, _ in itens]
 # a switch that does something needs the one that shows it
 DEPENDE = {"agenda_editar": "agenda_ver", "agenda_confirmar": "agenda_ver", "pacientes_editar": "pacientes_ver",
-           "financeiro_cobrar": "financeiro_ver", "financeiro_caixa": "financeiro_ver"}
+           "financeiro_cobrar": "financeiro_ver", "financeiro_caixa": "financeiro_ver", "documentos_adm": "pacientes_ver"}
 PADRAO = {
     "recepcionista": ["agenda_ver", "agenda_editar", "agenda_confirmar", "pacientes_ver", "pacientes_editar", "espera"],
     "secretario": ["agenda_ver", "agenda_editar", "agenda_confirmar", "pacientes_ver", "pacientes_editar", "espera",

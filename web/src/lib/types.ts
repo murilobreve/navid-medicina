@@ -272,7 +272,9 @@ export interface MensagemWhatsapp {
   sessao: { id: number; inicio: string; quando: string; sala: SalaSessao } | null; modelos: ModeloWhatsapp[];
 }
 // each session row carries its own Meet link; the patient's also say where the session happens
-export interface Appointment { meet_link?: string; meet_origem?: "" | "manual" | "google"; sala?: SalaSessao }
+export interface Appointment { meet_link?: string; meet_origem?: "" | "manual" | "google"; sala?: SalaSessao;
+  /** the patient's own view: a patient seen at the consultório (the address; `video`: the room still opens, for a session by video now and then) */
+  presencial?: { endereco: string; video: boolean } | null }
 
 // ------------------------------------------------------------------ plano e verificação (app/plano.py)
 export interface PagamentoNavid { id: number; valor: number; meses: number; status: "informado" | "confirmado" | "recusado"; informado_em: string;
@@ -797,6 +799,7 @@ export interface TipoDocumento {
 export interface CatalogoDocumentos {
   tipos: TipoDocumento[]; gerais: string[]; variaveis: { chave: string; rotulo: string; grupo: string }[];
   rotulos: Record<string, string>; blocos: Record<string, string>; ia: boolean;
+  ia_prontuario: boolean; so_brasil: boolean;  // a draft from the record (off where patients' data stays in Brazil); `ia`: importing one's model
 }
 export interface PreviaDocumento { pecas: PecaContrato[]; faltam: FaltaContrato[]; completar: string[]; menor: boolean }
 export interface MaterialDocumento { evolucoes: number; anamnese: boolean; escalas: number; tarefas: number; transcricoes: number; sessoes: number; fora?: number; demanda?: boolean }
