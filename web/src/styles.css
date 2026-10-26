@@ -1376,6 +1376,7 @@ ol.transcricao li.pac b { color: var(--brand-ink, var(--ink)); }
 .topbar .topo-titulo { font: 600 15px/1.2 var(--font-display); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .topbar .topo-clinica { display: none; min-width: 0; text-decoration: none; }
 .topbar .topo-clinica .lockup-c { color: var(--ink); }
+.topbar .topo-sair { flex: none; gap: 6px; min-height: 40px; }   /* the patient leaves from any screen (App.tsx) */
 .topbar .topo-clinica .lockup-c b { font-size: 15px; }
 .topbar .eu { display: inline-flex; border-radius: 50%; text-decoration: none; }
 .topbar .eu:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }

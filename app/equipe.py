@@ -318,6 +318,9 @@ _ROTAS: list[tuple[str, str, tuple]] = [
     # agenda
     ("GET", r"/api/appointments", (AGENDA,)),
     ("POST", r"/api/appointments", (MARCAR,)),
+    ("POST", r"/api/appointments/agora", (MARCAR,)),  # a session starting now (the room asks for clinical access)
+    ("GET", rf"/api/appointments/{ID}/exclusao", (MARCAR,)),
+    ("DELETE", rf"/api/appointments/{ID}", (MARCAR,)),
     ("GET", rf"/api/appointments/{ID}", (AGENDA, ("c", "appointments"))),  # main.get_appointment takes out the clinical part
     ("PATCH", rf"/api/appointments/{ID}", (MARCAR, CONFIRMAR, ("c", "appointments"))),  # main.patch_appointment checks what changes
     ("POST", rf"/api/appointments/{ID}/lembrete", (CONFIRMAR,)),
