@@ -4,6 +4,6 @@ import { ConfigAparelhos } from "./Chamada";
 import { useMidia } from "../lib/chamada";
 
 export default function TesteAparelhos({ onClose }: { onClose: () => void }) {
-  const midia = useMidia();
+  const midia = useMidia(false);
   return <ConfigAparelhos midia={midia} onClose={() => { midia.desligar(); onClose(); }} />;
 }

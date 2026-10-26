@@ -13,29 +13,35 @@ import { Som, Tela } from "./Tela";
 /* ---------------------------------------------------------------- the microphone's level */
 type CtxAudio = typeof AudioContext;
 
-/** How loud the microphone is now, from 0 to 1: the bar that moves while the person speaks. */
-export function useNivel(faixa: MediaStreamTrack | null) {
-  const [nivel, setNivel] = useState(0);
+/** How loud the microphone is now: the bar that moves while the person speaks. It is drawn straight on the element,
+ *  fifteen times a second, without going through React (a state per frame re-rendered the whole devices panel). */
+export function MedidorMic({ faixa, ligado }: { faixa: MediaStreamTrack | null; ligado: boolean }) {
+  const caixa = useRef<HTMLDivElement>(null), barra = useRef<HTMLElement>(null);
   useEffect(() => {
-    setNivel(0);
-    if (!faixa || faixa.readyState !== "live") return;
+    const mostrar = (n: number) => {
+      if (barra.current) barra.current.style.transform = `scaleX(${n})`;
+      caixa.current?.setAttribute("aria-valuenow", String(Math.round(n * 100)));
+    };
+    mostrar(0);
+    const t = ligado ? faixa : null;
+    if (!t || t.readyState !== "live") return;
     const Ctx: CtxAudio | undefined = window.AudioContext ?? (window as unknown as { webkitAudioContext?: CtxAudio }).webkitAudioContext;
     if (!Ctx) return;
     const ctx = new Ctx();
-    const fonte = ctx.createMediaStreamSource(new MediaStream([faixa]));
+    const fonte = ctx.createMediaStreamSource(new MediaStream([t]));
     const an = ctx.createAnalyser();
     an.fftSize = 512;
     fonte.connect(an);
     const buf = new Uint8Array(an.fftSize);
     let raf = 0, ultimo = 0;
-    const passo = (t: number) => {
+    const passo = (agora: number) => {
       raf = requestAnimationFrame(passo);
-      if (t - ultimo < 66) return;  // fifteen times a second is enough for the eye
-      ultimo = t;
+      if (agora - ultimo < 66) return;  // fifteen times a second is enough for the eye
+      ultimo = agora;
       an.getByteTimeDomainData(buf);
       let soma = 0;
       for (const x of buf) { const v = (x - 128) / 128; soma += v * v; }
-      setNivel(Math.min(1, Math.sqrt(soma / buf.length) * 5));
+      mostrar(Math.min(1, Math.sqrt(soma / buf.length) * 5));
     };
     raf = requestAnimationFrame(passo);
     // a page opened without a tap starts its sound paused: the first tap anywhere wakes the meter
@@ -48,15 +54,10 @@ export function useNivel(faixa: MediaStreamTrack | null) {
       fonte.disconnect();
       void ctx.close().catch(() => {});
     };
-  }, [faixa]);
-  return nivel;
-}
-
-export function MedidorMic({ faixa, ligado }: { faixa: MediaStreamTrack | null; ligado: boolean }) {
-  const n = useNivel(ligado ? faixa : null);
+  }, [faixa, ligado]);
   return (
-    <div className="medidor" role="meter" aria-label="Volume do microfone" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(n * 100)}>
-      <i style={{ transform: `scaleX(${n})` }} />
+    <div ref={caixa} className="medidor" role="meter" aria-label="Volume do microfone" aria-valuemin={0} aria-valuemax={100} aria-valuenow={0}>
+      <i ref={barra} style={{ transform: "scaleX(0)" }} />
     </div>
   );
 }
@@ -98,7 +99,15 @@ const idDe = (t: MediaStreamTrack | null | undefined) => t?.getSettings().device
 function PortaoVoz({ midia }: { midia: Midia }) {
   const [n, setN] = useState<NivelPortao | null>(null);
   const { assinarNivel } = midia;
-  useEffect(() => assinarNivel(setN), [assinarNivel]);
+  // ten times a second for the bar (the gate says it thirty), right away when it opens or closes
+  useEffect(() => {
+    let ultimo = 0, aberto: boolean | null = null;
+    return assinarNivel((x) => {
+      const agora = performance.now();
+      if (x.aberto === aberto && agora - ultimo < 100) return;
+      ultimo = agora; aberto = x.aberto; setN(x);
+    });
+  }, [assinarNivel]);
   const pos = (db: number) => Math.max(0, Math.min(1, (db - LIMITE_MIN) / (LIMITE_MAX - LIMITE_MIN))) * 100;
   const aberto = midia.portaoAtivo && !!n?.aberto;
   return (
@@ -129,7 +138,8 @@ function PortaoVoz({ midia }: { midia: Midia }) {
   );
 }
 
-export function PainelAparelhos({ midia }: { midia: Midia }) {
+/** `comPrevia`: the preview above already shows the microphone's bar, so the panel does not draw a second one. */
+export function PainelAparelhos({ midia, comPrevia = false }: { midia: Midia; comPrevia?: boolean }) {
   const { aparelhos: ap, escolhidos: e } = midia;
   const micAtual = idDe(midia.audio) ?? e.mic;
   const camAtual = idDe(midia.camera?.getVideoTracks()[0]) ?? e.cam;
@@ -151,7 +161,7 @@ export function PainelAparelhos({ midia }: { midia: Midia }) {
       {lista("mic", "Microfone", ap.mic, micAtual)}
       {midia.audio && (
         <div className="col" style={{ gap: 4 }}>
-          <MedidorMic faixa={midia.audio} ligado={midia.mic} />
+          {!comPrevia && <MedidorMic faixa={midia.audio} ligado={midia.mic} />}
           <span className="tiny muted">{midia.mic ? "Fale algo: a barra deve se mexer." : "Microfone desligado: ligue para ver a barra."}</span>
         </div>
       )}
@@ -159,9 +169,9 @@ export function PainelAparelhos({ midia }: { midia: Midia }) {
         <label className="row ruido-opcao" style={{ gap: 10, alignItems: "flex-start" }}>
           <input type="checkbox" className="switch" checked={midia.ruido} onChange={(x) => midia.alternarRuido(x.target.checked)} />
           <span className="col" style={{ gap: 2 }}>
-            <span>Reduzir ruído com IA</span>
-            <span className="tiny muted">Tira barulho de teclado, rua, ventilador e louça e deixa a voz. Roda neste aparelho: o som não vai para outro lugar.{midia.processamentoFalhou ? " Não funcionou neste aparelho: o microfone vai como está."
-              : midia.ruido && !midia.ruidoAtivo ? " Começa quando você fala, depois de um toque na tela." : ""}</span>
+            <span>Redução de ruído forte, com IA</span>
+            <span className="tiny muted">Para um lugar barulhento: tira teclado, rua, ventilador e louça e deixa a voz. Sem ela, o navegador já reduz o ruído comum, e a fala baixa passa melhor. Roda neste aparelho: o som não vai para outro lugar.{midia.processamentoFalhou ? " Não funcionou neste aparelho: o microfone vai como está."
+              : midia.ruido && !midia.ruidoAtivo ? " Começa na chamada, quando você fala." : ""}</span>
           </span>
         </label>
       )}
@@ -210,7 +220,7 @@ export function ConfigAparelhos({ midia, onClose }: { midia: Midia; onClose: () 
       footer={<button type="button" className="btn primary" onClick={onClose}>Pronto</button>}>
       <div className="col" style={{ gap: 14 }}>
         <Previa midia={midia} />
-        <PainelAparelhos midia={midia} />
+        <PainelAparelhos midia={midia} comPrevia />
       </div>
     </Drawer>
   );

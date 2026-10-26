@@ -39,8 +39,9 @@ const tipoCandidato = (c: string) => / typ (host|srflx|prflx|relay)/.exec(c)?.[1
 
 // how long a connection may take to come up before the screen says so and the psychologist's side tries a fresh one
 const ESPERA_CONEXAO = 15000;
-/** The room's socket checked every 10 s; silent for 25 s (no answer to two pings) it is taken for dead and replaced. */
-const PING_A_CADA = 10000, SILENCIO_MAX = 25000;
+/** The room's socket checked every 10 s; a ping unanswered for 15 s means it is dead and is replaced. Counted from the
+ *  ping, not from the last message: a hidden tab's timers may run once a minute, and a slow tick is not a dead socket. */
+const PING_A_CADA = 10000, SEM_RESPOSTA_MAX = 15000;
 const sala = (aid: number, extra = "") => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/sala/${aid}/ws${extra}`;
 const agoraHm = () => new Date().toTimeString().slice(0, 5);
 
@@ -91,9 +92,13 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
     let numero = 0;
     let presente = false;  // the other person's room socket is open
     let ofertaEm = 0;  // when the psychologist's side last offered: a "reiniciar" right after it is the same request
+    let ouvidoEm = 0, checando = 0;  // when the current room socket last spoke; a pending quick check of it
+    let envioFraco = false, envioBons = 0;  // what the other side receives from this one is suffering (remote-inbound-rtp)
+    let qRuins = 0, qBoas = 0;  // windows in a row of a weak and of a good link, for the badge
 
     const fechar = () => {
       window.clearTimeout(queda);
+      window.clearTimeout(checando); checando = 0;
       window.clearTimeout(espera);
       pc.current?.close();
       pc.current = null;
@@ -120,7 +125,6 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
       fechar();
       const p = new RTCPeerConnection({ iceServers: ice.current });
       pc.current = p;
-      const meu = numero;
       setDiag((d) => ({ ...d, oferta: false, resposta: false, meus: {}, deles: {}, ice: "new" }));
       p.oniceconnectionstatechange = () => { if (pc.current === p) setDiag((d) => ({ ...d, ice: p.iceConnectionState })); };
       const stream = new MediaStream();
@@ -132,7 +136,7 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
         if (!e.candidate || pc.current !== p) return;
         const t = tipoCandidato(e.candidate.candidate);
         setDiag((d) => ({ ...d, meus: { ...d.meus, [t]: (d.meus[t] ?? 0) + 1 } }));
-        enviar({ tipo: "ice", c: e.candidate.toJSON(), n: meu });
+        enviar({ tipo: "ice", c: e.candidate.toJSON(), n: numero });  // the current offer: an ICE restart keeps this connection
       };
       p.onconnectionstatechange = () => {
         if (pc.current !== p) return;
@@ -143,29 +147,60 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
           tentandoDesde = 0;
           setDemorando(false);
           setEstado("conectada");
+          ajustarEnvio(p, envioFraco, !!minhaMidia.current?.tela);
           const v = localRef.current?.getVideoTracks()[0], a = localRef.current?.getAudioTracks()[0];
           enviar({ tipo: "midia", ...(minhaMidia.current ?? { cam: !!v?.enabled, mic: !!a?.enabled, tela: false }) });
         } else if (s === "disconnected" || s === "failed") {
           setEstado("instavel");
-          // a short drop comes back by itself; a long one gets a new connection, if the other person is still there
+          checarSocket();  // the network that dropped the media probably took the room's socket with it
+          // ICE comes back by itself from drops of up to ~15 s (Chrome calls it failed after that): wait for it,
+          // then new network paths on this same connection (ICE restart), not a new one
           queda = window.setTimeout(() => {
             if (pc.current !== p) return;
             if (!presente) { sozinho(); return; }
             recomecar();
-          }, s === "failed" ? 0 : 5000);
+          }, s === "failed" ? 0 : 10000);
         }
       };
       return p;
     };
     const recomecar = () => {
-      if (papel === "psi") void oferecer();
+      if (papel === "psi") void reiniciarIce();
       else enviar({ tipo: "reiniciar" });
+    };
+    /** New network paths for the connection that exists (keeps tracks, stream, encryption): an ICE restart. */
+    const reiniciarIce = async () => {
+      const p = pc.current;
+      if (!p || p.signalingState !== "stable" || !p.remoteDescription) { void oferecer(); return; }
+      numero += 1;
+      ofertaEm = Date.now();
+      const meu = numero;
+      try {
+        const o = await p.createOffer({ iceRestart: true });
+        if (pc.current !== p || numero !== meu) return;
+        await p.setLocalDescription(o);
+        enviar({ tipo: "oferta", sdp: p.localDescription, n: numero, reinicio: true });
+        vigiar(p);
+      } catch { void oferecer(); }
+    };
+    /** A quick check of the room's socket: no word back in 3 s and it is replaced now. */
+    const checarSocket = () => {
+      const s = ws.current;
+      if (!s || s.readyState !== WebSocket.OPEN || checando) return;
+      const desde = Date.now();
+      s.send(JSON.stringify({ tipo: "ping" }));
+      checando = window.setTimeout(() => { checando = 0; if (ws.current === s && ouvidoEm < desde) trocarSocket(s); }, 3000);
     };
     const oferecer = async () => {
       numero += 1;
       ofertaEm = Date.now();
       const p = novaConexao();
-      p.addTransceiver("audio", { direction: "sendrecv" });
+      const ta = p.addTransceiver("audio", { direction: "sendrecv" });
+      // audio redundancy (RED) first: each packet carries the one before, so lost packets cost far less of the voice
+      // (concealed audio at 10% loss: 7% without, 0.6% with; it costs about one more voice's worth of bits)
+      const cs = RTCRtpReceiver.getCapabilities?.("audio")?.codecs ?? [];
+      const red = cs.filter((c) => /\/red$/i.test(c.mimeType));
+      if (red.length && "setCodecPreferences" in ta) try { ta.setCodecPreferences([...red, ...cs.filter((c) => !/\/red$/i.test(c.mimeType))]); } catch { /* an older browser: Opus with its own FEC */ }
       p.addTransceiver("video", { direction: "sendrecv" });
       colocarFaixas();
       setEstado("ligando");
@@ -178,7 +213,21 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
         vigiar(p);
       } catch { /* a newer offer replaced this one */ }
     };
-    const responder = async (sdp: RTCSessionDescriptionInit, n: number) => {
+    const responder = async (sdp: RTCSessionDescriptionInit, n: number, reinicio = false) => {
+      const atual = pc.current;
+      if (reinicio && atual && atual.signalingState === "stable" && atual.remoteDescription) {  // an ICE restart: the same connection, new paths
+        numero = n;
+        try {
+          await atual.setRemoteDescription(sdp);
+          for (const c of fila.current.splice(0)) await atual.addIceCandidate(c).catch(() => {});
+          const r = await atual.createAnswer();
+          if (pc.current !== atual) return;
+          await atual.setLocalDescription(r);
+          enviar({ tipo: "resposta", sdp: atual.localDescription, n });
+          vigiar(atual);
+        } catch { enviar({ tipo: "reiniciar" }); }
+        return;
+      }
       numero = n;
       const p = novaConexao();
       try {
@@ -221,15 +270,16 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
       s.onopen = () => { if (ws.current === s) setDiag((d) => ({ ...d, sala: true })); };
       // a socket can die without a word (the phone changed networks, Wi-Fi came back): the server answers each ping,
       // and a socket silent for too long is replaced at once, not when the next message happens to fail
-      let ouvido = Date.now();
+      let esperando = 0;  // when the ping still unanswered went (0: none)
       const batimento = window.setInterval(() => {
         if (ws.current !== s) { window.clearInterval(batimento); return; }
         if (s.readyState !== WebSocket.OPEN) return;
-        if (Date.now() - ouvido > SILENCIO_MAX) { window.clearInterval(batimento); trocarSocket(s); return; }
-        s.send(JSON.stringify({ tipo: "ping" }));
+        if (esperando && Date.now() - esperando > SEM_RESPOSTA_MAX) { window.clearInterval(batimento); trocarSocket(s); return; }
+        if (!esperando) { esperando = Date.now(); s.send(JSON.stringify({ tipo: "ping" })); }
       }, PING_A_CADA);
       s.onmessage = (ev) => {
-        ouvido = Date.now();
+        esperando = 0;  // anything that arrives says the socket is alive
+        if (ws.current === s) ouvidoEm = Date.now();
         let m: Msg;
         try { m = JSON.parse(ev.data); } catch { return; }
         tentativas = 0;
@@ -269,14 +319,14 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
           sozinho();
           setSaiuEm(agoraHm());
         } else if (m.tipo === "oferta" && papel === "pac") {
-          void responder(m.sdp as RTCSessionDescriptionInit, n);
+          void responder(m.sdp as RTCSessionDescriptionInit, n, m.reinicio === true);
         } else if (m.tipo === "resposta" && papel === "psi") {
           void aceitar(m.sdp as RTCSessionDescriptionInit, n);
         } else if (m.tipo === "ice") {
           void candidato(m.c as RTCIceCandidateInit, n);
         } else if (m.tipo === "reiniciar" && papel === "psi") {
           // the patient lost the connection; an offer of mine already on its way answers that
-          if (pc.current?.signalingState !== "have-local-offer" && Date.now() - ofertaEm > 3000) void oferecer();
+          if (pc.current?.signalingState !== "have-local-offer" && Date.now() - ofertaEm > 3000) void reiniciarIce();
         } else if (m.tipo === "chat" && typeof m.texto === "string") {
           const texto = m.texto.slice(0, MAX_CHAT);
           setChat((c) => [...c, { id: c.length + 1, meu: false, texto, em: agoraHm() }]);
@@ -317,7 +367,7 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
     // the network is back: a socket waiting for its next try opens now; an open one is checked
     const voltouRede = () => {
       if (!vivo) return;
-      if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify({ tipo: "ping" }));
+      if (ws.current?.readyState === WebSocket.OPEN) checarSocket();
       else if (!ws.current) { window.clearTimeout(timer); tentativas = 0; abrir(); }
     };
     window.addEventListener("online", voltouRede);
@@ -332,16 +382,31 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
       const p = pc.current;
       if (!p || p.connectionState !== "connected") { setQualidade(null); return; }
       try {
-        let rtt = 0, perdidos = 0, recebidos = 0;
+        let rtt = 0, perdidos = 0, recebidos = 0, perdaEnvio = 0, saida = Infinity;
         (await p.getStats()).forEach((r) => {
-          if (r.type === "candidate-pair" && r.state === "succeeded" && r.nominated && r.currentRoundTripTime) rtt = r.currentRoundTripTime;
+          if (r.type === "remote-inbound-rtp" && r.kind === "video" && typeof r.fractionLost === "number") perdaEnvio = r.fractionLost;
+          if (r.type === "candidate-pair" && r.state === "succeeded" && r.nominated) {
+            if (r.currentRoundTripTime) rtt = r.currentRoundTripTime;
+            if (typeof r.availableOutgoingBitrate === "number") saida = r.availableOutgoingBitrate;  // this side's upload, as the call measures it
+          }
           if (r.type === "inbound-rtp") { perdidos += r.packetsLost ?? 0; recebidos += r.packetsReceived ?? 0; }
         });
-        if (antes.conexao !== p) antes = { perdidos, recebidos, conexao: p };  // a new connection counts from zero
+        if (antes.conexao !== p) { antes = { perdidos, recebidos, conexao: p }; qRuins = qBoas = 0; }  // a new connection counts from zero
         const dp = Math.max(0, perdidos - antes.perdidos), dr = Math.max(0, recebidos - antes.recebidos);
         antes = { perdidos, recebidos, conexao: p };
         const perda = dp + dr > 0 ? dp / (dp + dr) : 0;
-        setQualidade(rtt > 0.6 || perda > 0.08 ? "fraca" : "boa");
+        // the badge: on after two weak windows (8 s), off after three good ones; a weak link is said once, not every 4 s
+        // (it flapped 9 to 20 times in 90 s). A choked upload counts too: on 4G it freezes the other side's picture
+        // with little loss or delay to show for it
+        const ruimQ = rtt > 0.6 || perda > 0.08 || saida < 150_000, boaQ = rtt < 0.4 && perda < 0.04 && saida >= 200_000;
+        qRuins = ruimQ ? qRuins + 1 : 0;
+        qBoas = boaQ ? qBoas + 1 : 0;
+        setQualidade((q) => (qRuins >= 2 ? "fraca" : q === "fraca" && qBoas < 3 ? "fraca" : "boa"));
+        // what this side sends: down at once when the other side loses it and the upload has little room (random loss
+        // with bandwidth to spare keeps the picture), back up only after ~12 s of good link
+        const ruim = rtt > 0.6 || saida < 200_000 || (perdaEnvio >= 0.05 && saida < 2 * VIDEO_MAX);  // the estimate starts near 300k: not below it
+        envioBons = ruim ? 0 : envioBons + 1;
+        if (ruim !== envioFraco && (ruim || envioBons >= 3)) { envioFraco = ruim; ajustarEnvio(p, envioFraco, !!minhaMidia.current?.tela); }
       } catch { /* the connection closed meanwhile */ }
     }, 4000);
 
@@ -367,8 +432,10 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
 
   /** Tell the other side that the camera or the microphone changed (they see "câmera desligada"). */
   const avisarMidia = useCallback((cam: boolean, mic: boolean, tela = false) => {
+    const antes = minhaMidia.current?.tela;
     minhaMidia.current = { cam, mic, tela };
     enviar({ tipo: "midia", cam, mic, tela });
+    if (antes !== tela && pc.current?.connectionState === "connected") ajustarEnvio(pc.current, false, tela);  // a screen needs more room
   }, [enviar]);
   const encerrar = useCallback(() => enviar({ tipo: "encerrar" }), [enviar]);
   /** A chat message: it goes only while the other person is in the room (the server keeps nothing to hand over later). */
@@ -432,10 +499,35 @@ const PREF = "navid:aparelhos";
 const lerPref = (): Escolhidos => { try { return JSON.parse(localStorage.getItem(PREF) || "{}") as Escolhidos; } catch { return {}; } };
 const gravarPref = (e: Escolhidos) => { try { localStorage.setItem(PREF, JSON.stringify(e)); } catch { /* private window: the choice lasts this visit */ } };
 
-const AUDIO: MediaTrackConstraints = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
-const VIDEO: MediaTrackConstraints = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } };
+const MOVEL = typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+/** The browser's own noise suppression, unless the noise reduction with AI runs (useMidia): the two together swallowed
+ *  soft words and cut their ends (measured). Mono: a voice. */
+let nsDoNavegador = true;
+const audioPedido = (): MediaTrackConstraints => ({ echoCancellation: true, noiseSuppression: nsDoNavegador, autoGainControl: true, channelCount: 1 });
+// a face in a one-to-one session: 540p (360p on a phone) at 24 fps is plenty, and leaves the voice room on a weak link
+const VIDEO: MediaTrackConstraints = MOVEL ? { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24, max: 24 } }
+  : { width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 24, max: 24 } };
+/** The video's ceiling (bits per second): what keeps the call light and the voice ahead when the network tightens
+ *  (an uncapped 720p took 1.6–2.5 Mbps and lost 13% of the voice under a 700 kbps squeeze; capped, 0.4%). A weak
+ *  connection halves the picture and the frame rate; a shared screen gets more, for text. */
+const VIDEO_MAX = MOVEL ? 500_000 : 800_000, VIDEO_FRACO = 250_000, TELA_MAX = 1_200_000;
+/** What this side sends: the video under its ceiling (lower on a weak link, higher for a shared screen), keeping its frame
+ *  rate and giving up resolution when squeezed; the voice ahead of the picture. Applied once connected and when that changes. */
+function ajustarEnvio(p: RTCPeerConnection, fraco: boolean, tela: boolean) {
+  for (const t of p.getTransceivers()) {
+    const kind = t.receiver.track?.kind;
+    const pr = t.sender.getParameters() as RTCRtpSendParameters & { degradationPreference?: string };
+    if (!pr.encodings?.length) continue;
+    if (kind === "video") {
+      Object.assign(pr.encodings[0], tela ? { maxBitrate: TELA_MAX, maxFramerate: 15, scaleResolutionDownBy: 1 }
+        : fraco ? { maxBitrate: VIDEO_FRACO, maxFramerate: 15, scaleResolutionDownBy: 2 } : { maxBitrate: VIDEO_MAX, maxFramerate: 24, scaleResolutionDownBy: 1 });
+      pr.degradationPreference = tela ? "maintain-resolution" : "maintain-framerate";
+    } else if (kind === "audio") Object.assign(pr.encodings[0], { priority: "high", networkPriority: "high" });
+    void t.sender.setParameters(pr).catch(() => { /* renegotiating: the next change applies it */ });
+  }
+}
 const pedir = (tipo: "audio" | "video", id?: string, exato = true): MediaTrackConstraints => {
-  const base = tipo === "audio" ? AUDIO : VIDEO;
+  const base = tipo === "audio" ? audioPedido() : VIDEO;
   if (id) return { ...base, deviceId: exato ? { exact: id } : { ideal: id } };
   return tipo === "video" ? { ...base, facingMode: "user" } : base;
 };
@@ -490,21 +582,23 @@ export function avisosMidia(e: { mic?: ErroMidia; cam?: ErroMidia }): string[] {
 /** One device: the one chosen before, or the default when it is gone or busy. */
 async function abrir(tipo: "audio" | "video", id?: string): Promise<MediaStreamTrack> {
   try {
-    return (await navigator.mediaDevices.getUserMedia({ [tipo]: pedir(tipo, id) })).getTracks()[0];
+    return falar((await navigator.mediaDevices.getUserMedia({ [tipo]: pedir(tipo, id) })).getTracks()[0]);
   } catch (e) {
     const n = (e as DOMException)?.name;
     if (id && (n === "OverconstrainedError" || n === "NotFoundError" || n === "NotReadableError"))
-      return (await navigator.mediaDevices.getUserMedia({ [tipo]: pedir(tipo) })).getTracks()[0];
+      return falar((await navigator.mediaDevices.getUserMedia({ [tipo]: pedir(tipo) })).getTracks()[0]);
     throw e;
   }
 }
+/** A microphone is a voice: the encoder is told so. */
+const falar = (t: MediaStreamTrack) => { if (t?.kind === "audio" && "contentHint" in t) t.contentHint = "speech"; return t; };
 
 /** The camera, the microphone and the speaker of this side of the call, as Meet does it: one permission prompt when
  *  both work, and each one on its own when one fails, so a busy or missing camera never takes the microphone with it.
  *  The microphone mutes by switching its track off (it comes back at once); the camera stops (its light goes off) and
  *  opens again. Devices are chosen from a list, remembered on this browser, and followed when unplugged. A shared
  *  screen goes in place of the camera. `stream` is what the call sends: a new object whenever a track changes. */
-export function useMidia() {
+export function useMidia(ativo = true) {
   const [audio, setAudio] = useState<MediaStreamTrack | null>(null);
   const [video, setVideo] = useState<MediaStreamTrack | null>(null);
   const [tela, setTela] = useState<MediaStreamTrack | null>(null);
@@ -514,8 +608,9 @@ export function useMidia() {
   const [aparelhos, setAparelhos] = useState<Aparelhos>({ mic: [], cam: [], alto: [] });
   const [escolhidos, setEscolhidos] = useState<Escolhidos>(lerPref);
   const [pediu, setPediu] = useState(false);  // asked at least once: the page says what failed only after that
-  // noise reduction with AI, on unless turned off on this browser; `limpa` is the cleaned microphone once it is running
-  const [ruido, setRuido] = useState(() => lerPref().ruido !== false);
+  // noise reduction with AI, off unless turned on on this browser (the browser's own suppression keeps soft words better
+  // and costs nothing; this one is for a noisy room); `limpa` is the cleaned microphone once it is running
+  const [ruido, setRuido] = useState(() => lerPref().ruido === true);
   // the gate (Discord's input sensitivity): off unless turned on, a soft voice must not be cut in a session
   const [portao, setPortao] = useState(() => lerPref().portao === true);
   const [limite, setLimite] = useState(() => lerPref().limite ?? LIMITE_PADRAO);
@@ -523,6 +618,7 @@ export function useMidia() {
   limiteRef.current = limite;
   const limpeza = useRef<import("./ruido").Limpeza | null>(null);
   const ouvintes = useRef(new Set<(n: import("./ruido").NivelPortao) => void>());
+  const [ouvindo, setOuvindo] = useState(0);  // meters of the gate open (the devices panel): its level is needed before the call
   const [limpa, setLimpa] = useState<MediaStreamTrack | null>(null);
   const [falhou, setFalhou] = useState(false);  // the cleaning never passed sound on with this microphone: the plain one goes
   const pedindo = useRef(false);
@@ -590,7 +686,7 @@ export function useMidia() {
       if (!a && precisaV) {
         try {  // both at once: one permission prompt
           const s = await navigator.mediaDevices.getUserMedia({ audio: pedir("audio", pref.mic, false), video: pedir("video", pref.cam, false) });
-          a = s.getAudioTracks()[0] ?? null;
+          a = s.getAudioTracks()[0] ? falar(s.getAudioTracks()[0]) : null;
           v = s.getVideoTracks()[0] ?? null;
         } catch { /* each one on its own below: keep what works, say what failed */ }
       }
@@ -678,21 +774,23 @@ export function useMidia() {
   // the microphone through the noise reduction and the gate. Until their sound is seen coming out (a phone starts the
   // audio only after a tap) and whenever it stops, the call sends the microphone as it is: never a silent one. Muting switches the microphone itself
   // off, so the cleaned sound goes quiet with it
+  const usarRuido = ruido && !falhou;
+  const processar = (ativo || ouvindo > 0) && !!audio && (usarRuido || portao) && suportaRuido;
   useEffect(() => {
     setLimpa(null);
-    setFalhou(false);
-    if (!audio || (!ruido && !portao) || !suportaRuido) return;
+    // before the call (the preview, the waiting room) nothing runs: two audio contexts and the network ran for nothing
+    if (!processar || !audio) return;
     let vivo = true, conferir = 0, feito: import("./ruido").Limpeza | null = null;
     const acordar = () => { void feito?.ctx.resume().catch(() => {}); };
     // the import on its own: a failure of the cleaning itself must not look like a chunk that failed to load (main.tsx
     // reloads the page for those, which would drop the call)
     const modulo = import("./ruido");
-    modulo.then((m) => m.limpar(audio, { ruido, limite: portao ? limiteRef.current : null })).then((l) => {
+    modulo.then((m) => m.limpar(audio, { ruido: usarRuido, limite: portao ? limiteRef.current : null })).then((l) => {
       if (!vivo) { l.parar(); return; }
       feito = l;
       limpeza.current = l;
       l.limite(limiteRef.current);  // moved while it was loading
-      l.aoNivel((n) => ouvintes.current.forEach((f) => f(n)));
+      l.aoNivel(ouvintes.current.size ? (n) => ouvintes.current.forEach((f) => f(n)) : null);
       // the cleaned sound goes into the call only once it came out at the end while the microphone had sound: a binary
       // that did not start, or an audio graph that passes nothing on, never sends silence. Clear sound in and nothing out
       // for a second and a half (the binary takes a moment to start): the plain microphone stays for good
@@ -723,9 +821,25 @@ export function useMidia() {
       feito?.parar();
       setLimpa(null);
     };
-  }, [audio, ruido, portao]);
+  }, [audio, processar, usarRuido, portao]);  // eslint-disable-line react-hooks/exhaustive-deps
+  // the browser's own noise suppression follows the noise reduction with AI: on when it is off or failed. Chrome ignores
+  // the change on a live microphone, so it opens again (the same device), as choosing another one does
+  const ns = !(usarRuido && suportaRuido);
+  useEffect(() => {
+    if (nsDoNavegador === ns) return;
+    nsDoNavegador = ns;
+    const velha = faixas.current.audio;
+    if (!velha) return;
+    let vivo2 = true;
+    abrir("audio", velha.getSettings().deviceId ?? lerPref().mic).then((t) => {
+      if (!vivo2 || !vivo.current || faixas.current.audio !== velha) { t.stop(); return; }
+      t.enabled = micRef.current; velha.stop(); seguir(t, "audio"); setAudio(t);
+    }, () => { /* the old one goes on */ });
+    return () => { vivo2 = false; };
+  }, [ns, seguir]);
   const alternarRuido = useCallback((v: boolean) => {
     gravarPref({ ...lerPref(), ruido: v });
+    setFalhou(false);  // tried again on purpose
     setRuido(v);
   }, []);
   const alternarPortao = useCallback((v: boolean) => {
@@ -741,7 +855,13 @@ export function useMidia() {
   /** The gate's level and whether it is open, for a meter; returns how to stop listening. */
   const assinarNivel = useCallback((f: (n: import("./ruido").NivelPortao) => void) => {
     ouvintes.current.add(f);
-    return () => { ouvintes.current.delete(f); };
+    setOuvindo(ouvintes.current.size);
+    limpeza.current?.aoNivel((n) => ouvintes.current.forEach((g) => g(n)));
+    return () => {
+      ouvintes.current.delete(f);
+      setOuvindo(ouvintes.current.size);
+      if (!ouvintes.current.size) limpeza.current?.aoNivel(null);  // nobody looking: the gate stops reporting its level
+    };
   }, []);
 
   // what the call sends: the microphone (cleaned when the noise reduction runs), and the screen when shared, else the camera

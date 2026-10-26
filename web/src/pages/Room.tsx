@@ -107,7 +107,7 @@ export default function Room({ id }: { id: number }) {
   const [feito, setFeito] = useState<number[]>(() => { try { return JSON.parse(ler(chaveRoteiro) || "[]") as number[]; } catch { return []; } });
   const [zap, setZap] = useState(false);
   const [esperando, setEsperando] = useState(false);  // in the call before the session began: it begins when the patient connects
-  const midia = useMidia();
+  const midia = useMidia(naChamada);  // the noise reduction and the gate run only in the call (or while their panel is open)
   const fechada = !!a && ["realizada", "cancelada", "faltou"].includes(a.status);
   // the call's text chat: open or not, and how many of the other person's messages were seen
   const [chatAberto, setChatAberto] = useState(false);

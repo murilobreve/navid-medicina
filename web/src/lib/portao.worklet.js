@@ -13,6 +13,12 @@ class Portao extends AudioWorkletProcessor {
     this.segura = 0;       // blocks left before closing
     this.ganho = 0;
     this.blocos = 0;
+    this.ouvir = false;    // the page's meter is open: only then the level goes to it
+    this.avisado = false;  // whether the page was last told it is open
+    // the power averaged over ~10 ms: the short peaks of a fan's or a street's rumble no longer keep reopening the gate
+    this.pot = 0;
+    this.a = Math.exp(-128 / (0.01 * sampleRate));
+    this.port.onmessage = (e) => { this.ouvir = !!(e.data && e.data.ouvir); };
     this.hold = Math.ceil((0.35 * sampleRate) / 128);
     this.abre = 1 / (0.005 * sampleRate);
     this.fecha = 1 / (0.08 * sampleRate);
@@ -23,7 +29,8 @@ class Portao extends AudioWorkletProcessor {
     if (!ent || ent.length === 0) return true;
     let soma = 0, n = 0;
     for (const ch of ent) { for (let i = 0; i < ch.length; i++) soma += ch[i] * ch[i]; n += ch.length; }
-    const db = n ? 10 * Math.log10(soma / n + 1e-12) : -120;
+    this.pot = this.a * this.pot + (1 - this.a) * (n ? soma / n : 0);
+    const db = 10 * Math.log10(this.pot + 1e-12);
     this.env = Math.max(db, this.env - 0.6);  // about 220 dB/s: a pause between syllables does not close it
     const limite = params.limite[0];
     if (this.env >= limite) { this.aberto = true; this.segura = this.hold; }
@@ -40,7 +47,10 @@ class Portao extends AudioWorkletProcessor {
       }
       if (c === sai.length - 1) this.ganho = g;
     }
-    if (++this.blocos % 12 === 0) this.port.postMessage({ nivel: this.env, aberto: this.aberto });  // about 30 times a second
+    // opening and closing always go (the page checks the cleaned sound by them); the level for the meter, about 30 times
+    // a second, only while it is open
+    const mudou = this.aberto !== this.avisado;
+    if (mudou || (++this.blocos % 12 === 0 && this.ouvir)) { this.avisado = this.aberto; this.port.postMessage({ nivel: this.env, aberto: this.aberto }); }
     return true;
   }
 }
