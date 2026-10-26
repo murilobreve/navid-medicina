@@ -352,6 +352,20 @@ def do_consultorio(perfil_abordagens: str | None) -> list[str]:
     return lista or [PADRAO]
 
 
+def formulacao_completa(chave: str | None, form: dict) -> list[dict]:
+    """The case formulation as written: the approach's own fields, then what was written under another approach (a patient
+    whose approach changed), labelled as that approach named it. Nothing written is ever left out of a screen or a file."""
+    atual = [{"chave": c, "rotulo": r, "valor": str(form.get(c) or "").strip(), "outra": ""} for c, r, _ in ABORDAGENS[chave if chave in ABORDAGENS else PADRAO]["formulacao"]]
+    vistas = {f["chave"] for f in atual}
+    rotulos = {}
+    for a in ABORDAGENS.values():
+        for c, r, _ in a["formulacao"]:
+            rotulos.setdefault(c, (r, a["curto"]))
+    outras = [{"chave": k, "rotulo": rotulos.get(k, (k, ""))[0], "valor": str(v or "").strip(), "outra": rotulos.get(k, ("", ""))[1]}
+              for k, v in (form or {}).items() if k not in vistas and str(v or "").strip()]
+    return atual + outras
+
+
 def config(chave: str | None) -> dict:
     """Everything a screen needs for one patient's approach, with the registro forms spelled out."""
     k = chave if chave in ABORDAGENS else PADRAO

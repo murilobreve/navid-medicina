@@ -1063,6 +1063,9 @@ COLUNAS_NOVAS = [
     ("charges", "asaas_status", "TEXT NOT NULL DEFAULT ''"),          # as Asaas last said: PENDING, OVERDUE, RECEIVED, DELETED...
     ("charges", "pago_via", "TEXT NOT NULL DEFAULT ''"),              # 'asaas': the Pix automático confirmed it, nobody marked it
     ("charges", "informado_em", "TEXT"),                              # the patient said they paid; paid only once the psychologist confirms
+    ("charges", "pela_sessao", "INTEGER NOT NULL DEFAULT 0"),         # called off together with its session: undoing that brings it back
+    ("charges", "mantida", "INTEGER NOT NULL DEFAULT 0"),             # its session was called off too late and it stayed ("em cima da hora")
+    ("charges", "credito", "INTEGER NOT NULL DEFAULT 0"),             # paid, its session called off: it goes to the next one booked
     # documentos do CFP (app/documentos.py)
     ("patients", "nome_social", "TEXT NOT NULL DEFAULT ''"),            # the name the documents use when there is one (Resolução CFP 06/2019)
     ("documentos", "extra", "TEXT NOT NULL DEFAULT '{}'"),              # {"equipe": [{nome, profissao, registro}]}: who else signs a team's report
@@ -1271,6 +1274,7 @@ def log(c: sqlite3.Connection, tipo: str, autor: str, texto: str, quando: dateti
     c.execute("INSERT INTO activity (quando, tipo, autor, texto) VALUES (?, ?, ?, ?)",
               (iso(quando or now()), tipo, autor, texto))
     if q and tipo in ("psi", "equipe") and q["papel"] in ("psi", "equipe"):
+        q["registrado"] = True  # auth.gate: this request is in the history already
         c.execute("INSERT INTO historico (quando, user_id, nome, papel, acao, texto, ip) VALUES (?, ?, ?, ?, 'alteracao', ?, ?)",
                   (now(seconds=True).isoformat(timespec="seconds"), q["user_id"], q["nome"], q["papel"], texto, q.get("ip", "")))
 

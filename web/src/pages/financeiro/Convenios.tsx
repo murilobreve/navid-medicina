@@ -6,10 +6,9 @@ import { ChevronLeft, ChevronRight, Download, Plus } from "lucide-react";
 import { useApp } from "../../App";
 import { api } from "../../lib/api";
 import { dm, monthName, plural } from "../../lib/format";
-import { onLink } from "../../lib/router";
 import { Chip, Drawer, ErrorBox, Field, Loading, Vazio, useAction, useConfirmar, useData, useToast } from "../../components/ui";
 import type { Convenio, ConvenioMes, Faturamento, LinhaConvenio } from "../../lib/types";
-import { cobrarDoPaciente, Menu, numero, reais, Secao } from "./comum";
+import { cobrarDoPaciente, Menu, NomePaciente, numero, reais, Secao } from "./comum";
 
 const somaMes = (m: string, n: number) => {
   const k = Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7)) - 1 + n;
@@ -209,7 +208,7 @@ function TabelaSessoes({ linhas, marcadas, alternar, guia, enviado, cancelar }: 
           <tr key={x.id}>
             {marcadas && <td data-rotulo=""><input type="checkbox" checked={marcadas.has(x.id)} onChange={() => alternar?.(x.id)} aria-label={`Incluir a sessão de ${x.nome} em ${dm(x.sessao_em ?? "")} no lote`} /></td>}
             <td className="num" data-rotulo="Sessão">{dm(x.sessao_em ?? x.vencimento)}</td>
-            <td data-rotulo="Paciente"><a href={`/pacientes/${x.patient_id}?aba=financeiro`} onClick={onLink(`/pacientes/${x.patient_id}?aba=financeiro`)} className="fin-link">{x.nome}</a></td>
+            <td data-rotulo="Paciente"><NomePaciente id={x.patient_id} nome={x.nome} /></td>
             <td data-rotulo="Carteirinha">{x.carteirinha || <span className="muted">sem carteirinha</span>}</td>
             <td data-rotulo="Guia">{guia ? <Guia x={x} /> : x.guia || <span className="muted">sem guia</span>}</td>
             {enviado && <td className="num" data-rotulo="Enviada">{x.enviado_em ? dm(x.enviado_em) : ""}<span className="tiny muted"> paga até {dm(x.vencimento)}</span></td>}

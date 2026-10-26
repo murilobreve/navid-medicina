@@ -92,6 +92,14 @@ def test_so_vai_para_quem_aceitou(meta):
         logic.enviar(cx, pid, "WhatsApp", "Lembrete", "texto", "lembrete", dados={"modelo": "navid_lembrete_1h", "aid": aid})
     _minuto(slug)
     uma = next(b for _, _, b in meta if b and b.get("type") == "template" and b["template"]["name"] == "navid_lembrete_1h")
+    # Carla has no account yet: the link is her open invite (the portal would only show a login she can't pass)
+    assert f"/c/{slug}/convite/" in uma["template"]["components"][0]["parameters"][3]["text"]
+    with db.usar(central.caminho(slug)), db.tx() as cx:  # with the account made, the session's own room
+        cx.execute("INSERT INTO users (email, nome, senha, papel, patient_id, criado_em) VALUES ('carla@exemplo.com.br', 'Carla', 'x', 'pac', ?, '2026-10-01')", (pid,))
+        cx.execute("DELETE FROM automation_runs WHERE chave LIKE 'lembrete1h:%'")
+        logic.enviar(cx, pid, "WhatsApp", "Lembrete", "texto", "lembrete", dados={"modelo": "navid_lembrete_1h", "aid": aid})
+    _minuto(slug)
+    uma = [b for _, _, b in meta if b and b.get("type") == "template" and b["template"]["name"] == "navid_lembrete_1h"][-1]
     assert uma["template"]["components"][0]["parameters"][3]["text"].endswith(f"/paciente/sessao/{aid}?c={slug}")
     with db.usar(central.caminho(slug)):
         o = db.row("SELECT wa_status, wa_id FROM outbox WHERE dados LIKE '%navid_lembrete_24h%'")

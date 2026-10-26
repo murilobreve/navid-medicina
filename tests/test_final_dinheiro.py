@@ -362,3 +362,53 @@ def test_encerrar_junta_so_o_que_a_sala_tem_de_novo():
         assert api.post(f"/api/patients/{pid}/notes", json={"rascunho": True, "appointment_id": aid, "texto": "Começo pelo prontuário."}).status_code == 200
         api.post(f"/api/appointments/{aid}/encerrar", json={"nota": "Escrito na sala."})
         assert _nota(api, pid, aid)["texto"] == "Começo pelo prontuário.\n\nEscrito na sala."
+
+
+def test_desmarcar_sessao_paga_vira_credito_e_desfazer_traz_so_o_que_desligou():
+    """A session paid and then called off by the psychologist: its payment is credit and goes to the next one booked
+    (never charged twice), labelled as such, out of the refund report. Undoing a cancellation brings back only what it
+    called off (a charge cancelled by hand stays so); a payment the patient said they made is not called off with it."""
+    with novo("credito") as (api, usar):
+        pid = paciente(api, "Rui Crédito")
+        a1 = api.post("/api/appointments", json={"patient_id": pid, "inicio": "2026-10-14T10:00", "forcar": True}).json()["ids"][0]
+        sql(usar, "UPDATE charges SET pago_em = '2026-10-05T12:00', forma = 'pix' WHERE appointment_id = ?", a1)
+        api.patch(f"/api/appointments/{a1}", json={"status": "cancelada", "por": "psi"})
+        cob = {c["appointment_id"]: c for c in api.get(f"/api/patients/{pid}").json()["cobrancas"]}
+        assert cob[a1]["credito"] == 1 and cob[a1]["pago_em"]
+        assert api.get(f"/api/patients/{pid}/reembolso?de=2026-10-01&ate=2026-10-31").json()["sessoes"] == []
+        a2 = api.post("/api/appointments", json={"patient_id": pid, "inicio": "2026-10-21T10:00", "forcar": True}).json()["ids"][0]
+        cob = [c for c in api.get(f"/api/patients/{pid}").json()["cobrancas"] if c["cancelada_em"] is None]
+        assert len(cob) == 1 and cob[0]["appointment_id"] == a2 and cob[0]["pago_em"] and cob[0]["descricao"] == "Sessão de 21/10"
+        # undoing the first cancellation now: its credit went to the second session, so it is charged again
+        api.patch(f"/api/appointments/{a1}", json={"status": "reabrir"})
+        abertas = [c for c in api.get(f"/api/patients/{pid}").json()["cobrancas"] if c["appointment_id"] == a1 and not c["cancelada_em"]]
+        assert len(abertas) == 1 and not abertas[0]["pago_em"]
+        # a charge cancelled by hand (a free session), then its session cancelled and undone: the charge stays cancelled
+        a3 = api.post("/api/appointments", json={"patient_id": pid, "inicio": "2026-10-28T10:00", "forcar": True}).json()["ids"][0]
+        c3 = ler(usar, "SELECT id FROM charges WHERE appointment_id = ?", a3)
+        sql(usar, "UPDATE charges SET cancelada_em = '2026-10-05T12:30' WHERE id = ?", c3)
+        api.patch(f"/api/appointments/{a3}", json={"status": "cancelada", "por": "psi"})
+        api.patch(f"/api/appointments/{a3}", json={"status": "reabrir"})
+        assert ler(usar, "SELECT cancelada_em FROM charges WHERE id = ?", c3) == "2026-10-05T12:30"
+        # the patient said they paid: the cancellation leaves it for the psychologist to confirm
+        a4 = api.post("/api/appointments", json={"patient_id": pid, "inicio": "2026-11-04T10:00", "forcar": True}).json()["ids"][0]
+        sql(usar, "UPDATE charges SET informado_em = '2026-10-05T12:40' WHERE appointment_id = ?", a4)
+        api.patch(f"/api/appointments/{a4}", json={"status": "cancelada", "por": "psi"})
+        assert ler(usar, "SELECT cancelada_em FROM charges WHERE appointment_id = ?", a4) is None
+
+
+def test_novo_preco_chega_as_sessoes_marcadas_e_convenio_nao_e_atraso_do_paciente():
+    with novo("preco") as (api, usar):
+        pid = paciente(api, "Bia Preço")
+        ids = api.post("/api/appointments", json={"patient_id": pid, "inicio": "2026-10-13T10:00", "repetir": 3, "forcar": True}).json()["ids"]
+        manual = ler(usar, "SELECT id FROM charges WHERE appointment_id = ?", ids[2])
+        sql(usar, "UPDATE charges SET valor = 150 WHERE id = ?", manual)  # priced by hand for that session: keeps its own
+        api.patch(f"/api/patients/{pid}", json={"valor": 250})
+        valores = {c["appointment_id"]: c["valor"] for c in api.get(f"/api/patients/{pid}").json()["cobrancas"]}
+        assert valores[ids[0]] == 250 and valores[ids[1]] == 250 and valores[ids[2]] == 150
+        cv = convenio(api, "Saúde Mais")
+        qid = paciente(api, "Caio Plano", tipo="convenio", convenio_id=cv)
+        api.post("/api/appointments", json={"patient_id": qid, "inicio": "2026-09-28T10:00", "realizada": True, "forcar": True})
+        sql(usar, "UPDATE charges SET vencimento = '2026-09-01' WHERE patient_id = ?", qid)  # overdue, but the plan's
+        linha = next(x for x in api.get("/api/patients").json() if x["id"] == qid)
+        assert not linha.get("em_aberto")

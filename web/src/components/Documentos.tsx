@@ -305,7 +305,7 @@ function GerarComIA({ p, t, cat, campos, proprio, onRascunho }: {
   const [gerando, setGerando] = useState(false);
   const [erro, setErro] = useState("");
   const data = periodo === "desde" && /^\d{4}-\d{2}-\d{2}$/.test(desde) ? desde : "";
-  const { data: m } = useData<MaterialDocumento>(cat.ia ? `/patients/${p.id}/documentos/material${data ? `?desde=${data}` : ""}` : null);
+  const { data: m } = useData<MaterialDocumento>(cat.ia_prontuario ? `/patients/${p.id}/documentos/material${data ? `?desde=${data}` : ""}` : null);
   const cota = useCotaIA("documento");
   const semPedidos = !!cota && cota.restantes <= 0;
   const vazio = !!m && !oQueVai(m, fontes).startsWith("Vai usar");
@@ -326,7 +326,7 @@ function GerarComIA({ p, t, cat, campos, proprio, onRascunho }: {
         <b className="small row" style={{ gap: 6 }}><Sparkles size={15} aria-hidden />Gerar com a IA a partir do prontuário</b>
         <span className="small muted">O Navid junta o que você registrou de {first(p.nome)} e a IA escreve um rascunho na estrutura do CFP, só com o necessário para a finalidade. Nome, CPF e contatos não vão para a IA.</span>
       </div>
-      {cat.ia ? <>
+      {cat.ia_prontuario ? <>
         <div className="row wrap doc-ia-op" style={{ gap: 10 }}>
           <Field label="Período">
             <select className="input" value={periodo} onChange={(e) => setPeriodo(e.target.value as "tudo" | "desde")}>
@@ -351,7 +351,8 @@ function GerarComIA({ p, t, cat, campos, proprio, onRascunho }: {
         </div>
         {gerando && <p className="small muted" aria-live="polite" style={{ margin: 0 }}>Lendo o prontuário e escrevendo. Pode levar até um minuto.</p>}
         {erro && <ErrorBox msg={erro} />}
-      </> : <span className="small muted">A IA ainda não foi ligada neste servidor. Escreva o documento no editor, a partir do modelo.</span>}
+      </> : <span className="small muted">{cat.so_brasil ? "Neste servidor os dados dos pacientes não saem do Brasil, então a IA não lê o prontuário. Escreva o documento no editor, a partir do modelo."
+        : "A IA ainda não foi ligada neste servidor. Escreva o documento no editor, a partir do modelo."}</span>}
     </div>
   );
 }

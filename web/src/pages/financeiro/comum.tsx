@@ -14,6 +14,12 @@ import type { Charge, Devedor, FormaPg, LinhaCobranca, Periodo } from "../../lib
 import { numero } from "./numero";
 import "./financeiro.css";
 
+/** A patient's name in a list of money: the way to their record for whoever may open it, plain text for the others. */
+export function NomePaciente({ id, nome }: { id: number; nome: string }) {
+  const ver = useAcesso().pode("pacientes_ver");
+  return ver ? <a className="fin-link" href={`/pacientes/${id}?aba=financeiro`} onClick={onLink(`/pacientes/${id}?aba=financeiro`)}>{nome}</a> : <span>{nome}</span>;
+}
+
 /* ---------------------------------------------------------------- numbers and days */
 export { numero };
 /** Money always with its cents, in tables, numbers and documents alike; the short "R$ 5 mil" only on a chart's axis. */
@@ -327,6 +333,7 @@ const MENSAGENS = "/automacoes?aba=mensagens";
 /** A charge's actions where it is listed: collect (Pix), received, receipt; less used ones in the menu (cancel,
  *  undo a payment registered by mistake, reopen a cancelled one). What the patient said they paid: confirm or not found. */
 export function AcoesCobranca({ c }: { c: Cobravel & Recibos & Pick<Charge, "status" | "cobrado_em" | "recibo_em" | "pago_em" | "valor_original"> }) {
+  const cobra = useAcesso().pode("financeiro_cobrar");
   const act = useAction();
   const toast = useToast();
   const confirmar = useConfirmar();
@@ -348,6 +355,8 @@ export function AcoesCobranca({ c }: { c: Cobravel & Recibos & Pick<Charge, "sta
         : c.recibo_em ? ` O comprovante que ainda não saiu é descartado.` : ""}` }))
       act(() => api.post(`/charges/${c.id}/desfazer`, {}), "Recebimento desfeito.");
   };
+  // a member who only sees the money: the server refuses every one of these, so none is offered
+  if (!cobra) return c.status === "cancelada" ? <span className="fin-acoes"><span className="tiny muted">cancelada</span></span> : null;
   if (c.status === "cancelada") return (
     <span className="fin-acoes">
       <span className="tiny muted">cancelada</span>

@@ -94,7 +94,7 @@ def test_o_que_fica_guardado_diz_a_data(api):
     # once sent, a new time is a "remarcada"
     api.post(f"/api/outbox/{ultima(pid, 'agenda')['id']}/enviada", json={})
     api.patch(f"/api/appointments/{aid}", json={"inicio": "2026-10-08T15:00", "forcar": True})
-    assert ultima(pid, "agenda")["texto"] == "Oi, Caio. Sua sessão foi remarcada para quinta, 08/10 às 15h."
+    assert ultima(pid, "agenda")["texto"].startswith("Oi, Caio. Sua sessão foi remarcada para quinta, 08/10 às 15h.\nPara entrar nas sessões")
 
 
 def test_tarefa_e_questionario_para_quem_nao_tem_o_app(api):
@@ -163,3 +163,35 @@ def test_mensagens_a_mao_levam_o_caminho_da_sala(api):
         slug = db.value("SELECT valor FROM meta WHERE chave = 'slug'")
         assert sala.splitlines()[1].endswith(f"/paciente/sessao/{aid}?c={slug}") and "{link}" not in sala
         assert logic.com_link_da_sessao("Até amanhã.", pid, aid).endswith(f"\nNo dia, você entra na sala por este link:\n{sala.splitlines()[1]}")
+
+
+def test_marcar_em_cima_da_hora_nao_repete_o_aviso_e_confirmada_nao_e_perguntada(api):
+    """Booked for later today, the "marcada" already says the time and the way in: no reminder the same minute. A
+    session confirmed gets only the hour-before reminder (the day-before one asks to confirm it)."""
+    hoje = paciente(api, "Tito Hoje")
+    api.post("/api/appointments", json={"patient_id": hoje, "inicio": "2026-10-05T15:00", "forcar": True})  # now is 13:00
+    conf = paciente(api, "Vera Confirmada")
+    aid = api.post("/api/appointments", json={"patient_id": conf, "inicio": "2026-10-06T10:00", "forcar": True}).json()["ids"][0]
+    api.patch(f"/api/appointments/{aid}", json={"status": "confirmada"})
+    with consultorio():
+        logic.run_automations()
+        assert not db.value("SELECT 1 FROM outbox WHERE patient_id = ? AND origem = 'lembrete'", hoje)
+        assert not db.value("SELECT 1 FROM outbox WHERE patient_id = ? AND origem = 'lembrete'", conf)
+
+
+def test_um_lembrete_um_estado_e_o_botao_de_um_lembrete_antigo(api):
+    """The day-before reminder sent from Pendências is sent in Automações too, and the other way round; a reminder
+    keeps the time it spoke of."""
+    pid = paciente(api, "Ivo Lembrado")
+    aid = api.post("/api/appointments", json={"patient_id": pid, "inicio": "2026-10-06T11:00", "forcar": True}).json()["ids"][0]
+    with consultorio(), db.tx() as c:
+        c.execute("DELETE FROM automation_runs WHERE chave = ?", (f"lembrete24:{aid}",))
+    with consultorio():
+        logic.run_automations()
+        o = db.row("SELECT id, dados FROM outbox WHERE patient_id = ? AND origem = 'lembrete'", pid)
+    assert db.loads(o["dados"], {})["inicio"] == "2026-10-06T11:00"
+    assert api.post(f"/api/appointments/{aid}/lembrete", json={}).status_code == 200
+    with consultorio():
+        assert db.value("SELECT enviada_em FROM outbox WHERE id = ?", o["id"])
+        c2 = db.row("SELECT lembrete_enviado_em FROM appointments WHERE id = ?", aid)
+    assert c2["lembrete_enviado_em"]

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Download, Minus, Plus } from "lucide-react";
-import { useApp } from "../../App";
+import { useAcesso, useApp } from "../../App";
 import { api } from "../../lib/api";
 import { dm } from "../../lib/format";
 import { navigate, useLocation } from "../../lib/router";
@@ -150,6 +150,8 @@ export default function Fluxo() {
 /** One movement: what it was, from where or to what, who, how much, and whether it happened. A click opens it where
  *  it lives (the patient, Custos, or the entry here); what is expected has its "Registrar recebimento" or "pagamento" at hand. */
 export function LinhaMovimento({ m, hoje, onEditar }: { m: Movimento; hoje: string; onEditar?: (id: number) => void }) {
+  const acesso = useAcesso();
+  const pode = acesso.pode(m.fonte === "cobranca" ? "financeiro_cobrar" : "financeiro_caixa");  // what the server lets this person register
   const act = useAction();
   const [receber, setReceber] = useState(false);
   const aberto = m.situacao !== "realizado";
@@ -191,7 +193,7 @@ export function LinhaMovimento({ m, hoje, onEditar }: { m: Movimento; hoje: stri
           </span>
         ) : <span className="tiny muted">{sit}{m.forma && m.forma !== "convenio" ? `, ${nomeForma(m.forma)}` : ""}</span>}
       </span>
-      {aberto && m.fonte !== "calculado" && (
+      {aberto && pode && m.fonte !== "calculado" && (
         <button type="button" className="btn sm fin-mov-acao" onClick={rapido}>{m.tipo === "entrada" ? "Registrar recebimento" : "Registrar pagamento"}</button>
       )}
       {receber && <ReceberDrawer c={{ id: m.ref, descricao: m.descricao, valor: m.bruto, vencimento: m.vencimento, convenio_id: m.convenio_id, nome: m.quem }} onClose={() => setReceber(false)} />}

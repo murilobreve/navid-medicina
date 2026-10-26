@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { ArrowRight, Plus } from "lucide-react";
-import { useApp } from "../../App";
+import { useAcesso, useApp } from "../../App";
 import { dm, plural } from "../../lib/format";
 import { navigate, onLink } from "../../lib/router";
 import { ErrorBox, Kpi, Loading, useData } from "../../components/ui";
 import type { LinhaCobranca, ResumoFinanceiro } from "../../lib/types";
-import { Barras, diaCurto, FaltaChavePix, Ferramentas, reais, ReceberDrawer, rotuloPeriodo, SeletorPeriodo, useCobrarPix, usePeriodo, type ItemBarra } from "./comum";
+import { Barras, diaCurto, FaltaChavePix, Ferramentas, NomePaciente, reais, ReceberDrawer, rotuloPeriodo, SeletorPeriodo, useCobrarPix, usePeriodo, type ItemBarra } from "./comum";
 import { GraficoFluxo, gruposDias, gruposSemanas } from "./Grafico";
 import { LinhaMovimento } from "./Fluxo";
 
@@ -111,6 +111,7 @@ function ListaDia({ data, hoje, link }: { data: ResumoFinanceiro; hoje: string; 
 }
 
 function CobrancaConcisa({ data }: { data: Resumo }) {
+  const cobra = useAcesso().pode("financeiro_cobrar");
   const { cobrar, janela } = useCobrarPix();
   const [receber, setReceber] = useState<Antiga | null>(null);
   const c = data.cobranca;
@@ -124,13 +125,13 @@ function CobrancaConcisa({ data }: { data: Resumo }) {
             {c.antigas.map((x) => (
               <li key={x.id}>
                 <span className="col" style={{ gap: 0, minWidth: 0 }}>
-                  <a className="fin-link" href={`/pacientes/${x.patient_id}?aba=financeiro`} onClick={onLink(`/pacientes/${x.patient_id}?aba=financeiro`)}>{x.nome}</a>
+                  <NomePaciente id={x.patient_id} nome={x.nome} />
                   {/* the patient said they paid: it waits for the bank, never charged again meanwhile */}
                   {!x.convenio_id && x.informado_em ? <span className="tiny muted">Avisou que pagou em {dm(x.informado_em)}, aguardando confirmação</span>
                     : <span className="tiny muted">{plural(x.dias ?? 0, "dia", "dias")} de atraso{x.convenio_nome ? `, ${x.convenio_nome}` : ""}</span>}
                 </span>
                 <b className="num">{reais(x.valor)}</b>
-                {!x.convenio_id && (x.informado_em ? <button type="button" className="btn sm" onClick={() => setReceber(x)}>Confirmar recebimento</button>
+                {cobra && !x.convenio_id && (x.informado_em ? <button type="button" className="btn sm" onClick={() => setReceber(x)}>Confirmar recebimento</button>
                   : <button type="button" className="btn sm" onClick={() => cobrar(x, x.nome.split(" ")[0])}>{x.cobrado_em ? "Cobrar de novo" : "Cobrar via Pix"}</button>)}
               </li>
             ))}

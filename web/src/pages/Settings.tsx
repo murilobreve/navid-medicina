@@ -982,7 +982,8 @@ function Mensagens({ f, base, set, acoes }: { f: Profile; base: Profile; set: Se
     valor: money(f.valor_sessao), vencimento: dm(venceu), assinatura: `${psi}${f.crp ? `, CRP ${f.crp}` : ""}`,
     pix: chave ? `Pix de ${money(f.valor_sessao)} para a chave ${chave}.` : "Me avise como prefere pagar.", link: enderecoPublico(f.slug, f.dominio, `/c/${f.slug}/convite/...`),
   };
-  const preencher = (t: string) => t.replace(/\{(\w+)\}/g, (m, k: string) => exemplo[k] ?? m);
+  // only the words this message fills (a word of another message stays in braces, as the patient would get it)
+  const preencher = (t: string, palavras?: string[]) => t.replace(/\{(\w+)\}/g, (m, k: string) => (!palavras || palavras.includes(k) ? exemplo[k] ?? m : m));
   // a text equal to the standard one (or empty) is kept out, so a better standard text later reaches this consultório too
   const mudar = (k: string, v: string, padrao: string) => {
     const m = { ...f.mensagens };
@@ -1022,7 +1023,8 @@ function Mensagens({ f, base, set, acoes }: { f: Profile; base: Profile; set: Se
       <ul className="msg-lista">
         {data.mensagens.map((m) => {
           const atual = f.mensagens[m.chave] ?? "";
-          const usados = Object.keys(rotulos).filter((c) => m.padrao.includes(`{${c}}`));
+          // the chips: every word this message fills (not only those its standard text happens to use)
+          const usados = Object.keys(rotulos).filter((c) => (m.palavras ? m.palavras.includes(c) : m.padrao.includes(`{${c}}`)) && c !== "Psicologo");
           const aberto = aberta === m.chave;
           const naoSalvo = (f.mensagens[m.chave] ?? "") !== (base.mensagens[m.chave] ?? "");
           return (
@@ -1030,7 +1032,7 @@ function Mensagens({ f, base, set, acoes }: { f: Profile; base: Profile; set: Se
               <button type="button" className="msg-cab" aria-expanded={aberto} aria-controls={`msg-${m.chave}-texto`} onClick={() => setAberta(aberto ? null : m.chave)}>
                 <span className="col" style={{ gap: 2, minWidth: 0, flex: 1 }}>
                   <span><b>{m.assunto}</b> <span className="small muted">{m.quando}</span></span>
-                  {!aberto && <span className="small muted msg-linha">{preencher(atual || m.padrao)}</span>}
+                  {!aberto && <span className="small muted msg-linha">{preencher(atual || m.padrao, m.palavras)}</span>}
                 </span>
                 <span className="row" style={{ gap: 6, flex: "none" }}>
                   {naoSalvo ? <Chip tone="warn">Não salvo</Chip> : atual ? <Chip tone="brand">Seu texto</Chip> : null}
@@ -1046,7 +1048,7 @@ function Mensagens({ f, base, set, acoes }: { f: Profile; base: Profile; set: Se
                     {usados.map((c) => <button key={c} type="button" className="chip outline" style={{ cursor: "pointer" }} onClick={() => refs.current[m.chave]?.inserir(c)}>{rotulos[c]}</button>)}
                     {atual && <button type="button" className="btn sm ghost" style={{ marginLeft: "auto" }} onClick={() => mudar(m.chave, "", m.padrao)}>Voltar ao texto padrão</button>}
                   </div>
-                  <p className="msg-prev"><span className="tiny muted">Marina recebe:</span> {preencher(atual || m.padrao)}</p>
+                  <p className="msg-prev"><span className="tiny muted">Marina recebe:</span> {preencher(atual || m.padrao, m.palavras)}</p>
                 </div>
               )}
             </li>

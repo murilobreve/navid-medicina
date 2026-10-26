@@ -196,24 +196,26 @@ def _consultorio() -> str:
     return (p.get("nome_consultorio") or "").strip() or (p.get("nome") or "").strip() or "sua clínica"
 
 
-def _parametros(modelo: str, d: dict, nome: str, slug: str) -> list[str] | None:
+def _parametros(modelo: str, d: dict, nome: str, slug: str, pid: int | None = None) -> list[str] | None:
     """The template's variables from what is true now; None when the message no longer makes sense (the session was
-    cancelled or has passed, the charge was paid)."""
+    cancelled or has passed, the charge was paid). A patient with no account yet gets the open invite as the link: the
+    portal's address would only show them a login they can't pass."""
     primeiro, consultorio = logic.primeiro_nome(nome), _consultorio()
+    convite = auth.convite_aberto(pid) if pid else None
     if modelo == "navid_pagamento":
         ch = db.row("SELECT valor, pago_em, cancelada_em, informado_em FROM charges WHERE id = ?", d.get("charge_id"))
         if not ch or ch["pago_em"] or ch["cancelada_em"] or ch["informado_em"]:  # informed: it waits for the psychologist to check
             return None
-        return [primeiro, consultorio, logic.reais(ch["valor"]), _base(slug) + f"/paciente?c={slug}"]
+        return [primeiro, consultorio, logic.reais(ch["valor"]), convite or _base(slug) + f"/paciente?c={slug}"]
     a = db.row("SELECT inicio, status FROM appointments WHERE id = ?", d.get("aid"))
     if not a or a["status"] not in ("agendada", "confirmada") or a["inicio"] <= iso(db.now()):
         return None
     if modelo == "navid_lembrete_1h":
         # straight to the session's room; ?c= says the clinic (a patient of two, a browser that never logged in)
-        return [primeiro, consultorio, logic.hhmm(a["inicio"]), _base(slug) + f"/paciente/sessao/{d['aid']}?c={slug}"]
+        return [primeiro, consultorio, logic.hhmm(a["inicio"]), convite or _base(slug) + f"/paciente/sessao/{d['aid']}?c={slug}"]
     if modelo == "navid_lembrete_24h":
         return [primeiro, consultorio, logic.quando_txt(a["inicio"])]
-    return [primeiro, consultorio, logic.quando_txt(a["inicio"]), _base(slug) + f"/paciente?c={slug}"]
+    return [primeiro, consultorio, logic.quando_txt(a["inicio"]), convite or _base(slug) + f"/paciente?c={slug}"]
 
 
 def _marcar(oid: int, status: str, erro: str = "", wa_id: str | None = None) -> None:
@@ -227,7 +229,7 @@ def enviar_fila(slug: str) -> int:
     if not ligado():
         return 0
     feitos = 0
-    linhas = db.rows("SELECT o.id, o.dados, p.nome, p.telefone, p.wa_autorizado_em, p.wa_saiu_em FROM outbox o "
+    linhas = db.rows("SELECT o.id, o.dados, o.patient_id, p.nome, p.telefone, p.wa_autorizado_em, p.wa_saiu_em FROM outbox o "
                      "JOIN patients p ON p.id = o.patient_id WHERE o.wa_status = '' AND o.dados LIKE '%\"modelo\"%' AND o.quando >= ? "
                      "ORDER BY o.id LIMIT ?", iso(db.now() - VALIDADE), POR_MINUTO)
     for o in linhas:
@@ -242,7 +244,7 @@ def enviar_fila(slug: str) -> int:
         if not tel:
             _marcar(o["id"], "falhou", "Telefone do paciente incompleto: confira o cadastro.")
             continue
-        params = _parametros(modelo, d, o["nome"], slug)
+        params = _parametros(modelo, d, o["nome"], slug, o["patient_id"])
         if params is None:
             _marcar(o["id"], "vencido")
             continue
@@ -290,6 +292,8 @@ def _do_lembrete(o) -> tuple[dict, dict] | None:
             return None
         d = db.loads(r["dados"], {})
         a = db.row("SELECT id, inicio, status FROM appointments WHERE id = ?", d.get("aid")) if d.get("aid") else None
+        if a and d.get("inicio") and d["inicio"] != a["inicio"]:
+            a = {**a, "mudou": True}  # the reminder spoke of another time: its buttons no longer apply
         return r, (a or {})
 
 
@@ -307,7 +311,7 @@ def _botao(m: dict, tel: str) -> None:
         consultorio = _consultorio()
         quando = logic.quando_txt(a["inicio"]) if a.get("inicio") else ""  # the answer, sent now
         dia = logic.dia_hora(a["inicio"]) if a.get("inicio") else ""      # what is kept (the log, the alert)
-        futura = bool(a) and a["status"] in ("agendada", "confirmada") and a["inicio"] > iso(db.now())
+        futura = bool(a) and not a.get("mudou") and a["status"] in ("agendada", "confirmada") and a["inicio"] > iso(db.now())
         with db.tx() as c:
             if payload == "confirmar" and futura:
                 c.execute("UPDATE appointments SET status = 'confirmada', confirmada_em = COALESCE(confirmada_em, ?), confirmada_por = 'pac' "

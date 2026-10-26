@@ -359,6 +359,10 @@ def test_automations_follow_the_approach(api):
     tarefas = [t["titulo"] for t in api.get("/api/tasks").json() if t["patient_id"] == nadia]
     assert not any(t.startswith("Responder") for t in tarefas)
     api.patch(f"/api/patients/{nadia}", json={"abordagem": "tcc"})
+    with consultorio(), db.tx() as c:  # still coming (a session this month) and with an account to answer it in
+        c.execute("INSERT INTO appointments (patient_id, inicio, duracao, status) VALUES (?, '2026-09-30T10:00', 50, 'realizada')", (nadia,))
+        if not c.execute("SELECT 1 FROM users WHERE patient_id = ?", (nadia,)).fetchone():
+            c.execute("INSERT INTO users (email, nome, senha, papel, patient_id, criado_em) VALUES ('nadia-auto@exemplo.com.br', 'Nádia', 'x', 'pac', ?, '2026-09-01')", (nadia,))
     with consultorio():
         logic.run_automations()
     tarefas = [t["titulo"] for t in api.get("/api/tasks").json() if t["patient_id"] == nadia]
@@ -423,6 +427,9 @@ def test_branding_and_own_messages(api):
     assert api.put("/api/profile", json={"cor": "amarelo"}).status_code == 422
     assert api.put("/api/profile", json={"foto": "data:text/html;base64,AAAA"}).status_code == 422
     assert api.put("/api/profile", json={"mensagens": {"inventada": "x"}}).status_code == 422
+    # a word another message fills, which this one never does, is refused (it would reach the patient in braces)
+    r = api.put("/api/profile", json={"mensagens": {"followup": "Oi, {nome}. Desde {quando} sem notícias."}})
+    assert r.status_code == 422 and "{quando}" in r.json()["detail"]
     with TestClient(main.app) as anon:                               # the consultório's page, before any login
         m = anon.get(f"/api/c/{SLUG['rafael']}").json()
         assert m["nome_consultorio"] == "Consultório Rafael Monteiro" and m["boas_vindas"].startswith("Que bom")
@@ -567,6 +574,11 @@ def test_checkin_before_and_return_after_the_session(api):
         assert pac.post(f"/api/appointments/{amanha['id']}/checkin", json={"chegada": 6, "trazer": "A festa da empresa."}).status_code == 200
         sala = api.get(f"/api/appointments/{amanha['id']}").json()
         assert sala["checkin"]["chegada"] == 6 and sala["checkin"]["trazer"] == "A festa da empresa."
+        # a very low arrival is worth the same look as a very low mood: one alert, not one per correction
+        assert pac.post(f"/api/appointments/{amanha['id']}/checkin", json={"chegada": 2}).status_code == 200
+        assert pac.post(f"/api/appointments/{amanha['id']}/checkin", json={"chegada": 1}).status_code == 200
+        baixos = [x for x in api.get("/api/alerts").json() if x["patient_id"] == pid and "chega para a sessão" in x["titulo"]]
+        assert len(baixos) == 1 and baixos[0]["link"] == f"/sala/{amanha['id']}"
         # no score after the session any more: the patient is not asked to grade it
         assert pac.post(f"/api/appointments/{feita['id']}/retorno", json={"ouvido": 9, "importante": 4}).status_code in (403, 404, 405)
         assert "retornos" not in api.get(f"/api/patients/{pid}").json()

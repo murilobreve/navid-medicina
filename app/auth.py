@@ -339,6 +339,9 @@ async def gate(request: Request, call_next):
             if visto and resposta.status_code == 200:
                 from . import equipe
                 await run_in_threadpool(equipe.registrar_visto, visto, request.method, path)
+            if user["papel"] == "equipe" and request.method in ("POST", "PUT", "PATCH", "DELETE") and resposta.status_code < 400:
+                from . import equipe  # every change a member makes is in the history, even where the route wrote nothing
+                await run_in_threadpool(equipe.registrar_escrita, path)
             return resposta
         finally:
             db.quem.reset(tok_quem)
@@ -918,6 +921,18 @@ def criar_convite(pid: int):
     return {"token": token, "slug": slug_atual(), "caminho": f"/c/{slug_atual()}/convite/{token}",
             "expira_em": iso(agora + timedelta(days=CONVITE_DIAS)),
             "mensagem": logic.texto("convite", p["nome"], link="{link}")}
+
+
+def convite_aberto(pid: int) -> str | None:
+    """The full link of the invite still open for a patient with no account; None otherwise (nothing is created)."""
+    if db.value("SELECT 1 FROM users WHERE patient_id = ?", pid):
+        return None
+    tok = db.value("SELECT token FROM invites WHERE patient_id = ? AND usado_em IS NULL AND expira_em > ? ORDER BY criado_em DESC LIMIT 1",
+                   pid, iso(db.now()))
+    if not tok:
+        return None
+    from . import whatsapp  # late: whatsapp builds on auth
+    return f"{whatsapp._base(slug_atual())}/c/{slug_atual()}/convite/{tok}"
 
 
 def link_convite(pid: int) -> str | None:

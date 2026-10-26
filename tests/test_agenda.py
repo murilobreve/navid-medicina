@@ -487,7 +487,7 @@ def test_mover_serie_leva_as_cobrancas_e_avisa(api):
     assert sorted(a["inicio"] for a in pac["sessoes"]) == ["2026-10-13T14:00", "2026-10-21T16:00", "2026-10-28T16:00", "2026-11-04T16:00"]
     venc = {c["appointment_id"]: (c["vencimento"], c["descricao"]) for c in pac["cobrancas"]}
     assert venc[ids[1]] == ("2026-10-21", "Sessão de 21/10") and venc[ids[2]] == ("2026-10-28", "Sessão de 28/10")
-    assert venc[ids[3]] == ("2026-11-03", "Sessão de 03/11")                   # already paid: stays as it was
+    assert venc[ids[3]] == ("2026-11-03", "Sessão de 04/11")   # already paid: the due date stays, the description follows the session
     msg = pac["mensagens"][0]
     assert msg["assunto"] == "Novo horário das sessões" and "quartas às 16h" in msg["texto"] and "quarta, 21/10 às 16h" in msg["texto"]
 

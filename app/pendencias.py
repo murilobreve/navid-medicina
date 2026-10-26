@@ -207,13 +207,16 @@ def _mensagens(d: date, agora: datetime) -> list[dict]:
     na_fila = "AND json_extract(o.dados, '$.email') IS NOT NULL " if envio.status()["email"] else ""
     sem_dinheiro = "AND o.origem NOT IN ('cobranca', 'recibo') " if equipe.eh_membro() and not equipe.pode("financeiro_ver") else ""
     vale, args = logic.mensagem_vale(agora)
-    for m in db.rows("SELECT o.id, o.patient_id, o.canal, o.assunto, o.texto, json_extract(o.dados, '$.waitlist_id') espera, "
+    for m in db.rows("SELECT o.id, o.patient_id, o.canal, o.origem, o.assunto, o.texto, json_extract(o.dados, '$.waitlist_id') espera, "
                      "COALESCE(p.nome, o.para) nome, COALESCE(NULLIF(p.telefone, ''), json_extract(o.dados, '$.telefone')) telefone, p.email "
                      "FROM outbox o LEFT JOIN patients p ON p.id = o.patient_id "
-                     f"WHERE o.enviada_em IS NULL AND o.origem NOT IN ('lembrete', 'pedido') {sem_dinheiro}"
+                     # the day-before reminder has its own line (the confirmation); the hour-before one, with the room's link, is listed
+                     f"WHERE o.enviada_em IS NULL AND (o.origem NOT IN ('lembrete', 'pedido') OR json_extract(o.dados, '$.modelo') = 'navid_lembrete_1h') {sem_dinheiro}"
                      "AND ((o.canal = 'WhatsApp' AND o.wa_status NOT IN ('enviando', 'enviado', 'entregue', 'lido')) "
                      f"     OR (o.canal = 'E-mail' AND COALESCE(json_extract(o.dados, '$.email'), '') NOT IN ('enviando', 'enviado') {na_fila})) "
                      f"AND {vale} AND o.quando >= ? ORDER BY o.quando, o.id", *args, iso(agora - timedelta(days=3))):
+        if not equipe.ve_mensagem(m["origem"], m["patient_id"]):  # a task's title, a questionnaire: clinical access only
+            continue
         resumo = m["texto"] if len(m["texto"]) <= 140 else m["texto"][:137].rstrip() + "..."
         link = f"/pacientes?aba=espera&w={m['espera']}" if m["espera"] else ""
         titulo = f"Mandar para {m['nome'] or 'a lista de espera'}: {_minus(m['assunto'])}"
@@ -525,7 +528,7 @@ def _cobrancas(d: date, agora: datetime) -> list[dict]:
             acao = _post(rotulo, f"/charges/{g['ids'][0]}/cobrar", {"sem_pix": True} if sem_pix else {}, f"Cobrança enviada para {primeiro}.")
         elif n == 1 and g["telefone"]:  # from the psychologist's own WhatsApp, with the message the charge would send
             acao = _whatsapp(rotulo, g["telefone"], logic.texto("cobranca", g["nome"], descricao=financeiro.descricao_msg(g["descricao"] or ""),
-                                                                pix=logic.pix_texto(round(g["total"], 2)), valor=logic.reais(round(g["total"], 2)),
+                                                                pix=logic.pix_da_cobranca(round(g["total"], 2), pid), valor=logic.reais(round(g["total"], 2)),
                                                                 vencimento=logic.fmt_dia(g["desde"])),
                              f"/charges/{g['ids'][0]}/cobrar", {"manual": True, **({"sem_pix": True} if sem_pix else {})})
         elif g["telefone"]:
@@ -1140,13 +1143,26 @@ def lembrete_enviado(aid: int):
         raise HTTPException(404, "Sessão não encontrada.")
     with db.tx() as c:
         c.execute("UPDATE appointments SET lembrete_enviado_em = ? WHERE id = ?", (iso(db.now()), aid))
+        # the same reminder waiting in Automações, Mensagens: one confirmation, one state
+        c.execute("UPDATE outbox SET enviada_em = COALESCE(enviada_em, ?) WHERE origem = 'lembrete' AND json_extract(dados, '$.aid') = ? "
+                  "AND json_extract(dados, '$.modelo') = 'navid_lembrete_24h' AND wa_status NOT IN ('enviando', 'enviado', 'entregue', 'lido')",
+                  (iso(db.now()), aid))
     return {"ok": True}
 
 
 @router.post("/outbox/{oid}/enviada")
 def mensagem_enviada(oid: int):
-    if not db.value("SELECT 1 FROM outbox WHERE id = ?", oid):
+    o = db.row("SELECT origem, patient_id, dados FROM outbox WHERE id = ?", oid)
+    if not o:
         raise HTTPException(404, "Mensagem não encontrada.")
+    d = db.loads(o["dados"], {})
     with db.tx() as c:
         c.execute("UPDATE outbox SET enviada_em = COALESCE(enviada_em, ?) WHERE id = ?", (iso(db.now()), oid))
+        # the day-before reminder sent from here is the confirmation Pendências asks for: the session says it went
+        if d.get("modelo") == "navid_lembrete_24h" and d.get("aid"):
+            c.execute("UPDATE appointments SET lembrete_enviado_em = COALESCE(lembrete_enviado_em, ?) WHERE id = ?", (iso(db.now()), d["aid"]))
+        # the alert that said this message was waiting (the follow-up, three months after the discharge) is done
+        if o["origem"] in ("followup", "alta") and o["patient_id"]:
+            c.execute("UPDATE alerts SET resolvido_em = ? WHERE patient_id = ? AND link = ? AND resolvido_em IS NULL",
+                      (iso(db.now()), o["patient_id"], logic.ALERTA_MENSAGEM))
     return {"ok": True}
