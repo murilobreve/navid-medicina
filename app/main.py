@@ -1303,6 +1303,9 @@ def get_patient(pid: int):
     p["config"] = abordagens.config(p["abordagem"])
     p["questionarios_sugeridos"] = questionarios.POR_ABORDAGEM.get(p["abordagem"], [])
     p["formulacao"] = db.loads(p["formulacao"], {})
+    # what was written under an earlier approach: shown apart, never lost after a change
+    p["formulacao_outras"] = [f for f in abordagens.formulacao_completa(p["abordagem"], p["formulacao"]) if f["outra"] or f["chave"] not in
+                              {c["chave"] for c in abordagens.config(p["abordagem"])["formulacao"]}]
     p["questionario_inicial"] = questionario_inicial.do_paciente_api(p)
     p.pop("anamnese_perguntas", None)
     # what the patient kept "só para mim" reaches only the patient
@@ -1334,7 +1337,7 @@ def get_patient(pid: int):
         p["sessoes"] = [_para_paciente(a, cfg_video) for a in p["sessoes"]]
         p["contato_emergencia"] = ""
         p["demanda"] = ""  # the psychologist's own words for why the patient came
-        p["formulacao"] = {}
+        p["formulacao"], p["formulacao_outras"] = {}, []
         p["trajetoria"] = None
         p["alta_followup_em"] = None
         # the answers without the psychologist's reading of them (bands, subscales)
@@ -1873,8 +1876,10 @@ def resume_appointment(aid: int):
     if db.now() - datetime.fromisoformat(a["encerrada_em"]) > timedelta(hours=RETOMAR_HORAS):
         raise HTTPException(409, f"A sessão foi encerrada há mais de {RETOMAR_HORAS} horas e não pode mais ser reaberta. Marque uma sessão nova na agenda.")
     with db.tx() as c:
+        # the room's notes come back as they were at the end (the evolution's text): what is typed next joins them, and
+        # closing again keeps the whole (it does not replace the evolution with only the new lines)
         c.execute("UPDATE appointments SET status = CASE WHEN confirmada_em IS NOT NULL THEN 'confirmada' ELSE 'agendada' END, "
-                  "encerrada_em = NULL WHERE id = ?", (aid,))
+                  "encerrada_em = NULL, rascunho = COALESCE(NULLIF(rascunho_copiado, ''), rascunho) WHERE id = ?", (aid,))
         log(c, "psi", _me(), f"Reabriu a sessão com {a['nome']}, encerrada às {a['encerrada_em'][11:16]}.")
     return _status_vivo(_appt(aid))
 
@@ -1902,6 +1907,13 @@ def finish_appointment(aid: int, body: dict = Body(default={})):
     antes = sala.notas_pessoais(aid) if pessoais else ""
     if pessoais and pessoais not in antes:  # closing again (a retry) does not add the same part twice
         sala.guardar_pessoais(aid, f"{antes}\n\n{pessoais}")
+    if a["status"] == "realizada":
+        # already closed (a retry, or a tab left open): nothing changes; notes it has beyond the evolution are refused
+        # in words, never written over it (reopen the session, or edit the evolution in the record)
+        atual = (db.value("SELECT texto FROM notes WHERE appointment_id = ? ORDER BY id LIMIT 1", aid) or "").strip()
+        if texto and texto not in atual:
+            raise HTTPException(409, "Esta sessão já foi encerrada. Para acrescentar estas anotações, reabra a sessão ou edite a evolução no prontuário.")
+        return {"ok": True, "nota": False, "evolucao": bool(atual), "pessoais": bool(pessoais)}
     agora, fim = iso(db.now()), _segundos()
     comeco = fim
     hora_fim = datetime.fromisoformat(a["inicio"]) + timedelta(minutes=a["duracao"])
@@ -2138,10 +2150,9 @@ def assemble_record(pid: int):
     linhas.append(f"Abordagem: {cfg['nome']}")
     linhas += ["", "2. Demanda e objetivos", (p.get("demanda") or "").strip() or "Demanda a descrever."]
     form = db.loads(p.get("formulacao"), {}) if isinstance(p.get("formulacao"), str) else (p.get("formulacao") or {})
-    for f in cfg["formulacao"]:
-        v = (form.get(f["chave"]) or "").strip()
-        if v:
-            linhas.append(f"{f['rotulo']}: {v}")
+    for f in abordagens.formulacao_completa(p.get("abordagem"), form):  # also what was written under an earlier approach
+        if f["valor"]:
+            linhas.append(f"{f['rotulo']}{f' ({f['outra']})' if f['outra'] else ''}: {f['valor']}")
     linhas += ["", "3. Evolução"]
     notas = db.rows("SELECT * FROM notes WHERE patient_id = ? AND rascunho = 0 ORDER BY data, id", pid)
     if not notas:
@@ -2154,8 +2165,11 @@ def assemble_record(pid: int):
         linhas.append(f"Alta em {d(p.get('alta_em') or '')}." if p.get("alta_em") else "Acompanhamento encerrado (alta).")
     else:
         linhas.append("Acompanhamento em curso.")
-    docs = db.rows("SELECT titulo, criado_em FROM documentos WHERE patient_id = ? AND tipo != 'prontuario' ORDER BY criado_em", pid)
-    linhas += ["", "5. Documentos emitidos"] + ([f"{x['titulo']}, {d(x['criado_em'])}" for x in docs] or ["Nenhum."])
+    docs = db.rows("SELECT titulo, criado_em, extra FROM documentos WHERE patient_id = ? AND tipo != 'prontuario' ORDER BY criado_em", pid)
+    # an annulled one says so (the record keeps it, as the CFP asks, but never as if it were valid)
+    linhas += ["", "5. Documentos emitidos"] + ([f"{x['titulo']}, {d(x['criado_em'])}"
+                                                 + (f" (anulado em {d(db.loads(x['extra'], {}).get('anulado_em'))})" if db.loads(x["extra"], {}).get("anulado_em") else "")
+                                                 for x in docs] or ["Nenhum."])
     return {"texto": "\n".join(linhas), "evolucoes": len(notas)}
 
 

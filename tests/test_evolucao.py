@@ -146,7 +146,9 @@ def test_the_draft_goes_without_the_name_and_is_kept_encrypted(api, claude):
     with no_consultorio():
         with db.tx() as c:
             c.execute("DELETE FROM notes WHERE appointment_id = ?", (aid,))
-            c.execute("UPDATE appointments SET rascunho = ? WHERE id = ?", ("Chegou cansada. Falar do sono.", aid))
+            # with a "Notas pessoais" part typed in by habit: it never goes to the model
+            c.execute("UPDATE appointments SET rascunho = ? WHERE id = ?",
+                      ("Chegou cansada. Falar do sono.\nNotas pessoais (contratransferência): SENTI-IRRITACAO", aid))
         topico = abordagens.config(db.value("SELECT abordagem FROM patients WHERE id = ?", pid))["notas"][0].strip().rstrip(":")
     r = api.post(f"/api/transcricoes/{tid}/ia", json={})
     assert r.status_code == 200, r.text
@@ -158,6 +160,7 @@ def test_the_draft_goes_without_the_name_and_is_kept_encrypted(api, claude):
     assert kw["model"] == evolucao.MODELO and kw["output_config"]["format"]["type"] == "json_schema"
     assert NOME_PACIENTE.split()[0] not in pedido and NOME_PACIENTE.split()[1] not in pedido     # never the name
     assert "Chegou cansada" in pedido and "Paciente: Foi difícil" in pedido and topico in pedido
+    assert "SENTI-IRRITACAO" not in pedido and "Notas pessoais" not in pedido          # the personal part stays with the psychologist
     assert "Fiz o registro" in pedido and pedido.count("Paciente:") == 3                 # same side in a row: one line
     with no_consultorio():
         bruto = db.value("SELECT ia FROM transcricoes WHERE id = ?", tid)

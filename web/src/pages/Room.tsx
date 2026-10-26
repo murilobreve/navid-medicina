@@ -364,8 +364,9 @@ export default function Room({ id }: { id: number }) {
   };
   // the wrong button: back in progress, and into the room again (the patient's page offers the room again by itself)
   const reabrir = async (voltar = false) => {
-    if (!(await act(() => api.post(`/appointments/${a.id}/retomar`, {}), "Sessão reaberta. Entre na chamada para continuar."))) return;
-    if (voltar) navigate(`/sala/${a.id}`); else reload();
+    const r = await act(() => api.post<{ rascunho?: string }>(`/appointments/${a.id}/retomar`, {}), "Sessão reaberta. As anotações voltaram; entre na chamada para continuar.");
+    if (!r) return;
+    if (voltar) navigate(`/sala/${a.id}`); else { setTxt(r.rascunho ?? ""); reload(); }  // the notes as they were at the end
   };
   const reabreAte = realizada && a.iniciada_em && a.encerrada_em ? parse(a.encerrada_em).getTime() + 3 * 3600000 : 0;
   const trazerParaCa = () => {

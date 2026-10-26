@@ -574,6 +574,11 @@ def test_checkin_before_and_return_after_the_session(api):
         assert pac.post(f"/api/appointments/{amanha['id']}/checkin", json={"chegada": 6, "trazer": "A festa da empresa."}).status_code == 200
         sala = api.get(f"/api/appointments/{amanha['id']}").json()
         assert sala["checkin"]["chegada"] == 6 and sala["checkin"]["trazer"] == "A festa da empresa."
+        # a very low arrival is worth the same look as a very low mood: one alert, not one per correction
+        assert pac.post(f"/api/appointments/{amanha['id']}/checkin", json={"chegada": 2}).status_code == 200
+        assert pac.post(f"/api/appointments/{amanha['id']}/checkin", json={"chegada": 1}).status_code == 200
+        baixos = [x for x in api.get("/api/alerts").json() if x["patient_id"] == pid and "chega para a sessão" in x["titulo"]]
+        assert len(baixos) == 1 and baixos[0]["link"] == f"/sala/{amanha['id']}"
         # no score after the session any more: the patient is not asked to grade it
         assert pac.post(f"/api/appointments/{feita['id']}/retorno", json={"ouvido": 9, "importante": 4}).status_code in (403, 404, 405)
         assert "retornos" not in api.get(f"/api/patients/{pid}").json()

@@ -54,6 +54,54 @@ def _arquivo(nome: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", s).strip("-")[:60] or "paciente"
 
 
+def _dia(s: str | None) -> str:
+    return f"{s[8:10]}/{s[5:7]}/{s[:4]}" if s and len(s) >= 10 else ""
+
+
+def clinico(p: dict) -> str:
+    """Everything else the record holds about one patient, in plain text: what the screens show and the CFP asks to keep
+    (documents issued, questionnaires, what the patient sent, the anamnese, the safety plan, the contracts accepted) and
+    the psychologist's personal notes of each session. A private registro (the patient's "só para mim") stays out, as
+    on every screen."""
+    from . import contrato, documentos, jornada, questionario_inicial, sala  # late: they build on main's modules
+    pid, partes = p["id"], [f"Dados clínicos de {p['nome']}", f"Exportado em {db.now().strftime('%d/%m/%Y às %H:%M')}."]
+    def secao(titulo: str, linhas: list[str]):
+        if linhas:
+            partes.extend(["", titulo.upper(), *linhas])
+    docs = documentos.com_estado(db.rows("SELECT id, tipo, titulo, texto, criado_em FROM documentos WHERE patient_id = ? ORDER BY criado_em, id", pid))
+    secao("Documentos emitidos", [f"\n{d['titulo']} ({d['tipo']}), {_dia(d['criado_em'])}"
+                                  + (f". ANULADO em {_dia(d['anulado_em'])}: {d['anulado_motivo']}" if d.get("anulado_em") else "")
+                                  + (f". Substituído pela versão de {_dia(d['substituido_por']['criado_em'])}" if d.get("substituido_por") else "")
+                                  + f"\n{d['texto'].strip()}" for d in docs])
+    secao("Questionários", [f"{_dia(e['data'])}: {e['tipo']}, {e['pontos']} pontos. Respostas: {e['respostas']}"
+                            for e in db.rows("SELECT tipo, pontos, respostas, data FROM scales WHERE patient_id = ? ORDER BY data, id", pid)])
+    secao("Questionário inicial (anamnese)", [f"{r['rotulo']}: {r['valor'].strip()}" for r in questionario_inicial.respostas(p) if str(r["valor"]).strip()])
+    regs = db.rows("SELECT tipo, campos, criado_em FROM registros WHERE patient_id = ? AND COALESCE(privado, 0) = 0 ORDER BY criado_em, id", pid)
+    secao("Registros enviados pelo paciente", [f"{_dia(r['criado_em'])}, {r['tipo']}: "
+                                               + "; ".join(f"{c.get('rotulo', c.get('chave', ''))}: {c.get('valor', '')}" if isinstance(c, dict) else str(c)
+                                                           for c in (db.loads(r["campos"], []) if isinstance(db.loads(r["campos"], []), list) else [db.loads(r["campos"], {})]))
+                                               for r in regs])
+    secao("Humor", [f"{_dia(m['criado_em'])}: {m['valor']} de 10" + (f". {m['texto']}" if m["texto"] else "")
+                    for m in db.rows("SELECT valor, texto, criado_em FROM moods WHERE patient_id = ? ORDER BY criado_em", pid)])
+    secao("Check-ins antes das sessões", [f"{_dia(c['criado_em'])}: chega {c['chegada'] if c['chegada'] is not None else '-'} de 10" + (f". Quer trazer: {c['trazer']}" if c["trazer"] else "")
+                                          for c in db.rows("SELECT chegada, trazer, criado_em FROM checkins WHERE patient_id = ? ORDER BY criado_em", pid)])
+    secao("Tarefas", [f"{_dia(t['enviada_em'])}: {t['titulo']}" + (f", feita em {_dia(t['feita_em'])}" if t["feita_em"] else ", não feita") + (f". Resposta: {t['resposta']}" if t["resposta"] else "")
+                      for t in db.rows("SELECT titulo, enviada_em, feita_em, resposta FROM tasks WHERE patient_id = ? ORDER BY enviada_em", pid)])
+    plano = jornada.plano_do_paciente(pid)
+    if plano:
+        secao(f"Plano de segurança (versão {plano['versao']}, {_dia(plano['atualizado_em'])})",
+              [f"{k}: {v if isinstance(v, str) else '; '.join(map(str, v)) if isinstance(v, list) else v}" for k, v in plano["campos"].items() if v])
+    secao("Contratos aceitos", [f"\nVersão {c['versao']}, aceito em {_dia(c['aceito_em'])} por {c['aceito_por'] or 'paciente'}\n{(c['texto'] or '').strip()}"
+                                for c in contrato.aceitos(pid)])
+    pessoais = []
+    for a in db.rows("SELECT id, inicio FROM appointments WHERE patient_id = ? ORDER BY inicio", pid):
+        n = sala.notas_pessoais(a["id"])
+        if n.strip():
+            pessoais.append(f"Sessão de {_dia(a['inicio'])}: {n.strip()}")
+    secao("Notas pessoais do psicólogo (fora do prontuário)", pessoais)
+    return "\n".join(partes) + "\n"
+
+
 def montar() -> bytes:
     from .main import assemble_record  # late: main imports this module
     pacientes = db.rows("SELECT * FROM patients ORDER BY nome, id")
@@ -73,11 +121,14 @@ def montar() -> bytes:
         z.writestr("sessoes.csv", _planilha(SESSOES, sessoes))
         z.writestr("cobrancas.csv", _planilha(COBRANCAS, cobrancas))
         z.writestr("pagamentos.csv", _planilha(PAGAMENTOS, pagamentos))
-        for p in pacientes:  # the record as the CFP lists it, with the finished evolutions
+        for p in pacientes:  # the record as the CFP lists it, with the finished evolutions; and the rest of what it holds
             z.writestr(f"prontuarios/{p['id']}-{_arquivo(p['nome'])}.txt", assemble_record(p["id"])["texto"] + "\n")
+            z.writestr(f"dados-clinicos/{p['id']}-{_arquivo(p['nome'])}.txt", clinico(p))
         z.writestr("LEIA-ME.txt", "Dados da clínica exportados do Navid em " + db.now().strftime("%d/%m/%Y às %H:%M") + ".\n\n"
                    "pacientes.csv, sessoes.csv, cobrancas.csv e pagamentos.csv abrem em qualquer planilha (separadas por ponto e vírgula).\n"
-                   "Em prontuarios/, o prontuário de cada paciente, com as evoluções finalizadas.\n\n"
+                   "Em prontuarios/, o prontuário de cada paciente, com as evoluções finalizadas.\n"
+                   "Em dados-clinicos/, o resto do que a clínica guarda de cada paciente: documentos emitidos (os anulados marcados), "
+                   "questionários, anamnese, registros, humor, check-ins, tarefas, plano de segurança, contratos aceitos e as suas notas pessoais.\n\n"
                    "São dados de saúde, protegidos pelo sigilo profissional e pela LGPD: guarde este arquivo em lugar seguro.\n")
     return buf.getvalue()
 

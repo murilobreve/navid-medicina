@@ -1151,7 +1151,7 @@ function LinkDeAcesso({ titulo, link, msg, telefone, dica, gerar }: { titulo: st
 function Formulacao({ p }: { p: Patient }) {
   const act = useAction();
   const [f, setF] = useState<Record<string, string>>(() => ({ ...p.formulacao }));
-  const mudou = p.config.formulacao.some((c) => (f[c.chave] ?? "") !== (p.formulacao[c.chave] ?? ""));
+  const mudou = [...p.config.formulacao, ...(p.formulacao_outras ?? [])].some((c) => (f[c.chave] ?? "") !== (p.formulacao[c.chave] ?? ""));
   useAvisoAoSair(mudou, true);
   // fields from an earlier approach stay visible, so nothing written is lost after a change
   return (
@@ -1162,6 +1162,11 @@ function Formulacao({ p }: { p: Patient }) {
         <div className="form">
           {p.config.formulacao.map((c) => (
             <Field key={c.chave} label={c.rotulo} hint={c.dica || undefined}>
+              <textarea className="input" rows={3} value={f[c.chave] ?? ""} onChange={(e) => setF({ ...f, [c.chave]: e.target.value })} />
+            </Field>
+          ))}
+          {(p.formulacao_outras ?? []).map((c) => (
+            <Field key={c.chave} label={`${c.rotulo}${c.outra ? ` (${c.outra})` : ""}`} hint="Escrito antes da mudança de abordagem. Continua no prontuário e na exportação.">
               <textarea className="input" rows={3} value={f[c.chave] ?? ""} onChange={(e) => setF({ ...f, [c.chave]: e.target.value })} />
             </Field>
           ))}

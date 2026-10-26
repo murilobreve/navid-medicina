@@ -120,7 +120,7 @@ export interface QuestionarioConfig { ativo: boolean; perguntas: PerguntaConfig[
 export interface QuestionarioDoPaciente { ativo: boolean; perguntas: PerguntaInicial[]; respostas: { chave: string; rotulo: string; valor: string }[] }
 
 export interface Patient extends Omit<PatientRow, "proxima" | "ultima" | "sessoes" | "pontos" | "alerta" | "em_aberto" | "acesso" | "registros_novos" | "fora_trajetoria"> {
-  acesso: Access; config: AbordagemConfig; formulacao: Record<string, string>; registros: Registro[]; questionarios_sugeridos: string[];
+  acesso: Access; config: AbordagemConfig; formulacao: Record<string, string>; formulacao_outras?: { chave: string; rotulo: string; valor: string; outra: string }[]; registros: Registro[]; questionarios_sugeridos: string[];
   contato_emergencia: string; contrato_aceito_em: string | null;
   endereco?: string; cep?: string; rua?: string; numero?: string; complemento?: string; bairro?: string; cidade?: string; uf?: string; pais?: string;
   contato_preferido?: "whatsapp" | "ligacao" | "email"; genero?: string; estado_civil?: string; religiao?: string; religiao_outra?: string; profissao?: string; escolaridade?: string;

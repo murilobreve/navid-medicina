@@ -537,8 +537,8 @@ def filtrar_paciente(p: dict) -> dict:
     clin = ve_clinico(p["id"])
     if not clin:
         p.update({"notas": [], "tarefas": [], "escalas": [], "humor": [], "registros": [], "checkins": [], "medidas": [],
-                  "plano": None, "formulacao": {}, "anamnese": {}, "demanda": "", "trajetoria": None, "questionarios_sugeridos": [],
-                  "alta_mensagem": ""})
+                  "plano": None, "formulacao": {}, "formulacao_outras": [], "anamnese": {}, "demanda": "", "trajetoria": None, "questionarios_sugeridos": [],
+                  "alta_mensagem": "", "escala": ""})  # the questionnaire followed says something clinical too (as the list blanks it)
         if p.get("questionario_inicial"):  # the answers are clinical; whether it is on is not
             p["questionario_inicial"] = {**p["questionario_inicial"], "respostas": []}
         p["alertas"] = [a for a in p["alertas"] if alerta_visivel(a)]
