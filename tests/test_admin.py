@@ -56,7 +56,7 @@ def test_admin_embutido_entra_e_ve_o_resumo(adm, monkeypatch):
     assert e["user"] is None and e["admin"] == ADMIN
     assert adm.get("/api/admin/eu").json() == {"email": ADMIN, "embutido": True, "senha_propria": True}
     r = adm.get("/api/admin/resumo")
-    assert r.status_code == 200
+    assert r.status_code == 200, r.text
     d = r.json()
     assert d["consultorios"]["total"] >= 1 and d["contas"]["psi"] >= 1
     assert [a["periodo"] for a in d["acessos"]] == ["24 h", "7 dias", "30 dias"] and d["acessos"][0]["certos"] >= 1
@@ -317,3 +317,18 @@ def test_trocar_a_senha_do_admin(adm):
             assert r.status_code == 200 and r.json()["papel"] == "admin"
     finally:
         central.senha_admin(ADMIN, central.ADMIN_SENHA_HASH)  # the other test files log in with the original one
+
+
+def test_chave_da_ia_limpa_e_diagnosticada(adm, monkeypatch):
+    """A secret set from a terminal keeps quotes or the variable's name; a login token of Claude is not an API key."""
+    from app import ia
+    for bruto in ('"sk-ant-api03-abc"', " sk-ant-api03-abc\n", "ANTHROPIC_API_KEY=sk-ant-api03-abc", "'sk-ant-api03-abc'"):
+        monkeypatch.setenv("ANTHROPIC_API_KEY", bruto)
+        assert ia.chave() == "sk-ant-api03-abc" and ia.problema_chave() is None
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-oat01-xyz")
+    ia_item = next(s for s in adm.get("/api/admin/resumo").json()["servicos"] if s["chave"] == "ia")
+    assert "token de login" in ia_item["aviso"] and "oat01-xyz" not in str(ia_item)
+    monkeypatch.setattr(ia, "testar", lambda: {"ok": False, "texto": "recusada"})
+    assert adm.post("/api/admin/ia/testar", json={}).json() == {"ok": False, "texto": "recusada"}
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    assert adm.post("/api/admin/ia/testar", json={}).json()["ok"] is False
