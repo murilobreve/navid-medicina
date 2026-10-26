@@ -387,7 +387,7 @@ export type TipoErroMidia = "bloqueado" | "sistema" | "ocupado" | "ausente" | "i
 export interface ErroMidia { tipo: TipoErroMidia; texto: string }
 export interface Aparelho { id: string; nome: string }
 export interface Aparelhos { mic: Aparelho[]; cam: Aparelho[]; alto: Aparelho[] }
-type Escolhidos = { mic?: string; cam?: string; alto?: string; ruido?: boolean };
+type Escolhidos = { mic?: string; cam?: string; alto?: string; ruido?: boolean; portao?: boolean; limite?: number };
 
 const PREF = "navid:aparelhos";
 const lerPref = (): Escolhidos => { try { return JSON.parse(localStorage.getItem(PREF) || "{}") as Escolhidos; } catch { return {}; } };
@@ -401,8 +401,9 @@ const pedir = (tipo: "audio" | "video", id?: string, exato = true): MediaTrackCo
   return tipo === "video" ? { ...base, facingMode: "user" } : base;
 };
 
-// the microphone's noise reduction with AI (lib/ruido.ts) needs an AudioWorklet; without one, the browser's own stays
+// the microphone's noise reduction with AI and its gate (lib/ruido.ts) need an AudioWorklet; without one, the browser's own stays
 export const suportaRuido = typeof window !== "undefined" && typeof window.AudioWorkletNode !== "undefined" && typeof WebAssembly !== "undefined";
+export const LIMITE_PADRAO = -50, LIMITE_MIN = -80, LIMITE_MAX = -10;  // the gate's limit, in dB (portao.worklet.js)
 export const suportaAlto = typeof HTMLMediaElement !== "undefined" && "setSinkId" in HTMLMediaElement.prototype;
 export const suportaTela = typeof navigator !== "undefined" && !!navigator.mediaDevices?.getDisplayMedia && !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
@@ -467,6 +468,13 @@ export function useMidia() {
   const [pediu, setPediu] = useState(false);  // asked at least once: the page says what failed only after that
   // noise reduction with AI, on unless turned off on this browser; `limpa` is the cleaned microphone once it is running
   const [ruido, setRuido] = useState(() => lerPref().ruido !== false);
+  // the gate (Discord's input sensitivity): off unless turned on, a soft voice must not be cut in a session
+  const [portao, setPortao] = useState(() => lerPref().portao === true);
+  const [limite, setLimite] = useState(() => lerPref().limite ?? LIMITE_PADRAO);
+  const limiteRef = useRef(limite);
+  limiteRef.current = limite;
+  const limpeza = useRef<import("./ruido").Limpeza | null>(null);
+  const ouvintes = useRef(new Set<(n: import("./ruido").NivelPortao) => void>());
   const [limpa, setLimpa] = useState<MediaStreamTrack | null>(null);
   const pedindo = useRef(false);
   const vivo = useRef(true);
@@ -623,12 +631,15 @@ export function useMidia() {
   // off, so the cleaned sound goes quiet with it
   useEffect(() => {
     setLimpa(null);
-    if (!audio || !ruido || !suportaRuido) return;
+    if (!audio || (!ruido && !portao) || !suportaRuido) return;
     let vivo = true, conferir = 0, feito: import("./ruido").Limpeza | null = null;
     const acordar = () => { void feito?.ctx.resume().catch(() => {}); };
-    import("./ruido").then((m) => m.limpar(audio)).then((l) => {
+    import("./ruido").then((m) => m.limpar(audio, { ruido, limite: portao ? limiteRef.current : null })).then((l) => {
       if (!vivo) { l.parar(); return; }
       feito = l;
+      limpeza.current = l;
+      l.limite(limiteRef.current);  // moved while it was loading
+      l.aoNivel((n) => ouvintes.current.forEach((f) => f(n)));
       const pronto = () => { if (vivo) setLimpa(l.ctx.state === "running" ? l.faixa : null); };
       l.ctx.onstatechange = pronto;
       pronto();
@@ -650,13 +661,29 @@ export function useMidia() {
       window.clearInterval(conferir);
       document.removeEventListener("pointerdown", acordar);
       document.removeEventListener("keydown", acordar);
+      if (limpeza.current === feito) limpeza.current = null;
       feito?.parar();
       setLimpa(null);
     };
-  }, [audio, ruido]);
+  }, [audio, ruido, portao]);
   const alternarRuido = useCallback((v: boolean) => {
     gravarPref({ ...lerPref(), ruido: v });
     setRuido(v);
+  }, []);
+  const alternarPortao = useCallback((v: boolean) => {
+    gravarPref({ ...lerPref(), portao: v });
+    setPortao(v);
+  }, []);
+  /** The gate's limit, in dB: it changes at once in the running audio, and stays on this browser. */
+  const mudarLimite = useCallback((db: number) => {
+    gravarPref({ ...lerPref(), limite: db });
+    setLimite(db);
+    limpeza.current?.limite(db);
+  }, []);
+  /** The gate's level and whether it is open, for a meter; returns how to stop listening. */
+  const assinarNivel = useCallback((f: (n: import("./ruido").NivelPortao) => void) => {
+    ouvintes.current.add(f);
+    return () => { ouvintes.current.delete(f); };
   }, []);
 
   // what the call sends: the microphone (cleaned when the noise reduction runs), and the screen when shared, else the camera
@@ -671,6 +698,7 @@ export function useMidia() {
   const erro = avisosMidia(erros).join(" ") || null;
   return { stream, camera, audio, tela: !!tela, telaStream,
     cam: cam && !!video, mic, erro, erros, pediu, aparelhos, escolhidos, ligar, desligar, alternarCam, alternarMic, trocar,
-    compartilharTela, pararTela, listar, ruido, ruidoAtivo: !!limpa, alternarRuido };
+    compartilharTela, pararTela, listar, ruido, ruidoAtivo: !!limpa, alternarRuido,
+    portao, limite, portaoAtivo: !!limpa && portao, alternarPortao, mudarLimite, assinarNivel };
 }
 export type Midia = ReturnType<typeof useMidia>;
