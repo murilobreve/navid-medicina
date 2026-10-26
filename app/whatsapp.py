@@ -204,15 +204,16 @@ def _parametros(modelo: str, d: dict, nome: str, slug: str) -> list[str] | None:
         ch = db.row("SELECT valor, pago_em, cancelada_em, informado_em FROM charges WHERE id = ?", d.get("charge_id"))
         if not ch or ch["pago_em"] or ch["cancelada_em"] or ch["informado_em"]:  # informed: it waits for the psychologist to check
             return None
-        return [primeiro, consultorio, logic.reais(ch["valor"]), _base(slug) + "/paciente"]
+        return [primeiro, consultorio, logic.reais(ch["valor"]), _base(slug) + f"/paciente?c={slug}"]
     a = db.row("SELECT inicio, status FROM appointments WHERE id = ?", d.get("aid"))
     if not a or a["status"] not in ("agendada", "confirmada") or a["inicio"] <= iso(db.now()):
         return None
     if modelo == "navid_lembrete_1h":
-        return [primeiro, consultorio, logic.hhmm(a["inicio"]), _base(slug) + "/paciente/sessao"]
+        # straight to the session's room; ?c= says the clinic (a patient of two, a browser that never logged in)
+        return [primeiro, consultorio, logic.hhmm(a["inicio"]), _base(slug) + f"/paciente/sessao/{d['aid']}?c={slug}"]
     if modelo == "navid_lembrete_24h":
         return [primeiro, consultorio, logic.quando_txt(a["inicio"])]
-    return [primeiro, consultorio, logic.quando_txt(a["inicio"]), _base(slug) + "/paciente"]
+    return [primeiro, consultorio, logic.quando_txt(a["inicio"]), _base(slug) + f"/paciente?c={slug}"]
 
 
 def _marcar(oid: int, status: str, erro: str = "", wa_id: str | None = None) -> None:

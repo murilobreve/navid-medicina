@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CircleCheck, Copy, ExternalLink, MicOff, MonitorUp, PhoneOff, RefreshCw, Settings, Sparkles } from "lucide-react";
 import { api } from "../lib/api";
 import { dm, faixa, fimDe, first, hm, parse } from "../lib/format";
-import { navigate, onLink } from "../lib/router";
+import { navigate, onLink, saidaGuardas } from "../lib/router";
 import { avisosMidia, useChamada, useMidia, usePresenca } from "../lib/chamada";
 import { capturarAbaDoMeet, compartilhaAba, useTranscritor } from "../lib/transcrever";
 import { ErrorBox, Loading, useAction, useConfirmar, useData, useToast, Vazio } from "../components/ui";
@@ -213,6 +213,17 @@ export default function Room({ id }: { id: number }) {
     if (marcado && a.status === "andamento") void entrar();
   }, [a]);  // eslint-disable-line react-hooks/exhaustive-deps
 
+  // in the call, another screen of the app takes this page away and the call with it: it asks first (the record and the
+  // safety plan open in another tab instead)
+  useEffect(() => {
+    if (!naChamada || !a) return;
+    const nome = first(a.nome);
+    const guarda = (para: string) => new URL(para, location.href).pathname !== `/sala/${id}` && {
+      titulo: "Sair da chamada?", texto: `Sair desta tela tira você da chamada com ${nome}. Para ver o prontuário sem sair, use Abrir prontuário: ele abre em outra aba.`,
+      confirmar: "Sair da chamada", cancelar: "Continuar na chamada" };
+    saidaGuardas.add(guarda);
+    return () => { saidaGuardas.delete(guarda); };
+  }, [naChamada, a?.nome, id]);  // eslint-disable-line react-hooks/exhaustive-deps
   if (!valido || (error && !a && /não encontrada/i.test(error))) return (
     <div className="card">
       <Vazio cena="pagina-nao-encontrada" titulo="Sessão não encontrada" acao={<a className="btn" href="/agenda" onClick={onLink("/agenda")}>Voltar para a agenda</a>}>
@@ -336,7 +347,7 @@ export default function Room({ id }: { id: number }) {
       : r.pessoais ? "Sessão encerrada. As notas pessoais ficaram guardadas só para você, e nenhuma evolução foi criada."
       : "Sessão encerrada, sem evolução: as anotações estavam vazias.");
     gravar(chaveRoteiro, null);
-    ch.encerrar(); midia.desligar(); navigate(`/pacientes/${a.patient_id}?aba=prontuario`);
+    ch.encerrar(); midia.desligar(); navigate(`/pacientes/${a.patient_id}?aba=prontuario`, false, true);  // ended: nothing to ask
     toast("Encerrou sem querer? Dá para reabrir a sessão.", false, { rotulo: "Reabrir", fazer: () => void reabrir(true) });
   };
   // the wrong button: back in progress, and into the room again (the patient's page offers the room again by itself)
@@ -379,7 +390,8 @@ export default function Room({ id }: { id: number }) {
           <h1>Sala de atendimento</h1>
           <span className="muted small">{a.nome}. Sessão {hojeNaSala ? "de hoje" : `de ${dm(a.inicio)}`}, das {hm(a.inicio)} às {fimDe(a.inicio, a.duracao)}</span>
         </div>
-        <a className="btn" href={`/pacientes/${a.patient_id}`} onClick={onLink(`/pacientes/${a.patient_id}`)}>Abrir prontuário</a>
+        {naChamada ? <a className="btn" href={`/pacientes/${a.patient_id}`} target="_blank" rel="noopener">Abrir prontuário<ExternalLink size={14} aria-hidden /></a>
+          : <a className="btn" href={`/pacientes/${a.patient_id}`} onClick={onLink(`/pacientes/${a.patient_id}`)}>Abrir prontuário</a>}
       </div>
       <section className={`room ${meet ? "meet" : ""}`} aria-label="Sala de atendimento">
         <div className="stage" ref={palco}>
@@ -470,7 +482,7 @@ export default function Room({ id }: { id: number }) {
           <div className="crisis">
             <b style={{ color: "#EEF2F8" }}>Plano de segurança</b>
             <span>{a.contato_emergencia ? `Contato de emergência: ${a.contato_emergencia}` : "Contato de emergência não cadastrado"}</span>
-            <span className="muted small">CVV 188, 24 horas. SAMU 192.{a.tem_plano && <> <a style={{ color: "var(--brand)" }} href={`/pacientes/${a.patient_id}?aba=plano`} onClick={onLink(`/pacientes/${a.patient_id}?aba=plano`)}>Ver o plano de {nome}</a></>}</span>
+            <span className="muted small">CVV 188, 24 horas. SAMU 192.{a.tem_plano && <> <a style={{ color: "var(--brand)" }} href={`/pacientes/${a.patient_id}?aba=plano`} {...(naChamada ? { target: "_blank", rel: "noopener" } : { onClick: onLink(`/pacientes/${a.patient_id}?aba=plano`) })}>Ver o plano de {nome}</a></>}</span>
           </div>
           {realizada ? (
             <div className="col" style={{ gap: 6 }}>

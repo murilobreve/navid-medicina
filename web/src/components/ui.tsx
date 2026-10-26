@@ -250,7 +250,7 @@ export function ToastHost({ children }: { children: ReactNode }) {
     setPerg({ p, r });
   }), []);
   // leaving a screen with unsaved changes (by a link, the menu or Back) asks here too
-  useEffect(() => definirPergunta(() => confirmar({ titulo: "Sair sem salvar?", texto: "O que você mudou nesta tela ainda não foi salvo e se perde se você sair agora.",
+  useEffect(() => definirPergunta((p) => confirmar(p ? { ...p, perigo: true } : { titulo: "Sair sem salvar?", texto: "O que você mudou nesta tela ainda não foi salvo e se perde se você sair agora.",
     confirmar: "Sair sem salvar", cancelar: "Continuar editando", perigo: true })), [confirmar]);
   useEffect(() => () => aberta.current?.(false), []);  // gone with a question open: it counts as "no", never left waiting
   return (

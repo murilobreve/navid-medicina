@@ -28,8 +28,21 @@ function abreEm(abre: number, agora: string): string {
   return q.startsWith("hoje") ? `às ${hora(s)}` : q.startsWith("amanhã") ? `amanhã (${dm(s)}) às ${hora(s)}` : `em ${dm(s)}, às ${hora(s)}`;
 }
 
+/** The server's time going on by itself: the page is asked for once (the top bar does not refresh during a call), and a
+ *  page opened before the room opens must see it open, at its minute, without a reload. */
+function useAgora(servidor: string | undefined): string | undefined {
+  const desvio = useRef<number | null>(null);
+  const [, bater] = useState(0);
+  useEffect(() => { if (servidor) desvio.current = parse(servidor).getTime() - Date.now(); }, [servidor]);
+  useEffect(() => { const t = window.setInterval(() => bater((x) => x + 1), 15000); return () => window.clearInterval(t); }, []);
+  if (!servidor) return undefined;
+  return isoMin(new Date(Date.now() + (desvio.current ?? parse(servidor).getTime() - Date.now())));
+}
+
 export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
-  const { pub, marca, user } = useApp();
+  const { pub: pubServidor, marca, user } = useApp();
+  const agoraVivo = useAgora(pubServidor?.agora);
+  const pub = pubServidor && agoraVivo ? { ...pubServidor, agora: agoraVivo } : pubServidor;
   const [dentro, setDentro] = useState(false);
   const act = useAction();
   const midia = useMidia();

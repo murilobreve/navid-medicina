@@ -156,6 +156,26 @@ def test_quem_sai_de_proposito_avisa_e_a_pagina_da_psicologa_sabe_quem_chegou(ap
         pac.__exit__(None, None, None)
 
 
+def test_sala_responde_ping_e_ignora_mensagem_torta(api, monkeypatch):
+    """The page checks its socket is alive; a message of another shape never closes the room."""
+    monkeypatch.setenv("DIVA_NOW", "2026-10-05T17:55")
+    pid = _paciente(api, "Sofia Prado")
+    aid = _sessao(api, pid, "2026-10-05T18:00")
+    pac = _entra(api, pid, "sofia-sala@exemplo.com.br")
+    try:
+        with pac.websocket_connect(f"/api/sala/{aid}/ws") as eu:
+            assert eu.receive_json()["tipo"] == "estado"                          # always the first message
+            eu.send_json({"tipo": ["oferta"]})
+            eu.send_json([1, 2])
+            eu.send_json({"tipo": "ping"})
+            assert eu.receive_json() == {"tipo": "pong"}
+            with api.websocket_connect(f"/api/sala/{aid}/ws") as psi:
+                assert psi.receive_json()["outro"] is True
+                assert eu.receive_json() == {"tipo": "chegou", "papel": "psi"}
+    finally:
+        pac.__exit__(None, None, None)
+
+
 def test_paciente_para_a_transcricao_desta_sessao_pela_chamada(api, monkeypatch):
     monkeypatch.setenv("DIVA_NOW", "2026-10-05T16:00")
     pid = _paciente(api, "Nina Rocha")

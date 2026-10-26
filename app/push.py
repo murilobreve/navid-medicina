@@ -256,7 +256,9 @@ def ao_paciente(c, patient_id: int, origem: str, inicio: str | None = None, aid:
     if origem == "lembrete":
         falta = int((datetime.fromisoformat(inicio) - db.now()).total_seconds())
         corpo = f"Sua sessão começa às {inicio[11:16]}" if em_breve else f"Sua sessão é {logic.quando_txt(inicio)}"
-        return avisar(c, u[0], _titulo(c), corpo, f"/paciente/sessao/{aid}" if aid else "/paciente", f"sessao-{aid}" if aid else "sessao",
+        slug = (c.execute("SELECT valor FROM meta WHERE chave = 'slug'").fetchone() or [""])[0]
+        para = f"/paciente/sessao/{aid}" if aid else "/paciente"
+        return avisar(c, u[0], _titulo(c), corpo, f"{para}?c={slug}" if slug else para, f"sessao-{aid}" if aid else "sessao",
                       max(300, min(falta, DIA)), "high" if em_breve else "normal")
     corpo, url = PACIENTE[origem]
     return avisar(c, u[0], _titulo(c), corpo, url, origem)
