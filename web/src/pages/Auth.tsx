@@ -837,7 +837,6 @@ function Apresentacao({ m }: { m: Marca }) {
     <div className="col" style={{ gap: 8 }}>
       {m.frase && <p className="bio-frase" style={{ fontSize: 15, margin: 0 }}>{m.frase}</p>}
       {m.apresentacao && <p style={{ whiteSpace: "pre-wrap" }}>{m.apresentacao}</p>}
-      {m.abordagens.length > 0 && <div className="row wrap" style={{ gap: 6 }}>{m.abordagens.map((a) => <span key={a} className="chip brand">{a}</span>)}</div>}
       <QuemAtende m={m} compacto />
       <Galeria m={m} />
     </div>
@@ -860,7 +859,7 @@ export function JaConectado({ user, sair, marca }: { user: User; sair: () => voi
   );
 }
 
-interface ConviteInfo { nome: string; email: string; psicologo: string; marca: Marca; whatsapp?: boolean; pix?: boolean; depois?: { questionario: boolean; contrato: boolean } }
+interface ConviteInfo { nome: string; email: string; psicologo: string; marca: Marca; sessao?: string | null; whatsapp?: boolean; pix?: boolean; depois?: { questionario: boolean; contrato: boolean } }
 
 /** "a, b e c" */
 const lista = (xs: string[]) => xs.length > 1 ? `${xs.slice(0, -1).join(", ")} e ${xs[xs.length - 1]}` : xs[0] ?? "";
@@ -921,7 +920,7 @@ export function Invite({ slug, token, onDone, logado }: { slug: string; token: s
       </Frame>
     );
     return (
-      <Frame marca={mb} aba={`Convite | ${mb?.nome_consultorio ?? "Navid"}`} title="Convite vencido" sub={bad.msg}>
+      <Frame marca={mb} aba={`Convite | ${mb?.nome_consultorio ?? "Navid"}`} title="Este link não vale mais" sub={bad.msg}>
         <a className="btn lg" href={`/c/${slug}`} onClick={onLink(`/c/${slug}`)}>Ir para a página da clínica</a>
       </Frame>
     );
@@ -939,14 +938,15 @@ export function Invite({ slug, token, onDone, logado }: { slug: string; token: s
       <button type="button" className="btn lg" onClick={sairDaConta}>Sair da minha conta e criar a de {first(inv.nome)} aqui</button>
     </Frame>
   );
-  const pode = lista(["ver as sessões", "entrar na sala de espera", "fazer as tarefas", ...(inv.pix ? ["pagar pelo Pix"] : [])]);
+  const pode = lista(["entrar nas sessões por vídeo", "ver os seus horários", "fazer as tarefas", ...(inv.pix ? ["pagar pelo Pix"] : [])]);
   return (
     <Frame marca={m} aba={`Convite | ${m.nome_consultorio}`} title={`Olá, ${first(inv.nome)}`} sub={
       <div className="col" style={{ gap: 10 }}>
-        <p>{inv.psicologo[0].toUpperCase() + inv.psicologo.slice(1)} convidou você para o espaço de pacientes da clínica. Com a sua conta, você pode {pode}.</p>
-        {depois.length > 0 && <p className="small">Depois de criar a conta, é só {depois.join(" e ")}. Leva poucos minutos.</p>}
+        {/* what the account is for, and when it is needed, before anything else: the form stays within the first screen */}
+        {inv.sessao && <p className="note brand small" style={{ margin: 0 }}><b>Sua sessão: {inv.sessao}, por vídeo.</b> Você entra nela por esta conta.</p>}
+        <p>{inv.psicologo[0].toUpperCase() + inv.psicologo.slice(1)} convidou você para o espaço de pacientes. Com a sua conta, você pode {pode}. Leva 2 minutos.</p>
+        {depois.length > 0 && <p className="small">Antes da primeira sessão, se der tempo: {depois.join(" e ")}.</p>}
         <BoasVindas m={m} />
-        <Apresentacao m={m} />
       </div>
     }>
       <form className="form" onSubmit={s.submit}>
@@ -964,6 +964,8 @@ export function Invite({ slug, token, onDone, logado }: { slug: string; token: s
         <p className="tiny muted">Só você e {first(m.nome) || "quem atende você"} veem o que fica aqui. As anotações das sessões não aparecem para você.</p>
         <p className="tiny muted">Ao criar a conta, você concorda com os <a href="/termos" target="_blank" rel="noopener">Termos de Uso</a> e a <a href="/privacidade" target="_blank" rel="noopener">Política de Privacidade</a> do Navid, a plataforma que a clínica usa.</p>
       </form>
+      {/* who the patient is coming to: after the form, so the button stays within the first screen on a phone */}
+      <div style={{ marginTop: 18 }}><Apresentacao m={m} /></div>
     </Frame>
   );
 }

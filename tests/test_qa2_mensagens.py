@@ -77,12 +77,17 @@ def test_cobranca_diz_o_valor_e_o_vencimento_e_sem_chave_pede_como_pagar(api):
 def test_o_que_fica_guardado_diz_a_data(api):
     pid = paciente(api, "Caio Lemos")
     aid = api.post("/api/appointments", json={"patient_id": pid, "inicio": "2026-10-06T10:00"}).json()["ids"][0]
-    assert ultima(pid, "agenda")["texto"] == "Oi, Caio. Sua sessão com Dra. Helena Duarte ficou para terça, 06/10 às 10h. O link da sala chega no lembrete."
+    # with no account yet, the way in goes with it: the link to create the account (never "the link comes later")
+    primeira = ultima(pid, "agenda")["texto"]
+    assert primeira.startswith("Oi, Caio. Sua sessão com Dra. Helena Duarte ficou para terça, 06/10 às 10h.\nPara entrar nas sessões, crie antes o seu acesso")
+    convite = primeira.rsplit("\n", 1)[1]
+    assert "/convite/" in convite
     api.patch(f"/api/appointments/{aid}", json={"inicio": "2026-10-07T15:00", "forcar": True})
     # the first message was never sent: it goes away, and the patient gets one "marcada" with the new time
     with consultorio():
         agenda = [r["texto"] for r in db.rows("SELECT texto FROM outbox WHERE patient_id = ? AND origem = 'agenda'", pid)]
-    assert agenda == ["Oi, Caio. Sua sessão com Dra. Helena Duarte ficou para quarta, 07/10 às 15h. O link da sala chega no lembrete."]
+    assert agenda == ["Oi, Caio. Sua sessão com Dra. Helena Duarte ficou para quarta, 07/10 às 15h.\n"
+                      f"Para entrar nas sessões, crie antes o seu acesso por este link (vale 7 dias):\n{convite}"]  # the same link
     with consultorio():
         textos = [r["texto"] for r in db.rows("SELECT texto FROM activity ORDER BY id DESC LIMIT 3")]
     assert any("de terça, 06/10 às 10h para quarta, 07/10 às 15h" in t for t in textos) and not any("amanhã" in t for t in textos)
@@ -142,3 +147,19 @@ def test_automacoes_sem_nada_a_fazer_nao_abrem_transacao(api, monkeypatch):
         assert logic.run_automations() >= 1
         assert logic.run_automations() == 0
         assert db.value("SELECT COUNT(*) FROM outbox WHERE origem = 'lembrete' AND json_extract(dados, '$.aid') = ?", aid) == 1
+
+
+def test_mensagens_a_mao_levam_o_caminho_da_sala(api):
+    """What the psychologist sends by hand carries the way into the session: the room's link once the patient has an
+    account, the open invite before that; the psychologist's own text with {link} gets it in its place."""
+    pid = paciente(api, "Rita Prado")
+    aid = api.post("/api/appointments", json={"patient_id": pid, "inicio": "2026-10-08T10:00"}).json()["ids"][0]
+    with consultorio():
+        convite = logic.com_link_da_sessao("Oi.", pid, aid)
+        assert "/convite/" in convite and "crie antes o seu acesso" in convite
+        with db.tx() as c:
+            c.execute("INSERT INTO users (email, nome, senha, papel, patient_id, criado_em) VALUES ('rita@exemplo.com.br', 'Rita', 'x', 'pac', ?, '2026-10-01')", (pid,))
+        sala = logic.com_link_da_sessao(logic.texto("lembrete1h", "Rita Prado", hora="10h"), pid, aid)
+        slug = db.value("SELECT valor FROM meta WHERE chave = 'slug'")
+        assert sala.splitlines()[1].endswith(f"/paciente/sessao/{aid}?c={slug}") and "{link}" not in sala
+        assert logic.com_link_da_sessao("Até amanhã.", pid, aid).endswith(f"\nNo dia, você entra na sala por este link:\n{sala.splitlines()[1]}")

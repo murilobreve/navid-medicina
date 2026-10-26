@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useAcesso, useApp } from "../App";
 import { api } from "../lib/api";
 import { ago, fimDe, first, hm, money, monthName, parse, plural, signedPct, until } from "../lib/format";
@@ -7,18 +7,19 @@ import { Carregando, Chip, Kpi, PageHead, StatusChip, useAction, useData } from 
 import Pendencias from "../components/Pendencias";
 import { Cena, type NomeCena } from "../components/Desenhos";
 import { useSala } from "../components/Meet";
+const TesteAparelhos = lazy(() => import("../components/TesteAparelhos"));
 import type { Activity, Appointment, MigracoesLista, Overview } from "../lib/types";
 
 /** A session whose time passed with nothing recorded: neither done nor missed, and its room never opened. */
 const semRegistro = (s: Appointment, agora: string) => ["agendada", "confirmada"].includes(s.status) && !s.iniciada_em
   && parse(s.inicio).getTime() + s.duracao * 60000 <= parse(agora).getTime();
 
-/** The essential first steps still to do, while the consultório is new (the import is optional: it shows with them, it
- *  doesn't keep them on screen). After the first patient they stay until done, skipped or hidden. */
+/** The steps to the first session still to do, while the consultório is new (importing and Pix are offered with them,
+ *  they don't keep them on screen). They stay until done, skipped or hidden. */
 function passosPendentes(ov: Overview): number {
   const pp = ov.primeiros_passos;
   if (!pp || !pp.nova || pp.feitos.includes("todos")) return 0;
-  return [!!(ov.perfil.nome && ov.perfil.crp), ov.kpis.ativos > 0, horariosFeitos(ov), !!ov.perfil.chave_pix || pp.feitos.includes("pix")].filter((x) => !x).length;
+  return [!!(ov.perfil.nome && ov.perfil.crp), horariosFeitos(ov), ov.kpis.ativos > 0, !!pp.convidou, !!pp.marcou, pp.feitos.includes("camera")].filter((x) => !x).length;
 }
 const horariosFeitos = (ov: Overview) => !!ov.primeiros_passos?.horarios || !!ov.primeiros_passos?.feitos.includes("horarios") || ov.kpis.proximos_7_dias > 0;
 
@@ -60,7 +61,8 @@ export default function Home() {
         : <PageHead title={`${saudacao}, ${first(ov.perfil.nome || user?.nome || "")}`} />}
 
       {/* both come with the overview, so they are there in the first frame instead of pushing the screen down */}
-      {passos ? <PrimeirosPassos ov={ov} /> : ov.autenticador === false && <AvisoDoisPassos clinico={acesso.algumClinico} />}
+      {/* with a session today, only the next step: the session card stays in the first screen (on the phone too) */}
+      {passos ? <PrimeirosPassos ov={ov} curto={!!p && p.inicio.slice(0, 10) === ov.agora.slice(0, 10)} /> : ov.autenticador === false && <AvisoDoisPassos clinico={acesso.algumClinico} />}
 
       {/* the next session and the list side by side; on the phone the session, the day's agenda, then the list */}
       <div className={`inicio-grade ${!p && ov.sessoes.length === 0 ? "dia-vazio" : ""} ${vazia ? "nova" : ""}`}>
@@ -169,56 +171,66 @@ function AvisoDoisPassos({ clinico }: { clinico: boolean }) {
   );
 }
 
-/** A new consultório: five steps, each with its scene; a step done says so, an optional one can be skipped, and the whole
- *  card can go away. */
-function PrimeirosPassos({ ov }: { ov: Overview }) {
+/** A new consultório: the way to the first session, a step at a time. What is done folds into one line, so the next
+ *  step is always the first thing; an optional one can be skipped, and the whole card can go away. */
+function PrimeirosPassos({ ov, curto }: { ov: Overview; curto?: boolean }) {
   const act = useAction();
-  // whoever brought patients and agenda from another system already did that step
+  const [testar, setTestar] = useState(false);
+  // whoever brought patients and agenda from another system already did the import
   const { data: importacoes } = useData<MigracoesLista>("/migracoes");
   const importou = !!importacoes?.migracoes.some((x) => x.status === "importada");
-  const feitos = ov.primeiros_passos?.feitos ?? [];
+  const pp = ov.primeiros_passos;
+  const feitos = pp?.feitos ?? [];
+  const pid = pp?.paciente ?? null;
   const marcar = (passo: string) => act(() => api.post("/pendencias/marcar", { chave: `passo:${passo}`, feita: true }), undefined, ["/pendencias", "/overview"]);
-  // a skipped step is not a done one: it says "Pulado", keeps the way to do it, and does not count in "N de 5 feitos"
-  const passos: { cena: NomeCena; titulo: string; texto: string; link: string; feito: boolean; pulado?: boolean; acao: string; pular?: [string, string] }[] = [
-    { cena: "inicio-endereco", titulo: "Seus dados e o link", texto: "Nome, CRP e o endereço da página da sua clínica.", link: "/configuracoes", feito: !!(ov.perfil.nome && ov.perfil.crp), acao: "Completar" },
-    { cena: "documentos", titulo: "Trazer seus dados", texto: "Pacientes, agenda e finanças de outro sistema ou planilha. A primeira importação é grátis.",
-      link: "/importar?inicio=1", feito: importou, pulado: feitos.includes("importar"), acao: "Importar", pular: ["importar", "Pular"] },
-    { cena: "inicio-paciente", titulo: "Primeiro paciente", texto: "Guarde o que importa sobre cada pessoa.", link: "/pacientes", feito: ov.kpis.ativos > 0, acao: "Cadastrar paciente" },
+  const fecharTeste = () => { setTestar(false); if (!feitos.includes("camera")) void marcar("camera"); };
+  type Passo = { cena: NomeCena; titulo: string; texto: string; feito: boolean; acao: string; link?: string; fazer?: () => void; pular?: [string, string] };
+  const passos: Passo[] = [
+    { cena: "inicio-endereco", titulo: "Seus dados", texto: "Nome e CRP, como aparecem para os pacientes e nos recibos.", link: "/configuracoes", feito: !!(ov.perfil.nome && ov.perfil.crp), acao: "Completar" },
     // still the default hours (app/seed.py HORARIOS) while this step waits: it says which, so "Já estão certos" is an informed answer
-    { cena: "inicio-horarios", titulo: "Seus horários", texto: horariosFeitos(ov) ? "Os dias e as horas em que você atende." : "Os dias e as horas em que você atende. Por enquanto: segunda a sexta, das 8h às 20h.",
+    { cena: "inicio-horarios", titulo: "Seus horários", texto: horariosFeitos(ov) ? "Os dias e as horas em que você atende." : "Os dias e as horas em que você atende. Por enquanto: segunda a sexta, das 8h às 20h, com almoço das 12h às 13h.",
       link: "/configuracoes?aba=atendimento", feito: horariosFeitos(ov), acao: "Definir horários", pular: ["horarios", "Já estão certos"] },
-    { cena: "inicio-pagamento", titulo: "Recebimentos", texto: "Cadastre sua chave Pix.", link: "/configuracoes?aba=pagamentos", feito: !!ov.perfil.chave_pix, pulado: feitos.includes("pix"),
-      acao: "Cadastrar o Pix", pular: ["pix", "Pular"] },
+    { cena: "inicio-paciente", titulo: "Primeiro paciente", texto: "Nome, CPF e celular bastam para começar.", link: "/pacientes?novo=1", feito: ov.kpis.ativos > 0, acao: "Cadastrar paciente" },
+    { cena: "fila-entrada", titulo: "Convidar para o app", texto: "Mande o link pelo WhatsApp: é por ele que o paciente entra nas sessões por vídeo.",
+      link: pid ? `/pacientes/${pid}?whatsapp=convite` : "/pacientes?novo=1", feito: !!pp?.convidou, acao: "Mandar o convite" },
+    { cena: "agenda", titulo: "Primeira sessão", texto: "Escolha um horário: o paciente recebe a mensagem com o dia e o link.",
+      link: pid ? `/pacientes/${pid}?marcar=1` : "/agenda", feito: !!pp?.marcou, acao: "Marcar sessão" },
+    { cena: "aguardando-paciente", titulo: "Câmera e microfone", texto: "Confira antes da primeira sessão se o navegador vê e ouve você.",
+      fazer: () => setTestar(true), feito: feitos.includes("camera"), acao: "Testar agora" },
   ];
   const n = passos.filter((x) => x.feito).length;
+  const prontos = passos.filter((x) => x.feito), faltam = passos.filter((x) => !x.feito);
+  const depois = [!importou && !feitos.includes("importar") && { texto: "trazer pacientes de outro sistema", link: "/importar?inicio=1" },
+    !ov.perfil.chave_pix && !feitos.includes("pix") && { texto: "cadastrar a chave Pix", link: "/configuracoes?aba=pagamentos" }].filter(Boolean) as { texto: string; link: string }[];
   return (
     <section className="col" style={{ gap: 12 }} aria-labelledby="passos-h">
       <div className="primeiros-cab">
-        <h2 id="passos-h" className="h3">Primeiros passos</h2>
+        <h2 id="passos-h" className="h3">Até a primeira sessão</h2>
         <span className="small muted">{n} de {passos.length} feitos</span>
         <button type="button" className="linkbtn mudo" onClick={() => marcar("todos")}>Ocultar</button>
       </div>
+      {prontos.length > 0 && <p className="small muted" style={{ margin: 0 }}>Feito: {prontos.map((x) => x.titulo.toLowerCase()).join(", ")}.</p>}
       <div className="primeiros cinco">
-        {passos.map((x, i) => (
-          <section key={x.titulo} className={`card primeiro ${x.feito ? "feito" : ""}`}>
+        {(curto ? faltam.slice(0, 1) : faltam).map((x, i) => (
+          <section key={x.titulo} className={`card primeiro ${i === 0 ? "proximo" : ""}`}>
             <Cena nome={x.cena} />
-            <span className="passo">Passo {i + 1}</span>
+            <span className="passo">{i === 0 ? "Próximo passo" : `Passo ${passos.indexOf(x) + 1}`}</span>
             <b>{x.titulo}</b>
             <p>{x.texto}</p>
-            {x.feito ? <span className="feito-t">Feito</span> : x.pulado ? (
-              <span className="row wrap" style={{ gap: 10, alignItems: "baseline" }}>
-                <span className="pulado-t">Pulado</span>
-                <a className="linkbtn" href={x.link} onClick={onLink(x.link)}>Fazer agora</a>
-              </span>
-            ) : (
-              <span className="row wrap" style={{ gap: 6 }}>
-                <a className="btn sm" href={x.link} onClick={onLink(x.link)}>{x.acao}</a>
-                {x.pular && <button type="button" className="btn sm ghost" onClick={() => marcar(x.pular![0])}>{x.pular[1]}</button>}
-              </span>
-            )}
+            <span className="row wrap" style={{ gap: 6 }}>
+              {x.link ? <a className={`btn sm ${i === 0 ? "primary" : ""}`} href={x.link} onClick={onLink(x.link)}>{x.acao}</a>
+                : <button type="button" className={`btn sm ${i === 0 ? "primary" : ""}`} onClick={x.fazer}>{x.acao}</button>}
+              {x.pular && <button type="button" className="btn sm ghost" onClick={() => marcar(x.pular![0])}>{x.pular[1]}</button>}
+            </span>
           </section>
         ))}
       </div>
+      {depois.length > 0 && (
+        <p className="small muted" style={{ margin: 0 }}>Quando quiser: {depois.map((d, i) => (
+          <span key={d.link}>{i > 0 && " · "}<a href={d.link} onClick={onLink(d.link)}>{d.texto}</a></span>
+        ))}.</p>
+      )}
+      {testar && <Suspense fallback={null}><TesteAparelhos onClose={fecharTeste} /></Suspense>}
     </section>
   );
 }

@@ -139,7 +139,8 @@ def test_questionario_pela_coluna_e_nao_pelo_titulo(api, ana):
     assert esp["tarefas"] == 1 and esp["questionarios"] == 0
     # the monthly questionnaire is not held back by a task that only looks like one
     with consultorio(), db.tx() as c:
-        c.execute("INSERT INTO appointments (patient_id, inicio, duracao, status) VALUES (?, '2026-09-28T10:00', 50, 'realizada')", (pid,))
+        # four weeks after the first session done: the monthly questionnaire's own wait
+        c.execute("INSERT INTO appointments (patient_id, inicio, duracao, status) VALUES (?, '2026-09-01T10:00', 50, 'realizada')", (pid,))
         c.execute("DELETE FROM scales WHERE patient_id = ?", (pid,))
     with consultorio():
         logic.run_automations()
@@ -204,7 +205,8 @@ def test_mensagens_ao_paciente_falam_da_clinica(api):
     assert cadastro["texto"] == ("Oi, Bruno. Boas-vindas ao espaço de Clara Moura. Em seguida mando o link "
                                  "para você criar o seu acesso, com o questionário inicial para preencher antes da primeira sessão.")
     conv = api.post(f"/api/patients/{pid}/convite", json={}).json()
-    assert conv["mensagem"].startswith("Oi, Bruno. Este é o link para criar o seu acesso ao espaço de Clara Moura: {link}")
+    assert conv["mensagem"].startswith("Oi, Bruno! Aqui é Clara Moura. As nossas sessões por vídeo acontecem no espaço de Clara Moura.")
+    assert "\n{link}\n" in conv["mensagem"]  # the link on a line of its own
     assert ultima_atividade(api)["texto"] == "Gerou o link para Bruno Tavares criar o acesso ao app."
     assert api.get("/api/mensagens").json()["mensagens"][0]["assunto"] == "Convite para criar o acesso"
     zap = api.get(f"/api/patients/{pid}/whatsapp").json()["modelos"]

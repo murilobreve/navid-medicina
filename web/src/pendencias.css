@@ -30,6 +30,12 @@
   .primeiros .primeiro .cena { grid-row: 1 / span 4; width: 72px; max-width: 72px; margin: 2px 0 0; }
   .primeiros .primeiro > :not(.cena) { grid-column: 2; justify-self: start; }
   .primeiros .primeiro p { margin-bottom: 4px; }
+  /* only the next step at full size: the others are one line each, title and button */
+  .primeiros { gap: 8px; }
+  .primeiros .primeiro:not(.proximo) { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; }
+  .primeiros .primeiro:not(.proximo) :is(.cena, .passo, p) { display: none; }
+  .primeiros .primeiro:not(.proximo) b { font-size: 15px; }
+  .primeiros .primeiro:not(.proximo) .btn.ghost { display: none; }
 }
 
 /* the card */

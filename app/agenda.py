@@ -623,7 +623,8 @@ def _pontuar(m: Mapa, t: datetime, dur: int, *, disp, fixo, nome: str, recorrent
     contagens = [len(m.sessoes_do_dia(semana0 + timedelta(days=i), ignorar)) for i in range(7)
                  if i in m.exp.dias and semana0 + timedelta(days=i) >= hoje]
     pts += max(0, int(m.pref["max_dia"]) - len(dia)) * 3
-    if contagens and len(dia) <= min(contagens) and len(dia) < int(m.pref["max_dia"]) // 2 and not (colado_antes or colado_depois):
+    # an empty week has no lighter day: every slot would carry the same reason, which says nothing
+    if contagens and max(contagens) > 0 and len(dia) <= min(contagens) and len(dia) < int(m.pref["max_dia"]) // 2 and not (colado_antes or colado_depois):
         motivos.append("Dia mais leve da semana" + (f" ({len(dia)} {'sessão' if len(dia) == 1 else 'sessões'})" if dia else ", sem sessões ainda"))
     if recorrente:
         pts += 20

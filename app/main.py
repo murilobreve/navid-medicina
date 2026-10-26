@@ -400,7 +400,11 @@ def overview():
         # default; the steps skipped)
         "primeiros_passos": None if equipe.eh_membro() else {
             "nova": not db.value("SELECT 1 FROM appointments WHERE status = 'realizada' LIMIT 1"),
-            "horarios": perfil["horarios"] != seed.HORARIOS, "feitos": pendencias.passos_feitos()},
+            "horarios": perfil["horarios"] != seed.HORARIOS, "feitos": pendencias.passos_feitos(),
+            # the way to the first session: a patient invited to the app, a session booked, and which patient to go to
+            "convidou": bool(db.value("SELECT 1 FROM invites LIMIT 1") or db.value("SELECT 1 FROM users WHERE papel = 'pac' LIMIT 1")),
+            "marcou": bool(db.value("SELECT 1 FROM appointments WHERE status != 'cancelada' LIMIT 1")),
+            "paciente": db.value("SELECT id FROM patients WHERE status = 'ativo' ORDER BY id LIMIT 1")},
     })
 
 
@@ -1578,6 +1582,9 @@ def create_appointment(body: dict = Body(...)):
     forcar, pular_feriados = bool(body.get("forcar")), bool(body.get("pular_feriados"))
     criadas, puladas, futuras = [], [], []
     aviso = None
+    # a patient with no account yet: the "sessão marcada" message carries the link to create it (made here, before the
+    # transaction below)
+    convite = auth.link_convite(pid) if not realizada and inicio > agora else None
     with db.tx() as c:
         for i in range(repetir):
             ini = inicio + timedelta(days=passo * i)
@@ -1608,8 +1615,9 @@ def create_appointment(body: dict = Body(...)):
             log(c, "psi", _me(), f"Marcou {p['nome']} {quando}" + (f" e mais {mais} {'sessão' if mais == 1 else 'sessões'}" if mais else "")
                 + (f", {len(puladas)} {'data ficou' if len(puladas) == 1 else 'datas ficaram'} de fora." if puladas else "."))
         if futuras and inicio > agora:  # a date already gone gets no "sua sessão ficou para..."
-            logic.enviar(c, pid, "WhatsApp", logic.assunto("marcada"), logic.texto("marcada", p["nome"], quando=quando, hora=logic.hora_txt(inicio)), "agenda",
-                         dados={"modelo": "navid_horario_marcado", "aid": criadas[0]})
+            # the way in goes with it: the room's link, or the one to create the account (never a link promised for later)
+            texto = logic.com_link_da_sessao(logic.texto("marcada", p["nome"], quando=quando, hora=logic.hora_txt(inicio)), pid, criadas[0], convite)
+            logic.enviar(c, pid, "WhatsApp", logic.assunto("marcada"), texto, "agenda", dados={"modelo": "navid_horario_marcado", "aid": criadas[0]})
             aviso = _aviso_paciente(c, pid, True)
     video.depois_de_marcar(futuras, pid, p["nome"])  # the Meet room, when Google creates one per session (after the commit: no lock held on the network)
     return {"ids": criadas, "puladas": puladas, "aviso": aviso}
@@ -1703,7 +1711,8 @@ def patch_appointment(aid: int, body: dict = Body(...)):
             if quem == "psi":
                 if "navid_horario_marcado" in descartadas:  # the patient never got the first time: one "marcada", with the new one
                     logic.enviar(c, a["patient_id"], "WhatsApp", logic.assunto("marcada"),
-                                 logic.texto("marcada", a["nome"], quando=logic.dia_hora(iso(novo)), hora=logic.hora_txt(novo)), "agenda",
+                                 logic.com_link_da_sessao(logic.texto("marcada", a["nome"], quando=logic.dia_hora(iso(novo)), hora=logic.hora_txt(novo)),
+                                                          a["patient_id"], aid), "agenda",
                                  dados={"modelo": "navid_horario_marcado", "aid": aid})
                 else:
                     logic.enviar(c, a["patient_id"], "WhatsApp", "Sessão remarcada",

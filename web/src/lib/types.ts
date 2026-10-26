@@ -75,7 +75,7 @@ export interface Overview {
   autenticador?: boolean;
   /** the first steps: a new consultório (no session done yet), the hours changed from the default, and the steps skipped
    *  ("todos": the card hidden) */
-  primeiros_passos?: { nova: boolean; horarios: boolean; feitos: string[] } | null;
+  primeiros_passos?: { nova: boolean; horarios: boolean; feitos: string[]; convidou?: boolean; marcou?: boolean; paciente?: number | null } | null;
 }
 export interface Pendencia { chave: "evolucoes" | "receita" | "pedidos" | "registros"; n: number; titulo: string; texto: string; link: string; itens?: { nome: string; inicio: string; link: string }[] }
 

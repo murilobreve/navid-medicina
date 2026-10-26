@@ -101,7 +101,7 @@ export function PortalHome({ pid }: { pid: number }) {
       {prox.status === "confirmada" && <Chip tone="ok">Presença confirmada</Chip>}
       {meetProx ? <span className="small muted">{pode || emCurso ? `O link já está aberto. Você vai pedir para entrar e ${quem(psi)} aceita.` : `O link abre às ${hm(abre)}, ${until(abre, now)}.`}</span>
         : emCurso ? <span className="wait"><i />{Psi} já está na sala esperando você.</span>
-        : prox.sala_espera_em ? <span className="wait"><i />Você está na sala de espera. {Psi} entra em instantes.</span>
+        : prox.sala_espera_em ? <span className="wait"><i />Você está na sala de espera. {prox.inicio > now ? `${Psi} entra às ${hm(prox.inicio)}.` : `${Psi} entra em instantes.`}</span>
         : <span className="small muted">{pode ? "A sala de espera já está aberta." : `A sala de espera abre às ${hm(abre)}, ${until(abre, now)}.`}</span>}
       {ck.aberta && ck.feito && !mudarCk && <CheckinFeito c={ck.feito} psi={psi} onMudar={() => setMudarCk(true)} />}
       <div className="row wrap" style={{ marginTop: 4 }}>
@@ -109,14 +109,16 @@ export function PortalHome({ pid }: { pid: number }) {
           {(pode || emCurso) && <a className="btn primary" href={meetProx} target="_blank" rel="noopener noreferrer" onClick={() => chegouPeloMeet(prox)}>Entrar pelo Google Meet</a>}
           <a className="btn" href={`/paciente/sessao/${prox.id}`} onClick={onLink(`/paciente/sessao/${prox.id}`)}>Preparar a sessão</a>
         </> : (hoje || emCurso) && <a className="btn primary" href={`/paciente/sessao/${prox.id}`} onClick={onLink(`/paciente/sessao/${prox.id}`)}>
-          {emCurso ? "Entrar na sessão" : pode ? "Entrar na sala de espera" : "Preparar a sessão"}</a>}
-        {prox.status === "agendada" && <button type="button" className="btn" onClick={() => act(() => api.patch(`/appointments/${prox.id}`, { status: "confirmada" }), "Presença confirmada.")}>Confirmar presença</button>}
-        {podeMexer && !remarcar && !desmarcar && (naRegra
+          {emCurso ? "Entrar na sessão" : pode ? "Ir para a sessão" : "Preparar a sessão"}</a>}
+        {/* with the room open, only the way in: confirming, moving or calling off would only stand next to it */}
+        {!pode && !emCurso && prox.status === "agendada" && <button type="button" className="btn" onClick={() => act(() => api.patch(`/appointments/${prox.id}`, { status: "confirmada" }), "Presença confirmada.")}>Confirmar presença</button>}
+        {!pode && podeMexer && !remarcar && !desmarcar && (naRegra
           ? <button type="button" className="btn" disabled aria-describedby="remarcar-regra">Remarcar</button>
           : <button type="button" className="btn" onClick={() => setRemarcar(true)}>Remarcar</button>)}
-        {!emCurso && !desmarcar && !remarcar && <button type="button" className="btn" onClick={() => setDesmarcar(true)}>Desmarcar</button>}
+        {!pode && !emCurso && !desmarcar && !remarcar && <button type="button" className="btn" onClick={() => setDesmarcar(true)}>Desmarcar</button>}
       </div>
-      {podeMexer && naRegra && !remarcar && !desmarcar && <span id="remarcar-regra" className="small muted">Faltam menos de {limite} horas: para remarcar, fale com {quem(psi)}{zapLink}.</span>}
+      {pode && !emCurso && !desmarcar && <button type="button" className="linkbtn small" style={{ color: "#B8C2D3", alignSelf: "flex-start" }} onClick={() => setDesmarcar(true)}>Não vou conseguir ir</button>}
+      {!pode && podeMexer && naRegra && !remarcar && !desmarcar && <span id="remarcar-regra" className="small muted">Faltam menos de {limite} horas: para remarcar, fale com {quem(psi)}{zapLink}.</span>}
       {remarcar && <div className="next-acao" style={{ borderTop: "1px solid #2A3650", paddingTop: 10 }}><Remarcar a={prox} now={now} onFim={() => setRemarcar(false)} /></div>}
       {desmarcar && (
         <div className="col next-acao" style={{ gap: 8, borderTop: "1px solid #2A3650", paddingTop: 10 }}>
@@ -181,7 +183,7 @@ export function PortalHome({ pid }: { pid: number }) {
                 )}
                 {novo && (
                   <li><ClipboardList size={18} aria-hidden /><span className="grow col" style={{ gap: 0 }}><b>Questionário inicial</b>
-                    <span className="small muted">Leva poucos minutos, antes da primeira sessão.</span></span>
+                    <span className="small muted">Leva poucos minutos{p.sessoes.some((s) => s.status === "realizada") ? ". Responda quando puder." : ", antes da primeira sessão."}</span></span>
                     <button type="button" className="btn sm primary" onClick={() => setAberto("intake")}>Responder</button></li>
                 )}
                 {questionarios.length > 0 && (

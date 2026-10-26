@@ -106,6 +106,7 @@ export default function Room({ id }: { id: number }) {
   const chaveRoteiro = `navid:roteiro:${id}`;
   const [feito, setFeito] = useState<number[]>(() => { try { return JSON.parse(ler(chaveRoteiro) || "[]") as number[]; } catch { return []; } });
   const [zap, setZap] = useState(false);
+  const [esperando, setEsperando] = useState(false);  // in the call before the session began: it begins when the patient connects
   const midia = useMidia();
   const fechada = !!a && ["realizada", "cancelada", "faltou"].includes(a.status);
   // the call's text chat: open or not, and how many of the other person's messages were seen
@@ -132,6 +133,11 @@ export default function Room({ id }: { id: number }) {
   const ia = useRascunho();
   const cotaIA = useCotaIA("sessao");
   const conectadoAgora = !!ch.remoto && (ch.estado === "conectada" || ch.estado === "instavel");
+  useEffect(() => {
+    if (!esperando || !conectadoAgora || !a || a.status === "andamento") return;
+    setEsperando(false);
+    void act(() => api.post(`/appointments/${a.id}/iniciar`), `${first(a.nome)} chegou. A sessão começou.`).then((r) => { if (r) reload(); });
+  }, [esperando, conectadoAgora]);  // eslint-disable-line react-hooks/exhaustive-deps
   const fontes: { quem: QuemFala; stream: MediaStream }[] = tr && ehMeet && micSala
     ? [{ quem: "psi", stream: micSala }, ...(abaMeet ? [{ quem: "pac" as const, stream: abaMeet }] : [])]
     : conectadoAgora && midia.stream
@@ -314,6 +320,12 @@ export default function Room({ id }: { id: number }) {
     if (!(await outroDia())) return;
     if (await act(() => api.post(`/appointments/${a.id}/iniciar`), `Sessão com ${nome} começou.`)) await entrar();
   };
+  // early, with nobody there: in the call with the camera on, and the time starts by itself when the patient arrives
+  const esperar = async () => {
+    if (!(await outroDia())) return;
+    setEsperando(true);
+    await entrar();
+  };
   const meet = sd?.sala.tipo === "meet" ? sd.sala.link : null;
   const motivoAqui = meet ? a.transcricao.motivo_meet : a.transcricao.motivo;
   const comecarMeet = async () => {
@@ -373,14 +385,17 @@ export default function Room({ id }: { id: number }) {
     : ch.saiuEm ? `Você está na sala. ${nome} saiu da chamada às ${ch.saiuEm}. Quando ${nome} voltar, o vídeo reconecta sozinho.`
     : started ? `Você está na sala. Quando ${nome} abrir a página da sessão, o vídeo conecta sozinho.`
     : a.sala_espera_em ? `Você está na sala. ${nome} entrou na sala de espera às ${hm(a.sala_espera_em)}; o vídeo conecta em instantes.`
-    : `Você está na sala. ${nome} ainda não entrou: o link vai no lembrete de 1 hora antes, e a sala de espera abre 10 minutos antes.`;
+    : `Você está na sala. ${nome} ainda não entrou: a sala de espera abre 10 minutos antes.${esperando ? " A sessão começa a contar quando " + nome + " chegar." : ""}`;
   // before the call: whether the patient is waiting, right now (the room's socket), or the last thing the refresh saw
   const espera = naSala === true ? (
     <p className="na-espera" role="status"><i aria-hidden />{started ? `${nome} está na sala, esperando você.` : `${nome} está na sala de espera${a.sala_espera_em ? ` desde ${hm(a.sala_espera_em)}` : ""}.`}</p>
   ) : started ? <p>A sessão está em andamento. {naSala === false ? `${nome} não está na sala agora. ` : ""}Entre na chamada para ver e ouvir {nome}.</p>
     : a.sala_espera_em && naSala === null ? <p className="na-espera" role="status"><i aria-hidden />Na sala de espera desde {hm(a.sala_espera_em)}.</p>
     : a.sala_espera_em ? <p>{nome} entrou na sala de espera às {hm(a.sala_espera_em)} e saiu da página. O aviso aparece aqui quando voltar.</p>
-    : <p>{nome} ainda não entrou na sala de espera. O link vai no lembrete de 1 hora antes.</p>;
+    : <p>{nome} ainda não entrou na sala de espera, que abre 10 minutos antes.</p>;
+  // early (more than 5 minutes before) with nobody waiting: the main way in does not start the clock
+  const cedo = !started && parse(a.inicio).getTime() - Date.now() > 5 * 60000 && naSala !== true;
+  const semPaciente = !started && naSala !== true && !a.sala_espera_em;
   const tempo = `${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
 
   return (
@@ -435,7 +450,13 @@ export default function Room({ id }: { id: number }) {
                     {ch.estado === "outra_aba" && <button type="button" className="btn primary" style={{ marginTop: 12 }} onClick={trazerParaCa}>Usar esta aba</button>}
                   </>
                   : espera}
-                {!started && <button type="button" className="btn primary lg" style={{ marginTop: 16 }} onClick={comecar}>Começar a sessão</button>}
+                {!started && !naChamada && cedo ? <>
+                  <button type="button" className="btn primary lg" style={{ marginTop: 16 }} onClick={esperar}>Entrar e esperar {nome}</button>
+                  <span className="tiny" style={{ marginTop: 6 }}>O tempo da sessão começa a contar quando {nome} chegar.</span>
+                  <button type="button" className="btn ghost" style={{ marginTop: 4 }} onClick={comecar}>Começar agora</button>
+                </> : !started && <button type="button" className="btn primary lg" style={{ marginTop: 16 }} onClick={comecar}>Começar a sessão</button>}
+                {/* nobody in the waiting room yet: the link is one tap away (the "próxima sessão" message carries the invite too) */}
+                {semPaciente && <button type="button" className="btn ghost" style={{ marginTop: 8 }} onClick={() => setZap(true)}>Mandar o link para {nome}</button>}
                 {started && !naChamada && <button type="button" className="btn primary lg" style={{ marginTop: 16 }} onClick={entrar}>Entrar na chamada</button>}
                 {!naChamada && <button type="button" className="btn ghost" style={{ marginTop: 8 }} onClick={() => setConferir(true)}><Settings size={15} />Conferir câmera e microfone</button>}
               </div>

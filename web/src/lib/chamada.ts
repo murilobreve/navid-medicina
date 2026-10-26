@@ -446,6 +446,15 @@ export const LIMITE_PADRAO = -50, LIMITE_MIN = -80, LIMITE_MAX = -10;  // the ga
 export const suportaAlto = typeof HTMLMediaElement !== "undefined" && "setSinkId" in HTMLMediaElement.prototype;
 export const suportaTela = typeof navigator !== "undefined" && !!navigator.mediaDevices?.getDisplayMedia && !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
+/** Where this browser keeps a site's permissions: the iPhone's "aA" menu, the icon beside the address on Android's
+ *  Chrome, the padlock on a computer. */
+function ondePermitir(): string {
+  const ua = navigator.userAgent;
+  if (/iPhone|iPad|iPod/i.test(ua)) return "Toque em aA, ao lado do endereço, depois em Ajustes do site";
+  if (/Android/i.test(ua)) return "Toque no ícone ao lado do endereço (o cadeado ou os ajustes), depois em Permissões";
+  return "Clique no cadeado ao lado do endereço";
+}
+
 /** What went wrong with the camera or the microphone, in words that say what to do. Every browser names the same
  *  failures alike: refused (by the site's permission or by the computer's system), busy (another program or tab
  *  holds it: Meet, Zoom, Teams), missing (no camera on this computer). */
@@ -456,7 +465,7 @@ export function classificar(e: unknown, tipo: "audio" | "video"): ErroMidia {
   if (!window.isSecureContext) return { tipo: "inseguro", texto: "A câmera e o microfone só funcionam com https. Abra a clínica pelo endereço com https." };
   if (nome === "NotAllowedError" || nome === "PermissionDeniedError" || nome === "SecurityError") {
     if (/system|sistema/i.test(msg)) return { tipo: "sistema", texto: `O computador está bloqueando ${coisa} para o navegador. No Windows: Configurações, Privacidade e segurança, ${cam ? "Câmera" : "Microfone"}, e permita para os aplicativos e para o navegador. No Mac: Ajustes do Sistema, Privacidade e Segurança, ${cam ? "Câmera" : "Microfone"}.` };
-    return { tipo: "bloqueado", texto: `O navegador bloqueou ${coisa}. Toque no cadeado ao lado do endereço, permita ${coisa} e toque em Tentar de novo.` };
+    return { tipo: "bloqueado", texto: `O navegador bloqueou ${coisa}. ${ondePermitir()}, permita ${coisa} e toque em Tentar de novo.` };
   }
   if (nome === "NotReadableError" || nome === "TrackStartError" || nome === "AbortError")
     return { tipo: "ocupado", texto: `${Coisa} está ${cam ? "ocupada" : "ocupado"} por outro programa ou aba (Google Meet, Zoom, Teams, WhatsApp). Feche o outro e toque em Tentar de novo.` };
@@ -469,7 +478,7 @@ export function classificar(e: unknown, tipo: "audio" | "video"): ErroMidia {
 export function avisosMidia(e: { mic?: ErroMidia; cam?: ErroMidia }): string[] {
   if (e.mic && e.cam && e.mic.tipo === e.cam.tipo) {
     const t = e.mic.tipo;
-    if (t === "bloqueado") return ["O navegador bloqueou a câmera e o microfone. Toque no cadeado ao lado do endereço, permita os dois e toque em Tentar de novo."];
+    if (t === "bloqueado") return [`O navegador bloqueou a câmera e o microfone. ${ondePermitir()}, permita os dois e toque em Tentar de novo.`];
     if (t === "sistema") return ["O computador está bloqueando a câmera e o microfone para o navegador. No Windows: Configurações, Privacidade e segurança, Câmera e depois Microfone, e permita para os aplicativos e para o navegador. No Mac: Ajustes do Sistema, Privacidade e Segurança."];
     if (t === "ocupado") return ["A câmera e o microfone estão ocupados por outro programa ou aba (Google Meet, Zoom, Teams, WhatsApp). Feche o outro e toque em Tentar de novo."];
     if (t === "ausente") return ["Nenhuma câmera e nenhum microfone encontrados neste aparelho. Conecte um fone com microfone e toque em Tentar de novo."];
