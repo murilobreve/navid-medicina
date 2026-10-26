@@ -31,7 +31,8 @@ export default function Patients() {
   const nosPedidos = (w: Waiting) => w.origem === "pagina" && !!w.horario && w.id !== preW;
   const fila = veEspera ? fila0?.filter((w) => !nosPedidos(w)) : [];
   const emPedidos = veEspera ? fila0?.filter(nosPedidos).length ?? 0 : 0;
-  const [novo, setNovo] = useState<null | "agora" | "espera">(null);
+  // ?novo=1: straight to the form (the home's first steps)
+  const [novo, setNovo] = useState<null | "agora" | "espera">(() => (loc.params.get("novo") === "1" ? "agora" : null));
   const [editar, setEditar] = useState<Waiting | null>(null);
   const [q, setQ] = useState("");
   const cel = useTela("(max-width: 640px)");  // a phone: the search's hint in fewer words, whole in the field
@@ -339,7 +340,11 @@ function NewPatient({ inicial, pacientes, onClose, valor, dias, editar }: { inic
           {falta && <span className="small muted">{falta}</span>}
           {ultima
             ? <button type="button" className="btn primary" disabled={!!falta || salvando} onClick={save}>{editar ? "Salvar alterações" : espera ? "Pôr na lista de espera" : "Cadastrar paciente"}</button>
-            : <button type="button" className="btn primary" disabled={!!falta} onClick={() => setEtapa(etapa + 1)}>Continuar</button>}
+            : <>
+              {/* the next steps are all optional: whoever has only the essentials saves now and completes them later */}
+              {!editar && !espera && !faltaAte(ETAPAS.length - 1) && <button type="button" className="btn" disabled={salvando} onClick={save}>Cadastrar agora</button>}
+              <button type="button" className="btn primary" disabled={!!falta} onClick={() => setEtapa(etapa + 1)}>Continuar</button>
+            </>}
         </div>
       </>}>
       {rasc && (

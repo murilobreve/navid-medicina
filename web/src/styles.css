@@ -1501,6 +1501,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); }
 .primeiro b { font: 650 16px/1.25 var(--font-display); letter-spacing: -0.02em; }
 .primeiro p { font-size: 12.5px; color: var(--muted); margin: 0 0 6px; }
 .primeiro.feito { opacity: .7; }
+.primeiro.proximo { border-color: color-mix(in srgb, var(--brand) 45%, var(--line)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--brand) 25%, transparent); }
+.primeiro.proximo .passo { color: var(--brand); }
 .primeiro .feito-t { font-size: 12.5px; color: var(--ok); font-weight: 600; }
 .primeiro .pulado-t { font-size: 12.5px; color: var(--muted); font-weight: 600; }
 .primeiros-cab { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }

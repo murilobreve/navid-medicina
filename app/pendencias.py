@@ -946,7 +946,7 @@ def _id_afazer(chave: str) -> tuple[int, str | None] | None:
     return (int(m.group(1)), m.group(2)) if m else None
 
 
-PASSOS = ("importar", "horarios", "pix", "todos")   # the Visão geral's first steps that can be skipped ("todos": the whole card)
+PASSOS = ("importar", "horarios", "pix", "camera", "todos")   # the Visão geral's first steps that can be skipped ("todos": the whole card)
 
 
 def passos_feitos() -> list[str]:

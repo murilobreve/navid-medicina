@@ -66,7 +66,7 @@ export default function PatientPage({ id }: { id: number }) {
   const { data: p, error, reload } = useData<Patient>(valido ? `/patients/${id}` : null);
   const aba = loc.params.get("aba");
   const pedida = qualAba(aba);
-  const [marcar, setMarcar] = useState(false);
+  const [marcar, setMarcar] = useState(() => loc.params.get("marcar") === "1");  // ?marcar=1: the home's "Primeira sessão"
   const [convite, setConvite] = useState(false);
   const [alta, setAlta] = useState(false);
   // "Mensagem no WhatsApp": from the header, the Cadastro tab, or ?whatsapp=boas-vindas right after the sign-up
@@ -87,7 +87,9 @@ export default function PatientPage({ id }: { id: number }) {
   // sessions whose time is over and still say nothing about whether the patient came
   const semPresenca = p.sessoes.filter((s) => ["agendada", "confirmada"].includes(s.status) && !s.iniciada_em && parse(s.inicio).getTime() + s.duracao * 60000 <= agoraMs);
   // "Marcar sessão" suggests the slot after the next one (that one is already taken)
-  const sugestao = prox ? isoMin(new Date(parse(prox.inicio).getTime() + (p.frequencia === "quinzenal" ? 14 : p.frequencia === "mensal" ? 28 : 7) * 86400000)) : `${now.slice(0, 10)}T${ov.perfil.horarios.inicio}`;
+  // with none ahead (a new patient), today with the time to choose: the best free slot comes filled in, never a past hour
+  // that would turn "Marcar" into "Registrar como realizada"
+  const sugestao = prox ? isoMin(new Date(parse(prox.inicio).getTime() + (p.frequencia === "quinzenal" ? 14 : p.frequencia === "mensal" ? 28 : 7) * 86400000)) : `${now.slice(0, 10)}T`;
   const setTab = (t: Tab) => navigate(`/pacientes/${id}${t === "resumo" ? "" : `?aba=${t}`}`, true);
   const app = p.acesso.estado;
   const mais = [
@@ -114,8 +116,12 @@ export default function PatientPage({ id }: { id: number }) {
                 {semPresenca.length === 1 ? `Confirme a presença de ${dm(semPresenca[0].inicio)}` : `Confirme a presença de ${semPresenca.length} sessões`}</a>
             )}
             {p.status !== "alta" && menorDeIdade(p.nascimento, now) && !p.responsavel_nome?.trim() && <Chip tone="warn">Menor sem responsável</Chip>}
-            {p.status !== "alta" && (p.contrato_pendente ? <Chip tone="warn">Contrato a aceitar</Chip> : !p.contrato_aceito_em && <Chip tone="warn">Contrato não enviado</Chip>)}
-            {clin && p.status !== "alta" && p.questionario_inicial?.ativo && Object.values(p.anamnese || {}).every((v) => !String(v ?? "").trim()) && <Chip tone="warn">Anamnese a preencher</Chip>}
+            {/* before the patient has the app, the contract and the questionário go with the invite: no warnings yet */}
+            {p.status !== "alta" && app === "sem" ? null : <>
+              {p.status !== "alta" && (p.contrato_pendente ? <Chip tone="warn">Contrato a aceitar</Chip> : !p.contrato_aceito_em && <Chip tone="warn">Contrato não enviado</Chip>)}
+              {clin && p.status !== "alta" && p.questionario_inicial?.ativo && Object.values(p.anamnese || {}).every((v) => !String(v ?? "").trim()) && <Chip tone="warn">Anamnese a preencher</Chip>}
+            </>}
+            {p.status !== "alta" && app === "sem" && <Chip>Ainda sem o app: convide para {first(p.nome)} entrar nas sessões</Chip>}
             {!clin && <Chip tone="outline">Sem acesso clínico</Chip>}
             {p.status === "alta" && <Chip tone="outline">Alta</Chip>}
           </div>
@@ -147,7 +153,7 @@ export default function PatientPage({ id }: { id: number }) {
       </div>
       {convite && <AccessDrawer p={p} now={now} onClose={() => setConvite(false)} />}
       {alta && <AltaDrawer p={p} agora={now} onClose={() => setAlta(false)} />}
-      {marcar && <NewSession inicio={sugestao} patientId={p.id} onClose={() => setMarcar(false)} />}
+      {marcar && <NewSession inicio={sugestao} sugerido={!prox} patientId={p.id} onClose={() => setMarcar(false)} />}
       {(zap !== null || pedidoZap) && <WhatsAppDrawer pid={p.id} modelo={zap || pedidoZap || undefined}
         onClose={() => { setZap(null); if (pedidoZap) navigate(`/pacientes/${id}${tab === "resumo" ? "" : `?aba=${tab}`}`, true); }} />}
     </>

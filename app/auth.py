@@ -920,6 +920,19 @@ def criar_convite(pid: int):
             "mensagem": logic.texto("convite", p["nome"], link="{link}")}
 
 
+def link_convite(pid: int) -> str | None:
+    """The full invite link for a patient with no account yet: the one still open, else a new one (messages queued by the
+    server, such as "sessão marcada", carry it). None once the account exists."""
+    if db.value("SELECT 1 FROM users WHERE patient_id = ?", pid):
+        return None
+    tok = db.value("SELECT token FROM invites WHERE patient_id = ? AND usado_em IS NULL AND expira_em > ? ORDER BY criado_em DESC LIMIT 1",
+                   pid, iso(db.now()))
+    if not tok:
+        tok = criar_convite(pid)["token"]
+    from . import whatsapp  # late: whatsapp builds on auth
+    return f"{whatsapp._base(slug_atual())}/c/{slug_atual()}/convite/{tok}"
+
+
 @router.delete("/patients/{pid}/acesso")
 def remover_acesso(pid: int):
     p = db.row("SELECT nome FROM patients WHERE id = ?", pid)
