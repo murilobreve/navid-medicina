@@ -13,7 +13,7 @@ import { MeetDaSessao, useSala } from "../components/Meet";
 import { WhatsAppDrawer } from "../components/WhatsApp";
 import { RascunhoDrawer, useRascunho } from "../components/Transcricao";
 import { CotaIA, useCotaIA } from "../components/CotaIA";
-import { Barra, ConfigAparelhos, DetalhesConexao, Qualidade, Remoto, somDeChegada } from "../components/Chamada";
+import { Barra, ChatChamada, ConfigAparelhos, DetalhesConexao, Qualidade, Remoto, somDeChegada } from "../components/Chamada";
 
 /** What the psychologist pastes in Meet's chat: the patient in Meet does not see this room's notice. */
 const AVISO_CHAT = "Aviso do Navid: esta sessão está sendo transcrita em texto, com a sua autorização. Nenhum áudio é gravado. "
@@ -108,7 +108,12 @@ export default function Room({ id }: { id: number }) {
   const [zap, setZap] = useState(false);
   const midia = useMidia();
   const fechada = !!a && ["realizada", "cancelada", "faltou"].includes(a.status);
+  // the call's text chat: open or not, and how many of the other person's messages were seen
+  const [chatAberto, setChatAberto] = useState(false);
+  const [vistas, setVistas] = useState(0);
   const ch = useChamada(id, "psi", naChamada && !!a && !fechada, midia.stream);
+  useEffect(() => { if (chatAberto) setVistas(ch.chat.length); }, [chatAberto, ch.chat.length]);
+  const novas = ch.chat.slice(vistas).filter((m) => !m.meu).length;
   const palco = useRef<HTMLDivElement>(null);
   const remotoEl = useRef<HTMLVideoElement | null>(null);
   const [conferir, setConferir] = useState(false);  // camera and microphone, checked before the session
@@ -422,8 +427,10 @@ export default function Room({ id }: { id: number }) {
           {!meet && !fechada && <div className="self">{midia.tela ? <Tela stream={midia.telaStream} muted rotulo="Sua tela" className="tela" />
             : midia.camera ? <Tela stream={midia.camera} muted rotulo="Sua câmera" />
             : <span>{midia.erros.cam ? "Câmera indisponível" : "Câmera desligada"}</span>}</div>}
+          {!fechada && !meet && naChamada && chatAberto && <ChatChamada mensagens={ch.chat} enviar={ch.enviarChat} nome={nome} pode={ch.diag.outro} onFechar={() => setChatAberto(false)} />}
           {!fechada && !meet && (
-            <Barra midia={midia} palco={palco} remoto={remotoEl} conectado={conectado} ativo={naChamada}>
+            <Barra midia={midia} palco={palco} remoto={remotoEl} conectado={conectado} ativo={naChamada}
+              chat={naChamada ? { aberto: chatAberto, alternar: () => setChatAberto((x) => !x), novas } : undefined}>
               {naChamada && started && (
                 <button type="button" className="sair" onClick={sairDaChamada} title="A sessão continua e dá para voltar"><DoorOpen size={17} aria-hidden /><span className="rot">Sair da chamada</span></button>
               )}

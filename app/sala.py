@@ -30,10 +30,11 @@ _salas: dict[str, dict[str, WebSocket]] = {}
 # the psychologist's room page before the call (?vigiar=1): told when the patient arrives or leaves, never seen by them
 _vigias: dict[str, set[WebSocket]] = {}
 _lock = asyncio.Lock()
-RELAY = {"oferta", "resposta", "ice", "encerrar", "midia", "reiniciar", "transcricao", "tchau"}  # reiniciar: the patient asks for a fresh offer;
+RELAY = {"oferta", "resposta", "ice", "encerrar", "midia", "reiniciar", "transcricao", "tchau", "chat"}  # reiniciar: the patient asks for a fresh offer;
 # transcricao: the patient's screen shows, the whole time, that the session is being transcribed (and the patient can stop it);
 # tchau: the person left on purpose, so the other side stops waiting for the video to come back
 MAX_MSG = 64 * 1024  # an offer is a few KB; anything much larger is not a call
+MAX_CHAT = 2000  # the call's text chat: passed on as it is typed, never kept (not here, not in the database)
 
 
 def _turn_cloudflare() -> list[dict]:
@@ -180,6 +181,11 @@ async def sala(ws: WebSocket, aid: int):
                 msg = json.loads(texto)
             except ValueError:
                 continue
+            if isinstance(msg, dict) and msg.get("tipo") == "chat":
+                texto = msg.get("texto")
+                if not isinstance(texto, str) or not texto.strip() or len(texto) > MAX_CHAT:
+                    continue
+                msg = {"tipo": "chat", "texto": texto}  # only the words go on
             if isinstance(msg, dict) and msg.get("tipo") in RELAY:
                 if papel == "pac" and msg.get("tipo") == "transcricao" and msg.get("pedido"):
                     await asyncio.to_thread(_pausar_transcricao, arq, aid)

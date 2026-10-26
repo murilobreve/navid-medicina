@@ -30,6 +30,10 @@ export interface DiagChamada {
   deles: Record<string, number>;  // the other device's, as they arrived
   ice: string;            // RTCPeerConnection.iceConnectionState
 }
+/** A message of the call's text chat. Passed on by the server as it is typed and kept nowhere: it is gone with the page. */
+export interface MsgChat { id: number; meu: boolean; texto: string; em: string }
+export const MAX_CHAT = 2000;  // app/sala.py MAX_CHAT
+
 const DIAG0: DiagChamada = { sala: false, outro: false, oferta: false, resposta: false, meus: {}, deles: {}, ice: "new" };
 const tipoCandidato = (c: string) => / typ (host|srflx|prflx|relay)/.exec(c)?.[1] ?? "?";
 
@@ -50,6 +54,7 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
   const [demorando, setDemorando] = useState(false);
   const [retransmissao, setRetransmissao] = useState<boolean | null>(null);  // the server gave this call a TURN relay
   const [diag, setDiag] = useState<DiagChamada>(DIAG0);
+  const [chat, setChat] = useState<MsgChat[]>([]);  // the whole page's: it outlives a dropped call, never the page
   // the psychologist's room: the patient stopped the transcript of this session (or took the authorization back)
   const [pedidoParar, setPedidoParar] = useState<{ retirada: boolean; n: number } | null>(null);
   const ws = useRef<WebSocket | null>(null);
@@ -103,6 +108,7 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
       espera = window.setTimeout(() => {
         if (pc.current !== p || p.connectionState === "connected") return;
         setDemorando(true);
+        setEstado((e) => (e === "conectada" ? "ligando" : e));  // a fresh connection over a call that was up: no black picture without a word
         // a relay can take a while: the fresh offer only after as long again
         if (papel === "psi") espera = window.setTimeout(() => { if (pc.current === p && p.connectionState !== "connected" && presente) void oferecer(); }, ESPERA_CONEXAO);
       }, em);
@@ -221,7 +227,7 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
           setDiag((d) => ({ ...d, outro: presente }));
           if (m.outro) setSaiuEm(null);
           const ligado = pc.current?.connectionState === "connected";
-          if (!m.outro) { if (!ligado) { setEstado("sozinho"); setDemorando(false); tentandoDesde = 0; } }
+          if (!m.outro) { if (!ligado) sozinho(); }
           else if (papel === "psi" && !ligado) void oferecer();
           else if (papel === "pac" && !ligado) setEstado("ligando");
         } else if (m.tipo === "chegou") {
@@ -249,6 +255,9 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
         } else if (m.tipo === "reiniciar" && papel === "psi") {
           // the patient lost the connection; an offer of mine already on its way answers that
           if (pc.current?.signalingState !== "have-local-offer") void oferecer();
+        } else if (m.tipo === "chat" && typeof m.texto === "string") {
+          const texto = m.texto.slice(0, MAX_CHAT);
+          setChat((c) => [...c, { id: c.length + 1, meu: false, texto, em: agoraHm() }]);
         } else if (m.tipo === "midia") {
           setMidiaOutro({ cam: m.cam !== false, mic: m.mic !== false, tela: m.tela === true });
         } else if (m.tipo === "transcricao" && papel === "pac") {
@@ -323,6 +332,14 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
     enviar({ tipo: "midia", cam, mic, tela });
   }, [enviar]);
   const encerrar = useCallback(() => enviar({ tipo: "encerrar" }), [enviar]);
+  /** A chat message: it goes only while the other person is in the room (the server keeps nothing to hand over later). */
+  const enviarChat = useCallback((t: string): boolean => {
+    const texto = t.trim().slice(0, MAX_CHAT);
+    if (!texto || ws.current?.readyState !== WebSocket.OPEN) return false;
+    enviar({ tipo: "chat", texto });
+    setChat((c) => [...c, { id: c.length + 1, meu: true, texto, em: agoraHm() }]);
+    return true;
+  }, [enviar]);
   /** Tell the patient's screen that the session is (or is no longer) being transcribed. */
   const avisarTranscricao = useCallback((ativo: boolean) => enviar({ tipo: "transcricao", ativo }), [enviar]);
   /** The patient's own "stop": this session only (the server pauses it), or the authorization taken back for good. */
@@ -330,7 +347,7 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
     enviar({ tipo: "transcricao", ativo: false, pedido: !retirada, retirada });
     setTranscrevendo(false);
   }, [enviar]);
-  return { estado, remoto, midiaOutro, qualidade, avisarMidia, encerrar, transcrevendo, avisarTranscricao, pararTranscricao, saiuEm, pedidoParar, demorando, retransmissao, diag };
+  return { estado, remoto, midiaOutro, qualidade, avisarMidia, encerrar, transcrevendo, avisarTranscricao, pararTranscricao, saiuEm, pedidoParar, demorando, retransmissao, diag, chat, enviarChat };
 }
 
 /** The room's page before the psychologist joins the call: whether the patient is in the room, the moment it changes.
