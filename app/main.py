@@ -13,6 +13,7 @@ import os
 import re
 import threading
 import unicodedata
+import urllib.request
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta
 from email.utils import parsedate_to_datetime
@@ -30,6 +31,12 @@ from .auth import own_patient, paciente
 from .db import iso, log
 
 DIST = Path(__file__).resolve().parent.parent / "web" / "dist"
+
+# every call out (e-mail, WhatsApp, push, backups, the video relay) goes with Navid's name: services behind Cloudflare
+# refuse urllib's own "Python-urllib" (error 1010), and the call fails without a word. A request that names itself keeps it
+_saida = urllib.request.build_opener()
+_saida.addheaders = [("User-Agent", "Navid/1.0 (+https://navid.com.br)")]
+urllib.request.install_opener(_saida)
 
 # A minute of automations runs in a worker thread. Shutdown sets _parar and takes _rodando, so the minute that is
 # running finishes before the database files close (closing them under it crashes the process) and none starts after.

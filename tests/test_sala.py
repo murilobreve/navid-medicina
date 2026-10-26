@@ -297,3 +297,27 @@ def test_saude_e_sala_dizem_se_ha_retransmissao(monkeypatch):
     monkeypatch.setenv("NAVID_TURN_CLOUDFLARE_ID", "id")
     monkeypatch.setattr(sala, "_turn_cloudflare", lambda: [])
     assert sala.retransmissao_configurada() and not sala.tem_retransmissao(sala.ice_servers("x-pac"))
+
+
+def test_turn_da_cloudflare_vai_com_o_nome_do_navid(monkeypatch):
+    """Cloudflare answers 403 (error 1010) to urllib's own User-Agent: the relay's credentials must be asked for with
+    Navid's name, or no call ever gets a relay. Every other call out gets that name too (main.py)."""
+    import io, json as _json, urllib.request
+    from app import main, sala  # noqa: F401  (main installs the default name)
+    pedidos = []
+
+    class Resposta(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def falso(req, timeout=None):
+        pedidos.append(req)
+        return Resposta(_json.dumps({"iceServers": [{"urls": ["stun:stun.cloudflare.com:3478"]},
+                                                   {"urls": ["turn:turn.cloudflare.com:3478", "turn:turn.cloudflare.com:53"], "username": "u", "credential": "c"}]}).encode())
+    monkeypatch.setenv("NAVID_TURN_CLOUDFLARE_ID", "id")
+    monkeypatch.setenv("NAVID_TURN_CLOUDFLARE_TOKEN", "tk")
+    monkeypatch.setattr(sala.urllib.request, "urlopen", falso)
+    ice = sala._turn_cloudflare()
+    assert ice == [{"urls": ["turn:turn.cloudflare.com:3478"], "username": "u", "credential": "c"}]  # port 53 left out
+    assert pedidos[0].get_header("User-agent", "").startswith("Navid/")
+    assert any(n == "User-Agent" and v.startswith("Navid/") for n, v in urllib.request._opener.addheaders)  # the default for every call out

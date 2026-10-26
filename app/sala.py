@@ -42,7 +42,9 @@ def _turn_cloudflare() -> list[dict]:
     req = urllib.request.Request(
         f"https://rtc.live.cloudflare.com/v1/turn/keys/{os.environ['NAVID_TURN_CLOUDFLARE_ID']}/credentials/generate-ice-servers",
         data=json.dumps({"ttl": 6 * 3600}).encode(), method="POST",
-        headers={"Authorization": f"Bearer {os.environ.get('NAVID_TURN_CLOUDFLARE_TOKEN', '')}", "Content-Type": "application/json"})
+        # Cloudflare refuses urllib's own User-Agent (error 1010): without a name of our own no call ever got a relay
+        headers={"Authorization": f"Bearer {os.environ.get('NAVID_TURN_CLOUDFLARE_TOKEN', '')}", "Content-Type": "application/json",
+                 "User-Agent": "Navid/1.0 (+https://navid.com.br)"})
     try:
         with urllib.request.urlopen(req, timeout=5) as r:
             ice = json.loads(r.read()).get("iceServers") or []
