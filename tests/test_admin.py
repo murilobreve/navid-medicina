@@ -322,11 +322,18 @@ def test_trocar_a_senha_do_admin(adm):
 def test_chave_da_ia_limpa_e_diagnosticada(adm, monkeypatch):
     """A secret set from a terminal keeps quotes or the variable's name; a login token of Claude is not an API key."""
     from app import ia
-    for bruto in ('"sk-ant-api03-abc"', " sk-ant-api03-abc\n", "ANTHROPIC_API_KEY=sk-ant-api03-abc", "'sk-ant-api03-abc'"):
+    boa = "sk-ant-api03-" + "x" * 80
+    for bruto in (f'"{boa}"', f" {boa}\n", f"ANTHROPIC_API_KEY={boa}", f"'{boa}'"):
         monkeypatch.setenv("ANTHROPIC_API_KEY", bruto)
-        assert ia.chave() == "sk-ant-api03-abc" and ia.problema_chave() is None
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-usr-abc")  # a newer kind the API takes
+        assert ia.chave() == boa and ia.problema_chave() is None
+    real = "sk-ant-usr-" + "a1B2_c3-D4" * 9
+    monkeypatch.setenv("ANTHROPIC_API_KEY", real)  # a newer kind the API takes
     assert ia.problema_chave() is None
+    assert ia.digital_chave() == f"sk-ant-usr-a1B…3-D4, {len(real)} caracteres"
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-u" + "•" * 40)  # pasted from a masked display
+    assert "pontinhos" in ia.problema_chave()
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-abc")
+    assert "curta" in ia.problema_chave()
     monkeypatch.setenv("ANTHROPIC_API_KEY", "chave-qualquer")
     assert "sk-ant-" in ia.problema_chave()
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-oat01-xyz")

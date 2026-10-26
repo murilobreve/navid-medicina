@@ -9,6 +9,7 @@ On the models that have it, a request the model declines for safety is re-run by
 
 import json
 import os
+import re
 import threading
 
 import anthropic
@@ -62,7 +63,18 @@ def problema_chave() -> str | None:
         return "É uma chave de administrador da Anthropic, que não faz pedidos à IA. Crie uma chave de API comum em console.anthropic.com."
     if not k.startswith("sk-ant-"):  # sk-ant-api03-, sk-ant-usr-: the API takes more than one kind
         return "Não parece uma chave da Anthropic: elas começam com sk-ant-."
+    if re.search(r"[^A-Za-z0-9_-]", k):  # the dots of a masked key, an accent, a space in the middle
+        return ("A chave guardada tem caracteres que não fazem parte de uma chave (como os pontinhos •••• de uma chave "
+                "mascarada). Copie a chave inteira de onde ela foi criada e rode fly secrets set de novo.")
+    if len(k) < 60:
+        return "A chave guardada está curta demais: parece cortada. Copie a chave inteira e rode fly secrets set de novo."
     return None
+
+
+def digital_chave() -> str:
+    """Enough of the key to tell which one the server has, not enough to use it: its start, its end and its length."""
+    k = chave()
+    return f"{k[:14]}…{k[-4:]}, {len(k)} caracteres" if len(k) > 24 else f"{len(k)} caracteres"
 
 
 def testar() -> dict:
@@ -71,7 +83,8 @@ def testar() -> dict:
         _client().models.list(limit=1)
         return {"ok": True, "texto": "A chave funciona."}
     except anthropic.AuthenticationError:
-        return {"ok": False, "texto": problema_chave() or "A Anthropic recusou a chave (401): confira em console.anthropic.com se ela está ativa e copie de novo, sem aspas."}
+        return {"ok": False, "texto": (problema_chave() or "A Anthropic recusou a chave (401): confira em console.anthropic.com se "
+                "ela está ativa e copie de novo, sem aspas.") + f" O servidor tem: {digital_chave()}."}
     except anthropic.PermissionDeniedError:
         return {"ok": False, "texto": "A chave não tem permissão (403): confira o workspace dela em console.anthropic.com."}
     except anthropic.APIStatusError as e:
