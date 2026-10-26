@@ -6,6 +6,7 @@ import { onLink } from "../../../lib/router";
 import { ErrorBox, Field, Loading, useData } from "../../../components/ui";
 import type { ContadorResumo, DmedResumo } from "../../../lib/types";
 import { brl, dataBr } from "./comum";
+import { AjudaTrib } from "./ajudas";
 
 type Atalho = "mes" | "mes_passado" | "ano" | "ano_passado";
 
@@ -51,8 +52,8 @@ export default function Contador() {
             ))}
           </div>
           <div className="row" style={{ gap: 10 }}>
-            <Field label="De"><input className="input" type="date" value={de} max={ate} onChange={(e) => { setAtalho(null); setFaixa([e.target.value, ate]); }} /></Field>
-            <Field label="Até"><input className="input" type="date" value={ate} min={de} onChange={(e) => { setAtalho(null); setFaixa([de, e.target.value]); }} /></Field>
+            <Field label="De" ajuda={<AjudaTrib k="periodo" />}><input className="input" type="date" value={de} max={ate} onChange={(e) => { setAtalho(null); setFaixa([e.target.value, ate]); }} /></Field>
+            <Field label="Até" ajuda={<AjudaTrib k="periodo" />}><input className="input" type="date" value={ate} min={de} onChange={(e) => { setAtalho(null); setFaixa([de, e.target.value]); }} /></Field>
           </div>
         </div>
         {!de || !ate ? <p className="small muted">Escolha o começo e o fim do período.</p>

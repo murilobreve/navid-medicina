@@ -35,6 +35,9 @@ const aos = (fixo: string) => `${/^(sábados|domingos)/.test(fixo) ? "aos" : "à
 const somaMin = (iso: string, min: number) => isoMin(new Date(parse(iso).getTime() + min * 60000));
 const juntar = (xs: string[]) => xs.length === 1 ? xs[0] : `${xs.slice(0, -1).join(", ")} e ${xs[xs.length - 1]}`;
 const datas = (xs: string[]) => juntar(xs.map(dm));
+/** What is already at a time taken by another session or a block, said before booking over it. */
+const ocupadoTxt = (d: { tipo: string | null; motivo: string | null }) =>
+  d.tipo === "sessao" ? `Nesse horário já existe a ${(d.motivo ?? "").replace(/^sessão com /, "sessão de ")}.` : `Esse horário está ${d.motivo ?? "ocupado"}.`;
 
 /** The suggested times for a patient: the usual one first (its next free date), then the best by the agenda's rules. */
 function sugeridos(mel: Melhores | null): Horario[] {
@@ -166,7 +169,9 @@ export function NewSession({ inicio, bloquear, patientId, repetir, frequencia, s
   const feriados = resto.filter((d) => !d.tipo && d.feriado);
   const primeiraBranda = !!primeira && !primeira.firme && !!primeira.tipo;
   const vaoSer = conf ? 1 + resto.filter((d) => !d.firme && !(d.tipo && !forcar) && !(!d.tipo && d.feriado && pular)).length : reps;
-  const bloqueado = mode === "sessao" && (!!primeira?.firme || (primeiraBranda && !forcar));
+  // the first date over anything (another session too): the agenda only warns, and books it once confirmed
+  const primeiraFirme = !!primeira?.firme;
+  const bloqueado = mode === "sessao" && (primeiraFirme || primeiraBranda) && !forcar;
   const fimAntes = mode === "bloqueio" && !!dia && !!hora && !!fim && `${ateDia}T${fim}` <= `${dia}T${hora}`;
   const completo = !!dia && !!hora && (mode === "sessao" ? !!pid : !!fim && !fimAntes);
   const valor = p ? reais(p.valor_cobranca ?? p.valor) : "";
@@ -282,7 +287,12 @@ export function NewSession({ inicio, bloquear, patientId, repetir, frequencia, s
       )}
       {mode === "sessao" && conf && primeira && (
         <div className="ag-conferir" aria-live="polite">
-          {primeira.firme && <p className="note ag-ruim" role="alert">Esse horário já está ocupado: {primeira.motivo}. Escolha outro.</p>}
+          {primeiraFirme && (
+            <label className="note row ag-conflito" style={{ gap: 10, alignItems: "flex-start" }}>
+              <input type="checkbox" checked={forcar} onChange={(e) => setForcar(e.target.checked)} style={{ marginTop: 3 }} />
+              <span role="alert">{ocupadoTxt(primeira)} <b>Marcar mesmo assim</b>{brandas.length ? `, também em ${lista(brandas)}` : ""}.</span>
+            </label>
+          )}
           {primeiraBranda && (
             <label className="note row" style={{ gap: 10, alignItems: "flex-start" }}>
               <input type="checkbox" checked={forcar} onChange={(e) => setForcar(e.target.checked)} style={{ marginTop: 3 }} />
@@ -290,7 +300,7 @@ export function NewSession({ inicio, bloquear, patientId, repetir, frequencia, s
                 {brandas.length && !mesmoMotivo ? `, também em ${lista(brandas)}` : ""}.</span>
             </label>
           )}
-          {!primeiraBranda && brandas.length > 0 && (
+          {!primeiraBranda && !primeiraFirme && brandas.length > 0 && (
             <label className="note row" style={{ gap: 10, alignItems: "flex-start" }}>
               <input type="checkbox" checked={forcar} onChange={(e) => setForcar(e.target.checked)} style={{ marginTop: 3 }} />
               <span>{brandas.length === 1 ? "Uma data cai" : `${brandas.length} datas caem`} num evento seu ou num pedido reservado: {lista(brandas)}. <b>Marcar mesmo assim</b> nessas datas.</span>
@@ -303,9 +313,9 @@ export function NewSession({ inicio, bloquear, patientId, repetir, frequencia, s
             </label>
           )}
           {firmes.length > 0 && <p className="small ag-fora"><b>{firmes.length === 1 ? "Fica de fora" : `Ficam de fora ${firmes.length} datas`}</b>, já {firmes.length === 1 ? "ocupada" : "ocupadas"}: {lista(firmes)}.</p>}
-          {primeira.fora_do_expediente && !primeira.firme && <p className="small muted">Esse horário está fora do seu horário de atendimento.</p>}
-          {!primeira.firme && reps > 1 && <p className="small muted">{vaoSer === reps ? `As ${reps} datas estão livres.` : `${vaoSer === 1 ? "Vai ser marcada 1" : `Vão ser marcadas ${vaoSer}`} das ${reps} sessões.`}</p>}
-          {jaTem && p && !primeira.firme && (
+          {primeira.fora_do_expediente && <p className="small muted">Esse horário está fora do seu horário de atendimento.</p>}
+          {reps > 1 && <p className="small muted">{vaoSer === reps ? `As ${reps} datas estão livres.` : `${vaoSer === 1 ? "Vai ser marcada 1" : `Vão ser marcadas ${vaoSer}`} das ${reps} sessões.`}</p>}
+          {jaTem && p && (
             <div className="note ag-ja-tem">
               <span>{jaTem.fixo ? `${first(p.nome)} já vem ${aos(jaTem.fixo)}` : `${first(p.nome)} já tem sessão nessa semana`}
                 {` (${juntar(jaTem.outras.slice(0, 3).map((o) => `${dm(o.inicio)} às ${horaTxt(o.inicio)}`))}${jaTem.outras.length > 3 ? " e outras" : ""}).`}
@@ -333,12 +343,60 @@ export function NewSession({ inicio, bloquear, patientId, repetir, frequencia, s
   );
 }
 
+/** "Abrir outra sessão agora": a session starting this minute, for the same patient or another, and its room opens.
+ *  What is happening now (another session, an event) is said first, and "Abrir mesmo assim" books over it. */
+export function SessaoAgora({ pacienteId, onClose }: { pacienteId?: number; onClose: () => void }) {
+  const { data: pts } = useData<PatientRow[]>("/patients");
+  const { ov } = useApp();
+  const act = useAction();
+  const [pid, setPid] = useState<number | "">(pacienteId ?? "");
+  const [dur, setDur] = useState(ov?.perfil.duracao || 50);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const ativos = (pts ?? []).filter((p) => p.status === "ativo");
+  const agora = ov?.agora ?? isoMin(new Date());
+  const abrir = async (forcar: boolean) => {
+    if (!pid) return;
+    const r = await act(() => api.post<{ id: number | null; conflito: string | null }>("/appointments/agora", { patient_id: pid, duracao: dur, forcar }));
+    if (!r) return;
+    if (r.conflito || !r.id) { setAviso(r.conflito); return; }
+    flushSync(onClose);
+    navigate(`/sala/${r.id}`);
+  };
+  return (
+    <Drawer title="Abrir outra sessão agora" sub={`Começa agora, às ${hm(agora)}`} onClose={onClose}
+      footer={<><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>
+        <button type="button" className="btn primary" disabled={!pid || !!aviso} onClick={() => abrir(false)}>Abrir a sessão</button></>}>
+      <div className="form">
+        <EscolhaPaciente pacientes={ativos} valor={pid} onEscolher={(v) => { setPid(v); setAviso(null); }} />
+        <Field label="Duração">
+          <select className="input" value={dur} onChange={(e) => { setDur(Number(e.target.value)); setAviso(null); }}>
+            {[...new Set([...DURACOES, ov?.perfil.duracao || 50])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n} min</option>)}
+          </select>
+        </Field>
+      </div>
+      {aviso && (
+        <div className="confirm neutro ag-conflito" role="alert">
+          <span className="small">{aviso.replace(/ Para marcar mesmo assim, confirme\.$/, "")} Abrir mesmo assim?</span>
+          <div className="row wrap">
+            <button type="button" className="btn sm primary" onClick={() => abrir(true)}>Abrir mesmo assim</button>
+            <button type="button" className="btn sm ghost" onClick={() => setAviso(null)}>Cancelar</button>
+          </div>
+        </div>
+      )}
+      <p className="small muted" style={{ margin: 0 }}>A sessão entra na agenda a partir de agora, com a cobrança de sempre, e a sala abre em seguida. Na sala, o botão Mandar o link leva o endereço para o paciente.</p>
+    </Drawer>
+  );
+}
+
 /** `remarcarPara`: the session was dragged to that time on the grid: the window opens on Remarcar, to confirm it. */
 export function SessionDrawer({ appt, now, remarcarPara, onClose }: { appt: ComConfirmacao; now: string; remarcarPara?: string | null; onClose: () => void }) {
   const act = useAction();
   const toast = useToast();
   const { ov, user } = useApp();
-  const [modo, setModo] = useState<"" | "remarcar" | "desmarcar" | "falta">(remarcarPara ? "remarcar" : "");
+  const [modo, setModo] = useState<"" | "remarcar" | "desmarcar" | "falta" | "excluir">(remarcarPara ? "remarcar" : "");
+  const [dur, setDur] = useState(appt.duracao);
+  // "Excluir a sessão": whether it can go (its evolution or a payment keep it), and how many next ones at its time
+  const [exclusao, setExclusao] = useState<{ pode: boolean; motivo: string | null; seguintes: number } | null>(null);
   const [dia, setDia] = useState((remarcarPara ?? appt.inicio).slice(0, 10));
   const [hora, setHora] = useState((remarcarPara ?? appt.inicio).slice(11, 16));
   const [forcar, setForcar] = useState(false);
@@ -371,11 +429,11 @@ export function SessionDrawer({ appt, now, remarcarPara, onClose }: { appt: ComC
     if (modo !== "remarcar" || !dia || !hora) { setConf(null); return; }
     let vivo = true;
     const t = window.setTimeout(() => {
-      api.post<Conf>("/agenda/conferir", { patient_id: appt.patient_id, inicio: `${dia}T${hora}`, ignorar: appt.id, duracao: appt.duracao })
+      api.post<Conf>("/agenda/conferir", { patient_id: appt.patient_id, inicio: `${dia}T${hora}`, ignorar: appt.id, duracao: dur })
         .then((c) => { if (vivo) setConf(c); }, () => { if (vivo) setConf(null); });
     }, 200);
     return () => { vivo = false; window.clearTimeout(t); };
-  }, [modo, dia, hora, appt.id, appt.patient_id, appt.duracao]);
+  }, [modo, dia, hora, dur, appt.id, appt.patient_id]);
 
   if (zap) return <WhatsAppDrawer pid={appt.patient_id} sessao={appt.id} onClose={() => setZap(false)} />;
   if (outra) {
@@ -393,8 +451,18 @@ export function SessionDrawer({ appt, now, remarcarPara, onClose }: { appt: ComC
     return r;
   };
   const mudar = async () => {
-    const r = await act(async () => { const r = await status({ inicio: novo, forcar }); fechar(); return r; });
-    if (r) avisar(toast, `Sessão remarcada para ${quandoTxt(novo)}.`, r.aviso);
+    const r = await act(async () => { const r = await status({ inicio: novo, duracao: dur, forcar }); fechar(); return r; });
+    if (!r) return;
+    if (novo === appt.inicio) toast(`Duração mudada para ${dur} minutos.`);
+    else avisar(toast, `Sessão remarcada para ${quandoTxt(novo)}${dur !== appt.duracao ? `, com ${dur} minutos` : ""}.`, r.aviso);
+  };
+  const pedirExclusao = async () => {
+    const r = await act(() => api.get<{ pode: boolean; motivo: string | null; seguintes: number }>(`/appointments/${appt.id}/exclusao`));
+    if (r) { setExclusao(r); setModo("excluir"); }
+  };
+  const excluir = async (seguintes: boolean) => {
+    const r = await act(async () => { const r = await api.del<{ excluidas: number }>(`/appointments/${appt.id}${seguintes ? "?seguintes=true" : ""}`); fechar(); return r; });
+    if (r) toast(r.excluidas > 1 ? `${r.excluidas} sessões excluídas da agenda.` : "Sessão excluída da agenda.");
   };
   const falta = async () => {
     if (await act(async () => { const r = await status({ status: "faltou" }); fechar(); return r; })) toast("Falta registrada.", false, { rotulo: "Desfazer", fazer: reabrir });
@@ -417,8 +485,8 @@ export function SessionDrawer({ appt, now, remarcarPara, onClose }: { appt: ComC
   const c0 = conf?.datas[0];
   const ocupado = !!c0?.firme;
   const brando = !!c0 && !c0.firme && !!c0.tipo;
-  const mesmo = novo === appt.inicio;
-  const jaPassou = !mesmo && !!dia && !!hora && novo < now;
+  const mesmo = novo === appt.inicio && dur === appt.duracao;
+  const jaPassou = novo !== appt.inicio && !!dia && !!hora && novo < now;  // only the length of one under way can change
   const desfaz = editar && (appt.status === "faltou" || (appt.status === "cancelada" && fim > now) || (appt.status === "realizada" && !appt.iniciada_em && !appt.encerrada_em));
   const cobTxt = !cob ? "" : cob.estado === "pago" ? `Cobrança de ${reais(cob.valor)} paga.` : cob.estado === "cancelada" ? "Cobrança cancelada." : `Cobrança de ${reais(cob.valor)} em aberto.`;
 
@@ -471,21 +539,25 @@ export function SessionDrawer({ appt, now, remarcarPara, onClose }: { appt: ComC
               <div className="form"><div className="two">
                 <Field label="Novo dia"><input className="input" type="date" value={dia} onChange={(e) => setDia(e.target.value)} /></Field>
                 <Field label="Horário"><input className="input" type="time" step={900} value={hora} onChange={(e) => setHora(e.target.value)} /></Field>
-              </div></div>
+              </div>
+              <Field label="Duração">
+                <select className="input" value={dur} onChange={(e) => setDur(Number(e.target.value))}>
+                  {[...new Set([...DURACOES, appt.duracao, ov?.perfil.duracao || 50])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n} min</option>)}
+                </select>
+              </Field></div>
               <div aria-live="polite" className="col" style={{ gap: 6 }}>
-                {jaPassou ? <p className="note small ag-ruim" role="alert" style={{ margin: 0 }}>Esse horário já passou. Escolha um dia e um horário a partir de agora.</p>
-                  : !mesmo && ocupado && <p className="note small ag-ruim" role="alert" style={{ margin: 0 }}>Esse horário já está ocupado: {c0!.motivo}. Escolha outro.</p>}
-                {!mesmo && !jaPassou && brando && (
-                  <label className="note small row" style={{ gap: 10, alignItems: "flex-start", margin: 0 }}>
+                {jaPassou && <p className="note small ag-ruim" role="alert" style={{ margin: 0 }}>Esse horário já passou. Escolha um dia e um horário a partir de agora.</p>}
+                {!mesmo && !jaPassou && (ocupado || brando) && (
+                  <label className="note small row ag-conflito" style={{ gap: 10, alignItems: "flex-start", margin: 0 }}>
                     <input type="checkbox" checked={forcar} onChange={(e) => setForcar(e.target.checked)} style={{ marginTop: 2 }} />
-                    <span>Nesse horário: {c0!.motivo}. <b>Remarcar mesmo assim</b>.</span>
+                    <span role="alert">{ocupado ? ocupadoTxt(c0!) : `Nesse horário: ${c0!.motivo}.`} <b>{novo === appt.inicio ? "Mudar mesmo assim" : "Remarcar mesmo assim"}</b>.</span>
                   </label>
                 )}
-                {!mesmo && !jaPassou && !ocupado && c0?.fora_do_expediente && <p className="small muted" style={{ margin: 0 }}>Esse horário está fora do seu horário de atendimento.</p>}
+                {!mesmo && !jaPassou && c0?.fora_do_expediente && <p className="small muted" style={{ margin: 0 }}>Esse horário está fora do seu horário de atendimento.</p>}
               </div>
               <div className="row wrap">
-                <button type="button" className="btn primary sm" disabled={!dia || !hora || mesmo || jaPassou || !conf || ocupado || (brando && !forcar)} onClick={mudar}>
-                  {conf?.zap_auto ? "Remarcar e avisar" : "Remarcar"}</button>
+                <button type="button" className="btn primary sm" disabled={!dia || !hora || mesmo || jaPassou || !conf || ((ocupado || brando) && !forcar)} onClick={mudar}>
+                  {novo === appt.inicio ? "Mudar a duração" : conf?.zap_auto ? "Remarcar e avisar" : "Remarcar"}</button>
                 <button type="button" className="btn ghost sm" onClick={() => setModo("")}>Cancelar</button></div>
               {conf && !conf.zap_auto && <p className="tiny muted" style={{ margin: 0 }}>A mensagem com o novo horário fica pronta para você enviar do seu WhatsApp.</p>}
             </div>
@@ -521,10 +593,16 @@ export function SessionDrawer({ appt, now, remarcarPara, onClose }: { appt: ComC
               )}
               {sala && started && appt.status !== "andamento" && editar && <button type="button" className="btn sm" onClick={() => setModo("falta")}>Registrar falta</button>}
               {sala && started && appt.status !== "andamento" && editar && <button type="button" className="btn sm" onClick={realizada}>Registrar como realizada</button>}
+              {/* early or late, any day: the room opens when the psychologist wants (it asks before starting the clock) */}
+              {clin && !sala && <button type="button" className="btn sm" onClick={() => navigate(`/sala/${appt.id}`)}>Abrir a sala agora</button>}
             </div>
           )}
+          {modo === "excluir" && exclusao && <Exclusao appt={appt} e={exclusao} now={now} onExcluir={excluir} onDesmarcar={live && appt.status !== "andamento" ? () => setModo("desmarcar") : undefined} onCancelar={() => setModo("")} />}
           {editar && modo === "" && appt.status !== "andamento" && (
-            <button type="button" className="linkbtn ag-perigo" onClick={() => setModo("desmarcar")}>Desmarcar a sessão</button>
+            <div className="row wrap" style={{ gap: 16 }}>
+              <button type="button" className="linkbtn ag-perigo" onClick={() => setModo("desmarcar")}>Desmarcar a sessão</button>
+              <button type="button" className="linkbtn ag-perigo" onClick={pedirExclusao}>Excluir a sessão</button>
+            </div>
           )}
           {!confirmar && <p className="small muted" style={{ margin: 0 }}>Pelo seu acesso, a agenda é só para consulta.</p>}
         </div>
@@ -541,9 +619,42 @@ export function SessionDrawer({ appt, now, remarcarPara, onClose }: { appt: ComC
                 {appt.status === "faltou" ? "Desfazer a falta" : appt.status === "cancelada" ? "Desfazer o cancelamento" : "Desfazer o registro"}</button>}
             </div>
           )}
+          {editar && modo === "" && <div><button type="button" className="linkbtn ag-perigo" onClick={pedirExclusao}>Excluir a sessão</button></div>}
+          {modo === "excluir" && exclusao && <Exclusao appt={appt} e={exclusao} now={now} onExcluir={excluir} onCancelar={() => setModo("")} />}
         </div>
       )}
     </Drawer>
+  );
+}
+
+/** "Tem certeza da exclusão?": a session booked by mistake goes away (only this one, or the next ones at its time too);
+ *  one with an evolution or a payment can only be called off, and the box says why. */
+function Exclusao({ appt, e, now, onExcluir, onDesmarcar, onCancelar }: { appt: SessaoAgenda; e: { pode: boolean; motivo: string | null; seguintes: number }; now: string;
+  onExcluir: (seguintes: boolean) => void; onDesmarcar?: () => void; onCancelar: () => void }) {
+  if (!e.pode) return (
+    <div className="confirm neutro" role="alert">
+      <span className="small">{e.motivo}</span>
+      <div className="row wrap">
+        {onDesmarcar && <button type="button" className="btn sm" onClick={onDesmarcar}>Desmarcar a sessão</button>}
+        <button type="button" className="btn sm ghost" onClick={onCancelar}>Fechar</button>
+      </div>
+    </div>
+  );
+  const futura = appt.inicio > now && ["agendada", "confirmada"].includes(appt.status);
+  return (
+    <div className="confirm ag-excluir" role="alert">
+      <b className="small">Tem certeza da exclusão?</b>
+      <span className="small">A sessão de {first(appt.nome)} de {when(appt.inicio, now)} sai da agenda, com a cobrança em aberto dela.
+        {futura ? ` ${first(appt.nome)} não recebe aviso: se já sabia da sessão, prefira desmarcar.` : ""}
+        {e.seguintes > 0 ? ` ${e.seguintes === 1 ? "Há mais 1 sessão" : `Há mais ${e.seguintes} sessões`} no mesmo dia da semana e horário.` : ""}</span>
+      <div className="row wrap">
+        {e.seguintes > 0 ? <>
+          <button type="button" className="btn sm danger" onClick={() => onExcluir(false)}>Só esta</button>
+          <button type="button" className="btn sm danger" onClick={() => onExcluir(true)}>Esta e as próximas</button>
+        </> : <button type="button" className="btn sm danger" onClick={() => onExcluir(false)}>Excluir</button>}
+        <button type="button" className="btn sm ghost" onClick={onCancelar}>Cancelar</button>
+      </div>
+    </div>
   );
 }
 

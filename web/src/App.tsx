@@ -507,6 +507,8 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
               <button type="button" className="icon-btn" onClick={theme.toggle} aria-label={theme.dark ? "Acender a luz: tema claro" : "Apagar a luz: tema escuro"} title={theme.dark ? "Tema claro" : "Tema escuro"}>
                 <Icone nome={theme.dark ? "abajur-apagado" : "abajur-aceso"} size={20} aceso={!theme.dark} />
               </button>
+              {/* the patient's way out, in sight on every screen (the menu's own is behind "Mais" on the phone) */}
+              {isPac && <button type="button" className="btn sm ghost topo-sair" onClick={logout} title="Sair da conta"><LogOut size={16} aria-hidden />Sair</button>}
               {!isPac && acesso.membro && (
                 <a className="eu-equipe" href={minhaConta} onClick={onLink(minhaConta)} title={`Minha conta: ${user.nome}, ${user.equipe?.funcao_nome ?? ""}`}>
                   <b>{first(user.nome)}</b><span>{user.equipe?.funcao_nome}</span>

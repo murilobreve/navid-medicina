@@ -51,7 +51,7 @@ O Navid prepara as mensagens (sessão marcada, lembretes, cobrança, comprovante
 ## Evento e bloqueio
 As duas formas de ocupar a agenda sem sessão.
 - Evento: compromisso com nome. Tipos: "Pessoal" (vida pessoal, como pilates ou buscar as crianças), "Da clínica" (trabalho, como supervisão, reunião, curso) e "Lembrete" (só um aviso). Tem horário (no mesmo dia) ou é "Dia todo" ("Primeiro dia" e "Último dia"). Pode repetir ("Toda semana", "A cada 15 dias", "Todo mês", com "Até quando (opcional)"). Campos "Local (opcional)" e "Notas (opcional)".
-- "Ocupa o horário": ligada, o horário some dos horários livres na agenda, para os pacientes e na página; desligada, dá para marcar sessão por cima. Vem ligada para Pessoal e Da clínica e desligada para Lembrete. Marcar sessão sobre um evento que ocupa o horário pede "Marcar mesmo assim".
+- "Ocupa o horário": ligada, o horário some dos horários livres na agenda, para os pacientes e na página; desligada, dá para marcar sessão por cima. Vem ligada para Pessoal e Da clínica e desligada para Lembrete. Marcar sessão sobre um evento, um bloqueio ou outra sessão só avisa e pede "Marcar mesmo assim": a agenda avisa, nunca proíbe.
 - Um evento pode ser pessoal, mas fica na agenda da clínica: "Pessoal" é o tipo e a cor. Quem da equipe vê a agenda vê o evento, e ele aparece no link da agenda para o Google Agenda. O paciente nunca vê eventos, só deixa de ver o horário como livre.
 - Bloqueio: fecha um período para sessões (férias, consulta médica, imprevisto). Campos "Dia", "Das", "Até o dia", "Até as" e "Motivo (opcional)". Pode durar dias. Não dá para marcar sessão dentro dele, e o horário não aparece livre para pacientes nem na página.
 - Nenhum dos dois desmarca ou avisa as sessões que já estão no período. A janela avisa antes de salvar, e as Sugestões da agenda ajudam a remarcar.
@@ -103,7 +103,7 @@ Para que serve: sessões, eventos e bloqueios, semana a semana; os pedidos da p�
 Abre por "Nova sessão", pelo clique na grade ou por "Marcar sessão" na ficha. As abas "Sessão", "Evento" e "Bloqueio" trocam sem perder o que foi escolhido.
 - "Paciente" (busca por nome ou telefone, só em atendimento), "Horários sugeridos" (o horário de sempre e os melhores livres), "Dia", "Horário", "Duração" e "Repetir" ("Só esta sessão", "4 sessões", "8 sessões", "12 sessões", "26 sessões").
 - A série segue a frequência do cadastro: Semanal, Quinzenal (a cada 2 semanas) ou Mensal (a cada 4 semanas, no mesmo dia da semana).
-- A janela confere cada data: sessão ou bloqueio na primeira data impede; datas seguintes ocupadas "ficam de fora"; evento ou pedido reservado pede "Marcar mesmo assim"; feriados têm "Pular os feriados"; fora do horário de atendimento só avisa.
+- A janela confere cada data: se a primeira data tem outra sessão, um bloqueio, um evento ou um pedido reservado, ela avisa e pede "Marcar mesmo assim"; datas seguintes ocupadas "ficam de fora"; feriados têm "Pular os feriados"; fora do horário de atendimento só avisa.
 - Se o paciente já tem horário fixo, pergunta se é sessão extra ou mudança. "Mudar o horário fixo" move a série a partir daquela semana; as cobranças em aberto acompanham e a mensagem fica pronta.
 - Botão "Marcar sessão" ou "Marcar 12 sessões" (o número acompanha). Data passada: "Registrar como realizada" (sem mensagem; a cobrança vence a partir de hoje).
 - Ao marcar: cada sessão ganha uma cobrança. O paciente recebe "Sessão marcada" com o link da sala (ou o link para criar o acesso, se ainda não tem conta; ou o endereço, se é presencial). Sai sozinha pelo WhatsApp do Navid ou fica com "Enviar pelo WhatsApp" no aviso. Depois vêm o lembrete de 24 horas (pede confirmação) e o de 1 hora com o link (não há para presencial). Com o Google conectado, cada sessão ganha um Meet.
@@ -122,7 +122,8 @@ Abre ao clicar numa sessão: situação, quem confirmou, sala de espera e cobran
 - Todo cancelamento de sessão futura oferece o horário à lista de espera, se a automação estiver ligada.
 - Falta: a cobrança continua. O convênio não paga falta (veja Convênios).
 - Desfazer: a falta sempre; o cancelamento enquanto a sessão não terminou (a cobrança volta); o "Registrar como realizada" feito à mão. Se a oferta à lista de espera já saiu, o aviso pede para avisar a pessoa.
-- Remarcar: volta para A confirmar, os lembretes saem de novo, a cobrança acompanha a data e "Sessão remarcada" fica pronta ou sai sozinha. Não dá para remarcar para o passado, nem uma sessão realizada, faltada ou desmarcada: marque uma nova.
+- Remarcar ("Remarcar e avisar"): dá para mudar também a "Duração". Na semana, arraste a sessão para qualquer ponto do dia; por cima de outra sessão, de um bloqueio ou de um evento, pede "Remarcar mesmo assim". Volta para A confirmar, os lembretes saem de novo, a cobrança acompanha a data e "Sessão remarcada" fica pronta ou sai sozinha. Não dá para remarcar para o passado, nem uma sessão realizada, faltada ou desmarcada: marque uma nova.
+- Excluir a sessão (em "Mais", na janela da sessão): "Tem certeza da exclusão?", com "Só esta" ou "Esta e as próximas" (mesmo dia da semana e horário). Some da agenda sem deixar registro. Não dá para excluir uma sessão com evolução, notas pessoais ou cobrança paga, informada ou enviada: a tela diz o motivo e a saída é desmarcar. Eventos também pedem confirmação para excluir.
 - O paciente remarca sozinho pelo app se falta mais tempo que a regra, para um horário livre dentro da antecedência; o psicólogo é avisado.
 
 ## Evento e bloqueio na agenda
@@ -181,12 +182,14 @@ Para que serve: a sessão por vídeo no navegador, sem instalar nada, com anota�
 - "Anotações da sessão": só o psicólogo vê e, ao encerrar, viram a evolução. Uma parte com o título "Notas pessoais" fica fora da evolução, guardada cifrada, só para o psicólogo (a equipe nunca vê).
 - Ao lado: "Chegou se sentindo" (check-in de 0 a 10), plano de segurança, "Perguntas do dia" e tarefas.
 - Transcrição, se ligada e autorizada: "Transcrevendo", "Pausar a transcrição". O rascunho da evolução com IA oferece "Substituir as anotações", "Juntar às anotações" ou "Usar nas anotações".
-- "Encerrar a sessão": pergunta, com "Encerrar sessão" ou "Continuar a sessão"; antes dos últimos 10 minutos pede para digitar ENCERRAR. Sem anotações, nenhuma evolução é criada. A chamada termina para os dois e a tela vai ao prontuário.
+- "Encerrar a sessão": a qualquer momento depois de começar, pergunta com "Encerrar sessão" ou "Continuar a sessão". Anotações vazias não impedem: a evolução pode ser escrita depois, no prontuário. A chamada termina para os dois e a sala mostra a sessão encerrada, com "Escrever a evolução" (ou "Ver evolução"), "Reabrir a sessão" e "Abrir outra sessão agora". O tempo que sobrou fica livre na agenda.
+- "Abrir outra sessão agora" (na sala, e "Abrir a sala agora" na janela da sessão): uma sessão que começa neste minuto, com o mesmo paciente ou outro, e a sala abre. Se outra sessão está acontecendo, só avisa ("Abrir mesmo assim").
+- A sala abre cedo, atrasada ou em outro dia: "Começar a sessão agora?" com "Começar agora"; o tempo passa a contar dali.
 - Pelo Google Meet: "Abrir o Meet" e "Começar a sessão" (conta o tempo). O paciente pede para entrar e o psicólogo aceita no Meet. Anotações e roteiro ficam no Navid.
 - Sessão desmarcada ou com falta: a sala não abre.
 
 ## Como fazer: reabrir uma sessão encerrada
-1. Logo após encerrar, o aviso "Encerrou sem querer?" tem "Reabrir".
+1. Logo após encerrar, a sala mostra a sessão encerrada com "Reabrir a sessão".
 2. Depois, na sala da sessão, "Reabrir a sessão" aparece até 3 horas após o encerramento.
 3. As anotações voltam. Entre na chamada para continuar; o novo texto se junta à evolução ao encerrar de novo.
 Depois de 3 horas, edite a evolução no Prontuário ou marque uma sessão nova.
@@ -306,6 +309,8 @@ Onde: /financeiro?aba=custos
 Onde: /financeiro?aba=tributos, com &secao=carne-leao (Carnê-Leão e livro-caixa), simulador (Simulador), calendario (Prazos de impostos), contador (Para o contador) e entenda (Entenda os tributos).
 - Resumo: "Seu perfil fiscal" (pessoa física ou CNPJ e regime) com "Mudar". O perfil decide o resto: Receita Saúde para pessoa física, nota fiscal para CNPJ.
 - Carnê-Leão: o ano mês a mês, com "Lançar o DARF no fluxo de caixa" e "Baixar CSV para o Carnê-Leão Web". Simulador: compara regimes. Para o contador: arquivos do período ("Baixar CSV") e a DMED. Tudo é estimativa: confirme com o contador.
+- Simulador: em passos simples, com "Pelo CPF" e "Com empresa" lado a lado, uma frase com a resposta, barras por opção e o cálculo em "Ver o cálculo". Um "?" ao lado de cada campo de Impostos explica o campo e onde achar o número.
+- CNPJ técnico (2027): "Entenda os tributos" explica o que é, o que não é, quem, quando e o que fazer agora, e um cartão em destaque no Resumo e nos Prazos mostra a receita dos últimos 12 meses ("Entender o CNPJ técnico"). Até novembro de 2026, nada muda: continue emitindo os recibos do Receita Saúde.
 
 # Gestão
 Onde: /gestao (para quem tem "Custos, fluxo de caixa, tributos e gestão")
@@ -370,7 +375,7 @@ Onde: /configuracoes, abas em Perfil e marca, Atendimento, Financeiro, e Conta e
 
 ## Atendimento
 - Sessões e horários (?aba=atendimento): "Valor padrão da sessão (R$)", "Duração da sessão (minutos)", "Cancelamento sem cobrança até", "Antecedência para marcar e remarcar", "Dias de atendimento", "Primeira sessão às", "Última termina às", "Intervalo para almoço". "Salvar". Também "Sala da sessão" ("Sala do Navid" ou "Google Meet", com link fixo ou "Conectar o Google") e, só para o psicólogo, "Ver a agenda no Google Agenda ou no celular" ("Criar o link"; lá só se vê, marcar continua no Navid; quem tiver o link vê os horários).
-- Abordagens (?aba=abordagens): TCC, Psicanálise, Centrada na Pessoa, Sistêmica, Gestalt, ACT e DBT, Junguiana, Comportamental, Sócio-Histórica. A principal ("Tornar principal") vai para os pacientes novos. Muda modelos de evolução e formulação, roteiro da sala, tarefas, registros do app e se há humor e questionários. "Salvar abordagens".
+- Abordagens (?aba=abordagens): TCC, Psicanálise, Centrada na Pessoa, Sistêmica, Gestalt, ACT e DBT, Junguiana, Análise do Comportamento (behaviorismo radical de Skinner), Sócio-Histórica. A principal ("Tornar principal") vai para os pacientes novos. Muda modelos de evolução e formulação, roteiro da sala, tarefas, registros do app e se há humor e questionários. "Salvar abordagens".
 - Questionário inicial (?aba=questionario): "Enviar o questionário inicial aos pacientes", perguntas, "Adicionar pergunta", "Salvar perguntas", "Voltar ao padrão do Navid".
 - Contrato (?aba=contrato): "Enviar o contrato automaticamente ao cadastrar o paciente", campos de "Para completar o contrato", o texto do modelo ("Salvar o modelo", "Voltar ao modelo do Navid"), "Já tem um contrato seu?" (importar com IA) e "Enviar para todos os pacientes que ainda não aceitaram". Quem aceitou fica com a versão aceita.
 - Transcrição (?aba=transcricao): texto sem áudio, cifrado. Precisa do aceite do psicólogo ("Ligar a transcrição") e da autorização de cada paciente (no app, ou "Registrar termo assinado"). "No navegador" ou "No servidor", "Rascunho da evolução com IA", "Por quanto tempo guardar".
@@ -445,6 +450,7 @@ O paciente usa o app no celular ou no computador e entra pela página da clínic
 - Pagamentos (/paciente/pagamentos, "Pagar" no celular): o Pix (QR code e copia e cola) e "Avisar que paguei" ("Sim, já paguei"), que avisa o psicólogo; "Desfazer o aviso". Com o Pix automático, confirma sozinho. Em "Pagos", o "Comprovante".
 - Plano de segurança (/paciente/plano) e Documentos (/paciente/documentos): só quando existem.
 - Minha conta (/paciente/conta): "Seus dados" (correções com a clínica), "Lembretes no WhatsApp", "Receber avisos no celular", "Trocar a senha", "Sair da conta".
+- "Sair", no topo de todas as telas do app do paciente, encerra a sessão e volta para a entrada da clínica.
 
 ## A sessão por vídeo do paciente
 Caminho do paciente: /paciente/sessao/ e o número da sessão, também pelo link das mensagens.

@@ -223,12 +223,18 @@ class Mapa:
         self.pref = preferencias()
         self.por_dia: dict[date, list[Item]] = {}
         self.sessoes: list[Item] = []
-        for a in db.rows("SELECT a.id, a.patient_id, a.inicio, a.duracao, a.status, p.nome, p.frequencia FROM appointments a "
+        for a in db.rows("SELECT a.id, a.patient_id, a.inicio, a.duracao, a.status, a.encerrada_em, p.nome, p.frequencia FROM appointments a "
                          "JOIN patients p ON p.id = a.patient_id WHERE a.status IN ('agendada', 'confirmada', 'realizada') "
                          "AND a.inicio >= ? AND a.inicio < ? ORDER BY a.inicio", (de - UM_DIA).isoformat(), (ate + UM_DIA * 2).isoformat()):
             ini = datetime.fromisoformat(a["inicio"])
-            it = Item(ini, ini + timedelta(minutes=a["duracao"] or self.exp.dur), "sessao", a["id"], a["patient_id"], a["nome"],
-                      True, a["status"], a["frequencia"])
+            fim = ini + timedelta(minutes=a["duracao"] or self.exp.dur)
+            if a["status"] == "realizada" and a["encerrada_em"]:
+                # ended before its time (even a minute in, or before its booked hour): the rest of it is free, for a
+                # next session right away
+                enc = datetime.fromisoformat(a["encerrada_em"]).replace(second=0)
+                if enc < fim:
+                    fim = max(enc, ini)
+            it = Item(ini, fim, "sessao", a["id"], a["patient_id"], a["nome"], True, a["status"], a["frequencia"])
             self.sessoes.append(it)
             self._guardar(it)
         for b in db.rows("SELECT id, inicio, fim, motivo FROM blocks WHERE fim >= ? AND inicio < ?", de.isoformat(), (ate + UM_DIA * 2).isoformat()):
@@ -335,14 +341,18 @@ def livres_recorrentes(dias: int = 14, minimo_horas: float = 0, frequencia: str 
 
 
 def conflito(inicio: datetime, dur: int, ignorar: int | None = None, ignorar_pedido: int | None = None,
-             forcar: bool = False) -> tuple[str, bool] | None:
+             forcar: bool = False, forcar_firme: bool = False) -> tuple[str, bool] | None:
     """The reason a session can't go at `inicio`, and whether it is firm (another session, a block) or something the
-    psychologist may book over anyway (an event that holds the time, a slot held for a request): `forcar` books over it."""
+    psychologist may book over anyway (an event that holds the time, a slot held for a request): `forcar` books over it.
+    `forcar_firme`: the psychologist saw the warning and books over everything, another session and a block too (the
+    agenda only warns: two sessions at the same time are their call)."""
+    if forcar_firme:
+        return None
     m = Mapa(inicio.date(), (inicio + timedelta(minutes=dur)).date())
     achados = m.sobre(inicio, inicio + timedelta(minutes=dur), ignorar={ignorar} if ignorar else frozenset(), ignorar_pedido=ignorar_pedido)
     for it in achados:
         if it.tipo == "sessao":
-            return f"Já existe sessão com {it.nome} às {it.ini.strftime('%H:%M')}.", True
+            return f"Já existe a sessão de {it.nome} às {it.ini.strftime('%H:%M')} nesse horário.", True
     for it in achados:
         if it.tipo == "bloqueio":
             return f"O horário está bloqueado ({it.nome or 'bloqueio'}).", True

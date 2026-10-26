@@ -1,7 +1,7 @@
 /** The week: sessions, the psychologist's own events, blocks, the times held for requests from the site, and a
  *  "dia todo" strip with the money's dates (bills, entries, taxes) and holidays. Refreshes itself every minute and after
  *  any change. The week open goes in the address (?semana=), so a reload or Voltar comes back to it. */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowDownLeft, CalendarPlus, ChevronLeft, ChevronRight, Flag, Landmark, Lock, Plus, Sparkles, Wallet, X } from "lucide-react";
 import { useAcesso, useApp } from "../../App";
 import { DIAS, DIAS_CURTOS, dm, hm, isoDate, isoMin, monthName, parse, plural } from "../../lib/format";
@@ -429,6 +429,12 @@ export default function Semana({ semana, sessaoInicial, onResumo }: { semana?: s
     for (let m = first; m < last; m += SLOT) if (`${ds}T${hhmm(m)}` >= now && !fundos.some((x) => m >= x.a && m < x.z)) out.push(m);
     return out;
   };
+  // the half hour under the pointer while a session is dragged (null: before now, where nothing moves to)
+  const soltarEm = (e: DragEvent<HTMLDivElement>, ds: string) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const m = Math.min(last - SLOT, Math.max(first, first + Math.floor(((e.clientY - r.top) / HOUR) * 60 / SLOT) * SLOT));
+    return `${ds}T${hhmm(m)}` >= now ? m : null;
+  };
   const slots = new Map(days.map((d) => [isoDate(d), editar ? slotsDe(isoDate(d)) : []]));
   const chaves = [...slots.entries()].flatMap(([ds, ms]) => ms.map((m) => `${ds}|${m}`));
   const tabular = foco && chaves.includes(foco) ? foco : chaves[0] ?? null;
@@ -556,7 +562,22 @@ export default function Semana({ semana, sessaoInicial, onResumo }: { semana?: s
                 const { postos, mais: grupos } = arrumar(itensDoDia(ds));
                 const fundos = bloqueiosDoDia(ds).filter((x) => x.fundo);
                 return (
-                  <div key={ds} className={`daycol ${feriado ? "ag-feriado" : ""}`} style={{ height: hours.length * HOUR }}>
+                  // a session dragged anywhere on the day, over another session, an event or a block too: the window
+                  // opens on Remarcar and says what is there before confirming
+                  <div key={ds} className={`daycol ${feriado ? "ag-feriado" : ""}`} style={{ height: hours.length * HOUR }}
+                    onDragOver={(e) => {
+                      if (!e.dataTransfer.types.includes(ARRASTO)) return;
+                      const m = soltarEm(e, ds);
+                      if (m === null) return;
+                      e.preventDefault();
+                      if (soltar !== `${ds}|${m}`) setSoltar(`${ds}|${m}`);
+                    }}
+                    onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setSoltar((x) => (x?.startsWith(`${ds}|`) ? null : x)); }}
+                    onDrop={(e) => {
+                      const id = Number(e.dataTransfer.getData(ARRASTO)), m = soltarEm(e, ds);
+                      setSoltar(null);
+                      if (id && m !== null) { e.preventDefault(); setRemarcarPara(`${ds}T${hhmm(m)}`); setSel(id); }
+                    }}>
                     {!working && <div className="off" style={{ top: 0, height: hours.length * HOUR }} />}
                     {working && toMin(h.inicio) > first && <div className="off" style={{ top: 0, height: top(toMin(h.inicio)) }} />}
                     {working && toMin(h.fim) < last && <div className="off" style={{ top: top(toMin(h.fim)), height: top(last) - top(toMin(h.fim)) }} />}
@@ -564,12 +585,10 @@ export default function Semana({ semana, sessaoInicial, onResumo }: { semana?: s
                     {(slots.get(ds) ?? []).map((m) => {
                       const k = `${ds}|${m}`;
                       return (
-                        <button key={m} type="button" className={`slot ${soltar === k ? "soltar" : ""}`} data-slot={k} tabIndex={k === tabular ? 0 : -1} style={{ top: top(m), height: (SLOT / 60) * HOUR }} aria-haspopup="menu"
-                          data-label={soltar === k ? `Remarcar para ${horaTxt(m)}` : `Marcar ${horaTxt(m)}`} aria-label={`Marcar ${DIAS[d.getDay()]} ${dm(ds)} às ${horaTxt(m)}`}
+                        <button key={m} type="button" className="slot" data-slot={k} tabIndex={k === tabular ? 0 : -1} style={{ top: top(m), height: (SLOT / 60) * HOUR }} aria-haspopup="menu"
+                          data-label={`Marcar ${horaTxt(m)}`} aria-label={`Marcar ${DIAS[d.getDay()]} ${dm(ds)} às ${horaTxt(m)}`}
                           onFocus={() => setFoco(k)} onClick={() => setMenu({ ds, min: m, onde: "grade" })}
-                          onDragOver={(e) => { if (e.dataTransfer.types.includes(ARRASTO)) { e.preventDefault(); if (soltar !== k) setSoltar(k); } }}
-                          onDragLeave={() => setSoltar((x) => (x === k ? null : x))}
-                          onDrop={(e) => { const id = Number(e.dataTransfer.getData(ARRASTO)); setSoltar(null); if (id) { e.preventDefault(); setRemarcarPara(`${ds}T${hhmm(m)}`); setSel(id); } }} />
+ />
                       );
                     })}
                     {fundos.map(({ b, a, z }) => (
@@ -579,6 +598,8 @@ export default function Semana({ semana, sessaoInicial, onResumo }: { semana?: s
                       </button>
                     ))}
                     {postos.map((p) => p.el(p.pos, p.estreito, p.lado))}
+                    {soltar?.startsWith(`${ds}|`) && <div className="ag-soltar" aria-hidden style={{ top: top(Number(soltar.split("|")[1])), height: (SLOT / 60) * HOUR }}>
+                      Remarcar para {horaTxt(Number(soltar.split("|")[1]))}</div>}
                     {grupos.map((g) => (
                       <button key={`mais${g.a}`} type="button" className="ag-mais-n" style={{ top: top(g.a) + 2, left: g.esq, width: g.larg }} aria-haspopup="menu"
                         aria-expanded={mais?.ds === ds && mais.a === g.a} onClick={() => setMais(mais?.ds === ds && mais.a === g.a ? null : { ds, a: g.a })}

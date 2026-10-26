@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { Chip, ErrorBox, Field, Kpi, Loading, useData } from "../../../components/ui";
+import { Ajuda } from "../../../components/Ajuda";
 import type { Regime, Simulacao } from "../../../lib/types";
 import { Dinheiro, brl, pct } from "./comum";
+import { AjudaTrib } from "./ajudas";
 
 type Campo = "faturamento" | "despesas" | "folha" | "contador" | "iss" | "cbs" | "preco";
 type Entrada = Record<Campo, number | "">;
+type Ano = 2026 | 2027;
 /** Each field's range, the same the field says and checks (the ISS of 2% to 5% of the law): out of it, nothing is asked. */
 const FAIXA: Record<Campo, [number, number?]> = { faturamento: [0], despesas: [0], folha: [0], contador: [0], iss: [2, 5], cbs: [0, 30], preco: [0] };
 const fora = (e: Entrada) => (Object.entries(e) as [Campo, number | ""][]).some(([k, v]) => v !== "" && (Number.isNaN(v) || v < FAIXA[k][0] || (FAIXA[k][1] != null && v > FAIXA[k][1]!)));
@@ -15,10 +18,18 @@ const fora = (e: Entrada) => (Object.entries(e) as [Campo, number | ""][]).some(
 const consulta = (e: Entrada) => "?" + (Object.entries(e) as [Campo, number | ""][])
   .filter(([k, v]) => v !== "" || (k !== "iss" && k !== "cbs")).map(([k, v]) => `${k}=${v === "" ? 0 : v}`).join("&");
 
-/** The same month under each regime, today and in 2027, the CBS in the session's price, and the Fator R. */
+/** What the month costs in each option: the taxes and, with a company, its accountant. */
+const custo = (r: Regime) => r.imposto + r.contador;
+/** The regimes by the CPF: today's and 2027's, as a contributor of IBS and CBS. */
+const ePf = (r: Regime) => r.chave === "pf" || r.chave === "pf_2027";
+
+/** "Quanto de imposto você pagaria como pessoa física e como empresa": a typical month in a few plain steps, the CPF and
+ *  the cheapest company side by side with what is left, one sentence with the answer, a bar per option, and the
+ *  accounts behind it all under "Ver o cálculo". Then the CBS in the session's price and the Fator R. */
 export default function Simulador() {
   const [e, setE] = useState<Entrada | null>(null);
   const [q, setQ] = useState("");
+  const [ano, setAno] = useState<Ano>(2026);
   const inicial = useRef<Entrada | null>(null);  // what the first answer filled in: asking again for it is the same answer
   const { data, error, reload } = useData<Simulacao>(`/tributos/simulador${q}`, 0, true);
   useEffect(() => {
@@ -32,64 +43,120 @@ export default function Simulador() {
   if (!data && error) return <ErrorBox msg={error} retry={reload} />;
   if (!data || !e) return <Loading />;
   const set = (k: Campo) => (v: number | "") => setE({ ...e, [k]: v });
-  const max = Math.max(1, ...data.regimes.map((r) => r.imposto + r.contador));
-  const menor = (ano: number) => data.regimes.find((r) => r.chave === data.menores[String(ano)]);
-  const m26 = menor(2026), m27 = menor(2027);
   const fr = data.fator_r;
   const fat = data.entrada.faturamento;
+  const doAno = data.regimes.filter((r) => r.ano === ano);
+  const pf = doAno.find(ePf);
+  // the company that costs least this year: the one to compare with the CPF
+  const pj = doAno.filter((r) => !ePf(r)).sort((a, b) => custo(a) - custo(b))[0];
+  const max = Math.max(1, ...doAno.map(custo));
   return (
     <>
-      <section className="card col" style={{ gap: 14 }} aria-labelledby="sim-entrada">
-        <div className="col trib-cab" style={{ gap: 4 }}>
-          <h2 className="h3" id="sim-entrada">Um mês da sua clínica</h2>
-          <p className="small muted">Os valores começam pela média dos últimos três meses. Mude à vontade: a comparação acompanha.</p>
+      <section className="card col sim-entrada" style={{ gap: 16 }} aria-labelledby="sim-entrada">
+        <div className="col trib-cab" style={{ gap: 6 }}>
+          <h2 className="h3" id="sim-entrada">Quanto de imposto você pagaria como pessoa física e como empresa</h2>
+          <p className="small muted">Coloque os números de um mês comum. O simulador mostra quanto sobra para você atendendo pelo CPF ou com uma
+            empresa (CNPJ). Não sabe um número? Toque no <span className="sim-q" aria-hidden>?</span> ao lado dele.</p>
         </div>
-        <div className="trib-campos">
-          <Field label="Faturamento por mês"><Dinheiro valor={e.faturamento} onChange={set("faturamento")} min={0} label="Faturamento por mês" /></Field>
-          <Field label="Despesas dedutíveis por mês"><Dinheiro valor={e.despesas} onChange={set("despesas")} min={0} label="Despesas dedutíveis por mês" /></Field>
-          <Field label="Pró-labore e salários por mês" hint="Só para os regimes com CNPJ."><Dinheiro valor={e.folha} onChange={set("folha")} min={0} label="Pró-labore e salários por mês" /></Field>
-          <Field label="Contador da empresa por mês" hint="Opcional. Entra só nos regimes com CNPJ."><Dinheiro valor={e.contador} onChange={set("contador")} min={0} label="Contador da empresa por mês" /></Field>
-          <Field label="ISS da empresa" hint="De 2% a 5%, no Lucro Presumido."><Dinheiro valor={e.iss} onChange={set("iss")} min={FAIXA.iss[0]} max={FAIXA.iss[1]} sufixo="%" label="ISS da empresa" /></Field>
-          <Field label="CBS de referência" hint="Depende de resolução do Senado."><Dinheiro valor={e.cbs} onChange={set("cbs")} min={FAIXA.cbs[0]} max={FAIXA.cbs[1]} sufixo="%" label="CBS de referência" /></Field>
-        </div>
+        <fieldset className="sim-passo">
+          <legend><span className="n" aria-hidden>1</span>O que entra e o que sai</legend>
+          <div className="trib-campos dois">
+            <Field label="Faturamento por mês" ajuda={<AjudaTrib k="faturamento" />}>
+              <Dinheiro valor={e.faturamento} onChange={set("faturamento")} min={0} label="Faturamento por mês" />
+            </Field>
+            <Field label="Despesas do livro-caixa por mês" ajuda={<AjudaTrib k="despesas" />}>
+              <Dinheiro valor={e.despesas} onChange={set("despesas")} min={0} label="Despesas do livro-caixa por mês" />
+            </Field>
+          </div>
+        </fieldset>
+        <fieldset className="sim-passo">
+          <legend><span className="n" aria-hidden>2</span>Se você tivesse empresa<span className="tiny muted">opcional, só conta para o CNPJ</span></legend>
+          <div className="trib-campos">
+            <Field label="Pró-labore por mês" ajuda={<AjudaTrib k="folha" />}>
+              <Dinheiro valor={e.folha} onChange={set("folha")} min={0} label="Pró-labore por mês" />
+            </Field>
+            <Field label="Contador da empresa por mês" ajuda={<AjudaTrib k="contador" />}>
+              <Dinheiro valor={e.contador} onChange={set("contador")} min={0} label="Contador da empresa por mês" />
+            </Field>
+            <Field label="ISS da empresa" ajuda={<AjudaTrib k="iss_pj" />}>
+              <Dinheiro valor={e.iss} onChange={set("iss")} min={FAIXA.iss[0]} max={FAIXA.iss[1]} sufixo="%" label="ISS da empresa" />
+            </Field>
+          </div>
+        </fieldset>
+        <details className="sim-passo sim-ajuste">
+          <summary><span className="n" aria-hidden>3</span>Ajuste de 2027<span className="tiny muted">não precisa mexer</span></summary>
+          <div className="trib-campos">
+            <Field label="CBS de referência" ajuda={<AjudaTrib k="cbs" />}>
+              <Dinheiro valor={e.cbs} onChange={set("cbs")} min={FAIXA.cbs[0]} max={FAIXA.cbs[1]} sufixo="%" label="CBS de referência" />
+            </Field>
+          </div>
+        </details>
         {error && !fora(e) && <div className="note small" role="alert">{error}</div>}
       </section>
 
-      <section className="card col" style={{ gap: 16 }} aria-labelledby="sim-result">
-        <div className="col trib-cab" style={{ gap: 4 }}>
-          <h2 className="h3" id="sim-result">Imposto por mês, em cada regime</h2>
-          {fat > 0 && m26 && m27 ? (
-            <p className="small">Nesta estimativa, o menor hoje é <b>{m26.nome}</b>, com {brl(m26.imposto)} por mês ({pct(m26.efetivo, 1)}).
-              {" "}Em 2027, é <b>{m27.nome}</b>, com {brl(m27.imposto)} ({pct(m27.efetivo, 1)}).
-              {data.entrada.contador > 0 && " A comparação inclui o contador da empresa."}</p>
-          ) : <p className="small muted">Informe um faturamento para comparar.</p>}
-        </div>
-        {[2026, 2027].map((ano) => (
-          <div key={ano} className="col" style={{ gap: 8 }}>
-            <h3 className="trib-ano">{ano === 2026 ? "Hoje, em 2026" : "Em 2027, com a CBS"}</h3>
-            <div className="trib-regimes" role="list">
-              {data.regimes.filter((r) => r.ano === ano).map((r) => <LinhaRegime key={r.chave} r={r} max={max} fat={fat} />)}
-            </div>
+      <section className="card col sim-result" style={{ gap: 18 }} aria-labelledby="sim-result">
+        <div className="sim-result-cab">
+          <h2 className="h3" id="sim-result">Quanto sobra para você por mês</h2>
+          <div className="toggle-row" role="group" aria-label="Ano">
+            {([[2026, "Hoje, em 2026"], [2027, "Em 2027"]] as const).map(([a, l]) => (
+              <button key={a} type="button" aria-pressed={ano === a} className={`opt ${ano === a ? "on" : ""}`} onClick={() => setAno(a)}>{l}</button>
+            ))}
           </div>
-        ))}
-        <p className="tiny muted">Toque num regime para ver a conta. Barra em azul: o menor custo do ano nesta estimativa.</p>
+        </div>
+        {fat > 0 && pf && pj ? (
+          <>
+            <Veredito pf={pf} pj={pj} ano={ano} />
+            <div className="sim-lados">
+              <Lado r={pf} titulo="Pelo CPF" sub={ano === 2027 ? "pessoa física, com CBS e IBS" : "pessoa física, como hoje"} fat={fat} melhor={custo(pf) <= custo(pj)} />
+              <Lado r={pj} titulo="Com empresa" sub={pj.nome} fat={fat} melhor={custo(pj) < custo(pf)} />
+            </div>
+            <p className="tiny muted">“Você fica com” é o faturamento menos as despesas, os impostos{data.entrada.contador > 0 ? " e o contador da empresa" : ""}.
+              {ano === 2027 && " Em 2027, mantendo o preço da sessão de hoje."}</p>
+
+            <div className="col" style={{ gap: 8 }}>
+              <h3 className="sim-sub">Quanto vai para impostos em cada opção, por mês</h3>
+              <ul className="sim-barras">
+                {[...doAno].sort((a, b) => custo(a) - custo(b)).map((r) => (
+                  <li key={r.chave} className={r.menor ? "menor" : ""}>
+                    <span className="nome">{r.nome}{r.menor && <> <Chip tone="brand">Mais barato</Chip></>}</span>
+                    <span className="trilho" aria-hidden><i style={{ width: `${Math.max(1.5, (custo(r) / max) * 100)}%` }} /></span>
+                    <span className="val num">{brl(custo(r))}<span className="tiny muted"> {pct(r.efetivo, 1)}</span></span>
+                  </li>
+                ))}
+              </ul>
+              {data.entrada.contador > 0 && <p className="tiny muted">Nas opções com empresa, a barra inclui o contador.</p>}
+            </div>
+
+            <details className="sim-calculo">
+              <summary><ChevronRight size={15} className="seta" aria-hidden />Ver o cálculo</summary>
+              <div className="col" style={{ gap: 10, paddingTop: 10 }}>
+                <p className="small muted">Toque numa opção para ver cada imposto. Barra em azul: o menor custo do ano nesta estimativa.</p>
+                <div className="trib-regimes" role="list">
+                  {doAno.map((r) => <LinhaRegime key={r.chave} r={r} max={max} fat={fat} />)}
+                </div>
+              </div>
+            </details>
+          </>
+        ) : <p className="small muted">Informe um faturamento para comparar.</p>}
         <div className="callout small col" style={{ gap: 6 }}>
           <b>Antes de decidir</b>
-          <ul className="trib-ul">
-            <li>As contas não incluem o contador{data.entrada.contador > 0 ? " além do valor informado" : ""}, nem os custos de abrir e manter a empresa: CNPJ, alvará, certificado digital.</li>
-            <li>A empresa de psicologia precisa de registro no CRP. O CNAE usual é 8650-0/03. Psicólogo não pode ser MEI.</li>
-            <li>Com CNPJ, o pró-labore paga INSS de 11% do sócio (e 20% da empresa no Lucro Presumido). Lucros distribuídos até R$ 50 mil por mês da mesma empresa não têm retenção.</li>
-            <li>2027 é uma estimativa: a alíquota da CBS depende de resolução do Senado (prazo até 15/12), e as contas são antes de créditos.</li>
-            <li>IBS e CBS fora do DAS só costumam compensar quando quem paga é empresa e aproveita o crédito.</li>
-          </ul>
-          <span className="tiny muted">Nesta estimativa não há recomendação: converse com o seu contador antes de mudar de regime.</span>
+          <span>A conta não inclui os custos de abrir e manter uma empresa (CNPJ, alvará, certificado digital){data.entrada.contador > 0 ? "" : ", nem o contador"}. Converse com o seu contador antes de mudar.</span>
+          <details className="sim-mais">
+            <summary>Mais detalhes</summary>
+            <ul className="trib-ul">
+              <li>A empresa de psicologia precisa de registro no CRP. O CNAE usual é 8650-0/03. Psicólogo não pode ser MEI.</li>
+              <li>Com CNPJ, o pró-labore paga INSS de 11% do sócio (e 20% da empresa no Lucro Presumido). Lucros distribuídos até R$ 50 mil por mês da mesma empresa não têm retenção.</li>
+              <li>2027 é uma estimativa: a alíquota da CBS depende de resolução do Senado (prazo até 15/12), e as contas são antes de créditos.</li>
+              <li>IBS e CBS fora do DAS só costumam compensar quando quem paga é empresa e aproveita o crédito.</li>
+            </ul>
+          </details>
         </div>
       </section>
 
       <div className="grid g-two" style={{ alignItems: "start" }}>
         <section className="card col" style={{ gap: 12 }} aria-labelledby="sim-preco">
-          <h2 className="h3" id="sim-preco">CBS no preço da sessão</h2>
-          <Field label="Preço da sessão hoje"><Dinheiro valor={e.preco} onChange={set("preco")} min={0} label="Preço da sessão hoje" /></Field>
+          <h2 className="h3" id="sim-preco">CBS no preço da sessão, em 2027</h2>
+          <Field label="Preço da sessão hoje" ajuda={<AjudaTrib k="preco" />}><Dinheiro valor={e.preco} onChange={set("preco")} min={0} label="Preço da sessão hoje" /></Field>
           <dl className="trib-linhas">
             <div><dt>Mantendo o preço<span>{brl(data.preco.imposto_no_preco)} de CBS e IBS saem da sessão</span></dt><dd className="num">{brl(data.preco.liquido_no_preco)}</dd></div>
             <div className="total"><dt>Preço para sobrar o mesmo<span>{brl(data.preco.imposto_no_preco_novo)} de CBS e IBS por fora</span></dt><dd className="num">{brl(data.preco.preco_mesmo_liquido)}</dd></div>
@@ -98,7 +165,11 @@ export default function Simulador() {
         </section>
 
         <section className="card col" style={{ gap: 12 }} aria-labelledby="sim-fator">
-          <h2 className="h3" id="sim-fator">Fator R e DAS</h2>
+          <h2 className="h3 com-ajuda"><span id="sim-fator">Fator R e DAS</span>
+            <Ajuda titulo="Fator R" onde="Pró-labore e salários dos últimos 12 meses estão no holerite e na folha que o contador fecha; a receita, em Financeiro > Impostos > Resumo.">
+              <p>Só vale para empresa no Simples. É a folha (pró-labore e salários) dos últimos 12 meses dividida pela receita dos últimos 12 meses. Com 28% ou mais, a psicologia paga pelo Anexo III, a partir de 6%; abaixo, pelo Anexo V, a partir de 15,5%.</p>
+            </Ajuda>
+          </h2>
           {data.empresa ? (
             <>
               <div className="kstrip k3 trib-k">
@@ -111,22 +182,46 @@ export default function Simulador() {
               <p className="small">{data.empresa.anexo === "V"
                 ? <>Com pró-labore e salários de <b>{brl(data.empresa.folha_28)}</b> por mês você chega aos 28% e passa para o Anexo III, que começa em 6%.</>
                 : <>A folha está acima de 28% da receita: a empresa fica no Anexo III. Para continuar, a folha precisa ficar em pelo menos {brl(data.empresa.folha_28)} por mês.</>}</p>
-              {data.empresa.acima_do_teto && <div className="note small">A receita passou do teto do Simples (R$ 4,8 milhões).</div>}
+              {data.empresa.acima_do_teto && <div className="note small">A receita passou do teto do Simples (R$ 4,8 milhões).</div>}
             </>
           ) : (
             <p className="small">Nesta simulação, o Fator R é <b>{pct(fr.fator_r, 1)}</b>: Anexo {fr.anexo}, com {pct(fr.aliquota_efetiva, 2)} efetivos.
               {fr.anexo === "V" && fat > 0 && <> Com pró-labore e salários de <b>{brl(fr.folha_28)}</b> por mês você chega aos 28% e passa para o Anexo III.</>}</p>
           )}
-          <p className="tiny muted">Fator R é a folha dos últimos 12 meses (pró-labore e salários) dividida pela receita dos últimos 12 meses. Com 28% ou mais, a psicologia vai para o Anexo III; abaixo, Anexo V, a partir de 15,5%. O DAS vence no dia 20 do mês seguinte.</p>
+          <p className="tiny muted">Com 28% ou mais de folha, a psicologia vai para o Anexo III; abaixo, Anexo V. O DAS vence no dia 20 do mês seguinte.</p>
         </section>
       </div>
     </>
   );
 }
 
+/** The answer in one sentence: which side costs less, and by how much a month. */
+function Veredito({ pf, pj, ano }: { pf: Regime; pj: Regime; ano: Ano }) {
+  const dif = Math.abs(custo(pf) - custo(pj));
+  const quando = ano === 2026 ? "hoje" : "em 2027";
+  if (dif < 1) return <p className="sim-veredito">Para o seu caso, {quando}, as duas opções ficam praticamente iguais.</p>;
+  const ganha = custo(pf) <= custo(pj) ? "atender pelo CPF" : `ter empresa (${pj.nome})`;
+  return <p className="sim-veredito">Para o seu caso, {quando}, <b>{ganha}</b> sai mais barato por <b className="num">{brl(dif)}</b> por mês.</p>;
+}
+
+/** One side of the comparison: what is left, big, and what went to taxes. */
+function Lado({ r, titulo, sub, fat, melhor }: { r: Regime; titulo: string; sub: string; fat: number; melhor: boolean }) {
+  return (
+    <div className={`sim-lado ${melhor ? "melhor" : ""}`}>
+      <div className="row" style={{ justifyContent: "space-between", gap: 8, alignItems: "start" }}>
+        <span className="col" style={{ gap: 2, minWidth: 0 }}><b className="t">{titulo}</b><span className="tiny muted">{sub}</span></span>
+        {melhor && <Chip tone="brand">Mais barato</Chip>}
+      </div>
+      <span className="small muted fica">Você fica com</span>
+      <span className="v num">{brl(r.liquido)}<span className="small muted"> por mês</span></span>
+      <span className="small">Impostos: <b className="num">{brl(r.imposto)}</b> por mês{fat > 0 && <span className="muted">, {pct(r.efetivo, 1)} do que entrou</span>}</span>
+      {r.contador > 0 && <span className="small muted">Contador: {brl(r.contador)} por mês</span>}
+    </div>
+  );
+}
+
 /** One regime: the bar (blue for the year's lowest, gray for the rest), the tax and what is left; opens to the account. */
 function LinhaRegime({ r, max, fat }: { r: Regime; max: number; fat: number }) {
-  const custo = r.imposto + r.contador;
   return (
     <details className={`trib-regime ${r.menor ? "menor" : ""}`} role="listitem">
       <summary aria-label={`${r.nome}: ${brl(r.imposto)} de imposto por mês, ${pct(r.efetivo, 1)}, sobram ${brl(r.liquido)}${r.menor ? ". O menor do ano nesta estimativa" : ""}`}>
@@ -137,7 +232,7 @@ function LinhaRegime({ r, max, fat }: { r: Regime; max: number; fat: number }) {
             {r.nota && <span className="tiny muted">{r.nota}</span>}
           </span>
         </span>
-        <span className="trilho" aria-hidden><i style={{ width: `${(custo / max) * 100}%` }} /></span>
+        <span className="trilho" aria-hidden><i style={{ width: `${(custo(r) / max) * 100}%` }} /></span>
         <span className="val num"><b>{brl(r.imposto)}</b><span className="muted"> {fat > 0 ? pct(r.efetivo, 1) : ""}</span></span>
         <span className="liq num"><span className="tiny muted">sobra </span>{brl(r.liquido)}</span>
       </summary>

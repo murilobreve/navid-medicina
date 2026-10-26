@@ -172,6 +172,7 @@ def test_resumo_do_mes_soma_os_itens(api):
     assert r["recebido"] == round(r["pf"] + r["pj"] + r["exterior"], 2) > 0
     assert len(r["proximas"]) == 4 and all(p["data"] >= "2026-10-05" for p in r["proximas"])
     assert r["receita_pendentes"] >= 1
+    assert r["receita_12m"] >= r["recebido"]           # the last 12 months, for the CNPJ técnico's card (R$ 40,5 mil)
     assert api.get("/api/tributos/resumo?mes=2026-13").status_code == 422
 
 

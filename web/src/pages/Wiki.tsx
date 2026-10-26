@@ -83,7 +83,7 @@ export default function Wiki({ chave }: { chave: string }) {
           ))}
           <section id="fontes">
             <h2>Fontes</h2>
-            <ol className="wiki-fontes">{w.fontes.map(([t, url]) => <li key={url}><a href={url} target="_blank" rel="noreferrer">{t}</a></li>)}</ol>
+            <ol className="wiki-fontes">{w.fontes.map(([t, url]) => <li key={t}>{url ? <a href={url} target="_blank" rel="noreferrer">{t}</a> : t}</li>)}</ol>
             <p className="small muted">{w.aviso}</p>
           </section>
         </article>

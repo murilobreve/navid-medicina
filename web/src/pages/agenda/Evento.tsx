@@ -90,7 +90,7 @@ export function EventoDrawer({ id, inicio, dia, onClose, onTrocar, texto }: { id
   };
   const remover = async (como: "dia" | "seguintes" | "todos") => {
     const q = como === "todos" || !dia ? "" : `?dia=${dia}${como === "seguintes" ? "&seguintes=true" : ""}`;
-    const ok = como === "dia" ? "Esse dia saiu da agenda." : como === "seguintes" ? `O evento saiu da agenda a partir de ${dm(dia!)}.` : "Evento apagado.";
+    const ok = como === "dia" ? "Esse dia saiu da agenda." : como === "seguintes" ? `O evento saiu da agenda a partir de ${dm(dia!)}.` : "Evento excluído.";
     if (await act(() => api.del(`/eventos/${id}${q}`), ok)) onClose();
   };
 
@@ -99,17 +99,18 @@ export function EventoDrawer({ id, inicio, dia, onClose, onTrocar, texto }: { id
   return (
     <Drawer title={id ? ev?.titulo || "Evento" : "Novo evento"} sub={sub ? sub[0].toUpperCase() + sub.slice(1) : undefined} onClose={onClose} sujo={editar && sujo}
       footer={editar ? <>
-        {id && !apagar && !escopo && <button type="button" className="btn danger" style={{ marginRight: "auto" }} onClick={() => setApagar(true)}>Apagar</button>}
+        {id && !apagar && !escopo && <button type="button" className="btn danger" style={{ marginRight: "auto" }} onClick={() => setApagar(true)}>Excluir</button>}
         <button type="button" className="btn ghost" onClick={cancelar}>Cancelar</button>
         <button type="button" className="btn primary" disabled={!valido || (!!id && !sujo) || escopo} onClick={() => salvar()}>{id ? "Salvar" : "Salvar evento"}</button></> : undefined}>
       {apagar && (
-        <div className="confirm">
-          <span className="small">{ocorrencia ? `Apagar ${f.titulo}? Ele se repete: dá para tirar só o dia ${dm(dia!)}, este e os próximos, ou a série inteira.` : `Apagar ${f.titulo} da agenda?`}</span>
+        <div className="confirm ag-excluir" role="alert">
+          <b className="small">Tem certeza da exclusão?</b>
+          <span className="small">{ocorrencia ? `${f.titulo} se repete: dá para tirar só o dia ${dm(dia!)}, este e os próximos, ou a série inteira.` : `${f.titulo} sai da agenda.`}</span>
           <div className="row wrap">
             {ocorrencia && <button type="button" className="btn sm danger" onClick={() => remover("dia")}>Só este dia</button>}
             {ocorrencia && dia !== ev?.inicio.slice(0, 10) && <button type="button" className="btn sm danger" onClick={() => remover("seguintes")}>Este e os próximos</button>}
-            <button type="button" className="btn sm danger" onClick={() => remover("todos")}>{ev?.repete ? "A série inteira" : "Apagar"}</button>
-            <button type="button" className="btn sm ghost" onClick={() => setApagar(false)}>Manter</button>
+            <button type="button" className="btn sm danger" onClick={() => remover("todos")}>{ev?.repete ? "A série inteira" : "Excluir"}</button>
+            <button type="button" className="btn sm ghost" onClick={() => setApagar(false)}>Cancelar</button>
           </div>
         </div>
       )}
