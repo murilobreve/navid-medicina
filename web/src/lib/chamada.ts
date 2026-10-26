@@ -476,6 +476,7 @@ export function useMidia() {
   const limpeza = useRef<import("./ruido").Limpeza | null>(null);
   const ouvintes = useRef(new Set<(n: import("./ruido").NivelPortao) => void>());
   const [limpa, setLimpa] = useState<MediaStreamTrack | null>(null);
+  const [falhou, setFalhou] = useState(false);  // the cleaning never passed sound on with this microphone: the plain one goes
   const pedindo = useRef(false);
   const vivo = useRef(true);
   const faixas = useRef<{ audio: MediaStreamTrack | null; video: MediaStreamTrack | null; tela: MediaStreamTrack | null }>({ audio: null, video: null, tela: null });
@@ -626,33 +627,42 @@ export function useMidia() {
   }, []);
   const pararTela = useCallback(() => { faixas.current.tela?.stop(); setTela(null); }, []);
 
-  // the microphone through the noise reduction. Until its audio is running (a phone starts it only after a tap) and
-  // whenever it stops, the call sends the microphone as it is: never a silent one. Muting switches the microphone itself
+  // the microphone through the noise reduction and the gate. Until their sound is seen coming out (a phone starts the
+  // audio only after a tap) and whenever it stops, the call sends the microphone as it is: never a silent one. Muting switches the microphone itself
   // off, so the cleaned sound goes quiet with it
   useEffect(() => {
     setLimpa(null);
+    setFalhou(false);
     if (!audio || (!ruido && !portao) || !suportaRuido) return;
     let vivo = true, conferir = 0, feito: import("./ruido").Limpeza | null = null;
     const acordar = () => { void feito?.ctx.resume().catch(() => {}); };
-    import("./ruido").then((m) => m.limpar(audio, { ruido, limite: portao ? limiteRef.current : null })).then((l) => {
+    // the import on its own: a failure of the cleaning itself must not look like a chunk that failed to load (main.tsx
+    // reloads the page for those, which would drop the call)
+    const modulo = import("./ruido");
+    modulo.then((m) => m.limpar(audio, { ruido, limite: portao ? limiteRef.current : null })).then((l) => {
       if (!vivo) { l.parar(); return; }
       feito = l;
       limpeza.current = l;
       l.limite(limiteRef.current);  // moved while it was loading
       l.aoNivel((n) => ouvintes.current.forEach((f) => f(n)));
-      const pronto = () => { if (vivo) setLimpa(l.ctx.state === "running" ? l.faixa : null); };
+      // the cleaned sound goes into the call only once it came out at the end while the microphone had sound: a binary
+      // that did not start, or an audio graph that passes nothing on, never sends silence. Clear sound in and nothing out
+      // for a second and a half (the binary takes a moment to start): the plain microphone stays for good
+      let provado = false, ruins = 0;
+      const pronto = () => { if (vivo) setLimpa(provado && l.ctx.state === "running" ? l.faixa : null); };
       l.ctx.onstatechange = pronto;
-      pronto();
       acordar();
-      // the microphone with sound and the cleaned one silent, three times: this browser does not pass it on, the plain one
-      // goes. Seen working three times, it is left alone
-      let ruins = 0, bons = 0;
       conferir = window.setInterval(() => {
         if (l.ctx.state !== "running") return;
         const ok = l.funciona();
-        if (ok === false && ++ruins >= 3) { window.clearInterval(conferir); l.ctx.onstatechange = null; setLimpa(null); }
-        else if (ok && ++bons >= 3) window.clearInterval(conferir);
-      }, 1500);
+        if (ok && !provado) { provado = true; pronto(); }
+        else if (ok === false && !provado && ++ruins >= 5) {
+          window.clearInterval(conferir); l.ctx.onstatechange = null; setFalhou(true);
+          if (limpeza.current === l) limpeza.current = null;
+          l.parar(); feito = null;
+        }
+        if (provado) window.clearInterval(conferir);
+      }, 300);
       document.addEventListener("pointerdown", acordar);
       document.addEventListener("keydown", acordar);
     }, () => { /* no worklet, a blocked download: the browser's own noise suppression stays */ });
@@ -699,6 +709,6 @@ export function useMidia() {
   return { stream, camera, audio, tela: !!tela, telaStream,
     cam: cam && !!video, mic, erro, erros, pediu, aparelhos, escolhidos, ligar, desligar, alternarCam, alternarMic, trocar,
     compartilharTela, pararTela, listar, ruido, ruidoAtivo: !!limpa, alternarRuido,
-    portao, limite, portaoAtivo: !!limpa && portao, alternarPortao, mudarLimite, assinarNivel };
+    portao, limite, portaoAtivo: !!limpa && portao, alternarPortao, mudarLimite, assinarNivel, processamentoFalhou: falhou };
 }
 export type Midia = ReturnType<typeof useMidia>;
