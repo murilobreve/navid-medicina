@@ -3,8 +3,9 @@
 import { useEffect, useReducer, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Sparkles } from "lucide-react";
+import { useAcesso } from "../App";
 import { api } from "../lib/api";
-import { dm, hm, money } from "../lib/format";
+import { dmHora, money } from "../lib/format";
 import { pixCode } from "../lib/pix";
 import { changed, Drawer, useToast } from "./ui";
 import { linkWhatsapp } from "./WhatsApp";
@@ -43,11 +44,13 @@ function inscrever(f: () => void) {
   };
 }
 
-/** Every feature's requests, shared by the whole screen. */
+/** Every feature's requests, shared by the whole screen. A member of the team never sees them (nor buys them): nothing
+ *  is asked for them (app/equipe.py answers 403), and the lines stay hidden. */
 export function useCotasIA() {
+  const master = useAcesso().master;
   const [, atualizar] = useReducer((x: number) => x + 1, 0);
-  useEffect(() => inscrever(atualizar), []);
-  return { data: dados, error: dados ? null : erro, reload: buscar };
+  useEffect(() => (master ? inscrever(atualizar) : undefined), [master]);
+  return master ? { data: dados, error: dados ? null : erro, reload: buscar } : { data: null, error: null, reload: () => {} };
 }
 
 /** One feature's requests (null while loading): a button stays off when `restantes` is 0. */
@@ -57,13 +60,13 @@ export function useCotaIA(recurso: string): CotaRecurso | null {
 
 /* ---------------------------------------------------------------- who opens the purchase */
 // A 402 for a feature with no requests left (lib/api.ts) or abrirCompraIA() sends "navid:comprar-ia"; the CotaIA of that
-// feature on the screen opens the purchase, else any other one (or Configurações, Pedidos de IA).
+// feature on the screen opens the purchase, else any other one (or Configurações, Uso da IA).
 type Abridor = { recurso: string; abrir: (r: string) => void };
 const abridores: Abridor[] = [];
 window.addEventListener("navid:comprar-ia", (e) => {
   const r = (e as CustomEvent<string>).detail;
   if (typeof r !== "string") return;
-  buscar();  // the screen thought there were requests left: the counts catch up and the buttons turn off
+  if (ouvintes.size) buscar();  // the screen thought there were requests left: the counts catch up and the buttons turn off
   const lista = [...abridores].reverse();
   (lista.find((a) => a.recurso === r) ?? lista.find((a) => a.recurso === "*") ?? lista[0])?.abrir(r);
 });
@@ -74,12 +77,14 @@ export function abrirCompraIA(recurso: string) {
 
 /** The feature whose purchase is open here (null: closed). `recurso` "*": any feature (the Pedidos de IA page). */
 export function useCompraIA(recurso: string) {
+  const master = useAcesso().master;
   const [aberto, setAberto] = useState<string | null>(null);
   useEffect(() => {
+    if (!master) return;  // the server's message says who buys more
     const a = { recurso, abrir: setAberto };
     abridores.push(a);
     return () => { abridores.splice(abridores.indexOf(a), 1); };
-  }, [recurso]);
+  }, [recurso, master]);
   const janela = aberto ? <CompraIA recurso={aberto} fechar={() => setAberto(null)} /> : null;
   return { abrir: setAberto, janela };
 }
@@ -139,14 +144,19 @@ export function CotaIA({ recurso, compacto }: { recurso: string; compacto?: bool
 /** The purchase of one feature's requests: the package, Navid's Pix (QR code and "copia e cola") and "Já paguei".
  *  Then it waits for the team. In a portal: a line inside a blurred bar or a label would trap the window. */
 export function CompraIA({ recurso, fechar }: { recurso: string; fechar: () => void }) {
-  if (dados?.compra === false) return createPortal(
-    <Drawer title="Pedidos de IA" onClose={fechar}>
-      <p className="small">Os pedidos grátis desta parte acabaram. Na fase de testes não há compra de pedidos: para liberar mais, fale com a equipe do Navid.</p>
-    </Drawer>, document.body);
-  const { data } = useCotasIA();
+  const { data } = useCotasIA();  // before any return: the hooks run in the same order every time
   const c = data?.recursos[recurso];
   // a click in the window is not a click on what holds the line it opened from (keys still reach the Drawer's Escape)
   const parar = (e: { stopPropagation: () => void }) => e.stopPropagation();
+  if (data?.compra === false) return createPortal(
+    <div style={{ display: "contents" }} onClick={parar}>
+      <Drawer title={c ? `Uso da IA: ${c.nome}` : "Uso da IA"} onClose={fechar}>
+        {c && <p className="small">{textoCotaIA(c)}</p>}
+        <p className="small muted">Na fase de testes não há compra de pedidos. {c && c.restantes <= 0 && c.periodo === "mes" ? "Os grátis voltam no dia 1º. " : ""}
+          Se precisar de mais, fale com a equipe do Navid.</p>
+        {c && <Saldo c={c} compra={false} />}
+      </Drawer>
+    </div>, document.body);
   return createPortal(
     <div style={{ display: "contents" }} onClick={parar}>
       {data && c ? <Compra d={data} c={c} fechar={fechar} />
@@ -203,7 +213,7 @@ function Compra({ d, c, fechar }: { d: CotasIA; c: CotaRecurso; fechar: () => vo
       footer={<>{falar}<button type="button" className="btn primary" onClick={fechar}>Fechar</button></>}>
       <div className="plano-espera" role="status">
         <b>Compra de {nPedidos(p.qtd)} esperando confirmação.</b>
-        <span>Você avisou o pagamento de {reais(p.valor)} em {dm(p.informado_em)} às {hm(p.informado_em)}. A equipe confirma em até 1 dia útil.
+        <span>Você avisou o pagamento de {reais(p.valor)} em {dmHora(p.informado_em)}. A equipe confirma em até 1 dia útil.
           Assim que confirmar, os pedidos já podem ser usados.</span>
       </div>
       <Saldo c={c} />
@@ -244,12 +254,12 @@ function Compra({ d, c, fechar }: { d: CotasIA; c: CotaRecurso; fechar: () => vo
   );
 }
 
-/** Where the feature stands, inside the purchase. */
-function Saldo({ c }: { c: CotaRecurso }): ReactNode {
+/** Where the feature stands, inside the purchase. Without purchases (the test phase), only the extras the team gave. */
+function Saldo({ c, compra = true }: { c: CotaRecurso; compra?: boolean }): ReactNode {
   return (
     <dl className="mini-facts ia-saldo">
       <div><dt>{c.periodo === "mes" ? "Grátis que restam este mês" : "Grátis que restam"}</dt><dd className="num">{c.restantes_gratis} de {c.gratis}</dd></div>
-      <div><dt>{c.comprados === 0 && c.dados > 0 ? "Extras para usar" : "Comprados para usar"}</dt><dd className="num">{c.creditos.toLocaleString("pt-BR")}</dd></div>
+      {(compra || c.creditos > 0) && <div><dt>{c.comprados === 0 && c.dados > 0 ? "Extras para usar" : "Comprados para usar"}</dt><dd className="num">{c.creditos.toLocaleString("pt-BR")}</dd></div>}
     </dl>
   );
 }

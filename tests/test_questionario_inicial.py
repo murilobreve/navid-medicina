@@ -102,6 +102,8 @@ def test_acesso_ativo_mostra_o_link_de_entrar(api):
 # ------------------------------------------------------------------ the questionário inicial
 def test_o_paciente_le_questionario_inicial_e_nunca_anamnese(api):
     pid = novo(api, "Úrsula Melo")
+    # the welcome, read before the invite takes its place (auth.criar_convite)
+    boas = next(m for m in api.get("/api/outbox").json() if m["patient_id"] == pid and m["origem"] == "cadastro")
     token = api.post(f"/api/patients/{pid}/convite", json={}).json()["token"]
     conv = api.get(f"/api/c/{SLUG['s']}/convites/{token}").json()
     assert conv["depois"]["questionario"] is True
@@ -112,7 +114,6 @@ def test_o_paciente_le_questionario_inicial_e_nunca_anamnese(api):
     assert q["ativo"] and [x["chave"] for x in q["perguntas"]] == ["queixa", "medicacao", "acompanhamento", "ab_metas", "como_chegou"]
     # what the patient's screens read: the questions, the welcome sent, the invite
     assert sem_anamnese(q) == [] and sem_anamnese(conv) == []
-    boas = next(m for m in api.get("/api/outbox").json() if m["patient_id"] == pid and m["origem"] == "cadastro")
     assert "questionário inicial" in boas["texto"] and sem_anamnese(boas) == []
     zap = api.get(f"/api/patients/{pid}/whatsapp").json()["modelos"]
     assert sem_anamnese(zap) == []
@@ -183,8 +184,8 @@ def test_desligado_nao_chega_ao_paciente(api):
     assert api.put("/api/questionario-inicial", json={"ativo": False}).json()["ativo"] is False
     pid = novo(api, "Zeca Brito")
     boas = next(m for m in api.get("/api/outbox").json() if m["patient_id"] == pid and m["origem"] == "cadastro")
-    assert "questionário" not in boas["texto"] and "contrato" in boas["texto"]
-    assert next(m for m in api.get("/api/mensagens").json()["mensagens"] if m["chave"] == "cadastro")["padrao"] == boas["texto"].replace("Zeca", "{nome}").replace("Helena Prado", "{psicologo}")
+    assert "questionário" not in boas["texto"] and "contrato" not in boas["texto"]  # no contract went: none is promised
+    assert next(m for m in api.get("/api/mensagens").json()["mensagens"] if m["chave"] == "cadastro")["padrao"] == boas["texto"].replace("Zeca", "{nome}").replace("Helena Prado", "{consultorio}")
     zap = next(m for m in api.get(f"/api/patients/{pid}/whatsapp").json()["modelos"] if m["chave"] == "boas-vindas")
     assert "questionário" not in zap["texto"]
     token = api.post(f"/api/patients/{pid}/convite", json={}).json()["token"]

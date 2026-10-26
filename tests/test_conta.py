@@ -42,7 +42,9 @@ def test_convite_do_paciente_confirma_o_email(monkeypatch):
     # nothing made yet: no account, no login, the invite still open
     assert c.get(f"/api/patients/{pid}").json()["acesso"]["estado"] == "convidado"
     assert p.get(f"/api/patients/{pid}").status_code == 401
-    assert p.post(f"/api/c/{slug}/convites/{tok}", json=corpo).status_code == 429  # a new code only after a minute
+    # the same e-mail again within the minute ("Corrigir o e-mail" without changing it): the code sent stands, nothing new
+    de_novo = p.post(f"/api/c/{slug}/convites/{tok}", json=corpo).json()
+    assert de_novo["confirmar"] is True and de_novo["mesmo"] is True and 0 < de_novo["espera"] <= 60 and "codigo" not in de_novo
     # the code is tied to that e-mail: another one typed now doesn't take it
     assert p.post(f"/api/c/{slug}/convites/{tok}", json={**corpo, "email": "outro.davi@exemplo.com.br", "codigo": r["codigo"]}).status_code == 410
     errado = "000000" if r["codigo"] != "000000" else "111111"
@@ -50,7 +52,10 @@ def test_convite_do_paciente_confirma_o_email(monkeypatch):
     assert p.post(f"/api/c/{slug}/convites/{tok}", json={**corpo, "codigo": r["codigo"]}).json() == {"ok": True}
     assert p.get(f"/api/patients/{pid}").status_code == 200
     assert c.get(f"/api/patients/{pid}").json()["acesso"]["estado"] == "ativo"
-    assert p.post(f"/api/c/{slug}/convites/{tok}", json={**corpo, "codigo": r["codigo"]}).status_code == 404  # the invite is used
+    # the invite is used: said apart from an expired one, so the page leads to the login instead of "ask for a new link"
+    assert p.post(f"/api/c/{slug}/convites/{tok}", json={**corpo, "codigo": r["codigo"]}).status_code == 410
+    assert TestClient(main.app).get(f"/api/c/{slug}/convites/{tok}").status_code == 410
+    assert TestClient(main.app).get(f"/api/c/{slug}/convites/inventado").status_code == 404
     auth._tentativas.clear()
 
 

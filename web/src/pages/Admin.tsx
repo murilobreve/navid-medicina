@@ -3,15 +3,29 @@ import { Search } from "lucide-react";
 import { api } from "../lib/api";
 import { money, plural } from "../lib/format";
 import { navigate, useLocation } from "../lib/router";
-import { Chip, Drawer, ErrorBox, Field, Kpi, Loading, PageHead, ToastHost, Vazio, useAction, useData, useToast } from "../components/ui";
+import { ondeConfig } from "../lib/configuracoes";
+import { Chip, Drawer, ErrorBox, Field, Kpi, Loading, PageHead, ToastHost, Vazio, useAction, useConfirmar, useData, useToast } from "../components/ui";
 import { Assinatura } from "../components/Desenhos";
 import type {
-  AdminAcesso, AdminAdmin, AdminCompraIA, AdminConsultorio, AdminConta, AdminEu, AdminIa, AdminIaRecurso, AdminPagamento, AdminResumo, IaDia,
+  AdminAcesso, AdminAdmin, AdminCompraIA, AdminConsultorio, AdminConta, AdminEu, AdminIa, AdminIaRecurso, AdminPagamento, AdminResumo, AdminServico, IaDia,
   PedidoDominioAdmin, StatusPedido, VendasIa,
 } from "../lib/types";
 import "../creditos.css";
+import "../admin.css";
 
 type Tom = "ok" | "warn" | "bad" | "brand" | "outline";
+// what app/admin.py answers beyond the shared types
+type Servico = AdminServico & { grupo: "seguranca" | "integracao"; risco?: string };
+type Resumo = Omit<AdminResumo, "acessos" | "plano" | "servicos"> & {
+  acessos: (AdminResumo["acessos"][number] & { codigo_errado: number; bloqueados: number })[];
+  plano: AdminResumo["plano"] & { cobranca: boolean; isentos_gravados: number };
+  servicos: Servico[]; producao: boolean; codigo_errado_24h: string[];
+};
+type PlanoAdmin = AdminConsultorio["plano"] & { isento_gravado: boolean; cobranca: boolean };
+type Consultorio = Omit<AdminConsultorio, "plano"> & { plano: PlanoAdmin };
+type Conta = AdminConta & { mascarado: boolean };
+type Acesso = AdminAcesso & { motivo: "" | "senha" | "codigo" | "bloqueado"; mascarado: boolean };
+type AcaoEquipe = { id: number; quando: string; admin: string; acao: string; slug: string; alvo: string; antes: string; depois: string };
 
 /* ---------------------------------------------------------------- formats */
 const dataBR = (s?: string | null) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : "");
@@ -22,7 +36,7 @@ const num = (n: number) => n.toLocaleString("pt-BR");
 const tokens = (n: number) =>
   n >= 1e6 ? `${(n / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mi` : n >= 1e4 ? `${(n / 1e3).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil` : num(n);
 const sem = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-const PAPEL: Record<string, string> = { psi: "Psicólogo(a)", pac: "Paciente", admin: "Admin" };
+const PAPEL: Record<string, string> = { psi: "Psicólogo(a)", pac: "Paciente", equipe: "Equipe", admin: "Admin" };
 const RECURSO: Record<string, string> = { personalizacao: "Personalização", transcricao: "Transcrição", sessao: "Rascunho da evolução", site: "Site", artigo: "Artigos",
   migracao: "Importação de dados", migracao_extra: "Importação de dados (apoio)", contrato: "Importar contrato" };
 const recurso = (r: string) => RECURSO[r] ?? r.charAt(0).toUpperCase() + r.slice(1);
@@ -31,6 +45,8 @@ const PEDIDO: Record<StatusPedido, [string, Tom]> = {
   novo: ["Novo", "brand"], andamento: ["Em andamento", "warn"], concluido: ["Concluído", "ok"], recusado: ["Recusado", "bad"], cancelado: ["Cancelado", "outline"],
 };
 const PAGAMENTO: Record<AdminPagamento["status"], [string, Tom]> = { informado: ["A confirmar", "warn"], confirmado: ["Confirmado", "ok"], recusado: ["Recusado", "bad"] };
+// why a login failed ('' is the password, recorded before the reasons existed)
+const MOTIVO: Record<string, string> = { "": "Senha errada", senha: "Senha errada", codigo: "Código errado", bloqueado: "Bloqueado por excesso" };
 
 /** The conversation opens from the team's own WhatsApp: the app on a phone, WhatsApp Web on a computer. */
 function linkWhatsapp(tel: string): string {
@@ -55,31 +71,35 @@ export default function Admin({ sozinho, sair }: { sozinho?: boolean; sair?: () 
   const loc = useLocation();
   const aba = ABAS.some(([k]) => k === loc.params.get("aba")) ? loc.params.get("aba")! : "geral";
   const { data: eu } = useData<AdminEu>("/admin/eu");
-  const { data: resumo, error, reload } = useData<AdminResumo>("/admin/resumo", 60000);
+  const { data: resumo, error, reload } = useData<Resumo>("/admin/resumo", 60000);
   // alone, the admin area answers at /admin whatever address the login started from
   useEffect(() => { if (sozinho && loc.path !== "/admin") navigate(`/admin${loc.search}`, true); }, [sozinho, loc.path, loc.search]);
   useEffect(() => { if (sozinho) document.title = "Admin | Navid"; }, [sozinho]);
+  // on a phone the tabs scroll sideways: the one open stays in sight
+  useEffect(() => { document.querySelector('.toggle-row[role="tablist"] .opt.on')?.scrollIntoView({ block: "nearest", inline: "center" }); }, [aba]);
   const ir = (k: string) => navigate(`/admin${k === "geral" ? "" : `?aba=${k}`}`, true);
   const contagem: Record<string, number> = { pagamentos: (resumo?.pagamentos_a_confirmar ?? 0) + (resumo?.compras_ia_a_confirmar ?? 0), dominios: resumo?.dominios_novos ?? 0 };
 
   const conteudo = (
     <>
       <PageHead eyebrow="Equipe do Navid" title="Admin" sub="Clínicas, acessos, uso da IA, planos e pedidos de domínio. Só números: nada do que acontece nas sessões." />
-      <div className="toggle-row" role="tablist">
+      <div className="toggle-row" role="tablist" aria-label="Partes do Admin">
         {ABAS.map(([k, l]) => (
-          <button key={k} type="button" role="tab" aria-selected={aba === k} className={`opt ${aba === k ? "on" : ""}`} onClick={() => ir(k)}>
+          <button key={k} id={`adm-aba-${k}`} type="button" role="tab" aria-selected={aba === k} aria-controls="adm-painel" className={`opt ${aba === k ? "on" : ""}`} onClick={() => ir(k)}>
             {l}{contagem[k] ? <span className="n">{contagem[k]}</span> : null}
           </button>
         ))}
       </div>
-      {aba === "geral" && (error && !resumo ? <ErrorBox msg={error} retry={reload} /> : resumo ? <Geral r={resumo} ir={ir} /> : <Loading />)}
-      {aba === "consultorios" && <Consultorios />}
-      {aba === "contas" && <Contas eu={eu?.email ?? ""} />}
-      {aba === "acessos" && <Acessos />}
-      {aba === "ia" && <Ia />}
-      {aba === "pagamentos" && <Pagamentos />}
-      {aba === "dominios" && <Dominios />}
-      {aba === "admins" && <Admins eu={eu ?? null} />}
+      <div role="tabpanel" id="adm-painel" aria-labelledby={`adm-aba-${aba}`} className="col" style={{ gap: "inherit", minWidth: 0 }}>
+        {aba === "geral" && (error && !resumo ? <ErrorBox msg={error} retry={reload} /> : resumo ? <Geral r={resumo} ir={ir} /> : <Loading />)}
+        {aba === "consultorios" && <Consultorios preco={resumo?.plano.preco} />}
+        {aba === "contas" && <Contas eu={eu?.email ?? ""} />}
+        {aba === "acessos" && <Acessos />}
+        {aba === "ia" && <Ia />}
+        {aba === "pagamentos" && <Pagamentos />}
+        {aba === "dominios" && <Dominios />}
+        {aba === "admins" && <Admins eu={eu ?? null} />}
+      </div>
     </>
   );
   if (!sozinho) return conteudo;
@@ -99,14 +119,17 @@ export default function Admin({ sozinho, sair }: { sozinho?: boolean; sair?: () 
   );
 }
 
-/** Removing an admin. Removing oneself ends one's own access, so that one asks first. */
-function useTirarAdmin(eu: string) {
+/** Giving and removing admin: each asks first, saying what it means. Removing oneself ends one's own access. */
+function useAdmins(eu: string) {
   const act = useAction();
   const toast = useToast();
-  const [pergunta, setPergunta] = useState<string | null>(null);
+  const confirmar = useConfirmar();
   const tirar = async (email: string) => {
-    setPergunta(null);
-    if (email !== eu) { await act(() => api.del(`/admin/admins/${encodeURIComponent(email)}`), `${email} não é mais admin.`); return; }
+    const proprio = email === eu;
+    if (!await confirmar(proprio
+      ? { titulo: "Tirar o admin de você mesmo?", texto: "Você perde o acesso a esta área na hora. Para voltar, outro admin precisa dar o admin de novo.", confirmar: "Tirar mesmo", perigo: true }
+      : { titulo: `Tirar o admin de ${email}?`, texto: "A pessoa perde o acesso a esta área na hora. A conta de psicólogo dela continua como está.", confirmar: "Tirar o admin", perigo: true })) return;
+    if (!proprio) { await act(() => api.del(`/admin/admins/${encodeURIComponent(email)}`), `${email} não é mais admin.`); return; }
     // leaving the area first: refreshing its screens now would only meet "not an admin" answers
     try {
       await api.del(`/admin/admins/${encodeURIComponent(email)}`);
@@ -115,18 +138,38 @@ function useTirarAdmin(eu: string) {
       window.dispatchEvent(new Event("diva:auth"));
     } catch (e) { toast((e as Error).message, true); }
   };
-  const pedir = (email: string) => (email === eu ? setPergunta(email) : tirar(email));
-  const caixa = pergunta && (
-    <div className="confirm" role="alertdialog" aria-label="Tirar o seu próprio admin">
-      <b>Tirar o admin de você mesmo?</b>
-      <span className="small">Você perde o acesso a esta área na hora. Para voltar, outro admin precisa dar o admin de novo.</span>
-      <div className="row wrap">
-        <button type="button" className="btn sm danger" onClick={() => tirar(pergunta)}>Tirar mesmo</button>
-        <button type="button" className="btn sm ghost" onClick={() => setPergunta(null)}>Cancelar</button>
-      </div>
+  const dar = async (email: string) => {
+    if (!await confirmar({ titulo: `Dar admin para ${email}?`, confirmar: "Dar admin",
+      texto: "Essa pessoa passa a ver todas as clínicas, os e-mails das contas, os acessos com a rede de cada login, os pagamentos e os domínios, e pode mudar planos e dar admin a outras pessoas." })) return false;
+    return !!await act(() => api.post("/admin/admins", { email }), `${email} agora é admin.`);
+  };
+  return { tirar, dar };
+}
+
+/** A patient's e-mail in the team's history, as the accounts show it (p***@gmail.com): being someone's patient is health data. */
+const mascarar = (s: string) => s.replace(/\b([^\s@*])[^\s@]*@/g, "$1***@");
+
+/** The team's actions, newest first: who did what, to which clinic, and what it was before. */
+function AcoesDaEquipe({ slug, titulo }: { slug?: string; titulo?: string }) {
+  const { data, error, reload } = useData<AcaoEquipe[]>(`/admin/log?limite=60${slug ? `&slug=${slug}` : ""}`);
+  return (
+    <div className="col" style={{ gap: 8 }}>
+      {titulo && <h3 className="h3">{titulo}</h3>}
+      {error && !data ? <p className="small muted">{error} <button type="button" className="linkish" onClick={reload}>Tentar de novo</button></p>
+        : !data ? <p className="small muted">Carregando o histórico.</p>
+        : data.length === 0 ? <p className="small muted">{slug ? "A equipe ainda não mexeu nesta clínica." : "Nenhuma ação da equipe ainda."}</p> : (
+          <ul className="adm-log">
+            {data.map((x) => (
+              <li key={x.id}>
+                <span className="small"><b>{x.acao}</b>{x.alvo && <> · <span className="adm-host">{/paciente/i.test(x.acao) ? mascarar(x.alvo) : x.alvo}</span></>}{!slug && x.slug && <span className="muted"> · {x.slug}</span>}
+                  {(x.antes || x.depois) && <span className="muted">{x.antes ? ` (de ${x.antes}${x.depois ? ` para ${x.depois}` : ""})` : ` (${x.depois})`}</span>}</span>
+                <span className="tiny muted"><span className="num">{dataHora(x.quando)}</span> · <span className="adm-host">{x.admin}</span></span>
+              </li>
+            ))}
+          </ul>
+        )}
     </div>
   );
-  return { pedir, caixa };
 }
 
 /* ---------------------------------------------------------------- the chart: AI cost per day */
@@ -169,18 +212,31 @@ function CustoPorDia({ dias, titulo }: { dias: IaDia[]; titulo: string }) {
   const y = (v: number) => topo + (H - topo - base) * (1 - v / vmax);
   const cada = Math.max(1, Math.ceil(dias.length / Math.max(1, Math.floor(area / 48))));  // a date label every few days, never overlapping
   const vazio = dias.every((d) => !d.pedidos);
-  const mostrar = (d: IaDia) => (e: React.PointerEvent | React.FocusEvent) => {
+  // one Tab stop for the chart, as in Gestão and Financeiro: the svg takes the focus and the arrows walk the days
+  const [ativo, setAtivo] = useState<number | null>(null);
+  const svg = useRef<SVGSVGElement>(null);
+  const mostrar = (d: IaDia) => (e: React.PointerEvent) => {
     const box = caixa.current?.getBoundingClientRect();
-    if (!box) return;
-    const alvo = (e.target as Element).getBoundingClientRect();
-    const px = "clientX" in e ? e.clientX : alvo.left + alvo.width / 2;
-    setDica({ x: px - box.left, y: y(d.custo) - 6, d });
+    if (box) setDica({ x: e.clientX - box.left, y: y(d.custo) - 6, d });
+  };
+  const ir = (i: number) => {
+    setAtivo(i);
+    const box = caixa.current?.getBoundingClientRect(), alvo = svg.current?.querySelector(`[data-i="${i}"]`)?.getBoundingClientRect();
+    if (box && alvo) setDica({ x: alvo.left + alvo.width / 2 - box.left, y: y(dias[i].custo) - 6, d: dias[i] });
+  };
+  const tecla = (e: React.KeyboardEvent) => {
+    const i = ativo ?? dias.length - 1;
+    const j = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? dias.length - 1 : null;
+    if (j === null) return;
+    e.preventDefault();
+    ir(Math.min(dias.length - 1, Math.max(0, j)));
   };
   return (
     <div className="g-grafico" ref={caixa}>
       <div ref={ref} style={{ width: "100%" }}>
         {w > 0 && (
-          <svg width={w} height={H} role="img" aria-label={titulo}>
+          <svg ref={svg} width={w} height={H} role="img" aria-label={dias.length ? `${titulo}. Use as setas para ler cada dia.` : titulo} tabIndex={dias.length ? 0 : undefined}
+            onFocus={() => { if (dias.length) ir(ativo ?? dias.length - 1); }} onBlur={() => { setAtivo(null); setDica(null); }} onKeyDown={tecla}>
             {ticks.map((t) => (
               <g key={t}>
                 <line x1={esq} x2={w - dir} y1={y(t)} y2={y(t)} className="g-grade" />
@@ -193,9 +249,8 @@ function CustoPorDia({ dias, titulo }: { dias: IaDia[]; titulo: string }) {
               return (
                 <g key={d.dia}>
                   {h > 0.5 && <path d={coluna(cx - larg / 2, y(d.custo), larg, h)} fill="var(--viz-1)" />}
-                  <rect x={cx - banda / 2} y={topo} width={banda} height={H - topo - base} fill="transparent" className="g-alvo" tabIndex={0}
-                    aria-label={`${dataBR(d.dia)}: ${usd(d.custo)}, ${plural(d.pedidos, "pedido", "pedidos")}`}
-                    onPointerMove={mostrar(d)} onPointerLeave={() => setDica(null)} onFocus={mostrar(d)} onBlur={() => setDica(null)} />
+                  <rect x={cx - banda / 2} y={topo} width={banda} height={H - topo - base} fill="transparent" className={`g-alvo ${ativo === i ? "ativo" : ""}`} data-i={i}
+                    onPointerMove={mostrar(d)} onPointerLeave={() => { if (ativo === null) setDica(null); }} />
                   {(dias.length - 1 - i) % cada === 0 && <text x={cx} y={H - 8} textAnchor="middle" className="g-eixo">{d.dia.slice(8, 10)}/{d.dia.slice(5, 7)}</text>}
                 </g>
               );
@@ -219,7 +274,29 @@ function CustoPorDia({ dias, titulo }: { dias: IaDia[]; titulo: string }) {
 }
 
 /* ---------------------------------------------------------------- overview */
-function Geral({ r, ir }: { r: AdminResumo; ir: (aba: string) => void }) {
+function Servicos({ titulo, sub, lista, producao }: { titulo: string; sub: string; lista: Servico[]; producao: boolean }) {
+  return (
+    <section className="card col" style={{ gap: 8 }}>
+      <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">{titulo}</h2><span className="tiny muted">{sub}</span></div>
+      <ul className="g-lista adm-g">
+        {lista.map((s) => (
+          <li key={s.chave}>
+            <span className="col" style={{ gap: 0 }}>{s.nome}
+              {s.extra && s.ligado && !s.extra.ligado && <span className="tiny muted">Sem {s.extra.variavel}</span>}
+              {!s.ligado && s.risco && <span className="tiny" style={{ color: producao ? "var(--bad)" : "var(--warn)" }}>{s.risco}</span>}
+              {!s.ligado && <span className="tiny muted">{s.variaveis.join(", ")}</span>}
+              {s.ultima && <span className={`tiny ${s.ultima.ok ? "muted" : ""}`} style={s.ultima.ok ? undefined : { color: "var(--bad)" }}>
+                {s.ultima.ok ? `Última cópia em ${s.ultima.dia.slice(8, 10)}/${s.ultima.dia.slice(5, 7)}, ${Math.max(1, Math.round(s.ultima.tamanho / 1024))} KB` : `A cópia de ${s.ultima.dia.slice(8, 10)}/${s.ultima.dia.slice(5, 7)} falhou: ${s.ultima.erro}`}</span>}
+            </span>
+            <Chip tone={s.ligado ? "ok" : s.risco ? (producao ? "bad" : "warn") : "outline"} dot={s.ligado}>{s.ligado ? "Ligado" : "Desligado"}</Chip>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function Geral({ r, ir }: { r: Resumo; ir: (aba: string) => void }) {
   const a24 = r.acessos[0];
   const vai = (k: string) => ({ href: `/admin?aba=${k}`, onClick: (e: React.MouseEvent) => { e.preventDefault(); ir(k); } });
   const fatos = (t: AdminResumo["ia"]["mes"]) => (
@@ -232,11 +309,17 @@ function Geral({ r, ir }: { r: AdminResumo; ir: (aba: string) => void }) {
   );
   return (
     <>
+      {r.codigo_errado_24h.length > 0 && (
+        <p className="callout adm-alerta" role="status">
+          <b>Senha certa e código errado nas últimas 24 h:</b> {r.codigo_errado_24h.join(", ")}. Pode ser a senha nas mãos de outra pessoa.{" "}
+          <a href="/admin?aba=acessos" onClick={vai("acessos").onClick}>Ver os acessos</a>
+        </p>
+      )}
       <div className="kstrip">
         <Kpi lead label="Clínicas" value={num(r.consultorios.total)} sub={`${plural(r.consultorios.novos_30, "nova", "novas")} nos últimos 30 dias`} {...vai("consultorios")} />
         <Kpi label="Psicólogos" value={num(r.contas.psi)} sub={`${plural(r.contas.pac, "paciente", "pacientes")} com conta`} {...vai("contas")} />
-        <Kpi label="Acessos em 24 h" value={num(a24.certos)} bad={a24.errados > a24.certos && a24.errados > 5}
-          sub={a24.errados ? plural(a24.errados, "tentativa errada", "tentativas erradas") : "Nenhuma tentativa errada"} {...vai("acessos")} />
+        <Kpi label="Acessos em 24 h" value={num(a24.certos)} bad={(a24.errados > a24.certos && a24.errados > 5) || r.codigo_errado_24h.length > 0}
+          sub={a24.errados ? `${plural(a24.errados, "tentativa errada", "tentativas erradas")}${a24.codigo_errado ? `, ${a24.codigo_errado} com o código` : ""}` : "Nenhuma tentativa errada"} {...vai("acessos")} />
         <Kpi label="Custo da IA no mês" value={usd(r.ia.mes.custo)} sub={plural(r.ia.mes.pedidos, "pedido", "pedidos")} {...vai("ia")} />
       </div>
       <div className="grid g-wide" style={{ alignItems: "start" }}>
@@ -252,8 +335,9 @@ function Geral({ r, ir }: { r: AdminResumo; ir: (aba: string) => void }) {
           <section className="card col" style={{ gap: 8 }}>
             <h2 className="h3">Acessos</h2>
             <table className="t adm-mini">
-              <thead><tr><th>Período</th><th className="r">Entraram</th><th className="r">Não entraram</th></tr></thead>
-              <tbody>{r.acessos.map((a) => <tr key={a.dias}><td>{a.periodo}</td><td className="r num">{num(a.certos)}</td><td className="r num">{num(a.errados)}</td></tr>)}</tbody>
+              <thead><tr><th>Período</th><th className="r">Entraram</th><th className="r">Não entraram</th><th className="r">Código errado</th><th className="r">Bloqueados</th></tr></thead>
+              <tbody>{r.acessos.map((a) => <tr key={a.dias}><td>{a.periodo}</td><td className="r num">{num(a.certos)}</td><td className="r num">{num(a.errados)}</td>
+                <td className="r num">{num(a.codigo_errado)}</td><td className="r num">{num(a.bloqueados)}</td></tr>)}</tbody>
             </table>
           </section>
         </div>
@@ -268,29 +352,23 @@ function Geral({ r, ir }: { r: AdminResumo; ir: (aba: string) => void }) {
           </section>
           <section className="card col" style={{ gap: 8 }}>
             <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">Planos</h2><span className="tiny muted">{r.plano.nome}: {money(r.plano.preco, true)} por mês</span></div>
-            <ul className="g-lista adm-g">
-              <li><span>No mês grátis</span><b className="num">{r.plano.gratis}</b></li>
-              <li><span>Pagando</span><b className="num">{r.plano.ativo - r.plano.isentos}</b></li>
-              <li><span>Bloqueados, esperando pagamento</span><b className="num">{r.plano.bloqueado}</b></li>
-              <li><span>Isentos</span><b className="num">{r.plano.isentos}</b></li>
-            </ul>
+            {r.plano.cobranca ? (
+              <ul className="g-lista adm-g">
+                <li><span>No mês grátis</span><b className="num">{r.plano.gratis}</b></li>
+                <li><span>Pagando</span><b className="num">{r.plano.ativo - r.plano.isentos}</b></li>
+                <li><span>Bloqueados, esperando pagamento</span><b className="num">{r.plano.bloqueado}</b></li>
+                <li><span>Isentos</span><b className="num">{r.plano.isentos}</b></li>
+              </ul>
+            ) : (
+              <>
+                <p className="small muted">Fase de testes: a cobrança está desligada e nenhuma clínica é bloqueada. A isenção e as datas gravadas valem quando a cobrança ligar.</p>
+                <ul className="g-lista adm-g"><li><span>Isentas pela equipe</span><b className="num">{r.plano.isentos_gravados}</b></li></ul>
+              </>
+            )}
           </section>
-          <section className="card col" style={{ gap: 8 }}>
-            <h2 className="h3">Serviços do servidor</h2>
-            <ul className="g-lista adm-g">
-              {r.servicos.map((s) => (
-                <li key={s.chave}>
-                  <span className="col" style={{ gap: 0 }}>{s.nome}
-                    {s.extra && s.ligado && !s.extra.ligado && <span className="tiny muted">Sem {s.extra.variavel}</span>}
-                    {!s.ligado && <span className="tiny muted">{s.variaveis.join(", ")}</span>}
-                    {s.ultima && <span className={`tiny ${s.ultima.ok ? "muted" : ""}`} style={s.ultima.ok ? undefined : { color: "var(--bad)" }}>
-                      {s.ultima.ok ? `Última cópia em ${s.ultima.dia.slice(8, 10)}/${s.ultima.dia.slice(5, 7)}, ${Math.max(1, Math.round(s.ultima.tamanho / 1024))} KB` : `A cópia de ${s.ultima.dia.slice(8, 10)}/${s.ultima.dia.slice(5, 7)} falhou: ${s.ultima.erro}`}</span>}
-                  </span>
-                  <Chip tone={s.ligado ? "ok" : "outline"} dot={s.ligado}>{s.ligado ? "Ligado" : "Desligado"}</Chip>
-                </li>
-              ))}
-            </ul>
-          </section>
+          <Servicos titulo="Segurança em produção" lista={r.servicos.filter((s) => s.grupo === "seguranca")} producao={r.producao}
+            sub={r.producao ? "Desligado aqui é um risco para os dados dos pacientes." : "Neste computador pode ficar desligado. No Fly, cada um precisa estar ligado."} />
+          <Servicos titulo="Integrações" sub="Opcionais: cada uma liga um recurso." lista={r.servicos.filter((s) => s.grupo !== "seguranca")} producao={r.producao} />
         </div>
       </div>
     </>
@@ -298,7 +376,19 @@ function Geral({ r, ir }: { r: AdminResumo; ir: (aba: string) => void }) {
 }
 
 /* ---------------------------------------------------------------- consultórios */
-function PlanoInfo({ p }: { p: AdminConsultorio["plano"] }) {
+/** In the test phase (no charging) every clinic is effectively exempt: what shows is what is recorded for later. */
+function gravado(p: PlanoAdmin): string {
+  if (p.isento_gravado) return "Isenta pela equipe";
+  return p.pago_ate && p.pago_ate > new Date().toISOString().slice(0, 16) ? `Pago até ${dataBR(p.pago_ate)}` : `Grátis até ${dataBR(p.gratis_ate)}`;
+}
+
+function PlanoInfo({ p }: { p: AdminConsultorio["plano"] & Partial<PlanoAdmin> }) {
+  if (p.cobranca === false) return (
+    <span className="col" style={{ gap: 2, alignItems: "flex-start" }}>
+      <Chip tone="outline">Fase de testes</Chip>
+      <span className="tiny muted">{gravado(p as PlanoAdmin)}</span>
+    </span>
+  );
   const [l, t] = p.isento ? ["Isento", "ok" as Tom] : PLANO[p.status];
   return (
     <span className="col" style={{ gap: 2, alignItems: "flex-start" }}>
@@ -309,12 +399,20 @@ function PlanoInfo({ p }: { p: AdminConsultorio["plano"] }) {
   );
 }
 
-function Consultorios() {
-  const { data, error, reload } = useData<AdminConsultorio[]>("/admin/consultorios", 60000);
+// what a change in the Gerenciar drawer refreshes: that clinic's own data, the logs and the summaries, never the whole list
+// (each clinic's counts open its file): the row comes back in the answer and replaces itself. The state of its domains is
+// asked again on its own when the row's list of hosts changes
+const DA_CLINICA = ["/admin/consultorios/", "/admin/log", "/admin/resumo", "/admin/pagamentos", "/admin/ia"];
+
+function Consultorios({ preco }: { preco?: number }) {
+  const { data: lidos, error, reload } = useData<Consultorio[]>("/admin/consultorios", 300000);
+  const [trocados, setTrocados] = useState<Record<string, Consultorio>>({});
+  useEffect(() => setTrocados({}), [lidos]);
   const [q, setQ] = useState("");
   const [aberto, setAberto] = useState<string | null>(null);
-  if (error && !data) return <ErrorBox msg={error} retry={reload} />;
-  if (!data) return <Loading />;
+  if (error && !lidos) return <ErrorBox msg={error} retry={reload} />;
+  if (!lidos) return <Loading />;
+  const data = lidos.map((c) => trocados[c.slug] ?? c);
   const t = sem(q.trim());
   const lista = data.filter((c) => !t || sem(`${c.nome} ${c.slug} ${c.email} ${c.psicologo} ${c.dominios.join(" ")}`).includes(t));
   const sel = data.find((c) => c.slug === aberto);
@@ -351,7 +449,7 @@ function Consultorios() {
           </div>
         )}
       </section>
-      {sel && <Gerenciar c={sel} fechar={() => setAberto(null)} />}
+      {sel && <Gerenciar c={sel} preco={preco} fechar={() => setAberto(null)} mudou={(c) => setTrocados((t) => ({ ...t, [c.slug]: c }))} />}
     </>
   );
 }
@@ -371,18 +469,79 @@ function PassosFly({ host }: { host: string }) {
   );
 }
 
-function Gerenciar({ c, fechar }: { c: AdminConsultorio; fechar: () => void }) {
+/** Whether each linked domain is on the air: its DNS points at Navid and the certificate came out (app/admin.py asks it). */
+function useEstadoDominios(hosts: string[]) {
+  const { data } = useData<Record<string, "no_ar" | "aguardando">>(hosts.length ? `/admin/dominios/estado?hosts=${encodeURIComponent(hosts.join(","))}` : null);
+  return data;
+}
+
+function ChipDominio({ estado }: { estado: "no_ar" | "aguardando" | undefined }) {
+  if (!estado) return <Chip tone="outline">Conferindo</Chip>;
+  return estado === "no_ar" ? <Chip tone="ok" dot>No ar</Chip>
+    : <span title="Ligado à clínica, mas o domínio ainda não responde pelo Navid: falta apontar o DNS ou sair o certificado."><Chip tone="warn">Ligado, aguardando DNS e certificado</Chip></span>;
+}
+
+function Gerenciar({ c, preco, fechar, mudou }: { c: Consultorio; preco?: number; fechar: () => void; mudou: (c: Consultorio) => void }) {
   const act = useAction();
-  const [dias, setDias] = useState(30);
+  const toast = useToast();
+  const confirmar = useConfirmar();
+  const [dias, setDias] = useState("30");
   const [meses, setMeses] = useState(1);
   const [host, setHost] = useState("");
-  const plano = (acao: string, msg: string, corpo: object = {}) => act(() => api.post(`/admin/consultorios/${c.slug}/plano`, { acao, ...corpo }), msg);
-  const ligar = async () => { if (await act(() => api.post(`/admin/consultorios/${c.slug}/dominios`, { host }), "Domínio ligado à clínica.")) setHost(""); };
+  const estados = useEstadoDominios(c.dominios);
+  const n = Number(dias);
+  const diasOk = dias.trim() !== "" && Number.isInteger(n) && n >= 1 && n <= 365;
+  const plano = async (acao: string, corpo: object = {}) => {
+    const r = await act(() => api.post<Consultorio>(`/admin/consultorios/${c.slug}/plano`, { acao, ...corpo }), undefined, DA_CLINICA);
+    if (r) mudou(r);
+    return r;
+  };
+  const ligar = async () => {
+    const r = await act(() => api.post<Consultorio>(`/admin/consultorios/${c.slug}/dominios`, { host }), "Domínio ligado à clínica. Ele entra no ar quando o DNS e o certificado estiverem prontos.", DA_CLINICA);
+    if (r) { mudou(r); setHost(""); }
+  };
   const limpo = host.trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/^www\./, "").split(/[/?#]/)[0];
-  const status = c.plano.isento ? "Isento: nunca é bloqueado." : c.plano.status === "gratis" ? `No mês grátis até ${dataBR(c.plano.ate)}.`
+  const cobranca = c.plano.cobranca;
+  const status = !cobranca ? "Fase de testes: a cobrança está desligada e nenhuma clínica é bloqueada. O que está gravado vale quando ela ligar."
+    : c.plano.isento ? "Isento: nunca é bloqueado." : c.plano.status === "gratis" ? `No mês grátis até ${dataBR(c.plano.ate)}.`
     : c.plano.status === "ativo" ? `Pago até ${dataBR(c.plano.ate)}.` : "Bloqueado: o mês grátis acabou e não há pagamento confirmado.";
+  const fase = cobranca ? "" : " Na fase de testes, isso vale quando a cobrança ligar.";
+  // as central.estender_gratis counts: from the end of the free month, or from today once it is over
+  const gratisDepois = (d: number) => { const x = new Date(Math.max(Date.now(), Date.parse(c.plano.gratis_ate))); x.setDate(x.getDate() + d); return x.toLocaleDateString("pt-BR"); };
+  // without the exemption, the free month or what was paid, whichever ends later
+  const coberto = c.plano.pago_ate && c.plano.pago_ate > c.plano.gratis_ate ? c.plano.pago_ate : c.plano.gratis_ate;
+  const bloqueia = cobranca && Date.parse(coberto) <= Date.now();
+  const estender = async () => {
+    if (!await confirmar({ titulo: `Dar mais ${plural(n, "dia", "dias")} grátis para ${c.nome}?`, confirmar: "Estender o grátis",
+      texto: `O mês grátis passa a ir até ${gratisDepois(n)}. Não dá para tirar depois.${fase}` })) return;
+    const r = await plano("estender_gratis", { dias: n });
+    if (r) toast(`Mais ${plural(n, "dia", "dias")} de grátis: até ${dataBR(r.plano.gratis_ate)}.`);
+  };
+  const pago = async () => {
+    if (!await confirmar({ titulo: "Registrar um pagamento recebido?", confirmar: "Registrar pagamento",
+      texto: `${plural(meses, "mês", "meses")} do Plano Básico${preco ? `, ${money(preco * meses, true)},` : ""} para ${c.nome}. O pagamento entra no histórico já confirmado e o plano ganha ${plural(meses, "mês", "meses")}. Use só para um pagamento que chegou fora do app.` })) return;
+    const r = await plano("marcar_pago", { meses });
+    if (r) toast(`Pagamento registrado. Pago até ${dataBR(r.plano.pago_ate)}.`);
+  };
+  const isentar = async (sim: boolean) => {
+    if (!await confirmar(sim
+      ? { titulo: `Isentar ${c.nome} do plano?`, confirmar: "Isentar do plano",
+          texto: `A clínica nunca é bloqueada nem precisa pagar o plano. Use só para a equipe e contas de teste. Dá para tirar a isenção depois.${fase}` }
+      : { titulo: `Tirar a isenção de ${c.nome}?`, confirmar: "Tirar a isenção", perigo: bloqueia,
+          texto: !cobranca ? `A clínica volta a seguir o plano como as outras.${fase}`
+            : bloqueia ? "O mês grátis acabou e não há pagamento em dia: a clínica fica bloqueada na hora, até pagar o plano."
+            : `A clínica continua com acesso até ${dataBR(coberto)}. Depois, precisa pagar o plano como as outras.` })) return;
+    const r = await plano(sim ? "isentar" : "tirar_isencao");
+    if (r) toast(`${sim ? "Clínica isenta do plano." : "Isenção tirada."}${cobranca ? "" : " Vale quando a cobrança ligar."}`);
+  };
+  const desligar = async (h: string) => {
+    if (!await confirmar({ titulo: `Desligar ${h}?`, confirmar: "Desligar", cancelar: "Manter o domínio", perigo: true,
+      texto: `Os pacientes que entram por ${h} deixam de entrar na clínica por ele na hora. O endereço do Navid continua funcionando.` })) return;
+    const r = await act(() => api.del<Consultorio>(`/admin/consultorios/${c.slug}/dominios/${encodeURIComponent(h)}`), "Domínio desligado.", DA_CLINICA);
+    if (r) mudou(r);
+  };
   return (
-    <Drawer title={c.nome} sub={`${c.email || "Sem e-mail"} · ${c.slug}`} onClose={fechar}>
+    <Drawer title={c.nome} sub={`${c.email || "Sem e-mail"} · ${c.slug}`} onClose={fechar} sujo={!!host.trim()}>
       <dl className="mini-facts">
         <div><dt>Criado em</dt><dd>{dataBR(c.criado_em)}</dd></div>
         <div><dt>Último acesso</dt><dd>{c.ultimo_acesso ? dataHora(c.ultimo_acesso) : "Nunca"}</dd></div>
@@ -391,28 +550,37 @@ function Gerenciar({ c, fechar }: { c: AdminConsultorio; fechar: () => void }) {
       </dl>
 
       <section className="adm-bloco">
-        <div className="row wrap" style={{ gap: 8 }}><h3 className="h3">Plano</h3>
-          <Chip tone={c.plano.isento ? "ok" : PLANO[c.plano.status][1]}>{c.plano.isento ? "Isento" : PLANO[c.plano.status][0]}</Chip></div>
+        <div className="row wrap" style={{ gap: 8 }}><h3 className="h3">Plano</h3><PlanoInfo p={c.plano} /></div>
         <p className="small muted">{status}</p>
+        {!cobranca && (
+          <dl className="mini-facts adm-gravado">
+            <div><dt>Grátis até</dt><dd>{dataBR(c.plano.gratis_ate)}</dd></div>
+            <div><dt>Pago até</dt><dd>{c.plano.pago_ate ? dataBR(c.plano.pago_ate) : "Sem pagamento"}</dd></div>
+            <div><dt>Isenção</dt><dd>{c.plano.isento_gravado ? "Isenta pela equipe" : "Não isenta"}</dd></div>
+          </dl>
+        )}
         <div className="adm-acao">
-          <label className="adm-num"><input className="input" type="number" min={1} max={365} value={dias} onChange={(e) => setDias(Number(e.target.value))} aria-label="Dias de grátis a mais" /><span>dias</span></label>
-          <button type="button" className="btn sm" onClick={() => plano("estender_gratis", `Mais ${plural(dias, "dia", "dias")} de grátis.`, { dias })}>Estender o grátis</button>
+          <label className="adm-num"><input className="input" type="number" min={1} max={365} step={1} value={dias} onChange={(e) => setDias(e.target.value)}
+            aria-label="Dias de grátis a mais" aria-invalid={!diasOk} /><span>dias</span></label>
+          <button type="button" className="btn sm" disabled={!diasOk} onClick={estender}>Estender o grátis</button>
+          {!diasOk && <span className="tiny adm-aviso">De 1 a 365 dias.</span>}
         </div>
         <div className="adm-acao">
-          <select className="input adm-sel" value={meses} onChange={(e) => setMeses(Number(e.target.value))} aria-label="Meses pagos">
+          <select className="input adm-sel" value={meses} onChange={(e) => setMeses(Number(e.target.value))} aria-label="Meses pagos" disabled={!cobranca}>
             {[1, 2, 3, 6, 12].map((m) => <option key={m} value={m}>{plural(m, "mês", "meses")}</option>)}
           </select>
-          <button type="button" className="btn sm" onClick={() => plano("marcar_pago", "Pagamento registrado. O plano foi estendido.", { meses })}>Marcar como pago</button>
+          <button type="button" className="btn sm" disabled={!cobranca} onClick={pago}>Registrar pagamento recebido</button>
+          {!cobranca && <span className="tiny muted">Sem cobrança na fase de testes.</span>}
         </div>
         <div className="adm-acao">
-          {c.plano.isento
-            ? <button type="button" className="btn sm" onClick={() => plano("tirar_isencao", "Isenção tirada.")}>Tirar a isenção</button>
-            : <button type="button" className="btn sm" onClick={() => plano("isentar", "Clínica isenta do plano.")}>Isentar do plano</button>}
+          {c.plano.isento_gravado
+            ? <button type="button" className="btn sm" onClick={() => isentar(false)}>Tirar a isenção</button>
+            : <button type="button" className="btn sm" onClick={() => isentar(true)}>Isentar do plano</button>}
           <span className="tiny muted">Para a equipe e contas de teste.</span>
         </div>
       </section>
 
-      <PedidosDoConsultorio slug={c.slug} custo={c.ia.custo} />
+      <PedidosDoConsultorio slug={c.slug} nome={c.nome} custo={c.ia.custo} mudou={mudou} />
 
       <section className="adm-bloco">
         <h3 className="h3">Domínio próprio</h3>
@@ -420,8 +588,8 @@ function Gerenciar({ c, fechar }: { c: AdminConsultorio; fechar: () => void }) {
           <ul className="g-lista">
             {c.dominios.map((h) => (
               <li key={h}>
-                <span className="row" style={{ gap: 8, minWidth: 0 }}><Chip tone="ok" dot>No ar</Chip><a className="adm-host" href={`https://${h}`} target="_blank" rel="noreferrer">{h}</a></span>
-                <button type="button" className="btn sm ghost danger" onClick={() => act(() => api.del(`/admin/consultorios/${c.slug}/dominios/${encodeURIComponent(h)}`), "Domínio desligado.")}>Desligar</button>
+                <span className="row wrap" style={{ gap: 8, minWidth: 0 }}><ChipDominio estado={estados?.[h]} /><a className="adm-host" href={`https://${h}`} target="_blank" rel="noreferrer">{h}</a></span>
+                <button type="button" className="btn sm ghost danger" onClick={() => desligar(h)}>Desligar</button>
               </li>
             ))}
           </ul>
@@ -432,20 +600,30 @@ function Gerenciar({ c, fechar }: { c: AdminConsultorio; fechar: () => void }) {
         </div>
         <PassosFly host={limpo || c.dominios[0] || "consultoriohelena.com.br"} />
       </section>
+
+      <section className="adm-bloco"><AcoesDaEquipe slug={c.slug} titulo="Histórico desta clínica" /></section>
     </Drawer>
   );
 }
 
 /** One consultório's AI requests, feature by feature, and the requests the team gives (or takes back). */
-function PedidosDoConsultorio({ slug, custo }: { slug: string; custo: number }) {
+function PedidosDoConsultorio({ slug, nome, custo, mudou }: { slug: string; nome: string; custo: number; mudou: (c: Consultorio) => void }) {
   const act = useAction();
+  const confirmar = useConfirmar();
   const { data, error, reload } = useData<{ recursos: AdminIaRecurso[] }>(`/admin/consultorios/${slug}/ia`);
   const [recurso, setRecurso] = useState("personalizacao");
   const [extra, setExtra] = useState(5);
   const toast = useToast();
   const dar = async () => {
+    const qual = data?.recursos.find((r) => r.recurso === recurso)?.nome ?? "IA";
+    if (!await confirmar(extra > 0
+      ? { titulo: `Dar ${plural(extra, "pedido", "pedidos")} de ${qual} para ${nome}?`, confirmar: "Dar pedidos",
+          texto: "Eles se somam aos que a clínica já tem, como pedidos da equipe. Enquanto não forem usados, dá para tirar com um número negativo." }
+      : { titulo: `Tirar ${plural(-extra, "pedido", "pedidos")} de ${nome}?`, confirmar: "Tirar pedidos", perigo: true,
+          texto: `Pedidos de ${qual}: só saem os comprados ou dados pela equipe que ainda não foram usados. Os grátis da clínica ficam como estão.` })) return;
     // taking back gives back only what is left: the toast says what really changed
-    const r = await act(() => api.post<{ mudou: number }>(`/admin/consultorios/${slug}/ia`, { recurso, extra }));
+    const r = await act(() => api.post<Consultorio & { mudou: number }>(`/admin/consultorios/${slug}/ia`, { recurso, extra }), undefined, DA_CLINICA);
+    if (r) mudou(r);
     if (r) toast(r.mudou > 0 ? `${plural(r.mudou, "pedido", "pedidos")} a mais.` : `${plural(-r.mudou, "pedido tirado", "pedidos tirados")}.`);
   };
   return (
@@ -475,7 +653,7 @@ function PedidosDoConsultorio({ slug, custo }: { slug: string; custo: number }) 
           {(data?.recursos ?? []).map((r) => <option key={r.recurso} value={r.recurso}>{r.nome}</option>)}
         </select>
         <label className="adm-num"><input className="input" type="number" min={-100} max={100} value={extra} onChange={(e) => setExtra(Number(e.target.value))} aria-label="Pedidos a dar" /><span>pedidos</span></label>
-        <button type="button" className="btn sm" disabled={!extra || !data} onClick={dar}>Dar pedidos</button>
+        <button type="button" className="btn sm" disabled={!extra || !data} onClick={dar}>{extra < 0 ? "Tirar pedidos" : "Dar pedidos"}</button>
       </div>
       <p className="tiny muted">Com um número negativo, a equipe tira pedidos (só os que ainda não foram usados). Gasto total com IA: {usd(custo)}.</p>
     </section>
@@ -486,16 +664,15 @@ function PedidosDoConsultorio({ slug, custo }: { slug: string; custo: number }) 
 function Contas({ eu }: { eu: string }) {
   const [q, setQ] = useState("");
   const busca = useDepois(q.trim());
-  const { data, error, reload } = useData<AdminConta[]>(`/admin/contas?busca=${encodeURIComponent(busca)}`, 0, true);
-  const act = useAction();
-  const { pedir, caixa } = useTirarAdmin(eu);
+  const { data, error, reload } = useData<Conta[]>(`/admin/contas?busca=${encodeURIComponent(busca)}`, 0, true);
+  const { tirar, dar } = useAdmins(eu);
   return (
     <>
       <div className="toolbar">
         <div className="search"><Search size={15} /><input className="input" type="search" placeholder="Buscar por e-mail ou clínica" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar conta" /></div>
         {data && <span className="small muted">{plural(data.length, "conta", "contas")}{data.length >= 300 ? ", mostrando as primeiras" : ""}</span>}
       </div>
-      {caixa}
+      <p className="tiny muted adm-sigilo">Ser paciente de alguém é um dado de saúde: os e-mails de pacientes aparecem mascarados. Para ajudar um paciente, busque o e-mail completo dele. Essa consulta fica registrada nas ações da equipe.</p>
       <section className="card flush">
         {error && !data ? <ErrorBox msg={error} retry={reload} /> : !data ? <div style={{ padding: 20 }}><Loading /></div> : data.length === 0 ? (
           <Vazio compacto cena="pagina-nao-encontrada" titulo="Nenhuma conta encontrada">Confira o que foi digitado na busca.</Vazio>
@@ -506,7 +683,7 @@ function Contas({ eu }: { eu: string }) {
               <tbody>
                 {data.map((c) => (
                   <tr key={`${c.email}|${c.slug}`}>
-                    <td className="cheia"><b className="adm-host">{c.email}</b></td>
+                    <td className="cheia"><b className="adm-host">{c.email}</b>{c.mascarado && <span className="tiny muted"> (mascarado)</span>}</td>
                     <td data-r="Clínica">{c.slug}</td>
                     <td data-r="Papel">{PAPEL[c.papel] ?? c.papel}</td>
                     <td data-r="Último acesso" className="adm-nw">{c.ultimo_acesso ? dataHora(c.ultimo_acesso) : <span className="muted">Nunca</span>}</td>
@@ -514,8 +691,8 @@ function Contas({ eu }: { eu: string }) {
                     <td className="cheia adm-acoes">
                       {c.papel !== "psi" ? <span className="tiny muted">Só para psicólogos</span>
                         : c.embutido ? <Chip tone="brand">Admin embutido</Chip>
-                        : c.admin ? <span className="row" style={{ gap: 6 }}><Chip tone="brand">Admin</Chip><button type="button" className="btn sm ghost danger" onClick={() => pedir(c.email)}>Tirar admin</button></span>
-                        : <button type="button" className="btn sm" onClick={() => act(() => api.post("/admin/admins", { email: c.email }), `${c.email} agora é admin.`)}>Dar admin</button>}
+                        : c.admin ? <span className="row" style={{ gap: 6 }}><Chip tone="brand">Admin</Chip><button type="button" className="btn sm ghost danger" onClick={() => tirar(c.email)}>Tirar admin</button></span>
+                        : <button type="button" className="btn sm" onClick={() => dar(c.email)}>Dar admin</button>}
                     </td>
                   </tr>
                 ))}
@@ -535,7 +712,7 @@ function Acessos() {
   const [falhas, setFalhas] = useState(false);
   const e = useDepois(email.trim()), s = useDepois(slug.trim());
   const qs = new URLSearchParams({ email: e, slug: s, falhas: falhas ? "1" : "0", limite: "200" });
-  const { data, error, reload } = useData<AdminAcesso[]>(`/admin/acessos?${qs}`, 60000, true);
+  const { data, error, reload } = useData<Acesso[]>(`/admin/acessos?${qs}`, 60000, true);
   return (
     <>
       <div className="adm-filtros">
@@ -543,6 +720,7 @@ function Acessos() {
         <Field label="Clínica"><input className="input" type="search" value={slug} onChange={(x) => setSlug(x.target.value)} placeholder="endereço da clínica" /></Field>
         <label className="adm-check"><input type="checkbox" className="switch" checked={falhas} onChange={(x) => setFalhas(x.target.checked)} />Só quem não entrou</label>
       </div>
+      <p className="tiny muted adm-sigilo">Os acessos de pacientes aparecem com o e-mail mascarado e sem a rede. Para ajudar um paciente, filtre pelo e-mail completo dele: a consulta fica registrada.</p>
       <section className="card flush">
         {error && !data ? <ErrorBox msg={error} retry={reload} /> : !data ? <div style={{ padding: 20 }}><Loading /></div> : data.length === 0 ? (
           <Vazio compacto cena="atencao-em-dia" titulo={falhas ? "Nenhuma tentativa errada" : "Nenhum acesso encontrado"}>{e || s ? "Nada com esses filtros." : "Os logins aparecem aqui assim que alguém entra."}</Vazio>
@@ -557,8 +735,8 @@ function Acessos() {
                     <td data-r="E-mail" className="cheia"><span className="adm-host">{a.email}</span></td>
                     <td data-r="Clínica">{a.slug || <span className="muted">Nenhuma</span>}</td>
                     <td data-r="Papel">{PAPEL[a.papel] ?? <span className="muted">Não identificado</span>}</td>
-                    <td data-r="Resultado"><Chip tone={a.ok ? "ok" : "bad"}>{a.ok ? "Entrou" : "Não entrou"}</Chip></td>
-                    <td data-r="Rede" className="num">{a.ip || <span className="muted">Não informada</span>}</td>
+                    <td data-r="Resultado"><Chip tone={a.ok ? "ok" : a.motivo === "bloqueado" ? "warn" : "bad"}>{a.ok ? "Entrou" : MOTIVO[a.motivo] ?? "Não entrou"}</Chip></td>
+                    <td data-r="Rede" className="num">{a.ip || <span className="muted">{a.mascarado ? "Oculta" : "Não informada"}</span>}</td>
                     <td data-r="Navegador" title={a.agente}>{a.navegador}</td>
                   </tr>
                 ))}
@@ -747,12 +925,43 @@ function Pagamentos() {
   );
 }
 
+/** Confirming or refusing a payment the psychologist announced. Refusing can't be undone and the psychologist reads the
+ *  team's note as the reason: it asks for the note, then asks once more. */
+function useResolver(url: string, oQue: string, ok: string) {
+  const act = useAction();
+  const confirmar = useConfirmar();
+  const [obs, setObs] = useState("");
+  const [falta, setFalta] = useState(false);
+  const campo = useRef<HTMLInputElement>(null);
+  const resolver = async (sim: boolean) => {
+    if (!sim) {
+      if (!obs.trim()) { setFalta(true); campo.current?.focus(); return; }
+      if (!await confirmar({ titulo: `Recusar ${oQue}?`, confirmar: "Recusar", cancelar: "Manter o pedido", perigo: true,
+        texto: <p style={{ margin: 0 }}>O psicólogo vê o motivo: “{obs.trim().replace(/[.!]+$/, "")}”. Não dá para desfazer: se o Pix aparecer depois, ele avisa de novo.</p> })) return;
+    }
+    await act(() => api.post(url, { confirmar: sim, observacao: obs }), sim ? ok : "Recusado. O psicólogo já vê o motivo.");
+  };
+  const campoObs = (
+    <Field label="Observação da equipe" hint={falta && !obs.trim() ? undefined : "Obrigatória para recusar: o psicólogo vê como motivo."}>
+      <input ref={campo} className="input" value={obs} onChange={(e) => { setObs(e.target.value); setFalta(false); }} placeholder="Por exemplo: caiu no extrato em 05/10" maxLength={300}
+        aria-invalid={falta && !obs.trim()} />
+      {falta && !obs.trim() && <span className="small" role="alert" style={{ color: "var(--bad)" }}>Escreva o motivo da recusa: o psicólogo vê esse recado.</span>}
+    </Field>
+  );
+  const botoes = (confirmarRotulo: string) => (
+    <div className="row wrap adm-resolver">
+      <button type="button" className="btn primary" onClick={() => resolver(true)}>{confirmarRotulo}</button>
+      <span className="grow" />
+      <button type="button" className="btn ghost danger" onClick={() => resolver(false)}>Recusar</button>
+    </div>
+  );
+  return { campoObs, botoes };
+}
+
 /** A purchase of AI requests waiting for the team: what was bought, what it costs Navid, and confirming it. */
 function CompraIACard({ c }: { c: AdminCompraIA }) {
-  const act = useAction();
-  const [obs, setObs] = useState("");
-  const resolver = (confirmar: boolean) => act(() => api.post(`/admin/ia/compras/${c.id}`, { confirmar, observacao: obs }),
-    confirmar ? `Compra confirmada. ${plural(c.qtd, "pedido liberado", "pedidos liberados")}.` : "Compra recusada.");
+  const { campoObs, botoes } = useResolver(`/admin/ia/compras/${c.id}`, `a compra de ${c.consultorio}`,
+    `Compra confirmada. ${plural(c.qtd, "pedido liberado", "pedidos liberados")}.`);
   const custo = c.qtd * c.custo_usd * c.dolar;
   return (
     <article className="card col adm-pag adm-ia-compra">
@@ -769,20 +978,14 @@ function CompraIACard({ c }: { c: AdminCompraIA }) {
         {c.restantes !== null && <div><dt>Restam agora</dt><dd>{plural(c.restantes, "pedido", "pedidos")}</dd></div>}
       </dl>
       {c.observacao && <p className="callout small"><b>Observação:</b> {c.observacao}</p>}
-      <Field label="Observação da equipe (opcional)"><input className="input" value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Por exemplo: caiu no extrato em 05/10" maxLength={300} /></Field>
-      <div className="row wrap">
-        <button type="button" className="btn primary" onClick={() => resolver(true)}>Confirmar compra</button>
-        <button type="button" className="btn danger" onClick={() => resolver(false)}>Recusar</button>
-      </div>
+      {campoObs}
+      {botoes("Confirmar compra")}
     </article>
   );
 }
 
 function PagamentoCard({ p }: { p: AdminPagamento }) {
-  const act = useAction();
-  const [obs, setObs] = useState("");
-  const resolver = (confirmar: boolean) => act(() => api.post(`/admin/pagamentos/${p.id}`, { confirmar, observacao: obs }),
-    confirmar ? "Pagamento confirmado. O plano foi estendido." : "Pagamento recusado.");
+  const { campoObs, botoes } = useResolver(`/admin/pagamentos/${p.id}`, `o pagamento de ${p.consultorio}`, "Pagamento confirmado. O plano foi estendido.");
   return (
     <article className="card col adm-pag">
       <div className="adm-cab">
@@ -795,11 +998,8 @@ function PagamentoCard({ p }: { p: AdminPagamento }) {
         {p.plano && <div><dt>Plano agora</dt><dd><PlanoInfo p={{ ...p.plano, gratis_ate: "", pago_ate: null, pagamento_informado: null }} /></dd></div>}
       </dl>
       {p.observacao && <p className="callout small"><b>Recado do psicólogo:</b> {p.observacao}</p>}
-      <Field label="Observação da equipe (opcional)"><input className="input" value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Por exemplo: caiu no extrato em 05/10" maxLength={300} /></Field>
-      <div className="row wrap">
-        <button type="button" className="btn primary" onClick={() => resolver(true)}>Confirmar pagamento</button>
-        <button type="button" className="btn danger" onClick={() => resolver(false)}>Recusar</button>
-      </div>
+      {campoObs}
+      {botoes("Confirmar pagamento")}
     </article>
   );
 }
@@ -819,11 +1019,11 @@ function Dominios() {
           <button type="button" className={`opt ${ver === "abertos" ? "on" : ""}`} aria-pressed={ver === "abertos"} onClick={() => setVer("abertos")}>Abertos<span className="n">{abertos.length}</span></button>
           <button type="button" className={`opt ${ver === "todos" ? "on" : ""}`} aria-pressed={ver === "todos"} onClick={() => setVer("todos")}>Todos<span className="n">{data.length}</span></button>
         </div>
-        <span className="small muted">O recado que você escreve aparece para o psicólogo em Configurações, Endereço.</span>
+        <span className="small muted">O recado que você escreve aparece para o psicólogo em {ondeConfig("endereco")}.</span>
       </div>
       {lista.length === 0 ? (
         <section className="card"><Vazio cena="inicio-endereco" titulo={ver === "abertos" ? "Nenhum pedido aberto" : "Nenhum pedido ainda"}>
-          Quando um psicólogo pedir um domínio próprio em Configurações, Endereço, o pedido aparece aqui.
+          Quando um psicólogo pedir um domínio próprio em {ondeConfig("endereco")}, o pedido aparece aqui.
         </Vazio></section>
       ) : <div className="adm-lista">{lista.map((p) => <PedidoCard key={p.id} p={p} />)}</div>}
     </>
@@ -836,9 +1036,10 @@ function PedidoCard({ p }: { p: PedidoDominioAdmin }) {
   const [resposta, setResposta] = useState(p.resposta);
   const [ligar, setLigar] = useState(true);
   useEffect(() => { setStatus(p.status); setResposta(p.resposta); }, [p.status, p.resposta]);
-  const noAr = p.ligados.includes(p.dominio);
+  const noAr = p.ligados.includes(p.dominio);  // linked to the clinic; on the air only once DNS and certificate are ready
+  const estados = useEstadoDominios(noAr ? [p.dominio] : []);
   const salvar = () => act(() => api.patch(`/admin/dominios/${p.id}`, { status, resposta, ligar: status === "concluido" && ligar && !noAr }),
-    status === "concluido" && ligar && !noAr ? "Pedido concluído e domínio ligado à clínica." : "Pedido atualizado. O psicólogo já vê o recado.");
+    status === "concluido" && ligar && !noAr ? "Pedido concluído e domínio ligado à clínica. Ele entra no ar quando o DNS e o certificado estiverem prontos." : "Pedido atualizado. O psicólogo já vê o recado.");
   const disp: [string, Tom] = p.disponivel === "sim" ? ["Estava livre", "ok"] : p.disponivel === "nao" ? ["Já tinha dono", "bad"] : ["Não verificado", "outline"];
   return (
     <article className="card col adm-pedido">
@@ -849,7 +1050,7 @@ function PedidoCard({ p }: { p: PedidoDominioAdmin }) {
             <Chip tone={PEDIDO[p.status][1]}>{PEDIDO[p.status][0]}</Chip>
             <Chip tone={p.tipo === "comprar" ? "brand" : "outline"}>{p.tipo === "comprar" ? "Comprar para o psicólogo" : "Já tem, só apontar"}</Chip>
             {p.tipo === "comprar" && <Chip tone={disp[1]}>{disp[0]}</Chip>}
-            {noAr && <Chip tone="ok" dot>No ar</Chip>}
+            {noAr && <ChipDominio estado={estados?.[p.dominio]} />}
           </span>
         </span>
         <span className="tiny muted">Pedido em {dataHora(p.criado_em)}</span>
@@ -890,20 +1091,32 @@ function PedidoCard({ p }: { p: PedidoDominioAdmin }) {
 /* ---------------------------------------------------------------- admins */
 function Admins({ eu }: { eu: AdminEu | null }) {
   const { data, error, reload } = useData<{ eu: string; admins: AdminAdmin[] }>("/admin/admins");
-  const act = useAction();
   const [email, setEmail] = useState("");
-  const { pedir, caixa } = useTirarAdmin(eu?.email ?? "");
+  const [erro, setErro] = useState<string | null>(null);
+  const [conferindo, setConferindo] = useState(false);
+  const { tirar, dar: darAdmin } = useAdmins(eu?.email ?? "");
   if (error && !data) return <ErrorBox msg={error} retry={reload} />;
   if (!data) return <Loading />;
+  // the account is checked before the question: no one confirms a grant that could not happen
   const dar = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (await act(() => api.post("/admin/admins", { email }), `${email.trim()} agora é admin.`)) setEmail("");
+    const alvo = email.trim().toLowerCase();
+    if (conferindo || !alvo) return;
+    setErro(null);
+    setConferindo(true);
+    let conta: Conta | undefined;
+    try { conta = (await api.get<Conta[]>(`/admin/contas?busca=${encodeURIComponent(alvo)}`)).find((c) => c.papel === "psi" && c.email.toLowerCase() === alvo); }
+    catch (x) { setErro((x as Error).message); return; }
+    finally { setConferindo(false); }
+    if (!conta) { setErro("Só dá para dar admin a uma conta de psicólogo que já existe no Navid. Confira o e-mail."); return; }
+    if (conta.admin || conta.embutido) { setErro("Essa conta já é admin."); return; }
+    if (await darAdmin(alvo)) setEmail("");
   };
   return (
     <div className="grid g-wide" style={{ alignItems: "start" }}>
+      <div className="col" style={{ gap: 14 }}>
       <section className="card col" style={{ gap: 12 }}>
         <h2 className="h3">Quem é admin</h2>
-        {caixa}
         <ul className="adm-admins">
           {data.admins.map((a) => (
             <li key={a.email}>
@@ -917,19 +1130,23 @@ function Admins({ eu }: { eu: AdminEu | null }) {
                   {a.embutido ? "Admin do Navid desde sempre. Entra com uma senha própria, sem clínica." : `Dado por ${a.concedido_por || "alguém da equipe"} em ${dataBR(a.criado_em)}. Entra com a senha da clínica.`}
                 </span>
               </span>
-              {!a.embutido && <button type="button" className="btn sm ghost danger" onClick={() => pedir(a.email)}>Tirar</button>}
+              {!a.embutido && <button type="button" className="btn sm ghost danger" onClick={() => tirar(a.email)}>Tirar</button>}
             </li>
           ))}
         </ul>
       </section>
+      <section className="card col" style={{ gap: 12 }}><h2 className="h3">Ações da equipe</h2><AcoesDaEquipe /></section>
+      </div>
       <div className="col" style={{ gap: 14 }}>
         <section className="card col" style={{ gap: 12 }}>
           <h2 className="h3">Dar admin</h2>
           <p className="small muted">Para uma conta de psicólogo que já existe. A pessoa vê o Admin no menu dela, com a senha da própria clínica.</p>
           <form className="adm-acao" onSubmit={dar}>
-            <input className="input adm-grow" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="nome@exemplo.com.br" aria-label="E-mail da conta" required />
-            <button type="submit" className="btn primary">Dar admin</button>
+            <input className={`input adm-grow ${erro ? "erro" : ""}`} type="email" value={email} onChange={(e) => { setEmail(e.target.value); setErro(null); }} placeholder="nome@exemplo.com.br"
+              aria-label="E-mail da conta" aria-invalid={erro ? true : undefined} aria-describedby={erro ? "adm-dar-erro" : undefined} required />
+            <button type="submit" className="btn primary" disabled={conferindo}>{conferindo ? "Conferindo..." : "Dar admin"}</button>
           </form>
+          {erro && <p id="adm-dar-erro" className="small" role="alert" style={{ margin: 0, color: "var(--bad)" }}>{erro}</p>}
         </section>
         {eu?.senha_propria && <TrocarSenha />}
       </div>

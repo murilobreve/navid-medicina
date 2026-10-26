@@ -70,7 +70,10 @@ def _entrar_membro(slug: str, token: str, email: str) -> TestClient:
     # the term is part of creating the password
     assert m.post(f"/api/c/{slug}/equipe/{token}", json={"senha": SENHA}).status_code == 422
     assert m.post(f"/api/c/{slug}/equipe/{token}", json={"senha": SENHA, "termo": True}).status_code == 200
-    assert m.get(f"/api/c/{slug}/equipe/{token}").status_code == 404  # the link works once
+    # the link works once; opened again, it says the password was already created (Auth.tsx shows "Ir para a entrada")
+    r = m.get(f"/api/c/{slug}/equipe/{token}")
+    assert r.status_code == 410 and "já criou a sua senha" in r.json()["detail"]
+    assert m.post(f"/api/c/{slug}/equipe/{token}", json={"senha": SENHA, "termo": True}).status_code == 410
     return m
 
 
@@ -158,7 +161,7 @@ def test_sem_acesso_clinico_nada_clinico_sai_do_servidor():
         ov = m.get("/api/overview").json()
         assert ov["atividade"] == [] and all(a["tipo"] != "risco" for a in ov["alertas"])
         assert all(not s.get("rascunho") and not s.get("demanda") for s in ov["sessoes"])
-        assert ov["kpis"]["recebido_mes"] == 0 and not any(i["chave"] == "evolucoes" for i in ov["pendencias"])
+        assert ov["kpis"]["recebido_mes"] == 0 and "pendencias" not in ov
         assert ov["perfil"]["google"] == "{}"
         dia = m.get("/api/pendencias").json()
         chaves = [i["chave"] for g in dia["grupos"] for i in g["itens"]]
@@ -332,3 +335,24 @@ def test_arquivo_antigo_ganha_o_papel_equipe_sem_perder_sessoes(tmp_path):
         assert db.value("SELECT COUNT(*) FROM auth_sessions") == 1
         assert db.value("SELECT COUNT(*) FROM users") == 2
         assert "'equipe'" in db.value("SELECT sql FROM sqlite_master WHERE name = 'users'")
+
+
+def test_pendencia_de_contrato_so_envia_quem_pode_editar_pacientes():
+    """The day's list offers "Enviar contrato" to whom the server lets send it; one who only sees patients opens it."""
+    with TestClient(main.app) as c:
+        slug, pid, pid2 = _consultorio(c, "Rita Equipe Contrato", "rita.contrato@exemplo.com.br")
+        assert c.post("/api/appointments", json={"patient_id": pid, "inicio": "2026-10-06T10:00"}).status_code == 200
+        acao = lambda cl: next(i for g in cl.get("/api/pendencias?todos=1").json()["grupos"] for i in g["itens"] if i["chave"] == f"contrato:{pid}")["acao"]
+        assert acao(c)["tipo"] == "post"
+        uid, token = _convidar(c, slug, "ver.contrato@exemplo.com.br", "outro", funcao_outra="Apoio", permissoes=["pacientes_ver"])
+        m = _entrar_membro(slug, token, "ver.contrato@exemplo.com.br")
+        a = acao(m)
+        assert a["tipo"] == "link" and m.post(f"/api/patients/{pid}/contrato/enviar", json={}).status_code == 403
+        # paid without a CPF: the one who only reads patients sees the cadastro and passes the CPF on
+        with db.usar(central.caminho(slug)), db.tx() as t:
+            t.execute("INSERT INTO charges (patient_id, descricao, valor, vencimento, pago_em) VALUES (?, 'Sessão', 200, '2026-10-02', '2026-10-02T11:00')", (pid2,))
+        cpf = lambda cl: next(i for g in cl.get("/api/pendencias?todos=1").json()["grupos"] for i in g["itens"] if i["chave"] == f"cpf:{pid2}")
+        assert cpf(c)["acao"]["rotulo"] == "Completar cadastro"
+        assert cpf(m)["acao"]["rotulo"] == "Ver o cadastro" and "passe para quem edita" in cpf(m)["texto"]
+        assert c.patch(f"/api/colaboradores/{uid}", json={"permissoes": ["pacientes_ver", "pacientes_editar"]}).status_code == 200
+        assert acao(m)["tipo"] == "post" and cpf(m)["acao"]["rotulo"] == "Completar cadastro"

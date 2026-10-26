@@ -1,11 +1,12 @@
-/** Session transcripts: the psychologist's setting and terms, the patient's authorization, and reading them. */
+/** Session transcripts: the psychologist's setting and terms, the authorization in the prontuário, and reading them.
+ *  The patient's own authorization, in their app, is in DoPaciente.tsx. */
 import { useState, type ReactNode } from "react";
 import { AlertTriangle, Copy, FileText, Lock, RotateCcw, Search, Sparkles, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
 import { dm, hm } from "../lib/format";
 import { navegadorTranscreve } from "../lib/transcrever";
-import { changed, Chip, Drawer, Field, Loading, useAction, useData, useToast } from "./ui";
-import type { Note, Patient, RascunhoIA, Transcricao, TranscricaoConfig, TranscricaoPaciente } from "../lib/types";
+import { changed, Chip, Drawer, Field, Loading, useAction, useConfirmar, useData, useToast } from "./ui";
+import type { Note, Patient, RascunhoIA, Transcricao, TranscricaoConfig } from "../lib/types";
 import { Cena } from "./Desenhos";
 import { CotaIA, useCotaIA } from "./CotaIA";
 
@@ -31,7 +32,7 @@ export function ConfigTranscricao() {
         <p className="small">O que é dito na sessão vira texto, para apoiar o seu registro. Só funciona com o seu aceite aqui e a autorização de cada paciente, e o paciente vê na tela quando a sessão está sendo transcrita.</p>
         <div className="col callout small" style={{ gap: 6 }}>
           <b className="row" style={{ gap: 6 }}><Lock size={14} />Como fica guardado</b>
-          <span>Nenhum áudio é guardado: o som existe só enquanto vira texto. O texto é cifrado (AES-256) antes de entrar no banco, com uma chave da sua clínica que fica, ela mesma, cifrada por uma chave mestra fora do banco. Uma cópia do banco sozinha não abre nenhuma transcrição.</span>
+          <span>Nenhum áudio é guardado: o som existe só enquanto vira texto. O texto é cifrado (AES-256) antes de ser guardado, com uma chave da sua clínica que fica, ela mesma, cifrada por uma chave mestra guardada à parte. Uma cópia dos dados sozinha não abre nenhuma transcrição.</span>
           <span>Só você lê, e cada leitura fica registrada na atividade. A transcrição se apaga sozinha no prazo que você escolher, ou na hora, com um clique.</span>
         </div>
         {!cfg.ativa && (
@@ -64,7 +65,7 @@ export function ConfigTranscricao() {
               <label className="row small escolha-motor"><input type="radio" name="motor" checked={cfg.motor === "navegador"} onChange={() => salvar({ motor: "navegador" }, "Modo navegador.")} />
                 <span><b>No navegador</b>, sem instalar nada. O Chrome ou o Edge transcrevem o que o seu microfone ouve (o som vai ao serviço de voz do Google ou da Microsoft). Melhor para sessões presenciais.{!navegadorTranscreve && <b style={{ color: "var(--bad)" }}> Este navegador não tem esse recurso.</b>}</span></label>
               <label className="row small escolha-motor"><input type="radio" name="motor" checked={cfg.motor === "servidor"} disabled={!cfg.servidor} onChange={() => salvar({ motor: "servidor" }, "Modo servidor.")} />
-                <span><b>No servidor</b>, separando a sua fala e a do paciente. {cfg.servidor === "local" ? "Roda neste computador (faster-whisper): o som não sai daqui." : cfg.servidor === "api" ? "Usa o serviço de transcrição configurado." : "Ainda não está disponível neste servidor: fale com a equipe do Navid."} As sessões pelo Google Meet usam sempre este modo.</span></label>
+                <span><b>No servidor</b>, separando a sua fala e a do paciente. {cfg.servidor === "local" ? "No servidor do Navid: o áudio não sai do Brasil." : cfg.servidor === "api" ? "Usa o serviço de transcrição configurado." : "Ainda não está disponível neste servidor: fale com a equipe do Navid."} As sessões pelo Google Meet usam sempre este modo.</span></label>
             </fieldset>
             <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
               <span style={{ color: "var(--muted)" }}>Rascunho da evolução com IA</span>
@@ -80,46 +81,6 @@ export function ConfigTranscricao() {
         )}
       </section>
     </div>
-  );
-}
-
-/* ---------------------------------------------------------------- the patient's authorization, in their app */
-export function ConsentimentoPaciente({ pid, t, psi }: { pid: number; t: TranscricaoPaciente; psi: string }) {
-  const act = useAction();
-  const [ler, setLer] = useState(false);
-  if (!t.disponivel && !t.autorizada) return null;
-  const mudar = (aceito: boolean) => act(() => api.post(`/patients/${pid}/transcricao/consentimento`, { aceito }),
-    aceito ? "Autorização registrada. Você pode retirar quando quiser." : "Autorização retirada. Nenhuma sessão será transcrita.");
-  return (
-    <section className="card col" style={{ gap: 10, maxWidth: 720 }}>
-      <div className="row wrap" style={{ justifyContent: "space-between" }}>
-        <h2 className="h3">Transcrição das sessões</h2>
-        {t.autorizada ? <Chip tone="ok">Autorizada</Chip> : <Chip tone="outline">Não autorizada</Chip>}
-      </div>
-      {t.autorizada && !t.termo_novo && t.disponivel ? (
-        <>
-          <p className="small">O termo mudou: agora fala das sessões pelo Google Meet e do rascunho do registro feito com IA. A sua autorização de {quando(t.autorizada_em!)} continua valendo para as sessões na sala do Navid.</p>
-          {ler ? <ul className="termo small">{t.termo.map((x) => <li key={x}>{x}</li>)}</ul> : <button type="button" className="btn sm ghost" style={{ alignSelf: "flex-start" }} onClick={() => setLer(true)}>Ler o termo novo</button>}
-          <div className="row wrap" style={{ gap: 8 }}>
-            <button type="button" className="btn sm primary" onClick={() => mudar(true)}>Autorizo com o termo novo</button>
-            <button type="button" className="btn sm" onClick={() => mudar(false)}>Retirar a autorização</button>
-          </div>
-        </>
-      ) : t.autorizada ? (
-        <>
-          <p className="small muted">Você autorizou em {quando(t.autorizada_em!)}{t.via === "termo assinado" ? ", por termo assinado" : ""}. Quando uma sessão for transcrita, o aviso aparece na sua tela.</p>
-          <div><button type="button" className="btn sm" onClick={() => mudar(false)}>Retirar a autorização</button></div>
-        </>
-      ) : (
-        <>
-          <p className="small">{psi} pode transcrever as sessões em texto para registrar melhor o atendimento, se você autorizar. É opcional e não muda nada no seu atendimento.</p>
-          {ler ? <ul className="termo small">{t.termo.map((x) => <li key={x}>{x}</li>)}</ul> : <button type="button" className="btn sm ghost" style={{ alignSelf: "flex-start" }} onClick={() => setLer(true)}>Ler como funciona</button>}
-          <div className="row wrap" style={{ gap: 8 }}>
-            <button type="button" className="btn sm primary" onClick={() => mudar(true)}>Autorizo a transcrição</button>
-          </div>
-        </>
-      )}
-    </section>
   );
 }
 
@@ -168,6 +129,7 @@ function LerTranscricao({ id, notas, onClose }: { id: number; notas: Note[]; onC
   const { data, reload } = useData<Transcricao>(`/transcricoes/${id}`);
   const act = useAction();
   const toast = useToast();
+  const confirmar = useConfirmar();
   const [busca, setBusca] = useState("");
   const nome = data?.nome.split(" ")[0] ?? "";
   const rotulo = (q: string) => (q === "pac" ? nome : q === "psi" ? "Você" : "Sala");
@@ -178,7 +140,7 @@ function LerTranscricao({ id, notas, onClose }: { id: number; notas: Note[]; onC
     catch { toast("Não deu para copiar.", true); }
   };
   const apagar = async () => {
-    if (!window.confirm("Apagar esta transcrição? Não tem como desfazer.")) return;
+    if (!await confirmar({ titulo: "Apagar esta transcrição?", texto: "Não dá para desfazer.", confirmar: "Apagar", cancelar: "Manter a transcrição", perigo: true })) return;
     if (await act(() => api.del(`/transcricoes/${id}`), "Transcrição apagada.") !== null) onClose();
   };
   return (
@@ -273,7 +235,7 @@ function RascunhoNaTranscricao({ t, nota, onFeito, onUsado }: { t: Transcricao; 
   const usar = async () => {
     const texto = t.ia!.evolucao;
     const r = nota
-      ? await act(() => api.patch(`/notes/${nota.id}`, { texto: nota.texto.trim() ? `${nota.texto.trimEnd()}\n\n${texto}` : texto }), ok)
+      ? await act(() => api.patch(`/notes/${nota.id}`, { texto: nota.texto.trim() ? `${nota.texto.trimEnd()}\n\n${texto}` : texto, rascunho: true, patient_id: nota.patient_id, criada_em: nota.criada_em }), ok)
       : await act(() => api.post(`/patients/${t.patient_id}/notes`, { rascunho: true, appointment_id: t.appointment_id, texto }), ok);
     if (r !== null) onUsado();
   };

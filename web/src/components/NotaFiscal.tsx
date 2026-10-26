@@ -1,18 +1,21 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { FileText } from "lucide-react";
+import { useAcesso } from "../App";
 import { api } from "../lib/api";
 import { MESES_LONGOS, money } from "../lib/format";
 import { onLink } from "../lib/router";
-import { Carregando, Chip, Drawer, ErrorBox, Field, useAction, useData, useToast } from "./ui";
-import type { ConfigNfse, EstadoNfse, NotaFiscal, NotaPaciente, NotasDasCobrancas, StatusNota } from "../lib/types";
+import { Carregando, Chip, Drawer, ErrorBox, Field, changed, useAction, useAvisoAoSair, useData, useToast } from "./ui";
+import type { ConfigNfse, EstadoNfse, NotaFiscal, NotasDasCobrancas, StatusNota } from "../lib/types";
 
-/** NFS-e through Focus NFe (app/nfse.py): the settings tab, the note of each paid charge in Cobrança, and the
- *  patient's link in the app. */
+/** NFS-e through Focus NFe (app/nfse.py): the settings tab, and the note of each paid charge in Cobrança (the
+ *  patient's link in the app: DoPaciente.tsx). */
 
 const dmy = (s: string) => `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`;
 const competencia = (s: string) => `${MESES_LONGOS[Number(s.slice(5, 7)) - 1] ?? ""} de ${s.slice(0, 4)}`;
 const CERTIFICADO_MAX = 64 * 1024;
 const AJUSTES = "/configuracoes?aba=nota-fiscal";
+/** NFS-e not offered by this Navid yet: where to issue it meanwhile. */
+const EM_BREVE = "A emissão de NFS-e pelo Navid ainda não está disponível. Por enquanto, emita no Emissor Nacional (nfse.gov.br).";
 
 export const STATUS_NOTA: Record<StatusNota, [string, "ok" | "warn" | "bad" | "brand" | "outline"]> = {
   fila: ["Nota na fila", "outline"], processando: ["Nota em processamento", "brand"], autorizada: ["Nota emitida", "ok"],
@@ -35,11 +38,30 @@ export function ConfigNotaFiscal() {
   const toast = useToast();
   const [f, setF] = useState<ConfigNfse | null>(null);
   const [buscando, setBuscando] = useState(false);
-  useEffect(() => { if (d) setF({ ...d.config, cnpj: d.config.cnpj_formatado || d.config.cnpj }); }, [d]);
+  // what the server has: the fields not touched follow it (the switches below save at once), what is being typed stays;
+  // right after "Salvar" the form takes the server's answer whole
+  const servidor = useRef<ConfigNfse | null>(null);
+  const tomar = useRef(false);
+  useEffect(() => {
+    if (!d) return;
+    const novo = { ...d.config, cnpj: d.config.cnpj_formatado || d.config.cnpj };
+    const antes = servidor.current, aceitar = tomar.current;
+    servidor.current = novo;
+    tomar.current = false;
+    setF((x) => {
+      if (!x || !antes || aceitar) return novo;
+      const m = { ...novo } as Record<string, unknown>;
+      for (const k of Object.keys(novo) as (keyof ConfigNfse)[]) if (JSON.stringify(x[k]) !== JSON.stringify(antes[k])) m[k] = x[k];
+      return m as unknown as ConfigNfse;
+    });
+  }, [d]);
+  // the company's data typed and not saved: leaving (another tab of Configurações too) asks first
+  const sujo = !!f && !!servidor.current && JSON.stringify(f) !== JSON.stringify(servidor.current);
+  useAvisoAoSair(sujo, true);
   if (error && !d) return <ErrorBox msg={error} retry={reload} />;
   if (!d || !f) return <Carregando />;
   const set = <K extends keyof ConfigNfse>(k: K, v: ConfigNfse[K]) => setF((x) => (x ? { ...x, [k]: v } : x));
-  const salvar = () => act(() => api.put("/nfse", f), "Dados da nota fiscal salvos.");
+  const salvar = async () => { tomar.current = true; if (await act(() => api.put("/nfse", f), "Dados da nota fiscal salvos.") === null) tomar.current = false; };
   const buscarCep = async () => {
     setBuscando(true);
     try {
@@ -54,15 +76,15 @@ export function ConfigNotaFiscal() {
       <section className="card col" style={{ gap: 12 }}>
         <div className="card-h" style={{ marginBottom: 0 }}>
           <h2 className="h3">Nota fiscal de serviço (NFS-e)</h2>
-          {!d.servidor ? <Chip tone="outline">Desligada neste servidor</Chip>
+          {!d.servidor ? <Chip tone="outline">Em breve</Chip>
             : d.pronta ? <span className="row" style={{ gap: 6 }}>{teste && <Chip tone="outline">Notas de teste</Chip>}<Chip tone="ok">Pronta para emitir</Chip></span>
             : <Chip tone="warn">Falta configurar</Chip>}
         </div>
         <p className="small">Para quem atende com CNPJ. A partir de 1º de novembro de 2026, quem está no Simples Nacional emite a NFS-e só no padrão nacional. O Navid emite a nota de cada pagamento pela Focus NFe, que guarda o certificado digital da sua empresa e fala com a Receita.</p>
-        {!d.perfil_pj && (
-          <div className="note brand small">No seu perfil fiscal você atende pelo CPF. Quem atende pelo CPF não emite NFS-e: o recibo é o do Receita Saúde. Se você tem CNPJ, mude o perfil em <a href="/financeiro?aba=tributos" onClick={onLink("/financeiro?aba=tributos")}>Financeiro, Tributos</a>.</div>
-        )}
-        {!d.servidor && <div className="note small">A emissão de nota fiscal ainda não foi ligada neste servidor. Por enquanto, emita as notas no Emissor Nacional, em nfse.gov.br.</div>}
+        {/* one notice: who works with a CPF issues the Receita Saúde receipt, whatever this Navid offers */}
+        {!d.perfil_pj ? (
+          <div className="note brand small">No seu perfil fiscal você atende pelo CPF. Quem atende pelo CPF não emite NFS-e: o recibo é o do Receita Saúde. Se você tem CNPJ, mude o perfil em <a href="/financeiro?aba=tributos" onClick={onLink("/financeiro?aba=tributos")}>Financeiro, Impostos</a>.</div>
+        ) : !d.servidor && <div className="note small">{EM_BREVE}</div>}
         {d.servidor && d.empresa.cnpj_mudou && <div className="note small">O CNPJ mudou. Envie o certificado digital da empresa nova para voltar a emitir.</div>}
       </section>
 
@@ -112,7 +134,10 @@ export function ConfigNotaFiscal() {
                 <input className="input" value={f.codigo_municipio} inputMode="numeric" maxLength={7} onChange={(e) => set("codigo_municipio", e.target.value)} style={{ maxWidth: 180 }} />
               </Field>
               {d.empresa.cadastrada && <p className="small muted" style={{ margin: 0 }}>A razão social, o endereço e o regime também mudam na Focus NFe quando você salva.</p>}
-              <div><button type="button" className="btn primary" onClick={salvar}>Salvar dados da empresa</button></div>
+              <div className="row wrap" style={{ gap: 10 }}>
+                <button type="button" className="btn primary" onClick={salvar}>Salvar dados da empresa</button>
+                {sujo && <span className="small muted" role="status">Alterações não salvas</span>}
+              </div>
             </div>
           </section>
 
@@ -195,7 +220,7 @@ function Certificado({ d }: { d: EstadoNfse }) {
       await api.post("/nfse/certificado", { arquivo: await lerArquivo(arquivo), senha });
       setArquivo(null); setSenha(""); setCampo((k) => k + 1);
       toast("Certificado enviado. A empresa está pronta para emitir.");
-      window.dispatchEvent(new Event("diva:changed"));
+      changed();
     } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
   };
   return (
@@ -224,16 +249,26 @@ function Certificado({ d }: { d: EstadoNfse }) {
 }
 
 /* ---------------------------------------------------------------- Financeiro, Cobrança */
-/** The latest note of each paid charge on the screen, and whether notes can be issued here. Refreshed every 30 s
- *  while the tab is open: a note in processing turns into a number on its own. */
+/** The latest note of each charge given (the screen gives the paid ones), and whether notes can be issued here. Asked
+ *  again every 30 s only while a note is queued or processing (it turns into a number on its own), never with no
+ *  charge to ask about, and not while the tab is hidden (useData). */
 export function useNotasDasCobrancas(ids: number[]) {
-  return useData<NotasDasCobrancas>(`/nfse/cobrancas?ids=${ids.join(",")}`, 30000, true).data;
+  const [andando, setAndando] = useState(false);
+  const nf = useData<NotasDasCobrancas>(ids.length ? `/nfse/cobrancas?ids=${ids.join(",")}` : null, andando ? 30000 : 0, true).data;
+  useEffect(() => {
+    setAndando(!!nf && nf.servidor && nf.pronta && Object.values(nf.notas).some((n) => n.status === "fila" || n.status === "processando"));
+  }, [nf]);
+  return ids.length ? nf : null;
 }
 
 /** Above the paid charges, for whoever works with a CNPJ and can't issue yet: why, and where to set it up. */
 export function AvisoNotaFiscal({ nf }: { nf: NotasDasCobrancas }) {
+  const acesso = useAcesso();  // the company and its certificate stay with the psychologist (app/equipe.py)
   if (nf.pronta || !nf.perfil_pj) return null;
-  if (!nf.servidor) return <div className="note small">A emissão de nota fiscal ainda não foi ligada neste servidor. Por enquanto, emita as notas no Emissor Nacional, em nfse.gov.br.</div>;
+  if (!nf.servidor) return <div className="note small">{EM_BREVE}</div>;
+  // whoever doesn't charge doesn't issue either (NotaDaCobranca): they only see the notes others issue
+  if (!acesso.master) return <div className="note small"><b>A clínica atende com CNPJ.</b> Depois que o(a) responsável pela clínica configurar a nota fiscal, {acesso.pode("financeiro_cobrar")
+    ? "a NFS-e de cada pagamento sai por aqui." : "a NFS-e de cada pagamento aparece aqui quando for emitida."}</div>;
   return (
     <div className="note brand row wrap" style={{ justifyContent: "space-between" }}>
       <span><b>Você atende com CNPJ.</b> Configure a nota fiscal e emita a NFS-e de cada pagamento por aqui.</span>
@@ -246,9 +281,12 @@ export function AvisoNotaFiscal({ nf }: { nf: NotasDasCobrancas }) {
 export function NotaDaCobranca({ c, nf }: { c: { id: number; nome?: string; valor: number; descricao: string; status: string }; nf: NotasDasCobrancas }) {
   const act = useAction();
   const toast = useToast();
+  const acesso = useAcesso();
   const [cancelar, setCancelar] = useState<NotaFiscal | null>(null);
   const n = nf.notas[String(c.id)];
-  const pode = nf.pronta && c.status === "pago";
+  // issuing goes with charging; a cancellation stays with the psychologist (app/equipe.py)
+  const cobra = acesso.pode("financeiro_cobrar");
+  const pode = nf.pronta && c.status === "pago" && cobra;
   if (!n && !pode) return null;
   const emitir = async () => {
     const r = await act(() => api.post<{ nota: NotaFiscal | null; aviso: string }>("/nfse/emitir", { charge_id: c.id }));
@@ -261,11 +299,11 @@ export function NotaDaCobranca({ c, nf }: { c: { id: number; nome?: string; valo
         <>
           <Chip tone={STATUS_NOTA[n.status][1]}>{n.status === "autorizada" && n.numero ? `Nota nº ${n.numero}` : STATUS_NOTA[n.status][0]}</Chip>
           {n.ambiente === "homologacao" && <span className="tiny muted">teste</span>}
-          {(n.status === "fila" || n.status === "processando") && <button type="button" className="btn sm ghost" onClick={() => atualizar(n.id)}>Atualizar</button>}
+          {(n.status === "fila" || n.status === "processando") && cobra && <button type="button" className="btn sm ghost" onClick={() => atualizar(n.id)}>Atualizar</button>}
           {n.status === "autorizada" && (
             <>
               {(n.pdf || n.url) && <a className="small" href={n.pdf || n.url} target="_blank" rel="noopener noreferrer">PDF</a>}
-              <button type="button" className="btn sm ghost" onClick={() => setCancelar(n)}>Cancelar nota</button>
+              {acesso.master && <button type="button" className="btn sm ghost" onClick={() => setCancelar(n)}>Cancelar nota</button>}
             </>
           )}
           {(n.status === "erro" || n.status === "cancelada") && pode && <button type="button" className="btn sm" onClick={emitir}>{n.status === "erro" ? "Emitir de novo" : "Emitir nova nota"}</button>}
@@ -288,7 +326,7 @@ function CancelarNota({ n, nome, onClose }: { n: NotaFiscal; nome?: string; onCl
   };
   return (
     <Drawer title={n.numero ? `Cancelar a nota nº ${n.numero}` : "Cancelar a nota"} sub={`${nome ?? n.tomador_nome}, ${money(n.valor, true)}`} onClose={onClose}
-      footer={<><button type="button" className="btn ghost" onClick={onClose}>Voltar</button><button type="button" className="btn danger" disabled={curto} onClick={enviar}>Cancelar a nota</button></>}>
+      footer={<><button type="button" className="btn ghost" onClick={onClose}>Manter a nota</button><button type="button" className="btn danger" disabled={curto} onClick={enviar}>Cancelar a nota</button></>}>
       <div className="form">
         <Field label="Motivo do cancelamento" hint={`Vai junto com o cancelamento, para a prefeitura. Pelo menos 15 letras${motivo.trim() ? `, você escreveu ${motivo.trim().length}` : ""}.`}>
           <textarea className="input" rows={3} maxLength={255} value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Por exemplo: valor da sessão cobrado errado" autoFocus />
@@ -297,15 +335,4 @@ function CancelarNota({ n, nome, onClose }: { n: NotaFiscal; nome?: string; onCl
       </div>
     </Drawer>
   );
-}
-
-/* ---------------------------------------------------------------- the patient's app */
-export function useNotasDoPaciente(pid: number) {
-  return useData<NotaPaciente[]>(`/patients/${pid}/notas-fiscais`).data;
-}
-
-export function LinkNotaFiscal({ n }: { n: NotaPaciente }) {
-  const href = n.pdf || n.url;
-  if (!href) return null;
-  return <a className="small row" style={{ gap: 4 }} href={href} target="_blank" rel="noopener noreferrer"><FileText size={13} />Nota fiscal{n.teste ? " (teste)" : ""}</a>;
 }

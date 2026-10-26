@@ -6,7 +6,7 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
-from app import auth, main
+from app import auth, busca, main
 
 SLUG: dict[str, str] = {}
 
@@ -97,3 +97,22 @@ def test_horario_pedido_fica_guardado_para_quem_pediu(api):
     wid = next(w["id"] for w in api.get("/api/waitlist").json() if w["nome"] == "Ana Souza")
     api.delete(f"/api/waitlist/{wid}")
     assert livres[0] in anon.get(f"/api/c/{SLUG['s']}/livres").json()["livres"]
+
+
+def test_previa_do_link_usa_a_foto_da_psicologa_quando_a_clinica_nao_tem_imagem(api):
+    png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
+    api.post("/api/fotos/perfil", json={"campo": "foto", "dados": ""})
+    assert api.put("/api/profile", json={"foto_psi": png}).status_code == 200
+    with TestClient(main.app) as anon:  # public, as on the page that already shows it
+        r = anon.get(f"/api/c/{SLUG['s']}/foto-psi")
+        assert r.status_code == 200 and r.headers["content-type"] == "image/png" and r.content.startswith(b"\x89PNG")
+        assert anon.get(f"/api/c/{SLUG['s']}/foto").status_code == 404
+        pagina = anon.get(f"/c/{SLUG['s']}").text
+        if "<html" in pagina:  # the preview's address carries the picture's version: a new photo is a new preview
+            assert f'property="og:image" content="http://testserver/api/c/{SLUG["s"]}/foto-psi?v={auth.versao_foto(png)}"' in pagina
+    m = {"foto": "", "foto_psi": "/api/c/x/foto-psi?v=1"}
+    assert busca._imagem(m, "https://b") == "https://b/api/c/x/foto-psi?v=1"
+    assert busca._imagem({**m, "foto": "/api/c/x/foto?v=2"}, "https://b") == "https://b/api/c/x/foto?v=2"
+    assert busca._imagem({**m, "capa": "/api/c/x/img/abc"}, "https://b") == "https://b/api/c/x/img/abc"
+    assert busca._imagem({"foto": "", "foto_psi": ""}, "https://b") == ""
+    api.post("/api/fotos/perfil", json={"campo": "foto_psi", "dados": ""})

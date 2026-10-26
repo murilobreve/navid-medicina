@@ -1,6 +1,5 @@
 /** The consultório's card, drawn in the browser in its colours: a business card to print (9 x 5 cm at 300 dpi) and a
  *  digital one for WhatsApp and stories, both with the QR code of the consultório's page. */
-import QRCode from "qrcode";
 import { carregarFontes, imagem, linhas, mistura } from "./desenho";
 import { PADRAO, sobre } from "./marca";
 
@@ -27,6 +26,7 @@ function cores(d: DadosCartao) {
 
 async function qr(url: string, lado: number, escura: string): Promise<HTMLCanvasElement> {
   const cv = document.createElement("canvas");
+  const { default: QRCode } = await import("qrcode");
   await QRCode.toCanvas(cv, url, { width: lado, margin: 1, errorCorrectionLevel: "M", color: { dark: escura, light: "#FFFFFF" } });
   return cv;
 }

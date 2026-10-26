@@ -5,37 +5,51 @@
  *  made without it); the psychologist turns sections on and off, puts them in order, rewrites any of them, sees the
  *  draft beside it and publishes when ready. What was skipped shows in the editor with a way to complete it. */
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowDown, ArrowLeft, ArrowUp, Bold, Check, Copy, ExternalLink, Heading2, Italic, List, Monitor, Palette, Pencil, Plus, Smartphone, Sparkles, Trash2, Undo2, X } from "lucide-react";
-import { useApp } from "../App";
+import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpDown, Bold, Check, Copy, Ellipsis, ExternalLink, Eye, Heading2, ImagePlus, Italic, List, Monitor, Palette, Pencil, Plus, Smartphone, Sparkles, Trash2, Undo2, X } from "lucide-react";
+import { useAcesso, useApp } from "../App";
 import { api } from "../lib/api";
 import { hm, parse } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
+import { PECA_AO_RESPONSAVEL } from "../lib/configuracoes";
 import { proximas } from "../lib/posts";
 import { capaComoImagem, desenharCapa } from "../lib/capaArtigo";
 import { verificar } from "../lib/etica";
 import { PALETAS, PADRAO, iniciais, sobre as textoSobre, type Marca } from "../lib/marca";
-import { changed, Chip, Drawer, Field, Loading, PageHead, useAction, useData, useToast, Vazio } from "../components/ui";
+import { changed, Chip, Drawer, ErrorBox, Field, Loading, PageHead, useAction, useAvisoAoSair, useConfirmar, useData, useToast, Vazio } from "../components/ui";
 import { Cena } from "../components/Desenhos";
 import { Corpo } from "../components/Corpo";
 import { CotaIA, useCotaIA } from "../components/CotaIA";
 import { CampoFotos, useFotoPerfil } from "../components/Fotos";
 import { InstituicaoCampo } from "../components/Instituicao";
 import type {
-  Artigo, ArtigosLista, BaseSite, CadastroSite, CapaTipo, FaltaSite, ItemFormacao, ItemSite, PassoSite, SecaoSite, SiteEstado,
+  Artigo, ArtigosLista, BaseSite, CadastroSite, CapaTipo, FaltaSite, ItemFormacao, ItemSite, PassoSite, Pauta, SecaoSite, SiteEstado,
   TipoFormacao, TipoSecao, TomSite, VisualSite,
 } from "../lib/types";
 import "../site.css";
 
+/** What the editor shows of the warnings (meusite.cfp, avisos_modalidade): each sentence quoted, in its section.
+ *  `ajuste`: a missing CRP or signature, fixed in the profile; `ajustar`: a card /site/modalidade makes again. */
+interface AvisoCfp { secao: TipoSecao; trecho: string; motivos: string[]; grave: boolean; ajuste?: "crp" | "titulo" }
+interface Atencao { secao: TipoSecao | ""; texto: string; trecho?: string; ajustar?: boolean }
+/** The words before the site was made again, for "Desfazer". */
+type Anterior = { secoes: SecaoSite[]; pautas: Pauta[] };
+type Estado = SiteEstado & { cfp?: AvisoCfp[]; atencao?: Atencao[]; anterior?: Anterior | null };
+
 const COM_IA: TipoSecao[] = ["sobre", "como", "temas", "primeira", "perguntas", "contato"];
 const PEDIDOS = ["Mais curto", "Mais acolhedor", "Mais simples", "Outra versão"];
 const TONS: Record<TomSite, string> = { acolhedor: "Caloroso e gentil", direto: "Claro e objetivo", leve: "Leve e próximo" };
-const DE_ONDE: Partial<Record<TipoSecao, string>> = {
-  horarios: "Os horários vêm da sua agenda. Para eles aparecerem, ligue Horários livres em Divulgação, Link na bio.",
-  equipe: "A equipe vem de Configurações, Personalizar com IA, em Equipe.",
+const link = (para: string, texto: string) => <a href={para} onClick={onLink(para)}>{texto}</a>;
+const DE_ONDE: Partial<Record<TipoSecao, ReactNode>> = {
+  horarios: "Os horários livres da sua agenda nas próximas duas semanas. Quem visita escolhe um, e você confirma.",
+  equipe: <>As pessoas vêm de {link("/configuracoes?aba=personalizar", "Configurações, Personalizar com IA")}, em Quem atende.</>,
   espaco: "Até quatro fotos do lugar, recortadas em 4:3. A seção aparece quando há pelo menos uma.",
-  artigos: "Mostra os três artigos publicados mais recentes. Escreva na aba Artigos.",
+  artigos: <>Mostra os três artigos publicados mais recentes. Escreva na {link("/site?aba=artigos", "aba Artigos")}.</>,
   onde: "Como e onde você atende. Vale para o app todo: a página da clínica, o Google e as mensagens.",
 };
+/** A warning of the wizard's steps without the closing "Dá para completar no passo..." (a button beside it says so). */
+const semPasso = (t: string) => t.replace(/ Dá para completar.*$/, "");
+const descartar = { titulo: "Descartar o que foi escrito?", texto: "O que você digitou nesta janela ainda não foi salvo.", confirmar: "Descartar",
+  cancelar: "Continuar escrevendo", perigo: true };
 const ancora = (t: TipoSecao) => (t === "capa" ? "inicio" : t);
 const quando = (s: string) => { const d = parse(s); return `${d.getDate()}/${d.getMonth() + 1} às ${hm(s)}`; };
 
@@ -48,25 +62,29 @@ function useRestam(recurso: "site" | "artigo"): number {
 
 /** The line about the AI requests left (the shared component), or why there is no AI. */
 function Cota({ recurso, ia = true }: { recurso: "site" | "artigo"; ia?: boolean }) {
-  if (!ia) return <span className="small muted">A IA ainda não foi ligada neste servidor: o modelo sem IA usa o seu cadastro.</span>;
+  if (!ia) return <span className="small muted">A IA ainda não está disponível neste servidor. O site é montado com as suas respostas e o seu cadastro.</span>;
   return <CotaIA recurso={recurso} />;
 }
 
 export default function MeuSite() {
   const loc = useLocation();
   const seg = loc.path.split("/").filter(Boolean);
-  if (seg[1] === "artigos" && seg[2]) return <EditorArtigo key={seg[2]} id={Number(seg[2])} />;
+  const artigo = seg[1] === "artigos" && seg[2] ? seg[2] : null;
   const aba = loc.params.get("aba") === "artigos" ? "artigos" : "site";
+  useEffect(() => { if (!artigo) document.querySelector('.toggle-row[role="tablist"] .opt.on')?.scrollIntoView({ block: "nearest", inline: "center" }); }, [aba, artigo]);
+  if (artigo) return <EditorArtigo key={artigo} id={Number(artigo)} />;
   return (
     <>
-      <PageHead title="Meu site" sub="O site da sua clínica: a IA monta a base com o que você conta, você ajusta cada seção e publica. E os artigos, que levam o site ao Google." />
-      <div className="toggle-row" role="tablist">
+      <PageHead title="Meu site" sub="O site da sua clínica, montado com o que você conta: você ajusta cada seção e publica quando quiser. E os artigos, que levam o site ao Google." />
+      <div className="toggle-row" role="tablist" aria-label="Partes do Meu site">
         {([["site", "Site"], ["artigos", "Artigos"]] as const).map(([k, l]) => (
-          <button key={k} type="button" role="tab" aria-selected={aba === k} className={`opt ${aba === k ? "on" : ""}`}
+          <button key={k} id={`site-aba-${k}`} type="button" role="tab" aria-selected={aba === k} aria-controls={`site-painel-${k}`} className={`opt ${aba === k ? "on" : ""}`}
             onClick={() => navigate(k === "site" ? "/site" : "/site?aba=artigos", true)}>{l}</button>
         ))}
       </div>
-      {aba === "site" ? <AbaSite /> : <AbaArtigos ideia={loc.params.get("ideia")} />}
+      <div id={`site-painel-${aba}`} role="tabpanel" aria-labelledby={`site-aba-${aba}`} className="col" style={{ gap: "inherit", minWidth: 0 }}>
+        {aba === "site" ? <AbaSite /> : <AbaArtigos ideia={loc.params.get("ideia")} />}
+      </div>
     </>
   );
 }
@@ -77,15 +95,31 @@ const PASSOS: PassoSite[] = ["sobre", "formacao", "publico", "onde", "visual", "
 function AbaSite() {
   const loc = useLocation();
   const pedido = loc.params.get("passo") as PassoSite | null;
-  const { data } = useData<SiteEstado>("/site");
-  const [e, setE] = useState<SiteEstado | null>(null);
+  const { data, error, reload } = useData<Estado>("/site");
+  const [e, setE] = useState<Estado | null>(null);
   const [montar, setMontar] = useState<PassoSite | null>(null);
+  // the words before the site was made again (or its cards adjusted): "Desfazer" stays in the editor until then
+  const [anterior, setAnterior] = useState<Anterior | null>(null);
   useEffect(() => { if (data) setE(data); }, [data]);
   useEffect(() => { if (pedido && PASSOS.includes(pedido)) setMontar(pedido); }, [pedido]);
-  if (!e) return <Loading />;
-  const sair = (n?: SiteEstado) => { if (n) setE(n); setMontar(null); if (pedido) navigate("/site", true); };
+  const toast = useToast();
+  const act = useAction();
+  if (!e) return error ? <ErrorBox msg={error} retry={reload} /> : <Loading />;
+  const desfazer = async (a: Anterior) => {
+    const r = await act(() => api.put<Estado>("/site", { secoes: a.secoes, pautas: a.pautas }), "Os textos de antes voltaram.");
+    if (r) { setE(r); setAnterior(null); }
+  };
+  /** A new state from the server; with the words it replaced, the notice offers to bring them back. */
+  const aplicar = (n: Estado, aviso?: string) => {
+    setE(n);
+    if (n.anterior) setAnterior(n.anterior);
+    if (aviso) toast(aviso, false, n.anterior ? { rotulo: "Desfazer", fazer: () => void desfazer(n.anterior!) } : undefined);
+  };
+  // asked already (Cancelar) or saved (Montar, Salvar e voltar): the assistant's own way out passes its guard
+  const sair = (n?: Estado, aviso?: string) => { if (n) aplicar(n, aviso); setMontar(null); if (pedido) navigate("/site", true, true); };
   if (!e.rascunho || montar) return <Assistente key={montar ?? "novo"} e={e} inicio={montar ?? "sobre"} onPronto={sair} onVoltar={e.rascunho ? sair : undefined} />;
-  return <EditorSite e={e} setE={setE} onMontar={(p) => setMontar(p)} />;
+  // an edit after the words were replaced: "Desfazer" would take it back too, so it goes away
+  return <EditorSite e={e} setE={(n) => { setE(n); setAnterior(null); }} onMontar={(p) => setMontar(p)} aplicar={aplicar} anterior={anterior} desfazer={desfazer} />;
 }
 
 /** Chips to choose from, and one of the psychologist's own. */
@@ -144,11 +178,16 @@ const SUBS: Record<PassoSite, string> = {
   visual: "Estilo, cores, letras, capa e fotos. A prévia mostra cada escolha na hora.",
   jeito: "O tom dos textos e como as pessoas falam com você.",
 };
+/** The same, on a server without the AI: nothing promises it. */
+const SUBS_SEM_IA: Partial<Record<PassoSite, string>> = {
+  sobre: "Do seu jeito, com as suas palavras. O site usa o que você escrever, sem inventar formação, números ou métodos.",
+  formacao: "Só o que você quiser mostrar. O que ficar em branco não aparece no site.",
+};
 
 type Editaveis = Pick<CadastroSite, "modalidade" | "cidade" | "end_uf" | "end_cep" | "end_logradouro" | "end_bairro" | "endereco_publico" | "mostrar_endereco" | "duracao" | "telefone" | "mostrar_whatsapp">;
 /** The cover and the space's photos, saved as soon as they are chosen (ids of the photo library). */
 type FotosCadastro = { capa?: string; galeria?: string[] };
-const editaveis = (c: CadastroSite): Editaveis => ({ modalidade: c.modalidade, cidade: c.cidade, end_uf: c.end_uf, end_cep: c.end_cep, end_logradouro: c.end_logradouro,
+export const editaveis = (c: CadastroSite): Editaveis => ({ modalidade: c.modalidade, cidade: c.cidade, end_uf: c.end_uf, end_cep: c.end_cep, end_logradouro: c.end_logradouro,
   end_bairro: c.end_bairro, endereco_publico: c.endereco_publico, mostrar_endereco: c.mostrar_endereco, duracao: c.duracao, telefone: c.telefone, mostrar_whatsapp: c.mostrar_whatsapp });
 
 /** Something for the AI to write from (meusite.tem_material): any answer of the wizard, or the profile's presentation.
@@ -158,9 +197,18 @@ const temMaterial = (b: BaseSite, c: CadastroSite, apresentacao: string) => !!(
   || b.temas.length || b.idade_min !== null || b.idade_max !== null || b.como_chegar.trim() || b.acessibilidade.length || b.convenios.length
   || b.reembolso !== null || b.idiomas.length || c.modalidade || c.cidade.trim() || apresentacao.trim());
 
-function Assistente({ e, inicio, onPronto, onVoltar }: { e: SiteEstado; inicio: PassoSite; onPronto: (n: SiteEstado) => void; onVoltar?: (n?: SiteEstado) => void }) {
+/** A section with words of its own (meusite._vazia): made again, they are rewritten. */
+const temTexto = (s: SecaoSite) => !!(s.texto || s.intro || s.itens?.length || s.passos?.length || s.formacao?.length);
+const emLista = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} e ${xs[xs.length - 1]}` : xs[0] ?? "");
+
+function Assistente({ e, inicio, onPronto, onVoltar }: { e: Estado; inicio: PassoSite; onPronto: (n: Estado, aviso?: string) => void; onVoltar?: (n?: Estado) => void }) {
   const { marca } = useApp();
+  const master = useAcesso().master;  // the CRP is in the psychologist's own profile
   const toast = useToast();
+  // opened from the editor at one step ("Visual do site", "Completar"): saving and going back is the way out, and
+  // making the site again is a choice of its own, never the button at hand
+  const atalho = !!e.rascunho && inicio !== "sobre";
+  const [perguntar, setPerguntar] = useState<boolean | null>(null);  // making it again (with the AI or not): the question first
   const [b, setB] = useState<BaseSite>(() => ({ ...e.respostas, sobre_voce: e.respostas.sobre_voce || marca?.apresentacao || "" }));
   const [cad, setCad] = useState<CadastroSite>(e.cadastro);
   const [faltas, setFaltas] = useState<FaltaSite[]>(e.faltas);
@@ -180,8 +228,17 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: SiteEstado; inicio: 
     jeito: true,
   };
   const primeiraVez = !e.rascunho && i === 0;
+  // what the server has: an answer changed after it asks before the screen goes (the "Cancelar" too)
+  const salvoB = useRef(JSON.stringify(b));
+  const salvoCad = useRef(JSON.stringify(editaveis(cad)));
+  const sujo = JSON.stringify(b) !== salvoB.current || JSON.stringify(editaveis(cad)) !== salvoCad.current;
+  useAvisoAoSair(sujo && !trabalhando, true);  // the Artigos tab too: it is the same address
+  const confirmar = useConfirmar();
   const salvar = async (cadastro: Editaveis & FotosCadastro = editaveis(cad)) => {
+    const enviado = JSON.stringify(b);
     const r = await api.put<SiteEstado>("/site/respostas", { base: b, cadastro });
+    salvoB.current = enviado;
+    salvoCad.current = JSON.stringify(editaveis(cad));
     setFaltas(r.faltas);
     return r;
   };
@@ -192,7 +249,8 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: SiteEstado; inicio: 
   useEffect(() => {
     if (!mudouB.current) { mudouB.current = true; return; }
     if (e.rascunho && !ultimo) return;
-    const t = window.setTimeout(() => { api.put<SiteEstado>("/site/respostas", { base: b }).then((r) => setFaltas(r.faltas), () => { /* kept again on the next step */ }); }, 1200);
+    const enviado = JSON.stringify(b);
+    const t = window.setTimeout(() => { api.put<SiteEstado>("/site/respostas", { base: b }).then((r) => { salvoB.current = enviado; setFaltas(r.faltas); }, () => { /* kept again on the next step */ }); }, 1200);
     return () => window.clearTimeout(t);
   }, [b]);  // eslint-disable-line react-hooks/exhaustive-deps
   const ir = async (n: number) => {
@@ -206,13 +264,32 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: SiteEstado; inicio: 
     setTrabalhando("salvando"); setErro(null);
     try { const r = await salvar(); changed(); toast("Respostas salvas."); onVoltar?.(r); } catch (x) { setErro((x as Error).message); } finally { setTrabalhando(null); }
   };
-  const montar = async (comIa: boolean) => {
+  // the sections whose words a new making rewrites (the cover's line too, with the AI), and the ones still empty
+  const comTexto = (e.rascunho?.secoes ?? []).filter((s) => COM_IA.includes(s.tipo) && temTexto(s));
+  const vazias = (e.rascunho?.secoes ?? []).filter((s) => COM_IA.includes(s.tipo) && !temTexto(s));
+  // what a new making can fill: without the AI, "Com o que posso ajudar" is made only of the themes of "Quem você atende"
+  const enchem = (comIa: boolean) => vazias.filter((s) => comIa || s.tipo !== "temas" || b.temas.length > 0);
+  const nomes = (xs: SecaoSite[]) => emLista(xs.map((s) => e.nomes[s.tipo]));
+  const pedirMontar = (comIa: boolean) => (comTexto.length ? setPerguntar(comIa) : montar(comIa, false));
+  const montar = async (comIa: boolean, soVazias: boolean) => {
+    setPerguntar(null);
     setTrabalhando(comIa ? "ia" : "modelo"); setErro(null);
     try {
-      const r = await api.post<SiteEstado>(comIa ? "/site/ia" : "/site/padrao", { base: b, cadastro: editaveis(cad) });
-      toast(comIa ? "Rascunho pronto. Revise cada seção e publique quando quiser." : "Rascunho pronto, feito com as suas respostas. Ajuste os textos com as suas palavras.");
+      const r = await api.post<Estado>(comIa ? "/site/ia" : "/site/padrao", { base: b, cadastro: editaveis(cad), so_vazias: soVazias });
       changed();
-      onPronto(r);
+      if (!soVazias) {
+        onPronto(r, comIa ? "Rascunho pronto. Revise cada seção e publique quando quiser." : "Rascunho pronto, feito com as suas respostas. Ajuste os textos com as suas palavras.");
+        return;
+      }
+      // the notice says what really got words; with nothing new there is nothing to undo
+      const novas = r.rascunho?.secoes ?? [];
+      const ganharam = vazias.filter((v) => novas.some((s) => s.tipo === v.tipo && temTexto(s)));
+      const ficaram = vazias.filter((v) => !ganharam.includes(v));
+      const ainda = ficaram.length === 0 ? "" : ficaram.some((s) => s.tipo === "temas") && !b.temas.length && !comIa
+        ? ` ${e.nomes.temas} continua vazia até você responder ${e.passos.publico}.` : ` ${nomes(ficaram)} ${ficaram.length === 1 ? "continua vazia" : "continuam vazias"}.`;
+      onPronto(ganharam.length ? r : { ...r, anterior: null }, ganharam.length
+        ? `Pronto. ${nomes(ganharam)} ${ganharam.length === 1 ? "ganhou" : "ganharam"} texto, e o que você tinha escrito ficou como estava.${ainda}`
+        : `Nada mudou.${ainda}`);
     } catch (x) { setErro((x as Error).message); } finally { setTrabalhando(null); }
   };
   // photos and the look reach the preview at once (the photos are saved as they are chosen)
@@ -228,7 +305,8 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: SiteEstado; inicio: 
         <div className="col" style={{ gap: 4, minWidth: 0 }}>
           <span className="contexto">Passo {i + 1} de {PASSOS.length}. Tudo é opcional.</span>
           <h2 id="assistente-t" ref={titulo} tabIndex={-1}>{primeiraVez ? "Seu site, pronto em alguns minutos" : e.passos[passo]}</h2>
-          <p className="small muted" style={{ margin: 0 }}>{primeiraVez ? "Seis passos curtos. Responda o que quiser e pule o resto: a IA escreve a base com as suas respostas, e você revisa tudo antes de publicar." : SUBS[passo]}</p>
+          <p className="small muted" style={{ margin: 0 }}>{primeiraVez ? `Seis passos curtos. Responda o que quiser e pule o resto: ${e.ia ? "a IA escreve a base" : "o site é montado"} com as suas respostas, e você revisa tudo antes de publicar.`
+            : (!e.ia && SUBS_SEM_IA[passo]) || SUBS[passo]}</p>
         </div>
       </div>
       <div className="assistente-progresso">
@@ -246,20 +324,27 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: SiteEstado; inicio: 
       </div>
       <div className={visual ? "assistente-visual" : ""}>
         <div className="form assistente-corpo">
-          {passo === "sobre" && <PassoSobre b={b} setB={setB} />}
+          {passo === "sobre" && <PassoSobre b={b} setB={setB} ia={e.ia} />}
           {passo === "formacao" && <FormacaoEditor itens={b.formacao} set={(formacao) => setB({ ...b, formacao })} nomes={e.opcoes.formacoes} />}
           {passo === "publico" && <PassoPublico b={b} setB={setB} e={e} />}
           {passo === "onde" && <OndeCampos cad={cad} setCad={setCad} b={b} setB={setB} e={e} completo />}
           {passo === "visual" && <PassoVisual b={b} setB={setB} cad={cad} setCad={setCad} e={e} marca={marca} onFotos={salvarFotos} onFotoPerfil={() => setVersao((v) => v + 1)} />}
           {passo === "jeito" && <PassoJeito b={b} setB={setB} cad={cad} setCad={setCad} e={e} />}
         </div>
-        {visual && marca && <Previa slug={marca.slug} versao={versao} foco="" noAr={e.no_ar} pendente visual={b.visual} compacta />}
+        {visual && marca && <PreviaAoLado slug={marca.slug} versao={versao} foco="" noAr={e.no_ar} pendente visual={b.visual} compacta />}
       </div>
       {ultimo && faltas.length > 0 && (
         <div className="faltas-assistente">
           <b className="small">O que ficou em branco</b>
-          <ul>{faltas.map((f) => <li key={f.texto}><span className="small">{f.texto.replace(/ Dá para completar.*$/, "")}</span>
+          <ul>{faltas.map((f) => <li key={f.texto}><span className="small">{semPasso(f.texto)}</span>
             <button type="button" className="btn sm" onClick={() => ir(PASSOS.indexOf(f.passo))}>Completar</button></li>)}</ul>
+        </div>
+      )}
+      {ultimo && (e.cfp ?? []).some((a) => a.ajuste) && (
+        <div className="note small avisos-secao" role="status">
+          <b>Antes de publicar</b>
+          <ul>{(e.cfp ?? []).filter((a) => a.ajuste).map((a) => <li key={a.ajuste}>{a.motivos[0]}. {a.ajuste === "crp"
+            ? (master ? link("/configuracoes?aba=consultorio", "Preencher o CRP") : PECA_AO_RESPONSAVEL) : link("/divulgacao?aba=bio", "Escolher em Divulgação, Link na bio")}</li>)}</ul>
         </div>
       )}
       {ultimo && e.ia && !material && (
@@ -273,19 +358,22 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: SiteEstado; inicio: 
       {erro && <p className="note" role="alert" style={{ background: "var(--bad-soft)", borderColor: "transparent", color: "var(--bad)" }}>{erro}</p>}
       <div className="row wrap assistente-acoes">
         {i > 0 ? <button type="button" className="btn" onClick={() => ir(i - 1)}>Voltar</button>
-          : onVoltar ? <button type="button" className="btn ghost" onClick={() => onVoltar()}>Cancelar</button> : null}
+          : onVoltar ? <button type="button" className="btn ghost" onClick={async () => {
+            if (sujo && !(await confirmar({ titulo: "Sair sem salvar?", texto: "O que você mudou neste passo ainda não foi salvo.", confirmar: "Sair sem salvar", cancelar: "Continuar editando", perigo: true }))) return;
+            onVoltar();
+          }}>Cancelar</button> : null}
         <div className="grow" />
-        {e.rascunho && !ultimo && <button type="button" className="btn ghost" disabled={!!trabalhando} onClick={voltarAoEditor}>{trabalhando === "salvando" ? "Salvando" : "Salvar e voltar ao editor"}</button>}
+        {e.rascunho && (!ultimo || atalho) && <button type="button" className={`btn ${atalho ? "primary" : "ghost"}`} disabled={!!trabalhando} onClick={voltarAoEditor}>
+          {trabalhando === "salvando" ? "Salvando" : "Salvar e voltar ao editor"}</button>}
         {!ultimo ? (
-          <>
-            <button type="button" className="btn ghost" onClick={() => ir(i + 1)}>Pular este passo</button>
-            <button type="button" className="btn primary" onClick={() => ir(i + 1)}>Continuar</button>
-          </>
+          // one button: nothing answered in the step, it skips it; something answered, it goes on (and keeps it)
+          <button type="button" className={`btn ${atalho ? "" : respondido[passo] ? "primary" : "ghost"}`} onClick={() => ir(i + 1)}>{respondido[passo] ? "Continuar" : "Pular este passo"}</button>
         ) : (
           <>
-            {e.rascunho && <button type="button" className="btn ghost" disabled={!!trabalhando} onClick={voltarAoEditor}>Só salvar as respostas</button>}
-            <button type="button" className="btn" disabled={!!trabalhando} onClick={() => montar(false)}>{trabalhando === "modelo" ? "Montando" : "Montar sem IA"}</button>
-            <button type="button" className="btn brand" disabled={!e.ia || restam <= 0 || !material || !!trabalhando} onClick={() => montar(true)}><Sparkles size={16} />Montar meu site com IA</button>
+            {e.rascunho && !atalho && <button type="button" className="btn ghost" disabled={!!trabalhando} onClick={voltarAoEditor}>Salvar e voltar ao editor</button>}
+            <button type="button" className={`btn ${!e.ia && !atalho ? "primary" : ""}`} disabled={!!trabalhando} onClick={() => pedirMontar(false)}>
+              {trabalhando === "modelo" ? "Montando" : e.ia ? "Montar sem IA" : e.rascunho ? "Montar de novo" : "Montar meu site"}</button>
+            {e.ia && <button type="button" className={`btn ${atalho ? "" : "brand"}`} disabled={restam <= 0 || !material || !!trabalhando} onClick={() => pedirMontar(true)}><Sparkles size={16} />{e.rascunho ? "Montar de novo com IA" : "Montar meu site com IA"}</button>}
           </>
         )}
       </div>
@@ -293,16 +381,38 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: SiteEstado; inicio: 
         <div className="col" style={{ gap: 4 }}>
           <Cota recurso="site" ia={e.ia} />
           <p className="tiny muted" style={{ margin: 0 }}>
-            {e.rascunho ? "Montar de novo reescreve os textos das seções; a ordem e o que está ligado continuam. " : ""}
-            A IA lê todas as respostas e segue as regras de divulgação do CFP: não fala de preço, não promete resultado e não usa depoimentos. Nada vai ao ar antes de você publicar.
+            {e.rascunho ? "Montar de novo reescreve os textos das seções (antes, o Navid pergunta quais); a ordem e o que está ligado continuam. " : ""}
+            {e.ia ? "A IA lê todas as respostas e segue" : "O site segue"} as regras de divulgação do CFP: não fala de preço, não promete resultado e não usa depoimentos. Nada vai ao ar antes de você publicar.
           </p>
         </div>
       )}
+      {perguntar !== null && (() => {
+        const podem = enchem(perguntar);
+        const semTemas = vazias.some((s) => s.tipo === "temas" && !podem.includes(s));
+        return (
+          <Drawer centro pequeno title="Montar o site de novo?" onClose={() => setPerguntar(null)} footer={<>
+            <button type="button" className="btn ghost" onClick={() => setPerguntar(null)}>Cancelar</button>
+            {podem.length > 0 && <button type="button" className="btn" onClick={() => montar(perguntar, true)}>Só as seções vazias</button>}
+            <button type="button" className="btn perigo" onClick={() => montar(perguntar, false)}>Reescrever tudo</button>
+          </>}>
+            <p style={{ margin: 0 }}>
+              {perguntar ? "A IA reescreve" : "O site feito com as suas respostas reescreve"} {nomes(comTexto)}{perguntar ? ", e a frase da capa" : ""}.
+              O que você escreveu nessas seções sai do rascunho; a ordem e o que está ligado continuam.
+            </p>
+            {podem.length > 0 && <p className="small muted" style={{ margin: 0 }}>Só as seções vazias: escreve {nomes(podem)} e não mexe no resto.</p>}
+            {semTemas && (
+              <p className="small muted row wrap" style={{ margin: 0, gap: 8 }}>{e.nomes.temas} continua vazia até você responder {e.passos.publico}.
+                <button type="button" className="btn sm" onClick={() => { setPerguntar(null); void ir(PASSOS.indexOf("publico")); }}>Responder {e.passos.publico}</button></p>
+            )}
+            <p className="small muted" style={{ margin: 0 }}>Se mudar de ideia, o editor oferece Desfazer.{perguntar ? " Montar com IA usa 1 pedido de IA." : ""}</p>
+          </Drawer>
+        );
+      })()}
     </section>
   );
 }
 
-function PassoSobre({ b, setB }: { b: BaseSite; setB: (v: BaseSite) => void }) {
+function PassoSobre({ b, setB, ia }: { b: BaseSite; setB: (v: BaseSite) => void; ia: boolean }) {
   return (
     <>
       <Field label="Como você se apresentaria numa primeira conversa?" hint="Como chegou à psicologia, como trabalha, o que mais gosta no seu trabalho.">
@@ -310,11 +420,11 @@ function PassoSobre({ b, setB }: { b: BaseSite; setB: (v: BaseSite) => void }) {
           placeholder="Sou psicóloga e atendo adultos, principalmente pessoas que vivem com ansiedade e cansaço no trabalho. Gosto de explicar o que fazemos em cada sessão." />
       </Field>
       <div className="two">
-        <Field label="Há quantos anos você atende?" hint="Só o número. Em branco, o site não fala disso.">
-          <input className="input" type="number" inputMode="numeric" min={0} max={70} value={b.anos ?? ""} placeholder="10"
+        <Field label="Há quantos anos você atende?" hint="Só o número, por exemplo 10. Em branco, o site não fala disso.">
+          <input className="input" type="number" inputMode="numeric" min={0} max={70} value={b.anos ?? ""}
             onChange={(ev) => setB({ ...b, anos: ev.target.value === "" ? null : Math.max(0, Math.min(70, Number(ev.target.value))) })} />
         </Field>
-        <Field label="Tem um site antigo?" hint="A IA lê os textos dele. Instagram e LinkedIn não abrem para leitura.">
+        <Field label="Tem um site antigo?" hint={ia ? "A IA lê os textos dele. Instagram e LinkedIn não abrem para leitura." : "Fica guardado: quando a IA estiver disponível, ela lê os textos dele."}>
           <input className="input" inputMode="url" maxLength={300} value={b.link} onChange={(ev) => setB({ ...b, link: ev.target.value })} placeholder="seusite.com.br" />
         </Field>
       </div>
@@ -340,6 +450,13 @@ function FormacaoEditor({ itens, set, nomes }: { itens: ItemFormacao[]; set: (v:
         const mostrar: [ItemFormacao, number][] = linhas.length || !g.sempre ? linhas : [[{ tipo: g.tipos[0], nome: "", instituicao: "", ano: "" }, -1]];
         return (
           <Grupo key={g.titulo} titulo={g.titulo}>
+            {/* what each column is, above the rows (the placeholders go away once something is typed) */}
+            {mostrar.length > 0 && (
+              <div className={`formacao-linha formacao-cabeca ${g.tipos.length > 1 ? "com-tipo" : ""}`} aria-hidden>
+                {g.tipos.length > 1 && <span className="tipo">Tipo</span>}<span className="nome">{g.tipos.length > 1 ? "Área" : "Curso ou área"}</span>
+                <span>Instituição</span><span>Ano</span><span />
+              </div>
+            )}
             {mostrar.map(([x, n], k) => {
               const mudarAqui = (campo: keyof ItemFormacao, v: string) => (n < 0 ? set([...itens, { ...x, [campo]: v }]) : mudar(n, campo, v));
               return (
@@ -349,11 +466,15 @@ function FormacaoEditor({ itens, set, nomes }: { itens: ItemFormacao[]; set: (v:
                       {g.tipos.map((t) => <option key={t} value={t}>{nomes[t]}</option>)}
                     </select>
                   )}
-                  <input className="input nome" maxLength={100} value={x.nome} placeholder={g.tipos.length > 1 ? `Área: ${g.exemplo}` : g.exemplo}
-                    aria-label={`${g.titulo}: nome ${k + 1}`} onChange={(ev) => mudarAqui("nome", ev.target.value)} />
-                  <InstituicaoCampo value={x.instituicao} rotuloAria={`${g.titulo}: instituição ${k + 1}`} onChange={(v) => mudarAqui("instituicao", v)} />
-                  <input className="input ano" inputMode="numeric" maxLength={4} value={x.ano} placeholder="Ano" aria-label={`${g.titulo}: ano ${k + 1}`}
-                    onChange={(ev) => mudarAqui("ano", ev.target.value.replace(/\D/g, ""))} />
+                  {/* on a phone the fields wrap: each one says what it is (on a computer, the header above the columns) */}
+                  <div className="formacao-campo nome"><span className="formacao-rotulo" aria-hidden>{g.tipos.length > 1 ? "Área" : "Curso ou área"}</span>
+                    <input className="input" maxLength={100} value={x.nome} placeholder={g.tipos.length > 1 ? `Área: ${g.exemplo}` : g.exemplo}
+                      aria-label={`${g.titulo}: nome ${k + 1}`} onChange={(ev) => mudarAqui("nome", ev.target.value)} /></div>
+                  <div className="formacao-campo"><span className="formacao-rotulo" aria-hidden>Instituição</span>
+                    <InstituicaoCampo value={x.instituicao} rotuloAria={`${g.titulo}: instituição ${k + 1}`} onChange={(v) => mudarAqui("instituicao", v)} /></div>
+                  <div className="formacao-campo"><span className="formacao-rotulo" aria-hidden>Ano</span>
+                    <input className="input ano" inputMode="numeric" maxLength={4} value={x.ano} placeholder="Ano" aria-label={`${g.titulo}: ano ${k + 1}`}
+                      onChange={(ev) => mudarAqui("ano", ev.target.value.replace(/\D/g, ""))} /></div>
                   {n < 0 ? <span className="icon-btn" aria-hidden /> : (
                     <button type="button" className="icon-btn" aria-label={`Tirar ${g.titulo.toLowerCase()} ${k + 1}`} onClick={() => set(itens.filter((_, j) => j !== n))}><Trash2 size={15} /></button>
                   )}
@@ -375,8 +496,8 @@ function PassoPublico({ b, setB, e }: { b: BaseSite; setB: (v: BaseSite) => void
       <Grupo titulo="Para quem"><Escolhas opcoes={e.opcoes.publicos} valor={b.publico} set={(publico) => setB({ ...b, publico })} max={8} rotulo="Para quem" outro="Outro público" /></Grupo>
       <Grupo titulo="Faixa de idade" dica="Deixe em branco o que não quiser limitar.">
         <div className="row wrap" style={{ gap: 10, alignItems: "center" }}>
-          <label className="row idade-campo">A partir de<input className="input" type="number" inputMode="numeric" min={0} max={99} value={b.idade_min ?? ""} onChange={(ev) => idade("idade_min", ev.target.value)} aria-label="Idade mínima" placeholder="16" />anos</label>
-          <label className="row idade-campo">até<input className="input" type="number" inputMode="numeric" min={0} max={99} value={b.idade_max ?? ""} onChange={(ev) => idade("idade_max", ev.target.value)} aria-label="Idade máxima" placeholder="99" />anos</label>
+          <label className="row idade-campo">A partir de<input className="input" type="number" inputMode="numeric" min={0} max={99} value={b.idade_min ?? ""} onChange={(ev) => idade("idade_min", ev.target.value)} aria-label="Idade mínima" />anos</label>
+          <label className="row idade-campo">até<input className="input" type="number" inputMode="numeric" min={0} max={99} value={b.idade_max ?? ""} onChange={(ev) => idade("idade_max", ev.target.value)} aria-label="Idade máxima" />anos</label>
         </div>
       </Grupo>
       <Grupo titulo="Temas com que você trabalha"><Escolhas opcoes={e.opcoes.temas} valor={b.temas} set={(temas) => setB({ ...b, temas })} max={12} rotulo="Temas" outro="Outro tema" /></Grupo>
@@ -386,7 +507,7 @@ function PassoPublico({ b, setB, e }: { b: BaseSite; setB: (v: BaseSite) => void
 
 /** Online, in person or both; where; the address with the CEP search; how much of it the pages show; how to get
  *  there and accessibility. `completo`: also the session's length, health plans, the receipt and languages. */
-function OndeCampos({ cad, setCad, b, setB, e, completo }: { cad: CadastroSite; setCad: (c: CadastroSite) => void; b: BaseSite; setB: (v: BaseSite) => void; e: SiteEstado; completo?: boolean }) {
+export function OndeCampos({ cad, setCad, b, setB, e, completo }: { cad: CadastroSite; setCad: (c: CadastroSite) => void; b: BaseSite; setB: (v: BaseSite) => void; e: SiteEstado; completo?: boolean }) {
   const toast = useToast();
   const [buscando, setBuscando] = useState(false);
   const presencial = cad.modalidade === "presencial" || cad.modalidade === "ambos";
@@ -543,7 +664,9 @@ function PassoVisual({ b, setB, cad, setCad, e, marca, onFotos, onFotoPerfil }: 
         {/* "" (never chosen) shows the consultório's picture, like "logo": one card for both */}
         <Cartoes rotulo="Logo no site" valor={v.logo || "logo"} set={(l) => setV({ logo: l })} className="logos"
           opcoes={([["logo", temLogo && marca?.foto_tipo !== "logo" ? "A foto da clínica" : e.opcoes.logos.logo], ["iniciais", e.opcoes.logos.iniciais], ["nenhum", e.opcoes.logos.nenhum]] as [VisualSite["logo"], string][]).map(([k, l]) => [k, l,
-            <span className="mini-logo" aria-hidden>{k === "nenhum" ? <i className="nada" /> : k === "iniciais" || !temLogo ? <i style={{ background: cor, color: textoSobre(cor) }}>{iniciais(marca?.nome_consultorio || "")}</i> : <img src={marca?.foto} alt="" />}</span>])} />
+            // no logo sent yet: its card says so, instead of the same initials as the next one
+            <span className="mini-logo" aria-hidden>{k === "nenhum" ? <i className="nada" /> : k === "logo" && !temLogo ? <span className="falta-logo"><ImagePlus size={16} />Envie um logo</span>
+              : k === "iniciais" || !temLogo ? <i style={{ background: cor, color: textoSobre(cor) }}>{iniciais(marca?.nome_consultorio || "")}</i> : <img src={marca?.foto} alt="" />}</span>])} />
         <div className="row wrap" style={{ gap: 8 }}>
           <button type="button" className="btn sm" onClick={() => logo.escolher("logo")}>{temLogo && marca?.foto_tipo === "logo" ? "Trocar o logo" : "Enviar um logo"}</button>
           {logo.podeAjustar && temLogo && <button type="button" className="btn sm" onClick={() => logo.ajustar(marca?.foto_tipo === "logo" ? "logo" : "foto")}>Ajustar o recorte</button>}
@@ -676,36 +799,71 @@ function resumoSecao(s: SecaoSite, m: Marca | null, e: SiteEstado): string {
   }
 }
 
-function EditorSite({ e, setE, onMontar }: { e: SiteEstado; setE: (n: SiteEstado) => void; onMontar: (p: PassoSite) => void }) {
+/** "Em Perguntas frequentes: “A sessão custa R$ 200...” Fala de preço (art. 20, d)." */
+function TextoAviso({ secao, trecho, texto, e }: { secao: TipoSecao | ""; trecho?: string; texto: string; e: SiteEstado }) {
+  const frase = texto.charAt(0).toUpperCase() + texto.slice(1);
+  return (
+    <span className="small">
+      {secao && trecho ? <>Em {e.nomes[secao]}: <q>{trecho}</q> </> : null}{frase}{/[.!?]$/.test(frase) ? "" : "."}
+    </span>
+  );
+}
+
+function EditorSite({ e, setE, onMontar, aplicar, anterior, desfazer }: { e: Estado; setE: (n: Estado) => void; onMontar: (p: PassoSite) => void;
+  aplicar: (n: Estado, aviso?: string) => void; anterior: Anterior | null; desfazer: (a: Anterior) => Promise<void> }) {
   const { marca } = useApp();
+  const master = useAcesso().master;
   const act = useAction();
+  const confirmar = useConfirmar();
   const [editando, setEditando] = useState<TipoSecao | null>(null);
   const [versao, setVersao] = useState(0);
   const [foco, setFoco] = useState("");
   const [avisosIa, setAvisosIa] = useState<string[]>(e.avisos_ia ?? []);
   const d = e.rascunho!;
-  const atualizar = (r: SiteEstado, tipo?: TipoSecao) => { setE(r); setFoco(tipo ? ancora(tipo) : ""); setVersao((v) => v + 1); };
-  // the switch and the arrows answer at once; the server's answer then confirms (or the list goes back as it was)
+  const atualizar = (r: Estado, tipo?: TipoSecao) => { setE(r); setFoco(tipo ? ancora(tipo) : ""); setVersao((v) => v + 1); };
+  // the switch and the order answer at once; the server's answer then confirms (or the list goes back as it was)
   const salvar = async (secoes: SecaoSite[], tipo?: TipoSecao) => {
     setE({ ...e, rascunho: { ...d, secoes } });
-    const r = await act(() => api.put<SiteEstado>("/site", { secoes }));
+    const r = await act(() => api.put<Estado>("/site", { secoes }));
     if (r) atualizar(r, tipo); else setE(e);
   };
-  const mover = (i: number, dir: -1 | 1) => {
-    const xs = [...d.secoes], j = i + dir;
-    if (j < 1 || j >= xs.length) return;
-    [xs[i], xs[j]] = [xs[j], xs[i]];
-    void salvar(xs, xs[j].tipo);
+  const mover = (i: number, para: number) => {
+    const xs = [...d.secoes];
+    const j = Math.max(1, Math.min(xs.length - 1, para));
+    if (j === i) return;
+    const [s] = xs.splice(i, 1);
+    xs.splice(j, 0, s);
+    void salvar(xs, s.tipo);
   };
   const ligar = (i: number) => void salvar(d.secoes.map((s, k) => (k === i ? { ...s, ligada: !s.ligada } : s)), d.secoes[i].tipo);
-  const publicar = async () => { const r = await act(() => api.post<SiteEstado>("/site/publicar", {}), e.no_ar ? "Mudanças publicadas." : "Site publicado. Já está no ar."); if (r) setE(r); };
-  const tirar = async () => {
-    if (!window.confirm("Tirar o site do ar? A página volta ao formato simples, e o rascunho continua aqui.")) return;
-    const r = await act(() => api.post<SiteEstado>("/site/tirar", {}), "O site saiu do ar. A página voltou ao formato simples.");
+  const cfp = e.cfp ?? [], graves = cfp.filter((a) => a.grave);
+  const atencao = e.atencao ?? [];
+  const textoCfp = (a: AvisoCfp) => <TextoAviso secao={a.secao} trecho={a.trecho} texto={a.motivos.join(" e ")} e={e} />;
+  const publicar = async () => {
+    // what the CFP does not allow goes on the air only when the psychologist says so, seeing each sentence
+    if (graves.length && !(await confirmar({ titulo: "Publicar com avisos do CFP?", perigo: true, confirmar: "Publicar mesmo assim", cancelar: "Corrigir",
+      texto: (
+        <div className="col" style={{ gap: 10 }}>
+          <p style={{ margin: 0 }}>{graves.length === 1 ? "Um ponto do site vai" : `${graves.length} pontos do site vão`} contra as regras do CFP para a divulgação:</p>
+          <ul className="avisos-confirmar">{graves.map((a) => <li key={a.secao + a.trecho + a.motivos[0]}>{textoCfp(a)}</li>)}</ul>
+          <p className="small muted" style={{ margin: 0 }}>O que vai ao ar é de responsabilidade de quem assina o site.</p>
+        </div>
+      ) }))) return;
+    const r = await act(() => api.post<Estado>("/site/publicar", {}), e.no_ar ? "Mudanças publicadas." : "Site publicado. Já está no ar.");
     if (r) setE(r);
   };
+  const tirar = async () => {
+    if (!(await confirmar({ titulo: "Tirar o site do ar?", texto: "A página volta ao formato simples, e o rascunho continua aqui para publicar de novo.", confirmar: "Tirar do ar", perigo: true }))) return;
+    const r = await act(() => api.post<Estado>("/site/tirar", {}), "O site saiu do ar. A página voltou ao formato simples.");
+    if (r) setE(r);
+  };
+  const ajustarModalidade = async () => {
+    const r = await act(() => api.post<Estado>("/site/modalidade", {}));
+    if (r) { aplicar(r, "Pronto. Os cartões de Como trabalho e as perguntas seguem o jeito como você atende agora."); setVersao((v) => v + 1); }
+  };
+  const assinar = (titulo_prof: string) => void act(() => api.put("/profile", { titulo_prof }), "Assinatura salva. O site e os posts já usam.");
   const status = e.no_ar ? (e.pendente ? "No ar, com mudanças não publicadas" : "No ar") : "Rascunho, ainda não publicado";
-  const avisos = [...new Set([...avisosIa, ...e.avisos])];
+  const editar = (t: TipoSecao | "") => t && <button type="button" className="btn sm" onClick={() => setEditando(t)} aria-label={`Editar ${e.nomes[t]}`}><Pencil size={13} />Editar</button>;
   return (
     <div className="editor-site">
       <div className="col" style={{ gap: 14, minWidth: 0 }}>
@@ -717,22 +875,68 @@ function EditorSite({ e, setE, onMontar }: { e: SiteEstado; setE: (n: SiteEstado
             <button type="button" className="btn brand" disabled={e.no_ar && !e.pendente} onClick={publicar}>{e.no_ar ? "Publicar as mudanças" : "Publicar o site"}</button>
             {e.no_ar && <a className="btn" href={e.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={15} />Abrir o site</a>}
             <button type="button" className="btn ghost" onClick={() => onMontar("visual")}><Palette size={15} />Visual do site</button>
-            <button type="button" className="btn ghost" onClick={() => onMontar("sobre")}><Sparkles size={15} />Respostas e montar de novo</button>
+            <button type="button" className="btn ghost" onClick={() => onMontar("sobre")}>{e.ia && <Sparkles size={15} />}Respostas e montar de novo</button>
             {e.no_ar && <button type="button" className="btn ghost" onClick={tirar}>Tirar do ar</button>}
           </div>
+          {anterior && (
+            <p className="small desfazer-site" role="status">Os textos do site acabaram de mudar.
+              <button type="button" className="btn sm ghost" onClick={() => void desfazer(anterior)}><Undo2 size={14} />Desfazer</button></p>
+          )}
         </section>
-        {(avisos.length > 0 || e.faltas.length > 0) && (
+        {cfp.length > 0 && (
+          <section className={`card col avisos-site avisos-cfp ${graves.length ? "grave" : ""}`} aria-labelledby="cfp-t">
+            <b className="small" id="cfp-t">Regras do CFP para a divulgação</b>
+            <ul className="faltas-site">
+              {cfp.map((a) => (
+                <li key={a.secao + a.trecho + a.motivos[0]} className={a.grave ? "grave" : ""}>
+                  {textoCfp(a)}
+                  {a.ajuste === "crp" ? (master ? <a className="btn sm" href="/configuracoes?aba=consultorio" onClick={onLink("/configuracoes?aba=consultorio")}>Preencher o CRP</a>
+                    : <span className="small muted">{PECA_AO_RESPONSAVEL}</span>)
+                    : a.ajuste === "titulo" ? (
+                      <select className="input sm" aria-label="Como você assina" defaultValue="" onChange={(ev) => ev.target.value && assinar(ev.target.value)}>
+                        <option value="">Assinar como</option><option value="Psicóloga">Psicóloga</option><option value="Psicólogo">Psicólogo</option>
+                      </select>
+                    ) : editar(a.secao)}
+                </li>
+              ))}
+            </ul>
+            {graves.length > 0 && <span className="tiny muted">O texto continua como você escreveu. Publicar com esses pontos pede uma confirmação.</span>}
+          </section>
+        )}
+        {(avisosIa.length > 0 || atencao.length > 0 || e.faltas.length > 0) && (
           <section className="card col avisos-site" aria-label="Avisos">
             <div className="row" style={{ justifyContent: "space-between" }}>
               <b className="small">{e.no_ar && !e.pendente ? "Pontos para revisar" : "Revise antes de publicar"}</b>
               {avisosIa.length > 0 && <button type="button" className="icon-btn" aria-label="Fechar os avisos da IA" onClick={() => setAvisosIa([])}><X size={16} /></button>}
             </div>
-            {avisos.length > 0 && <ul>{avisos.map((a) => <li key={a} className="small">{a}</li>)}</ul>}
+            {avisosIa.length > 0 && <ul>{avisosIa.map((a) => <li key={a} className="small">{a}</li>)}</ul>}
+            {/* what asks for a look: a whole sentence, or one explanation and the passages it is about */}
+            {atencao.some((a) => !a.trecho) && (
+              <ul className="faltas-site">
+                {atencao.filter((a) => !a.trecho).map((a) => <li key={a.secao + a.texto}><TextoAviso secao={a.secao} texto={a.texto} e={e} />{editar(a.secao)}</li>)}
+              </ul>
+            )}
+            {[...new Set(atencao.filter((a) => a.trecho).map((a) => a.texto))].map((t) => (
+              <div key={t} className="col" style={{ gap: 6 }}>
+                <span className="small">{t}</span>
+                <ul className="faltas-site">
+                  {atencao.filter((a) => a.trecho && a.texto === t).map((a) => (
+                    <li key={a.secao + a.trecho}><span className="small">Em {a.secao && e.nomes[a.secao]}: <q>{a.trecho}</q></span>{editar(a.secao)}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+            {atencao.some((a) => a.ajustar) && (
+              <div className="row wrap" style={{ gap: 8 }}>
+                <button type="button" className="btn sm" onClick={ajustarModalidade}>Atualizar os cartões e as perguntas</button>
+                <span className="tiny muted">Troca só os cartões e as perguntas sobre online e presencial. O resto do texto fica.</span>
+              </div>
+            )}
             {e.faltas.length > 0 && (
               <ul className="faltas-site">
                 {e.faltas.map((f) => (
                   <li key={f.texto}>
-                    <span className="small">{f.texto}</span>
+                    <span className="small">{semPasso(f.texto)}</span>
                     <button type="button" className="btn sm" onClick={() => onMontar(f.passo)} aria-label={`Completar: ${e.passos[f.passo]}`}>Completar</button>
                   </li>
                 ))}
@@ -749,10 +953,12 @@ function EditorSite({ e, setE, onMontar }: { e: SiteEstado; setE: (n: SiteEstado
             {d.secoes.map((s, i) => (
               <li key={s.tipo} className={s.ligada ? "" : "desligada"}>
                 {i === 0 ? <span className="secao-fixa" title="A capa fica sempre no começo">1</span> : (
-                  <span className="secao-ordem">
-                    <button type="button" className="icon-btn" aria-label={`Subir ${e.nomes[s.tipo]}`} disabled={i === 1} onClick={() => mover(i, -1)}><ArrowUp size={15} /></button>
-                    <button type="button" className="icon-btn" aria-label={`Descer ${e.nomes[s.tipo]}`} disabled={i === d.secoes.length - 1} onClick={() => mover(i, 1)}><ArrowDown size={15} /></button>
-                  </span>
+                  <MenuAcoes rotulo={`Mover ${e.nomes[s.tipo]}`} icone={<ArrowUpDown size={16} />} className="secao-ordem" itens={[
+                    { rotulo: "Subir", fazer: () => mover(i, i - 1), desligado: i === 1 },
+                    { rotulo: "Descer", fazer: () => mover(i, i + 1), desligado: i === d.secoes.length - 1 },
+                    { rotulo: "Para logo depois da capa", fazer: () => mover(i, 1), desligado: i === 1 },
+                    { rotulo: "Para o fim", fazer: () => mover(i, d.secoes.length - 1), desligado: i === d.secoes.length - 1 },
+                  ]} />
                 )}
                 <button type="button" className="secao-nome" onClick={() => setEditando(s.tipo)}>
                   <b>{s.tipo === "capa" ? "Capa" : s.titulo || e.nomes[s.tipo]}</b>
@@ -774,23 +980,99 @@ function EditorSite({ e, setE, onMontar }: { e: SiteEstado; setE: (n: SiteEstado
               {d.pautas.map((p) => (
                 <li key={p.titulo}>
                   <div className="col grow" style={{ gap: 2, minWidth: 0 }}><b>{p.titulo}</b>{p.angulo && <span className="small muted">{p.angulo}</span>}</div>
-                  <button type="button" className="btn sm" onClick={() => navigate(`/site?aba=artigos&ideia=${encodeURIComponent(p.titulo)}&pontos=${encodeURIComponent(p.angulo)}`)}>Escrever</button>
+                  <button type="button" className="btn sm" onClick={() => (e.ia ? navigate(`/site?aba=artigos&ideia=${encodeURIComponent(p.titulo)}&pontos=${encodeURIComponent(p.angulo)}`)
+                    : void escreverIdeia(act, p.titulo, p.angulo))}>Escrever</button>
                 </li>
               ))}
             </ul>
           </section>
         )}
       </div>
-      <Previa slug={marca?.slug ?? ""} versao={versao} foco={foco} noAr={e.no_ar} pendente={e.pendente} />
+      <PreviaAoLado slug={marca?.slug ?? ""} versao={versao} foco={foco} noAr={e.no_ar} pendente={e.pendente} />
       {editando && <EditarSecao key={editando} e={e} tipo={editando} onClose={() => setEditando(null)} onVisual={() => { setEditando(null); onMontar("visual"); }}
         onSalvo={(r, fechar) => { atualizar(r, editando); if (r.avisos_ia?.length) setAvisosIa(r.avisos_ia); if (fechar) setEditando(null); }} />}
     </div>
   );
 }
 
+type Acao = { rotulo: string; fazer: () => void; desligado?: boolean; perigo?: boolean };
+
+/** A button that opens a short list of actions ("Mover", "Mais ações"): one target big enough for a finger instead of
+ *  several small ones. Esc, a click outside or a choice closes it; the arrows go through the list. */
+function MenuAcoes({ rotulo, icone, itens, className = "" }: { rotulo: string; icone: ReactNode; itens: Acao[]; className?: string }) {
+  const [aberto, setAberto] = useState(false);
+  const caixa = useRef<HTMLDivElement>(null);
+  const botao = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!aberto) return;
+    const opcoes = () => Array.from(caixa.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? []);
+    opcoes()[0]?.focus();
+    const fora = (ev: PointerEvent) => { if (!caixa.current?.contains(ev.target as Node)) setAberto(false); };
+    const tecla = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); setAberto(false); botao.current?.focus(); return; }
+      if (ev.key === "Tab") { setAberto(false); return; }
+      if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
+      ev.preventDefault();
+      const xs = opcoes(), k = xs.indexOf(document.activeElement as HTMLButtonElement);
+      xs[(k + (ev.key === "ArrowDown" ? 1 : xs.length - 1)) % xs.length]?.focus();
+    };
+    const el = caixa.current;
+    document.addEventListener("pointerdown", fora);
+    el?.addEventListener("keydown", tecla);
+    return () => { document.removeEventListener("pointerdown", fora); el?.removeEventListener("keydown", tecla); };
+  }, [aberto]);
+  return (
+    <div className={`menu-acoes ${className}`} ref={caixa}>
+      <button ref={botao} type="button" className="icon-btn" aria-haspopup="menu" aria-expanded={aberto} aria-label={rotulo} title={rotulo} onClick={() => setAberto(!aberto)}>{icone}</button>
+      {aberto && (
+        <div className="menu-acoes-lista" role="menu" aria-label={rotulo}>
+          {itens.map((x) => <button key={x.rotulo} type="button" role="menuitem" disabled={x.desligado} className={x.perigo ? "perigo" : ""}
+            onClick={() => { setAberto(false); botao.current?.focus(); x.fazer(); }}>{x.rotulo}</button>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** An idea for an article, without the AI: a draft with its title, and its angle as the first lines to write from. */
+async function escreverIdeia(act: ReturnType<typeof useAction>, titulo: string, angulo: string) {
+  const a = await act(() => api.post<Artigo>("/artigos", { titulo, corpo: angulo }), "Rascunho criado com a ideia. Escreva com as suas palavras.");
+  if (a) navigate(`/site/artigos/${a.id}`);
+}
+
+type PropsPrevia = { slug: string; versao: number; foco: string; noAr: boolean; pendente: boolean; visual?: VisualSite; compacta?: boolean };
+
+/** Narrower than 1100 px, where the preview stops being beside the choices. */
+const ESTREITA = "(max-width: 1100px)";
+function useEstreita() {
+  const [estreita, setEstreita] = useState(() => window.matchMedia(ESTREITA).matches);
+  useEffect(() => {
+    const m = window.matchMedia(ESTREITA);
+    const mudou = () => setEstreita(m.matches);
+    m.addEventListener("change", mudou);
+    return () => m.removeEventListener("change", mudou);
+  }, []);
+  return estreita;
+}
+
+/** The preview beside the choices; on a narrower screen (a phone), where it would sit thousands of pixels below them,
+ *  a button that stays at hand opens it over the page. */
+function PreviaAoLado(p: PropsPrevia) {
+  const estreita = useEstreita();
+  const [aberta, setAberta] = useState(false);
+  if (!estreita) return <Previa {...p} />;
+  return (
+    <>
+      <button type="button" className="btn primary ver-previa" onClick={() => setAberta(true)}><Eye size={16} />Ver prévia</button>
+      {aberta && <Drawer title={p.compacta || !p.noAr || p.pendente ? "Prévia" : "Prévia do site"} onClose={() => setAberta(false)}><Previa {...p} naJanela /></Drawer>}
+    </>
+  );
+}
+
 /** The draft as the patients will see it, in a phone or on a computer. Only the psychologist sees it (?site=rascunho).
- *  `visual`: the look still on the wizard's screen, sent to the page as it changes. */
-function Previa({ slug, versao, foco, noAr, pendente, visual, compacta }: { slug: string; versao: number; foco: string; noAr: boolean; pendente: boolean; visual?: VisualSite; compacta?: boolean }) {
+ *  `visual`: the look still on the wizard's screen, sent to the page as it changes. `naJanela`: inside PreviaAoLado's
+ *  window, which carries the title. */
+function Previa({ slug, versao, foco, noAr, pendente, visual, compacta, naJanela }: PropsPrevia & { naJanela?: boolean }) {
   const [disp, setDisp] = useState<"celular" | "computador">("celular");
   const caixa = useRef<HTMLDivElement>(null);
   const quadro = useRef<HTMLIFrameElement>(null);
@@ -818,9 +1100,9 @@ function Previa({ slug, versao, foco, noAr, pendente, visual, compacta }: { slug
   const base = disp === "celular" ? 390 : 1280, alto = disp === "celular" ? (compacta ? 700 : 760) : 860;
   const escala = Math.min(1, Math.max(0.2, larg / base));
   return (
-    <aside className={`previa-site ${compacta ? "compacta" : ""}`} aria-label="Prévia do site">
-      <div className="row wrap" style={{ justifyContent: "space-between", gap: 8 }}>
-        <b className="small">{compacta ? "Prévia" : noAr && !pendente ? "Prévia do site" : "Prévia do rascunho"}</b>
+    <aside className={`previa-site ${compacta ? "compacta" : ""} ${naJanela ? "na-janela" : ""}`} aria-label="Prévia do site">
+      <div className="row wrap" style={{ justifyContent: naJanela ? "center" : "space-between", gap: 8 }}>
+        {!naJanela && <b className="small">{compacta ? "Prévia" : noAr && !pendente ? "Prévia do site" : "Prévia do rascunho"}</b>}
         <div className="toggle-row" role="radiogroup" aria-label="Ver em">
           <button type="button" role="radio" aria-checked={disp === "celular"} className={`opt ${disp === "celular" ? "on" : ""}`} onClick={() => setDisp("celular")}><Smartphone size={14} />Celular</button>
           <button type="button" role="radio" aria-checked={disp === "computador"} className={`opt ${disp === "computador" ? "on" : ""}`} onClick={() => setDisp("computador")}><Monitor size={14} />Computador</button>
@@ -871,10 +1153,11 @@ function ItensEditor({ itens, set, max, chaves, rotulos, novo }: {
 const formacaoInicial = (e: SiteEstado, s: SecaoSite): ItemFormacao[] =>
   e.respostas.formacao.length ? e.respostas.formacao : (s.formacao ?? []).map((nome) => ({ tipo: "outra" as const, nome, instituicao: "", ano: "" }));
 
-function EditarSecao({ e, tipo, onClose, onSalvo, onVisual }: { e: SiteEstado; tipo: TipoSecao; onClose: () => void; onSalvo: (r: SiteEstado, fechar: boolean) => void; onVisual: () => void }) {
+function EditarSecao({ e, tipo, onClose, onSalvo, onVisual }: { e: Estado; tipo: TipoSecao; onClose: () => void; onSalvo: (r: Estado, fechar: boolean) => void; onVisual: () => void }) {
   const { marca } = useApp();
   const toast = useToast();
   const act = useAction();
+  const confirmar = useConfirmar();
   const [s, setS] = useState<SecaoSite>(() => e.rascunho!.secoes.find((x) => x.tipo === tipo)!);
   const [formacao, setFormacao] = useState<ItemFormacao[]>(() => formacaoInicial(e, s));
   const [cad, setCad] = useState<CadastroSite>(e.cadastro);
@@ -882,19 +1165,30 @@ function EditarSecao({ e, tipo, onClose, onSalvo, onVisual }: { e: SiteEstado; t
   const [antes, setAntes] = useState<SecaoSite | null>(null);
   const [pedido, setPedido] = useState("");
   const [refazendo, setRefazendo] = useState(false);
+  // what the window had when it opened (or was last saved): anything else is typed and not saved yet
+  const agora = JSON.stringify([s, formacao, cad, b.como_chegar, b.acessibilidade]);
+  const [salvo, setSalvo] = useState(agora);
+  const sujo = agora !== salvo || !!pedido.trim();
+  useAvisoAoSair(sujo);  // closing the tab or going to another screen asks too
+  const fechar = async () => { if (!sujo || (await confirmar(descartar))) onClose(); };
   const nome = e.nomes[tipo];
-  const avisos = e.avisos.filter((a) => a.startsWith(`Em ${nome},`));
+  const cfpAqui = (e.cfp ?? []).filter((a) => a.secao === tipo && a.trecho), atencaoAqui = (e.atencao ?? []).filter((a) => a.secao === tipo);
   const restam = useRestam("site");
   const comS = (secoes: SecaoSite[]) => secoes.map((x) => (x.tipo === tipo ? s : x));
   const salvar = async () => {
     const r = await act(async () => {
       if (tipo === "onde") {
         await api.put("/site", { secoes: comS(e.rascunho!.secoes) });
-        return api.put<SiteEstado>("/site/respostas", { base: { ...e.respostas, como_chegar: b.como_chegar, acessibilidade: b.acessibilidade }, cadastro: editaveis(cad) });
+        return api.put<Estado>("/site/respostas", { base: { ...e.respostas, como_chegar: b.como_chegar, acessibilidade: b.acessibilidade }, cadastro: editaveis(cad) });
       }
-      return api.put<SiteEstado>("/site", { secoes: comS(e.rascunho!.secoes), ...(tipo === "sobre" ? { base: { ...e.respostas, formacao } } : {}) });
+      return api.put<Estado>("/site", { secoes: comS(e.rascunho!.secoes), ...(tipo === "sobre" ? { base: { ...e.respostas, formacao } } : {}) });
     }, "Seção salva.");
-    if (r) { if (tipo === "onde") changed(); onSalvo(r, true); }
+    if (!r) return;
+    // another way of seeing people: the words that still say the old one are listed in the editor, with a way to update them
+    if (tipo === "onde" && cad.modalidade !== e.cadastro.modalidade && r.atencao?.some((a) => a.ajustar || a.texto.startsWith("Você atende")))
+      toast("Seção salva. Alguns textos ainda falam do jeito antigo de atender: veja em Revise antes de publicar.");
+    if (tipo === "onde") changed();
+    onSalvo(r, true);
   };
   const refazer = async (p: string) => {
     if (!p.trim()) return;
@@ -902,9 +1196,11 @@ function EditarSecao({ e, tipo, onClose, onSalvo, onVisual }: { e: SiteEstado; t
     try {
       // the AI starts from the words on the screen: they are saved first
       await api.put("/site", { secoes: comS(e.rascunho!.secoes) });
-      const r = await api.post<SiteEstado>("/site/ia/secao", { tipo, pedido: p });
+      const r = await api.post<Estado>("/site/ia/secao", { tipo, pedido: p });
+      const nova = r.rascunho!.secoes.find((x) => x.tipo === tipo)!;
       setAntes(s);
-      setS(r.rascunho!.secoes.find((x) => x.tipo === tipo)!);
+      setS(nova);
+      setSalvo(JSON.stringify([nova, formacao, cad, b.como_chegar, b.acessibilidade]));
       setPedido("");
       onSalvo(r, false);
       toast("Pronto. Confira o texto novo; se preferir, volte ao anterior.");
@@ -917,19 +1213,20 @@ function EditarSecao({ e, tipo, onClose, onSalvo, onVisual }: { e: SiteEstado; t
   );
   const titulo = <Field label="Título da seção"><input className="input" maxLength={60} value={s.titulo ?? ""} onChange={(ev) => setS({ ...s, titulo: ev.target.value })} /></Field>;
   return (
-    <Drawer title={tipo === "capa" ? "Capa" : nome} onClose={onClose}
+    <Drawer title={tipo === "capa" ? "Capa" : nome} onClose={onClose} sujo={sujo}
       sub={tipo === "capa" ? "Abre o site com o seu nome, foto e CRP." : DE_ONDE[tipo] ?? "O que aparece nesta seção do site."}
-      footer={<><button type="button" className="btn" onClick={onClose}>Fechar</button><button type="button" className="btn primary" onClick={salvar} disabled={refazendo}>Salvar</button></>}>
+      footer={<><button type="button" className="btn" onClick={fechar}>Fechar</button><button type="button" className="btn primary" onClick={salvar} disabled={refazendo}>Salvar</button></>}>
       <div className="form">
         {tipo === "capa" && (
           <>
             <Field label="Frase embaixo do nome" hint={`Diz quem você atende e como. Vazia, usa a frase da clínica${marca?.frase ? `: "${marca.frase}"` : ""}.`}>
               <input className="input" maxLength={140} value={s.frase ?? ""} onChange={(ev) => setS({ ...s, frase: ev.target.value })} placeholder="Psicoterapia para adultos, online" />
             </Field>
-            <div><button type="button" className="btn sm" onClick={onVisual}><Palette size={14} />Mudar o visual da capa e do site</button></div>
+            <div><button type="button" className="btn sm" onClick={async () => { if (!sujo || (await confirmar(descartar))) onVisual(); }}><Palette size={14} />Mudar o visual da capa e do site</button></div>
           </>
         )}
         {tipo !== "capa" && titulo}
+        {tipo === "horarios" && <HorariosLivres />}
         {tipo === "sobre" && (
           <>
             {texto("texto", "Texto", 1500, 9)}
@@ -946,7 +1243,10 @@ function EditarSecao({ e, tipo, onClose, onSalvo, onVisual }: { e: SiteEstado; t
             <CampoFotos papel="espaco" formato="espaco" max={4} usadas={cad.galeria.map((g) => g.id)} rotulo="Foto do espaço" cores={[marca?.cor ?? "", marca?.cor_escura ?? ""]}
               vazio="A sala, a recepção, a vista. Sem pessoas e sem nada de pacientes. Elas ficam salvas na hora."
               onMudar={async (ids) => {
-                try { const r = await api.put<SiteEstado>("/site/respostas", { cadastro: { galeria: ids } }); setCad(r.cadastro); onSalvo(r, false); }
+                try {
+                  const r = await api.put<Estado>("/site/respostas", { cadastro: { galeria: ids } });
+                  setCad(r.cadastro); setSalvo(JSON.stringify([s, formacao, r.cadastro, b.como_chegar, b.acessibilidade])); onSalvo(r, false);
+                }
                 catch (x) { toast((x as Error).message, true); }
               }} />
           </div>
@@ -971,7 +1271,18 @@ function EditarSecao({ e, tipo, onClose, onSalvo, onVisual }: { e: SiteEstado; t
           <ItensEditor itens={s.itens ?? []} set={(itens) => setS({ ...s, itens })} max={8} chaves={["pergunta", "resposta"]} rotulos={["Pergunta", "Resposta"]} novo="Somar uma pergunta" />
         )}
         {tipo === "contato" && texto("texto", "Convite", 300, 3)}
-        {avisos.length > 0 && <div className="note small" style={{ background: "var(--warn-soft)", borderColor: "transparent" }}>{avisos.map((a) => <p key={a} style={{ margin: 0 }}>{a}</p>)}</div>}
+        {(cfpAqui.length > 0 || atencaoAqui.length > 0) && (
+          <div className="note small avisos-secao" role="status">
+            <b>Vale revisar nesta seção</b>
+            {cfpAqui.length > 0 && <ul>{cfpAqui.map((a) => { const t = a.motivos.join(" e "); return <li key={a.trecho}><q>{a.trecho}</q> {t.charAt(0).toUpperCase() + t.slice(1)}.</li>; })}</ul>}
+            {[...new Set(atencaoAqui.map((a) => a.texto))].map((t) => (
+              <div key={t} className="col" style={{ gap: 4 }}>
+                <span>{t}</span>
+                {atencaoAqui.some((a) => a.texto === t && a.trecho) && <ul>{atencaoAqui.filter((a) => a.texto === t && a.trecho).map((a) => <li key={a.trecho}><q>{a.trecho}</q></li>)}</ul>}
+              </div>
+            ))}
+          </div>
+        )}
         {COM_IA.includes(tipo) && e.ia && (
           <div className="refazer-ia col" style={{ gap: 8 }}>
             <b className="small row" style={{ gap: 6 }}><Sparkles size={14} />Pedir à IA para reescrever</b>
@@ -989,14 +1300,42 @@ function EditarSecao({ e, tipo, onClose, onSalvo, onVisual }: { e: SiteEstado; t
   );
 }
 
+/** "Horários livres" right in its section: the same switch as in Divulgação, Link na bio. */
+function HorariosLivres() {
+  const { marca } = useApp();
+  const act = useAction();
+  const aceitando = marca?.aceitando === undefined || !!marca.aceitando;
+  return (
+    <div className="col" style={{ gap: 6 }}>
+      <label className="row small" style={{ gap: 10, cursor: aceitando ? "pointer" : undefined }}>
+        <input type="checkbox" className="switch" checked={!!marca?.mostrar_horarios && aceitando} disabled={!aceitando}
+          onChange={(ev) => void act(() => api.put("/profile", { mostrar_horarios: ev.target.checked }), ev.target.checked ? "Os horários livres aparecem no site." : "Os horários livres saíram do site.")} />
+        Mostrar os horários livres no site
+      </label>
+      {!aceitando && <span className="tiny muted">Você marcou que está sem horários para novos pacientes. Para mudar, veja {link("/divulgacao?aba=bio", "Divulgação, Link na bio")}.</span>}
+    </div>
+  );
+}
+
 /* ================================================================ the articles */
 function AbaArtigos({ ideia }: { ideia: string | null }) {
   const { ov } = useApp();
   const loc = useLocation();
   const { data } = useData<ArtigosLista>("/artigos");
   const act = useAction();
-  const [escrever, setEscrever] = useState<{ ideia: string; pontos: string } | null>(ideia ? { ideia, pontos: loc.params.get("pontos") ?? "" } : null);
+  const [escrever, setEscrever] = useState<{ ideia: string; pontos: string } | null>(null);
   const restam = useRestam("artigo");
+  const comIa = !!data?.ia && restam > 0;
+  // an idea: with the AI, its window opens with it; without it (or with no requests left), a draft starts from it
+  const ideiaAqui = (titulo: string, pontos: string) => (comIa ? setEscrever({ ideia: titulo, pontos }) : void escreverIdeia(act, titulo, pontos));
+  const pedida = useRef(false);
+  useEffect(() => {
+    if (!data || !ideia || pedida.current) return;
+    pedida.current = true;
+    const pontos = loc.params.get("pontos") ?? "";
+    navigate("/site?aba=artigos", true);  // coming back to this address does not start another draft
+    ideiaAqui(ideia, pontos);
+  }, [data]);  // eslint-disable-line react-hooks/exhaustive-deps
   if (!data) return <Loading />;
   const novo = async () => { const a = await act(() => api.post<Artigo>("/artigos", { titulo: "Artigo sem título" })); if (a) navigate(`/site/artigos/${a.id}`); };
   const datas = proximas(ov ? parse(ov.agora) : new Date()).slice(0, 3);
@@ -1006,7 +1345,7 @@ function AbaArtigos({ ideia }: { ideia: string | null }) {
         <div className="row wrap" style={{ justifyContent: "space-between", gap: 10 }}>
           <div className="col" style={{ gap: 2 }}>
             <h2 className="h3" id="artigos-t">Seus artigos</h2>
-            {data.ia ? <Cota recurso="artigo" /> : <span className="small muted">Escreva do seu jeito: a IA ainda não foi ligada neste servidor.</span>}
+            {data.ia ? <Cota recurso="artigo" /> : <span className="small muted">Escreva do seu jeito, a partir de uma ideia ou do zero. A IA ainda não está disponível neste servidor.</span>}
           </div>
           <div className="row wrap" style={{ gap: 8 }}>
             <button type="button" className="btn" onClick={novo}><Pencil size={15} />Escrever do zero</button>
@@ -1015,7 +1354,7 @@ function AbaArtigos({ ideia }: { ideia: string | null }) {
         </div>
         {data.artigos.length === 0 ? (
           <Vazio cena="caderno" titulo="Nenhum artigo ainda" compacto>
-            Artigos ajudam quem procura ajuda a te conhecer e levam o seu site ao Google. Comece por uma das ideias ao lado, ou pela sua.
+            Artigos ajudam quem procura ajuda a te conhecer e levam o seu site ao Google. Comece por uma das ideias para escrever, ou pela sua.
           </Vazio>
         ) : (
           <ul className="lista-artigos">
@@ -1043,17 +1382,17 @@ function AbaArtigos({ ideia }: { ideia: string | null }) {
           {data.pautas.map((p) => (
             <li key={p.titulo}>
               <div className="col grow" style={{ gap: 2, minWidth: 0 }}><b>{p.titulo}</b>{p.angulo && <span className="small muted">{p.angulo}</span>}</div>
-              <button type="button" className="btn sm" disabled={!data.ia || restam <= 0} onClick={() => setEscrever({ ideia: p.titulo, pontos: p.angulo })}>Escrever</button>
+              <button type="button" className="btn sm" onClick={() => ideiaAqui(p.titulo, p.angulo)}>Escrever</button>
             </li>
           ))}
           {datas.map((c) => (
             <li key={c.id}>
               <div className="col grow" style={{ gap: 2, minWidth: 0 }}><b>{c.nome}</b><span className="small muted">{c.sobre}</span></div>
-              <button type="button" className="btn sm" disabled={!data.ia || restam <= 0} onClick={() => setEscrever({ ideia: `${c.nome}: ${c.sobre}`, pontos: "" })}>Escrever</button>
+              <button type="button" className="btn sm" onClick={() => ideiaAqui(c.nome, c.sobre)}>Escrever</button>
             </li>
           ))}
         </ul>
-        {data.pautas.length === 0 && <p className="tiny muted" style={{ margin: 0 }}>Monte o site com IA, na aba Site, para receber ideias a partir dos temas com que você trabalha.</p>}
+        {data.pautas.length === 0 && data.ia && <p className="tiny muted" style={{ margin: 0 }}>Monte o site com IA, em {link("/site", "Site")}, para receber ideias a partir dos temas com que você trabalha.</p>}
       </section>
       {escrever && <EscreverComIA inicial={escrever} onClose={() => setEscrever(null)} />}
     </div>
@@ -1067,6 +1406,9 @@ function EscreverComIA({ inicial, onClose }: { inicial: { ideia: string; pontos:
   const [f, setF] = useState({ ideia: inicial.ideia, pontos: inicial.pontos, publico: "", tamanho: "medio" });
   const [escrevendo, setEscrevendo] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const confirmar = useConfirmar();
+  const sujo = f.ideia !== inicial.ideia || f.pontos !== inicial.pontos || !!f.publico.trim();
+  const cancelar = async () => { if (!sujo || (await confirmar(descartar))) onClose(); };
   const enviar = async (ev: FormEvent) => {
     ev.preventDefault();
     setEscrevendo(true); setErro(null);
@@ -1078,8 +1420,8 @@ function EscreverComIA({ inicial, onClose }: { inicial: { ideia: string; pontos:
     } catch (x) { setErro((x as Error).message); setEscrevendo(false); }
   };
   return (
-    <Drawer title="Escrever com IA" sub="A IA escreve um rascunho com o seu tom e a sua abordagem. Você revisa tudo antes de publicar." onClose={onClose}
-      footer={<><button type="button" className="btn" onClick={onClose}>Cancelar</button><button type="submit" form="escrever-ia" className="btn brand" disabled={escrevendo || !f.ideia.trim()}><Sparkles size={15} />{escrevendo ? "Escrevendo" : "Escrever o rascunho"}</button></>}>
+    <Drawer title="Escrever com IA" sub="A IA escreve um rascunho com o seu tom e a sua abordagem. Você revisa tudo antes de publicar." onClose={onClose} sujo={sujo && !escrevendo}
+      footer={<><button type="button" className="btn" onClick={cancelar}>Cancelar</button><button type="submit" form="escrever-ia" className="btn brand" disabled={escrevendo || !f.ideia.trim()}><Sparkles size={15} />{escrevendo ? "Escrevendo" : "Escrever o rascunho"}</button></>}>
       <form id="escrever-ia" className="form" onSubmit={enviar}>
         <Field label="Sobre o que é o artigo?"><input className="input" required maxLength={300} value={f.ideia} onChange={(ev) => setF({ ...f, ideia: ev.target.value })} placeholder="Ansiedade antes de dormir" autoFocus /></Field>
         <Field label="O que você quer que ele diga? (opcional)" hint="Pontos, exemplos do dia a dia, o que costuma explicar nas sessões. Números e pesquisas, só se você der a fonte.">
@@ -1106,8 +1448,28 @@ function EscreverComIA({ inicial, onClose }: { inicial: { ideia: string; pontos:
 const dadosDaArte = (a: Artigo, m: Marca) => ({ titulo: a.titulo, tema: a.temas[0] ?? "", nome_consultorio: m.nome_consultorio, cor: a.cores?.cor || m.cor,
   cor_escura: a.cores?.cor_escura || m.cor_escura, foto: m.foto, foto_tipo: m.foto_tipo });
 
-/** What the art on the server was drawn for (capa_de): the title and the colours, so either changed draws it again. */
-const chaveArte = (a: Artigo) => (a.cores ? `${a.titulo} | ${a.cores.cor}${a.cores.cor_escura}`.toUpperCase() : a.titulo);
+/** What the art on the server was drawn for (capa_de, artigos.chave_da_arte): the title and the colours it is drawn in,
+ *  written the way the server keeps a line, so it matches until one of them really changes. */
+const chaveArte = (a: Artigo, m: Marca) => {
+  const d = dadosDaArte(a, m);
+  return [d.titulo, d.cor, d.cor_escura].map((x) => (x || "").replace(/\s*[—–]\s*/g, ", ").replace(/\*\*|__|`|~~/g, "").replace(/\s+/g, " ").trim()).join("|").toUpperCase();
+};
+const artePronta = (a: Artigo, m: Marca) => !!a.capa && (a.capa_de || "").toUpperCase() === chaveArte(a, m);
+/** The text an article saves (the cover and the state go their own ways). */
+const textosDe = (x: Artigo) => ({ titulo: x.titulo, resumo: x.resumo, corpo: x.corpo ?? "", temas: x.temas });
+
+/** The virtual keyboard open on a phone: the article's bar gets out of the way of the text. */
+function useTecladoAberto() {
+  const [aberto, setAberto] = useState(false);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const medir = () => setAberto(window.innerHeight - vv.height > 150);
+    vv.addEventListener("resize", medir);
+    return () => vv.removeEventListener("resize", medir);
+  }, []);
+  return aberto;
+}
 
 function CapaPrevia({ a, marca, className = "capa-artigo-previa" }: { a: Artigo; marca: Marca | null; className?: string }) {
   const cv = useRef<HTMLCanvasElement>(null);
@@ -1130,24 +1492,42 @@ function EditorArtigo({ id }: { id: number }) {
   const [antes, setAntes] = useState<Artigo["antes"] | null>(null);
   const [revisando, setRevisando] = useState(false);
   const [pedido, setPedido] = useState("");
+  // "Banner" chosen and no image sent yet: only on the screen, so the article on the air keeps its art meanwhile
+  const [bannerEscolhido, setBannerEscolhido] = useState(false);
   const corpoRef = useRef<HTMLTextAreaElement>(null);
   const timer = useRef(0);
+  const pendente = useRef(false);  // a draft's words waiting for their save
   const ultimo = useRef<Artigo | null>(null);
   const arteFeita = useRef(false);
   ultimo.current = a;
   const restam = useRestam("artigo");
+  const confirmar = useConfirmar();
+  const teclado = useTecladoAberto();
   useEffect(() => { if (data && !ultimo.current) setA(data); }, [data]);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-  // an article on the air with the art but no picture of it yet (from before "Sem capa" went away): drawn now
+  // leaving (another screen, or closing the tab) with a draft's last words not saved yet: they go now
   useEffect(() => {
-    if (!a || !marca || arteFeita.current || a.status !== "publicado" || a.capa_tipo !== "arte" || (a.capa && a.capa_de === chaveArte(a))) return;
+    const ja = () => {
+      const x = ultimo.current;
+      if (!pendente.current || !x) return;
+      pendente.current = false;
+      window.clearTimeout(timer.current);
+      void fetch(`/api/artigos/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(textosDe(x)), keepalive: true }).catch(() => {});
+    };
+    window.addEventListener("pagehide", ja);
+    return () => { window.removeEventListener("pagehide", ja); ja(); };
+  }, [id]);
+  // one on the air keeps its changes on the screen until "Salvar no site": leaving asks first
+  useAvisoAoSair(mudou && a?.status === "publicado");
+  // an article on the air with the art but no picture of it at all (from before "Sem capa" went away): drawn now. One
+  // that has its art is drawn again only when it is saved with another title or colours, never just by opening it
+  useEffect(() => {
+    if (!a || !marca || arteFeita.current || a.status !== "publicado" || a.capa_tipo !== "arte" || a.capa) return;
     arteFeita.current = true;
     void garantirCapa(a).catch(() => { /* tried again on the next save */ });
   });  // eslint-disable-line react-hooks/exhaustive-deps
   if (error) return <div className="card"><Vazio cena="pagina-nao-encontrada" titulo="Artigo não encontrado" acao={<a className="btn" href="/site?aba=artigos" onClick={onLink("/site?aba=artigos")}>Ver os artigos</a>}>{error}</Vazio></div>;
   if (!a || !marca) return <Loading />;
   const publicado = a.status === "publicado";
-  const textos = (x: Artigo) => ({ titulo: x.titulo, resumo: x.resumo, corpo: x.corpo ?? "", temas: x.temas });
   async function gravar(campos: Partial<Artigo>) {
     const r = await api.patch<Artigo>(`/artigos/${id}`, campos);
     setA((x) => x && { ...x, slug: r.slug, avisos: r.avisos, leitura: r.leitura, atualizado_em: r.atualizado_em, capa: r.capa, capa_url: r.capa_url, capa_de: r.capa_de, capa_tipo: r.capa_tipo, status: r.status });
@@ -1160,36 +1540,47 @@ function EditorArtigo({ id }: { id: number }) {
     setMudou(true);
     if (publicado) return;
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => { const x = ultimo.current; if (x) gravar(textos(x)).then(() => setMudou(false), (e: Error) => toast(e.message, true)); }, 900);
+    pendente.current = true;
+    timer.current = window.setTimeout(() => {
+      const x = ultimo.current;
+      pendente.current = false;
+      if (x) gravar(textosDe(x)).then(() => setMudou(false), (e: Error) => { pendente.current = true; toast(e.message, true); });
+    }, 900);
   };
-  /** The art cover is drawn again when the title or the site's colours changed since it was made. */
+  /** The art cover is drawn again when the title or the colours it is drawn in changed since it was made (on the server,
+   *  the new drawing takes the old one's address). `capa_tipo` goes with it: from the banner back to the art, in one step. */
   async function garantirCapa(x: Artigo) {
-    if (x.capa_tipo !== "arte" || (x.capa && x.capa_de === chaveArte(x))) return;
+    if (x.capa_tipo !== "arte" || artePronta(x, marca!)) return;
     const dados = await capaComoImagem(dadosDaArte(x, marca!));
     const img = await api.post<{ id: string }>("/personalizar/imagens", { papel: "artigo", dados });
-    await gravar({ capa: img.id, capa_de: chaveArte(x) });
+    await gravar({ capa: img.id, capa_de: chaveArte(x, marca!), capa_tipo: "arte" });
   }
   const salvarTudo = async () => {
     window.clearTimeout(timer.current);
-    const r = await act(async () => { await gravar(textos(a)); if (publicado) await garantirCapa(a); }, publicado ? "Alterações no ar." : "Salvo.");
+    pendente.current = false;
+    const r = await act(async () => { await gravar(textosDe(a)); if (publicado) await garantirCapa(a); }, publicado ? "Alterações no ar." : "Salvo.");
     if (r !== null) setMudou(false);
   };
   const publicar = async () => {
     window.clearTimeout(timer.current);
+    pendente.current = false;
     const r = await act(async () => {
-      await gravar(textos(a));
+      await gravar(textosDe(a));
       await garantirCapa(a);
       return api.post<Artigo>(`/artigos/${id}/publicar`, {});
     }, "Artigo publicado no seu site.");
     if (r) { setA((x) => x && { ...x, status: r.status, publicado_em: r.publicado_em }); setMudou(false); changed(); }
   };
   const despublicar = async () => {
+    if (!(await confirmar({ titulo: "Tirar o artigo do ar?", perigo: true, confirmar: "Tirar do ar", cancelar: "Manter no ar",
+      texto: `O link deixa de abrir, inclusive onde já foi compartilhado, até você publicar de novo.${mudou ? " As alterações que ainda não foram para o site ficam só nesta tela até você salvar." : ""}` }))) return;
     const r = await act(() => api.post<Artigo>(`/artigos/${id}/despublicar`, {}), "O artigo saiu do ar. Continua aqui como rascunho.");
     if (r) setA((x) => x && { ...x, status: r.status });
   };
   const apagar = async () => {
-    if (!window.confirm(`Apagar "${a.titulo}"? Não tem como desfazer.`)) return;
+    if (!(await confirmar({ titulo: "Apagar o artigo?", texto: `"${a.titulo}" sai da sua lista${publicado ? " e do site" : ""}. Não dá para desfazer.`, confirmar: "Apagar", cancelar: "Manter o artigo", perigo: true }))) return;
     window.clearTimeout(timer.current);
+    pendente.current = false;
     // not through useAction: its reload would ask again for the article that is gone (the list loads on its own)
     try { await api.del(`/artigos/${id}`); } catch (x) { toast((x as Error).message, true); return; }
     navigate("/site?aba=artigos");
@@ -1200,7 +1591,8 @@ function EditorArtigo({ id }: { id: number }) {
     setRevisando(true);
     try {
       window.clearTimeout(timer.current);
-      await gravar(textos(a));  // the AI starts from the words on the screen
+      pendente.current = false;
+      await gravar(textosDe(a));  // the AI starts from the words on the screen
       const r = await api.post<Artigo>(`/artigos/${id}/ia`, { pedido: p });
       setAntes(r.antes ?? null);
       setA({ ...r, ia: a.ia, cores: a.cores }); setMudou(false); setPedido("");
@@ -1213,13 +1605,19 @@ function EditorArtigo({ id }: { id: number }) {
     const r = await act(() => gravar({ titulo: antes.titulo, resumo: antes.resumo, corpo: antes.corpo, temas: antes.temas, post: antes.post }), "Texto anterior de volta.");
     if (r) { setA((x) => x && { ...x, ...antes }); setAntes(null); }
   };
-  const capa = async (tipo: CapaTipo) => {
-    const r = await act(() => gravar({ capa_tipo: tipo }));
-    if (r && tipo === "arte" && publicado) await act(() => garantirCapa({ ...a, ...r, capa_tipo: "arte" }));
+  // "Banner" goes to the server only with its image; back to the art, an article on the air gets it drawn and swapped
+  // in one step: the cover on the site and in the shared links never goes blank in between
+  const tipoCapa: CapaTipo = bannerEscolhido ? "banner" : a.capa_tipo;
+  const voltarArte = async () => { if (publicado) await garantirCapa({ ...a, capa_tipo: "arte" }); else await gravar({ capa_tipo: "arte" }); };
+  const escolherCapa = async (tipo: CapaTipo) => {
+    if (tipo === "banner") { setBannerEscolhido(true); return; }
+    setBannerEscolhido(false);
+    if (a.capa_tipo !== "arte") await act(voltarArte);
   };
   const usarBanner = async (ids: string[]) => {
-    await gravar({ capa: ids[0] ?? null, capa_tipo: "banner", capa_de: "" });
-    toast(ids[0] ? "Banner salvo." : "O banner saiu do artigo.");
+    if (ids[0]) { if (await act(() => gravar({ capa: ids[0], capa_tipo: "banner", capa_de: "" }), "Banner salvo.")) setBannerEscolhido(false); return; }
+    setBannerEscolhido(false);
+    await act(voltarArte, "O banner saiu. O artigo volta a usar a arte.");
   };
   const inserir = (marcaTexto: string, fim = "", linha = false) => {
     const el = corpoRef.current;
@@ -1272,14 +1670,15 @@ function EditorArtigo({ id }: { id: number }) {
             <b id="capa-t" className="small">Capa</b>
             <div className="toggle-row" role="radiogroup" aria-label="Capa">
               {([["arte", "Arte com as suas cores"], ["banner", "Banner"]] as const).map(([k, l]) => (
-                <button key={k} type="button" role="radio" aria-checked={a.capa_tipo === k} className={`opt ${a.capa_tipo === k ? "on" : ""}`} onClick={() => a.capa_tipo !== k && capa(k)}>{l}</button>
+                <button key={k} type="button" role="radio" aria-checked={tipoCapa === k} className={`opt ${tipoCapa === k ? "on" : ""}`} onClick={() => tipoCapa !== k && escolherCapa(k)}>{l}</button>
               ))}
             </div>
-            {a.capa_tipo === "arte" && <CapaPrevia a={a} marca={marca} />}
-            {a.capa_tipo === "banner" && (
+            {tipoCapa === "arte" && <CapaPrevia a={a} marca={marca} />}
+            {tipoCapa === "banner" && (
               <CampoFotos papel="artigo" formato="banner" max={1} usadas={temBanner ? [a.capa!] : []} rotulo="Banner" cores={[marca.cor, marca.cor_escura]}
                 vazio="Escolha uma imagem horizontal, sem pessoas identificáveis. Ela é recortada em 1200 × 630." onMudar={usarBanner} />
             )}
+            {bannerEscolhido && publicado && <span className="tiny muted">Até você escolher a imagem, o artigo no ar continua com a arte.</span>}
             <span className="tiny muted">A capa aparece no site e quando alguém compartilha o link no WhatsApp ou no Instagram.</span>
           </section>
           {avisos.length > 0 && (
@@ -1288,19 +1687,21 @@ function EditorArtigo({ id }: { id: number }) {
               <ul>{avisos.map((x) => <li key={x} className="small">{x}</li>)}</ul>
             </section>
           )}
-          <section className="card col refazer-ia" style={{ gap: 8 }} aria-labelledby="revisar-t">
-            <b id="revisar-t" className="small row" style={{ gap: 6 }}><Sparkles size={14} />Revisar com IA</b>
-            <div className="pz-fichas">{["Mais curto", "Linguagem mais simples", "Mais exemplos do dia a dia", "Título mais claro"].map((p) => (
-              <button key={p} type="button" className="pz-ficha" disabled={revisando || semIa || restam <= 0} onClick={() => revisar(p)}>{p}</button>
-            ))}</div>
-            <form className="row" style={{ gap: 8 }} onSubmit={(ev) => { ev.preventDefault(); void revisar(pedido); }}>
-              <input className="input" maxLength={300} value={pedido} onChange={(ev) => setPedido(ev.target.value)} placeholder="Ou diga como" aria-label="O que mudar no artigo" />
-              <button type="submit" className="btn sm" disabled={revisando || semIa || restam <= 0 || !pedido.trim()}>Pedir</button>
-            </form>
-            <span className="tiny muted">{revisando ? "A IA está revisando o artigo..." : semIa ? "A IA ainda não foi ligada neste servidor." : publicado ? "O artigo está no ar: a revisão aparece no site assim que fica pronta." : "Conta como um pedido de IA para artigos."}</span>
-            {!semIa && <Cota recurso="artigo" />}
-            {antes && <div><button type="button" className="btn sm ghost" onClick={desfazer}><Undo2 size={14} />Voltar ao texto anterior</button></div>}
-          </section>
+          {semIa ? (antes && <div><button type="button" className="btn sm ghost" onClick={desfazer}><Undo2 size={14} />Voltar ao texto anterior</button></div>) : (
+            <section className="card col refazer-ia" style={{ gap: 8 }} aria-labelledby="revisar-t">
+              <b id="revisar-t" className="small row" style={{ gap: 6 }}><Sparkles size={14} />Revisar com IA</b>
+              <div className="pz-fichas">{["Mais curto", "Linguagem mais simples", "Mais exemplos do dia a dia", "Título mais claro"].map((p) => (
+                <button key={p} type="button" className="pz-ficha" disabled={revisando || restam <= 0} onClick={() => revisar(p)}>{p}</button>
+              ))}</div>
+              <form className="row" style={{ gap: 8 }} onSubmit={(ev) => { ev.preventDefault(); void revisar(pedido); }}>
+                <input className="input" maxLength={300} value={pedido} onChange={(ev) => setPedido(ev.target.value)} placeholder="Ou diga como" aria-label="O que mudar no artigo" />
+                <button type="submit" className="btn sm" disabled={revisando || restam <= 0 || !pedido.trim()}>Pedir</button>
+              </form>
+              <span className="tiny muted">{revisando ? "A IA está revisando o artigo..." : publicado ? "O artigo está no ar: a revisão aparece no site assim que fica pronta." : "Conta como um pedido de IA para artigos."}</span>
+              <Cota recurso="artigo" />
+              {antes && <div><button type="button" className="btn sm ghost" onClick={desfazer}><Undo2 size={14} />Voltar ao texto anterior</button></div>}
+            </section>
+          )}
           <section className="card col" style={{ gap: 8 }} aria-labelledby="levar-t">
             <b id="levar-t" className="small">Levar o artigo adiante</b>
             <div className="row wrap" style={{ gap: 8 }}>
@@ -1322,12 +1723,17 @@ function EditorArtigo({ id }: { id: number }) {
           <Corpo texto={a.corpo ?? ""} />
         </article>
       </section>
-      <div className="barra-artigo" role="region" aria-label="Ações do artigo">
+      <div className={`barra-artigo ${teclado ? "teclado" : ""}`} role="region" aria-label="Ações do artigo">
         <Chip tone={publicado ? "ok" : "outline"} dot>{publicado ? "No ar" : "Rascunho"}</Chip>
         <span className="tiny muted" aria-live="polite">{mudou ? (publicado ? "Alterações não salvas" : "Salvando...") : salvo ? `Salvo às ${salvo}` : ""}</span>
         <div className="grow" />
-        <button type="button" className="btn ghost danger" onClick={apagar} aria-label="Apagar o artigo" title="Apagar o artigo"><Trash2 size={15} /><span className="hide-sm" aria-hidden>Apagar</span></button>
-        {publicado && <button type="button" className="btn" onClick={despublicar}>Tirar do ar</button>}
+        <button type="button" className="btn ghost danger fora-do-menu" onClick={apagar} aria-label="Apagar o artigo" title="Apagar o artigo"><Trash2 size={15} /><span className="hide-sm" aria-hidden>Apagar</span></button>
+        {publicado && <button type="button" className="btn fora-do-menu" onClick={despublicar}>Tirar do ar</button>}
+        {/* on a phone, one row: the less used actions go in a menu */}
+        <MenuAcoes rotulo="Mais ações" icone={<Ellipsis size={18} />} className="no-menu" itens={[
+          ...(publicado ? [{ rotulo: "Tirar do ar", fazer: () => void despublicar() }] : []),
+          { rotulo: "Apagar o artigo", fazer: () => void apagar(), perigo: true },
+        ]} />
         {publicado ? <button type="button" className="btn brand" disabled={!mudou} onClick={salvarTudo}>Salvar no site</button>
           : <button type="button" className="btn brand" onClick={publicar}>Publicar</button>}
       </div>

@@ -199,11 +199,13 @@ def test_laudo_emitido_no_papel_e_em_word(api, pid):
     token = api.post(f"/api/patients/{pid}/convite", json={}).json()["token"]
     pac = TestClient(main.app)
     assert pac.post(f"/api/c/{SLUG['c']}/convites/{token}", json={"email": "marcos@teste.com", "senha": "senha-do-paciente"}).status_code == 200
-    assert pac.get(f"/api/documentos/{did}/folha").status_code == 404 and pac.get(f"/api/documentos/{did}/word").status_code == 404
+    assert pac.get(f"/api/documentos/{did}/folha").status_code == 404
     assert pac.post(f"/api/patients/{pid}/documentos/ia", json={"tipo": "laudo"}).status_code == 403
     visto = api.post(f"/api/patients/{pid}/documentos", json={"tipo": "laudo", "modelo": modelo, "visivel": True,
                                                               "campos": {"solicitante": "a empresa", "finalidade": "retorno ao trabalho"}}).json()["id"]
     assert pac.get(f"/api/documentos/{visto}/folha").status_code == 200
+    # a CFP document reaches the patient to print or keep as PDF, never as an editable Word copy
+    assert pac.get(f"/api/documentos/{visto}/word").status_code == 403
 
 
 def test_relatorio_multiprofissional_assinam_todos(api, pid):

@@ -1,17 +1,26 @@
 import type { CSSProperties, ReactNode } from "react";
-import { assinaturaProf, iniciais, variaveis, type Marca } from "../lib/marca";
+import { assinaturaProf, iniciais, menor, srcsetDe, variaveis, type Marca } from "../lib/marca";
 
-/** The consultório's photo, or its initials on its own colour. */
+/** A profile picture in the sizes made when it was cropped (components/Fotos.tsx LARGURAS_PERFIL), for the browser to
+ *  pick the one the screen needs; `inteira`: the whole picture's width. A copy the server doesn't have answers whole. */
+export const srcsetPerfil = (url: string, inteira: number) => (url.startsWith("/api/c/")
+  ? [...[160, 320, 640].filter((w) => w < inteira).map((w) => `${menor(url, w)} ${w}w`), `${url} ${inteira}w`].join(", ") : undefined);
+
+/** The consultório's photo, or its initials on its own colour. Small, its small copy (160 px); bigger, the copy that fits. */
 export function Retrato({ m, size = 32 }: { m: Pick<Marca, "foto" | "foto_tipo" | "nome_consultorio">; size?: number }) {
-  if (m.foto && m.foto_tipo === "logo") return <img className="retrato logo" src={m.foto} alt="" width={size} height={size} style={{ padding: Math.round(size * 0.08) }} />;
-  if (m.foto) return <img className="retrato" src={m.foto} alt="" width={size} height={size} />;
+  const src = size <= 56 ? menor(m.foto, 160) : m.foto;
+  // the whole picture: a 512 px logo, a 600 px photo, or the psychologist's 800 px portrait in its place (the page without a logo)
+  const inteira = m.foto_tipo === "logo" ? 512 : m.foto.includes("/foto-psi") ? 800 : 600;
+  const copias = size > 56 ? { srcSet: srcsetPerfil(m.foto, inteira), sizes: `${size}px` } : {};
+  if (m.foto && m.foto_tipo === "logo") return <img className="retrato logo" src={src} {...copias} alt="" width={size} height={size} style={{ padding: Math.round(size * 0.08) }} />;
+  if (m.foto) return <img className="retrato" src={src} {...copias} alt="" width={size} height={size} />;
   return <span className="retrato ini" style={{ width: size, height: size, fontSize: Math.round(size * 0.38) }} aria-hidden>{iniciais(m.nome_consultorio) || "C"}</span>;
 }
 
 /** The psychologist's welcome, signed with their name and, when there is one, their own photo. Without a welcome
  * text, the photo and name alone, so the patient still sees who invited them. */
 export function BoasVindas({ m, style }: { m: Pick<Marca, "boas_vindas" | "nome" | "foto_psi">; style?: CSSProperties }) {
-  const foto = m.foto_psi ? <img className="retrato" src={m.foto_psi} alt="" width={28} height={28} /> : null;
+  const foto = m.foto_psi ? <img className="retrato" src={menor(m.foto_psi, 160)} alt="" width={28} height={28} /> : null;
   if (m.boas_vindas) return <blockquote className="boas-vindas" style={style}>{m.boas_vindas}<span className="assinatura">{foto}{m.nome}</span></blockquote>;
   if (foto) return <span className="assinatura-psi">{foto}{m.nome}</span>;
   return null;
@@ -30,15 +39,16 @@ export function Lockup({ m }: { m: Marca }) {
   );
 }
 
-/** Inline style that paints one block in a consultório's colours (previews and public pages). */
-export function tema(m: Pick<Marca, "cor" | "cor_escura">): CSSProperties {
-  const v = variaveis(m.cor, m.cor_escura).claro;
+/** Inline style that paints one block in a consultório's colours (previews and public pages), in the light or the dark
+ *  version: the block's own --ink and --surface must be of the same theme (styles.css, .lp-phone-mock[data-tema]). */
+export function tema(m: Pick<Marca, "cor" | "cor_escura">, escuro = false): CSSProperties {
+  const v = variaveis(m.cor, m.cor_escura)[escuro ? "escuro" : "claro"];
   return Object.fromEntries(v.split(";").filter(Boolean).map((d) => { const i = d.indexOf(":"); return [d.slice(0, i), d.slice(i + 1)]; })) as CSSProperties;
 }
 
 /** The single mention of the platform inside a consultório. */
 export function FeitoCom() {
-  return <a className="feito-com" href="/" target="_blank" rel="noreferrer">Navid Plataforma de Psicologia</a>;
+  return <a className="feito-com" href="/" target="_blank" rel="noreferrer">Navid · Plataforma de Psicologia</a>;
 }
 
 /** The band at the top (public page, invite, patient's home), as the consultório chose it: its dark colour, a gradient
@@ -76,7 +86,7 @@ export function QuemAtende({ m, compacto, titulo = "Quem atende" }: { m: Pick<Ma
       <ul>
         {equipe.map((p, i) => (
           <li key={i}>
-            {p.foto ? <img className="retrato" src={p.foto} alt="" width={56} height={56} loading="lazy" />
+            {p.foto ? <img className="retrato" src={menor(p.foto, 160)} alt="" width={56} height={56} loading="lazy" />
               : <span className="retrato ini" style={{ width: 56, height: 56, fontSize: 20 }} aria-hidden>{iniciais(p.nome) || "?"}</span>}
             <span className="col" style={{ gap: 2, minWidth: 0 }}>
               <b>{p.nome}</b>
@@ -91,14 +101,19 @@ export function QuemAtende({ m, compacto, titulo = "Quem atende" }: { m: Pick<Ma
 }
 
 /** "O espaço": up to four photos of the place. */
-export function Galeria({ m, titulo = "O espaço" }: { m: Pick<Marca, "galeria">; titulo?: string }) {
+export function Galeria({ m, titulo = "O espaço", site }: { m: Pick<Marca, "galeria">; titulo?: string; site?: boolean }) {
   const fotos = m.galeria ?? [];
   if (!fotos.length) return null;
+  // how wide each photo shows, for the browser to pick its copy (srcsetDe): a single one and the first of three take
+  // the whole width, the others half of it; in the site's 1000 px column, or in the page's card of 440 px
+  const [toda, metade] = site ? ["(max-width: 1040px) calc(100vw - 40px), 1000px", "(max-width: 1040px) calc(50vw - 24px), 496px"]
+    : ["(max-width: 520px) calc(100vw - 80px), 440px", "(max-width: 520px) calc(50vw - 44px), 216px"];
   return (
     <section className="galeria-c" aria-label={titulo}>
       <h2 className="h3">{titulo}</h2>
       <div className={`fotos n${Math.min(fotos.length, 4)}`}>
-        {fotos.map((f) => <img key={f} src={f} alt="Foto do espaço da clínica" loading="lazy" />)}
+        {fotos.map((f, i) => <img key={f} src={f} srcSet={srcsetDe(f)} sizes={fotos.length === 1 || (fotos.length === 3 && i === 0) ? toda : metade}
+          alt="Foto do espaço da clínica" loading="lazy" />)}
       </div>
     </section>
   );

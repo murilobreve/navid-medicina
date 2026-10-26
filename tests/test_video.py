@@ -328,9 +328,9 @@ def test_mensagem_do_whatsapp(api):
     api.put(f"/api/appointments/{aid}/meet", json={"link": "meet.google.com/hhh-eeee-lll"})
     w = api.get(f"/api/patients/{pid}/whatsapp").json()
     m = {x["chave"]: x for x in w["modelos"]}
-    assert w["sessao"]["id"] == aid and w["sessao"]["quando"] == "amanhã às 14:00"
-    assert m["proxima"]["texto"].startswith("Oi, Helena! Aqui é Helena Prado. Nossa próxima sessão é amanhã às 14:00, pelo Google Meet:\nhttps://meet.google.com/hhh-eeee-lll\n")
-    assert m["lembrete"]["texto"] == "Oi, Helena! Passando para lembrar da nossa sessão amanhã às 14:00. O link do Meet é este:\nhttps://meet.google.com/hhh-eeee-lll\nAté lá!"
+    assert w["sessao"]["id"] == aid and w["sessao"]["quando"] == "amanhã às 14h"
+    assert m["proxima"]["texto"].startswith("Oi, Helena! Aqui é Helena Prado. Nossa próxima sessão é amanhã às 14h, pelo Google Meet:\nhttps://meet.google.com/hhh-eeee-lll\n")
+    assert m["lembrete"]["texto"] == "Oi, Helena! Passando para lembrar da nossa sessão amanhã às 14h. O link do Meet é este:\nhttps://meet.google.com/hhh-eeee-lll\nAté lá!"
     assert "pedir para entrar" in m["proxima"]["texto"] and "https://meet.google.com/hhh-eeee-lll" in m["lembrete"]["texto"]
     assert not any("Ansiedade" in x["texto"] for x in w["modelos"])        # never anything clinical
     # Navid's room: the link is the patient's access (an invite while there is no account)

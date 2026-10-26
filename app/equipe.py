@@ -1,7 +1,7 @@
 """A equipe do consultório: recepcionista, secretário(a), estagiário(a)... people who work with the psychologist.
 
 - The psychologist (papel 'psi') is the master: the only one who invites, changes, deactivates and removes members,
-  and who sees the plan, the team and the export of the data. Each member is a user with papel 'equipe' and a row in
+  and who sees the plan and the team and erases the data. Each member is a user with papel 'equipe' and a row in
   colaboradores: their função and the switches they have (PERMISSOES), grouped by area of the app.
 - Clinical data (CLINICO_TEXTO) is never part of a função: the psychologist turns it on by hand, for every patient
   or only some (an estagiário(a) under supervision), after confirming the responsibility (Código de Ética, art. 6º, b).
@@ -123,6 +123,12 @@ def colaborador(user_id: int) -> dict | None:
 
 def funcao_nome(m: dict) -> str:
     return (m.get("funcao_outra") or "").strip() or FUNCOES["outro"] if m["funcao"] == "outro" else FUNCOES.get(m["funcao"], FUNCOES["outro"])
+
+
+def funcao_na_frase(m: dict) -> str:
+    """The função inside a sentence ("como recepcionista"); an acronym stays as written."""
+    f = funcao_nome(m)
+    return f if f[1:2].isupper() else f[:1].lower() + f[1:]
 
 
 def publico(m: dict) -> dict:
@@ -248,6 +254,7 @@ _ROTAS: list[tuple[str, str, tuple]] = [
     ("*", r"/api/dominio/.*", (MASTER,)),
     ("*", r"/api/migracoes(/.*)?", (MASTER,)),
     ("POST", r"/api/reset", (MASTER,)),
+    ("GET", r"/api/exportar", (MASTER,)),              # every record of the clinic in one file (exportar.py)
     ("*", r"/api/endereco(/disponivel)?", (MASTER,)),
     ("*", r"/api/google/.*", (MASTER,)),
     ("*", r"/api/transcricao", (MASTER,)),               # turning transcripts on is the psychologist's term to accept
@@ -273,10 +280,12 @@ _ROTAS: list[tuple[str, str, tuple]] = [
     ("GET", rf"/api/patients/{PID}/documentos/material", (CPAC,)),
     ("POST", rf"/api/patients/{PID}/documentos/ia", (CPAC,)),
     ("GET", rf"/api/documentos/{ID}(/folha|/word)?", (("doc",),)),
+    ("PATCH", rf"/api/documentos/{ID}", (("doc",),)),
     ("PUT", rf"/api/documentos/modelos/(?P<tipo>{S})", (("modelo",),)),
     ("POST", rf"/api/documentos/modelos/(?P<tipo>{S})/importar", (("modelo",),)),
     # clinical, always
     ("GET", rf"/api/patients/{PID}/espaco", (CPAC,)),
+    ("GET", rf"/api/patients/{PID}/pulso", (CPAC,)),
     ("POST", rf"/api/patients/{PID}/(notes|moods|scales|registros|registros/lidos|medidas|medidas/respostas|questionarios)", (CPAC,)),
     ("POST", rf"/api/patients/{PID}/transcricao/consentimento", (CPAC,)),
     ("GET", rf"/api/patients/{PID}/prontuario/montar", (CPAC,)),
@@ -315,6 +324,7 @@ _ROTAS: list[tuple[str, str, tuple]] = [
     ("GET", r"/api/waitlist", (ESPERA,)),
     ("POST", r"/api/waitlist", (ESPERA,)),
     ("POST", rf"/api/waitlist/{ID}/(agendar|cadastrar|contatado)", (ESPERA,)),
+    ("PATCH", rf"/api/waitlist/{ID}", (ESPERA,)),
     ("DELETE", rf"/api/waitlist/{ID}", (ESPERA,)),
     ("POST", rf"/api/outbox/{ID}/enviada", (CONFIRMAR, MSG)),
 
@@ -353,6 +363,7 @@ _ROTAS: list[tuple[str, str, tuple]] = [
     # the member's own account and phone: the authenticator app (autenticador.py) and the notices (push.py)
     ("*", r"/api/conta/2fa(/iniciar|/ativar|/recuperacao|/desativar)?", (TODOS,)),
     ("POST", r"/api/conta/senha", (TODOS,)),
+    ("*", r"/api/conta/aparelhos(/[0-9a-z-]+)?", (TODOS,)),  # where one's own account is open (plano.py)
     ("GET", r"/api/push/chave", (TODOS,)),
     ("POST", r"/api/push/(inscricao|teste)", (TODOS,)),
     ("DELETE", r"/api/push/inscricao", (TODOS,)),
@@ -548,12 +559,6 @@ def filtrar_lista(pacs: list[dict]) -> list[dict]:
     return pacs
 
 
-def pendencia_visivel(chave: str) -> bool:
-    """The end-of-day list on the overview (jornada.pendencias): evolutions and records are clinical, for every patient."""
-    return {"evolucoes": ve_clinico(None), "registros": ve_clinico(None), "receita": pode("financeiro_caixa"),
-            "pedidos": pode("espera")}.get(chave, not eh_membro())
-
-
 PERFIL_FISCAL = ("fiscal", "metas", "saldo_inicial", "saldo_inicial_em")
 
 
@@ -641,7 +646,8 @@ def _telefone(v) -> str:
 def _status(m: dict) -> str:
     if not m["ativo"]:
         return "desativado"
-    return "convite" if m["convite"] and m["senha_vazia"] else "ativo"
+    # never created a password: still an invite, also when its link was cancelled (deactivated) or expired
+    return "convite" if m["senha_vazia"] else "ativo"
 
 
 def _linha(m: dict) -> dict:
@@ -684,9 +690,11 @@ def _novo_convite(c, uid: int) -> tuple[str, str]:
 def _convite_resposta(m: dict, token: str, expira: str) -> dict:
     slug = auth.slug_atual()
     caminho = f"/c/{slug}/equipe/{token}"
-    nome_c = (db.value("SELECT nome_consultorio FROM profile WHERE id = 1") or "").strip() or logic.psicologo()
-    texto = (f"Oi, {logic.primeiro_nome(m['nome'])}. {logic.psicologo()} chamou você para a equipe de {nome_c} na Navid, como "
-             f"{funcao_nome(m)}. Crie a sua senha neste link, que vale por {CONVITE_DIAS} dias: {{link}}")
+    # a clinic with no name of its own: "a equipe de Helena Duarte" would repeat who invited
+    proprio = (db.value("SELECT nome_consultorio FROM profile WHERE id = 1") or "").strip()
+    onde = f"para a equipe de {proprio}" if proprio else "para a equipe da clínica"
+    texto = (f"Oi, {logic.primeiro_nome(m['nome'])}. {logic.psicologo()} chamou você {onde} no Navid, como "
+             f"{funcao_na_frase(m)}. Crie a sua senha neste link, que vale por {CONVITE_DIAS} dias: {{link}}")
     return {"id": m["id"], "token": token, "slug": slug, "caminho": caminho, "expira_em": expira, "mensagem": texto}
 
 
@@ -716,7 +724,7 @@ def convidar(body: dict = Body(...)):
     perms = _permissoes(body["permissoes"]) if "permissoes" in body else PADRAO[funcao]
     tel = _telefone(body.get("telefone"))
     if db.value("SELECT 1 FROM users WHERE email = ?", email) or central.tem_conta(email):
-        raise HTTPException(409, "Esse e-mail já tem uma conta na Navid, de psicólogo(a), de paciente ou de outra equipe. Use outro e-mail.")
+        raise HTTPException(409, "Esse e-mail já tem uma conta no Navid, de psicólogo(a), de paciente ou de outra equipe. Use outro e-mail.")
     agora = iso(db.now())
     with db.tx() as c:
         uid = c.execute("INSERT INTO users (email, nome, senha, papel, criado_em) VALUES (?, ?, '!', 'equipe', ?)", (email, nome, agora)).lastrowid
@@ -724,7 +732,7 @@ def convidar(body: dict = Body(...)):
                   (uid, funcao, outra, tel, json.dumps(perms), agora))
         token, expira = _novo_convite(c, uid)
         m = {"id": uid, "nome": nome, "funcao": funcao, "funcao_outra": outra}
-        _historico(c, "equipe", f"Convidou {nome} para a equipe, como {funcao_nome(m)}.")
+        _historico(c, "equipe", f"Convidou {nome} para a equipe, como {funcao_na_frase(m)}.")
     central.conta(email, auth.slug_atual(), "equipe")
     return _convite_resposta(m, token, expira)
 
@@ -821,11 +829,15 @@ def desativar(uid: int):
 
 @router.post("/colaboradores/{uid}/reativar")
 def reativar(uid: int):
+    """Back in. Someone who never created a password had the invite cancelled when deactivated: a new link comes with
+    the answer, for the screen to show it at once."""
     m = _uid(uid)
+    nunca = db.value("SELECT senha = '!' FROM users WHERE id = ?", uid) == 1
     with db.tx() as c:
         c.execute("UPDATE colaboradores SET ativo = 1, desativado_em = NULL WHERE user_id = ?", (uid,))
         _historico(c, "equipe", f"Reativou o acesso de {m['nome']}.")
-    return _linha_de(uid)
+        convite = _novo_convite(c, uid) if nunca else None
+    return {**_linha_de(uid), **({"convite": _convite_resposta(m, *convite)} if convite else {})}
 
 
 @router.post("/colaboradores/{uid}/sair")
@@ -907,6 +919,8 @@ def aceitar_termo(request: Request, body: dict = Body(...)):
 def _convite(token: str) -> dict:
     r = db.row("SELECT user_id FROM colaboradores WHERE convite = ? AND convite_expira > ? AND ativo = 1", _h(token), iso(db.now()))
     if not r:
+        if db.value("SELECT 1 FROM colaboradores WHERE convite = ? AND ativo = 1", "usado:" + _h(token)):
+            raise HTTPException(410, "Você já criou a sua senha por este link. Entre com o seu e-mail.")
         raise HTTPException(404, "Este link não vale mais. Peça um link novo a quem convidou você.")
     return colaborador(r["user_id"])
 
@@ -915,7 +929,7 @@ def _convite(token: str) -> dict:
 def ver_convite(slug: str, token: str):
     with auth._no_consultorio(slug):
         m = _convite(token)
-        return {"nome": m["nome"], "email": m["email"], "funcao": funcao_nome(m), "psicologo": logic.psicologo(), "marca": auth.marca(),
+        return {"nome": m["nome"], "email": m["email"], "funcao": funcao_na_frase(m), "psicologo": logic.psicologo(), "marca": auth.marca(),
                 "senha_nova": db.value("SELECT senha != '!' FROM users WHERE id = ?", m["id"]) == 1,
                 "termo": {"versao": TERMO_VERSAO, "texto": TERMO}, "termo_aceito": m["termo_versao"] >= TERMO_VERSAO}
 
@@ -939,7 +953,8 @@ def aceitar_convite(slug: str, token: str, request: Request, response: Response,
         try:
             with db.tx() as c:
                 c.execute("UPDATE users SET senha = ? WHERE id = ?", (auth.hash_senha(body["senha"]), m["id"]))
-                c.execute("UPDATE colaboradores SET convite = NULL, convite_expira = NULL WHERE user_id = ?", (m["id"],))
+                # kept as used, so opening the link again says the password exists instead of "expired"
+                c.execute("UPDATE colaboradores SET convite = 'usado:' || convite, convite_expira = NULL WHERE user_id = ?", (m["id"],))
                 _derrubar(c, m["id"])
                 if not termo:
                     _aceitar_termo(c, m["id"], ip)

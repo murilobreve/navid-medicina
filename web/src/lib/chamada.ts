@@ -19,6 +19,9 @@ export type EstadoChamada =
 
 type Msg = { tipo: string; [k: string]: unknown };
 
+const sala = (aid: number, extra = "") => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/sala/${aid}/ws${extra}`;
+const agoraHm = () => new Date().toTimeString().slice(0, 5);
+
 export function useChamada(aid: number, papel: Papel, ativo: boolean, local: MediaStream | null) {
   const [estado, setEstado] = useState<EstadoChamada>("desligada");
   const [remoto, setRemoto] = useState<MediaStream | null>(null);
@@ -26,6 +29,9 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
   const [qualidade, setQualidade] = useState<"boa" | "fraca" | null>(null);  // from the connection's own numbers, every few seconds
   const minhaMidia = useRef<{ cam: boolean; mic: boolean; tela: boolean } | null>(null);
   const [transcrevendo, setTranscrevendo] = useState<boolean | null>(null);  // null: no word from the psychologist's room yet  // the patient's screen: the psychologist is transcribing
+  const [saiuEm, setSaiuEm] = useState<string | null>(null);  // "10:32": the other person left the call on purpose
+  // the psychologist's room: the patient stopped the transcript of this session (or took the authorization back)
+  const [pedidoParar, setPedidoParar] = useState<{ retirada: boolean; n: number } | null>(null);
   const ws = useRef<WebSocket | null>(null);
   const pc = useRef<RTCPeerConnection | null>(null);
   const ice = useRef<RTCIceServer[]>([]);
@@ -146,7 +152,7 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
     const abrir = () => {
       if (!vivo) return;
       setEstado((e) => (e === "conectada" || e === "instavel" ? e : "conectando"));
-      const s = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/sala/${aid}/ws`);
+      const s = new WebSocket(sala(aid));
       ws.current = s;
       s.onmessage = (ev) => {
         let m: Msg;
@@ -156,17 +162,25 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
         if (m.tipo === "estado") {
           ice.current = (m.ice as RTCIceServer[]) ?? [];
           presente = !!m.outro;
+          if (m.outro) setSaiuEm(null);
           const ligado = pc.current?.connectionState === "connected";
           if (!m.outro) { if (!ligado) setEstado("sozinho"); }
           else if (papel === "psi" && !ligado) void oferecer();
           else if (papel === "pac" && !ligado) setEstado("ligando");
         } else if (m.tipo === "chegou") {
           presente = true;
+          setSaiuEm(null);
           if (papel === "psi") void oferecer();  // the patient (re)opened the room: always a fresh connection
         } else if (m.tipo === "saiu") {
           presente = false;
           // the video may keep flowing (only the room's socket blinked); a connection that is not up ends here
           if (pc.current?.connectionState !== "connected") { fechar(); setEstado("sozinho"); }
+        } else if (m.tipo === "tchau") {
+          // left on purpose (Sair, closed or reloaded the page): no frozen picture while waiting for the connection to time out
+          presente = false;
+          fechar();
+          setEstado("sozinho");
+          setSaiuEm(agoraHm());
         } else if (m.tipo === "oferta" && papel === "pac") {
           void responder(m.sdp as RTCSessionDescriptionInit, n);
         } else if (m.tipo === "resposta" && papel === "psi") {
@@ -180,6 +194,8 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
           setMidiaOutro({ cam: m.cam !== false, mic: m.mic !== false, tela: m.tela === true });
         } else if (m.tipo === "transcricao" && papel === "pac") {
           setTranscrevendo(m.ativo === true);
+        } else if (m.tipo === "transcricao" && papel === "psi" && (m.pedido || m.retirada)) {
+          setPedidoParar((x) => ({ retirada: m.retirada === true, n: (x?.n ?? 0) + 1 }));
         } else if (m.tipo === "encerrar" && papel === "pac") {
           vivo = false;
           fechar();
@@ -199,6 +215,9 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
       };
     };
     abrir();
+    // closing or reloading the page is leaving too: the other side hears it now, not when the video times out
+    const tchau = () => { if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify({ tipo: "tchau" })); };
+    window.addEventListener("pagehide", tchau);
 
     // a weak connection (packets lost, a long round trip) shows before it drops: like Meet's signal bars
     let antes = { perdidos: 0, recebidos: 0, conexao: null as RTCPeerConnection | null };
@@ -222,14 +241,17 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
     return () => {
       vivo = false;
       window.clearInterval(medir);
+      window.removeEventListener("pagehide", tchau);
       setQualidade(null);
       window.clearTimeout(timer);
+      tchau();  // leaving the call on purpose
       const s = ws.current;
       ws.current = null;
       s?.close(1000);
       fechar();
-      setEstado("desligada");
+      setEstado((e) => (e === "encerrada" ? e : "desligada"));  // the end stays the end: the patient's page must not offer the room again
       setMidiaOutro({ cam: true, mic: true, tela: false });
+      setSaiuEm(null);
     };
   }, [aid, papel, ativo, enviar, colocarFaixas]);
 
@@ -241,7 +263,44 @@ export function useChamada(aid: number, papel: Papel, ativo: boolean, local: Med
   const encerrar = useCallback(() => enviar({ tipo: "encerrar" }), [enviar]);
   /** Tell the patient's screen that the session is (or is no longer) being transcribed. */
   const avisarTranscricao = useCallback((ativo: boolean) => enviar({ tipo: "transcricao", ativo }), [enviar]);
-  return { estado, remoto, midiaOutro, qualidade, avisarMidia, encerrar, transcrevendo, avisarTranscricao };
+  /** The patient's own "stop": this session only (the server pauses it), or the authorization taken back for good. */
+  const pararTranscricao = useCallback((retirada: boolean) => {
+    enviar({ tipo: "transcricao", ativo: false, pedido: !retirada, retirada });
+    setTranscrevendo(false);
+  }, [enviar]);
+  return { estado, remoto, midiaOutro, qualidade, avisarMidia, encerrar, transcrevendo, avisarTranscricao, pararTranscricao, saiuEm, pedidoParar };
+}
+
+/** The room's page before the psychologist joins the call: whether the patient is in the room, the moment it changes.
+ *  The server tells this page without counting it as the psychologist being there. null: not known (yet). */
+export function usePresenca(aid: number, ativo: boolean) {
+  const [presente, setPresente] = useState<boolean | null>(null);
+  useEffect(() => {
+    setPresente(null);
+    if (!ativo) return;
+    let vivo = true, timer = 0, tentativas = 0, s: WebSocket | null = null;
+    const abrir = () => {
+      if (!vivo) return;
+      s = new WebSocket(sala(aid, "?vigiar=1"));
+      s.onmessage = (ev) => {
+        let m: Msg;
+        try { m = JSON.parse(ev.data); } catch { return; }
+        tentativas = 0;
+        if (m.tipo === "estado") setPresente(!!m.outro);
+        else if (m.tipo === "chegou") setPresente(true);
+        else if (m.tipo === "saiu") setPresente(false);
+      };
+      s.onclose = (ev) => {
+        if (!vivo || ev.code >= 4000) return;  // refused: the page's own refresh still tells
+        setPresente(null);
+        tentativas++;
+        timer = window.setTimeout(abrir, Math.min(30000, 1000 * 2 ** Math.min(tentativas, 5)));
+      };
+    };
+    abrir();
+    return () => { vivo = false; window.clearTimeout(timer); s?.close(1000); };
+  }, [aid, ativo]);
+  return presente;
 }
 
 /* ---------------------------------------------------------------- camera, microphone and speaker */

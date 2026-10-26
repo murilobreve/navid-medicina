@@ -8,7 +8,7 @@ import { api } from "../lib/api";
 import { enderecoPublico } from "../lib/marca";
 import { ago, dm, first, parse, plural } from "../lib/format";
 import { navigate, onLink } from "../lib/router";
-import { Chip, Drawer, Field, Loading, useAction, useData } from "../components/ui";
+import { changed, Chip, Drawer, Field, Loading, useAction, useConfirmar, useData, useToast } from "../components/ui";
 import { ScaleChart } from "./Patient";
 import { PLANO_PASSOS, PlanoForm } from "./Jornada";
 import type { Medida, Patient, PlanoCampos, Scale, ScaleDef, Task } from "../lib/types";
@@ -25,7 +25,7 @@ type Filtro = "pendentes" | "feitas" | "todas";
 /** Where an item stands: overdue first, then due today, then the rest of what is pending, then what is done. */
 function situacao(t: Task, hoje: string): { rotulo: string; tom: "ok" | "warn" | "bad" | "outline"; peso: number } {
   if (t.feita_em) return { rotulo: t.questionario ? "Respondido" : "Feita", tom: "ok", peso: 3 };
-  if (t.prazo && t.prazo < hoje) return { rotulo: "Atrasada", tom: "bad", peso: 0 };
+  if (t.prazo && t.prazo < hoje) return { rotulo: t.questionario ? "Atrasado" : "Atrasada", tom: "bad", peso: 0 };
   if (t.prazo === hoje) return { rotulo: "Vence hoje", tom: "warn", peso: 1 };
   return { rotulo: "Pendente", tom: "outline", peso: 2 };
 }
@@ -79,7 +79,7 @@ export function TabTarefas({ p, now, modoInicial }: { p: Patient; now: string; m
         {p.status !== "alta" && p.acesso.estado !== "ativo" && (
           <p className="note brand small">{p.acesso.estado === "convidado"
             ? `${nome} já recebeu o convite, mas ainda não criou a conta. O que você enviar fica guardado e aparece no app assim que a conta for criada.`
-            : `${nome} ainda não tem acesso ao app. O que você enviar fica guardado e aparece lá quando a conta for criada. O convite sai pelo botão "Convidar para a clínica", aqui em cima.`}</p>
+            : `${nome} ainda não tem acesso ao app. O que você enviar fica guardado e aparece lá quando a conta for criada. O convite sai por "Convidar para o app", no alto da ficha.`}</p>
         )}
         {p.tarefas.length === 0 ? (
           <Vazio compacto cena="tarefas" titulo="Nada enviado ainda">O que ficar combinado na sessão vai para o app de {nome} como pendência. {nome} marca quando fizer, e você acompanha por aqui.</Vazio>
@@ -104,7 +104,7 @@ export function TabTarefas({ p, now, modoInicial }: { p: Patient; now: string; m
               <button type="button" className={`opt ${modo === "questionario" ? "on" : ""}`} aria-pressed={modo === "questionario"} onClick={() => setModo("questionario")}><ClipboardList size={14} style={{ verticalAlign: -2, marginRight: 6 }} />Questionário</button>
             </div>
             {modo === "tarefa" ? <EnviarTarefa p={p} now={now} />
-              : cat ? <EnviarQuestionario p={p} cat={cat} onCriar={() => setCriar(true)} /> : <Loading />}
+              : cat ? <EnviarQuestionario p={p} now={now} cat={cat} onCriar={() => setCriar(true)} /> : <Loading />}
           </>
         )}
       </section>
@@ -129,8 +129,8 @@ function ItemEnviado({ t, p, cat, hoje, now, acesso }: { t: Task; p: Patient; ca
     ? `${ehQ ? "Respondido" : "Feita"} em ${dm(t.feita_em)}${t.feita_por === "psi" ? ", marcada por você" : ""}`
     : `${ehQ ? "Questionário enviado" : "Tarefa enviada"} ${ago(t.enviada_em, now)}`;
   const lembrete = ehQ
-    ? `Oi, ${nome}! Passando para lembrar do questionário ${titulo}, que está esperando por você no seu acesso. Leva poucos minutos:\n${acesso}`
-    : `Oi, ${nome}! Passando para lembrar da tarefa "${t.titulo}"${t.prazo ? `, combinada para até ${dm(t.prazo)}` : ""}. Ela está no seu acesso:\n${acesso}`;
+    ? `Oi, ${nome}! Passando para lembrar do questionário ${titulo}, que está esperando por você no app. Leva poucos minutos:\n${acesso}`
+    : `Oi, ${nome}! Passando para lembrar da tarefa "${t.titulo}"${t.prazo ? `, combinada para até ${dm(t.prazo)}` : ""}. Ela está no app:\n${acesso}`;
   const temZap = !!numeroWhatsapp(p.telefone);
   const medidas = `/pacientes/${p.id}?aba=medidas`;
   return (
@@ -165,7 +165,7 @@ function ItemEnviado({ t, p, cat, hoje, now, acesso }: { t: Task; p: Patient; ca
             <span className="small">Cancelar {ehQ ? (def?.proprio ? `o questionário "${titulo}"` : `o ${titulo}`) : `"${t.titulo}"`}? Sai do app de {nome} agora.</span>
             <div className="row wrap" style={{ gap: 6 }}>
               <button type="button" className="btn sm danger" autoFocus onClick={() => act(() => api.del(`/tasks/${t.id}`), ehQ ? "Questionário cancelado." : "Tarefa cancelada.")}>{ehQ ? "Cancelar o questionário" : "Cancelar a tarefa"}</button>
-              <button type="button" className="btn sm ghost" onClick={() => setCancelar(false)}>Voltar</button>
+              <button type="button" className="btn sm ghost" onClick={() => setCancelar(false)}>{ehQ ? "Manter o questionário" : "Manter a tarefa"}</button>
             </div>
           </div>
         )}
@@ -199,7 +199,7 @@ function EnviarTarefa({ p, now }: { p: Patient; now: string }) {
     <div className="form">
       {!p.config.recursos.tarefas && <p className="small muted">Em {p.config.curto} não há tarefas por padrão. Envie só se fizer sentido no processo.</p>}
       {modelos.length > 0 && (
-        <Field label={`Modelo de ${p.config.curto}`} hint={form ? `No celular, abre o formulário "${form.nome}". A tarefa conta como feita quando ele chega.` : undefined}>
+        <Field label={`Modelo de ${p.config.curto}`} hint={form ? `No app, abre o formulário "${form.nome}". A tarefa conta como feita quando ele chega.` : undefined}>
           <select className="input" value={mod} onChange={(e) => escolher(Number(e.target.value))}>
             {modelos.map((t, i) => <option key={t.titulo} value={i}>{t.titulo}</option>)}
             <option value={-1}>Outra tarefa</option>
@@ -217,35 +217,71 @@ function EnviarTarefa({ p, now }: { p: Patient; now: string }) {
           </div>
         )}
       </div>
-      <div><button type="button" className="btn primary" disabled={!titulo.trim() || (!!prazo && prazo < hoje)} onClick={enviar}><Send size={15} />Enviar para o celular</button></div>
+      <div><button type="button" className="btn primary" disabled={!titulo.trim() || (!!prazo && prazo < hoje)} onClick={enviar}><Send size={15} />Enviar para o app</button></div>
     </div>
   );
 }
 
-function EnviarQuestionario({ p, cat, onCriar }: { p: Patient; cat: Record<string, ScaleDef>; onCriar: () => void }) {
+function EnviarQuestionario({ p, now, cat, onCriar }: { p: Patient; now: string; cat: Record<string, ScaleDef>; onCriar: () => void }) {
   const act = useAction();
+  const toast = useToast();
+  const hoje = now.slice(0, 10);
+  const nome = first(p.nome);
   const sugeridos = p.questionarios_sugeridos.filter((k) => cat[k]);
   const outros = Object.values(cat).filter((d) => !d.proprio && !sugeridos.includes(d.chave));
   const proprios = Object.values(cat).filter((d) => d.proprio && !d.arquivado);
   const pend = (k: string) => p.tarefas.find((t) => !t.feita_em && t.questionario === k);
+  // the natural deadline: answered before the next session (one later today is the session at hand)
+  const proxima = p.sessoes.filter((s) => ["agendada", "confirmada"].includes(s.status) && s.inicio.slice(0, 10) > hoje).sort((a, b) => a.inicio.localeCompare(b.inicio))[0];
+  const [escolhendo, setEscolhendo] = useState<string | null>(null);
+  const [prazo, setPrazo] = useState("");
+  const abrir = (k: string) => { setEscolhendo(k); setPrazo(proxima?.inicio.slice(0, 10) ?? ""); };
+  const enviar = async (d: ScaleDef) => {
+    const qual = d.proprio ? `Questionário "${d.nome}"` : d.nome;
+    const ok = p.acesso.estado === "ativo" ? `${qual} enviado. Já aparece como pendência no app de ${nome}.` : `${qual} guardado. Aparece no app quando ${nome} criar o acesso.`;
+    const t = await act(() => api.post<{ id: number; prazo?: string | null }>(`/patients/${p.id}/questionarios`, { chave: d.chave, prazo: prazo || null }), prazo ? undefined : ok);
+    if (!t) return;
+    setEscolhendo(null);
+    if (!prazo) return;
+    if (t.prazo === prazo) { toast(ok); return; }
+    // a server that did not keep the deadline with it gets it right after: if that fails, the questionnaire is already
+    // with the patient, and the message says so
+    await api.patch(`/tasks/${t.id}`, { prazo }).then(() => { toast(ok); changed(); }, (e: Error) => toast(`${qual} ${p.acesso.estado === "ativo" ? "enviado" : "guardado"}, mas sem prazo: ${e.message}`, true));
+  };
   const linha = (d: ScaleDef) => {
     const espera = pend(d.chave);
     const ult = [...p.escalas].reverse().find((e) => e.tipo === d.chave);
     return (
-      <div key={d.chave} className="q-linha">
-        <div className="col" style={{ gap: 0, minWidth: 0 }}>
-          <b>{d.nome}</b>
-          <span className="small muted">{[d.sobre, plural(d.itens.length, "pergunta", "perguntas")].filter(Boolean).join(", ")}{ult ? `. Última resposta em ${dm(ult.data)}` : ""}</span>
+      <div key={d.chave} className="col" style={{ gap: 8 }}>
+        <div className="q-linha">
+          <div className="col" style={{ gap: 0, minWidth: 0 }}>
+            <b>{d.nome}</b>
+            <span className="small muted">{[d.sobre, plural(d.itens.length, "pergunta", "perguntas")].filter(Boolean).join(", ")}{ult ? `. Última resposta em ${dm(ult.data)}` : ""}</span>
+          </div>
+          {espera ? <span className="chip">Esperando desde {dm(espera.enviada_em)}{espera.prazo ? `, até ${dm(espera.prazo)}` : ""}</span>
+            : escolhendo !== d.chave && <button type="button" className="btn sm" aria-label={`Enviar o ${d.nome}`} onClick={() => abrir(d.chave)}><Send size={14} />Enviar</button>}
         </div>
-        {espera ? <span className="chip">Esperando desde {dm(espera.enviada_em)}</span>
-          : <button type="button" className="btn sm" aria-label={`Enviar o ${d.nome}`} onClick={() => act(() => api.post(`/patients/${p.id}/questionarios`, { chave: d.chave }), `${d.proprio ? `Questionário "${d.nome}"` : d.nome} enviado. Já aparece como pendência no app de ${first(p.nome)}.`)}><Send size={14} />Enviar</button>}
+        {escolhendo === d.chave && !espera && (
+          <div className="q-prazo" role="group" aria-label={`Prazo para responder o ${d.nome}`}>
+            <span className="small">Responder até quando?</span>
+            <div className="row wrap tq-prazos" style={{ gap: 6 }}>
+              {proxima && <button type="button" className="btn sm" aria-pressed={prazo === proxima.inicio.slice(0, 10)} onClick={() => setPrazo(proxima.inicio.slice(0, 10))}>Até a próxima sessão, {dm(proxima.inicio)}</button>}
+              <input className="input" type="date" min={hoje} value={prazo} onChange={(e) => setPrazo(e.target.value)} aria-label="Outra data" style={{ width: "auto" }} />
+              <button type="button" className="btn sm" aria-pressed={!prazo} onClick={() => setPrazo("")}>Sem prazo</button>
+            </div>
+            <div className="row wrap" style={{ gap: 6 }}>
+              <button type="button" className="btn sm primary" disabled={!!prazo && prazo < hoje} onClick={() => enviar(d)}><Send size={14} />Enviar{prazo ? `, até ${dm(prazo)}` : ""}</button>
+              <button type="button" className="btn sm ghost" onClick={() => setEscolhendo(null)}>Cancelar</button>
+            </div>
+          </div>
+        )}
       </div>
     );
   };
   return (
     <div className="col" style={{ gap: 14 }}>
       <div className="row wrap" style={{ justifyContent: "space-between", gap: 10 }}>
-        <span className="small muted" style={{ flex: "1 1 200px" }}>Vai para o app de {first(p.nome)} como pendência, e o resultado aparece em Medidas.</span>
+        <span className="small muted" style={{ flex: "1 1 200px" }}>Vai para o app de {nome} como pendência, e o resultado aparece em Medidas.</span>
         <button type="button" className="btn sm" onClick={onCriar}><Plus size={14} />Criar questionário</button>
       </div>
       {sugeridos.length > 0 && <div className="col" style={{ gap: 4 }}><span className="eyebrow-s">Indicados para {p.config.curto}</span>{sugeridos.map((k) => linha(cat[k]))}</div>}
@@ -324,12 +360,12 @@ function PerguntasDoDia({ p }: { p: Patient }) {
             </div>
           )}
           <div className="form">
-            <Field label={sugestoes.length ? "Ou escreva uma pergunta de vocês" : "Uma pergunta de vocês"}><input className="input" maxLength={160} value={f.pergunta} onChange={(e) => setF({ ...f, pergunta: e.target.value })} placeholder="Quanto a vontade de checar o celular atrapalhou hoje?" /></Field>
+            <Field label={sugestoes.length ? `Ou escreva uma pergunta combinada com ${nome}` : `Uma pergunta combinada com ${nome}`}><input className="input" maxLength={160} value={f.pergunta} onChange={(e) => setF({ ...f, pergunta: e.target.value })} placeholder="Quanto a vontade de checar o celular atrapalhou hoje?" /></Field>
             <div className="two">
               <Field label="O 0 quer dizer"><input className="input" maxLength={30} value={f.rotulo_min} onChange={(e) => setF({ ...f, rotulo_min: e.target.value })} /></Field>
               <Field label="O 10 quer dizer"><input className="input" maxLength={30} value={f.rotulo_max} onChange={(e) => setF({ ...f, rotulo_max: e.target.value })} /></Field>
             </div>
-            <div><button type="button" className="btn primary" disabled={!f.pergunta.trim()} onClick={() => criar(f)}><Send size={15} />Enviar para o celular</button></div>
+            <div><button type="button" className="btn primary" disabled={!f.pergunta.trim()} onClick={() => criar(f)}><Send size={15} />Enviar para o app</button></div>
           </div>
         </div>
       ) : <p className="tiny muted">Com três ativas, pause uma para criar outra: responder precisa levar só alguns segundos.</p>}
@@ -360,7 +396,7 @@ function LinhaMedida({ m, cheia }: { m: Medida; cheia: boolean }) {
 }
 
 /** The width a chart has to draw in, followed as the page resizes (text stays at its size, unlike a stretched viewBox). */
-function useLargura<T extends HTMLElement>() {
+export function useLargura<T extends HTMLElement>() {
   const ref = useRef<T>(null);
   const [w, setW] = useState(0);
   useEffect(() => {
@@ -526,14 +562,15 @@ export function TabPlano({ p }: { p: Patient }) {
         </div>
         <PlanoForm campos={ed} set={setEd} />
         <div className="row wrap">
-          <button type="button" className="btn primary" disabled={!mudou} onClick={() => act(() => api.put(`/patients/${p.id}/plano`, { campos: ed, versao: p.plano?.versao ?? 0 }), `Plano salvo. Já está no celular de ${first(p.nome)}.`)}>Salvar o plano</button>
+          <button type="button" className="btn primary" disabled={!mudou} onClick={() => act(() => api.put(`/patients/${p.id}/plano`, { campos: ed, versao: p.plano?.versao ?? 0 }),
+            p.acesso.estado === "ativo" ? `Plano salvo. Já está no app de ${first(p.nome)}.` : `Plano salvo. Aparece no app quando ${first(p.nome)} criar o acesso.`)}>Salvar o plano</button>
           {mudou && <span className="small muted">Alterações não salvas</span>}
         </div>
       </section>
       <section className="card col" style={{ gap: 10 }}>
         {!p.plano && <Cena nome="plano-de-seguranca" className="cena-lado" />}
         <h2 className="h3">Como usar</h2>
-        <p className="small muted">Escreva junto com {first(p.nome)}, numa sessão, com as palavras dela ou dele. Os passos seguem o plano de segurança de Stanley e Brown, com um sétimo campo para o que dá sentido. No celular, o plano fica com botões para ligar para o CVV (188), o SAMU (192) e as pessoas da lista, e {first(p.nome)} pode completar quando quiser.</p>
+        <p className="small muted">Escreva junto com {first(p.nome)}, numa sessão, com as palavras dela ou dele. Os passos seguem o plano de segurança de Stanley e Brown, com um sétimo campo para o que dá sentido. No app, o plano fica com botões para ligar para o CVV (188), o SAMU (192) e as pessoas da lista, e {first(p.nome)} pode completar quando quiser.</p>
         <ol className="small muted" style={{ margin: 0, paddingLeft: 18 }}>{PLANO_PASSOS.map(([k, t]) => <li key={k}>{t}</li>)}</ol>
         <p className="tiny muted">O plano não substitui a avaliação de risco nem o encaminhamento quando ele é necessário.</p>
       </section>
@@ -544,26 +581,55 @@ export function TabPlano({ p }: { p: Patient }) {
 /* the documents tab lives in components/Documentos.tsx */
 
 /* ---------------------------------------------------------------- discharge */
-export function AltaForm({ p, onVoltar, agora }: { p: Patient; onVoltar: () => void; agora: string }) {
+/** The discharge in a window of its own (the patient's "more actions" menu): the letter, a message in 3 months and the
+ *  sessions still on the agenda. Without the app, the letter goes by WhatsApp or copied. */
+export function AltaDrawer({ p, agora, onClose }: { p: Patient; agora: string; onClose: () => void }) {
   const act = useAction();
-  const [carta, setCarta] = useState(`${first(p.nome)}, foi bonito acompanhar o seu caminho nesses meses.\n\n`);
+  const toast = useToast();
+  const nome = first(p.nome);
+  const inicio = `${nome}, foi bonito acompanhar o seu caminho nesses meses.\n\n`;
+  const [carta, setCarta] = useState(inicio);
   const [seguir, setSeguir] = useState(true);
   const futuras = p.sessoes.filter((s) => ["agendada", "confirmada"].includes(s.status) && s.inicio > agora).length;
   const [desmarcar, setDesmarcar] = useState(true);
+  const temApp = p.acesso.estado === "ativo";
+  const escrita = carta.trim() !== inicio.trim();
+  const confirmar = useConfirmar();
+  // the footer's "Cancelar" asks before the letter goes, as the window's X and Esc do
+  const cancelar = async () => {
+    if (escrita && !(await confirmar({ titulo: "Descartar o que foi escrito?", texto: "O que você digitou nesta janela ainda não foi salvo.",
+      confirmar: "Descartar", cancelar: "Continuar escrevendo", perigo: true }))) return;
+    onClose();
+  };
+  const dar = async () => {
+    const r = await act(() => api.patch(`/patients/${p.id}`, { status: "alta", alta_mensagem: escrita ? carta : "", alta_followup: seguir, alta_desmarcar: futuras > 0 && desmarcar }),
+      escrita && temApp ? `Alta registrada. ${nome} vê a carta no app.` : "Alta registrada.");
+    if (r !== null) onClose();
+  };
+  const copiar = async () => {
+    try { await navigator.clipboard.writeText(carta.trim()); toast("Carta copiada."); }
+    catch { toast("Não deu para copiar daqui: selecione o texto da carta e copie.", true); }
+  };
   return (
-    <div className="confirm" style={{ borderColor: "var(--line)", background: "var(--surface-2)" }}>
+    <Drawer title={`Alta de ${p.nome}`} onClose={onClose} sujo={escrita}
+      footer={<><button type="button" className="btn" onClick={cancelar}>Cancelar</button><button type="button" className="btn primary" onClick={dar}>Dar alta</button></>}>
       <Cena nome="alta" className="cena-lado" />
-      <b>Alta de {p.nome}</b>
-      <span className="small">O prontuário fica guardado. {first(p.nome)} vê a carta no acesso.</span>
-      <Field label="Carta de alta (opcional)" hint="O que mudou, o que ajudou e o que fazer se algo voltar. Aparece no acesso do paciente.">
-        <textarea className="input" rows={6} value={carta} onChange={(e) => setCarta(e.target.value)} />
-      </Field>
-      <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={seguir} onChange={(e) => setSeguir(e.target.checked)} />Mandar uma mensagem em 3 meses perguntando como {first(p.nome)} está</label>
-      {futuras > 0 && <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={desmarcar} onChange={(e) => setDesmarcar(e.target.checked)} />Desmarcar {futuras === 1 ? "a sessão que ainda está na agenda" : `as ${futuras} sessões que ainda estão na agenda`}, sem cobrança</label>}
-      <div className="row">
-        <button type="button" className="btn sm primary" onClick={() => act(() => api.patch(`/patients/${p.id}`, { status: "alta", alta_mensagem: carta.trim() === `${first(p.nome)}, foi bonito acompanhar o seu caminho nesses meses.` ? "" : carta, alta_followup: seguir, alta_desmarcar: futuras > 0 && desmarcar }), "Alta registrada.")}>Dar alta</button>
-        <button type="button" className="btn sm ghost" onClick={onVoltar}>Voltar</button>
+      <p className="small" style={{ margin: 0 }}>O prontuário fica guardado. {temApp ? `${nome} vê a carta no app.` : `${nome} não tem o app: a carta fica registrada aqui, e você pode mandar pelo WhatsApp ou copiar.`}</p>
+      <div className="form">
+        <Field label="Carta de alta (opcional)" hint={`O que mudou, o que ajudou e o que fazer se algo voltar.${temApp ? " Aparece no app do paciente." : ""}`}>
+          <textarea className="input" rows={6} value={carta} onChange={(e) => setCarta(e.target.value)} />
+        </Field>
+        {!temApp && escrita && (
+          <div className="row wrap" style={{ gap: 8 }}>
+            {numeroWhatsapp(p.telefone)
+              ? <a className="btn sm" href={linkWhatsapp(p.telefone, carta.trim())} target="_blank" rel="noopener noreferrer"><Icone nome="contato-whatsapp" size={15} />Enviar pelo WhatsApp</a>
+              : <button type="button" className="btn sm" disabled title="Sem WhatsApp no cadastro"><Icone nome="contato-whatsapp" size={15} />Enviar pelo WhatsApp</button>}
+            <button type="button" className="btn sm" onClick={copiar}>Copiar a carta</button>
+          </div>
+        )}
+        <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={seguir} onChange={(e) => setSeguir(e.target.checked)} />Mandar uma mensagem em 3 meses perguntando como {nome} está</label>
+        {futuras > 0 && <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={desmarcar} onChange={(e) => setDesmarcar(e.target.checked)} />Desmarcar {futuras === 1 ? "a sessão que ainda está na agenda" : `as ${futuras} sessões que ainda estão na agenda`}, sem cobrança</label>}
       </div>
-    </div>
+    </Drawer>
   );
 }

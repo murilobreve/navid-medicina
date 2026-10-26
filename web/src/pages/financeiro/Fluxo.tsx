@@ -1,25 +1,28 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { Download, Minus, Plus } from "lucide-react";
 import { useApp } from "../../App";
 import { api } from "../../lib/api";
 import { dm } from "../../lib/format";
 import { navigate, useLocation } from "../../lib/router";
-import { Chip, ErrorBox, Kpi, Loading, PageHead, Vazio, useAction, useData } from "../../components/ui";
-import type { Fluxo as FluxoT, Movimento } from "../../lib/types";
-import { diaCurto, diaLongo, nomeForma, reais, ReceberDrawer, rotuloPeriodo, SeletorPeriodo, SITUACAO, usePeriodo, Valor } from "./comum";
+import { Chip, ErrorBox, Kpi, Loading, Vazio, useAction, useData } from "../../components/ui";
+import type { Fluxo as FluxoT, Movimento, TotaisFluxo } from "../../lib/types";
+import { diaCurto, diaLongo, Ferramentas, nomeForma, reais, ReceberDrawer, rotuloPeriodo, SeletorPeriodo, SITUACAO, usePeriodo, Valor } from "./comum";
 import { GraficoFluxo, gruposDias } from "./Grafico";
 import { EditarLancamento, NovaEntrada, NovaSaida, SaldoInicial } from "./Lancar";
 
 type Filtro = "tudo" | "entrada" | "saida";
 const PREVISTOS = "navid:fluxo:previstos";
+/** saldo_previsto_fim: the bank at the end of a period not over yet (app/financeiro.saldo_previsto). */
+type Dados = FluxoT & { totais: TotaisFluxo & { saldo_previsto_fim: number | null } };
 
 /** The fluxo de caixa: everything that came in and went out, by day, week or month. (frente financeiro) */
-export default function Fluxo({ abas }: { abas: ReactNode }) {
+export default function Fluxo() {
   const { ov } = useApp();
   const loc = useLocation();
   const hoje = ov?.agora.slice(0, 10) ?? "";
   const per = usePeriodo(hoje);
-  const { data, error, reload } = useData<FluxoT>(hoje ? `/fluxo?de=${per.de}&ate=${per.ate}` : null, 0, true);
+  const { data, error, reload } = useData<Dados>(hoje ? `/fluxo?de=${per.de}&ate=${per.ate}` : null, 0, true);
+  const [anteriores, setAnteriores] = useState(false);  // the days before today that only have what already happened
   const [filtro, setFiltro] = useState<Filtro>("tudo");
   const [previstos, setPrevistosEstado] = useState(() => { try { return localStorage.getItem(PREVISTOS) !== "0"; } catch { return true; } });
   const setPrevistos = (v: boolean) => { setPrevistosEstado(v); try { localStorage.setItem(PREVISTOS, v ? "1" : "0"); } catch { /* private window */ } };
@@ -35,16 +38,12 @@ export default function Fluxo({ abas }: { abas: ReactNode }) {
   }, []);  // eslint-disable-line react-hooks/exhaustive-deps
 
   const cabeca = (
-    <>
-      <PageHead title="Fluxo de caixa" sub="Tudo o que entra e sai da clínica: sessões, convênios, outras fontes, contas e impostos.">
-        <div className="row wrap" style={{ gap: 8 }}>
-          <button type="button" className="btn" onClick={() => setNovo("entrada")}><Plus size={15} />Nova entrada</button>
-          <button type="button" className="btn" onClick={() => setNovo("saida")}><Minus size={15} />Nova saída</button>
-        </div>
-      </PageHead>
-      {abas}
+    <Ferramentas acoes={<>
+      <button type="button" className="btn" onClick={() => setNovo("entrada")}><Plus size={15} />Nova entrada</button>
+      <button type="button" className="btn" onClick={() => setNovo("saida")}><Minus size={15} />Nova saída</button>
+    </>}>
       {hoje && <SeletorPeriodo per={per} />}
-    </>
+    </Ferramentas>
   );
   const paineis = (
     <>
@@ -58,11 +57,16 @@ export default function Fluxo({ abas }: { abas: ReactNode }) {
   if (!data) return <>{cabeca}<Loading />{paineis}</>;
   const t = data.totais;
   const movs = data.movimentos.filter((m) => (filtro === "tudo" || m.tipo === filtro) && (previstos || m.situacao === "realizado"));
+  // a month is long: in the current period, what already happened before today folds away; what is late stays in sight
+  const dobra = per.periodo !== "dia" && per.atual && !anteriores;
+  const escondidos = dobra ? movs.filter((m) => m.data < hoje && m.situacao === "realizado") : [];
   const dias = new Map<string, Movimento[]>();
-  for (const m of movs) dias.set(m.data, [...(dias.get(m.data) ?? []), m]);
+  for (const m of movs) if (!escondidos.includes(m)) dias.set(m.data, [...(dias.get(m.data) ?? []), m]);
   const saldoDia = new Map(data.dias.map((d) => [d.data, d.saldo]));
   const csv = `/api/fluxo.csv?de=${data.de}&ate=${data.ate}`;
   const nome = per.periodo === "dia" ? "do dia" : per.periodo === "semana" ? "da semana" : "do mês";
+  const no = per.periodo === "dia" ? "no dia" : per.periodo === "semana" ? "na semana" : "no mês";
+  const passado = data.ate < hoje;
 
   return (
     <div className={`fin-pagina ${data.de !== per.de ? "carregando-periodo" : ""}`}>
@@ -74,14 +78,16 @@ export default function Fluxo({ abas }: { abas: ReactNode }) {
         </div>
       )}
       <div className="kstrip k6">
-        <Kpi lead label="Entrou" value={reais(t.entrou)} sub={`recebido ${nome}`} />
-        <Kpi label="Saiu" value={reais(t.saiu)} sub={`pago ${nome}`} />
-        <Kpi label={`Saldo ${nome}`} value={reais(t.resultado)} bad={t.resultado < 0} sub="entrou menos saiu" />
-        <Kpi label="A entrar" value={reais(t.previsto_entrar)} sub={t.atrasado_entrar ? <span style={{ color: "var(--bad)" }}>{reais(t.atrasado_entrar)} em atraso</span> : "ainda a receber"} />
-        <Kpi label="A pagar" value={reais(t.previsto_sair)} sub={t.atrasado_sair ? <span style={{ color: "var(--bad)" }}>{reais(t.atrasado_sair)} vencido</span> : "ainda a pagar"} />
-        {data.tem_saldo
-          ? <Kpi label="Saldo em caixa" value={reais(t.saldo_final)} bad={t.saldo_final < 0} sub={<>no fim {nome}, <button type="button" className="linkish" onClick={() => setSaldo(true)}>ajustar</button></>} />
-          : <Kpi label="Resultado previsto" value={reais(t.resultado + t.previsto_entrar - t.previsto_sair)} sub="com o que ainda vem" />}
+        <Kpi lead label="Entrou no caixa" value={reais(t.entrou)} sub={`recebido ${nome}`} hint="Sessões e convênios pagos (sem o que o convênio reteve ou glosou) e as outras entradas, no dia em que chegaram." />
+        <Kpi label="Saiu do caixa" value={reais(t.saiu)} sub={`pago ${nome}`} hint="Custos, impostos e outras saídas, no dia em que foram pagos." />
+        <Kpi label={t.resultado >= 0 ? `Sobra ${nome}` : `Faltou ${no}`} value={reais(Math.abs(t.resultado))} bad={t.resultado < 0} sub="entrou menos saiu" />
+        <Kpi label="A entrar" value={reais(t.previsto_entrar)} sub={t.atrasado_entrar ? <span style={{ color: "var(--bad)" }}>{reais(t.atrasado_entrar)} em atraso</span> : `ainda a receber ${nome}`} />
+        <Kpi label="A pagar" value={reais(t.previsto_sair)} sub={t.atrasado_sair ? <span style={{ color: "var(--bad)" }}>{reais(t.atrasado_sair)} vencido</span> : `ainda a pagar ${nome}`} />
+        {!data.tem_saldo ? <Kpi label="Resultado previsto" value={reais(t.resultado + t.previsto_entrar - t.previsto_sair)} sub="com o que ainda vem" />
+          : passado ? <Kpi label="Saldo em caixa" value={reais(t.saldo_final)} bad={t.saldo_final < 0} sub={<>no fim {nome}, <button type="button" className="linkish" onClick={() => setSaldo(true)}>ajustar</button></>} />
+          : <Kpi label="Saldo previsto" value={reais(t.saldo_previsto_fim ?? t.saldo_final)} bad={(t.saldo_previsto_fim ?? t.saldo_final) < 0}
+              hint="O saldo de hoje mais o que ainda deve entrar e sair até o fim do período, os atrasados incluídos."
+              sub={<>no fim {nome}; hoje, {reais(per.atual ? t.saldo_final : data.saldo_inicial ?? 0)} (<button type="button" className="linkish" onClick={() => setSaldo(true)}>ajustar</button>)</>} />}
       </div>
 
       <div className="fin-filtros">
@@ -97,7 +103,8 @@ export default function Fluxo({ abas }: { abas: ReactNode }) {
       {per.periodo !== "dia" && data.movimentos.length > 0 && (
         <section className="card fin-secao">
           <div className="fin-secao-h"><div className="col" style={{ gap: 2 }}><h2 className="h3">Entradas, saídas e saldo</h2><span className="small muted">{rotuloPeriodo(per.periodo, data.de, data.ate, hoje)}, dia a dia</span></div></div>
-          <GraficoFluxo grupos={gruposDias(data.dias, per.periodo === "mes")} hoje={hoje} previstos={previstos} titulo={`Entradas, saídas e saldo, ${rotuloPeriodo(per.periodo, data.de, data.ate, hoje)}`} />
+          <GraficoFluxo grupos={gruposDias(data.dias, per.periodo === "mes")} hoje={hoje} previstos={previstos} titulo={`Entradas, saídas e saldo, ${rotuloPeriodo(per.periodo, data.de, data.ate, hoje)}`}
+            emCaixa={data.tem_saldo} previstoFim={t.saldo_previsto_fim} />
         </section>
       )}
 
@@ -116,6 +123,11 @@ export default function Fluxo({ abas }: { abas: ReactNode }) {
           </Vazio>
         ) : (
           <div className="fin-dias">
+            {escondidos.length > 0 && (
+              <button type="button" className="btn sm ghost fin-anteriores" aria-expanded={false} onClick={() => setAnteriores(true)}>
+                Mostrar os {escondidos.length === 1 ? "1 movimento" : `${escondidos.length} movimentos`} já realizados antes de hoje
+              </button>
+            )}
             {[...dias.entries()].map(([dia, lista]) => (
               <div key={dia} className={`fin-dia-bloco ${dia === hoje ? "hoje" : ""}`}>
                 {per.periodo !== "dia" && <div className="fin-dia-h">
@@ -136,7 +148,7 @@ export default function Fluxo({ abas }: { abas: ReactNode }) {
 }
 
 /** One movement: what it was, from where or to what, who, how much, and whether it happened. A click opens it where
- *  it lives (the patient, Custos, or the entry here); what is expected has its "Recebi" or "Paguei" at hand. */
+ *  it lives (the patient, Custos, or the entry here); what is expected has its "Registrar recebimento" or "pagamento" at hand. */
 export function LinhaMovimento({ m, hoje, onEditar }: { m: Movimento; hoje: string; onEditar?: (id: number) => void }) {
   const act = useAction();
   const [receber, setReceber] = useState(false);
@@ -158,7 +170,7 @@ export function LinhaMovimento({ m, hoje, onEditar }: { m: Movimento; hoje: stri
   const titulo = sessao ? m.quem : m.descricao, detalhe = sessao ? m.descricao : m.quem;
   return (
     <li className={`fin-mov ${m.tipo} ${aberto && m.fonte !== "calculado" ? "aberto" : ""}`}>
-      <button type="button" className="fin-mov-corpo" onClick={abrir} aria-label={`Abrir: ${m.descricao}${m.quem ? `, ${m.quem}` : ""}`}>
+      <button type="button" className="fin-mov-corpo" onClick={abrir}>
         <span className="fin-mov-t">
           <b>{titulo}</b>
           <span className="fin-mov-meta">
@@ -180,7 +192,7 @@ export function LinhaMovimento({ m, hoje, onEditar }: { m: Movimento; hoje: stri
         ) : <span className="tiny muted">{sit}{m.forma && m.forma !== "convenio" ? `, ${nomeForma(m.forma)}` : ""}</span>}
       </span>
       {aberto && m.fonte !== "calculado" && (
-        <button type="button" className="btn sm fin-mov-acao" onClick={rapido}>{m.tipo === "entrada" ? "Recebi" : "Paguei"}</button>
+        <button type="button" className="btn sm fin-mov-acao" onClick={rapido}>{m.tipo === "entrada" ? "Registrar recebimento" : "Registrar pagamento"}</button>
       )}
       {receber && <ReceberDrawer c={{ id: m.ref, descricao: m.descricao, valor: m.bruto, vencimento: m.vencimento, convenio_id: m.convenio_id, nome: m.quem }} onClose={() => setReceber(false)} />}
     </li>

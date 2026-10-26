@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { api } from "../lib/api";
-import { dm, money, monthName, plural } from "../lib/format";
+import { dm, monthName, plural } from "../lib/format";
 import { useLocation } from "../lib/router";
 import { useApp } from "../App";
-import { Chip, Drawer, ErrorBox, Field, Hint, Kpi, Loading, PageHead, useAction, useData } from "../components/ui";
-import { Comprovante, Opcoes, reais } from "./financeiro/comum";
+import { Chip, Drawer, ErrorBox, Field, Hint, Kpi, Loading, useAction, useConfirmar, useData, useToast } from "../components/ui";
+import { Comprovante, erroValor, Ferramentas, Lido, mudarEndereco, numero, Opcoes, reais } from "./financeiro/comum";
 import type { CategoriaCusto, ContaMes, Custos as CustosT, RegraCusto, TipoCusto } from "../lib/types";
 import { Vazio } from "../components/ui";
 
@@ -22,22 +22,21 @@ const somaMes = (m: string, n: number) => {
   return `${Math.floor(k / 12)}-${String((k % 12) + 1).padStart(2, "0")}`;
 };
 const nomeMes = (m: string, ano = true) => `${monthName(Number(m.slice(5, 7)) - 1)}${ano ? ` de ${m.slice(0, 4)}` : ""}`;
-/** "1.234,56", "1234.56" and "150" all read as numbers. */
-const numero = (s: string) => Number((s.includes(",") ? s.replace(/\./g, "").replace(",", ".") : s).trim());
-const valorTxt = (tipo: TipoCusto, v: number) => (tipo === "percentual" ? `${v.toLocaleString("pt-BR")}%` : money(v, v % 1 !== 0));
+const valorTxt = (tipo: TipoCusto, v: number) => (tipo === "percentual" ? `${v.toLocaleString("pt-BR")}%` : reais(v));
 
-export default function Custos({ abas }: { abas: React.ReactNode }) {
+export default function Custos() {
   const loc = useLocation();
-  // a link from the fluxo de caixa or the overview opens the bill's month (&mes=YYYY-MM)
-  const [escolhido, setMes] = useState<string | null>(() => (/^\d{4}-\d{2}$/.test(loc.params.get("mes") ?? "") ? loc.params.get("mes") : null));
+  // the month lives in the address (&mes=YYYY-MM): a link from the fluxo opens the bill's month, Back and a reload keep it
+  const escolhido = /^\d{4}-\d{2}$/.test(loc.params.get("mes") ?? "") ? loc.params.get("mes") : null;
   const { data, error, reload } = useData<CustosT>(escolhido ? `/custos?mes=${escolhido}` : "/custos", 0, true);
   const act = useAction();
   const [novo, setNovo] = useState<string | null>(null);         // the category picked to start with ("" = none)
   const [regra, setRegra] = useState<RegraCusto | null>(null);
   const [conta, setConta] = useState<ContaMes | null>(null);
   const [encerrados, setEncerrados] = useState(false);
-  if (!data) return <><PageHead title="Custos" />{abas}{error ? <ErrorBox msg={error} retry={reload} /> : <Loading />}</>;
+  if (!data) return <><Ferramentas acoes={<button type="button" className="btn primary" disabled><Plus size={15} />Novo custo</button>} />{error ? <ErrorBox msg={error} retry={reload} /> : <Loading />}</>;
   const mes = data.mes, atual = data.atual;
+  const setMes = (m: string) => mudarEndereco({ mes: m === atual ? null : m });
   const sobra = data.recebido - data.total;
   const ativas = data.regras.filter((r) => r.ativa), paradas = data.regras.filter((r) => !r.ativa);
   const vazio = data.regras.length === 0 && data.lancadas.length === 0;
@@ -45,27 +44,26 @@ export default function Custos({ abas }: { abas: React.ReactNode }) {
 
   return (
     <>
-      <PageHead title={`Custos de ${nomeMes(mes, mes.slice(0, 4) !== atual.slice(0, 4))}`}
-        sub="Tudo o que a clínica gasta. O que se repete entra sozinho todo mês: você só ajusta quando o valor muda.">
-        <button type="button" className="btn primary" onClick={() => setNovo("")}><Plus size={15} />Novo custo</button>
-      </PageHead>
-      {abas}
-      <div className="row wrap" style={{ justifyContent: "space-between" }}>
-        <div className="row" style={{ gap: 6 }} role="group" aria-label="Mês">
-          <button type="button" className="icon-btn" aria-label="Mês anterior" onClick={() => setMes(somaMes(mes, -1))}><ChevronLeft size={18} /></button>
-          <b style={{ minWidth: 150, textAlign: "center" }}>{nomeMes(mes).replace(/^./, (l) => l.toUpperCase())}</b>
-          <button type="button" className="icon-btn" aria-label="Próximo mês" disabled={mes >= somaMes(atual, 12)} onClick={() => setMes(somaMes(mes, 1))}><ChevronRight size={18} /></button>
-          {mes !== atual && <button type="button" className="btn sm ghost" onClick={() => setMes(atual)}>Voltar para este mês</button>}
+      <Ferramentas acoes={<button type="button" className="btn primary" onClick={() => setNovo("")}><Plus size={15} />Novo custo</button>}>
+        <div className="row wrap" style={{ gap: "6px 14px" }}>
+          <div className="row fin-nav" style={{ gap: 6 }} role="group" aria-label="Mês">
+            <button type="button" className="icon-btn" aria-label="Mês anterior" onClick={() => setMes(somaMes(mes, -1))}><ChevronLeft size={18} /></button>
+            <b aria-live="polite">{nomeMes(mes).replace(/^./, (l) => l.toUpperCase())}</b>
+            <button type="button" className="icon-btn" aria-label="Próximo mês" disabled={mes >= somaMes(atual, 12)} onClick={() => setMes(somaMes(mes, 1))}><ChevronRight size={18} /></button>
+            {mes !== atual && <button type="button" className="btn sm ghost" onClick={() => setMes(atual)}>Este mês</button>}
+          </div>
+          {data.a_pagar > 0 && <span className="small muted">{reais(data.a_pagar)} ainda a pagar{data.vencido > 0 && <>, <b style={{ color: "var(--bad)" }}>{reais(data.vencido)} vencido</b></>}.</span>}
         </div>
-        {data.a_pagar > 0 && <span className="small muted">{reais(data.a_pagar)} ainda a pagar{data.vencido > 0 && <>, <b style={{ color: "var(--bad)" }}>{reais(data.vencido)} vencido</b></>}.</span>}
-      </div>
+      </Ferramentas>
 
       {/* the cents too: these numbers are checked against the table and the bank statement */}
       <div className="kstrip">
         <Kpi lead label={mes > atual ? "Custos previstos" : "Custos do mês"} value={reais(data.total)}
           sub={data.total_anterior ? `${Math.abs(diff) < 0.005 ? "igual a" : `${reais(Math.abs(diff))} ${diff > 0 ? "a mais que" : "a menos que"}`} ${nomeMes(somaMes(mes, -1), false)}` : "tudo o que o mês custou"} />
-        <Kpi label="Recebido no mês" value={reais(data.recebido)} sub={plural(data.realizadas, "sessão feita", "sessões feitas")} />
-        <Kpi label={sobra >= 0 ? "Sobrou" : "Faltou"} value={reais(Math.abs(sobra))} bad={sobra < 0} sub="recebido menos os custos" />
+        <Kpi label="Recebido de sessões" value={reais(data.recebido)} sub={plural(data.realizadas, "sessão feita", "sessões feitas")}
+          hint="Cobranças de pacientes e convênios pagas no mês, menos o que o convênio glosou. O mesmo número da Cobrança." />
+        <Kpi label="Sessões menos custos" value={`${sobra < 0 ? "-" : ""}${reais(Math.abs(sobra))}`} bad={sobra < 0} sub="recebido de sessões menos os custos do mês"
+          hint="Não é o caixa: conta os custos do mês, pagos ou não, e só o que veio das sessões. A sobra do caixa está no Resumo e no fluxo de caixa." />
         <Kpi label="Dedutível no livro-caixa" value={reais(data.dedutivel)} hint={DEDUTIVEL} sub="o que costuma abater do carnê-leão" />
       </div>
 
@@ -93,7 +91,7 @@ export default function Custos({ abas }: { abas: React.ReactNode }) {
                       <td className="num">{dm(d.data)}</td>
                       <td><b className="strong">{d.descricao}</b>{d.parcela && <Chip tone="outline">{d.parcela}</Chip>}{d.no_fluxo === false && <Chip tone="outline">fora do fluxo</Chip>}<span className="tiny muted c-sub">{d.nome_categoria}{d.dedutivel ? " · dedutível" : ""}</span></td>
                       <td className="small muted">{COMO[d.tipo]}</td>
-                      <td className="r num">{money(d.valor, true)}</td>
+                      <td className="r num">{reais(d.valor)}</td>
                       <td onClick={(e) => e.stopPropagation()}>
                         <label className="row small" style={{ gap: 6 }}>
                           <input type="checkbox" checked={d.paga} aria-label={`${d.descricao} paga`} onChange={(e) => act(() => api.put(`/despesas/${d.id}`, { paga: e.target.checked }))} />
@@ -107,12 +105,12 @@ export default function Custos({ abas }: { abas: React.ReactNode }) {
                       <td className="muted">mês</td>
                       <td><b className="strong">{c.descricao}</b>{c.no_fluxo === false && <Chip tone="outline">fora do fluxo</Chip>}<span className="tiny muted c-sub">{c.nome_categoria} · {c.base}</span></td>
                       <td className="small muted">{COMO[c.tipo]}</td>
-                      <td className="r num">{money(c.valor, true)}</td>
+                      <td className="r num">{reais(c.valor)}</td>
                       <td className="tiny muted">calculado</td>
                     </tr>
                   ))}
                 </tbody>
-                <tfoot><tr><td /><td><b>Total</b></td><td /><td className="r num"><b>{money(data.total, true)}</b></td><td /></tr></tfoot>
+                <tfoot><tr><td /><td><b>Total</b></td><td /><td className="r num"><b>{reais(data.total)}</b></td><td /></tr></tfoot>
               </table>
             </div>
           )}
@@ -166,6 +164,7 @@ function Categorias({ catalogo, value, onChange }: { catalogo: CategoriaCusto[];
 /** A new cost (a one-off or a rule), or a rule's changes, ending and deleting. */
 function FormCusto({ data, inicial, regra, onClose }: { data: CustosT; inicial?: string; regra?: RegraCusto; onClose: () => void }) {
   const act = useAction();
+  const confirmar = useConfirmar();
   const hoje = useApp().ov?.agora.slice(0, 10) ?? "";  // the consultório's day, not the browser's (nor UTC's)
   const cat = (k: string) => data.catalogo.find((c) => c.chave === k);
   const comeco = cat(inicial ?? "");
@@ -183,7 +182,8 @@ function FormCusto({ data, inicial, regra, onClose }: { data: CustosT; inicial?:
   const pct = f.tipo === "percentual";
   const repete = ["mensal", "anual", "parcelada"].includes(f.tipo);
   const valor = numero(f.valor);
-  const ok = f.categoria && f.descricao.trim() && valor > 0 && (!pct || valor <= 100);
+  const erro = erroValor(f.valor, pct);
+  const ok = f.categoria && f.descricao.trim() && valor > 0 && !erro;
 
   const salvar = async () => {
     const corpo: Record<string, unknown> = { descricao: f.descricao, categoria: f.categoria, valor, dedutivel: f.dedutivel, no_fluxo: f.fluxo };
@@ -198,10 +198,14 @@ function FormCusto({ data, inicial, regra, onClose }: { data: CustosT; inicial?:
     if (await act(() => api.post("/custos", corpo), "Custo registrado.") !== null) onClose();
   };
   const encerrar = async (ultimo: string) => {
+    if (!(await confirmar({ titulo: `${nomeMes(ultimo, false).replace(/^./, (l) => l.toUpperCase())} foi o último mês de “${regra!.descricao}”?`,
+      confirmar: "Encerrar o custo", cancelar: "Manter o custo",
+      texto: `As contas depois de ${nomeMes(ultimo)} que ainda não foram pagas saem dos custos e do fluxo de caixa. As já pagas ficam no histórico.` }))) return;
     if (await act(() => api.post(`/custos/${regra!.id}/encerrar`, { ultimo_mes: ultimo }), "Custo encerrado.") !== null) onClose();
   };
   const apagar = async () => {
-    if (!window.confirm(`Apagar “${regra!.descricao}” e todas as contas dele, inclusive as pagas?`)) return;
+    if (!(await confirmar({ titulo: `Apagar “${regra!.descricao}” de vez?`, confirmar: "Apagar de vez", cancelar: "Manter o custo", perigo: true,
+      texto: "Todas as contas dele saem, inclusive as já pagas, dos custos, do fluxo de caixa e do livro-caixa. Não dá para desfazer." }))) return;
     if (await act(() => api.del(`/custos/${regra!.id}`), "Custo apagado.") !== null) onClose();
   };
 
@@ -221,7 +225,8 @@ function FormCusto({ data, inicial, regra, onClose }: { data: CustosT; inicial?:
         <div className="two">
           <Field label={pct ? "Porcentagem (%)" : f.tipo === "parcelada" ? "Valor de cada parcela (R$)" : f.tipo === "por_sessao" ? "Valor por sessão (R$)" : "Valor (R$)"}
             hint={f.tipo === "mensal" ? "Muda todo mês? Use uma média e ajuste quando a conta chegar." : pct ? "Calculado sobre o que você recebe no mês." : f.tipo === "por_sessao" ? "Multiplicado pelas sessões feitas no mês." : undefined}>
-            <input className="input" inputMode="decimal" value={f.valor} onChange={(e) => set("valor", e.target.value)} placeholder={pct ? "6" : "0,00"} />
+            <input className="input" inputMode="decimal" value={f.valor} onChange={(e) => set("valor", e.target.value)} placeholder={pct ? "6" : "0,00"} aria-invalid={!!erro} />
+            <Lido texto={f.valor} pct={pct} />
           </Field>
           {repete && <Field label="Dia do vencimento"><input className="input" inputMode="numeric" value={f.dia} onChange={(e) => set("dia", e.target.value.replace(/\D/g, "").slice(0, 2))} /></Field>}
           {f.tipo === "avulsa" && <Field label="Data"><input className="input" type="date" value={f.data} onChange={(e) => set("data", e.target.value)} /></Field>}
@@ -238,7 +243,7 @@ function FormCusto({ data, inicial, regra, onClose }: { data: CustosT; inicial?:
           <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.passados} onChange={(e) => set("passados", e.target.checked)} />As contas que já venceram foram pagas</label>
         )}
         {!regra && f.tipo === "avulsa" && (
-          <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.paga} onChange={(e) => set("paga", e.target.checked)} />Já paguei</label>
+          <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.paga} onChange={(e) => set("paga", e.target.checked)} />Já está pago</label>
         )}
         <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.dedutivel} onChange={(e) => set("dedutivel", e.target.checked)} />Dedutível no livro-caixa<Hint text={DEDUTIVEL} /></label>
         <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.fluxo} onChange={(e) => set("fluxo", e.target.checked)} />Lançar no fluxo de caixa<Hint text={FLUXO} /></label>
@@ -252,7 +257,7 @@ function FormCusto({ data, inicial, regra, onClose }: { data: CustosT; inicial?:
             </div>
           </div>
         )}
-        {regra && <button type="button" className="btn sm ghost danger" style={{ alignSelf: "flex-start" }} onClick={apagar}>Cadastrei errado: apagar de vez</button>}
+        {regra && <button type="button" className="btn sm ghost danger" style={{ alignSelf: "flex-start" }} onClick={apagar}>Apagar o custo e todas as contas dele</button>}
       </div>
     </Drawer>
   );
@@ -261,6 +266,8 @@ function FormCusto({ data, inicial, regra, onClose }: { data: CustosT; inicial?:
 /** One month's bill: its real value (the electricity bill), the day, paid or not; skipped for the month. */
 function FormConta({ conta, catalogo, onClose }: { conta: ContaMes; catalogo: CategoriaCusto[]; onClose: () => void }) {
   const act = useAction();
+  const toast = useToast();
+  const confirmar = useConfirmar();
   const [f, setF] = useState({ descricao: conta.descricao, categoria: conta.categoria, valor: String(conta.valor).replace(".", ","), data: conta.data,
     paga: conta.paga, dedutivel: conta.dedutivel, no_fluxo: conta.no_fluxo !== false, comprovante: conta.comprovante ?? null });
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -268,8 +275,15 @@ function FormConta({ conta, catalogo, onClose }: { conta: ContaMes; catalogo: Ca
   const salvar = async () => {
     if (await act(() => api.put(`/despesas/${conta.id}`, { ...f, valor }), "Conta atualizada.") !== null) onClose();
   };
+  // a month's bill from a rule is only skipped (it can come back); a one-off goes for good, so it asks first
   const remover = async () => {
-    if (await act(() => api.del(`/despesas/${conta.id}`), conta.custo_id ? "Conta tirada deste mês." : "Conta apagada.") !== null) onClose();
+    if (!conta.custo_id && !(await confirmar({ titulo: `Apagar “${conta.descricao}”?`, confirmar: "Apagar", cancelar: "Manter o gasto", perigo: true,
+      texto: `${reais(conta.valor)}, de ${dm(conta.data)}. O gasto sai dos custos e do fluxo de caixa. Não dá para desfazer.` }))) return;
+    if (await act(() => api.del(`/despesas/${conta.id}`)) === null) return;
+    onClose();
+    if (conta.custo_id) toast(`${conta.descricao}: tirada de ${nomeMes(conta.data.slice(0, 7), false)}.`, false,
+      { rotulo: "Desfazer", fazer: () => act(() => api.put(`/despesas/${conta.id}`, { pulada: false }), "A conta voltou para o mês.") });
+    else toast("Gasto apagado.");
   };
   return (
     <Drawer title={conta.descricao} sub={conta.custo_id ? `Conta de ${nomeMes(conta.data.slice(0, 7))}. Mudar aqui não muda os outros meses.` : "Gasto de uma vez só."} onClose={onClose}
@@ -278,7 +292,7 @@ function FormConta({ conta, catalogo, onClose }: { conta: ContaMes; catalogo: Ca
         <Field label="Descrição"><input className="input" value={f.descricao} maxLength={120} onChange={(e) => set("descricao", e.target.value)} /></Field>
         {!conta.custo_id && <Field label="Categoria"><Categorias catalogo={catalogo} value={f.categoria} onChange={(v) => set("categoria", v)} /></Field>}
         <div className="two">
-          <Field label="Valor (R$)"><input className="input" inputMode="decimal" value={f.valor} onChange={(e) => set("valor", e.target.value)} autoFocus /></Field>
+          <Field label="Valor (R$)"><input className="input" inputMode="decimal" value={f.valor} onChange={(e) => set("valor", e.target.value)} autoFocus aria-invalid={!!erroValor(f.valor)} /><Lido texto={f.valor} /></Field>
           <Field label="Data"><input className="input" type="date" value={f.data} onChange={(e) => set("data", e.target.value)} /></Field>
         </div>
         <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.paga} onChange={(e) => set("paga", e.target.checked)} />Paga</label>

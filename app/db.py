@@ -1,11 +1,14 @@
-"""SQLite storage. One file (dados/diva.db by default, DIVA_DB to change it), one connection
-guarded by a lock: a consultório is one person, so writes never compete for long."""
+"""SQLite storage. One file per consultório (the first versions' dados/diva.db, DIVA_DB to change it), each with one
+connection guarded by its own lock: a consultório is one person, so its writes never compete for long, and one
+consultório never waits for another."""
 
 import contextvars
 import json
 import os
+import re
 import sqlite3
 import threading
+import zlib
 from collections import OrderedDict
 from contextlib import contextmanager
 from datetime import datetime
@@ -13,11 +16,17 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parent.parent
-_lock = threading.RLock()
+_lock = threading.RLock()  # the index shared by every consultório (central.py); each consultório's file has its own (trava)
 # one SQLite file per consultório; the request (or the automation loop) says which one it is working on
 _atual: contextvars.ContextVar[Path | None] = contextvars.ContextVar("navid_consultorio", default=None)
 _conns: "OrderedDict[str, sqlite3.Connection]" = OrderedDict()
-MAX_ABERTAS = 32  # least recently used files are closed beyond this, so memory doesn't grow with the number of consultórios
+_travas: dict[str, threading.RLock] = {}
+_guarda = threading.Lock()   # held only to read or change _conns and _travas
+_abrindo = threading.Lock()  # one file opened (and migrated, when it is older) at a time
+_minhas = threading.local()  # the files whose lock this thread holds: never closed under it
+# least recently used files are closed beyond this, so memory doesn't grow with the number of consultórios (each keeps up
+# to 2 MB of page cache, abrir); reopening one costs little, since a file already migrated is not migrated again
+MAX_ABERTAS = int(os.environ.get("NAVID_MAX_ABERTAS") or 64)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS profile (
@@ -89,7 +98,7 @@ CREATE TABLE IF NOT EXISTS blocks (
   motivo TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS notes (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   patient_id INTEGER NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
   appointment_id INTEGER REFERENCES appointments(id) ON DELETE SET NULL,
   data TEXT NOT NULL,
@@ -353,10 +362,12 @@ CREATE INDEX IF NOT EXISTS despesas_data ON despesas(data);
 -- each patient's records are read by patient: these keep the screens fast as the years pile up
 CREATE INDEX IF NOT EXISTS appointments_patient ON appointments(patient_id, inicio);
 CREATE INDEX IF NOT EXISTS notes_patient ON notes(patient_id, data);
+CREATE INDEX IF NOT EXISTS notes_appointment ON notes(appointment_id);
 CREATE INDEX IF NOT EXISTS tasks_patient ON tasks(patient_id);
 CREATE INDEX IF NOT EXISTS charges_patient ON charges(patient_id);
 CREATE INDEX IF NOT EXISTS charges_appointment ON charges(appointment_id);
 CREATE INDEX IF NOT EXISTS charges_vencimento ON charges(vencimento);
+CREATE INDEX IF NOT EXISTS charges_pago ON charges(pago_em);
 CREATE INDEX IF NOT EXISTS scales_patient ON scales(patient_id, tipo, data);
 CREATE INDEX IF NOT EXISTS moods_patient ON moods(patient_id, criado_em);
 CREATE INDEX IF NOT EXISTS alerts_patient ON alerts(patient_id);
@@ -375,6 +386,15 @@ CREATE TABLE IF NOT EXISTS imagens (
   bytes INTEGER NOT NULL,
   criado_em TEXT NOT NULL,
   tirada_em TEXT
+);
+-- smaller copies the browser makes when it crops a picture, for small places (the menu's avatar, a srcset): id is the
+-- imagens.id, or 'foto:<version>' / 'foto_psi:<version>' for the profile's own pictures (auth.versao_foto)
+CREATE TABLE IF NOT EXISTS imagens_menores (
+  id TEXT NOT NULL,
+  largura INTEGER NOT NULL,
+  mime TEXT NOT NULL,
+  dados BLOB NOT NULL,
+  PRIMARY KEY (id, largura)
 );
 -- who works in the consultório, shown on its page ("Quem atende")
 CREATE TABLE IF NOT EXISTS equipe (
@@ -774,23 +794,76 @@ def abrir(caminho: Path) -> sqlite3.Connection:
     return c
 
 
+def _em_uso() -> list[str]:
+    if not hasattr(_minhas, "chaves"):
+        _minhas.chaves = []
+    return _minhas.chaves
+
+
+@contextmanager
+def trava(caminho=None):
+    """Hold one consultório's file (the one in use by default): its connection is only used inside this."""
+    chave = str(caminho or db_path())
+    with _guarda:
+        t = _travas.get(chave)
+        if t is None:
+            t = _travas[chave] = threading.RLock()
+    with t:
+        _em_uso().append(chave)
+        try:
+            yield
+        finally:
+            _em_uso().pop()
+
+
 def connect() -> sqlite3.Connection:
-    with _lock:
-        chave = str(db_path())
+    """The connection of the file in use, opened the first time (an older file migrated then). Used inside trava()."""
+    chave = str(db_path())
+    with _guarda:
         c = _conns.get(chave)
         if c is not None:
             _conns.move_to_end(chave)
             return c
+    with _abrindo:
+        with _guarda:
+            c = _conns.get(chave)
+        if c is not None:
+            return c
         c = abrir(Path(chave))
-        _migrar(c)               # an older file: its tables get the newer columns first
-        _users_com_equipe(c)     # an older file: users takes papel 'equipe' too
-        c.executescript(SCHEMA)
-        _migrar(c)               # a new file: the tables just created get them too
-        _conns[chave] = c
-        while len(_conns) > MAX_ABERTAS:
-            _, velha = _conns.popitem(last=False)
-            velha.close()
+        try:
+            if c.execute("PRAGMA user_version").fetchone()[0] != VERSAO:  # migrated already: reopening it costs nothing more
+                _migrar(c)               # an older file: its tables get the newer columns first
+                _users_com_equipe(c)     # an older file: users takes papel 'equipe' too
+                _notes_sem_reuso(c)      # an older file: a deleted evolution's id is never given again
+                c.executescript(SCHEMA)
+                _migrar(c)               # a new file: the tables just created get them too
+                _pix_sem_chave(c)        # an older file: a charge message never sent offers a Pix with nowhere to pay
+                c.execute(f"PRAGMA user_version = {VERSAO}")
+        except BaseException:
+            c.close()
+            raise
+        minhas = _em_uso()
+        with _guarda:
+            _conns[chave] = c
+            velhas = [k for k in _conns if k != chave and k not in minhas][:max(0, len(_conns) - MAX_ABERTAS)]
+        for k in velhas:
+            _fechar(k)
         return c
+
+
+def _fechar(chave: str) -> None:
+    """Close one file's connection unless a request is using it now (it stays open, and closes another time)."""
+    with _guarda:
+        t = _travas.get(chave)
+    if t is None or not t.acquire(blocking=False):
+        return
+    try:
+        with _guarda:
+            c = _conns.pop(chave, None)
+        if c is not None:
+            c.close()
+    finally:
+        t.release()
 
 
 # columns added after the first version: a consultório created before them gets them on the next start
@@ -939,6 +1012,7 @@ COLUNAS_NOVAS = [
     # pacientes: tarefas e questionários
     ("tasks", "feita_por", "TEXT NOT NULL DEFAULT ''"),               # 'psi' when the psychologist marked it done; '' or 'pac': the patient
     ("appointments", "rascunho_copiado", "TEXT NOT NULL DEFAULT ''"), # the room's notes already in the evolution (copied when it opened, or joined at the end)
+    ("appointments", "confirmada_por", "TEXT NOT NULL DEFAULT ''"),   # who confirmed it: 'pac' (the patient, in the app or by WhatsApp) or the name of who recorded it
 
     # site: perguntas e fotos (app/meusite.py)
     ("profile", "modalidade", "TEXT NOT NULL DEFAULT ''"),               # online | presencial | ambos ('': not answered yet)
@@ -967,6 +1041,7 @@ COLUNAS_NOVAS = [
     ("users", "totp_desde", "TEXT"),
     ("users", "totp_passo", "INTEGER NOT NULL DEFAULT 0"),              # the last 30-second step used: each code opens one login
     ("users", "totp_recuperacao", "TEXT NOT NULL DEFAULT '[]'"),
+    ("users", "totp_rec_usados", "TEXT NOT NULL DEFAULT '[]'"),        # hashes of the recovery codes already used: "já foi usado", not "não confere"
     # automatic WhatsApp (whatsapp.py): what a queued message needs for its template, and where it went
     ("outbox", "dados", "TEXT NOT NULL DEFAULT '{}'"),
     ("outbox", "wa_status", "TEXT NOT NULL DEFAULT ''"),               # '', enviando, enviado, entregue, lido, falhou, sem_autorizacao, vencido
@@ -987,6 +1062,7 @@ COLUNAS_NOVAS = [
     ("charges", "asaas_id", "TEXT NOT NULL DEFAULT ''"),              # the charge's Asaas payment (pay_...)
     ("charges", "asaas_status", "TEXT NOT NULL DEFAULT ''"),          # as Asaas last said: PENDING, OVERDUE, RECEIVED, DELETED...
     ("charges", "pago_via", "TEXT NOT NULL DEFAULT ''"),              # 'asaas': the Pix automático confirmed it, nobody marked it
+    ("charges", "informado_em", "TEXT"),                              # the patient said they paid; paid only once the psychologist confirms
     # documentos do CFP (app/documentos.py)
     ("patients", "nome_social", "TEXT NOT NULL DEFAULT ''"),            # the name the documents use when there is one (Resolução CFP 06/2019)
     ("documentos", "extra", "TEXT NOT NULL DEFAULT '{}'"),              # {"equipe": [{nome, profissao, registro}]}: who else signs a team's report
@@ -1009,6 +1085,12 @@ def _retido_antigo(c: sqlite3.Connection) -> None:
 
 # a column filled once, in a file that already had rows when it came
 PREENCHER = {("charges", "retido"): _retido_antigo}
+
+# what SCHEMA and COLUNAS_NOVAS make of a file, written in it (PRAGMA user_version) once it is migrated: a change in
+# either changes it, so every file is migrated once more. A migration written only as code (like _users_com_equipe)
+# changes neither: raise MIGRACOES_EM_CODIGO with it, or the files already migrated never run it
+MIGRACOES_EM_CODIGO = 3
+VERSAO = zlib.crc32((SCHEMA + repr(COLUNAS_NOVAS) + str(MIGRACOES_EM_CODIGO)).encode()) & 0x7FFFFFFF or 1
 
 
 def _users_com_equipe(c: sqlite3.Connection) -> None:
@@ -1038,6 +1120,61 @@ def _users_com_equipe(c: sqlite3.Connection) -> None:
         c.execute("PRAGMA foreign_keys = ON")
 
 
+def _notes_sem_reuso(c: sqlite3.Connection) -> None:
+    """notes was created with a plain INTEGER PRIMARY KEY: a draft thrown away gave its id to the next evolution, and a
+    tab still open on the old one wrote into it. Rebuilt with AUTOINCREMENT (ids never come back), the same rows and
+    versions, as _users_com_equipe does; the indexes come back with SCHEMA."""
+    r = c.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'notes'").fetchone()
+    if not r or "AUTOINCREMENT" in r[0].upper():
+        return
+    c.execute("PRAGMA foreign_keys = OFF")
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            # rows already orphaned elsewhere (a delete made with the keys off) are not this migration's: only new ones stop it
+            antes = set(map(tuple, c.execute("PRAGMA foreign_key_check").fetchall()))
+            cols = [x[1] for x in c.execute("PRAGMA table_info(notes)")]
+            novo = re.sub(r"CREATE TABLE \"?notes\"?", "CREATE TABLE notes_novo", r[0], count=1)
+            novo = re.sub(r"\bid INTEGER PRIMARY KEY\b", "id INTEGER PRIMARY KEY AUTOINCREMENT", novo, count=1)
+            if "AUTOINCREMENT" not in novo:
+                raise sqlite3.OperationalError("notes: chave primária inesperada na migração")
+            c.execute(novo)
+            c.execute(f"INSERT INTO notes_novo ({', '.join(cols)}) SELECT {', '.join(cols)} FROM notes")
+            c.execute("DROP TABLE notes")
+            c.execute("ALTER TABLE notes_novo RENAME TO notes")
+            # drafts deleted before this ran had ids above the last row: the sequence starts well past them
+            c.execute("DELETE FROM sqlite_sequence WHERE name IN ('notes', 'notes_novo')")
+            c.execute("INSERT INTO sqlite_sequence (name, seq) SELECT 'notes', COALESCE(MAX(id), 0) + 1000 FROM notes")
+            if set(map(tuple, c.execute("PRAGMA foreign_key_check").fetchall())) - antes:
+                raise sqlite3.IntegrityError("notes: chaves estrangeiras quebradas na migração")
+            c.execute("COMMIT")
+        except BaseException:
+            c.execute("ROLLBACK")
+            raise
+    finally:
+        c.execute("PRAGMA foreign_keys = ON")
+
+
+# "Pix de R$ 160." and nothing after the value; never the thousands' dot of "Pix de R$ 1.200 para a chave"
+_PIX_SEM_CHAVE = re.compile(r"Pix de (R\$ \d[\d.]*(?:,\d\d)?)\.(?!\d)")
+
+
+def _pix_sem_chave(c: sqlite3.Connection) -> None:
+    """The charge messages written before a Pix without a key was left out (logic.pix_texto) said "Pix de R$ 160." with
+    nowhere to pay. One nobody sent yet gets the consultório's key, or, without one, asks how the patient prefers to pay."""
+    velhas = c.execute("SELECT id, texto FROM outbox WHERE origem = 'cobranca' AND enviada_em IS NULL AND texto LIKE '%Pix de R$%' "
+                       "AND texto NOT LIKE '%para a chave%'").fetchall()
+    if not velhas:
+        return
+    from .logic import SEM_PIX  # late: logic builds on this module
+    r = c.execute("SELECT chave_pix FROM profile WHERE id = 1").fetchone()
+    chave = (r[0] if r else "") or ""
+    for o in velhas:
+        novo = _PIX_SEM_CHAVE.sub(lambda m: f"Pix de {m[1]} para a chave {chave}." if chave else SEM_PIX, o[1])
+        if novo != o[1]:
+            c.execute("UPDATE outbox SET texto = ? WHERE id = ?", (novo, o[0]))
+
+
 def _migrar(c: sqlite3.Connection) -> None:
     for tabela, coluna, tipo in COLUNAS_NOVAS:
         cols = [r[1] for r in c.execute(f"PRAGMA table_info({tabela})")]
@@ -1057,15 +1194,18 @@ def _migrar(c: sqlite3.Connection) -> None:
 
 
 def close() -> None:
-    with _lock:
-        while _conns:
-            _conns.popitem()[1].close()
+    with _guarda:
+        abertas = list(_conns.items())
+        _conns.clear()
+    for chave, c in abertas:
+        with trava(chave):  # a request still using it finishes first
+            c.close()
 
 
 @contextmanager
 def tx():
     """A write transaction: everything inside commits together or not at all."""
-    with _lock:
+    with trava():
         c = connect()
         c.execute("BEGIN IMMEDIATE")
         try:
@@ -1078,18 +1218,18 @@ def tx():
 
 
 def rows(sql: str, *args) -> list[dict]:
-    with _lock:
+    with trava():
         return [dict(r) for r in connect().execute(sql, args).fetchall()]
 
 
 def row(sql: str, *args) -> dict | None:
-    with _lock:
+    with trava():
         r = connect().execute(sql, args).fetchone()
         return dict(r) if r else None
 
 
 def value(sql: str, *args):
-    with _lock:
+    with trava():
         r = connect().execute(sql, args).fetchone()
         return r[0] if r else None
 

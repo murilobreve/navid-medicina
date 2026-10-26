@@ -12,12 +12,20 @@ export function money(v: number, dec = false): string {
 }
 
 export const hm = (s: string) => s.slice(11, 16);
+/** "19h", "9h30": the hour as a sentence says it ("amanhã às 19h"); tables and the agenda's grid keep hm ("19:00"). */
+export const hora = (s: string) => `${Number(s.slice(11, 13))}h${s.slice(14, 16) === "00" ? "" : s.slice(14, 16)}`;
 /** The hour a session ends: "17:50" for one at 17:00 of 50 minutes. */
 export function fimDe(inicio: string, duracao: number): string {
   const d = new Date(parse(inicio).getTime() + duracao * 60000);
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 export const dm = (s: string) => `${s.slice(8, 10)}/${s.slice(5, 7)}`;
+/** "24/10 às 14h30": a moment inside a sentence ("Entrou em 24/10 às 14h30"); lists and tables keep dm + hm. */
+export const dmHora = (s: string) => `${dm(s)} às ${hora(s)}`;
+/** "terça, 27/10 às 19h": a fixed day and hour inside a sentence, as when() says it past tomorrow. */
+export const diaHora = (s: string) => `${DIAS[parse(s).getDay()]}, ${dmHora(s)}`;
+/** "14/11/2026": a full date (tables, documents, due dates), always with the four digits of the year. */
+export const dmy = (s: string) => `${dm(s)}/${s.slice(0, 4)}`;
 export const monthName = (m: number) => MESES_LONGOS[m];
 export const monthShort = (m: number) => MESES[m];
 
@@ -36,15 +44,15 @@ export function isoMin(d: Date): string {
   return `${isoDate(d)}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-/** "hoje às 14:00", "amanhã às 9:00", "quinta, 08/10 às 11:00" relative to now. */
+/** "hoje às 14h", "amanhã às 9h30", "quinta, 08/10 às 11h" relative to now (the server's texts say it the same way). */
 export function when(s: string, now: string): string {
   const d = parse(s), n = parse(now);
   const days = Math.round((parse(isoDate(d)).getTime() - parse(isoDate(n)).getTime()) / 86400000);
-  const t = hm(s);
+  const t = hora(s);
   if (days === 0) return `hoje às ${t}`;
   if (days === 1) return `amanhã às ${t}`;
   if (days === -1) return `ontem às ${t}`;
-  return `${DIAS[d.getDay()]}, ${dm(s)} às ${t}`;
+  return diaHora(s);
 }
 
 export function ago(s: string, now: string): string {
@@ -53,8 +61,9 @@ export function ago(s: string, now: string): string {
   if (min < 60) return `há ${min} min`;
   const h = Math.round(min / 60);
   if (h < 24) return `há ${h} h`;
-  const d = Math.round(h / 24);
-  return d === 1 ? "ontem" : `há ${d} dias`;
+  // by the calendar, as when(): last night at 23h is "ontem" this morning, not "há 0 dias"
+  const d = Math.round((parse(isoDate(parse(now))).getTime() - parse(isoDate(parse(s))).getTime()) / 86400000);
+  return d <= 1 ? "ontem" : `há ${d} dias`;
 }
 
 export function until(s: string, now: string): string {
@@ -71,7 +80,9 @@ export function initials(nome: string): string {
   return ((p[0]?.[0] ?? "") + (p.length > 1 ? p[p.length - 1][0] : "")).toUpperCase();
 }
 
-export const first = (nome: string) => nome.split(" ")[0];
+/** The first name, past a title written before it ("Dra. Helena Duarte" -> "Helena"). */
+const TITULO = /^(dra?|psic?|prof[aª]?|me|ma|sr[aª]?)\.?$/i;
+export const first = (nome: string) => { const p = (nome || "").trim().split(/\s+/); return (p.length > 1 && TITULO.test(p[0]) ? p[1] : p[0]) || ""; };
 
 export function signedPct(v: number): string {
   const s = (v * 100).toLocaleString("pt-BR", { maximumFractionDigits: 0 });

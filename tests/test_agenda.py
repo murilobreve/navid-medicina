@@ -238,6 +238,31 @@ def test_livres_do_site_para_horario_fixo_e_reserva_em_todas_as_listas(api, monk
     auth._tentativas.clear()
 
 
+def test_reserva_do_pedido_acaba_no_horario_pedido(api, monkeypatch):
+    """A hold never outlasts the time asked for: a time two days ahead is held until it starts, not for 72 hours, and an
+    answer from the psychologist doesn't push it past it either. The week says the same end as the requests."""
+    limpar()
+    anon = TestClient(main.app)
+    url = f"/api/c/{SLUG['a']}/interesse"
+    perto, longe = "2026-10-07T10:00", "2026-10-09T10:00"   # 45 h and 93 h after Monday 13:00
+    for nome, fone, h in (("Lia Mota", "(11) 97777-0000", perto), ("Davi Rocha", "(11) 96666-0000", longe)):
+        r = anon.post(url, json={"nome": nome, "telefone": fone, "aceite": True, "tipo": "novo", "frequencia": "unica", "horario": h})
+        assert r.status_code == 200, r.text
+    ps = {p["nome"]: p for p in api.get("/api/agenda/pedidos").json()}
+    assert (ps["Lia Mota"]["reserva_ate"], ps["Lia Mota"]["reservado"]) == (perto, True)
+    assert (ps["Davi Rocha"]["reserva_ate"], ps["Davi Rocha"]["reservado"]) == ("2026-10-08T13:00", True)
+    semana = api.get("/api/agenda/semana?inicio=2026-10-05&fim=2026-10-11").json()
+    assert {r["nome"]: r["reserva_ate"] for r in semana["reservas"]} == {"Lia Mota": perto, "Davi Rocha": "2026-10-08T13:00"}
+    # answered on Wednesday morning: 72 hours more would end on Saturday, after Friday's time
+    monkeypatch.setenv("DIVA_NOW", "2026-10-07T09:00")
+    assert api.post(f"/api/waitlist/{ps['Davi Rocha']['id']}/contatado", json={}).status_code == 200
+    davi = next(p for p in api.get("/api/agenda/pedidos").json() if p["nome"] == "Davi Rocha")
+    assert (davi["reserva_ate"], davi["reservado"]) == (longe, True)
+    monkeypatch.setenv("DIVA_NOW", "2026-10-05T13:00")
+    anon.close()
+    auth._tentativas.clear()
+
+
 def test_pedido_de_quem_ja_e_paciente_reconhecido_pelo_telefone(api):
     limpar()
     marina = paciente(api, "Marina Lopes", "11987612093")
@@ -312,7 +337,7 @@ def test_melhores_horarios_em_ordem_com_motivos(api):
     with consultorio():
         top = agenda.melhores_horarios(semanas=1)
     assert top[0]["inicio"] == "2026-10-07T15:00"
-    assert top[0]["motivos"][0] == "Fecha o buraco entre as sessões das 14h e das 16h"
+    assert top[0]["motivos"][0] == "Ocupa o intervalo vago entre as sessões das 14h e das 16h"
     assert [x["pontos"] for x in top] == sorted((x["pontos"] for x in top), reverse=True) and len(top) == 5
     assert all(x["inicio"] > "2026-10-05T13:00" for x in top)
     with consultorio():
@@ -477,7 +502,9 @@ def test_sugestoes_principais_no_consultorio_de_exemplo(ex):
     assert ana["titulo"] == "Ana está sem próxima sessão" and ana["acoes"] and ana["acoes"][0]["tipo"] == "marcar"
     feriado = [s for s in sug["sugestoes"] if s["tipo"] == "conflito" and "feriado" in s["titulo"]]
     assert feriado and all("Nossa Senhora Aparecida" in s["texto"] for s in feriado)
-    assert feriado[0]["acoes"][0]["tipo"] == "remarcar" and feriado[0]["acoes"][-1]["link"].startswith("/agenda?semana=2026-10-12")
+    # first the proposal to the patient, then the moves (the screen confirms each one), then the week
+    assert [a["tipo"] for a in feriado[0]["acoes"][:2]] == ["whatsapp", "remarcar"] and feriado[0]["acoes"][-1]["link"].startswith("/agenda?semana=2026-10-12")
+    assert feriado[0]["acoes"][0]["texto"].startswith("Oi, ") and "Você consegue" in feriado[0]["acoes"][0]["texto"]
     helena = next(s for s in sug["sugestoes"] if s["tipo"] in ("espera", "remanejar") and "Helena" in s["titulo"])
     assert "segundas" in helena["texto"] and "terças" in helena["texto"]
     assert [s["prioridade"] for s in sug["sugestoes"]] == sorted((s["prioridade"] for s in sug["sugestoes"]), reverse=True)
@@ -550,12 +577,12 @@ def test_lista_de_espera_de_quem_ja_e_paciente_nao_cria_outro_cadastro(api):
     assert r.json()["primeira"] == "2026-10-09T15:00" and [f["inicio"] for f in r.json()["feriados"]] == ["2026-11-20T15:00"]
     with consultorio():
         assert db.value("SELECT COUNT(*) FROM charges WHERE patient_id = ?", marcos) == 12          # no charge in double
-    # someone who says they are a patient with a number on no record: Pedidos do site says who it is
+    # someone who says they are a patient with a number on no record: Pedidos de horário says who it is
     anon.post(url, json={"nome": "Nina", "telefone": "11900002222", "aceite": True, "tipo": "paciente", "frequencia": "fixo",
                          "preferencia": "terças à noite"})
     nina = next(x for x in api.get("/api/waitlist").json() if x["nome"] == "Nina")
     r = api.post(f"/api/waitlist/{nina['id']}/agendar", json={"inicio": "2026-10-13T18:00"})
-    assert r.status_code == 409 and "Pedidos do site" in r.json()["detail"]
+    assert r.status_code == 409 and "Pedidos de horário" in r.json()["detail"]
     agenda._cache.clear()
     assert not [s for s in api.get("/api/agenda/sugestoes").json()["sugestoes"] if (s.get("espera") or {}).get("id") == nina["id"]]
     auth._tentativas.clear()

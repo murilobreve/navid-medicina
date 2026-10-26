@@ -26,7 +26,7 @@ def test_cobrar_sem_whatsapp_automatico_abre_o_do_psicologo(monkeypatch):
         aid = c.post("/api/appointments", json={"patient_id": pid, "inicio": "2026-09-28T10:00"}).json()["ids"][0]
         with db.usar(central.caminho(slug)):
             cid = db.value("SELECT id FROM charges WHERE appointment_id = ?", aid)
-        r = c.post(f"/api/charges/{cid}/cobrar", json={"manual": True}).json()
+        r = c.post(f"/api/charges/{cid}/cobrar", json={"manual": True, "sem_pix": True}).json()  # no Pix key here: a plain reminder
         assert r["cobranca"]["automatico"] is False and r["cobranca"]["telefone"] == "11987650003"
         assert r["cobranca"]["texto"].startswith("Oi, Ivo.")  # the text the psychologist's WhatsApp opens with
         with db.usar(central.caminho(slug)):
@@ -46,7 +46,8 @@ def test_lembrete_automatico_de_cobranca_ainda_nao_enviado_nao_conta(monkeypatch
         itens = _pendencias(c)
         linha = next(i for i in itens if i["chave"] == f"cobranca:p{pid}")
         assert linha["feita"] is False and "falta enviar" in linha["texto"]
-        assert linha["acao"]["tipo"] == "whatsapp" and linha["acao"]["corpo"] == {"manual": True}
+        # no Pix key here: the plain reminder, which the charge accepts
+        assert linha["acao"]["tipo"] == "whatsapp" and linha["acao"]["corpo"] == {"manual": True, "sem_pix": True}
         assert any(i["chave"].startswith("mensagem:") and "Ivo" in i["titulo"] for i in itens)
 
 

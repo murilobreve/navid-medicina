@@ -82,13 +82,15 @@ def test_desfazer_limpa_o_recibo_e_avisa_do_receita_saude(api):
         c.execute("UPDATE charges SET receita_em = ? WHERE id = ?", ("2026-10-05T12:00", cid))
     r = api.post(f"/api/charges/{cid}/desfazer", json={}).json()
     assert r["recibo_em"] is None and r["receita_em"] is None
+    with consultorio():  # the comprovante of the undone payment, never sent, is gone (it can't go out by e-mail later)
+        assert db.value("SELECT COUNT(*) FROM outbox WHERE patient_id = ? AND origem = 'recibo'", pid) == antes
     with consultorio():
         alerta = db.row("SELECT * FROM alerts WHERE patient_id = ? AND resolvido_em IS NULL ORDER BY id DESC", pid)
     assert alerta["titulo"] == "Cancele o recibo no Receita Saúde"
     # the real payment gets its own receipt
     api.post(f"/api/charges/{cid}/pagar", json={"forma": "pix"})
     with consultorio():
-        assert db.value("SELECT COUNT(*) FROM outbox WHERE patient_id = ? AND origem = 'recibo'", pid) == antes + 2
+        assert db.value("SELECT COUNT(*) FROM outbox WHERE patient_id = ? AND origem = 'recibo'", pid) == antes + 1
 
 
 def test_desmarcada_em_cima_da_hora_no_convenio_espera_a_decisao(api):
@@ -172,9 +174,10 @@ def test_remarcar_sessao_ja_enviada_mantem_o_vencimento_do_lote(api):
     with consultorio():
         cid = db.value("SELECT id FROM charges WHERE appointment_id = ?", aid)
     assert api.post(f"/api/convenios/{plano}/lote", json={"ids": [cid]}).json()["vencimento"] == "2026-11-04"
-    assert api.patch(f"/api/appointments/{aid}", json={"inicio": "2026-10-02T15:00"}).status_code == 200
+    assert api.patch(f"/api/appointments/{aid}", json={"inicio": "2026-10-02T15:00"}).json()["detail"] == "Esse horário já passou."
+    assert api.patch(f"/api/appointments/{aid}", json={"inicio": "2026-10-07T15:00"}).status_code == 200
     ch = charge(cid)
-    assert (ch["vencimento"], ch["descricao"]) == ("2026-11-04", "Sessão de 02/10")
+    assert (ch["vencimento"], ch["descricao"]) == ("2026-11-04", "Sessão de 07/10")
     assert next(c for c in api.get("/api/convenios").json() if c["id"] == plano)["atrasado"] == 0
     # one not billed yet still follows the new day plus the plan's term
     aid2 = api.post("/api/appointments", json={"patient_id": pid, "inicio": "2026-10-08T15:00"}).json()["ids"][0]

@@ -1,13 +1,15 @@
 /** Google Meet as the session's room: the consultório's choice (Configurações, Atendimento) and each session's link
  *  (the agenda's window and the room). Which link counts is decided on the server (video.link_da_sessao). */
 import { useEffect, useState } from "react";
-import { ExternalLink, Video } from "lucide-react";
+import { ExternalLink, Link2, Video } from "lucide-react";
 import { api } from "../lib/api";
 import { dm } from "../lib/format";
-import { navigate, useLocation } from "../lib/router";
-import { changed, Chip, ErrorBox, Field, Loading, useAction, useData, useToast } from "./ui";
+import { navigate, onLink, useLocation } from "../lib/router";
+import { linkConfig, ondeConfig, PECA_AO_RESPONSAVEL } from "../lib/configuracoes";
+import { useAcesso } from "../App";
+import { Chip, ErrorBox, Field, Loading, useAction, useData, useToast } from "./ui";
 import { Icone } from "./Desenhos";
-import type { Appointment, SalaDaSessao, SalaSessao, VideoConfig } from "../lib/types";
+import type { SalaDaSessao, SalaSessao, VideoConfig } from "../lib/types";
 
 export const ORIGEM: Record<SalaSessao["origem"], string> = {
   fixo: "Sua sala fixa", manual: "Colado nesta sessão", google: "Criado pela sua conta Google", navid: "Sala do Navid",
@@ -23,13 +25,6 @@ const VOLTA: Record<string, string> = {
 /** The session's room for one appointment: where it happens and what the psychologist can do with its link. */
 export function useSala(aid: number | null | undefined) {
   return useData<SalaDaSessao>(aid ? `/appointments/${aid}/meet` : null);
-}
-
-/** The patient opened the Meet link: that counts as arriving in the waiting room, so the psychologist sees them coming
- *  and knows to let them in. The link opens in its own tab whatever this answers. */
-export function chegouPeloMeet(a: Appointment) {
-  if (a.sala_espera_em || a.status === "andamento") return;
-  api.patch(`/appointments/${a.id}`, { status: "sala_espera" }).then(() => changed(), () => {});
 }
 
 /* ---------------------------------------------------------------- Configurações, Atendimento */
@@ -109,7 +104,7 @@ export function SalaConfig() {
               </>
             ) : (
               <>
-                <p className="small">{g.expirado ? "A conexão com o Google expirou. Enquanto o Google estiver em fase de teste, ela vale por 7 dias. Reconecte para continuar criando as salas."
+                <p className="small">{g.expirado ? "A conexão com o Google expirou. Por segurança, o Google pede para reconectar a cada 7 dias. Reconecte para continuar criando as salas."
                   : "Cada sessão que você marcar ganha uma sala nova do Meet, criada na sua conta. O Navid só cria as salas: não lê a sua agenda nem os seus e-mails."}</p>
                 <div><button type="button" className="btn primary" onClick={conectar}>{g.expirado ? "Reconectar o Google" : "Conectar o Google"}</button></div>
               </>
@@ -131,11 +126,12 @@ export function SalaConfig() {
  *  send it on WhatsApp. On a consultório that uses Navid's room, only a quiet "use a Meet link in this session". */
 export function MeetDaSessao({ s, onWhatsapp }: { s: SalaDaSessao; onWhatsapp?: () => void }) {
   const act = useAction();
+  const master = useAcesso().master;  // the Google account is the psychologist's: only they connect it again
   const [editar, setEditar] = useState(false);
   const [link, setLink] = useState("");
   const meet = s.sala.tipo === "meet";
   if (!meet && s.video !== "meet" && !editar) {
-    return <div><button type="button" className="linkbtn mudo" onClick={() => setEditar(true)}>Usar um link do Meet nesta sessão</button></div>;
+    return <div><button type="button" className="btn sm ghost" onClick={() => setEditar(true)}><Link2 size={14} aria-hidden />Usar um link do Meet nesta sessão</button></div>;
   }
   const colar = async (valor: string) => {
     const ok = await act(() => api.put(`/appointments/${s.id}/meet`, { link: valor }), valor ? "Link do Meet guardado nesta sessão." : "Link tirado desta sessão.");
@@ -167,7 +163,8 @@ export function MeetDaSessao({ s, onWhatsapp }: { s: SalaDaSessao; onWhatsapp?: 
           {meet && onWhatsapp && <button type="button" className="btn sm" onClick={onWhatsapp}><Icone nome="contato-whatsapp" size={15} />Enviar o link no WhatsApp</button>}
         </div>
       )}
-      {s.google.expirado && !meet && <span className="tiny muted">A conexão com o Google expirou. Reconecte em Configurações, Atendimento.</span>}
+      {s.google.expirado && !meet && <span className="tiny muted">A conexão com o Google expirou. {master
+        ? <>Reconecte em <a href={linkConfig("atendimento")} onClick={onLink(linkConfig("atendimento"))}>{ondeConfig("atendimento")}</a>.</> : PECA_AO_RESPONSAVEL}</span>}
     </div>
   );
 }

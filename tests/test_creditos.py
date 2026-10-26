@@ -105,7 +105,7 @@ def test_migracao_um_gratis_e_as_chamadas_auxiliares_sem_cota(claude):
     assert pedir(slug, "migracao") == {"ok": True}
     with pytest.raises(ia.SemCota) as e:
         pedir(slug, "migracao")
-    assert "Os pedidos de IA para importar dados acabaram" in e.value.detail and "Configurações, Pedidos de IA" in e.value.detail
+    assert "Os pedidos de IA para importar dados acabaram" in e.value.detail and "Configurações, Uso da IA" in e.value.detail
     for _ in range(15):                             # the helper calls of an import: only their cost
         assert pedir(slug, "migracao_extra") == {"ok": True}
     assert central._q("SELECT COUNT(*) FROM ia_uso WHERE slug = ? AND recurso = 'migracao_extra' AND custo_usd > 0", slug)[0][0] == 15
@@ -261,7 +261,7 @@ def test_402_com_a_cota_e_depois_da_compra_o_pedido_passa(api, adm, claude):
         usar(slug, "personalizacao", 5)
         r = c.post("/api/personalizar/propostas", json={"desejo": "Calmo e acolhedor"})
         assert r.status_code == 402 and r.json()["cota"] == "personalizacao" and "plano" not in r.json()
-        assert r.json()["detail"] == "Os pedidos de IA para a personalização acabaram. Compre mais em Configurações, Pedidos de IA."
+        assert r.json()["detail"] == "Os pedidos de IA para a personalização acabaram. Compre mais em Configurações, Uso da IA."
         assert claude == []                         # refused before calling the model
         assert c.post("/api/ia/compras", json={"recurso": "personalizacao", "qtd": 5}).status_code == 200
         with pytest.raises(ia.SemCota):
@@ -271,6 +271,25 @@ def test_402_com_a_cota_e_depois_da_compra_o_pedido_passa(api, adm, claude):
         assert pedir(slug, "personalizacao") == {"ok": True}
         p = c.get("/api/ia/cotas").json()["recursos"]["personalizacao"]
         assert (p["restantes_gratis"], p["creditos"], p["restantes"]) == (0, 4, 4)
+
+
+def test_402_para_a_equipe_diz_quem_compra(api, claude):
+    """A member who edits the site uses its AI, but buying more is the psychologist's: the 402 says who to ask, never a
+    Configurações tab the member can't open, and the counts stay with the psychologist."""
+    with TestClient(main.app) as c:
+        r = c.post("/api/auth/criar-consultorio", json={"nome": "Outra Pessoa", "email": "creditos-402-equipe@exemplo.com.br", "senha": "senha-forte-1"})
+        assert r.status_code == 200, r.text
+        slug = r.json()["slug"]
+        r = c.post("/api/colaboradores", json={"nome": "Sara Site", "email": "sara.site@exemplo.com.br", "funcao": "outro", "funcao_outra": "Social media", "permissoes": ["site"]})
+        assert r.status_code == 200, r.text
+        token = r.json()["token"]
+    with TestClient(main.app) as m:
+        assert m.post(f"/api/c/{slug}/equipe/{token}", json={"senha": "senha-forte-1", "termo": True}).status_code == 200
+        usar(slug, "personalizacao", 5)
+        r = m.post("/api/personalizar/propostas", json={"desejo": "Calmo e acolhedor"})
+        assert r.status_code == 402 and r.json()["cota"] == "personalizacao"
+        assert r.json()["detail"] == "Os pedidos de IA para a personalização acabaram. Peça ao(à) responsável pela clínica para comprar mais."
+        assert m.get("/api/ia/cotas").status_code == 403 and claude == []
 
 
 # ------------------------------------------------------------------ the admin area

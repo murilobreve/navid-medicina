@@ -1,4 +1,5 @@
-"""Sending the verification codes: e-mail by SMTP (the standard library) and SMS by Twilio's REST API (urllib).
+"""Sending the verification codes, the account notices and the consultórios' receipts (logic.emails_da_fila): e-mail by
+SMTP (the standard library) and SMS by Twilio's REST API (urllib).
 
 - E-mail: NAVID_SMTP_HOST, NAVID_SMTP_PORT (587 with STARTTLS, 465 with SSL), NAVID_SMTP_USER, NAVID_SMTP_PASS and
   NAVID_SMTP_FROM.
@@ -76,8 +77,9 @@ def _log(canal: str, para: str, texto: str, motivo: str = "") -> None:
     print(f"[código] {canal} para {para}: {m.group(0) if m else ' '.join(texto.split())}")
 
 
-def email(destino: str, assunto: str, texto: str, html: str | None = None) -> bool:
-    """texto: what every mail app shows; html: the same message laid out, for the apps that read it (mensagem)."""
+def email(destino: str, assunto: str, texto: str, html: str | None = None, de: str = "Navid", responder: str = "") -> bool:
+    """texto: what every mail app shows; html: the same message laid out, for the apps that read it (mensagem).
+    de: the name the inbox shows (a consultório's receipt carries its own); responder: where a reply goes."""
     if not status()["email"]:
         _log("e-mail", mascara_email(destino), texto)
         return False
@@ -85,8 +87,10 @@ def email(destino: str, assunto: str, texto: str, html: str | None = None) -> bo
     remetente = _env("NAVID_SMTP_FROM") or _env("NAVID_SMTP_USER")
     msg = EmailMessage()
     msg["Subject"] = assunto
-    msg["From"] = remetente if "<" in remetente else formataddr(("Navid", remetente))
+    msg["From"] = remetente if "<" in remetente else formataddr((de, remetente))
     msg["To"] = destino
+    if "@" in responder:
+        msg["Reply-To"] = responder
     msg["Message-ID"] = make_msgid(domain=remetente.rpartition("@")[2].strip("> ") or None)
     msg.set_content(texto)
     if html:
@@ -130,12 +134,12 @@ def html_conta(titulo: str, paragrafos: list[str], codigo: str | None = None) ->
             f'<tr><td style="padding:12px 28px 10px;font:15px/1.55 {fonte};color:#1C2638">'
             f'<h1 style="margin:0 0 14px;font:600 20px/1.3 {fonte};color:#1C2638">{e(titulo)}</h1>{bloco}{corpo}</td></tr>'
             f'<tr><td style="padding:14px 28px 22px;border-top:1px solid #E6EBF2;font:12px/1.5 {fonte};color:#566275">'
-            f'Navid Plataforma de Psicologia. {e(RODAPE)}</td></tr></table></td></tr></table></body></html>')
+            f'Navid · Plataforma de Psicologia. {e(RODAPE)}</td></tr></table></td></tr></table></body></html>')
 
 
 def mensagem(destino: str, assunto: str, titulo: str, paragrafos: list[str], codigo: str | None = None) -> bool:
     """An account e-mail (a code, a password changed, an alert): the text and the laid-out version together."""
-    texto = "\n\n".join([titulo] + ([f"Código: {codigo}"] if codigo else []) + paragrafos + [f"Navid Plataforma de Psicologia. {RODAPE}"])
+    texto = "\n\n".join([titulo] + ([f"Código: {codigo}"] if codigo else []) + paragrafos + [f"Navid · Plataforma de Psicologia. {RODAPE}"])
     return email(destino, assunto, texto, html_conta(titulo, paragrafos, codigo))
 
 

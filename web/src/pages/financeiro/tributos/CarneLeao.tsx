@@ -66,7 +66,7 @@ export default function CarneLeao() {
                   <td className="r num">{brl(m.base ?? 0)}</td>
                   <td className="r num">{brl(m.imposto_tabela ?? 0)}</td>
                   <td className="r num">{m.redutor ? `-${brl(m.redutor)}` : brl(0)}</td>
-                  <td className="r num darf"><b>{brl(m.darf ?? 0)}</b><Situacao m={m} /></td>
+                  <td className="r num darf"><b>{brl(m.darf ?? 0)}</b><Situacao m={m} /><Previsto m={m} /></td>
                 </tr>
               ))}
             </tbody>
@@ -91,6 +91,7 @@ export default function CarneLeao() {
                 <span className="col" style={{ gap: 4, alignItems: "flex-end" }}>
                   <b className="num">{brl(m.darf ?? 0)}</b>
                   <Situacao m={m} />
+                  <Previsto m={m} />
                 </span>
               </button>
             </li>
@@ -102,6 +103,12 @@ export default function CarneLeao() {
       {aberto && <DetalheMes mes={aberto} hoje={ov.agora} onClose={() => setAberto(null)} />}
     </>
   );
+}
+
+/** The month in progress: its DARF so far, and if what is expected comes in (the calendar's number). */
+function Previsto({ m }: { m: CarneLeaoMes & { darf_previsto?: number | null } }) {
+  if (m.situacao !== "em_andamento" || m.darf_previsto == null) return null;
+  return <span className="tiny muted d">até hoje; com o previsto, {brl(m.darf_previsto)}</span>;
 }
 
 /** The month's state; a DARF to pay says until when, and whether it is already in the fluxo de caixa. */
@@ -123,7 +130,7 @@ function DetalheMes({ mes, hoje, onClose }: { mes: string; hoje: string; onClose
   const titulo = `Carnê-Leão de ${mesAno(mes, hoje)}`;
   if (error) return <Drawer title={titulo} onClose={onClose}><p className="small">{error}</p></Drawer>;
   if (!data) return <Drawer title={titulo} onClose={onClose}><Loading /></Drawer>;
-  const c = data.carne_leao;
+  const c: CarneLeaoMes & { darf_previsto?: number | null } = data.carne_leao;
   const podeLancar = (c.darf ?? 0) > 0 && !c.lancado && !c.pago && c.situacao !== "em_andamento";
   const lancar = () => act(() => api.post("/tributos/lancar", { data: c.vencimento, titulo: `DARF do Carnê-Leão de ${mesAno(mes, hoje)}`, valor: c.darf, categoria: "carne_leao", competencia: mes }),
     "DARF lançado no fluxo de caixa.");
@@ -146,7 +153,10 @@ function DetalheMes({ mes, hoje, onClose }: { mes: string; hoje: string; onClose
         : c.pago ? <Chip tone="ok"><Check size={12} />Pago</Chip> : c.lancado ? <Chip tone="brand"><Check size={12} />No fluxo de caixa</Chip> : undefined}>
       <dl className="trib-linhas">
         {linhas.map(([l, v, s]) => <div key={l}><dt>{l}{s && <span>{s}</span>}</dt><dd className="num">{v}</dd></div>)}
-        <div className="total"><dt>DARF<span>{(c.darf ?? 0) > 0 ? `vence em ${dataBr(c.vencimento)}` : (c.acumula ?? 0) > 0 ? `${brl(c.acumula ?? 0)} somam no mês seguinte` : "nada a pagar"}</span></dt><dd className="num">{brl(c.darf ?? 0)}</dd></div>
+        <div className="total"><dt>{c.situacao === "em_andamento" ? "DARF até hoje" : "DARF"}<span>{(c.darf ?? 0) > 0 ? `vence em ${dataBr(c.vencimento)}` : (c.acumula ?? 0) > 0 ? `${brl(c.acumula ?? 0)} somam no mês seguinte` : "nada a pagar"}</span></dt><dd className="num">{brl(c.darf ?? 0)}</dd></div>
+        {c.situacao === "em_andamento" && c.darf_previsto != null && (
+          <div><dt>Se entrar o previsto<span>as sessões marcadas ou, se for maior, a média dos últimos três meses: é o valor usado em Prazos de impostos</span></dt><dd className="num">{brl(c.darf_previsto)}</dd></div>
+        )}
       </dl>
       <h3 className="h3 trib-sub">Despesas do livro-caixa</h3>
       {data.despesas.length + data.calculados.length === 0 ? <p className="small muted">Nenhuma despesa dedutível paga neste mês. Marque as despesas como dedutíveis em Custos.</p> : (

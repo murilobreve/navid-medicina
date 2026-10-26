@@ -14,12 +14,13 @@ The codes that confirm the e-mail and the phone, and the second step when a psyc
 
 import hashlib
 import hmac
+import math
 import os
 import re
 import secrets
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Body, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Body, HTTPException, Request, Response
 
 from . import auth, autenticador, central, db, envio
 
@@ -33,7 +34,8 @@ CADASTRO_HORAS = 24        # a confirmed sign-up waits this long for the approac
 COOKIE_APARELHO = "navid_aparelho"
 APARELHO_DIAS = 30
 MESES = (1, 3, 6, 12)      # what can be paid at once
-POR_DESTINO_DIA = 8        # codes one e-mail or one phone receives in 24 hours, whatever asks for them
+POR_DESTINO_DIA = 8        # codes one e-mail or one phone receives in 24 hours for each purpose anyone can ask for
+POR_ENTRADA_DIA = 20       # login codes, which only the right password asks for: a count of their own
 ERROS_POR_DESTINO = 15     # wrong codes for one e-mail or phone in an hour, across all its codes and networks
 
 
@@ -67,7 +69,7 @@ def celular(valor) -> str | None:
 def _celular_valido(valor) -> str:
     c = celular(valor)
     if not c:
-        raise HTTPException(422, "Escreva o seu celular com DDD, só números. Por exemplo: 11987654321.")
+        raise HTTPException(422, "Escreva o celular com DDD, por exemplo (11) 98765-4321.")
     return c
 
 
@@ -142,14 +144,31 @@ def _rede(request: Request) -> str:
     return ".".join(partes[:3]) + ".0/24" if len(partes) == 4 else ip
 
 
-def _cota_destino(canal: str, destino: str) -> None:
+def _espera(segundos: float) -> str:
+    """'12 minutos', '3 horas': how long until what was refused can be asked for again."""
+    m = max(1, math.ceil(segundos / 60))
+    if m < 60:
+        return f"{m} minuto{'s' if m > 1 else ''}"
+    h = math.ceil(m / 60)
+    return f"{h} hora{'s' if h > 1 else ''}"
+
+
+def _cota_destino(canal: str, destino: str, finalidade: str) -> None:
     """However the codes are asked for (new sign-ups, resending, logins, from any network), one e-mail or one phone
-    gets a few a day: nobody can flood someone's phone with our SMS, nor run up the bill."""
-    n = central._q("SELECT COUNT(*) FROM codigos WHERE canal = ? AND destino = ? AND criado_em > ?",
-                   canal, destino, _s(_agora() - timedelta(hours=24)))[0][0]
-    if n >= POR_DESTINO_DIA:
-        raise HTTPException(429, "Já mandamos muitos códigos para " + ("esse e-mail" if canal == "email" else "esse celular")
-                            + " hoje. Tente de novo amanhã ou fale com a equipe do Navid.")
+    gets a few a day for each purpose: nobody can flood someone's phone with our SMS, nor run up the bill. What anyone
+    can ask for without the password (a sign-up, a forgotten password, an invite) never uses up the login's codes."""
+    grupo = ("entrar", "admin") if finalidade in ("entrar", "admin") else (finalidade,)
+    n, primeiro = central._q(f"SELECT COUNT(*), MIN(criado_em) FROM codigos WHERE canal = ? AND destino = ? AND criado_em > ? "
+                             f"AND finalidade IN ({', '.join('?' * len(grupo))})",
+                             canal, destino, _s(_agora() - timedelta(hours=24)), *grupo)[0]
+    if n >= (POR_ENTRADA_DIA if "entrar" in grupo else POR_DESTINO_DIA):
+        # the oldest code of the day leaves the count first: then one more can go
+        falta = _espera((datetime.fromisoformat(primeiro) + timedelta(hours=24) - _agora()).total_seconds())
+        para = "esse e-mail" if canal == "email" else "esse celular"
+        if "entrar" in grupo:
+            raise HTTPException(429, f"Já mandamos muitos códigos de entrada para {para}. Tente de novo em {falta}. Com o aplicativo "
+                                     "autenticador (Configurações, Segurança), o código não depende do e-mail.")
+        raise HTTPException(429, f"Já mandamos muitos códigos para {para}. Tente de novo em {falta}.")
     if canal == "celular":
         limite = int(os.environ.get("NAVID_SMS_POR_HORA") or 300)
         if central._q("SELECT COUNT(*) FROM codigos WHERE canal = 'celular' AND criado_em > ?", _s(_agora() - timedelta(hours=1)))[0][0] >= limite:
@@ -192,8 +211,12 @@ def _form_cadastro(body: dict) -> tuple[str, str]:
         raise HTTPException(403, "Código de cadastro inválido. Peça o código a quem administra este Navid.")
     email = auth._valida(body.get("email", ""), body.get("senha", ""), (body.get("nome") or "").strip())
     cel = _celular_valido(body.get("celular"))
+    if body.get("termos") is not True:
+        raise HTTPException(422, "Para criar a clínica, aceite os Termos de Uso e a Política de Privacidade.")
     if central.psi_existe(email):
         raise HTTPException(409, "Já existe uma clínica com esse e-mail. Entre com ela.")
+    if central.tem_conta(email):  # a patient's or a team's: never which, that would tell who is in therapy
+        raise HTTPException(409, auth.EMAIL_USADO)
     if envio.sms_ligado() and celular_usado(cel):
         raise HTTPException(409, "Este celular já foi usado no mês grátis de outra clínica. Entre com a sua conta ou fale com a equipe do Navid.")
     return email, cel
@@ -217,9 +240,9 @@ def cadastro_iniciar(request: Request, body: dict = Body(...)):
     ref = _h(token)
     sms = envio.sms_ligado()
     with db._lock:  # the day's count and the new codes together: requests in parallel see each other
-        _cota_destino("email", email)
+        _cota_destino("email", email, "cadastro")
         if sms:
-            _cota_destino("celular", cel)
+            _cota_destino("celular", cel, "cadastro")
         codigos = {"email": _novo_codigo("cadastro", "email", email, ref)}
         if sms:
             codigos["celular"] = _novo_codigo("cadastro", "celular", cel, ref)
@@ -261,7 +284,7 @@ def cadastro_reenviar(request: Request, body: dict = Body(...)):
     with db._lock:
         _pode_reenviar(_ultimos(ref, "cadastro"), ref, "cadastro")  # again, now that no other request can get in between
         for canal, r in pendentes.items():
-            _cota_destino(canal, r["destino"])
+            _cota_destino(canal, r["destino"], "cadastro")
         for canal, r in pendentes.items():
             _vencer(ref, "cadastro", canal)
             codigos[canal] = _novo_codigo("cadastro", canal, r["destino"], ref)
@@ -318,13 +341,23 @@ def _marcar_admin(ref: str, email: str) -> None:
                email, ref, _s(agora), _s(agora + timedelta(minutes=CODIGO_MINUTOS)))
 
 
-def segundo_fator(request: Request, email: str, uid: int | None = None, admin: bool = False) -> dict | None:
+def _pendente(login, email: str, finalidade: str) -> dict | None:
+    """The code of a login this browser already started (`login`, its token) for this e-mail, while it still works."""
+    r = _ultimos(_h(str(login)), finalidade).get("email") if login else None
+    if r and r["destino"] == email and not r["usado_em"] and r["expira_em"] > _s(_agora()) and r["tentativas"] < MAX_TENTATIVAS:
+        return r
+    return None
+
+
+def segundo_fator(request: Request, email: str, uid: int | None = None, admin: bool = False, login=None) -> dict | None:
     """auth.entrar, once a password matched: None when no second step is needed (codes off, or a trusted device);
     otherwise the answer that asks for it.
     - uid: the psychologist (inside the consultório's file). With the authenticator app on, the app's code, always
       (the person turned it on); else one code to the e-mail and the phone.
     - uid None, admin: the built-in admin alone, by the admin's own password: a code to the e-mail.
-    - admin with uid: the same password opens the admin area too, after the psychologist's step."""
+    - admin with uid: the same password opens the admin area too, after the psychologist's step.
+    - login: the token of a login this browser started a moment ago ("Voltar", then "Entrar" again): while its code
+      still works the same one stands, nothing new is sent and the day's count stays."""
     if aparelho_confiavel(request, email):
         return None
     token = secrets.token_urlsafe(24)
@@ -338,10 +371,16 @@ def segundo_fator(request: Request, email: str, uid: int | None = None, admin: b
         return {"segundo_fator": True, "metodo": "app", "login": token, "email": envio.mascara_email(email), "celular": None, "espera": 0}
     if not envio.dois_fatores():
         return None
-    auth._reservar(f"codigo-entrar|{email}")
     cel = celular_do_psi(email) if uid is not None and envio.sms_ligado() else None
-    with db._lock:
-        _cota_destino("email", email)
+    if r := _pendente(login, email, "entrar" if uid is not None else "admin"):
+        if uid is not None and admin:
+            _marcar_admin(r["ref"], email)
+        passou = (_agora() - datetime.fromisoformat(r["criado_em"])).total_seconds()
+        return {"segundo_fator": True, "metodo": "email", "login": str(login), "email": envio.mascara_email(email),
+                "celular": envio.mascara_celular(cel) if cel else None, "mesmo": True, "espera": max(0, ESPERA_REENVIO - int(passou))}
+    auth._reservar(f"codigo-entrar|{email}")
+    with db._lock, auth.bloqueio_registrado(request, email):
+        _cota_destino("email", email, "entrar")
         codigo = _novo_codigo("entrar" if uid is not None else "admin", "email", email, ref)
     if uid is not None and admin:
         _marcar_admin(ref, email)
@@ -372,10 +411,11 @@ def _conferir_app(r: dict, slug: str, codigo) -> str | None:
     with auth._no_consultorio(slug):
         uid = db.value("SELECT id FROM users WHERE email = ? AND papel IN ('psi', 'equipe')", r["destino"])
         ok = bool(uid) and autenticador.conferir(uid, codigo)
+        usado = not ok and bool(uid) and autenticador.ja_usado(uid, codigo)
     if not ok:
         if r["tentativas"] + 1 >= MAX_TENTATIVAS:
             return "O código não confere, e as tentativas acabaram. Entre de novo com o e-mail e a senha."
-        return "O código não confere. Digite o código que o aplicativo mostra agora, ou um código de recuperação."
+        return autenticador.USADO if usado else "O código não confere. Digite o código que o aplicativo mostra agora, ou um código de recuperação."
     if not central._n("UPDATE codigos SET usado_em = ? WHERE id = ? AND usado_em IS NULL", _s(_agora()), r["id"]):
         return "O código já foi usado. Entre de novo com o e-mail e a senha."
     return None
@@ -384,9 +424,10 @@ def _conferir_app(r: dict, slug: str, codigo) -> str | None:
 @router.post("/auth/entrar/codigo")
 def entrar_codigo(request: Request, response: Response, body: dict = Body(...)):
     chave = f"codigo|{auth._ip(request)}"
-    auth._limite(chave)
     ref = _h(str(body.get("login") or ""))
     r, admin = _pedido(ref)
+    with auth.bloqueio_registrado(request, (r or {}).get("destino", "")):
+        auth._limite(chave)
     if not r or r["usado_em"]:
         raise HTTPException(410, "Este código não vale mais. Entre de novo com o e-mail e a senha.")
     # the admin alone (finalidade 'admin') never opens a consultório, even one under the same e-mail
@@ -396,6 +437,8 @@ def entrar_codigo(request: Request, response: Response, body: dict = Body(...)):
     erro = _conferir_app(r, slug, body.get("codigo")) if r["canal"] == "app" else _conferir(r, body.get("codigo"))
     if erro:
         _falhou_se_errou(chave, [erro])
+        # the right password and a wrong code: the strongest sign of a leaked password, so the access log keeps it
+        auth.acesso_registrado(request, email, slug or "", "", False, motivo="codigo")
         raise HTTPException(422, erro)
     if slug:
         with auth._no_consultorio(slug):
@@ -427,7 +470,8 @@ def entrar_codigo(request: Request, response: Response, body: dict = Body(...)):
 def convite_confirmado(request: Request, convite: str, email: str, codigo) -> dict | None:
     """A patient's or a team member's invite makes the account only once the e-mail answers, so "Esqueci a senha" and
     the login codes reach the person. Without "codigo" one goes to the e-mail (asking again sends a new one) and this
-    returns what the screen shows; with it, None when it is right. convite: the consultório and the invite's token."""
+    returns what the screen shows; with it, None when it is right. convite: the consultório and the invite's token.
+    The same e-mail again within the minute ("Corrigir o e-mail" without changing it): the code sent stands ("mesmo")."""
     if not envio.dois_fatores():
         return None
     ref = _h(f"convite:{convite}:{email}")
@@ -435,8 +479,13 @@ def convite_confirmado(request: Request, convite: str, email: str, codigo) -> di
         auth._reservar(f"convite|{email}", f"convite|{auth._ip(request)}")
         with db._lock:
             if ultimos := _ultimos(ref, "convite"):
+                r = ultimos.get("email")
+                passou = (_agora() - datetime.fromisoformat(r["criado_em"])).total_seconds() if r else ESPERA_REENVIO
+                if r and not r["usado_em"] and r["expira_em"] > _s(_agora()) and passou < ESPERA_REENVIO:
+                    return {"confirmar": True, "email": envio.mascara_email(email), "minutos": CODIGO_MINUTOS,
+                            "espera": ESPERA_REENVIO - int(passou), "mesmo": True}
                 _pode_reenviar(ultimos, ref, "convite")
-            _cota_destino("email", email)
+            _cota_destino("email", email, "convite")
             _vencer(ref, "convite", "email")
             novo = _novo_codigo("convite", "email", email, ref)
         return {"confirmar": True, "email": envio.mascara_email(email), "minutos": CODIGO_MINUTOS, "espera": ESPERA_REENVIO,
@@ -456,9 +505,9 @@ def convite_confirmado(request: Request, convite: str, email: str, codigo) -> di
 
 # ------------------------------------------------------------------ a forgotten password
 @router.post("/auth/senha/pedir")
-def senha_pedir(request: Request, body: dict = Body(...)):
+def senha_pedir(request: Request, tarefas: BackgroundTasks, body: dict = Body(...)):
     """"Esqueci a senha": a code to the e-mail. The answer is the same whether the e-mail has an account or not, so the
-    screen never tells who is a patient where."""
+    screen never tells who is a patient where; the e-mail goes after the answer, so neither does the time it takes."""
     email = (body.get("email") or "").strip().lower()
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
         raise HTTPException(422, "Escreva o seu e-mail.")
@@ -467,9 +516,12 @@ def senha_pedir(request: Request, body: dict = Body(...)):
     resposta = {"ok": True, "pedido": token, "email": envio.mascara_email(email), "minutos": CODIGO_MINUTOS, "espera": ESPERA_REENVIO}
     if central.tem_conta(email):
         with db._lock:
-            _cota_destino("email", email)
+            try:
+                _cota_destino("email", email, "senha")
+            except HTTPException:  # the day's codes went out already: the same answer, so it still tells no one who has an account
+                return resposta
             codigo = _novo_codigo("senha", "email", email, _h(token))
-        envio.mensagem(email, f"{codigo} é o código para criar uma senha nova", "O seu código para criar uma senha nova", [
+        tarefas.add_task(envio.mensagem, email, f"{codigo} é o código para criar uma senha nova", "O seu código para criar uma senha nova", [
             f"Ele vale por {CODIGO_MINUTOS} minutos. Digite na tela de \"Esqueci a senha\".",
             "Se não foi você que pediu, ignore este e-mail: a sua senha continua a mesma."], codigo)
         if envio.codigos_na_tela():
@@ -507,9 +559,10 @@ def senha_trocar(request: Request, body: dict = Body(...)):
 @router.post("/auth/entrar/reenviar")
 def entrar_reenviar(request: Request, body: dict = Body(...)):
     ip = f"codigo-reenviar|{auth._ip(request)}"
-    auth._limite(ip)
     ref = _h(str(body.get("login") or ""))
     r, _ = _pedido(ref)
+    with auth.bloqueio_registrado(request, (r or {}).get("destino", "")):
+        auth._limite(ip)
     if r and r["canal"] == "app":
         raise HTTPException(409, "O código vem do aplicativo autenticador: abra o aplicativo e use o código que aparece agora.")
     fin = r["finalidade"] if r else "entrar"
@@ -520,9 +573,9 @@ def entrar_reenviar(request: Request, body: dict = Body(...)):
     if r["usado_em"] or (fin == "entrar" and not slug):
         raise HTTPException(410, "Este código não vale mais. Entre de novo com o e-mail e a senha.")
     auth._reservar(ip, f"codigo-entrar|{r['destino']}")
-    with db._lock:
+    with db._lock, auth.bloqueio_registrado(request, r["destino"]):
         _pode_reenviar({k: v for k, v in _ultimos(ref, fin).items() if k == "email"}, ref, fin)
-        _cota_destino("email", r["destino"])
+        _cota_destino("email", r["destino"], fin)
         _vencer(ref, fin, "email")
         codigo = _novo_codigo(fin, "email", r["destino"], ref)
     cel = None
@@ -569,3 +622,83 @@ def paguei(body: dict = Body(...)):
     with db.tx() as c:
         db.log(c, "psi", auth.eu()["nome"], f"Avisou o pagamento do Plano Básico ({meses} {'mês' if meses == 1 else 'meses'}).")
     return ver_plano()
+
+
+# ------------------------------------------------------------------ one's own devices: where the account is open, the trusted ones, the logins
+def _eu_conta() -> dict:
+    u = auth.eu()
+    if not u or u["papel"] not in ("psi", "equipe"):
+        raise HTTPException(403, "Essa área é só do psicólogo e da equipe.")
+    return u
+
+
+def _aparelho(agente: str) -> str:
+    """'Chrome no Windows', from the browser's user agent ('' when it says nothing known)."""
+    a = agente or ""
+    nav = next((n for rx, n in (("Edg/", "Edge"), ("OPR/|Opera", "Opera"), ("SamsungBrowser", "Samsung Internet"), ("Firefox/|FxiOS", "Firefox"),
+                                ("Chrome/|CriOS", "Chrome"), ("Safari/", "Safari")) if re.search(rx, a)), "")
+    so = next((n for rx, n in (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"), ("Windows", "Windows"), ("Macintosh|Mac OS X", "Mac"),
+                               ("CrOS", "Chromebook"), ("Linux", "Linux")) if re.search(rx, a)), "")
+    return f"{nav} no {so}" if nav and so else nav or so
+
+
+def _token_atual(request: Request) -> str:
+    ck = auth._cookie(request.cookies.get(auth.COOKIE))
+    return _h(ck[1]) if ck else ""
+
+
+@router.get("/conta/aparelhos")
+def meus_aparelhos(request: Request):
+    """Where the account is open now (each login matched to its line in central.acessos, which knows the browser and
+    the network), how many devices skip the code, and the latest logins, the failed ones too."""
+    u = _eu_conta()
+    email, slug, atual, agora = u["email"].lower(), u["slug"], _token_atual(request), db.iso(db.now())
+    acessos = [dict(r) for r in central._q("SELECT quando, slug, ok, ip, agente FROM acessos WHERE email = ? ORDER BY id DESC LIMIT 300", email)]
+    livres = [a for a in reversed(acessos) if a["ok"] and a["slug"] == slug]  # the oldest first, each one opened one session
+
+    sessoes = []
+    for s in db.rows("SELECT token, criado_em FROM auth_sessions WHERE user_id = ? AND expira_em > ? ORDER BY criado_em, rowid", u["id"], agora):
+        # the login that opened it: the same consultório, at that minute or the next one
+        fim = db.iso(datetime.fromisoformat(s["criado_em"]) + timedelta(minutes=2))
+        a = next((a for a in livres if s["criado_em"] <= a["quando"][:16] < fim), None)
+        if a:
+            livres.remove(a)
+        sessoes.append({"id": s["token"][:16], "desde": s["criado_em"], "atual": s["token"] == atual,
+                        "aparelho": _aparelho(a["agente"]) if a else "", "rede": a["ip"] if a else ""})
+    sessoes = [s for s in sessoes if s["atual"]] + sorted((s for s in sessoes if not s["atual"]), key=lambda s: s["desde"], reverse=True)
+    confiaveis = central._q("SELECT COUNT(*) FROM dispositivos WHERE email = ? AND expira_em > ?", email, agora)[0][0]
+    entradas = [{"quando": a["quando"], "ok": bool(a["ok"]), "aparelho": _aparelho(a["agente"]), "rede": a["ip"]} for a in acessos[:10]]
+    return {"sessoes": sessoes, "confiaveis": confiaveis, "este_confiavel": aparelho_confiavel(request, email), "entradas": entradas}
+
+
+@router.delete("/conta/aparelhos/{sid}")
+def sair_de_um(sid: str, request: Request):
+    """One other device leaves the account at once (its next click asks for the login)."""
+    u = _eu_conta()
+    if not re.fullmatch(r"[0-9a-f]{16}", sid):
+        raise HTTPException(404, "Esse aparelho já tinha saído da conta.")
+    if _token_atual(request).startswith(sid):
+        raise HTTPException(409, "Este é o aparelho que você está usando. Para sair dele, use Sair, no menu.")
+    with db.tx() as c:
+        n = c.execute("DELETE FROM auth_sessions WHERE user_id = ? AND substr(token, 1, 16) = ?", (u["id"], sid)).rowcount
+    if not n:
+        raise HTTPException(404, "Esse aparelho já tinha saído da conta.")
+    auth.historico_entrada(request, u["id"], "saiu", "Tirou outro aparelho da conta.")
+    return meus_aparelhos(request)
+
+
+@router.post("/conta/aparelhos/sair-dos-outros")
+def sair_dos_outros(request: Request):
+    """Every other device leaves the account, in every consultório of the e-mail, and the trusted ones ask for the code
+    again; this browser stays in (a lost phone, without changing the password)."""
+    u = _eu_conta()
+    email, atual = u["email"].lower(), _token_atual(request)
+    n = 0
+    for slug in central.consultorios_do_email(email):
+        with auth._no_consultorio(slug), db.tx() as c:
+            ids = [x[0] for x in c.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchall()]
+            n += sum(c.execute("DELETE FROM auth_sessions WHERE user_id = ? AND token != ?", (i, atual)).rowcount for i in ids)
+    este = request.cookies.get(COOKIE_APARELHO)
+    central._w("DELETE FROM dispositivos WHERE email = ? AND token != ?", email, _h(este) if este else "")
+    auth.historico_entrada(request, u["id"], "saiu", f"Tirou da conta todos os outros aparelhos ({n}).")
+    return meus_aparelhos(request)

@@ -3,6 +3,7 @@ of whole months. Everything comes from the consultório's own sessions, charges 
 from outside data."""
 
 import json
+import math
 from datetime import date, datetime, time, timedelta
 
 from . import custos, db, financeiro
@@ -76,18 +77,25 @@ def painel(periodo: str = "6") -> dict:
     # ---------------------------------------------------------------- money
     # the Financeiro's rules (app/financeiro.py): what a health plan refused (glosa) never came in, and a plan's session
     # that did not happen is neither expected nor late (it waits in Cobrança, under the plan's missed sessions)
-    hoje_s, ontem_s = hoje.isoformat(), (hoje - timedelta(days=1)).isoformat()
-    recebido = financeiro.recebido(de_s, hoje_s)
+    # each number grouped by month in one query; the period's totals are their sums (no payment is after today)
+    ontem_s = (hoje - timedelta(days=1)).isoformat()
+    rec, prev = financeiro.recebido_por_mes(de_s, ate.isoformat()), financeiro.previsto_por_mes(de_s, ate.isoformat())
+    recebido, previsto = round(sum(rec.values()), 2), round(sum(prev.values()), 2)
     pagas = db.value("SELECT COUNT(*) FROM charges WHERE pago_em >= ? AND pago_em <= ?", de_s, agora_s)
-    previsto = financeiro.previsto(de_s, ate.isoformat())
     atrasado = financeiro.em_aberto(ontem_s)
     mes0 = hoje.replace(day=1).isoformat()
-    recebido_mes = financeiro.recebido(mes0, hoje_s)
+    recebido_mes = rec.get(mes0[:7], 0.0)
     a_receber_mes = financeiro.em_aberto(ate.isoformat(), mes0)
 
     # ---------------------------------------------------------------- sessions
-    st = {r["status"]: r["n"] for r in db.rows(
-        "SELECT status, COUNT(*) n FROM appointments WHERE inicio >= ? AND inicio <= ? GROUP BY status", de_s, agora_s)}
+    st_mes: dict[str, dict[str, int]] = {}  # month -> status -> sessions, for the period and for each month below
+    for r in db.rows("SELECT substr(inicio, 1, 7) m, status, COUNT(*) n FROM appointments WHERE inicio >= ? AND inicio <= ? GROUP BY m, status",
+                     de_s, agora_s):
+        st_mes.setdefault(r["m"], {})[r["status"]] = r["n"]
+    st: dict[str, int] = {}
+    for s in st_mes.values():
+        for k, n in s.items():
+            st[k] = st.get(k, 0) + n
     futuras = db.value("SELECT COUNT(*) FROM appointments WHERE status IN ('agendada', 'confirmada') AND inicio > ? AND inicio <= ?",
                        agora_s, ate_s)
     realizadas, faltas = st.get("realizada", 0), st.get("faltou", 0)
@@ -115,20 +123,23 @@ def painel(periodo: str = "6") -> dict:
     dias = sorted(set(horarios.get("dias") or []) | {d for d, _ in mapa})
 
     # ---------------------------------------------------------------- month by month
+    # each number in one query grouped by month (it was one query per number per month)
+    gastos = custos.totais(de_s[:7], ate.isoformat()[:7])
+    novos_mes = {r["m"]: r["n"] for r in db.rows(
+        "SELECT substr(desde, 1, 7) m, COUNT(*) n FROM patients WHERE desde >= ? AND desde <= ? GROUP BY m", de_s, ate_s)}
+    altas_mes = {r["m"]: r["n"] for r in db.rows(
+        "SELECT substr(alta_em, 1, 7) m, COUNT(*) n FROM patients WHERE alta_em >= ? AND alta_em <= ? GROUP BY m", de_s, ate_s)}
     serie = []
     for i in range(meses - 1, -1, -1):
-        m0 = _mes_inicio(hoje, i)
-        m1 = _mes_fim(m0)
-        k0, k1 = m0.isoformat(), m1.isoformat() + "T23:59"
-        s = {r["status"]: r["n"] for r in db.rows(
-            "SELECT status, COUNT(*) n FROM appointments WHERE inicio >= ? AND inicio <= ? GROUP BY status", k0, min(k1, agora_s))}
+        m = _mes_inicio(hoje, i).isoformat()[:7]
+        s = st_mes.get(m, {})
         serie.append({
-            "mes": k0[:7],
-            "recebido": financeiro.recebido(k0, m1.isoformat()), "previsto": financeiro.previsto(k0, m1.isoformat()),
+            "mes": m,
+            "recebido": rec.get(m, 0.0), "previsto": prev.get(m, 0.0),
             "realizadas": s.get("realizada", 0), "faltas": s.get("faltou", 0),
-            "custos": custos.total_mes(k0[:7]),
-            "novos": db.value("SELECT COUNT(*) FROM patients WHERE desde >= ? AND desde <= ?", k0, k1),
-            "altas": db.value("SELECT COUNT(*) FROM patients WHERE alta_em >= ? AND alta_em <= ?", k0, k1),
+            "custos": gastos.get(m, 0.0),
+            "novos": novos_mes.get(m, 0),
+            "altas": altas_mes.get(m, 0),
         })
 
     # ---------------------------------------------------------------- patients
@@ -136,19 +147,26 @@ def painel(periodo: str = "6") -> dict:
     novos = db.value("SELECT COUNT(*) FROM patients WHERE desde >= ? AND desde <= ?", de_s, agora_s)
     altas = db.value("SELECT COUNT(*) FROM patients WHERE alta_em >= ? AND alta_em <= ?", de_s, agora_s)
     corte = iso(agora - timedelta(days=30))
-    # active, nothing in the last 30 days and nothing booked: the ones to call before they are lost
+    # active, a session once but none in the last 30 days, and nothing booked: the ones to call before they are lost
     sumidos = db.rows(
-        "SELECT p.id, p.nome, (SELECT MAX(inicio) FROM appointments a WHERE a.patient_id = p.id AND a.status = 'realizada') ultima "
+        "SELECT * FROM (SELECT p.id, p.nome, (SELECT MAX(inicio) FROM appointments a WHERE a.patient_id = p.id AND a.status = 'realizada') ultima "
         "FROM patients p WHERE p.status = 'ativo' "
-        "AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND a.status = 'realizada' AND a.inicio >= ?) "
+        "AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND a.status IN ('agendada', 'confirmada') AND a.inicio > ?)) "
+        "WHERE ultima IS NOT NULL AND ultima < ? ORDER BY ultima LIMIT 12", agora_s, corte)
+    # registered, never seen and nothing booked: a first session to set, not someone drifting away. A session whose time
+    # passed with nothing recorded is not "no first session": it is one to register (the day's list asks for it)
+    sem_primeira = db.rows(
+        "SELECT p.id, p.nome, p.desde FROM patients p WHERE p.status = 'ativo' "
+        "AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND a.status IN ('realizada', 'agendada', 'confirmada') "
+        "                AND (a.status = 'realizada' OR a.inicio <= ?)) "
         "AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND a.status IN ('agendada', 'confirmada') AND a.inicio > ?) "
-        "ORDER BY ultima LIMIT 12", corte, agora_s)
+        "ORDER BY p.desde DESC, p.id DESC LIMIT 12", agora_s, agora_s)
     faltosos = db.rows(
         "SELECT p.id, p.nome, COUNT(*) faltas FROM appointments a JOIN patients p ON p.id = a.patient_id "
         "WHERE a.status = 'faltou' AND a.inicio >= ? AND a.inicio <= ? GROUP BY p.id HAVING COUNT(*) >= 2 ORDER BY faltas DESC, p.nome LIMIT 12",
         de_s, agora_s)
-    media_sessoes = db.value(
-        "SELECT AVG(n) FROM (SELECT COUNT(*) n FROM appointments WHERE status = 'realizada' GROUP BY patient_id)") or 0
+    # the sessions done per patient who had one: counted once, not grouped patient by patient (twice as fast)
+    media_sessoes = db.value("SELECT COUNT(*) * 1.0 / COUNT(DISTINCT patient_id) FROM appointments WHERE status = 'realizada'") or 0
 
     # ---------------------------------------------------------------- costs and what is left
     gasto = round(sum(m["custos"] for m in serie), 2)
@@ -184,6 +202,7 @@ def painel(periodo: str = "6") -> dict:
         "pacientes": {
             "ativos": ativos, "novos": novos, "altas": altas, "media_sessoes": round(media_sessoes, 1),
             "sumidos": [{"id": r["id"], "nome": r["nome"], "ultima": r["ultima"]} for r in sumidos],
+            "sem_primeira": [{"id": r["id"], "nome": r["nome"], "desde": r["desde"]} for r in sem_primeira],
             "faltosos": [{"id": r["id"], "nome": r["nome"], "faltas": r["faltas"]} for r in faltosos],
         },
     }
@@ -194,14 +213,19 @@ def valida_metas(metas) -> str:
     if not isinstance(metas, dict) or set(metas) - {"receita_mensal", "sessoes_semana"}:
         raise ValueError("Meta desconhecida.")
     out = {}
+    # a number or nothing (null clears the goal): text is refused by name, never saved as "no goal"
     if metas.get("receita_mensal") not in (None, ""):
-        v = float(metas["receita_mensal"])
+        v = metas["receita_mensal"]
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+            raise ValueError("A meta de receita precisa ser um valor em reais, como 12.000.")
         if not 0 < v <= 10_000_000:
             raise ValueError("A meta de receita precisa estar entre R$ 1 e R$ 10 milhões.")
-        out["receita_mensal"] = round(v, 2)
+        out["receita_mensal"] = round(float(v), 2)
     if metas.get("sessoes_semana") not in (None, ""):
-        n = int(metas["sessoes_semana"])
+        n = metas["sessoes_semana"]
+        if isinstance(n, bool) or not isinstance(n, (int, float)) or not math.isfinite(n) or n != int(n):
+            raise ValueError("O limite de sessões por semana precisa ser um número inteiro, como 25.")
         if not 1 <= n <= 60:
             raise ValueError("O limite de sessões por semana precisa estar entre 1 e 60.")
-        out["sessoes_semana"] = n
+        out["sessoes_semana"] = int(n)
     return json.dumps(out)

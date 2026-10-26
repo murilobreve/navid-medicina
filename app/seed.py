@@ -37,12 +37,18 @@ def reset(slug: str | None = None) -> None:
 
 # Earlier default messages, known by their SHA-256 (the old wording is kept out of the code on purpose): from before the
 # platform was called "Navid Plataforma de Psicologia"; the welcome that said "aqui está o seu acesso" with no link in
-# it; and the two that came after it, one still saying "anamnese" (now "questionário inicial"). A saved copy the
-# psychologist never changed follows the new default.
+# it; the two that came after it, one still saying "anamnese" (now "questionário inicial"); and the ones that named
+# the platform to the patient, the charge without its value and due day, and the receipt "referente à" anything. A
+# saved copy the psychologist never changed leaves the saved ones, so the default (whichever applies) takes its place.
 TEXTOS_ANTIGOS = {"cadastro": {"2ca60e075e2a005869e5657a8b13b744d98321753ad7ca6aa3bdd32b72d1b17c",
                               "016b105dbe7ad9deb3819b6a2f0b622c7ffde055ca2a052e926a9101077654e2",
                               "e0d6aa42800f4ad73db4958ccc97f9611f7974daad1d4829cf9a7583421dbda3",
-                              "bc3107b81cb989ebf242acca5b1c77e7c027dd9eeae6c83eaf4b1e79f667d315"}}
+                              "bc3107b81cb989ebf242acca5b1c77e7c027dd9eeae6c83eaf4b1e79f667d315",
+                              "cf0e488150804762438249a7b71a3fbc6e5cc99e68f4aa2797985180589fba38",
+                              "686271010d1ada977eadc8f935686f3c662fe1ab1309857dc9bebfdfa2b0070f"},
+                  "convite": {"01d8e1066c522e9f066b774a56062a32f6a0ae7833136a51cbc473bfac3245db"},
+                  "cobranca": {"7bc92e228ac1a2d4f0aedafcd6d40094ae70e7f0300ac12ff29c0a79aa6e6803"},
+                  "recibo": {"577e0d36475e22f7fa9b8966ed1059ace224012a975b11fd58bd0f399dfb4bc3"}}
 
 
 def _nome_da_plataforma(c) -> None:
@@ -50,10 +56,11 @@ def _nome_da_plataforma(c) -> None:
     msgs = db.loads(salvo[0] if salvo else None, {})
     if not isinstance(msgs, dict):
         return
-    trocar = {k: logic.MENSAGENS[k][2] for k, hs in TEXTOS_ANTIGOS.items()
-              if isinstance(msgs.get(k), str) and hashlib.sha256(msgs[k].strip().encode()).hexdigest() in hs}
-    if trocar:
-        c.execute("UPDATE profile SET mensagens = ? WHERE id = 1", (json.dumps({**msgs, **trocar}, ensure_ascii=False),))
+    antigos = [k for k, hs in TEXTOS_ANTIGOS.items()
+               if isinstance(msgs.get(k), str) and hashlib.sha256(msgs[k].strip().encode()).hexdigest() in hs]
+    if antigos:
+        c.execute("UPDATE profile SET mensagens = ? WHERE id = 1",
+                  (json.dumps({k: v for k, v in msgs.items() if k not in antigos}, ensure_ascii=False),))
 
 
 def apagar_dados() -> None:

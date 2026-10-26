@@ -1,15 +1,18 @@
 /** Divulgação, the consultório outside the app: the business card and the digital card with the QR code, and how the
  *  page shows on Google (the address for Maps, the title and description of the result). */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Copy, Download, MapPin, Printer, Share2 } from "lucide-react";
+import { useAcesso } from "../App";
 import { api } from "../lib/api";
+import { PECA_AO_RESPONSAVEL } from "../lib/configuracoes";
 import { baixar } from "../lib/desenho";
 import { desenharCartao, imprimirFolha, type DadosCartao } from "../lib/cartao";
 import { enderecoPublico } from "../lib/marca";
 import { onLink } from "../lib/router";
-import { Field, Loading, useAction, useData, useToast } from "../components/ui";
+import { ErrorBox, Field, Loading, useAction, useAvisoAoSair, useData, useToast } from "../components/ui";
 import { Icone } from "../components/Desenhos";
-import type { Busca, Profile } from "../lib/types";
+import { editaveis, OndeCampos } from "./MeuSite";
+import type { BaseSite, Busca, CadastroSite, Profile, SiteEstado } from "../lib/types";
 
 const foneLegivel = (t: string) => { const n = t.replace(/\D/g, ""); return n.length === 11 ? `(${n.slice(0, 2)}) ${n.slice(2, 7)}-${n.slice(7)}` : t; };
 
@@ -51,10 +54,13 @@ export function CartaoQr({ perfil }: { perfil: Profile }) {
     toast("Cartão salvo. No WhatsApp ou no Instagram, é só anexar a imagem.");
   };
   const zap = `https://wa.me/?text=${encodeURIComponent(`Esta é a página de ${nome}. Por aqui você conhece a clínica e marca uma conversa: ${url}`)}`;
-  const opcao = (k: keyof typeof com, rotulo: string, pode: boolean, porque: string) => (
-    <label className="row" style={{ gap: 10, fontSize: 14, opacity: pode ? 1 : 0.6 }}>
+  const ir = (para: string, texto: string) => <a href={para} onClick={onLink(para)}>{texto}</a>;
+  const master = useAcesso().master;  // the WhatsApp is in the psychologist's own profile
+  // what can't go on the card fades, but not the line that says how to fix it (it has a link)
+  const opcao = (k: keyof typeof com, rotulo: string, pode: boolean, porque: ReactNode) => (
+    <label className="row" style={{ gap: 10, fontSize: 14 }}>
       <input type="checkbox" className="switch" checked={com[k] && pode} disabled={!pode} onChange={(e) => setCom({ ...com, [k]: e.target.checked })} />
-      <span>{rotulo}{!pode && <span className="hint" style={{ display: "block" }}>{porque}</span>}</span>
+      <span><span style={{ opacity: pode ? 1 : 0.6 }}>{rotulo}</span>{!pode && <span className="hint" style={{ display: "block" }}>{porque}</span>}</span>
     </label>
   );
   return (
@@ -71,9 +77,9 @@ export function CartaoQr({ perfil }: { perfil: Profile }) {
         </div>
         <div className="col" style={{ gap: 10 }}>
           <b className="small">O que vai no cartão</b>
-          {opcao("whatsapp", `WhatsApp ${foneLegivel(perfil.telefone)}`, fone.length >= 10, "Cadastre o WhatsApp em Configurações, Clínica.")}
-          {opcao("instagram", perfil.instagram ? `@${perfil.instagram}` : "Instagram", !!perfil.instagram, "Escreva o seu Instagram na aba Link na bio.")}
-          {opcao("local", local || "Endereço da clínica", !!local, "Escreva o endereço na aba No Google.")}
+          {opcao("whatsapp", `WhatsApp ${foneLegivel(perfil.telefone)}`, fone.length >= 10, master ? <>Cadastre o WhatsApp em {ir("/configuracoes", "Configurações, Perfil profissional")}.</> : `Falta o WhatsApp da clínica. ${PECA_AO_RESPONSAVEL}`)}
+          {opcao("instagram", perfil.instagram ? `@${perfil.instagram}` : "Instagram", !!perfil.instagram, <>Escreva o seu Instagram em {ir("/divulgacao?aba=bio", "Link na bio")}.</>)}
+          {opcao("local", local || "Endereço da clínica", !!local, <>Escreva o endereço em {ir("/divulgacao?aba=google", "No Google")}, onde você atende.</>)}
         </div>
       </section>
       <section className="col" style={{ gap: 14 }}>
@@ -103,32 +109,36 @@ export function CartaoQr({ perfil }: { perfil: Profile }) {
 }
 
 /* ---------------------------------------------------------------- on Google */
+/** The result's title and summary, and how and where the consultório sees people: the same fields and rules as Meu
+ *  site, Como e onde (MeuSite.tsx OndeCampos, saved by /site/respostas), so the address has one way of being edited. */
 export function NoGoogle({ perfil, onSalvo }: { perfil: Profile; onSalvo: () => void }) {
   const act = useAction();
-  const toast = useToast();
+  const master = useAcesso().master;  // the page's address is the psychologist's to change
   const { data: b, reload } = useData<Busca>("/busca");
-  const [f, setF] = useState({ end_logradouro: perfil.end_logradouro, end_bairro: perfil.end_bairro, cidade: perfil.cidade, end_uf: perfil.end_uf,
-    end_cep: perfil.end_cep, mostrar_endereco: !!perfil.mostrar_endereco, seo_titulo: perfil.seo_titulo, seo_descricao: perfil.seo_descricao });
-  const [buscandoCep, setBuscandoCep] = useState(false);
-  // how the consultório sees people is answered in Meu site (app/meusite.py). Only online (or not answered), this
-  // switch still means "in person too"; in person, it only says whether the address shows (off: the city only)
-  const modo = (perfil as Profile & { modalidade?: string }).modalidade ?? "";
-  const presencial = modo === "presencial" || modo === "ambos";
-  if (!b) return <Loading />;
+  const { data: site, error: semSite, reload: recarregarSite } = useData<SiteEstado>("/site");
+  const [f, setF] = useState({ seo_titulo: perfil.seo_titulo, seo_descricao: perfil.seo_descricao });
+  const [onde, setOnde] = useState<{ cad: CadastroSite; b: BaseSite } | null>(null);
+  const [inicial, setInicial] = useState("");
+  useEffect(() => {
+    if (!site || onde) return;
+    setOnde({ cad: site.cadastro, b: site.respostas });
+    setInicial(JSON.stringify([f, site.cadastro, site.respostas.como_chegar, site.respostas.acessibilidade]));
+  }, [site]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const sujo = !!onde && JSON.stringify([f, onde.cad, onde.b.como_chegar, onde.b.acessibilidade]) !== inicial;
+  useAvisoAoSair(sujo, true);
+  if (semSite && !site) return <ErrorBox msg={semSite} retry={recarregarSite} />;
+  if (!b || !site || !onde) return <Loading />;
   const titulo = f.seo_titulo.trim() || b.titulo_sugerido, descricao = f.seo_descricao.trim() || b.descricao_sugerida;
-  const cep = async () => {
-    const n = f.end_cep.replace(/\D/g, "");
-    if (n.length !== 8) return toast("O CEP tem 8 números.", true);
-    setBuscandoCep(true);
-    try {
-      const d = await api.get<{ rua: string; bairro: string; cidade: string; uf: string }>(`/cep/${n}`);
-      setF((x) => ({ ...x, end_logradouro: x.end_logradouro || d.rua, end_bairro: d.bairro || x.end_bairro, cidade: d.cidade || x.cidade, end_uf: d.uf || x.end_uf }));
-    } catch (e) { toast((e as Error).message, true); } finally { setBuscandoCep(false); }
-  };
   const salvar = async () => {
-    if (await act(() => api.put("/profile", f), "Pronto. O Google lê a página de novo na próxima visita.") !== null) { reload(); onSalvo(); }
+    const r = await act(async () => {
+      await api.put("/profile", f);
+      return api.put<SiteEstado>("/site/respostas", { cadastro: editaveis(onde.cad),
+        base: { ...site.respostas, como_chegar: onde.b.como_chegar, acessibilidade: onde.b.acessibilidade } });
+    }, "Pronto. O Google lê a página de novo na próxima visita.");
+    if (r) { setOnde({ cad: r.cadastro, b: r.respostas }); setInicial(JSON.stringify([f, r.cadastro, r.respostas.como_chegar, r.respostas.acessibilidade])); reload(); onSalvo(); }
   };
-  const mapa = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([f.end_logradouro, f.end_bairro, f.cidade, f.end_uf].filter(Boolean).join(", "))}`;
+  const c = onde.cad;
+  const mapa = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([c.end_logradouro, c.end_bairro, c.cidade, c.end_uf].filter(Boolean).join(", "))}`;
   const endereco = b.url.replace(/^https?:\/\//, "").replace(/\/$/, "").split("/");
   return (
     <div className="grid g-wide" style={{ alignItems: "start" }}>
@@ -152,29 +162,11 @@ export function NoGoogle({ perfil, onSalvo }: { perfil: Profile; onSalvo: () => 
         </div>
         <div className="col" style={{ gap: 10 }}>
           <b>Onde você atende</b>
-          <label className="row" style={{ gap: 10, fontSize: 14 }}>
-            <input type="checkbox" className="switch" checked={f.mostrar_endereco} onChange={(e) => setF({ ...f, mostrar_endereco: e.target.checked })} />
-            <span>{presencial ? "Mostrar o endereço na página e no Google" : "Atendo também presencialmente, neste endereço"}<span className="hint" style={{ display: "block" }}>{f.mostrar_endereco
-              ? "O endereço aparece na sua página, com o botão do mapa, e vai para o Google."
-              : presencial ? "Desligado: a página mostra só a cidade, e o endereço fica só com você." : "Desligado: a página diz atendimento online, e o endereço fica só com você."}</span></span>
-          </label>
-          {presencial && (
-            <span className="small muted">Você atende {modo === "presencial" ? "só presencialmente" : "online e presencialmente"}. Para mudar,{" "}
-              <a href="/site?passo=onde" onClick={onLink("/site?passo=onde")}>veja o passo Como e onde</a> do assistente do site.</span>
-          )}
+          <span className="small muted">O mesmo de Meu site, Como e onde: vale para a página, o Google e as mensagens.</span>
           <div className="form">
-            <div className="row" style={{ gap: 8, alignItems: "flex-end" }}>
-              <Field label="CEP"><input className="input" inputMode="numeric" maxLength={9} value={f.end_cep} onChange={(e) => setF({ ...f, end_cep: e.target.value })} placeholder="04010000" /></Field>
-              <button type="button" className="btn" disabled={buscandoCep} onClick={cep}>{buscandoCep ? "Buscando" : "Buscar"}</button>
-            </div>
-            <Field label="Rua e número"><input className="input" maxLength={120} value={f.end_logradouro} onChange={(e) => setF({ ...f, end_logradouro: e.target.value })} placeholder="Rua Domingos de Morais, 100, sala 12" /></Field>
-            <div className="tres">
-              <Field label="Bairro"><input className="input" maxLength={60} value={f.end_bairro} onChange={(e) => setF({ ...f, end_bairro: e.target.value })} /></Field>
-              <Field label="Cidade"><input className="input" maxLength={60} value={f.cidade} onChange={(e) => setF({ ...f, cidade: e.target.value })} /></Field>
-              <Field label="Estado"><input className="input" maxLength={2} value={f.end_uf} onChange={(e) => setF({ ...f, end_uf: e.target.value.toUpperCase() })} placeholder="SP" /></Field>
-            </div>
+            <OndeCampos cad={onde.cad} setCad={(cad) => setOnde({ ...onde, cad })} b={onde.b} setB={(nb) => setOnde({ ...onde, b: nb })} e={site} />
           </div>
-          {f.end_logradouro && <a className="small" href={mapa} target="_blank" rel="noopener noreferrer"><MapPin size={13} style={{ verticalAlign: -2 }} /> Conferir no Google Maps</a>}
+          {c.modalidade !== "online" && c.end_logradouro && <a className="small" href={mapa} target="_blank" rel="noopener noreferrer"><MapPin size={13} style={{ verticalAlign: -2 }} /> Conferir no Google Maps</a>}
         </div>
         <div><button type="button" className="btn primary" onClick={salvar}>Salvar</button></div>
       </section>
@@ -184,8 +176,8 @@ export function NoGoogle({ perfil, onSalvo }: { perfil: Profile; onSalvo: () => 
           <li><b>A página já está pronta.</b> Título, resumo, o seu nome com o CRP, a abordagem, o Instagram e, se houver, o endereço vão no formato que o Google lê.</li>
           <li><b>Perfil da Empresa no Google.</b> É ele que põe a clínica no Maps. Crie em <a href="https://business.google.com" target="_blank" rel="noopener noreferrer">business.google.com</a> com o mesmo nome e endereço daqui, e use o link da sua página como site.</li>
           <li><b>Avise o Google da página.</b> No <a href="https://search.google.com/search-console" target="_blank" rel="noopener noreferrer">Search Console</a>, adicione o endereço e envie o mapa do site: <span className="code-inline">{b.sitemap}</span></li>
-          <li><b>Instagram.</b> O link da página na bio e o QR code nos stories (aba Cartão e QR code) levam gente para a página, e isso conta para o Google.</li>
-          <li><b>Com domínio próprio, melhor.</b> Um endereço só seu (aba Endereço, em Configurações) é lembrado com mais facilidade e fica no seu nome.</li>
+          <li><b>Instagram.</b> O link da página na bio e o QR code nos stories (em <a href="/divulgacao?aba=cartao" onClick={onLink("/divulgacao?aba=cartao")}>Cartão e QR code</a>) levam gente para a página, e isso conta para o Google.</li>
+          <li><b>Com domínio próprio, melhor.</b> Um endereço só seu{master && <> (em <a href="/configuracoes?aba=endereco" onClick={onLink("/configuracoes?aba=endereco")}>Configurações, Link da página</a>)</>} é lembrado com mais facilidade e fica no seu nome.</li>
         </ol>
         <span className="tiny muted">Ninguém consegue garantir a posição no Google. O que está aqui são os cuidados que ajudam.</span>
       </section>

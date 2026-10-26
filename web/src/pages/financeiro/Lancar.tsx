@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { api } from "../../lib/api";
 import { onLink } from "../../lib/router";
-import { Drawer, ErrorBox, Field, Hint, Loading, useAction, useData } from "../../components/ui";
+import { Drawer, ErrorBox, Field, Hint, Loading, useAction, useConfirmar, useData } from "../../components/ui";
 import { ConvenioRapido } from "../../components/Convenio";
 import { cpfOk, digitos } from "../../components/CadastroCampos";
 import type { CatalogoFinanceiro, FormaPg, Lancamento, TipoCusto } from "../../lib/types";
@@ -225,7 +225,7 @@ export function NovaSaida({ hoje, onClose }: { hoje: string; onClose: () => void
               {f.tipo === "parcelada" && <Field label="Número de parcelas"><input className="input" inputMode="numeric" value={f.parcelas} onChange={(e) => set("parcelas", e.target.value.replace(/\D/g, "").slice(0, 3))} /></Field>}
             </div>
           )}
-          {!regra && <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.pago} onChange={(e) => set("pago", e.target.checked)} />Já paguei</label>}
+          {!regra && <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.pago} onChange={(e) => set("pago", e.target.checked)} />Já está pago</label>}
           {!conta && <Repetir on={f.repetir} meses={f.meses} set={(on, m) => setF((x) => ({ ...x, repetir: on, meses: m }))} />}
           {origem !== "retirada" && <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={dedutivel} onChange={(e) => set("dedutivel", e.target.checked)} />Dedutível no livro-caixa<Hint text={DEDUTIVEL} /></label>}
           {conta && <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.fluxo} onChange={(e) => set("fluxo", e.target.checked)} />Lançar no fluxo de caixa</label>}
@@ -249,6 +249,7 @@ export function EditarLancamento({ id, hoje, onClose }: { id: number; hoje: stri
 
 function FormLancamento({ l, hoje, onClose }: { l: Lancamento; hoje: string; onClose: () => void }) {
   const act = useAction();
+  const confirmar = useConfirmar();
   const entrada = l.tipo === "entrada";
   const [f, setF] = useState({ descricao: l.descricao, valor: String(l.valor).replace(".", ","), data: l.data, pago: !!l.pago_em, pago_em: l.pago_em ?? hoje,
     pagador: l.pagador, doc: l.pagador_doc_fmt || l.pagador_doc, retido: l.retido ? String(l.retido).replace(".", ",") : "", dedutivel: l.dedutivel,
@@ -271,7 +272,7 @@ function FormLancamento({ l, hoje, onClose }: { l: Lancamento; hoje: string; onC
   };
   const apagar = async () => {
     const msg = escopo === "proximos" ? `Apagar “${l.descricao}” e os ${l.depois} seguintes que não foram pagos?` : `Apagar “${l.descricao}”?`;
-    if (!window.confirm(msg)) return;
+    if (!(await confirmar({ titulo: msg, confirmar: "Apagar", cancelar: "Manter o lançamento", perigo: true, texto: "Sai do fluxo de caixa. Não dá para desfazer." }))) return;
     if (await act(() => api.del(`/lancamentos/${l.id}?escopo=${escopo}`), "Lançamento apagado.") !== null) onClose();
   };
   return (
@@ -321,7 +322,7 @@ export function SaldoInicial({ atual, hoje, onClose }: { atual: { valor: number;
   const esquecer = async () => { if (await act(() => api.put("/fluxo/saldo-inicial", { valor: null }), "Saldo apagado.") !== null) onClose(); };
   return (
     <Drawer title="Quanto havia em caixa" sub="Informe uma vez. Daí em diante o fluxo mostra o saldo de cada dia." onClose={onClose}
-      footer={<><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={Number.isNaN(v) || !em || em > hoje} onClick={salvar}>Guardar saldo</button></>}>
+      footer={<><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={Number.isNaN(v) || !em || em > hoje} onClick={salvar}>Salvar saldo</button></>}>
       <div className="form">
         <div className="two">
           <Field label="No começo do dia"><input className="input" type="date" value={em} max={hoje} onChange={(e) => setEm(e.target.value)} /></Field>

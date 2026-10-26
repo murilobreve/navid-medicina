@@ -494,6 +494,37 @@ def test_importacao_e_tudo_ou_nada(api, monkeypatch):
         assert n["rascunho"] == 0 and n["finalizada_em"] and n["migracao_id"] == e["id"] and n["data"] == "2026-09-01"
 
 
+def test_plano_da_importacao_sai_da_transacao_e_e_refeito_se_algo_mudou(api, monkeypatch):
+    montados = []
+    original = migracao.Plano.montar
+
+    def montar(self, *a, **k):
+        montados.append(self)
+        if escrever and len(montados) == 1:  # meanwhile, another tab registers the same patient
+            with db.tx() as c:
+                c.execute("INSERT INTO patients (nome, desde, telefone) VALUES ('Otília Brandão Seixas', '2026-10-05', '11987650000')")
+        return original(self, *a, **k)
+    monkeypatch.setattr(migracao.Plano, "montar", montar)
+    # nothing written meanwhile: the plan made before the transaction is the one applied
+    escrever = False
+    e = nova(api)
+    enviar(api, e["id"], "evolucoes-uma.csv", "Paciente;Data;Evolução\nJúlio Prates Lobo;03/09/2026;Primeira sessão, luto recente.\n".encode())
+    e = api.post(f"/api/migracoes/{e['id']}/ler", json={}).json()
+    montados.clear()
+    assert api.post(f"/api/migracoes/{e['id']}/importar", json={}).status_code == 200
+    assert len(montados) == 1
+    # a write meanwhile: made again inside the transaction, against the data as it is now (no second Otília)
+    escrever = True
+    e = nova(api)
+    enviar(api, e["id"], "evolucoes-outra.csv", "Paciente;Data;Evolução\nOtília Brandão Seixas;02/09/2026;Primeira sessão, ansiedade.\n".encode())
+    e = api.post(f"/api/migracoes/{e['id']}/ler", json={}).json()
+    montados.clear()
+    assert api.post(f"/api/migracoes/{e['id']}/importar", json={}).status_code == 200
+    assert len(montados) == 2
+    assert conta("SELECT COUNT(*) FROM patients WHERE nome = 'Otília Brandão Seixas'") == 1
+    assert conta("SELECT COUNT(*) FROM notes n JOIN patients p ON p.id = n.patient_id WHERE p.nome = 'Otília Brandão Seixas'") == 1
+
+
 def test_sessao_futura_em_horario_ocupado_fica_de_fora(api):
     with no_consultorio():
         ocupada = db.row("SELECT a.inicio, p.nome FROM appointments a JOIN patients p ON p.id = a.patient_id "
@@ -647,7 +678,7 @@ def test_ia_mapeia_so_com_amostra_mascarada_e_gasta_um_pedido(api, claude):
     e = api.post(f"/api/migracoes/{e['id']}/ler", json={}).json()
     assert e["ia"]["restantes"] == 0 and not e["ia"]["pode"]
     r = api.post(f"/api/migracoes/{e['id']}/ia", json={})
-    assert r.status_code == 402 and r.json()["cota"] == "migracao" and "Pedidos de IA" in r.json()["detail"]
+    assert r.status_code == 402 and r.json()["cota"] == "migracao" and "Uso da IA" in r.json()["detail"]
     r = api.post(f"/api/migracoes/{e['id']}/ler", json={"ia": True})
     assert r.status_code == 402
     e = api.get(f"/api/migracoes/{e['id']}").json()

@@ -211,8 +211,8 @@ def movimentos(de: date, ate: date, todos: bool = False) -> list[dict]:
     for ch in db.rows(
             "SELECT ch.*, p.nome, cv.nome convenio_nome, cv.retencao, ap.status sessao_status FROM charges ch JOIN patients p ON p.id = ch.patient_id "
             "LEFT JOIN convenios cv ON cv.id = ch.convenio_id LEFT JOIN appointments ap ON ap.id = ch.appointment_id "
-            f"WHERE ch.cancelada_em IS NULL AND NOT {_SEM_CONVENIO} AND ((ch.pago_em IS NOT NULL AND substr(ch.pago_em, 1, 10) BETWEEN ? AND ?) "
-            "OR (ch.pago_em IS NULL AND ch.vencimento BETWEEN ? AND ?))", a, b, a, b):
+            f"WHERE ch.cancelada_em IS NULL AND NOT {_SEM_CONVENIO} AND ((ch.pago_em >= ? AND ch.pago_em < ?) "
+            "OR (ch.pago_em IS NULL AND ch.vencimento BETWEEN ? AND ?))", a, _ate_o_fim(b), a, b):
         pago = bool(ch["pago_em"])
         data = ch["pago_em"][:10] if pago else ch["vencimento"]
         conv = ch["convenio_id"] is not None
@@ -300,6 +300,16 @@ def saldo(dia: date) -> float | None:
     return _r(cfg["valor"] - (_liquido(movimentos(dia + timedelta(days=1), em - timedelta(days=1))) if (em - dia).days > 1 else 0))
 
 
+def saldo_previsto(dia: date) -> float | None:
+    """What will be in the bank at the end of `dia` (today or later) if everything still open up to it comes in and goes
+    out, the late ones too: today's balance plus what is expected. None without a starting balance."""
+    cfg = saldo_inicial()
+    if not cfg:
+        return None
+    em = date.fromisoformat(cfg["em"])
+    return _r(cfg["valor"] + sum(m["valor"] if m["tipo"] == "entrada" else -m["valor"] for m in movimentos(em, dia))) if dia >= em else saldo(dia)
+
+
 def fluxo_dados(de: date, ate: date) -> dict:
     """The fluxo of a period: its movements, each day (and week) summed, the totals, and where the money came from and
     went. `acumulado` is the period's running result (what was realized); `projetado`, from today on, adds what is
@@ -364,7 +374,9 @@ def fluxo_dados(de: date, ate: date) -> dict:
         "movimentos": movs, "dias": dias, "semanas": semanas,
         "totais": {"entrou": entrou, "saiu": saiu, "resultado": _r(entrou - saiu), "previsto_entrar": pe, "previsto_sair": ps,
                    "atrasado_entrar": tot(aberto, "entrada", "atrasado"), "atrasado_sair": tot(aberto, "saida", "atrasado"),
-                   "saldo_final": final, "saldo_previsto": _r(final + pe - ps)},
+                   "saldo_final": final, "saldo_previsto": _r(final + pe - ps),
+                   # the bank at the end of a period not over yet: today's balance and what is expected, never today's alone
+                   "saldo_previsto_fim": saldo_previsto(ate) if cfg and ate >= hoje else None},
         "por_origem": por_origem, "por_categoria": por_categoria,
         "tem_cadastro": bool(db.value("SELECT 1 FROM custos UNION SELECT 1 FROM despesas UNION SELECT 1 FROM lancamentos LIMIT 1")),
     }
@@ -376,7 +388,8 @@ def fluxo(de: str = "", ate: str = ""):
         _, _, d0, d1 = _periodo("mes", "")
     else:
         d0, d1 = _faixa(de, ate)
-    return fluxo_dados(d0, d1)
+    from .main import _Json  # late: main imports this module. A long list, written as JSON in this thread
+    return _Json(fluxo_dados(d0, d1))
 
 
 def _csv_texto(s: str) -> str:
@@ -452,11 +465,24 @@ _ABERTA = f"ch.pago_em IS NULL AND ch.cancelada_em IS NULL AND NOT {_SEM_CONVENI
 _COM_SESSAO = "FROM charges ch LEFT JOIN appointments ap ON ap.id = ch.appointment_id "
 
 
+def _ate_o_fim(dia: str) -> str:
+    """For `pago_em < ?`: after any time of that day, so the range uses the charges_pago index (also a 31st that a shorter
+    month lacks, compared as text like before)."""
+    return dia + "~"
+
+
 def recebido(de: str, ate: str) -> float:
     """What the charges paid from day `de` to day `ate` (both included) brought in: what a plan refused (glosa) never
     came. What a plan withholds is a tax paid for the psychologist: it counts, as in Cobrança."""
-    return _r(db.value("SELECT COALESCE(SUM(valor - glosa), 0) FROM charges WHERE cancelada_em IS NULL AND substr(pago_em, 1, 10) BETWEEN ? AND ?",
-                       de, ate) or 0)
+    return _r(db.value("SELECT COALESCE(SUM(valor - glosa), 0) FROM charges WHERE cancelada_em IS NULL AND pago_em >= ? AND pago_em < ?",
+                       de, _ate_o_fim(ate)) or 0)
+
+
+def recebido_por_mes(de: str, ate: str) -> dict[str, float]:
+    """recebido() of each month from day `de` to day `ate`, in one query: {"2026-10": 3200.0, ...}; a month with none is left out."""
+    return {r["m"]: _r(r["v"]) for r in db.rows(
+        "SELECT substr(pago_em, 1, 7) m, SUM(valor - glosa) v FROM charges WHERE cancelada_em IS NULL AND pago_em >= ? AND pago_em < ? GROUP BY m",
+        de, _ate_o_fim(ate))}
 
 
 def previsto(de: str, ate: str) -> float:
@@ -464,6 +490,13 @@ def previsto(de: str, ate: str) -> float:
     plan's session the plan will not pay."""
     return _r(db.value(f"SELECT COALESCE(SUM(ch.valor), 0) {_COM_SESSAO}WHERE ch.cancelada_em IS NULL AND NOT {_SEM_CONVENIO} "
                        "AND ch.vencimento BETWEEN ? AND ?", de, ate) or 0)
+
+
+def previsto_por_mes(de: str, ate: str) -> dict[str, float]:
+    """previsto() of each month from day `de` to day `ate`, in one query; a month with none is left out."""
+    return {r["m"]: _r(r["v"]) for r in db.rows(
+        f"SELECT substr(ch.vencimento, 1, 7) m, SUM(ch.valor) v {_COM_SESSAO}WHERE ch.cancelada_em IS NULL AND NOT {_SEM_CONVENIO} "
+        "AND ch.vencimento BETWEEN ? AND ? GROUP BY m", de, ate)}
 
 
 def em_aberto(ate: str, de: str = "") -> float:
@@ -516,8 +549,17 @@ def resumo(periodo: str = "mes", data: str = ""):
     for c in antigas:
         c["dias"] = (agora.date() - date.fromisoformat(c["vencimento"])).days
     custos.gerar(custos.soma(custos.atual(), 1))  # next month's bills are "próximas" too
-    contas = db.rows("SELECT id, descricao, categoria, valor, data, custo_id FROM despesas WHERE pulada = 0 AND paga_em IS NULL AND data >= ? "
-                     "ORDER BY data, id LIMIT 3", (agora.date() - timedelta(days=60)).isoformat())
+    vistos: set[int] = set()
+    contas = []
+    for d in db.rows("SELECT id, descricao, categoria, valor, data, custo_id FROM despesas WHERE pulada = 0 AND paga_em IS NULL AND data >= ? "
+                     "ORDER BY data, id LIMIT 24", (agora.date() - timedelta(days=60)).isoformat()):
+        if d["custo_id"] is not None and d["custo_id"] in vistos:
+            continue  # one line per cost: its oldest bill still open (the overdue one, else the next)
+        if d["custo_id"] is not None:
+            vistos.add(d["custo_id"])
+        contas.append(d)
+        if len(contas) == 3:
+            break
     for d in contas:
         d["vencida"] = d["data"] < hoje
         d["nome_categoria"] = custos.NOMES.get(d["categoria"], d["categoria"])
@@ -532,7 +574,8 @@ def resumo(periodo: str = "mes", data: str = ""):
         "saldo_hoje": saldo(agora.date()) if f["tem_saldo"] else None,
         "por_origem": f["por_origem"], "por_categoria": f["por_categoria"],
         "cobranca": {"n_atrasadas": abertas["n_atrasadas"], "atrasado": abertas["atrasado"], "antigas": antigas,
-                     "proximos": abertas["proximos"], "n_proximos": abertas["n_proximos"]},
+                     "proximos": abertas["proximos"], "n_proximos": abertas["n_proximos"],
+                     "n_avisados": db.value("SELECT COUNT(*) FROM charges WHERE informado_em IS NOT NULL AND pago_em IS NULL AND cancelada_em IS NULL")},
         "contas": contas,
         # a day has no chart: its movements instead (the first ones; the fluxo has them all)
         "movimentos": f["movimentos"][:8] if periodo == "dia" else [], "n_movimentos": len(f["movimentos"]),
@@ -558,7 +601,9 @@ def cobrancas(filtro: str = "aberto", busca: str = "", limite: int = 150):
     grupos = {"aberto": abertas, "atrasadas": [c for c in abertas if c["status"] == "atrasado"],
               "pagas": sorted((c for c in todas if c["status"] == "pago"), key=lambda c: (c["pago_em"], c["id"]), reverse=True), "todas": todas}
     soma = lambda lista: _r(sum(c["valor"] - (c["glosa"] if c["status"] == "pago" else 0) for c in lista if c["status"] != "cancelada"))
-    contagens = {k: {"n": len(v), "total": soma(v)} for k, v in grupos.items()}
+    # a cancelled charge is listed under Todas, but neither counted nor summed with the others
+    contagens = {k: {"n": len([c for c in v if c["status"] != "cancelada"]), "total": soma(v)} for k, v in grupos.items()}
+    contagens["todas"]["canceladas"] = len(grupos["todas"]) - contagens["todas"]["n"]
     limite = max(1, min(limite, 5000))
     # the tab's numbers are the whole consultório's, whatever the search
     k = db.row(
@@ -571,8 +616,9 @@ def cobrancas(filtro: str = "aberto", busca: str = "", limite: int = 150):
         semana, hoje, hoje[:7], (agora.date() - timedelta(days=90)).isoformat(), hoje, (agora.date() - timedelta(days=90)).isoformat(), hoje)
     pix = db.value("SELECT chave_pix FROM profile WHERE id = 1") or ""
     devedores: dict[int, dict] = {}
-    for c in db.rows(_cobranca_sql() + "WHERE ch.pago_em IS NULL AND ch.cancelada_em IS NULL AND ch.convenio_id IS NULL AND ch.vencimento < ? "
-                     "ORDER BY ch.vencimento, ch.id", hoje):
+    # what a patient said they paid is not owed until the psychologist checks it (avisados, below)
+    for c in db.rows(_cobranca_sql() + "WHERE ch.pago_em IS NULL AND ch.cancelada_em IS NULL AND ch.convenio_id IS NULL AND ch.informado_em IS NULL "
+                     "AND ch.vencimento < ? ORDER BY ch.vencimento, ch.id", hoje):
         d = devedores.setdefault(c["patient_id"], {"patient_id": c["patient_id"], "nome": c["nome"], "telefone": c["telefone"], "total": 0.0,
                                                    "n": 0, "mais_antiga": c["vencimento"], "ids": [], "cobrado_em": c["cobrado_em"]})
         d["total"] = _r(d["total"] + c["valor"])
@@ -582,8 +628,12 @@ def cobrancas(filtro: str = "aberto", busca: str = "", limite: int = 150):
     for d in devedores.values():
         d["dias"] = (agora.date() - date.fromisoformat(d["mais_antiga"])).days
         d["mensagem"] = mensagem_devedor(d["nome"], d["n"], d["total"], d["mais_antiga"], pix)
+    # what patients said they paid, waiting for the psychologist to find it in the bank (informar)
+    avisados = [linha_cobranca(c, hoje) for c in db.rows(
+        _cobranca_sql() + "WHERE ch.informado_em IS NOT NULL AND ch.pago_em IS NULL AND ch.cancelada_em IS NULL ORDER BY ch.informado_em, ch.id")]
     return {
-        "filtro": filtro, "busca": busca, "contagens": contagens, "linhas": grupos[filtro][:limite], "total_linhas": len(grupos[filtro]),
+        "filtro": filtro, "busca": busca, "contagens": contagens, "linhas": logic.com_recibo_enviado(grupos[filtro][:limite]),
+        "total_linhas": len(grupos[filtro]), "avisados": logic.com_recibo_enviado(avisados),
         "kpis": {"em_aberto": k["em_aberto"], "em_atraso": k["em_atraso"], "recebido_mes": _r(k["recebido_mes"]),
                  "inadimplencia": _r(k["atrasado_90"] / k["faturado_90"]) if k["faturado_90"] else 0.0,
                  "faturado_90": k["faturado_90"], "atrasado_90": k["atrasado_90"]},
@@ -592,14 +642,17 @@ def cobrancas(filtro: str = "aberto", busca: str = "", limite: int = 150):
     }
 
 
+SEM_PIX = logic.SEM_PIX
+descricao_msg = logic.descricao_msg
+
+
 def mensagem_devedor(nome: str, n: int, total: float, desde: str, pix: str) -> str:
-    chave = f" para a chave {pix}" if pix else ""
     if n == 1:
-        aberto = f"A sessão de {logic.fmt_dia(desde)} ficou em aberto. Dá para pagar pelo Pix de {logic.reais(total)}{chave}."
+        aberto = f"O pagamento da sessão de {logic.fmt_dia(desde)}, de {logic.reais(total)}, está em aberto."
     else:
-        aberto = (f"{n} sessões ficaram em aberto desde {logic.fmt_dia(desde)}, somando {logic.reais(total)}. "
-                  f"Dá para pagar tudo de uma vez pelo Pix de {logic.reais(total)}{chave}.")
-    return f"Oi, {logic.primeiro_nome(nome)}. {aberto} Se já pagou, pode desconsiderar esta mensagem."
+        aberto = f"O pagamento de {n} sessões, desde {logic.fmt_dia(desde)}, está em aberto: {logic.reais(total)} ao todo."
+    como = (f"Dá para pagar {'tudo de uma vez ' if n > 1 else ''}pelo Pix de {logic.reais(total)} para a chave {pix}." if pix else SEM_PIX)
+    return f"Oi, {logic.primeiro_nome(nome)}. {aberto} {como} Se já pagou, pode desconsiderar esta mensagem."
 
 
 @router.post("/cobrancas/cobrar-tudo")
@@ -612,7 +665,7 @@ def cobrar_tudo(body: dict = Body(...)):
         _erro("Paciente não encontrado.", 404)
     hoje = db.now().date().isoformat()
     abertas = db.rows("SELECT id, valor, vencimento FROM charges WHERE patient_id = ? AND pago_em IS NULL AND cancelada_em IS NULL "
-                      "AND convenio_id IS NULL AND vencimento < ? ORDER BY vencimento", pid, hoje)
+                      "AND convenio_id IS NULL AND informado_em IS NULL AND vencimento < ? ORDER BY vencimento", pid, hoje)
     if not abertas:
         _erro("Não há nada em atraso para esse paciente.", 409)
     total = _r(sum(c["valor"] for c in abertas))
@@ -656,9 +709,11 @@ def pagar(c, ch: dict, body: dict, quem: str = "psi") -> None:
 
 
 def receber(c, ch: dict, body: dict, quem: str, autor: str) -> None:
-    """A charge paid, with the day's record and the receipt: the psychologist's "Recebi" and the patient's "Já paguei"
-    (main.charge_action), and the Pix automático (asaas.py, quem 'auto'). Each payment comes through here once."""
+    """A charge paid, with the day's record and the receipt: the psychologist's "Recebi" (main.charge_action, also
+    confirming what the patient informed) and the Pix automático (asaas.py, quem 'auto'). Each payment comes through
+    here once."""
     pagar(c, ch, body, quem)
+    fechar_aviso(c, ch["id"])
     if quem == "auto":
         texto = f"Recebeu {logic.reais(ch['valor'])} de {ch['nome']} pelo Pix automático."
     else:
@@ -670,12 +725,62 @@ def receber(c, ch: dict, body: dict, quem: str, autor: str) -> None:
         logic.depois_do_pagamento(c, ch["id"])
 
 
+# ------------------------------------------------------------------ "Avisar que paguei": the patient says, the psychologist confirms
+def _link_aviso(cid: int) -> str:
+    return f"/financeiro?aba=cobranca&avisou={cid}"
+
+
+def fechar_aviso(c, cid: int) -> None:
+    """The alert of a payment the patient informed is done: confirmed, not found, or the charge cancelled."""
+    c.execute("UPDATE alerts SET resolvido_em = ? WHERE link = ? AND resolvido_em IS NULL", (iso(db.now()), _link_aviso(cid)))
+
+
+def informar(c, ch: dict, desfazer: bool = False) -> str | None:
+    """The patient's "Avisar que paguei": the charge keeps open, marked as informed, and the psychologist gets an alert
+    to check the bank. No payment, receipt, cash-flow or tax entry until they confirm it with "Recebi". `desfazer`: the
+    patient takes it back while it is not confirmed. Returns informado_em."""
+    primeiro = logic.primeiro_nome(ch["nome"])
+    if desfazer:
+        if ch.get("informado_em"):
+            c.execute("UPDATE charges SET informado_em = NULL WHERE id = ?", (ch["id"],))
+            fechar_aviso(c, ch["id"])
+            log(c, "pac", primeiro, f"Desfez o aviso de pagamento de {logic.reais(ch['valor'])} ({ch['descricao']}).")
+        return None
+    if ch.get("informado_em"):
+        return ch["informado_em"]  # told once: no second alert
+    agora = iso(db.now())
+    c.execute("UPDATE charges SET informado_em = ? WHERE id = ?", (agora, ch["id"]))
+    logic.alertar(c, "aviso", f"{primeiro} avisou que pagou {logic.reais(ch['valor'])} por Pix: confirme o recebimento",
+                  f"{ch['descricao']}. Confira no extrato do banco e, na Cobrança, toque em Confirmar recebimento ou em Não encontrei.",
+                  ch["patient_id"], _link_aviso(ch["id"]))
+    log(c, "pac", primeiro, f"Avisou que pagou {logic.reais(ch['valor'])} ({ch['descricao']}).")
+    from . import push  # it imports auth, which imports logic: loaded on first use
+    push.ao_psicologo(c, "Pagamento informado", f"{primeiro} avisou que pagou pelo Pix. Confira no banco e confirme o recebimento.",
+                      "/financeiro?aba=cobranca", f"pagamento-{ch['patient_id']}")  # one notice per patient: the newest replaces the others
+    return agora
+
+
+def nao_encontrei(c, ch: dict) -> None:
+    """The psychologist didn't find the payment the patient informed: the charge is open as before, and the patient's
+    phone says there is a payment open."""
+    if ch["pago_em"] or ch["cancelada_em"] or not ch.get("informado_em"):
+        _erro("Essa cobrança não tem aviso de pagamento para conferir.", 409)
+    c.execute("UPDATE charges SET informado_em = NULL WHERE id = ?", (ch["id"],))
+    fechar_aviso(c, ch["id"])
+    log(c, "psi", _me(), f"Não encontrou o pagamento que {ch['nome']} avisou ({logic.reais(ch['valor'])}, {ch['descricao']}).")
+    from . import push
+    push.ao_paciente(c, ch["patient_id"], "cobranca")
+
+
 def desfazer(c, ch: dict) -> None:
     """A payment registered by mistake: the charge is open again, with its value from before a package split it, without
-    a plan's refusal and without the receipts of that payment (the real one gets its own)."""
+    a plan's refusal and without the receipts of that payment (the real one gets its own): the comprovante nobody sent
+    yet goes away. The patient's "Avisar que paguei" was answered by that payment, so it doesn't come back either."""
     valor = ch.get("valor_original") if ch.get("valor_original") is not None else ch["valor"]
     c.execute("UPDATE charges SET pago_em = NULL, forma = '', glosa = 0, glosa_motivo = '', retido = 0, valor = ?, valor_original = NULL, "
-              "recibo_em = NULL, receita_em = NULL WHERE id = ?", (valor, ch["id"]))
+              "recibo_em = NULL, receita_em = NULL, informado_em = NULL WHERE id = ?", (valor, ch["id"]))
+    c.execute("DELETE FROM outbox WHERE origem = 'recibo' AND json_extract(dados, '$.recibo') = ? AND enviada_em IS NULL "
+              "AND COALESCE(json_extract(dados, '$.email'), '') NOT IN ('enviando', 'enviado')", (ch["id"],))
     volta = f" Ela volta a valer {logic.reais(valor)}." if abs(valor - ch["valor"]) >= 0.01 else ""
     log(c, "psi", _me(), f"Desfez o recebimento de {logic.reais(ch['valor'])} de {ch['nome']} ({ch['descricao']}).{volta}")
     from . import nfse  # nfse imports tributos, which imports this module: loaded on first use
@@ -727,6 +832,7 @@ def receber_varias(body: dict = Body(...)):
         log(c, "psi", _me(), f"Registrou o pagamento de {len(chs)} {'sessão' if len(chs) == 1 else 'sessões'} de {nome} de uma vez: {logic.reais(total)}"
             + (f" via {FORMAS[f].lower()}." if f else "."))
         for ch in chs:
+            fechar_aviso(c, ch["id"])
             logic.depois_do_pagamento(c, ch["id"])
     return {"ok": True, "n": len(chs), "total": total}
 
@@ -776,7 +882,7 @@ def editar_cobranca(cid: int, body: dict = Body(...)):
     if sets:
         with db.tx() as c:
             c.execute(f"UPDATE charges SET {', '.join(k + ' = ?' for k in sets)} WHERE id = ?", (*sets.values(), cid))
-    return linha_cobranca(db.row(_cobranca_sql() + "WHERE ch.id = ?", cid))
+    return logic.com_recibo_enviado([linha_cobranca(db.row(_cobranca_sql() + "WHERE ch.id = ?", cid))])[0]
 
 
 # ------------------------------------------------------------------ lançamentos: income and outgoings outside sessions and costs

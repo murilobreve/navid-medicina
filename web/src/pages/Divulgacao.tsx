@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import QRCode from "qrcode";
 import { CalendarCheck, Copy, Download, Share2, Smartphone } from "lucide-react";
-import { useApp } from "../App";
+import { useAcesso, useApp } from "../App";
 import { api } from "../lib/api";
 import { DIAS, dm, monthName, parse } from "../lib/format";
-import { navigate, useLocation } from "../lib/router";
+import { navigate, onLink, useLocation } from "../lib/router";
+import { PECA_AO_RESPONSAVEL } from "../lib/configuracoes";
 import { assinatura, FORMATOS, MODELOS, preencher, proximas, type Formato, type Fundo, type Modelo, type Quem, type Slide } from "../lib/posts";
-import { baixar, desenhar, type Assina } from "../lib/desenho";
+import { baixar, baixarZip, desenhar, type Assina } from "../lib/desenho";
 import { verificar } from "../lib/etica";
 import { enderecoPublico, PADRAO } from "../lib/marca";
-import { Field, Loading, PageHead, useAction, useData, useToast } from "../components/ui";
+import { Field, Loading, PageHead, useAction, useAvisoAoSair, useData, useToast } from "../components/ui";
 import type { ArtigosLista, Livres, Profile } from "../lib/types";
 import { CartaoQr, NoGoogle } from "./Vitrine";
 
@@ -29,20 +29,25 @@ export default function Divulgacao() {
     ],
     legenda: a.post?.legenda || `${a.resumo}\n\nLeia o texto completo no link da bio.`,
   })), [arts]);
-  if (!perfil || !marca || (!arts && !semArtigos)) return <Loading />;
-  const tabs: [string, string][] = [["posts", "Posts"], ["bio", "Link na bio"], ["cartao", "Cartão e QR code"], ["google", "No Google"], ["calendario", "Calendário"]];
+  const pronto = !!perfil && !!marca && (!!arts || !!semArtigos);
+  // on a phone the tabs scroll sideways: the one open is brought into view
+  useEffect(() => { if (pronto) document.querySelector('.toggle-row[role="tablist"] .opt.on')?.scrollIntoView({ block: "nearest", inline: "center" }); }, [aba, pronto]);
+  if (!perfil || !marca || !pronto) return <Loading />;
+  const tabs: [string, string][] = [["posts", "Posts"], ["bio", "Link na bio"], ["cartao", "Cartão e QR code"], ["google", "No Google"], ["calendario", "Datas de saúde mental"]];
   return (
     <>
       <PageHead title="Divulgação" sub="Posts para o Instagram com a cara da sua clínica, a sua página para o link na bio, o cartão com QR code, a página no Google e as datas de saúde mental do ano." />
-      <div className="toggle-row" role="tablist">
-        {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={aba === k} className={`opt ${aba === k ? "on" : ""}`}
+      <div className="toggle-row" role="tablist" aria-label="Partes da Divulgação">
+        {tabs.map(([k, l]) => <button key={k} id={`div-aba-${k}`} type="button" role="tab" aria-selected={aba === k} aria-controls={`div-painel-${k}`} className={`opt ${aba === k ? "on" : ""}`}
           onClick={() => navigate(`/divulgacao${k === "posts" ? "" : `?aba=${k}`}`, true)}>{l}</button>)}
       </div>
-      {aba === "posts" && <Estudio key={loc.params.get("modelo") ?? ""} perfil={perfil} abordagens={marca.abordagens} inicial={loc.params.get("modelo")} extra={deArtigos} />}
-      {aba === "bio" && <LinkNaBio perfil={perfil} />}
-      {aba === "cartao" && <CartaoQr perfil={perfil} />}
-      {aba === "google" && <NoGoogle perfil={perfil} onSalvo={reload} />}
-      {aba === "calendario" && <Calendario />}
+      <div id={`div-painel-${aba}`} role="tabpanel" aria-labelledby={`div-aba-${aba}`} className="col" style={{ gap: "inherit", minWidth: 0 }}>
+        {aba === "posts" && <Estudio key={loc.params.get("modelo") ?? ""} perfil={perfil} abordagens={marca.abordagens} inicial={loc.params.get("modelo")} extra={deArtigos} />}
+        {aba === "bio" && <LinkNaBio perfil={perfil} />}
+        {aba === "cartao" && <CartaoQr perfil={perfil} />}
+        {aba === "google" && <NoGoogle perfil={perfil} onSalvo={reload} />}
+        {aba === "calendario" && <Calendario />}
+      </div>
     </>
   );
 }
@@ -95,6 +100,7 @@ function Estudio({ perfil, abordagens, inicial, extra }: { perfil: Profile; abor
       const cvs = await renderizar();
       const r = await api.post<{ caminho: string }>("/posts/celular", { imagens: cvs.map((c) => c.toDataURL("image/png")), legenda });
       const link = `${location.origin}${r.caminho}`;
+      const { default: QRCode } = await import("qrcode");
       setCelular({ link, qr: await QRCode.toDataURL(link, { width: 360, margin: 1, color: { dark: "#0A101B", light: "#FFFFFF" } }) });
     } catch (e) { toast((e as Error).message, true); } finally { setEnviando(false); }
   };
@@ -127,20 +133,36 @@ function Estudio({ perfil, abordagens, inicial, extra }: { perfil: Profile; abor
     } catch (e) { toast((e as Error).message, true); }
   };
 
+  // a carousel on a computer is one .zip (the browser would ask about several downloads); on a phone, the images
+  // one by one, for the gallery
   const baixarTudo = async () => {
     setBaixando(true);
-    const cv = document.createElement("canvas");
-    for (let i = 0; i < slides.length; i++) {
-      await desenhar(cv, slides[i], formato, fundo, cores, assina, { i, n: slides.length });
-      await baixar(cv, `${perfil.slug}-${id}${slides.length > 1 ? `-${i + 1}` : ""}.png`);
-    }
-    setBaixando(false);
-    toast(slides.length > 1 ? `${slides.length} imagens baixadas, na ordem do carrossel.` : "Imagem baixada.");
+    try {
+      if (slides.length > 1 && !noCelular) {
+        const cvs = await renderizar();
+        await baixarZip(cvs.map((cv, i) => ({ cv, nome: `${perfil.slug}-${id}-${i + 1}.png` })), `${perfil.slug}-${id}.zip`);
+        toast(`As ${slides.length} imagens foram baixadas num arquivo .zip, na ordem do carrossel.`);
+        return;
+      }
+      const cv = document.createElement("canvas");
+      for (let i = 0; i < slides.length; i++) {
+        await desenhar(cv, slides[i], formato, fundo, cores, assina, { i, n: slides.length });
+        await baixar(cv, `${perfil.slug}-${id}${slides.length > 1 ? `-${i + 1}` : ""}.png`);
+      }
+      toast(slides.length > 1 ? `${slides.length} imagens baixadas, na ordem do carrossel.` : "Imagem baixada.");
+    } catch (e) { toast((e as Error).message, true); } finally { setBaixando(false); }
   };
   if (!slide) return <Loading />;
 
   return (
     <div className="estudio">
+      {/* on a phone and a tablet, a list of 25 models in a scrolling box shows three: one field to choose from instead */}
+      <label className="field modelos-select">
+        <span>Modelo</span>
+        <select className="input" value={id} onChange={(ev) => escolher(modelos.find((m) => m.id === ev.target.value)!)}>
+          {grupos.map((g) => <optgroup key={g} label={g}>{modelos.filter((m) => m.grupo === g).map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</optgroup>)}
+        </select>
+      </label>
       <nav className="modelos card" aria-label="Modelos">
         {grupos.map((g) => (
           <div key={g} className="col" style={{ gap: 2 }}>
@@ -155,12 +177,18 @@ function Estudio({ perfil, abordagens, inicial, extra }: { perfil: Profile; abor
       </nav>
 
       <section className="card col" style={{ gap: 14 }}>
-        <div className="row wrap" style={{ gap: 12, justifyContent: "space-between" }}>
-          <div className="toggle-row" role="group" aria-label="Formato">
-            {(Object.keys(FORMATOS) as Formato[]).map((f) => <button key={f} type="button" title={FORMATOS[f].dica} className={`opt ${formato === f ? "on" : ""}`} onClick={() => setFormato(f)}>{FORMATOS[f].nome}</button>)}
+        <div className="row wrap" style={{ gap: 12, justifyContent: "space-between", alignItems: "flex-end" }}>
+          <div className="col" style={{ gap: 4 }}>
+            <span className="small muted" id="formato-t">Formato</span>
+            <div className="toggle-row" role="group" aria-labelledby="formato-t">
+              {(Object.keys(FORMATOS) as Formato[]).map((f) => <button key={f} type="button" title={FORMATOS[f].dica} aria-pressed={formato === f} className={`opt ${formato === f ? "on" : ""}`} onClick={() => setFormato(f)}>{FORMATOS[f].nome}</button>)}
+            </div>
           </div>
-          <div className="toggle-row" role="group" aria-label="Fundo">
-            {([["claro", "Claro"], ["cor", "Sua cor"], ["escuro", "Escuro"]] as const).map(([f, l]) => <button key={f} type="button" className={`opt ${fundo === f ? "on" : ""}`} onClick={() => setFundo(f)}>{l}</button>)}
+          <div className="col" style={{ gap: 4 }}>
+            <span className="small muted" id="fundo-t">Fundo</span>
+            <div className="toggle-row" role="group" aria-labelledby="fundo-t">
+              {([["claro", "Claro"], ["cor", "Na cor da clínica"], ["escuro", "Escuro"]] as const).map(([f, l]) => <button key={f} type="button" aria-pressed={fundo === f} className={`opt ${fundo === f ? "on" : ""}`} onClick={() => setFundo(f)}>{l}</button>)}
+            </div>
           </div>
         </div>
         {slides.length > 1 && (
@@ -180,7 +208,7 @@ function Estudio({ perfil, abordagens, inicial, extra }: { perfil: Profile; abor
           </div>
           <div className="col" style={{ gap: 10, alignItems: "center" }}>
             <Previa s={slide} formato={formato} fundo={fundo} cores={cores} assina={assina} pos={{ i: atual, n: slides.length }} />
-            <button type="button" className="btn primary" disabled={baixando} onClick={baixarTudo}><Download size={16} />{baixando ? "Baixando" : slides.length > 1 ? `Baixar as ${slides.length} imagens` : "Baixar imagem"}</button>
+            <button type="button" className="btn primary" disabled={baixando} onClick={baixarTudo}><Download size={16} />{baixando ? "Baixando" : slides.length > 1 ? `Baixar as ${slides.length} imagens${noCelular ? "" : " (.zip)"}` : "Baixar imagem"}</button>
             {noCelular ? <button type="button" className="btn" onClick={compartilhar}><Share2 size={16} />Compartilhar no celular</button>
               : <button type="button" className="btn" disabled={enviando} onClick={paraCelular}><Smartphone size={16} />{enviando ? "Preparando" : "Mandar para o celular"}</button>}
             <span className="tiny muted">{FORMATOS[formato].dica}, PNG.</span>
@@ -230,19 +258,25 @@ function LinkNaBio({ perfil }: { perfil: Profile }) {
   const toast = useToast();
   const [f, setF] = useState({ instagram: perfil.instagram, aceitando: !!perfil.aceitando, mostrar_whatsapp: !!perfil.mostrar_whatsapp, titulo_prof: perfil.titulo_prof as string,
     mostrar_horarios: !!perfil.mostrar_horarios });
+  // what was last saved: the links on this tab (and the other tabs) ask before leaving what changed unsaved
+  const [salvo, setSalvo] = useState(() => JSON.stringify(f));
+  useAvisoAoSair(JSON.stringify(f) !== salvo, true);
   const [versao, setVersao] = useState(0);
   const qr = useRef<HTMLCanvasElement>(null);
   const link = enderecoPublico(perfil.slug, perfil.dominio);
   useEffect(() => {
-    if (qr.current) QRCode.toCanvas(qr.current, link, { width: 520, margin: 2, color: { dark: perfil.cor_escura || PADRAO.cor_escura, light: "#FFFFFF" } }).catch(() => {});
+    import("qrcode").then(({ default: QRCode }) => qr.current && QRCode.toCanvas(qr.current, link, { width: 520, margin: 2, color: { dark: perfil.cor_escura || PADRAO.cor_escura, light: "#FFFFFF" } }))
+      .catch(() => {});
   }, [link, perfil.cor_escura]);
   const fone = perfil.telefone.replace(/\D/g, "");
+  const ir = (para: string, texto: string) => <a href={para} onClick={onLink(para)}>{texto}</a>;
+  const master = useAcesso().master;  // the WhatsApp is in the psychologist's own profile
   return (
     <div className="grid g-wide" style={{ alignItems: "start" }}>
       <section className="card col" style={{ gap: 16 }}>
         <div className="col" style={{ gap: 4 }}>
           <h2 className="h3">A sua página, para o link na bio</h2>
-          <p className="small muted">Quem toca no link vê a sua clínica e deixa o nome e o WhatsApp. A pessoa entra na sua lista de espera e aparece um aviso na visão geral.</p>
+          <p className="small muted">Quem toca no link vê a sua clínica e deixa o nome e o WhatsApp. Quem escolhe um horário aparece em {ir("/agenda?aba=pedidos", "Agenda, Pedidos de horário")}; quem só deixa o contato entra na {ir("/pacientes?aba=espera", "lista de espera")}. Nos dois casos, chega um aviso na Visão geral.</p>
         </div>
         <div className="invite-link"><div className="code">{link}</div>
           <button type="button" className="btn" onClick={async () => { try { await navigator.clipboard.writeText(link); toast("Link copiado. No Instagram: Editar perfil, Links, Adicionar link."); } catch { toast("Selecione o link e copie.", true); } }}>Copiar</button></div>
@@ -262,20 +296,20 @@ function LinkNaBio({ perfil }: { perfil: Profile }) {
           <label className="row" style={{ gap: 10, fontSize: 14 }}>
             <input type="checkbox" className="switch" checked={f.mostrar_horarios} disabled={!f.aceitando} onChange={(e) => setF({ ...f, mostrar_horarios: e.target.checked })} />
             <span>Mostrar os horários livres<span className="hint" style={{ display: "block" }}>{f.aceitando
-              ? `Quem chega escolhe um horário das próximas duas semanas, com pelo menos ${perfil.antecedencia_agendamento} horas de antecedência. Você confirma com um clique na lista de espera.`
+              ? <>Quem chega escolhe um horário das próximas duas semanas, com pelo menos {perfil.antecedencia_agendamento} horas de antecedência. Você confirma com um clique em {ir("/agenda?aba=pedidos", "Agenda, Pedidos de horário")}.</>
               : "Só com horários para novos pacientes."}</span></span>
           </label>
           <label className="row" style={{ gap: 10, fontSize: 14 }}>
             <input type="checkbox" className="switch" checked={f.mostrar_whatsapp} disabled={fone.length < 10} onChange={(e) => setF({ ...f, mostrar_whatsapp: e.target.checked })} />
-            <span>Mostrar um botão do WhatsApp da clínica<span className="hint" style={{ display: "block" }}>{fone.length < 10 ? "Cadastre o WhatsApp em Configurações, Clínica." : perfil.telefone}</span></span>
+            <span>Mostrar um botão do WhatsApp da clínica<span className="hint" style={{ display: "block" }}>{fone.length < 10 ? (master ? <>Cadastre o WhatsApp em {ir("/configuracoes", "Configurações, Perfil profissional")}.</> : `Falta o WhatsApp da clínica. ${PECA_AO_RESPONSAVEL}`) : perfil.telefone}</span></span>
           </label>
-          <div><button type="button" className="btn primary" onClick={async () => { if (await act(() => api.put("/profile", f), "Página atualizada.")) setVersao((v) => v + 1); }}>Salvar</button></div>
+          <div><button type="button" className="btn primary" onClick={async () => { if (await act(() => api.put("/profile", f), "Página atualizada.")) { setSalvo(JSON.stringify(f)); setVersao((v) => v + 1); } }}>Salvar</button></div>
         </div>
         <div className="row wrap" style={{ gap: 18, alignItems: "flex-start" }}>
           <canvas ref={qr} className="qr" aria-label="QR code da sua página" />
           <div className="col" style={{ gap: 8, flex: "1 1 200px" }}>
             <b>QR code da página</b>
-            <span className="small muted">Para um post ou um stories. Leva direto para a sua página. O cartão de visita e o cartão digital, com o QR, ficam na aba Cartão e QR code.</span>
+            <span className="small muted">Para um post ou um stories. Leva direto para a sua página. O cartão de visita e o cartão digital, com o QR, ficam em {ir("/divulgacao?aba=cartao", "Cartão e QR code")}.</span>
             <div className="row wrap">
               <button type="button" className="btn sm" onClick={() => qr.current && baixar(qr.current, `${perfil.slug}-qr.png`)}><Download size={14} />Baixar QR</button>
               <button type="button" className="btn sm ghost" onClick={() => navigate("/divulgacao?aba=cartao", true)}>Fazer o cartão</button>
@@ -312,7 +346,7 @@ function Calendario() {
               <span className="small muted" style={{ whiteSpace: "nowrap" }}>{dias <= 0 ? (c.dia ? "hoje" : "este mês") : dias < 45 ? `em ${dias} dias` : ""}</span>
               <div className="row wrap" style={{ gap: 6, justifyContent: "flex-end" }}>
                 <button type="button" className="btn sm" onClick={() => navigate(`/divulgacao?modelo=${c.id}`)}>Criar o post</button>
-                <button type="button" className="btn sm ghost" onClick={() => navigate(`/site?aba=artigos&ideia=${encodeURIComponent(`${c.nome}: ${c.sobre}`)}`)}>Escrever artigo</button>
+                <button type="button" className="btn sm ghost" onClick={() => navigate(`/site?aba=artigos&ideia=${encodeURIComponent(c.nome)}&pontos=${encodeURIComponent(c.sobre)}`)}>Escrever artigo</button>
               </div>
             </li>
           );

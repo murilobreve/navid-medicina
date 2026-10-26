@@ -371,10 +371,10 @@ def _jornada(c, ids: dict[str, int], sessoes: dict[str, list], agora: datetime) 
         criado = agora - timedelta(hours=3)
         c.execute("INSERT INTO waitlist (nome, telefone, preferencia, criado_em, origem, mensagem, horario) VALUES (?, ?, '', ?, 'pagina', ?, ?)",
                   ("Bianca Reis", "(11) 99283-6604", iso(criado), "Vi o post sobre ansiedade e queria começar.", horario))
-        c.execute("INSERT INTO alerts (tipo, titulo, texto, link, criado_em) VALUES ('ok', ?, ?, '/pacientes?aba=espera', ?)",
+        c.execute("INSERT INTO alerts (tipo, titulo, texto, link, criado_em) VALUES ('ok', ?, ?, '/agenda?aba=pedidos', ?)",
                   (f"Bianca Reis quer marcar uma conversa ({logic.dia_hora(horario)})",
-                   f"Chegou pela página da clínica (link na bio). Está na lista de espera com o WhatsApp. Pediu {logic.dia_hora(horario)}: "
-                   "confirme na lista de espera e a sessão fica marcada.", iso(criado)))
+                   f"Chegou pela página da clínica. Pediu {logic.dia_hora(horario)}: confirme em Agenda, Pedidos de horário, e a sessão fica marcada.",
+                   iso(criado)))
         c.execute("INSERT INTO outbox (patient_id, canal, assunto, texto, origem, quando, para) VALUES (NULL, 'WhatsApp', ?, ?, 'pedido', ?, 'Bianca Reis')",
                   (logic.assunto("pedido"), "Oi, Bianca. Recebi o seu contato pela minha página. Respondo por aqui para combinarmos um horário.", iso(criado)))
 

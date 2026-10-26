@@ -1,13 +1,83 @@
 /** Pieces the agenda's screens share: the words for a time ("terça, 13/10 às 14h"), a suggested time with its reasons,
  *  the WhatsApp link that opens the psychologist's own account, and small preferences kept in this browser. */
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Info } from "lucide-react";
 import { api } from "../../lib/api";
-import { dm, parse } from "../../lib/format";
+import { dm, first, isoMin, parse } from "../../lib/format";
 import { navigate } from "../../lib/router";
 import { linkWhatsapp } from "../../components/WhatsApp";
-import type { useAction, useToast } from "../../components/ui";
-import type { Horario, MarcadoDaEspera } from "../../lib/types";
+import { changed, useConfirmar, type useAction, type useToast } from "../../components/ui";
+import type { Appointment, Horario, MarcadoDaEspera } from "../../lib/types";
+
+/** A session as the week brings it: its charge too, for whoever sees the money (main.list_appointments). */
+export type SessaoAgenda = Appointment & { cobranca?: { valor: number; estado: "aberta" | "pago" | "cancelada"; convenio: boolean } | null };
+
+/** The message a change queued for the patient (main._aviso_paciente): Navid's WhatsApp sends it by itself
+ *  (`automatico`), or it waits for the psychologist's own WhatsApp. */
+export type AvisoPaciente = { automatico: boolean; texto: string; telefone: string; outbox_id: number | null; nome: string };
+
+/** The notice after a change that tells the patient: says who sends the message, never that it went when it didn't.
+ *  Waiting for the psychologist's WhatsApp, the notice opens it with the text ready (and marks it sent). */
+export function avisar(toast: ReturnType<typeof useToast>, feito: string, aviso?: AvisoPaciente | null) {
+  if (!aviso) { toast(feito); return; }
+  const nome = first(aviso.nome);
+  if (aviso.automatico) { toast(`${feito} ${nome} recebe o aviso no WhatsApp.`); return; }
+  if (!aviso.telefone) { toast(`${feito} O aviso para ${nome} ficou pronto, mas o cadastro está sem WhatsApp.`); return; }
+  toast(`${feito} O aviso para ${nome} está pronto para sair do seu WhatsApp.`, false, { rotulo: "Enviar pelo WhatsApp", fazer: () => {
+    window.open(linkWhatsapp(aviso.telefone, aviso.texto), "_blank", "noopener");
+    if (aviso.outbox_id) api.post(`/outbox/${aviso.outbox_id}/enviada`).then(changed, () => {});
+  } });
+}
+
+/** A window's own "Cancelar" with something typed and not saved: it asks first, as the window's X and Esc do. */
+export function useDescartar(sujo: boolean, onClose: () => void) {
+  const confirmar = useConfirmar();
+  return async () => {
+    if (sujo && !(await confirmar({ titulo: "Descartar o que foi escrito?", texto: "O que você digitou nesta janela ainda não foi salvo.",
+      confirmar: "Descartar", cancelar: "Continuar escrevendo", perigo: true }))) return;
+    onClose();
+  };
+}
+
+/** "a sessão de Ana (12/11, 14:00) continua marcada", "as sessões de Ana e Bia continuam marcadas": no gender to guess. */
+export function sessoesDe(nomes: string[]): string {
+  const lista = nomes.length === 1 ? nomes[0] : `${nomes.slice(0, -1).join(", ")} e ${nomes[nomes.length - 1]}`;
+  return nomes.length === 1 ? `a sessão de ${lista} continua marcada` : `as sessões de ${lista} continuam marcadas`;
+}
+
+/** "Ana (12/11, 14h)": a session in the lists above. */
+export const sessaoTxt = (s: { nome: string; inicio: string }) => `${first(s.nome)} (${dm(s.inicio)}, ${horaTxt(s.inicio)})`;
+
+/** The sessions still on (agendada, confirmada) that a block or an event from `inicio` to `fim` (a day alone: the whole
+ *  day) would sit on, while `ativo`. Shown before saving: neither one moves or cancels them. null: not known (yet). */
+export function useSessoesSob(inicio: string, fim: string, ativo: boolean) {
+  const [lista, setLista] = useState<SessaoAgenda[] | null>(null);
+  const de = inicio.length === 10 ? `${inicio}T00:00` : inicio;
+  const ate = fim.length === 10 ? isoMin(new Date(parse(fim).getTime() + 86400000)) : fim;
+  useEffect(() => {
+    if (!ativo || !inicio || !fim || ate <= de) { setLista(null); return; }
+    let vivo = true;
+    const t = window.setTimeout(() => {
+      api.get<{ sessoes: SessaoAgenda[] }>(`/appointments?inicio=${de.slice(0, 10)}&fim=${ate.slice(0, 10)}`).then((r) => {
+        if (vivo) setLista(r.sessoes.filter((s) => ["agendada", "confirmada"].includes(s.status)
+          && parse(s.inicio).getTime() < parse(ate).getTime() && parse(s.inicio).getTime() + s.duracao * 60000 > parse(de).getTime()));
+      }, () => { if (vivo) setLista(null); });
+    }, 250);
+    return () => { vivo = false; window.clearTimeout(t); };
+  }, [de, ate, ativo]);  // eslint-disable-line react-hooks/exhaustive-deps
+  return lista;
+}
+
+/** The note in a block's or an event's window about the sessions under it, before saving. */
+export function SessoesSob({ lista, oque }: { lista: SessaoAgenda[] | null; oque: "o bloqueio" | "o evento" }) {
+  if (!lista?.length) return null;
+  const n = lista.length;
+  return (
+    <p className="note small" role="status" style={{ margin: 0 }}>
+      Nesse período, {sessoesDe(lista.slice(0, 4).map(sessaoTxt))}{n > 4 ? `, e mais ${n - 4}` : ""}: {oque} não desmarca nem avisa ninguém.
+      Depois de salvar, as Sugestões da agenda ajudam a remarcar.</p>
+  );
+}
 
 /** Booking someone from the waiting list: a new patient opens their sign-up to complete; someone already in care
  *  (a request from the page) keeps their own record, and the toast says so. */
@@ -85,6 +155,12 @@ export function TipoNovo({ modo, onEscolher }: { modo: Novo; onEscolher: (m: Nov
     </div>
   );
 }
+
+/** What was typed or chosen in a new entry's window (an event's name, place and notes, a block's reason, the session's
+ *  patient, repeats and length), kept by the week while the Sessão/Evento/Bloqueio tabs switch windows, so going from
+ *  one to the other and back loses nothing. */
+export type TextoNovo = { titulo: string; local: string; notas: string; motivo: string; paciente: number | ""; repetir?: number; duracao?: number };
+export const textoNovo = (): TextoNovo => ({ titulo: "", local: "", notas: "", motivo: "", paciente: "" });
 
 /** A choice kept in this browser only (a filter, a panel left open). Private windows and blocked storage just forget it. */
 export function useLocal<T>(chave: string, inicial: T): [T, (v: T) => void] {

@@ -16,14 +16,17 @@ import hashlib
 import os
 import hmac
 import ipaddress
+import json
 import re
 import threading
 import secrets
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import timedelta
 
 from fastapi import APIRouter, Body, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 from . import abordagens, central, db, envio, estilo, logic, seed
@@ -33,6 +36,9 @@ COOKIE = "navid_sessao"
 COOKIE_ADMIN = "navid_admin"  # Navid's own team: a session of its own, outside any consultório (central.admin_sessoes)
 SESSAO_DIAS = 30
 CONVITE_DIAS = 7
+TERMOS_VERSAO = 1  # the Terms of Use and the Privacy Policy (web/src/pages/Legal.tsx): a new version is accepted again
+# an e-mail already in a patient's or a team's account: never which one (being a patient here is health data)
+EMAIL_USADO = "Esse e-mail já tem uma conta no Navid. Use outro e-mail para a sua clínica."
 
 current: contextvars.ContextVar[dict | None] = contextvars.ContextVar("diva_user", default=None)
 admin_atual: contextvars.ContextVar[str | None] = contextvars.ContextVar("navid_admin", default=None)
@@ -47,6 +53,7 @@ PACIENTE = [
     ("PATCH", r"/api/registros/\d+"),
     ("DELETE", r"/api/registros/\d+"),
     ("GET", r"/api/patients/\d+/espaco"),
+    ("GET", r"/api/patients/\d+/pulso"),   # the app's minute: small, and the whole record only when it changed
     ("PATCH", r"/api/appointments/\d+"),
     ("PATCH", r"/api/tasks/\d+"),
     ("POST", r"/api/charges/\d+/pagar"),
@@ -57,7 +64,7 @@ PACIENTE = [
     ("POST", r"/api/patients/\d+/medidas/respostas"),
     ("PUT", r"/api/patients/\d+/plano"),
     ("GET", r"/api/documentos/\d+"),
-    ("GET", r"/api/documentos/\d+/(folha|word)"),   # a document they can see, on paper or in Word
+    ("GET", r"/api/documentos/\d+/folha"),   # a document they can see, to print or keep as PDF (never an editable Word copy)
     ("POST", r"/api/patients/\d+/transcricao/consentimento"),
     ("POST", r"/api/patients/\d+/contrato/aceitar"),
     ("POST", r"/api/patients/\d+/whatsapp"),  # the patient turns the WhatsApp reminders on or off
@@ -68,7 +75,7 @@ PACIENTE = [
     ("GET", r"/api/patients/\d+/contrato/(folha|word)"),   # the contracts accepted and the one waiting, to print or keep
     ("POST", r"/api/conta/senha"),   # their own password (trocar_senha)
 ]
-PUBLICO = [r"/api/health", r"/api/auth/.*", r"/api/abordagens", r"/api/whatsapp/webhook", r"/api/c/[a-z0-9-]+", r"/api/c/[a-z0-9-]+/(foto|interesse|livres)",
+PUBLICO = [r"/api/health", r"/api/auth/.*", r"/api/abordagens", r"/api/whatsapp/webhook", r"/api/c/[a-z0-9-]+", r"/api/c/[a-z0-9-]+/(foto|foto-psi|interesse|livres)",
            r"/api/c/[a-z0-9-]+/artigos(/[a-z0-9-]+)?",  # the site's published articles
            r"/api/c/[a-z0-9-]+/img/[A-Za-z0-9_-]+",  # the consultório's own images (cover, team, space), by their id
            r"/api/c/[a-z0-9-]+/convites/[A-Za-z0-9_-]+", r"/api/p/[A-Za-z0-9_-]+(/\d+\.png)?",
@@ -77,8 +84,9 @@ PUBLICO = [r"/api/health", r"/api/auth/.*", r"/api/abordagens", r"/api/whatsapp/
            r"/api/asaas/webhook/[a-z0-9-]+",  # Asaas's notices: the consultório's own token checks them (asaas.py)
            r"/api/c/[a-z0-9-]+/equipe/[A-Za-z0-9_-]+"]  # the invite of a member of the team (equipe.py)
 
-# what a psychologist whose free month ended (and who hasn't paid) can still call: the plan screen and leaving
-PLANO_LIVRE = [r"/api/me", r"/api/plano(/.*)?", r"/api/profile", r"/api/conta/senha"]
+# what a psychologist whose free month ended (and who hasn't paid) can still call: the plan screen, leaving, and taking
+# the clinic's data with them (exportar.py)
+PLANO_LIVRE = [r"/api/me", r"/api/plano(/.*)?", r"/api/profile", r"/api/conta/senha", r"/api/exportar"]
 
 router = APIRouter(prefix="/api")
 
@@ -232,26 +240,39 @@ def _ip_curto(request: Request) -> str:
     return ".".join(partes[:3] + ["0"]) if len(partes) == 4 else ip
 
 
-def acesso_registrado(request: Request, email: str, slug: str, papel: str, ok: bool) -> None:
-    central.registrar_acesso(email, slug, papel, ok, _ip_curto(request), request.headers.get("user-agent") or "")
+def acesso_registrado(request: Request, email: str, slug: str, papel: str, ok: bool, motivo: str = "") -> None:
+    """`motivo` of a failure (central.MOTIVOS_ACESSO): the password, the second step's code, or too many tries."""
+    central.registrar_acesso(email, slug, papel, ok, _ip_curto(request), request.headers.get("user-agent") or "", motivo)
+
+
+@contextmanager
+def bloqueio_registrado(request: Request, email: str):
+    """A login stopped by a limit (429) goes to the access log too: tries that never reach the password check."""
+    try:
+        yield
+    except HTTPException as e:
+        if e.status_code == 429:
+            acesso_registrado(request, email, "", "", False, motivo="bloqueado")
+        raise
 
 
 POR_ENDERECO = 30  # failed logins from one address, any e-mail, in the same window (a clinic behind one router stays well below)
+POR_CHAVE = 10     # any other key (an e-mail from one address, a form...) in the same window
 
 
-def _limite(chave: str) -> None:
+def _limite(chave: str, aviso: str = "") -> None:
     with _tentativas_lock:
-        _limite_(chave)
+        _limite_(chave, aviso)
 
 
-def _limite_(chave: str) -> None:
+def _limite_(chave: str, aviso: str = "") -> None:
     agora = time.time()
     _poda(agora)
     lista = [t for t in _tentativas.get(chave, []) if agora - t < JANELA]
     if lista:
         _tentativas[chave] = lista
-    if len(lista) >= (POR_ENDERECO if chave.startswith("ip|") else 10):
-        raise HTTPException(429, "Muitas tentativas. Espere 10 minutos e tente de novo.")
+    if len(lista) >= (POR_ENDERECO if chave.startswith("ip|") else POR_CHAVE):
+        raise HTTPException(429, aviso or "Muitas tentativas. Espere 10 minutos e tente de novo.")
 
 
 def _reservar(*chaves: str) -> None:
@@ -265,9 +286,19 @@ def _reservar(*chaves: str) -> None:
             _tentativas.setdefault(k, []).append(agora)
 
 
-def _falhou(chave: str) -> None:
+def _falhou(chave: str) -> int:
+    """Counts a failed try; returns how many that key has in the window."""
     with _tentativas_lock:
-        _tentativas.setdefault(chave, []).append(time.time())
+        agora = time.time()
+        lista = [t for t in _tentativas.get(chave, []) if agora - t < JANELA] + [agora]
+        _tentativas[chave] = lista
+        return len(lista)
+
+
+def _zerar(chave: str) -> None:
+    """The right password: the typos before it stop counting."""
+    with _tentativas_lock:
+        _tentativas.pop(chave, None)
 
 
 def limpar() -> None:
@@ -290,14 +321,40 @@ async def gate(request: Request, call_next):
     if request.method in ("POST", "PUT", "PATCH") and tipo != "application/json" and not som:
         # a form on another site cannot send JSON (nor audio) without the browser asking first
         return JSONResponse({"detail": "Envie os dados como JSON."}, status_code=415)
-    ck = _cookie(request.cookies.get(COOKIE))
     if path.startswith("/api/admin/"):
-        return await _gate_admin(request, call_next, ck)
+        return await _gate_admin(request, call_next)
+    # the cookie, the session, the plan and a member's switches are read in a worker thread, like the routes themselves:
+    # the event loop (every other request, the video room's signalling) never waits for a database
+    entrada = await run_in_threadpool(_entrada, request, path)
+    if isinstance(entrada, JSONResponse):
+        return entrada
+    user, visto, slug, arq = entrada
+    tok_db = db.entrar(arq)  # from here on, every query of this request reads this consultório's file only
+    try:
+        tok = current.set({**user, "slug": slug})
+        tok_quem = db.quem.set({"user_id": user["id"], "nome": user["nome"], "papel": user["papel"], "ip": _ip_curto(request)}
+                               if user["papel"] in ("psi", "equipe") else None)
+        try:
+            resposta = await call_next(request)
+            if visto and resposta.status_code == 200:
+                from . import equipe
+                await run_in_threadpool(equipe.registrar_visto, visto, request.method, path)
+            return resposta
+        finally:
+            db.quem.reset(tok_quem)
+            current.reset(tok)
+    finally:
+        db.sair(tok_db)
+
+
+def _entrada(request: Request, path: str) -> JSONResponse | tuple[dict, object, str, object]:
+    """Whether this session may call this route: a refusal, or the user, the patient whose clinical data a member is
+    opening (the history keeps it), the consultório and its file."""
+    ck = _cookie(request.cookies.get(COOKIE))
     if not ck:
         return JSONResponse({"detail": "Entre com o seu e-mail e senha."}, status_code=401)
     slug, token, arq = ck
-    tok_db = db.entrar(arq)  # from here on, every query of this request reads this consultório's file only
-    try:
+    with db.usar(arq):
         user = user_da_sessao(token)
         if not user:
             return JSONResponse({"detail": "Entre com o seu e-mail e senha."}, status_code=401)
@@ -308,7 +365,7 @@ async def gate(request: Request, call_next):
             # the patients keep coming in; the psychologist's own area waits for the plan
             return JSONResponse({"detail": "O seu mês grátis acabou. Para continuar, ative o Plano Básico.", "plano": "bloqueado"},
                                 status_code=402)
-        visto = None  # a patient whose clinical data a member is opening (the history keeps it)
+        visto = None
         if user["papel"] == "equipe":
             from . import equipe  # it builds on this module
             membro = equipe.colaborador(user["id"])
@@ -326,29 +383,12 @@ async def gate(request: Request, call_next):
                 current.reset(tok_eu)
             if not ok:
                 return JSONResponse({"detail": "Seu acesso não inclui essa área. Peça ao(à) responsável pela clínica."}, status_code=403)
-        tok = current.set({**user, "slug": slug})
-        tok_quem = db.quem.set({"user_id": user["id"], "nome": user["nome"], "papel": user["papel"], "ip": _ip_curto(request)}
-                               if user["papel"] in ("psi", "equipe") else None)
-        try:
-            resposta = await call_next(request)
-            if visto and resposta.status_code == 200:
-                equipe.registrar_visto(visto, request.method, path)
-            return resposta
-        finally:
-            db.quem.reset(tok_quem)
-            current.reset(tok)
-    finally:
-        db.sair(tok_db)
+        return user, visto, slug, arq
 
 
-async def _gate_admin(request: Request, call_next, ck):
+async def _gate_admin(request: Request, call_next):
     """The admin area: Navid's team, by an admin login of its own or by a psychologist's login whose e-mail is an admin's."""
-    email = central.sessao_admin(request.cookies.get(COOKIE_ADMIN))
-    if not email and ck:
-        with db.usar(ck[2]):
-            user = user_da_sessao(ck[1])
-        if user and user["papel"] == "psi" and admin_por_conta(user["email"]):
-            email = user["email"]
+    email, ck = await run_in_threadpool(_email_admin, request)
     if not email:
         return JSONResponse({"detail": "Essa área é só da equipe do Navid."}, status_code=403 if ck else 401)
     tok = admin_atual.set(email)
@@ -356,6 +396,18 @@ async def _gate_admin(request: Request, call_next, ck):
         return await call_next(request)
     finally:
         admin_atual.reset(tok)
+
+
+def _email_admin(request: Request) -> tuple[str | None, tuple | None]:
+    """The admin's e-mail (None: not an admin), and the consultório's cookie when there is one."""
+    ck = _cookie(request.cookies.get(COOKIE))
+    email = central.sessao_admin(request.cookies.get(COOKIE_ADMIN))
+    if not email and ck:
+        with db.usar(ck[2]):
+            user = user_da_sessao(ck[1])
+        if user and user["papel"] == "psi" and admin_por_conta(user["email"]):
+            email = user["email"]
+    return email, ck
 
 
 def admin_por_conta(email: str) -> bool:
@@ -396,6 +448,22 @@ def slug_atual() -> str:
     return db.value("SELECT valor FROM meta WHERE chave = 'slug'") or ""
 
 
+# the profile's two pictures, kept as data URLs, and where each is served (_foto_do_perfil)
+ROTAS_FOTO = {"foto": "foto", "foto_psi": "foto-psi"}
+
+
+def versao_foto(dados: str) -> str:
+    return hashlib.sha256(dados.encode()).hexdigest()[:8]
+
+
+def url_foto(campo: str, dados: str | None, slug: str | None = None) -> str:
+    """A profile picture as the address the screens load it from, never its bytes: the version in it changes with
+    the picture, so browsers keep it for good and a new picture shows at once. '' without one."""
+    if not dados or not dados.startswith("data:image/"):
+        return ""
+    return f"/api/c/{slug or slug_atual()}/{ROTAS_FOTO[campo]}?v={versao_foto(dados)}"
+
+
 def marca() -> dict:
     """What makes the consultório the psychologist's own: name, photo, colours and words.
     Public: the invite page and the consultório's page show it before anyone logs in."""
@@ -403,13 +471,14 @@ def marca() -> dict:
                "mostrar_whatsapp, telefone, titulo_prof, mostrar_horarios, mostrar_endereco, end_logradouro, end_bairro, end_uf, end_cep, "
                "modalidade, endereco_publico FROM profile WHERE id = 1") or {}
     fone = re.sub(r"\D", "", p.get("telefone") or "")
+    slug = slug_atual()
     return {
-        "slug": slug_atual(),
+        "slug": slug,
         "nome": p.get("nome") or "",
         "nome_consultorio": (p.get("nome_consultorio") or "").strip() or (p.get("nome") or "Clínica"),
         "crp": p.get("crp") or "", "cidade": p.get("cidade") or "",
-        "cor": p.get("cor") or "", "cor_escura": p.get("cor_escura") or "", "foto": p.get("foto") or "",
-        "foto_tipo": p.get("foto_tipo") or "foto", "foto_psi": p.get("foto_psi") or "",
+        "cor": p.get("cor") or "", "cor_escura": p.get("cor_escura") or "", "foto": url_foto("foto", p.get("foto"), slug),
+        "foto_tipo": p.get("foto_tipo") or "foto", "foto_psi": url_foto("foto_psi", p.get("foto_psi"), slug),
         "estilo": estilo.com_padrao(p.get("estilo")),
         "apresentacao": p.get("apresentacao") or "", "boas_vindas": p.get("boas_vindas") or "",
         "abordagens": [abordagens.ABORDAGENS[k]["curto"] for k in logic.abordagens_do_consultorio()],
@@ -438,7 +507,7 @@ def _onde(p: dict) -> dict:
 def _no_consultorio(slug: str):
     arq = central.caminho(slug)
     if not arq:
-        raise HTTPException(404, "Esta clínica não existe. Confira o link com o seu psicólogo.")
+        raise HTTPException(404, "Esta clínica não existe. Confira o link com quem atende você.")
     return db.usar(arq)
 
 
@@ -469,6 +538,19 @@ def estado(request: Request):
             "host_slug": slug_do_endereco(request), "dominio": dominio()}
 
 
+@router.get("/auth/navid")
+def navid_publico():
+    """What Navid's own pages (the landing page, the Terms, the Privacy Policy) show: how to reach the team
+    (NAVID_CONTATO_EMAIL, NAVID_SUPORTE_WHATSAPP; nothing shows while unset) and the plan's price when it is charged.
+    `privacidade`: the channel of the person in charge of the data (LGPD, art. 41), the e-mail or, without one, the
+    support's WhatsApp; never an address made up here (the admin's "Serviços do servidor" says when it is missing)."""
+    email = (os.environ.get("NAVID_CONTATO_EMAIL") or "").strip()
+    zap = re.sub(r"\D", "", os.environ.get("NAVID_SUPORTE_WHATSAPP") or "")
+    return {"email": email, "whatsapp": zap,
+            "privacidade": {"tipo": "email", "valor": email} if email else {"tipo": "whatsapp", "valor": zap} if zap else None,
+            "preco": central.PLANOS["basico"]["preco"] if central.cobranca() else None, "termos": TERMOS_VERSAO}
+
+
 @router.post("/auth/criar-consultorio")
 def criar_consultorio(request: Request, response: Response, body: dict = Body(...)):
     codigo = os.environ.get("NAVID_CODIGO_CADASTRO")
@@ -483,13 +565,17 @@ def criar_consultorio(request: Request, response: Response, body: dict = Body(..
         _limite(chave)
         _falhou(chave)
         raise HTTPException(409, "Já existe uma clínica com esse e-mail. Entre com ela.")
-    if central.tem_conta(email):  # a patient's e-mail: the same login would open two areas
+    from . import plano  # the sign-up's codes live there (it imports this module)
+    celular = plano.celular_do_cadastro(body, email)  # with the codes on: the e-mail and the phone confirmed
+    # a patient's or a team's e-mail: the same login would open two areas. After the codes, so only whoever proved the
+    # e-mail is theirs hears it (the first step already says so, in the same words)
+    if central.tem_conta(email):
         chave = f"cadastro|{_ip(request)}"
         _limite(chave)
         _falhou(chave)
-        raise HTTPException(409, "Esse e-mail já é usado por uma conta de paciente na Navid. Use outro e-mail para a sua clínica.")
-    from . import plano  # the sign-up's codes live there (it imports this module)
-    celular = plano.celular_do_cadastro(body, email)  # with the codes on: the e-mail and the phone confirmed
+        raise HTTPException(409, EMAIL_USADO)
+    if envio.dois_fatores() and body.get("termos") is not True:
+        raise HTTPException(422, "Para criar a clínica, aceite os Termos de Uso e a Política de Privacidade.")
     nome_c = (body.get("nome_consultorio") or "").strip()[:80]
     slug = central.novo_slug(nome_c or nome)
     arq = db.caminho_novo(slug)
@@ -503,6 +589,10 @@ def criar_consultorio(request: Request, response: Response, body: dict = Body(..
             if body.get("abordagens") is not None:
                 logic.definir_abordagens(c, body["abordagens"])
             db.log(c, "psi", nome, "Criou a conta da clínica.")
+            if body.get("termos") is True:  # which version, when and from where: kept with the consultório
+                c.execute("INSERT OR REPLACE INTO meta (chave, valor) VALUES ('termos', ?)",
+                          (json.dumps({"versao": TERMOS_VERSAO, "aceito_em": iso(db.now(seconds=True)), "ip": _ip_curto(request)}),))
+                db.log(c, "psi", nome, f"Aceitou os Termos de Uso e a Política de Privacidade (versão {TERMOS_VERSAO}).")
         central.registrar(slug, arq)
         central.conta(email, slug, "psi")
         central.iniciar_assinatura(slug)  # the free month starts now
@@ -517,12 +607,16 @@ def entrar(request: Request, response: Response, body: dict = Body(...)):
     """E-mail and password; the e-mail says which consultório (or consultórios: a patient of two)."""
     email = (body.get("email") or "").strip().lower()
     chave, endereco = f"{email}|{_ip(request)}", f"ip|{_ip(request)}"
-    _limite(chave)
-    _limite(endereco)
+    aviso = 'Muitas tentativas. Espere 10 minutos ou use "Esqueci a senha".'
+    with bloqueio_registrado(request, email):
+        _limite(chave, aviso)
+        _limite(endereco, aviso)
     slugs = central.consultorios_do_email(email)
     if body.get("slug"):
-        alvo = central.canonico(str(body["slug"]))  # the login on a consultório's page, also under its old address
-        slugs = [s for s in slugs if s == alvo]
+        # the login on a consultório's page, also under its old address: that consultório first. A patient at another
+        # clinic's door (an old link, a second clinic) still comes in, to their own clinic
+        alvo = central.canonico(str(body["slug"]))
+        slugs = [s for s in slugs if s == alvo] + [s for s in slugs if s != alvo]
     adm = None if body.get("slug") else central.admin(email)
     # Navid's team with a password of its own (the built-in admin). Checked first: when the owner also has a
     # consultório under that e-mail with the same password, the login opens both the consultório and the admin area
@@ -532,6 +626,7 @@ def entrar(request: Request, response: Response, body: dict = Body(...)):
         with _no_consultorio(slug):
             u = db.row("SELECT * FROM users WHERE email = ?", email)
             if u and confere_senha(body.get("senha", ""), u["senha"]):
+                _zerar(chave)
                 if u["papel"] == "equipe":
                     from . import equipe
                     equipe.pode_entrar(u["id"])  # deactivated: says so (the password matched, so nothing leaks)
@@ -540,7 +635,7 @@ def entrar(request: Request, response: Response, body: dict = Body(...)):
                     # team follows the psychologist's rule; the admin area, when the same password is also the admin's,
                     # opens after the same step (only for the psychologist)
                     adm_ok = adm_ok and u["papel"] == "psi"
-                    pede = plano.segundo_fator(request, email, u["id"], admin=adm_ok)
+                    pede = plano.segundo_fator(request, email, u["id"], admin=adm_ok, login=body.get("login"))
                     if pede:
                         return pede
                     if adm_ok:
@@ -550,7 +645,8 @@ def entrar(request: Request, response: Response, body: dict = Body(...)):
                 acesso_registrado(request, email, slug, u["papel"], True)
                 return {"ok": True, "papel": u["papel"], "slug": slug}
     if adm_ok:  # the admin area alone, no consultório: a code to the admin's e-mail first
-        pede = plano.segundo_fator(request, email, admin=True)
+        _zerar(chave)
+        pede = plano.segundo_fator(request, email, admin=True, login=body.get("login"))
         if pede:
             return pede
         cookie_admin(response, request, email)
@@ -558,9 +654,17 @@ def entrar(request: Request, response: Response, body: dict = Body(...)):
         return {"ok": True, "papel": "admin", "slug": None}
     if not slugs and not adm:
         confere_senha(body.get("senha", ""), hash_senha("x" * 12))  # same time whether the e-mail exists or not
-    acesso_registrado(request, email, slugs[0] if len(slugs) == 1 else "", "", False)
-    _falhou(chave)
+    acesso_registrado(request, email, slugs[0] if len(slugs) == 1 else "", "", False, motivo="senha")
+    n = _falhou(chave)
     _falhou(endereco)
+    # the last tries before the pause say so (the same for an e-mail with no account: nothing leaks)
+    restam = POR_CHAVE - n
+    if restam <= 0:
+        raise HTTPException(401, 'E-mail ou senha não conferem. Para proteger a conta, a entrada fica parada por 10 minutos. '
+                                 'Se não lembra a senha, use "Esqueci a senha".')
+    if n >= POR_CHAVE - 3:
+        raise HTTPException(401, f'E-mail ou senha não conferem. {"Resta 1 tentativa" if restam == 1 else f"Restam {restam} tentativas"} '
+                                 'antes de uma pausa de 10 minutos. Se não lembra a senha, use "Esqueci a senha".')
     raise HTTPException(401, "E-mail ou senha não conferem.")
 
 
@@ -646,15 +750,39 @@ def consultorio_publico(slug: str, request: Request, previa: str | None = None, 
         return m
 
 
-@router.get("/c/{slug}/foto")
-def foto_publica(slug: str):
-    """The consultório's photo as an image file: the preview Instagram and WhatsApp show for the link."""
+def _foto_do_perfil(slug: str, coluna: str, request: Request, v: str = "", w: str = "") -> Response:
+    """A profile picture as an image file. At the address with its own version (url_foto) it never changes, so it is
+    kept for good; any other address is checked again each time. The ETag spares the bytes when it is the same.
+    `w`: its smaller copy for the avatars (made with it when it was cropped), when there is one."""
     with _no_consultorio(slug):
-        foto = db.value("SELECT foto FROM profile WHERE id = 1") or ""
+        foto = db.value(f"SELECT {coluna} FROM profile WHERE id = 1") or ""
+        versao = versao_foto(foto)
+        menor = (db.row("SELECT mime, dados FROM imagens_menores WHERE id = ? AND largura = ?", f"{coluna}:{versao}", int(w))
+                 if re.fullmatch(r"[0-9]{1,4}", w) else None)
     m = re.fullmatch(r"data:(image/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)", foto)
     if not m:
         raise HTTPException(404, "Sem foto.")
-    return Response(base64.b64decode(m.group(2)), media_type=m.group(1), headers={"Cache-Control": "public, max-age=3600"})
+    etag = f'"{versao}-{w}"' if menor else f'"{versao}"'
+    cab = {"ETag": etag, "Cache-Control": "public, max-age=31536000, immutable" if v == versao else "no-cache"}
+    if etag in [t.strip().removeprefix("W/") for t in request.headers.get("if-none-match", "").split(",")]:
+        return Response(status_code=304, headers=cab)
+    if menor:
+        return Response(menor["dados"], media_type=menor["mime"], headers=cab)
+    return Response(base64.b64decode(m.group(2)), media_type=m.group(1), headers=cab)
+
+
+@router.get("/c/{slug}/foto")
+def foto_publica(slug: str, request: Request, v: str = "", w: str = ""):
+    """The consultório's photo or logo: in the menu, the invite, the page, and the preview Instagram and WhatsApp
+    show for the link."""
+    return _foto_do_perfil(slug, "foto", request, v, w)
+
+
+@router.get("/c/{slug}/foto-psi")
+def foto_psi_publica(slug: str, request: Request, v: str = "", w: str = ""):
+    """The psychologist's own photo, already on the public page: the link's preview when the clinic has no cover nor
+    picture of its own (busca._imagem)."""
+    return _foto_do_perfil(slug, "foto_psi", request, v, w)
 
 
 def _livres_publicos(frequencia: str = "") -> list[str]:
@@ -747,13 +875,15 @@ def interesse(slug: str, request: Request, body: dict = Body(...)):
             o_que = ("uma sessão extra" if freq == "unica" else "um novo horário fixo") if paciente_ja else "uma conversa"
             db.log(c, "pac", logic.primeiro_nome(nome), ("Pediu " + o_que + " pela página da clínica" if paciente_ja else "Deixou o contato pela página da clínica")
                    + (f" ({logic.dia_hora(horario)})." if horario else "."))
-            pedido = f" Pediu {logic.dia_hora(horario)}: confirme em Agenda, Pedidos do site, e a sessão fica marcada." if horario else ""
+            pedido = f" Pediu {logic.dia_hora(horario)}: confirme em Agenda, Pedidos de horário, e a sessão fica marcada." if horario else ""
             titulo = (f"{nome} pediu {o_que}" if paciente_ja else f"{nome} quer marcar uma conversa") + (f" ({logic.dia_hora(horario)})" if horario else "")
             logic.alertar(c, "ok", titulo,
                           # the number was typed by whoever filled the form: it points to a record, it doesn't prove who it is
                           ("Chegou pela página da clínica." + (f" O WhatsApp bate com o cadastro de {quem}: confirme com a pessoa." if pid
                                                                    else " O WhatsApp não bate com um paciente só: confira quem é.")
-                           if paciente_ja else "Chegou pela página da clínica (link na bio). Está na lista de espera com o WhatsApp.") + pedido,
+                           # with a time chosen it is answered in Pedidos de horário, not on the waiting list
+                           if paciente_ja else "Chegou pela página da clínica." if horario
+                           else "Chegou pela página da clínica (link na bio). Está na lista de espera com o WhatsApp.") + pedido,
                           pid, "/agenda?aba=pedidos")
             from . import push  # it imports this module
             push.ao_psicologo(c, "Pedido pela sua página", f"{logic.primeiro_nome(nome)} " + (f"pediu {o_que}." if paciente_ja else "quer marcar uma conversa."),
@@ -777,10 +907,14 @@ def criar_convite(pid: int):
         c.execute("DELETE FROM invites WHERE patient_id = ? AND usado_em IS NULL", (pid,))  # only the newest link works
         c.execute("INSERT INTO invites (token, patient_id, criado_em, expira_em) VALUES (?, ?, ?, ?)",
                   (token, pid, iso(agora), iso(agora + timedelta(days=CONVITE_DIAS))))
-        db.log(c, "psi", logic.psicologo(), f"Convidou {p['nome']} para a Navid Plataforma de Psicologia.")
+        db.log(c, "psi", logic.psicologo(), f"Gerou o link para {p['nome']} criar o acesso ao app.")
         from . import contrato  # late: contrato builds on auth
         if not db.value("SELECT 1 FROM contratos WHERE patient_id = ?", pid):
             contrato.ao_cadastrar(c, pid)  # with the automatic sending on, an older patient's invite brings it too
+        # the automatic welcome said "em seguida mando o link": the link (the drawer's welcome or invite) takes its place,
+        # so a second, different welcome is never offered
+        c.execute("DELETE FROM outbox WHERE patient_id = ? AND origem = 'cadastro' AND enviada_em IS NULL "
+                  "AND wa_status NOT IN ('enviando', 'enviado', 'entregue', 'lido')", (pid,))
     return {"token": token, "slug": slug_atual(), "caminho": f"/c/{slug_atual()}/convite/{token}",
             "expira_em": iso(agora + timedelta(days=CONVITE_DIAS)),
             "mensagem": logic.texto("convite", p["nome"], link="{link}")}
@@ -799,6 +933,11 @@ def remover_acesso(pid: int):
     if u:
         central.tirar_conta(u["email"], slug_atual())
     return {"ok": True}
+
+
+def _clinica() -> str:
+    """The clinic's name, or the psychologist's when it has none of its own (as the messages say it)."""
+    return (db.value("SELECT nome_consultorio FROM profile WHERE id = 1") or "").strip() or logic.psicologo()
 
 
 def acesso(pid: int) -> dict:
@@ -824,7 +963,7 @@ def ver_link(pid: int):
     out = {"estado": a["estado"], "slug": slug_atual(), "expira_em": a.get("expira_em")}
     if a["estado"] == "ativo":
         return {**out, "caminho": f"/c/{slug_atual()}/entrar", "email": a["email"],
-                "mensagem": f"Oi, {logic.primeiro_nome(p['nome'])}. Você entra no seu espaço na Navid Plataforma de Psicologia por este link, "
+                "mensagem": f"Oi, {logic.primeiro_nome(p['nome'])}. Você entra no espaço de {_clinica()} por este link, "
                             f"com o e-mail {a['email']} e a sua senha: {{link}}"}
     inv = db.row("SELECT token FROM invites WHERE patient_id = ? AND usado_em IS NULL ORDER BY criado_em DESC LIMIT 1", pid)
     if not inv:
@@ -834,8 +973,10 @@ def ver_link(pid: int):
 
 def _convite(token: str) -> dict:
     inv = db.row("SELECT i.*, p.nome, p.email FROM invites i JOIN patients p ON p.id = i.patient_id WHERE i.token = ?", token)
-    if not inv or inv["usado_em"] or inv["expira_em"] <= iso(db.now()):
-        raise HTTPException(404, "Este convite não vale mais. Peça um link novo ao seu psicólogo.")
+    if inv and inv["usado_em"]:  # the old message tapped again: the account is there, the page leads to the login
+        raise HTTPException(410, "Você já criou a sua conta com este convite. Entre com o seu e-mail e a sua senha.")
+    if not inv or inv["expira_em"] <= iso(db.now()):
+        raise HTTPException(404, "Este convite não vale mais. Peça um link novo a quem atende você.")
     return inv
 
 
@@ -843,10 +984,11 @@ def _convite(token: str) -> dict:
 def ver_convite(slug: str, token: str):
     with _no_consultorio(slug):
         inv = _convite(token)
-        from . import contrato, questionario_inicial, whatsapp  # late: they build on auth
+        from . import asaas, contrato, questionario_inicial, whatsapp  # late: they build on auth
         pac = db.row("SELECT abordagem, telefone FROM patients WHERE id = ?", inv["patient_id"]) or {}
         return {"nome": inv["nome"], "email": inv["email"], "psicologo": logic.psicologo(), "expira_em": inv["expira_em"],
                 "marca": marca(), "whatsapp": whatsapp.ligado() and bool(whatsapp.telefone(pac.get("telefone"))),
+                "pix": bool((_perfil_publico().get("chave_pix") or "").strip()) or asaas.ligado(),  # the page promises Pix only then
                 # what waits after the account, so the page can say it
                 "depois": {"questionario": bool(questionario_inicial.do_paciente(questionario_inicial.abordagem(pac))),
                            "contrato": bool(contrato.pendente(inv["patient_id"]))}}
@@ -860,7 +1002,7 @@ def aceitar_convite(slug: str, token: str, request: Request, response: Response,
         if db.value("SELECT 1 FROM users WHERE email = ?", email):
             raise HTTPException(409, "Já existe uma conta com esse e-mail nesta clínica. Entre com ela ou use outro e-mail.")
         if central.psi_existe(email) or central.equipe_existe(email):  # a psychologist's or a team's e-mail: one login would open two areas
-            raise HTTPException(409, "Esse e-mail já tem uma conta na Navid. Use outro e-mail para a conta do paciente.")
+            raise HTTPException(409, "Esse e-mail já tem uma conta no Navid. Use outro e-mail para a conta do paciente.")
         from . import plano  # the codes live there (it imports this module)
         if pede := plano.convite_confirmado(request, f"{slug}:{token}", email, body.get("codigo")):
             return pede
@@ -872,7 +1014,7 @@ def aceitar_convite(slug: str, token: str, request: Request, response: Response,
             if body.get("whatsapp"):  # the box on the invite: reminders by WhatsApp, sent by Navid for the consultório
                 from . import whatsapp
                 whatsapp.autorizar(c, inv["patient_id"], True, "convite")
-            db.log(c, "pac", logic.primeiro_nome(inv["nome"]), "Criou a conta e entrou na Navid Plataforma de Psicologia.")
+            db.log(c, "pac", logic.primeiro_nome(inv["nome"]), "Criou a conta e entrou no app.")
         central.conta(email, slug, "pac")
         _entrar(response, request, cur.lastrowid, slug)
     acesso_registrado(request, email, slug, "pac", True)

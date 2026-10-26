@@ -3,7 +3,7 @@ import { Check, X } from "lucide-react";
 import { api } from "../lib/api";
 import { plural } from "../lib/format";
 import { onLink, useLocation } from "../lib/router";
-import { Carregando, changed, ErrorBox, PageHead, useData, useToast } from "../components/ui";
+import { Carregando, changed, ErrorBox, PageHead, useConfirmar, useData, useToast } from "../components/ui";
 import { Cena } from "../components/Desenhos";
 import type { MigDesfeito, Migracao as MigracaoT, MigracaoResumo, MigracoesLista } from "../lib/types";
 import { CONTAGENS, dataCurta, PASSOS } from "./migracao/comum";
@@ -20,6 +20,7 @@ export default function Migracao() {
   const loc = useLocation();
   const inicio = loc.params.get("inicio") === "1";
   const toast = useToast();
+  const confirmar = useConfirmar();
   const { data: lista, error, reload } = useData<MigracoesLista>("/migracoes");
   const [m, setMEstado] = useState<MigracaoT | null>(null);
   const mRef = useRef<MigracaoT | null>(null);
@@ -148,8 +149,9 @@ export default function Migracao() {
     }
   };
 
-  const desfazer = async (mid: number, ate: string | null) => {
-    if (!window.confirm(`Desfazer esta importação? O que ela criou sai da clínica e o que ela completou volta a ser como era. O que você mexeu depois fica.${ate ? ` Dá para desfazer até ${dataCurta(ate)}.` : ""}`)) return;
+  const desfazer = async (mid: number) => {
+    if (!await confirmar({ titulo: "Desfazer esta importação?", confirmar: "Desfazer", cancelar: "Manter a importação", perigo: true,
+      texto: "O que ela criou sai da clínica e o que ela completou volta a ser como era. O que você mexeu depois fica." })) return;
     setOcupado(true);
     try {
       const x = await api.post<MigracaoT>(`/migracoes/${mid}/desfazer`, {});
@@ -168,7 +170,8 @@ export default function Migracao() {
 
   const descartar = async () => {
     const atual = mRef.current;
-    if (!atual || !window.confirm("Descartar esta importação? Os arquivos enviados são apagados agora e nada entra na clínica.")) return;
+    if (!atual || !await confirmar({ titulo: "Descartar esta importação?", confirmar: "Descartar", cancelar: "Continuar a importação", perigo: true,
+      texto: "Os arquivos enviados são apagados agora e nada entra na clínica. Não dá para desfazer." })) return;
     try {
       await api.del(`/migracoes/${atual.id}`);
       recomecar();
@@ -194,7 +197,7 @@ export default function Migracao() {
 
   return (
     <div className="mig">
-      <PageHead eyebrow="Clínica" title="Importar dados" sub="Traga pacientes, agenda e finanças de outro sistema ou de planilhas. Você confere tudo antes de entrar." />
+      <PageHead title="Importar dados" sub="Traga pacientes, agenda e finanças de outro sistema ou de planilhas. Você confere tudo antes de entrar." />
       <ol className="mig-passos" aria-label="Etapas da importação">
         {PASSOS.map((p, i) => (
           <li key={p} className={i < idx ? "feita" : i === idx ? "on" : ""} aria-current={i === idx ? "step" : undefined}>
@@ -225,11 +228,13 @@ export default function Migracao() {
           onDescartar={descartar} avisoIa={avisoIa} onIa={pedirIa} />
       )}
 
-      {passo === "pronto" && m && <Pronto m={m} desfeito={desfeito} ocupado={ocupado} onDesfazer={() => desfazer(m.id, m.desfazer_ate)} onNova={recomecar} />}
+      {passo === "pronto" && m && <Pronto m={m} desfeito={desfeito} ocupado={ocupado} onDesfazer={() => desfazer(m.id)} onNova={recomecar} />}
 
-      {passo !== "ler" && passo !== "importar" && lista.migracoes.length > 0 && (
-        <Historico itens={lista.migracoes} ocupado={ocupado} onDesfazer={desfazer} />
-      )}
+      {passo !== "ler" && passo !== "importar" && (() => {
+        // the import open in the card above is not repeated here, with a second "Desfazer"
+        const antes = lista.migracoes.filter((h) => !(passo === "pronto" && h.id === m?.id));
+        return antes.length > 0 && <Historico itens={antes} ocupado={ocupado} onDesfazer={desfazer} />;
+      })()}
     </div>
   );
 }
@@ -276,7 +281,7 @@ function Pronto({ m, desfeito, ocupado, onDesfazer, onNova }: { m: MigracaoT; de
   );
 }
 
-function Historico({ itens, ocupado, onDesfazer }: { itens: MigracaoResumo[]; ocupado: boolean; onDesfazer: (mid: number, ate: string | null) => void }) {
+function Historico({ itens, ocupado, onDesfazer }: { itens: MigracaoResumo[]; ocupado: boolean; onDesfazer: (mid: number) => void }) {
   return (
     <section className="card mig-hist" aria-labelledby="mig-hist-h">
       <div className="card-h"><h2 id="mig-hist-h" className="h3">Importações anteriores</h2></div>
@@ -291,7 +296,7 @@ function Historico({ itens, ocupado, onDesfazer }: { itens: MigracaoResumo[]; oc
             <span className="tiny muted mig-hist-ia">{h.ia_origem === "gratis" ? "Com IA, grátis" : h.ia_origem === "compra" ? "Com IA, pedido comprado" : "Sem IA"}</span>
             <span className="mig-hist-acao">
               {h.status === "desfeita" ? <span className="tiny muted">Desfeita em {dataCurta(h.desfeito_em)}</span>
-                : h.pode_desfazer ? <button type="button" className="btn sm" disabled={ocupado} onClick={() => onDesfazer(h.id, h.desfazer_ate)}>Desfazer</button>
+                : h.pode_desfazer ? <button type="button" className="btn sm" disabled={ocupado} onClick={() => onDesfazer(h.id)}>Desfazer</button>
                   : <span className="tiny muted">Ficou de vez</span>}
             </span>
           </li>

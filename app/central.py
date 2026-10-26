@@ -185,6 +185,18 @@ CREATE TABLE IF NOT EXISTS ia_dados (
 );
 CREATE INDEX IF NOT EXISTS ia_dados_slug ON ia_dados(slug, recurso);
 CREATE INDEX IF NOT EXISTS ia_uso_recurso ON ia_uso(recurso, quando);  -- the average cost per feature (the price)
+-- what Navid's team did in the admin area: who, when, to which clinic, and what it was before and after
+CREATE TABLE IF NOT EXISTS admin_log (
+  id INTEGER PRIMARY KEY,
+  quando TEXT NOT NULL,
+  admin TEXT NOT NULL,
+  acao TEXT NOT NULL,                      -- in words: "Estendeu o grátis em 7 dias"
+  slug TEXT NOT NULL DEFAULT '',
+  alvo TEXT NOT NULL DEFAULT '',           -- the account, domain or payment it touched
+  antes TEXT NOT NULL DEFAULT '',
+  depois TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS admin_log_slug ON admin_log(slug, id);
 -- the free requests that held in each period of a feature (where its bought ones begin), kept at each request: a later
 -- change of NAVID_IA_*_MES never rewrites a month, over or not, nor takes back or gives back the bought requests it spent
 CREATE TABLE IF NOT EXISTS ia_gratis (
@@ -223,7 +235,16 @@ def _c() -> sqlite3.Connection:
         if _conn is None:
             _conn = db.abrir(db.pasta() / "navid.db")
             _conn.executescript(SCHEMA)
+            for t, col, tipo in COLUNAS_NOVAS:
+                if col not in {r[1] for r in _conn.execute(f"PRAGMA table_info({t})")}:
+                    _conn.execute(f"ALTER TABLE {t} ADD COLUMN {col} {tipo}")
         return _conn
+
+
+# columns that came after their table: an index from before gets them on opening
+COLUNAS_NOVAS = [
+    ("acessos", "motivo", "TEXT NOT NULL DEFAULT ''"),  # why a login failed: senha, codigo, bloqueado ('' = the password, before this)
+]
 
 
 def close() -> None:
@@ -293,7 +314,7 @@ def renomear(antigo: str, novo: str) -> None:
             c.execute("UPDATE apelidos SET slug = ? WHERE slug = ?", (novo, antigo))
             c.execute("UPDATE dominios SET slug = ? WHERE slug = ?", (novo, antigo))
             for t in ("ia_uso", "ia_creditos", "pedidos_dominio", "assinaturas", "pagamentos", "celulares", "acessos",
-                      "ia_compras", "ia_dados", "ia_gratis", "ia_precos_vistos"):  # its history, plan and credits follow it
+                      "ia_compras", "ia_dados", "ia_gratis", "ia_precos_vistos", "admin_log"):  # its history, plan and credits follow it
                 c.execute(f"UPDATE {t} SET slug = ? WHERE slug = ?", (novo, antigo))
             c.execute("INSERT OR REPLACE INTO apelidos (antigo, slug) VALUES (?, ?)", (antigo, novo))
             c.execute("COMMIT")
@@ -428,9 +449,30 @@ def limpar_central() -> None:
 
 
 # ------------------------------------------------------------------ who came in, and when
-def registrar_acesso(email: str, slug: str, papel: str, ok: bool, ip: str = "", agente: str = "") -> None:
-    _w("INSERT INTO acessos (quando, email, slug, papel, ok, ip, agente) VALUES (?, ?, ?, ?, ?, ?, ?)",
-       db.iso(db.now(seconds=True)), (email or "").strip().lower()[:200], slug or "", papel or "", int(bool(ok)), ip[:60], agente[:160])
+MOTIVOS_ACESSO = ("senha", "codigo", "bloqueado")  # the password, the second step's code, too many tries (a 429)
+
+
+def registrar_acesso(email: str, slug: str, papel: str, ok: bool, ip: str = "", agente: str = "", motivo: str = "") -> None:
+    """A login, right or wrong. A wrong one by an e-mail that has an account says whose (the team sees a psychologist
+    whose password is being tried apart from a typo of an unknown e-mail)."""
+    email = (email or "").strip().lower()[:200]
+    if not ok and not papel:
+        r = _q("SELECT papel FROM contas WHERE email = ? ORDER BY papel = 'psi' DESC LIMIT 1", email)
+        papel = r[0][0] if r else ("admin" if admin(email) else "")
+    _w("INSERT INTO acessos (quando, email, slug, papel, ok, ip, agente, motivo) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+       db.iso(db.now(seconds=True)), email, slug or "", papel or "", int(bool(ok)), ip[:60], agente[:160],
+       motivo if not ok and motivo in MOTIVOS_ACESSO else "")
+
+
+# ------------------------------------------------------------------ what the team did in the admin area
+def registrar_admin(por: str, acao: str, slug: str = "", alvo: str = "", antes: str = "", depois: str = "") -> None:
+    _w("INSERT INTO admin_log (quando, admin, acao, slug, alvo, antes, depois) VALUES (?, ?, ?, ?, ?, ?, ?)",
+       db.iso(db.now(seconds=True)), (por or "").strip().lower(), acao[:300], slug or "", (alvo or "")[:200], str(antes)[:300], str(depois)[:300])
+
+
+def log_admin(slug: str | None = None, limite: int = 100) -> list[dict]:
+    onde, args = ("WHERE slug = ?", (slug,)) if slug else ("", ())
+    return [dict(r) for r in _q(f"SELECT * FROM admin_log {onde} ORDER BY id DESC LIMIT ?", *args, max(1, min(500, int(limite))))]
 
 
 # ------------------------------------------------------------------ AI: what each call cost, and the requests left of each feature
@@ -535,8 +577,9 @@ def assinatura(slug: str) -> dict:
     plano = PLANOS.get(a["plano"], PLANOS["basico"])
     if not cobranca():  # test phase: every clinic as if exempt
         status, ate, dias = "ativo", None, None
-    return {**a, "isento": bool(a["isento"]) or not cobranca(), "status": status, "ate": ate, "dias": dias, "nome": plano["nome"],
-            "preco": plano["preco"], "pagamento_informado": dict(info[0]) if info else None, "cobranca": cobranca()}
+    # isento: what holds now (the test phase exempts everyone); isento_gravado: the team's own switch, kept for when it ends
+    return {**a, "isento": bool(a["isento"]) or not cobranca(), "isento_gravado": bool(a["isento"]), "status": status, "ate": ate, "dias": dias,
+            "nome": plano["nome"], "preco": plano["preco"], "pagamento_informado": dict(info[0]) if info else None, "cobranca": cobranca()}
 
 
 def informar_pagamento(slug: str, meses: int = 1, observacao: str = "") -> int | None:

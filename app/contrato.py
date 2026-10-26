@@ -63,7 +63,7 @@ O WhatsApp {telefone_psicologo} e o aplicativo da clínica servem para assuntos 
 A psicoterapia não é um serviço de urgência. Numa crise ou situação de risco, procure ajuda imediata: CVV, ligue 188 (24 horas, ligação gratuita); SAMU, ligue 192; ou vá ao pronto-socorro mais próximo. Contato de emergência informado pelo(a) paciente: {contato_emergencia}.
 
 11. Proteção de dados (LGPD)
-Os dados pessoais e de saúde do(a) paciente são dados sensíveis, protegidos pela Lei Geral de Proteção de Dados (Lei 13.709/2018). Eles são usados só para prestar o atendimento, emitir recibos e cumprir obrigações legais e éticas, e ficam guardados com segurança pelo prazo exigido. A clínica usa a Navid Plataforma de Psicologia para agenda, prontuário, pagamentos e sessões online; a plataforma trata os dados como operadora, com acesso restrito e criptografia. Transcrição de sessões e ferramentas de inteligência artificial só são usadas com um consentimento específico do(a) paciente, que pode ser retirado a qualquer momento. O(a) paciente pode pedir acesso, correção ou informações sobre os seus dados, e revogar consentimentos, falando com o(a) psicólogo(a).
+Os dados pessoais e de saúde do(a) paciente são dados sensíveis, protegidos pela Lei Geral de Proteção de Dados (Lei 13.709/2018). Eles são usados só para prestar o atendimento, emitir recibos e cumprir obrigações legais e éticas, e ficam guardados com segurança pelo prazo exigido. A clínica usa o Navid, uma plataforma de psicologia, para agenda, prontuário, pagamentos e sessões online; o Navid trata os dados como operador, com acesso restrito e criptografia. Transcrição de sessões e ferramentas de inteligência artificial só são usadas com um consentimento específico do(a) paciente, que pode ser retirado a qualquer momento. O(a) paciente pode pedir acesso, correção ou informações sobre os seus dados, e revogar consentimentos, falando com o(a) psicólogo(a).
 
 12. Encerramento
 O(a) paciente pode encerrar o atendimento quando quiser, de preferência conversando sobre isso numa sessão. O(a) psicólogo(a) pode encerrar quando entender que o trabalho não está sendo útil ou por outro motivo justo, avisando com {aviso_encerramento} de antecedência sempre que possível e indicando outros profissionais quando for o caso. Sessões feitas e não pagas continuam devidas.
@@ -77,7 +77,11 @@ Este contrato vale a partir do aceite e por tempo indeterminado, enquanto durar 
 {cidade}, {data_hoje}."""
 # The model's earlier wordings, the same clauses: a text equal to one of them is the model itself, and a contract
 # sent with it is not out of date only because the model was reworded (no new acceptance asked for that).
-MODELOS_ANTES = (MODELO.replace("aplicativo da clínica", "aplicativo do consultório").replace("A clínica usa a Navid", "O consultório usa a Navid"),)
+_NAVID_ANTES = ("A clínica usa o Navid, uma plataforma de psicologia, para agenda, prontuário, pagamentos e sessões online; o Navid trata os dados como operador",
+                "A clínica usa a Navid Plataforma de Psicologia para agenda, prontuário, pagamentos e sessões online; a plataforma trata os dados como operadora")
+_MODELO_ANTERIOR = MODELO.replace(*_NAVID_ANTES)
+MODELOS_ANTES = (_MODELO_ANTERIOR.replace("aplicativo da clínica", "aplicativo do consultório").replace("A clínica usa a Navid", "O consultório usa a Navid"),
+                 _MODELO_ANTERIOR)
 
 
 def e_o_modelo(texto: str) -> bool:
@@ -201,7 +205,7 @@ def _plataforma() -> str:
     from . import video
     if video.config()["video"] == "meet":
         return "Google Meet, com o link enviado pelo aplicativo da clínica"
-    return "sala de vídeo da Navid Plataforma de Psicologia, aberta pelo navegador, com conexão criptografada"
+    return "sala de vídeo do Navid, aberta pelo navegador, com conexão criptografada"
 
 
 def _idade(nasc: str | None) -> int | None:
@@ -418,7 +422,7 @@ def enviar(c, pid: int, via: str = "manual", avisar: bool = True) -> dict:
                     (pid, int(p.get("contrato_versao") or 1), texto_final(pecas), agora, via, int(menor(pac)), int(bool((pac.get("contrato_texto") or "").strip())),
                      assinatura(pac, p)))
     if avisar:
-        logic.enviar(c, pid, "WhatsApp", logic.assunto("contrato"), logic.texto("contrato", pac["nome"]), "contrato")
+        logic.enviar(c, pid, "WhatsApp", logic.assunto("contrato"), logic.texto("contrato", pac["nome"], sem_acesso=not logic.tem_acesso(pid)), "contrato")
     log(c, "psi", logic.psicologo(), f"Enviou o contrato para {pac['nome']} aceitar." if via != "automatico"
         else f"O contrato foi enviado para {pac['nome']} aceitar junto com o cadastro.")
     return {"id": cur.lastrowid}

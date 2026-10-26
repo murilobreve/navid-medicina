@@ -9,6 +9,7 @@ numbers outside the material are dropped. Every change applied keeps the look it
 
 import base64
 import binascii
+import hashlib
 import html
 import ipaddress
 import json
@@ -18,7 +19,7 @@ import secrets
 from datetime import datetime
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Body, HTTPException, Response
+from fastapi import APIRouter, Body, HTTPException, Request, Response
 
 from . import abordagens, auth, central, db, estilo, ia, logic
 
@@ -111,9 +112,9 @@ def contraste(a: str, b: str) -> float:
 
 
 def sobre(hex_: str) -> str:
-    """The text the screens put on this colour (lib/marca.ts sobre): dark on a light one, white on a dark one."""
+    """The text the screens put on this colour (lib/marca.ts sobre): the dark text or white, whichever contrasts more."""
     lum = luminancia(hex_)
-    return TEXTO_ESCURO if (lum + 0.05) / 0.05 >= 1.05 / (lum + 0.05) else "#FFFFFF"
+    return TEXTO_ESCURO if (lum + 0.05) / (luminancia(TEXTO_ESCURO) + 0.05) >= 1.05 / (lum + 0.05) else "#FFFFFF"
 
 
 def ajustar_destaque(hex_: str, minimo: float = 4.5) -> str:
@@ -311,6 +312,31 @@ def _descartar(iid: str | None) -> None:
     if not _referenciada(iid):
         with db.tx() as c:
             c.execute("DELETE FROM imagens WHERE id = ?", (iid,))
+            c.execute("DELETE FROM imagens_menores WHERE id = ?", (iid,))
+
+
+# the smaller copies the browser makes when it crops (components/Fotos.tsx copiasMenores), by what they are for: the
+# avatar of a profile picture or a team photo, the profile pictures' srcset on the public page and the previews (a
+# 110 px portrait never downloads the whole 800 px one), and the srcset of the photos of the space and of the cover
+LARGURAS_MENORES = {"perfil": (160, 320, 640), "equipe": (160,), "espaco": (640, 1024), "capa": (640, 1024, 1600)}
+
+
+def guardar_menores(c, dono: str, tipo: str, menores) -> list[int]:
+    """Inside the caller's transaction. Only what came right is kept (a width asked for, the type read from the bytes,
+    a size that fits); the rest is dropped without a word, since the whole picture is served in its place."""
+    feitas: list[int] = []
+    for k, v in (menores.items() if isinstance(menores, dict) else ()):
+        m = re.fullmatch(r"data:image/[a-z+.-]+;base64,([A-Za-z0-9+/=]+)", str(v or ""))
+        if not re.fullmatch(r"[0-9]{1,4}", str(k)) or int(k) not in LARGURAS_MENORES[tipo] or not m:
+            continue
+        try:
+            dados = base64.b64decode(m.group(1))
+        except (binascii.Error, ValueError):
+            continue
+        if _tipo(dados) and len(dados) <= 400_000:
+            c.execute("INSERT OR REPLACE INTO imagens_menores (id, largura, mime, dados) VALUES (?, ?, ?, ?)", (dono, int(k), _tipo(dados), dados))
+            feitas.append(int(k))
+    return feitas
 
 
 def _material() -> list[dict]:
@@ -369,16 +395,25 @@ def tirar_imagem(iid: str):
 
 
 @router.get("/c/{slug}/img/{iid}")
-def imagem_publica(slug: str, iid: str):
-    """The consultório's own pictures on its page: cover, space, logo and team. What was sent only for the AI never."""
+def imagem_publica(slug: str, iid: str, request: Request, w: str = ""):
+    """The consultório's own pictures on its page: cover, space, logo and team. What was sent only for the AI never.
+    `w`: its smaller copy of that width, when there is one (else the picture itself)."""
     with auth._no_consultorio(slug):
         im = _imagem(iid, PUBLICOS)
         r = db.row("SELECT mime, dados FROM imagens WHERE id = ?", iid) if im and _em_uso_publico(iid, im["papel"]) else None
+        if r and re.fullmatch(r"[0-9]{1,4}", w):
+            r = db.row("SELECT mime, dados FROM imagens_menores WHERE id = ? AND largura = ?", iid, int(w)) or r
     if not r:
         raise HTTPException(404, "Imagem não encontrada.")
-    # short-lived in caches: an image taken off the page (a person who left, a revoked authorization) stops showing soon
-    return Response(r["dados"], media_type=r["mime"], headers={"Cache-Control": "public, max-age=600",
-                                                               "X-Content-Type-Options": "nosniff"})
+    # a cover, a photo of the space or a logo never changes at its address (cropped again, it is a new one): kept for
+    # good. A team photo stays short-lived (a person who left, a revoked authorization: it stops showing soon), and so
+    # does an article's art, drawn again at the same address
+    etag = f'"{hashlib.sha256(r["dados"]).hexdigest()[:16]}"'
+    cab = {"Cache-Control": "public, max-age=31536000, immutable" if im["papel"] in ("capa", "espaco", "logo") else "public, max-age=600",
+           "ETag": etag, "X-Content-Type-Options": "nosniff"}
+    if etag in [t.strip().removeprefix("W/") for t in request.headers.get("if-none-match", "").split(",")]:
+        return Response(status_code=304, headers=cab)
+    return Response(r["dados"], media_type=r["mime"], headers=cab)
 
 
 # ------------------------------------------------------------------ the team
@@ -426,6 +461,18 @@ def _dados_membro(body: dict, atual: dict | None) -> tuple[dict, list[str]]:
 @router.get("/equipe")
 def listar_equipe():
     return _equipe()
+
+
+@router.post("/equipe/revisar")
+def revisar_membro(body: dict = Body(...)):
+    """The CFP's rules on a person's line before it is saved: the warnings, the line without the sentences that broke
+    them, and those sentences (the screen asks whether to take them out or keep them)."""
+    texto = limpar(body.get("sobre"), 280, linha=True)
+    avisos: list[str] = []
+    revisar("sobre", texto, avisos, tirar=False)
+    sem = revisar("sobre", texto, [])
+    frases = [f.strip() for f in _frases(texto) if f.strip() and f.strip() not in sem]
+    return {"avisos": avisos, "sem": sem, "frases": frases}
 
 
 @router.post("/equipe")
@@ -1010,8 +1057,8 @@ def previa(m: dict, token: str, partes: str | None = None) -> dict:
     out = {**m, "previa": True}
     if "cor" in sets:
         out["cor"], out["cor_escura"] = sets["cor"], sets["cor_escura"]
-    if "foto" in sets:
-        out["foto"], out["foto_tipo"] = sets["foto"], "logo"
+    if "foto" in sets:  # the proposal's logo by its address, as the page shows any picture (never its bytes)
+        out["foto"], out["foto_tipo"] = _url_publica(d["imagens"]["logo"]), "logo"
     if "capa" in sets:
         out["capa"] = _url_publica(sets["capa"])
     if "galeria" in sets:

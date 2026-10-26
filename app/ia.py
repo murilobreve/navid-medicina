@@ -91,6 +91,9 @@ class Recusou(HTTPException):
     """The model declined the request for safety (stop_reason "refusal"), even after any server-side fallback."""
 
 
+COMPRAR = "Compre mais em Configurações, Uso da IA."  # a member of the team reads who buys instead (creditos.sem_cota)
+
+
 class SemCota(HTTPException):
     """No requests left of a feature: a 402 that names it ({"detail", "cota"}: app/creditos.py), so the screen offers
     to buy more instead of asking again who is logged in (the plan's 402)."""
@@ -121,7 +124,7 @@ def gerar_json(slug: str, recurso: str, sistema: str, conteudo: list, schema: di
         c = central.conta_ia(slug, recurso, por_mes)
         if c["restantes"] <= 0:
             quando = "deste mês " if c["periodo"] == "mes" else ""
-            raise SemCota(recurso, f"Os pedidos de IA {quando}{c['para']} acabaram. Compre mais em Configurações, Pedidos de IA.")
+            raise SemCota(recurso, f"Os pedidos de IA {quando}{c['para']} acabaram. {COMPRAR}")
         central.fixar_gratis_ia(slug, recurso, c["gratis"])  # this month keeps its free count when the setting changes later
     chave = f"{slug}:{recurso}"
     with _lock:

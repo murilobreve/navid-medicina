@@ -9,12 +9,15 @@ action itself solves (the bill paid, the evolution written) simply stops being a
 Contract for other fronts: do_dia(dia) is what GET /api/pendencias answers; contagem(dia) is {total, feitas}."""
 
 import calendar
+import json
 import re
+import time
 from datetime import date, datetime, timedelta
+from urllib.parse import quote
 
 from fastapi import APIRouter, Body, HTTPException
 
-from . import agenda, custos, db, equipe, financeiro, logic, questionarios, tributos, whatsapp
+from . import agenda, asaas, custos, db, envio, equipe, financeiro, logic, questionarios, tributos, whatsapp
 from .db import iso
 
 router = APIRouter(prefix="/api")
@@ -26,6 +29,7 @@ REPETE = {"": "Não repete", "diaria": "Todo dia", "semanal": "Toda semana", "me
 LIMITE = 25                  # items on the list; past it, each group says "e mais N"
 MAX_COBRANCAS = 5            # patients owing, one line each; the others in one line that opens Cobrança
 MAX_CPF = 3
+MAX_SEM_REGISTRO = 5         # past sessions with nothing recorded, one line each; the others in one line
 ADIANTE = 60                 # how far ahead a day can be planned
 UMA_VEZ = ("escala",)        # seen once is enough: a mark on any day keeps it done
 CHAVE = re.compile(r"[a-z_]{1,30}(:[A-Za-z0-9:_.-]{1,80})?")
@@ -98,6 +102,17 @@ def _whatsapp(rotulo: str, telefone: str, texto: str, url: str = "", corpo: dict
     return {"rotulo": rotulo, "tipo": "whatsapp", "telefone": telefone, "texto": texto, "url": url, "corpo": corpo or {}}
 
 
+def _email(rotulo: str, email: str, assunto: str, texto: str, url: str = "") -> dict:
+    """Opens the psychologist's own e-mail with the message ready (`href`, a mailto: link); `url` records it as sent."""
+    href = f"mailto:{quote(email, safe='@')}?subject={quote(assunto)}&body={quote(texto)}"
+    return {"rotulo": rotulo, "tipo": "email", "email": email, "assunto": assunto, "texto": texto, "href": href, "url": url, "corpo": {}}
+
+
+def _copiar(rotulo: str, texto: str) -> dict:
+    """Copies the text, to send it some other way."""
+    return {"rotulo": rotulo, "tipo": "copiar", "texto": texto}
+
+
 # ------------------------------------------------------------------ agenda
 def _confirmar(a: dict, d: date, agora: datetime) -> dict:
     """A session to confirm: the message goes from the psychologist's own WhatsApp, and "Já confirmou" marks it."""
@@ -107,10 +122,10 @@ def _confirmar(a: dict, d: date, agora: datetime) -> dict:
     dia_sessao = ini.date()
     perto = dia_sessao == hoje and ini - agora <= timedelta(hours=3)
     enviada = bool(a["lembrete_enviado_em"] or a["wa_enviado"])
-    texto = ("Primeira consulta, " if a["primeira"] else "Sessão ") + f"{_rel(dia_sessao, hoje)} às {_hora(hora)}. " + \
+    texto = ("Primeira sessão, " if a["primeira"] else "Sessão ") + f"{_rel(dia_sessao, hoje)} às {_hora(hora)}. " + \
         ("Lembrete enviado pelo WhatsApp do Navid, falta a resposta." if a["wa_enviado"] and not a["lembrete_enviado_em"]
          else "Mensagem enviada, falta a resposta." if enviada else "Ainda sem confirmação.")
-    msg = logic.texto("lembrete24", nome, quando=logic.quando_txt(a["inicio"], agora), hora=hora)
+    msg = logic.texto("lembrete24", nome, quando=logic.quando_txt(a["inicio"], agora), hora=logic.hora_txt(ini))
     na_agenda = f"/agenda?semana={_segunda(dia_sessao).isoformat()}&sessao={a['id']}"
     return _item(f"sessao:{a['id']}", "agenda", f"Confirmar a sessão de {nome}", texto, na_agenda, "alta" if perto else "media",
                  hora if dia_sessao == d else None, a["patient_id"],
@@ -148,7 +163,7 @@ def _sessoes(d: date, agora: datetime) -> list[dict]:
             out.append(_confirmar(a, d, agora))  # due today, or late when it was for yesterday
         elif a["primeira"]:
             cad = f"/pacientes/{pid}?aba=cadastro"
-            out.append(_item(chave, "agenda", f"Primeira consulta de {nome}",
+            out.append(_item(chave, "agenda", f"Primeira sessão de {nome}",
                              f"{_rel(d, hoje).capitalize()} às {_hora(hora)}. Vale ler o cadastro antes de começar.", cad, "media", hora, pid,
                              _link("Ver cadastro", cad)))
     for a in db.rows(SQL_SESSOES, (d + UM_DIA).isoformat(), (d + 2 * UM_DIA).isoformat()):
@@ -157,24 +172,58 @@ def _sessoes(d: date, agora: datetime) -> list[dict]:
     return out
 
 
-def _mensagens(d: date, agora: datetime) -> list[dict]:
-    """What the automations wrote for a patient and nobody sent yet: each goes from the psychologist's own WhatsApp.
-    The reminders have lines of their own (the confirmation); what Navid's WhatsApp sent or is sending (whatsapp.py) is
-    not asked again, nor what no longer holds (a session that was called off or has passed, a task already done)."""
+def _sem_registro(d: date, agora: datetime) -> list[dict]:
+    """Sessions of the last two weeks (before today) whose time passed with nothing recorded: they stay on today's list
+    until marked as done, missed or cancelled, instead of vanishing at midnight. Past MAX_SEM_REGISTRO, one line."""
+    hoje = agora.date()
+    sessoes = [a for a in db.rows(SQL_SESSOES, (hoje - timedelta(days=14)).isoformat(), hoje.isoformat()) if not a["iniciada_em"]]
+    sessoes.reverse()  # the most recent first: the one still fresh in memory
     out = []
-    for m in db.rows("SELECT o.id, o.patient_id, o.assunto, o.texto, p.nome, p.telefone FROM outbox o JOIN patients p ON p.id = o.patient_id "
-                     "WHERE o.canal = 'WhatsApp' AND o.enviada_em IS NULL AND o.origem NOT IN ('lembrete', 'pedido') "
-                     "AND o.wa_status NOT IN ('enviando', 'enviado', 'entregue', 'lido') "
-                     "AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.id = json_extract(o.dados, '$.aid') "
-                     "                AND (a.status NOT IN ('agendada', 'confirmada') OR a.inicio <= ?)) "
-                     "AND NOT EXISTS (SELECT 1 FROM charges ch WHERE ch.id = json_extract(o.dados, '$.charge_id') "
-                     "                AND (ch.pago_em IS NOT NULL OR ch.cancelada_em IS NOT NULL)) "
-                     "AND (o.origem NOT IN ('tarefa', 'questionario') OR EXISTS (SELECT 1 FROM tasks t WHERE t.patient_id = o.patient_id "
-                     "                AND t.feita_em IS NULL)) "
-                     "AND o.quando >= ? ORDER BY o.quando, o.id", iso(agora), iso(agora - timedelta(days=3))):
+    for a in sessoes[:MAX_SEM_REGISTRO]:
+        dia = date.fromisoformat(a["inicio"][:10])
+        nome, quando = a["nome"], _rel(dia, hoje)
+        na_agenda = f"/agenda?semana={_segunda(dia).isoformat()}&sessao={a['id']}"
+        out.append(_item(f"sessao:{a['id']}", "agenda", f"Registrar a sessão de {nome} ({quando})",
+                         f"Era {quando}{',' if ',' in quando else ''} às {_hora(a['inicio'])}. Diga se aconteceu ou se {_primeiro(nome)} faltou.",
+                         na_agenda, "alta", None, a["patient_id"], _link("Abrir na agenda", na_agenda)))
+    resto = sessoes[MAX_SEM_REGISTRO:]
+    if resto:
+        dia = date.fromisoformat(resto[-1]["inicio"][:10])
+        na_agenda = f"/agenda?semana={_segunda(dia).isoformat()}"
+        nomes = list(dict.fromkeys(_primeiro(a["nome"]) for a in resto))
+        out.append(_item("sem_registro:outras", "agenda", f"Mais {_plural(len(resto), 'sessão', 'sessões')} sem registro",
+                         f"{_juntar(nomes)}. A mais antiga foi em {_ddmm(dia)}.", na_agenda, "alta", acao=_link("Abrir na agenda", na_agenda)))
+    return out
+
+
+def _mensagens(d: date, agora: datetime) -> list[dict]:
+    """What the automations wrote and nobody sent yet: a patient's message or the offer to someone on the waiting list
+    goes from the psychologist's own WhatsApp, a receipt by e-mail. The reminders have lines of their own (the
+    confirmation); what Navid's WhatsApp or the server's e-mail sent or is sending (whatsapp.py, logic.emails_da_fila) is
+    not asked again, nor what no longer holds (logic.mensagem_vale). A member of the team without the money's switch
+    doesn't get the charges and receipts, which say what each patient owes or paid."""
+    out = []
+    # with the server's e-mail on, a receipt not tried yet goes by itself in the next minute: only one that could not go
+    na_fila = "AND json_extract(o.dados, '$.email') IS NOT NULL " if envio.status()["email"] else ""
+    sem_dinheiro = "AND o.origem NOT IN ('cobranca', 'recibo') " if equipe.eh_membro() and not equipe.pode("financeiro_ver") else ""
+    vale, args = logic.mensagem_vale(agora)
+    for m in db.rows("SELECT o.id, o.patient_id, o.canal, o.assunto, o.texto, json_extract(o.dados, '$.waitlist_id') espera, "
+                     "COALESCE(p.nome, o.para) nome, COALESCE(NULLIF(p.telefone, ''), json_extract(o.dados, '$.telefone')) telefone, p.email "
+                     "FROM outbox o LEFT JOIN patients p ON p.id = o.patient_id "
+                     f"WHERE o.enviada_em IS NULL AND o.origem NOT IN ('lembrete', 'pedido') {sem_dinheiro}"
+                     "AND ((o.canal = 'WhatsApp' AND o.wa_status NOT IN ('enviando', 'enviado', 'entregue', 'lido')) "
+                     f"     OR (o.canal = 'E-mail' AND COALESCE(json_extract(o.dados, '$.email'), '') NOT IN ('enviando', 'enviado') {na_fila})) "
+                     f"AND {vale} AND o.quando >= ? ORDER BY o.quando, o.id", *args, iso(agora - timedelta(days=3))):
         resumo = m["texto"] if len(m["texto"]) <= 140 else m["texto"][:137].rstrip() + "..."
-        out.append(_item(f"mensagem:{m['id']}", "pacientes", f"Mandar para {m['nome']}: {_minus(m['assunto'])}", resumo, "", "media", None,
-                         m["patient_id"], _whatsapp("Enviar pelo WhatsApp", m["telefone"], m["texto"], f"/outbox/{m['id']}/enviada")))
+        link = f"/pacientes?aba=espera&w={m['espera']}" if m["espera"] else ""
+        titulo = f"Mandar para {m['nome'] or 'a lista de espera'}: {_minus(m['assunto'])}"
+        if m["canal"] == "E-mail":
+            out.append(_item(f"mensagem:{m['id']}", "pacientes", titulo, resumo, link, "media", None, m["patient_id"],
+                             _email("Enviar por e-mail", m["email"] or "", m["assunto"], m["texto"], f"/outbox/{m['id']}/enviada"),
+                             acao2=_copiar("Copiar texto", m["texto"])))
+        else:
+            out.append(_item(f"mensagem:{m['id']}", "pacientes", titulo, resumo, link, "media", None, m["patient_id"],
+                             _whatsapp("Enviar pelo WhatsApp", m["telefone"] or "", m["texto"], f"/outbox/{m['id']}/enviada")))
     return out
 
 
@@ -214,7 +263,8 @@ def _pedidos(d: date, agora: datetime) -> list[dict]:
             texto += f", {agenda.quando(p['horario'])}"
         texto += "."
         if p["reservado"] and p["reserva_ate"]:
-            texto += f" O horário fica guardado até {agenda.quando(p['reserva_ate'])}."
+            # the hold never outlasts the time asked for (agenda.reserva_ate): ending there, it needs no second date
+            texto += f" O horário fica guardado até {agenda.quando(p['reserva_ate'])}." if p["reserva_ate"][:16] < (p["horario"] or "")[:16] else " O horário fica guardado até lá."
         out.append(_item(f"pedido:{p['id']}", "agenda", f"Responder o pedido de {nome}", texto, p["link"], "alta" if p["reservado"] else "media",
                          None, p["patient_id"], _link("Responder", p["link"])))
     return out
@@ -386,14 +436,17 @@ def _contratos(d: date, agora: datetime) -> list[dict]:
         quando = f"Sessão {_rel(ini.date(), hoje)} às {_hora(p['inicio'])}. "
         link = f"/pacientes/{p['id']}?aba=cadastro&contrato=1"
         acao = _link("Abrir contrato", link)
+        edita = equipe.pode("pacientes_editar")  # a member who only sees patients opens it and passes it on (a 403 otherwise)
+        convite = "envie o convite" if edita else "peça a quem edita o cadastro para enviar o convite"
         if not p["enviado"]:
             quando += "O contrato ainda não foi enviado"
-            quando += f", e {_primeiro(p['nome'])} ainda não tem acesso ao app: envie o convite também." if not p["acesso"] else "."
-            acao = _post("Enviar contrato", f"/patients/{p['id']}/contrato/enviar", {}, f"Contrato enviado para {_primeiro(p['nome'])}.")
+            quando += f", e {_primeiro(p['nome'])} ainda não tem acesso ao app: {convite} também." if not p["acesso"] else "."
+            if edita:
+                acao = _post("Enviar contrato", f"/patients/{p['id']}/contrato/enviar", {}, f"Contrato enviado para {_primeiro(p['nome'])}.")
         elif p["acesso"]:
             quando += f"O contrato está no acesso de {_primeiro(p['nome'])} para aceitar."
         else:
-            quando += f"{_primeiro(p['nome'])} ainda não tem acesso ao app: envie o convite para o aceite chegar antes."
+            quando += f"{_primeiro(p['nome'])} ainda não tem acesso ao app: {convite} para o aceite chegar antes."
         titulo = f"Contrato de {p['nome']} sem aceite" if not p["contrato_aceito_em"] else f"Contrato novo para {p['nome']} aceitar"
         out.append(_item(f"contrato:{p['id']}", "pacientes", titulo, quando, link, "alta" if ini.date() == d else "media", None, p["id"], acao))
     return out
@@ -409,13 +462,18 @@ def _cpfs(d: date, agora: datetime) -> list[dict]:
     if len(sem) > MAX_CPF:
         nomes = ", ".join(_primeiro(p["nome"]) for p in sem[:4]) + (f" e mais {len(sem) - 4}" if len(sem) > 4 else "")
         link = tributos.LINK["receita"]
+        if not equipe.pode("financeiro_caixa"):  # the Receita Saúde screen is the cash's: the others find them in Pacientes
+            link = "/pacientes"
         return [_item("cpf:varios", "pacientes", f"Falta o CPF de {len(sem)} pacientes", f"{nomes}. Sem ele, o recibo do Receita Saúde não sai.",
-                      link, "media", acao=_link("Ver quem", link))]
+                      link, "media", acao=_link("Ver quem" if link != "/pacientes" else "Abrir os pacientes", link))]
     out = []
     for p in sem:
         link = f"/pacientes/{p['id']}?aba=cadastro"
-        out.append(_item(f"cpf:{p['id']}", "pacientes", f"Falta o CPF de {p['nome']}", "Sem ele, o recibo do Receita Saúde não sai. Peça e complete o cadastro.",
-                         link, "media", None, p["id"], _link("Completar cadastro", link)))
+        # a member who only reads patients can't save the cadastro: they see it and pass the CPF on
+        edita = equipe.pode("pacientes_editar")
+        out.append(_item(f"cpf:{p['id']}", "pacientes", f"Falta o CPF de {p['nome']}", "Sem ele, o recibo do Receita Saúde não sai. "
+                         + ("Peça e complete o cadastro." if edita else "Peça o CPF e passe para quem edita o cadastro."),
+                         link, "media", None, p["id"], _link("Completar cadastro" if edita else "Ver o cadastro", link)))
     return out
 
 
@@ -428,7 +486,8 @@ def _cobrancas(d: date, agora: datetime) -> list[dict]:
     for ch in db.rows("SELECT ch.id, ch.valor, ch.descricao, ch.vencimento, ch.cobrado_em, ch.appointment_id, p.id pid, p.nome, p.telefone, "
                       "p.wa_autorizado_em, p.wa_saiu_em FROM charges ch "
                       "JOIN patients p ON p.id = ch.patient_id WHERE ch.pago_em IS NULL AND ch.cancelada_em IS NULL AND ch.convenio_id IS NULL "
-                      "AND ch.vencimento < ? ORDER BY ch.vencimento, ch.id", hoje.isoformat()):
+                      # what the patient said they paid waits for the psychologist to find it in the bank, not for a charge
+                      "AND ch.informado_em IS NULL AND ch.vencimento < ? ORDER BY ch.vencimento, ch.id", hoje.isoformat()):
         g = por.setdefault(ch["pid"], {"nome": ch["nome"], "telefone": ch["telefone"], "ids": [], "total": 0.0, "desde": ch["vencimento"],
                                        "cobrado": "", "sessoes": True, "descricao": ch["descricao"],
                                        "zap_auto": whatsapp.ligado() and whatsapp.autorizado(ch) and bool(whatsapp.telefone(ch["telefone"]))})
@@ -438,14 +497,20 @@ def _cobrancas(d: date, agora: datetime) -> list[dict]:
         g["sessoes"] = g["sessoes"] and bool(ch["appointment_id"])
     grupos = sorted(por.items(), key=lambda kv: (-kv[1]["total"], kv[1]["nome"]))
     pix = db.value("SELECT chave_pix FROM profile WHERE id = 1") or ""
+    # no Pix key and no Asaas: the message asks how the patient prefers to pay, and the button says "Enviar lembrete"
+    sem_pix = not pix and bool(grupos) and not asaas.ligado()
+    vale, vale_args = logic.mensagem_vale(agora)
     out = []
     for pid, g in grupos[:MAX_COBRANCAS]:
         n = len(g["ids"])
         dias = (hoje - date.fromisoformat(g["desde"])).days
         coisa = _plural(n, "sessão", "sessões") if g["sessoes"] else _plural(n, "cobrança", "cobranças")
-        # the automatic reminder writes the message; until someone sends it (or Navid's WhatsApp did), it isn't charged
-        falta_enviar = bool(db.value("SELECT 1 FROM outbox WHERE patient_id = ? AND origem = 'cobranca' AND enviada_em IS NULL "
-                                     "AND wa_status NOT IN ('enviando', 'enviado', 'entregue', 'lido') AND quando >= ?", pid, hoje.isoformat()))
+        # the automatic reminder writes the message; until someone sends it (or Navid's WhatsApp did), it isn't charged.
+        # Only one _mensagens still offers, about a charge of this line: a dispensed or older one is not "pronta"
+        falta_enviar = bool(db.value("SELECT 1 FROM outbox o WHERE o.patient_id = ? AND o.origem = 'cobranca' AND o.enviada_em IS NULL "
+                                     "AND o.wa_status NOT IN ('enviando', 'enviado', 'entregue', 'lido') AND o.quando >= ? "
+                                     f"AND json_extract(o.dados, '$.charge_id') IN ({', '.join('?' * n)}) AND {vale}",
+                                     pid, iso(agora - timedelta(days=3)), *g["ids"], *vale_args))
         hoje_cobrado = g["cobrado"][:10] == hoje.isoformat() and not falta_enviar
         texto = f"Em atraso desde {_ddmm(g['desde'])}, há {_plural(dias, 'dia', 'dias')}."
         if falta_enviar:
@@ -455,19 +520,22 @@ def _cobrancas(d: date, agora: datetime) -> list[dict]:
         elif g["cobrado"]:
             texto += f" Cobrado em {_ddmm(g['cobrado'])}."
         primeiro = _primeiro(g["nome"])
+        rotulo = "Enviar lembrete" if sem_pix else "Cobrar via Pix"
         if n == 1 and g["zap_auto"]:  # Navid's WhatsApp sends it (whatsapp.py)
-            acao = _post("Cobrar via Pix", f"/charges/{g['ids'][0]}/cobrar", {}, f"Cobrança enviada para {primeiro}.")
+            acao = _post(rotulo, f"/charges/{g['ids'][0]}/cobrar", {"sem_pix": True} if sem_pix else {}, f"Cobrança enviada para {primeiro}.")
         elif n == 1 and g["telefone"]:  # from the psychologist's own WhatsApp, with the message the charge would send
-            acao = _whatsapp("Cobrar via Pix", g["telefone"], logic.texto("cobranca", g["nome"], descricao=(g["descricao"] or "").lower(),
-                                                                          pix=logic.pix_texto(round(g["total"], 2))),
-                             f"/charges/{g['ids'][0]}/cobrar", {"manual": True})
+            acao = _whatsapp(rotulo, g["telefone"], logic.texto("cobranca", g["nome"], descricao=financeiro.descricao_msg(g["descricao"] or ""),
+                                                                pix=logic.pix_texto(round(g["total"], 2)), valor=logic.reais(round(g["total"], 2)),
+                                                                vencimento=logic.fmt_dia(g["desde"])),
+                             f"/charges/{g['ids'][0]}/cobrar", {"manual": True, **({"sem_pix": True} if sem_pix else {})})
         elif g["telefone"]:
             acao = _whatsapp("Cobrar tudo", g["telefone"], financeiro.mensagem_devedor(g["nome"], n, round(g["total"], 2), g["desde"], pix),
                              "/cobrancas/cobrar-tudo", {"patient_id": pid})
         else:
             acao = _link("Ver cobranças", f"/pacientes/{pid}?aba=financeiro")
         out.append(_item(f"cobranca:p{pid}", "financeiro", f"Cobrar {g['nome']}: {logic.reais(g['total'])}, {coisa}", texto,
-                         f"/pacientes/{pid}?aba=financeiro", "alta" if dias > 14 else "media", None, pid, acao, hoje_cobrado))
+                         f"/pacientes/{pid}?aba=financeiro", "alta" if dias > 14 else "media", None, pid, acao, hoje_cobrado,
+                         **({"sem_pix": True} if sem_pix else {})))
     resto = grupos[MAX_COBRANCAS:]
     if resto:
         total = sum(g["total"] for _, g in resto)
@@ -540,11 +608,33 @@ def _entradas(d: date, agora: datetime) -> list[dict]:
     return out
 
 
+IMPOSTOS_S = 300  # the taxes' estimate (the carnê-leão of the year) is worked out again at most every 5 minutes...
+_impostos_feitos: dict[tuple, tuple] = {}
+
+
+def _vencimentos(d: date) -> list[dict]:
+    """...or as soon as a payment, a bill, the fluxo or the tax profile changes: the list asks every 30 seconds per open
+    tab, and a practice with years of sessions takes a tenth of a second to add up the year."""
+    base = tuple(db.row("SELECT (SELECT COUNT(*) FROM charges WHERE pago_em IS NOT NULL) pagos, (SELECT MAX(pago_em) FROM charges) ultimo, "
+                        "(SELECT COUNT(*) || ':' || COUNT(paga_em) || ':' || TOTAL(valor) FROM despesas) contas, "
+                        "(SELECT COUNT(*) || ':' || COUNT(pago_em) || ':' || TOTAL(valor) FROM lancamentos) fluxo, "
+                        "(SELECT COUNT(*) || ':' || MAX(id) FROM appointments) sessoes, (SELECT fiscal FROM profile WHERE id = 1) fiscal").values())
+    chave = (str(db.db_path()), d.isoformat(), db.now().date().isoformat())
+    feito = _impostos_feitos.get(chave)
+    if feito and feito[0] == base and time.monotonic() - feito[1] < IMPOSTOS_S:
+        return feito[2]
+    lista = tributos.vencimentos(d, d + timedelta(days=5))
+    if len(_impostos_feitos) > 256:
+        _impostos_feitos.clear()
+    _impostos_feitos[chave] = (base, time.monotonic(), lista)
+    return lista
+
+
 def _impostos(d: date, agora: datetime) -> list[dict]:
     """Taxes due within five days (tributos.vencimentos). One already in the fluxo de caixa is a bill there instead."""
     hoje = agora.date()
     out = []
-    for v in tributos.vencimentos(d, d + timedelta(days=5)):
+    for v in _vencimentos(d):
         if v["tipo"] in ("reforma", "receita_saude") or v.get("aproximada"):
             continue  # the reform's dates are news, not bills; the Receita Saúde has its own line
         if v.get("lancado"):
@@ -560,18 +650,16 @@ def _receita(d: date, agora: datetime) -> list[dict]:
     """The Receita Saúde receipts still to issue, in one line, with the month's deadline when it is close."""
     if not tributos.e_pf(tributos.perfil()):
         return []
-    linhas = tributos.receita_linhas(None, pendentes=True)
-    if not linhas:
+    n = tributos._pendentes_contagem()  # counted in the database: a practice that never ticks receipts has thousands
+    if not n:
         return []
     hoje = agora.date()
-    mes = hoje.isoformat()[:7]
-    antigos = [x for x in linhas if (x["pago_em"] or "")[:7] < mes]
+    antigos = tributos._pendentes_contagem(antes=hoje.isoformat()[:7])
     prazo = tributos.ultimo_dia_util(hoje.year, hoje.month)
-    n = len(linhas)
     texto = "Os dados de cada pagamento estão prontos para copiar."
     if antigos:
         prio = "alta"
-        texto += f" {_plural(len(antigos), 'é de mês anterior', 'são de meses anteriores')}: o prazo já passou."
+        texto += f" {_plural(antigos, 'é de mês anterior', 'são de meses anteriores')}: o prazo já passou."
     elif (prazo - hoje).days <= 5:
         prio = "alta"
         texto += f" O prazo deste mês termina {_rel(prazo, hoje)}." if (prazo - hoje).days <= 1 else f" O prazo deste mês termina em {_ddmm(prazo)}."
@@ -599,10 +687,10 @@ def _lotes(d: date, agora: datetime) -> list[dict]:
 
 # today's list has everything; a day ahead (planning) only what belongs to that day
 FONTES_DO_DIA = [_sessoes, _eventos, _aniversarios, _contratos, _contas, _entradas, _impostos]
-FONTES_DE_HOJE = [_mensagens, _pedidos, _sugestoes, _evolucoes, _registros, _tarefas, _escalas, _cpfs, _cobrancas, _receita, _lotes]
+FONTES_DE_HOJE = [_sem_registro, _mensagens, _pedidos, _sugestoes, _evolucoes, _registros, _tarefas, _escalas, _cpfs, _cobrancas, _receita, _lotes]
 # what a member of the team sees of the day (equipe.py): each source by the switch of its area. The clinical ones
 # (None) only with clinical access, and then only the lines of the patients it covers
-PERMISSAO = {_sessoes: "agenda_confirmar", _mensagens: "agenda_confirmar", _eventos: "agenda_ver", _sugestoes: "agenda_ver",
+PERMISSAO = {_sessoes: "agenda_confirmar", _sem_registro: "agenda_confirmar", _mensagens: "agenda_confirmar", _eventos: "agenda_ver", _sugestoes: "agenda_ver",
              _pedidos: "espera", _aniversarios: "pacientes_ver", _contratos: "pacientes_ver", _cpfs: "pacientes_ver",
              _cobrancas: "financeiro_cobrar", _lotes: "financeiro_cobrar", _contas: "financeiro_caixa", _entradas: "financeiro_caixa",
              _impostos: "financeiro_caixa", _receita: "financeiro_caixa",
@@ -786,7 +874,12 @@ def do_dia(dia: date | None = None, todos: bool = False) -> dict:
     if not equipe.eh_membro():  # the psychologist's own items stay theirs
         lista += _meus(d, hoje, adiados)
     lista.sort(key=_ordem)
-    mostrar = lista if todos else lista[:LIMITE]
+    mostrar = lista
+    if not todos:
+        # the psychologist's own items keep up to half the list: one just added never hides in "e mais N" under a long day
+        meus = [i for i in lista if not i["auto"]]
+        mostrar = [i for i in lista if i["auto"]][:max(LIMITE - len(meus), LIMITE // 2)]
+        mostrar += meus[:LIMITE - len(mostrar)]
     ids = {id(i) for i in mostrar}
     grupos = []
     for g, nome in GRUPOS:
@@ -853,20 +946,44 @@ def _id_afazer(chave: str) -> tuple[int, str | None] | None:
     return (int(m.group(1)), m.group(2)) if m else None
 
 
+PASSOS = ("importar", "horarios", "pix", "todos")   # the Visão geral's first steps that can be skipped ("todos": the whole card)
+
+
+def passos_feitos() -> list[str]:
+    """The first steps the psychologist skipped or said were already right (main.overview)."""
+    return [p for p in db.loads(db.value("SELECT valor FROM meta WHERE chave = 'primeiros_passos'"), []) if p in PASSOS]
+
+
+def _passo(passo: str, feito: bool) -> dict:
+    if equipe.eh_membro():
+        raise HTTPException(403, "Os primeiros passos são do psicólogo responsável.")
+    if passo not in PASSOS:
+        raise HTTPException(422, "Passo desconhecido.")
+    feitos = [p for p in passos_feitos() if p != passo] + ([passo] if feito else [])
+    with db.tx() as c:
+        c.execute("INSERT INTO meta (chave, valor) VALUES ('primeiros_passos', ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor",
+                  (json.dumps(feitos),))
+    return {"ok": True}
+
+
 def _limpar_marcas(c) -> None:
     c.execute("DELETE FROM pendencias_marcas WHERE dia < ?", ((_hoje() - timedelta(days=120)).isoformat(),))
 
 
 @router.get("/pendencias")
 def ver_pendencias(dia: str = "", todos: bool = False):
-    return do_dia(_dia_lista(dia), todos)
+    from .main import _Json  # late: main imports this module. Written as JSON in this thread, not in the event loop
+    return _Json(do_dia(_dia_lista(dia), todos))
 
 
 @router.post("/pendencias/marcar")
 def marcar(body: dict = Body(...)):
-    """{chave, dia, feita}: an item done (or not) on that day."""
-    chave, d = _chave(body.get("chave")), _dia_marca(body.get("dia"))
+    """{chave, dia, feita}: an item done (or not) on that day. "passo:<nome>": a first step of the Visão geral skipped."""
+    chave = _chave(body.get("chave"))
     feita = bool(body.get("feita", True))
+    if chave.startswith("passo:"):
+        return _passo(chave[6:], feita)
+    d = _dia_marca(body.get("dia"))
     agora = iso(db.now())
     proprio = _id_afazer(chave)
     with db.tx() as c:

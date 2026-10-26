@@ -1,6 +1,36 @@
 /* Financeiro: overview, fluxo de caixa, cobrança, convênios (pages/financeiro). Tokens from styles.css, so light and
    dark follow the app; the chart's two hues are --viz-1 (in) and --viz-2 (out), as in Gestão. */
 
+/* ---------------------------------------------------------------- the tab under the fixed title and tabs: its first line
+   holds what it is (or its period) and its actions, so the tabs never move from one tab to another */
+.fin-aba { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
+.fin-ferramentas { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; min-height: 40px; }
+.fin-ferramentas-t { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; min-width: 0; }
+.fin-ferramentas-a { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.fin-ferramentas .fin-periodo { flex-direction: row; flex-wrap: wrap; gap: 8px 12px; }
+@media (max-width: 640px) {
+  .fin-ferramentas { flex-direction: column; align-items: stretch; }
+  .fin-ferramentas-t { justify-content: center; }
+  .fin-ferramentas .fin-periodo { justify-content: center; }
+  .fin-ferramentas-a { margin-left: 0; }
+  .fin-ferramentas-a > .btn { flex: 1 1 0; justify-content: center; }
+}
+/* a finger's room on the phone (44px): icon buttons, check boxes, the small links, the names in the lists; the padding
+   is taken back by a margin, so the layout does not move */
+@media (max-width: 720px) {
+  :is(.fin-acoes, .fin-nav) .icon-btn { min-width: 44px; min-height: 44px; }
+  :is(.fin-aba, .content:has(> .g-agora)) .btn.sm { min-height: 40px; }
+  :is(.custos-t, .trib-rs) input[type="checkbox"] { width: 22px; height: 22px; }
+  :is(.custos-t, .trib-rs) label.row { min-height: 44px; }
+  :is(.fin-aba, .g-grafico) .linkish, .kpi .linkish { display: inline-block; padding: 12px 6px; margin: -12px -6px; }
+  .g-lista a { display: inline-block; padding-block: 12px; margin-block: -12px; }
+}
+/* a name that opens the patient, with room for a finger around it (tablets too) */
+@media (max-width: 860px) { .fin-aba .fin-link { display: inline-block; padding-block: 11px; margin-block: -11px; } }
+/* under a money field: how it was read, or why not */
+.fin-lido { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.fin-lido.erro { color: var(--bad); }
+
 /* ---------------------------------------------------------------- the period */
 .fin-periodo { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .fin-nav { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; }
@@ -28,7 +58,7 @@
 .fin-valor { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fin-valor.entrada { color: var(--ok); }
 .fin-valor.saida { color: var(--bad); }
-.fin-valor.prev { opacity: .78; font-weight: 500; }
+.fin-valor.prev { color: var(--muted); font-weight: 500; }
 
 /* ---------------------------------------------------------------- the chart */
 .fin-grafico svg text { user-select: none; }
@@ -96,6 +126,8 @@
 /* ---------------------------------------------------------------- tables that become cards on a phone */
 table.fin-t td { vertical-align: middle; }
 .fin-acoes { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
+/* a paid charge's receipts, one under the other: the comprovante (sent, or ready to send) and the Receita Saúde's */
+.fin-recibos { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; }
 /* a panel opened from a table cell does not take the cell's alignment */
 .fin-acoes :is(.drawer, .drawer-bg) { text-align: left; font-weight: 400; white-space: normal; }
 .drawer .df .fin-falta { margin-right: auto; }
@@ -114,6 +146,7 @@ table.fin-t td { vertical-align: middle; }
   table.t.fin-t td { border: 0; padding: 0; text-align: left; min-width: 0; }
   table.t.fin-t td[data-rotulo]:not([data-rotulo=""])::before { content: attr(data-rotulo) ": "; color: var(--muted); font-size: 12px; }
   table.t.fin-t .fin-acoes { justify-content: flex-start; }
+  table.t.fin-t .fin-recibos { align-items: flex-start; text-align: left; }
   /* the charges: who and how much, what and when, the state, the actions */
   table.t.fin-cobrancas tr { grid-template-areas: "a d" "b c" "e e" "f f"; }
   table.t.fin-cobrancas td:nth-child(1) { grid-area: a; }
@@ -149,6 +182,10 @@ table.fin-t td { vertical-align: middle; }
 .fin-devedores li:first-child { border-top: 0; }
 .fin-devedores b.num { font-variant-numeric: tabular-nums; }
 @media (max-width: 480px) { .fin-devedores li { grid-template-columns: minmax(0, 1fr) auto; } .fin-devedores li .btn { grid-column: 1 / -1; justify-self: start; } }
+/* what the patient said they paid: the one an alert opened stands out */
+.fin-avisados li.destaque { background: var(--brand-soft); border-radius: 8px; padding-inline: 10px; margin-inline: -10px; }
+@media (max-width: 480px) { .fin-avisados li .fin-acoes { grid-column: 1 / -1; justify-content: flex-start; } .fin-avisados li .fin-acoes .btn { grid-column: auto; } }
+.fin-anteriores { align-self: center; }
 
 /* ---------------------------------------------------------------- convênios */
 .fin-convenios { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px; }
@@ -173,6 +210,20 @@ table.fin-t td { vertical-align: middle; }
 .convenio-rapido-dois { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 @media (max-width: 480px) { .convenio-rapido-dois { grid-template-columns: 1fr; } }
 .fin-comprovante { display: flex; align-items: center; }
+
+/* ---------------------------------------------------------------- Receita Saúde: the queue month by month, the guides folded */
+.trib-rs-meses { display: flex; flex-direction: column; border-top: 1px solid var(--line-soft); }
+.trib-rs-mes { border-bottom: 1px solid var(--line-soft); }
+.trib-rs-mes:last-child { border-bottom: 0; }
+:is(.trib-rs-mes, .trib-guia) > summary { list-style: none; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; cursor: pointer; min-height: 44px; padding: 8px 20px; }
+.trib-guia > summary { padding: 8px 4px; font-weight: 600; font-size: 14px; border-radius: 8px; }
+:is(.trib-rs-mes, .trib-guia) > summary::-webkit-details-marker { display: none; }
+:is(.trib-rs-mes, .trib-guia) > summary:hover { background: var(--surface-2); }
+:is(.trib-rs-mes, .trib-guia) > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+:is(.trib-rs-mes, .trib-guia) .seta { color: var(--faint); transition: transform .15s; flex: none; }
+:is(.trib-rs-mes, .trib-guia)[open] > summary .seta { transform: rotate(90deg); }
+.trib-guia > :not(summary) { margin: 4px 4px 12px 27px; }
+.trib-atencao { margin: 8px 0 0; padding-top: 10px; border-top: 1px solid var(--line-soft); }
 
 /* ---------------------------------------------------------------- the refund report, on its sheet */
 .fin-relatorio-barra { justify-content: space-between; gap: 10px; max-width: 760px; width: 100%; margin: 0 auto; }

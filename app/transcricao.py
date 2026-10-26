@@ -44,15 +44,15 @@ TERMO_PSI = [
     "Só transcrevo a sessão de quem autorizou, pelo aplicativo ou por termo assinado que eu guardo. O paciente pode retirar a autorização quando quiser.",
     "Aviso o paciente antes de começar. Na Sala do Navid ele vê o aviso na tela durante toda a transcrição. Pelo Google Meet, aviso em voz alta e no chat do Meet, e a página da sessão no Navid mostra o aviso.",
     "Não fica gravado nenhum áudio: só o texto, cifrado, pelo prazo que eu escolher. Apagar é definitivo.",
-    "No modo navegador, o Chrome ou o Edge enviam o som ao serviço de voz do Google ou da Microsoft para virar texto. No modo servidor, isso acontece neste computador (faster-whisper) ou no serviço configurado. Pelo Google Meet, o Navid ouve a aba do Meet que eu compartilhar (a voz do paciente) e o meu microfone, sempre no modo servidor.",
+    "No modo navegador, o Chrome ou o Edge enviam o som ao serviço de voz do Google ou da Microsoft para virar texto. No modo servidor, o som vai ao servidor do Navid, que transcreve ali mesmo ou pelo serviço de transcrição contratado pelo Navid. Pelo Google Meet, o Navid ouve a aba do Meet que eu compartilhar (a voz do paciente) e o meu microfone, sempre no modo servidor.",
     "Se eu ligar o rascunho com IA, o texto da transcrição e as minhas anotações da sessão vão para a IA da Anthropic só para sugerir um rascunho da evolução. O Navid não envia o nome nem os dados de cadastro do paciente, e pelos termos da Anthropic esses dados não treinam a IA. O rascunho é uma sugestão: eu reviso, corrijo e respondo pelo que vai para o prontuário.",
     "Os dados de saúde seguem a LGPD (dado sensível, art. 11) e o Código de Ética do Psicólogo (sigilo, art. 9º).",
 ]
 TERMO_PACIENTE = [
-    "Com a sua autorização, o que é dito nas sessões pode virar texto para ajudar seu psicólogo a registrar o atendimento.",
-    "Não fica gravado nenhum áudio. O texto é guardado cifrado, só o seu psicólogo pode ler, e ele é apagado no prazo combinado.",
+    "Com a sua autorização, o que é dito nas sessões pode virar texto para ajudar quem atende você a registrar o atendimento.",
+    "Não fica gravado nenhum áudio. O texto é guardado cifrado, só quem atende você pode ler, e ele é apagado no prazo combinado.",
     "Você é avisado antes de começar e vê o aviso na página da sessão no Navid. Pelo Google Meet, o aviso também vai no chat da chamada. Você pode pedir para parar a qualquer momento.",
-    "Se o seu psicólogo usar, uma IA da Anthropic lê o texto para sugerir um rascunho do registro, que ele revisa. Seu nome e seus dados de cadastro não vão junto, e o texto não é usado para treinar a IA.",
+    "Se quem atende você usar, uma IA da Anthropic lê o texto para sugerir um rascunho do registro, que é revisado antes de entrar no prontuário. Seu nome e seus dados de cadastro não vão junto, e o texto não é usado para treinar a IA.",
     "A autorização vale até você retirar, aqui mesmo, quando quiser. Retirar não muda nada no seu atendimento.",
 ]
 
@@ -134,7 +134,7 @@ def salvar_config(body: dict) -> dict:
         if body["motor"] not in ("navegador", "servidor"):
             raise ValueError("Escolha como transcrever.")
         if body["motor"] == "servidor" and not motor_servidor():
-            raise ValueError("O modo servidor precisa do faster-whisper instalado ou de NAVID_TRANSCRICAO_URL e NAVID_TRANSCRICAO_CHAVE.")
+            raise ValueError("O modo servidor ainda não está disponível neste servidor. Use o modo navegador ou fale com o suporte do Navid.")
         cfg["motor"] = body["motor"]
     if "ia" in body:
         if body["ia"]:
@@ -178,8 +178,13 @@ def termo_novo(pid: int) -> bool:
     return bool(c) and c["versao"] >= VERSAO_PACIENTE
 
 
-def pode_transcrever(pid: int, meet: bool = False) -> str | None:
-    """Why a session of this patient cannot be transcribed now (`meet`: through the Meet tab), or None."""
+def chave_parada(aid: int) -> str:
+    """The patient's "Parar só nesta sessão", from the call (app/sala.py): this session is not transcribed again."""
+    return f"transcricao:parada:{aid}"
+
+
+def pode_transcrever(pid: int, meet: bool = False, aid: int | None = None) -> str | None:
+    """Why a session of this patient (`aid`: this one) cannot be transcribed now (`meet`: through the Meet tab), or None."""
     cfg = config()
     if not cfg["ativa"]:
         return "A transcrição está desligada nas configurações."
@@ -187,12 +192,14 @@ def pode_transcrever(pid: int, meet: bool = False) -> str | None:
         return "O termo da transcrição mudou: aceite de novo nas configurações."
     if not consentimento(pid):
         return "O paciente ainda não autorizou a transcrição (ou retirou a autorização)."
+    if aid and db.value("SELECT 1 FROM meta WHERE chave = ?", chave_parada(aid)):
+        return "O paciente pediu para parar a transcrição desta sessão. Na próxima, dá para transcrever de novo."
     if meet and not termo_novo(pid):
         return "Para transcrever pelo Google Meet, o paciente precisa renovar a autorização: o termo agora fala do Meet e da IA. O pedido já aparece no app dele."
     if db.so_no_brasil() and not meet and cfg["motor"] == "navegador":
         return "Neste servidor a transcrição não usa o navegador (o som iria ao Google ou à Microsoft, fora do Brasil): escolha o modo servidor nas configurações."
     if meet and not motor_servidor():
-        return "Pelo Google Meet, a transcrição usa o modo servidor, que ainda não está pronto aqui: falta o faster-whisper ou um serviço de transcrição (veja o README)."
+        return "Pelo Google Meet, a transcrição usa o modo servidor, que ainda não está disponível neste servidor. Fale com o suporte do Navid."
     return None
 
 
@@ -265,4 +272,4 @@ def transcrever(audio: bytes, tipo: str) -> str:
                 return " ".join(p.text.strip() for p in partes)
             finally:
                 os.unlink(caminho)
-    raise ValueError("Não há transcrição no servidor: instale o faster-whisper ou configure NAVID_TRANSCRICAO_URL e NAVID_TRANSCRICAO_CHAVE.")
+    raise ValueError("A transcrição no servidor não está disponível agora. Fale com o suporte do Navid.")

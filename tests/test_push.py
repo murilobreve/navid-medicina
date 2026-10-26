@@ -312,11 +312,11 @@ def test_lembrete_so_para_quem_ligou_os_avisos(api, rede, monkeypatch):
         assert db.value("SELECT COUNT(*) FROM outbox WHERE patient_id = ? AND origem = 'lembrete'", p2) == 1  # Bruno got the WhatsApp
     assert [f["endpoint"] for f in todas] == [sub["endpoint"]]
     f = todas[0]
-    assert (f["titulo"], f["corpo"], f["url"], f["urgencia"], f["ttl"]) == ("Espaço Clara", "Sua sessão é amanhã às 12:00", f"/paciente/sessao/{a1}", "normal", 23 * 3600)
+    assert (f["titulo"], f["corpo"], f["url"], f["urgencia"], f["ttl"]) == ("Espaço Clara", "Sua sessão é amanhã às 12h", f"/paciente/sessao/{a1}", "normal", 23 * 3600)
     with consultorio():
         assert push.drenar() == 1
     aviso = abrir(rede.chamadas[-1]["body"], k, segredo)
-    assert aviso == {"title": "Espaço Clara", "body": "Sua sessão é amanhã às 12:00", "url": f"/paciente/sessao/{a1}", "tag": f"sessao-{a1}"}
+    assert aviso == {"title": "Espaço Clara", "body": "Sua sessão é amanhã às 12h", "url": f"/paciente/sessao/{a1}", "tag": f"sessao-{a1}"}
     sem_nada_clinico(json.dumps(aviso, ensure_ascii=False))
     assert "Marina" not in json.dumps(aviso)
     # one hour before: the time it starts, urgent, and worth delivering only until then
@@ -341,7 +341,7 @@ def test_tarefa_documento_contrato_e_cobranca_com_texto_generico(api):
     aid = sessao(api, pid, "2026-10-12T10:00")
     with consultorio():
         cid = db.value("SELECT id FROM charges WHERE appointment_id = ?", aid)
-    assert api.post(f"/api/charges/{cid}/cobrar", json={}).status_code == 200
+    assert api.post(f"/api/charges/{cid}/cobrar", json={"sem_pix": True}).status_code == 200  # no Pix key here: a plain reminder
     f = fila_de(sub["endpoint"])
     assert [(x["titulo"], x["corpo"], x["url"]) for x in f] == [
         ("Espaço Clara", "Você tem uma tarefa nova", "/paciente/tarefas"),
@@ -367,12 +367,12 @@ def test_pedido_da_pagina_e_pagamento_avisam_o_psicologo(api):
     ids = [sessao(api, pid, "2026-10-13T10:00"), sessao(api, pid, "2026-10-20T10:00")]
     with consultorio():
         cobrancas = [db.value("SELECT id FROM charges WHERE appointment_id = ?", a) for a in ids]
-    for cid in cobrancas:  # "Já paguei" informs each open charge in turn
+    for cid in cobrancas:  # "Avisar que paguei" on each open charge: informed, not paid, until the psychologist confirms
         assert pac.post(f"/api/charges/{cid}/pagar", json={}).status_code == 200
     f = fila_de(sub["endpoint"])
     assert [(x["titulo"], x["corpo"], x["url"]) for x in f] == [
         ("Pedido pela sua página", "Bruna quer marcar uma conversa.", "/agenda?aba=pedidos"),
-        ("Pagamento informado", "Otávio informou que pagou pelo Pix. Confira no banco.", "/financeiro"),  # one notice for both
+        ("Pagamento informado", "Otávio avisou que pagou pelo Pix. Confira no banco e confirme o recebimento.", "/financeiro?aba=cobranca"),  # one notice for both
     ]
     api.request("DELETE", "/api/push/inscricao", json={"endpoint": sub["endpoint"]})
 
@@ -420,11 +420,16 @@ def test_service_worker_e_manifesto_servidos(api):
     r = api.get("/sw.js")
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/javascript") and r.headers["cache-control"] == "no-cache"
     assert 'addEventListener("push"' in r.text and 'addEventListener("notificationclick"' in r.text
-    assert 'addEventListener("fetch"' not in r.text and "caches." not in r.text  # nothing cached, ever
+    # no data cached, ever: the worker only answers a page that failed for lack of network, with the static offline page
+    assert 'if (e.request.mode !== "navigate") return;' in r.text
+    assert re.findall(r"\.add(?:All)?\(([^)]*)\)", r.text) == ['"/offline.html"'] and "cache.put" not in r.text and ".put(" not in r.text
+    off = api.get("/offline.html")
+    assert off.status_code == 200 and "Sem internet" in off.text and "<script" not in off.text
     m = api.get("/manifest.webmanifest")
     assert m.status_code == 200 and m.headers["content-type"].startswith("application/manifest+json") and m.headers["cache-control"] == "no-cache"
     j = m.json()
-    assert (j["name"], j["start_url"], j["scope"], j["display"]) == ("Navid", "/", "/", "standalone")
+    # the installed app opens at /?app=1: a patient whose session ended goes to their clinic's door (App.tsx), not Navid's
+    assert (j["name"], j["id"], j["start_url"], j["scope"], j["display"]) == ("Navid", "/", "/?app=1", "/", "standalone")
     assert {i["sizes"] for i in j["icons"]} == {"192x192", "512x512"} and any(i["purpose"] == "maskable" for i in j["icons"])
     for i in j["icons"]:
         assert api.get(i["src"]).status_code == 200

@@ -39,6 +39,9 @@
 .mig-rodape { display: flex; flex-direction: column; gap: 6px; align-items: center; text-align: center; }
 .mig-rodape p { max-width: 640px; }
 .mig-rodape svg { vertical-align: -2px; margin-right: 6px; }
+.mig-modelos { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.mig-modelos .btn svg { margin-right: 0; }
+.mig-arqs li.fora b { color: var(--muted); }
 .mig-acoes { display: flex; justify-content: center; }
 
 /* step 2: reading */
@@ -139,10 +142,12 @@
   .mig-barra { padding: 8px; gap: 4px; flex-wrap: nowrap; }
   .mig-barra .btn.ghost { padding: 8px 10px; }
   .mig-barra .btn.lg { flex: 1; width: auto; padding: 10px 12px; font-size: 14.5px; }
-  .mig-cols li { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .mig-cols li > :first-child { grid-column: 1 / -1; }
+  /* one column under the other: the column's name and examples, where it goes, its format only when there is one */
+  .mig-cols li { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .mig-cols .mig-sem-formato { display: none; }
   .mig-cols .mig-cols-h { display: none; }
   .mig-valores ul { grid-template-columns: minmax(0, 1fr); }
+  .mig-cols .input, .mig-valores .input { font-size: 16px; }   /* 16 px: the phone does not zoom into the field */
   .mig-hist li { grid-template-columns: minmax(0, 1fr) auto; }
   .mig-hist-data { grid-column: 1; }
   .mig-hist li > .col { grid-column: 1 / -1; grid-row: 2; }

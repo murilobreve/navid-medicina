@@ -10,7 +10,7 @@ os.environ.setdefault("DIVA_NOW", "2026-10-05T13:00")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import abordagens, central, db, logic, main  # noqa: E402
+from app import abordagens, auth, central, db, logic, main, pendencias  # noqa: E402
 
 from . import exemplo  # noqa: E402
 
@@ -20,6 +20,16 @@ SLUG = {}
 def consultorio():
     """Direct database work in the test consultório's own file."""
     return db.usar(central.caminho(SLUG["rafael"]))
+
+
+def _pendencias() -> dict[str, list[dict]]:
+    """The day's list (pendencias.do_dia, what GET /api/pendencias answers), its lines by kind ("evolucao", "pedido"...)."""
+    with consultorio():
+        itens = [i for g in pendencias.do_dia(todos=True)["grupos"] for i in g["itens"]]
+    por: dict[str, list[dict]] = {}
+    for i in itens:
+        por.setdefault(i["chave"].split(":")[0], []).append(i)
+    return por
 
 
 def recarregar_exemplo(manter: tuple[str, ...] | None = None):
@@ -118,7 +128,9 @@ def test_automation_off_stops_it(api):
 
 def test_reset_empty_keeps_name(api):
     api.put("/api/profile", json={"nome": "Dr. Teste", "crp": "06/12345", "chave_pix": "teste@exemplo.com.br", "valor_sessao": 180})
-    api.post("/api/reset", json={})
+    assert api.post("/api/reset", json={}).status_code == 422                                     # APAGAR typed and the password
+    assert api.post("/api/reset", json={"confirmar": "APAGAR", "senha": "outra-senha"}).status_code == 403
+    assert api.post("/api/reset", json={"confirmar": "apagar", "senha": "senha-forte-1"}).status_code == 200
     p = api.get("/api/profile").json()
     assert p["nome"] == "Dr. Teste" and p["modo"] == "vazio"
     assert p["chave_pix"] == "teste@exemplo.com.br" and p["valor_sessao"] == 180
@@ -185,8 +197,8 @@ def test_invite_gives_the_patient_only_their_own_space(api):
         assert any("retirou a autorização" in a["titulo"] for a in api.get(f"/api/patients/{marina['id']}").json()["alertas"])
         api.delete(f"/api/transcricoes/{tid}")
         api.put("/api/transcricao", json={"ativa": False})
-        # the invite works once
-        assert pac.post(f"/api/c/{SLUG['rafael']}/convites/{token}", json={"email": "b@teste.com", "senha": "12345678"}).status_code == 404
+        # the invite works once (410: used, so the page leads to the login instead of asking for a new link)
+        assert pac.post(f"/api/c/{SLUG['rafael']}/convites/{token}", json={"email": "b@teste.com", "senha": "12345678"}).status_code == 410
         pac.post("/api/auth/sair", json={})
         assert pac.get("/api/me").status_code == 401
         assert pac.post("/api/auth/entrar", json={"email": "marina@teste.com", "senha": "errada-123"}).status_code == 401
@@ -413,7 +425,8 @@ def test_branding_and_own_messages(api):
     assert api.put("/api/profile", json={"mensagens": {"inventada": "x"}}).status_code == 422
     with TestClient(main.app) as anon:                               # the consultório's page, before any login
         m = anon.get(f"/api/c/{SLUG['rafael']}").json()
-        assert m["nome_consultorio"] == "Consultório Rafael Monteiro" and m["foto"] == foto and m["boas_vindas"].startswith("Que bom")
+        assert m["nome_consultorio"] == "Consultório Rafael Monteiro" and m["boas_vindas"].startswith("Que bom")
+        assert m["foto"] == f"/api/c/{SLUG['rafael']}/foto?v={auth.versao_foto(foto)}"   # its address, never its bytes
         assert anon.get("/api/c/nao-existe").status_code == 404
     pid = next(x["id"] for x in api.get("/api/patients").json() if x["nome"] == "Marina Lopes")
     api.post("/api/tasks", json={"patient_id": pid, "titulo": "Caminhar"})
@@ -453,11 +466,13 @@ def test_link_in_bio_page_and_interest_form(api):
     w = api.get("/api/waitlist").json()
     assert "Robô" not in [x["nome"] for x in w] and "Bruna Lima" in [x["nome"] for x in w if x["origem"] == "pagina"]  # the robot isn't there
     assert next(x for x in w if x["nome"] == "Bruna Lima")["mensagem"] == "Ansiedade no trabalho."
-    assert any(a["titulo"] == "Bruna Lima quer marcar uma conversa" for a in api.get("/api/alerts").json())
+    alerta = next(a for a in api.get("/api/alerts").json() if a["titulo"] == "Bruna Lima quer marcar uma conversa")
+    assert alerta["texto"] == "Chegou pela página da clínica (link na bio). Está na lista de espera com o WhatsApp."
     with TestClient(main.app) as spam:                                                                   # ten from one address, then a pause
         codes = [spam.post(url, json={"nome": f"S{i}", "telefone": "(21) 97777-1234", "aceite": True}).status_code for i in range(12)]
         assert codes.count(429) >= 1
-    api.put("/api/profile", json={"aceitando": True, "mostrar_whatsapp": False, "foto": ""})
+    api.put("/api/profile", json={"aceitando": True, "mostrar_whatsapp": False})
+    api.post("/api/fotos/perfil", json={"campo": "foto", "dados": ""})
 
 
 def _paciente_entra(api, nome: str, email: str) -> tuple[TestClient, int]:
@@ -495,13 +510,13 @@ def test_public_page_offers_free_times_and_books_the_one_asked(api):
         assert anon.post(url, json={**base, "horario": livres[0]}).status_code == 200
     w = next(x for x in api.get("/api/waitlist").json() if x["nome"] == "Carla Dias")
     assert w["horario"] == livres[0] and w["origem"] == "pagina" and w["contatado_em"] is None
-    assert any(a["titulo"].startswith("Carla Dias quer marcar uma conversa (") for a in api.get("/api/alerts").json())
+    alerta = next(a for a in api.get("/api/alerts").json() if a["titulo"].startswith("Carla Dias quer marcar uma conversa ("))
+    assert "Pedidos de horário" in alerta["texto"] and "lista de espera" not in alerta["texto"]  # not in Pacientes, Em espera
     pedido = next(m for m in api.get("/api/outbox").json() if m["origem"] == "pedido" and m["nome"] == "Carla Dias")
     assert pedido["texto"].startswith("Oi, Carla.")
-    pend = {p["chave"]: p for p in api.get("/api/overview").json()["pendencias"]}
-    assert pend["pedidos"]["n"] == 2                                                # Bianca (example) and Carla
+    assert len(_pendencias()["pedido"]) == 2                                       # Bianca (example) and Carla
     assert next(x for x in api.post(f"/api/waitlist/{w['id']}/contatado", json={}).json() if x["id"] == w["id"])["contatado_em"]
-    assert api.get("/api/overview").json()["pendencias"][[p["chave"] for p in api.get("/api/overview").json()["pendencias"]].index("pedidos")]["n"] == 1
+    assert len(_pendencias()["pedido"]) == 1
     novo = api.post(f"/api/waitlist/{w['id']}/agendar", json={}).json()["patient_id"]     # the time she asked for
     assert _sessoes(api, novo)[0]["inicio"] == livres[0]
     with TestClient(main.app) as anon:
@@ -648,9 +663,10 @@ def test_receita_saude_list_and_cpf(api):
 
 def test_overview_lists_what_is_left_to_do(api):
     recarregar_exemplo()
-    pend = {p["chave"]: p for p in api.get("/api/overview").json()["pendencias"]}
-    assert pend["evolucoes"]["n"] == 2 and {i["nome"] for i in pend["evolucoes"]["itens"]} == {"Gustavo Ribeiro", "Iara Teixeira"}
-    assert pend["receita"]["n"] >= 1 and pend["pedidos"]["n"] == 1 and pend["registros"]["n"] >= 1
+    api.get("/api/overview")  # the automations of the reloaded example (the trajectory alert below)
+    pend = _pendencias()
+    assert {i["titulo"] for i in pend["evolucao"]} == {"Escrever a evolução de Gustavo Ribeiro", "Escrever a evolução de Iara Teixeira"}
+    assert len(pend["receita"]) == 1 and len(pend["pedido"]) == 1 and pend["registros"]
     gus = next(p for p in api.get("/api/patients").json() if p["nome"] == "Gustavo Ribeiro")
     assert gus["fora_trajetoria"] is True
     assert api.get(f"/api/patients/{gus['id']}").json()["trajetoria"] == {"inicio": 15, "atual": 13, "semanas": 6}
@@ -831,16 +847,17 @@ def test_logo_is_kept_whole_and_shown_as_a_logo(api):
     r = api.put("/api/profile", json={"foto": logo, "foto_tipo": "logo"})
     assert r.status_code == 200, r.text
     p = r.json()
-    assert p["foto"] == logo and p["foto_tipo"] == "logo"
+    assert p["foto"] == auth.url_foto("foto", logo, SLUG["rafael"]) and p["foto_tipo"] == "logo"
     assert api.get("/api/me").json()["marca"]["foto_tipo"] == "logo"           # the menu, the invite and the phone show it whole
     assert api.get(f"/api/c/{SLUG['rafael']}").json()["foto_tipo"] == "logo"
     assert api.put("/api/profile", json={"foto_tipo": "banner"}).status_code == 422
     assert api.put("/api/profile", json={"foto_tipo": "foto"}).json()["foto_tipo"] == "foto"
     rosto = "data:image/jpeg;base64," + "B" * 200                              # the psychologist's own photo, apart from the icon
     p = api.put("/api/profile", json={"foto_psi": rosto}).json()
-    assert p["foto_psi"] == rosto and p["foto"] == logo
-    assert api.get(f"/api/c/{SLUG['rafael']}").json()["foto_psi"] == rosto
-    assert api.put("/api/profile", json={"foto_psi": "javascript:alert(1)"}).status_code == 422
+    assert p["foto_psi"] == auth.url_foto("foto_psi", rosto, SLUG["rafael"]) and p["foto"] == auth.url_foto("foto", logo, SLUG["rafael"])
+    assert api.get(f"/api/c/{SLUG['rafael']}").json()["foto_psi"] == p["foto_psi"]
+    assert api.put("/api/profile", json={"foto_psi": "data:text/html;base64,AAAA"}).status_code == 422
+    assert api.put("/api/profile", json={"foto_psi": "javascript:alert(1)"}).json()["foto_psi"] == p["foto_psi"]  # never kept
 
 
 def test_humanist_approach_has_its_wiki(api):
@@ -1125,6 +1142,63 @@ def test_psychologist_edits_an_evolution(api):
     assert api.patch("/api/notes/999999", json={"texto": "x"}).status_code == 404
 
 
+def test_uma_aba_desatualizada_nao_grava_no_prontuario_de_outro(api, tmp_path):
+    """A draft thrown away in one tab, a new one for another patient, and the old tab still typing: its id is never given
+    again (AUTOINCREMENT), and the editor says which note it opened, so the server answers 404/409 and B stays as it is."""
+    from app import db
+    a = api.post("/api/patients", json={"nome": "Ana Aba", "telefone": "11987654321"}).json()["id"]
+    b = api.post("/api/patients", json={"nome": "Bruno Aba", "telefone": "11987654321"}).json()["id"]
+    r = api.post(f"/api/patients/{a}/notes", json={"texto": "Rascunho de A.", "rascunho": True, "avulsa": True}).json()
+    velha, criada = r["id"], r["criada_em"]
+    assert api.delete(f"/api/notes/{velha}", params={"patient_id": a, "criada_em": criada}).status_code == 200
+    nova = api.post(f"/api/patients/{b}/notes", json={"texto": "Rascunho de B.", "rascunho": True, "avulsa": True}).json()["id"]
+    assert nova != velha
+    # a draft editor left open while another tab finished it: its autosave never rewrites the finished evolution
+    r = api.post(f"/api/patients/{a}/notes", json={"texto": "Rascunho.", "rascunho": True, "avulsa": True}).json()
+    assert api.patch(f"/api/notes/{r['id']}", json={"texto": "Final da aba B.", "finalizar": True, "rascunho": True, "patient_id": a}).status_code == 200
+    assert api.patch(f"/api/notes/{r['id']}", json={"texto": "Aba A atrasada.", "rascunho": True, "patient_id": a, "criada_em": r["criada_em"]}).status_code == 409
+    assert next(x for x in api.get(f"/api/patients/{a}").json()["notas"] if x["id"] == r["id"])["texto"] == "Final da aba B."
+    for corpo in ({"texto": "Evolução de A.", "patient_id": a, "criada_em": criada}, {"texto": "Evolução de A.", "finalizar": True, "patient_id": a}):
+        assert api.patch(f"/api/notes/{velha}", json=corpo).status_code == 404
+        # the same id with another owner (a file not migrated yet, or a request forged): 409, nothing written
+        assert api.patch(f"/api/notes/{nova}", json=corpo).status_code == 409
+    assert api.delete(f"/api/notes/{nova}", params={"patient_id": a}).status_code == 409
+    assert api.delete(f"/api/notes/{nova}", params={"patient_id": b, "criada_em": "2020-01-01T00:00:00"}).status_code == 409
+    nb = next(x for x in api.get(f"/api/patients/{b}").json()["notas"] if x["id"] == nova)
+    assert (nb["texto"], nb["rascunho"]) == ("Rascunho de B.", 1)
+    assert api.patch(f"/api/notes/{nova}", json={"texto": "B continua.", "patient_id": b, "criada_em": nb["criada_em"]}).status_code == 200
+    assert api.patch(f"/api/notes/{nova}", json={"texto": "x", "patient_id": "abc"}).status_code == 422
+    # a file from before: notes rebuilt with AUTOINCREMENT, the rows and their versions kept
+    arq = tmp_path / "antigo.db"
+    with db.usar(arq):
+        db.value("SELECT 1")
+    db._fechar(str(arq))
+    import sqlite3
+    c = sqlite3.connect(arq, isolation_level=None)
+    c.execute("PRAGMA foreign_keys = OFF")
+    c.execute("PRAGMA legacy_alter_table = ON")  # nota_versoes keeps pointing at "notes", as in a file of before
+    sql = c.execute("SELECT sql FROM sqlite_master WHERE name = 'notes'").fetchone()[0]
+    c.executescript(f"ALTER TABLE notes RENAME TO notes_velha; {sql.replace('AUTOINCREMENT', '')}; DROP TABLE notes_velha;")
+    c.execute("INSERT INTO patients (id, nome, desde) VALUES (1, 'Antigo', '2026-01-01')")
+    c.execute("INSERT INTO notes (id, patient_id, data, texto, criada_em) VALUES (7, 1, '2026-01-01', 'Velha.', '2026-01-01T10:00:00')")
+    c.execute("INSERT INTO nota_versoes (note_id, texto, salva_em) VALUES (7, 'Antes.', '2026-01-01T09:00:00')")
+    c.execute("INSERT INTO notes (id, patient_id, data, texto, criada_em, rascunho) VALUES (9, 1, '2026-01-02', '', '2026-01-02T10:00:00', 1)")
+    c.execute("DELETE FROM notes WHERE id = 9")
+    c.execute("INSERT INTO tasks (patient_id, titulo, enviada_em) VALUES (999999, 'órfã', '2026-01-01T10:00')")  # left by a delete made with the keys off
+    c.execute("PRAGMA user_version = 1")
+    c.close()
+    with db.usar(arq):
+        assert "AUTOINCREMENT" in db.value("SELECT sql FROM sqlite_master WHERE name = 'notes'")
+        assert db.value("SELECT texto FROM notes WHERE id = 7") == "Velha."
+        assert db.value("SELECT COUNT(*) FROM nota_versoes WHERE note_id = 7") == 1
+        assert db.value("SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name IN ('notes_patient', 'notes_appointment')") == 2
+        with db.tx() as t:
+            t.execute("DELETE FROM notes WHERE id = 7")
+            novo = t.execute("INSERT INTO notes (patient_id, data, texto, criada_em) VALUES (1, '2026-01-03', 'Nova.', '2026-01-03T10:00:00')").lastrowid
+        assert novo == 1008   # neither 7 (deleted now) nor 9 (deleted before the migration): the sequence starts past both
+    db._fechar(str(arq))
+
+
 def test_evolution_by_session_draft_versions_and_record(api):
     from app import db
     pid = api.post("/api/patients", json={"nome": "Nina Rocha", "telefone": "11987654321", "demanda": "Luto"}).json()["id"]
@@ -1199,7 +1273,7 @@ def test_own_questionnaire_goes_to_the_app_and_comes_back(api):
     assert api.post(f"/api/patients/{pid}/questionarios", json={"chave": q["chave"]}).status_code == 409  # already waiting
     mine = pac.get(f"/api/patients/{pid}").json()
     t = next(x for x in mine["tarefas"] if x["questionario"] == q["chave"])
-    assert t["titulo"] == "Responder Como foi a semana" and not t["feita_em"]
+    assert t["titulo"] == 'Responder o questionário "Como foi a semana"' and not t["feita_em"]
     assert q["chave"] in pac.get("/api/scales").json()
     assert pac.post(f"/api/patients/{pid}/scales", json={"tipo": q["chave"], "respostas": [7, "x"]}).status_code == 422
     r = pac.post(f"/api/patients/{pid}/scales", json={"tipo": q["chave"], "respostas": [3, "O trabalho"]}).json()

@@ -226,6 +226,10 @@ def _ler(nome: str, dados: bytes, dentro: bool = False) -> dict:
         else:
             tabelas = ler_csv(txt, avisos)
             if tabelas and tabelas[0]["tipo"] == "texto":
+                # loose text under a spreadsheet's name: a broken file (or a renamed one), not notes for the AI
+                if re.search(r"\.(xlsx|xlsm|xls|ods|csv|tsv)$", nome or "", re.I):
+                    raise ErroLeitura("Este arquivo não parece uma planilha (pode estar corrompido). Abra no Excel ou no programa de origem, "
+                                      "salve de novo e envie.")
                 tipo = "texto"
     tabelas = [t for t in tabelas if t["linhas"]]
     if not tabelas:
@@ -411,14 +415,28 @@ def tabela(nome: str, grade: list[list], numeros: list[int] | None = None, tipo:
 
 
 # ------------------------------------------------------------------ CSV and text
+def _frase(linha: str, sep: str | None = None) -> bool:
+    """A sentence, not a row of cells: a few words ending like one ("Paciente Maria, telefone 11 98765 1111, começa dia 3.").
+    Split by commas, its pieces are phrases, and the last one is no abbreviation of a title ("Obs.", "Sit.")."""
+    if not re.search(r"[.!?…]$", linha) or len(linha.split()) < 4:
+        return False
+    if sep is None:
+        return True
+    partes = [p.split() for p in linha.split(sep)]
+    return sep == "," and len(partes[-1]) >= 2 and max(len(p) for p in partes) >= 3
+
+
 def ler_csv(txt: str, avisos: list[str]) -> list[dict]:
     linhas_txt = txt.splitlines()
     amostra = "\n".join(l[:5000] for l in linhas_txt[:80] if l.strip())  # a line of millions of fields is no sample
     sep = _separador(amostra)
+    cheias = [(l.strip(), i + 1) for i, l in enumerate(linhas_txt) if l.strip()][:MAX_LINHAS + 50]
+    # notes typed in a .txt with commas in them are no table: a table's first line is short titles, never a sentence
+    if sep is not None and cheias and _frase(cheias[0][0], sep):
+        return [_tabela_texto("Texto", [l for l, _ in cheias], [n for _, n in cheias])]
     if sep is None:
-        # not a table: one line per row; long lines are free text for the AI to read (notes typed in a .txt)
-        cheias = [(l.strip(), i + 1) for i, l in enumerate(linhas_txt) if l.strip()][:MAX_LINHAS + 50]
-        longas = sum(1 for l, _ in cheias if len(l) > 80)
+        # not a table: one line per row; long lines and sentences are free text for the AI to read
+        longas = sum(1 for l, _ in cheias if len(l) > 80 or _frase(l))
         if cheias and longas >= max(1, len(cheias) * 0.3):
             return [_tabela_texto("Texto", [l for l, _ in cheias], [n for _, n in cheias])]
         return [tabela("Planilha", [[l] for l, _ in cheias], [n for _, n in cheias], "planilha", avisos=avisos)]

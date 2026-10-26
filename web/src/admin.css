@@ -1,0 +1,81 @@
+/* the admin area (pages/Admin.tsx): loaded with it, never by the clinic's screens */
+/* the admin area alone (an admin login of its own): a plain top bar instead of the consultório's menu */
+.adm-pagina { min-height: 100vh; background: var(--bg); }
+.adm-topo { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; min-height: 62px; padding: 10px 28px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.adm-marca { display: inline-flex; color: var(--ink); }
+.adm-quem { font-size: 13px; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adm-conteudo { max-width: 1320px; margin: 0 auto; }
+.adm-host { font-family: var(--font-mono); font-size: 12.5px; overflow-wrap: anywhere; }
+.adm-aviso { color: var(--warn); white-space: nowrap; }
+.adm-ia-tot { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
+.adm-ia-tot .mini-facts dd { font-size: 15px; }
+table.t.adm-mini th, table.t.adm-mini td { padding: 8px 4px; }
+table.t.adm-mini th { background: none; position: static; }  /* transparent: a sticky one would sit over the rows */
+.adm-card-h { padding: 16px 20px 10px; }
+.adm-pad { padding: 0 20px 18px; }
+.adm-acoes { text-align: right; white-space: nowrap; }
+.adm-g li { align-items: center; }
+.adm-nw { white-space: nowrap; }
+.adm-tab .adm-host { overflow-wrap: normal; word-break: normal; }
+.search.adm-busca .input { min-width: 340px; }
+/* the consultório's drawer: one block per subject, its actions in a row */
+.adm-bloco { display: flex; flex-direction: column; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
+.adm-acao { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.adm-num { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.adm-num .input { width: 84px; min-height: 36px; padding: 6px 10px; }
+.adm-acao .adm-sel { width: auto; min-height: 36px; padding: 6px 10px; }
+.adm-acao .adm-grow { flex: 1 1 200px; width: auto; min-height: 36px; font-family: var(--font-mono); font-size: 13px; }
+.adm-fly summary { cursor: pointer; font-size: 13px; font-weight: 500; color: var(--brand-ink); width: fit-content; }
+.adm-fly ol { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 10px; color: var(--muted); }
+.adm-fly b, .adm-fly code { color: var(--ink); }
+.adm-fly code { font: 12px var(--font-mono); }
+.adm-fly pre.code { margin: 6px 0 0; white-space: pre-wrap; color: var(--ink); }
+/* filters, lists of cards */
+.adm-filtros { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.adm-filtros .field { flex: 1 1 220px; max-width: 320px; }
+.adm-check { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; min-height: 42px; cursor: pointer; }
+.adm-ligar { align-self: end; }
+.adm-lista { display: grid; gap: 14px; }
+.adm-pag, .adm-pedido { gap: 14px; }
+.adm-cab { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 8px 14px; }
+.adm-valor { font: 600 24px/1.1 var(--font-body); letter-spacing: -0.01em; }
+.adm-dominio { font: 600 18px/1.25 var(--font-mono); overflow-wrap: anywhere; }
+.adm-bloco-l { display: block; font-weight: 400; overflow-wrap: anywhere; }
+.adm-pag .mini-facts, .adm-pedido .mini-facts { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.adm-pag .mini-facts dd, .adm-pedido .mini-facts dd { font-size: 14px; font-weight: 500; }
+.adm-erros { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.adm-erros li { display: grid; grid-template-columns: 150px minmax(0, 220px) minmax(0, 1fr); gap: 4px 14px; align-items: baseline; padding: 9px 0; border-top: 1px solid var(--line-soft); }
+.adm-erros li:first-child { border-top: 0; }
+.adm-erro { font: 12px/1.45 var(--font-mono); color: var(--bad); overflow-wrap: anywhere; }
+.adm-admins { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.adm-admins li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line-soft); }
+.adm-admins li:first-child { border-top: 0; padding-top: 0; }
+/* the team's actions (admin_log): when, what, who */
+.adm-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; max-height: 420px; overflow: auto; }
+.adm-log li { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-top: 1px solid var(--line-soft); }
+.adm-log li:first-child { border-top: 0; }
+.adm-alerta { border-color: var(--bad); background: var(--bad-soft); margin-bottom: 14px; }
+.adm-alerta a { font-weight: 600; color: var(--ink); }
+.adm-sigilo { margin: -4px 0 0; }
+.adm-resolver { align-items: center; }
+.adm-gravado { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+.adm-gravado dd { font-size: 14px; font-weight: 500; }
+/* the tables become one card per row on the phone, each value under its own label */
+@media (max-width: 760px) {
+  .adm-tab, .adm-tab tbody { display: block; }
+  .adm-tab thead { display: none; }
+  .adm-tab tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  .adm-tab tr:last-child { border-bottom: 0; }
+  .adm-tab td { display: block; padding: 0 !important; border: 0 !important; text-align: left !important; min-width: 0; }
+  .adm-tab td.cheia { grid-column: 1 / -1; }
+  .adm-tab td[data-r]::before { content: attr(data-r); display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 2px; }
+  .adm-acoes, .adm-nw { white-space: normal; }
+  .adm-acoes .btn { width: 100%; }
+  .adm-tab .adm-host { overflow-wrap: anywhere; }
+  .search.adm-busca .input { min-width: 0; }
+  .adm-topo { padding: 10px 16px; gap: 10px; }
+  .adm-topo .chip { display: none; }
+  .adm-ia-tot { grid-template-columns: minmax(0, 1fr); }
+  .adm-erros li { grid-template-columns: minmax(0, 1fr); }
+  .adm-filtros .field { max-width: none; }
+}

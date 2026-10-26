@@ -98,10 +98,13 @@ function lum(hex: string): number {
   return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
 }
 
-/** Dark text on a light brand colour, light text on a dark one: whichever reads better. */
+const ESCURO_SOBRE = "#17191C";
+
+/** Dark text on a light brand colour, light text on a dark one: whichever has more contrast, measured against the dark
+ *  text actually used (not pure black, which made a mid blue like #3D6FE6 get dark text at 3.9:1 instead of white at 4.4:1). */
 export function sobre(hex: string): string {
   const l = lum(hex);
-  return (l + 0.05) / 0.05 >= 1.05 / (l + 0.05) ? "#17191C" : "#FFFFFF";
+  return (l + 0.05) / (lum(ESCURO_SOBRE) + 0.05) >= 1.05 / (l + 0.05) ? ESCURO_SOBRE : "#FFFFFF";
 }
 
 const valida = (c: string | undefined, d: string) => (c && /^#[0-9a-fA-F]{6}$/.test(c) ? c : d);
@@ -155,6 +158,13 @@ export function prepararFoto(arquivo: File, tipo: FotoTipo = "foto"): Promise<st
     img.src = url;
   });
 }
+
+/** One of the consultório's pictures at a smaller width, made when it was cropped (components/Fotos.tsx): the server
+ *  answers the whole picture when it has no such copy. Anything but its own addresses (the data URLs of /criar's
+ *  preview) stays as it is. */
+export const menor = (url: string, w: number) => (url.startsWith("/api/c/") ? `${url}${url.includes("?") ? "&" : "?"}w=${w}` : url);
+/** A photo of the space in its sizes, for the browser to pick the one the screen needs. */
+export const srcsetDe = (url: string) => (url.startsWith("/api/c/") ? `${menor(url, 640)} 640w, ${menor(url, 1024)} 1024w, ${url} 1600w` : undefined);
 
 export const iniciais = (s: string) => s.replace(/^(dra?\.?|consult[óo]rio|espa[çc]o)\s+/i, "").split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0]).join("").toUpperCase();
 

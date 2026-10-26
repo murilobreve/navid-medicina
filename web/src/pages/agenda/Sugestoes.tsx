@@ -1,14 +1,14 @@
 /** Sugestões: what could be better in the agenda, the most useful first, each with what to do. No AI: open rules the
  *  psychologist can adjust (sessions a day, a pause every few hours, holidays, how many weeks make a fixed time). */
 import { useEffect, useRef, useState } from "react";
-import { useApp } from "../../App";
+import { useAcesso, useApp } from "../../App";
 import { api } from "../../lib/api";
 import { dm, first, plural } from "../../lib/format";
 import { navigate, onLink } from "../../lib/router";
 import { changed, Chip, ErrorBox, Field, Kpi, Loading, useAction, useData, useToast, Vazio } from "../../components/ui";
 import type { AcaoSugestao, Encaixe, Ocupacao, PassoMudanca, PatientRow, PrefsAgenda, Sugestao, SugestoesAgenda, TipoSugestao, Waiting } from "../../lib/types";
 import { NewSession } from "./Sessao";
-import { DIAS_SEG, DIAS_SEG_CURTOS, HorarioBotao, Motivos, ZapLink, art, haQuanto, marcarDaEspera, quandoTxt } from "./comum";
+import { DIAS_SEG, DIAS_SEG_CURTOS, HorarioBotao, Motivos, ZapLink, art, avisar, haQuanto, marcarDaEspera, quandoTxt, type AvisoPaciente } from "./comum";
 
 const GRUPOS: Record<TipoSugestao, [string, string]> = {
   conflito: ["Conflitos", "Sessões num feriado, num evento seu, num horário bloqueado ou em cima de outra."],
@@ -16,7 +16,7 @@ const GRUPOS: Record<TipoSugestao, [string, string]> = {
   remanejar: ["Mudanças para encaixar alguém", "Nenhum horário fixo livre cabe para essa pessoa. Um paciente mudando de horário abre espaço."],
   serie: ["Séries acabando", "A repetição não se renova sozinha. As datas já foram conferidas."],
   semproxima: ["Sem próxima sessão", "Pacientes em atendimento sem nada marcado."],
-  buraco: ["Buracos no dia", "Um horário vazio entre duas sessões."],
+  buraco: ["Intervalos vagos", "Um horário vazio entre duas sessões."],
   cheio: ["Dias cheios", "Dias acima do seu máximo ou sem pausa."],
   quinzenal: ["Quinzenais", "Dois pacientes de 15 em 15 dias podem dividir um horário."],
   faltas: ["Faltas no mesmo horário", "Quem falta sempre no mesmo horário talvez precise de outro."],
@@ -51,6 +51,7 @@ function horasTxt(h: number): string {
 function SessoesPorDia({ oc, titulo }: { oc: Ocupacao; titulo: string }) {
   const [ref, w] = useLargura<HTMLDivElement>();
   const [dica, setDica] = useState<{ i: number; x: number; y: number } | null>(null);
+  const [teclado, setTeclado] = useState(false);  // the chart has the keyboard's focus: the day read is marked
   const dias = oc.por_dia;
   const H = 168, base = H - 26, topo = 14;
   const max = Math.max(oc.max_dia, ...dias.map((d) => d.sessoes)) + 1;
@@ -58,10 +59,19 @@ function SessoesPorDia({ oc, titulo }: { oc: Ocupacao; titulo: string }) {
   const banda = dias.length ? (w - 8) / dias.length : 0;
   const larg = Math.min(24, banda * 0.5);
   const d = dica !== null ? dias[dica.i] : null;
+  const ir = (i: number) => setDica({ i, x: 4 + banda * i + banda / 2, y: y(dias[i].sessoes) });
+  const tecla = (e: React.KeyboardEvent) => {
+    const i = dica?.i ?? 0;
+    const n = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? dias.length - 1 : null;
+    if (n === null) return;
+    e.preventDefault();
+    ir(Math.max(0, Math.min(dias.length - 1, n)));
+  };
   return (
     <div className="g-grafico" ref={ref}>
       {w > 0 && dias.length > 0 && (
-        <svg width={w} height={H} role="img" aria-label={`${titulo}: ${dias.map((x) => `${DIAS_SEG[x.dia]} ${x.sessoes}`).join(", ")}. Máximo por dia: ${oc.max_dia}.`}>
+        <svg width={w} height={H} role="img" aria-label={`${titulo}: ${dias.map((x) => `${DIAS_SEG[x.dia]} ${x.sessoes}`).join(", ")}. Máximo por dia: ${oc.max_dia}. Use as setas para ler cada dia.`}
+          tabIndex={0} onFocus={() => { setTeclado(true); ir(dica?.i ?? 0); }} onBlur={() => { setTeclado(false); setDica(null); }} onKeyDown={tecla}>
           <line className="g-base" x1={0} x2={w} y1={base + 0.5} y2={base + 0.5} />
           <line className="ag-limite" x1={0} x2={w} y1={Math.round(y(oc.max_dia)) + 0.5} y2={Math.round(y(oc.max_dia)) + 0.5} />
           <text className="g-eixo" x={w} y={y(oc.max_dia) - 5} textAnchor="end">máximo {oc.max_dia} por dia</text>
@@ -73,10 +83,9 @@ function SessoesPorDia({ oc, titulo }: { oc: Ocupacao; titulo: string }) {
                 <path d={coluna(cx - larg / 2, y(x.sessoes), larg, base - y(x.sessoes))} className={`ag-barra-col ${acima ? "acima" : ""}`} />
                 {x.sessoes > 0 && <text className="g-eixo ag-valor" x={cx} y={y(x.sessoes) - 5} textAnchor="middle">{x.sessoes}</text>}
                 <text className="g-eixo" x={cx} y={H - 8} textAnchor="middle">{DIAS_SEG_CURTOS[x.dia]} {x.data.slice(8, 10)}</text>
-                <rect className="g-alvo" x={4 + banda * i} y={topo} width={banda} height={base - topo} fill="transparent" tabIndex={0}
-                  aria-label={`${DIAS_SEG[x.dia]}, ${dm(x.data)}: ${plural(x.sessoes, "sessão", "sessões")}, ${horasTxt(x.horas)} de ${horasTxt(x.capacidade)}`}
+                <rect className={`g-alvo ${teclado && dica?.i === i ? "ativo" : ""}`} x={4 + banda * i} y={topo} width={banda} height={base - topo} fill="transparent"
                   onPointerMove={(e) => { const b = ref.current!.getBoundingClientRect(); setDica({ i, x: e.clientX - b.left, y: e.clientY - b.top }); }}
-                  onPointerLeave={() => setDica(null)} onFocus={() => setDica({ i, x: cx, y: y(x.sessoes) })} onBlur={() => setDica(null)} />
+                  onPointerLeave={() => { if (!teclado) setDica(null); }} />
               </g>
             );
           })}
@@ -106,28 +115,36 @@ function SessoesPorDia({ oc, titulo }: { oc: Ocupacao; titulo: string }) {
 /* ---------------------------------------------------------------- moving a patient: propose, then move */
 function Passos({ chave, passos }: { chave: string; passos: PassoMudanca[] }) {
   const { ov } = useApp();
+  const act = useAction();  // a second click on "Mudar" while the first is on its way does nothing (no move, no message twice)
   const toast = useToast();
+  const editar = useAcesso().pode("agenda_editar");
   const [confirma, setConfirma] = useState<number | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);  // the new time falls on an event of the psychologist's own: move anyway?
+  const [feriados, setFeriados] = useState<string[]>([]);  // a fixed time moving: the dates left without a session, said before
+  const abrir = (i: number, p: PassoMudanca) => {
+    setConfirma(i); setAviso(null); setFeriados([]);
+    if (p.modo === "serie") api.post<{ feriados: { inicio: string; feriado: string }[] }>("/agenda/mover-serie",
+      { patient_id: p.patient_id, de_inicio: p.de_inicio, para_inicio: p.para_inicio, a_partir: p.a_partir, forcar: true, simular: true })
+      .then((r) => setFeriados(r.feriados.map((f) => `${dm(f.inicio)} (${f.feriado})`)), () => {});
+  };
   const mover = async (p: PassoMudanca, forcar = false) => {
-    try {
-      if (p.modo === "serie") {
-        const r = await api.post<{ feriados?: { inicio: string; feriado: string }[] }>("/agenda/mover-serie",
-          { patient_id: p.patient_id, de_inicio: p.de_inicio, para_inicio: p.para_inicio, a_partir: p.a_partir, forcar });
-        const fer = r.feriados ?? [];
-        toast(`Horário de ${first(p.nome)} mudado. ${first(p.nome)} recebe a mensagem com o novo horário.`
-          + (fer.length ? ` Atenção: ${fer.map((f) => `${dm(f.inicio)} (${f.feriado})`).join(", ")} ${fer.length === 1 ? "é feriado" : "são feriados"}.` : ""), fer.length > 0);
-      } else {
-        await api.patch(`/appointments/${p.appointment_id}`, { inicio: p.para_inicio, forcar });
-        toast(`Sessão de ${first(p.nome)} remarcada. O paciente foi avisado.`);
+    type Movido = { feriados?: { inicio: string; feriado: string }[]; aviso?: AvisoPaciente | null };
+    const r = await act(async () => {
+      try {
+        return p.modo === "serie"
+          ? await api.post<Movido>("/agenda/mover-serie", { patient_id: p.patient_id, de_inicio: p.de_inicio, para_inicio: p.para_inicio, a_partir: p.a_partir, forcar })
+          : await api.patch<Movido>(`/appointments/${p.appointment_id}`, { inicio: p.para_inicio, forcar });
+      } catch (e) {
+        if ((e as Error).message.includes("mesmo assim")) { setAviso((e as Error).message); return null; }
+        throw e;
       }
-      changed();
-      setConfirma(null);
-      setAviso(null);
-    } catch (e) {
-      const m = (e as Error).message;
-      if (m.includes("mesmo assim")) setAviso(m); else toast(m, true);
-    }
+    });
+    if (!r) return;
+    const fer = r.feriados ?? [];
+    avisar(toast, (p.modo === "serie" ? `Horário de ${first(p.nome)} mudado.` : `Sessão de ${first(p.nome)} remarcada.`)
+      + (fer.length ? ` Sem sessão no feriado: ${fer.map((f) => `${dm(f.inicio)} (${f.feriado})`).join(", ")}.` : ""), r.aviso);
+    setConfirma(null);
+    setAviso(null);
   };
   return (
     <ol className="ag-passos">
@@ -140,19 +157,20 @@ function Passos({ chave, passos }: { chave: string; passos: PassoMudanca[] }) {
               {p.confirmar && <Chip tone="warn">Sem disponibilidade cadastrada: confirme com {first(p.nome)}</Chip>}
               {p.proposta_em && ov && <Chip tone="outline">Proposto {haQuanto(p.proposta_em, ov.agora)}</Chip>}
             </div>
-            {confirma === i ? (
-              <div className="confirm" style={{ borderColor: "var(--line)", background: "var(--surface-2)" }}>
-                <span className="small">{p.modo === "serie" ? `Mudar as sessões de ${first(p.nome)} a partir de ${dm(p.para_inicio)}?` : `Remarcar a sessão de ${first(p.nome)}?`} As cobranças em aberto acompanham e {first(p.nome)} recebe uma mensagem com o novo horário.</span>
+            {!editar ? null : confirma === i ? (
+              <div className="confirm neutro">
+                <span className="small">{p.modo === "serie" ? `Mudar as sessões de ${first(p.nome)} a partir de ${dm(p.para_inicio)}?` : `Remarcar a sessão de ${first(p.nome)}?`} As cobranças em aberto acompanham.
+                  {feriados.length > 0 && ` ${feriados.join(", ")} ${feriados.length === 1 ? "fica" : "ficam"} sem sessão, por ser feriado.`}</span>
                 {aviso && <span className="small ag-ruim" role="alert">{aviso}</span>}
                 <div className="row wrap">{aviso ? <button type="button" className="btn sm primary" onClick={() => mover(p, true)}>Mudar mesmo assim</button>
                   : <button type="button" className="btn sm primary" onClick={() => mover(p)}>Mudar</button>}
-                  <button type="button" className="btn sm ghost" onClick={() => { setConfirma(null); setAviso(null); }}>Voltar</button></div>
+                  <button type="button" className="btn sm ghost" onClick={() => { setConfirma(null); setAviso(null); }}>Cancelar</button></div>
               </div>
             ) : (
               <div className="row wrap" style={{ gap: 6 }}>
                 <ZapLink tel={p.telefone} texto={p.texto_whatsapp} onAbrir={() => { if (p.modo === "serie") api.post(`/agenda/sugestoes/${chave}/proposta`, { patient_id: p.patient_id }).then(changed, () => {}); }}>
                   Propor a {first(p.nome)} pelo WhatsApp</ZapLink>
-                <button type="button" className="btn sm" onClick={() => { setConfirma(i); setAviso(null); }}>{first(p.nome)} aceitou: mudar</button>
+                <button type="button" className="btn sm" onClick={() => abrir(i, p)}>{first(p.nome)} aceitou: mudar o horário</button>
               </div>
             )}
           </div>
@@ -166,7 +184,9 @@ function Passos({ chave, passos }: { chave: string; passos: PassoMudanca[] }) {
 function ItemSugestao({ s, onMarcar, aberto }: { s: Sugestao; onMarcar: (pid: number, inicio: string) => void; aberto: boolean }) {
   const act = useAction();
   const toast = useToast();
+  const editar = useAcesso().pode("agenda_editar");  // a member who only sees the agenda reads the suggestions
   const [opc, setOpc] = useState<string | null>(null);
+  const [remarcar, setRemarcar] = useState<Extract<AcaoSugestao, { tipo: "remarcar" }> | null>(null);  // moving a session asks first
   const escolhida = s.opcoes?.find((o) => o.inicio === opc);
   const fazer = async (a: AcaoSugestao) => {
     if (a.tipo === "abrir") return navigate(a.link);
@@ -174,12 +194,17 @@ function ItemSugestao({ s, onMarcar, aberto }: { s: Sugestao; onMarcar: (pid: nu
       const r = await act(() => api.post<{ ids: number[]; fora: { inicio: string; motivo: string }[] }>("/agenda/renovar", { patient_id: a.patient_id, n: a.n }));
       if (r) toast(`${plural(r.ids.length, "sessão marcada", "sessões marcadas")}.${r.fora.length ? ` ${r.fora.length === 1 ? "1 data ficou" : `${r.fora.length} datas ficaram`} de fora.` : ""}`);
     } else if (a.tipo === "perfil") await act(() => api.put("/profile", a.campos), "Pronto. Os horários livres aparecem na sua página.");
-    else if (a.tipo === "remarcar") await act(() => api.patch(`/appointments/${a.appointment_id}`, { inicio: a.inicio }), "Sessão remarcada. O paciente foi avisado.");
+    else if (a.tipo === "remarcar") setRemarcar(a);
     else if (a.tipo === "espera") await marcarDaEspera(act, toast, a.waitlist_id, a.inicio, a.repetir);
     else if (a.tipo === "marcar") onMarcar(a.patient_id, a.inicio);
   };
+  const mover = async (a: Extract<AcaoSugestao, { tipo: "remarcar" }>) => {
+    const r = await act(() => api.patch<{ aviso: AvisoPaciente | null }>(`/appointments/${a.appointment_id}`, { inicio: a.inicio }));
+    if (r) { setRemarcar(null); avisar(toast, `Sessão remarcada para ${quandoTxt(a.inicio)}.`, r.aviso); }
+  };
   const comOpcoes = (s.tipo === "semproxima" || s.tipo === "faltas") && !!s.opcoes?.length;
-  const acoes = s.acoes.filter((a) => !(comOpcoes && a.tipo === "marcar"));
+  const acoes = s.acoes.filter((a) => !(comOpcoes && a.tipo === "marcar") && (editar || a.tipo === "abrir"));
+  const quem = first(s.paciente?.nome ?? "");
   return (
     <li className={`ag-sug ${s.impacto} ${aberto ? "destaque" : ""}`} id={`sug-${s.chave}`}>
       <i className="sev" aria-hidden />
@@ -193,13 +218,13 @@ function ItemSugestao({ s, onMarcar, aberto }: { s: Sugestao; onMarcar: (pid: nu
             <span>{s.tipo === "faltas" ? "Horários fixos livres que cabem" : "Melhores horários"}</span>
             <div className="ag-horas">
               {s.opcoes!.map((o) => <HorarioBotao key={o.inicio} h={o} on={o.inicio === opc} rotulo={s.tipo === "faltas" && o.fixo ? o.fixo : undefined}
-                onClick={() => s.tipo === "semproxima" && s.paciente ? onMarcar(s.paciente.id, o.inicio) : setOpc(opc === o.inicio ? null : o.inicio)} />)}
+                onClick={() => s.tipo === "semproxima" && s.paciente && editar ? onMarcar(s.paciente.id, o.inicio) : setOpc(opc === o.inicio ? null : o.inicio)} />)}
             </div>
             {escolhida && <Motivos h={escolhida} compacto />}
           </div>
         )}
         {s.passos && <Passos chave={s.chave} passos={s.passos} />}
-        {s.destino?.waitlist_id && (
+        {s.destino?.waitlist_id && editar && (
           <div className="row wrap small" style={{ gap: 8 }}>
             <span className="muted">Depois que {s.passos && s.passos.length > 1 ? "todos aceitarem" : "a mudança for feita"}:</span>
             <button type="button" className="btn sm primary" onClick={() => fazer({ tipo: "espera", rotulo: "", waitlist_id: s.destino!.waitlist_id!, inicio: s.destino!.inicio, repetir: s.destino!.repetir ?? 12 })}>
@@ -207,14 +232,24 @@ function ItemSugestao({ s, onMarcar, aberto }: { s: Sugestao; onMarcar: (pid: nu
           </div>
         )}
         {!!s.outras?.length && <p className="tiny muted">Outra opção: {s.outras.map((o) => o.titulo).join("; ")}.</p>}
-        <div className="row wrap" style={{ gap: 6 }}>
-          {acoes.map((a, i) => a.tipo === "whatsapp" ? (
-            <ZapLink key={i} tel={a.telefone} texto={a.texto} onAbrir={() => { if (a.waitlist_id) api.post(`/waitlist/${a.waitlist_id}/contatado`).then(changed, () => {}); }}>{a.rotulo}</ZapLink>
-          ) : (
-            <button key={i} type="button" className={`btn sm ${i === 0 && a.tipo !== "abrir" ? "primary" : ""}`} onClick={() => fazer(a)}>{a.rotulo}</button>
-          ))}
-          <button type="button" className="btn sm ghost" onClick={() => act(() => api.post(`/agenda/sugestoes/${encodeURIComponent(s.chave)}/dispensar`), "Sugestão dispensada por 14 dias.")}>Dispensar</button>
-        </div>
+        {remarcar ? (
+          <div className="confirm neutro">
+            <span className="small">Remarcar a sessão de {quem || "paciente"} para <b>{quandoTxt(remarcar.inicio)}</b>? Se ainda não combinou com {quem || "o paciente"}, proponha antes pelo WhatsApp.</span>
+            <div className="row wrap">
+              <button type="button" className="btn sm primary" onClick={() => mover(remarcar)}>Remarcar</button>
+              <button type="button" className="btn sm ghost" onClick={() => setRemarcar(null)}>Cancelar</button>
+            </div>
+          </div>
+        ) : (
+          <div className="row wrap" style={{ gap: 6 }}>
+            {acoes.map((a, i) => a.tipo === "whatsapp" ? (
+              <ZapLink key={i} className={`btn sm ${i === 0 ? "primary" : ""}`} tel={a.telefone} texto={a.texto} onAbrir={() => { if (a.waitlist_id) api.post(`/waitlist/${a.waitlist_id}/contatado`).then(changed, () => {}); }}>{a.rotulo}</ZapLink>
+            ) : (
+              <button key={i} type="button" className={`btn sm ${i === 0 && a.tipo !== "abrir" ? "primary" : ""}`} onClick={() => fazer(a)}>{a.rotulo}</button>
+            ))}
+            {editar && <button type="button" className="btn sm ghost" onClick={() => act(() => api.post(`/agenda/sugestoes/${encodeURIComponent(s.chave)}/dispensar`), "Sugestão dispensada por 14 dias.")}>Dispensar</button>}
+          </div>
+        )}
       </div>
     </li>
   );
@@ -222,6 +257,7 @@ function ItemSugestao({ s, onMarcar, aberto }: { s: Sugestao; onMarcar: (pid: nu
 
 function Grupo({ tipo, itens, onMarcar, aberta }: { tipo: TipoSugestao; itens: Sugestao[]; onMarcar: (pid: number, inicio: string) => void; aberta: string | null }) {
   const act = useAction();
+  const editar = useAcesso().pode("agenda_editar");
   const [todas, setTodas] = useState(false);
   const [nome, sobre] = GRUPOS[tipo];
   const vis = todas || itens.some((s) => s.chave === aberta) ? itens : itens.slice(0, 4);
@@ -237,7 +273,7 @@ function Grupo({ tipo, itens, onMarcar, aberta }: { tipo: TipoSugestao; itens: S
     <section className="card ag-grupo" aria-labelledby={`g-${tipo}`}>
       <div className="card-h">
         <h2 className="h3" id={`g-${tipo}`}>{nome} <span className="muted num">({itens.length})</span></h2>
-        {tipo === "serie" && itens.length > 1 && <button type="button" className="btn sm" onClick={renovarTodas}>Renovar todas</button>}
+        {tipo === "serie" && itens.length > 1 && editar && <button type="button" className="btn sm" onClick={renovarTodas}>Renovar todas</button>}
       </div>
       <p className="small muted" style={{ margin: "-6px 0 6px" }}>{sobre}</p>
       <ul className="ag-sug-lista">{vis.map((s) => <ItemSugestao key={s.chave} s={s} onMarcar={onMarcar} aberto={s.chave === aberta} />)}</ul>
@@ -249,13 +285,15 @@ function Grupo({ tipo, itens, onMarcar, aberta }: { tipo: TipoSugestao; itens: S
 /* ---------------------------------------------------------------- where does someone fit */
 const PERIODOS: [string, number[]][] = [["Manhã", [7, 8, 9, 10, 11]], ["Tarde", [12, 13, 14, 15, 16, 17]], ["Noite", [18, 19, 20, 21]]];
 
-function Encaixar({ onMarcar }: { onMarcar: (pid: number, inicio: string) => void }) {
+function Encaixar({ onMarcar }: { onMarcar: (pid: number, inicio: string, repetir?: number, frequencia?: string) => void }) {
   const act = useAction();
   const { ov } = useApp();  // Sunday only for whoever works on Sundays
+  const acesso = useAcesso();
+  const editar = acesso.pode("agenda_editar");
   const toast = useToast();
   const { data: pts } = useData<PatientRow[]>("/patients");
-  const { data: todos } = useData<Waiting[]>("/waitlist");
-  const fila = todos?.filter((w) => w.tipo !== "recorrente");  // someone already in care is answered in Pedidos do site
+  const { data: todos } = useData<Waiting[]>(acesso.pode("espera") ? "/waitlist" : null);
+  const fila = todos?.filter((w) => w.tipo !== "recorrente");  // someone already in care is answered in Pedidos de horário
   const [quem, setQuem] = useState("novo");
   const [freq, setFreq] = useState<"semanal" | "quinzenal">("semanal");
   const [dias, setDias] = useState<number[]>([1, 3]);
@@ -271,7 +309,7 @@ function Encaixar({ onMarcar }: { onMarcar: (pid: number, inicio: string) => voi
   const { data, error } = useData<Encaixe>(pronto ? `/agenda/encaixe?${q}` : null);
   const alterna = <T,>(lista: T[], v: T) => (lista.includes(v) ? lista.filter((x) => x !== v) : [...lista, v]);
   const marcar = async (inicio: string) => {
-    if (quem.startsWith("p")) onMarcar(Number(quem.slice(1)), inicio);
+    if (quem.startsWith("p")) onMarcar(Number(quem.slice(1)), inicio, 12, freq);
     else if (quem.startsWith("w")) await marcarDaEspera(act, toast, Number(quem.slice(1)), inicio, 12);
   };
   return (
@@ -279,7 +317,11 @@ function Encaixar({ onMarcar }: { onMarcar: (pid: number, inicio: string) => voi
       <div className="card-h"><h2 className="h3" id="enc-t">Encaixar alguém com horário fixo</h2></div>
       <div className="form">
         <Field label="Quem">
-          <select className="input" value={quem} onChange={(e) => setQuem(e.target.value)}>
+          <select className="input" value={quem} onChange={(e) => {
+            const f = pts?.find((p) => `p${p.id}` === e.target.value)?.frequencia;  // starts at the patient's own frequency
+            setQuem(e.target.value);
+            if (f === "semanal" || f === "quinzenal") setFreq(f);
+          }}>
             <option value="novo">Alguém novo</option>
             {!!fila?.length && <optgroup label="Lista de espera">{fila.map((w) => <option key={w.id} value={`w${w.id}`}>{w.nome}</option>)}</optgroup>}
             <optgroup label="Pacientes">{(pts ?? []).filter((p) => p.status === "ativo").map((p) => <option key={p.id} value={`p${p.id}`}>{p.nome}</option>)}</optgroup>
@@ -314,7 +356,7 @@ function Encaixar({ onMarcar }: { onMarcar: (pid: number, inicio: string) => voi
                   <li key={h.inicio}>
                     <i className="rank" aria-hidden>{i + 1}</i>
                     <div className="col grow" style={{ gap: 2 }}><b>{h.fixo ? `${h.fixo[0].toUpperCase()}${h.fixo.slice(1)}` : quandoTxt(h.inicio)}, a partir de {dm(h.inicio)}</b><Motivos h={h} compacto /></div>
-                    {quem !== "novo" && <button type="button" className="btn sm" onClick={() => marcar(h.inicio)}>Marcar</button>}
+                    {quem !== "novo" && editar && <button type="button" className="btn sm" onClick={() => marcar(h.inicio)}>Marcar</button>}
                   </li>
                 ))}
               </ul>
@@ -339,14 +381,15 @@ function Encaixar({ onMarcar }: { onMarcar: (pid: number, inicio: string) => voi
 /* ---------------------------------------------------------------- the rules */
 function Preferencias({ p }: { p: PrefsAgenda }) {
   const act = useAction();
+  const ajustar = useAcesso().pode("configuracoes");  // the rules are the consultório's settings: a member without them reads
   const [f, setF] = useState(p);
   useEffect(() => setF(p), [p]);
   const mudou = JSON.stringify(f) !== JSON.stringify(p);
   return (
     <section className="card" aria-labelledby="pref-t">
       <div className="card-h"><h2 className="h3" id="pref-t">Como as sugestões são feitas</h2></div>
-      <p className="small muted" style={{ marginTop: -6 }}>Sem IA: a agenda pontua cada horário livre. Ganha ponto o que fica colado a outra sessão, dentro da disponibilidade da pessoa e no dia mais leve. Perde o que deixa buraco ou passa do seu limite.</p>
-      <div className="form">
+      <p className="small muted" style={{ marginTop: -6 }}>Sem IA: a agenda pontua cada horário livre. Ganha ponto o que fica colado a outra sessão, dentro da disponibilidade da pessoa e no dia mais leve. Perde o que deixa um intervalo vago ou passa do seu limite.</p>
+      <fieldset className="form ag-sem-borda" disabled={!ajustar}>
         <div className="two">
           <Field label="Máximo de sessões por dia">
             <select className="input" value={f.max_dia} onChange={(e) => setF({ ...f, max_dia: Number(e.target.value) })}>
@@ -368,16 +411,17 @@ function Preferencias({ p }: { p: PrefsAgenda }) {
           <input type="checkbox" className="switch" checked={f.feriados} onChange={(e) => setF({ ...f, feriados: e.target.checked })} />
           <span>Não sugerir em feriados<span className="hint" style={{ display: "block" }}>Feriados nacionais, com Carnaval, Sexta-feira Santa e Corpus Christi. Também ficam fora da sua página.</span></span>
         </label>
-        <div><button type="button" className="btn primary sm" disabled={!mudou} onClick={() => act(() => api.put("/agenda/preferencias", f), "Pronto. As sugestões seguem as suas regras.")}>Salvar</button></div>
-      </div>
+        {ajustar ? <div><button type="button" className="btn primary sm" disabled={!mudou} onClick={() => act(() => api.put("/agenda/preferencias", f), "Pronto. As sugestões seguem as suas regras.")}>Salvar</button></div>
+          : <p className="small muted" style={{ margin: 0 }}>Quem muda essas regras é quem tem acesso às configurações.</p>}
+      </fieldset>
     </section>
   );
 }
 
 export default function Sugestoes({ aberta }: { aberta: string | null }) {
   const { ov } = useApp();
-  const { data, error, reload } = useData<SugestoesAgenda>("/agenda/sugestoes", 30000, true);
-  const [novo, setNovo] = useState<{ pid: number; inicio: string } | null>(null);
+  const { data, error, reload } = useData<SugestoesAgenda>("/agenda/sugestoes", 60000, true);
+  const [novo, setNovo] = useState<{ pid: number; inicio: string; repetir?: number; frequencia?: string } | null>(null);
   useEffect(() => {
     if (aberta && data) document.getElementById(`sug-${aberta}`)?.scrollIntoView({ block: "center" });
   }, [aberta, data]);
@@ -386,7 +430,7 @@ export default function Sugestoes({ aberta }: { aberta: string | null }) {
   const grupos = new Map<TipoSugestao, Sugestao[]>();
   for (const s of data.sugestoes) grupos.set(s.tipo, [...(grupos.get(s.tipo) ?? []), s]);
   const ordem = [...grupos.entries()].sort((a, b) => b[1][0].prioridade - a[1][0].prioridade);
-  const marcar = (pid: number, inicio: string) => setNovo({ pid, inicio });
+  const marcar = (pid: number, inicio: string, repetir?: number, frequencia?: string) => setNovo({ pid, inicio, repetir, frequencia });
   return (
     <>
       <div className="kstrip">
@@ -413,7 +457,7 @@ export default function Sugestoes({ aberta }: { aberta: string | null }) {
           <Preferencias p={data.preferencias} />
         </div>
       </div>
-      {novo && <NewSession inicio={novo.inicio} patientId={novo.pid} onClose={() => setNovo(null)} />}
+      {novo && <NewSession inicio={novo.inicio} patientId={novo.pid} repetir={novo.repetir} frequencia={novo.frequencia} onClose={() => setNovo(null)} />}
     </>
   );
 }

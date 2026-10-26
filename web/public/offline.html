@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Sem internet | Navid</title>
+    <!-- shown by public/sw.js when a page can't load for lack of network: nothing here needs the network, nor a script -->
+    <style>
+      :root { --bg: #EEF2F8; --card: #FAFBFD; --ink: #1C2638; --muted: #566275; --line: #DCE2EC; --brand: #3D6FE6; --on-brand: #FFFFFF; }
+      @media (prefers-color-scheme: dark) { :root { --bg: #0E1522; --card: #141D2C; --ink: #DDE4EE; --muted: #9AA6B8; --line: #253145; --brand: #6F9CFF; --on-brand: #0A101B; } }
+      * { box-sizing: border-box; }
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; background: var(--bg); color: var(--ink);
+        font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+      main { width: min(420px, 100%); background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 32px 28px; text-align: center; }
+      svg { width: 44px; height: 44px; margin-bottom: 12px; }
+      svg path { fill: var(--ink); } svg circle { fill: var(--brand); }
+      h1 { font-size: 22px; line-height: 1.25; margin: 0 0 8px; letter-spacing: -0.02em; }
+      p { color: var(--muted); margin: 0 0 22px; }
+      a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 20px; border-radius: 10px;
+        background: var(--brand); color: var(--on-brand); font-weight: 600; text-decoration: none; }
+      a:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 13L0.7 8.6Q0.5 7.6 1.5 7.6H2.6Q3.2 7.6 3.5 8.2L4.6 10H11.4V4Q11.4 3 12.4 3H13.4Q14.4 3 14.4 4V13Z"/><circle cx="9.4" cy="7.9" r="1.75"/></svg>
+      <h1>Sem internet no momento</h1>
+      <p>O Navid abre assim que a conexão voltar. Nada do que já foi salvo se perde.</p>
+      <a href="">Tentar de novo</a>
+    </main>
+  </body>
+</html>

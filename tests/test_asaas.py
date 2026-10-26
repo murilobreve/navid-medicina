@@ -471,7 +471,8 @@ def test_sem_asaas_o_pix_estatico_fica_como_era(falso):
     with _no(slug):
         msg = db.value("SELECT texto FROM outbox WHERE patient_id = ? AND origem = 'cobranca'", pid)
     assert "para a chave helena@exemplo.com.br" in msg
-    assert pac.post(f"/api/charges/{cid}/pagar", json={}).json()["status"] == "pago"  # "Já paguei", as always
+    assert pac.post(f"/api/charges/{cid}/pagar", json={}).json()["informado"] is True  # "Avisar que paguei": the psychologist confirms
+    assert api.post(f"/api/charges/{cid}/pagar", json={"forma": "pix"}).json()["status"] == "pago"
     with _no(slug):
         ch = db.row("SELECT forma, pago_via, asaas_id FROM charges WHERE id = ?", cid)
         asaas.vigiar()

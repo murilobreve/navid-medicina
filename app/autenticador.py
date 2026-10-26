@@ -35,6 +35,7 @@ DIGITOS = 6
 JANELA = 1          # one step before and after: a phone whose clock is a little off still works
 N_RECUPERACAO = 10
 _LETRAS = "abcdefghjkmnpqrstuvwxyz23456789"  # no 0/o, 1/l/i: read from paper without doubt
+USADO = "Esse código de recuperação já foi usado. Use outro da lista, ou o código que o aplicativo mostra agora."
 
 _agora = time.time  # the tests move the clock here
 
@@ -131,14 +132,25 @@ def conferir(uid: int, cod) -> bool:
         lista = db.loads(c.execute("SELECT totp_recuperacao FROM users WHERE id = ?", (uid,)).fetchone()[0], [])
         if len(_limpo(cod)) != 8 or not any(hmac.compare_digest(h, x) for x in lista):
             return False
-        c.execute("UPDATE users SET totp_recuperacao = ? WHERE id = ?", (json.dumps([x for x in lista if x != h]), uid))
+        usados = db.loads(c.execute("SELECT totp_rec_usados FROM users WHERE id = ?", (uid,)).fetchone()[0], [])
+        c.execute("UPDATE users SET totp_recuperacao = ?, totp_rec_usados = ? WHERE id = ?",
+                  (json.dumps([x for x in lista if x != h]), json.dumps(usados + [h]), uid))
         db.log(c, "psi", u["email"], "Entrou com um código de recuperação do aplicativo autenticador.")
     return True
 
 
+def ja_usado(uid: int, cod) -> bool:
+    """A recovery code of the current set that already opened a login: the screens say so instead of "não confere"."""
+    if len(_limpo(cod)) != 8:
+        return False
+    h = _hash_rec(cod)
+    return any(hmac.compare_digest(h, x) for x in db.loads(db.value("SELECT totp_rec_usados FROM users WHERE id = ?", uid), []))
+
+
 def desligar(uid: int) -> None:
     with db.tx() as c:
-        c.execute("UPDATE users SET totp_segredo = '', totp_pendente = '', totp_desde = NULL, totp_recuperacao = '[]' WHERE id = ?", (uid,))
+        c.execute("UPDATE users SET totp_segredo = '', totp_pendente = '', totp_desde = NULL, totp_recuperacao = '[]', totp_rec_usados = '[]' "
+                  "WHERE id = ?", (uid,))
 
 
 # ------------------------------------------------------------------ routes (the psychologist, logged in)
@@ -162,6 +174,8 @@ def _codigo_atual(u: dict, cod) -> None:
     auth._limite(chave)
     if not conferir(u["id"], cod):
         auth._falhou(chave)
+        if ja_usado(u["id"], cod):
+            raise HTTPException(422, USADO)
         raise HTTPException(422, "O código não confere. Use o código que o aplicativo mostra agora, ou um de recuperação.")
 
 
@@ -199,7 +213,8 @@ def ativar(request: Request, body: dict = Body(...)):
     atual = auth._cookie(request.cookies.get(auth.COOKIE))
     fica = hashlib.sha256(atual[1].encode()).hexdigest() if atual else ""
     with db.tx() as c:
-        c.execute("UPDATE users SET totp_segredo = ?, totp_pendente = '', totp_desde = ?, totp_passo = ?, totp_recuperacao = ? WHERE id = ?",
+        c.execute("UPDATE users SET totp_segredo = ?, totp_pendente = '', totp_desde = ?, totp_passo = ?, totp_recuperacao = ?, totp_rec_usados = '[]' "
+                  "WHERE id = ?",
                   (_cifrar(segredo, u["id"]), iso(db.now()), p, json.dumps([_hash_rec(x) for x in rec]), u["id"]))
         # whoever had this account open somewhere else enters again, now with the app
         c.execute("DELETE FROM auth_sessions WHERE user_id = ? AND token != ?", (u["id"], fica))
@@ -218,7 +233,7 @@ def nova_recuperacao(body: dict = Body(...)):
     _senha(u, body.get("senha"))
     rec = _novos_rec()
     with db.tx() as c:
-        c.execute("UPDATE users SET totp_recuperacao = ? WHERE id = ?", (json.dumps([_hash_rec(x) for x in rec]), u["id"]))
+        c.execute("UPDATE users SET totp_recuperacao = ?, totp_rec_usados = '[]' WHERE id = ?", (json.dumps([_hash_rec(x) for x in rec]), u["id"]))
         db.log(c, "psi", u["nome"], "Gerou códigos de recuperação novos do aplicativo autenticador.")
     return {**estado(u["id"]), "codigos": rec}
 

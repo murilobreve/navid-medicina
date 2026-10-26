@@ -302,14 +302,15 @@ def _hora(h: str) -> str:
 
 
 def dias_horarios(pid: int) -> str:
-    """"às terças-feiras, às 19h": the weekday and time the sessions keep (the last ten, kept or coming)."""
+    """"às terças-feiras, às 19h e aos sábados, às 8h": the weekday and time the sessions keep (the last ten, kept or
+    coming). The article agrees with each weekday, as in agenda._nos_dias."""
     r = db.rows("SELECT inicio FROM appointments WHERE patient_id = ? AND status IN ('realizada', 'agendada', 'confirmada') "
                 "ORDER BY inicio DESC LIMIT 10", pid)
     vezes = Counter((datetime.fromisoformat(a["inicio"]).weekday(), a["inicio"][11:16]) for a in r)
     if not vezes:
         return ""
     usados = [k for k, n in vezes.most_common() if n >= 2][:3] or [vezes.most_common(1)[0][0]]
-    partes = [f"às {DIAS_PLURAL[d]}, às {_hora(h)}" for d, h in sorted(usados)]
+    partes = [f"{'aos' if d >= 5 else 'às'} {DIAS_PLURAL[d]}, às {_hora(h)}" for d, h in sorted(usados)]
     return partes[0] if len(partes) == 1 else ", ".join(partes[:-1]) + " e " + partes[-1]
 
 
@@ -490,13 +491,79 @@ def novo_documento(pid: int, body: dict = Body(...)):
     nome_tipo = TIPOS[tipo]["titulo"] if tipo in TIPOS else LEGADOS[tipo]
     titulo = (str(body.get("titulo") or "").strip() or nome_tipo)[:120]
     visivel = int(bool(body.get("visivel", TIPOS[tipo]["visivel"] if tipo in TIPOS else False)))
+    # a new version of a document issued before (a wrong date, a name): the old one stays, annulled, pointing to this one
+    antigo = None
+    if body.get("substitui"):
+        if not str(body["substitui"]).isdigit():
+            raise HTTPException(422, "O documento a substituir não foi encontrado.")
+        antigo = db.row("SELECT * FROM documentos WHERE id = ? AND patient_id = ?", int(body["substitui"]), pid)
+        if not antigo:
+            raise HTTPException(404, "O documento a substituir não foi encontrado.")
+        equipe.exigir_documento(antigo["tipo"], pid)  # a declaration's switch does not annul a report
+        if db.loads(antigo.get("extra"), {}).get("anulado_em"):
+            raise HTTPException(409, "Esse documento já foi anulado.")
+        eq = eq or _equipe(db.loads(antigo.get("extra"), {}).get("equipe"))
+    extra = {**({"equipe": eq} if eq else {}), **({"substitui": antigo["id"]} if antigo else {})}
+    agora = iso(db.now())
     with db.tx() as c:
         cur = c.execute("INSERT INTO documentos (patient_id, tipo, titulo, texto, visivel, criado_em, extra) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                        (pid, tipo, titulo, texto, visivel, iso(db.now()), json.dumps({"equipe": eq} if eq else {}, ensure_ascii=False)))
-        log(c, "psi", logic.psicologo(), f"Emitiu {nome_tipo.lower()} para {pac['nome']}.")
+                        (pid, tipo, titulo, texto, visivel, agora, json.dumps(extra, ensure_ascii=False)))
+        log(c, "psi", logic.psicologo(), f"Emitiu {nome_tipo.lower()} para {pac['nome']}." + (" A versão anterior ficou anulada." if antigo else ""))
+        if antigo:
+            _anular(c, antigo, f"Substituído pela versão de {_data(agora[:10])}.", substituto=cur.lastrowid)
         if visivel:  # only what the patient can open: the notice never names the document
             push.ao_paciente(c, pid, "documento")
     return {"id": cur.lastrowid}
+
+
+def _anular(c, d: dict, motivo: str, substituto: int | None = None) -> None:
+    """Annulled, never deleted: the CFP asks for the copy to be kept (5 years). It leaves the patient's app."""
+    extra = {**db.loads(d.get("extra"), {}), "anulado_em": iso(db.now()), "anulado_motivo": motivo[:500]}
+    if substituto:
+        extra["substituido_por"] = substituto
+    c.execute("UPDATE documentos SET visivel = 0, extra = ? WHERE id = ?", (json.dumps(extra, ensure_ascii=False), d["id"]))
+
+
+def _estado(d: dict) -> dict:
+    """What a document's extra says about its life: annulled (when, why), what it replaced and what replaced it."""
+    e = db.loads(d.get("extra"), {})
+    ligados = [x for x in (e.get("substitui"), e.get("substituido_por")) if x]
+    datas = {r["id"]: r["criado_em"] for r in db.rows(f"SELECT id, criado_em FROM documentos WHERE id IN ({', '.join('?' * len(ligados))})", *ligados)} if ligados else {}
+    return {"anulado_em": e.get("anulado_em"), "anulado_motivo": e.get("anulado_motivo", ""),
+            "substitui": {"id": e["substitui"], "criado_em": datas[e["substitui"]]} if e.get("substitui") in datas else None,
+            "substituido_por": {"id": e["substituido_por"], "criado_em": datas[e["substituido_por"]]} if e.get("substituido_por") in datas else None}
+
+
+def com_estado(lista: list[dict]) -> list[dict]:
+    """The patient's list of documents (jornada.documentos_do_paciente) with what became of each one."""
+    extras = {r["id"]: r for r in db.rows(f"SELECT id, extra FROM documentos WHERE id IN ({', '.join('?' * len(lista))})", *[d["id"] for d in lista])} if lista else {}
+    return [{**d, **_estado(extras.get(d["id"], {}))} for d in lista]
+
+
+@router.patch("/documentos/{did}")
+def mudar_documento(did: int, body: dict = Body(...)):
+    """Shown to the patient or kept with the psychologist (`visivel`), or annulled with its reason (`anular`, `motivo`).
+    The text of an issued document never changes: a correction is a new version (POST with `substitui`)."""
+    if paciente() is not None:
+        raise HTTPException(403, "Só o psicólogo muda um documento.")
+    d = _documento(did)
+    if db.loads(d.get("extra"), {}).get("anulado_em"):
+        raise HTTPException(409, "Esse documento foi anulado e fica como está.")
+    nome = (TIPOS.get(d["tipo"], {}).get("titulo") or d["titulo"]).lower()
+    with db.tx() as c:
+        if body.get("anular"):
+            motivo = re.sub(r"\s+", " ", str(body.get("motivo") or "")).strip()
+            if not motivo:
+                raise HTTPException(422, "Escreva o motivo da anulação. Ele fica guardado com o documento.")
+            _anular(c, d, motivo)
+            log(c, "psi", logic.psicologo(), f"Anulou {nome} de {d['paciente']} emitido em {_data(d['criado_em'][:10])}: {motivo[:200]}")
+        elif "visivel" in body:
+            visivel = int(bool(body["visivel"]))
+            c.execute("UPDATE documentos SET visivel = ? WHERE id = ?", (visivel, did))
+            log(c, "psi", logic.psicologo(), f"{'Mostrou' if visivel else 'Ocultou'} {nome} de {d['paciente']} {'no' if visivel else 'do'} app do paciente.")
+            if visivel and not d["visivel"]:
+                push.ao_paciente(c, d["patient_id"], "documento")
+    return ver_documento(did)
 
 
 def _documento(did: int) -> dict:
@@ -510,7 +577,7 @@ def _documento(did: int) -> dict:
 def ver_documento(did: int):
     d = _documento(did)
     perfil = db.row("SELECT nome, crp, titulo_prof, email, telefone, cidade FROM profile WHERE id = 1") or {}
-    return {**d, "marca": auth.marca(), "assinatura": perfil}
+    return {**d, **(_estado(d) if paciente() is None else {}), "marca": auth.marca(), "assinatura": perfil}
 
 
 def folha_documento(did: int) -> dict:
@@ -540,5 +607,10 @@ def folha(did: int):
 @router.get("/documentos/{did}/word")
 def word(did: int):
     f = folha_documento(did)
+    vida = _estado(_documento(did))
+    if vida["anulado_em"]:  # the copy kept says it no longer holds, as the screen and the print do
+        f["blocos"] = [{"tipo": "clausula", "pecas": [{"t": f"DOCUMENTO ANULADO EM {_data(vida['anulado_em'])}"}]},
+                       {"tipo": "p", "pecas": [{"t": f"Motivo: {vida['anulado_motivo']}"}]}, *f["blocos"]]
+        f["arquivo"] = f["arquivo"].replace(".docx", "-anulado.docx")
     return Response(contrato_folha.docx(f), media_type=contrato_folha.MIME,
                     headers={"Content-Disposition": f'attachment; filename="{f["arquivo"]}"', "Cache-Control": "no-store"})
