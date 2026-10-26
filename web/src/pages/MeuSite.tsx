@@ -115,7 +115,8 @@ function AbaSite() {
     if (n.anterior) setAnterior(n.anterior);
     if (aviso) toast(aviso, false, n.anterior ? { rotulo: "Desfazer", fazer: () => void desfazer(n.anterior!) } : undefined);
   };
-  const sair = (n?: Estado, aviso?: string) => { if (n) aplicar(n, aviso); setMontar(null); if (pedido) navigate("/site", true); };
+  // asked already (Cancelar) or saved (Montar, Salvar e voltar): the assistant's own way out passes its guard
+  const sair = (n?: Estado, aviso?: string) => { if (n) aplicar(n, aviso); setMontar(null); if (pedido) navigate("/site", true, true); };
   if (!e.rascunho || montar) return <Assistente key={montar ?? "novo"} e={e} inicio={montar ?? "sobre"} onPronto={sair} onVoltar={e.rascunho ? sair : undefined} />;
   // an edit after the words were replaced: "Desfazer" would take it back too, so it goes away
   return <EditorSite e={e} setE={(n) => { setE(n); setAnterior(null); }} onMontar={(p) => setMontar(p)} aplicar={aplicar} anterior={anterior} desfazer={desfazer} />;
@@ -231,7 +232,7 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: Estado; inicio: Pass
   const salvoB = useRef(JSON.stringify(b));
   const salvoCad = useRef(JSON.stringify(editaveis(cad)));
   const sujo = JSON.stringify(b) !== salvoB.current || JSON.stringify(editaveis(cad)) !== salvoCad.current;
-  useAvisoAoSair(sujo && !trabalhando);
+  useAvisoAoSair(sujo && !trabalhando, true);  // the Artigos tab too: it is the same address
   const confirmar = useConfirmar();
   const salvar = async (cadastro: Editaveis & FotosCadastro = editaveis(cad)) => {
     const enviado = JSON.stringify(b);

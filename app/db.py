@@ -1131,6 +1131,8 @@ def _notes_sem_reuso(c: sqlite3.Connection) -> None:
     try:
         c.execute("BEGIN IMMEDIATE")
         try:
+            # rows already orphaned elsewhere (a delete made with the keys off) are not this migration's: only new ones stop it
+            antes = set(map(tuple, c.execute("PRAGMA foreign_key_check").fetchall()))
             cols = [x[1] for x in c.execute("PRAGMA table_info(notes)")]
             novo = re.sub(r"CREATE TABLE \"?notes\"?", "CREATE TABLE notes_novo", r[0], count=1)
             novo = re.sub(r"\bid INTEGER PRIMARY KEY\b", "id INTEGER PRIMARY KEY AUTOINCREMENT", novo, count=1)
@@ -1140,7 +1142,10 @@ def _notes_sem_reuso(c: sqlite3.Connection) -> None:
             c.execute(f"INSERT INTO notes_novo ({', '.join(cols)}) SELECT {', '.join(cols)} FROM notes")
             c.execute("DROP TABLE notes")
             c.execute("ALTER TABLE notes_novo RENAME TO notes")
-            if c.execute("PRAGMA foreign_key_check").fetchone():
+            # drafts deleted before this ran had ids above the last row: the sequence starts well past them
+            c.execute("DELETE FROM sqlite_sequence WHERE name IN ('notes', 'notes_novo')")
+            c.execute("INSERT INTO sqlite_sequence (name, seq) SELECT 'notes', COALESCE(MAX(id), 0) + 1000 FROM notes")
+            if set(map(tuple, c.execute("PRAGMA foreign_key_check").fetchall())) - antes:
                 raise sqlite3.IntegrityError("notes: chaves estrangeiras quebradas na migração")
             c.execute("COMMIT")
         except BaseException:

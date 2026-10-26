@@ -200,7 +200,7 @@ type Cobravel = Pick<Charge, "id" | "descricao" | "valor" | "vencimento" | "conv
 type RespostaCobrar = Charge & { cobranca?: { automatico: boolean; texto: string; telefone: string } };
 const CONFIGURAR_PIX = "/configuracoes?aba=pagamentos";
 
-/** "Falta a sua chave Pix": the way to it for whoever opens Configurações, Pagamentos; the others read who to ask. */
+/** "Falta a chave Pix da clínica": the way to it for whoever opens Configurações, Pagamentos; the others read who to ask. */
 export function FaltaChavePix({ children }: { children: ReactNode }) {
   const acesso = useAcesso();
   return (
@@ -240,7 +240,7 @@ export function useCobrarPix() {
     toast(`Mensagem de cobrança pronta no seu WhatsApp para ${primeiro}.`);
   };
   const janela = semChave && (
-    <Drawer centro pequeno title="Falta a sua chave Pix" onClose={() => setSemChave(null)} footer={<>
+    <Drawer centro pequeno title="Falta a chave Pix da clínica" onClose={() => setSemChave(null)} footer={<>
       <button type="button" className="btn ghost" onClick={() => setSemChave(null)}>Agora não</button>
       {abreConfig(acesso, "pagamentos") && <a className="btn" href={CONFIGURAR_PIX} onClick={(e) => { setSemChave(null); onLink(CONFIGURAR_PIX)(e); }}>Cadastrar chave Pix</a>}
       <button type="button" className="btn primary" onClick={() => { const x = semChave; setSemChave(null); void cobrar(x.c, x.primeiro, true); }}>Enviar só o lembrete</button>
@@ -419,7 +419,7 @@ export function CobrarTudo({ d, chavePix, onClose }: { d: Devedor; chavePix: boo
           : <button type="button" className="btn primary" disabled>Abrir no WhatsApp</button>}
       </>}>
       {!chavePix && (
-        <p className="note small" style={{ margin: 0 }}>Falta a sua chave Pix, então a mensagem pede que {d.nome.split(" ")[0]} diga como prefere pagar.{" "}
+        <p className="note small" style={{ margin: 0 }}>Falta a chave Pix da clínica, então a mensagem pede que {d.nome.split(" ")[0]} diga como prefere pagar.{" "}
           {abreConfig(acesso, "pagamentos") ? <a href={CONFIGURAR_PIX} onClick={onLink(CONFIGURAR_PIX)}>Cadastrar chave Pix</a> : PECA_AO_RESPONSAVEL}</p>
       )}
       <Field label="Mensagem"><textarea className="input" rows={6} value={texto} onChange={(e) => setTexto(e.target.value)} /></Field>

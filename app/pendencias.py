@@ -436,15 +436,17 @@ def _contratos(d: date, agora: datetime) -> list[dict]:
         quando = f"Sessão {_rel(ini.date(), hoje)} às {_hora(p['inicio'])}. "
         link = f"/pacientes/{p['id']}?aba=cadastro&contrato=1"
         acao = _link("Abrir contrato", link)
+        edita = equipe.pode("pacientes_editar")  # a member who only sees patients opens it and passes it on (a 403 otherwise)
+        convite = "envie o convite" if edita else "peça a quem edita o cadastro para enviar o convite"
         if not p["enviado"]:
             quando += "O contrato ainda não foi enviado"
-            quando += f", e {_primeiro(p['nome'])} ainda não tem acesso ao app: envie o convite também." if not p["acesso"] else "."
-            if equipe.pode("pacientes_editar"):  # a member who only sees patients opens it instead (a 403 otherwise)
+            quando += f", e {_primeiro(p['nome'])} ainda não tem acesso ao app: {convite} também." if not p["acesso"] else "."
+            if edita:
                 acao = _post("Enviar contrato", f"/patients/{p['id']}/contrato/enviar", {}, f"Contrato enviado para {_primeiro(p['nome'])}.")
         elif p["acesso"]:
             quando += f"O contrato está no acesso de {_primeiro(p['nome'])} para aceitar."
         else:
-            quando += f"{_primeiro(p['nome'])} ainda não tem acesso ao app: envie o convite para o aceite chegar antes."
+            quando += f"{_primeiro(p['nome'])} ainda não tem acesso ao app: {convite} para o aceite chegar antes."
         titulo = f"Contrato de {p['nome']} sem aceite" if not p["contrato_aceito_em"] else f"Contrato novo para {p['nome']} aceitar"
         out.append(_item(f"contrato:{p['id']}", "pacientes", titulo, quando, link, "alta" if ini.date() == d else "media", None, p["id"], acao))
     return out
@@ -460,8 +462,10 @@ def _cpfs(d: date, agora: datetime) -> list[dict]:
     if len(sem) > MAX_CPF:
         nomes = ", ".join(_primeiro(p["nome"]) for p in sem[:4]) + (f" e mais {len(sem) - 4}" if len(sem) > 4 else "")
         link = tributos.LINK["receita"]
+        if not equipe.pode("financeiro_caixa"):  # the Receita Saúde screen is the cash's: the others find them in Pacientes
+            link = "/pacientes"
         return [_item("cpf:varios", "pacientes", f"Falta o CPF de {len(sem)} pacientes", f"{nomes}. Sem ele, o recibo do Receita Saúde não sai.",
-                      link, "media", acao=_link("Ver quem", link))]
+                      link, "media", acao=_link("Ver quem" if link != "/pacientes" else "Abrir os pacientes", link))]
     out = []
     for p in sem:
         link = f"/pacientes/{p['id']}?aba=cadastro"

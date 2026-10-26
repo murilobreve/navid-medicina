@@ -1153,6 +1153,11 @@ def test_uma_aba_desatualizada_nao_grava_no_prontuario_de_outro(api, tmp_path):
     assert api.delete(f"/api/notes/{velha}", params={"patient_id": a, "criada_em": criada}).status_code == 200
     nova = api.post(f"/api/patients/{b}/notes", json={"texto": "Rascunho de B.", "rascunho": True, "avulsa": True}).json()["id"]
     assert nova != velha
+    # a draft editor left open while another tab finished it: its autosave never rewrites the finished evolution
+    r = api.post(f"/api/patients/{a}/notes", json={"texto": "Rascunho.", "rascunho": True, "avulsa": True}).json()
+    assert api.patch(f"/api/notes/{r['id']}", json={"texto": "Final da aba B.", "finalizar": True, "rascunho": True, "patient_id": a}).status_code == 200
+    assert api.patch(f"/api/notes/{r['id']}", json={"texto": "Aba A atrasada.", "rascunho": True, "patient_id": a, "criada_em": r["criada_em"]}).status_code == 409
+    assert next(x for x in api.get(f"/api/patients/{a}").json()["notas"] if x["id"] == r["id"])["texto"] == "Final da aba B."
     for corpo in ({"texto": "Evolução de A.", "patient_id": a, "criada_em": criada}, {"texto": "Evolução de A.", "finalizar": True, "patient_id": a}):
         assert api.patch(f"/api/notes/{velha}", json=corpo).status_code == 404
         # the same id with another owner (a file not migrated yet, or a request forged): 409, nothing written
@@ -1179,6 +1184,7 @@ def test_uma_aba_desatualizada_nao_grava_no_prontuario_de_outro(api, tmp_path):
     c.execute("INSERT INTO nota_versoes (note_id, texto, salva_em) VALUES (7, 'Antes.', '2026-01-01T09:00:00')")
     c.execute("INSERT INTO notes (id, patient_id, data, texto, criada_em, rascunho) VALUES (9, 1, '2026-01-02', '', '2026-01-02T10:00:00', 1)")
     c.execute("DELETE FROM notes WHERE id = 9")
+    c.execute("INSERT INTO tasks (patient_id, titulo, enviada_em) VALUES (999999, 'órfã', '2026-01-01T10:00')")  # left by a delete made with the keys off
     c.execute("PRAGMA user_version = 1")
     c.close()
     with db.usar(arq):
@@ -1189,7 +1195,7 @@ def test_uma_aba_desatualizada_nao_grava_no_prontuario_de_outro(api, tmp_path):
         with db.tx() as t:
             t.execute("DELETE FROM notes WHERE id = 7")
             novo = t.execute("INSERT INTO notes (patient_id, data, texto, criada_em) VALUES (1, '2026-01-03', 'Nova.', '2026-01-03T10:00:00')").lastrowid
-        assert novo == 8   # not 7: the id of a deleted note is never given again
+        assert novo == 1008   # neither 7 (deleted now) nor 9 (deleted before the migration): the sequence starts past both
     db._fechar(str(arq))
 
 

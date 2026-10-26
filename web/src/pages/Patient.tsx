@@ -482,12 +482,17 @@ function Prontuario({ p, now }: { p: Patient; now: string }) {
   const [gerar, setGerar] = useState(false);
   // a loose record being written here: it reaches the server with the first words, so an empty one leaves nothing behind
   const [avulso, setAvulso] = useState<null | { id: number | null }>(null);
+  // drafts lost to another tab while open here: their editor stays, with the words, until they are saved anew or closed
+  const [presas, setPresas] = useState<Note[]>([]);
+  const prender = (n: Note) => setPresas((xs) => [...xs.filter((x) => x.id !== n.id), n]);
+  const soltar = (id: number) => { setPresas((xs) => xs.filter((x) => x.id !== id)); changed(); };
   const porSessao = new Map(p.notas.filter((n) => n.appointment_id).map((n) => [n.appointment_id!, n]));
+  for (const n of presas) if (n.appointment_id) porSessao.set(n.appointment_id, n);
   const proxima = [...p.sessoes].filter((s) => s.inicio > now && ["agendada", "confirmada"].includes(s.status)).sort((x, y) => x.inicio.localeCompare(y.inicio))[0];
   type Item = { chave: string; quando: string; s?: Appointment; n?: Note };
   const itens: Item[] = [
     ...p.sessoes.filter((s) => s.inicio <= now || s.iniciada_em || s.id === proxima?.id).map((s) => ({ chave: `s${s.id}`, quando: s.inicio, s, n: porSessao.get(s.id) })),
-    ...p.notas.filter((n) => n.id !== avulso?.id && (!n.appointment_id || !p.sessoes.some((s) => s.id === n.appointment_id))).map((n) => ({ chave: `n${n.id}`, quando: `${n.data}T${n.criada_em.slice(11, 16)}`, n })),
+    ...[...p.notas.filter((n) => !presas.some((x) => x.id === n.id)), ...presas].filter((n) => n.id !== avulso?.id && (!n.appointment_id || !p.sessoes.some((s) => s.id === n.appointment_id))).map((n) => ({ chave: `n${n.id}`, quando: `${n.data}T${n.criada_em.slice(11, 16)}`, n })),
   ].sort((x, y) => y.quando.localeCompare(x.quando));
   const finais = p.notas.filter((n) => !n.rascunho).length;
   const anamnese = (p.questionario_inicial?.respostas ?? []).some((r) => String(r.valor ?? "").trim());
@@ -512,7 +517,7 @@ function Prontuario({ p, now }: { p: Patient; now: string }) {
                 <EditorEvolucao p={p} final={false} onCriado={(id) => setAvulso({ id })} onFim={() => setAvulso(null)} />
               </li>
             )}
-            {itens.map((it) => <ItemEvolucao key={it.chave} p={p} s={it.s} n={it.n} now={now} />)}
+            {itens.map((it) => <ItemEvolucao key={it.chave} p={p} s={it.s} n={it.n} now={now} presa={!!it.n && presas.some((x) => x.id === it.n!.id)} onPerdido={prender} onSolta={soltar} />)}
           </ol>
         )}
       </section>
@@ -524,7 +529,7 @@ function Prontuario({ p, now }: { p: Patient; now: string }) {
 
 const dataHora = (s: string) => `${dmy(s)} às ${hora(s)}`;
 
-function ItemEvolucao({ p, s, n, now }: { p: Patient; s?: Appointment; n?: Note; now: string }) {
+function ItemEvolucao({ p, s, n, now, presa, onPerdido, onSolta }: { p: Patient; s?: Appointment; n?: Note; now: string; presa: boolean; onPerdido: (n: Note) => void; onSolta: (id: number) => void }) {
   const act = useAction();
   const confirmar = useConfirmar();
   const [editando, setEditando] = useState(false);
@@ -556,8 +561,8 @@ function ItemEvolucao({ p, s, n, now }: { p: Patient; s?: Appointment; n?: Note;
           <button type="button" className="btn sm ghost" onClick={desmarcar}>Desmarcada</button>
         </div>
       )}
-      {n && (n.rascunho || editando) ? (
-        <EditorEvolucao p={p} n={n} final={!n.rascunho} onFim={() => setEditando(false)} />
+      {n && (n.rascunho || editando || presa) ? (
+        <EditorEvolucao p={p} n={n} final={!presa && !n.rascunho} onPerdido={() => onPerdido(n)} onFim={() => { setEditando(false); if (presa) onSolta(n.id); }} />
       ) : n ? (
         <>
           <p className="evo-texto">{n.texto}</p>
@@ -632,7 +637,7 @@ function enviarAoSair(metodo: "PATCH" | "POST", caminho: string, corpo: unknown)
 /** Writing an evolution: a draft is saved as it is typed, and at once when the screen or the tab is left, so the last
  *  words are never lost; a finished one is saved only when asked, keeping the old text. Without `n`: a loose record,
  *  created on the server with the first words (`onCriado`). `onSujo`: a finished one with a change not saved yet. */
-function EditorEvolucao({ p, n, final, onFim, onSujo, onCriado }: { p: Patient; n?: Note; final: boolean; onFim: () => void; onSujo?: (sujo: boolean) => void; onCriado?: (id: number) => void }) {
+function EditorEvolucao({ p, n, final, onFim, onSujo, onCriado, onPerdido }: { p: Patient; n?: Note; final: boolean; onFim: () => void; onSujo?: (sujo: boolean) => void; onCriado?: (id: number) => void; onPerdido?: () => void }) {
   const act = useAction();
   const confirmar = useConfirmar();
   const [memo] = useState(() => (n && !final ? lembrado(n, p.id) : undefined));
@@ -647,6 +652,14 @@ function EditorEvolucao({ p, n, final, onFim, onSujo, onCriado }: { p: Patient; 
   const atual = useRef(txt);
   const voando = useRef<Promise<void> | null>(null);
   const fim = useRef(false);  // finished or thrown away: nothing more goes as a draft
+  const perdida = useRef(false);  // discarded or finished in another tab: the words stay here, saved only as a new one
+  const perder = () => {
+    fim.current = perdida.current = true;
+    if (id.current !== null) rascunhos.delete(id.current);
+    setSalvo("perdido");
+    onPerdido?.();  // the screen keeps this editor open even when the note leaves the list
+  };
+  const gone = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.status === 409);
   const lembrar = (t: string, s: string) => {
     if (id.current === null) return;
     vistos.current.add(cifra(s));
@@ -675,13 +688,13 @@ function EditorEvolucao({ p, n, final, onFim, onSujo, onCriado }: { p: Patient; 
           if (!fim.current) abertos.add(r.id);
           onCriado?.(r.id);
           changed();
-        } else await api.patch(`/notes/${id.current}`, { texto: t, ...eu() });
+        } else await api.patch(`/notes/${id.current}`, { texto: t, rascunho: true, ...eu() });
         noServidor.current = t;
         guardar(atual.current);
         setSalvo(atual.current === t ? "salvo" : "salvando");
       } catch (e) {
-        // thrown away or finished in another tab: nothing more goes, and the words stay on screen to be copied
-        if (e instanceof ApiError && (e.status === 404 || e.status === 409)) { fim.current = true; if (id.current !== null) rascunhos.delete(id.current); setSalvo("perdido"); changed(); }
+        // thrown away or finished in another tab: nothing more goes, and the words stay on screen
+        if (gone(e)) perder();
         else setSalvo("erro");
       }
     })().finally(() => { voando.current = null; });
@@ -690,7 +703,7 @@ function EditorEvolucao({ p, n, final, onFim, onSujo, onCriado }: { p: Patient; 
   useEffect(() => {
     atual.current = txt;
     onSujo?.(final && txt.trim() !== (n?.texto ?? "").trim());
-    if (final) return;
+    if (final || fim.current) return;
     guardar(txt);
     if (txt === noServidor.current) return;
     setSalvo("salvando");
@@ -710,8 +723,8 @@ function EditorEvolucao({ p, n, final, onFim, onSujo, onCriado }: { p: Patient; 
         noServidor.current = t;
         if (id.current !== null && (rascunhos.get(id.current)?.txt ?? t) === t) lembrar(t, t);
       };
-      if (voando.current) void voando.current.then(() => (id.current !== null ? enviarAoSair("PATCH", `/notes/${id.current}`, { texto: t, ...eu() }).then(salvou) : undefined));
-      else if (id.current !== null) void enviarAoSair("PATCH", `/notes/${id.current}`, { texto: t, ...eu() }).then(salvou);
+      if (voando.current) void voando.current.then(() => (id.current !== null ? enviarAoSair("PATCH", `/notes/${id.current}`, { texto: t, rascunho: true, ...eu() }).then(salvou) : undefined));
+      else if (id.current !== null) void enviarAoSair("PATCH", `/notes/${id.current}`, { texto: t, rascunho: true, ...eu() }).then(salvou);
       else if (t.trim()) {
         const antes = noServidor.current;
         noServidor.current = t;  // meanwhile the autosave does not create a second record
@@ -723,8 +736,8 @@ function EditorEvolucao({ p, n, final, onFim, onSujo, onCriado }: { p: Patient; 
     window.addEventListener("pagehide", sair);
     return () => { document.removeEventListener("visibilitychange", escondida); window.removeEventListener("pagehide", sair); sair(); };
   }, [final, p.id]);  // eslint-disable-line react-hooks/exhaustive-deps
-  // a finished evolution being changed: leaving the screen asks first
-  useAvisoAoSair(final && txt.trim() !== (n?.texto ?? "").trim(), true);
+  // a finished evolution being changed, or words that no longer have a draft to go to: leaving the screen asks first
+  useAvisoAoSair((final && txt.trim() !== (n?.texto ?? "").trim()) || (salvo === "perdido" && !!txt.trim()), true);
   const add = (m: string) => setTxt((t) => (t && !t.endsWith("\n") ? t + "\n" : t) + m);
   const [citar, setCitar] = useState(false);
   // quoting a record makes plain, in the evolution, what the patient wrote that entered the prontuário
@@ -733,8 +746,9 @@ function EditorEvolucao({ p, n, final, onFim, onSujo, onCriado }: { p: Patient; 
     if (txt.trim() && !(await confirmar({ titulo: "Descartar o rascunho?", texto: "O texto desta evolução sai do prontuário. Não dá para desfazer.", confirmar: "Descartar", cancelar: "Continuar escrevendo", perigo: true }))) return;
     fim.current = true;
     if (voando.current) await voando.current;
-    if (id.current === null) { onFim(); return; }
-    if (await act(() => api.del(`/notes/${id.current}?${daNota(aberta())}`), "Rascunho descartado.") === null) { fim.current = false; return; }
+    if (id.current === null || perdida.current) { onFim(); return; }
+    // already gone (another tab threw it away): the same as discarding it here
+    if (await act(() => api.del(`/notes/${id.current}?${daNota(aberta())}`).catch((e) => { if (gone(e)) return { ok: true }; throw e; }), "Rascunho descartado.") === null) { fim.current = false; return; }
     rascunhos.delete(id.current);
     onFim();
   };
@@ -747,10 +761,13 @@ function EditorEvolucao({ p, n, final, onFim, onSujo, onCriado }: { p: Patient; 
   const finalizar = async () => {
     fim.current = true;
     if (voando.current) await voando.current;
-    const r = id.current === null
-      ? await act(() => api.post(`/patients/${p.id}/notes`, { texto: txt, avulsa: true }), "Registro avulso salvo no prontuário.")
-      : await act(() => api.patch(`/notes/${id.current}`, { texto: txt, finalizar: true, ...eu() }), "Evolução finalizada no prontuário.");
-    if (r === null) { fim.current = false; return; }
+    // a lost draft is saved as a new evolution (a session that has a finished one already says so)
+    const nova = id.current === null || perdida.current;
+    const r = nova
+      ? await act(() => api.post(`/patients/${p.id}/notes`, n?.appointment_id ? { texto: txt, appointment_id: n.appointment_id } : { texto: txt, avulsa: true }),
+        n?.appointment_id ? "Evolução salva no prontuário." : "Registro avulso salvo no prontuário.")
+      : await act(() => api.patch(`/notes/${id.current}`, { texto: txt, finalizar: true, rascunho: true, ...eu() }).catch((e) => { if (gone(e)) perder(); throw e; }), "Evolução finalizada no prontuário.");
+    if (r === null) { fim.current = perdida.current; return; }
     if (id.current !== null) rascunhos.delete(id.current);
     noServidor.current = txt;
     onFim();
@@ -778,7 +795,7 @@ function EditorEvolucao({ p, n, final, onFim, onSujo, onCriado }: { p: Patient; 
       <div className="row wrap" style={{ gap: 8, justifyContent: "space-between" }}>
         <span className={`tiny ${salvo === "erro" || salvo === "perdido" ? "msg-falhou" : "muted"}`} role="status">{final ? "A versão de agora fica guardada no histórico."
           : salvo === "salvando" ? "Salvando o rascunho" : salvo === "salvo" ? "Rascunho salvo" : salvo === "erro" ? "O rascunho não foi salvo agora: confira a conexão. O texto continua aqui."
-          : salvo === "perdido" ? "Este rascunho foi descartado ou finalizado em outra aba ou aparelho. O texto continua aqui: copie o que quiser guardar."
+          : salvo === "perdido" ? "Este rascunho foi descartado ou finalizado em outra aba ou aparelho. O texto continua aqui: finalize para guardá-lo como uma evolução nova, ou copie o que quiser."
           : n ? "O rascunho é salvo enquanto você escreve." : "Entra no prontuário quando você começar a escrever."}</span>
         <div className="row" style={{ gap: 6 }}>
           {final ? <>

@@ -190,9 +190,12 @@ export default function App() {
   // login right there, never Navid's front page, and back to that address once logged in
   const naApp = !(pagina || artigosC || posts || invite || conviteEquipe || paginaEntrar || artigosHost || publica || porta
     || ["/", "/termos", "/privacidade", "/admin"].includes(loc.path));
+  const aqui = loc.path + loc.search;  // the address this render saw (a redirect may already have replaced the bar's)
   useEffect(() => {
-    if (st && !st.user && !st.admin && naApp && !aba.get(VOLTAR)) aba.set(VOLTAR, location.pathname + location.search);
-  }, [st, naApp]);
+    if (st && !st.user && !st.admin && naApp && !aba.get(VOLTAR)) aba.set(VOLTAR, aqui);
+  }, [st, naApp]);  // eslint-disable-line react-hooks/exhaustive-deps
+  // creating a clinic or accepting an invite is a door of its own: an address remembered before it is not where it ends
+  useEffect(() => { if (loc.path === "/criar" || invite || conviteEquipe) aba.set(VOLTAR, null); }, [loc.path]);  // eslint-disable-line react-hooks/exhaustive-deps
   // on a door, while the person types: the first screen after it, so logging in doesn't wait for it
   const naPorta = !!st && !st.user && (loc.path === "/entrar" || expirou || naApp || !!paginaEntrar);
   useEffect(() => {

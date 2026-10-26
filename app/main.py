@@ -2012,6 +2012,8 @@ def update_note(nid: int, body: dict = Body(...)):
     nota_versoes and marks the note as edited: nothing written in a record is lost. The editor sends the patient, the
     session and `criada_em` it opened (_nota_aberta)."""
     n = _nota_aberta(nid, body.get("patient_id"), body.get("appointment_id"), body.get("criada_em"))
+    if body.get("rascunho") and not n["rascunho"]:  # a draft editor left open while another tab finished it
+        raise HTTPException(409, "Esta evolução já foi finalizada em outra aba ou aparelho. Recarregue a página.")
     p = _patient(n["patient_id"])
     texto = (body["texto"] if "texto" in body else n["texto"] or "").strip()
     finalizar = bool(body.get("finalizar"))
