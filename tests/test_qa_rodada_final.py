@@ -138,7 +138,8 @@ def test_remarcar_leva_as_mensagens_da_data_antiga(api):
         logic.esquecer_ultima()
         logic.run_automations()  # the reminder of 24 hours before
         assert db.value("SELECT 1 FROM automation_runs WHERE chave = ?", f"lembrete24:{aid}")
-    assert [m["origem"] for m in saidas(pid) if m["origem"] in ("agenda", "lembrete")] == ["agenda", "lembrete"]
+    # booked 21 hours ahead: the "marcada" already says the time and the way in, and counts as the day-before reminder
+    assert [m["origem"] for m in saidas(pid) if m["origem"] in ("agenda", "lembrete")] == ["agenda"]
     api.patch(f"/api/appointments/{aid}", json={"inicio": "2026-10-08T10:00"})
     textos = [m["texto"] for m in saidas(pid) if m["origem"] in ("agenda", "lembrete")]
     assert [t.split("\n")[0] for t in textos] == ["Oi, Marina. Sua sessão com Helena Duarte ficou para quinta, 08/10 às 10h."]
