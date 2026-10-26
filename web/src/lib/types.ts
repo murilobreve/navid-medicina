@@ -291,7 +291,7 @@ export interface DoisFatores { ativo: boolean; desde: string | null; recuperacao
 // ------------------------------------------------------------------ admin e domínio (app/admin.py)
 export interface IaTotais { pedidos: number; erros: number; entrada: number; saida: number; cache?: number; custo: number }
 export interface IaDia { dia: string; pedidos: number; erros: number; entrada: number; saida: number; custo: number }
-export interface AdminServico { chave: string; nome: string; ligado: boolean; variaveis: string[]; extra?: { variavel: string; ligado: boolean };
+export interface AdminServico { chave: string; nome: string; ligado: boolean; variaveis: string[]; aviso?: string; extra?: { variavel: string; ligado: boolean };
   ultima?: { dia: string; ok: number; tamanho: number; erro: string } }  // the night's copy outside Fly (app/backup.py)
 export interface AdminResumo {
   agora: string;

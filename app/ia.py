@@ -42,6 +42,44 @@ _andando: set[str] = set()  # one request at a time per consultório: two clicks
 CLINICOS = {"sessao", "migracao", "migracao_extra"}
 
 
+def chave() -> str:
+    """ANTHROPIC_API_KEY as it was meant: a secret set from a terminal often keeps quotes, spaces, a line break or even the
+    "ANTHROPIC_API_KEY=" in front, and the API then answers 401."""
+    k = (os.environ.get("ANTHROPIC_API_KEY") or "").strip()
+    if k.upper().startswith("ANTHROPIC_API_KEY="):
+        k = k.split("=", 1)[1].strip()
+    return k.strip("\"'` ").strip()
+
+
+def problema_chave() -> str | None:
+    """What is wrong with the key, from its shape alone (the value itself never leaves the server)."""
+    k = chave()
+    if not k:
+        return None
+    if k.startswith("sk-ant-oat"):
+        return "É o token de login do Claude (assinatura), não uma chave de API. Crie uma chave em console.anthropic.com, em API Keys."
+    if k.startswith("sk-ant-admin"):
+        return "É uma chave de administrador da Anthropic, que não faz pedidos à IA. Crie uma chave de API comum em console.anthropic.com."
+    if not k.startswith("sk-ant-api"):
+        return "Não parece uma chave de API da Anthropic: elas começam com sk-ant-api."
+    return None
+
+
+def testar() -> dict:
+    """A request that costs nothing (the list of models), to tell a key that works from one the API refuses."""
+    try:
+        _client().models.list(limit=1)
+        return {"ok": True, "texto": "A chave funciona."}
+    except anthropic.AuthenticationError:
+        return {"ok": False, "texto": problema_chave() or "A Anthropic recusou a chave (401): confira em console.anthropic.com se ela está ativa e copie de novo, sem aspas."}
+    except anthropic.PermissionDeniedError:
+        return {"ok": False, "texto": "A chave não tem permissão (403): confira o workspace dela em console.anthropic.com."}
+    except anthropic.APIStatusError as e:
+        return {"ok": False, "texto": f"A Anthropic respondeu {e.status_code}. Tente de novo daqui a pouco."}
+    except (anthropic.APIConnectionError, anthropic.APITimeoutError):
+        return {"ok": False, "texto": "O servidor não conseguiu falar com a Anthropic agora."}
+
+
 def clinica_desligada() -> bool:
     return db.so_no_brasil()
 
@@ -49,7 +87,7 @@ def clinica_desligada() -> bool:
 def configurada(recurso: str | None = None, mascarado: bool = False) -> bool:
     if recurso in CLINICOS and not mascarado and clinica_desligada():
         return False
-    return bool(os.environ.get("ANTHROPIC_API_KEY"))
+    return bool(chave())
 
 
 def _client() -> anthropic.Anthropic:
@@ -57,7 +95,7 @@ def _client() -> anthropic.Anthropic:
     with _lock:
         if _cliente is None:
             # streamed (below), so a long answer never hits a read timeout; a retry only before anything came back
-            _cliente = anthropic.Anthropic(timeout=anthropic.Timeout(600.0, connect=10.0), max_retries=2)
+            _cliente = anthropic.Anthropic(api_key=chave(), timeout=anthropic.Timeout(600.0, connect=10.0), max_retries=2)
         return _cliente
 
 

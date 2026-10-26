@@ -274,6 +274,24 @@ function CustoPorDia({ dias, titulo }: { dias: IaDia[]; titulo: string }) {
 }
 
 /* ---------------------------------------------------------------- overview */
+/** The AI key tried for real (a request that costs nothing): whether it works, or what to do. */
+function TestarIA() {
+  const [r, setR] = useState<{ ok: boolean; texto: string } | null>(null);
+  const [indo, setIndo] = useState(false);
+  const testar = async () => {
+    setIndo(true);
+    try { setR(await api.post<{ ok: boolean; texto: string }>("/admin/ia/testar", {})); }
+    catch (e) { setR({ ok: false, texto: (e as Error).message }); }
+    finally { setIndo(false); }
+  };
+  return (
+    <span className="row wrap" style={{ gap: 8, alignItems: "center" }}>
+      <button type="button" className="btn sm" disabled={indo} onClick={() => void testar()}>{indo ? "Testando" : "Testar a chave"}</button>
+      {r && <span className="tiny" role="status" style={{ color: r.ok ? "var(--ok)" : "var(--bad)" }}>{r.texto}</span>}
+    </span>
+  );
+}
+
 function Servicos({ titulo, sub, lista, producao }: { titulo: string; sub: string; lista: Servico[]; producao: boolean }) {
   return (
     <section className="card col" style={{ gap: 8 }}>
@@ -283,6 +301,8 @@ function Servicos({ titulo, sub, lista, producao }: { titulo: string; sub: strin
           <li key={s.chave}>
             <span className="col" style={{ gap: 0 }}>{s.nome}
               {s.extra && s.ligado && !s.extra.ligado && <span className="tiny muted">Sem {s.extra.variavel}</span>}
+              {s.aviso && <span className="tiny" style={{ color: "var(--bad)" }}>{s.aviso}</span>}
+              {s.chave === "ia" && s.ligado && <TestarIA />}
               {!s.ligado && s.risco && <span className="tiny" style={{ color: producao ? "var(--bad)" : "var(--warn)" }}>{s.risco}</span>}
               {!s.ligado && <span className="tiny muted">{s.variaveis.join(", ")}</span>}
               {s.ultima && <span className={`tiny ${s.ultima.ok ? "muted" : ""}`} style={s.ultima.ok ? undefined : { color: "var(--bad)" }}>

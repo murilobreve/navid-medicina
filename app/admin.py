@@ -20,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from fastapi import APIRouter, Body, HTTPException, Request
 
 from . import auth, backup, central, db, envio
+from . import ia as claude  # admin.py has its own ia() route
 
 router = APIRouter(prefix="/api")
 
@@ -119,6 +120,8 @@ def _servicos() -> list[dict]:
             item["extra"] = {"variavel": extra, "ligado": bool(os.environ.get(extra))}
         if chave == "backup" and (u := backup.ultima()):
             item["ultima"] = u
+        if chave == "ia" and item["ligado"] and (p := claude.problema_chave()):
+            item["aviso"] = p
         out.append(item)
     return out
 
@@ -143,6 +146,14 @@ def _ia_por_dia(dias: int) -> list[dict]:
         out.append({"dia": d, "pedidos": r[1] if r else 0, "erros": r[2] if r else 0, "entrada": r[3] if r else 0,
                     "saida": r[4] if r else 0, "custo": round(r[5], 4) if r else 0})
     return out
+
+
+@router.post("/admin/ia/testar")
+def testar_ia():
+    """The AI key, tried with a request that costs nothing: whether it works, and what to do when it does not."""
+    if not claude.configurada():
+        return {"ok": False, "texto": "ANTHROPIC_API_KEY não está configurada."}
+    return claude.testar()
 
 
 @router.get("/admin/resumo")
