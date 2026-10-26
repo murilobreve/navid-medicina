@@ -224,6 +224,33 @@ def test_inicio_e_fim_guardados_com_segundos(api, monkeypatch):
     assert a["evolucao"] == {"data": "2026-10-09", "rascunho": 0}
 
 
+def test_sessao_encerrada_sem_querer_reabre_por_algumas_horas(api, monkeypatch):
+    """The wrong button: the session comes back in progress, the room opens again, and closing it again makes no second
+    evolution. Hours later, or a session never begun in the room, it does not reopen."""
+    pid = _paciente(api, "Otávio Reis")
+    aid = _sessao(api, pid, "2026-10-17T10:00")
+    monkeypatch.setenv("DIVA_NOW", "2026-10-17T10:02")
+    api.post(f"/api/appointments/{aid}/iniciar", json={})
+    monkeypatch.setenv("DIVA_NOW", "2026-10-17T10:20")
+    api.post(f"/api/appointments/{aid}/encerrar", json={"nota": "Falou da mudança."})
+    monkeypatch.setenv("DIVA_NOW", "2026-10-17T10:21")
+    r = api.post(f"/api/appointments/{aid}/retomar", json={})
+    assert r.status_code == 200 and r.json()["status"] == "andamento" and r.json()["encerrada_em"] is None
+    with db.usar(central.caminho(SLUG["s"])):
+        a = db.row("SELECT * FROM appointments WHERE id = ?", aid)
+        assert sala.sala_aberta(a, db.now())
+    monkeypatch.setenv("DIVA_NOW", "2026-10-17T10:52")
+    api.post(f"/api/appointments/{aid}/encerrar", json={"nota": "Falou da mudança.\nCombinamos a tarefa."})
+    notas = [n for n in api.get(f"/api/patients/{pid}").json()["notas"] if n["appointment_id"] == aid]
+    assert len(notas) == 1 and "Combinamos a tarefa" in notas[0]["texto"] and notas[0]["texto"].count("Falou da mudança") == 1
+    assert api.get(f"/api/appointments/{aid}").json()["iniciada_em"] == "2026-10-17T10:02:00"
+    monkeypatch.setenv("DIVA_NOW", "2026-10-17T14:00")
+    r = api.post(f"/api/appointments/{aid}/retomar", json={})
+    assert r.status_code == 409 and "3 horas" in r.json()["detail"]
+    nunca = _sessao(api, pid, "2026-10-18T10:00")
+    assert api.post(f"/api/appointments/{nunca}/retomar", json={}).status_code == 409
+
+
 def test_notas_pessoais_ficam_fora_da_evolucao(api):
     pid = _paciente(api, "Nádia Freitas", "psicanalise")
     aid = _sessao(api, pid, "2026-10-10T10:00")

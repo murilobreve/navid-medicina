@@ -892,10 +892,8 @@ body.salvando, body.salvando button { cursor: progress; }
 .room .bar .rot { display: none; }
 .room .bar button:not(.end) { width: 46px; height: 46px; padding: 0; justify-content: center; border-radius: 50%; }
 .room .bar .end .rot { display: inline; }
-/* leaving the call (the session goes on) has its words too, apart from ending it */
-.room .bar button.sair { width: auto; padding: 0 16px; border-radius: 99px; margin-right: 4px; }
-.room .bar .sair .rot { display: inline; }
-.room .bar .sair + .end { margin-left: 4px; }  /* 14 px between the two on one line; each centred when they wrap */
+/* ending the session lives under the notes, away from the call's buttons: a decision, not the way out of the call */
+.room .encerrar-p { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 10px; padding-top: 12px; border-top: 1px solid #253145; }
 /* the room fits the window: the video stays in view and the notes scroll beside it */
 @media (min-width: 861px) {
   .room { height: max(540px, calc(100vh - 69px - 48px - 84px)); grid-template-rows: minmax(0, 1fr); }
