@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { CheckCircle2, CircleDashed, Clock } from "lucide-react";
 import { useAcesso, useApp } from "../../../App";
 import { areaPermitida } from "../../../lib/acesso";
@@ -6,8 +6,9 @@ import { abreConfig } from "../../../lib/configuracoes";
 import { onLink } from "../../../lib/router";
 import { Loading } from "../../../components/ui";
 import { daqui, linkSecao } from "./comum";
+import { SecaoCnpjTecnico } from "./CnpjTecnico";
 
-const REVISADO = "18/10/2026";
+const REVISADO = "26/10/2026";
 
 /** The sources at the end of a block: one quiet line, names spelled out. */
 const Fontes = ({ children }: { children: string }) => <p className="trib-fontes">{/,/.test(children) ? "Fontes" : "Fonte"}: {children}.</p>;
@@ -60,13 +61,20 @@ function Oferta({ s, titulo, children, link, rotulo }: { s: Situacao; titulo: st
   );
 }
 
-const INDICE: [string, string][] = [["cpf-ou-cnpj", "CPF ou CNPJ?"], ["hoje-e-o-que-vem", "O que vale hoje e o que vem"], ["datas", "Datas próximas"],
+const INDICE: [string, string][] = [["cnpj-tecnico", "CNPJ técnico (2027)"], ["cpf-ou-cnpj", "CPF ou CNPJ?"], ["hoje-e-o-que-vem", "O que vale hoje e o que vem"], ["datas", "Datas próximas"],
   ["oferece", "O que a plataforma oferece"], ["regulatorio", "Regulatório"]];
 
 /** The owner's text on taxes for psychologists, kept whole, in sections a person can scan. */
 export default function Entenda() {
   const { ov } = useApp();
   const acesso = useAcesso();
+  // a link straight to a part ("#cnpj-tecnico", from the Resumo's card) lands on it once the text is drawn
+  const pronto = !!ov;
+  useEffect(() => {
+    if (!pronto || !location.hash) return;
+    const t = window.setTimeout(() => document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView({ block: "start" }), 50);
+    return () => window.clearTimeout(t);
+  }, [pronto]);
   if (!ov) return <Loading />;
   const hoje = ov.agora;
   const ir = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -79,6 +87,8 @@ export default function Entenda() {
       <nav className="trib-indice" aria-label="Neste texto">
         {INDICE.map(([id, t]) => <button key={id} type="button" className="linkish" onClick={() => ir(id)}>{t}</button>)}
       </nav>
+
+      <SecaoCnpjTecnico hoje={hoje} />
 
       <section id="cpf-ou-cnpj" aria-labelledby="h-cpf">
         <h2 id="h-cpf">1. CPF ou CNPJ?</h2>
@@ -181,7 +191,7 @@ export default function Entenda() {
         <ol className="trib-linha-tempo">
           <li><b>1º/10/2026 <span className="quando">({daqui("2026-10-01", hoje)})</span></b><span>Desde então, a NFS-e com IBS e CBS é obrigatória para a maioria dos serviços. Até 31/12, nota sem esses campos ainda não é rejeitada. Optantes do Simples só passam a preencher esses campos em 1º/01/2027.</span></li>
           <li><b>30/10/2026 <span className="quando">({daqui("2026-10-30", hoje)})</span></b><span>Prazo para empresa do Simples optar por recolher IBS e CBS fora do DAS de janeiro a junho de 2027. O cancelamento pode ser feito de 3/11 a 20/12.</span></li>
-          <li><b>1º/01/2027 <span className="quando">({daqui("2027-01-01", hoje)})</span></b><span>CBS cobrada; CNPJ cadastral e documento fiscal para pessoa física contribuinte; NFS-e para pessoa física em São Paulo.</span></li>
+          <li><b>1º/01/2027 <span className="quando">({daqui("2027-01-01", hoje)})</span></b><span>CBS cobrada; CNPJ técnico (cadastral) e documento fiscal para pessoa física contribuinte; NFS-e para pessoa física em São Paulo.</span></li>
         </ol>
         <Fontes>Jornal Contábil, PR Advogados</Fontes>
         <a className="small" href={linkSecao("calendario")} onClick={onLink(linkSecao("calendario"))}>Ver todas as datas no calendário</a>
@@ -200,7 +210,7 @@ export default function Entenda() {
         </ul>
         <h4 className="trib-oferta-h">Preparação para 2027</h4>
         <ul className="trib-oferta">
-          <Oferta s="breve" titulo="Passo a passo do CNPJ cadastral">Quando sair o sistema de inscrição, previsto para novembro de 2026.</Oferta>
+          <Oferta s="breve" titulo="Passo a passo do CNPJ técnico">Quando sair o sistema de inscrição, previsto para novembro de 2026.</Oferta>
           <Oferta s="breve" titulo="NFS-e com NBS e cClassTrib gerada do mesmo pagamento" />
           <Oferta s="sim" titulo="Simulação da CBS no preço da sessão" link={linkSecao("simulador")} rotulo="Abrir o simulador" />
         </ul>

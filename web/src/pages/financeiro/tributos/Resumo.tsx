@@ -6,6 +6,7 @@ import { onLink } from "../../../lib/router";
 import { ErrorBox, Kpi, Loading, useData } from "../../../components/ui";
 import type { ResumoFiscal as ResumoFiscalBase } from "../../../lib/types";
 import { LinkSecao, ListaDatas, PerfilFiscalDrawer, brl, descricaoPerfil, mesNome, pct, quando } from "./comum";
+import { CartaoCnpjTecnico } from "./CnpjTecnico";
 
 /** darf_previsto: the month in progress, if what is expected comes in (app/tributos.darf_previsto). */
 type ResumoFiscal = ResumoFiscalBase & { darf_previsto?: number | null };
@@ -35,6 +36,9 @@ export default function Resumo() {
         </div>
         <button type="button" className="btn sm" onClick={() => setPerfil(true)}>Mudar</button>
       </section>
+
+      {/* the reform's registration concerns whoever works by the CPF; it stays here through the first half of 2027 */}
+      {pf && hoje.slice(0, 10) < "2027-07-01" && <CartaoCnpjTecnico hoje={hoje} receita12={data.receita_12m} />}
 
       <div className="kstrip">
         <Kpi lead label={`Receita bruta de ${mes}`} value={brl(data.recebido)} sub={corrente ? "até hoje, a base dos impostos" : "a base dos impostos"}

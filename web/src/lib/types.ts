@@ -526,7 +526,7 @@ export interface ItemImposto { chave: string; nome: string; valor: number; detal
 export interface ResumoFiscal {
   mes: string; atual: string; perfil: PerfilFiscal; perfil_nome: string; pf: number; pj: number; retido: number; exterior: number; livro_caixa: number;
   recebido: number; itens: ItemImposto[]; total: number; proporcao: number | null; proximas: Vencimento[]; alertas: AlertaFiscal[];
-  receita_pendentes: number; carne_leao?: CarneLeaoMes; simples?: SimplesCalc; darf_previsto?: number | null;
+  receita_pendentes: number; carne_leao?: CarneLeaoMes; simples?: SimplesCalc; darf_previsto?: number | null; receita_12m: number;
 }
 export interface Regime {
   chave: string; nome: string; ano: number; itens: { nome: string; valor: number }[]; imposto: number; contador: number; efetivo: number;

@@ -13,12 +13,14 @@ export function AbordagensPicker({ catalogo, value, onChange }: { catalogo: Abor
       {catalogo.map((a) => {
         const on = value.includes(a.chave);
         const main = value[0] === a.chave;
+        // under the short name, what the full name adds: "Análise do Comportamento (behaviorismo radical de Skinner)" reads as its parenthesis
+        const extra = a.curto === a.nome ? "" : a.nome.startsWith(`${a.curto} (`) && a.nome.endsWith(")") ? a.nome.slice(a.curto.length + 2, -1) : a.nome;
         return (
           <div key={a.chave} className={`ab-card ${on ? "on" : ""}`}>
             <button type="button" className="ab-pick" aria-pressed={on} onClick={() => toggle(a.chave)}>
               <span className="ab-top">
                 <span className="ab-cab">{temEmblema(a.chave) && <Emblema chave={a.chave} largura={52} />}
-                  <span className="col" style={{ gap: 2 }}><b>{a.curto}</b>{a.curto !== a.nome && <span className="tiny muted">{a.nome}</span>}</span></span>
+                  <span className="col" style={{ gap: 2 }}><b>{a.curto}</b>{extra && <span className="tiny muted">{extra}</span>}</span></span>
                 <span className="ab-box" aria-hidden>{on && <Check size={13} strokeWidth={3} />}</span>
               </span>
               <span className="small">{a.resumo}</span>

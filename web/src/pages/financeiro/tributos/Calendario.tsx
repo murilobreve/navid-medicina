@@ -4,6 +4,7 @@ import { isoDate, parse } from "../../../lib/format";
 import { ErrorBox, Loading, Vazio, useData } from "../../../components/ui";
 import type { Vencimento } from "../../../lib/types";
 import { ListaDatas, mesAno } from "./comum";
+import { CartaoCnpjTecnico } from "./CnpjTecnico";
 
 const PERIODOS: [number, string][] = [[3, "3 meses"], [6, "6 meses"], [12, "12 meses"]];
 
@@ -26,6 +27,8 @@ export default function Calendario() {
           {PERIODOS.map(([n, l]) => <button key={n} type="button" aria-pressed={meses === n} className={`opt ${meses === n ? "on" : ""}`} onClick={() => setMeses(n)}>{l}</button>)}
         </div>
       </div>
+      {/* the CNPJ's dates are in the list for whoever works by the CPF: the card says what they are about */}
+      {data.itens.some((v) => v.tipo === "reforma" && v.titulo.includes("CNPJ")) && <CartaoCnpjTecnico hoje={ov.agora} compacto />}
       {data.itens.length === 0 ? <div className="card"><Vazio cena="agenda" titulo="Nenhuma data neste período" /></div> : [...grupos].map(([m, itens]) => (
         <section key={m} className="card col trib-mesbloco" style={{ gap: 10 }} aria-labelledby={`cal-${m}`}>
           <h2 className="h3" id={`cal-${m}`}>{mesAno(m).replace(/^./, (c) => c.toUpperCase())}</h2>

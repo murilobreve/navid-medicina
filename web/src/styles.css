@@ -2452,3 +2452,18 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); }
 .qi-opcoes { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .qi-opcoes select.input { width: auto; min-width: 190px; }
 .qi-item textarea.input { min-height: 0; resize: vertical; field-sizing: content; }  /* grows with the question where the browser can */
+
+/* the "?" beside a field's label (components/Ajuda): a tap opens a short explanation that stays until closed */
+.com-ajuda { display: inline-flex; align-items: center; gap: 6px; }
+.ajuda-b { display: inline-grid; place-items: center; width: 17px; height: 17px; padding: 0; border-radius: 50%; border: 1.5px solid var(--faint); background: none; color: var(--muted); font: 700 10.5px/1 var(--font-body); cursor: pointer; flex: none; position: relative; }
+.ajuda-b::after { content: ""; position: absolute; inset: -12px; }  /* 41px for the finger, in the same place */
+.ajuda-b:hover, .ajuda-b[aria-expanded="true"] { border-color: var(--brand); color: var(--brand-ink); background: var(--brand-soft); }
+.ajuda-b:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.ajuda-caixa { position: absolute; z-index: 120; scroll-margin: 16px 0 88px; width: min(320px, calc(100vw - 24px)); padding: 12px 14px; border-radius: 10px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); box-shadow: var(--lift-pop); font: 400 13px/1.5 var(--font-body); text-align: left; }
+.ajuda-cab { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.ajuda-cab b { font-size: 13.5px; }
+.ajuda-x { border: 0; background: none; color: var(--muted); padding: 4px; margin: -4px -6px 0 0; border-radius: 6px; cursor: pointer; display: inline-flex; }
+.ajuda-x:hover { color: var(--ink); background: var(--surface-2); }
+.ajuda-txt p { margin: 0 0 6px; }
+.ajuda-onde { margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: var(--info-soft); color: var(--ink); }
+.ajuda-onde > span { display: block; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--info); margin-bottom: 2px; }
