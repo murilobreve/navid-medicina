@@ -741,6 +741,31 @@ CREATE TABLE IF NOT EXISTS historico (
 CREATE INDEX IF NOT EXISTS historico_quando ON historico(quando);
 CREATE INDEX IF NOT EXISTS historico_user ON historico(user_id, quando);
 
+-- the AI secretary (app/secretaria.py): each person's conversation, and the changes it prepared, waiting for a yes
+CREATE TABLE IF NOT EXISTS secretaria_mensagens (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  papel TEXT NOT NULL CHECK (papel IN ('user', 'assistant')),
+  texto TEXT NOT NULL,
+  dados TEXT NOT NULL DEFAULT '{}',             -- {propostas: [ids], links: [{caminho, rotulo}], whatsapp: [{telefone, texto, nome}]}
+  criado_em TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS secretaria_mensagens_user ON secretaria_mensagens(user_id, id);
+CREATE TABLE IF NOT EXISTS secretaria_propostas (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  acao TEXT NOT NULL,
+  args TEXT NOT NULL,
+  tipo TEXT NOT NULL CHECK (tipo IN ('adicionar', 'alterar', 'remover')),
+  resumo TEXT NOT NULL,
+  detalhe TEXT NOT NULL DEFAULT '',
+  estado TEXT NOT NULL DEFAULT 'pendente' CHECK (estado IN ('pendente', 'feita', 'recusada', 'erro', 'vencida')),
+  resultado TEXT NOT NULL DEFAULT '',
+  extra TEXT NOT NULL DEFAULT '{}',             -- what the screen offers after it was done (a WhatsApp to open)
+  criado_em TEXT NOT NULL,
+  resolvido_em TEXT
+);
+CREATE INDEX IF NOT EXISTS secretaria_propostas_user ON secretaria_propostas(user_id, estado);
 """
 
 

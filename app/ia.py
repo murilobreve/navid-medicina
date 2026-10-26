@@ -41,7 +41,8 @@ _andando: set[str] = set()  # one request at a time per consultório: two clicks
 # personalization carry only the psychologist's own material and stay on, and so do the calls that send only masked
 # data (`mascarado`: the column titles and a few rows with initials and scrambled digits of an import, or its counts).
 # A document's draft reads the record; importing one's own model of a document carries no patient (`mascarado`).
-CLINICOS = {"sessao", "migracao", "migracao_extra", "documento"}
+# The secretary reads the agenda, the names and the charges.
+CLINICOS = {"sessao", "migracao", "migracao_extra", "documento", "secretaria"}
 
 
 def chave() -> str:
@@ -259,3 +260,88 @@ def _gerar(slug, recurso, sistema, conteudo, schema, ferramentas, esforco, max_t
                          total.get("cache_read_input_tokens", 0), total.get("cache_creation_input_tokens", 0),
                          custo(servido[0], _Uso(total)), ok=True)
     return dados
+
+
+def _erro_da_api(e: Exception) -> tuple[int, str, str] | None:
+    """An API failure as (status, what the screen says, what the admin area keeps); None: not the API's."""
+    if isinstance(e, anthropic.AuthenticationError):
+        return 502, "A chave da IA foi recusada. Avise a equipe do Navid.", f"auth: {e}"
+    if isinstance(e, anthropic.PermissionDeniedError):
+        return 502, "A chave da IA não tem permissão para esse pedido. Avise a equipe do Navid.", f"permissao: {e}"
+    if isinstance(e, anthropic.RateLimitError):
+        return 429, "A IA está com muitos pedidos agora. Tente de novo em um minuto.", f"limite: {e}"
+    if isinstance(e, anthropic.BadRequestError):
+        return 502, "A IA não aceitou esse pedido. Tente de novo com outras palavras.", f"pedido: {e}"
+    if isinstance(e, anthropic.APIStatusError):
+        return 502, "A IA está fora do ar agora. Tente de novo daqui a pouco.", f"status {e.status_code}: {e}"
+    if isinstance(e, (anthropic.APIConnectionError, anthropic.APITimeoutError, httpx2.HTTPError)):
+        return 504, "Não deu para falar com a IA agora. Tente de novo daqui a pouco.", f"conexao: {e}"
+    return None
+
+
+def conversar(slug: str, recurso: str, sistema: list, mensagens: list, ferramentas: list, executar, *, modelo: str,
+              esforco: str = "medium", max_tokens: int = 8000, voltas: int = 8, trava: str | None = None) -> str:
+    """One turn of a conversation that uses tools (app/secretaria.py): the model asks for tools, `executar(nome,
+    entrada)` answers each one ((texto, erro)), until it writes its answer. The whole turn is one request of the
+    feature, whatever it looked up; what each call cost is kept once, summed. Returns the answer's text."""
+    if recurso in CLINICOS and clinica_desligada():
+        raise HTTPException(503, "Neste servidor a IA não lê dados de pacientes: eles não saem do Brasil.")
+    if not configurada():
+        raise HTTPException(503, "A IA ainda não foi ligada neste servidor. Fale com a equipe do Navid.")
+    c = central.conta_ia(slug, recurso)
+    if c["restantes"] <= 0:
+        raise SemCota(recurso, f"Os pedidos de IA deste mês {c['para']} acabaram. {COMPRAR}")
+    central.fixar_gratis_ia(slug, recurso, c["gratis"])
+    chave_trava = trava or f"{slug}:{recurso}"
+    with _lock:
+        if chave_trava in _andando:
+            raise HTTPException(409, "Ainda estou respondendo a mensagem anterior. Espere um instante.")
+        _andando.add(chave_trava)
+    kw = {"model": modelo, "max_tokens": max_tokens, "system": sistema, "tools": ferramentas, "output_config": {"effort": esforco}}
+    if os.environ.get("ANTHROPIC_WORKSPACE_ID"):
+        kw["workspace_id"] = os.environ["ANTHROPIC_WORKSPACE_ID"]
+    total: dict = {}
+    servido = [modelo]
+
+    def guardar(ok: bool, erro: str = "") -> None:
+        central.registrar_ia(slug, recurso, servido[0], total.get("input_tokens", 0), total.get("output_tokens", 0),
+                             total.get("cache_read_input_tokens", 0), total.get("cache_creation_input_tokens", 0),
+                             custo(servido[0], _Uso(total)), ok=ok, erro=erro)
+
+    try:
+        msgs = list(mensagens)
+        r = None
+        for _ in range(voltas):
+            try:
+                r = _enviar(**kw, messages=msgs)
+            except Exception as e:  # noqa: BLE001 - only the API's own failures are turned into words; the rest goes up
+                falha = _erro_da_api(e)
+                if not falha:
+                    raise
+                guardar(False, falha[2])
+                raise HTTPException(falha[0], falha[1]) from None
+            _somar(total, r.usage)
+            servido[0] = getattr(r, "model", None) or modelo
+            if r.stop_reason != "tool_use":
+                break
+            # the answer as it came (thinking blocks included, unchanged), then every tool's result in one message
+            msgs.append({"role": "assistant", "content": r.content})
+            resultados = []
+            for b in r.content:
+                if getattr(b, "type", "") != "tool_use":
+                    continue
+                texto, erro = executar(b.name, b.input if isinstance(b.input, dict) else {})
+                resultados.append({"type": "tool_result", "tool_use_id": b.id, "content": texto, **({"is_error": True} if erro else {})})
+            msgs.append({"role": "user", "content": resultados})
+        if r is None or r.stop_reason == "tool_use":
+            guardar(False, "voltas")
+            return "Essa ficou comprida demais para mim. Pode me pedir por partes?"
+        if r.stop_reason == "refusal":
+            guardar(False, "recusa")
+            return "Não consigo ajudar com isso. Posso cuidar da agenda, dos pacientes, das cobranças e das configurações do Navid."
+        texto = "\n".join(b.text for b in r.content if getattr(b, "type", "") == "text").strip()
+        guardar(r.stop_reason != "max_tokens", "max_tokens" if r.stop_reason == "max_tokens" else "")
+        return texto  # empty: the caller says something that fits
+    finally:
+        with _lock:
+            _andando.discard(chave_trava)

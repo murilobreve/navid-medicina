@@ -20,6 +20,7 @@ const ConviteEquipe = lazy(() => auth().then((m) => ({ default: m.ConviteEquipe 
 const EquipePausada = lazy(() => auth().then((m) => ({ default: m.EquipePausada })));
 const OutraClinica = lazy(() => auth().then((m) => ({ default: m.OutraClinica })));
 const Invite = lazy(() => auth().then((m) => ({ default: m.Invite })));
+const Secretaria = lazy(() => import("./components/Secretaria"));  // the AI secretary, on every screen of the clinic's area
 const JaConectado = lazy(() => auth().then((m) => ({ default: m.JaConectado })));
 const Login = lazy(() => auth().then((m) => ({ default: m.Login })));
 const Setup = lazy(() => auth().then((m) => ({ default: m.Setup })));
@@ -524,6 +525,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
             </main>
           </div>
         </div>
+        {!isPac && <Suspense fallback={null}><Secretaria /></Suspense>}
         {!(isPac && seg[1] === "sessao") && <nav className="bottom-nav" aria-label="Atalhos" inert={open || undefined}>
           {tabs.map(({ to, label, icon, on }) => (
             <a key={to} href={to} onClick={onLink(to)} aria-current={on ? "page" : undefined}>

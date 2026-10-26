@@ -261,6 +261,7 @@ _ROTAS: list[tuple[str, str, tuple]] = [
     ("POST", rf"/api/alerts/{ID}/resolver", (("alerta",),)),
     ("GET", r"/api/pendencias", (TODOS,)),               # pendencias.do_dia leaves out the areas the member can't see
     ("POST", r"/api/pendencias/(marcar|adiar)", (TODOS,)),
+    ("*", r"/api/secretaria(/conversa|/voz|/propostas/(aprovar|recusar))?", (TODOS,)),  # secretaria.py checks each thing against the switches
 
     # the psychologist's own: the team, the plan, the data, the address, the Google account, the AI credits
     ("*", r"/api/colaboradores(/.*)?", (MASTER,)),
@@ -496,7 +497,7 @@ ESCRITA_AREAS = ((("/api/appointments", "/api/agenda", "/api/blocks", "/api/even
                  (("/api/documentos",), "Mexeu nos documentos"),
                  (("/api/profile", "/api/meusite", "/api/personalizar"), "Mexeu nas configurações"))
 # one's own account, the day's list and the alerts: nothing of the clinic changes
-SEM_HISTORICO = ("/api/auth/", "/api/conta/", "/api/push/", "/api/meu-acesso", "/api/pendencias/", "/api/alerts/")
+SEM_HISTORICO = ("/api/auth/", "/api/conta/", "/api/push/", "/api/meu-acesso", "/api/pendencias/", "/api/alerts/", "/api/secretaria")
 
 
 def registrar_escrita(caminho: str) -> None:
