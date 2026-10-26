@@ -201,7 +201,7 @@ export interface Gestao {
     sumidos: { id: number; nome: string; ultima: string | null }[]; faltosos: { id: number; nome: string; faltas: number }[];
     sem_primeira?: { id: number; nome: string; desde: string | null }[] };
 }
-export interface MensagemPadrao { chave: string; assunto: string; quando: string; padrao: string }
+export interface MensagemPadrao { chave: string; assunto: string; quando: string; padrao: string; palavras?: string[] }
 
 export type TipoCusto = "mensal" | "anual" | "parcelada" | "avulsa" | "por_sessao" | "percentual";
 export interface CategoriaCusto { grupo: string; chave: string; nome: string; dedutivel: boolean; tipo: TipoCusto }

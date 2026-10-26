@@ -600,6 +600,10 @@ def put_profile(body: dict = Body(...)):
     if "mensagens" in body:
         if not isinstance(body["mensagens"], dict) or set(body["mensagens"]) - set(logic.MENSAGENS):
             raise HTTPException(422, "Mensagem desconhecida.")
+        for k, v in body["mensagens"].items():  # a word this message never fills would reach the patient as typed
+            if estranhas := logic.palavras_estranhas(k, str(v)):
+                raise HTTPException(422, f"A mensagem \"{logic.MENSAGENS[k][0]}\" não preenche " + ", ".join("{" + w + "}" for w in estranhas)
+                                    + ". Use só: " + ", ".join("{" + w + "}" for w in sorted(logic.palavras_da(k))) + ".")
         sets["mensagens"] = json.dumps({k: str(v).strip()[:1500] for k, v in body["mensagens"].items() if str(v).strip()})
     if "valor_sessao" in sets:
         sets["valor_sessao"] = _numero(sets["valor_sessao"], "O valor da sessão", 1, 100000)
@@ -906,7 +910,8 @@ def trocar_endereco(request: Request, response: Response, body: dict = Body(...)
 @app.get("/api/mensagens")
 def mensagens_padrao():
     """Each message the consultório sends: when it goes out, the default text and the words that fill it."""
-    return {"mensagens": [{"chave": k, "assunto": a, "quando": q, "padrao": logic.padrao_msg(k)} for k, (a, q, t) in logic.MENSAGENS.items()],
+    return {"mensagens": [{"chave": k, "assunto": a, "quando": q, "padrao": logic.padrao_msg(k), "palavras": sorted(logic.palavras_da(k))}
+                          for k, (a, q, t) in logic.MENSAGENS.items()],
             "campos": logic.CAMPOS_MSG,
             # what fills the preview of the text being typed: the same date, Pix (or "Me avise como prefere pagar") and
             # signature as the rules' previews and the real message (logic.previa_campos)
@@ -1487,6 +1492,19 @@ def patch_patient(pid: int, request: Request, body: dict = Body(...)):
             c.execute(f"UPDATE patients SET {', '.join(k + ' = ?' for k in sets)} WHERE id = ?", (*sets.values(), pid))
             if any(k in sets and sets[k] != p.get(k) for k in ("tipo", "convenio_id")):
                 financeiro.reajustar_cobrancas(c, pid)
+            elif "valor" in sets and sets["valor"] != p.get("valor"):
+                # a new price reaches the sessions already booked: the open charges at the old price (one priced by hand
+                # for that session keeps its own), not paid, not billed to a plan
+                c.execute("UPDATE charges SET valor = ? WHERE patient_id = ? AND convenio_id IS NULL AND pago_em IS NULL AND cancelada_em IS NULL "
+                          "AND enviado_em IS NULL AND valor = ? AND appointment_id IN (SELECT id FROM appointments WHERE patient_id = ? "
+                          "AND status IN ('agendada', 'confirmada') AND inicio > ?)", (sets["valor"], pid, p.get("valor"), pid, iso(db.now())))
+            if "nome" in sets and sets["nome"] != p["nome"]:
+                # the corrected name in the messages still waiting to go ("Oi, Joao" to someone now called Mariana)
+                velho, novo = logic.primeiro_nome(p["nome"]), logic.primeiro_nome(sets["nome"])
+                if velho and novo and velho != novo:
+                    for o in c.execute("SELECT id, texto FROM outbox WHERE patient_id = ? AND enviada_em IS NULL "
+                                       "AND wa_status NOT IN ('enviando', 'enviado', 'entregue', 'lido')", (pid,)).fetchall():
+                        c.execute("UPDATE outbox SET texto = ? WHERE id = ?", (re.sub(rf"\b{re.escape(velho)}\b", novo, o["texto"]), o["id"]))
             if sets.get("status") == "alta":
                 for aid in desmarcar:
                     c.execute("UPDATE appointments SET status = 'cancelada' WHERE id = ?", (aid,))
@@ -1618,6 +1636,7 @@ def create_appointment(body: dict = Body(...)):
             # the way in goes with it: the room's link, or the one to create the account (never a link promised for later)
             texto = logic.com_link_da_sessao(logic.texto("marcada", p["nome"], quando=quando, hora=logic.hora_txt(inicio)), pid, criadas[0], convite)
             logic.enviar(c, pid, "WhatsApp", logic.assunto("marcada"), texto, "agenda", dados={"modelo": "navid_horario_marcado", "aid": criadas[0]})
+            logic.ja_avisada(c, criadas[0], inicio)  # booked for later today: no reminder in the same minute
             aviso = _aviso_paciente(c, pid, True)
     video.depois_de_marcar(futuras, pid, p["nome"])  # the Meet room, when Google creates one per session (after the commit: no lock held on the network)
     return {"ids": criadas, "puladas": puladas, "aviso": aviso}
@@ -1700,7 +1719,8 @@ def patch_appointment(aid: int, body: dict = Body(...)):
             # the reminders go out again for the new time; what was prepared for the old one, and not sent, goes away
             c.execute("DELETE FROM automation_runs WHERE chave IN (?, ?)", (f"lembrete24:{aid}", f"lembrete1h:{aid}"))
             descartadas = logic.descartar_da_sessao(c, aid)
-            c.execute("UPDATE charges SET descricao = ? WHERE appointment_id = ? AND pago_em IS NULL", (f"Sessão de {novo.strftime('%d/%m')}", aid))
+            # the description follows the new date, paid or not (the record, the portal and the receipts say which session)
+            c.execute("UPDATE charges SET descricao = ? WHERE appointment_id = ? AND descricao LIKE 'Sessão de %'", (f"Sessão de {novo.strftime('%d/%m')}", aid))
             # a charge already billed to the plan keeps the batch's due day
             c.execute("UPDATE charges SET vencimento = ? WHERE appointment_id = ? AND pago_em IS NULL AND enviado_em IS NULL", (novo.date().isoformat(), aid))
             c.execute("UPDATE charges SET vencimento = date(vencimento, '+' || (SELECT prazo_dias FROM convenios WHERE id = charges.convenio_id) || ' days') "
@@ -1716,8 +1736,10 @@ def patch_appointment(aid: int, body: dict = Body(...)):
                                  dados={"modelo": "navid_horario_marcado", "aid": aid})
                 else:
                     logic.enviar(c, a["patient_id"], "WhatsApp", "Sessão remarcada",
-                                 f"Oi, {logic.primeiro_nome(a['nome'])}. Sua sessão foi remarcada para {logic.dia_hora(iso(novo))}.", "agenda",
+                                 logic.com_link_da_sessao(f"Oi, {logic.primeiro_nome(a['nome'])}. Sua sessão foi remarcada para {logic.dia_hora(iso(novo))}.",
+                                                          a["patient_id"], aid), "agenda",
                                  dados={"modelo": "navid_horario_remarcado", "aid": aid})
+                logic.ja_avisada(c, aid, novo)
                 aviso = _aviso_paciente(c, a["patient_id"], True)
             else:
                 logic.alertar(c, "ok", f"{logic.primeiro_nome(a['nome'])} remarcou a sessão",
@@ -2443,7 +2465,8 @@ def charge_action(cid: int, acao: str, body: dict = Body(default={})):
             raise HTTPException(403, "Essa sessão é paga pelo convênio.")
         body = {"por": "pac", "desfazer": bool(body.get("desfazer"))}
     # the message of "cobrar" carries the charge's own Pix when Asaas is on (asaas.py): asked before the write, never inside it
-    pix = asaas.pix_texto(ch) if acao == "cobrar" else None
+    # (sent by hand from Pendências, the text the psychologist's WhatsApp opened with: the charge's Pix is in the portal)
+    pix = (logic.pix_da_cobranca(ch["valor"], ch["patient_id"]) if body.get("manual") and asaas.ligado() else asaas.pix_texto(ch)) if acao == "cobrar" else None
     # and who sends it: Navid's WhatsApp by itself (whatsapp.py), or the psychologist, whose WhatsApp the screen opens
     pac = db.row("SELECT * FROM patients WHERE id = ?", ch["patient_id"]) if acao == "cobrar" else None
     zap_auto = bool(pac) and whatsapp.ligado() and whatsapp.autorizado(pac) and bool(whatsapp.telefone(pac["telefone"]))
@@ -2601,6 +2624,9 @@ def outbox(limit: int = 200, estado: str = "todas", canal: str = "", busca: str 
     out = db.rows(f"SELECT o.*, COALESCE(p.nome, NULLIF(o.para, '')) AS nome, COALESCE(p.email, '') AS email, COALESCE(p.telefone, '') AS telefone, "
                   f"{vale} AS vale FROM outbox o LEFT JOIN patients p ON p.id = o.patient_id WHERE {' AND '.join(onde)} "
                   "ORDER BY o.quando DESC, o.id DESC LIMIT ?", *vale_args, *args, max(1, min(limit, 1000)))
+    # a member sees only what their switches let them see elsewhere: no charges without the money's, no task titles or
+    # questionnaires without clinical access to that patient
+    out = [m for m in out if equipe.ve_mensagem(m["origem"], m["patient_id"])]
     for m in out:
         # not sent and no longer holding (the session called off or past, the charge paid, the payment undone): dispensed,
         # as whatsapp.py marks what it drops, never offered to send

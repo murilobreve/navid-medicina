@@ -167,6 +167,21 @@ def ve_clinico(pid: int | None = None) -> bool:
     return m["clinico"] == "todos" or (m["clinico"] == "alguns" and pid is not None and pid in m["pacientes"])
 
 
+# what a message says about the patient: the clinical ones (a task's title, a questionnaire, the follow-up after an
+# absence or a discharge) and the money ones (what is owed or paid)
+ORIGENS_CLINICAS = ("tarefa", "questionario", "followup", "alta", "contrato")
+ORIGENS_DINHEIRO = ("cobranca", "recibo")
+
+
+def ve_mensagem(origem: str, pid: int | None) -> bool:
+    """Whether this member may see a message: the same rule as the screens it speaks of (Pendências, Automações)."""
+    if not eh_membro():
+        return True
+    if origem in ORIGENS_DINHEIRO and not pode("financeiro_ver"):
+        return False
+    return not (origem in ORIGENS_CLINICAS and not ve_clinico(pid))
+
+
 def algum_clinico() -> bool:
     u = auth.eu()
     if not u or u["papel"] == "psi":
