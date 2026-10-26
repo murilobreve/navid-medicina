@@ -84,6 +84,21 @@ def test_sem_codigos_o_convite_entra_direto():
     assert TestClient(main.app).post(f"/api/c/{slug}/convites/{tok}", json={"email": "ivo.direto@exemplo.com.br", "senha": SENHA}).json() == {"ok": True}
 
 
+def test_convite_com_o_email_do_cadastro_nao_pede_codigo(monkeypatch):
+    """The patient types the e-mail the psychologist registered: no code; another e-mail still gets one."""
+    auth._tentativas.clear()
+    c, slug = _psi("rita.mesmo@exemplo.com.br")
+    monkeypatch.setenv("NAVID_2FA", "1")
+    monkeypatch.setenv("NAVID_CODIGOS_NA_TELA", "1")
+    pid = c.post("/api/patients", json={"nome": "Gil Mesmo", "telefone": "11987650017", "email": "gil.mesmo@exemplo.com.br"}).json()["id"]
+    tok = c.post(f"/api/patients/{pid}/convite", json={}).json()["token"]
+    assert TestClient(main.app).post(f"/api/c/{slug}/convites/{tok}", json={"email": " Gil.Mesmo@exemplo.com.br", "senha": SENHA}).json() == {"ok": True}
+    pid = c.post("/api/patients", json={"nome": "Ida Outro", "telefone": "11987650018", "email": "ida.cadastro@exemplo.com.br"}).json()["id"]
+    tok = c.post(f"/api/patients/{pid}/convite", json={}).json()["token"]
+    assert TestClient(main.app).post(f"/api/c/{slug}/convites/{tok}", json={"email": "ida.outro@exemplo.com.br", "senha": SENHA}).json()["confirmar"] is True
+    auth._tentativas.clear()
+
+
 def test_convite_mandado_antes_de_mudar_o_endereco():
     """The link keeps the old address: the account goes under the new one, and the login and "Esqueci a senha" find it."""
     auth._tentativas.clear()

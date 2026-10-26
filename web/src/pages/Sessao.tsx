@@ -6,12 +6,12 @@ import { api } from "../lib/api";
 import { dm, first, hora, isoMin, parse, when } from "../lib/format";
 import { navigate, onLink } from "../lib/router";
 import { avisosMidia, useChamada, useMidia } from "../lib/chamada";
-import { Drawer, ErrorBox, Loading, useAction, useData, Vazio } from "../components/ui";
+import { Drawer, ErrorBox, Loading, useAction, useConfirmar, useData, Vazio } from "../components/ui";
 import { Tela } from "../components/Tela";
 import { CheckinFeito, CheckinForm, janelaCheckin, quem, quemCom, Respirar } from "./Jornada";
 import type { Appointment, Patient } from "../lib/types";
 import { chegouPeloMeet } from "../components/DoPaciente";
-import { Barra, ChatChamada, DetalhesConexao, PainelAparelhos, Previa, Qualidade, Remoto } from "../components/Chamada";
+import { Barra, ChatChamada, DetalhesConexao, PainelAparelhos, Previa, Qualidade, Remoto, somDeChegada } from "../components/Chamada";
 
 /** The session's room: open from 10 minutes before until an hour after its end, and while it runs, up to three hours past
  *  its length (app/sala.py), so a session at 23:45 that goes past midnight lets the patient back in. */
@@ -45,6 +45,7 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
   const pub = pubServidor && agoraVivo ? { ...pubServidor, agora: agoraVivo } : pubServidor;
   const [dentro, setDentro] = useState(false);
   const act = useAction();
+  const confirmar = useConfirmar();
   const midia = useMidia();
   const [mudarCk, setMudarCk] = useState(false);
   const [ajustar, setAjustar] = useState(false);  // the device lists, folded under the preview
@@ -61,6 +62,21 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
   // Waiting in the room, once a minute, for an end made outside the call (the session marked as done from the agenda)
   const emConversa = dentro && !!ch.remoto && (ch.estado === "conectada" || ch.estado === "instavel");
   const { data: p, error, reload } = useData<Patient>(`/patients/${pid}`, emConversa ? 0 : dentro ? 60000 : 20000, true);
+  // the psychologist arrives: a soft sound and, on a phone, a buzz (the patient may be looking away while waiting)
+  const chegou = useRef(false);
+  useEffect(() => {
+    if (!dentro) { chegou.current = false; return; }
+    if (emConversa && !chegou.current) { chegou.current = true; void somDeChegada(midia.escolhidos.alto); navigator.vibrate?.(200); }
+  }, [emConversa, dentro]);  // eslint-disable-line react-hooks/exhaustive-deps
+  // waiting or talking, the phone's screen stays on (it would lock during a ten-minute wait)
+  useEffect(() => {
+    if (!dentro || !("wakeLock" in navigator)) return;
+    let trava: WakeLockSentinel | null = null, vivo = true;
+    const pedir = () => { if (vivo && document.visibilityState === "visible") navigator.wakeLock.request("screen").then((t) => { if (vivo) trava = t; else void t.release(); }, () => {}); };
+    pedir();
+    document.addEventListener("visibilitychange", pedir);
+    return () => { vivo = false; document.removeEventListener("visibilitychange", pedir); void trava?.release().catch(() => {}); };
+  }, [dentro]);
   const palco = useRef<HTMLDivElement>(null);
   const remotoEl = useRef<HTMLVideoElement | null>(null);
   // the psychologist sees at once when the camera or the microphone goes off, or the screen is shared
@@ -95,7 +111,11 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
   const entrar = async () => {
     if (!sessao) return;
     // what is not open yet opens now; without a camera the patient talks with the microphone, or just listens
-    if (!midia.audio && !midia.camera) await midia.ligar(true);
+    let comMic = !!midia.audio;
+    if (!midia.audio && !midia.camera) comMic = !!(await midia.ligar(true))?.getAudioTracks().length;
+    // without a microphone the psychologist won't hear: said before, never found out in the call
+    if (!comMic && !(await confirmar({ titulo: "Entrar sem microfone?", confirmar: "Entrar assim mesmo", cancelar: "Voltar e arrumar",
+      texto: `Sem o microfone, ${quem(pub?.perfil.nome ?? "")} não vai ouvir você. Dá para conversar pelo chat da chamada, ou arrumar o microfone antes de entrar.` }))) return;
     // in only once the server took it: refused (the room closed meanwhile), the page shows how the session is now
     if (!sessao.sala_espera_em && sessao.status !== "andamento" && await act(() => api.patch(`/appointments/${sessao.id}`, { status: "sala_espera" })) === null) { reload(); return; }
     setDentro(true);
@@ -184,7 +204,7 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
 
   // the check-in sits above the button: on a phone the form itself is far below
   const checkin = ck.aberta && (ck.feito && !mudarCk ? <CheckinFeito c={ck.feito} psi={nome} onMudar={() => setMudarCk(true)} claro />
-    : !mudarCk && <span className="small sessao-ck-atalho">Antes de entrar, conte como você chega hoje. <a href="#checkin" onClick={(e) => { e.preventDefault(); irAoCheckin(); }}>Fazer o check-in</a></span>);
+    : !mudarCk && <span className="small sessao-ck-atalho">Se quiser, conte como você chega hoje (opcional). <a href="#checkin" onClick={(e) => { e.preventDefault(); irAoCheckin(); }}>Fazer o check-in</a></span>);
   const verAparelhos = midia.pediu && (ajustar || avisosMidia(midia.erros).length > 0);
   // the form's title comes to the top, below the fixed bar (scroll-margin-top), and takes the focus: a reader starts there
   const irAoCheckin = () => {
@@ -233,12 +253,15 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
           <h1 style={{ fontSize: "clamp(24px, 3vw, 30px)" }}>Sua sessão com {psi}, {quando}</h1>
         </div>
         <Previa midia={midia} />
-        {checkin}
+        {/* the browser's own question comes next: said before, in plain words */}
+        {!midia.pediu && <p className="small" style={{ margin: 0 }}>O navegador vai perguntar se pode usar a câmera e o microfone. Toque em <b>Permitir</b>.</p>}
         <div className="row wrap">
-          <button type="button" className="btn primary lg" disabled={janela !== "aberta" || previa} onClick={entrar}>{a.status === "andamento" ? "Entrar na sessão" : "Entrar na sala de espera"}</button>
-          {!midia.pediu ? <button type="button" className="btn" onClick={() => void midia.ligar(true)}>Ligar câmera e microfone</button>
+          {/* the room still closed: testing the camera is what there is to do now, so it leads */}
+          <button type="button" className={`btn lg ${janela === "aberta" ? "primary" : ""}`} disabled={janela !== "aberta" || previa} onClick={entrar}>{a.status === "andamento" ? "Entrar na sessão" : "Entrar na sala de espera"}</button>
+          {!midia.pediu ? <button type="button" className={`btn ${janela !== "aberta" ? "primary lg" : ""}`} onClick={() => void midia.ligar(true)}>Testar câmera e microfone</button>
             : <button type="button" className="btn ghost" aria-expanded={verAparelhos} onClick={() => setAjustar(!verAparelhos)}><Settings size={15} />Ajustar câmera e som</button>}
         </div>
+        {checkin}
         {verAparelhos && <PainelAparelhos midia={midia} />}
         {previa && <p className="note small">Esta é a prévia do que o paciente vê. A chamada acontece pela sala de atendimento, na agenda.</p>}
         <span className="small muted">{janelaTxt}</span>
@@ -266,6 +289,7 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
     : ch.estado === "instavel" ? `Reconectando com ${psi}`
     : ch.saiuEm ? `${Psi} saiu da chamada por um instante. Fique nesta tela: o vídeo volta sozinho.`
     : a.status === "andamento" ? `A sessão já começou. ${Psi} volta em instantes: fique nesta tela.`
+    : a.inicio > now ? `Você chegou cedo. A sessão começa às ${hora(a.inicio)} e ${psi} entra nesse horário. Pode deixar esta tela aberta.`
     : `Você está na sala de espera. ${Psi} entra em instantes.`;
   return (
     <>
@@ -303,7 +327,9 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
         {midia.erro && !midia.audio && <p className="midia-erro flutua" role="alert">{midia.erro}</p>}
         {chatAberto && <ChatChamada mensagens={ch.chat} enviar={ch.enviarChat} nome={psi} pode={ch.diag.outro} onFechar={() => setChatAberto(false)} />}
         <Barra midia={midia} palco={palco} remoto={remotoEl} conectado={!!conectado} chat={{ aberto: chatAberto, alternar: () => setChatAberto((x) => !x), novas }}>
-          <button type="button" className="end" onClick={sair} aria-label="Sair da chamada"><PhoneOff size={17} /><span className="rot">Sair da chamada</span></button>
+          {conectado || a.status === "andamento"
+            ? <button type="button" className="end" onClick={sair} aria-label="Sair da chamada"><PhoneOff size={17} /><span className="rot">Sair da chamada</span></button>
+            : <button type="button" className="end" onClick={sair} aria-label="Sair da sala de espera"><PhoneOff size={17} /><span className="rot">Sair da sala de espera</span></button>}
         </Barra>
       </div>
     </section>

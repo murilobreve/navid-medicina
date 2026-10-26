@@ -141,7 +141,7 @@ def test_remarcar_leva_as_mensagens_da_data_antiga(api):
     assert [m["origem"] for m in saidas(pid) if m["origem"] in ("agenda", "lembrete")] == ["agenda", "lembrete"]
     api.patch(f"/api/appointments/{aid}", json={"inicio": "2026-10-08T10:00"})
     textos = [m["texto"] for m in saidas(pid) if m["origem"] in ("agenda", "lembrete")]
-    assert textos == ["Oi, Marina. Sua sessão com Helena Duarte ficou para quinta, 08/10 às 10h. O link da sala chega no lembrete."]
+    assert [t.split("\n")[0] for t in textos] == ["Oi, Marina. Sua sessão com Helena Duarte ficou para quinta, 08/10 às 10h."]
     with consultorio():
         assert not db.value("SELECT 1 FROM automation_runs WHERE chave = ?", f"lembrete24:{aid}")  # done again for the new time
 
@@ -315,7 +315,7 @@ def test_hora_da_mensagem_de_sessao_marcada_como_as_outras(api):
     sql("""UPDATE profile SET mensagens = '{"marcada": "Oi, {nome}. Ficou para {quando}, começa às {hora}."}' WHERE id = 1""")
     api.post("/api/appointments", json={"patient_id": pid, "inicio": "2026-10-07T16:30"})
     sql("UPDATE profile SET mensagens = '{}' WHERE id = 1")
-    assert saidas(pid, "agenda")[-1]["texto"] == "Oi, Otávio. Ficou para quarta, 07/10 às 16h30, começa às 16h30."
+    assert saidas(pid, "agenda")[-1]["texto"].split("\n")[0] == "Oi, Otávio. Ficou para quarta, 07/10 às 16h30, começa às 16h30."
 
 
 def test_conflitos_da_semana_nao_repetem_horario_enquanto_ha_outros(api):

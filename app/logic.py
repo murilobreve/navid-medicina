@@ -117,18 +117,20 @@ def psicologo() -> str:
 # the {words} in braces are filled in for each patient.
 MENSAGENS = {
     "convite": ("Convite para criar o acesso", "Quando você gera o link de acesso de um paciente",
-                "Oi, {nome}. Este é o link para criar o seu acesso ao espaço de {consultorio}: {link} Ele vale por 7 dias e funciona uma vez."),
+                # the link on a line of its own (WhatsApp shows it whole); what it is for and what it asks, before it
+                "Oi, {nome}! Aqui é {psicologo}. As nossas sessões por vídeo acontecem no espaço de {consultorio}. Crie a sua conta "
+                "por este link (leva 2 minutos: você usa o seu e-mail e cria uma senha):\n{link}\nO link vale por 7 dias."),
     "cadastro": ("Boas-vindas", "Quando um paciente é cadastrado",
                  "Oi, {nome}. Boas-vindas ao espaço de {consultorio}. Em seguida mando o link para você criar o seu acesso, com o questionário inicial para preencher e o contrato para aceitar antes da primeira sessão."),
     "contrato": ("Contrato para aceitar", "Quando você envia o contrato",
                  "Oi, {nome}. {Psicologo} enviou o contrato de atendimento para você ler e aceitar. Ele está no seu acesso e leva poucos minutos."),
     "marcada": ("Sessão marcada", "Quando você marca uma sessão",
-                "Oi, {nome}. Sua sessão com {psicologo} ficou para {quando}. O link da sala chega no lembrete."),
+                "Oi, {nome}. Sua sessão com {psicologo} ficou para {quando}."),
     # sent by hand from the psychologist's own WhatsApp: no "reply 1 or 2" (that is the automatic template's, whatsapp.py)
     "lembrete24": ("Lembrete da sua sessão", "24 horas antes da sessão",
                    "Oi, {nome}. Passando para lembrar da nossa sessão {quando}. Pode me confirmar por aqui?"),
     "lembrete1h": ("Sua sessão começa em 1 hora", "1 hora antes da sessão",
-                   "Oi, {nome}. Sua sessão com {psicologo} é às {hora}. A sala de espera abre 10 minutos antes, pelo link do seu acesso."),
+                   "Oi, {nome}. Sua sessão com {psicologo} é hoje às {hora}. Na hora, toque aqui para entrar:\n{link}\nA sala de espera abre 10 minutos antes."),
     "tarefa": ("Nova tarefa", "Quando você envia uma tarefa",
                "Oi, {nome}. {Psicologo} enviou uma tarefa: {titulo}. Ela está no seu acesso."),
     "questionario": ("Novo questionário", "Quando você envia um questionário",
@@ -188,6 +190,24 @@ def texto(chave: str, nome: str, sem_acesso: bool = False, pid: int | None = Non
         return modelo.format_map(campos)
     except (ValueError, IndexError):  # a stray brace in the text: send it as written
         return modelo
+
+
+def com_link_da_sessao(texto_: str, pid: int, aid: int, convite: str | None = None) -> str:
+    """The way into the session at the end of a message the psychologist sends by hand: the room's link, or, for a
+    patient with no account yet, the link to create it (the room is reached through it). A text with {link} already has
+    it; a text of the psychologist's own without it gets it on a line of its own. `convite`: an invite link made before
+    (booking a session makes one); otherwise only one already open is used, never inviting on its own."""
+    from . import auth, whatsapp  # late: they build on this module
+    if convite is None and not db.value("SELECT 1 FROM users WHERE patient_id = ?", pid) \
+            and db.value("SELECT 1 FROM invites WHERE patient_id = ? AND usado_em IS NULL AND expira_em > ?", pid, iso(db.now())):
+        convite = auth.link_convite(pid)  # the open one: nothing is written
+    slug = auth.slug_atual()
+    sala = f"{whatsapp._base(slug)}/paciente/sessao/{aid}?c={slug}"
+    if convite:
+        texto_ = texto_.replace("{link}", convite).replace(sala, convite)
+        return texto_ if convite in texto_ else f"{texto_}\nPara entrar nas sessões, crie antes o seu acesso por este link (vale 7 dias):\n{convite}"
+    texto_ = texto_.replace("{link}", sala)
+    return texto_ if sala in texto_ else f"{texto_}\nNo dia, você entra na sala por este link:\n{sala}"
 
 
 def padrao_msg(chave: str, pid: int | None = None) -> str:
@@ -339,11 +359,12 @@ def run_automations() -> int:
         onde, ks = _filtro("questionarios")  # only approaches that measure with questionnaires
         questionarios_mes = db.rows(
             f"SELECT p.id, p.nome, p.escala FROM patients p WHERE p.status = 'ativo' AND {onde} "
-            "AND EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND a.status = 'realizada') "
+            # four weeks into the work: never a depression questionnaire the day after the first session
+            "AND EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND a.status = 'realizada' AND a.inicio <= ?) "
             "AND NOT EXISTS (SELECT 1 FROM scales s WHERE s.patient_id = p.id AND s.data > ?) "
             "AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.patient_id = p.id AND t.feita_em IS NULL AND t.questionario != '') "
             "AND NOT EXISTS (SELECT 1 FROM automation_runs r WHERE r.chave = 'questionario:' || p.id || ':' || ?)",
-            *ks, (agora - timedelta(days=28)).date().isoformat(), mes)
+            *ks, iso(agora - timedelta(days=28)), (agora - timedelta(days=28)).date().isoformat(), mes)
     altas = db.rows("SELECT id, nome FROM patients WHERE status = 'alta' AND alta_followup_em IS NOT NULL AND alta_followup_em <= ? "
                     "AND NOT EXISTS (SELECT 1 FROM automation_runs r WHERE r.chave = 'alta:' || patients.id)", hoje) if ligada("alta") else []
     diario = not db.value("SELECT 1 FROM automation_runs WHERE chave = ?", f"dia:{hoje}")
@@ -376,7 +397,7 @@ def run_automations() -> int:
             if faltam_min <= timedelta(minutes=60):
                 if once(c, f"lembrete1h:{a['id']}"):
                     enviar(c, a["pid"], "WhatsApp", assunto("lembrete1h"),
-                           texto("lembrete1h", a["nome"], hora=hora_txt(ini), quando=dia_hora(a["inicio"])), "lembrete",
+                           com_link_da_sessao(texto("lembrete1h", a["nome"], hora=hora_txt(ini), quando=dia_hora(a["inicio"])), a["pid"], a["id"]), "lembrete",
                            dados={"modelo": "navid_lembrete_1h", "aid": a["id"]}, aviso={"inicio": a["inicio"], "aid": a["id"], "em_breve": True})
                     log(c, "auto", MARCA, f"Preparou o lembrete de 1 hora de {a['nome']}.")
                     feitos += 1

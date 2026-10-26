@@ -626,7 +626,7 @@ def test_overview_traz_o_autenticador_e_os_primeiros_passos(api):
     limpar()
     o = api.get("/api/overview").json()
     assert o["autenticador"] is False
-    assert o["primeiros_passos"] == {"nova": True, "horarios": False, "feitos": []}
+    assert o["primeiros_passos"] == {"nova": True, "horarios": False, "feitos": [], "convidou": False, "marcou": False, "paciente": None}
     # a consultório that already holds sessions is not new: the first steps don't come back to it
     sessao(paciente(api, "Ana Souza"), "2026-10-01T10:00", "realizada")
     assert api.get("/api/overview").json()["primeiros_passos"]["nova"] is False

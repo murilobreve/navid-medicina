@@ -1582,8 +1582,8 @@ def create_appointment(body: dict = Body(...)):
     forcar, pular_feriados = bool(body.get("forcar")), bool(body.get("pular_feriados"))
     criadas, puladas, futuras = [], [], []
     aviso = None
-    # a patient with no account yet: the "sessão marcada" message carries the link to create it (the room is reached
-    # through it), instead of promising a link they don't have
+    # a patient with no account yet: the "sessão marcada" message carries the link to create it (made here, before the
+    # transaction below)
     convite = auth.link_convite(pid) if not realizada and inicio > agora else None
     with db.tx() as c:
         for i in range(repetir):
@@ -1615,9 +1615,8 @@ def create_appointment(body: dict = Body(...)):
             log(c, "psi", _me(), f"Marcou {p['nome']} {quando}" + (f" e mais {mais} {'sessão' if mais == 1 else 'sessões'}" if mais else "")
                 + (f", {len(puladas)} {'data ficou' if len(puladas) == 1 else 'datas ficaram'} de fora." if puladas else "."))
         if futuras and inicio > agora:  # a date already gone gets no "sua sessão ficou para..."
-            texto = logic.texto("marcada", p["nome"], quando=quando, hora=logic.hora_txt(inicio))
-            if convite:
-                texto += f"\nPara entrar nas sessões, crie antes o seu acesso por este link (vale 7 dias):\n{convite}"
+            # the way in goes with it: the room's link, or the one to create the account (never a link promised for later)
+            texto = logic.com_link_da_sessao(logic.texto("marcada", p["nome"], quando=quando, hora=logic.hora_txt(inicio)), pid, criadas[0], convite)
             logic.enviar(c, pid, "WhatsApp", logic.assunto("marcada"), texto, "agenda", dados={"modelo": "navid_horario_marcado", "aid": criadas[0]})
             aviso = _aviso_paciente(c, pid, True)
     video.depois_de_marcar(futuras, pid, p["nome"])  # the Meet room, when Google creates one per session (after the commit: no lock held on the network)
@@ -1712,7 +1711,8 @@ def patch_appointment(aid: int, body: dict = Body(...)):
             if quem == "psi":
                 if "navid_horario_marcado" in descartadas:  # the patient never got the first time: one "marcada", with the new one
                     logic.enviar(c, a["patient_id"], "WhatsApp", logic.assunto("marcada"),
-                                 logic.texto("marcada", a["nome"], quando=logic.dia_hora(iso(novo)), hora=logic.hora_txt(novo)), "agenda",
+                                 logic.com_link_da_sessao(logic.texto("marcada", a["nome"], quando=logic.dia_hora(iso(novo)), hora=logic.hora_txt(novo)),
+                                                          a["patient_id"], aid), "agenda",
                                  dados={"modelo": "navid_horario_marcado", "aid": aid})
                 else:
                     logic.enviar(c, a["patient_id"], "WhatsApp", "Sessão remarcada",

@@ -989,7 +989,8 @@ def _convite(token: str) -> dict:
     if inv and inv["usado_em"]:  # the old message tapped again: the account is there, the page leads to the login
         raise HTTPException(410, "Você já criou a sua conta com este convite. Entre com o seu e-mail e a sua senha.")
     if not inv or inv["expira_em"] <= iso(db.now()):
-        raise HTTPException(404, "Este convite não vale mais. Peça um link novo a quem atende você.")
+        # an expired link and one replaced by a newer one look alike: both point to the newest message
+        raise HTTPException(404, f"Ele venceu ou foi trocado por um mais novo. Use o link da última mensagem de {logic.psicologo()}, ou peça um link novo.")
     return inv
 
 
@@ -999,7 +1000,11 @@ def ver_convite(slug: str, token: str):
         inv = _convite(token)
         from . import asaas, contrato, questionario_inicial, whatsapp  # late: they build on auth
         pac = db.row("SELECT abordagem, telefone FROM patients WHERE id = ?", inv["patient_id"]) or {}
+        # the session already booked, so the page says what the account is for, and when
+        prox = db.value("SELECT inicio FROM appointments WHERE patient_id = ? AND status IN ('agendada', 'confirmada') AND inicio >= ? "
+                        "ORDER BY inicio LIMIT 1", inv["patient_id"], iso(db.now() - timedelta(hours=1)))
         return {"nome": inv["nome"], "email": inv["email"], "psicologo": logic.psicologo(), "expira_em": inv["expira_em"],
+                "sessao": logic.quando_txt(prox) if prox else None,
                 "marca": marca(), "whatsapp": whatsapp.ligado() and bool(whatsapp.telefone(pac.get("telefone"))),
                 "pix": bool((_perfil_publico().get("chave_pix") or "").strip()) or asaas.ligado(),  # the page promises Pix only then
                 # what waits after the account, so the page can say it
@@ -1018,7 +1023,10 @@ def aceitar_convite(slug: str, token: str, request: Request, response: Response,
         if central.psi_existe(email) or central.equipe_existe(email):  # a psychologist's or a team's e-mail: one login would open two areas
             raise HTTPException(409, "Esse e-mail já tem uma conta no Navid. Use outro e-mail para a conta do paciente.")
         from . import plano  # the codes live there (it imports this module)
-        if pede := plano.convite_confirmado(request, f"{slug}:{token}", email, body.get("codigo"), body.get("pular") is True):
+        # the e-mail the psychologist registered, typed again by the patient: two sources agree, so no trip to the mailbox
+        # (the code is there so "Esqueci a senha" reaches the right inbox); any other e-mail is confirmed by the code
+        cadastrado = (inv["email"] or "").strip().lower()
+        if email != cadastrado and (pede := plano.convite_confirmado(request, f"{slug}:{token}", email, body.get("codigo"), body.get("pular") is True)):
             return pede
         with db.tx() as c:
             cur = c.execute("INSERT INTO users (email, nome, senha, papel, patient_id, criado_em) VALUES (?, ?, ?, 'pac', ?, ?)",
