@@ -298,7 +298,7 @@ _ROTAS: list[tuple[str, str, tuple]] = [
     ("PATCH", rf"/api/medidas/{ID}", (("c", "medidas"),)),
     ("GET", r"/api/questionarios/escalas", (("c_algum",),)),
     ("*", r"/api/questionarios(/\d+)?", (("c_algum",),)),
-    ("POST", rf"/api/appointments/{ID}/(iniciar|encerrar|transcricao|checkin)", (("c", "appointments"),)),
+    ("POST", rf"/api/appointments/{ID}/(iniciar|encerrar|retomar|transcricao|checkin)", (("c", "appointments"),)),
 
     # agenda
     ("GET", r"/api/appointments", (AGENDA,)),

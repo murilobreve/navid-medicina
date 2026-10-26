@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Copy, DoorOpen, ExternalLink, MicOff, MonitorUp, PhoneOff, RefreshCw, Settings, Sparkles } from "lucide-react";
+import { CircleCheck, Copy, ExternalLink, MicOff, MonitorUp, PhoneOff, RefreshCw, Settings, Sparkles } from "lucide-react";
 import { api } from "../lib/api";
 import { dm, faixa, fimDe, first, hm, parse } from "../lib/format";
 import { navigate, onLink } from "../lib/router";
@@ -309,15 +309,22 @@ export default function Room({ id }: { id: number }) {
     if (!(await outroDia())) return;
     await act(() => api.post(`/appointments/${a.id}/iniciar`), `Sessão com ${nome} começou. O tempo conta a partir de agora.`);
   };
-  // ending is for good: it asks first, and says what happens to the notes
+  // ending is not leaving: it asks first, says what happens to the notes and, long before the session's end, asks for the
+  // word typed (a click meant for "Sair da chamada" never ends it). Ended by mistake, it reopens for a few hours
   const end = async () => {
     if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});  // the question is not seen in full screen
     const vazio = !txt.trim();
+    const cedo = Date.now() < parse(a.inicio).getTime() + (a.duracao - 10) * 60000;
     const ok = await confirmar({
       titulo: `Encerrar a sessão com ${nome}?`, perigo: true, confirmar: "Encerrar sessão", cancelar: "Continuar a sessão",
-      texto: (vazio ? "Você ainda não escreveu nada nas anotações, então nenhuma evolução será criada. " : "As anotações viram a evolução no prontuário. ")
-        + (comPessoais ? "A parte de notas pessoais fica fora dela, guardada só para você. " : "")
-        + (meet ? "A sessão não pode ser reaberta. A chamada no Meet continua aberta: saia dela por lá." : "A chamada termina para os dois e a sessão não pode ser reaberta."),
+      digitar: cedo ? "ENCERRAR" : undefined,
+      texto: <>
+        {conectado && !meet && <b>{nome} ainda está na chamada. Para só sair dela, use Sair da chamada. </b>}
+        {(vazio ? "Você ainda não escreveu nada nas anotações, então nenhuma evolução será criada. " : "As anotações viram a evolução no prontuário. ")
+          + (comPessoais ? "A parte de notas pessoais fica fora dela, guardada só para você. " : "")
+          + (meet ? "A chamada no Meet continua aberta: saia dela por lá." : "A chamada termina para os dois.")}
+        {cedo && <> Ainda faltam {Math.max(1, Math.round((parse(a.inicio).getTime() + a.duracao * 60000 - Date.now()) / 60000))} minutos da sessão.</>}
+      </>,
     });
     if (!ok) return;
     rascunho.descartar();
@@ -330,7 +337,14 @@ export default function Room({ id }: { id: number }) {
       : "Sessão encerrada, sem evolução: as anotações estavam vazias.");
     gravar(chaveRoteiro, null);
     ch.encerrar(); midia.desligar(); navigate(`/pacientes/${a.patient_id}?aba=prontuario`);
+    toast("Encerrou sem querer? Dá para reabrir a sessão.", false, { rotulo: "Reabrir", fazer: () => void reabrir(true) });
   };
+  // the wrong button: back in progress, and into the room again (the patient's page offers the room again by itself)
+  const reabrir = async (voltar = false) => {
+    if (!(await act(() => api.post(`/appointments/${a.id}/retomar`, {}), "Sessão reaberta. Entre na chamada para continuar."))) return;
+    if (voltar) navigate(`/sala/${a.id}`); else reload();
+  };
+  const reabreAte = realizada && a.iniciada_em && a.encerrada_em ? parse(a.encerrada_em).getTime() + 3 * 3600000 : 0;
   const trazerParaCa = () => {
     try { sessionStorage.setItem(`navid:entrar:${id}`, "1"); } catch { /* it reloads all the same */ }
     location.reload();
@@ -382,6 +396,10 @@ export default function Room({ id }: { id: number }) {
                 <Cena nome="sessao-encerrada" />
                 <b>Sessão encerrada</b>
                 <p>{a.encerrada_em ? `Encerrada às ${hm(a.encerrada_em)}${duracaoReal ? `, ${duracaoReal} min` : ""}.` : "Esta sessão já foi encerrada."}</p>
+                {reabreAte > parse(a.agora).getTime() && <>
+                  <button type="button" className="btn" style={{ marginTop: 16 }} onClick={() => void reabrir()}>Reabrir a sessão</button>
+                  <p className="tiny">Encerrou sem querer? Dá para reabrir até as {`${String((Number(a.encerrada_em!.slice(11, 13)) + 3) % 24).padStart(2, "0")}:${a.encerrada_em!.slice(14, 16)}`}.</p>
+                </>}
               </div>
             ) : meet && !conectado ? (
               <div className="cena-sala meet-palco">
@@ -433,14 +451,10 @@ export default function Room({ id }: { id: number }) {
           {!fechada && !meet && (
             <Barra midia={midia} palco={palco} remoto={remotoEl} conectado={conectado} ativo={naChamada}
               chat={naChamada ? { aberto: chatAberto, alternar: () => setChatAberto((x) => !x), novas } : undefined}>
-              {naChamada && started && (
-                <button type="button" className="sair" onClick={sairDaChamada} title="A sessão continua e dá para voltar"><DoorOpen size={17} aria-hidden /><span className="rot">Sair da chamada</span></button>
+              {naChamada && (
+                <button type="button" className="end" onClick={sairDaChamada} title="Sai só da chamada: a sessão continua e dá para voltar"><PhoneOff size={17} aria-hidden /><span className="rot">Sair da chamada</span></button>
               )}
-              {started && <button type="button" className="end" onClick={end}><PhoneOff size={17} /><span className="rot">Encerrar sessão</span></button>}
             </Barra>
-          )}
-          {!fechada && meet && started && (
-            <div className="bar"><button type="button" className="end" onClick={end}><PhoneOff size={17} />Encerrar sessão</button></div>
           )}
         </div>
         <div className="side-p">
@@ -482,6 +496,14 @@ export default function Room({ id }: { id: number }) {
               <span className="tiny muted" aria-live="polite">{rascunho.estado === "salvando" ? "Salvando…"
                 : rascunho.estado === "erro" ? "O rascunho não foi guardado. Ele vai de novo quando você continuar escrevendo."
                 : rascunho.hora ? `Rascunho guardado às ${rascunho.hora}` : "O rascunho é guardado sozinho."}</span>
+              {/* away from the call's buttons: ending is a decision, not the way out of the call */}
+              {started && (
+                <div className="encerrar-p">
+                  <button type="button" className="btn sm" onClick={end}><CircleCheck size={15} aria-hidden />Encerrar a sessão</button>
+                  <span className="tiny muted">{meet ? "Salva a evolução e fecha a sessão aqui. A chamada no Meet continua aberta."
+                    : "Salva a evolução e fecha a sala para os dois. Para só sair da chamada, use o botão vermelho."}</span>
+                </div>
+              )}
             </div>
           )}
           {realizada && a.notas_pessoais && (

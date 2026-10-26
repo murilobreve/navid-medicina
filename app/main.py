@@ -1829,6 +1829,25 @@ def start_appointment(aid: int):
     return _status_vivo(_appt(aid))
 
 
+RETOMAR_HORAS = 3
+
+
+@app.post("/api/appointments/{aid}/retomar")
+def resume_appointment(aid: int):
+    """A session ended by mistake (a click on the wrong button): back in progress, for the room to open again, within a
+    few hours of the end. The evolution already made stays; closing it again only adds what the room has beyond it."""
+    a = _appt(aid)
+    if a["status"] != "realizada" or not a["encerrada_em"] or not a["iniciada_em"]:
+        raise HTTPException(409, "Esta sessão não está encerrada.")
+    if db.now() - datetime.fromisoformat(a["encerrada_em"]) > timedelta(hours=RETOMAR_HORAS):
+        raise HTTPException(409, f"A sessão foi encerrada há mais de {RETOMAR_HORAS} horas e não pode mais ser reaberta. Marque uma sessão nova na agenda.")
+    with db.tx() as c:
+        c.execute("UPDATE appointments SET status = CASE WHEN confirmada_em IS NOT NULL THEN 'confirmada' ELSE 'agendada' END, "
+                  "encerrada_em = NULL WHERE id = ?", (aid,))
+        log(c, "psi", _me(), f"Reabriu a sessão com {a['nome']}, encerrada às {a['encerrada_em'][11:16]}.")
+    return _status_vivo(_appt(aid))
+
+
 def _novo_na_sala(copiado: str, sala: str) -> str:
     """What the room's notes have beyond `copiado`, the part already in the evolution: what was typed after it, or, when
     the room's earlier lines changed too, the lines added or changed (never the whole text again)."""

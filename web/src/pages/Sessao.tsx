@@ -64,13 +64,16 @@ export default function Sessao({ pid, aid }: { pid: number; aid: number }) {
       .then((st) => { if (vivo && st.every((x) => x === "granted")) void midia.ligar(true); }, () => {});
     return () => { vivo = false; };
   }, [salaAberta]);  // eslint-disable-line react-hooks/exhaustive-deps
-  // the end, by the room's message or seen on the refresh, stays the end: the page never offers the room again
-  const [fim, setFim] = useState(false);
+  // the end, by the room's message or seen on the refresh, stays the end until a refresh says otherwise: the session
+  // reopened by the psychologist (ended by mistake) offers the room again
+  const [fimEm, setFimEm] = useState<{ p: Patient | null | undefined } | null>(null);
+  const pAgora = useRef(p);
+  pAgora.current = p;
   useEffect(() => {
-    if (ch.estado === "encerrada") setFim(true);
+    if (ch.estado === "encerrada") setFimEm({ p: pAgora.current });
     if (ch.estado === "encerrada" || ch.estado === "negada") reload();  // refused: most often, it ended meanwhile
   }, [ch.estado, reload]);
-  const terminou = fim || sessao?.status === "realizada";
+  const terminou = sessao?.status === "realizada" || (!!fimEm && fimEm.p === p);
   // the call ended, moved to another tab or was refused: camera off
   useEffect(() => {
     if (terminou || ch.estado === "outra_aba" || ch.estado === "negada") midia.desligar();
