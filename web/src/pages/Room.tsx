@@ -13,7 +13,7 @@ import { MeetDaSessao, useSala } from "../components/Meet";
 import { WhatsAppDrawer } from "../components/WhatsApp";
 import { RascunhoDrawer, useRascunho } from "../components/Transcricao";
 import { CotaIA, useCotaIA } from "../components/CotaIA";
-import { Barra, ConfigAparelhos, Qualidade, Remoto, somDeChegada } from "../components/Chamada";
+import { Barra, ConfigAparelhos, DetalhesConexao, Qualidade, Remoto, somDeChegada } from "../components/Chamada";
 
 /** What the psychologist pastes in Meet's chat: the patient in Meet does not see this room's notice. */
 const AVISO_CHAT = "Aviso do Navid: esta sessão está sendo transcrita em texto, com a sua autorização. Nenhum áudio é gravado. "
@@ -331,7 +331,12 @@ export default function Room({ id }: { id: number }) {
   const conectado = !!ch.remoto && (ch.estado === "conectada" || ch.estado === "instavel");
   const situacao = ch.estado === "outra_aba" ? "Esta sala foi aberta em outra aba. Continue por lá, ou use esta aba para a chamada."
     : ch.estado === "negada" ? "A sala não abriu para esta conta."
+    // both here and the video not coming up for a while: what is going on, and what to do while it keeps trying
+    : ch.estado === "ligando" && ch.demorando ? (ch.retransmissao === false
+      ? `O vídeo com ${nome} não está conectando: as redes dos dois aparelhos não deixam a chamada passar direto, e o servidor de retransmissão do Navid não está ligado. A sala continua tentando; se não conectar, siga a sessão pelo WhatsApp ou pelo Google Meet.`
+      : `O vídeo com ${nome} está demorando para conectar. A sala continua tentando; se não conectar, peça para ${nome} recarregar a página ou trocar de rede (Wi-Fi ou dados do celular).`)
     : ch.estado === "ligando" ? `Conectando o vídeo com ${nome}.`
+    : ch.estado === "instavel" ? `Reconectando o vídeo com ${nome}.`
     : ch.estado === "conectando" ? "Abrindo a sala."
     : ch.saiuEm ? `Você está na sala. ${nome} saiu da chamada às ${ch.saiuEm}. Quando ${nome} voltar, o vídeo reconecta sozinho.`
     : started ? `Você está na sala. Quando ${nome} abrir a página da sessão, o vídeo conecta sozinho.`
@@ -389,6 +394,7 @@ export default function Room({ id }: { id: number }) {
                 <b>{started ? a.nome : "Tudo pronto para receber"}</b>
                 {naChamada ? <>
                     <p aria-live="polite">{situacao}</p>
+                    {ch.demorando && <DetalhesConexao d={ch.diag} retransmissao={ch.retransmissao} nome={nome} psi />}
                     {ch.estado === "outra_aba" && <button type="button" className="btn primary" style={{ marginTop: 12 }} onClick={trazerParaCa}>Usar esta aba</button>}
                   </>
                   : espera}

@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Maximize, Mic, MicOff, Minimize, MonitorUp, MonitorX, PictureInPicture2, RefreshCw, Settings, Video, VideoOff, Volume2, WifiOff } from "lucide-react";
-import { avisosMidia, suportaAlto, suportaTela, type Midia } from "../lib/chamada";
+import { avisosMidia, suportaAlto, suportaTela, type DiagChamada, type Midia } from "../lib/chamada";
 import { Drawer, useToast } from "./ui";
 import { Tela } from "./Tela";
 
@@ -195,6 +195,32 @@ export function Remoto({ stream, nome, outro, alto, elRef }: {
 export function Qualidade({ q, nome }: { q: "boa" | "fraca" | null; nome: string }) {
   if (q !== "fraca") return null;
   return <span className="qualidade" role="status" title={`A imagem ou o som de ${nome} podem falhar`}><WifiOff size={14} />Conexão fraca</span>;
+}
+
+const ICE: Record<string, string> = { new: "ainda não começou", checking: "testando os caminhos", connected: "conectada", completed: "conectada",
+  failed: "nenhum caminho funcionou", disconnected: "caiu, tentando de novo", closed: "fechada" };
+
+/** A call that does not come up: how far it got, so a print of it says where it stops (the other side never answered,
+ *  no relay way on this device, every way tried and none worked). */
+export function DetalhesConexao({ d, retransmissao, nome, psi }: { d: DiagChamada; retransmissao: boolean | null; nome: string; psi: boolean }) {
+  const n = (r: Record<string, number>, t: string) => r[t] ?? 0;
+  const caminhos = (r: Record<string, number>) => `rede local ${n(r, "host")}, internet ${n(r, "srflx") + n(r, "prflx")}, retransmissão ${n(r, "relay")}`;
+  const convite = psi ? (d.oferta ? (d.resposta ? "enviado e respondido" : `enviado, sem resposta de ${nome}`) : "ainda não enviado")
+    : (d.oferta ? "recebido e respondido" : `ainda não chegou de ${nome}`);
+  return (
+    <details className="diag-chamada">
+      <summary>Detalhes da conexão</summary>
+      <dl>
+        <div><dt>Sala</dt><dd>{d.sala ? "aberta" : "reconectando"}</dd></div>
+        <div><dt>{nome} na sala</dt><dd>{d.outro ? "sim" : "não"}</dd></div>
+        <div><dt>Convite de vídeo</dt><dd>{convite}</dd></div>
+        <div><dt>Retransmissão</dt><dd>{retransmissao ? "disponível" : retransmissao === false ? "não disponível" : "sem informação"}</dd></div>
+        <div><dt>Caminhos deste aparelho</dt><dd>{caminhos(d.meus)}</dd></div>
+        <div><dt>Caminhos de {nome}</dt><dd>{caminhos(d.deles)}</dd></div>
+        <div><dt>Conexão</dt><dd>{ICE[d.ice] ?? d.ice}</dd></div>
+      </dl>
+    </details>
+  );
 }
 
 /* ---------------------------------------------------------------- the bar */

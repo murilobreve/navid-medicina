@@ -56,6 +56,16 @@ def _turn_cloudflare() -> list[dict]:
     return [s for s in ice if s.get("username")]  # the STUN entry is already in the list
 
 
+def retransmissao_configurada() -> bool:
+    """A TURN relay is set up (coturn or Cloudflare's): without one, two devices behind strict networks never meet."""
+    return bool(os.environ.get("NAVID_TURN_URL") or os.environ.get("NAVID_TURN_CLOUDFLARE_ID"))
+
+
+def tem_retransmissao(ice: list[dict]) -> bool:
+    """The list given to this call has a relay in it (Cloudflare may not have answered)."""
+    return any(s.get("username") for s in ice)
+
+
 def ice_servers(quem: str = "") -> list[dict]:
     """STUN always; TURN when configured. With NAVID_TURN_SECRET (coturn's use-auth-secret) each person gets a
     password of their own that expires in 6 hours, so a patient never holds the relay's permanent password."""
@@ -156,7 +166,7 @@ async def sala(ws: WebSocket, aid: int):
     if papel == "pac":
         await _aos_vigias(chave, {"tipo": "chegou", "papel": "pac"})
     ice = await asyncio.to_thread(ice_servers, f"{slug}-{papel}")  # Cloudflare's TURN is a call over the network
-    await _enviar(ws, {"tipo": "estado", "papel": papel, "outro": presente, "ice": ice})
+    await _enviar(ws, {"tipo": "estado", "papel": papel, "outro": presente, "ice": ice, "retransmissao": tem_retransmissao(ice)})
     if presente:
         await _enviar(_salas.get(chave, {}).get(outro), {"tipo": "chegou", "papel": papel})
     try:

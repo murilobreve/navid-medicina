@@ -278,3 +278,22 @@ def test_separar_notas_pessoais():
     assert sala.separar_pessoais("x\n  Notas pessoais (contratransferência)  \ny\nTransferência: w", titulos) == ("x\nTransferência: w", "y")
     # a sentence that only mentions them is not a heading (the room does not warn about it either)
     assert sala.separar_pessoais("Notas pessoais do paciente estão no diário.", titulos) == ("Notas pessoais do paciente estão no diário.", "")
+
+
+def test_saude_e_sala_dizem_se_ha_retransmissao(monkeypatch):
+    """Without a TURN relay two devices on strict networks never meet: the health check and the room's first message say
+    whether one is set up, and a relay that gave no credentials (Cloudflare without an answer) counts as none."""
+    from fastapi.testclient import TestClient
+    from app import main, sala
+    for k in ("NAVID_TURN_URL", "NAVID_TURN_CLOUDFLARE_ID"):
+        monkeypatch.delenv(k, raising=False)
+    with TestClient(main.app) as c:
+        assert c.get("/api/health").json()["retransmissao"] is False
+        monkeypatch.setenv("NAVID_TURN_URL", "turn:turn.exemplo.com.br:3478")
+        monkeypatch.setenv("NAVID_TURN_SECRET", "segredo")
+        assert c.get("/api/health").json()["retransmissao"] is True
+    assert sala.tem_retransmissao(sala.ice_servers("x-psi"))
+    monkeypatch.delenv("NAVID_TURN_URL")
+    monkeypatch.setenv("NAVID_TURN_CLOUDFLARE_ID", "id")
+    monkeypatch.setattr(sala, "_turn_cloudflare", lambda: [])
+    assert sala.retransmissao_configurada() and not sala.tem_retransmissao(sala.ice_servers("x-pac"))
