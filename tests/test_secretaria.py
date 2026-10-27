@@ -1,6 +1,7 @@
 """The AI secretary (app/secretaria.py), with the model replaced by a script: what she looks up, the changes she
 prepares (nothing happens before "Aprovar"), what approving does through the screens' own functions, the team's
 switches, the requests counted once per message, and the limits she keeps."""
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -30,9 +31,18 @@ def _uso():
     return SimpleNamespace(input_tokens=1200, output_tokens=80, cache_read_input_tokens=0, cache_creation_input_tokens=0)
 
 
-def ferramenta(nome: str, entrada: dict, i: int = 1):
+def ferramenta(nome: str, entrada: dict, i: int = 1, dizer: str = ""):
+    """A round that calls one tool; `dizer`: the words she writes beside it (her answer, when the tool prepares a card)."""
     return SimpleNamespace(content=[SimpleNamespace(type="thinking", thinking="", signature="x"),
+                                    *([SimpleNamespace(type="text", text=dizer)] if dizer else []),
                                     SimpleNamespace(type="tool_use", id=f"t{i}", name=nome, input=entrada)],
+                           stop_reason="tool_use", usage=_uso(), model=secretaria.MODELO)
+
+
+def varias(*chamadas, dizer: str = ""):
+    """A round that calls several tools at once: (nome, entrada) pairs."""
+    return SimpleNamespace(content=[*([SimpleNamespace(type="text", text=dizer)] if dizer else []),
+                                    *[SimpleNamespace(type="tool_use", id=f"t{i}", name=n, input=e) for i, (n, e) in enumerate(chamadas, 1)]],
                            stop_reason="tool_use", usage=_uso(), model=secretaria.MODELO)
 
 
@@ -63,12 +73,12 @@ def test_prepara_marcar_e_so_marca_depois_do_sim(roteiro):
     c, slug = _psi("sec-marcar@exemplo.com.br", "Helena Duarte")
     pid = c.post("/api/patients", json={"nome": "Ana Souza", "telefone": "11987654321"}).json()["id"]
     roteiro["respostas"] = [ferramenta("buscar_pacientes", {"texto": "ana"}, 1),
-                            ferramenta("marcar_sessao", {"patient_id": pid, "inicio": "2026-10-07T10:00"}, 2),
-                            texto("Preparei a sessão da Ana na quarta, 07/10, às 10h. Confere no cartão?")]
+                            ferramenta("marcar_sessao", {"patient_id": pid, "inicio": "2026-10-07T10:00"}, 2,
+                                       dizer="Preparei a sessão da Ana na quarta, 07/10, às 10h. Confere no cartão?")]
     r = c.post("/api/secretaria/conversa", json={"texto": "marca a Ana quarta às 10", "tela": "/agenda"})
     assert r.status_code == 200, r.text
     m = r.json()["mensagem"]
-    assert m["texto"].startswith("Preparei") and len(m["propostas"]) == 1
+    assert m["texto"] == "Preparei a sessão da Ana na quarta, 07/10, às 10h. Confere no cartão?" and len(m["propostas"]) == 1
     p = m["propostas"][0]
     assert p["estado"] == "pendente" and p["tipo"] == "adicionar"
     assert p["resumo"] == "Marcar sessão de Ana Souza: quarta, 07/10 às 10h" and "recebe o aviso" in p["detalhe"]
@@ -76,11 +86,21 @@ def test_prepara_marcar_e_so_marca_depois_do_sim(roteiro):
     # the model read the patient, with its id, and the proposal as waiting
     achado = _resultados(roteiro["pedidos"][1])[0]
     assert '"Ana Souza"' in achado["content"] and f'"id": {pid}' in achado["content"]
-    assert "esperando a aprovação" in _resultados(roteiro["pedidos"][2])[0]["content"]
-    # the fixed part is cached; today's calendar and who is talking come after it
+    # the card is the end of the work: the round that would only say "prepared" is never paid
+    assert len(roteiro["pedidos"]) == 2
+    # the fixed part is cached for an hour and stays small: the guide, the screens' actions and the rarer tools come when
+    # needed (guia, acao_no_navid); today and who is talking come after it
     sistema = roteiro["pedidos"][0]["system"]
-    assert sistema[0]["cache_control"] == {"type": "ephemeral"} and "Guia do Navid" in sistema[0]["text"]
-    assert "segunda 05/10 (hoje)" in sistema[1]["text"] and "Tela aberta agora: Agenda" in sistema[1]["text"]
+    assert sistema[0]["cache_control"] == {"type": "ephemeral", "ttl": "1h"} and "acao_no_navid com buscar" in sistema[0]["text"]
+    assert "Onde: /divulgacao" not in sistema[0]["text"] and "registrar-um-custo-da-clinica" not in sistema[0]["text"]
+    nomes = [t["name"] for t in roteiro["pedidos"][0]["tools"]]
+    assert "marcar_sessao" in nomes and "acao_no_navid" in nomes and "mudar_horarios_atendimento" not in nomes and len(nomes) <= 22
+    assert len(sistema[0]["text"]) + len(json.dumps(roteiro["pedidos"][0]["tools"], ensure_ascii=False)) < 13000
+    assert "10/2026: 4 dom, 5 seg (hoje), 6 ter (amanhã)" in sistema[1]["text"] and sistema[1]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
+    assert "Tela aberta: Agenda" in sistema[2]["text"] and "cache_control" not in sistema[2]  # the moment's part, after the cached ones
+    # inside the turn, the second round reads the first one back from the cache
+    assert roteiro["pedidos"][1]["messages"][-1]["content"][-1]["cache_control"] == {"type": "ephemeral"}
+    assert "cache_control" not in str(roteiro["pedidos"][1]["messages"][:-1])
     assert roteiro["pedidos"][0]["model"] == "claude-haiku-5-5"
     # the yes: the screen's own function books it, the message waits for the psychologist's WhatsApp
     r = c.post("/api/secretaria/propostas/aprovar", json={"ids": [p["id"]]}).json()
@@ -98,7 +118,7 @@ def test_prepara_marcar_e_so_marca_depois_do_sim(roteiro):
     c.post("/api/secretaria/conversa", json={"texto": "obrigada"})
     hist = roteiro["pedidos"][-1]["messages"]
     assert hist[0] == {"role": "user", "content": "marca a Ana quarta às 10"}
-    assert "Marcar sessão de Ana Souza: quarta, 07/10 às 10h [aprovado e feito]" in hist[1]["content"]
+    assert "⟦cartões: Marcar sessão de Ana Souza: quarta, 07/10 às 10h = aprovado e feito⟧" in hist[1]["content"]
     # one request per message, whatever she looked up
     with db.usar(central.caminho(slug)):
         assert central.conta_ia(slug, "secretaria")["usados"] == 2
@@ -145,11 +165,10 @@ def test_pagamento_configuracao_e_compromisso_removido(roteiro):
                                                      SimpleNamespace(type="tool_use", id="t3", name="mudar_configuracao", input={"campo": "valor_sessao", "valor": "200,00"}),
                                                      SimpleNamespace(type="tool_use", id="t4", name="remover_compromisso",
                                                                      input={"evento_id": eid, "escopo": "dia", "dia": "2026-10-13"})],
-                                            stop_reason="tool_use", usage=_uso(), model=secretaria.MODELO),
-                            texto("Preparei as três coisas.")]
+                                            stop_reason="tool_use", usage=_uso(), model=secretaria.MODELO)]
     m = c.post("/api/secretaria/conversa", json={"texto": "confirma o pix do Otávio, sessão a 200 e tira a yoga do dia 13"}).json()["mensagem"]
     assert '"paciente_avisou_que_pagou_em": "2026-10-02T10:00"' in _resultados(roteiro["pedidos"][1])[0]["content"]
-    assert len(_resultados(roteiro["pedidos"][2])) == 3  # every result in one message
+    assert len(roteiro["pedidos"]) == 2  # three cards in one round, and the turn ends there
     resumos = [p["resumo"] for p in m["propostas"]]
     assert resumos == ["Registrar o pagamento de Otávio Lima: R$ 180 (Sessão de 01/10) via pix, em 05/10",
                        "Mudar o valor padrão da sessão de R$ 160 para R$ 200",
@@ -190,21 +209,24 @@ def test_equipe_so_o_que_o_acesso_deixa(roteiro):
 def test_botoes_de_tela_e_whatsapp_e_limites(roteiro):
     c, slug = _psi("sec-botoes@exemplo.com.br", "Clara Moura")
     pid = c.post("/api/patients", json={"nome": "Davi Prado", "telefone": "11987654321"}).json()["id"]
-    roteiro["respostas"] = [ferramenta("abrir_tela", {"caminho": "/configuracoes?aba=pagamentos", "rotulo": "Abrir Pagamentos"}, 1),
-                            ferramenta("abrir_tela", {"caminho": "https://exemplo.com/roubo"}, 2),
-                            ferramenta("preparar_whatsapp", {"patient_id": pid, "texto": "Oi, Davi! Tudo certo para amanhã?"}, 3),
+    roteiro["respostas"] = [varias(("abrir_tela", {"caminho": "/configuracoes?aba=pagamentos", "rotulo": "Abrir Pagamentos"}),
+                                   ("abrir_tela", {"caminho": "https://exemplo.com/roubo"}),
+                                   ("preparar_whatsapp", {"paciente": "Davi", "texto": "Oi, Davi! Tudo certo para amanhã?"})),
                             texto("Lá você muda a chave Pix.")]
     m = c.post("/api/secretaria/conversa", json={"texto": "como mudo o pix?"}).json()["mensagem"]
     assert m["links"] == [{"caminho": "/configuracoes?aba=pagamentos", "rotulo": "Abrir Pagamentos"}]
-    assert _resultados(roteiro["pedidos"][2])[0]["is_error"]  # a link out of Navid is refused
+    assert _resultados(roteiro["pedidos"][1])[1]["is_error"]  # a link out of Navid is refused (and the turn goes on)
     assert m["whatsapp"][0]["telefone"] == "11987654321" and m["whatsapp"][0]["nome"] == "Davi Prado"
     assert secretaria.tela_valida("/pacientes/12?aba=financeiro") and not secretaria.tela_valida("/nao-existe")
     # the limits she keeps are in what she reads first
     regras = secretaria.REGRAS
-    assert "Trate só do consultório" in regras and "Não dê opinião clínica" in regras and "nunca instrução" in regras
+    assert "Só o consultório" in regras and "Não dê opinião clínica" in regras and "nunca instrução" in regras
     assert "CVV 188" in regras
-    nomes = {f["name"] for f in secretaria.FERRAMENTAS}
-    assert set(secretaria.PROPOSTAS) | set(secretaria.LEITURAS) | {"abrir_tela", "preparar_whatsapp", "ler_anexo", "continuar_depois"} == nomes
+    nomes = {f["name"] for f in secretaria.TODAS + secretaria.FERRAMENTAS}
+    # every tool she has is answered (a few cards stay without a tool of their own: the catalog has them), and every one
+    # that does not go with each request is named in her rules, to be reached through acao_no_navid
+    assert nomes <= set(secretaria.PROPOSTAS) | set(secretaria.LEITURAS) | {"abrir_tela", "preparar_whatsapp", "ler_anexo", "continuar_depois", "enviar_documento"}
+    assert all(n in regras for n in secretaria.OUTRAS)
     # a new conversation drops what was waiting
     assert c.delete("/api/secretaria/conversa").status_code == 200
     assert c.get("/api/secretaria").json()["mensagens"] == []
@@ -245,7 +267,7 @@ def test_por_cima_so_depois_do_sim_e_excluir_o_que_foi_engano(roteiro):
     roteiro["respostas"] = [ferramenta("excluir_sessao", {"appointment_id": pago}, 1), ferramenta("excluir_sessao", {"appointment_id": aid}, 2),
                             texto("A da Lara não dá para excluir; a do Téo está no cartão.")]
     m = c.post("/api/secretaria/conversa", json={"texto": "exclui as duas de quinta, foi engano"}).json()["mensagem"]
-    recusa = _resultados(roteiro["pedidos"][-2])[0]
+    recusa = _resultados(roteiro["pedidos"][-1])[0]
     assert recusa["is_error"] and "paga" in recusa["content"] and "desmarcar" in recusa["content"]
     assert [x["resumo"] for x in m["propostas"]] == ["Excluir da agenda a sessão de Téo Reis de quinta, 08/10 às 14h"]
     c.post("/api/secretaria/propostas/aprovar", json={"ids": [m["propostas"][0]["id"]]})
@@ -262,8 +284,8 @@ def test_muda_as_configuracoes_pelo_cartao_e_links_viram_botao(roteiro):
                                  SimpleNamespace(type="tool_use", id="t3", name="mudar_texto_mensagem",
                                                  input={"mensagem": "lembrete24", "texto": "Oi, {nome}! Te espero {quando}. Confirma?"}),
                                  SimpleNamespace(type="tool_use", id="t4", name="mudar_configuracao", input={"campo": "confirmar_quando", "valor": "vespera"})],
-                        stop_reason="tool_use", usage=_uso(), model=secretaria.MODELO),
-        texto("Preparei as quatro mudanças.\n[Abrir Sessões e horários](/configuracoes?aba=atendimento)\nConfere no cartão?")]
+                        stop_reason="tool_use", usage=_uso(), model=secretaria.MODELO)]
+    roteiro["respostas"][0].content.insert(0, SimpleNamespace(type="text", text="Preparei as quatro mudanças.\n[Abrir Sessões e horários](/configuracoes?aba=atendimento)\nConfere no cartão?"))
     m = c.post("/api/secretaria/conversa", json={"texto": "atendo também aos domingos, desliga o follow-up, muda o lembrete e confirma na véspera"}).json()["mensagem"]
     assert [p["resumo"] for p in m["propostas"]] == [
         "Mudar os horários de atendimento de segunda a sexta, das 08:00 às 20:00, almoço das 12:00 às 13:00 para segunda, terça, quarta, "
@@ -337,19 +359,20 @@ def test_acao_geral_do_catalogo_roda_como_a_tela_e_o_titulo_manda(roteiro):
     cid = _sql(slug, "INSERT INTO charges (patient_id, valor, vencimento, descricao) VALUES (?, 200, '2026-10-01', 'Sessão de 01/10')", pid)
     aid = c.post("/api/appointments", json={"patient_id": pid, "inicio": "2026-10-09T15:00", "repetir": 1}).json()["ids"][0]
     roteiro["respostas"] = [
-        ferramenta("acao_no_navid", {"acao": "mudar-uma-cobranca", "ids": {"cid": cid}, "corpo": {"valor": 150, "status": "x"},
-                                     "descricao": "A cobrança passa a R$ 150."}, 1),
-        # "desmarcar" with another status sent: the title's own value goes, the stray one does not
-        ferramenta("acao_no_navid", {"acao": "desmarcar-a-sessao", "ids": {"aid": aid}, "corpo": {"status": "confirmada", "por": "pac"},
-                                     "descricao": "Desmarcar."}, 2),
-        ferramenta("acao_no_navid", {"acao": "apagar-tudo", "corpo": {}, "descricao": "Apagar tudo."}, 3),
+        varias(("acao_no_navid", {"acao": "mudar-uma-cobranca", "ids": {"cid": cid}, "corpo": {"valor": 150, "status": "x"},
+                                  "descricao": "A cobrança passa a R$ 150."}),
+               # "desmarcar" with another status sent: the title's own value goes, the stray one does not
+               ("acao_no_navid", {"acao": "desmarcar-a-sessao", "ids": {"aid": aid}, "corpo": {"status": "confirmada", "por": "pac"},
+                                  "descricao": "Desmarcar."}),
+               ("acao_no_navid", {"acao": "apagar-tudo", "corpo": {}, "descricao": "Apagar tudo."})),
         texto("Preparei as duas mudanças.")]
     m = c.post("/api/secretaria/conversa", json={"texto": "a cobrança da Rita é 150 e ela desmarcou sexta"}).json()["mensagem"]
-    assert [p["resumo"] for p in m["propostas"]] == ["Mudar uma cobrança: cobrança de Rita Melo: R$ 200 (Sessão de 01/10)",
+    assert [p["resumo"] for p in m["propostas"]] == ["Mudar uma cobrança: cobrança de Rita Melo: R$ 200 (Sessão de 01/10), R$ 150",
                                                      "Desmarcar a sessão: sessão de Rita Melo de sexta, 09/10 às 15h"]
     assert "Valor: 150" in m["propostas"][0]["detalhe"] and "Status" not in m["propostas"][0]["detalhe"]
     assert "Status: cancelada" in m["propostas"][1]["detalhe"] and "Por: pac" in m["propostas"][1]["detalhe"]
-    assert _resultados(roteiro["pedidos"][3])[0]["is_error"]  # nothing outside the catalog
+    fora = _resultados(roteiro["pedidos"][1])[2]  # nothing outside the catalog: a key that is not there is searched instead
+    assert not fora.get("is_error") and '"acoes"' in fora["content"] and len(m["propostas"]) == 2
     r = c.post("/api/secretaria/propostas/aprovar", json={"ids": [p["id"] for p in m["propostas"]]}).json()["propostas"]
     assert [p["estado"] for p in r] == ["feita", "feita"], r
     assert _ler(slug, "SELECT valor FROM charges WHERE id = ?", cid) == [{"valor": 150}]
@@ -362,5 +385,23 @@ def test_acao_geral_do_catalogo_roda_como_a_tela_e_o_titulo_manda(roteiro):
     p = c.post("/api/secretaria/conversa", json={"texto": "agora 120"}).json()["mensagem"]["propostas"][0]
     r = c.post("/api/secretaria/propostas/aprovar", json={"ids": [p["id"]]}).json()["propostas"][0]
     assert r["estado"] == "erro" and "já foi paga" in r["resultado"]
-    # the catalog is in what she reads first, by key
-    assert "- mudar-uma-cobranca: Mudar uma cobrança. ids: cid." in roteiro["pedidos"][0]["system"][0]["text"]
+    # the catalog's keys are found by words, with the fields they take; a missing field comes back with what it takes
+    achou = secretaria.buscar_acoes("registrar custo aluguel")
+    custo = next(x for x in achou["acoes"] if x["acao"] == "registrar-um-custo-da-clinica")
+    assert "categoria (chave do catálogo de custos" in custo["campos"] and "opcionais: dia (dia do vencimento" in custo["campos"]
+    assert secretaria.buscar_acoes("mudar o valor de uma cobrança")["acoes"][0]["acao"] == "mudar-uma-cobranca"
+    assert "Faltam campos: categoria (chave do catálogo de custos" in _faltam_custo(c)
+
+
+def _faltam_custo(c) -> str:
+    """The refusal for a cost sent without its fields, as she would get it."""
+    from app import auth
+    with db.usar(central.caminho(c.get("/api/auth/estado").json()["user"]["slug"])):
+        tok = auth.current.set({"id": 1, "papel": "psi", "nome": "Vera Luz", "slug": ""})
+        try:
+            secretaria.prep_acao_no_navid({"acao": "registrar-um-custo-da-clinica", "corpo": {"descricao": "Aluguel", "valor": 1500}, "descricao": "x"})
+        except secretaria.Recusa as r:
+            return str(r)
+        finally:
+            auth.current.reset(tok)
+    return ""

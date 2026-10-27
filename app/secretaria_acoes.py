@@ -1631,10 +1631,20 @@ ACOES: list[dict] = [
         "alvo": "despesa",
         "tela": "/financeiro?aba=custos",
         "corpo": {
-            "paga": "(obrigatório) booleano: true paga, false volta para em aberto",
+            "paga": "(obrigatório) booleano true",
             "paga_em": "AAAA-MM-DD até hoje (padrão hoje)",
         },
         "notas": "",
+        "clinico": False,
+    },
+    {
+        "metodo": "PUT",
+        "caminho": "/api/despesas/{did}",
+        "titulo": "Voltar uma conta para não paga",
+        "alvo": "despesa",
+        "tela": "/financeiro?aba=custos",
+        "corpo": {"paga": "(obrigatório) booleano false"},
+        "notas": "A conta volta a aparecer em aberto e nas pendências do dia em que vence.",
         "clinico": False,
     },
     {

@@ -6,15 +6,15 @@
  *  (Chrome, Edge, Safari) or, where there is none, records the message for the server to turn into text; an answer to
  *  a spoken message is read aloud, unless muted. */
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, Copy, FileSpreadsheet, FileText, ImageIcon, Lightbulb, Mic, MicOff, Paperclip, Pencil, Plus, RotateCcw, SendHorizontal, Trash2, Volume2,
-  VolumeX, X } from "lucide-react";
+import { Check, Copy, Download, Eye, EyeOff, FileSpreadsheet, FileText, ImageIcon, Lightbulb, Mic, MicOff, Paperclip, Pencil, Plus, RotateCcw, SendHorizontal,
+  Trash2, Volume2, VolumeX, X } from "lucide-react";
 import { useAcesso } from "../App";
 import { api, ApiError } from "../lib/api";
 import { navigate, useLocation } from "../lib/router";
 import { changed, useConfirmar, useData } from "./ui";
 import { linkWhatsapp, numeroWhatsapp } from "./WhatsApp";
-import type { AndamentoSecretaria, AnexoSecretaria, AtencaoSecretaria, EstadoSecretaria, LinkSecretaria, MensagemSecretaria, PropostaSecretaria,
-  RespostaSecretaria, ZapSecretaria } from "../lib/types";
+import type { AndamentoSecretaria, AnexoSecretaria, ArquivoSecretaria, AtencaoSecretaria, EstadoSecretaria, LinkSecretaria, MensagemSecretaria,
+  PropostaSecretaria, RespostaSecretaria, ZapSecretaria } from "../lib/types";
 import "../secretaria.css";
 
 /* ---------------------------------------------------------------- the browser's voice, both ways */
@@ -594,6 +594,7 @@ function Resposta({ m, nome, tela, irPara, onPropostas, onNovas }: {
       <div className="sec-resposta-corpo">
         <div className="sec-bolha ela"><Texto t={m.texto} irPara={irPara} /></div>
         {m.propostas.length > 0 && <Cartao ps={m.propostas} tela={tela} irPara={irPara} onPropostas={onPropostas} onNovas={onNovas} />}
+        {m.arquivos?.map((a) => <ArquivoDoc key={a.id} a={a} irPara={irPara} />)}
         {(m.links.length > 0 || m.whatsapp.length > 0) && (
           <div className="sec-botoes">
             {m.links.map((l) => <BotaoTela key={l.caminho} l={l} irPara={irPara} />)}
@@ -618,6 +619,32 @@ function BotaoZap({ z }: { z: ZapSecretaria }) {
       onClick={() => { setEnviada(true); if (z.outbox_id) api.post(`/outbox/${z.outbox_id}/enviada`, {}).then(changed, () => {}); }}>
       {enviada ? <><Check size={14} aria-hidden />Aberto no WhatsApp</> : `Enviar no WhatsApp${z.nome ? ` para ${z.nome.split(" ")[0]}` : ""}`}
     </a>
+  );
+}
+
+/** A document's text on a sheet, as it reads on paper (the letterhead and the signatures come in the PDF). */
+function Papel({ texto }: { texto: string }) {
+  return <div className="sec-papel" tabIndex={0} aria-label="Prévia do documento">{texto}</div>;
+}
+
+/** A document issued: its PDF to download (made by the server), its screen, and a preview of its text. */
+function ArquivoDoc({ a, irPara }: { a: ArquivoSecretaria; irPara: (c: string) => void }) {
+  const [ver, setVer] = useState(false);
+  const dia = a.data ? `${a.data.slice(8, 10)}/${a.data.slice(5, 7)}/${a.data.slice(0, 4)}` : "";
+  return (
+    <div className="sec-doc">
+      <div className="sec-doc-topo">
+        <span className="sec-doc-ico" aria-hidden><FileText size={18} /></span>
+        <span className="sec-doc-nome"><b>{a.titulo}</b><small>PDF{dia ? ` · emitido em ${dia}` : ""}</small></span>
+      </div>
+      {ver && a.previa && <Papel texto={a.previa} />}
+      <span className="sec-botoes">
+        <a className="btn primary sm" href={a.pdf} download><Download size={14} aria-hidden />Baixar PDF</a>
+        {a.previa && <button type="button" className="btn sm" aria-expanded={ver} onClick={() => setVer((v) => !v)}>
+          {ver ? <><EyeOff size={14} aria-hidden />Esconder prévia</> : <><Eye size={14} aria-hidden />Ver prévia</>}</button>}
+        <BotaoTela l={{ caminho: a.ver, rotulo: "Abrir documento" }} irPara={irPara} />
+      </span>
+    </div>
   );
 }
 
@@ -646,6 +673,8 @@ function Cartao({ ps, tela, irPara, onPropostas, onNovas }: {
   const [marcadas, setMarcadas] = useState<Set<number>>(() => new Set(pendentes.map((p) => p.id)));
   const [fazendo, setFazendo] = useState(false);
   const [erro, setErro] = useState("");
+  // a document's preview opens by itself when it is the only thing to approve: it is what the person has to check
+  const [abertas, setAbertas] = useState<Set<number>>(() => new Set(pendentes.length === 1 && pendentes[0].previa ? [pendentes[0].id] : []));
   const andamento = useAndamento(fazendo);
   const decidir = async (aprovar: boolean) => {
     setFazendo(true);
@@ -683,7 +712,15 @@ function Cartao({ ps, tela, irPara, onPropostas, onNovas }: {
                 <span className="sec-item-acao">{ACAO[p.tipo]}</span>
                 <b>{p.resumo}</b>
                 {p.detalhe && pend && <span className="tiny muted">{p.detalhe}</span>}
+                {pend && p.previa && <>
+                  <button type="button" className="sec-previa-btn" aria-expanded={abertas.has(p.id)}
+                    onClick={() => setAbertas((s) => { const x = new Set(s); if (x.has(p.id)) x.delete(p.id); else x.add(p.id); return x; })}>
+                    {abertas.has(p.id) ? <><EyeOff size={13} aria-hidden />Esconder a prévia</> : <><Eye size={13} aria-hidden />Ver a prévia</>}
+                  </button>
+                  {abertas.has(p.id) && <Papel texto={p.previa} />}
+                </>}
                 {!pend && <span className="sec-item-fim"><span className={`chip ${tom}`}>{rot}</span>{p.resultado && <span className="tiny muted">{p.resultado}</span>}</span>}
+                {p.estado === "feita" && p.extra.arquivo && <ArquivoDoc a={p.extra.arquivo} irPara={irPara} />}
                 {p.estado === "feita" && (p.extra.whatsapp || p.extra.link || p.extra.copiar) && (
                   <span className="sec-botoes">
                     {p.extra.whatsapp && <BotaoZap z={p.extra.whatsapp} />}

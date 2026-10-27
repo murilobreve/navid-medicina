@@ -763,6 +763,7 @@ CREATE TABLE IF NOT EXISTS secretaria_propostas (
   resultado TEXT NOT NULL DEFAULT '',
   extra TEXT NOT NULL DEFAULT '{}',             -- what the screen offers after it was done (a WhatsApp to open)
   entrada TEXT NOT NULL DEFAULT '{}',           -- what the model asked for: prepared again on the yes, to see nothing changed
+  previa TEXT NOT NULL DEFAULT '',              -- what the card shows before the yes: a document's text, an evolution
   criado_em TEXT NOT NULL,
   resolvido_em TEXT
 );
@@ -1088,6 +1089,7 @@ COLUNAS_NOVAS = [
     ("outbox", "wa_erro", "TEXT NOT NULL DEFAULT ''"),
     ("outbox", "wa_em", "TEXT"),
     ("secretaria_propostas", "entrada", "TEXT NOT NULL DEFAULT '{}'"),
+    ("secretaria_propostas", "previa", "TEXT NOT NULL DEFAULT ''"),
     ("patients", "wa_autorizado_em", "TEXT"),                          # the patient agreed to reminders by WhatsApp
     ("patients", "wa_autorizado_por", "TEXT NOT NULL DEFAULT ''"),     # paciente, convite or psicologo
     ("patients", "wa_saiu_em", "TEXT"),                                # turned them off (the portal or "SAIR")

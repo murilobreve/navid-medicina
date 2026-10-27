@@ -1,9 +1,9 @@
 /** A document on the consultório's letterhead (app/documentos.py): the title in the middle, the numbered items as
- *  headings, the place and date and the signatures with the CRP. Printed by the browser (or saved as PDF there), or
- *  downloaded in Word. The psychologist can hide it from the patient (or show it again), annul it with a reason, or
+ *  headings, the place and date and the signatures with the CRP. Downloaded as a PDF (made by the server, the same on
+ *  every phone), printed by the browser, or downloaded in Word. The psychologist can hide it from the patient (or show it again), annul it with a reason, or
  *  issue a new version from its text: an issued text never changes, and the old copy stays kept, marked. */
 import { useState } from "react";
-import { FileDown, Printer } from "lucide-react";
+import { Download, FileDown, Printer } from "lucide-react";
 import { useAcesso, useApp } from "../App";
 import { api } from "../lib/api";
 import { dm, first } from "../lib/format";
@@ -70,7 +70,8 @@ export default function Documento({ id, voltar }: { id: number; voltar: () => vo
             <button type="button" className="btn ghost" onClick={() => setJanela("anular")}>Anular</button>
           </>}
           {psi && <button type="button" className="btn" disabled={baixando} onClick={word}><FileDown size={16} aria-hidden />{baixando ? "Gerando..." : "Baixar em Word"}</button>}
-          <button type="button" className="btn primary" onClick={() => window.print()}><Printer size={16} aria-hidden />Imprimir ou salvar em PDF</button>
+          <button type="button" className="btn" onClick={() => window.print()}><Printer size={16} aria-hidden />Imprimir</button>
+          <a className="btn primary" href={`/api/documentos/${id}/pdf`} download><Download size={16} aria-hidden />Baixar PDF</a>
         </div>
       </div>
       {doc && !anulado && (

@@ -890,8 +890,12 @@ export interface Historico { itens: HistoricoItem[]; mais: boolean; pessoas: { u
 export interface PropostaSecretaria {
   id: number; tipo: "adicionar" | "alterar" | "remover"; resumo: string; detalhe: string;
   estado: "pendente" | "feita" | "recusada" | "erro" | "vencida"; resultado: string;
-  extra: { whatsapp?: ZapSecretaria; link?: LinkSecretaria; copiar?: { rotulo: string; texto: string } };
+  /** a document's text as it will be issued, shown on the card before the yes */
+  previa?: string;
+  extra: { whatsapp?: ZapSecretaria; link?: LinkSecretaria; copiar?: { rotulo: string; texto: string }; arquivo?: ArquivoSecretaria; ref?: number };
 }
+/** A document issued, as the chat offers it: its PDF to download, its screen and its first lines. */
+export interface ArquivoSecretaria { tipo: "documento"; id: number; titulo: string; data: string; pdf: string; ver: string; previa: string }
 export interface LinkSecretaria { caminho: string; rotulo: string }
 export interface ZapSecretaria { telefone: string; texto: string; nome: string; outbox_id: number | null }
 /** A file sent in the conversation (a scanned document, a receipt, a photo, a spreadsheet). */
@@ -899,7 +903,7 @@ export interface AnexoSecretaria { id: number; nome: string; tipo: "imagem" | "p
 export interface MensagemSecretaria {
   id: number; papel: "user" | "assistant"; texto: string; criado_em: string;
   propostas: PropostaSecretaria[]; links: LinkSecretaria[]; whatsapp: ZapSecretaria[];
-  anexos?: AnexoSecretaria[]; auto?: boolean;
+  anexos?: AnexoSecretaria[]; arquivos?: ArquivoSecretaria[]; auto?: boolean;
 }
 /** What she noticed by herself; `pedido` is what choosing it asks her. */
 export interface AtencaoSecretaria { chave: string; texto: string; pedido: string; botao: string }

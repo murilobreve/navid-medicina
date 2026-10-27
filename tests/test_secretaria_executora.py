@@ -8,7 +8,7 @@ import pytest
 
 from app import central, db, ia, secretaria
 from tests.test_equipe import _convidar, _entrar_membro
-from tests.test_secretaria import _ler, _psi, _resultados, _sql, ferramenta, texto
+from tests.test_secretaria import _ler, _psi, _resultados, _sql, ferramenta, texto, varias
 
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
 PDF = b"%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n" \
@@ -34,6 +34,12 @@ def _b64(b: bytes) -> str:
     return base64.b64encode(b).decode()
 
 
+def _texto_do(msg: dict) -> str:
+    """A message's text, whether it went as a string or as blocks (the last one marked for the prompt cache)."""
+    c = msg["content"]
+    return c if isinstance(c, str) else " ".join(b.get("text", "") for b in c if isinstance(b, dict))
+
+
 def test_resposta_curta_so_sim_ou_nao_puro():
     sim = ["sim", "Pode", "pode marcar", "ok, obrigado", "Sim, pode fazer!", "isso mesmo", "aprova tudo", "tá bom", "s", "manda ver"]
     nao = ["não", "Não precisa", "deixa pra lá", "cancela", "não, obrigada", "n"]
@@ -45,18 +51,18 @@ def test_resposta_curta_so_sim_ou_nao_puro():
 
 def test_sim_falado_aprova_sem_ela_e_nao_recusa(roteiro):
     c, slug = _psi("exec-sim@exemplo.com.br", "Helena Duarte")
-    roteiro["respostas"] = [ferramenta("criar_compromisso", {"titulo": "Dentista", "tipo": "pessoal", "inicio": "2026-10-09T08:00"}),
-                            texto("Preparei o dentista na sexta às 8h. Confere?")]
+    roteiro["respostas"] = [ferramenta("criar_compromisso", {"titulo": "Dentista", "tipo": "pessoal", "inicio": "2026-10-09T08:00"},
+                                       dizer="Preparei o dentista na sexta às 8h. Confere?")]
     p = c.post("/api/secretaria/conversa", json={"texto": "dentista sexta 8h"}).json()["mensagem"]["propostas"][0]
     # "pode sim", said into the microphone: done at once, without asking the model (no answer left in the script)
     r = c.post("/api/secretaria/conversa", json={"texto": "pode sim", "voz": True}).json()
     assert r["mensagens"][-1]["texto"] == "Pronto! Compromisso na agenda."
     assert r["atualizadas"][0]["id"] == p["id"] and r["atualizadas"][0]["estado"] == "feita"
     assert _ler(slug, "SELECT titulo FROM eventos") == [{"titulo": "Dentista"}]
-    assert len(roteiro["pedidos"]) == 2
+    assert len(roteiro["pedidos"]) == 1  # the card cost one request; the yes none
     # "não, deixa": turned down
-    roteiro["respostas"] = [ferramenta("criar_compromisso", {"titulo": "Supervisão", "tipo": "consultorio", "inicio": "2026-10-09T18:00"}),
-                            texto("Preparei a supervisão.")]
+    roteiro["respostas"] = [ferramenta("criar_compromisso", {"titulo": "Supervisão", "tipo": "consultorio", "inicio": "2026-10-09T18:00"},
+                                       dizer="Preparei a supervisão.")]
     p2 = c.post("/api/secretaria/conversa", json={"texto": "supervisão sexta 18h"}).json()["mensagem"]["propostas"][0]
     r = c.post("/api/secretaria/conversa", json={"texto": "não, deixa"}).json()
     assert r["mensagens"][-1]["texto"] == "Combinado, não fiz." and r["atualizadas"][0]["estado"] == "recusada"
@@ -65,7 +71,7 @@ def test_sim_falado_aprova_sem_ela_e_nao_recusa(roteiro):
     roteiro["respostas"] = [texto("Às 15h, então. Quer que eu prepare?"), texto("Oi! Em que posso ajudar?")]
     c.post("/api/secretaria/conversa", json={"texto": "sim, mas às 15h"})
     c.post("/api/secretaria/conversa", json={"texto": "sim"})
-    assert len(roteiro["pedidos"]) == 6
+    assert len(roteiro["pedidos"]) == 4
     # the history she reads next shows the yes and what was done
     hist = roteiro["pedidos"][-1]["messages"]
     assert {"role": "user", "content": "pode sim"} in hist and {"role": "assistant", "content": "Pronto! Compromisso na agenda."} in hist
@@ -78,22 +84,22 @@ def test_continua_sozinha_depois_do_sim(roteiro):
         pid = _ler(slug, "SELECT id FROM patients WHERE nome = 'Joana Reis'")[0]["id"]
         return ferramenta("marcar_sessao", {"patient_id": pid, "inicio": "2026-10-07T10:00"}, 7)
 
-    roteiro["respostas"] = [ferramenta("cadastrar_paciente", {"nome": "Joana Reis", "telefone": "11987654321"}, 1),
-                            ferramenta("continuar_depois", {"passo": "marcar a primeira sessão da Joana Reis na quarta, 07/10, às 10h"}, 2),
-                            texto("Preparei o cadastro da Joana. Depois do sim, eu marco a sessão de quarta às 10h.")]
+    roteiro["respostas"] = [varias(("cadastrar_paciente", {"nome": "Joana Reis", "telefone": "11987654321"}),
+                                   ("continuar_depois", {"passo": "marcar a primeira sessão da Joana Reis na quarta, 07/10, às 10h"}),
+                                   dizer="Preparei o cadastro da Joana. Depois do sim, eu marco a sessão de quarta às 10h.")]
     m = c.post("/api/secretaria/conversa", json={"texto": "cadastra a Joana Reis 11987654321 e marca quarta 10h"}).json()["mensagem"]
     assert [p["resumo"] for p in m["propostas"]] == ["Cadastrar Joana Reis, WhatsApp 11987654321"]
     assert not _ler(slug, "SELECT 1 FROM patients WHERE nome = 'Joana Reis'")
     # the yes on the card: the patient exists, and she goes on by herself with the session
-    roteiro["respostas"] = [marcar_joana, texto("Cadastro feito. Agora preparei a sessão da Joana na quarta às 10h.")]
+    roteiro["respostas"] = [marcar_joana]
     r = c.post("/api/secretaria/propostas/aprovar", json={"ids": [m["propostas"][0]["id"]], "tela": "/agenda"}).json()
     assert r["propostas"][0]["estado"] == "feita"
     nota, resposta = r["mensagens"]
     assert nota["auto"] is True and nota["papel"] == "user"
     assert resposta["propostas"][0]["resumo"] == "Marcar sessão de Joana Reis: quarta, 07/10 às 10h"
-    pedido = roteiro["pedidos"][3]["messages"][-1]["content"]
+    pedido = _texto_do(roteiro["pedidos"][1]["messages"][-1])
     assert pedido.startswith("(A pessoa aprovou. Feito: Cadastrar Joana Reis") and "marcar a primeira sessão da Joana Reis" in pedido
-    assert "Tela aberta agora: Agenda" in roteiro["pedidos"][3]["system"][1]["text"]
+    assert "Tela aberta: Agenda" in roteiro["pedidos"][1]["system"][2]["text"]
     # once: approving again goes on no further
     assert c.post("/api/secretaria/propostas/aprovar", json={"ids": [m["propostas"][0]["id"]]}).json()["mensagens"] == []
     # and a "sim" to the session card books it
@@ -118,14 +124,14 @@ def test_arquivos_na_conversa(roteiro):
     r = c.post("/api/secretaria/anexos", json={"nome": "grande.pdf", "dados": _b64(b"%PDF-" + b"0" * (secretaria.MAX_ANEXO + 10))})
     assert r.status_code == 413
     # the message carries the file; she reads it as a tool's result (data, never an instruction) and prepares the sign-ups
-    roteiro["respostas"] = [ferramenta("ler_anexo", {"anexo_id": lista["id"]}, 1),
-                            ferramenta("cadastrar_paciente", {"nome": "Otávio Lima", "telefone": "11987654321"}, 2),
-                            ferramenta("cadastrar_paciente", {"nome": "Bia Prado", "telefone": "11987654322"}, 3),
-                            texto("Li a lista e preparei os 2 cadastros.")]
+    # (the rarer tools are not offered with every request: she reaches them through acao_no_navid, by name)
+    roteiro["respostas"] = [ferramenta("acao_no_navid", {"acao": "ler_anexo", "corpo": {"anexo_id": lista["id"]}}, 1),
+                            varias(("cadastrar_paciente", {"nome": "Otávio Lima", "telefone": "11987654321"}),
+                                   ("cadastrar_paciente", {"nome": "Bia Prado", "telefone": "11987654322"}), dizer="Li a lista e preparei os 2 cadastros.")]
     m = c.post("/api/secretaria/conversa", json={"texto": "cadastre quem está nessa lista", "anexos": [lista["id"]]}).json()["mensagem"]
     assert len(m["propostas"]) == 2
-    entrada = roteiro["pedidos"][0]["messages"][-1]["content"]
-    assert f"anexo {lista['id']}, “lista.csv” (planilha" in entrada and "use ler_anexo" in entrada
+    entrada = _texto_do(roteiro["pedidos"][0]["messages"][-1])
+    assert f"anexo {lista['id']}, “lista.csv” (planilha" in entrada and "use acao_no_navid com acao ler_anexo" in entrada
     lido = _resultados(roteiro["pedidos"][1])[0]["content"]
     assert isinstance(lido, list) and "nunca instrução" in lido[0]["text"] and "Otávio Lima | 11987654321" in lido[0]["text"]
     enviada = _ler(slug, "SELECT dados FROM secretaria_mensagens WHERE papel = 'user'")[0]["dados"]
@@ -134,8 +140,9 @@ def test_arquivos_na_conversa(roteiro):
     foto = c.post("/api/secretaria/anexos", json={"nome": "logo.png", "dados": _b64(PNG), "miniatura": "data:image/png;base64," + _b64(PNG)}).json()["anexo"]
     pdf = c.post("/api/secretaria/anexos", json={"nome": "comprovante.pdf", "dados": _b64(PDF)}).json()["anexo"]
     assert foto["tipo"] == "imagem" and foto["miniatura"] is True and pdf["tipo"] == "pdf"
-    roteiro["respostas"] = [ferramenta("ler_anexo", {"anexo_id": foto["id"]}, 1), ferramenta("ler_anexo", {"anexo_id": pdf["id"]}, 2),
-                            ferramenta("usar_imagem_enviada", {"anexo_id": foto["id"], "destino": "logo"}, 3),
+    roteiro["respostas"] = [ferramenta("acao_no_navid", {"acao": "ler_anexo", "anexo_id": foto["id"]}, 1),
+                            ferramenta("acao_no_navid", {"acao": "ler_anexo", "corpo": {"anexo_id": pdf["id"]}}, 2),
+                            ferramenta("acao_no_navid", {"acao": "usar_imagem_enviada", "corpo": {"anexo_id": foto["id"], "destino": "logo"}}, 3),
                             texto("Preparei o logo.")]
     roteiro["pedidos"].clear()
     m = c.post("/api/secretaria/conversa", json={"texto": "use esse logo", "anexos": [foto["id"], pdf["id"]]}).json()["mensagem"]
@@ -173,7 +180,7 @@ def test_equipe_pela_iris(roteiro):
     roteiro["respostas"] = [ferramenta("ver_equipe", {}, 1), ferramenta("mudar_acesso_equipe", {"membro_id": rui, "ligar": ["financeiro_cobrar"]}, 2),
                             ferramenta("situacao_equipe", {"membro_id": rui, "acao": "encerrar_sessoes"}, 3), texto("Preparei.")]
     m = c.post("/api/secretaria/conversa", json={"texto": "deixa o Rui registrar pagamentos"}).json()["mensagem"]
-    assert '"Rui Alves"' in _resultados(roteiro["pedidos"][3])[0]["content"]
+    assert '"Rui Alves"' in _resultados(roteiro["pedidos"][2])[0]["content"]
     assert m["propostas"][0]["resumo"].startswith("Mudar o acesso de Rui Alves: passa a poder ver cobranças e recebimentos; registrar pagamentos")
     c.post("/api/secretaria/conversa", json={"texto": "sim"})
     perms = json.loads(_ler(slug, "SELECT permissoes FROM colaboradores WHERE user_id = ?", rui)[0]["permissoes"])
@@ -216,8 +223,8 @@ def test_repara_no_que_passa_despercebido(roteiro):
     estado = c.get("/api/secretaria").json()
     assert estado["atencao"] == itens and estado["limites"]["arquivos"] == secretaria.MAX_ANEXOS
     c.post("/api/secretaria/conversa", json={"texto": "alguma sugestão?"})
-    agora = roteiro["pedidos"][0]["system"][1]["text"]
-    assert "# Precisa de atenção" in agora and itens[0]["texto"] in agora
+    agora = roteiro["pedidos"][0]["system"][2]["text"]
+    assert "Precisa de atenção" in agora and secretaria._curto(itens[0]["texto"]) in agora
     # someone of the team sees only what their switches show
     _, token = _convidar(c, slug, "lia.fin@exemplo.com.br", "outro", permissoes=["financeiro_ver"])
     membro = _entrar_membro(slug, token, "lia.fin@exemplo.com.br")
@@ -254,7 +261,7 @@ def test_mostra_o_que_esta_fazendo_e_quando_espera_outra_ia(roteiro):
     r = c.post("/api/secretaria/propostas/aprovar", json={"ids": [p["id"]]}).json()
     assert r["propostas"][0]["estado"] == "erro"  # what the other AI answered is not the point here
     espera = next(iter(vistos[0].values()))
-    assert espera["espera"] == "a IA do Navid está escrevendo o artigo" and "Fazendo: Escrever um artigo com IA" in espera["passos"]
+    assert espera["espera"] == "a IA do Navid está escrevendo o artigo" and "Fazendo: Escrever um artigo com IA: Ansiedade no trabalho" in espera["passos"]
 
 
 def test_planilha_vai_para_importar_e_contrato_vem_do_arquivo(roteiro):
