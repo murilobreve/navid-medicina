@@ -266,6 +266,62 @@ def test_custo_da_ia_por_dia_consultorio_e_recurso(adm):
     assert adm.get("/api/admin/resumo").json()["ia"]["total"]["custo"] >= 0.055
 
 
+def test_custo_da_ia_por_hora_com_filtros_paginas_e_planilha(adm):
+    slug = SLUG["psi"]
+
+    def gasto(quando, recurso, modelo, custo, ok=1, erro=""):
+        central._w("INSERT INTO ia_uso (quando, slug, recurso, modelo, entrada, saida, cache_leitura, cache_escrita, custo_usd, ok, erro) "
+                   "VALUES (?, ?, ?, ?, 1000, 100, 3000, 400, ?, ?, ?)", quando, slug, recurso, modelo, custo, ok, erro)
+
+    # written out of order (as an import of old records would): the list still goes by when each happened
+    gasto("2026-10-03T14:05:00", "site", "claude-sonnet-5-5", 0.05)
+    gasto("2026-10-03T09:15:00", "secretaria", "claude-haiku-5-5", 0.0002)
+    gasto("2026-10-03T14:30:00", "secretaria", "claude-haiku-5-5", 0.0001, 0, "limite: muitos pedidos")
+    gasto("2026-10-03T09:40:00", "secretaria", "claude-haiku-5-5", 0.0003)
+    dia = {"de": "2026-10-03", "ate": "2026-10-03", "slug": slug}
+    # one day picked: its hours
+    d = adm.get("/api/admin/ia", params=dia).json()
+    assert d["dias"] == 1 and [x["dia"] for x in d["por_dia"]] == ["2026-10-03"] and len(d["por_hora"]) == 24
+    assert d["por_hora"][9]["pedidos"] == 2 and abs(d["por_hora"][9]["custo"] - 0.0005) < 1e-9
+    assert d["por_hora"][14]["pedidos"] == 2 and d["por_hora"][14]["erros"] == 1 and d["por_hora"][10]["pedidos"] == 0
+    t = d["totais"]
+    assert t["pedidos"] == 4 and t["erros"] == 1 and t["cache_leitura"] == 12000 and t["cache_escrita"] == 1600
+    assert abs(t["custo"] - 0.0506) < 1e-9 and abs(t["custo_medio"] - 0.01265) < 1e-9 and abs(t["projecao_mes"] - 1.518) < 1e-6
+    assert t["dia_maior"] == "2026-10-03"
+    assert [m["modelo"] for m in d["por_modelo"]] == ["claude-sonnet-5-5", "claude-haiku-5-5"]  # the dearest first
+    assert next(r for r in d["por_recurso"] if r["recurso"] == "secretaria")["nome"] == "Secretária"
+    assert [p["quando"] for p in d["pedidos"]] == ["2026-10-03T14:30:00", "2026-10-03T14:05:00", "2026-10-03T09:40:00", "2026-10-03T09:15:00"]
+    assert d["pedidos"][0]["consultorio"] == "Espaço Helena Teste Admin" and d["pedidos"][0]["erro"].startswith("limite") and not d["pedidos"][0]["ok"]
+    # every filter, alone and together
+    assert adm.get("/api/admin/ia", params={**dia, "recurso": "secretaria"}).json()["totais"]["pedidos"] == 3
+    assert adm.get("/api/admin/ia", params={**dia, "modelo": "claude-sonnet-5-5"}).json()["totais"]["pedidos"] == 1
+    assert adm.get("/api/admin/ia", params={**dia, "situacao": "erro"}).json()["totais"]["pedidos"] == 1
+    assert adm.get("/api/admin/ia", params={**dia, "situacao": "ok", "recurso": "secretaria"}).json()["totais"]["pedidos"] == 2
+    assert adm.get("/api/admin/ia", params={**dia, "slug": "-"}).json()["totais"]["pedidos"] == 0  # the requests of no clinic
+    # the lists of the filters stay whole whatever is picked
+    o = adm.get("/api/admin/ia", params={**dia, "recurso": "site"}).json()["opcoes"]
+    assert {"claude-haiku-5-5", "claude-sonnet-5-5"} <= set(o["modelos"]) and any(r["recurso"] == "secretaria" for r in o["recursos"])
+    assert any(c["slug"] == slug for c in o["consultorios"])
+    # the list one page at a time
+    p1 = adm.get("/api/admin/ia", params={**dia, "limite": 3}).json()
+    assert len(p1["pedidos"]) == 3 and p1["mais"]
+    p2 = adm.get("/api/admin/ia", params={**dia, "limite": 3, "antes_id": p1["pedidos"][-1]["id"]}).json()
+    assert [p["quando"] for p in p2["pedidos"]] == ["2026-10-03T09:15:00"] and not p2["mais"] and "totais" not in p2
+    # the same filter as a spreadsheet
+    r = adm.get("/api/admin/ia/pedidos.csv", params={**dia, "recurso": "secretaria"})
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
+    assert r.headers["content-disposition"] == 'attachment; filename="custo-ia-2026-10-03-a-2026-10-03.csv"'
+    linhas = r.content.decode("utf-8-sig").strip().splitlines()
+    assert linhas[0].startswith("Quando;Clínica;Endereço;Recurso;Modelo") and len(linhas) == 4
+    assert linhas[1].startswith("2026-10-03 14:30:00;Espaço Helena Teste Admin;") and ";0,000100;erro;limite" in linhas[1]
+    # a period over days sums each hour of all of them; wrong values are refused
+    semana = adm.get("/api/admin/ia", params={"de": "2026-09-28", "ate": "2026-10-04", "slug": slug}).json()
+    assert semana["dias"] == 7 and semana["por_hora"][9]["pedidos"] >= 2
+    assert adm.get("/api/admin/ia", params={"de": "ontem"}).status_code == 422
+    assert adm.get("/api/admin/ia", params={"situacao": "talvez"}).status_code == 422
+    assert adm.get("/api/admin/ia", params={"de": "2024-01-01", "ate": "2026-01-01"}).status_code == 422
+
+
 def test_acessos_listam_um_login_errado(adm, psi):
     with TestClient(main.app) as c:
         assert c.post("/api/auth/entrar", json={"email": PSI, "senha": "senha-errada"}, headers={"user-agent": "Mozilla/5.0 (Windows NT 10.0) Chrome/130.0 Safari/537.36"}).status_code == 401

@@ -185,6 +185,7 @@ CREATE TABLE IF NOT EXISTS ia_dados (
 );
 CREATE INDEX IF NOT EXISTS ia_dados_slug ON ia_dados(slug, recurso);
 CREATE INDEX IF NOT EXISTS ia_uso_recurso ON ia_uso(recurso, quando);  -- the average cost per feature (the price)
+CREATE INDEX IF NOT EXISTS ia_uso_quando ON ia_uso(quando);  -- the admin's spending by period, day and hour
 -- what Navid's team did in the admin area: who, when, to which clinic, and what it was before and after
 CREATE TABLE IF NOT EXISTS admin_log (
   id INTEGER PRIMARY KEY,
