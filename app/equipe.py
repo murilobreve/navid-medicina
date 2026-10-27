@@ -295,7 +295,7 @@ _ROTAS: list[tuple[str, str, tuple]] = [
     ("POST", rf"/api/patients/{PID}/documentos(/previa)?", (DOCS, CPAC)),  # documentos.py checks the kind
     ("GET", rf"/api/patients/{PID}/documentos/material", (CPAC,)),
     ("POST", rf"/api/patients/{PID}/documentos/ia", (CPAC,)),
-    ("GET", rf"/api/documentos/{ID}(/folha|/word)?", (("doc",),)),
+    ("GET", rf"/api/documentos/{ID}(/folha|/word|/pdf)?", (("doc",),)),
     ("PATCH", rf"/api/documentos/{ID}", (("doc",),)),
     ("PUT", rf"/api/documentos/modelos/(?P<tipo>{S})", (("modelo",),)),
     ("POST", rf"/api/documentos/modelos/(?P<tipo>{S})/importar", (("modelo",),)),

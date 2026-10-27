@@ -131,13 +131,30 @@ def custo(modelo: str, uso) -> float:
         limite, longo = PRECOS_LONGOS[modelo]
         if n("input_tokens") + n("cache_read_input_tokens") + n("cache_creation_input_tokens") > limite:
             p = longo
+    um_hora = min(n("cache_1h"), n("cache_creation_input_tokens"))  # written to the 1-hour cache: twice the input's price
     return (n("input_tokens") * p[0] + n("output_tokens") * p[1] + n("cache_read_input_tokens") * p[2]
-            + n("cache_creation_input_tokens") * p[3]) / 1_000_000
+            + (n("cache_creation_input_tokens") - um_hora) * p[3] + um_hora * p[0] * 2) / 1_000_000
 
 
 def _somar(total: dict, uso) -> None:
     for k in ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"):
         total[k] = total.get(k, 0) + int(getattr(uso, k, 0) or 0)
+    cc = getattr(uso, "cache_creation", None)
+    um_hora = cc.get("ephemeral_1h_input_tokens") if isinstance(cc, dict) else getattr(cc, "ephemeral_1h_input_tokens", 0)
+    total["cache_1h"] = total.get("cache_1h", 0) + int(um_hora or 0)
+
+
+def _com_cache(msgs: list) -> list:
+    """The messages with a cache breakpoint on the last block: the next round of the same turn reads it all back from
+    the cache (a tenth of the price) instead of paying for it again."""
+    if not msgs or not isinstance(msgs[-1], dict):
+        return msgs
+    ult = msgs[-1]
+    blocos = [{"type": "text", "text": ult["content"]}] if isinstance(ult["content"], str) else list(ult["content"])
+    if not blocos or not isinstance(blocos[-1], dict):
+        return msgs
+    blocos[-1] = {**blocos[-1], "cache_control": {"type": "ephemeral"}}
+    return msgs[:-1] + [{**ult, "content": blocos}]
 
 
 class Recusou(HTTPException):
@@ -280,10 +297,18 @@ def _erro_da_api(e: Exception) -> tuple[int, str, str] | None:
 
 
 def conversar(slug: str, recurso: str, sistema: list, mensagens: list, ferramentas: list, executar, *, modelo: str,
-              esforco: str = "medium", max_tokens: int = 8000, voltas: int = 8, trava: str | None = None) -> str:
+              esforco: str = "medium", max_tokens: int = 8000, voltas: int = 8, trava: str | None = None,
+              terminais=frozenset(), cache_turno: bool = False, pensar: bool = True) -> str:
     """One turn of a conversation that uses tools (app/secretaria.py): the model asks for tools, `executar(nome,
     entrada)` answers each one ((texto, erro)), until it writes its answer. The whole turn is one request of the
-    feature, whatever it looked up; what each call cost is kept once, summed. Returns the answer's text."""
+    feature, whatever it looked up; what each call cost is kept once, summed. Returns the answer's text: what it wrote
+    in every round (words written beside a tool call are part of the answer too).
+
+    `terminais`: tools that end the work (a card prepared, a button), a set of names or `f(nome, entrada) -> bool`: a
+    round that calls only these, all answered without error, ends the turn there, with the words that came with them;
+    the round that would only say "prepared" is never paid. `cache_turno`: each round marks its last block for the prompt cache, so the next round of the same
+    turn reads what came before at a tenth of the price. `pensar=False` turns the model's thinking off (Haiku 5.5 takes it
+    at effort "high" or below): for routine work, the thinking was most of what each round wrote."""
     if recurso in CLINICOS and clinica_desligada():
         raise HTTPException(503, "Neste servidor a IA não lê dados de pacientes: eles não saem do Brasil.")
     if not configurada():
@@ -297,7 +322,10 @@ def conversar(slug: str, recurso: str, sistema: list, mensagens: list, ferrament
         if chave_trava in _andando:
             raise HTTPException(409, "Ainda estou respondendo a mensagem anterior. Espere um instante.")
         _andando.add(chave_trava)
+    terminal = terminais if callable(terminais) else (lambda nome, _e: nome in terminais)
     kw = {"model": modelo, "max_tokens": max_tokens, "system": sistema, "tools": ferramentas, "output_config": {"effort": esforco}}
+    if not pensar:
+        kw["thinking"] = {"type": "disabled"}
     if os.environ.get("ANTHROPIC_WORKSPACE_ID"):
         kw["workspace_id"] = os.environ["ANTHROPIC_WORKSPACE_ID"]
     total: dict = {}
@@ -311,9 +339,10 @@ def conversar(slug: str, recurso: str, sistema: list, mensagens: list, ferrament
     try:
         msgs = list(mensagens)
         r = None
+        textos: list[str] = []
         for _ in range(voltas):
             try:
-                r = _enviar(**kw, messages=msgs)
+                r = _enviar(**kw, messages=_com_cache(msgs) if cache_turno else msgs)
             except Exception as e:  # noqa: BLE001 - only the API's own failures are turned into words; the rest goes up
                 falha = _erro_da_api(e)
                 if not falha:
@@ -322,26 +351,32 @@ def conversar(slug: str, recurso: str, sistema: list, mensagens: list, ferrament
                 raise HTTPException(falha[0], falha[1]) from None
             _somar(total, r.usage)
             servido[0] = getattr(r, "model", None) or modelo
+            textos += [b.text.strip() for b in r.content if getattr(b, "type", "") == "text" and (b.text or "").strip()]
             if r.stop_reason != "tool_use":
                 break
             # the answer as it came (thinking blocks included, unchanged), then every tool's result in one message
             msgs.append({"role": "assistant", "content": r.content})
-            resultados = []
+            resultados, finais, falhou = [], [], False
             for b in r.content:
                 if getattr(b, "type", "") != "tool_use":
                     continue
-                texto, erro = executar(b.name, b.input if isinstance(b.input, dict) else {})
+                entrada = b.input if isinstance(b.input, dict) else {}
+                texto, erro = executar(b.name, entrada)
                 resultados.append({"type": "tool_result", "tool_use_id": b.id, "content": texto, **({"is_error": True} if erro else {})})
+                finais.append(terminal(b.name, entrada))
+                falhou = falhou or erro
             msgs.append({"role": "user", "content": resultados})
+            if finais and not falhou and all(finais):
+                guardar(True)
+                return "\n\n".join(textos)  # empty: the caller says something that fits
         if r is None or r.stop_reason == "tool_use":
             guardar(False, "voltas")
             return "Essa ficou comprida demais para mim. Pode me pedir por partes?"
         if r.stop_reason == "refusal":
             guardar(False, "recusa")
             return "Não consigo ajudar com isso. Posso cuidar da agenda, dos pacientes, das cobranças e das configurações do Navid."
-        texto = "\n".join(b.text for b in r.content if getattr(b, "type", "") == "text").strip()
         guardar(r.stop_reason != "max_tokens", "max_tokens" if r.stop_reason == "max_tokens" else "")
-        return texto  # empty: the caller says something that fits
+        return "\n\n".join(textos)  # empty: the caller says something that fits
     finally:
         with _lock:
             _andando.discard(chave_trava)

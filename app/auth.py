@@ -64,7 +64,7 @@ PACIENTE = [
     ("POST", r"/api/patients/\d+/medidas/respostas"),
     ("PUT", r"/api/patients/\d+/plano"),
     ("GET", r"/api/documentos/\d+"),
-    ("GET", r"/api/documentos/\d+/folha"),   # a document they can see, to print or keep as PDF (never an editable Word copy)
+    ("GET", r"/api/documentos/\d+/(folha|pdf)"),   # a document they can see, to print or keep as PDF (never an editable Word copy)
     ("POST", r"/api/patients/\d+/transcricao/consentimento"),
     ("POST", r"/api/patients/\d+/contrato/aceitar"),
     ("POST", r"/api/patients/\d+/whatsapp"),  # the patient turns the WhatsApp reminders on or off

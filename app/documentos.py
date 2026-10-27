@@ -604,13 +604,32 @@ def folha(did: int):
     return folha_documento(did)
 
 
-@router.get("/documentos/{did}/word")
-def word(did: int):
+def _folha_para_baixar(did: int) -> dict:
     f = folha_documento(did)
     vida = _estado(_documento(did))
     if vida["anulado_em"]:  # the copy kept says it no longer holds, as the screen and the print do
         f["blocos"] = [{"tipo": "clausula", "pecas": [{"t": f"DOCUMENTO ANULADO EM {_data(vida['anulado_em'])}"}]},
                        {"tipo": "p", "pecas": [{"t": f"Motivo: {vida['anulado_motivo']}"}]}, *f["blocos"]]
         f["arquivo"] = f["arquivo"].replace(".docx", "-anulado.docx")
+    return f
+
+
+@router.get("/documentos/{did}/word")
+def word(did: int):
+    f = _folha_para_baixar(did)
     return Response(contrato_folha.docx(f), media_type=contrato_folha.MIME,
                     headers={"Content-Disposition": f'attachment; filename="{f["arquivo"]}"', "Cache-Control": "no-store"})
+
+
+def pdf_documento(did: int) -> tuple[bytes, str]:
+    """The document issued as a PDF on the letterhead, and its file name."""
+    f = _folha_para_baixar(did)
+    return contrato_folha.pdf(f), f["arquivo"].replace(".docx", ".pdf")
+
+
+@router.get("/documentos/{did}/pdf")
+def baixar_pdf(did: int, ver: int = 0):
+    """`ver`: opens in the browser's own reader instead of downloading."""
+    dados, nome = pdf_documento(did)
+    return Response(dados, media_type="application/pdf",
+                    headers={"Content-Disposition": f'{"inline" if ver else "attachment"}; filename="{nome}"', "Cache-Control": "no-store"})

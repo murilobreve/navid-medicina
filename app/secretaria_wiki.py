@@ -236,7 +236,7 @@ Onde: /pacientes/{id} (Resumo) e /pacientes/{id}?aba= prontuario, formulacao, re
 - "Novo documento": Declaração, Atestado psicológico, Relatório psicológico, Relatório multiprofissional, Laudo psicológico, Parecer psicológico, Encaminhamento, Comprovante de pagamento e Carta, com modelos da Resolução CFP 06/2019 e "Como fazer este documento".
 - "Gerar com a IA a partir do prontuário" ("Todo o acompanhamento" ou "Desde uma data"): o rascunho entra no editor; nada é emitido sem o psicólogo. "Salvar como meu modelo".
 - "Este documento aparece no app de" o paciente; declaração e comprovante já vêm visíveis. Os outros ficam "Só você".
-- "Emitir e abrir": papel timbrado, local, data, assinatura e CRP. Depois: "Imprimir ou salvar em PDF", "Emitir nova versão" (a anterior fica anulada) e "Anular" ("Motivo da anulação").
+- "Emitir e abrir": papel timbrado, local, data, assinatura e CRP. Depois: "Baixar PDF" (o paciente também baixa os que vê no app), "Imprimir", "Baixar em Word", "Emitir nova versão" (a anterior fica anulada) e "Anular" ("Motivo da anulação").
 - Quem da equipe tem a permissão de documentos administrativos emite só declaração e comprovante.
 
 ## Como fazer: dar alta
@@ -248,7 +248,7 @@ Onde: /pacientes/{id} (Resumo) e /pacientes/{id}?aba= prontuario, formulacao, re
 ## Como fazer: emitir um documento
 1. Aba Documentos, "Novo documento", escolha o tipo.
 2. Escreva ou gere com a IA, e decida se aparece no app do paciente.
-3. "Emitir e abrir" e "Imprimir ou salvar em PDF".
+3. "Emitir e abrir" e "Baixar PDF" (ou "Imprimir"). Pela Íris: "faz uma declaração do fulano para o trabalho"; o cartão mostra a prévia e, depois do sim, o PDF fica na conversa.
 
 # Lista de espera
 Onde: /pacientes?aba=espera
@@ -470,14 +470,18 @@ Onde: /abordagens/humanista. Textos para o psicólogo sobre as abordagens (o que
 # Íris, a secretária
 Onde: o botão "Íris, Secretária" no canto de todas as telas da clínica (no celular, acima da barra de baixo). Não aparece na sala de vídeo.
 - Conversa por texto ou pelo microfone; quando a pessoa fala, ela responde em voz alta (o alto-falante no topo silencia).
-- Consulta agenda, pacientes, cadastros, horários livres, cobranças, pendências, lista de espera e configurações, e explica qualquer tela.
+- Consulta agenda, pacientes, cadastros, horários livres, cobranças, pendências, lista de espera e configurações, e explica qualquer tela e os impostos.
+- Perguntas de todo dia ("O que eu tenho hoje?", "Quem está em atraso?", "O que falta fazer hoje?") são respondidas na hora, sem gastar pedido de IA.
 - Faz o que o psicólogo faria nas telas, sempre por um cartão "Confira antes de eu fazer": nada muda até tocar em "Aprovar" ou responder "sim", "pode" ou "aprova" (escrito ou falado); "não" ou "Não fazer" recusa. Dá para aprovar só algumas mudanças. Um cartão vale por 30 minutos e é conferido de novo na hora de aprovar.
 - Pedido com etapas (cadastrar e já marcar a sessão, por exemplo): depois do sim na primeira, ela segue sozinha com a próxima e mostra o novo cartão.
+- Documentos (declaração, atestado, comprovante, relatório ditado...): o cartão mostra a prévia do texto ("Ver a prévia"); depois do sim, o documento é emitido e o PDF aparece na conversa ("Baixar PDF", "Abrir documento"). "Me manda o atestado da Ana" manda de novo o PDF do último emitido.
+- Evolução ditada: ela escreve a evolução da sessão com o texto que o psicólogo falou, finalizada ou como rascunho, e finaliza um rascunho quando pedirem. Não acrescenta nada ao que foi ditado.
+- Mensagens da lista de pendências (sessão marcada, cobrança, lembrete): ela mostra o botão "Enviar no WhatsApp"; ao abrir, a mensagem sai das pendências.
 - Arquivos: o clipe ao lado do campo (ou colar uma imagem, ou arrastar o arquivo para a conversa) manda fotos, documentos escaneados, PDFs (até 20 páginas), planilhas (XLSX, ODS, CSV), Word (DOCX) e textos. Até 5 arquivos por mensagem, 10 MB cada (12 MB juntos); as fotos são reduzidas antes de enviar. Ela lê e faz o pedido: ficha vira cadastro, comprovante vira pagamento, conta vira custo, lista vira cadastros ou importação, contrato vira o modelo de contrato, foto vira a foto ou o logo do perfil. Os arquivos ficam guardados com criptografia, só para quem enviou, por até 30 dias; "Conversa nova" apaga na hora.
 - Enquanto trabalha, mostra o que está fazendo ("Olhando a agenda", "Preparando o cartão"). Quando a tarefa usa outra IA do Navid (montar o site, escrever um artigo, proposta de aparência, converter um contrato), avisa que está esperando ela terminar (até um minuto).
 - Repara no que pode passar despercebido: conflitos na agenda, sessões em feriado, paciente com sessão próxima sem WhatsApp válido, chave Pix faltando, pacientes sem próxima sessão e as pendências importantes do dia. O número no botão mostra quantas coisas novas ela notou; ao abrir, cada uma tem um botão para ela já resolver, e "Agora não" tira da lista até o dia seguinte.
 - Quem é da equipe só consegue o que o próprio acesso permite. Cada pessoa tem a sua conversa; "Conversa nova" começa outra.
-- Cada mensagem conta um pedido de IA (Configurações, Uso da IA); um "sim" ou "não" a um cartão não conta (o passo seguinte que ela faz sozinha conta). Fica desligada no modo dados no Brasil.
+- Cada mensagem conta um pedido de IA (Configurações, Uso da IA); um "sim" ou "não" a um cartão e as perguntas de todo dia não contam (o passo seguinte que ela faz sozinha conta). Fica desligada no modo dados no Brasil.
 """
 
 # The screens the secretary may link to: a path (with ?aba=/?passo= when it opens a tab) and its label. A patient's
