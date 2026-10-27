@@ -5,13 +5,17 @@ import { dm, monthName, plural } from "../lib/format";
 import { useLocation } from "../lib/router";
 import { useApp } from "../App";
 import { Chip, Drawer, ErrorBox, Field, Hint, Kpi, Loading, useAction, useConfirmar, useData, useToast } from "../components/ui";
-import { Comprovante, erroValor, Ferramentas, Lido, mudarEndereco, numero, Opcoes, reais } from "./financeiro/comum";
+import { camposRepeticao, Comprovante, diaDaSemana, erroRepeticao, erroValor, Ferramentas, Lido, mudarEndereco, numero, reais, Repeticao, repeticaoInicial,
+  unidadeDo, type RepeticaoForm } from "./financeiro/comum";
 import type { CategoriaCusto, ContaMes, Custos as CustosT, RegraCusto, TipoCusto } from "../lib/types";
 import { Vazio } from "../components/ui";
 
 const COMO: Record<TipoCusto, string> = {
-  mensal: "todo mês", anual: "uma vez por ano", parcelada: "em parcelas", avulsa: "só uma vez", por_sessao: "por sessão", percentual: "% do recebido",
+  diaria: "todo dia", semanal: "toda semana", quinzenal: "a cada 15 dias", mensal: "todo mês", bimestral: "a cada 2 meses", trimestral: "a cada 3 meses",
+  semestral: "a cada 6 meses", anual: "uma vez por ano", intervalo: "outro intervalo", parcelada: "em parcelas", avulsa: "só uma vez", por_sessao: "por sessão",
+  percentual: "% do recebido",
 };
+const diaBR = (s: string) => `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`;
 /** The costs nearly every psychologist has: one tap fills the form. */
 const RAPIDOS = ["aluguel", "condominio", "crp", "supervisao", "internet", "contador", "sublocacao", "taxas_pagamento", "inss", "terapia_pessoal"];
 const DEDUTIVEL = "Sugestão comum para quem declara como pessoa física pelo carnê-leão (livro-caixa). Confirme com o seu contador.";
@@ -90,7 +94,7 @@ export default function Custos() {
                     <tr key={d.id} className="clicavel" onClick={() => setConta(d)}>
                       <td className="num">{dm(d.data)}</td>
                       <td><b className="strong">{d.descricao}</b>{d.parcela && <Chip tone="outline">{d.parcela}</Chip>}{d.no_fluxo === false && <Chip tone="outline">fora do fluxo</Chip>}<span className="tiny muted c-sub">{d.nome_categoria}{d.dedutivel ? " · dedutível" : ""}</span></td>
-                      <td className="small muted">{COMO[d.tipo]}</td>
+                      <td className="small muted">{d.repeticao ?? COMO[d.tipo]}</td>
                       <td className="r num">{reais(d.valor)}</td>
                       <td onClick={(e) => e.stopPropagation()}>
                         <label className="row small" style={{ gap: 6 }}>
@@ -129,11 +133,13 @@ export default function Custos() {
                 <button type="button" className="regra" onClick={() => setRegra(r)}>
                   <span className="col" style={{ gap: 2, minWidth: 0 }}>
                     <b>{r.descricao}</b>
-                    <span className="tiny muted">{r.nome_categoria} · {r.tipo === "parcelada" ? `${r.parcelas} parcelas, de ${nomeMes(r.inicio)} a ${nomeMes(r.fim!)}` : r.fim ? `até ${nomeMes(r.fim)}` : `desde ${nomeMes(r.inicio)}`}{r.no_fluxo === false ? " · fora do fluxo" : ""}</span>
+                    <span className="tiny muted">{r.nome_categoria} · {r.tipo === "parcelada" ? `${r.parcelas} parcelas, de ${nomeMes(r.inicio)} a ${nomeMes(r.fim!)}`
+                      : r.por_dia ? (r.fim_data ? `até ${diaBR(r.fim_data)}` : `desde ${diaBR(r.inicio_data ?? "")}`)
+                      : r.fim ? `até ${nomeMes(r.fim)}` : `desde ${nomeMes(r.inicio)}`}{r.no_fluxo === false ? " · fora do fluxo" : ""}</span>
                   </span>
                   <span className="r col" style={{ gap: 2 }}>
                     <b className="num">{valorTxt(r.tipo, r.valor)}</b>
-                    <span className="tiny muted">{r.ativa ? COMO[r.tipo] : "encerrado"}{["mensal", "parcelada"].includes(r.tipo) && r.ativa ? `, dia ${r.dia}` : ""}</span>
+                    <span className="tiny muted">{r.ativa ? r.repeticao || COMO[r.tipo] : "encerrado"}</span>
                   </span>
                 </button>
               </li>
@@ -161,58 +167,83 @@ function Categorias({ catalogo, value, onChange }: { catalogo: CategoriaCusto[];
   );
 }
 
-/** A new cost (a one-off or a rule), or a rule's changes, ending and deleting. */
+/** The form's repetition of a rule as it is. */
+function repeticaoDaRegra(r: RegraCusto, hoje: string): RepeticaoForm {
+  return { tipo: r.tipo, unidade: (r.unidade || "dia") as RepeticaoForm["unidade"], a_cada: String(r.a_cada || 1),
+    dias: r.dias_semana.length ? r.dias_semana : [diaDaSemana(r.inicio_data ?? hoje)], dia: String(r.dia), inicio: r.inicio,
+    inicioDia: r.inicio_data ?? hoje, parcelas: String(r.parcelas ?? 10) };
+}
+
+/** A new cost (a one-off or a rule, repeating in any way), or a rule's changes, ending and deleting. A rule's new way of
+ *  repeating starts on the day chosen: the rule ends the day before and its paid bills stay. */
 function FormCusto({ data, inicial, regra, onClose }: { data: CustosT; inicial?: string; regra?: RegraCusto; onClose: () => void }) {
   const act = useAction();
+  const toast = useToast();
   const confirmar = useConfirmar();
   const hoje = useApp().ov?.agora.slice(0, 10) ?? "";  // the consultório's day, not the browser's (nor UTC's)
   const cat = (k: string) => data.catalogo.find((c) => c.chave === k);
   const comeco = cat(inicial ?? "");
   const [f, setF] = useState(() => regra
-    ? { categoria: regra.categoria, descricao: regra.descricao, tipo: regra.tipo, valor: String(regra.valor).replace(".", ","), dia: String(regra.dia),
-        inicio: regra.inicio, parcelas: String(regra.parcelas ?? 10), data: "", paga: true, passados: true, dedutivel: regra.dedutivel, fluxo: regra.no_fluxo !== false }
-    : { categoria: comeco?.chave ?? "", descricao: comeco?.nome ?? "", tipo: (comeco?.tipo ?? "mensal") as TipoCusto, valor: "", dia: "10",
-        inicio: data.atual, parcelas: "10", data: hoje, paga: true, passados: true, dedutivel: comeco?.dedutivel ?? false, fluxo: true });
+    ? { categoria: regra.categoria, descricao: regra.descricao, valor: String(regra.valor).replace(".", ","), data: "", paga: true, passados: true,
+        dedutivel: regra.dedutivel, fluxo: regra.no_fluxo !== false }
+    : { categoria: comeco?.chave ?? "", descricao: comeco?.nome ?? "", valor: "", data: hoje, paga: true, passados: true, dedutivel: comeco?.dedutivel ?? false, fluxo: true });
+  const [rep, setRep] = useState<RepeticaoForm>(() => regra ? repeticaoDaRegra(regra, hoje) : { ...repeticaoInicial(hoje, comeco?.tipo ?? "mensal"), inicio: data.atual, dia: "10" });
+  const [aPartir, setAPartir] = useState(hoje);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
+  const setR = (m: Partial<RepeticaoForm>) => setRep((x) => ({ ...x, ...m }));
   const escolher = (k: string) => {
     const c = cat(k)!;
-    setF((x) => ({ ...x, categoria: k, dedutivel: c.dedutivel, tipo: regra ? x.tipo : c.tipo,
-      descricao: !x.descricao || data.catalogo.some((o) => o.nome === x.descricao) ? c.nome : x.descricao }));
+    setF((x) => ({ ...x, categoria: k, dedutivel: c.dedutivel, descricao: !x.descricao || data.catalogo.some((o) => o.nome === x.descricao) ? c.nome : x.descricao }));
+    if (!regra) setR({ tipo: c.tipo });
   };
-  const pct = f.tipo === "percentual";
-  const repete = ["mensal", "anual", "parcelada"].includes(f.tipo);
+  const tipo = rep.tipo;
+  const pct = tipo === "percentual";
+  const u = unidadeDo(rep);
+  const original = regra ? repeticaoDaRegra(regra, hoje) : null;
+  // a rule whose way of repeating changed: kind, interval, weekdays or (by day) its first day
+  const mudouRep = !!original && (rep.tipo !== original.tipo || (rep.tipo === "intervalo" && (rep.unidade !== original.unidade || rep.a_cada !== original.a_cada))
+    || (u === "semana" && rep.dias.join() !== original.dias.join()));
   const valor = numero(f.valor);
   const erro = erroValor(f.valor, pct);
-  const ok = f.categoria && f.descricao.trim() && valor > 0 && !erro;
+  const falta = erroRepeticao(rep);
+  const ok = f.categoria && f.descricao.trim() && valor > 0 && !erro && !falta;
 
   const salvar = async () => {
     const corpo: Record<string, unknown> = { descricao: f.descricao, categoria: f.categoria, valor, dedutivel: f.dedutivel, no_fluxo: f.fluxo };
-    if (repete) corpo.dia = Number(f.dia) || 10;
-    if (f.tipo === "parcelada") corpo.parcelas = Number(f.parcelas);
-    if (f.tipo !== "avulsa") corpo.inicio = f.inicio;
     if (regra) {
-      if (await act(() => api.put(`/custos/${regra.id}`, corpo), "Custo atualizado.") !== null) onClose();
+      if (mudouRep) Object.assign(corpo, camposRepeticao(rep), { a_partir_de: aPartir });
+      else if (u === "mes") Object.assign(corpo, { dia: Number(rep.dia) || 10, inicio: rep.inicio }, tipo === "parcelada" ? { parcelas: Number(rep.parcelas) } : {});
+      const r = await act(() => api.put<{ ok: boolean; custo_id?: number }>(`/custos/${regra.id}`, corpo));
+      if (r === null) return;
+      toast(r.custo_id ? `Custo atualizado: a nova forma vale a partir de ${dm(aPartir)}.` : "Custo atualizado.");
+      onClose();
       return;
     }
-    Object.assign(corpo, { tipo: f.tipo }, f.tipo === "avulsa" ? { data: f.data, paga: f.paga } : { passados_pagos: repete && f.inicio < data.atual && f.passados });
+    if (tipo === "avulsa") Object.assign(corpo, { tipo, data: f.data, paga: f.paga });
+    else Object.assign(corpo, camposRepeticao(rep), { passados_pagos: f.passados && (u === "mes" ? rep.inicio < data.atual : u ? rep.inicioDia < hoje : false) });
     if (await act(() => api.post("/custos", corpo), "Custo registrado.") !== null) onClose();
   };
   const encerrar = async (ultimo: string) => {
-    if (!(await confirmar({ titulo: `${nomeMes(ultimo, false).replace(/^./, (l) => l.toUpperCase())} foi o último mês de “${regra!.descricao}”?`,
+    const porDia = !!regra!.por_dia;
+    const quando = porDia ? diaBR(ultimo) : nomeMes(ultimo, false);
+    if (!(await confirmar({ titulo: porDia ? `${quando} foi o último dia de “${regra!.descricao}”?` : `${quando.replace(/^./, (l) => l.toUpperCase())} foi o último mês de “${regra!.descricao}”?`,
       confirmar: "Encerrar o custo", cancelar: "Manter o custo",
-      texto: `As contas depois de ${nomeMes(ultimo)} que ainda não foram pagas saem dos custos e do fluxo de caixa. As já pagas ficam no histórico.` }))) return;
-    if (await act(() => api.post(`/custos/${regra!.id}/encerrar`, { ultimo_mes: ultimo }), "Custo encerrado.") !== null) onClose();
+      texto: `As contas depois de ${porDia ? quando : nomeMes(ultimo)} que ainda não foram pagas saem dos custos, do fluxo de caixa e da agenda. As já pagas ficam no histórico.` }))) return;
+    if (await act(() => api.post(`/custos/${regra!.id}/encerrar`, porDia ? { ultimo_dia: ultimo } : { ultimo_mes: ultimo }), "Custo encerrado.") !== null) onClose();
   };
   const apagar = async () => {
     if (!(await confirmar({ titulo: `Apagar “${regra!.descricao}” de vez?`, confirmar: "Apagar de vez", cancelar: "Manter o custo", perigo: true,
-      texto: "Todas as contas dele saem, inclusive as já pagas, dos custos, do fluxo de caixa e do livro-caixa. Não dá para desfazer." }))) return;
+      texto: "Todas as contas dele saem, inclusive as já pagas, dos custos, do fluxo de caixa, da agenda e do livro-caixa. Não dá para desfazer." }))) return;
     if (await act(() => api.del(`/custos/${regra!.id}`), "Custo apagado.") !== null) onClose();
   };
+  const ontem = (() => { const d = new Date(`${hoje}T12:00:00`); d.setDate(d.getDate() - 1); return d.toISOString().slice(0, 10); })();
 
   return (
     <Drawer title={regra ? regra.descricao : "Novo custo"} onClose={onClose}
-      sub={regra ? `${COMO[regra.tipo]}, desde ${nomeMes(regra.inicio)}. As mudanças valem para este mês e os próximos que ainda não foram pagos.` : "Qualquer gasto da clínica: fixo, anual, parcelado, por sessão ou uma porcentagem do que entra."}
-      footer={<><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={!ok} onClick={salvar}>{regra ? "Salvar" : "Registrar custo"}</button></>}>
+      sub={regra ? `${regra.repeticao || COMO[regra.tipo]}, desde ${regra.por_dia ? diaBR(regra.inicio_data ?? "") : nomeMes(regra.inicio)}. As mudanças valem para ${regra.por_dia ? "hoje" : "este mês"} e as próximas contas que ainda não foram pagas.`
+        : "Qualquer gasto da clínica: todo dia, toda semana, a cada 15 dias, todo mês, a cada 2 meses, anual, parcelado, por sessão ou uma porcentagem do que entra."}
+      footer={<>{falta && <span className="small muted fin-falta" role="status">{falta}</span>}<button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>
+        <button type="button" className="btn primary" disabled={!ok} onClick={salvar}>{regra ? "Salvar" : "Registrar custo"}</button></>}>
       <div className="form">
         {!regra && !inicial && (
           <div className="row wrap" style={{ gap: 6 }} aria-label="Atalhos">
@@ -220,29 +251,26 @@ function FormCusto({ data, inicial, regra, onClose }: { data: CustosT; inicial?:
           </div>
         )}
         <Field label="Categoria"><Categorias catalogo={data.catalogo} value={f.categoria} onChange={escolher} /></Field>
-        <Field label="Descrição" hint="Como aparece na lista. Ex.: Aluguel da sala 3, Supervisão com a Ana."><input className="input" value={f.descricao} maxLength={120} onChange={(e) => set("descricao", e.target.value)} /></Field>
-        {!regra && <Opcoes rotulo="Como se repete" opcoes={data.tipos.map((t) => [t.chave, t.nome] as const)} value={f.tipo} onChange={(v) => set("tipo", v)} />}
-        <div className="two">
-          <Field label={pct ? "Porcentagem (%)" : f.tipo === "parcelada" ? "Valor de cada parcela (R$)" : f.tipo === "por_sessao" ? "Valor por sessão (R$)" : "Valor (R$)"}
-            hint={f.tipo === "mensal" ? "Muda todo mês? Use uma média e ajuste quando a conta chegar." : pct ? "Calculado sobre o que você recebe no mês." : f.tipo === "por_sessao" ? "Multiplicado pelas sessões feitas no mês." : undefined}>
-            <input className="input" inputMode="decimal" value={f.valor} onChange={(e) => set("valor", e.target.value)} placeholder={pct ? "6" : "0,00"} aria-invalid={!!erro} />
-            <Lido texto={f.valor} pct={pct} />
+        <Field label="Descrição" hint="Como aparece na lista. Ex.: Aluguel da sala 3, Diarista, Supervisão com a Ana."><input className="input" value={f.descricao} maxLength={120} onChange={(e) => set("descricao", e.target.value)} /></Field>
+        <Field label={pct ? "Porcentagem (%)" : tipo === "parcelada" ? "Valor de cada parcela (R$)" : tipo === "por_sessao" ? "Valor por sessão (R$)" : u ? "Valor de cada vez (R$)" : "Valor (R$)"}
+          hint={tipo === "mensal" ? "Muda todo mês? Use uma média e ajuste quando a conta chegar." : pct ? "Calculado sobre o que você recebe no mês." : tipo === "por_sessao" ? "Multiplicado pelas sessões feitas no mês." : undefined}>
+          <input className="input" inputMode="decimal" value={f.valor} onChange={(e) => set("valor", e.target.value)} placeholder={pct ? "6" : "0,00"} aria-invalid={!!erro} />
+          <Lido texto={f.valor} pct={pct} />
+        </Field>
+        <Repeticao f={rep} set={setR} tipos={data.tipos} mostrarTipo={!regra || !["avulsa", "por_sessao", "percentual"].includes(regra.tipo)} editando={!!regra} />
+        {regra && mudouRep && (
+          <Field label="A nova forma vale a partir de" hint="O custo como está termina no dia anterior; as contas já pagas ficam no histórico.">
+            <input className="input" type="date" value={aPartir} min={hoje} onChange={(e) => setAPartir(e.target.value)} />
           </Field>
-          {repete && <Field label="Dia do vencimento"><input className="input" inputMode="numeric" value={f.dia} onChange={(e) => set("dia", e.target.value.replace(/\D/g, "").slice(0, 2))} /></Field>}
-          {f.tipo === "avulsa" && <Field label="Data"><input className="input" type="date" value={f.data} onChange={(e) => set("data", e.target.value)} /></Field>}
-        </div>
-        {f.tipo !== "avulsa" && (
-          <div className="two">
-            <Field label={f.tipo === "anual" ? "Mês em que vence" : f.tipo === "parcelada" ? "Primeira parcela" : "A partir de"}>
-              <input className="input" type="month" value={f.inicio} onChange={(e) => set("inicio", e.target.value)} placeholder="AAAA-MM" />
-            </Field>
-            {f.tipo === "parcelada" && <Field label="Número de parcelas"><input className="input" inputMode="numeric" value={f.parcelas} onChange={(e) => set("parcelas", e.target.value.replace(/\D/g, "").slice(0, 3))} /></Field>}
-          </div>
         )}
-        {!regra && repete && f.inicio < data.atual && (
+        {tipo === "avulsa" && <Field label="Data"><input className="input" type="date" value={f.data} onChange={(e) => set("data", e.target.value)} /></Field>}
+        {(tipo === "por_sessao" || tipo === "percentual") && !regra && (
+          <Field label="A partir de"><input className="input" type="month" value={rep.inicio} onChange={(e) => setR({ inicio: e.target.value })} /></Field>
+        )}
+        {!regra && u !== "" && (u === "mes" ? rep.inicio < data.atual : rep.inicioDia < hoje) && (
           <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.passados} onChange={(e) => set("passados", e.target.checked)} />As contas que já venceram foram pagas</label>
         )}
-        {!regra && f.tipo === "avulsa" && (
+        {!regra && tipo === "avulsa" && (
           <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.paga} onChange={(e) => set("paga", e.target.checked)} />Já está pago</label>
         )}
         <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.dedutivel} onChange={(e) => set("dedutivel", e.target.checked)} />Dedutível no livro-caixa<Hint text={DEDUTIVEL} /></label>
@@ -250,10 +278,15 @@ function FormCusto({ data, inicial, regra, onClose }: { data: CustosT; inicial?:
         {regra && regra.ativa && (
           <div className="col callout small" style={{ gap: 8 }}>
             <b>Parou de pagar?</b>
-            <span>As contas depois do último mês somem; as já pagas ficam no histórico.</span>
+            <span>As contas depois do último {regra.por_dia ? "dia" : "mês"} somem; as já pagas ficam no histórico.</span>
             <div className="row wrap" style={{ gap: 6 }}>
-              <button type="button" className="btn sm" onClick={() => encerrar(data.atual)}>{nomeMes(data.atual, false)} foi o último mês</button>
-              <button type="button" className="btn sm" onClick={() => encerrar(somaMes(data.atual, -1))}>{nomeMes(somaMes(data.atual, -1), false)} foi o último</button>
+              {regra.por_dia ? <>
+                <button type="button" className="btn sm" onClick={() => encerrar(hoje)}>Hoje foi o último dia</button>
+                <button type="button" className="btn sm" onClick={() => encerrar(ontem)}>Ontem foi o último</button>
+              </> : <>
+                <button type="button" className="btn sm" onClick={() => encerrar(data.atual)}>{nomeMes(data.atual, false)} foi o último mês</button>
+                <button type="button" className="btn sm" onClick={() => encerrar(somaMes(data.atual, -1))}>{nomeMes(somaMes(data.atual, -1), false)} foi o último</button>
+              </>}
             </div>
           </div>
         )}
@@ -281,12 +314,12 @@ function FormConta({ conta, catalogo, onClose }: { conta: ContaMes; catalogo: Ca
       texto: `${reais(conta.valor)}, de ${dm(conta.data)}. O gasto sai dos custos e do fluxo de caixa. Não dá para desfazer.` }))) return;
     if (await act(() => api.del(`/despesas/${conta.id}`)) === null) return;
     onClose();
-    if (conta.custo_id) toast(`${conta.descricao}: tirada de ${nomeMes(conta.data.slice(0, 7), false)}.`, false,
+    if (conta.custo_id) toast(`${conta.descricao}: tirada ${conta.mes && conta.mes.length === 10 ? `de ${diaBR(conta.mes)}` : `de ${nomeMes(conta.data.slice(0, 7), false)}`}.`, false,
       { rotulo: "Desfazer", fazer: () => act(() => api.put(`/despesas/${conta.id}`, { pulada: false }), "A conta voltou para o mês.") });
     else toast("Gasto apagado.");
   };
   return (
-    <Drawer title={conta.descricao} sub={conta.custo_id ? `Conta de ${nomeMes(conta.data.slice(0, 7))}. Mudar aqui não muda os outros meses.` : "Gasto de uma vez só."} onClose={onClose}
+    <Drawer title={conta.descricao} sub={conta.custo_id ? `Conta de ${conta.mes && conta.mes.length === 10 ? diaBR(conta.mes) : nomeMes(conta.data.slice(0, 7))}. Mudar aqui não muda as outras contas.` : "Gasto de uma vez só."} onClose={onClose}
       footer={<><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={!(valor > 0) || !f.descricao.trim()} onClick={salvar}>Salvar</button></>}>
       <div className="form">
         <Field label="Descrição"><input className="input" value={f.descricao} maxLength={120} onChange={(e) => set("descricao", e.target.value)} /></Field>
@@ -299,7 +332,7 @@ function FormConta({ conta, catalogo, onClose }: { conta: ContaMes; catalogo: Ca
         <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.dedutivel} onChange={(e) => set("dedutivel", e.target.checked)} />Dedutível no livro-caixa<Hint text={DEDUTIVEL} /></label>
         <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.no_fluxo} onChange={(e) => set("no_fluxo", e.target.checked)} />Lançar no fluxo de caixa<Hint text={FLUXO} /></label>
         <Comprovante value={f.comprovante} onChange={(v) => set("comprovante", v)} />
-        <button type="button" className="btn sm ghost danger" style={{ alignSelf: "flex-start" }} onClick={remover}>{conta.custo_id ? "Não houve neste mês" : "Apagar este gasto"}</button>
+        <button type="button" className="btn sm ghost danger" style={{ alignSelf: "flex-start" }} onClick={remover}>{conta.custo_id ? (conta.mes && conta.mes.length === 10 ? "Não houve neste dia" : "Não houve neste mês") : "Apagar este gasto"}</button>
       </div>
     </Drawer>
   );

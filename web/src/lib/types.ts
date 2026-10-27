@@ -203,12 +203,15 @@ export interface Gestao {
 }
 export interface MensagemPadrao { chave: string; assunto: string; quando: string; padrao: string; palavras?: string[] }
 
-export type TipoCusto = "mensal" | "anual" | "parcelada" | "avulsa" | "por_sessao" | "percentual";
+export type TipoCusto = "diaria" | "semanal" | "quinzenal" | "mensal" | "bimestral" | "trimestral" | "semestral" | "anual" | "intervalo"
+  | "parcelada" | "avulsa" | "por_sessao" | "percentual";
 export interface CategoriaCusto { grupo: string; chave: string; nome: string; dedutivel: boolean; tipo: TipoCusto }
 export interface RegraCusto { id: number; descricao: string; categoria: string; nome_categoria: string; grupo: string; tipo: TipoCusto; valor: number;
-  dia: number; inicio: string; fim: string | null; dedutivel: boolean; ativa: boolean; parcelas: number | null }
+  dia: number; inicio: string; fim: string | null; dedutivel: boolean; ativa: boolean; parcelas: number | null;
+  /** how it repeats, in words ("toda sexta", "a cada 2 meses, dia 5"); by day: its first and last day, step and weekdays (Monday is 0) */
+  repeticao: string; por_dia: boolean; unidade: "" | "dia" | "semana" | "mes"; a_cada: number; dias_semana: number[]; inicio_data: string | null; fim_data: string | null }
 export interface ContaMes { id: number; descricao: string; categoria: string; nome_categoria: string; valor: number; data: string; custo_id: number | null;
-  tipo: TipoCusto; paga: boolean; vencida: boolean; parcela: string; dedutivel: boolean }
+  tipo: TipoCusto; repeticao?: string; paga: boolean; vencida: boolean; parcela: string; dedutivel: boolean }
 export interface CustoCalculado { custo_id: number; descricao: string; categoria: string; nome_categoria: string; tipo: TipoCusto; valor: number; base: string; dedutivel: boolean }
 export interface Custos {
   mes: string; atual: string; lancadas: ContaMes[]; calculados: CustoCalculado[]; total: number; dedutivel: number; a_pagar: number; vencido: number;
@@ -423,7 +426,7 @@ export interface ArtigosLista { artigos: Artigo[]; cota: CotaMes; ia: boolean; p
 export interface Charge { convenio_id?: number | null; forma?: string; glosa?: number; glosa_motivo?: string; guia?: string; enviado_em?: string | null; valor_original?: number | null }
 export interface Patient { convenio_id?: number | null; carteirinha?: string }
 export interface RegraCusto { no_fluxo?: boolean }
-export interface ContaMes { no_fluxo?: boolean; paga_em?: string | null; comprovante?: string | null }
+export interface ContaMes { no_fluxo?: boolean; paga_em?: string | null; comprovante?: string | null; mes?: string | null }
 export interface CustoCalculado { no_fluxo?: boolean }
 
 export type Periodo = "dia" | "semana" | "mes";

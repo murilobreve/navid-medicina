@@ -311,7 +311,7 @@ CREATE TABLE IF NOT EXISTS despesas (
   valor REAL NOT NULL,
   data TEXT NOT NULL,
   custo_id INTEGER REFERENCES custos(id) ON DELETE SET NULL,
-  mes TEXT,
+  mes TEXT,                                     -- which bill of the rule: its month (YYYY-MM), or its day for a rule by day
   paga_em TEXT,
   dedutivel INTEGER NOT NULL DEFAULT 0,
   pulada INTEGER NOT NULL DEFAULT 0,
@@ -1026,6 +1026,13 @@ COLUNAS_NOVAS = [
     ("charges", "glosa_motivo", "TEXT NOT NULL DEFAULT ''"),
     ("charges", "forma", "TEXT NOT NULL DEFAULT ''"),              # how it was paid: pix, dinheiro, debito, credito, transferencia, convenio
     ("custos", "no_fluxo", "INTEGER NOT NULL DEFAULT 1"),          # 0: kept in Custos but left out of the fluxo de caixa
+    # any repetition (custos.py): every n days, weeks or months, on some weekdays; the rules by day keep their first
+    # and last days, and each of their bills is keyed by its own day (despesas.mes)
+    ("custos", "unidade", "TEXT NOT NULL DEFAULT ''"),              # dia, semana or mes, for "intervalo"
+    ("custos", "a_cada", "INTEGER NOT NULL DEFAULT 1"),
+    ("custos", "dias_semana", "TEXT NOT NULL DEFAULT ''"),          # "4" (Friday) or "0,3": Monday is 0
+    ("custos", "inicio_data", "TEXT"),
+    ("custos", "fim_data", "TEXT"),
     ("despesas", "no_fluxo", "INTEGER NOT NULL DEFAULT 1"),
     ("despesas", "comprovante", "TEXT"),                           # imagens.id of the receipt, for the livro-caixa
     # financeiro e fluxo de caixa (app/financeiro.py)

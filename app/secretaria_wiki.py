@@ -297,13 +297,15 @@ Onde: /financeiro?aba=receita
 Onde: /financeiro?aba=fluxo (lançando: ?aba=fluxo&novo=entrada ou &novo=saida)
 - "Entrou no caixa", "Saiu do caixa", "A entrar", "A pagar", "Resultado previsto", "Saldo em caixa" e "Saldo previsto". "Informar saldo" diz quanto havia em caixa num dia.
 - "Nova entrada": "De onde veio?" (Paciente, Convênio, Outra fonte), "Quem pagou" (Pessoa física ou Empresa), "Já recebi", "Registrar entrada". As sessões já viram cobrança sozinhas: use para o que ficou de fora.
-- "Nova saída": "Que saída é essa?" (Conta da clínica, Imposto ou taxa, Retirada para mim, Outra saída), "Como se repete", "Já está pago", "Dedutível no livro-caixa", "Registrar saída". Conta da clínica aparece também em Custos.
+- "Nova saída": "Que saída é essa?" (Conta da clínica, Imposto ou taxa, Retirada para mim, Outra saída), "Como se repete" (as mesmas opções de Custos), "Já está pago", "Dedutível no livro-caixa", "Registrar saída". Conta da clínica aparece também em Custos e na agenda.
 - Clicar num lançamento: mudar ou apagar ("Só este" ou "Este e os próximos"). "Exportar" baixa a planilha.
 
 ## Custos
 Onde: /financeiro?aba=custos
-- As contas do mês, "Novo custo" e os meses. "Como se repete": "Todo mês", "Uma vez por ano", "Em parcelas", "Só uma vez", "Por sessão atendida" ou "% do que eu recebo".
-- A coluna "Paga" marca o pagamento; clicar numa conta ajusta o valor do mês, como a conta de luz. "Parou de pagar?" encerra o custo; "Apagar o custo e todas as contas dele" apaga de vez. Cada conta aceita a foto do comprovante.
+- As contas do mês, "Novo custo" e os meses. "Como se repete": "Todo dia", "Toda semana" (com os dias da semana, como toda sexta ou segunda e quinta), "A cada 15 dias", "Todo mês", "A cada 2 meses", "A cada 3 meses", "A cada 6 meses", "Uma vez por ano", "Outro intervalo" (a cada tantos dias, semanas ou meses), "Em parcelas", "Só uma vez", "Por sessão atendida" ou "% do que eu recebo". Os por dia e por semana pedem "Começa em"; os por mês, o dia do vencimento.
+- Cada vez que um custo vence vira uma conta, que entra sozinha no fluxo de caixa e na agenda (faixa Financeiro, "Vence: ..."). Mudar ou apagar o custo muda também o fluxo e a agenda.
+- A coluna "Paga" marca o pagamento; clicar numa conta ajusta só aquela conta (o valor, o dia; "Não houve neste dia/mês" tira só ela), como a conta de luz. Mudar o custo vale para as contas que ainda não foram pagas; mudar como se repete (outro dia da semana, outra frequência) vale a partir do dia escolhido, e as contas pagas ficam no histórico. "Parou de pagar?" encerra o custo; "Apagar o custo e todas as contas dele" apaga de vez. Cada conta aceita a foto do comprovante.
+- Pela Íris: "inclui a diarista, 150 toda sexta", "aluguel de 1.500 todo mês dia 10", "a diarista agora é às segundas", "a luz de outubro veio 230", "não teve diarista nesta sexta", "apaga o custo da internet".
 
 ## Impostos
 Onde: /financeiro?aba=tributos, com &secao=carne-leao (Carnê-Leão e livro-caixa), simulador (Simulador), calendario (Prazos de impostos), contador (Para o contador) e entenda (Entenda os tributos).

@@ -10,7 +10,7 @@ import { navigate, onLink, useLocation } from "../../lib/router";
 import { Drawer, Field, useAction, useConfirmar, useToast } from "../../components/ui";
 import { linkWhatsapp, numeroWhatsapp } from "../../components/WhatsApp";
 import { Icone } from "../../components/Desenhos";
-import type { Charge, Devedor, FormaPg, LinhaCobranca, Periodo } from "../../lib/types";
+import type { Charge, Devedor, FormaPg, LinhaCobranca, Periodo, TipoCusto } from "../../lib/types";
 import { numero } from "./numero";
 import "./financeiro.css";
 
@@ -193,6 +193,112 @@ export function Opcoes<T extends string>({ rotulo, opcoes, value, onChange }: { 
         {opcoes.map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={value === k} className={`opt ${value === k ? "on" : ""}`} onClick={() => onChange(k)}>{l}</button>)}
       </div>
     </div>
+  );
+}
+
+/* ---------------------------------------------------------------- how a cost repeats */
+/** A cost's repetition as a form keeps it (app/custos.py): the kind and what each needs. `inicio` is the first month of a
+ *  rule by month, `inicioDia` the first day of a rule by day or week; `dias` the weekdays (Monday is 0). */
+export interface RepeticaoForm { tipo: TipoCusto; unidade: "dia" | "semana" | "mes"; a_cada: string; dias: number[]; dia: string; inicio: string; inicioDia: string; parcelas: string }
+export const SEMANA_CURTA = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
+const REPETEM: TipoCusto[] = ["diaria", "semanal", "quinzenal", "mensal", "bimestral", "trimestral", "semestral", "anual", "intervalo"];
+/** By what a repeating kind goes: days, weeks or months ("" when it does not repeat). */
+export function unidadeDo(f: Pick<RepeticaoForm, "tipo" | "unidade">): "" | "dia" | "semana" | "mes" {
+  if (f.tipo === "intervalo") return f.unidade;
+  if (f.tipo === "diaria") return "dia";
+  if (f.tipo === "semanal" || f.tipo === "quinzenal") return "semana";
+  return ["mensal", "bimestral", "trimestral", "semestral", "anual", "parcelada"].includes(f.tipo) ? "mes" : "";
+}
+/** A weekday of an ISO day, Monday as 0. */
+export const diaDaSemana = (iso: string) => (new Date(`${iso}T12:00:00`).getDay() + 6) % 7;
+export function repeticaoInicial(hoje: string, tipo: TipoCusto = "mensal"): RepeticaoForm {
+  return { tipo, unidade: "dia", a_cada: "3", dias: [diaDaSemana(hoje)], dia: String(Number(hoje.slice(8, 10)) || 10), inicio: hoje.slice(0, 7), inicioDia: hoje, parcelas: "10" };
+}
+/** What the API takes for the repetition (POST /api/custos, PUT /api/custos/{id}). */
+export function camposRepeticao(f: RepeticaoForm): Record<string, unknown> {
+  const u = unidadeDo(f);
+  const out: Record<string, unknown> = { tipo: f.tipo };
+  if (f.tipo === "intervalo") Object.assign(out, { unidade: f.unidade, a_cada: Number(f.a_cada) });
+  if (u === "mes") Object.assign(out, { dia: Number(f.dia) || 10, inicio: f.inicio });
+  if (u === "dia" || u === "semana") out.inicio = f.inicioDia;
+  if (u === "semana") out.dias_semana = f.dias;
+  if (f.tipo === "parcelada") out.parcelas = Number(f.parcelas);
+  if (f.tipo === "por_sessao" || f.tipo === "percentual") out.inicio = f.inicio;
+  return out;
+}
+/** Why the repetition can't be saved yet ('' when it can). */
+export function erroRepeticao(f: RepeticaoForm): string {
+  const u = unidadeDo(f);
+  const max = { dia: 366, semana: 52, mes: 24 }[f.unidade];
+  if (f.tipo === "intervalo" && !(Number(f.a_cada) >= 1 && Number(f.a_cada) <= max)) return `A cada: de 1 a ${max}.`;
+  if (u === "mes" && !(Number(f.dia) >= 1 && Number(f.dia) <= 31)) return "Dia do vencimento: de 1 a 31.";
+  if ((u === "dia" || u === "semana") && !f.inicioDia) return "Escolha o primeiro dia.";
+  if (u === "semana" && !f.dias.length) return "Escolha pelo menos um dia da semana.";
+  if (f.tipo === "parcelada" && !(Number(f.parcelas) >= 2)) return "Parcelas: 2 ou mais.";
+  return "";
+}
+
+/** "Como se repete" and what each kind asks: every n days, weeks or months, the weekdays, the day of the month, the first
+ *  day or month, the installments. */
+export function Repeticao({ f, set, tipos, mostrarTipo = true, editando = false }: {
+  f: RepeticaoForm; set: (m: Partial<RepeticaoForm>) => void; tipos: { chave: TipoCusto; nome: string }[]; mostrarTipo?: boolean;
+  /** a rule's changes: its first day stays (a new way of repeating asks from when, outside) */
+  editando?: boolean;
+}) {
+  const u = unidadeDo(f);
+  const repete = tipos.filter((t) => REPETEM.includes(t.chave)), outros = tipos.filter((t) => !REPETEM.includes(t.chave));
+  const marcar = (d: number) => set({ dias: f.dias.includes(d) ? f.dias.filter((x) => x !== d) : [...f.dias, d].sort() });
+  return (
+    <>
+      {mostrarTipo && (
+        <Field label="Como se repete">
+          <select className="input" value={f.tipo} onChange={(e) => {
+            const tipo = e.target.value as TipoCusto;
+            set({ tipo, ...(tipo === "quinzenal" && f.dias.length > 1 ? { dias: f.dias.slice(0, 1) } : {}) });
+          }}>
+            <optgroup label="Repete">{repete.map((t) => <option key={t.chave} value={t.chave}>{t.nome}</option>)}</optgroup>
+            {outros.length > 0 && <optgroup label="Outros">{outros.map((t) => <option key={t.chave} value={t.chave}>{t.nome}</option>)}</optgroup>}
+          </select>
+        </Field>
+      )}
+      {f.tipo === "intervalo" && (
+        <div className="two">
+          <Field label="A cada"><input className="input" inputMode="numeric" value={f.a_cada} onChange={(e) => set({ a_cada: e.target.value.replace(/\D/g, "").slice(0, 3) })} /></Field>
+          <Field label="De quê">
+            <select className="input" value={f.unidade} onChange={(e) => set({ unidade: e.target.value as RepeticaoForm["unidade"] })}>
+              <option value="dia">dias</option><option value="semana">semanas</option><option value="mes">meses</option>
+            </select>
+          </Field>
+        </div>
+      )}
+      {u === "semana" && (
+        <div className="field">
+          <span id="rep-dias">{f.tipo === "quinzenal" ? "Em que dia da semana" : "Em que dias da semana"}</span>
+          <div className="toggle-row wrap" role="group" aria-labelledby="rep-dias">
+            {SEMANA_CURTA.map((nome, d) => (
+              <button key={d} type="button" className={`opt ${f.dias.includes(d) ? "on" : ""}`} aria-pressed={f.dias.includes(d)}
+                onClick={() => (f.tipo === "quinzenal" ? set({ dias: [d] }) : marcar(d))}>{nome}</button>
+            ))}
+          </div>
+        </div>
+      )}
+      {(u === "dia" || u === "semana") && !editando && (
+        <Field label="Começa em" hint={u === "semana" ? "A primeira conta cai no primeiro dia escolhido a partir desta data." : undefined}>
+          <input className="input" type="date" value={f.inicioDia} onChange={(e) => set({ inicioDia: e.target.value })} />
+        </Field>
+      )}
+      {u === "mes" && (
+        <div className="two">
+          <Field label="Dia do vencimento"><input className="input" inputMode="numeric" value={f.dia} onChange={(e) => set({ dia: e.target.value.replace(/\D/g, "").slice(0, 2) })} /></Field>
+          <Field label={f.tipo === "anual" ? "Mês em que vence" : f.tipo === "parcelada" ? "Primeira parcela" : "A partir de"}>
+            <input className="input" type="month" value={f.inicio} onChange={(e) => set({ inicio: e.target.value })} placeholder="AAAA-MM" />
+          </Field>
+        </div>
+      )}
+      {f.tipo === "parcelada" && (
+        <Field label="Número de parcelas"><input className="input" inputMode="numeric" value={f.parcelas} onChange={(e) => set({ parcelas: e.target.value.replace(/\D/g, "").slice(0, 3) })} /></Field>
+      )}
+    </>
   );
 }
 
