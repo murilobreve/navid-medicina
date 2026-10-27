@@ -148,7 +148,7 @@ def _achar_paciente(e: dict) -> dict:
     if not nome:
         raise Recusa("Diga de qual paciente (paciente: o nome).")
     termos = _sem_acento(nome).split()
-    rs = [r for r in db.rows("SELECT id, nome, status FROM patients ORDER BY status = 'alta', nome") if all(t in _sem_acento(r["nome"]) for t in termos)]
+    rs = [r for r in db.rows("SELECT id, nome, status FROM patients WHERE status != 'arquivado' ORDER BY status = 'alta', nome") if all(t in _sem_acento(r["nome"]) for t in termos)]
     if not rs:
         raise Recusa(f"Não achei paciente com o nome {nome}. Procure com buscar_pacientes ou pergunte o nome completo.")
     if len(rs) > 1:
@@ -273,7 +273,7 @@ def buscar_pacientes(e: dict) -> dict:
                  "(SELECT MIN(inicio) FROM appointments a WHERE a.patient_id = p.id AND a.status IN ('agendada', 'confirmada') AND a.inicio > ?) proxima, "
                  "(SELECT COALESCE(SUM(valor), 0) FROM charges ch WHERE ch.patient_id = p.id AND ch.pago_em IS NULL AND ch.cancelada_em IS NULL "
                  " AND ch.vencimento < ? AND ch.convenio_id IS NULL) em_atraso, "
-                 "EXISTS (SELECT 1 FROM users u WHERE u.patient_id = p.id) tem_acesso FROM patients p ORDER BY p.nome", agora, agora[:10])
+                 "EXISTS (SELECT 1 FROM users u WHERE u.patient_id = p.id) tem_acesso FROM patients p WHERE p.status != 'arquivado' ORDER BY p.nome", agora, agora[:10])
     achados = [r for r in rs if (alta or r["status"] != "alta") and all(t in _sem_acento(r["nome"]) for t in termos)]
     ver_dinheiro = _pode("GET", "/api/charges")
     out = []

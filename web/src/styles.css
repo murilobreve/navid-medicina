@@ -194,6 +194,14 @@ a.kpi .go { position: absolute; right: 16px; top: 16px; color: var(--muted); }
 .callout { background: var(--surface-2); border: 1px solid var(--line); color: var(--ink); border-radius: 10px; padding: 12px 14px; font-size: 13.5px; }
 .note { background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent); border-radius: 10px; padding: 10px 14px; font-size: 13px; }
 .note.brand { background: var(--info-soft); border-color: var(--info-line); }
+/* excluir paciente (Patient.tsx): an archived record, the window that says what archiving does, and the zone that offers it */
+.note.arquivado-aviso { background: var(--info-soft); border-color: var(--info-line); margin-bottom: 14px; line-height: 1.5; }
+.exclusao ul { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.zona-cuidado { border-top: 1px solid var(--line-soft); padding-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+.zona-cuidado h3 { font-size: 15px; margin: 0; }
+.zona-cuidado p { margin: 0; }
+.lista-arquivados .sub { display: none; }
+@media (max-width: 640px) { .lista-arquivados .col-data { display: none; } .lista-arquivados .sub { display: block; } }
 .empty { padding: 32px 20px; text-align: center; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .empty b { color: var(--ink); font-weight: 500; }
 
@@ -403,7 +411,8 @@ html.sem-rolar, html.sem-rolar body { overflow: hidden; }
 .p-acoes { gap: 8px; align-items: center; }
 .p-acoes .btn .chip { margin-left: 4px; }
 /* on a phone: the two main actions side by side, the rest in the "more" menu beside them */
-@media (max-width: 640px) { .p-acoes { width: 100%; flex-wrap: nowrap; } .p-acoes > .btn { flex: 1 1 0; min-width: 0; justify-content: center; } }
+/* on a phone the actions fill the width; "Dar alta" (or "Retomar atendimento") goes to a second line when they don't fit */
+@media (max-width: 640px) { .p-acoes { width: 100%; flex-wrap: wrap; } .p-acoes > .btn { flex: 1 1 auto; min-width: 0; justify-content: center; white-space: nowrap; } }
 /* a form with changes not saved: its button stays in sight at the bottom of the screen */
 .cad-salvar.sujo { position: sticky; bottom: 0; z-index: 3; background: var(--surface); padding: 12px 0; box-shadow: 0 -1px 0 var(--line), 0 -12px 12px -12px rgb(0 0 0 / .2); }
 @media (max-width: 860px) { .cad-salvar.sujo { bottom: calc(57px + env(safe-area-inset-bottom, 0px)); } }

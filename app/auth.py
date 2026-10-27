@@ -386,7 +386,36 @@ def _entrada(request: Request, path: str) -> JSONResponse | tuple[dict, object, 
                 current.reset(tok_eu)
             if not ok:
                 return JSONResponse({"detail": "Seu acesso não inclui essa área. Peça ao(à) responsável pela clínica."}, status_code=403)
+        if user["papel"] in ("psi", "equipe") and (recusa := _arquivado(request.method, path, user["papel"])):
+            return recusa
         return user, visto, slug, arq
+
+
+# an archived patient (exclusao.py) is read only, and only for the psychologist: the routes of the patient and of their rows
+_DO_PACIENTE = re.compile(r"/api/patients/(\d+)(/.*)?")
+_DA_LINHA = [(re.compile(rf"/api/{t}/(\d+)(/.*)?"), t) for t in ("notes", "appointments", "tasks", "documentos", "transcricoes", "medidas")]
+_ARQUIVO_LIVRE = {("DELETE", re.compile(r"/api/patients/\d+")), ("POST", re.compile(r"/api/patients/\d+/desarquivar"))}  # exclusao.py answers
+
+
+def _arquivado(metodo: str, path: str, papel: str) -> JSONResponse | None:
+    escreve = metodo not in ("GET", "HEAD")
+    if papel == "psi" and not escreve:
+        return None
+    pid = None
+    if m := _DO_PACIENTE.fullmatch(path):
+        if papel == "psi" and any(metodo == verbo and padrao.fullmatch(path) for verbo, padrao in _ARQUIVO_LIVRE):
+            return None
+        pid = int(m[1])
+    else:
+        for padrao, tabela in _DA_LINHA:
+            if m := padrao.fullmatch(path):
+                pid = db.value(f"SELECT patient_id FROM {tabela} WHERE id = ?", int(m[1]))
+                break
+    if pid is None or not db.value("SELECT 1 FROM patients WHERE id = ? AND status = 'arquivado'", pid):
+        return None
+    if papel == "equipe":
+        return JSONResponse({"detail": "Paciente não encontrado."}, status_code=404)
+    return JSONResponse({"detail": "Este cadastro está arquivado e fica só para consulta. Para mudar algo, desarquive primeiro."}, status_code=409)
 
 
 async def _gate_admin(request: Request, call_next):
@@ -655,6 +684,12 @@ def entrar(request: Request, response: Response, body: dict = Body(...)):
         cookie_admin(response, request, email)
         acesso_registrado(request, email, "", "admin", True)
         return {"ok": True, "papel": "admin", "slug": None}
+    if body.get("slug") and (alvo := central.canonico(str(body["slug"]))) and central.caminho(alvo):
+        from . import exclusao  # it builds on this module
+        with _no_consultorio(alvo):
+            if exclusao.encerrado(email, body.get("senha", "")):  # an archived patient: the password matched, so nothing leaks
+                _zerar(chave)
+                raise HTTPException(403, "Seu acesso foi encerrado pela clínica. Se precisar de algo, fale direto com quem atendia você.")
     if not slugs and not adm:
         confere_senha(body.get("senha", ""), hash_senha("x" * 12))  # same time whether the e-mail exists or not
     acesso_registrado(request, email, slugs[0] if len(slugs) == 1 else "", "", False, motivo="senha")

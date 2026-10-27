@@ -81,7 +81,7 @@ export interface Pendencia { chave: "evolucoes" | "receita" | "pedidos" | "regis
 
 export interface PatientRow {
   id: number; nome: string; nascimento: string | null; idade: number | null; telefone: string; email: string; demanda: string;
-  frequencia: string; valor: number; escala: "PHQ-9" | "GAD-7"; status: "ativo" | "alta"; desde: string;
+  frequencia: string; valor: number; escala: "PHQ-9" | "GAD-7"; status: "ativo" | "alta" | "arquivado"; desde: string;
   proxima: string | null; ultima: string | null; sessoes: number; pontos: number[]; alerta: string | null; em_aberto: number;
   acesso: "sem" | "convidado" | "vencido" | "ativo"; abordagem: string; registros_novos: number; fora_trajetoria: boolean;
 }
@@ -132,6 +132,8 @@ export interface Patient extends Omit<PatientRow, "proxima" | "ultima" | "sessoe
   whatsapp: WhatsappPaciente;
   cpf: string; responsavel_nome: string; responsavel_cpf: string; cpf_ok: boolean;
   alta_em: string | null; alta_mensagem: string; alta_followup_em: string | null;
+  // archived instead of excluded, with a history the CFP asks to keep (app/exclusao.py)
+  arquivado_em?: string | null; guardar_ate?: string | null; status_antes?: string;
   checkins: Checkin[]; medidas: Medida[]; plano: Plano | null; documentos: DocResumo[];
   contrato_texto: string; contrato_pendente: boolean; trajetoria: Trajetoria | null;
   transcricao: TranscricaoPaciente;
@@ -922,3 +924,10 @@ export interface EstadoSecretaria {
   atencao: AtencaoSecretaria[]; limites: { arquivos: number; bytes: number; total: number };
 }
 export interface RespostaSecretaria { mensagem: MensagemSecretaria; mensagens?: MensagemSecretaria[]; atualizadas?: PropostaSecretaria[] }
+
+/** What "Excluir paciente" will do (GET /patients/{id}/exclusao): erase a record with nothing in it, or archive one with a history. */
+export interface Exclusao {
+  modo: "apagar" | "arquivar" | "arquivado"; motivos: string[]; guardar_ate: string | null; ultimo_registro?: string | null;
+  futuras?: number; cobrancas_abertas?: number; acesso?: boolean;
+}
+export interface Arquivado { id: number; nome: string; status_antes: string; alta_em: string | null; arquivado_em: string; guardar_ate: string | null }

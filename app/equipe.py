@@ -281,6 +281,11 @@ _ROTAS: list[tuple[str, str, tuple]] = [
     # patients
     ("GET", r"/api/patients", (VER_PAC, AGENDA, FIN, ESPERA)),  # names for the agenda and the money; main.list_patients filters
     ("POST", r"/api/patients", (EDITAR_PAC,)),
+    # only the psychologist excludes (or archives) a patient and sees the archived ones (exclusao.py)
+    ("GET", r"/api/patients/arquivados", (MASTER,)),
+    ("GET", rf"/api/patients/{PID}/exclusao", (MASTER,)),
+    ("DELETE", rf"/api/patients/{PID}", (MASTER,)),
+    ("POST", rf"/api/patients/{PID}/desarquivar", (MASTER,)),
     ("GET", rf"/api/patients/{PID}", (CPAC, VER_PAC)),   # clinical first: opening it with clinical access goes to the history
     ("PATCH", rf"/api/patients/{PID}", (EDITAR_PAC, CPAC)),  # main.patch_patient keeps the clinical fields for clinical access
     ("POST", rf"/api/patients/{PID}/convite", (EDITAR_PAC,)),
@@ -755,7 +760,7 @@ def catalogo() -> dict:
 @router.get("/colaboradores")
 def listar():
     return {"membros": _membros(), **catalogo(),
-            "pacientes": db.rows("SELECT id, nome, status FROM patients ORDER BY status = 'ativo' DESC, nome")}
+            "pacientes": db.rows("SELECT id, nome, status FROM patients WHERE status != 'arquivado' ORDER BY status = 'ativo' DESC, nome")}
 
 
 @router.post("/colaboradores")

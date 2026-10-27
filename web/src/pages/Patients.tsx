@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ChevronRight, Plus, Search } from "lucide-react";
 import { useAcesso, useApp } from "../App";
 import { api } from "../lib/api";
-import { ago, faixa, first, money, when } from "../lib/format";
+import { ago, dmy, faixa, first, money, when } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
 import { Avatar, changed, Chip, Drawer, Field, Hint, Loading, PageHead, Spark, useAction, useConfirmar, useData, useToast, Vazio } from "../components/ui";
 import { guardarRascunho, lerRascunho } from "../lib/rascunho";
@@ -10,21 +10,24 @@ import { Cena, Icone } from "../components/Desenhos";
 import { useAbordagens } from "../components/Abordagens";
 import { Celular, CONTATO_VAZIO, Cpf, digitos, DisponibilidadeCampo, emailOk, Formacao, hojeLocal, menorDeIdade, nascimentoErro, Pessoa, Emergencia, Endereco, FREQUENCIAS, ModalidadeCampo, Pagamento, pendencias, PreferenciaContato, resumoDisponibilidade, telefoneParaCampo, TipoPaciente, valorErro, type Contato, type Disponibilidade, type Modalidade } from "../components/CadastroCampos";
 import { linkWhatsapp, numeroWhatsapp } from "../components/WhatsApp";
-import type { Conferencia, PatientRow, Waiting } from "../lib/types";
+import type { Arquivado, Conferencia, PatientRow, Waiting } from "../lib/types";
 
-type Aba = "ativo" | "espera" | "alta" | "todos";
+type Aba = "ativo" | "espera" | "alta" | "todos" | "arquivados";
 type Linha = PatientRow & { cpf?: string };  // the CPF comes for whoever sees the sign-up, for the search
 
-/** Everyone in one place: in care, waiting for a slot (the agenda is full), discharged. */
+/** Everyone in one place: in care, waiting for a slot (the agenda is full), discharged; and, for the psychologist only,
+ *  the archived ones (excluded with a history the CFP asks to keep, app/exclusao.py). */
 export default function Patients() {
   const loc = useLocation();
   const { ov } = useApp();
   const acesso = useAcesso();
   const veEspera = acesso.pode("espera");
   const pedida = loc.params.get("aba");
-  const aba: Aba = (pedida === "espera" && veEspera) || pedida === "alta" || pedida === "todos" ? pedida : "ativo";
+  const aba: Aba = (pedida === "espera" && veEspera) || (pedida === "arquivados" && acesso.master) || pedida === "alta" || pedida === "todos" ? pedida : "ativo";
   const { data } = useData<Linha[]>("/patients");
   const { data: fila0 } = useData<Waiting[]>(veEspera ? "/waitlist" : null);
+  const { data: arq0 } = useData<Arquivado[]>(acesso.master ? "/patients/arquivados" : null);
+  const arquivados = acesso.master ? arq0 : [];
   // a request from the page with a time chosen is answered in Agenda, Pedidos de horário, and shows only there (unless a
   // link here points to it: the offer of a freed time)
   const preW = Number(loc.params.get("w")) || null;
@@ -39,12 +42,14 @@ export default function Patients() {
   const carregou = !!data && !!fila && !!ov;
   // on a phone the tabs scroll sideways: the open one comes into view
   useEffect(() => { document.querySelector('.abas-pac .opt.on')?.scrollIntoView({ block: "nearest", inline: "center" }); }, [aba, carregou]);
-  if (!data || !fila || !ov) return <Loading />;
+  if (!data || !fila || !arquivados || !ov) return <Loading />;
   const ativos = data.filter((p) => p.status === "ativo").length;
   const altas = data.length - ativos;
-  const abas = ([["ativo", "Em atendimento", "Atendimento", ativos], ["espera", "Em espera", "Espera", fila.length], ["alta", "Alta", "Alta", altas], ["todos", "Todos", "Todos", data.length]] as [Aba, string, string, number][])
-    .filter(([k]) => k !== "espera" || veEspera);
-  const podeNovo = aba === "espera" ? veEspera : acesso.pode("pacientes_editar");
+  const abas = ([["ativo", "Em atendimento", "Atendimento", ativos], ["espera", "Em espera", "Espera", fila.length], ["alta", "Alta", "Alta", altas], ["todos", "Todos", "Todos", data.length],
+    ["arquivados", "Arquivados", "Arquivados", arquivados.length]] as [Aba, string, string, number][])
+    // the archive shows once there is someone in it
+    .filter(([k]) => (k !== "espera" || veEspera) && (k !== "arquivados" || arquivados.length > 0 || aba === "arquivados"));
+  const podeNovo = aba === "arquivados" ? false : aba === "espera" ? veEspera : acesso.pode("pacientes_editar");
   return (
     <>
       <PageHead title="Pacientes" sub={aba === "espera" ? "Quem quer começar e ainda não tem horário." : undefined} />
@@ -61,7 +66,9 @@ export default function Patients() {
           ))}
         </div>
         <div role="tabpanel" id="pacs-painel" aria-labelledby={`pacs-aba-${aba}`}>
-          {aba === "espera" ? <WaitList data={fila} q={q} emPedidos={emPedidos} onNovo={() => setNovo("espera")} onEditar={setEditar} /> : <PatientList data={data} st={aba} q={q} limpar={() => setQ("")} onNovo={() => setNovo("agora")} />}
+          {aba === "espera" ? <WaitList data={fila} q={q} emPedidos={emPedidos} onNovo={() => setNovo("espera")} onEditar={setEditar} />
+            : aba === "arquivados" ? <Arquivados data={arquivados} q={q} limpar={() => setQ("")} />
+            : <PatientList data={data} st={aba} q={q} limpar={() => setQ("")} onNovo={() => setNovo("agora")} />}
         </div>
       </section>
       {aba === "espera" && <Jornada />}
@@ -103,7 +110,45 @@ function useTela(q: string) {
   return sim;
 }
 
-function PatientList({ data, st, q, limpar, onNovo }: { data: Linha[]; st: Exclude<Aba, "espera">; q: string; limpar: () => void; onNovo: () => void }) {
+/** The archived records: read only, kept until the date the CFP's 5 years end (the last record plus 5 years). */
+function Arquivados({ data, q, limpar }: { data: Arquivado[]; q: string; limpar: () => void }) {
+  const act = useAction();
+  const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  const list = data.filter((a) => !q || norm(a.nome).includes(norm(q)));
+  return (
+    <div className="col" style={{ gap: 12 }}>
+      <p className="small muted" style={{ margin: "6px 0 0" }}>Pacientes excluídos que têm registros de atendimento. O prontuário, os documentos e os pagamentos
+        ficam guardados por pelo menos 5 anos, contados do último registro (Resolução CFP 01/2009 e 06/2019). Só você vê. Confirme as regras do seu CRP.</p>
+      {list.length === 0 ? (
+        <Vazio compacto cena="escuta" titulo={q ? "Ninguém com essa busca" : "Nenhum paciente arquivado"}
+          acao={q ? <button type="button" className="btn sm" onClick={limpar}>Limpar a busca</button> : undefined} />
+      ) : (
+        <div className="table-scroll lista-arquivados">
+          <table className="t">
+            <thead><tr><th>Paciente</th><th className="col-data">Arquivado em</th><th className="col-data">Guardar até</th><th className="r"><span className="sr-only">Ações</span></th></tr></thead>
+            <tbody>
+              {list.map((a) => (
+                <tr key={a.id}>
+                  <td><div className="name-cell"><Avatar nome={a.nome} />
+                    <div className="col" style={{ gap: 0, minWidth: 0 }}>
+                      <a className="nm" href={`/pacientes/${a.id}`} onClick={onLink(`/pacientes/${a.id}`)}>{a.nome}</a>
+                      {/* on a phone the dates go under the name */}
+                      {a.guardar_ate && <span className="sub small muted">Guardar até {dmy(a.guardar_ate)}</span>}
+                    </div></div></td>
+                  <td className="num col-data" style={{ whiteSpace: "nowrap" }}>{dmy(a.arquivado_em)}</td>
+                  <td className="num col-data" style={{ whiteSpace: "nowrap" }}>{a.guardar_ate ? dmy(a.guardar_ate) : ""}</td>
+                  <td className="r"><button type="button" className="btn sm" onClick={() => act(() => api.post(`/patients/${a.id}/desarquivar`, {}), `${first(a.nome)} voltou para a lista de pacientes.`)}>Desarquivar</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PatientList({ data, st, q, limpar, onNovo }: { data: Linha[]; st: Exclude<Aba, "espera" | "arquivados">; q: string; limpar: () => void; onNovo: () => void }) {
   const { ov } = useApp();
   const ab = useAbordagens();
   // a member of the team: the questionnaire column with some clinical access, the money with its switch

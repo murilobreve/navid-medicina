@@ -230,7 +230,7 @@ def enviar_fila(slug: str) -> int:
         return 0
     feitos = 0
     linhas = db.rows("SELECT o.id, o.dados, o.patient_id, p.nome, p.telefone, p.wa_autorizado_em, p.wa_saiu_em FROM outbox o "
-                     "JOIN patients p ON p.id = o.patient_id WHERE o.wa_status = '' AND o.dados LIKE '%\"modelo\"%' AND o.quando >= ? "
+                     "JOIN patients p ON p.id = o.patient_id WHERE o.wa_status = '' AND o.dados LIKE '%\"modelo\"%' AND o.quando >= ? AND p.status != 'arquivado' "
                      "ORDER BY o.id LIMIT ?", iso(db.now() - VALIDADE), POR_MINUTO)
     for o in linhas:
         d = db.loads(o["dados"], {})

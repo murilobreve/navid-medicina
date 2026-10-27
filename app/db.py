@@ -1114,6 +1114,11 @@ COLUNAS_NOVAS = [
     # questionário inicial (app/questionario_inicial.py)
     ("profile", "questionario_inicial", "TEXT NOT NULL DEFAULT ''"),    # {ativo, perguntas}: the consultório's first form; '': Navid's, on
     ("patients", "anamnese_perguntas", "TEXT NOT NULL DEFAULT ''"),     # [{chave, rotulo}]: the questions as the patient saw them
+    # excluir paciente (app/exclusao.py): one with a history is archived (status 'arquivado'), kept until guardar_ate
+    ("patients", "arquivado_em", "TEXT"),
+    ("patients", "guardar_ate", "TEXT"),                                # YYYY-MM-DD: the last record plus 5 years (CFP 01/2009 and 06/2019)
+    ("patients", "status_antes", "TEXT NOT NULL DEFAULT ''"),           # ativo or alta: where "Desarquivar" takes it back
+    ("patients", "acesso_encerrado", "TEXT NOT NULL DEFAULT ''"),       # {email, senha}: the app's login that was closed, to say so at the door
 
 ]
 

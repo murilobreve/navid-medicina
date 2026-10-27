@@ -25,7 +25,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 
 from . import (abordagens, admin, agenda, artigos, asaas, auth, autenticador, backup, busca, calendario, central, contrato, contrato_ia, creditos, custos, db,
-               documentos, documentos_ia, envio, equipe, estilo, evolucao, exportar, financeiro, gestao, ia, jornada, logic, meusite, migracao, nfse, pendencias,
+               documentos, documentos_ia, envio, equipe, estilo, evolucao, exclusao, exportar, financeiro, gestao, ia, jornada, logic, meusite, migracao, nfse, pendencias,
                personalizar, plano, push, questionario_inicial, questionarios, sala, secretaria, seed, transcricao, tributos, video, whatsapp, wiki)
 from .auth import own_patient, paciente
 from .db import iso, log
@@ -229,6 +229,7 @@ app.include_router(documentos.router)
 app.include_router(documentos_ia.router)
 app.include_router(equipe.router)
 app.include_router(exportar.router)
+app.include_router(exclusao.router)  # before /api/patients/{pid}: /api/patients/arquivados is its own route
 app.add_exception_handler(ia.SemCota, creditos.sem_cota)  # an AI feature with no requests left: 402 that names it
 
 
@@ -1001,7 +1002,7 @@ def list_patients():
         "     WHEN EXISTS (SELECT 1 FROM invites i WHERE i.patient_id = p.id AND i.usado_em IS NULL AND i.expira_em > ?) THEN 'convidado' "
         "     WHEN EXISTS (SELECT 1 FROM invites i WHERE i.patient_id = p.id AND i.usado_em IS NULL) THEN 'vencido' "
         "     ELSE 'sem' END acesso "
-        "FROM patients p ORDER BY p.status = 'ativo' DESC, p.nome", iso(agora), hoje, iso(agora))
+        "FROM patients p WHERE p.status != 'arquivado' ORDER BY p.status = 'ativo' DESC, p.nome", iso(agora), hoje, iso(agora))  # archived: exclusao.py
     pontos: dict[int, list] = {}
     for e in db.rows("SELECT s.patient_id, s.pontos, s.data FROM scales s JOIN patients p ON p.id = s.patient_id AND p.escala = s.tipo ORDER BY s.data, s.id"):
         pontos.setdefault(e["patient_id"], []).append((e["data"], e["pontos"]))
@@ -1022,7 +1023,7 @@ def list_patients():
         p["pontos"] = [x for _, x in serie]
         p["fora_trajetoria"] = bool(p["status"] == "ativo" and p["abordagem"] in mede and logic.trajetoria(serie))
     # the CPF, for the search by it and the sign-up's check of a CPF already in a record, only to whoever sees the sign-up
-    cpfs = {r["id"]: r["cpf"] or "" for r in db.rows("SELECT id, cpf FROM patients")}
+    cpfs = {r["id"]: r["cpf"] or "" for r in db.rows("SELECT id, cpf FROM patients WHERE status != 'arquivado'")}
     ve_cpf = not equipe.eh_membro() or equipe.pode("pacientes_ver")
     for p in pacs:
         p["cpf"] = cpfs.get(p["id"], "") if ve_cpf else ""
@@ -1077,8 +1078,11 @@ def _responsavel(body: dict) -> dict:
 
 def _cpf_unico(cpf: str | None, pid: int) -> None:
     """One record per CPF in the consultório: a second one would split the same person's history in two."""
-    if cpf and (outro := db.value("SELECT nome FROM patients WHERE cpf = ? AND id != ?", cpf, pid)):
-        raise HTTPException(409, f"Esse CPF já está no cadastro de {outro}. Abra o cadastro dele(a) em vez de criar outro.")
+    if cpf and (outro := db.row("SELECT nome, status FROM patients WHERE cpf = ? AND id != ?", cpf, pid)):
+        if outro["status"] == "arquivado":  # only the psychologist sees the archive (exclusao.py)
+            raise HTTPException(409, "Esse CPF já está num cadastro arquivado. A pessoa responsável pela clínica pode desarquivar em Pacientes, Arquivados."
+                                if equipe.eh_membro() else f"Esse CPF já está no cadastro arquivado de {outro['nome']}. Desarquive em Pacientes, Arquivados.")
+        raise HTTPException(409, f"Esse CPF já está no cadastro de {outro['nome']}. Abra o cadastro dele(a) em vez de criar outro.")
 
 
 def _novo_paciente(body: dict, conferir: bool) -> dict:
@@ -1301,6 +1305,7 @@ def consultar_cep(cep: str):
 def get_patient(pid: int):
     own_patient(pid)
     p = _patient(pid)
+    p.pop("acesso_encerrado", None)  # the closed login's password hash (exclusao.py) never leaves the server
     p["idade"] = _idade(p["nascimento"])
     p["anamnese"] = db.loads(p["anamnese"], {})
     p["sessoes"] = [_status_vivo(a) for a in db.rows("SELECT * FROM appointments WHERE patient_id = ? ORDER BY inicio DESC", pid)]
@@ -1472,6 +1477,8 @@ def patch_patient(pid: int, request: Request, body: dict = Body(...)):
     sets.update(_responsavel(sets))
     if sets.get("cpf") and sets["cpf"] != p.get("cpf"):
         _cpf_unico(sets["cpf"], pid)
+    if "status" in sets and sets["status"] not in ("ativo", "alta"):  # archiving is DELETE /api/patients/{pid} (exclusao.py)
+        raise HTTPException(422, "Situação desconhecida.")
     desmarcar: list[int] = []
     if sets.get("status") == "alta" and p["status"] != "alta":
         sets["alta_em"] = iso(db.now())
@@ -1608,6 +1615,7 @@ def create_appointment(body: dict = Body(...)):
     except (KeyError, TypeError, ValueError):
         raise HTTPException(422, "Escolha o paciente.") from None
     p = _patient(pid)
+    exclusao.recusar_arquivado(p)
     try:
         inicio = datetime.fromisoformat(str(body["inicio"]))
         dur = int(body.get("duracao") or _profile()["duracao"])
@@ -2392,6 +2400,7 @@ def create_task(body: dict = Body(...)):
     except (TypeError, ValueError):
         raise HTTPException(422, "Escolha o paciente.") from None
     equipe.exigir_clinico(p["id"])
+    exclusao.recusar_arquivado(p)
     titulo = str(body.get("titulo") or "").strip()[:200]
     if not titulo:
         raise HTTPException(422, "Dê um nome para a tarefa.")

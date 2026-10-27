@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Icone } from "../components/Desenhos";
-import { CalendarPlus, ClipboardList, Copy, KeyRound, Phone } from "lucide-react";
+import { ArchiveRestore, CalendarPlus, ClipboardList, Copy, Flag, KeyRound, Phone, RotateCcw } from "lucide-react";
 import { useAcesso, useApp } from "../App";
 import type { Acesso } from "../lib/acesso";
 import { enderecoPublico } from "../lib/marca";
@@ -12,7 +12,7 @@ import { Avatar, changed, CHARGE, Chip, Drawer, ErrorBox, Field, Kpi, Loading, S
 import { NewSession } from "./Agenda";
 import { AltaDrawer, TabMedidas, TabPlano, TabTarefas, useLargura } from "./Acompanhamento";
 import { TabDocumentos } from "../components/Documentos";
-import type { Alert, Appointment, Charge, ChaveModelo, LinkAcesso, Message, Note, Patient, Registro, Scale } from "../lib/types";
+import type { Alert, Appointment, Charge, ChaveModelo, Exclusao, LinkAcesso, Message, Note, Patient, Registro, Scale } from "../lib/types";
 import { abrirWhatsappDepois, copiarDepois, linkWhatsapp, MODELOS, numeroWhatsapp, WhatsAppDrawer } from "../components/WhatsApp";
 import { TranscricoesDoPaciente } from "../components/Transcricao";
 import { LembretesPaciente } from "../components/Lembretes";
@@ -72,6 +72,7 @@ export default function PatientPage({ id }: { id: number }) {
   // "Mensagem no WhatsApp": from the header, the Cadastro tab, or ?whatsapp=boas-vindas right after the sign-up
   const [zap, setZap] = useState<ChaveModelo | "" | null>(null);
   const pedidoZap = MODELOS.find((m) => m === loc.params.get("whatsapp")) ?? null;
+  const excluir = useExcluir();
   useEffect(() => { if (p) podarRascunhos(p); }, [p]);
   if (!valido || (error && /não encontrad/i.test(error))) return <NaoEncontrado />;
   if (error) return <ErrorBox msg={error} retry={reload} voltar={{ href: "/pacientes", rotulo: "Voltar para Pacientes" }} />;
@@ -92,10 +93,14 @@ export default function PatientPage({ id }: { id: number }) {
   const sugestao = prox ? isoMin(new Date(parse(prox.inicio).getTime() + (p.frequencia === "quinzenal" ? 14 : p.frequencia === "mensal" ? 28 : 7) * 86400000)) : `${now.slice(0, 10)}T`;
   const setTab = (t: Tab) => navigate(`/pacientes/${id}${t === "resumo" ? "" : `?aba=${t}`}`, true);
   const app = p.acesso.estado;
-  const mais = [
+  // archived (excluded with a history, app/exclusao.py): read only, for the psychologist alone
+  const arquivado = p.status === "arquivado";
+  const retomar = () => act(() => api.patch(`/patients/${p.id}`, { status: "ativo" }), "Paciente de volta ao atendimento.");
+  const desarquivar = () => act(() => api.post(`/patients/${p.id}/desarquivar`, {}), "Cadastro desarquivado.");
+  // the discharge has its own button beside the name; the menu keeps the rest, with "Excluir" last
+  const mais = arquivado ? [] : [
     ...(cel && acesso.pode("pacientes_editar") ? [{ texto: app === "sem" ? "Convidar para o app" : `App do paciente: ${ESTADO_APP[app].toLowerCase()}`, fazer: () => setConvite(true) }] : []),
-    ...(clin && p.status === "ativo" ? [{ texto: "Dar alta", fazer: () => setAlta(true) }] : []),
-    ...(clin && p.status === "alta" ? [{ texto: "Retomar atendimento", fazer: () => act(() => api.patch(`/patients/${p.id}`, { status: "ativo" }), "Paciente de volta ao atendimento.") }] : []),
+    ...(acesso.master ? [{ texto: "Excluir paciente", perigo: true, fazer: () => void excluir(p) }] : []),
   ];
 
   return (
@@ -112,21 +117,27 @@ export default function PatientPage({ id }: { id: number }) {
             {/* the patient's own debt: a plan's charge is the plan's to pay */}
             {(() => { const v = p.cobrancas.filter((c) => c.status === "atrasado" && !c.informado_em && !c.convenio_id).reduce((t, c) => t + c.valor, 0); return v > 0 ? <Chip tone="bad">{money(v)} em atraso</Chip> : null; })()}
             {p.cobrancas.some((c) => c.informado_em && c.status !== "pago" && c.status !== "cancelada") && <Chip tone="brand">Avisou que pagou: confirme o recebimento</Chip>}
-            {clin && acesso.pode("agenda_editar") && semPresenca.length > 0 && (
+            {clin && !arquivado && acesso.pode("agenda_editar") && semPresenca.length > 0 && (
               <a className="chip warn" href={`/pacientes/${p.id}?aba=prontuario`} onClick={onLink(`/pacientes/${p.id}?aba=prontuario`)}>
                 {semPresenca.length === 1 ? `Confirme a presença de ${dm(semPresenca[0].inicio)}` : `Confirme a presença de ${semPresenca.length} sessões`}</a>
             )}
-            {p.status !== "alta" && menorDeIdade(p.nascimento, now) && !p.responsavel_nome?.trim() && <Chip tone="warn">Menor sem responsável</Chip>}
+            {p.status === "ativo" && menorDeIdade(p.nascimento, now) && !p.responsavel_nome?.trim() && <Chip tone="warn">Menor sem responsável</Chip>}
             {/* before the patient has the app, the contract and the questionário go with the invite: no warnings yet */}
-            {p.status !== "alta" && app === "sem" ? null : <>
-              {p.status !== "alta" && (p.contrato_pendente ? <Chip tone="warn">Contrato a aceitar</Chip> : !p.contrato_aceito_em && <Chip tone="warn">Contrato não enviado</Chip>)}
-              {clin && p.status !== "alta" && p.questionario_inicial?.ativo && Object.values(p.anamnese || {}).every((v) => !String(v ?? "").trim()) && <Chip tone="warn">Anamnese a preencher</Chip>}
+            {p.status !== "ativo" || app === "sem" ? null : <>
+              {p.contrato_pendente ? <Chip tone="warn">Contrato a aceitar</Chip> : !p.contrato_aceito_em && <Chip tone="warn">Contrato não enviado</Chip>}
+              {clin && p.questionario_inicial?.ativo && Object.values(p.anamnese || {}).every((v) => !String(v ?? "").trim()) && <Chip tone="warn">Anamnese a preencher</Chip>}
             </>}
-            {p.status !== "alta" && app === "sem" && <Chip>Ainda sem o app: convide para {first(p.nome)} entrar nas sessões</Chip>}
+            {p.status === "ativo" && app === "sem" && <Chip>Ainda sem o app: convide para {first(p.nome)} entrar nas sessões</Chip>}
             {!clin && <Chip tone="outline">Sem acesso clínico</Chip>}
             {p.status === "alta" && <Chip tone="outline">Alta</Chip>}
+            {arquivado && <Chip tone="outline">Arquivado</Chip>}
           </div>
         </div>
+        {arquivado ? (
+          <div className="row wrap p-acoes">
+            {acesso.master && <button type="button" className="btn" onClick={desarquivar}><ArchiveRestore size={16} />Desarquivar</button>}
+          </div>
+        ) : (
         <div className="row wrap p-acoes">
           {clin && prox && prox.inicio.slice(0, 10) === now.slice(0, 10) && <button type="button" className="btn primary" onClick={() => navigate(`/sala/${prox.id}`)}>Entrar na sala</button>}
           {(acesso.pode("pacientes_ver") || acesso.pode("agenda_confirmar") || acesso.pode("financeiro_cobrar")) &&
@@ -136,9 +147,18 @@ export default function PatientPage({ id }: { id: number }) {
             ? <button type="button" className="btn primary" onClick={() => setConvite(true)}><KeyRound size={15} />Convidar para o app</button>
             : <button type="button" className="btn" onClick={() => setConvite(true)}><KeyRound size={15} />App do paciente
                 <Chip tone={app === "ativo" ? "ok" : app === "vencido" ? "warn" : "outline"}>{ESTADO_APP[app]}</Chip></button>)}
+          {clin && p.status === "ativo" && <button type="button" className="btn" onClick={() => setAlta(true)}><Flag size={15} />Dar alta</button>}
+          {clin && p.status === "alta" && <button type="button" className="btn" onClick={retomar}><RotateCcw size={15} />Retomar atendimento</button>}
           <Menu rotulo="Mais ações" itens={mais} />
         </div>
+        )}
       </div>
+      {arquivado && (
+        <div className="note arquivado-aviso">
+          <b>Cadastro arquivado{p.arquivado_em ? ` em ${dmy(p.arquivado_em)}` : ""}.</b> O prontuário, os documentos e os pagamentos ficam guardados
+          {p.guardar_ate ? ` até ${dmy(p.guardar_ate)}` : ""} (pelo menos 5 anos, contados do último registro) e só você vê. Para mudar algo, desarquive.
+        </div>
+      )}
       <AbasPaciente p={p} tab={tab} setTab={setTab} abas={abas} now={now} />
       <div role="tabpanel" id="pac-painel" aria-labelledby={`pac-aba-${tab}`} className="pac-painel">
       {tab === "resumo" && (clin ? <Resumo p={p} now={now} /> : <ResumoAdm p={p} now={now} />)}
@@ -150,7 +170,8 @@ export default function PatientPage({ id }: { id: number }) {
       {tab === "documentos" && <TabDocumentos p={p} />}
       {tab === "tarefas" && <TabTarefas key={aba ?? ""} p={p} now={now} modoInicial={aba?.startsWith("questionario") ? "questionario" : "tarefa"} />}
       {tab === "financeiro" && <Financeiro p={p} />}
-      {tab === "cadastro" && <Cadastro p={p} onZap={() => setZap("")} clin={clin} editar={acesso.pode("pacientes_editar")} />}
+      {tab === "cadastro" && <Cadastro p={p} onZap={() => setZap("")} clin={clin} editar={acesso.pode("pacientes_editar") && !arquivado}
+        onExcluir={acesso.master && !arquivado ? () => void excluir(p) : undefined} />}
       </div>
       {convite && <AccessDrawer p={p} now={now} onClose={() => setConvite(false)} />}
       {alta && <AltaDrawer p={p} agora={now} onClose={() => setAlta(false)} />}
@@ -158,6 +179,55 @@ export default function PatientPage({ id }: { id: number }) {
       {(zap !== null || pedidoZap) && <WhatsAppDrawer pid={p.id} modelo={zap || pedidoZap || undefined}
         onClose={() => { setZap(null); if (pedidoZap) navigate(`/pacientes/${id}${tab === "resumo" ? "" : `?aba=${tab}`}`, true); }} />}
     </>
+  );
+}
+
+/** "Excluir paciente": the server says what it means for this one (app/exclusao.py) and the window says it first. With
+ *  nothing in the record it goes entirely; with a history it is archived, kept for the CFP's 5 years. */
+function useExcluir() {
+  const act = useAction();
+  const confirmar = useConfirmar();
+  const toast = useToast();
+  return async (p: Patient) => {
+    const ex = await act(() => api.get<Exclusao>(`/patients/${p.id}/exclusao`));
+    if (!ex || ex.modo === "arquivado") return;
+    const nome = first(p.nome);
+    const sim = ex.modo === "apagar"
+      ? await confirmar({ titulo: "Tem certeza da exclusão?", texto: `O cadastro de ${p.nome} será apagado por completo. Isso não pode ser desfeito.`,
+          confirmar: "Excluir paciente", perigo: true })
+      : await confirmar({ titulo: `Excluir ${p.nome}?`, texto: <ComoArquiva ex={ex} nome={nome} />, confirmar: "Excluir e arquivar", perigo: true, digitar: nome });
+    if (!sim) return;
+    const r = await act(() => api.del<{ modo: "apagar" | "arquivar" }>(`/patients/${p.id}?modo=${ex.modo}`));
+    if (!r) return;
+    if (r.modo === "apagar") {
+      toast("Cadastro excluído.");
+      navigate("/pacientes");
+    } else {
+      toast(`${nome} está em Pacientes, Arquivados.`);
+      navigate("/pacientes?aba=arquivados");
+    }
+  };
+}
+
+/** What archiving keeps and what it takes away, said before the psychologist types the name. */
+function ComoArquiva({ ex, nome }: { ex: Exclusao; nome: string }) {
+  const fut = ex.futuras ?? 0, cob = ex.cobrancas_abertas ?? 0;
+  const quanto = [fut ? plural(fut, "sessão", "sessões") : "", cob ? plural(cob, "cobrança", "cobranças") : ""].filter(Boolean).join(" e ");
+  return (
+    <div className="col exclusao" style={{ gap: 10 }}>
+      <p style={{ margin: 0 }}>{nome} tem registros de atendimento: {ex.motivos.join(", ")}.</p>
+      <p style={{ margin: 0 }}>Pela Resolução CFP 01/2009 e 06/2019, o prontuário e os documentos ficam guardados por pelo menos 5 anos, contados do
+        último registro{ex.guardar_ate ? <>: até <b>{dmy(ex.guardar_ate)}</b></> : null}. Confirme as regras do seu CRP.</p>
+      <div>
+        <b>O que acontece ao excluir</b>
+        <ul>
+          <li>Some das listas, da agenda futura e das buscas.</li>
+          <li>O acesso de {nome} ao app é removido.</li>
+          <li>As sessões futuras e as cobranças em aberto são canceladas{quanto ? ` (${quanto})` : ""}.</li>
+          <li>O prontuário, as evoluções, os documentos, os questionários e os pagamentos ficam guardados e só você pode ver, em Pacientes, Arquivados.</li>
+        </ul>
+      </div>
+    </div>
   );
 }
 
@@ -371,7 +441,7 @@ function LinhaMensagem({ m, p, now }: { m: Saida; p: Patient; now: string }) {
     : st === "lido" ? ["lida", "ok"] : st === "entregue" ? ["entregue", "ok"] : st === "enviado" || m.enviada_em ? ["enviada", "ok"]
     : st === "enviando" ? ["saindo agora", ""] : ["falhou", "sem_autorizacao", "vencido"].includes(st) ? ["não saiu", "bad"] : ["preparada, ainda não enviada", "warn"];
   const conviteFeito = m.origem === "cadastro" && p.acesso.estado !== "sem";
-  const mandar = tom === "warn" && !conviteFeito && m.canal === "WhatsApp" && !!numeroWhatsapp(p.telefone) && parse(now).getTime() - parse(m.quando).getTime() < 3 * 86400000;
+  const mandar = tom === "warn" && !conviteFeito && p.status !== "arquivado" && m.canal === "WhatsApp" && !!numeroWhatsapp(p.telefone) && parse(now).getTime() - parse(m.quando).getTime() < 3 * 86400000;
   return (
     <li style={{ gridTemplateColumns: "60px minmax(0, 1fr)" }}><span className="t">{dm(m.quando)}</span>
       <span><b style={{ fontWeight: 600 }}>{m.assunto}</b> <span className={tom === "bad" ? "msg-falhou" : "muted"}>{m.canal === "WhatsApp" ? "no WhatsApp" : `por ${m.canal.toLowerCase()}`}, {rotulo}
@@ -938,7 +1008,7 @@ function cadastroDe(p: Patient) {
     ...emergencia(p) };
 }
 
-function Cadastro({ p, onZap, clin = true, editar = true }: { p: Patient; onZap: () => void; clin?: boolean; editar?: boolean }) {
+function Cadastro({ p, onZap, clin = true, editar = true, onExcluir }: { p: Patient; onZap: () => void; clin?: boolean; editar?: boolean; onExcluir?: () => void }) {
   const act = useAction();
   const { ov } = useApp();
   const acesso = useAcesso();
@@ -1007,7 +1077,7 @@ function Cadastro({ p, onZap, clin = true, editar = true }: { p: Patient; onZap:
               <button type="button" className="btn primary" disabled={!sujo || !!falta} onClick={salvar}>Salvar cadastro</button>
               <span className="small muted" role="status">{falta && sujo ? falta : sujo ? "Alterações não salvas" : "Tudo salvo."}</span>
             </div>
-          ) : <p className="small muted">Pelo seu acesso, o cadastro é só para consulta.</p>}
+          ) : <p className="small muted">{p.status === "arquivado" ? "Cadastro arquivado: só para consulta." : "Pelo seu acesso, o cadastro é só para consulta."}</p>}
         </div>
       </section>
       <section className="card col" style={{ gap: 14 }}>
@@ -1031,8 +1101,14 @@ function Cadastro({ p, onZap, clin = true, editar = true }: { p: Patient; onZap:
             {clin && <div><button type="button" className="btn sm" onClick={() => act(() => api.patch(`/patients/${p.id}`, { status: "ativo" }), "Paciente de volta ao atendimento.")}>Retomar atendimento</button></div>}
           </div>
         )}
-        {clin && p.status === "ativo" && <p className="tiny muted">Para dar alta, use o menu de mais ações, ao lado do nome de {first(p.nome)}.</p>}
         <p className="tiny muted">Registro aberto em {parse(p.desde).toLocaleDateString("pt-BR")}.</p>
+        {onExcluir && (
+          <div className="zona-cuidado">
+            <h3>Zona de cuidado</h3>
+            <p className="small muted">Sem nenhum atendimento, o cadastro é apagado. Com registros, {first(p.nome)} vai para os arquivados e o prontuário fica guardado pelo prazo do CFP.</p>
+            <div><button type="button" className="btn danger" onClick={onExcluir}>Excluir paciente</button></div>
+          </div>
+        )}
       </section>
     </div>
   );

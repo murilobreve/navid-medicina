@@ -21,7 +21,8 @@ PACIENTES = [("id", "Código"), ("nome", "Nome"), ("cpf", "CPF"), ("nascimento",
              ("status", "Situação"), ("desde", "Desde"), ("alta_em", "Alta em"), ("tipo", "Particular ou convênio"), ("carteirinha", "Carteirinha"),
              ("valor", "Valor da sessão"), ("frequencia", "Frequência"), ("abordagem", "Abordagem"), ("endereco", "Endereço"),
              ("contato_emergencia", "Contato de emergência"), ("responsavel_nome", "Responsável"), ("responsavel_cpf", "CPF do responsável"),
-             ("demanda", "Demanda"), ("contrato_aceito_em", "Contrato aceito em")]
+             ("demanda", "Demanda"), ("contrato_aceito_em", "Contrato aceito em"),
+             ("arquivado_em", "Arquivado em"), ("guardar_ate", "Guardar até")]  # an archived patient is here too (exclusao.py)
 SESSOES = [("id", "Código"), ("patient_id", "Código do paciente"), ("nome", "Paciente"), ("inicio", "Início"), ("duracao", "Duração (min)"),
            ("status", "Situação"), ("iniciada_em", "Começou em"), ("encerrada_em", "Terminou em")]
 COBRANCAS = [("id", "Código"), ("patient_id", "Código do paciente"), ("nome", "Paciente"), ("descricao", "Descrição"), ("valor", "Valor"),

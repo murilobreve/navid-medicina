@@ -1249,7 +1249,7 @@ def pacientes_pelo_telefone(fone: str) -> list[dict]:
     if len(n) < 10:
         return []
     return [{"id": p["id"], "nome": p["nome"], "status": p["status"]}
-            for p in db.rows("SELECT id, nome, telefone, status FROM patients ORDER BY status = 'ativo' DESC, nome")
+            for p in db.rows("SELECT id, nome, telefone, status FROM patients WHERE status != 'arquivado' ORDER BY status = 'ativo' DESC, nome")
             if len(t := _digitos(p["telefone"])) >= 10 and t[:2] == n[:2] and t[-8:] == n[-8:]]
 
 

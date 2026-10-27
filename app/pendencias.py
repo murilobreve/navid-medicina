@@ -211,7 +211,7 @@ def _mensagens(d: date, agora: datetime) -> list[dict]:
                      "COALESCE(p.nome, o.para) nome, COALESCE(NULLIF(p.telefone, ''), json_extract(o.dados, '$.telefone')) telefone, p.email "
                      "FROM outbox o LEFT JOIN patients p ON p.id = o.patient_id "
                      # the day-before reminder has its own line (the confirmation); the hour-before one, with the room's link, is listed
-                     f"WHERE o.enviada_em IS NULL AND (o.origem NOT IN ('lembrete', 'pedido') OR json_extract(o.dados, '$.modelo') = 'navid_lembrete_1h') {sem_dinheiro}"
+                     f"WHERE o.enviada_em IS NULL AND COALESCE(p.status, '') != 'arquivado' AND (o.origem NOT IN ('lembrete', 'pedido') OR json_extract(o.dados, '$.modelo') = 'navid_lembrete_1h') {sem_dinheiro}"
                      "AND ((o.canal = 'WhatsApp' AND o.wa_status NOT IN ('enviando', 'enviado', 'entregue', 'lido')) "
                      f"     OR (o.canal = 'E-mail' AND COALESCE(json_extract(o.dados, '$.email'), '') NOT IN ('enviando', 'enviado') {na_fila})) "
                      f"AND {vale} AND o.quando >= ? ORDER BY o.quando, o.id", *args, iso(agora - timedelta(days=3))):
@@ -310,7 +310,7 @@ def _evolucoes(d: date, agora: datetime) -> list[dict]:
     hoje = agora.date()
     out = []
     for a in db.rows("SELECT a.id, a.inicio, a.patient_id, p.nome, EXISTS (SELECT 1 FROM notes n WHERE n.appointment_id = a.id) rascunho "
-                     "FROM appointments a JOIN patients p ON p.id = a.patient_id WHERE a.status = 'realizada' AND a.inicio >= ? AND a.inicio <= ? "
+                     "FROM appointments a JOIN patients p ON p.id = a.patient_id WHERE a.status = 'realizada' AND a.inicio >= ? AND a.inicio <= ? AND p.status != 'arquivado' "
                      "AND NOT EXISTS (SELECT 1 FROM notes n WHERE n.appointment_id = a.id AND n.rascunho = 0) ORDER BY a.inicio DESC LIMIT 15",
                      (hoje - timedelta(days=14)).isoformat(), iso(agora)):
         dia = date.fromisoformat(a["inicio"][:10])
@@ -330,7 +330,7 @@ def _registros(d: date, agora: datetime) -> list[dict]:
     hoje = agora.date()
     out = []
     for r in db.rows("SELECT r.patient_id, p.nome, COUNT(*) n, MIN(r.criado_em) desde, GROUP_CONCAT(DISTINCT r.tipo) tipos FROM registros r "
-                     "JOIN patients p ON p.id = r.patient_id WHERE r.lido_em IS NULL AND r.privado = 0 GROUP BY r.patient_id ORDER BY desde"):
+                     "JOIN patients p ON p.id = r.patient_id WHERE r.lido_em IS NULL AND r.privado = 0 AND p.status != 'arquivado' GROUP BY r.patient_id ORDER BY desde"):
         nomes = [abordagens.REGISTROS.get(t, {}).get("nome", "Registro") for t in (r["tipos"] or "").split(",") if t]
         texto = ", ".join(dict.fromkeys(nomes))
         texto = (texto[:1].upper() + texto[1:] if texto else "Registro") + f". Chegou {_rel(date.fromisoformat(r['desde'][:10]), hoje)}."
@@ -370,7 +370,7 @@ def _escalas(d: date, agora: datetime) -> list[dict]:
     hoje = agora.date()
     por: dict[int, dict] = {}
     for s in db.rows("SELECT s.id, s.tipo, s.pontos, s.data, s.patient_id, p.nome FROM scales s JOIN patients p ON p.id = s.patient_id "
-                     "WHERE s.data >= ? ORDER BY s.data DESC, s.id DESC LIMIT 40", (hoje - timedelta(days=3)).isoformat()):
+                     "WHERE s.data >= ? AND p.status != 'arquivado' ORDER BY s.data DESC, s.id DESC LIMIT 40", (hoje - timedelta(days=3)).isoformat()):
         g = por.setdefault(s["patient_id"], {"nome": s["nome"], "ultima": s["id"], "data": s["data"], "escalas": {}})
         g["escalas"].setdefault(s["tipo"], s)  # the latest of each questionnaire
     if len(por) > MAX_ESCALAS:

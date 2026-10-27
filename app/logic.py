@@ -290,6 +290,8 @@ def enviar(c, patient_id: int | None, canal: str, assunto: str, texto: str, orig
     consultório turned that on and the patient agreed; the text here stays for the manual link.
     The patient's phone also gets a notice, with a generic text of its own, when they turned notices on (push.py);
     `aviso` carries what that text needs (the session a reminder is about)."""
+    if patient_id is not None and c.execute("SELECT 1 FROM patients WHERE id = ? AND status = 'arquivado'", (patient_id,)).fetchone():
+        return  # an archived patient (exclusao.py) gets nothing more from the clinic
     c.execute("INSERT INTO outbox (patient_id, canal, assunto, texto, origem, quando, para, dados) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
               (patient_id, canal, assunto, texto, origem, iso(db.now()), para, json.dumps(dados or {})))
     if patient_id is not None:
@@ -596,6 +598,8 @@ def limpeza() -> bool:
         # transcripts whose period ended (the psychologist chose it when turning them on)
         c.execute("DELETE FROM transcricoes WHERE apagar_em IS NOT NULL AND apagar_em < ?", (iso(agora),))
         c.execute("INSERT INTO meta (chave, valor) VALUES ('limpeza', ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor", (hoje,))
+    from . import exclusao  # it builds on this module
+    exclusao.apagar_vencidos()  # archived patients past their 5 years, only with NAVID_APAGAR_ARQUIVADOS=1
     with db.trava():
         db.connect().execute("PRAGMA optimize")
     return True
@@ -713,7 +717,7 @@ def emails_da_fila() -> int:
     agora = db.now()
     vale, args = mensagem_vale(agora)  # a receipt whose payment was undone never goes
     linhas = db.rows("SELECT o.id, o.assunto, o.texto, o.dados, p.email FROM outbox o JOIN patients p ON p.id = o.patient_id "
-                     "WHERE o.canal = 'E-mail' AND o.enviada_em IS NULL AND o.quando >= ? AND (json_extract(o.dados, '$.email') IS NULL "
+                     "WHERE o.canal = 'E-mail' AND o.enviada_em IS NULL AND o.quando >= ? AND p.status != 'arquivado' AND (json_extract(o.dados, '$.email') IS NULL "
                      "  OR (json_extract(o.dados, '$.email') = 'sem_email' AND p.email LIKE '%@%') "
                      "  OR (json_extract(o.dados, '$.email') = 'falhou' AND json_extract(o.dados, '$.email_tentativas') < ? "
                      f"      AND json_extract(o.dados, '$.email_em') < ?)) AND {vale} ORDER BY o.id LIMIT ?",

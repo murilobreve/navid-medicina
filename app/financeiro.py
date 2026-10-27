@@ -24,7 +24,7 @@ from datetime import date, timedelta
 from fastapi import APIRouter, Body, HTTPException
 from fastapi.responses import Response
 
-from . import auth, custos, db, jornada, logic
+from . import auth, custos, db, exclusao, jornada, logic
 from .db import iso, log
 
 router = APIRouter(prefix="/api")
@@ -847,9 +847,10 @@ def receber_varias(body: dict = Body(...)):
 def nova_cobranca(body: dict = Body(...)):
     """A charge outside the sessions: a session not on the agenda, a report, a package. `repetir`: every month, N times."""
     pid = int(body.get("patient_id") or 0)
-    p = db.row("SELECT id, nome FROM patients WHERE id = ?", pid)
+    p = db.row("SELECT id, nome, status FROM patients WHERE id = ?", pid)
     if not p:
         _erro("Escolha o paciente.")
+    exclusao.recusar_arquivado(p)
     descricao = _texto(body.get("descricao")) or "Sessão avulsa"
     valor = _valor(body.get("valor"))
     venc = _data(body.get("vencimento") or db.now().date().isoformat(), "A data")
