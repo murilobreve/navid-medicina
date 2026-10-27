@@ -120,10 +120,15 @@ def test_perguntas_de_todo_dia_sem_a_ia(roteiro):
 def test_texto_de_todas_as_rodadas_sem_as_notas_dela(roteiro):
     c, slug = _psi("conv-texto@exemplo.com.br", "Helena Duarte")
     c.post("/api/patients", json={"nome": "Ana Souza", "telefone": "11987654322"})
-    roteiro["respostas"] = [ferramenta("buscar_pacientes", {"texto": "ana"}, dizer="Vou olhar o cadastro da Ana."),
-                            texto("A Ana está com o cadastro em dia. ⟦cartões: nada⟧\n(Preparado neste momento: Marcar sessão [aguardando aprovação])")]
+    # words that only announce a lookup (or a note to herself in English) are not the answer; what she found is
+    roteiro["respostas"] = [ferramenta("buscar_pacientes", {"texto": "ana"}, 1, dizer="Vou olhar o cadastro da Ana."),
+                            ferramenta("ver_cadastro_paciente", {"paciente": "Ana"}, 2, dizer="A Ana tem o WhatsApp certo. I'll check the rest."),
+                            texto("O resto do cadastro também está em dia. ⟦cartões: nada⟧\n(Preparado neste momento: Marcar sessão [aguardando aprovação])")]
     m = c.post("/api/secretaria/conversa", json={"texto": "a Ana está com o cadastro certo?"}).json()["mensagem"]
-    assert m["texto"] == "Vou olhar o cadastro da Ana.\n\nA Ana está com o cadastro em dia."
+    assert m["texto"] == "O resto do cadastro também está em dia."
+    # an answer whose only words came beside a lookup keeps them
+    roteiro["respostas"] = [ferramenta("buscar_pacientes", {"texto": "ana"}, 1, dizer="Vou ver."), texto("")]
+    assert c.post("/api/secretaria/conversa", json={"texto": "e a Ana?"}).json()["mensagem"]["texto"] == "Vou ver."
 
 
 def test_remarcar_pelo_nome_e_pelo_horario(roteiro):

@@ -1158,19 +1158,18 @@ def marcos(de: date, ate: date) -> list[dict]:
             out.append({"data": d["data"][:10], "tipo": "conta", "titulo": f"Vence: {d['descricao']}", "valor": d["valor"],
                         "detalhe": "Conta a pagar", "link": "/financeiro?aba=custos", "chave": f"despesa:{d['id']}"})
         from . import custos
+        # the bills the rules will make and have not made yet: any repetition (every day, some weekdays, every 2 months...).
+        # A bill made already counts by which of its rule it is (its month, or its day), even if it was moved or skipped
         geradas = {(r["custo_id"], r["mes"]) for r in db.rows("SELECT custo_id, mes FROM despesas WHERE custo_id IS NOT NULL AND mes >= ? AND mes <= ?",
-                                                                de_s[:7], ate_s[:7])}
-        for r in db.rows("SELECT * FROM custos WHERE tipo IN ('mensal', 'anual', 'parcelada') AND inicio <= ? AND (fim IS NULL OR fim >= ?)",
-                         ate_s[:7], de_s[:7]):
-            mes = de_s[:7]
-            while mes <= ate_s[:7]:
-                if r["inicio"] <= mes and (not r["fim"] or mes <= r["fim"]) and (r["tipo"] != "anual" or mes[5:] == r["inicio"][5:]) \
-                        and (r["id"], mes) not in geradas:
-                    dia = custos._dia(mes, r["dia"])
-                    if de_s <= dia <= ate_s:
-                        out.append({"data": dia, "tipo": "conta", "titulo": f"Vence: {r['descricao']}", "valor": r["valor"],
-                                    "detalhe": "Conta a pagar (prevista)", "link": "/financeiro?aba=custos", "chave": f"custo:{r['id']}:{mes}"})
-                mes = custos.soma(mes, 1)
+                                                                de_s[:7], ate_s + "~")}
+        for r in db.rows(f"SELECT * FROM custos WHERE tipo IN ({custos._EM_SQL}) AND inicio <= ? AND (fim IS NULL OR fim >= ?)", ate_s[:7], de_s[:7]):
+            if custos.por_dia(r) and not r["inicio_data"]:
+                continue
+            for chave, dia in custos.ocorrencias(r, de, ate):
+                if (r["id"], chave) not in geradas:
+                    out.append({"data": dia.isoformat(), "tipo": "conta", "titulo": f"Vence: {r['descricao']}", "valor": r["valor"],
+                                "detalhe": f"Conta a pagar (prevista, {custos.descrever(r)})", "link": "/financeiro?aba=custos",
+                                "chave": f"custo:{r['id']}:{chave}"})
     except Exception:  # noqa: BLE001 - the costs' tables of an older file: no bills on the agenda
         pass
     try:

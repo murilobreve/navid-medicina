@@ -1028,7 +1028,9 @@ def test_every_kind_of_cost_adds_up_month_by_month(api):
     assert d["equilibrio"]["sessoes"] is None or d["equilibrio"]["sessoes"] > 0
 
     for ruim in ({"descricao": "x", "categoria": "nada", "tipo": "mensal", "valor": 1},
-                 {"descricao": "x", "categoria": "aluguel", "tipo": "semanal", "valor": 1},
+                 {"descricao": "x", "categoria": "aluguel", "tipo": "de vez em quando", "valor": 1},
+                     {"descricao": "x", "categoria": "aluguel", "tipo": "intervalo", "valor": 1},
+                     {"descricao": "x", "categoria": "limpeza", "tipo": "semanal", "valor": 1, "dias_semana": "sextou"},
                  {"descricao": "x", "categoria": "simples", "tipo": "percentual", "valor": 150},
                  {"descricao": "", "categoria": "aluguel", "tipo": "mensal", "valor": 1},
                  {"descricao": "x", "categoria": "aluguel", "tipo": "mensal", "valor": 1, "inicio": "1990-01"},
