@@ -143,8 +143,8 @@ async def _tamanho(request: Request, call_next):
     """Refuse a body larger than the screens ever send before it is read: the photo of the consultório is
     under 400 KB and only the posts sent to the phone (up to ten images) are larger. The machine has 256 MB."""
     limite = 24 * 1024 * 1024 if request.url.path == "/api/posts/celular" else 2 * 1024 * 1024  # a stretch of audio is ~100 KB
-    if migracao.ENVIO.fullmatch(request.url.path) or request.url.path == contrato_ia.ROTA:
-        limite = migracao.MAX_CORPO  # one file of a data import, or the contract to import (up to 10 MB), in base64
+    if migracao.ENVIO.fullmatch(request.url.path) or request.url.path in (contrato_ia.ROTA, "/api/secretaria/anexos"):
+        limite = migracao.MAX_CORPO  # one file of a data import, the contract to import or a file for Íris (up to 10 MB), in base64
     if request.headers.get("content-length") is None and "chunked" in request.headers.get("transfer-encoding", "").lower():
         # a body sent in pieces would get past the size check: the screens always say how big it is
         return JSONResponse({"detail": "Envie o tamanho do conteúdo."}, status_code=411)

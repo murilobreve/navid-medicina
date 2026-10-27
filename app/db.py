@@ -767,6 +767,19 @@ CREATE TABLE IF NOT EXISTS secretaria_propostas (
   resolvido_em TEXT
 );
 CREATE INDEX IF NOT EXISTS secretaria_propostas_user ON secretaria_propostas(user_id, estado);
+-- files sent in the conversation (a scanned document, a receipt, a spreadsheet), encrypted, only for who sent them
+CREATE TABLE IF NOT EXISTS secretaria_anexos (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  nome TEXT NOT NULL,
+  tipo TEXT NOT NULL,                           -- imagem | pdf | planilha | documento | texto
+  bytes INTEGER NOT NULL,
+  resumo TEXT NOT NULL DEFAULT '{}',            -- {paginas, linhas, mime}
+  dados BLOB,                                   -- the file, encrypted with the consultório's key
+  miniatura BLOB,                               -- a picture's small copy (the profile's photo, the chat), encrypted
+  criado_em TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS secretaria_anexos_user ON secretaria_anexos(user_id, id);
 """
 
 
