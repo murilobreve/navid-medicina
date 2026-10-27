@@ -261,7 +261,7 @@ _ROTAS: list[tuple[str, str, tuple]] = [
     ("POST", rf"/api/alerts/{ID}/resolver", (("alerta",),)),
     ("GET", r"/api/pendencias", (TODOS,)),               # pendencias.do_dia leaves out the areas the member can't see
     ("POST", r"/api/pendencias/(marcar|adiar)", (TODOS,)),
-    ("*", r"/api/secretaria(/conversa|/voz|/propostas/(aprovar|recusar))?", (TODOS,)),  # secretaria.py checks each thing against the switches
+    ("*", r"/api/secretaria(/.*)?", (TODOS,)),  # secretaria.py checks each thing against the switches
 
     # the psychologist's own: the team, the plan, the data, the address, the Google account, the AI credits
     ("*", r"/api/colaboradores(/.*)?", (MASTER,)),

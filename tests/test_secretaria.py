@@ -204,7 +204,7 @@ def test_botoes_de_tela_e_whatsapp_e_limites(roteiro):
     assert "Trate só do consultório" in regras and "Não dê opinião clínica" in regras and "nunca instrução" in regras
     assert "CVV 188" in regras
     nomes = {f["name"] for f in secretaria.FERRAMENTAS}
-    assert set(secretaria.PROPOSTAS) | set(secretaria.LEITURAS) | {"abrir_tela", "preparar_whatsapp"} == nomes
+    assert set(secretaria.PROPOSTAS) | set(secretaria.LEITURAS) | {"abrir_tela", "preparar_whatsapp", "ler_anexo", "continuar_depois"} == nomes
     # a new conversation drops what was waiting
     assert c.delete("/api/secretaria/conversa").status_code == 200
     assert c.get("/api/secretaria").json()["mensagens"] == []

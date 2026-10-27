@@ -890,12 +890,22 @@ export interface Historico { itens: HistoricoItem[]; mais: boolean; pessoas: { u
 export interface PropostaSecretaria {
   id: number; tipo: "adicionar" | "alterar" | "remover"; resumo: string; detalhe: string;
   estado: "pendente" | "feita" | "recusada" | "erro" | "vencida"; resultado: string;
-  extra: { whatsapp?: ZapSecretaria; link?: LinkSecretaria };
+  extra: { whatsapp?: ZapSecretaria; link?: LinkSecretaria; copiar?: { rotulo: string; texto: string } };
 }
 export interface LinkSecretaria { caminho: string; rotulo: string }
 export interface ZapSecretaria { telefone: string; texto: string; nome: string; outbox_id: number | null }
+/** A file sent in the conversation (a scanned document, a receipt, a photo, a spreadsheet). */
+export interface AnexoSecretaria { id: number; nome: string; tipo: "imagem" | "pdf" | "planilha" | "documento" | "texto"; bytes: number; paginas: number | null; miniatura: boolean }
 export interface MensagemSecretaria {
   id: number; papel: "user" | "assistant"; texto: string; criado_em: string;
   propostas: PropostaSecretaria[]; links: LinkSecretaria[]; whatsapp: ZapSecretaria[];
+  anexos?: AnexoSecretaria[]; auto?: boolean;
 }
-export interface EstadoSecretaria { nome: string; ligada: boolean; motivo: string; mensagens: MensagemSecretaria[]; sugestoes: string[]; voz_servidor: boolean }
+/** What she noticed by herself; `pedido` is what choosing it asks her. */
+export interface AtencaoSecretaria { chave: string; texto: string; pedido: string; botao: string }
+export interface AndamentoSecretaria { ativo: boolean; texto?: string; espera?: string; passos?: string[]; segundos?: number }
+export interface EstadoSecretaria {
+  nome: string; ligada: boolean; motivo: string; mensagens: MensagemSecretaria[]; sugestoes: string[]; voz_servidor: boolean;
+  atencao: AtencaoSecretaria[]; limites: { arquivos: number; bytes: number; total: number };
+}
+export interface RespostaSecretaria { mensagem: MensagemSecretaria; mensagens?: MensagemSecretaria[]; atualizadas?: PropostaSecretaria[] }
