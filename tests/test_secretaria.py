@@ -327,3 +327,40 @@ def test_consulta_outras_telas_sem_nada_clinico(roteiro):
     assert not lida.get("is_error") and "Boas-vindas" in lida["content"] and "Caio" in lida["content"]  # read with the person's session
     recusa = _resultados(roteiro["pedidos"][2])[0]
     assert recusa["is_error"] and "não está na lista" in recusa["content"]  # never the record itself
+
+
+def test_acao_geral_do_catalogo_roda_como_a_tela_e_o_titulo_manda(roteiro):
+    """Any other action of the screens, from the catalog: it runs on a yes as the request the screen would make (its
+    refusals too), and the card's title is what happens, whatever the model sends."""
+    c, slug = _psi("sec-geral@exemplo.com.br", "Vera Luz")
+    pid = c.post("/api/patients", json={"nome": "Rita Melo", "telefone": "11987654321"}).json()["id"]
+    cid = _sql(slug, "INSERT INTO charges (patient_id, valor, vencimento, descricao) VALUES (?, 200, '2026-10-01', 'Sessão de 01/10')", pid)
+    aid = c.post("/api/appointments", json={"patient_id": pid, "inicio": "2026-10-09T15:00", "repetir": 1}).json()["ids"][0]
+    roteiro["respostas"] = [
+        ferramenta("acao_no_navid", {"acao": "mudar-uma-cobranca", "ids": {"cid": cid}, "corpo": {"valor": 150, "status": "x"},
+                                     "descricao": "A cobrança passa a R$ 150."}, 1),
+        # "desmarcar" with another status sent: the title's own value goes, the stray one does not
+        ferramenta("acao_no_navid", {"acao": "desmarcar-a-sessao", "ids": {"aid": aid}, "corpo": {"status": "confirmada", "por": "pac"},
+                                     "descricao": "Desmarcar."}, 2),
+        ferramenta("acao_no_navid", {"acao": "apagar-tudo", "corpo": {}, "descricao": "Apagar tudo."}, 3),
+        texto("Preparei as duas mudanças.")]
+    m = c.post("/api/secretaria/conversa", json={"texto": "a cobrança da Rita é 150 e ela desmarcou sexta"}).json()["mensagem"]
+    assert [p["resumo"] for p in m["propostas"]] == ["Mudar uma cobrança: cobrança de Rita Melo: R$ 200 (Sessão de 01/10)",
+                                                     "Desmarcar a sessão: sessão de Rita Melo de sexta, 09/10 às 15h"]
+    assert "Valor: 150" in m["propostas"][0]["detalhe"] and "Status" not in m["propostas"][0]["detalhe"]
+    assert "Status: cancelada" in m["propostas"][1]["detalhe"] and "Por: pac" in m["propostas"][1]["detalhe"]
+    assert _resultados(roteiro["pedidos"][3])[0]["is_error"]  # nothing outside the catalog
+    r = c.post("/api/secretaria/propostas/aprovar", json={"ids": [p["id"] for p in m["propostas"]]}).json()["propostas"]
+    assert [p["estado"] for p in r] == ["feita", "feita"], r
+    assert _ler(slug, "SELECT valor FROM charges WHERE id = ?", cid) == [{"valor": 150}]
+    assert _ler(slug, "SELECT status FROM appointments WHERE id = ?", aid) == [{"status": "cancelada"}]
+    assert any("o valor de R$ 200 para R$ 150" in a["texto"] for a in _ler(slug, "SELECT texto FROM activity"))  # the screen's own history line
+    # the screen's refusals hold: a paid charge's value
+    _sql(slug, "UPDATE charges SET pago_em = '2026-10-02' WHERE id = ?", cid)
+    roteiro["respostas"] = [ferramenta("acao_no_navid", {"acao": "mudar-uma-cobranca", "ids": {"cid": cid}, "corpo": {"valor": 120},
+                                                         "descricao": "Valor 120."}), texto("Ok.")]
+    p = c.post("/api/secretaria/conversa", json={"texto": "agora 120"}).json()["mensagem"]["propostas"][0]
+    r = c.post("/api/secretaria/propostas/aprovar", json={"ids": [p["id"]]}).json()["propostas"][0]
+    assert r["estado"] == "erro" and "já foi paga" in r["resultado"]
+    # the catalog is in what she reads first, by key
+    assert "- mudar-uma-cobranca: Mudar uma cobrança. ids: cid." in roteiro["pedidos"][0]["system"][0]["text"]

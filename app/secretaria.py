@@ -1164,32 +1164,68 @@ _ALVOS = {
     "mensagem": ("SELECT o.assunto, COALESCE(p.nome, o.para) nome FROM outbox o LEFT JOIN patients p ON p.id = o.patient_id WHERE o.id = ?",
                  lambda r: f"mensagem \"{r['assunto']}\" para {r['nome']}"),
 }
-_SEGMENTO = {"x": r"[^/?]+"}  # every other placeholder is a number
+# actions left out of the catalog here: one that renews the session cookie (the page's address) would sign the person out
+FORA_DO_CATALOGO = {("POST", "/api/endereco")}
+# and one whose body looks like another's (the server could not tell which the card meant)
+TITULOS_FORA = {"dispensar-um-primeiro-passo-da-visao-geral"}
+_TIPOS_LIVRES = {"texto", "numero", "número", "booleano", "objeto", "lista", "data", "id", "cor", "e-mail", "email", "celular", "cpf", "cnpj"}
 
 
-def _acoes() -> list[dict]:
-    try:
-        from .secretaria_acoes import ACOES  # the catalog of the screens' actions
-    except ImportError:  # not written yet: only the tools above
-        return []
-    return ACOES
+def _chave_acao(titulo: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", _sem_acento(titulo)).strip("-")[:70]
 
 
-def _padrao(caminho: str) -> re.Pattern:
-    partes = re.split(r"(\{\w+\})", caminho)
-    return re.compile("".join(f"(?P<{p[1:-1]}>{_SEGMENTO.get(p[1:-1], r'[0-9]+')})" if p.startswith("{") else re.escape(p) for p in partes))
-
-
-def _achar_acao(metodo: str, caminho: str) -> tuple[dict, re.Match] | None:
-    for a in _acoes():
-        if a["metodo"] == metodo and (m := _padrao(a["caminho"]).fullmatch(caminho)):
-            return a, m
+def _regra_campo(desc: str):
+    """What a field's description in the catalog fixes: ("literal", value) for the value that makes the action what its
+    title says ("(obrigatório) cancelada", "booleano true", "null", "texto vazio ''"), ("um_de", {...}) for a closed list,
+    or None. Literal values are set by the server, never taken from the model."""
+    m = re.match(r"\(obrigatório\)\s*(.*)$", desc.strip())
+    if not m:
+        return None
+    resto = m[1].strip().rstrip(".")
+    if resto in ("booleano true", "true"):
+        return ("literal", True)
+    if resto in ("booleano false", "false"):
+        return ("literal", False)
+    if resto == "null":
+        return ("literal", None)
+    if resto.startswith("texto vazio"):
+        return ("literal", "")
+    if re.fullmatch(r"[a-z_\-]+", resto) and resto not in _TIPOS_LIVRES:
+        return ("literal", resto)
+    if re.fullmatch(r"[a-z_\-]+(, [a-z_\-]+)*,? ou [a-z_\-]+", resto):
+        return ("um_de", set(re.split(r", | ou |,", resto)) - {""})
     return None
+
+
+def _acoes() -> dict[str, dict]:
+    """The catalog by key (from its title), each with the path's fixed word for {x} when its notes give one."""
+    global _CATALOGO
+    if _CATALOGO is None:
+        from .secretaria_acoes import ACOES  # the catalog of the screens' actions
+        out = {}
+        for a in ACOES:
+            if (a["metodo"], a["caminho"]) in FORA_DO_CATALOGO:
+                continue
+            k = _chave_acao(a["titulo"])
+            if k in TITULOS_FORA:
+                continue
+            while k in out:
+                k += "-2"
+            fixo = re.search(r"Use \{x\} = ([\w\-]+)", a.get("notas") or "")
+            out[k] = {**a, "chave": k, "x": fixo[1] if fixo else None}
+        _CATALOGO = out
+    return _CATALOGO
+
+
+_CATALOGO: dict[str, dict] | None = None
 
 
 def _valor_txt(v) -> str:
     if isinstance(v, bool):
         return "sim" if v else "não"
+    if v is None:
+        return "(vazio)"
     if isinstance(v, (dict, list)):
         return _json(v)[:300]
     t = str(v)
@@ -1197,33 +1233,56 @@ def _valor_txt(v) -> str:
 
 
 def prep_acao_no_navid(e: dict):
-    pedido = re.sub(r"\s+", " ", str(e.get("acao") or "")).strip()
-    m = re.fullmatch(r"(POST|PUT|PATCH|DELETE) (/api/[^\s?]+)(\?[\w=&\-.%]*)?", pedido)
-    if not m:
-        raise Recusa("A ação vai como \"MÉTODO /api/caminho\", com os números no lugar das chaves, por exemplo \"PATCH /api/charges/12\".")
-    metodo, caminho, consulta = m[1], m[2], m[3] or ""
-    achou = _achar_acao(metodo, caminho)
-    if not achou:
-        raise Recusa("Essa ação não está no catálogo do Navid. Use uma das ações do guia, ou explique o caminho e mostre o botão da tela.")
-    acao, ids = achou
-    _exigir(metodo, caminho)
-    corpo = e.get("corpo") if isinstance(e.get("corpo"), dict) else {}
+    chave = str(e.get("acao") or "").strip()
+    acao = _acoes().get(chave)
+    if not acao:
+        perto = [k for k in _acoes() if any(p in k for p in _chave_acao(chave).split("-") if len(p) > 4)][:5]
+        raise Recusa("Essa ação não está no catálogo do Navid." + (f" Parecidas: {', '.join(perto)}." if perto else "")
+                     + " Use a chave de uma ação do catálogo, ou explique o caminho e mostre o botão da tela.")
+    ids = e.get("ids") if isinstance(e.get("ids"), dict) else {}
+
+    def trocar(m: re.Match) -> str:
+        nome = m[1]
+        v = acao["x"] if nome == "x" and acao["x"] else ids.get(nome)
+        if v is None or not re.fullmatch(r"[0-9]+" if nome != "x" else r"[\w\-]+", str(v)):
+            raise Recusa(f"Falta {'o número' if nome != 'x' else 'o valor'} de {{{nome}}} em ids (consulte antes).")
+        return str(v)
+
+    caminho = re.sub(r"\{(\w+)\}", trocar, acao["caminho"])
+    _exigir(acao["metodo"], caminho)
+    pedido = e.get("corpo") if isinstance(e.get("corpo"), dict) else {}
+    corpo, faltam = {}, []
+    for campo, desc in (acao.get("corpo") or {}).items():
+        if campo == "_antes":
+            continue
+        regra = _regra_campo(desc)
+        if regra and regra[0] == "literal":
+            corpo[campo] = regra[1]  # what makes this action the one its title says
+        elif campo in pedido:
+            if regra and regra[0] == "um_de" and pedido[campo] not in regra[1]:
+                raise Recusa(f"{campo}: as opções são " + ", ".join(sorted(regra[1])) + ".")
+            corpo[campo] = pedido[campo]
+        elif desc.startswith("(obrigatório)"):
+            faltam.append(campo)
+    if faltam:
+        raise Recusa("Faltam campos: " + ", ".join(faltam) + ".")
     if len(_json(corpo)) > 20000:
         raise Recusa("Essa mudança é grande demais para o cartão. Faça pela tela.")
     alvo = ""
-    numeros = [int(v) for v in ids.groupdict().values() if (v or "").isdigit()]
+    numeros = [int(v) for k, v in ids.items() if f"{{{k}}}" in acao["caminho"] and str(v).isdigit()]
     if acao.get("alvo") in _ALVOS and numeros:
         sql, fmt = _ALVOS[acao["alvo"]]
         r = db.row(sql, numeros[0])
         if not r:
-            raise Recusa("Não achei o que essa ação muda. Consulte antes (buscar_pacientes, ver_agenda, ver_cobrancas).")
+            raise Recusa("Não achei o que essa ação muda. Consulte antes (buscar_pacientes, ver_agenda, ver_cobrancas, consultar_tela).")
         alvo = fmt(r)
+    metodo = acao["metodo"]
     tipo = "remover" if metodo == "DELETE" else "adicionar" if metodo == "POST" else "alterar"
-    resumo = acao["titulo"] + (f": {alvo}" if alvo else "")
     linhas = [f"{k.replace('_', ' ').capitalize()}: {_valor_txt(v)}" for k, v in corpo.items()]
     descricao = re.sub(r"\s+", " ", str(e.get("descricao") or "")).strip()[:300]
-    detalhe = " ".join(x for x in (descricao, ("Campos: " + "; ".join(linhas) + ".") if linhas else "", acao.get("notas") or "") if x)
-    return tipo, resumo, detalhe, {"acao": f"{metodo} {caminho}{consulta}", "corpo": corpo, "descricao": descricao}
+    notas = re.sub(r"Use \{x\} = [\w\-]+\.?\s*", "", acao.get("notas") or "").strip()
+    detalhe = " ".join(x for x in (descricao, ("Campos: " + "; ".join(linhas) + ".") if linhas else "", notas) if x)
+    return tipo, acao["titulo"] + (f": {alvo}" if alvo else ""), detalhe, {"metodo": metodo, "caminho": caminho, "corpo": corpo}
 
 
 _cookies: contextvars.ContextVar[dict] = contextvars.ContextVar("secretaria_cookies", default={})  # the approving person's cookies (aprovar)
@@ -1231,7 +1290,7 @@ _cookies: contextvars.ContextVar[dict] = contextvars.ContextVar("secretaria_cook
 
 def exec_acao_no_navid(a: dict):
     from starlette.testclient import TestClient
-    metodo, caminho = a["acao"].split(" ", 1)
+    metodo, caminho = a["metodo"], a["caminho"]
     cliente = TestClient(_rota_main().app, base_url="http://navid.interno", cookies=_cookies.get(), raise_server_exceptions=False)
     r = cliente.request(metodo, caminho, json=a["corpo"] if metodo != "DELETE" or a["corpo"] else None)
     if r.status_code >= 400:
@@ -1397,9 +1456,9 @@ FERRAMENTAS = [
     _ferramenta("criar_lembrete", "PREPARA um item nas pendências do psicólogo (algo a fazer, com dia e hora opcionais).",
                 {"titulo": _T, "dia": _DATA, "hora": {"type": "string", "description": "HH:MM"}}, ["titulo"]),
     _ferramenta("acao_no_navid", "PREPARA qualquer outra ação que o psicólogo faria numa tela e que nenhuma ferramenta acima faz, escolhida no "
-                "catálogo \"Ações do Navid\" do guia. acao: \"MÉTODO /api/caminho\" com os números no lugar das chaves (por exemplo \"PATCH "
-                "/api/charges/12\"); corpo: os campos do catálogo; descricao: uma frase simples do que vai acontecer. Consulte antes os números.",
-                {"acao": _T, "corpo": {"type": "object"}, "descricao": _T}, ["acao", "descricao"]),
+                "catálogo \"Ações do Navid\" do guia. acao: a chave da ação (o que vem antes dos dois-pontos na linha do catálogo); ids: os números "
+                "do caminho, como {\"cid\": 12} (consulte antes); corpo: os campos da ação; descricao: uma frase simples do que vai acontecer.",
+                {"acao": _T, "ids": {"type": "object"}, "corpo": {"type": "object"}, "descricao": _T}, ["acao", "descricao"]),
     _ferramenta("abrir_tela", "Mostra um botão que leva a uma tela do Navid. Use os caminhos do guia (com ?aba= quando for uma aba); na ficha "
                 "de um paciente, troque {id} pelo número dele (buscar_pacientes), e na sala pelo número da sessão (ver_agenda). É a única forma de "
                 "dar um link: nunca escreva caminhos ou links no texto.", {"caminho": _T, "rotulo": _T}, ["caminho"]),
@@ -1469,10 +1528,12 @@ o botão. Sempre que mandar a pessoa a uma tela, mostre o botão.
 def _catalogo_txt() -> str:
     linhas = ["\n\n# Ações do Navid (para acao_no_navid)",
               "Cada linha: a ação, o que faz, os campos do corpo e o que acontece. Prefira as ferramentas próprias quando existirem."]
-    for a in _acoes():
-        campos = "; ".join(f"{k}: {v}" for k, v in (a.get("corpo") or {}).items())
-        linhas.append(f"- {a['metodo']} {a['caminho']}: {a['titulo']}." + (f" Campos: {campos}." if campos else "")
-                      + (f" {a['notas']}" if a.get("notas") else ""))
+    for k, a in _acoes().items():
+        ids = [n for n in re.findall(r"\{(\w+)\}", a["caminho"]) if not (n == "x" and a["x"])]
+        campos = "; ".join(f"{c}: {v}" for c, v in (a.get("corpo") or {}).items() if c != "_antes")
+        notas = re.sub(r"Use \{x\} = [\w\-]+\.?\s*", "", a.get("notas") or "").strip()
+        linhas.append(f"- {k}: {a['titulo']}." + (f" ids: {', '.join(ids)}." if ids else "") + (f" Campos: {campos}." if campos else "")
+                      + (f" {notas}" if notas else ""))
     return "\n".join(linhas)
 
 
