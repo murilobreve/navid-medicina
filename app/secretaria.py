@@ -8,6 +8,7 @@ the same checks, messages, charges and history. A member of the team gets only w
 the change is prepared and when it is approved. Claude Haiku 5.5 answers (NAVID_SECRETARIA_MODELO changes it); each
 message is one request of the feature "secretaria" (central.RECURSOS_IA). Off where patients' data stays in Brazil."""
 
+import contextvars
 import json
 import os
 import re
@@ -265,7 +266,189 @@ def ver_configuracoes(e: dict) -> dict:
     return out
 
 
-LEITURAS = {"buscar_pacientes": buscar_pacientes, "ver_agenda": ver_agenda, "horarios_livres": horarios_livres,
+# the patient's record as the Cadastro tab shows it (main._cadastro and main.patch_patient check each one again): label,
+# kind. Never the care itself (demand, scales, formulation, anamnesis): that is the psychologist's, in the record.
+CAMPOS_PACIENTE = {
+    "nome": ("Nome", "texto"), "nome_social": ("Nome social", "texto"), "telefone": ("Celular", "texto"), "email": ("E-mail", "texto"),
+    "nascimento": ("Nascimento", "data"), "cpf": ("CPF", "texto"), "genero": ("Gênero", "opcoes"), "estado_civil": ("Estado civil", "opcoes"),
+    "religiao": ("Religião", "opcoes"), "religiao_outra": ("Qual religião", "texto"), "profissao": ("Profissão", "texto"),
+    "escolaridade": ("Escolaridade", "opcoes"), "contato_preferido": ("Prefere contato por", "opcoes"),
+    "emergencia_nome": ("Contato de emergência", "texto"), "emergencia_vinculo": ("Vínculo do contato de emergência", "opcoes"),
+    "emergencia_telefone": ("Celular do contato de emergência", "texto"), "valor": ("Valor por sessão", "dinheiro"),
+    "frequencia": ("Frequência", "opcoes"), "modalidade": ("Modalidade que prefere", "opcoes"), "forma_pagamento": ("Forma de pagamento", "opcoes"),
+    "dia_pagamento": ("Melhor dia para pagamento", "texto"), "disponibilidade": ("Disponibilidade de horário", "disponibilidade"),
+    "cep": ("CEP", "texto"), "rua": ("Rua", "texto"), "numero": ("Número", "texto"), "complemento": ("Complemento", "texto"),
+    "bairro": ("Bairro", "texto"), "cidade": ("Cidade", "texto"), "uf": ("Estado", "texto"), "pais": ("País", "texto"),
+    "responsavel_nome": ("Responsável (nome)", "texto"), "responsavel_cpf": ("Responsável (CPF)", "texto"),
+}
+
+
+def _opcoes_paciente() -> dict[str, tuple]:
+    m = _rota_main()
+    return {**m.ESCOLHAS, "contato_preferido": m.CONTATOS, "emergencia_vinculo": m.VINCULOS, "frequencia": tuple(m.FREQUENCIAS),
+            "modalidade": m.MODALIDADES, "forma_pagamento": m.FORMAS_PAGAMENTO}
+
+
+def _disp_txt(d) -> str:
+    """{"1": [19, 20, 21], "2": [8, 9, 10, 11]} -> "terça das 19h às 22h; quarta das 8h às 12h"."""
+    d = db.loads(d, {}) if isinstance(d, str) else (d or {})
+    partes = []
+    for k in sorted(d, key=int):
+        hs = sorted(int(h) for h in d[k])
+        faixas, ini = [], None
+        for i, h in enumerate(hs):
+            ini = h if ini is None else ini
+            if i + 1 == len(hs) or hs[i + 1] != h + 1:
+                faixas.append(f"das {ini}h às {h + 1}h")
+                ini = None
+        partes.append(f"{DIAS_SEMANA[int(k)]} " + " e ".join(faixas))
+    return "; ".join(partes) or "(vazia)"
+
+
+def _disponibilidade(v, atual: dict, acrescentar: bool) -> dict:
+    """[{dia, inicio, fim}] (or a dict already by weekday) -> {"weekday": [start hours]}: a session may start in each hour
+    from inicio up to fim (exclusive), from 6h to 22h."""
+    out = {k: set(v2) for k, v2 in (atual or {}).items()} if acrescentar else {}
+    if isinstance(v, dict):
+        itens = [{"dia": k, "horas": hs} for k, hs in v.items()]
+    elif isinstance(v, list):
+        itens = v
+    else:
+        raise Recusa("A disponibilidade vai como lista de dias com horário: [{dia, inicio, fim}].")
+    for it in itens:
+        if not isinstance(it, dict):
+            raise Recusa("A disponibilidade vai como lista de dias com horário: [{dia, inicio, fim}].")
+        dias = _dias(it.get("dia"))
+        if "horas" in it:
+            horas = {int(h) for h in it["horas"] if str(h).isdigit()}
+        else:
+            try:
+                h0 = int(str(it.get("inicio") or "08:00")[:2])
+                h1 = int(str(it.get("fim") or "22:00")[:2])
+            except ValueError:
+                raise Recusa("Os horários da disponibilidade vão como HH:MM.") from None
+            horas = set(range(max(6, h0), min(23, h1)))
+        horas = {h for h in horas if 6 <= h <= 22}
+        if not horas:
+            raise Recusa("Faltou o horário de algum dia da disponibilidade.")
+        for d in dias:
+            out.setdefault(str(d), set()).update(horas)
+    return {k: sorted(v2) for k, v2 in sorted(out.items(), key=lambda x: int(x[0])) if v2}
+
+
+def ver_cadastro_paciente(e: dict) -> dict:
+    p = _paciente(e.get("patient_id"))
+    _exigir("GET", f"/api/patients/{p['id']}")
+    r = db.row("SELECT * FROM patients WHERE id = ?", p["id"]) or {}
+    out = {"id": p["id"]}
+    for k, (rotulo, tipo) in CAMPOS_PACIENTE.items():
+        v = r.get(k)
+        out[rotulo] = _disp_txt(v) if tipo == "disponibilidade" else (v if v not in (None, "") else "")
+    out["Tipo de atendimento"] = "convênio" if r.get("tipo") == "convenio" else "particular"
+    return out
+
+
+def prep_editar_cadastro_paciente(e: dict):
+    p = _paciente(e.get("patient_id"))
+    _exigir("PATCH", f"/api/patients/{p['id']}")
+    if equipe.eh_membro() and not equipe.pode("pacientes_editar"):
+        raise Recusa("O acesso de quem está falando não inclui mudar cadastros.")
+    campos = e.get("campos") if isinstance(e.get("campos"), dict) else {}
+    if not campos:
+        raise Recusa("Diga o que muda no cadastro (campos).")
+    r = db.row("SELECT * FROM patients WHERE id = ?", p["id"]) or {}
+    opcoes = _opcoes_paciente()
+    corpo, mudancas = {}, []
+    for k, v in campos.items():
+        if k not in CAMPOS_PACIENTE:
+            raise Recusa(f"O cadastro não tem o campo {k}. Campos: " + ", ".join(CAMPOS_PACIENTE) + ".")
+        rotulo, tipo = CAMPOS_PACIENTE[k]
+        if tipo == "disponibilidade":
+            novo = _disponibilidade(v, db.loads(r.get("disponibilidade"), {}) or {}, e.get("disponibilidade_modo") == "acrescentar")
+            antes, depois = _disp_txt(r.get("disponibilidade")), _disp_txt(novo)
+        elif tipo == "opcoes":
+            novo = next((o for o in ("", *opcoes[k]) if _sem_acento(str(o)) == _sem_acento(str(v or "")).replace(" ", "_")
+                         or _sem_acento(str(o)) == _sem_acento(str(v or ""))), None)
+            if novo is None:
+                raise Recusa(f"{rotulo}: as opções são " + ", ".join(map(str, opcoes[k])) + ".")
+            antes, depois = r.get(k) or "(vazio)", novo or "(vazio)"
+        elif tipo == "dinheiro":
+            try:
+                novo = float(str(v).replace("R$", "").replace(",", ".").strip())
+            except ValueError:
+                raise Recusa("O valor por sessão é um número em reais.") from None
+            antes, depois = logic.reais(r["valor"]) if r.get("valor") else "(vazio)", logic.reais(novo)
+        elif tipo == "data":
+            novo = _dia(v, "a data").isoformat() if v else ""
+            antes, depois = r.get(k) or "(vazio)", novo or "(vazio)"
+        else:
+            novo = re.sub(r"\s+", " ", str(v or "")).strip()[:200]
+            antes, depois = r.get(k) or "(vazio)", novo or "(vazio)"
+        if str(antes) == str(depois):
+            continue
+        corpo[k] = novo
+        mudancas.append(f"{rotulo} de {antes} para {depois}")
+    if not corpo:
+        raise Recusa("O cadastro já está assim.")
+    resumo = f"Mudar o cadastro de {p['nome']}: " + mudancas[0] if len(mudancas) == 1 else f"Mudar o cadastro de {p['nome']} ({len(mudancas)} campos)"
+    detalhe = "" if len(mudancas) == 1 else "; ".join(mudancas) + "."
+    if "disponibilidade" in corpo:
+        detalhe = (detalhe + " " if detalhe else "") + "A disponibilidade ajuda a oferecer horários; ela ainda não marca sessão."
+    return "alterar", resumo, detalhe, {"patient_id": p["id"], "campos": corpo}
+
+
+def exec_editar_cadastro_paciente(a: dict):
+    _rota_main().patch_patient(a["patient_id"], None, dict(a["campos"]))
+    return "Cadastro atualizado.", {"link": {"caminho": f"/pacientes/{a['patient_id']}?aba=cadastro", "rotulo": "Abrir o cadastro"}}
+
+
+# what else she may read, as the screens read it (with the person's own session): nothing clinical. Path: what it holds
+CONSULTAS = {
+    "/api/fluxo": "fluxo de caixa: entradas e saídas, com id (de, ate: AAAA-MM-DD)",
+    "/api/custos": "custos e contas do mês, com id (mes: AAAA-MM)",
+    "/api/financeiro/resumo": "resumo do financeiro (periodo: dia, semana ou mes; data: AAAA-MM-DD)",
+    "/api/cobrancas": "cobranças por filtro e quem deve (filtro: aberto, atrasadas, pagas, todas; busca)",
+    "/api/convenios": "convênios cadastrados, com id",
+    "/api/convenios/faturamento": "faturamento dos convênios (mes: AAAA-MM)",
+    "/api/receita": "recibos do Receita Saúde do mês (mes: AAAA-MM)",
+    "/api/outbox": "mensagens da clínica, com id (estado: pendentes, enviadas ou todas; busca)",
+    "/api/automations": "automações, ligadas ou não, com as mensagens",
+    "/api/mensagens": "os textos das mensagens da clínica",
+    "/api/afazeres": "os itens do psicólogo nas pendências, com id",
+    "/api/eventos": "compromissos que não são sessão, com id (de, ate: AAAA-MM-DD)",
+    "/api/agenda/pedidos": "pedidos de horário vindos da página, com id",
+    "/api/agenda/sugestoes": "sugestões da agenda (remanejar, encaixar, oferecer à lista de espera)",
+    "/api/agenda/preferencias": "preferências da agenda",
+    "/api/gestao": "painel de gestão: dinheiro, sessões, faltas e ocupação (periodo: meses)",
+    "/api/questionario-inicial": "o questionário inicial e as perguntas",
+    "/api/contrato": "o modelo de contrato e os campos",
+    "/api/artigos": "os artigos do site",
+    "/api/site": "o site da clínica",
+    "/api/tributos/resumo": "resumo dos impostos",
+    "/api/tributos/calendario": "prazos de impostos",
+    "/api/video": "a sala das sessões (Navid ou Google Meet)",
+}
+MAX_CONSULTA = 9000  # characters of an answer she reads
+
+
+def consultar_tela(e: dict) -> dict:
+    from starlette.testclient import TestClient
+    caminho = str(e.get("caminho") or "").strip()
+    base, _, consulta = caminho.partition("?")
+    if base not in CONSULTAS or (consulta and not re.fullmatch(r"[\w=&\-.%:]+", consulta)):
+        raise Recusa("Essa consulta não está na lista. As que existem: " + ", ".join(CONSULTAS) + ".")
+    _exigir("GET", base)
+    r = TestClient(_rota_main().app, base_url="http://navid.interno", cookies=_cookies.get(), raise_server_exceptions=False).get(caminho)
+    if r.status_code >= 400:
+        try:
+            raise Recusa(str(r.json().get("detail") or "Não consegui ler essa tela."))
+        except ValueError:
+            raise Recusa("Não consegui ler essa tela.") from None
+    texto = _json(r.json())
+    return {"dados": texto[:MAX_CONSULTA] + ("... (cortado: peça um período menor)" if len(texto) > MAX_CONSULTA else "")}
+
+
+LEITURAS = {"buscar_pacientes": buscar_pacientes, "ver_cadastro_paciente": ver_cadastro_paciente, "consultar_tela": consultar_tela, "ver_agenda": ver_agenda, "horarios_livres": horarios_livres,
             "ver_cobrancas": ver_cobrancas, "ver_pendencias": ver_pendencias, "ver_lista_espera": ver_lista_espera,
             "ver_configuracoes": ver_configuracoes}
 
@@ -650,23 +833,43 @@ def exec_remover_lista_espera(a: dict):
     return "Tirado da lista de espera.", {}
 
 
-# the settings she changes herself; the rest she explains and opens (abrir_tela)
+# the settings she changes with mudar_configuracao: (label, kind, what it changes). Kinds check the value before the card;
+# main.put_profile checks it again when it is approved. Working hours, messages, automations and a few switches have
+# tools of their own; the rest (pictures and colours, layout, approaches, contract text, team, plan, security, invoices,
+# Asaas, Google, import, data) she explains and opens (abrir_tela).
 CONFIG = {
+    "nome": ("o nome profissional", "texto", "Aparece nas mensagens, nos recibos, no contrato e para o paciente."),
+    "crp": ("o CRP", "crp", ""),
+    "email": ("o e-mail profissional", "email", ""),
+    "telefone": ("o WhatsApp da clínica", "texto", ""),
+    "titulo_prof": ("a assinatura (Psicóloga ou Psicólogo)", "opcoes", ""),
+    "nome_consultorio": ("o nome da clínica", "texto", "Aparece nas mensagens aos pacientes e na página."),
+    "apresentacao": ("a apresentação da página", "texto_longo", ""),
+    "boas_vindas": ("a mensagem de boas-vindas do app do paciente", "texto_longo", ""),
+    "instagram": ("o Instagram", "texto", ""),
     "valor_sessao": ("o valor padrão da sessão", "dinheiro", "Vale para as sessões marcadas daqui em diante de quem não tem um valor próprio."),
     "duracao": ("a duração padrão da sessão", "minutos", "Vale para as sessões marcadas daqui em diante."),
     "antecedencia_cancelamento": ("a regra de cancelamento (horas de antecedência para desmarcar sem cobrança)", "horas",
-                                  "Vale para os próximos cancelamentos."),
+                                  "Vale para os próximos cancelamentos. Quem já aceitou o contrato recebe a versão nova pelo Contrato."),
     "antecedencia_agendamento": ("a antecedência mínima para o paciente marcar pelo app ou pela página", "horas", ""),
+    "confirmar_quando": ("quando mandar a confirmação das sessões", "opcoes", "Muda a partir das próximas confirmações."),
     "chave_pix": ("a chave Pix", "texto", "As cobranças que ainda não saíram passam a levar a chave nova."),
-    "telefone": ("o WhatsApp da clínica", "texto", ""),
     "cidade": ("a cidade", "texto", ""),
-    "nome_consultorio": ("o nome da clínica", "texto", "Aparece nas mensagens aos pacientes e na página."),
     "aceitando": ("se a página aceita pacientes novos", "sim_nao", ""),
     "mostrar_horarios": ("se a página mostra os horários livres", "sim_nao", ""),
+    "mostrar_whatsapp": ("se a página mostra o botão do WhatsApp", "sim_nao", ""),
+    "mostrar_endereco": ("se a página mostra o endereço", "sim_nao", ""),
+    "end_logradouro": ("a rua e o número do consultório", "texto", ""),
+    "end_bairro": ("o bairro do consultório", "texto", ""),
+    "end_uf": ("o estado (UF)", "uf", ""),
+    "end_cep": ("o CEP", "cep", ""),
+    "seo_titulo": ("o título da página no Google", "texto", ""),
+    "seo_descricao": ("a descrição da página no Google", "texto_longo", ""),
 }
+OPCOES = {"titulo_prof": {"Psicóloga": "Psicóloga", "Psicólogo": "Psicólogo", "": "nenhuma"}, "confirmar_quando": logic.CONFIRMAR}
 
 
-def _fmt_config(tipo: str, v) -> str:
+def _fmt_config(tipo: str, v, campo: str = "") -> str:
     if v in (None, ""):
         return "(vazio)"
     if tipo == "dinheiro":
@@ -677,42 +880,241 @@ def _fmt_config(tipo: str, v) -> str:
         return f"{int(v)} horas"
     if tipo == "sim_nao":
         return "sim" if v else "não"
-    return str(v)
+    if tipo == "opcoes":
+        return str(OPCOES[campo].get(v, v)).lower() if campo == "confirmar_quando" else str(OPCOES[campo].get(v, v))
+    t = str(v)
+    return f"\"{t[:80]}...\"" if len(t) > 80 else f"\"{t}\"" if tipo == "texto_longo" else t
+
+
+def _campos_do_membro() -> set[str] | None:
+    """The settings a member's switches let them change (equipe.PERFIL_CAMPOS); None for the psychologist (all)."""
+    if not equipe.eh_membro():
+        return None
+    return set().union(*(c for k, c in equipe.PERFIL_CAMPOS.items() if equipe.pode(k)))
+
+
+def _exigir_campo(campo: str) -> None:
+    pode = _campos_do_membro()
+    if pode is not None and campo not in pode:
+        raise Recusa("O acesso de quem está falando não inclui essa configuração.")
 
 
 def prep_mudar_configuracao(e: dict):
     _exigir("PUT", "/api/profile")
     campo = e.get("campo")
     if campo not in CONFIG:
-        raise Recusa("Esse ajuste não é feito por aqui. Explique o caminho e ofereça o botão da tela (abrir_tela).")
-    if equipe.eh_membro() and campo not in set().union(*(c for k, c in equipe.PERFIL_CAMPOS.items() if equipe.pode(k))):
-        raise Recusa("O acesso de quem está falando não inclui essa configuração.")
+        raise Recusa("Esse ajuste não é feito por aqui. Veja se outra ferramenta faz (horários, mensagens, automações) ou explique o caminho "
+                     "e mostre o botão da tela (abrir_tela).")
+    _exigir_campo(campo)
     rotulo, tipo, detalhe = CONFIG[campo]
     v = e.get("valor")
     try:
         if tipo == "dinheiro":
             t = str(v).replace("R$", "").strip()
             novo = float(t.replace(".", "").replace(",", ".") if "," in t else t)
+            if not 1 <= novo <= 100000:
+                raise ValueError
         elif tipo in ("minutos", "horas"):
             novo = int(float(v))
         elif tipo == "sim_nao":
-            novo = v if isinstance(v, bool) else str(v).strip().lower() in ("sim", "true", "1", "ligado", "ligar")
+            novo = v if isinstance(v, bool) else str(v).strip().lower() in ("sim", "true", "1", "ligado", "ligar", "mostrar")
+        elif tipo == "opcoes":
+            novo = next((k for k, r in OPCOES[campo].items() if str(v or "").strip().lower() in (k.lower(), str(r).lower())), None)
+            if novo is None:
+                raise Recusa(f"Para {rotulo}, as opções são: " + ", ".join(f"{k or 'nenhuma'} ({r})" if k != r else str(r) for k, r in OPCOES[campo].items()) + ".")
         else:
-            novo = str(v or "").strip()
+            novo = re.sub(r"[ \t]+", " ", str(v or "")).strip()
+            if tipo == "crp" and novo and not re.fullmatch(r"\d{2}\s*/\s*\d{3,6}(-?[A-Za-z])?", novo):
+                raise Recusa("O CRP vai com a região e o número, por exemplo 06/123456.")
+            if tipo == "email" and novo and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", novo):
+                raise Recusa("Esse e-mail não parece certo.")
+            if tipo == "uf":
+                novo = novo.upper()
+                if novo and not re.fullmatch(r"[A-Z]{2}", novo):
+                    raise Recusa("O estado é a sigla de duas letras, por exemplo SP.")
+            if tipo == "cep":
+                novo = re.sub(r"\D", "", novo)
+                if novo and len(novo) != 8:
+                    raise Recusa("O CEP tem 8 números.")
     except (TypeError, ValueError):
         raise Recusa(f"Não entendi o valor para {rotulo}.") from None
     atual = db.value(f"SELECT {campo} FROM profile WHERE id = 1")
     if tipo == "sim_nao":
         atual = bool(atual)
+    if campo == "confirmar_quando":
+        atual = logic.confirmar_quando()  # never chosen: the default the reminders follow
     igual = (atual is not None and float(atual) == float(novo)) if tipo in ("dinheiro", "minutos", "horas") else (atual or "") == novo
     if igual:
         raise Recusa(f"{rotulo[0].upper() + rotulo[1:]} já está assim.")
-    return "alterar", f"Mudar {rotulo} de {_fmt_config(tipo, atual)} para {_fmt_config(tipo, novo)}", detalhe, {"campo": campo, "valor": novo}
+    return ("alterar", f"Mudar {rotulo} de {_fmt_config(tipo, atual, campo)} para {_fmt_config(tipo, novo, campo)}", detalhe,
+            {"campo": campo, "valor": novo})
 
 
 def exec_mudar_configuracao(a: dict):
     _rota_main().put_profile({a["campo"]: a["valor"]})
     return "Configuração mudada.", {}
+
+
+DIAS_CHAVE = {"segunda": 0, "terca": 1, "quarta": 2, "quinta": 3, "sexta": 4, "sabado": 5, "domingo": 6}
+
+
+def _dias(v) -> list[int]:
+    out = []
+    for x in v if isinstance(v, list) else [v]:
+        k = _sem_acento(str(x)).replace("-feira", "").strip()
+        if k.isdigit() and 0 <= int(k) <= 6:
+            out.append(int(k))
+        elif k[:3] in {d[:3] for d in DIAS_CHAVE}:
+            out.append(next(n for d, n in DIAS_CHAVE.items() if d[:3] == k[:3]))
+        else:
+            raise Recusa("Os dias vão pelo nome: segunda, terça, quarta, quinta, sexta, sábado, domingo.")
+    return sorted(set(out))
+
+
+def _dias_txt(dias: list[int]) -> str:
+    if not dias:
+        return "nenhum dia"
+    if len(dias) > 2 and dias == list(range(dias[0], dias[-1] + 1)):
+        return f"{DIAS_SEMANA[dias[0]]} a {DIAS_SEMANA[dias[-1]]}"
+    nomes = [DIAS_SEMANA[d] for d in dias]
+    return nomes[0] if len(nomes) == 1 else ", ".join(nomes[:-1]) + " e " + nomes[-1]
+
+
+def _horarios_txt(h: dict) -> str:
+    pausa = h.get("intervalo") or []
+    return (f"{_dias_txt(h.get('dias') or [])}, das {h.get('inicio')} às {h.get('fim')}"
+            + (f", almoço das {pausa[0]} às {pausa[1]}" if len(pausa) == 2 else ", sem almoço"))
+
+
+def prep_mudar_horarios_atendimento(e: dict):
+    _exigir("PUT", "/api/profile")
+    _exigir_campo("horarios")
+    from . import seed  # late: seed builds on main
+    perfil = db.row("SELECT horarios, duracao FROM profile WHERE id = 1") or {}
+    atual = db.loads(perfil.get("horarios"), seed.HORARIOS)
+    novo = {"dias": list(atual.get("dias") or []), "inicio": atual.get("inicio"), "fim": atual.get("fim"), "intervalo": list(atual.get("intervalo") or [])}
+    if e.get("dias") is not None:
+        novo["dias"] = _dias(e["dias"])
+    if e.get("incluir_dias"):
+        novo["dias"] = sorted(set(novo["dias"]) | set(_dias(e["incluir_dias"])))
+    if e.get("tirar_dias"):
+        novo["dias"] = sorted(set(novo["dias"]) - set(_dias(e["tirar_dias"])))
+    for k, campo in (("primeira_sessao", "inicio"), ("ultima_termina", "fim")):
+        if e.get(k):
+            novo[campo] = str(e[k]).strip()[:5]
+    if e.get("sem_almoco"):
+        novo["intervalo"] = []
+    elif e.get("almoco_inicio") or e.get("almoco_fim"):
+        pausa = novo["intervalo"] or ["12:00", "13:00"]
+        novo["intervalo"] = [str(e.get("almoco_inicio") or pausa[0]).strip()[:5], str(e.get("almoco_fim") or pausa[1]).strip()[:5]]
+    _http(_rota_main()._horarios, novo, int(perfil.get("duracao") or 50))
+    if _rota_main()._igual(novo, {**novo, **atual, "dias": sorted(atual.get("dias") or [])}):
+        raise Recusa("Os horários de atendimento já estão assim.")
+    return ("alterar", f"Mudar os horários de atendimento de {_horarios_txt(atual)} para {_horarios_txt(novo)}",
+            "Os horários livres da agenda, do app do paciente e da página passam a seguir isso. Sessões já marcadas não mudam.", {"horarios": novo})
+
+
+def exec_mudar_horarios_atendimento(a: dict):
+    _rota_main().put_profile({"horarios": a["horarios"]})
+    return "Horários de atendimento mudados.", {}
+
+
+def prep_ligar_automacao(e: dict):
+    chave = e.get("automacao")
+    nomes = {k: (t, d) for k, t, d in logic.automacoes()}
+    if chave not in nomes:
+        raise Recusa("Automação desconhecida. As que existem: " + ", ".join(f"{k} ({t})" for k, (t, _) in nomes.items()) + ".")
+    _exigir("PATCH", f"/api/automations/{chave}")
+    ligar = bool(e.get("ligada"))
+    if logic.ligada(chave) == ligar:
+        raise Recusa(f"A automação \"{nomes[chave][0]}\" já está {'ligada' if ligar else 'desligada'}.")
+    return "alterar", f"{'Ligar' if ligar else 'Desligar'} a automação \"{nomes[chave][0]}\"", nomes[chave][1], {"automacao": chave, "ligada": ligar}
+
+
+def exec_ligar_automacao(a: dict):
+    _rota_main().toggle_automation(a["automacao"], {"ligada": a["ligada"]})
+    return f"Automação {'ligada' if a['ligada'] else 'desligada'}.", {}
+
+
+def prep_mudar_texto_mensagem(e: dict):
+    _exigir("PUT", "/api/profile")
+    _exigir_campo("mensagens")
+    chave = e.get("mensagem")
+    if chave not in logic.MENSAGENS:
+        raise Recusa("Mensagem desconhecida. As que existem: " + ", ".join(f"{k} ({v[0]})" for k, v in logic.MENSAGENS.items()) + ".")
+    nome = logic.MENSAGENS[chave][0]
+    if e.get("voltar_ao_padrao"):
+        return ("alterar", f"Voltar a mensagem \"{nome}\" ao texto do Navid", f"Texto: {logic.padrao_msg(chave)[:400]}",
+                {"mensagem": chave, "texto": ""})
+    texto = str(e.get("texto") or "").strip()[:1500]
+    if not texto:
+        raise Recusa("Falta o texto novo da mensagem.")
+    if estranhas := logic.palavras_estranhas(chave, texto):
+        raise Recusa(f"Essa mensagem não preenche " + ", ".join("{" + w + "}" for w in estranhas) + ". Ela aceita: "
+                     + ", ".join("{" + w + "}" for w in sorted(logic.palavras_da(chave))) + ".")
+    return "alterar", f"Mudar o texto da mensagem \"{nome}\"", f"Texto novo: {texto[:400]}", {"mensagem": chave, "texto": texto}
+
+
+def exec_mudar_texto_mensagem(a: dict):
+    msgs = {k: v for k, v in (db.loads(db.value("SELECT mensagens FROM profile WHERE id = 1"), {}) or {}).items() if k in logic.MENSAGENS}
+    if a["texto"]:
+        msgs[a["mensagem"]] = a["texto"]
+    else:
+        msgs.pop(a["mensagem"], None)  # Navid's own text again
+    _rota_main().put_profile({"mensagens": msgs})
+    return "Texto da mensagem mudado.", {}
+
+
+def prep_ligar_questionario_inicial(e: dict):
+    from . import questionario_inicial  # late: it builds on main's modules
+    _exigir("PUT", "/api/questionario-inicial")
+    ligar = bool(e.get("ligado"))
+    if questionario_inicial.ativo() == ligar:
+        raise Recusa(f"O questionário inicial já está {'ligado' if ligar else 'desligado'}.")
+    return ("alterar", f"{'Ligar' if ligar else 'Desligar'} o questionário inicial dos pacientes novos",
+            "Ele vai junto com o link de acesso de quem for cadastrado." if ligar else "Os pacientes novos não recebem mais o questionário.", {"ligado": ligar})
+
+
+def exec_ligar_questionario_inicial(a: dict):
+    from . import questionario_inicial
+    _http(questionario_inicial.salvar, {"ativo": a["ligado"]})
+    return f"Questionário inicial {'ligado' if a['ligado'] else 'desligado'}.", {}
+
+
+def prep_contrato_automatico(e: dict):
+    _exigir("PUT", "/api/contrato")
+    ligar = bool(e.get("ligado"))
+    if bool(db.value("SELECT contrato_auto FROM profile WHERE id = 1")) == ligar:
+        raise Recusa(f"O envio automático do contrato já está {'ligado' if ligar else 'desligado'}.")
+    return ("alterar", f"{'Ligar' if ligar else 'Desligar'} o envio automático do contrato ao cadastrar o paciente", "", {"ligado": ligar})
+
+
+def exec_contrato_automatico(a: dict):
+    from . import contrato
+    contrato.put_contrato({"auto": a["ligado"]})
+    return f"Envio automático do contrato {'ligado' if a['ligado'] else 'desligado'}.", {}
+
+
+def prep_mudar_preferencias_agenda(e: dict):
+    _exigir("PUT", "/api/agenda/preferencias")
+    atual = agenda.preferencias()
+    corpo, partes = {}, []
+    if e.get("pular_feriados") is not None and bool(e["pular_feriados"]) != bool(atual.get("feriados")):
+        corpo["feriados"] = bool(e["pular_feriados"])
+        partes.append("pular os feriados nacionais nas séries" if corpo["feriados"] else "não pular mais os feriados nas séries")
+    if e.get("max_sessoes_por_dia"):
+        corpo["max_dia"] = int(e["max_sessoes_por_dia"])
+        if not 1 <= corpo["max_dia"] <= 16:
+            raise Recusa("Até 16 sessões por dia.")
+        partes.append(f"no máximo {corpo['max_dia']} sessões por dia nas sugestões")
+    if not corpo:
+        raise Recusa("A agenda já está assim.")
+    return "alterar", "Agenda: " + " e ".join(partes), "", corpo
+
+
+def exec_mudar_preferencias_agenda(a: dict):
+    agenda.salvar_preferencias(dict(a))
+    return "Preferências da agenda mudadas.", {}
 
 
 def prep_criar_lembrete(e: dict):
@@ -740,6 +1142,166 @@ def exec_criar_lembrete(a: dict):
     return "Lembrete nas pendências.", {"link": {"caminho": "/", "rotulo": "Ver as pendências"}}
 
 
+# ------------------------------------------------------------------ any other action of the screens (secretaria_acoes)
+# One the screens can do and no tool above covers: prepared like the rest, it runs on a yes as the very request the
+# screen would send, with the person's own session, through the same gate (permissions, plan, checks, history).
+_ALVOS = {
+    "paciente": ("SELECT nome FROM patients WHERE id = ?", lambda r: r["nome"]),
+    "sessao": ("SELECT a.inicio, p.nome FROM appointments a JOIN patients p ON p.id = a.patient_id WHERE a.id = ?",
+               lambda r: f"sessão de {r['nome']} de {_quando(r['inicio'])}"),
+    "cobranca": ("SELECT ch.descricao, ch.valor, p.nome FROM charges ch JOIN patients p ON p.id = ch.patient_id WHERE ch.id = ?",
+                 lambda r: f"cobrança de {r['nome']}: {logic.reais(r['valor'])} ({r['descricao']})"),
+    "evento": ("SELECT titulo FROM eventos WHERE id = ?", lambda r: r["titulo"]),
+    "bloqueio": ("SELECT inicio, motivo FROM blocks WHERE id = ?", lambda r: f"bloqueio de {_quando(r['inicio'])}" + (f" ({r['motivo']})" if r["motivo"] else "")),
+    "espera": ("SELECT nome FROM waitlist WHERE id = ?", lambda r: f"{r['nome']}, da lista de espera"),
+    "lancamento": ("SELECT descricao, valor FROM lancamentos WHERE id = ?", lambda r: f"{r['descricao']} ({logic.reais(r['valor'])})"),
+    "despesa": ("SELECT descricao, valor FROM despesas WHERE id = ?", lambda r: f"{r['descricao']} ({logic.reais(r['valor'])})"),
+    "nota": ("SELECT n.data, p.nome FROM notes n JOIN patients p ON p.id = n.patient_id WHERE n.id = ?",
+             lambda r: f"evolução de {r['nome']} de {logic.fmt_dia(r['data'])}"),
+    "tarefa": ("SELECT t.titulo, p.nome FROM tasks t JOIN patients p ON p.id = t.patient_id WHERE t.id = ?", lambda r: f"{r['titulo']}, de {r['nome']}"),
+    "documento": ("SELECT d.tipo, p.nome FROM documentos d JOIN patients p ON p.id = d.patient_id WHERE d.id = ?",
+                  lambda r: f"documento ({r['tipo']}) de {r['nome']}"),
+    "mensagem": ("SELECT o.assunto, COALESCE(p.nome, o.para) nome FROM outbox o LEFT JOIN patients p ON p.id = o.patient_id WHERE o.id = ?",
+                 lambda r: f"mensagem \"{r['assunto']}\" para {r['nome']}"),
+}
+# actions left out of the catalog here: one that renews the session cookie (the page's address) would sign the person out
+FORA_DO_CATALOGO = {("POST", "/api/endereco")}
+# and one whose body looks like another's (the server could not tell which the card meant)
+TITULOS_FORA = {"dispensar-um-primeiro-passo-da-visao-geral"}
+_TIPOS_LIVRES = {"texto", "numero", "número", "booleano", "objeto", "lista", "data", "id", "cor", "e-mail", "email", "celular", "cpf", "cnpj"}
+
+
+def _chave_acao(titulo: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", _sem_acento(titulo)).strip("-")[:70]
+
+
+def _regra_campo(desc: str):
+    """What a field's description in the catalog fixes: ("literal", value) for the value that makes the action what its
+    title says ("(obrigatório) cancelada", "booleano true", "null", "texto vazio ''"), ("um_de", {...}) for a closed list,
+    or None. Literal values are set by the server, never taken from the model."""
+    m = re.match(r"\(obrigatório\)\s*(.*)$", desc.strip())
+    if not m:
+        return None
+    resto = m[1].strip().rstrip(".")
+    if resto in ("booleano true", "true"):
+        return ("literal", True)
+    if resto in ("booleano false", "false"):
+        return ("literal", False)
+    if resto == "null":
+        return ("literal", None)
+    if resto.startswith("texto vazio"):
+        return ("literal", "")
+    if re.fullmatch(r"[a-z_\-]+", resto) and resto not in _TIPOS_LIVRES:
+        return ("literal", resto)
+    if re.fullmatch(r"[a-z_\-]+(, [a-z_\-]+)*,? ou [a-z_\-]+", resto):
+        return ("um_de", set(re.split(r", | ou |,", resto)) - {""})
+    return None
+
+
+def _acoes() -> dict[str, dict]:
+    """The catalog by key (from its title), each with the path's fixed word for {x} when its notes give one."""
+    global _CATALOGO
+    if _CATALOGO is None:
+        from .secretaria_acoes import ACOES  # the catalog of the screens' actions
+        out = {}
+        for a in ACOES:
+            if (a["metodo"], a["caminho"]) in FORA_DO_CATALOGO:
+                continue
+            k = _chave_acao(a["titulo"])
+            if k in TITULOS_FORA:
+                continue
+            while k in out:
+                k += "-2"
+            fixo = re.search(r"Use \{x\} = ([\w\-]+)", a.get("notas") or "")
+            out[k] = {**a, "chave": k, "x": fixo[1] if fixo else None}
+        _CATALOGO = out
+    return _CATALOGO
+
+
+_CATALOGO: dict[str, dict] | None = None
+
+
+def _valor_txt(v) -> str:
+    if isinstance(v, bool):
+        return "sim" if v else "não"
+    if v is None:
+        return "(vazio)"
+    if isinstance(v, (dict, list)):
+        return _json(v)[:300]
+    t = str(v)
+    return t if len(t) <= 300 else t[:300] + "..."
+
+
+def prep_acao_no_navid(e: dict):
+    chave = str(e.get("acao") or "").strip()
+    acao = _acoes().get(chave)
+    if not acao:
+        perto = [k for k in _acoes() if any(p in k for p in _chave_acao(chave).split("-") if len(p) > 4)][:5]
+        raise Recusa("Essa ação não está no catálogo do Navid." + (f" Parecidas: {', '.join(perto)}." if perto else "")
+                     + " Use a chave de uma ação do catálogo, ou explique o caminho e mostre o botão da tela.")
+    ids = e.get("ids") if isinstance(e.get("ids"), dict) else {}
+
+    def trocar(m: re.Match) -> str:
+        nome = m[1]
+        v = acao["x"] if nome == "x" and acao["x"] else ids.get(nome)
+        if v is None or not re.fullmatch(r"[0-9]+" if nome != "x" else r"[\w\-]+", str(v)):
+            raise Recusa(f"Falta {'o número' if nome != 'x' else 'o valor'} de {{{nome}}} em ids (consulte antes).")
+        return str(v)
+
+    caminho = re.sub(r"\{(\w+)\}", trocar, acao["caminho"])
+    _exigir(acao["metodo"], caminho)
+    pedido = e.get("corpo") if isinstance(e.get("corpo"), dict) else {}
+    corpo, faltam = {}, []
+    for campo, desc in (acao.get("corpo") or {}).items():
+        if campo == "_antes":
+            continue
+        regra = _regra_campo(desc)
+        if regra and regra[0] == "literal":
+            corpo[campo] = regra[1]  # what makes this action the one its title says
+        elif campo in pedido:
+            if regra and regra[0] == "um_de" and pedido[campo] not in regra[1]:
+                raise Recusa(f"{campo}: as opções são " + ", ".join(sorted(regra[1])) + ".")
+            corpo[campo] = pedido[campo]
+        elif desc.startswith("(obrigatório)"):
+            faltam.append(campo)
+    if faltam:
+        raise Recusa("Faltam campos: " + ", ".join(faltam) + ".")
+    if len(_json(corpo)) > 20000:
+        raise Recusa("Essa mudança é grande demais para o cartão. Faça pela tela.")
+    alvo = ""
+    numeros = [int(v) for k, v in ids.items() if f"{{{k}}}" in acao["caminho"] and str(v).isdigit()]
+    if acao.get("alvo") in _ALVOS and numeros:
+        sql, fmt = _ALVOS[acao["alvo"]]
+        r = db.row(sql, numeros[0])
+        if not r:
+            raise Recusa("Não achei o que essa ação muda. Consulte antes (buscar_pacientes, ver_agenda, ver_cobrancas, consultar_tela).")
+        alvo = fmt(r)
+    metodo = acao["metodo"]
+    tipo = "remover" if metodo == "DELETE" else "adicionar" if metodo == "POST" else "alterar"
+    linhas = [f"{k.replace('_', ' ').capitalize()}: {_valor_txt(v)}" for k, v in corpo.items()]
+    descricao = re.sub(r"\s+", " ", str(e.get("descricao") or "")).strip()[:300]
+    notas = re.sub(r"Use \{x\} = [\w\-]+\.?\s*", "", acao.get("notas") or "").strip()
+    detalhe = " ".join(x for x in (descricao, ("Campos: " + "; ".join(linhas) + ".") if linhas else "", notas) if x)
+    return tipo, acao["titulo"] + (f": {alvo}" if alvo else ""), detalhe, {"metodo": metodo, "caminho": caminho, "corpo": corpo}
+
+
+_cookies: contextvars.ContextVar[dict] = contextvars.ContextVar("secretaria_cookies", default={})  # the approving person's cookies (aprovar)
+
+
+def exec_acao_no_navid(a: dict):
+    from starlette.testclient import TestClient
+    metodo, caminho = a["metodo"], a["caminho"]
+    cliente = TestClient(_rota_main().app, base_url="http://navid.interno", cookies=_cookies.get(), raise_server_exceptions=False)
+    r = cliente.request(metodo, caminho, json=a["corpo"] if metodo != "DELETE" or a["corpo"] else None)
+    if r.status_code >= 400:
+        try:
+            detalhe = r.json().get("detail")
+        except ValueError:
+            detalhe = None
+        raise Recusa(str(detalhe) if isinstance(detalhe, str) else "O Navid não aceitou essa mudança. Faça pela tela.")
+    return "Feito.", {}
+
+
 PROPOSTAS = {
     "marcar_sessao": (prep_marcar_sessao, exec_marcar_sessao),
     "remarcar_sessao": (prep_remarcar_sessao, exec_remarcar_sessao),
@@ -755,11 +1317,19 @@ PROPOSTAS = {
     "cobrar_paciente": (prep_cobrar_paciente, exec_cobrar_paciente),
     "cancelar_cobranca": (prep_cancelar_cobranca, exec_cancelar_cobranca),
     "cadastrar_paciente": (prep_cadastrar_paciente, exec_cadastrar_paciente),
+    "editar_cadastro_paciente": (prep_editar_cadastro_paciente, exec_editar_cadastro_paciente),
     "enviar_convite": (prep_enviar_convite, exec_enviar_convite),
     "adicionar_lista_espera": (prep_adicionar_lista_espera, exec_adicionar_lista_espera),
     "remover_lista_espera": (prep_remover_lista_espera, exec_remover_lista_espera),
     "mudar_configuracao": (prep_mudar_configuracao, exec_mudar_configuracao),
+    "mudar_horarios_atendimento": (prep_mudar_horarios_atendimento, exec_mudar_horarios_atendimento),
+    "ligar_automacao": (prep_ligar_automacao, exec_ligar_automacao),
+    "mudar_texto_mensagem": (prep_mudar_texto_mensagem, exec_mudar_texto_mensagem),
+    "ligar_questionario_inicial": (prep_ligar_questionario_inicial, exec_ligar_questionario_inicial),
+    "contrato_automatico": (prep_contrato_automatico, exec_contrato_automatico),
+    "mudar_preferencias_agenda": (prep_mudar_preferencias_agenda, exec_mudar_preferencias_agenda),
     "criar_lembrete": (prep_criar_lembrete, exec_criar_lembrete),
+    "acao_no_navid": (prep_acao_no_navid, exec_acao_no_navid),
 }
 
 
@@ -847,17 +1417,51 @@ FERRAMENTAS = [
     _ferramenta("cadastrar_paciente", "PREPARA o cadastro de um paciente novo (nome e celular com DDD são o mínimo).",
                 {"nome": _T, "telefone": _T, "email": _T, "valor": {"type": "number"},
                  "frequencia": {"type": "string", "enum": ["semanal", "quinzenal", "mensal"]}}, ["nome", "telefone"]),
+    _ferramenta("consultar_tela", "Lê outras telas do Navid como elas aparecem para quem está falando (nada clínico), para achar o que mudar "
+                "com acao_no_navid. caminho: um destes, com os parâmetros depois de ?: " + "; ".join(f"{k} ({v})" for k, v in CONSULTAS.items()) + ".",
+                {"caminho": _T}, ["caminho"]),
+    _ferramenta("ver_cadastro_paciente", "O cadastro de um paciente como a aba Cadastro mostra: contato, endereço, valor, frequência, "
+                "disponibilidade de horário, modalidade, pagamento, contato de emergência e responsável. Não traz nada clínico.",
+                {"patient_id": _I}, ["patient_id"]),
+    _ferramenta("editar_cadastro_paciente", "PREPARA mudanças no cadastro de um paciente (aba Cadastro). campos: só o que muda, com estas chaves: "
+                + ", ".join(f"{k} ({v[0]})" for k, v in CAMPOS_PACIENTE.items()) + ". disponibilidade: lista de {dia, inicio, fim} (HH:MM; manhã = "
+                "08:00 a 12:00, tarde = 12:00 a 18:00, noite = 18:00 a 22:00, \"a partir das 19h\" = 19:00 a 22:00); disponibilidade_modo: "
+                "substituir (padrão, a nova lista vale sozinha) ou acrescentar (soma ao que já tem). frequencia: semanal, quinzenal ou mensal. "
+                "modalidade: online, presencial ou tanto_faz.",
+                {"patient_id": _I, "campos": {"type": "object"}, "disponibilidade_modo": {"type": "string", "enum": ["substituir", "acrescentar"]}},
+                ["patient_id", "campos"]),
     _ferramenta("enviar_convite", "PREPARA o link para o paciente criar o acesso ao app (com a mensagem para mandar no WhatsApp).",
                 {"patient_id": _I}, ["patient_id"]),
     _ferramenta("adicionar_lista_espera", "PREPARA a entrada de alguém na lista de espera.", {"nome": _T, "telefone": _T, "preferencia": _T},
                 ["nome", "telefone"]),
     _ferramenta("remover_lista_espera", "PREPARA a saída de alguém da lista de espera.", {"waitlist_id": _I}, ["waitlist_id"]),
-    _ferramenta("mudar_configuracao", "PREPARA a mudança de uma configuração. Só estes campos: " + ", ".join(CONFIG) + ". Outras configurações: "
-                "explique o caminho e use abrir_tela.", {"campo": {"type": "string", "enum": list(CONFIG)}, "valor": {}}, ["campo", "valor"]),
+    _ferramenta("mudar_configuracao", "PREPARA a mudança de uma configuração do consultório: " + "; ".join(f"{k}: {v[0]}" for k, v in CONFIG.items())
+                + ". confirmar_quando: dia, vespera ou manha. titulo_prof: Psicóloga, Psicólogo ou vazio. Use uma chamada por campo.",
+                {"campo": {"type": "string", "enum": list(CONFIG)}, "valor": {}}, ["campo", "valor"]),
+    _ferramenta("mudar_horarios_atendimento", "PREPARA a mudança dos dias e horários de atendimento. Mande só o que muda: incluir_dias ou "
+                "tirar_dias (ou dias, a lista inteira), primeira_sessao e ultima_termina (HH:MM), almoco_inicio e almoco_fim, ou sem_almoco.",
+                {"dias": {"type": "array", "items": _T}, "incluir_dias": {"type": "array", "items": _T}, "tirar_dias": {"type": "array", "items": _T},
+                 "primeira_sessao": _T, "ultima_termina": _T, "almoco_inicio": _T, "almoco_fim": _T, "sem_almoco": {"type": "boolean"}}, []),
+    _ferramenta("ligar_automacao", "PREPARA ligar ou desligar uma automação: " + "; ".join(f"{k}: {t}" for k, t, _ in logic.AUTOMACOES) + ".",
+                {"automacao": {"type": "string", "enum": [k for k, _, _ in logic.AUTOMACOES]}, "ligada": {"type": "boolean"}}, ["automacao", "ligada"]),
+    _ferramenta("mudar_texto_mensagem", "PREPARA o texto novo de uma mensagem da clínica (as palavras entre chaves, como {nome}, são preenchidas "
+                "para cada paciente), ou voltar_ao_padrao. Mensagens: " + "; ".join(f"{k}: {v[0]}" for k, v in logic.MENSAGENS.items()) + ".",
+                {"mensagem": {"type": "string", "enum": list(logic.MENSAGENS)}, "texto": _T, "voltar_ao_padrao": {"type": "boolean"}}, ["mensagem"]),
+    _ferramenta("ligar_questionario_inicial", "PREPARA ligar ou desligar o questionário inicial que vai para os pacientes novos.",
+                {"ligado": {"type": "boolean"}}, ["ligado"]),
+    _ferramenta("contrato_automatico", "PREPARA ligar ou desligar o envio automático do contrato ao cadastrar um paciente.",
+                {"ligado": {"type": "boolean"}}, ["ligado"]),
+    _ferramenta("mudar_preferencias_agenda", "PREPARA as preferências da agenda: pular_feriados (as séries pulam os feriados nacionais) e "
+                "max_sessoes_por_dia (nas sugestões).", {"pular_feriados": {"type": "boolean"}, "max_sessoes_por_dia": _I}, []),
     _ferramenta("criar_lembrete", "PREPARA um item nas pendências do psicólogo (algo a fazer, com dia e hora opcionais).",
                 {"titulo": _T, "dia": _DATA, "hora": {"type": "string", "description": "HH:MM"}}, ["titulo"]),
-    _ferramenta("abrir_tela", "Mostra um botão que leva a uma tela do Navid. Use os caminhos do guia (com ?aba= quando for uma aba).",
-                {"caminho": _T, "rotulo": _T}, ["caminho"]),
+    _ferramenta("acao_no_navid", "PREPARA qualquer outra ação que o psicólogo faria numa tela e que nenhuma ferramenta acima faz, escolhida no "
+                "catálogo \"Ações do Navid\" do guia. acao: a chave da ação (o que vem antes dos dois-pontos na linha do catálogo); ids: os números "
+                "do caminho, como {\"cid\": 12} (consulte antes); corpo: os campos da ação; descricao: uma frase simples do que vai acontecer.",
+                {"acao": _T, "ids": {"type": "object"}, "corpo": {"type": "object"}, "descricao": _T}, ["acao", "descricao"]),
+    _ferramenta("abrir_tela", "Mostra um botão que leva a uma tela do Navid. Use os caminhos do guia (com ?aba= quando for uma aba); na ficha "
+                "de um paciente, troque {id} pelo número dele (buscar_pacientes), e na sala pelo número da sessão (ver_agenda). É a única forma de "
+                "dar um link: nunca escreva caminhos ou links no texto.", {"caminho": _T, "rotulo": _T}, ["caminho"]),
     _ferramenta("preparar_whatsapp", "Mostra um botão que abre o WhatsApp de quem está falando com uma mensagem pronta para um paciente ou "
                 "contato. Nada é enviado sozinho. Use para recados, confirmações e respostas, nunca com conteúdo clínico.",
                 {"patient_id": _I, "telefone": _T, "texto": _T}, ["texto"]),
@@ -898,8 +1502,18 @@ algo que ainda espera aprovação. O histórico mostra o que foi aprovado e feit
 marcar mesmo assim ou prefere outro horário. Só depois do sim use mesmo_com_conflito.
 - Para tirar uma sessão, o normal é desmarcar (fica o registro). Excluir só quando a pessoa pedir para excluir ou disser que marcou por engano.
 - Se uma ferramenta recusar (acesso, regra), explique em palavras simples e ofereça uma alternativa.
-- Configurações: mude pelo cartão só os campos que mudar_configuracao aceita. Para as outras, explique o passo a passo em poucas linhas \
-e mostre o botão da tela (abrir_tela). Sempre que mandar a pessoa a uma tela, mostre o botão.
+- Você faz pelo cartão tudo o que o psicólogo faria nas telas. Use a ferramenta própria quando houver; para o resto, acao_no_navid com uma \
+ação do catálogo "Ações do Navid". Nunca diga que não consegue fazer algo que está no catálogo ou numa ferramenta: prepare o cartão.
+- Cadastro do paciente (contato, endereço, valor, frequência, disponibilidade de horário, modalidade, pagamento, emergência, responsável): \
+ver_cadastro_paciente e editar_cadastro_paciente.
+- Nunca diga que fez, abriu ou mostrou algo que não fez. O botão de uma tela só aparece quando você usa abrir_tela.
+- Configurações: você muda quase todas pelo cartão. Perfil, valores, regras, Pix, endereço e o que a página mostra: mudar_configuracao. \
+Dias e horários de atendimento: mudar_horarios_atendimento. Textos das mensagens: mudar_texto_mensagem. Automações: ligar_automacao. \
+Questionário inicial, contrato automático e preferências da agenda também têm ferramenta. Nunca diga que não consegue mudar uma configuração \
+que tem ferramenta: prepare o cartão. Só explique o passo a passo (com o botão da tela) o que não tem: fotos e cores, layout, abordagens, \
+texto do contrato, equipe, plano, segurança, nota fiscal, Asaas, Google, importação e dados.
+- Links: nunca escreva links, caminhos ou endereços no texto (nada de [texto](/caminho)). Para levar a uma tela, use abrir_tela: ele mostra \
+o botão. Sempre que mandar a pessoa a uma tela, mostre o botão.
 - Dúvidas sobre o Navid: responda pelo guia abaixo. Se não estiver no guia, diga que não tem certeza e indique a tela mais provável.
 - Mensagens para pacientes: preparar_whatsapp, com texto cordial, curto, assinado pelo consultório, sem conteúdo clínico.
 - Respostas curtas: até 5 linhas na maioria das vezes, listas com "- " quando ajudar. Sem tabelas, sem títulos, sem travessão. Negrito \
@@ -911,8 +1525,20 @@ e mostre o botão da tela (abrir_tela). Sempre que mandar a pessoa a uma tela, m
 """
 
 
+def _catalogo_txt() -> str:
+    linhas = ["\n\n# Ações do Navid (para acao_no_navid)",
+              "Cada linha: a ação, o que faz, os campos do corpo e o que acontece. Prefira as ferramentas próprias quando existirem."]
+    for k, a in _acoes().items():
+        ids = [n for n in re.findall(r"\{(\w+)\}", a["caminho"]) if not (n == "x" and a["x"])]
+        campos = "; ".join(f"{c}: {v}" for c, v in (a.get("corpo") or {}).items() if c != "_antes")
+        notas = re.sub(r"Use \{x\} = [\w\-]+\.?\s*", "", a.get("notas") or "").strip()
+        linhas.append(f"- {k}: {a['titulo']}." + (f" ids: {', '.join(ids)}." if ids else "") + (f" Campos: {campos}." if campos else "")
+                      + (f" {notas}" if notas else ""))
+    return "\n".join(linhas)
+
+
 def _sistema_fixo() -> str:
-    return REGRAS + WIKI
+    return REGRAS + WIKI + _catalogo_txt()
 
 
 def _agora(tela: str) -> str:
@@ -1020,13 +1646,14 @@ def estado():
 
 
 @router.post("/secretaria/conversa")
-def conversa(body: dict = Body(...)):
+def conversa(request: Request, body: dict = Body(...)):
     """{texto, tela, voz}: one message; the answer comes back with the changes prepared, the screens and the WhatsApps
     to offer. Nothing changes here: changes wait in secretaria_propostas for a yes."""
     uid = _uid()
     ok, motivo = ligada()
     if not ok:
         raise HTTPException(503, motivo)
+    _cookies.set(dict(request.cookies))  # consultar_tela reads the screens as this person
     texto = re.sub(r"[ \t]+", " ", str(body.get("texto") or "")).strip()[:MAX_TEXTO]
     if not texto:
         raise HTTPException(422, "Escreva ou fale o que precisa.")
@@ -1045,8 +1672,9 @@ def conversa(body: dict = Body(...)):
                     raise Recusa("Muitas mudanças de uma vez. Prepare estas e peça para continuar depois.")
                 tipo, resumo, detalhe, args = PROPOSTAS[nome][0](e)
                 with db.tx() as c:
-                    pid = c.execute("INSERT INTO secretaria_propostas (user_id, acao, args, tipo, resumo, detalhe, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                                    (uid, nome, _json(args), tipo, resumo, detalhe, iso(db.now(seconds=True)))).lastrowid
+                    pid = c.execute("INSERT INTO secretaria_propostas (user_id, acao, args, tipo, resumo, detalhe, entrada, criado_em) "
+                                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (uid, nome, _json(args), tipo, resumo, detalhe, _json(e),
+                                                                        iso(db.now(seconds=True)))).lastrowid
                 propostas.append(pid)
                 return _json({"preparado": resumo, "situacao": "esperando a aprovação da pessoa no cartão"}), False
             if nome == "abrir_tela":
@@ -1078,13 +1706,40 @@ def conversa(body: dict = Body(...)):
                                                          {"type": "text", "text": _agora(tela)}],
                             _historico_api(uid) + [{"role": "user", "content": entrada}], FERRAMENTAS, executar,
                             modelo=MODELO, esforco=ESFORCO, trava=f"{auth.slug_atual()}:{RECURSO}:{uid}")
+    resposta = _links_do_texto(resposta, links)
     if not resposta:
         resposta = ("Preparei o que está no cartão abaixo. Confere e aprova?" if propostas
                     else "Não consegui terminar essa. Pode me pedir de outro jeito?")
     with db.tx() as c:
         _salvar(c, uid, "user", texto, {"voz": True} if body.get("voz") else {})
-        mid = _salvar(c, uid, "assistant", resposta, {"propostas": propostas, "links": links[:4], "whatsapp": zaps[:4]})
+        mid = _salvar(c, uid, "assistant", resposta, {"propostas": propostas, "links": links[:5], "whatsapp": zaps[:4]})
     return {"mensagem": _mensagem(db.row("SELECT * FROM secretaria_mensagens WHERE id = ?", mid))}
+
+
+_LINK_MD = re.compile(r"\[([^\]\n]{1,80})\]\(\s*(/[^)\s]*)\s*\)")
+_CAMINHO_SOLTO = re.compile(r"\(?(?<![\w/])(/(?:configuracoes|agenda|pacientes|financeiro|automacoes|divulgacao|site|gestao|importar|sala)[^\s)]*)\)?")
+
+
+def _links_do_texto(texto: str, links: list[dict]) -> str:
+    """A link the model wrote in the text anyway ([Abrir Pagamentos](/configuracoes?aba=pagamentos), or a bare path)
+    becomes the button it should have been. On a line of its own it leaves the text; inside a sentence its words (or the
+    screen's name) stay. One to nowhere leaves only its words."""
+    def botao(caminho: str, rotulo: str) -> bool:
+        if not tela_valida(caminho):
+            return False
+        if all(x["caminho"] != caminho for x in links):
+            links.append({"caminho": caminho, "rotulo": rotulo[:60] or _rotulo_tela(caminho)})
+        return True
+
+    linhas = []
+    for linha in texto.split("\n"):
+        so_link = _LINK_MD.fullmatch(linha.strip().strip("-•* ").strip())
+        if so_link and botao(so_link[2], so_link[1].strip()):
+            continue  # the button says it
+        linha = _LINK_MD.sub(lambda m: (botao(m[2], m[1].strip()), m[1].strip())[1], linha)
+        linha = _CAMINHO_SOLTO.sub(lambda m: _rotulo_tela(m[1]) if botao(m[1], _rotulo_tela(m[1])) else m[0], linha)
+        linhas.append(re.sub(r"[ \t]{2,}", " ", linha).rstrip())
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(linhas)).strip()
 
 
 def _ids(body: dict) -> list[int]:
@@ -1095,13 +1750,14 @@ def _ids(body: dict) -> list[int]:
 
 
 @router.post("/secretaria/propostas/aprovar")
-def aprovar(body: dict = Body(...)):
+def aprovar(request: Request, body: dict = Body(...)):
     """{ids}: the changes approved, done one by one through the screens' own functions; the others of the same answer
     (`recusar`) are turned down. Each one says how it went."""
     uid = _uid()
     ids = _ids(body)
     if not ids:
         raise HTTPException(422, "Escolha o que aprovar.")
+    _cookies.set(dict(request.cookies))
     feitas = 0
     for p in db.rows(f"SELECT * FROM secretaria_propostas WHERE user_id = ? AND id IN ({', '.join('?' * len(ids))}) ORDER BY id", uid, *ids):
         if p["estado"] != "pendente":
@@ -1113,7 +1769,10 @@ def aprovar(body: dict = Body(...)):
             prep, execu = PROPOSTAS[p["acao"]]
             args = db.loads(p["args"], {})
             try:
-                prep({**args, **_args_para_prep(p["acao"], args)})  # checked again now: the agenda or the access may have changed
+                # prepared again now from what was asked: the agenda, the record or the access may have changed since. Only
+                # what the card showed is done; a card that would now say something else is not
+                if prep(db.loads(p["entrada"], {}) or {})[1] != p["resumo"]:
+                    raise Recusa("Isso mudou desde que eu preparei o cartão. Peça de novo que eu monto o cartão atualizado.")
                 resultado, extra = execu(args)
                 feitas += 1
             except Recusa as r:
@@ -1130,17 +1789,6 @@ def aprovar(body: dict = Body(...)):
         with db.tx() as c:
             log(c, "psi", logic.psicologo(), f"Aprovou {feitas} {'mudança preparada' if feitas == 1 else 'mudanças preparadas'} pela secretária {NOME}.")
     return {"propostas": _propostas(ids + recusar)}
-
-
-def _args_para_prep(acao: str, args: dict) -> dict:
-    """The kept arguments in the names the preparation reads (a few differ: what is kept is what the screen's function takes)."""
-    return {"remarcar_sessao": {"novo_inicio": args.get("inicio"), "mesmo_com_conflito": args.get("forcar")},
-            "marcar_sessao": {"duracao_min": args.get("duracao"), "mesmo_com_conflito": args.get("forcar")},
-            "excluir_sessao": {"escopo": "esta_e_proximas" if args.get("seguintes") else "so_esta"},
-            "desmarcar_sessao": {"quem_pediu": "paciente" if args.get("por") == "pac" else "psicologo"},
-            "mudar_situacao_sessao": {"situacao": args.get("status")},
-            "remover_compromisso": {"escopo": "seguintes" if args.get("seguintes") else "dia" if args.get("dia") else "todos"},
-            }.get(acao, {})
 
 
 def _recusar(uid: int, ids: list[int]) -> None:

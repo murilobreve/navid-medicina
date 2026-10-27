@@ -250,3 +250,117 @@ def test_por_cima_so_depois_do_sim_e_excluir_o_que_foi_engano(roteiro):
     assert [x["resumo"] for x in m["propostas"]] == ["Excluir da agenda a sessão de Téo Reis de quinta, 08/10 às 14h"]
     c.post("/api/secretaria/propostas/aprovar", json={"ids": [m["propostas"][0]["id"]]})
     assert not _ler(slug, "SELECT 1 FROM appointments WHERE id = ?", aid) and _ler(slug, "SELECT 1 FROM appointments WHERE id = ?", pago)
+
+
+def test_muda_as_configuracoes_pelo_cartao_e_links_viram_botao(roteiro):
+    """Working hours, a message's text, an automation and the profile go through the card like the rest; a link the
+    model writes in the text becomes the button."""
+    c, slug = _psi("sec-config@exemplo.com.br", "Iara Sol")
+    roteiro["respostas"] = [
+        SimpleNamespace(content=[SimpleNamespace(type="tool_use", id="t1", name="mudar_horarios_atendimento", input={"incluir_dias": ["domingo"]}),
+                                 SimpleNamespace(type="tool_use", id="t2", name="ligar_automacao", input={"automacao": "followup", "ligada": False}),
+                                 SimpleNamespace(type="tool_use", id="t3", name="mudar_texto_mensagem",
+                                                 input={"mensagem": "lembrete24", "texto": "Oi, {nome}! Te espero {quando}. Confirma?"}),
+                                 SimpleNamespace(type="tool_use", id="t4", name="mudar_configuracao", input={"campo": "confirmar_quando", "valor": "vespera"})],
+                        stop_reason="tool_use", usage=_uso(), model=secretaria.MODELO),
+        texto("Preparei as quatro mudanças.\n[Abrir Sessões e horários](/configuracoes?aba=atendimento)\nConfere no cartão?")]
+    m = c.post("/api/secretaria/conversa", json={"texto": "atendo também aos domingos, desliga o follow-up, muda o lembrete e confirma na véspera"}).json()["mensagem"]
+    assert [p["resumo"] for p in m["propostas"]] == [
+        "Mudar os horários de atendimento de segunda a sexta, das 08:00 às 20:00, almoço das 12:00 às 13:00 para segunda, terça, quarta, "
+        "quinta, sexta e domingo, das 08:00 às 20:00, almoço das 12:00 às 13:00",
+        "Desligar a automação \"Mensagem para quem está sem sessão\"",
+        "Mudar o texto da mensagem \"Lembrete da sua sessão\"",
+        "Mudar quando mandar a confirmação das sessões de sessões da manhã um dia antes, as outras no dia para um dia antes"]
+    # the link in the text left it and became the button
+    assert "](/" not in m["texto"] and m["texto"] == "Preparei as quatro mudanças.\nConfere no cartão?"
+    assert m["links"] == [{"caminho": "/configuracoes?aba=atendimento", "rotulo": "Abrir Sessões e horários"}]
+    r = c.post("/api/secretaria/propostas/aprovar", json={"ids": [p["id"] for p in m["propostas"]]}).json()["propostas"]
+    assert [p["estado"] for p in r] == ["feita"] * 4, r
+    perfil = _ler(slug, "SELECT horarios, mensagens, confirmar_quando FROM profile")[0]
+    assert db.loads(perfil["horarios"], {})["dias"] == [0, 1, 2, 3, 4, 6]
+    assert db.loads(perfil["mensagens"], {})["lembrete24"] == "Oi, {nome}! Te espero {quando}. Confirma?"
+    assert perfil["confirmar_quando"] == "vespera"
+    assert _ler(slug, "SELECT ligada FROM automations WHERE chave = 'followup'") == [{"ligada": 0}]
+    # a word another message fills is refused before any card; a working hour that does not fit too
+    roteiro["respostas"] = [ferramenta("mudar_texto_mensagem", {"mensagem": "followup", "texto": "Oi, {nome}, até {quando}!"}, 1),
+                            ferramenta("mudar_horarios_atendimento", {"primeira_sessao": "19:30", "ultima_termina": "20:00"}, 2),
+                            texto("Não deu.")]
+    m = c.post("/api/secretaria/conversa", json={"texto": "muda o follow-up e começa às 19h30"}).json()["mensagem"]
+    assert m["propostas"] == []
+    erros = [_resultados(roteiro["pedidos"][-2])[0], _resultados(roteiro["pedidos"][-1])[0]]
+    assert all(x["is_error"] for x in erros) and "{quando}" in erros[0]["content"] and "minutos depois" in erros[1]["content"]
+
+
+def test_cadastro_do_paciente_com_disponibilidade_falada(roteiro):
+    """"Gustavo pode toda terça a partir das 19h e quarta de manhã": the record's availability, through the card."""
+    c, slug = _psi("sec-cadastro@exemplo.com.br", "Olga Reis")
+    pid = c.post("/api/patients", json={"nome": "Gustavo Daniel", "telefone": "11987654321"}).json()["id"]
+    roteiro["respostas"] = [ferramenta("ver_cadastro_paciente", {"patient_id": pid}, 1),
+                            ferramenta("editar_cadastro_paciente", {"patient_id": pid, "campos": {
+                                "disponibilidade": [{"dia": "terça", "inicio": "19:00", "fim": "22:00"}, {"dia": "quarta", "inicio": "08:00", "fim": "12:00"}],
+                                "profissao": "Engenheiro"}}, 2),
+                            texto("Preparei a disponibilidade e a profissão do Gustavo.")]
+    m = c.post("/api/secretaria/conversa", json={"texto": "inclui a disponibilidade do Gustavo: terças a partir das 19h e quartas de manhã; ele é engenheiro"}).json()["mensagem"]
+    assert '"Disponibilidade de horário": "(vazia)"' in _resultados(roteiro["pedidos"][1])[0]["content"]
+    p = m["propostas"][0]
+    assert p["resumo"] == "Mudar o cadastro de Gustavo Daniel (2 campos)"
+    assert "Disponibilidade de horário de (vazia) para terça das 19h às 22h; quarta das 8h às 12h" in p["detalhe"]
+    assert "Profissão de (vazio) para Engenheiro" in p["detalhe"]
+    assert c.post("/api/secretaria/propostas/aprovar", json={"ids": [p["id"]]}).json()["propostas"][0]["estado"] == "feita"
+    r = _ler(slug, "SELECT disponibilidade, profissao FROM patients WHERE id = ?", pid)[0]
+    assert db.loads(r["disponibilidade"], {}) == {"1": [19, 20, 21], "2": [8, 9, 10, 11]} and r["profissao"] == "Engenheiro"
+    # adding a day keeps the others
+    roteiro["respostas"] = [ferramenta("editar_cadastro_paciente", {"patient_id": pid, "disponibilidade_modo": "acrescentar", "campos": {
+                                "disponibilidade": [{"dia": "sexta", "inicio": "14:00", "fim": "16:00"}]}}), texto("Pronto para aprovar.")]
+    p = c.post("/api/secretaria/conversa", json={"texto": "ele também pode sexta das 14 às 16"}).json()["mensagem"]["propostas"][0]
+    assert p["resumo"].endswith("para terça das 19h às 22h; quarta das 8h às 12h; sexta das 14h às 16h")
+
+
+def test_consulta_outras_telas_sem_nada_clinico(roteiro):
+    c, slug = _psi("sec-consulta@exemplo.com.br", "Bia Moraes")
+    c.post("/api/patients", json={"nome": "Caio Prado", "telefone": "11987654321"})
+    roteiro["respostas"] = [ferramenta("consultar_tela", {"caminho": "/api/outbox?estado=pendentes"}, 1),
+                            ferramenta("consultar_tela", {"caminho": "/api/patients/1"}, 2),
+                            texto("Há uma mensagem de boas-vindas esperando.")]
+    c.post("/api/secretaria/conversa", json={"texto": "tem mensagem para mandar?"})
+    lida = _resultados(roteiro["pedidos"][1])[0]
+    assert not lida.get("is_error") and "Boas-vindas" in lida["content"] and "Caio" in lida["content"]  # read with the person's session
+    recusa = _resultados(roteiro["pedidos"][2])[0]
+    assert recusa["is_error"] and "não está na lista" in recusa["content"]  # never the record itself
+
+
+def test_acao_geral_do_catalogo_roda_como_a_tela_e_o_titulo_manda(roteiro):
+    """Any other action of the screens, from the catalog: it runs on a yes as the request the screen would make (its
+    refusals too), and the card's title is what happens, whatever the model sends."""
+    c, slug = _psi("sec-geral@exemplo.com.br", "Vera Luz")
+    pid = c.post("/api/patients", json={"nome": "Rita Melo", "telefone": "11987654321"}).json()["id"]
+    cid = _sql(slug, "INSERT INTO charges (patient_id, valor, vencimento, descricao) VALUES (?, 200, '2026-10-01', 'Sessão de 01/10')", pid)
+    aid = c.post("/api/appointments", json={"patient_id": pid, "inicio": "2026-10-09T15:00", "repetir": 1}).json()["ids"][0]
+    roteiro["respostas"] = [
+        ferramenta("acao_no_navid", {"acao": "mudar-uma-cobranca", "ids": {"cid": cid}, "corpo": {"valor": 150, "status": "x"},
+                                     "descricao": "A cobrança passa a R$ 150."}, 1),
+        # "desmarcar" with another status sent: the title's own value goes, the stray one does not
+        ferramenta("acao_no_navid", {"acao": "desmarcar-a-sessao", "ids": {"aid": aid}, "corpo": {"status": "confirmada", "por": "pac"},
+                                     "descricao": "Desmarcar."}, 2),
+        ferramenta("acao_no_navid", {"acao": "apagar-tudo", "corpo": {}, "descricao": "Apagar tudo."}, 3),
+        texto("Preparei as duas mudanças.")]
+    m = c.post("/api/secretaria/conversa", json={"texto": "a cobrança da Rita é 150 e ela desmarcou sexta"}).json()["mensagem"]
+    assert [p["resumo"] for p in m["propostas"]] == ["Mudar uma cobrança: cobrança de Rita Melo: R$ 200 (Sessão de 01/10)",
+                                                     "Desmarcar a sessão: sessão de Rita Melo de sexta, 09/10 às 15h"]
+    assert "Valor: 150" in m["propostas"][0]["detalhe"] and "Status" not in m["propostas"][0]["detalhe"]
+    assert "Status: cancelada" in m["propostas"][1]["detalhe"] and "Por: pac" in m["propostas"][1]["detalhe"]
+    assert _resultados(roteiro["pedidos"][3])[0]["is_error"]  # nothing outside the catalog
+    r = c.post("/api/secretaria/propostas/aprovar", json={"ids": [p["id"] for p in m["propostas"]]}).json()["propostas"]
+    assert [p["estado"] for p in r] == ["feita", "feita"], r
+    assert _ler(slug, "SELECT valor FROM charges WHERE id = ?", cid) == [{"valor": 150}]
+    assert _ler(slug, "SELECT status FROM appointments WHERE id = ?", aid) == [{"status": "cancelada"}]
+    assert any("o valor de R$ 200 para R$ 150" in a["texto"] for a in _ler(slug, "SELECT texto FROM activity"))  # the screen's own history line
+    # the screen's refusals hold: a paid charge's value
+    _sql(slug, "UPDATE charges SET pago_em = '2026-10-02' WHERE id = ?", cid)
+    roteiro["respostas"] = [ferramenta("acao_no_navid", {"acao": "mudar-uma-cobranca", "ids": {"cid": cid}, "corpo": {"valor": 120},
+                                                         "descricao": "Valor 120."}), texto("Ok.")]
+    p = c.post("/api/secretaria/conversa", json={"texto": "agora 120"}).json()["mensagem"]["propostas"][0]
+    r = c.post("/api/secretaria/propostas/aprovar", json={"ids": [p["id"]]}).json()["propostas"][0]
+    assert r["estado"] == "erro" and "já foi paga" in r["resultado"]
+    # the catalog is in what she reads first, by key
+    assert "- mudar-uma-cobranca: Mudar uma cobrança. ids: cid." in roteiro["pedidos"][0]["system"][0]["text"]

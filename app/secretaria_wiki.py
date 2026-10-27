@@ -466,6 +466,14 @@ Caminho do paciente: /paciente/sessao/ e o número da sessão, também pelo link
 
 # Wiki das abordagens
 Onde: /abordagens/humanista. Textos para o psicólogo sobre as abordagens (o que é, história, sessão, pesquisa). Hoje há o da Abordagem Centrada na Pessoa, com o link em Configurações, Abordagens.
+
+# Íris, a secretária
+Onde: o botão "Íris, Secretária" no canto de todas as telas da clínica (no celular, acima da barra de baixo). Não aparece na sala de vídeo.
+- Conversa por texto ou pelo microfone; quando a pessoa fala, ela responde em voz alta (o alto-falante no topo silencia).
+- Consulta agenda, pacientes, cadastros, horários livres, cobranças, pendências, lista de espera e configurações, e explica qualquer tela.
+- Faz o que o psicólogo faria nas telas, sempre por um cartão "Confira antes de eu fazer": nada muda até tocar em "Aprovar" (dá para aprovar só algumas mudanças, ou "Não fazer"). Um cartão vale por 30 minutos e é conferido de novo na hora de aprovar.
+- Quem é da equipe só consegue o que o próprio acesso permite. Cada pessoa tem a sua conversa; "Conversa nova" começa outra.
+- Cada mensagem conta um pedido de IA (Configurações, Uso da IA). Fica desligada no modo dados no Brasil.
 """
 
 # The screens the secretary may link to: a path (with ?aba=/?passo= when it opens a tab) and its label. A patient's
