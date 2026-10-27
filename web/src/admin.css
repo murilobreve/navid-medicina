@@ -79,3 +79,8 @@ table.t.adm-mini th { background: none; position: static; }  /* transparent: a s
   .adm-erros li { grid-template-columns: minmax(0, 1fr); }
   .adm-filtros .field { max-width: none; }
 }
+
+/* the AI's spending: a group's name filters by it; an error's words under its chip */
+.adm-filtra { text-align: left; color: var(--ink); }
+.adm-filtra:hover b { color: var(--brand-ink); }
+.adm-erro-txt { max-width: 260px; overflow-wrap: anywhere; }

@@ -291,8 +291,12 @@ export interface Entrada { ok?: boolean; papel?: "psi" | "pac" | "admin"; slug?:
 export interface DoisFatores { ativo: boolean; desde: string | null; recuperacao: number; email_codigo?: boolean; codigos?: string[] }
 
 // ------------------------------------------------------------------ admin e domínio (app/admin.py)
-export interface IaTotais { pedidos: number; erros: number; entrada: number; saida: number; cache?: number; custo: number }
-export interface IaDia { dia: string; pedidos: number; erros: number; entrada: number; saida: number; custo: number }
+export interface IaTotais { pedidos: number; erros: number; entrada: number; saida: number; cache?: number; cache_leitura?: number; cache_escrita?: number; custo: number }
+export interface IaDia extends IaTotais { dia: string }
+export interface IaHora extends IaTotais { hora: number }
+/** One request to the AI, as the admin lists it (GET /api/admin/ia). */
+export interface IaPedido { id: number; quando: string; slug: string; consultorio: string; recurso: string; recurso_nome: string; modelo: string;
+  entrada: number; saida: number; cache_leitura: number; cache_escrita: number; custo: number; ok: boolean; erro: string }
 export interface AdminServico { chave: string; nome: string; ligado: boolean; variaveis: string[]; aviso?: string; extra?: { variavel: string; ligado: boolean };
   ultima?: { dia: string; ok: number; tamanho: number; erro: string } }  // the night's copy outside Fly (app/backup.py)
 export interface AdminResumo {
@@ -316,10 +320,15 @@ export interface AdminConsultorio {
 export interface AdminConta { email: string; slug: string; papel: "psi" | "pac" | "equipe"; admin: boolean; embutido: boolean; ultimo_acesso: string | null; falhas_7d: number }
 export interface AdminAcesso { id: number; quando: string; email: string; slug: string; papel: string; ok: boolean; ip: string; agente: string; navegador: string }
 export interface AdminIa {
-  dias: number; totais: IaTotais; por_dia: IaDia[];
+  dias: number; de: string; ate: string; filtros: { slug: string; recurso: string; modelo: string; situacao: "" | "ok" | "erro" };
+  totais: IaTotais & { cache_leitura: number; cache_escrita: number; custo_medio: number; por_dia_medio: number; projecao_mes: number; dia_maior: string | null };
+  por_dia: IaDia[]; por_hora: IaHora[];
   por_consultorio: (IaTotais & { slug: string; consultorio: string })[];
-  por_recurso: (IaTotais & { recurso: string })[];
+  por_recurso: (IaTotais & { recurso: string; nome: string })[];
+  por_modelo: (IaTotais & { modelo: string })[];
+  pedidos: IaPedido[]; mais: boolean;
   erros: { quando: string; slug: string; consultorio: string; recurso: string; modelo: string; erro: string }[];
+  opcoes: { consultorios: { slug: string; consultorio: string }[]; recursos: { recurso: string; nome: string }[]; modelos: string[] };
 }
 export interface AdminAdmin { email: string; embutido: boolean; concedido_por: string; criado_em: string; senha_propria: boolean; conta: boolean }
 export interface AdminPagamento {

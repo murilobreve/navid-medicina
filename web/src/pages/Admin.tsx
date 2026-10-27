@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Search } from "lucide-react";
+import { Download, Search } from "lucide-react";
 import { api } from "../lib/api";
 import { money, plural } from "../lib/format";
 import { navigate, useLocation } from "../lib/router";
@@ -8,7 +8,7 @@ import { Chip, Drawer, ErrorBox, Field, Kpi, Loading, PageHead, ToastHost, Vazio
 import { Assinatura } from "../components/Desenhos";
 import type {
   AdminAcesso, AdminAdmin, AdminCompraIA, AdminConsultorio, AdminConta, AdminEu, AdminIa, AdminIaRecurso, AdminPagamento, AdminResumo, AdminServico, IaDia,
-  PedidoDominioAdmin, StatusPedido, VendasIa,
+  IaPedido, IaTotais, PedidoDominioAdmin, StatusPedido, VendasIa,
 } from "../lib/types";
 import "../creditos.css";
 import "../admin.css";
@@ -201,76 +201,93 @@ const coluna = (x: number, y: number, w: number, h: number, r = 4) => {
   return `M${x},${y + h}V${y + rr}Q${x},${y} ${x + rr},${y}H${x + w - rr}Q${x + w},${y} ${x + w},${y + rr}V${y + h}Z`;
 };
 
-function CustoPorDia({ dias, titulo }: { dias: IaDia[]; titulo: string }) {
+/** One bar of the AI's cost: a day or an hour of the day. `eixo` is its label under the axis, `nome` the tooltip's title. */
+interface Barra extends IaTotais { chave: string; eixo: string; nome: string }
+
+/** The AI's cost as bars (per day, per hour): the tooltip shows the requests, the tokens and the cache. With `onEscolher`,
+ *  each bar is also a choice (a click, or Enter on the one the arrows reached). */
+function Barras({ itens, titulo, vazio, onEscolher, escolher = "Toque para ver só esse" }: {
+  itens: Barra[]; titulo: string; vazio: string; onEscolher?: (b: Barra) => void; escolher?: string;
+}) {
   const [ref, w] = useLargura<HTMLDivElement>();
   const caixa = useRef<HTMLDivElement>(null);
-  const [dica, setDica] = useState<{ x: number; y: number; d: IaDia } | null>(null);
+  const [dica, setDica] = useState<{ x: number; y: number; d: Barra } | null>(null);
   const H = 210, esq = 66, dir = 4, topo = 10, base = 26;
-  const { topo: vmax, ticks } = escala(Math.max(0.03, ...dias.map((d) => d.custo)));
-  const area = Math.max(0, w - esq - dir), banda = dias.length ? area / dias.length : 0;
+  const { topo: vmax, ticks } = escala(Math.max(0.03, ...itens.map((d) => d.custo)));
+  const area = Math.max(0, w - esq - dir), banda = itens.length ? area / itens.length : 0;
   const larg = Math.max(2, Math.min(24, banda - 2));  // a 2px gap between neighbours
   const y = (v: number) => topo + (H - topo - base) * (1 - v / vmax);
-  const cada = Math.max(1, Math.ceil(dias.length / Math.max(1, Math.floor(area / 48))));  // a date label every few days, never overlapping
-  const vazio = dias.every((d) => !d.pedidos);
-  // one Tab stop for the chart, as in Gestão and Financeiro: the svg takes the focus and the arrows walk the days
+  const cada = Math.max(1, Math.ceil(itens.length / Math.max(1, Math.floor(area / 48))));  // a label every few bars, never overlapping
+  const nada = itens.every((d) => !d.pedidos);
+  // one Tab stop for the chart, as in Gestão and Financeiro: the svg takes the focus and the arrows walk the bars
   const [ativo, setAtivo] = useState<number | null>(null);
   const svg = useRef<SVGSVGElement>(null);
-  const mostrar = (d: IaDia) => (e: React.PointerEvent) => {
+  const mostrar = (d: Barra) => (e: React.PointerEvent) => {
     const box = caixa.current?.getBoundingClientRect();
     if (box) setDica({ x: e.clientX - box.left, y: y(d.custo) - 6, d });
   };
   const ir = (i: number) => {
     setAtivo(i);
     const box = caixa.current?.getBoundingClientRect(), alvo = svg.current?.querySelector(`[data-i="${i}"]`)?.getBoundingClientRect();
-    if (box && alvo) setDica({ x: alvo.left + alvo.width / 2 - box.left, y: y(dias[i].custo) - 6, d: dias[i] });
+    if (box && alvo) setDica({ x: alvo.left + alvo.width / 2 - box.left, y: y(itens[i].custo) - 6, d: itens[i] });
   };
   const tecla = (e: React.KeyboardEvent) => {
-    const i = ativo ?? dias.length - 1;
-    const j = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? dias.length - 1 : null;
+    const i = ativo ?? itens.length - 1;
+    if ((e.key === "Enter" || e.key === " ") && onEscolher && itens[i]) { e.preventDefault(); onEscolher(itens[i]); return; }
+    const j = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? itens.length - 1 : null;
     if (j === null) return;
     e.preventDefault();
-    ir(Math.min(dias.length - 1, Math.max(0, j)));
+    ir(Math.min(itens.length - 1, Math.max(0, j)));
   };
   return (
     <div className="g-grafico" ref={caixa}>
       <div ref={ref} style={{ width: "100%" }}>
         {w > 0 && (
-          <svg ref={svg} width={w} height={H} role="img" aria-label={dias.length ? `${titulo}. Use as setas para ler cada dia.` : titulo} tabIndex={dias.length ? 0 : undefined}
-            onFocus={() => { if (dias.length) ir(ativo ?? dias.length - 1); }} onBlur={() => { setAtivo(null); setDica(null); }} onKeyDown={tecla}>
+          <svg ref={svg} width={w} height={H} role="img" tabIndex={itens.length ? 0 : undefined}
+            aria-label={itens.length ? `${titulo}. Use as setas para ler cada barra${onEscolher ? " e Enter para escolher" : ""}.` : titulo}
+            onFocus={() => { if (itens.length) ir(ativo ?? itens.length - 1); }} onBlur={() => { setAtivo(null); setDica(null); }} onKeyDown={tecla}>
             {ticks.map((t) => (
               <g key={t}>
                 <line x1={esq} x2={w - dir} y1={y(t)} y2={y(t)} className="g-grade" />
                 <text x={esq - 8} y={y(t) + 4} textAnchor="end" className="g-eixo">{usd(t)}</text>
               </g>
             ))}
-            {dias.map((d, i) => {
+            {itens.map((d, i) => {
               const cx = esq + banda * i + banda / 2;
               const h = y(0) - y(d.custo);
               return (
-                <g key={d.dia}>
+                <g key={d.chave}>
                   {h > 0.5 && <path d={coluna(cx - larg / 2, y(d.custo), larg, h)} fill="var(--viz-1)" />}
                   <rect x={cx - banda / 2} y={topo} width={banda} height={H - topo - base} fill="transparent" className={`g-alvo ${ativo === i ? "ativo" : ""}`} data-i={i}
+                    style={onEscolher ? { cursor: "pointer" } : undefined} onClick={onEscolher ? () => onEscolher(d) : undefined}
                     onPointerMove={mostrar(d)} onPointerLeave={() => { if (ativo === null) setDica(null); }} />
-                  {(dias.length - 1 - i) % cada === 0 && <text x={cx} y={H - 8} textAnchor="middle" className="g-eixo">{d.dia.slice(8, 10)}/{d.dia.slice(5, 7)}</text>}
+                  {(itens.length - 1 - i) % cada === 0 && <text x={cx} y={H - 8} textAnchor="middle" className="g-eixo">{d.eixo}</text>}
                 </g>
               );
             })}
             <line x1={esq} x2={w - dir} y1={y(0)} y2={y(0)} className="g-base" />
-            {vazio && <text x={esq + area / 2} y={topo + (H - topo - base) / 2} textAnchor="middle" className="g-eixo">Nenhum pedido à IA nesses dias.</text>}
+            {nada && <text x={esq + area / 2} y={topo + (H - topo - base) / 2} textAnchor="middle" className="g-eixo">{vazio}</text>}
           </svg>
         )}
       </div>
       {dica && (
         <div className="g-dica" role="status" style={{ left: Math.max(0, Math.min(dica.x + 12, (caixa.current?.clientWidth ?? 0) - 190)), top: Math.max(dica.y, 70) }}>
-          <span className="t">{dataBR(dica.d.dia)}</span>
-          <span className="r"><b>{usd(dica.d.custo)}</b>de custo</span>
+          <span className="t">{dica.d.nome}</span>
+          <span className="r"><b>{usd4(dica.d.custo)}</b>de custo</span>
           <span className="r"><b>{num(dica.d.pedidos)}</b>{dica.d.pedidos === 1 ? "pedido" : "pedidos"}{dica.d.erros ? `, ${dica.d.erros} com erro` : ""}</span>
           <span className="r"><b>{tokens(dica.d.entrada)}</b>tokens de entrada</span>
           <span className="r"><b>{tokens(dica.d.saida)}</b>tokens de saída</span>
+          {!!dica.d.cache_leitura && <span className="r"><b>{tokens(dica.d.cache_leitura)}</b>lidos do cache</span>}
+          {onEscolher && <span className="r tiny">{escolher}</span>}
         </div>
       )}
     </div>
   );
+}
+
+function CustoPorDia({ dias, titulo, onDia }: { dias: IaDia[]; titulo: string; onDia?: (dia: string) => void }) {
+  return <Barras itens={dias.map((d) => ({ ...d, chave: d.dia, eixo: `${d.dia.slice(8, 10)}/${d.dia.slice(5, 7)}`, nome: dataBR(d.dia) }))}
+    titulo={titulo} vazio="Nenhum pedido à IA nesses dias." onEscolher={onDia ? (b) => onDia(b.chave) : undefined} escolher="Toque para ver as horas desse dia" />;
 }
 
 /* ---------------------------------------------------------------- overview */
@@ -770,37 +787,149 @@ function Acessos() {
 }
 
 /* ---------------------------------------------------------------- AI */
+type PeriodoIa = "1" | "7" | "30" | "90" | "365" | "datas";
+const PERIODOS_IA: [PeriodoIa, string][] = [["1", "Hoje"], ["7", "7 dias"], ["30", "30 dias"], ["90", "90 dias"], ["365", "1 ano"], ["datas", "Escolher datas"]];
+const SITUACOES_IA: [string, string][] = [["", "Todas"], ["ok", "Deram certo"], ["erro", "Com erro"]];
+/** "claude-haiku-5-5" as people say it: "Haiku 5.5". */
+const nomeModelo = (m: string) => {
+  const x = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(m);
+  return x ? `${x[1][0].toUpperCase()}${x[1].slice(1)} ${x[2]}${x[3] ? `.${x[3]}` : ""}` : m;
+};
+const pctDe = (v: number, total: number) => (total > 0 ? `${(v / total * 100).toLocaleString("pt-BR", { maximumFractionDigits: v / total < 0.1 ? 1 : 0 })}%` : "");
+
+/** The AI's spending, filtered by everything: the period (a day picked in the chart shows its hours), the clinic, the
+ *  feature, the model and whether it worked. The groups' names filter too; the list shows the requests one by one, and
+ *  "Baixar planilha" takes the same filter to a spreadsheet. */
 function Ia() {
-  const [dias, setDias] = useState(30);
-  const { data, error, reload } = useData<AdminIa>(`/admin/ia?dias=${dias}`, 60000, true);
-  const linha = (t: { pedidos: number; erros: number; entrada: number; saida: number; custo: number }) => (
+  const [periodo, setPeriodo] = useState<PeriodoIa>("30");
+  const [de, setDe] = useState("");
+  const [ate, setAte] = useState("");
+  const [slug, setSlug] = useState("");
+  const [rec, setRec] = useState("");
+  const [modelo, setModelo] = useState("");
+  const [situacao, setSituacao] = useState("");
+  const q = new URLSearchParams();
+  if (periodo === "datas" && de) { q.set("de", de); q.set("ate", ate || de); } else q.set("dias", periodo === "datas" ? "30" : periodo);
+  for (const [k, v] of [["slug", slug], ["recurso", rec], ["modelo", modelo], ["situacao", situacao]]) if (v) q.set(k, v);
+  const qs = q.toString();
+  const { data, error, reload } = useData<AdminIa>(`/admin/ia?${qs}`, 60000, true);
+  // the next pages of the list, for this filter only
+  const [mais, setMais] = useState<{ qs: string; pedidos: IaPedido[]; mais: boolean } | null>(null);
+  const [carregando, setCarregando] = useState(false);
+  const extra = mais?.qs === qs ? mais : null;
+  const lista = data ? [...data.pedidos, ...(extra?.pedidos ?? [])] : [];
+  const temMais = extra ? extra.mais : !!data?.mais;
+  const verMais = async () => {
+    const ult = lista[lista.length - 1];
+    if (!ult) return;
+    setCarregando(true);
+    try {
+      const r = await api.get<{ pedidos: IaPedido[]; mais: boolean }>(`/admin/ia?${qs}&antes_id=${ult.id}&limite=100`);
+      setMais({ qs, pedidos: [...(extra?.pedidos ?? []), ...r.pedidos], mais: r.mais });
+    } finally { setCarregando(false); }
+  };
+  const verDia = (dia: string) => { setPeriodo("datas"); setDe(dia); setAte(dia); };
+  const escolherPeriodo = (p: PeriodoIa) => {
+    setPeriodo(p);
+    if (p === "datas" && !de && data) { setDe(data.de); setAte(data.ate); }
+  };
+  const filtrado = !!(slug || rec || modelo || situacao);
+  const limpar = () => { setSlug(""); setRec(""); setModelo(""); setSituacao(""); };
+  const umDia = data?.dias === 1;
+  const quando = data ? (umDia ? `em ${dataBR(data.de)}` : `de ${dataBR(data.de)} a ${dataBR(data.ate)}`) : "";
+  const linha = (t: IaTotais) => (
     <>
       <td data-r="Pedidos" className="r num">{num(t.pedidos)}{t.erros ? <span className="tiny muted"> ({t.erros} com erro)</span> : null}</td>
       <td data-r="Entrada" className="r num">{tokens(t.entrada)}</td>
       <td data-r="Saída" className="r num">{tokens(t.saida)}</td>
-      <td data-r="Custo" className="r num"><b>{usd(t.custo)}</b></td>
+      <td data-r="Custo" className="r num adm-nw"><span className="col adm-dir" style={{ gap: 1 }}><b>{usd4(t.custo)}</b>
+        <span className="tiny muted">{pctDe(t.custo, data?.totais.custo ?? 0)}</span></span></td>
     </>
   );
   const cab = <><th className="r">Pedidos</th><th className="r">Tokens de entrada</th><th className="r">Tokens de saída</th><th className="r">Custo</th></>;
+  const filtro = (ativo: boolean, rotulo: string, aplicar: () => void, nomeTitulo: string) => ativo ? <b>{rotulo}</b> : (
+    <button type="button" className="linkbtn adm-filtra" onClick={aplicar} title={`Ver só ${nomeTitulo}`}><b>{rotulo}</b></button>
+  );
+  const pico = data ? data.por_hora.reduce((a, h) => (h.custo > a.custo ? h : a), data.por_hora[0]) : null;
   return (
     <>
-      <div className="row wrap" style={{ gap: 10 }}>
-        <div className="toggle-row" aria-label="Período">
-          {[7, 30, 90].map((d) => <button key={d} type="button" className={`opt ${dias === d ? "on" : ""}`} aria-pressed={dias === d} onClick={() => setDias(d)}>{d} dias</button>)}
+      <div className="col" style={{ gap: 12 }}>
+        <div className="row wrap" style={{ gap: 10, alignItems: "center" }}>
+          <div className="toggle-row" role="group" aria-label="Período">
+            {PERIODOS_IA.map(([p, rot]) => (
+              <button key={p} type="button" className={`opt ${periodo === p ? "on" : ""}`} aria-pressed={periodo === p} onClick={() => escolherPeriodo(p)}>{rot}</button>
+            ))}
+          </div>
+          <span className="small muted">Custo em dólar, como a Anthropic cobra. Horário de Brasília.</span>
         </div>
-        <span className="small muted">Custo em dólar, como a Anthropic cobra.</span>
+        <div className="adm-filtros">
+          {periodo === "datas" && <>
+            <Field label="De"><input className="input" type="date" value={de} max={ate || undefined} onChange={(e) => setDe(e.target.value)} /></Field>
+            <Field label="Até"><input className="input" type="date" value={ate} min={de || undefined} onChange={(e) => setAte(e.target.value)} /></Field>
+          </>}
+          <Field label="Clínica">
+            <select className="input" value={slug} onChange={(e) => setSlug(e.target.value)}>
+              <option value="">Todas</option>
+              {data?.opcoes.consultorios.map((c) => <option key={c.slug} value={c.slug}>{c.consultorio}</option>)}
+            </select>
+          </Field>
+          <Field label="Recurso">
+            <select className="input" value={rec} onChange={(e) => setRec(e.target.value)}>
+              <option value="">Todos</option>
+              {data?.opcoes.recursos.map((r) => <option key={r.recurso} value={r.recurso}>{r.nome}</option>)}
+            </select>
+          </Field>
+          <Field label="Modelo">
+            <select className="input" value={modelo} onChange={(e) => setModelo(e.target.value)}>
+              <option value="">Todos</option>
+              {data?.opcoes.modelos.map((m) => <option key={m} value={m}>{nomeModelo(m)}</option>)}
+            </select>
+          </Field>
+          <Field label="Situação">
+            <select className="input" value={situacao} onChange={(e) => setSituacao(e.target.value)}>
+              {SITUACOES_IA.map(([v, rot]) => <option key={v} value={v}>{rot}</option>)}
+            </select>
+          </Field>
+          <div className="row wrap" style={{ gap: 8, alignItems: "center", minHeight: 40 }}>
+            {filtrado && <button type="button" className="btn ghost sm" onClick={limpar}>Limpar filtros</button>}
+            <a className="btn sm" href={`/api/admin/ia/pedidos.csv?${qs}`} download><Download size={14} aria-hidden />Baixar planilha</a>
+          </div>
+        </div>
       </div>
       {error && !data ? <ErrorBox msg={error} retry={reload} /> : !data ? <Loading /> : (
         <>
           <div className="kstrip">
-            <Kpi lead label="Custo" value={usd(data.totais.custo)} sub={`nos últimos ${data.dias} dias`} />
-            <Kpi label="Pedidos" value={num(data.totais.pedidos)} sub={data.totais.erros ? plural(data.totais.erros, "com erro", "com erro") : "Nenhum com erro"} bad={data.totais.erros > 0 && data.totais.erros >= data.totais.pedidos / 2} />
-            <Kpi label="Tokens de entrada" value={tokens(data.totais.entrada)} />
-            <Kpi label="Tokens de saída" value={tokens(data.totais.saida)} />
+            <Kpi lead label="Custo" value={usd4(data.totais.custo)} sub={quando} />
+            <Kpi label="Pedidos" value={num(data.totais.pedidos)} sub={data.totais.erros ? plural(data.totais.erros, "com erro", "com erro") : "Nenhum com erro"}
+              bad={data.totais.erros > 0 && data.totais.erros >= data.totais.pedidos / 2} />
+            <Kpi label="Custo por pedido" value={usd4(data.totais.custo_medio)} sub="em média" />
+            <Kpi label={umDia ? "Num mês assim" : "Por dia"} value={usd4(umDia ? data.totais.projecao_mes : data.totais.por_dia_medio)}
+              sub={umDia ? "se todo dia fosse igual a este" : `em média; ${usd4(data.totais.projecao_mes)} em 30 dias`} />
           </div>
+          <dl className="mini-facts card" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", padding: "14px 18px" }}>
+            <div><dt>Tokens de entrada</dt><dd className="num">{tokens(data.totais.entrada)}</dd></div>
+            <div><dt>Tokens de saída</dt><dd className="num">{tokens(data.totais.saida)}</dd></div>
+            <div><dt>Lidos do cache</dt><dd className="num">{tokens(data.totais.cache_leitura)}</dd></div>
+            <div><dt>Gravados no cache</dt><dd className="num">{tokens(data.totais.cache_escrita)}</dd></div>
+            {!umDia && <div><dt>Dia de mais gasto</dt><dd className="num">{data.totais.dia_maior
+              ? <button type="button" className="linkbtn" onClick={() => verDia(data.totais.dia_maior!)}>{dataBR(data.totais.dia_maior)}</button> : "—"}</dd></div>}
+            <div><dt>Hora de mais gasto</dt><dd className="num">{pico && pico.custo > 0 ? `${pico.hora}h às ${pico.hora + 1}h` : "—"}</dd></div>
+          </dl>
+          {!umDia && (
+            <section className="card col" style={{ gap: 12 }}>
+              <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">Custo por dia</h2><span className="small muted">Toque num dia para ver as horas dele</span></div>
+              <CustoPorDia dias={data.por_dia} titulo={`Custo da IA por dia, ${quando}`} onDia={verDia} />
+            </section>
+          )}
           <section className="card col" style={{ gap: 12 }}>
-            <div className="card-h" style={{ marginBottom: 0 }}><h2 className="h3">Custo por dia</h2><span className="small muted">Passe o mouse num dia para ver os pedidos e os tokens</span></div>
-            <CustoPorDia dias={data.por_dia} titulo={`Custo da IA por dia nos últimos ${data.dias} dias`} />
+            <div className="card-h" style={{ marginBottom: 0 }}>
+              <h2 className="h3">{umDia ? `Custo por hora em ${dataBR(data.de)}` : "Custo por hora do dia"}</h2>
+              <span className="small muted">{umDia
+                ? <button type="button" className="linkbtn" onClick={() => setPeriodo("30")}>Voltar aos 30 dias</button>
+                : `Somando os ${data.dias} dias: a que horas a IA mais trabalha`}</span>
+            </div>
+            <Barras itens={data.por_hora.map((h) => ({ ...h, chave: String(h.hora), eixo: `${h.hora}h`, nome: `Das ${h.hora}h às ${h.hora + 1}h` }))}
+              titulo={umDia ? `Custo da IA por hora em ${dataBR(data.de)}` : "Custo da IA por hora do dia"} vazio="Nenhum pedido à IA nessas horas." />
           </section>
           <div className="grid g2" style={{ alignItems: "start" }}>
             <section className="card flush">
@@ -809,7 +938,10 @@ function Ia() {
                 <div className="table-scroll">
                   <table className="t adm-tab">
                     <thead><tr><th>Clínica</th>{cab}</tr></thead>
-                    <tbody>{data.por_consultorio.map((c) => <tr key={c.slug || "-"}><td className="cheia"><span className="col" style={{ gap: 1 }}><b>{c.consultorio}</b>{c.slug && <span className="tiny muted">{c.slug}</span>}</span></td>{linha(c)}</tr>)}</tbody>
+                    <tbody>{data.por_consultorio.map((c) => (
+                      <tr key={c.slug || "-"}><td className="cheia"><span className="col" style={{ gap: 1 }}>
+                        {filtro(!!slug, c.consultorio, () => setSlug(c.slug || "-"), c.consultorio)}{c.slug && <span className="tiny muted">{c.slug}</span>}</span></td>{linha(c)}</tr>
+                    ))}</tbody>
                   </table>
                 </div>
               )}
@@ -820,16 +952,61 @@ function Ia() {
                 <div className="table-scroll">
                   <table className="t adm-tab">
                     <thead><tr><th>Recurso</th>{cab}</tr></thead>
-                    <tbody>{data.por_recurso.map((c) => <tr key={c.recurso}><td className="cheia"><b>{recurso(c.recurso)}</b></td>{linha(c)}</tr>)}</tbody>
+                    <tbody>{data.por_recurso.map((c) => <tr key={c.recurso}><td className="cheia">{filtro(!!rec, c.nome, () => setRec(c.recurso), c.nome)}</td>{linha(c)}</tr>)}</tbody>
                   </table>
                 </div>
               )}
             </section>
           </div>
+          <section className="card flush">
+            <div className="adm-card-h"><h2 className="h3">Por modelo</h2></div>
+            {data.por_modelo.length === 0 ? <p className="small muted adm-pad">Nenhum pedido nesse período.</p> : (
+              <div className="table-scroll">
+                <table className="t adm-tab">
+                  <thead><tr><th>Modelo</th>{cab}<th className="r">Lidos do cache</th><th className="r">Custo por pedido</th></tr></thead>
+                  <tbody>{data.por_modelo.map((c) => (
+                    <tr key={c.modelo}><td className="cheia"><span className="col" style={{ gap: 1 }}>{filtro(!!modelo, nomeModelo(c.modelo), () => setModelo(c.modelo), nomeModelo(c.modelo))}
+                      <span className="tiny muted">{c.modelo}</span></span></td>{linha(c)}
+                      <td data-r="Lidos do cache" className="r num">{tokens(c.cache_leitura ?? 0)}</td>
+                      <td data-r="Custo por pedido" className="r num">{usd4(c.pedidos ? c.custo / c.pedidos : 0)}</td></tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            )}
+          </section>
+          <section className="card flush">
+            <div className="adm-card-h col" style={{ gap: 4 }}>
+              <h2 className="h3">Pedidos, um a um</h2>
+              <span className="small muted">{data.totais.pedidos ? `${plural(data.totais.pedidos, "pedido", "pedidos")} ${quando}, do mais novo ao mais antigo` : "Nenhum pedido com esses filtros."}</span>
+            </div>
+            {lista.length > 0 && (
+              <div className="table-scroll">
+                <table className="t adm-tab">
+                  <thead><tr><th>Quando</th><th>Clínica</th><th>Recurso</th><th>Modelo</th><th className="r">Entrada</th><th className="r">Saída</th>
+                    <th className="r">Cache lido / gravado</th><th className="r">Custo</th><th>Situação</th></tr></thead>
+                  <tbody>{lista.map((p) => (
+                    <tr key={p.id}>
+                      <td data-r="Quando" className="num adm-nw">{dataHora(p.quando)}</td>
+                      <td data-r="Clínica">{p.consultorio}</td>
+                      <td data-r="Recurso">{p.recurso_nome}</td>
+                      <td data-r="Modelo" className="adm-nw" title={p.modelo}>{nomeModelo(p.modelo)}</td>
+                      <td data-r="Entrada" className="r num">{tokens(p.entrada)}</td>
+                      <td data-r="Saída" className="r num">{tokens(p.saida)}</td>
+                      <td data-r="Cache lido / gravado" className="r num adm-nw">{tokens(p.cache_leitura)} / {tokens(p.cache_escrita)}</td>
+                      <td data-r="Custo" className="r num"><b>{usd4(p.custo)}</b></td>
+                      <td data-r="Situação">{p.ok ? <Chip tone="ok">Certo</Chip> : <span className="col" style={{ gap: 2 }}><Chip tone="bad">Erro</Chip>
+                        {p.erro && <span className="tiny muted adm-erro-txt">{p.erro}</span>}</span>}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            )}
+            {temMais && <div className="adm-pad"><button type="button" className="btn sm" disabled={carregando} onClick={() => void verMais()}>{carregando ? "Carregando..." : "Ver mais pedidos"}</button></div>}
+          </section>
           <VendaDePedidos v={data.vendas} dias={data.dias} />
           <section className="card col" style={{ gap: 8 }}>
             <h2 className="h3">Erros recentes</h2>
-            {data.erros.length === 0 ? <p className="small muted">Nenhum erro. Tudo certo com a IA.</p> : (
+            {data.erros.length === 0 ? <p className="small muted">Nenhum erro com esses filtros. Tudo certo com a IA.</p> : (
               <ul className="adm-erros">
                 {data.erros.map((x, i) => (
                   <li key={i}>

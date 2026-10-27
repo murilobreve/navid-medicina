@@ -12,12 +12,15 @@ import time
 import unicodedata
 import urllib.error
 import urllib.request
-from datetime import timedelta
+import csv
+import io
+from datetime import date, timedelta
 from pathlib import Path
 
 from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import APIRouter, Body, HTTPException, Request
+from fastapi.responses import Response
 
 from . import auth, backup, central, db, envio
 from . import ia as claude  # admin.py has its own ia() route
@@ -474,25 +477,133 @@ def log_da_equipe(slug: str = "", limite: int = 100):
 
 
 # ------------------------------------------------------------------ AI spending
-@router.get("/admin/ia")
-def ia(dias: int = 30):
-    dias = max(1, min(365, int(dias)))
-    desde = (db.now().date() - timedelta(days=dias - 1)).isoformat()
+MAX_DIAS_IA = 366
+SITUACOES_IA = {"ok": "ok = 1", "erro": "ok = 0"}
+_SOMAS_IA = ("COUNT(*), COALESCE(SUM(1 - ok), 0), COALESCE(SUM(entrada), 0), COALESCE(SUM(saida), 0), COALESCE(SUM(cache_leitura), 0), "
+             "COALESCE(SUM(cache_escrita), 0), COALESCE(SUM(custo_usd), 0)")
+
+
+def _somas(r) -> dict:
+    """One group's sums (the columns of _SOMAS_IA, from r[1] on)."""
+    return {"pedidos": r[1], "erros": r[2], "entrada": r[3], "saida": r[4], "cache_leitura": r[5], "cache_escrita": r[6], "custo": round(r[7], 6)}
+
+
+def _dia_param(v: str, nome: str) -> date:
+    try:
+        return date.fromisoformat(str(v)[:10])
+    except ValueError:
+        raise HTTPException(422, f"{nome}: use AAAA-MM-DD.") from None
+
+
+def _filtro_ia(dias: int = 30, de: str = "", ate: str = "", slug: str = "", recurso: str = "", modelo: str = "", situacao: str = "") -> dict:
+    """The period (the last `dias` days, or from `de` to `ate`, both included, up to a year) and the filters, as the
+    WHERE of ia_uso and its arguments. `slug` "-" is the requests of no clinic (Navid's own)."""
+    hoje = db.now().date()
+    if de or ate:
+        fim = _dia_param(ate, "ate") if ate else hoje
+        ini = _dia_param(de, "de") if de else fim
+        if ini > fim:
+            ini, fim = fim, ini
+    else:
+        fim = hoje
+        ini = hoje - timedelta(days=max(1, min(MAX_DIAS_IA, int(dias))) - 1)
+    if (fim - ini).days + 1 > MAX_DIAS_IA:
+        raise HTTPException(422, "O período vai até um ano.")
+    onde, args = ["quando >= ?", "quando < ?"], [ini.isoformat(), (fim + timedelta(days=1)).isoformat()]
+    if slug:
+        onde.append("slug = ?")
+        args.append("" if slug == "-" else slug)
+    if recurso:
+        onde.append("recurso = ?")
+        args.append(recurso)
+    if modelo:
+        onde.append("modelo = ?")
+        args.append(modelo)
+    if situacao:
+        if situacao not in SITUACOES_IA:
+            raise HTTPException(422, "situacao: ok ou erro.")
+        onde.append(SITUACOES_IA[situacao])
+    return {"de": ini, "ate": fim, "dias": (fim - ini).days + 1, "onde": " AND ".join(onde), "args": args,
+            "filtros": {"slug": slug, "recurso": recurso, "modelo": modelo, "situacao": situacao}}
+
+
+def _pedidos_ia(f: dict, limite: int, antes_id: int = 0) -> tuple[list[dict], bool]:
+    """The requests one by one, newest first (by when they happened): `limite` of them, after the one `antes_id` (the
+    next page)."""
     nome = _nomes()
-    grupo = lambda campo: central._q(
-        f"SELECT {campo}, COUNT(*), COALESCE(SUM(1 - ok), 0), COALESCE(SUM(entrada), 0), COALESCE(SUM(saida), 0), COALESCE(SUM(custo_usd), 0) "
-        f"FROM ia_uso WHERE quando >= ? GROUP BY {campo} ORDER BY 6 DESC", desde)
-    linha = lambda r: {"pedidos": r[1], "erros": r[2], "entrada": r[3], "saida": r[4], "custo": round(r[5], 4)}
-    erros = central._q("SELECT quando, slug, recurso, modelo, erro FROM ia_uso WHERE ok = 0 ORDER BY id DESC LIMIT 20")
+    onde, args = f["onde"], list(f["args"])
+    if antes_id:
+        ref = central._q("SELECT quando FROM ia_uso WHERE id = ?", int(antes_id))
+        if ref:
+            onde += " AND (quando < ? OR (quando = ? AND id < ?))"
+            args += [ref[0][0], ref[0][0], int(antes_id)]
+    rs = central._q(f"SELECT id, quando, slug, recurso, modelo, entrada, saida, cache_leitura, cache_escrita, custo_usd, ok, erro FROM ia_uso "
+                    f"WHERE {onde} ORDER BY quando DESC, id DESC LIMIT ?", *args, limite + 1)
+    return [{"id": r["id"], "quando": r["quando"], "slug": r["slug"], "consultorio": nome(r["slug"])["consultorio"] if r["slug"] else "Sem clínica",
+             "recurso": r["recurso"], "recurso_nome": central.recurso_ia(r["recurso"])["nome"], "modelo": r["modelo"], "entrada": r["entrada"],
+             "saida": r["saida"], "cache_leitura": r["cache_leitura"], "cache_escrita": r["cache_escrita"], "custo": round(r["custo_usd"], 6),
+             "ok": bool(r["ok"]), "erro": r["erro"]} for r in rs[:limite]], len(rs) > limite
+
+
+@router.get("/admin/ia")
+def ia(dias: int = 30, de: str = "", ate: str = "", slug: str = "", recurso: str = "", modelo: str = "", situacao: str = "", limite: int = 50,
+       antes_id: int = 0):
+    """What the AI cost, filtered by period, clinic, feature, model and outcome: the totals, per day, per hour of the
+    day (summed over the period; one day picked shows that day's hours), per clinic, feature and model, and the
+    requests one by one (`limite`, then `antes_id` for the next page)."""
+    f = _filtro_ia(dias, de, ate, slug, recurso, modelo, situacao)
+    onde, args = f["onde"], f["args"]
+    limite = max(1, min(500, int(limite)))
+    if antes_id:  # only the next page of the list
+        pedidos, mais = _pedidos_ia(f, limite, antes_id)
+        return {"pedidos": pedidos, "mais": mais}
+    nome = _nomes()
+    total = _somas((None, *central._q(f"SELECT {_SOMAS_IA} FROM ia_uso WHERE {onde}", *args)[0]))
+    dia = {r[0]: _somas(r) for r in central._q(f"SELECT substr(quando, 1, 10), {_SOMAS_IA} FROM ia_uso WHERE {onde} GROUP BY 1", *args)}
+    hora = {int(r[0]): _somas(r) for r in central._q(f"SELECT substr(quando, 12, 2), {_SOMAS_IA} FROM ia_uso WHERE {onde} GROUP BY 1", *args)}
+    vazio = _somas((None, 0, 0, 0, 0, 0, 0, 0.0))
+    grupo = lambda campo: central._q(f"SELECT {campo}, {_SOMAS_IA} FROM ia_uso WHERE {onde} GROUP BY 1 ORDER BY 8 DESC, 2 DESC", *args)
+    erros = central._q(f"SELECT quando, slug, recurso, modelo, erro FROM ia_uso WHERE {onde} AND ok = 0 ORDER BY quando DESC, id DESC LIMIT 20", *args)
+    pedidos, mais = _pedidos_ia(f, limite)
+    por_dia = [{"dia": (f["de"] + timedelta(days=i)).isoformat(), **dia.get((f["de"] + timedelta(days=i)).isoformat(), vazio)} for i in range(f["dias"])]
+    com_uso = [d for d in por_dia if d["pedidos"]]
     return {
-        "dias": dias,
-        "totais": _ia_totais(desde),
-        "por_dia": _ia_por_dia(dias),
-        "por_consultorio": [{"slug": r[0], "consultorio": nome(r[0])["consultorio"] if r[0] else "Sem clínica", **linha(r)} for r in grupo("slug")],
-        "por_recurso": [{"recurso": r[0], **linha(r)} for r in grupo("recurso")],
+        "dias": f["dias"], "de": f["de"].isoformat(), "ate": f["ate"].isoformat(), "filtros": f["filtros"],
+        "totais": {**total, "custo_medio": round(total["custo"] / total["pedidos"], 6) if total["pedidos"] else 0,
+                   "por_dia_medio": round(total["custo"] / f["dias"], 6), "projecao_mes": round(total["custo"] / f["dias"] * 30, 4),
+                   "dia_maior": max(com_uso, key=lambda d: d["custo"])["dia"] if com_uso else None},
+        "por_dia": por_dia,
+        "por_hora": [{"hora": h, **hora.get(h, vazio)} for h in range(24)],
+        "por_consultorio": [{"slug": r[0], "consultorio": nome(r[0])["consultorio"] if r[0] else "Sem clínica", **_somas(r)} for r in grupo("slug")],
+        "por_recurso": [{"recurso": r[0], "nome": central.recurso_ia(r[0])["nome"], **_somas(r)} for r in grupo("recurso")],
+        "por_modelo": [{"modelo": r[0], **_somas(r)} for r in grupo("modelo")],
+        "pedidos": pedidos, "mais": mais,
         "erros": [{**dict(r), "consultorio": nome(r["slug"])["consultorio"] if r["slug"] else ""} for r in erros],
-        "vendas": _vendas(desde),
+        # every clinic, feature and model that ever used the AI: the filters' lists stay whole whatever is picked
+        "opcoes": {"consultorios": sorted(({"slug": r[0] or "-", "consultorio": nome(r[0])["consultorio"] if r[0] else "Sem clínica"}
+                                           for r in central._q("SELECT DISTINCT slug FROM ia_uso")), key=lambda x: x["consultorio"].lower()),
+                   "recursos": sorted(({"recurso": r[0], "nome": central.recurso_ia(r[0])["nome"]} for r in central._q("SELECT DISTINCT recurso FROM ia_uso")),
+                                      key=lambda x: x["nome"].lower()),
+                   "modelos": [r[0] for r in central._q("SELECT DISTINCT modelo FROM ia_uso ORDER BY 1")]},
+        "vendas": _vendas(f["de"].isoformat()),
     }
+
+
+@router.get("/admin/ia/pedidos.csv")
+def ia_csv(dias: int = 30, de: str = "", ate: str = "", slug: str = "", recurso: str = "", modelo: str = "", situacao: str = ""):
+    """The requests of the filter, one per line, for a spreadsheet (up to 100 thousand)."""
+    f = _filtro_ia(dias, de, ate, slug, recurso, modelo, situacao)
+    pedidos, _ = _pedidos_ia(f, 100_000)
+    saida = io.StringIO()
+    w = csv.writer(saida, delimiter=";")
+    w.writerow(["Quando", "Clínica", "Endereço", "Recurso", "Modelo", "Tokens de entrada", "Tokens de saída", "Cache lido", "Cache gravado",
+                "Custo (US$)", "Situação", "Erro"])
+    for p in pedidos:
+        w.writerow([p["quando"].replace("T", " "), p["consultorio"], p["slug"], p["recurso_nome"], p["modelo"], p["entrada"], p["saida"],
+                    p["cache_leitura"], p["cache_escrita"], f"{p['custo']:.6f}".replace(".", ","), "ok" if p["ok"] else "erro", p["erro"]])
+    nome = f"custo-ia-{f['de'].isoformat()}-a-{f['ate'].isoformat()}.csv"
+    return Response("\ufeff" + saida.getvalue(), media_type="text/csv; charset=utf-8",  # the BOM: Excel opens the accents right
+                    headers={"Content-Disposition": f'attachment; filename="{nome}"', "Cache-Control": "no-store"})
 
 
 def _vendas(desde: str) -> dict:
