@@ -183,7 +183,7 @@ def test_arquivos_das_telas_com_cache_304_e_compressao_feita_uma_vez(api, tmp_pa
     (tmp_path / "assets").mkdir()
     (tmp_path / "fonts").mkdir()
     js = "console.log('navid');\n" * 200
-    (tmp_path / "assets" / "index-abc123.js").write_text(js)
+    (tmp_path / "assets" / "index-abc123.js").write_bytes(js.encode())  # bytes: Windows would turn \n into \r\n
     (tmp_path / "fonts" / "fonte.woff2").write_bytes(b"wOF2" + bytes(3000))
     (tmp_path / "index.html").write_text("<!doctype html><title>Navid</title>" + " " * 1200)
     monkeypatch.setattr(main, "DIST", tmp_path)
