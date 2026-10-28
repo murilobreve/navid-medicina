@@ -712,13 +712,15 @@ def criar_custo(body: dict = Body(...)):
 
 @app.put("/api/custos/{cid}")
 def editar_custo(cid: int, body: dict = Body(...)):
-    _custos(custos.editar, _custo(cid), body)
-    return {"ok": True}
+    """A rule's changes; a new way of repeating ends it the day before `a_partir_de` and answers the new rule's id."""
+    novo = _custos(custos.editar, _custo(cid), body)
+    return {"ok": True, **(novo or {})}
 
 
 @app.post("/api/custos/{cid}/encerrar")
 def encerrar_custo(cid: int, body: dict = Body(...)):
-    _custos(custos.encerrar, _custo(cid), str(body.get("ultimo_mes") or ""))
+    """`ultimo_mes` (AAAA-MM) or, for a rule by day, `ultimo_dia` (AAAA-MM-DD): the last time it counts."""
+    _custos(custos.encerrar, _custo(cid), str(body.get("ultimo_dia") or body.get("ultimo_mes") or ""))
     return {"ok": True}
 
 

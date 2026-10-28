@@ -1,8 +1,15 @@
-"""What running the practice costs: rent, the CRP fee, supervision, the accountant, card fees, taxes... Each cost is
-either a rule that repeats (every month, once a year, in installments, per session attended, a share of what comes
-in) or a one-off entry. Monthly, yearly and installment rules become one bill per month, so each can be adjusted
-(the electricity bill is never the same) and marked as paid; per-session and percentage costs are worked out from
-the month's sessions and payments.
+"""What running the practice costs: rent, the CRP fee, supervision, the accountant, the cleaner, card fees, taxes...
+Each cost is either a rule that repeats (every day, every week on some weekdays, every 15 days, every month, every two,
+three or six months, once a year, every n days, weeks or months, in installments, per session attended, a share of
+what comes in) or a one-off entry. A repeating rule becomes one bill per time it falls due, so each can be adjusted
+(the electricity bill is never the same), skipped or marked as paid; per-session and percentage costs are worked out
+from the month's sessions and payments. The bills are what the rest of Navid reads: the fluxo de caixa, the agenda's
+"Financeiro" strip, the day's list and Gestão.
+
+A rule by month keeps its first and last month (`inicio`, `fim`, "YYYY-MM") and the day of the month; a rule by day or
+by week keeps its first and last day too (`inicio_data`, `fim_data`) and, by week, the weekdays (`dias_semana`). Each
+bill knows which of its rule it is (`despesas.mes`): the month, or the day for a rule by day, so a bill moved to another
+day, paid or skipped is never made again.
 
 `dedutivel` marks what usually goes into the livro-caixa of a psychologist who works as an individual (carnê-leão).
 It is only a starting suggestion per category: the psychologist (and their accountant) decides.
@@ -12,19 +19,35 @@ total and in Gestão, but the cash flow leaves it out: a cost paid from a person
 
 import calendar
 import math
-from datetime import date
+import re
+import unicodedata
+from datetime import date, timedelta
 
 from . import db
 from .db import iso
 
 TIPOS = {
+    "diaria": "Todo dia",
+    "semanal": "Toda semana",
+    "quinzenal": "A cada 15 dias",
     "mensal": "Todo mês",
+    "bimestral": "A cada 2 meses",
+    "trimestral": "A cada 3 meses",
+    "semestral": "A cada 6 meses",
     "anual": "Uma vez por ano",
+    "intervalo": "Outro intervalo",
     "parcelada": "Em parcelas",
     "avulsa": "Só uma vez",
     "por_sessao": "Por sessão atendida",
     "percentual": "% do que eu recebo",
 }
+# how each repeating kind steps: (unit, every how many); "intervalo" takes both from the rule ("a cada 3 dias")
+PASSO = {"diaria": ("dia", 1), "semanal": ("semana", 1), "quinzenal": ("semana", 2), "mensal": ("mes", 1), "bimestral": ("mes", 2),
+         "trimestral": ("mes", 3), "semestral": ("mes", 6), "anual": ("mes", 12), "parcelada": ("mes", 1)}
+REPETEM = (*PASSO, "intervalo")
+UNIDADES = {"dia": ("dia", "dias", 366), "semana": ("semana", "semanas", 52), "mes": ("mês", "meses", 24)}  # the most n of each
+DIAS_SEMANA = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
+_EM_SQL = ", ".join(f"'{t}'" for t in REPETEM)
 
 # (group, key, name, usually deductible in the livro-caixa, how it usually repeats)
 CATEGORIAS: list[tuple[str, str, str, bool, str]] = [
@@ -125,25 +148,130 @@ def valida_mes(m: str | None) -> str:
     return m
 
 
+def _ultimo_dia(m: str) -> date:
+    return date.fromisoformat(_dia(m, 31))
+
+
+# ------------------------------------------------------------------ how a rule repeats
+def passo(r: dict) -> tuple[str, int]:
+    """(unit, every how many) of a repeating rule."""
+    if r["tipo"] == "intervalo":
+        unidade = r.get("unidade") if r.get("unidade") in UNIDADES else "mes"
+        return unidade, max(1, int(r.get("a_cada") or 1))
+    return PASSO.get(r["tipo"], ("mes", 1))  # per session and percentage: worked out month by month
+
+
+def por_dia(r: dict) -> bool:
+    """Whether the rule goes by days or weeks (its bills keyed by their day) rather than by months."""
+    return r["tipo"] in REPETEM and passo(r)[0] != "mes"
+
+
+def dias_da_semana(r: dict) -> list[int]:
+    """The weekdays of a rule by week (Monday is 0): the ones chosen, else its first day's."""
+    dias = sorted({int(x) for x in str(r.get("dias_semana") or "").split(",") if x.strip().isdigit() and int(x) < 7})
+    if dias:
+        return dias
+    return [date.fromisoformat(r["inicio_data"]).weekday()] if r.get("inicio_data") else [0]
+
+
+def ocorrencias(r: dict, desde: date, ate: date) -> list[tuple[str, date]]:
+    """(which bill, its day) of each time a repeating rule falls due from `desde` to `ate`, both included."""
+    unidade, n = passo(r)
+    out: list[tuple[str, date]] = []
+    if unidade == "mes":
+        k = max(0, -(-(_n(mes_de(desde)) - _n(r["inicio"])) // n))  # the first step not before desde's month
+        while True:
+            m = soma(r["inicio"], k * n)
+            if (r["fim"] and m > r["fim"]) or m > mes_de(ate):
+                return out
+            dia = date.fromisoformat(_dia(m, r["dia"]))
+            if desde <= dia <= ate:
+                out.append((m, dia))
+            k += 1
+    ini = date.fromisoformat(r["inicio_data"])
+    limite = min(ate, date.fromisoformat(r["fim_data"])) if r.get("fim_data") else ate
+    comeco = max(desde, ini)
+    if unidade == "dia":
+        d = ini + timedelta(days=-(-(comeco - ini).days // n) * n)
+        while d <= limite:
+            out.append((d.isoformat(), d))
+            d += timedelta(days=n)
+        return out
+    # by week: the first day's week (from Monday), then every n weeks, on its weekdays, never before the first day
+    semana0 = ini - timedelta(days=ini.weekday())
+    dias = dias_da_semana(r)
+    k = (comeco - semana0).days // 7 // n
+    while (s := semana0 + timedelta(weeks=k * n)) <= limite:
+        for wd in dias:
+            d = s + timedelta(days=wd)
+            if comeco <= d <= limite:
+                out.append((d.isoformat(), d))
+        k += 1
+    return out
+
+
+def _plural_dia(wd: int) -> str:
+    return DIAS_SEMANA[wd] + "s" if wd < 5 else ("sábados", "domingos")[wd - 5]
+
+
+def _dias_txt(dias: list[int]) -> str:
+    """"na sexta", "no sábado", "às segundas e quintas"."""
+    if len(dias) == 1:
+        return f"{'no' if dias[0] >= 5 else 'na'} {DIAS_SEMANA[dias[0]]}"
+    nomes = [_plural_dia(d) for d in dias]
+    return "às " + ", ".join(nomes[:-1]) + " e " + nomes[-1]
+
+
+def descrever(r: dict) -> str:
+    """How a rule repeats, as people say it: "toda sexta", "a cada 3 dias", "todo mês, dia 10", "a cada 2 meses, dia 5"."""
+    t = r["tipo"]
+    if t == "avulsa":
+        return "só uma vez"
+    if t == "por_sessao":
+        return "por sessão atendida"
+    if t == "percentual":
+        return "% do que entra"
+    unidade, n = passo(r)
+    if unidade == "dia":
+        return "todo dia" if n == 1 else f"a cada {n} dias"
+    if unidade == "semana":
+        dias = dias_da_semana(r)
+        if n == 1:
+            return ("todo " if dias[0] >= 5 else "toda ") + DIAS_SEMANA[dias[0]] if len(dias) == 1 else "toda semana, " + _dias_txt(dias)
+        return ("a cada 15 dias" if n == 2 else f"a cada {n} semanas") + ", " + _dias_txt(dias)
+    dia = f"dia {r['dia']}"
+    if t == "parcelada":
+        partes = _n(r["fim"]) - _n(r["inicio"]) + 1 if r.get("fim") else 0
+        return f"em {partes} parcelas, {dia}" if partes else f"em parcelas, {dia}"
+    if n == 12:
+        return f"todo ano, {r['dia']:02d}/{r['inicio'][5:7]}"
+    return f"todo mês, {dia}" if n == 1 else f"a cada {n} meses, {dia}"
+
+
 # ------------------------------------------------------------------ rules become entries
 def gerar(ate: str | None = None) -> None:
-    """One entry per month for each monthly rule (and per year for yearly ones), up to `ate` (this month by default).
-    Entries that already exist, paid or skipped, are left alone."""
+    """One bill for each time a repeating rule falls due, up to the end of the month `ate` (this month by default).
+    Bills that already exist, paid, moved or skipped, are left alone. A rule by month is walked from its first month
+    (a first month moved earlier fills its months); a rule by day, from its last bill on (there are many)."""
     ate = ate or mes_de(db.now().date())
-    regras = db.rows("SELECT * FROM custos WHERE tipo IN ('mensal', 'anual', 'parcelada') AND inicio <= ?", ate)
+    regras = db.rows(f"SELECT * FROM custos WHERE tipo IN ({_EM_SQL}) AND inicio <= ?", ate)
     if not regras:
         return
-    agora = iso(db.now())
+    ultimos = {r["custo_id"]: r["m"] for r in db.rows("SELECT custo_id, MAX(mes) m FROM despesas WHERE custo_id IS NOT NULL GROUP BY custo_id")}
+    fim, agora = _ultimo_dia(ate), iso(db.now())
     with db.tx() as c:
         for r in regras:
-            m = r["inicio"]
-            fim = min(r["fim"] or ate, ate)
-            while m <= fim:
-                if r["tipo"] != "anual" or m[5:] == r["inicio"][5:]:
-                    c.execute("INSERT OR IGNORE INTO despesas (descricao, categoria, valor, data, custo_id, mes, dedutivel, no_fluxo, criado_em) "
-                              "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                              (r["descricao"], r["categoria"], r["valor"], _dia(m, r["dia"]), r["id"], m, r["dedutivel"], r["no_fluxo"], agora))
-                m = _prox(m)
+            if por_dia(r):
+                if not r["inicio_data"]:
+                    continue
+                ult = ultimos.get(r["id"])
+                desde = max(date.fromisoformat(r["inicio_data"]), date.fromisoformat(ult) if ult and len(ult) == 10 else date.min)
+            else:
+                desde = _mes(r["inicio"])
+            for chave, dia in ocorrencias(r, desde, fim):
+                c.execute("INSERT OR IGNORE INTO despesas (descricao, categoria, valor, data, custo_id, mes, dedutivel, no_fluxo, criado_em) "
+                          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                          (r["descricao"], r["categoria"], r["valor"], dia.isoformat(), r["id"], chave, r["dedutivel"], r["no_fluxo"], agora))
 
 
 def _brl(v: float) -> str:
@@ -215,7 +343,8 @@ def do_mes(m: str) -> dict:
     lancadas = []
     for d in _lancadas(m):
         r = regras.get(d["custo_id"])
-        lancadas.append({**d, "tipo": r["tipo"] if r else "avulsa", "dedutivel": bool(d["dedutivel"]), "paga": bool(d["paga_em"]),
+        lancadas.append({**d, "tipo": r["tipo"] if r else "avulsa", "repeticao": descrever(r) if r else "só uma vez",
+                         "dedutivel": bool(d["dedutivel"]), "paga": bool(d["paga_em"]),
                          "no_fluxo": bool(d["no_fluxo"]) and (not r or bool(r["no_fluxo"])),
                          "vencida": not d["paga_em"] and d["data"] < hoje, "parcela": _parcela(r, d["mes"]),
                          "nome_categoria": NOMES.get(d["categoria"], d["categoria"])})
@@ -258,6 +387,43 @@ def equilibrio(m: str, ticket: float) -> dict:
 
 
 # ------------------------------------------------------------------ input
+def _sem_acento(t: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", t) if unicodedata.category(c) != "Mn").lower()
+
+
+def _semana(v) -> list[int]:
+    """Weekdays as numbers (Monday is 0): [4], "sexta", "segunda e quinta", ["seg", "qua"], "0,3"."""
+    itens = v if isinstance(v, (list, tuple)) else re.split(r"[,;/]|\s+e\s+|\s+", str(v or ""))
+    out = set()
+    for x in itens:
+        t = re.sub(r"[- ]?feiras?$", "", _sem_acento(str(x)).strip()).rstrip("s")
+        if not t:
+            continue
+        if t.isdigit() and int(t) < 7:
+            out.add(int(t))
+            continue
+        # the whole name or its start ("sex", "qua"), plural or with "-feira"
+        achado = next((i for i, nome in enumerate(DIAS_SEMANA) if _sem_acento(nome) == t or (len(t) >= 3 and _sem_acento(nome).startswith(t))), None)
+        if achado is None:
+            raise ValueError(f"Dia da semana que não entendi: {x}. Use segunda, terça, quarta, quinta, sexta, sábado ou domingo.")
+        out.add(achado)
+    if not out:
+        raise ValueError("Escolha pelo menos um dia da semana.")
+    return sorted(out)
+
+
+def _mes_ou_dia(v, nome: str) -> str:
+    """A month (AAAA-MM) or a day (AAAA-MM-DD), as it came."""
+    t = str(v or "").strip()[:10]
+    try:
+        if len(t) == 10:
+            date.fromisoformat(t)
+            return t
+        return valida_mes(t)
+    except ValueError:
+        raise ValueError(f"{nome}: use AAAA-MM ou AAAA-MM-DD.") from None
+
+
 def _numero(v, nome: str, minimo: float, maximo: float) -> float:
     try:
         n = float(str(v).replace(",", "."))
@@ -292,7 +458,18 @@ def limpa(body: dict, parcial: bool = False) -> dict:
     if "dia" in body:
         out["dia"] = int(_numero(body.get("dia") or 10, "O dia do vencimento", 1, 31))
     if "inicio" in body:
-        out["inicio"] = valida_mes(body.get("inicio"))
+        out["inicio"] = _mes_ou_dia(body.get("inicio"), "O início")
+    if "ate" in body and body.get("ate"):
+        out["ate"] = _mes_ou_dia(body.get("ate"), "O fim")
+    if "unidade" in body:
+        if body.get("unidade") not in UNIDADES:
+            raise ValueError("A cada quantos o quê: dias, semanas ou meses.")
+        out["unidade"] = body["unidade"]
+    if "a_cada" in body:
+        v = body.get("a_cada")
+        out["a_cada"] = int(_numero(1 if v in (None, "") else v, "O intervalo", 1, UNIDADES[out.get("unidade") or body.get("_unidade") or "dia"][2]))
+    if "dias_semana" in body:
+        out["dias_semana"] = ",".join(str(d) for d in _semana(body.get("dias_semana")))
     if "data" in body:
         d = str(body.get("data") or "")
         try:
@@ -308,11 +485,17 @@ def limpa(body: dict, parcial: bool = False) -> dict:
 
 
 # ------------------------------------------------------------------ the rules, as the screen lists and changes them
+def ativa(r: dict) -> bool:
+    if r.get("fim_data"):
+        return r["fim_data"] >= db.now().date().isoformat()
+    return not r["fim"] or r["fim"] >= atual()
+
+
 def regras() -> list[dict]:
-    agora = atual()
     out = []
     for r in db.rows("SELECT * FROM custos ORDER BY descricao COLLATE NOCASE"):
-        out.append({**r, "dedutivel": bool(r["dedutivel"]), "no_fluxo": bool(r["no_fluxo"]), "ativa": not r["fim"] or r["fim"] >= agora,
+        out.append({**r, "dedutivel": bool(r["dedutivel"]), "no_fluxo": bool(r["no_fluxo"]), "ativa": ativa(r), "repeticao": descrever(r),
+                    "por_dia": por_dia(r), "dias_semana": dias_da_semana(r) if por_dia(r) and passo(r)[0] == "semana" else [],
                     "nome_categoria": NOMES.get(r["categoria"], r["categoria"]), "grupo": GRUPO.get(r["categoria"], "Outros"),
                     "parcelas": _n(r["fim"]) - _n(r["inicio"]) + 1 if r["tipo"] == "parcelada" and r["fim"] else None})
     return sorted(out, key=lambda r: (not r["ativa"], r["grupo"], r["descricao"].lower()))
@@ -327,6 +510,38 @@ def _inicio(m: str) -> str:
     if not soma(agora, -120) <= m <= soma(agora, 24):
         raise ValueError("O mês de início precisa estar entre dez anos atrás e dois anos à frente.")
     return m
+
+
+def _agenda(d: dict, tipo: str) -> dict:
+    """The rule's schedule from what was sent (`d`, checked by limpa): its first and last month, the day of the month,
+    and for a rule by day its first and last day, step and weekdays."""
+    hoje = db.now().date()
+    r = {"tipo": tipo, "unidade": d.get("unidade", "") if tipo == "intervalo" else "", "a_cada": d.get("a_cada", 1) if tipo == "intervalo" else 1}
+    if tipo == "intervalo" and not r["unidade"]:
+        raise ValueError("Diga a cada quantos dias, semanas ou meses.")
+    inicio, ate = d.get("inicio"), d.get("ate")
+    if passo(r)[0] != "mes":
+        ini = date.fromisoformat(inicio) if inicio and len(inicio) == 10 else (_mes(inicio) if inicio else hoje)
+        if not hoje - timedelta(days=3660) <= ini <= hoje + timedelta(days=730):
+            raise ValueError("O início precisa estar entre dez anos atrás e dois anos à frente.")
+        fim = (date.fromisoformat(ate) if len(ate) == 10 else _ultimo_dia(ate)) if ate else None
+        if fim and fim < ini:
+            raise ValueError("O fim vem antes do início.")
+        dias = d.get("dias_semana") or (str(ini.weekday()) if passo(r)[0] == "semana" else "")
+        return {**r, "dia": ini.day, "inicio": mes_de(ini), "fim": mes_de(fim) if fim else None, "inicio_data": ini.isoformat(),
+                "fim_data": fim.isoformat() if fim else None, "dias_semana": dias if passo(r)[0] == "semana" else ""}
+    dia = d.get("dia")
+    if inicio and len(inicio) == 10:  # a day given for a rule by month: its month, and its day when none came
+        quando = date.fromisoformat(inicio)
+        dia = dia or quando.day
+        inicio = mes_de(quando) if quando.day <= dia else _prox(mes_de(quando))
+    inicio = _inicio(inicio or atual())
+    fim = (ate[:7] if ate else None)
+    if tipo == "parcelada":
+        fim = soma(inicio, int(d.get("_parcelas") or 2) - 1)
+    if fim and fim < inicio:
+        raise ValueError("O fim vem antes do início.")
+    return {**r, "dia": int(dia or 10), "inicio": inicio, "fim": fim, "inicio_data": None, "fim_data": None, "dias_semana": ""}
 
 
 def criar(body: dict) -> dict:
@@ -348,12 +563,14 @@ def criar(body: dict) -> dict:
                             (d["descricao"], d["categoria"], d["valor"], data, paga_em, dedutivel, no_fluxo,
                              body.get("comprovante") or None, agora))
         return {"despesa_id": cur.lastrowid}
-    inicio = _inicio(d.get("inicio") or atual())
-    fim = soma(inicio, _parcelas(body) - 1) if d["tipo"] == "parcelada" else None
+    if d["tipo"] == "parcelada":
+        d["_parcelas"] = _parcelas(body)
+    a = _agenda(d, d["tipo"])
     with db.tx() as c:
-        cur = c.execute("INSERT INTO custos (descricao, categoria, tipo, valor, dia, inicio, fim, dedutivel, no_fluxo, criado_em) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                        (d["descricao"], d["categoria"], d["tipo"], d["valor"], d.get("dia", 10), inicio, fim, dedutivel, no_fluxo, agora))
+        cur = c.execute("INSERT INTO custos (descricao, categoria, tipo, valor, dia, inicio, fim, dedutivel, no_fluxo, unidade, a_cada, dias_semana, "
+                        "inicio_data, fim_data, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (d["descricao"], d["categoria"], d["tipo"], d["valor"], a["dia"], a["inicio"], a["fim"], dedutivel, no_fluxo,
+                         a["unidade"], a["a_cada"], a["dias_semana"], a["inicio_data"], a["fim_data"], agora))
         cid = cur.lastrowid
     gerar()
     if body.get("passados_pagos"):
@@ -362,38 +579,113 @@ def criar(body: dict) -> dict:
     return {"custo_id": cid}
 
 
-def editar(r: dict, body: dict) -> None:
-    """A rule changes from this month on: the bills not paid yet follow it, except a value adjusted by hand (the
-    month the electricity bill came higher). How it repeats does not change: end it and create another."""
-    d = limpa({k: v for k, v in body.items() if k != "tipo"} | {"_tipo": r["tipo"]}, parcial=True)
+AGENDA = ("tipo", "unidade", "a_cada", "dias_semana")  # how a rule repeats: changing it starts a new rule from that day on
+
+
+def _muda_agenda(r: dict, body: dict) -> bool:
+    if body.get("tipo") and body["tipo"] != r["tipo"]:
+        return True
+    if por_dia(r) and body.get("inicio") and str(body["inicio"])[:10] != r["inicio_data"]:
+        return True
+    if "dias_semana" in body and por_dia(r) and _semana(body["dias_semana"]) != dias_da_semana(r):
+        return True
+    if not por_dia(r) and passo(r)[1] > 1 and body.get("inicio") and str(body["inicio"])[:7] != r["inicio"]:
+        return True  # every 2, 3, 6 or 12 months: another first month is another cadence
+    return r["tipo"] == "intervalo" and any(k in body and str(body[k]) != str(r[k]) for k in ("unidade", "a_cada"))
+
+
+def editar(r: dict, body: dict) -> dict | None:
+    """A rule changes from this month on (by day: from today on): the bills not paid yet follow it, except a value
+    adjusted by hand (the month the electricity bill came higher). A new way of repeating (weekly instead of monthly,
+    other weekdays) ends this rule the day before `a_partir_de` (today by default) and starts another one that day:
+    the bills already paid stay with the old one. Returns {"custo_id": the new rule} then."""
+    if _muda_agenda(r, body):
+        return {"custo_id": trocar(r, body)}
+    d = limpa({k: v for k, v in body.items() if k not in ("tipo", *AGENDA, "a_partir_de")} | {"_tipo": r["tipo"]}, parcial=True)
     d.pop("data", None)
-    novo = {**r, **d}
-    novo["inicio"] = _inicio(novo["inicio"]) if "inicio" in d else r["inicio"]
-    if r["tipo"] == "parcelada" and ("parcelas" in body or "inicio" in d):
-        n = _parcelas(body) if "parcelas" in body else _n(r["fim"]) - _n(r["inicio"]) + 1
-        novo["fim"] = soma(novo["inicio"], n - 1)
+    novo = {**r, **{k: v for k, v in d.items() if k in r}}
+    hoje = db.now().date().isoformat()
+    if por_dia(r):
+        if "ate" in d:
+            encerrar(r, d["ate"])
+        novo.update(inicio=r["inicio"], dia=r["dia"])
+    else:
+        novo["inicio"] = _inicio(d["inicio"][:7]) if "inicio" in d else r["inicio"]
+        if r["tipo"] == "parcelada" and ("parcelas" in body or "inicio" in d):
+            n = _parcelas(body) if "parcelas" in body else _n(r["fim"]) - _n(r["inicio"]) + 1
+            novo["fim"] = soma(novo["inicio"], n - 1)
+        elif "ate" in d:
+            novo["fim"] = d["ate"][:7]
     agora = atual()
+    # the bills that follow the rule: by month, this month's on; by day, today's on
+    seguem, desde = ("mes >= ?", agora) if not por_dia(r) else ("data >= ?", hoje)
     with db.tx() as c:
         c.execute("UPDATE custos SET descricao = ?, categoria = ?, valor = ?, dia = ?, inicio = ?, fim = ?, dedutivel = ?, no_fluxo = ? WHERE id = ?",
                   (novo["descricao"], novo["categoria"], novo["valor"], novo["dia"], novo["inicio"], novo["fim"], novo["dedutivel"], novo["no_fluxo"], r["id"]))
         if novo["no_fluxo"] != r["no_fluxo"]:  # in or out of the cash flow is about the cost itself: every month follows
             c.execute("UPDATE despesas SET no_fluxo = ? WHERE custo_id = ?", (novo["no_fluxo"], r["id"]))
-        c.execute("UPDATE despesas SET descricao = ?, categoria = ?, dedutivel = ? WHERE custo_id = ? AND paga_em IS NULL AND mes >= ?",
-                  (novo["descricao"], novo["categoria"], novo["dedutivel"], r["id"], agora))
-        c.execute("UPDATE despesas SET valor = ? WHERE custo_id = ? AND paga_em IS NULL AND mes >= ? AND valor = ?",
-                  (novo["valor"], r["id"], agora, r["valor"]))
-        if novo["dia"] != r["dia"]:
-            for b in c.execute("SELECT id, mes FROM despesas WHERE custo_id = ? AND paga_em IS NULL AND mes >= ?", (r["id"], agora)).fetchall():
-                c.execute("UPDATE despesas SET data = ? WHERE id = ?", (_dia(b[1], novo["dia"]), b[0]))
-        # months that fell out of the rule lose the bills nobody paid
-        c.execute("DELETE FROM despesas WHERE custo_id = ? AND paga_em IS NULL AND (mes < ? OR mes > ?)",
-                  (r["id"], novo["inicio"], novo["fim"] or "9999-12"))
+        c.execute(f"UPDATE despesas SET descricao = ?, categoria = ?, dedutivel = ? WHERE custo_id = ? AND paga_em IS NULL AND {seguem}",
+                  (novo["descricao"], novo["categoria"], novo["dedutivel"], r["id"], desde))
+        c.execute(f"UPDATE despesas SET valor = ? WHERE custo_id = ? AND paga_em IS NULL AND {seguem} AND valor = ?",
+                  (novo["valor"], r["id"], desde, r["valor"]))
+        if not por_dia(r):
+            if novo["dia"] != r["dia"]:
+                for b in c.execute("SELECT id, mes FROM despesas WHERE custo_id = ? AND paga_em IS NULL AND mes >= ?", (r["id"], agora)).fetchall():
+                    c.execute("UPDATE despesas SET data = ? WHERE id = ?", (_dia(b[1], novo["dia"]), b[0]))
+            # months that fell out of the rule lose the bills nobody paid (by step: a rule every 2 months keeps its own)
+            c.execute("DELETE FROM despesas WHERE custo_id = ? AND paga_em IS NULL AND (mes < ? OR mes > ?)",
+                      (r["id"], novo["inicio"], novo["fim"] or "9999-12"))
     gerar()
+    return None
+
+
+def trocar(r: dict, body: dict) -> int:
+    """A new way of repeating from a day on (`a_partir_de`, else `inicio`, else today): this rule ends the day before and
+    another starts, with what changed and the rest as it was."""
+    hoje = db.now().date()
+    quando = str(body.get("a_partir_de") or (body.get("inicio") if str(body.get("inicio") or "")[:10].count("-") == 2 else "") or hoje.isoformat())[:10]
+    try:
+        desde = date.fromisoformat(quando)
+    except ValueError:
+        raise ValueError("A partir de quando: use AAAA-MM-DD.") from None
+    base = {"descricao": r["descricao"], "categoria": r["categoria"], "valor": r["valor"], "dedutivel": bool(r["dedutivel"]),
+            "no_fluxo": bool(r["no_fluxo"]), "tipo": r["tipo"], "dia": r["dia"]}
+    if r["tipo"] == "intervalo":
+        base.update(unidade=r["unidade"], a_cada=r["a_cada"])
+    if por_dia(r) and passo(r)[0] == "semana":
+        base["dias_semana"] = dias_da_semana(r)
+    novo = {**base, **{k: v for k, v in body.items() if k not in ("a_partir_de",)}, "inicio": desde.isoformat()}
+    if novo["tipo"] not in REPETEM:
+        raise ValueError("Para virar um gasto de uma vez só, encerre este e registre o gasto.")
+    if novo["tipo"] != "intervalo":
+        novo.pop("unidade", None)
+        novo.pop("a_cada", None)
+    if PASSO.get(novo["tipo"], ("", 0))[0] != "semana" and not (novo["tipo"] == "intervalo" and novo.get("unidade") == "semana"):
+        novo.pop("dias_semana", None)
+    # the old rule ends the day before (by month: the month before, unless this month's bill is already behind)
+    if por_dia(r):
+        encerrar(r, (desde - timedelta(days=1)).isoformat())
+    else:
+        m = mes_de(desde)
+        encerrar(r, m if _dia(m, r["dia"]) < desde.isoformat() else soma(m, -1))
+    return criar(novo)["custo_id"]
 
 
 def encerrar(r: dict, ultimo: str) -> None:
-    """The cost stopped: `ultimo` is the last month it counts. The bills after it that were not paid go away."""
-    ultimo = valida_mes(ultimo)
+    """The cost stopped: `ultimo` is the last month it counts (AAAA-MM), or for a rule by day the last day (AAAA-MM-DD;
+    a month means its last day). The bills after it that were not paid go away."""
+    if por_dia(r):
+        u = _mes_ou_dia(ultimo, "O último dia")
+        fim = date.fromisoformat(u) if len(u) == 10 else _ultimo_dia(u)
+        if r["fim_data"]:
+            fim = min(fim, date.fromisoformat(r["fim_data"]))
+        if fim < date.fromisoformat(r["inicio_data"]):
+            return apagar(r, so_abertas=True)
+        with db.tx() as c:
+            c.execute("UPDATE custos SET fim_data = ?, fim = ? WHERE id = ?", (fim.isoformat(), mes_de(fim), r["id"]))
+            c.execute("DELETE FROM despesas WHERE custo_id = ? AND paga_em IS NULL AND mes > ?", (r["id"], fim.isoformat()))
+        return None
+    ultimo = valida_mes(str(ultimo or "")[:7])
     if r["fim"]:
         ultimo = min(ultimo, r["fim"])  # installments do not grow by being ended
     if ultimo < r["inicio"]:
@@ -401,6 +693,7 @@ def encerrar(r: dict, ultimo: str) -> None:
     with db.tx() as c:
         c.execute("UPDATE custos SET fim = ? WHERE id = ?", (ultimo, r["id"]))
         c.execute("DELETE FROM despesas WHERE custo_id = ? AND paga_em IS NULL AND mes > ?", (r["id"], ultimo))
+    return None
 
 
 def apagar(r: dict, so_abertas: bool = False) -> None:
@@ -408,6 +701,12 @@ def apagar(r: dict, so_abertas: bool = False) -> None:
     with db.tx() as c:
         c.execute(f"DELETE FROM despesas WHERE custo_id = ?{' AND paga_em IS NULL' if so_abertas else ''}", (r["id"],))
         c.execute("DELETE FROM custos WHERE id = ?", (r["id"],))
+
+
+def proximas(r: dict, n: int = 3) -> list[str]:
+    """The next days a rule falls due, from today (for a card to show before the yes)."""
+    hoje = db.now().date()
+    return [d.isoformat() for _, d in ocorrencias(r, hoje, hoje + timedelta(days=800))[:n]]
 
 
 def _paga_em(body: dict, data: str) -> str:

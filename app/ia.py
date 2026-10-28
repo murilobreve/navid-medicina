@@ -144,6 +144,12 @@ def _somar(total: dict, uso) -> None:
     total["cache_1h"] = total.get("cache_1h", 0) + int(um_hora or 0)
 
 
+def _juntar(textos: list[str], anuncios: set[int]) -> str:
+    """The answer from every round's words, without the ones that only announced a lookup (when others remain)."""
+    resto = [t for i, t in enumerate(textos) if i not in anuncios]
+    return "\n\n".join(resto if resto else textos)
+
+
 def _com_cache(msgs: list) -> list:
     """The messages with a cache breakpoint on the last block: the next round of the same turn reads it all back from
     the cache (a tenth of the price) instead of paying for it again."""
@@ -298,7 +304,7 @@ def _erro_da_api(e: Exception) -> tuple[int, str, str] | None:
 
 def conversar(slug: str, recurso: str, sistema: list, mensagens: list, ferramentas: list, executar, *, modelo: str,
               esforco: str = "medium", max_tokens: int = 8000, voltas: int = 8, trava: str | None = None,
-              terminais=frozenset(), cache_turno: bool = False, pensar: bool = True) -> str:
+              terminais=frozenset(), cache_turno: bool = False, pensar: bool = True, narracao=None) -> str:
     """One turn of a conversation that uses tools (app/secretaria.py): the model asks for tools, `executar(nome,
     entrada)` answers each one ((texto, erro)), until it writes its answer. The whole turn is one request of the
     feature, whatever it looked up; what each call cost is kept once, summed. Returns the answer's text: what it wrote
@@ -308,7 +314,9 @@ def conversar(slug: str, recurso: str, sistema: list, mensagens: list, ferrament
     round that calls only these, all answered without error, ends the turn there, with the words that came with them;
     the round that would only say "prepared" is never paid. `cache_turno`: each round marks its last block for the prompt cache, so the next round of the same
     turn reads what came before at a tenth of the price. `pensar=False` turns the model's thinking off (Haiku 5.5 takes it
-    at effort "high" or below): for routine work, the thinking was most of what each round wrote."""
+    at effort "high" or below): for routine work, the thinking was most of what each round wrote. `narracao(texto)`:
+    whether words written beside lookups only announce them ("Vou procurar..."): those are left out when a later round
+    wrote the answer."""
     if recurso in CLINICOS and clinica_desligada():
         raise HTTPException(503, "Neste servidor a IA não lê dados de pacientes: eles não saem do Brasil.")
     if not configurada():
@@ -340,6 +348,7 @@ def conversar(slug: str, recurso: str, sistema: list, mensagens: list, ferrament
         msgs = list(mensagens)
         r = None
         textos: list[str] = []
+        anuncios: set[int] = set()  # the indexes in textos of words that only announced a lookup
         for _ in range(voltas):
             try:
                 r = _enviar(**kw, messages=_com_cache(msgs) if cache_turno else msgs)
@@ -351,7 +360,9 @@ def conversar(slug: str, recurso: str, sistema: list, mensagens: list, ferrament
                 raise HTTPException(falha[0], falha[1]) from None
             _somar(total, r.usage)
             servido[0] = getattr(r, "model", None) or modelo
-            textos += [b.text.strip() for b in r.content if getattr(b, "type", "") == "text" and (b.text or "").strip()]
+            desta = [b.text.strip() for b in r.content if getattr(b, "type", "") == "text" and (b.text or "").strip()]
+            primeiro = len(textos)
+            textos += desta
             if r.stop_reason != "tool_use":
                 break
             # the answer as it came (thinking blocks included, unchanged), then every tool's result in one message
@@ -368,7 +379,9 @@ def conversar(slug: str, recurso: str, sistema: list, mensagens: list, ferrament
             msgs.append({"role": "user", "content": resultados})
             if finais and not falhou and all(finais):
                 guardar(True)
-                return "\n\n".join(textos)  # empty: the caller says something that fits
+                return _juntar(textos, anuncios)  # empty: the caller says something that fits
+            if narracao and not any(finais):
+                anuncios |= {i for i in range(primeiro, len(textos)) if narracao(textos[i])}
         if r is None or r.stop_reason == "tool_use":
             guardar(False, "voltas")
             return "Essa ficou comprida demais para mim. Pode me pedir por partes?"
@@ -376,7 +389,7 @@ def conversar(slug: str, recurso: str, sistema: list, mensagens: list, ferrament
             guardar(False, "recusa")
             return "Não consigo ajudar com isso. Posso cuidar da agenda, dos pacientes, das cobranças e das configurações do Navid."
         guardar(r.stop_reason != "max_tokens", "max_tokens" if r.stop_reason == "max_tokens" else "")
-        return "\n\n".join(textos)  # empty: the caller says something that fits
+        return _juntar(textos, anuncios)  # empty: the caller says something that fits
     finally:
         with _lock:
             _andando.discard(chave_trava)
