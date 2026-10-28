@@ -24,7 +24,7 @@ import unicodedata
 
 from fastapi import APIRouter, Body, HTTPException, Response
 
-from . import abordagens, auth, central, contrato_ia, db, ia, personalizar, transcricao
+from . import abordagens, auth, central, contrato_ia, db, ia, imagem, personalizar, transcricao
 from . import migracao_ler as L
 from .db import iso, log
 
@@ -190,6 +190,7 @@ def anexar(nid: int, body: dict = Body(...)):
     dados = _base64(body.get("dados"))
     if not dados:
         raise HTTPException(422, f"“{nome}” está vazio.")
+    nome, dados = imagem.converter(nome, dados)  # an iPhone's HEIC is kept as a JPEG, which the AI and every browser open
     if len(dados) > MAX_ARQUIVO:
         raise HTTPException(413, f"“{nome}” passou de 10 MB. Envie um arquivo menor (num PDF, só as páginas da anotação).")
     tipo, mime = _tipo(nome, dados)
@@ -254,7 +255,10 @@ def remover(nid: int, aid: int):
 def _bloco(a: dict, dados: bytes) -> dict:
     """The block the AI reads for one file, or a refusal that names the file."""
     nome = a["nome"]
-    if a["mime"] == "image/heic":
+    if a["mime"] == "image/heic":  # kept before this server converted HEIC, or where it can't
+        jpeg = imagem.para_jpeg(dados)
+        if jpeg:
+            return {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(jpeg).decode()}}
         raise HTTPException(422, f"“{nome}” é uma foto em HEIC, o formato do iPhone, que a IA não lê. Envie de novo como JPG "
                                  "(no iPhone: Ajustes, Câmera, Formatos, Mais compatível).")
     try:

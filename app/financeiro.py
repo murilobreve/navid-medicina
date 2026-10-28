@@ -24,7 +24,7 @@ from datetime import date, timedelta
 from fastapi import APIRouter, Body, HTTPException
 from fastapi.responses import Response
 
-from . import auth, custos, db, exclusao, jornada, logic
+from . import auth, custos, db, exclusao, imagem, jornada, logic
 from .db import iso, log
 
 router = APIRouter(prefix="/api")
@@ -1111,6 +1111,7 @@ def enviar_comprovante(body: dict = Body(...)):
         dados = base64.b64decode(m.group(1), validate=False)
     except (binascii.Error, ValueError):
         _erro("Não deu para ler esse arquivo. Tente outro.")
+    dados = imagem.para_jpeg(dados) or dados  # an iPhone's photo (HEIC) kept as a JPEG
     mime = _tipo_arquivo(dados)
     if not mime:
         _erro("O comprovante precisa ser uma foto (JPG, PNG, WebP) ou um PDF.")

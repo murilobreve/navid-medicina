@@ -35,7 +35,7 @@ from datetime import date, datetime, time, timedelta
 from fastapi import APIRouter, Body, HTTPException
 from fastapi.responses import JSONResponse, Response
 
-from . import auth, central, custos, db, financeiro, ia, migracao_ler as L, personalizar, transcricao
+from . import auth, central, custos, db, financeiro, ia, imagem, migracao_ler as L, personalizar, transcricao
 from .db import iso, log
 
 router = APIRouter(prefix="/api")
@@ -3255,6 +3255,7 @@ def enviar(mid: int, body: dict = Body(...)):
     dados = _base64(body.get("dados"))
     if not dados:
         raise HTTPException(422, "O arquivo está vazio.")
+    nome, dados = imagem.converter(nome, dados)  # an iPhone's HEIC as a JPEG, which the AI reads
     if len(dados) > MAX_ARQUIVO:
         raise HTTPException(413, f"“{nome}” passou de {MAX_ARQUIVO // (1024 * 1024)} MB. Divida em arquivos menores.")
     atuais = db.rows("SELECT hash, bytes FROM migracao_arquivos WHERE migracao_id = ?", mid)

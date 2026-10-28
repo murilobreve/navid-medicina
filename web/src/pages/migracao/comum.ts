@@ -55,7 +55,8 @@ function comoDataUrl(b: Blob): Promise<string> {
 }
 
 /** A picture goes smaller before leaving (a phone photo has many MB) and HEIC becomes JPG where the browser can open
- *  it. Anything else goes as it is. */
+ *  it; where it can't, the HEIC goes as it is and the server turns it into a JPEG (app/imagem.py). Anything else goes
+ *  as it is. */
 export async function preparar(f: File): Promise<{ nome: string; dados: string; bytes: number }> {
   const heic = /\.(heic|heif)$/i.test(f.name) || /heic|heif/i.test(f.type);
   const imagem = heic || /^image\/(jpeg|png|webp)$/.test(f.type);
@@ -69,9 +70,7 @@ export async function preparar(f: File): Promise<{ nome: string; dados: string; 
       c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
       const blob = await new Promise<Blob | null>((r) => c.toBlob(r, "image/jpeg", 0.85));
       if (blob) return { nome: f.name.replace(/\.(heic|heif|png|webp|jpe?g)$/i, "") + ".jpg", dados: await comoDataUrl(blob), bytes: blob.size };
-    } catch {
-      if (heic) throw new Error("Essa foto está em HEIC, o formato do iPhone, e este navegador não abre. Envie como JPG.");
-    }
+    } catch { /* this browser doesn't open it: it goes as it came */ }
   }
   return { nome: f.name, dados: await comoDataUrl(f), bytes: f.size };
 }

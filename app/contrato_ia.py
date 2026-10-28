@@ -9,7 +9,7 @@ import re
 
 from fastapi import APIRouter, Body, HTTPException
 
-from . import auth, central, contrato, ia
+from . import auth, central, contrato, ia, imagem
 from . import migracao_ler as L
 
 router = APIRouter(prefix="/api")
@@ -74,6 +74,7 @@ def ler(nome: str, dados: bytes) -> dict:
         raise HTTPException(422, "O arquivo está vazio.")
     if len(dados) > MAX_ARQUIVO:
         raise HTTPException(413, "O arquivo passou de 10 MB. Envie um arquivo menor ou só as páginas do contrato.")
+    nome, dados = imagem.converter(nome, dados)  # an iPhone's HEIC as a JPEG, which the AI reads
     try:
         tipo = L.detectar(dados)
         if tipo == "imagem":

@@ -29,6 +29,8 @@ from html.parser import HTMLParser
 from xml.etree import ElementTree as ET
 from zoneinfo import ZoneInfo
 
+from . import imagem
+
 MAX_LINHAS = 20_000          # per table: a practice's whole history fits many times over
 MAX_COLUNAS = 60
 MAX_LARGURA = 256            # cells read in one row (the first MAX_COLUNAS used ones are kept): a row of millions is an attack
@@ -134,7 +136,7 @@ def detectar(dados: bytes) -> str:
         return "pdf"
     if _mime_imagem(dados):
         return "imagem"
-    if dados[4:12] in (b"ftypheic", b"ftypheix", b"ftypmif1", b"ftypheif", b"ftyphevc"):
+    if imagem.e_heic(dados):
         return "heic"
     if b"\x00" in dados[:4000] and dados[:2] not in (b"\xff\xfe", b"\xfe\xff"):
         return "binario"

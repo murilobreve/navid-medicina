@@ -77,7 +77,7 @@ export function AnexosNota({ inicial, garantirNota, ia, texto, aoTexto, final, l
     try {
       for (const f of arquivos) {
         try {
-          const a = await preparar(f);  // a phone's photo goes smaller, an iPhone's HEIC as JPG where the browser opens it
+          const a = await preparar(f);  // a phone's photo goes smaller; an iPhone's HEIC becomes a JPEG here or on the server
           if (a.bytes > MAX_ARQUIVO) throw new Error(`“${f.name}” passou de 10 MB. Envie um arquivo menor (num PDF, só as páginas da anotação).`);
           const id = nota.current ?? (nota.current = await garantirNota());
           if (id === null) throw new Error("O registro ainda não foi criado. Tente de novo.");

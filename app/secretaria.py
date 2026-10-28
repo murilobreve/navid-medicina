@@ -23,7 +23,7 @@ from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Body, HTTPException, Request, Response
 
-from . import agenda, auth, central, db, equipe, financeiro, ia, logic, meusite, pendencias, transcricao, video
+from . import agenda, auth, central, db, equipe, financeiro, ia, imagem, logic, meusite, pendencias, transcricao, video
 from . import migracao_ler as L
 from .db import iso, log
 from .secretaria_wiki import TELAS, WIKI
@@ -646,6 +646,7 @@ def enviar_anexo(body: dict = Body(...)):
     dados = _base64(body.get("dados"))
     if not dados:
         raise HTTPException(422, f"“{nome}” está vazio.")
+    nome, dados = imagem.converter(nome, dados)  # an iPhone's HEIC as a JPEG, which she and every browser open
     if len(dados) > MAX_ANEXO:
         raise HTTPException(413, f"“{nome}” passou de {MAX_ANEXO // (1024 * 1024)} MB. Envie um arquivo menor (num PDF, só as páginas que importam).")
     try:

@@ -21,6 +21,7 @@ import { Celular, Cpf, DICA_CELULAR, digitos, DisponibilidadeCampo, emailOk, For
 import { Vazio } from "../components/ui";
 import { RegistroItem } from "../components/Registro";
 import { AnexosNota, ArquivosDaNota, notasComArquivo } from "../components/AnexosNota";
+import { ArquivosPaciente } from "../components/ArquivosPaciente";
 import { AcoesCobranca, Menu, nomeForma, reais } from "./financeiro/comum";
 import { RegistrarPacote } from "./financeiro/Pacote";
 import { EscolherReembolso } from "./financeiro/Reembolso";
@@ -603,6 +604,7 @@ function Prontuario({ p, now }: { p: Patient; now: string }) {
           </ol>
         )}
       </section>
+      <ArquivosPaciente p={p} />
       <TranscricoesDoPaciente p={p} />
       {gerar && <GerarProntuario p={p} onClose={() => setGerar(false)} />}
     </div>
@@ -630,7 +632,7 @@ function ItemEvolucao({ p, s, n, now, presa, onPerdido, onSolta }: { p: Patient;
       act(() => api.patch(`/appointments/${s!.id}`, { status: "cancelada", por: "psi" }), "Sessão registrada como desmarcada. A cobrança dela foi cancelada.");
   };
   return (
-    <li className={`evo-item ${n?.rascunho ? "rascunho" : ""} ${!n && !liberada ? "futura" : ""}`}>
+    <li id={s ? `evo-s${s.id}` : n ? `evo-n${n.id}` : undefined} className={`evo-item ${n?.rascunho ? "rascunho" : ""} ${!n && !liberada ? "futura" : ""}`}>
       <div className="evo-cab">
         <b>{titulo}</b>
         {s && (semPresenca ? <Chip tone="warn">Presença a registrar</Chip> : <StatusChip s={s.status} />)}

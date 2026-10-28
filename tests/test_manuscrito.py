@@ -193,3 +193,100 @@ def test_rotas_classificadas_e_equipe_sem_acesso_clinico_nao_ve(api, pid):
     m.close()
     # a patient never reaches them: no route of theirs (auth.PACIENTE) matches
     assert not any(re.fullmatch(p, cam) for _, p in auth.PACIENTE for cam in ("/api/notes/1/anexos", "/api/notes/1/anexos/2", "/api/notes/1/ia"))
+
+
+
+# ------------------------------------------------------------------ an iPhone's photo (HEIC) becomes a JPEG (app/imagem.py)
+def heic(largura=3000, altura=1200, orientacao=6) -> bytes:
+    """A small HEIC made here, held sideways by the phone (EXIF orientation 6: turn 90 degrees)."""
+    pillow_heif = pytest.importorskip("pillow_heif")
+    from PIL import Image
+    pillow_heif.register_heif_opener()
+    ex = Image.Exif()
+    ex[0x0112] = orientacao
+    buf = io.BytesIO()
+    Image.new("RGB", (largura, altura), (180, 40, 40)).save(buf, "HEIF", exif=ex.tobytes(), quality=50)
+    return buf.getvalue()
+
+
+def _tamanho_jpeg(dados: bytes) -> tuple[int, int]:
+    from PIL import Image
+    with Image.open(io.BytesIO(dados)) as im:
+        assert im.format == "JPEG"
+        return im.size
+
+
+def test_heic_vira_jpeg_virado_e_menor_ao_anexar(api, pid, ia_falsa):
+    foto = heic()
+    assert foto[4:12] == b"ftypheic"
+    n = _avulso(api, pid)
+    r = api.post(f"/api/notes/{n['id']}/anexos", json={"nome": "IMG_0042.HEIC", "dados": b64(foto)})
+    assert r.status_code == 200, r.text
+    a = r.json()["anexo"]
+    assert a["nome"] == "IMG_0042.jpg" and a["mime"] == "image/jpeg" and a["tipo"] == "imagem"
+    guardada = api.get(a["url"]).content
+    assert _tamanho_jpeg(guardada) == (800, 2000)    # turned the way the phone held it, 2000 px on the longest side
+    assert a["bytes"] == len(guardada)
+    # the AI reads it as a JPEG: no "send as JPG" anymore
+    ia_falsa.resposta.update({"encontrou": True, "texto": "Paciente relatou melhora.", "avisos": []})
+    r = api.post(f"/api/notes/{n['id']}/ia", json={})
+    assert r.status_code == 200, r.text
+    img = next(b for b in ia_falsa.pedidos[-1]["messages"][0]["content"] if b["type"] == "image")
+    assert img["source"]["media_type"] == "image/jpeg"
+
+
+def test_heic_sem_a_biblioteca_fica_como_veio_e_o_antigo_e_lido(api, pid, ia_falsa, monkeypatch):
+    from app import imagem
+    foto = heic(400, 300, 1)
+    n = _avulso(api, pid)
+    monkeypatch.setattr(imagem, "_pronto", False)   # a server without pillow-heif: nothing breaks
+    a = api.post(f"/api/notes/{n['id']}/anexos", json={"nome": "foto.heic", "dados": b64(foto)}).json()["anexo"]
+    assert a["mime"] == "image/heic" and api.get(a["url"]).content == foto
+    r = api.post(f"/api/notes/{n['id']}/ia", json={})
+    assert r.status_code == 422 and "HEIC" in r.json()["detail"] and not ia_falsa.pedidos
+    # once the library is there, the HEIC kept before is read as a JPEG
+    monkeypatch.setattr(imagem, "_pronto", None)
+    ia_falsa.resposta.update({"encontrou": True, "texto": "Anotação lida.", "avisos": []})
+    assert api.post(f"/api/notes/{n['id']}/ia", json={}).status_code == 200
+    img = next(b for b in ia_falsa.pedidos[-1]["messages"][0]["content"] if b["type"] == "image")
+    assert img["source"]["media_type"] == "image/jpeg" and _tamanho_jpeg(base64.b64decode(img["source"]["data"])) == (400, 300)
+
+
+def test_heic_nos_outros_caminhos_do_servidor():
+    from app import contrato_ia, imagem
+    from app import migracao_ler as L
+    foto = heic(2400, 1800, 1)
+    nome, dados = imagem.converter("contrato.heic", foto)
+    assert nome == "contrato.jpg" and _tamanho_jpeg(dados) == (2000, 1500)
+    assert imagem.converter("planilha.csv", b"a;b\n1;2\n") == ("planilha.csv", b"a;b\n1;2\n")
+    assert imagem.para_jpeg(b"\x00\x00\x00\x18ftypheic" + b"quebrado" * 10) is None    # a broken one: kept as it came
+    # a contract or a document model read by the AI: the picture goes as a JPEG
+    bloco = contrato_ia.ler("contrato.HEIC", foto)
+    assert bloco["type"] == "image" and bloco["source"]["media_type"] == "image/jpeg"
+    # the importation and the secretary read the converted file as a picture
+    assert L.ler(*imagem.converter("tabela.heic", foto))["tipo"] == "imagem"
+
+
+# ------------------------------------------------------------------ the clinic's export takes every file
+def test_exportar_leva_os_arquivos_decifrados_por_paciente(api):
+    p2 = api.post("/api/patients", json={"nome": "Lívia Arquivos", "telefone": "11987650001"}).json()["id"]
+    n = _avulso(api, p2)
+    desenho = PNG + b"desenho da casa"
+    api.post(f"/api/notes/{n['id']}/anexos", json={"nome": "desenho: casa?.png", "dados": b64(desenho)})
+    sai = api.post(f"/api/notes/{n['id']}/anexos", json={"nome": "rascunho.txt", "dados": b64("anotação tirada".encode())}).json()["anexo"]
+    assert api.patch(f"/api/notes/{n['id']}", json={"texto": "Trouxe um desenho.", "finalizar": True, "rascunho": True, "patient_id": p2,
+                                                    "criada_em": n["criada_em"]}).status_code == 200
+    assert api.delete(sai["url"]).status_code == 200    # out of the finished record, still in its history
+    data = next(x for x in api.get(f"/api/patients/{p2}").json()["notas"] if x["id"] == n["id"])["data"]
+    r = api.get("/api/exportar")
+    assert r.status_code == 200 and r.headers["content-type"] == "application/zip" and int(r.headers["content-length"]) == len(r.content)
+    z = zipfile.ZipFile(io.BytesIO(r.content))
+    pasta = f"pacientes/{p2}-livia-arquivos/anexos"
+    nome = f"{pasta}/{data}_registro-avulso-{n['id']}_desenho_ casa_.png"
+    assert z.read(nome) == desenho                                      # decrypted, as it was sent
+    assert z.getinfo(nome).compress_type == zipfile.ZIP_STORED          # a picture goes in as it is
+    removido = f"{pasta}/removidos/{data}_registro-avulso-{n['id']}_rascunho.txt"
+    assert z.read(removido) == "anotação tirada".encode()
+    indice = z.read("anexos.csv").decode("utf-8-sig")
+    assert nome in indice and removido in indice and "Lívia Arquivos" in indice and "Tirado do registro em" in indice
+    assert "desenho: casa?.png" in indice and "pacientes/" in z.read("LEIA-ME.txt").decode()

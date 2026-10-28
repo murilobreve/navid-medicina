@@ -2494,3 +2494,16 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); }
 .ajuda-txt p { margin: 0 0 6px; }
 .ajuda-onde { margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: var(--info-soft); color: var(--ink); }
 .ajuda-onde > span { display: block; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--info); margin-bottom: 2px; }
+
+/* Arquivos (Prontuário): every file of the patient's records, as small cards with a picture */
+.pac-arqs { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 10px; }
+.pac-arq { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); overflow: hidden; }
+.pac-arq-mini { position: relative; display: flex; align-items: center; justify-content: center; aspect-ratio: 4 / 3; overflow: hidden; background: var(--surface-2); color: var(--muted); }
+.pac-arq-mini img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pac-arq-txt { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 4px; min-width: 0; font-size: 13px; }
+.pac-arq-txt > a { color: var(--ink); text-decoration: none; font-weight: 500; }
+.pac-arq-txt > a:hover { text-decoration: underline; }
+.pac-arq-reg { text-align: left; font-size: 12px; }
+.pac-arq-acoes { display: flex; justify-content: flex-end; gap: 2px; margin-top: auto; padding: 0 4px 4px; }
+.evo-item.evo-destaque { background: var(--brand-soft); transition: background .3s; border-radius: 0 8px 8px 0; }
+@media (max-width: 480px) { .pac-arqs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
