@@ -1,9 +1,10 @@
 import { useRef, useState, type DragEvent } from "react";
-import { CalendarDays, Camera, Contact, Download, FileSpreadsheet, FileText, Image as ImageIcon, Lock, Sparkles, Trash2, UploadCloud } from "lucide-react";
+import { CalendarDays, Contact, Download, FileSpreadsheet, FileText, Image as ImageIcon, Lock, Sparkles, Trash2, UploadCloud } from "lucide-react";
 import { api } from "../../lib/api";
 import { plural } from "../../lib/format";
 import { useToast } from "../../components/ui";
 import { CotaIA } from "../../components/CotaIA";
+import { EnviarArquivo } from "../../components/EnviarArquivo";
 import type { MigArquivo, Migracao } from "../../lib/types";
 import { ACEITA, dataCurta, preparar, subir, tamanho, tipoIcone } from "./comum";
 
@@ -20,8 +21,6 @@ export function Enviar({ m, limites, iaLista, garantir, setM, usarIa, setUsarIa,
   const [envios, setEnvios] = useState<Envio[]>([]);
   const [arrastando, setArrastando] = useState(false);
   const [tirando, setTirando] = useState<number | null>(null);
-  const escolher = useRef<HTMLInputElement>(null);
-  const camera = useRef<HTMLInputElement>(null);
   const fila = useRef<Promise<void>>(Promise.resolve());
   const arquivos = m?.arquivos ?? [];
   const enviando = envios.some((e) => !e.erro);
@@ -87,12 +86,9 @@ export function Enviar({ m, limites, iaLista, garantir, setM, usarIa, setUsarIa,
         <h2 className="h3">Arraste os arquivos para cá</h2>
         <p className="small muted">Planilhas, exportações de outro sistema, PDFs, fotos da agenda de papel, contatos do celular e o calendário do Google ou do Outlook.</p>
         <div className="row wrap mig-botoes">
-          <button type="button" className="btn primary" onClick={() => escolher.current?.click()}>Escolher arquivos</button>
-          <button type="button" className="btn mig-camera" onClick={() => camera.current?.click()}><Camera size={16} />Tirar foto</button>
+          <EnviarArquivo accept={ACEITA} multiplos classe="btn" primario rotulo="Escolher arquivos" icone={<></>} aoEscolher={receber} />
         </div>
         <span className="tiny muted">XLSX, CSV, ODS, HTML, XML, JSON, Word, PDF, JPG, PNG, VCF e ICS. Até {limites.arquivos} arquivos de {Math.round(limites.bytes / (1024 * 1024))} MB.</span>
-        <input ref={escolher} type="file" multiple accept={ACEITA} hidden onChange={(e) => { receber(e.target.files ?? []); e.target.value = ""; }} />
-        <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { receber(e.target.files ?? []); e.target.value = ""; }} />
       </section>
 
       {(arquivos.length > 0 || envios.length > 0) && (

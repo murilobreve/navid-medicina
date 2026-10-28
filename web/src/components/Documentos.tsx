@@ -15,6 +15,7 @@ import { CamposParaInserir, rotulosDe } from "./Contrato";
 import { ContratoTexto } from "./ContratoLeitura";
 import { EditorContrato, type EditorContratoApi } from "./EditorContrato";
 import { CotaIA, useCotaIA } from "./CotaIA";
+import { EnviarArquivo } from "./EnviarArquivo";
 import { preparar } from "../pages/migracao/comum";
 import type { CatalogoDocumentos, ContratoImportado, MaterialDocumento, ProfissionalEquipe, Patient, PreviaDocumento, RascunhoDocumento, TipoDocumento } from "../lib/types";
 import "../contrato.css";
@@ -364,7 +365,6 @@ function MeuModelo({ t, texto, deIA, ia, reload, onImportado, onRecomecar, onNav
   const act = useAction();
   const [importando, setImportando] = useState(false);
   const [erro, setErro] = useState("");
-  const arquivo = useRef<HTMLInputElement>(null);
   const cota = useCotaIA("documento");
   const importar = async (f: File) => {
     setErro("");
@@ -377,7 +377,6 @@ function MeuModelo({ t, texto, deIA, ia, reload, onImportado, onRecomecar, onNav
       setErro((e as Error).message);
     } finally {
       setImportando(false);
-      if (arquivo.current) arquivo.current.value = "";
     }
   };
   const salvar = async () => { if (await act(() => api.put(`/documentos/modelos/${t.chave}`, { texto }), "Modelo salvo. Os próximos começam dele.")) reload(); };
@@ -388,10 +387,9 @@ function MeuModelo({ t, texto, deIA, ia, reload, onImportado, onRecomecar, onNav
         <b className="small">{t.proprio ? "Este tipo usa o seu modelo" : "Usar o meu modelo"}</b>
         <span className="small muted">Envie uma foto, um Word, um PDF ou um texto do seu modelo de {t.titulo.toLowerCase()}. A IA mantém as suas palavras e troca os dados pelos campos.</span>
       </div>
-      <input ref={arquivo} type="file" accept={ACEITA} hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) importar(f); }} />
       <div className="row wrap" style={{ gap: 8 }}>
-        <button type="button" className="btn sm" disabled={!ia || importando || (!!cota && cota.restantes <= 0)} onClick={() => arquivo.current?.click()}>
-          <UploadCloud size={14} aria-hidden />{importando ? "Lendo..." : "Importar o meu modelo"}</button>
+        <EnviarArquivo accept={ACEITA} desativado={!ia || importando || (!!cota && cota.restantes <= 0)} icone={<UploadCloud size={14} aria-hidden />}
+          rotulo={importando ? "Lendo..." : "Importar o meu modelo"} aoEscolher={(f) => importar(f[0])} />
         {!deIA && texto.trim() !== t.modelo.trim() && <button type="button" className="btn sm" onClick={salvar}><Save size={14} aria-hidden />Salvar como meu modelo</button>}
         {onRecomecar && <button type="button" className="btn sm ghost" onClick={onRecomecar}><RotateCcw size={14} aria-hidden />Recomeçar do modelo</button>}
         {t.proprio && <button type="button" className="btn sm ghost" onClick={navid}>Voltar ao modelo do Navid</button>}

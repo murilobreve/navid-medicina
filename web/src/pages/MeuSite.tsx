@@ -682,6 +682,7 @@ function PassoVisual({ b, setB, cad, setCad, e, marca, onFotos, onFotoPerfil }: 
               {fotoPsi ? <img className="foto-psi-mini" src={fotoPsi} alt="A sua foto" /> : <span className="foto-psi-mini vazia" aria-hidden />}
               <div className="col" style={{ gap: 6 }}>
                 <button type="button" className="btn sm" onClick={() => psi.escolher()}>{fotoPsi ? "Trocar a foto" : "Enviar a sua foto"}</button>
+                {psi.toque && <button type="button" className="btn sm" onClick={psi.tirarFoto}>Tirar foto</button>}
                 {fotoPsi && psi.podeAjustar && <button type="button" className="btn sm" onClick={() => psi.ajustar()}>Ajustar o recorte</button>}
                 {fotoPsi && <button type="button" className="btn sm ghost" onClick={psi.tirar}>Tirar</button>}
                 <span className="tiny muted">Retrato 4:5, em 800 × 1000.</span>

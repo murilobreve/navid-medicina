@@ -2,7 +2,7 @@
  *  values inside Navid's mould, the server checks every one of them, and nothing reaches the patients before "Aplicar".
  *  Every application keeps what it replaced in Versões. */
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ExternalLink, ImagePlus, Monitor, Moon, Pencil, Smartphone, Sparkles, Sun, Trash2, Undo2, UserPlus } from "lucide-react";
+import { ArrowDown, ArrowUp, Camera, ExternalLink, ImagePlus, Monitor, Moon, Pencil, Smartphone, Sparkles, Sun, Trash2, Undo2, UserPlus } from "lucide-react";
 import { useAcesso } from "../App";
 import { api } from "../lib/api";
 import { dm, dmHora, hm, minus } from "../lib/format";
@@ -10,6 +10,7 @@ import { onLink } from "../lib/router";
 import { linkConfig, ondeConfig } from "../lib/configuracoes";
 import { assinaturaProf, iniciais, sobre, type Estilo } from "../lib/marca";
 import { guardarRecorte, Recorte, useArquivo } from "../components/Fotos";
+import { useToque } from "../components/EnviarArquivo";
 import { Chip, Drawer, ErrorBox, Field, Loading, Vazio, changed, useAction, useData, useToast } from "../components/ui";
 import { CotaIA, useCotaIA } from "../components/CotaIA";
 import type { CotaIA as CotaPersonalizacao, ImagemMaterial, MembroEquipe, PainelPersonalizar, ParteProposta, Proposta, TextosProposta } from "../lib/types";
@@ -242,6 +243,7 @@ function Material({ prints, logo, fotos, site, setSite, reload }: {
   prints: ImagemMaterial[]; logo: ImagemMaterial | null; fotos: ImagemMaterial[]; site: string; setSite: (s: string) => void; reload: () => void;
 }) {
   const toast = useToast();
+  const toque = useToque();  // a phone: the space's photos can come straight from the camera
   const [enviando, setEnviando] = useState<string | null>(null);
   const enviar = async (arquivos: File[], papel: "material" | "espaco" | "logo") => {
     if (!arquivos.length || enviando) return;
@@ -266,12 +268,22 @@ function Material({ prints, logo, fotos, site, setSite, reload }: {
     reload();
   };
   const adicionar = (papel: "material" | "espaco" | "logo", rotulo: string, cheio: boolean) => (
-    <label className="pz-add" aria-disabled={cheio || !!enviando}>
-      <ImagePlus size={20} aria-hidden />
-      <span>{enviando === papel ? "Enviando" : rotulo}</span>
-      <input type="file" accept="image/jpeg,image/png,image/webp" multiple={papel !== "logo"} disabled={cheio || !!enviando}
-        onChange={(e) => { const f = Array.from(e.target.files ?? []); e.target.value = ""; enviar(f, papel); }} />
-    </label>
+    <>
+      <label className="pz-add" aria-disabled={cheio || !!enviando}>
+        <ImagePlus size={20} aria-hidden />
+        <span>{enviando === papel ? "Enviando" : rotulo}</span>
+        <input type="file" accept="image/jpeg,image/png,image/webp" multiple={papel !== "logo"} disabled={cheio || !!enviando}
+          onChange={(e) => { const f = Array.from(e.target.files ?? []); e.target.value = ""; enviar(f, papel); }} />
+      </label>
+      {papel === "espaco" && toque && (
+        <label className="pz-add" aria-disabled={cheio || !!enviando}>
+          <Camera size={20} aria-hidden />
+          <span>Tirar foto</span>
+          <input type="file" accept="image/*" capture="environment" disabled={cheio || !!enviando}
+            onChange={(e) => { const f = Array.from(e.target.files ?? []); e.target.value = ""; enviar(f, papel); }} />
+        </label>
+      )}
+    </>
   );
   const mini = (i: ImagemMaterial, alt: string, cls = "") => (
     <div className={`pz-mini ${cls}`} key={i.id}>
@@ -393,7 +405,7 @@ function MembroForm({ m, onClose }: { m: MembroEquipe | null; onClose: () => voi
   const [revisao, setRevisao] = useState<{ avisos: string[]; sem: string; frases: string[] } | null>(null);
   // the photo is cropped in a circle (components/Fotos.tsx) before it is sent
   const [recortar, setRecortar] = useState<File | null>(null);
-  const [escolherFoto, inputFoto] = useArquivo(setRecortar);
+  const [escolherFoto, inputFoto, tirarFoto, toque] = useArquivo(setRecortar);
   const salvar = async (manter = false) => {
     setBusy(true); setErro(null);
     try {
@@ -449,6 +461,7 @@ function MembroForm({ m, onClose }: { m: MembroEquipe | null; onClose: () => voi
               : <span className="retrato ini" style={{ width: 64, height: 64, fontSize: 22 }} aria-hidden>{iniciais(f.nome) || "?"}</span>}
             <div className="row wrap">
               <button type="button" className="btn sm" onClick={escolherFoto}>{f.foto ? "Trocar a foto" : "Enviar foto"}</button>
+              {toque && <button type="button" className="btn sm" onClick={tirarFoto}>Tirar foto</button>}
               {f.foto && <button type="button" className="btn sm ghost" onClick={() => setF({ ...f, foto: null, foto_url: "", autorizou: false })}>Tirar</button>}
             </div>
             {inputFoto}

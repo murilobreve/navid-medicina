@@ -311,7 +311,7 @@ _ROTAS: list[tuple[str, str, tuple]] = [
     ("POST", rf"/api/patients/{PID}/transcricao/consentimento", (CPAC,)),
     ("GET", rf"/api/patients/{PID}/prontuario/montar", (CPAC,)),
     ("PUT", rf"/api/patients/{PID}/plano", (CPAC,)),
-    ("*", rf"/api/notes/{ID}(/versoes)?", (("c", "notes"),)),
+    ("*", rf"/api/notes/{ID}(/versoes|/anexos(/\d+)?|/ia)?", (("c", "notes"),)),  # the files of a record are clinical (manuscrito.py)
     ("GET", r"/api/tasks", (("c", None),)),
     ("POST", r"/api/tasks", (("c_algum",),)),            # main.create_task checks the patient
     ("*", rf"/api/tasks/{ID}", (("c", "tasks"),)),

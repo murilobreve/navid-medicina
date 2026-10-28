@@ -8,9 +8,10 @@
  *  for a logo), at the quality that fits the server's limit. The original (at most 1568 px) is kept with the crop, so
  *  "Ajustar o recorte" starts again from the whole photo. */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Crop, ImagePlus, Images, Minus, Plus, RotateCw, Scan, Trash2, X } from "lucide-react";
+import { Camera, Crop, ImagePlus, Images, Minus, Plus, RotateCw, Scan, Trash2, X } from "lucide-react";
 import { api } from "../lib/api";
 import { Drawer, useConfirmar, useData, useToast } from "./ui";
+import { useCamera, useToque } from "./EnviarArquivo";
 import type { Foto, FotosLista, PapelFoto, Proporcao, RecorteSalvo } from "../lib/types";
 import "../site.css";
 
@@ -375,12 +376,18 @@ export function Recorte({ fonte, formato, inicial, titulo = "Ajustar a foto", co
 }
 
 /* ---------------------------------------------------------------- choosing a file */
-/** A hidden file input and the function that opens it. */
-export function useArquivo(onArquivo: (f: File) => void): [() => void, ReactNode] {
+/** A hidden file input and the function that opens it, and one that opens the camera at once (a phone's photo goes
+ *  through the same crop, which makes it the right size). `toque`: a touch screen, where "Tirar foto" is offered. */
+export function useArquivo(onArquivo: (f: File) => void): [() => void, ReactNode, () => void, boolean] {
   const ref = useRef<HTMLInputElement>(null);
-  const el = <input ref={ref} type="file" accept="image/jpeg,image/png,image/webp" hidden
-    onChange={(ev) => { const a = ev.target.files?.[0]; ev.target.value = ""; if (a) onArquivo(a); }} />;
-  return [() => ref.current?.click(), el];
+  const toque = useToque();
+  const [abrirCamera, camera] = useCamera((fs) => onArquivo(fs[0]));
+  const el = <>
+    <input ref={ref} type="file" accept="image/jpeg,image/png,image/webp" hidden
+      onChange={(ev) => { const a = ev.target.files?.[0]; ev.target.value = ""; if (a) onArquivo(a); }} />
+    {camera}
+  </>;
+  return [() => ref.current?.click(), el, abrirCamera, toque];
 }
 
 /** A crop sent to the library: its original first (when there is a new one), then the crop. With no room for the
@@ -443,9 +450,10 @@ export function useFotoPerfil(campo: "foto" | "foto_psi", onMudou: (url: string,
   const [aberto, setAberto] = useState<AbertoPerfil | null>(null);
   const tipoRef = useRef<"foto" | "logo">("foto");
   const formatoDe = (tipo: "foto" | "logo"): Proporcao => (campo === "foto_psi" ? "retrato" : tipo === "logo" ? "logo" : "redondo");
-  const [abrir, input] = useArquivo((a) => setAberto({ fonte: a, formato: formatoDe(tipoRef.current), tipo: tipoRef.current }));
+  const [abrir, input, abrirCamera, toque] = useArquivo((a) => setAberto({ fonte: a, formato: formatoDe(tipoRef.current), tipo: tipoRef.current }));
   const salvo = data?.perfil[campo];
   const escolher = (tipo: "foto" | "logo" = "foto") => { tipoRef.current = tipo; abrir(); };
+  const tirarFoto = () => { tipoRef.current = "foto"; abrirCamera(); };
   const ajustar = (tipo: "foto" | "logo" = "foto") => {
     if (!salvo) return;
     const formato = salvo.recorte?.proporcao && salvo.recorte.proporcao !== "livre" ? salvo.recorte.proporcao : formatoDe(tipo);
@@ -468,7 +476,7 @@ export function useFotoPerfil(campo: "foto" | "foto_psi", onMudou: (url: string,
         }} />}
     </>
   );
-  return { escolher, ajustar, tirar, podeAjustar: !!salvo, elemento };
+  return { escolher, tirarFoto, toque, ajustar, tirar, podeAjustar: !!salvo, elemento };
 }
 
 /* ---------------------------------------------------------------- the library */
@@ -497,7 +505,7 @@ export function CampoFotos({ papel, formato, max, usadas, onMudar, rotulo, vazio
   const { data, reload } = useData<FotosLista>("/fotos");
   const [aberto, setAberto] = useState<Aberto | null>(null);
   const [biblioteca, setBiblioteca] = useState(false);
-  const [abrir, input] = useArquivo((a) => setAberto({ fonte: a }));
+  const [abrir, input, abrirCamera, toque] = useArquivo((a) => setAberto({ fonte: a }));
   const todas = data?.fotos ?? [];
   const minhas = usadas.map((id) => todas.find((x) => x.id === id) ?? null);
   const cheias = usadas.length >= max;
@@ -516,6 +524,7 @@ export function CampoFotos({ papel, formato, max, usadas, onMudar, rotulo, vazio
               <span className="row wrap" style={{ gap: 4 }}>
                 {x && <button type="button" className="btn sm" onClick={() => ajustar(x)}><Crop size={14} />Ajustar</button>}
                 {max === 1 && <button type="button" className="btn sm" onClick={abrir}><ImagePlus size={14} />{p.trocar}</button>}
+                {max === 1 && toque && papel !== "artigo" && <button type="button" className="btn sm" onClick={abrirCamera}><Camera size={14} />Tirar foto</button>}
                 <button type="button" className="icon-btn" aria-label={`Tirar ${rotulo.toLowerCase()} ${max > 1 ? i + 1 : ""}`.trim()} title="Tirar daqui"
                   onClick={() => onMudar(usadas.filter((u) => u !== usadas[i]))}><X size={16} /></button>
               </span>
@@ -525,6 +534,11 @@ export function CampoFotos({ papel, formato, max, usadas, onMudar, rotulo, vazio
         {!cheias && (
           <button type="button" className="campo-foto-novo" onClick={abrir}>
             <ImagePlus size={20} aria-hidden /><span>{p.enviar}</span>
+          </button>
+        )}
+        {!cheias && toque && papel !== "artigo" && (
+          <button type="button" className="campo-foto-novo" onClick={abrirCamera}>
+            <Camera size={20} aria-hidden /><span>Tirar foto</span>
           </button>
         )}
       </div>
