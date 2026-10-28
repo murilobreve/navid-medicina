@@ -544,6 +544,7 @@ export default function Room({ id }: { id: number }) {
               <span className="tiny muted" aria-live="polite">{rascunho.estado === "salvando" ? "Salvando…"
                 : rascunho.estado === "erro" ? "O rascunho não foi guardado. Ele vai de novo quando você continuar escrevendo."
                 : rascunho.hora ? `Rascunho guardado às ${rascunho.hora}` : "O rascunho é guardado sozinho."}</span>
+              <span className="tiny muted">Prefere escrever à mão ou em outro dispositivo? Depois de encerrar, suba a foto ou o arquivo na evolução, no prontuário.</span>
               {/* away from the call's buttons: ending is a decision, not the way out of the call */}
               {started && (
                 <div className="encerrar-p">

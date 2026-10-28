@@ -6,13 +6,14 @@
  *  (Chrome, Edge, Safari) or, where there is none, records the message for the server to turn into text; an answer to
  *  a spoken message is read aloud, unless muted. */
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, Copy, Download, Eye, EyeOff, FileSpreadsheet, FileText, ImageIcon, Lightbulb, Mic, MicOff, Paperclip, Pencil, Plus, RotateCcw, SendHorizontal,
+import { Camera, Check, Copy, Download, Eye, EyeOff, FileSpreadsheet, FileText, ImageIcon, Lightbulb, Mic, MicOff, Paperclip, Pencil, Plus, RotateCcw, SendHorizontal,
   Trash2, Volume2, VolumeX, X } from "lucide-react";
 import { useAcesso } from "../App";
 import { api, ApiError } from "../lib/api";
 import { navigate, useLocation } from "../lib/router";
 import { changed, useConfirmar, useData } from "./ui";
 import { linkWhatsapp, numeroWhatsapp } from "./WhatsApp";
+import { useCamera, useToque } from "./EnviarArquivo";
 import type { AndamentoSecretaria, AnexoSecretaria, ArquivoSecretaria, AtencaoSecretaria, EstadoSecretaria, LinkSecretaria, MensagemSecretaria,
   PropostaSecretaria, RespostaSecretaria, ZapSecretaria } from "../lib/types";
 import "../secretaria.css";
@@ -332,6 +333,8 @@ export default function Secretaria() {
   };
 
   /* files: each one goes up as soon as it is chosen, so the message leaves at once */
+  const toque = useToque();  // a phone: the camera opens at once, the way chat apps do
+  const [abrirCamera, camera] = useCamera((fs) => anexar(fs));
   const anexar = (lista: FileList | File[]) => {
     setErro("");
     const fs = Array.from(lista);
@@ -559,6 +562,8 @@ export default function Secretaria() {
                 <input ref={arquivo} type="file" multiple accept={ACEITA} hidden onChange={(e) => { if (e.target.files) anexar(e.target.files); e.target.value = ""; }} />
                 <button type="button" className="sec-clipe" onClick={() => arquivo.current?.click()} disabled={enviando || envios.length >= limites.arquivos}
                   aria-label="Anexar foto, PDF ou planilha" title="Anexar foto, PDF ou planilha"><Paperclip size={18} /></button>
+                {toque && <>{camera}<button type="button" className="sec-clipe" onClick={abrirCamera} disabled={enviando || envios.length >= limites.arquivos}
+                  aria-label="Tirar foto" title="Tirar foto"><Camera size={18} /></button></>}
                 <label className="sr-only" htmlFor="sec-texto">Mensagem para a {nome}</label>
                 <textarea id="sec-texto" ref={campo} rows={1} value={texto} maxLength={2000} disabled={ouvindo === "transcrevendo"}
                   placeholder={ouvindo === "navegador" || ouvindo === "gravando" ? "Ouvindo... fale com calma" : ouvindo === "transcrevendo" ? "Entendendo o que você falou..." : envios.length ? "O que fazer com isso?" : `Peça para a ${nome}`}

@@ -1743,6 +1743,24 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); }
 .evo-pe { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .evo-hist { list-style: none; margin: 0; padding: 10px 14px; background: var(--surface-2); border-radius: 8px; display: flex; flex-direction: column; gap: 10px; }
 .evo-hist p { white-space: pre-wrap; margin: 4px 0 0; color: var(--muted); font-size: 13.5px; }
+/* the files of a record (components/AnexosNota.tsx) */
+.enviar-arquivo { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.nota-arqs-box { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 8px; background: var(--surface-2); }
+.nota-arqs-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
+.nota-arqs-cab > .small { flex: 1 1 220px; min-width: 0; }
+.nota-arqs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.nota-arq { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.nota-arq-mini { flex: none; width: 40px; height: 40px; border-radius: 6px; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; background: var(--surface-2); color: var(--muted); }
+.nota-arq-mini img { width: 100%; height: 100%; object-fit: cover; }
+.nota-arq-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: 13px; }
+.nota-arq-txt a { color: var(--ink); text-decoration: none; }
+.nota-arq-txt a:hover { text-decoration: underline; }
+.nota-arqs-ver { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.nota-arqs-ver .nota-arqs { align-self: stretch; }
+.nota-arqs-escolha { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); }
+.nota-arqs-lendo { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+.nota-arqs-previa { white-space: pre-wrap; line-height: 1.6; margin: 0; max-height: 260px; overflow: auto; }
+.nota-arqs-avisos { margin: 0; padding-left: 18px; color: var(--muted); }
 .gerar-op { display: grid; gap: 10px; }
 .gerar-card { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); cursor: pointer; font: inherit; }
 .gerar-card:hover:not(:disabled) { border-color: var(--brand); background: var(--brand-soft); }

@@ -9,6 +9,7 @@ import { CamposParaInserir, rotulosDe } from "../components/Contrato";
 import { ContratoTexto, ExportarContrato } from "../components/ContratoLeitura";
 import { EditorContrato, type EditorContratoApi } from "../components/EditorContrato";
 import { CotaIA, useCotaIA } from "../components/CotaIA";
+import { EnviarArquivo } from "../components/EnviarArquivo";
 import { preparar } from "./migracao/comum";
 import type { ContratoImportado, ModeloContrato, PatientRow, PreviaContrato, Profile } from "../lib/types";
 import "../contrato.css";
@@ -45,7 +46,6 @@ export default function ContratoModelo() {
   const [importado, setImportado] = useState<ContratoImportado | null>(null);
   const [erroImport, setErroImport] = useState("");
   const editor = useRef<EditorContratoApi>(null);
-  const arquivo = useRef<HTMLInputElement>(null);
   const cota = useCotaIA("contrato");
   // only when what is saved changes: another save on the screen (the switch) must not wipe what is being typed
   const salvoTexto = m?.texto, salvoCampos = JSON.stringify(m?.campos ?? null);
@@ -121,7 +121,6 @@ export default function ContratoModelo() {
       setErroImport((e as Error).message);
     } finally {
       setImportando(false);
-      if (arquivo.current) arquivo.current.value = "";
     }
   };
 
@@ -211,9 +210,8 @@ export default function ContratoModelo() {
               <span className="small muted">Envie uma foto, o arquivo do Word, um PDF ou um texto. A IA mantém as suas cláusulas e troca os dados do paciente pelos campos. Nada é salvo antes de você revisar.</span>
               {m.ia && <CotaIA recurso="contrato" />}
             </div>
-            <input ref={arquivo} type="file" accept={ACEITA} hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) importar(f); }} />
-            <button type="button" className="btn" disabled={!m.ia || importando || semPedidos} onClick={() => arquivo.current?.click()}>
-              <UploadCloud size={16} aria-hidden />{importando ? "Lendo o seu contrato..." : "Importar o meu modelo"}</button>
+            <EnviarArquivo accept={ACEITA} classe="btn" desativado={!m.ia || importando || semPedidos} icone={<UploadCloud size={16} aria-hidden />}
+              rotulo={importando ? "Lendo o seu contrato..." : "Importar o meu modelo"} aoEscolher={(f) => importar(f[0])} />
             {!m.ia && <span className="tiny muted">A IA ainda não foi ligada neste servidor. Você pode colar o texto do seu contrato no editor.</span>}
           </div>
           {importando && <p className="small muted" aria-live="polite">Lendo o seu contrato. Pode levar até um minuto.</p>}

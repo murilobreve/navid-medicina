@@ -648,6 +648,9 @@ RECURSOS_IA: dict[str, dict] = {
     "contrato": {"nome": "Importar contrato", "para": "para importar o contrato", "periodo": "mes", "gratis": 3, "custo": 0.08},
     # the documents of the Resolução CFP 06/2019: a draft from the patient's record, or the psychologist's own model (app/documentos_ia.py)
     "documento": {"nome": "Documentos", "para": "para documentos", "periodo": "mes", "gratis": 10, "custo": 0.06},
+    # the psychologist's notes in a file (a photographed page, a tablet's PDF) turned into text for a record (app/manuscrito.py)
+    "manuscrito": {"nome": "Leitura de anotações", "para": "para ler anotações", "periodo": "mes", "gratis": 30,
+                   "env": "NAVID_IA_MANUSCRITO_MES", "custo": 0.03},
     # each message to the AI secretary (app/secretaria.py) is one request, whatever it looked up to answer it
     "secretaria": {"nome": "Secretária", "para": "para a secretária", "periodo": "mes", "gratis": 300, "env": "NAVID_IA_SECRETARIA_MES",
                    "custo": 0.003},

@@ -781,6 +781,22 @@ CREATE TABLE IF NOT EXISTS secretaria_anexos (
   criado_em TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS secretaria_anexos_user ON secretaria_anexos(user_id, id);
+-- files of an evolution or a loose record (app/manuscrito.py): a photographed page, a tablet's PDF, a Word, a text.
+-- Encrypted with the consultório's key, like the transcripts. A finished record's file taken out keeps its row (removido_em)
+CREATE TABLE IF NOT EXISTS nota_anexos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  note_id INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+  nome TEXT NOT NULL,
+  tipo TEXT NOT NULL,                           -- imagem | pdf | documento | texto
+  mime TEXT NOT NULL,
+  bytes INTEGER NOT NULL,
+  paginas INTEGER,
+  dados BLOB NOT NULL,
+  ordem INTEGER NOT NULL DEFAULT 0,
+  criado_em TEXT NOT NULL,
+  removido_em TEXT
+);
+CREATE INDEX IF NOT EXISTS nota_anexos_note ON nota_anexos(note_id, ordem);
 """
 
 

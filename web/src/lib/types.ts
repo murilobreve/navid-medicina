@@ -87,7 +87,12 @@ export interface PatientRow {
 }
 
 export interface Note { id: number; patient_id: number; appointment_id: number | null; data: string; texto: string; criada_em: string;
-  rascunho?: number; finalizada_em?: string | null; editada_em?: string | null; avulsa?: number }
+  rascunho?: number; finalizada_em?: string | null; editada_em?: string | null; avulsa?: number;
+  anexos?: AnexoNota[] }   // the record's files (app/manuscrito.py)
+/** A file of an evolution or a loose record: opened at `url` (with ?baixar=1, downloaded). */
+export interface AnexoNota { id: number; nome: string; tipo: "imagem" | "pdf" | "documento" | "texto"; mime: string; bytes: number; paginas: number | null; criado_em: string; url: string }
+/** Whether "Transformar em texto com IA" can be offered on a record's files, and why not. */
+export interface Patient { leitura_ia?: { ligada: boolean; motivo: string | null } }
 export interface Task { id: number; patient_id: number; nome?: string; titulo: string; descricao: string; enviada_em: string; prazo: string | null; feita_em: string | null; resposta: string; questionario?: string }
 export interface Charge { id: number; patient_id: number; nome?: string; appointment_id: number | null; descricao: string; valor: number; vencimento: string; pago_em: string | null; cancelada_em: string | null; cobrado_em: string | null; recibo_em: string | null; status: "pendente" | "pago" | "atrasado" | "cancelada";
   informado_em?: string | null;       // the patient said they paid and the psychologist has not confirmed yet

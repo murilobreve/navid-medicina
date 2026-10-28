@@ -25,7 +25,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 
 from . import (abordagens, admin, agenda, artigos, asaas, auth, autenticador, backup, busca, calendario, central, contrato, contrato_ia, creditos, custos, db,
-               documentos, documentos_ia, envio, equipe, estilo, evolucao, exclusao, exportar, financeiro, gestao, ia, jornada, logic, meusite, migracao, nfse, pendencias,
+               documentos, documentos_ia, envio, equipe, estilo, evolucao, exclusao, exportar, financeiro, gestao, ia, jornada, logic, manuscrito, meusite, migracao, nfse, pendencias,
                personalizar, plano, push, questionario_inicial, questionarios, sala, secretaria, seed, transcricao, tributos, video, whatsapp, wiki)
 from .auth import own_patient, paciente
 from .db import iso, log
@@ -143,7 +143,8 @@ async def _tamanho(request: Request, call_next):
     """Refuse a body larger than the screens ever send before it is read: the photo of the consultório is
     under 400 KB and only the posts sent to the phone (up to ten images) are larger. The machine has 256 MB."""
     limite = 24 * 1024 * 1024 if request.url.path == "/api/posts/celular" else 2 * 1024 * 1024  # a stretch of audio is ~100 KB
-    if migracao.ENVIO.fullmatch(request.url.path) or request.url.path in (contrato_ia.ROTA, "/api/secretaria/anexos"):
+    if migracao.ENVIO.fullmatch(request.url.path) or request.url.path in (contrato_ia.ROTA, "/api/secretaria/anexos") \
+            or manuscrito.ENVIO.fullmatch(request.url.path):
         limite = migracao.MAX_CORPO  # one file of a data import, the contract to import or a file for Íris (up to 10 MB), in base64
     if request.headers.get("content-length") is None and "chunked" in request.headers.get("transfer-encoding", "").lower():
         # a body sent in pieces would get past the size check: the screens always say how big it is
@@ -227,6 +228,7 @@ app.include_router(asaas.router)
 app.include_router(contrato_ia.router)
 app.include_router(documentos.router)
 app.include_router(documentos_ia.router)
+app.include_router(manuscrito.router)
 app.include_router(equipe.router)
 app.include_router(exportar.router)
 app.include_router(exclusao.router)  # before /api/patients/{pid}: /api/patients/arquivados is its own route
@@ -1312,6 +1314,10 @@ def get_patient(pid: int):
     p["anamnese"] = db.loads(p["anamnese"], {})
     p["sessoes"] = [_status_vivo(a) for a in db.rows("SELECT * FROM appointments WHERE patient_id = ? ORDER BY inicio DESC", pid)]
     p["notas"] = db.rows("SELECT * FROM notes WHERE patient_id = ? ORDER BY data DESC, id DESC", pid)
+    anexos = manuscrito.por_nota([n["id"] for n in p["notas"]])
+    for n in p["notas"]:
+        n["anexos"] = anexos.get(n["id"], [])
+    p["leitura_ia"] = manuscrito.estado()  # "Transformar em texto com IA" on a record's files
     p["tarefas"] = db.rows("SELECT * FROM tasks WHERE patient_id = ? ORDER BY feita_em IS NOT NULL, enviada_em DESC", pid)
     p["cobrancas"] = logic.com_recibo_enviado([_charge(c) for c in db.rows("SELECT * FROM charges WHERE patient_id = ? ORDER BY vencimento DESC", pid)])
     p["escalas"] = db.rows("SELECT id, tipo, pontos, respostas, data FROM scales WHERE patient_id = ? ORDER BY data, id", pid)
@@ -2293,14 +2299,14 @@ def update_note(nid: int, body: dict = Body(...)):
     quando = f"{n['data'][8:10]}/{n['data'][5:7]}"
     with db.tx() as c:
         if n["rascunho"]:
-            if finalizar and not texto:
-                raise HTTPException(422, "Escreva a evolução antes de finalizar.")
+            if finalizar and not texto and not manuscrito.tem_anexos(nid):  # a record made of its files alone is one
+                raise HTTPException(422, "Escreva a evolução ou anexe o arquivo dela antes de finalizar.")
             c.execute("UPDATE notes SET texto = ?, rascunho = ?, finalizada_em = ? WHERE id = ?",
                       (texto, 0 if finalizar else 1, agora if finalizar else None, nid))
             if finalizar:
                 log(c, "psi", _me(), f"Finalizou a evolução de {quando} de {p['nome']}.")
         else:
-            if not texto:
+            if not texto and not manuscrito.tem_anexos(nid):
                 raise HTTPException(422, "A evolução não pode ficar vazia.")
             if texto != n["texto"]:
                 c.execute("INSERT INTO nota_versoes (note_id, texto, salva_em) VALUES (?, ?, ?)",
@@ -2360,9 +2366,12 @@ def assemble_record(pid: int):
     notas = db.rows("SELECT * FROM notes WHERE patient_id = ? AND rascunho = 0 ORDER BY data, id", pid)
     if not notas:
         linhas.append("Nenhuma evolução registrada.")
+    anexos = manuscrito.por_nota([n["id"] for n in notas])
     for n in notas:
         rot = f"{d(n['data'])}" + (" (registro fora de sessão)" if n["avulsa"] else "")
-        linhas.append(f"{rot}: {n['texto'].strip()}")
+        arquivos = ", ".join(a["nome"] for a in anexos.get(n["id"], []))
+        texto = n["texto"].strip() or (f"registro em arquivo anexo ({arquivos})." if arquivos else "")
+        linhas.append(f"{rot}: {texto}" + (f" Arquivos anexos: {arquivos}." if arquivos and n["texto"].strip() else ""))
     linhas += ["", "4. Encaminhamentos e encerramento"]
     if p.get("status") == "alta":
         linhas.append(f"Alta em {d(p.get('alta_em') or '')}." if p.get("alta_em") else "Acompanhamento encerrado (alta).")

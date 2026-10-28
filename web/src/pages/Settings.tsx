@@ -572,6 +572,7 @@ function Aparencia({ f, set, ia, acoes }: { f: Profile; set: SetF; ia: boolean |
               <div className="col" style={{ gap: 6 }}>
                 <div className="row wrap">
                   <button type="button" className="btn" onClick={() => icone.escolher("foto")}>{f.foto && f.foto_tipo !== "logo" ? "Trocar foto" : "Enviar foto"}</button>
+                  {icone.toque && <button type="button" className="btn" onClick={icone.tirarFoto}>Tirar foto</button>}
                   <button type="button" className="btn" onClick={() => icone.escolher("logo")}>{f.foto && f.foto_tipo === "logo" ? "Trocar logo" : "Enviar logo"}</button>
                   {f.foto && icone.podeAjustar && <button type="button" className="btn" onClick={() => icone.ajustar(f.foto_tipo === "logo" ? "logo" : "foto")}>Ajustar o recorte</button>}
                   {f.foto && <button type="button" className="btn ghost" onClick={icone.tirar}>Tirar</button>}
@@ -588,6 +589,7 @@ function Aparencia({ f, set, ia, acoes }: { f: Profile; set: SetF; ia: boolean |
               <div className="col" style={{ gap: 6 }}>
                 <div className="row wrap">
                   <button type="button" className="btn" onClick={() => psi.escolher()}>{f.foto_psi ? (membro ? "Trocar a foto" : "Trocar a sua foto") : membro ? "Enviar a foto" : "Enviar a sua foto"}</button>
+                  {psi.toque && <button type="button" className="btn" onClick={psi.tirarFoto}>Tirar foto</button>}
                   {f.foto_psi && psi.podeAjustar && <button type="button" className="btn" onClick={() => psi.ajustar()}>Ajustar o recorte</button>}
                   {f.foto_psi && <button type="button" className="btn ghost" onClick={psi.tirar}>Tirar</button>}
                 </div>

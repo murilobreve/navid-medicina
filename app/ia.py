@@ -41,8 +41,9 @@ _andando: set[str] = set()  # one request at a time per consultório: two clicks
 # personalization carry only the psychologist's own material and stay on, and so do the calls that send only masked
 # data (`mascarado`: the column titles and a few rows with initials and scrambled digits of an import, or its counts).
 # A document's draft reads the record; importing one's own model of a document carries no patient (`mascarado`).
-# The secretary reads the agenda, the names and the charges.
-CLINICOS = {"sessao", "migracao", "migracao_extra", "documento", "secretaria"}
+# The secretary reads the agenda, the names and the charges. The psychologist's notes in a file (manuscrito.py) are a
+# record's content.
+CLINICOS = {"sessao", "migracao", "migracao_extra", "documento", "secretaria", "manuscrito"}
 
 
 def chave() -> str:

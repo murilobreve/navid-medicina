@@ -10,6 +10,7 @@ import { navigate, onLink, useLocation } from "../../lib/router";
 import { Drawer, Field, useAction, useConfirmar, useToast } from "../../components/ui";
 import { linkWhatsapp, numeroWhatsapp } from "../../components/WhatsApp";
 import { Icone } from "../../components/Desenhos";
+import { EnviarArquivo } from "../../components/EnviarArquivo";
 import type { Charge, Devedor, FormaPg, LinhaCobranca, Periodo, TipoCusto } from "../../lib/types";
 import { numero } from "./numero";
 import "./financeiro.css";
@@ -593,7 +594,6 @@ async function prepararArquivo(f: File): Promise<string> {
 export function Comprovante({ value, onChange }: { value: string | null; onChange: (id: string | null) => void }) {
   const toast = useToast();
   const [enviando, setEnviando] = useState(false);
-  const entrada = useRef<HTMLInputElement>(null);
   const escolher = async (f: File | undefined) => {
     if (!f) return;
     setEnviando(true);
@@ -604,19 +604,17 @@ export function Comprovante({ value, onChange }: { value: string | null; onChang
       toast((e as Error).message, true);
     } finally {
       setEnviando(false);
-      if (entrada.current) entrada.current.value = "";
     }
   };
   return (
     <div className="fin-comprovante">
-      <input ref={entrada} type="file" accept="image/*,application/pdf" hidden onChange={(e) => escolher(e.target.files?.[0])} />
       {value ? (
         <span className="row" style={{ gap: 8 }}>
           <Paperclip size={15} aria-hidden /><a href={`/api/comprovantes/${value}`} target="_blank" rel="noreferrer">Ver o comprovante</a>
           <button type="button" className="icon-btn" aria-label="Tirar o comprovante" onClick={() => onChange(null)}><X size={15} /></button>
         </span>
       ) : (
-        <button type="button" className="btn sm" disabled={enviando} onClick={() => entrada.current?.click()}><Paperclip size={14} />{enviando ? "Enviando" : "Anexar comprovante"}</button>
+        <EnviarArquivo accept="image/*,application/pdf" desativado={enviando} rotulo={enviando ? "Enviando" : "Anexar comprovante"} aoEscolher={(f) => escolher(f[0])} />
       )}
     </div>
   );

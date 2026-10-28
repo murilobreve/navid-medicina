@@ -20,6 +20,7 @@ import { ContratoCard } from "../components/Contrato";
 import { Celular, Cpf, DICA_CELULAR, digitos, DisponibilidadeCampo, emailOk, Formacao, hojeLocal, menorDeIdade, nascimentoErro, Pessoa, Emergencia, Endereco, FREQUENCIAS, ModalidadeCampo, Pagamento, type FormaPagamento, pendencias, PreferenciaContato, telefoneParaCampo, TipoPaciente, valorErro, vinculoAtual, vinculoDe, type Contato, type Disponibilidade, type Modalidade } from "../components/CadastroCampos";
 import { Vazio } from "../components/ui";
 import { RegistroItem } from "../components/Registro";
+import { AnexosNota, ArquivosDaNota, notasComArquivo } from "../components/AnexosNota";
 import { AcoesCobranca, Menu, nomeForma, reais } from "./financeiro/comum";
 import { RegistrarPacote } from "./financeiro/Pacote";
 import { EscolherReembolso } from "./financeiro/Reembolso";
@@ -328,7 +329,7 @@ function Resumo({ p, now }: { p: Patient; now: string }) {
   // closed without a word, it goes away: it would stay as an evolution to write
   const fechar = () => {
     const id = vazia.current, m = id !== null && ev?.id === id ? rascunhos.get(id) : undefined;
-    if (id !== null && ev && m && !m.txt.trim()) { rascunhos.delete(id); api.del(`/notes/${id}?${daNota(ev)}`).then(changed, () => {}); }
+    if (id !== null && ev && m && !m.txt.trim() && !notasComArquivo.has(id)) { rascunhos.delete(id); api.del(`/notes/${id}?${daNota(ev)}`).then(changed, () => {}); }
     vazia.current = null;
     setEv(null);
   };
@@ -501,13 +502,17 @@ function Evolucao({ p, nota, onClose }: { p: Patient; nota: Note; onClose: () =>
   const s = p.sessoes.find((x) => x.id === nota.appointment_id);
   const rascunho = !!nota.rascunho;
   const [editando, setEditando] = useState(rascunho);
+  const [ler, setLer] = useState(false);
   const [sujo, setSujo] = useState(false);
   return (
     <Drawer centro title="Evolução" sub={s ? `${first(p.nome)}, sessão de ${dataHora(s.inicio)}` : first(p.nome)} onClose={onClose} sujo={sujo}
       footer={editando || rascunho ? undefined : <><button type="button" className="btn" onClick={onClose}>Fechar</button><button type="button" className="btn primary" onClick={() => setEditando(true)}>Editar</button></>}>
       {editando || rascunho
-        ? <EditorEvolucao p={p} n={nota} final={!rascunho} onSujo={setSujo} onFim={() => { setSujo(false); if (rascunho) onClose(); else setEditando(false); }} />
-        : <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.7 }}>{nota.texto}</p>}
+        ? <EditorEvolucao p={p} n={nota} final={!rascunho} lerAoAbrir={ler} onSujo={setSujo} onFim={() => { setSujo(false); setLer(false); if (rascunho) onClose(); else setEditando(false); }} />
+        : <>
+          {nota.texto.trim() ? <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.7 }}>{nota.texto}</p> : <p className="small muted">Registro em arquivo.</p>}
+          <ArquivosDaNota anexos={nota.anexos ?? []} onTransformar={p.leitura_ia?.ligada ? () => { setLer(true); setEditando(true); } : undefined} />
+        </>}
     </Drawer>
   );
 }
@@ -610,6 +615,7 @@ function ItemEvolucao({ p, s, n, now, presa, onPerdido, onSolta }: { p: Patient;
   const act = useAction();
   const confirmar = useConfirmar();
   const [editando, setEditando] = useState(false);
+  const [ler, setLer] = useState(false);  // "Transformar em texto": the editor opens and the AI reads the files
   const [historico, setHistorico] = useState<null | { texto: string; salva_em: string }[]>(null);
   const liberada = !!s && (!!s.iniciada_em || ["andamento", "realizada", "faltou"].includes(s.status) || s.inicio <= now);
   // its time is over and nothing says whether the patient came: that is registered here, not left as "A confirmar"
@@ -639,10 +645,11 @@ function ItemEvolucao({ p, s, n, now, presa, onPerdido, onSolta }: { p: Patient;
         </div>
       )}
       {n && (n.rascunho || editando || presa) ? (
-        <EditorEvolucao p={p} n={n} final={!presa && !n.rascunho} onPerdido={() => onPerdido(n)} onFim={() => { setEditando(false); if (presa) onSolta(n.id); }} />
+        <EditorEvolucao p={p} n={n} final={!presa && !n.rascunho} lerAoAbrir={ler} onPerdido={() => onPerdido(n)} onFim={() => { setEditando(false); setLer(false); if (presa) onSolta(n.id); }} />
       ) : n ? (
         <>
-          <p className="evo-texto">{n.texto}</p>
+          {n.texto.trim() ? <p className="evo-texto">{n.texto}</p> : <p className="small muted">Registro em arquivo.</p>}
+          <ArquivosDaNota anexos={n.anexos ?? []} onTransformar={p.leitura_ia?.ligada ? () => { setLer(true); setEditando(true); } : undefined} />
           <div className="evo-pe">
             <span className="tiny muted">Finalizada em {dataHora(n.finalizada_em || n.criada_em)}{n.editada_em ? `. Editada em ${dataHora(n.editada_em)}` : ""}</span>
             <div className="row" style={{ gap: 6 }}>
@@ -714,7 +721,7 @@ function enviarAoSair(metodo: "PATCH" | "POST", caminho: string, corpo: unknown)
 /** Writing an evolution: a draft is saved as it is typed, and at once when the screen or the tab is left, so the last
  *  words are never lost; a finished one is saved only when asked, keeping the old text. Without `n`: a loose record,
  *  created on the server with the first words (`onCriado`). `onSujo`: a finished one with a change not saved yet. */
-function EditorEvolucao({ p, n, final, onFim, onSujo, onCriado, onPerdido }: { p: Patient; n?: Note; final: boolean; onFim: () => void; onSujo?: (sujo: boolean) => void; onCriado?: (id: number) => void; onPerdido?: () => void }) {
+function EditorEvolucao({ p, n, final, onFim, onSujo, onCriado, onPerdido, lerAoAbrir }: { p: Patient; n?: Note; final: boolean; onFim: () => void; onSujo?: (sujo: boolean) => void; onCriado?: (id: number) => void; onPerdido?: () => void; lerAoAbrir?: boolean }) {
   const act = useAction();
   const confirmar = useConfirmar();
   const [memo] = useState(() => (n && !final ? lembrado(n, p.id) : undefined));
@@ -737,6 +744,7 @@ function EditorEvolucao({ p, n, final, onFim, onSujo, onCriado, onPerdido }: { p
     onPerdido?.();  // the screen keeps this editor open even when the note leaves the list
   };
   const gone = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.status === 409);
+  const [arquivos, setArquivos] = useState(n?.anexos?.length ?? 0);  // the record's files: with one, an empty text is a record
   const lembrar = (t: string, s: string) => {
     if (id.current === null) return;
     vistos.current.add(cifra(s));
@@ -787,6 +795,19 @@ function EditorEvolucao({ p, n, final, onFim, onSujo, onCriado, onPerdido }: { p
     const t = window.setTimeout(() => void enviar(txt), 800);
     return () => window.clearTimeout(t);
   }, [txt, final, enviar]);  // eslint-disable-line react-hooks/exhaustive-deps
+  /** The record the files go to: a loose record not on the server yet is created now, as a draft. */
+  const garantirNota = async (): Promise<number | null> => {
+    if (voando.current) await voando.current;
+    if (id.current !== null) return id.current;
+    const r = await api.post<{ id: number; criada_em: string }>(`/patients/${p.id}/notes`, { texto: atual.current, rascunho: true, avulsa: true });
+    id.current = r.id;
+    criada.current = r.criada_em;
+    noServidor.current = atual.current.trim();
+    if (!fim.current) abertos.add(r.id);
+    onCriado?.(r.id);
+    changed();
+    return r.id;
+  };
   // leaving the screen (another tab of the patient, another page) or the browser tab: what is pending goes now
   useEffect(() => {
     if (final) return;
@@ -820,7 +841,7 @@ function EditorEvolucao({ p, n, final, onFim, onSujo, onCriado, onPerdido }: { p
   // quoting a record makes plain, in the evolution, what the patient wrote that entered the prontuário
   const cita = (r: Registro) => { add(`Registro do paciente (${minus(r.nome)}, ${dm(r.criado_em)}):\n${r.campos.map((c) => `${c.rotulo} ${c.valor}`).join("\n")}\n`); setCitar(false); };
   const descartar = async () => {
-    if (txt.trim() && !(await confirmar({ titulo: "Descartar o rascunho?", texto: "O texto desta evolução sai do prontuário. Não dá para desfazer.", confirmar: "Descartar", cancelar: "Continuar escrevendo", perigo: true }))) return;
+    if ((txt.trim() || arquivos > 0) && !(await confirmar({ titulo: "Descartar o rascunho?", texto: arquivos > 0 ? "O texto e os arquivos deste registro saem do prontuário. Não dá para desfazer." : "O texto desta evolução sai do prontuário. Não dá para desfazer.", confirmar: "Descartar", cancelar: "Continuar escrevendo", perigo: true }))) return;
     fim.current = true;
     if (voando.current) await voando.current;
     if (id.current === null || perdida.current) { onFim(); return; }
@@ -869,18 +890,22 @@ function EditorEvolucao({ p, n, final, onFim, onSujo, onCriado, onPerdido }: { p
         </ul>
       )}
       <textarea className="input" rows={7} value={txt} onChange={(e) => setTxt(e.target.value)} autoFocus aria-label={n ? "Evolução" : "Registro avulso"} placeholder={n ? "Como foi a sessão, o que foi trabalhado, o combinado para a próxima." : "Uma ligação, um contato com a família, um encaminhamento."} />
+      {!perdida.current && (
+        <AnexosNota inicial={n?.anexos ?? []} garantirNota={garantirNota} ia={p.leitura_ia} texto={txt} aoTexto={setTxt} final={final}
+          lerAoAbrir={lerAoAbrir} onMudou={(xs) => { setArquivos(xs.length); changed(); }} />
+      )}
       <div className="row wrap" style={{ gap: 8, justifyContent: "space-between" }}>
         <span className={`tiny ${salvo === "erro" || salvo === "perdido" ? "msg-falhou" : "muted"}`} role="status">{final ? "A versão de agora fica guardada no histórico."
           : salvo === "salvando" ? "Salvando o rascunho" : salvo === "salvo" ? "Rascunho salvo" : salvo === "erro" ? "O rascunho não foi salvo agora: confira a conexão. O texto continua aqui."
           : salvo === "perdido" ? "Este rascunho foi descartado ou finalizado em outra aba ou aparelho. O texto continua aqui: finalize para guardá-lo como uma evolução nova, ou copie o que quiser."
-          : n ? "O rascunho é salvo enquanto você escreve." : "Entra no prontuário quando você começar a escrever."}</span>
+          : n ? "O rascunho é salvo enquanto você escreve." : "Entra no prontuário quando você começar a escrever ou anexar um arquivo."}</span>
         <div className="row" style={{ gap: 6 }}>
           {final ? <>
             <button type="button" className="btn sm" onClick={cancelarEdicao}>Cancelar</button>
-            <button type="button" className="btn sm primary" disabled={!txt.trim() || txt.trim() === n?.texto} onClick={async () => { if (await act(() => api.patch(`/notes/${n!.id}`, { texto: txt, ...quem(n!) }), "Evolução atualizada. A versão anterior ficou no histórico.") !== null) onFim(); }}>Salvar alterações</button>
+            <button type="button" className="btn sm primary" disabled={(!txt.trim() && !arquivos) || txt.trim() === n?.texto} onClick={async () => { if (await act(() => api.patch(`/notes/${n!.id}`, { texto: txt, ...quem(n!) }), "Evolução atualizada. A versão anterior ficou no histórico.") !== null) onFim(); }}>Salvar alterações</button>
           </> : <>
             <button type="button" className="btn sm ghost" onClick={descartar}>Descartar</button>
-            <button type="button" className="btn sm primary" disabled={!txt.trim()} onClick={finalizar}>{n ? "Finalizar evolução" : "Salvar no prontuário"}</button>
+            <button type="button" className="btn sm primary" disabled={!txt.trim() && !arquivos} onClick={finalizar}>{n ? "Finalizar evolução" : "Salvar no prontuário"}</button>
           </>}
         </div>
       </div>
