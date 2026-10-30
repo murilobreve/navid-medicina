@@ -474,9 +474,13 @@ def _cli() -> None:
                           {"name": nome, "language": IDIOMA, "category": "UTILITY", "components": comps})
             print(nome, "ok" if 200 <= st < 300 else f"erro {st}: {_erro(r)}", r.get("status", ""))
     elif sys.argv[1:2] == ["registrar"] and len(sys.argv) == 3:
-        st, r = _http("POST", f"{_env('NAVID_WHATSAPP_NUMERO_ID')}/register",
-                      {"messaging_product": "whatsapp", "pin": sys.argv[2], "data_localization_region": "BR"})
-        print("registrado, mensagens guardadas no Brasil" if 200 <= st < 300 else f"erro {st}: {_erro(r)}")
+        numero = _env("NAVID_WHATSAPP_NUMERO_ID")
+        st, r = _http("POST", f"{numero}/register", {"messaging_product": "whatsapp", "pin": sys.argv[2]})
+        print("registrado" if 200 <= st < 300 else f"erro {st}: {_erro(r)}")
+        # since v21 the storage region is its own setting, no longer part of the registration
+        st, r = _http("POST", f"{numero}/settings",
+                      {"storage_configuration": {"status": "ENABLED", "data_localization_region": "BR"}})
+        print("mensagens guardadas no Brasil" if 200 <= st < 300 else f"armazenamento no Brasil: erro {st}: {_erro(r)}")
     else:
         print(_cli.__doc__)
 

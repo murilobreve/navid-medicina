@@ -49,10 +49,14 @@ if ($n.code_verification_status -ne 'VERIFIED') {
 Write-Host ""
 $pin = (Read-Host "4/5 Invente um PIN de 6 numeros e guarde junto do token (a Meta pede de novo se o numero mudar de servidor)").Trim()
 if ($pin -notmatch '^\d{6}$') { Parar "O PIN precisa ter 6 numeros." }
-$reg = Chamar 'POST' "$numeroId/register" @{ messaging_product = 'whatsapp'; pin = $pin; data_localization_region = 'BR' }
-if ($reg.ok) { Write-Host "Numero registrado, com as mensagens guardadas no Brasil." -ForegroundColor Green }
+$reg = Chamar 'POST' "$numeroId/register" @{ messaging_product = 'whatsapp'; pin = $pin }
+if ($reg.ok) { Write-Host "Numero registrado." -ForegroundColor Green }
 elseif ($reg.erro -match 'already|registrad') { Write-Host "O numero ja estava registrado. Seguindo." -ForegroundColor Yellow }
 else { Parar "Nao consegui registrar: $($reg.erro)" }
+
+$local = Chamar 'POST' "$numeroId/settings" @{ storage_configuration = @{ status = 'ENABLED'; data_localization_region = 'BR' } }
+if ($local.ok) { Write-Host "Mensagens guardadas no Brasil (armazenamento local ligado)." -ForegroundColor Green }
+else { Write-Host "Nao liguei o armazenamento no Brasil: $($local.erro). Os envios funcionam mesmo assim." -ForegroundColor Yellow }
 
 Write-Host ""
 $destino = ((Read-Host "5/5 Seu WhatsApp pessoal para o teste, so numeros com 55 e DDD (ex: 5511987654321)") -replace '\D', '')
