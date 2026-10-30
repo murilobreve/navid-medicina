@@ -9,21 +9,23 @@ function Segredo($texto) {
   $s = Read-Host $texto -AsSecureString
   [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)).Trim()
 }
+Add-Type -AssemblyName System.Net.Http
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$script:http = New-Object System.Net.Http.HttpClient
 function Chamar($metodo, $caminho, $corpo) {
-  $p = @{ Method = $metodo; Uri = "$api/$caminho"; Headers = @{ Authorization = "Bearer $script:token" } }
-  if ($corpo) { $p.ContentType = 'application/json'; $p.Body = ($corpo | ConvertTo-Json -Depth 6) }
-  try { return @{ ok = $true; r = (Invoke-RestMethod @p) } }
-  catch {
-    $msg = $_.ErrorDetails.Message
-    if (-not "$msg".Trim()) {
-      try { $msg = (New-Object IO.StreamReader($_.Exception.Response.GetResponseStream())).ReadToEnd() } catch {}
-    }
-    $http = ''; try { $http = [int]$_.Exception.Response.StatusCode } catch {}
-    try { $e = ($msg | ConvertFrom-Json).error; $msg = "$($e.message) $($e.error_user_msg) $($e.error_data.details) (codigo $($e.code)/$($e.error_subcode))" } catch {}
-    if (-not "$msg".Trim()) { $msg = $_.Exception.Message }
-    $msg = "[HTTP $http] $msg"
-    return @{ ok = $false; erro = $msg }
-  }
+  # HttpClient em vez de Invoke-RestMethod: o PowerShell do Windows esconde a resposta de erro, e e ela que diz o motivo
+  try {
+    $req = New-Object System.Net.Http.HttpRequestMessage((New-Object System.Net.Http.HttpMethod($metodo)), "$api/$caminho")
+    $req.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue('Bearer', $script:token)
+    if ($corpo) { $req.Content = New-Object System.Net.Http.StringContent(($corpo | ConvertTo-Json -Depth 6), [Text.Encoding]::UTF8, 'application/json') }
+    $res = $script:http.SendAsync($req).GetAwaiter().GetResult()
+    $txt = $res.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+  } catch { return @{ ok = $false; erro = "sem conexao com a Meta: $($_.Exception.Message)" } }
+  $obj = $null; try { $obj = $txt | ConvertFrom-Json } catch {}
+  if ($res.IsSuccessStatusCode) { return @{ ok = $true; r = $obj } }
+  $msg = $txt
+  if ($obj -and $obj.error) { $e = $obj.error; $msg = "$($e.message) $($e.error_user_title) $($e.error_user_msg) $($e.error_data.details) (codigo $($e.code)/$($e.error_subcode))" }
+  return @{ ok = $false; erro = "[HTTP $([int]$res.StatusCode)] $msg" }
 }
 function Parar($texto) { Write-Host ""; Write-Host $texto -ForegroundColor Red; Read-Host "Aperte Enter para sair"; exit 1 }
 
