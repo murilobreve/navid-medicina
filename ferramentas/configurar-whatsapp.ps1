@@ -15,6 +15,9 @@ function Chamar($metodo, $caminho, $corpo) {
   try { return @{ ok = $true; r = (Invoke-RestMethod @p) } }
   catch {
     $msg = $_.ErrorDetails.Message
+    if (-not "$msg".Trim()) {
+      try { $msg = (New-Object IO.StreamReader($_.Exception.Response.GetResponseStream())).ReadToEnd() } catch {}
+    }
     $http = ''; try { $http = [int]$_.Exception.Response.StatusCode } catch {}
     try { $e = ($msg | ConvertFrom-Json).error; $msg = "$($e.message) $($e.error_user_msg) $($e.error_data.details) (codigo $($e.code)/$($e.error_subcode))" } catch {}
     if (-not "$msg".Trim()) { $msg = $_.Exception.Message }
