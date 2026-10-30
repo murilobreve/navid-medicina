@@ -26,8 +26,16 @@ Write-Host "Para colar no PowerShell, use o botao direito do mouse ou Ctrl+V. O 
 Write-Host ""
 
 $script:token = Segredo "1/5 Cole o token permanente (comeca com EAA)"
-$numeroId = (Read-Host "2/5 ID do numero de telefone (Configuracao da API, logo abaixo do 'De')").Trim()
-$wabaId = (Read-Host "3/5 ID da conta do WhatsApp Business (mesma pagina)").Trim()
+$wabaId = (Read-Host "2/5 ID da conta do WhatsApp Business (a conta de mensagens Navid que tem o numero)").Trim()
+$lista = Chamar 'GET' "$wabaId/phone_numbers?fields=id,display_phone_number,verified_name"
+if (-not $lista.ok) { Parar "A Meta recusou: $($lista.erro)`nConfira o token e o ID da conta." }
+$nums = @($lista.r.data)
+if ($nums.Count -eq 0) { Parar "Essa conta nao tem nenhum numero. Confira se e a conta Navid com o seu numero." }
+if ($nums.Count -eq 1) { $numeroId = $nums[0].id }
+else {
+  for ($i = 0; $i -lt $nums.Count; $i++) { Write-Host "  $($i + 1)) $($nums[$i].display_phone_number)  $($nums[$i].verified_name)" }
+  $numeroId = $nums[[int](Read-Host "3/5 Qual numero? Digite o numero da lista") - 1].id
+}
 
 Write-Host ""; Write-Host "Conferindo o numero na Meta..."
 $info = Chamar 'GET' "$($numeroId)?fields=display_phone_number,verified_name,code_verification_status,name_status,status"
