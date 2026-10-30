@@ -15,7 +15,10 @@ function Chamar($metodo, $caminho, $corpo) {
   try { return @{ ok = $true; r = (Invoke-RestMethod @p) } }
   catch {
     $msg = $_.ErrorDetails.Message
-    try { $e = ($msg | ConvertFrom-Json).error; $msg = "$($e.message) $($e.error_data.details) (codigo $($e.code))" } catch {}
+    $http = ''; try { $http = [int]$_.Exception.Response.StatusCode } catch {}
+    try { $e = ($msg | ConvertFrom-Json).error; $msg = "$($e.message) $($e.error_user_msg) $($e.error_data.details) (codigo $($e.code)/$($e.error_subcode))" } catch {}
+    if (-not "$msg".Trim()) { $msg = $_.Exception.Message }
+    $msg = "[HTTP $http] $msg"
     return @{ ok = $false; erro = $msg }
   }
 }
@@ -49,9 +52,10 @@ if ($n.code_verification_status -ne 'VERIFIED') {
 Write-Host ""
 $pin = (Read-Host "4/5 Invente um PIN de 6 numeros e guarde junto do token (a Meta pede de novo se o numero mudar de servidor)").Trim()
 if ($pin -notmatch '^\d{6}$') { Parar "O PIN precisa ter 6 numeros." }
+Write-Host "Situacao do numero na Meta: $($n.status)"
 $reg = Chamar 'POST' "$numeroId/register" @{ messaging_product = 'whatsapp'; pin = $pin }
 if ($reg.ok) { Write-Host "Numero registrado." -ForegroundColor Green }
-elseif ($reg.erro -match 'already|registrad') { Write-Host "O numero ja estava registrado. Seguindo." -ForegroundColor Yellow }
+elseif ($reg.erro -match 'already|registrad' -or $n.status -eq 'CONNECTED') { Write-Host "O numero ja estava registrado. Seguindo." -ForegroundColor Yellow }
 else { Parar "Nao consegui registrar: $($reg.erro)" }
 
 $local = Chamar 'POST' "$numeroId/settings" @{ storage_configuration = @{ status = 'ENABLED'; data_localization_region = 'BR' } }
