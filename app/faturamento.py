@@ -82,12 +82,66 @@ def _vencimento(e: dict, comp: str) -> date:
     return date(y, m, min(dia, calendar.monthrange(y, m)[1]))
 
 
+# ------------------------------------------------------------------ o Pix da fatura (BR Code estático, manual do Banco Central)
+def _campo(i: str, v: str) -> str:
+    return f"{i}{len(v):02d}{v}"
+
+
+def _plano(t: str, n: int) -> str:
+    return re.sub(r"[^A-Za-z0-9 ]", "", normas.sem_acento(t or "")).upper()[:n].strip()
+
+
+def _crc16(s: str) -> str:
+    crc = 0xFFFF
+    for b in s.encode():
+        crc ^= b << 8
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x1021) & 0xFFFF if crc & 0x8000 else (crc << 1) & 0xFFFF
+    return f"{crc:04X}"
+
+
+def chave_pix(chave: str) -> str:
+    """The key as the Banco Central writes it (web/src/lib/pix.ts does the same): CPF and CNPJ in digits, a phone as
+    +55 and digits, e-mail and random key in lower case."""
+    t = (chave or "").strip()
+    if "@" in t or re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", t):
+        return t.lower()
+    d = re.sub(r"\D", "", t)
+    if t.startswith("+"):
+        return "+" + d
+    if len(d) == 14:
+        return d
+    parece_fone = bool(re.search(r"[()\s]", t)) or ("-" in t and "." not in t)
+    if len(d) == 11 and normas.cpf_valido(d) and not parece_fone:
+        return d
+    if len(d) in (10, 11):
+        return "+55" + d
+    if len(d) in (12, 13) and d.startswith("55"):
+        return "+" + d
+    return t
+
+
+def pix_copia_cola(valor: float, txid: str) -> str | None:
+    """The invoice's Pix "copia e cola" (static BR Code with the amount), or None without the clinic's Pix key."""
+    p = db.row("SELECT chave_pix, nome, nome_consultorio, cidade FROM profile WHERE id = 1") or {}
+    if not (p.get("chave_pix") or "").strip():
+        return None
+    conta = _campo("00", "br.gov.bcb.pix") + _campo("01", chave_pix(p["chave_pix"]))
+    payload = (_campo("00", "01") + _campo("26", conta) + _campo("52", "0000") + _campo("53", "986")
+               + (_campo("54", f"{valor:.2f}") if valor > 0 else "") + _campo("58", "BR")
+               + _campo("59", _plano(p.get("nome_consultorio") or p.get("nome") or "", 25) or "CLINICA")
+               + _campo("60", _plano(p.get("cidade") or "", 15) or "BRASIL")
+               + _campo("62", _campo("05", re.sub(r"[^A-Za-z0-9]", "", txid)[:25] or "***")) + "6304")
+    return payload + _crc16(payload)
+
+
 def fatura_publica(f: dict) -> dict:
     l = db.row("SELECT pago_em, data FROM lancamentos WHERE id = ?", f["lancamento_id"]) if f["lancamento_id"] else None
     pago = (l or {}).get("pago_em")
     hoje = db.now().date().isoformat()
     situacao = "cancelada" if f["status"] == "cancelada" else "paga" if pago else "atrasada" if f["vencimento"] < hoje else "aberta"
     return {**f, "pago_em": pago, "situacao": situacao, "competencia_nome": nome_mes(f["competencia"]),
+            "pix": pix_copia_cola(f["valor"], f"FATURA{f['id']}") if situacao in ("aberta", "atrasada") else None,
             "itens": db.rows("SELECT * FROM fatura_itens WHERE fatura_id = ? ORDER BY id", f["id"])}
 
 
@@ -188,8 +242,10 @@ def ver(fid: int):
 
 def mensagem(f: dict) -> str:
     clinica = folhas.clinica()
+    pix = f.get("pix") if "pix" in f else fatura_publica(f).get("pix")
     return (f"Olá! Aqui é da {clinica['nome']}. A fatura de {nome_mes(f['competencia'])} da {f['empresa']} ficou em {folhas.reais(f['valor'])}, "
-            f"com vencimento em {folhas.dmy(f['vencimento'])}. Os itens estão no portal da empresa, em Faturas. Obrigado!")
+            f"com vencimento em {folhas.dmy(f['vencimento'])}. Os itens estão no portal da empresa, em Faturas."
+            + (f" Para pagar pelo Pix, use este código copia e cola:\n{pix}\n" if pix else " ") + "Obrigado!")
 
 
 @router.post("/oc/faturas/{fid}/{acao}")
@@ -240,6 +296,9 @@ def folha_fatura(fid: int):
                                                 [[i["descricao"], f"{i['quantidade']:g}", folhas.reais(i["valor_unitario"]), folhas.reais(i["total"])] for i in f["itens"]]
                                                 + [[folhas.Html("<b>Total</b>"), "", "", folhas.Html(f"<b>{folhas.reais(f['valor'])}</b>")]], (1, 2, 3))
              + (f"<p>{folhas.e(f['observacao'])}</p>" if f["observacao"] else "")
+             + (('<h2>Pague com Pix</h2><div style="display:flex;gap:14px;align-items:center">' + folhas.qr_svg(f["pix"], "QR code do Pix da fatura")
+                 + f'<div class="pequeno">Abra o app do banco, escolha Pix, Ler QR code, ou use o código copia e cola:<br>'
+                   f'<span style="word-break:break-all;font-family:monospace">{folhas.e(f["pix"])}</span></div></div>') if f.get("pix") else "")
              + "<footer>Este demonstrativo não substitui a nota fiscal de serviço.</footer>")
     return folhas.pagina(f"Fatura {f['competencia_nome']} {e['razao_social']}", corpo)
 

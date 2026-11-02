@@ -1132,6 +1132,37 @@ CREATE TABLE IF NOT EXISTS empresa_solicitacoes (
   respondido_por TEXT NOT NULL DEFAULT '',
   respondido_em TEXT
 );
+-- the waiting room's call panel (recepcao.py): who was called to which room, for the TV and the day's history
+CREATE TABLE IF NOT EXISTS oc_chamadas (
+  id INTEGER PRIMARY KEY,
+  atendimento_id INTEGER NOT NULL REFERENCES atendimentos(id) ON DELETE CASCADE,
+  nome TEXT NOT NULL,                               -- as the TV shows it: the first name and the initial of the last surname
+  sala TEXT NOT NULL,
+  chamado_por TEXT NOT NULL DEFAULT '',
+  chamado_em TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS oc_chamadas_em ON oc_chamadas(chamado_em);
+-- a company's anonymous psychosocial survey (NR-1, psicossocial.py): no name, e-mail, IP or time; only the sector
+CREATE TABLE IF NOT EXISTS psico_pesquisas (
+  id INTEGER PRIMARY KEY,
+  empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+  titulo TEXT NOT NULL,
+  setores TEXT NOT NULL DEFAULT '[]',               -- empresa_setores.id in scope ([]: all)
+  token TEXT NOT NULL UNIQUE,
+  minimo INTEGER NOT NULL DEFAULT 5,                -- answers a group needs before its result shows (anonymity)
+  status TEXT NOT NULL DEFAULT 'aberta',            -- aberta | encerrada
+  criado_por TEXT NOT NULL DEFAULT '',
+  criado_em TEXT NOT NULL,
+  encerrada_em TEXT,
+  aplicada_em TEXT                                  -- when its results went into the PGR's inventory
+);
+CREATE TABLE IF NOT EXISTS psico_respostas (
+  id INTEGER PRIMARY KEY,
+  pesquisa_id INTEGER NOT NULL REFERENCES psico_pesquisas(id) ON DELETE CASCADE,
+  setor_id INTEGER,
+  respostas TEXT NOT NULL,                          -- {item: 1..5}
+  criado_em TEXT NOT NULL                           -- the day only: the moment of an answer could tell who gave it
+);
 """
 
 
@@ -1482,6 +1513,12 @@ COLUNAS_NOVAS = [
     ("colaboradores", "registro", "TEXT NOT NULL DEFAULT ''"),
     ("colaboradores", "registro_uf", "TEXT NOT NULL DEFAULT ''"),
     ("profile", "ramo", "TEXT NOT NULL DEFAULT ''"),                     # '' psicologia | medicina_trabalho: the words of the site and of the drafts
+    ("exames_catalogo", "preparo", "TEXT"),                              # the worker's preparation (NULL: Navid's own text, normas.PREPARO)
+    ("atendimentos", "aso_codigo", "TEXT NOT NULL DEFAULT ''"),          # the ASO's authenticity code: its QR opens /c/slug/aso/codigo
+    ("atendimentos", "lembrete_em", "TEXT"),                             # when the reminder of the exam went to the worker
+    ("profile", "oc_salas", "TEXT NOT NULL DEFAULT '[]'"),              # the rooms the call panel names
+    ("profile", "oc_painel_token", "TEXT NOT NULL DEFAULT ''"),          # the TV's link (recepcao.py)
+    ("profile", "oc_agenda", "TEXT NOT NULL DEFAULT '{}'"),              # the hours and places the companies book in the portal
 
 ]
 

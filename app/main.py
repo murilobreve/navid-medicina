@@ -28,7 +28,8 @@ from . import (abordagens, admin, agenda, artigos, asaas, auth, autenticador, ba
                documentos, documentos_ia, envio, equipe, estilo, evolucao, exclusao, exportar, financeiro, gestao, ia, jornada, logic, manuscrito, meusite, migracao, nfse, pendencias,
                personalizar, plano, push, questionario_inicial, questionarios, sala, secretaria, seed, transcricao, tributos, video, whatsapp, wiki)
 # Navid Medicina do Trabalho: as empresas clientes, os atendimentos ocupacionais, SST e eSocial, o faturamento e o portal da empresa
-from . import atendimentos, faturamento, ocupacional, painel_ocupacional, portal_empresa, sst
+from . import (atendimentos, comercial, faturamento, indicadores_oc, ocupacional, painel_ocupacional, portal_empresa, psicossocial, recepcao,
+               sst)
 from .auth import own_patient, paciente
 from .db import iso, log
 
@@ -245,6 +246,10 @@ app.include_router(sst.router)
 app.include_router(faturamento.router)
 app.include_router(portal_empresa.router)
 app.include_router(painel_ocupacional.router)
+app.include_router(recepcao.router)
+app.include_router(comercial.router)
+app.include_router(indicadores_oc.router)
+app.include_router(psicossocial.router)
 app.add_exception_handler(ia.SemCota, creditos.sem_cota)  # an AI feature with no requests left: 402 that names it
 
 

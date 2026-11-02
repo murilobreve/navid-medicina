@@ -9,11 +9,12 @@ financeiro, a engenharia e a empresa cliente leem no máximo "apto" ou "inapto".
 
 from __future__ import annotations
 
+import secrets
 from datetime import date, datetime, timedelta
 
-from fastapi import APIRouter, Body, HTTPException
+from fastapi import APIRouter, Body, HTTPException, Request
 
-from . import auth, db, folhas, normas
+from . import auth, central, db, folhas, normas
 from .db import iso
 from .ocupacional import (catalogo_exames, dentro, empresa_row, erro, exigir, inteiro, pode, preco_exame, registrar, texto_longo,
                           trabalhador_row, txt)
@@ -641,9 +642,10 @@ def concluir(aid: int, body: dict) -> dict:
     with db.tx() as c:
         numero = a["aso_numero"] or (c.execute("SELECT COALESCE(MAX(aso_numero), 0) + 1 FROM atendimentos").fetchone()[0])
         c.execute("UPDATE atendimentos SET status = 'concluido', conclusao = ?, aptidoes = ?, observacoes_aso = ?, proximo_meses = ?, medico = ?, "
-                  "aso_numero = ?, aso_data = ?, concluido_em = ?, chegada_em = COALESCE(chegada_em, ?), atualizado_em = ? WHERE id = ?",
+                  "aso_numero = ?, aso_data = ?, concluido_em = ?, chegada_em = COALESCE(chegada_em, ?), atualizado_em = ?, "
+                  "aso_codigo = CASE WHEN aso_codigo = '' THEN ? ELSE aso_codigo END WHERE id = ?",
                   (conclusao, db.dumps(aptidoes), txt(body.get("observacoes_aso"), 600), proximo, db.dumps(medico), numero, dia.isoformat(), agora,
-                   agora, agora, aid))
+                   agora, agora, novo_codigo(), aid))
         if proximo:
             c.execute("UPDATE trabalhadores SET proximo_meses = ? WHERE id = ?", (proximo, t["id"]))
         if a["tipo"] == "admissional" and t["status"] != "desligado":
@@ -700,7 +702,32 @@ def prontuario(tid: int):
 
 
 # ------------------------------------------------------------------ as folhas: ASO, laudo da audiometria, prontuário
-def aso_html(aid: int, aviso: str | None = None):
+CODIGO_LETRAS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # without 0/O and 1/I, which a person reading it could mix up
+
+
+def novo_codigo() -> str:
+    """The ASO's authenticity code (10 symbols, about 10^15 possibilities): its QR opens the clinic's verification page."""
+    return "".join(secrets.choice(CODIGO_LETRAS) for _ in range(10))
+
+
+def codigo_do_aso(aid: int) -> str:
+    """The ASO's code; an ASO concluded before the codes existed gets one now."""
+    cod = db.value("SELECT aso_codigo FROM atendimentos WHERE id = ?", aid) or ""
+    if not cod:
+        cod = novo_codigo()
+        with db.tx() as c:
+            c.execute("UPDATE atendimentos SET aso_codigo = ? WHERE id = ? AND aso_codigo = ''", (cod, aid))
+        cod = db.value("SELECT aso_codigo FROM atendimentos WHERE id = ?", aid)
+    return cod
+
+
+def link_verificacao(base: str, codigo: str) -> str:
+    return f"{base.rstrip('/')}/c/{auth.slug_atual()}/aso/{codigo}"
+
+
+def aso_html(aid: int, aviso: str | None = None, base: str | None = None):
+    """The ASO to print. `base` (the address the clinic is opened at): the QR code and the address that check the
+    ASO is authentic, as the market's systems print it."""
     a = atendimento_row(aid)
     if a["status"] != "concluido":
         erro("O ASO sai quando o exame é concluído.", 409)
@@ -746,15 +773,55 @@ def aso_html(aid: int, aviso: str | None = None):
              + folhas.campo("Médico(a) examinador(a)", f"{medico.get('nome', '')} CRM {medico.get('crm', '')}/{medico.get('uf', '')}") + "</div>"
              + f'<div class="assinaturas"><div>{e_(medico.get("nome", ""))}<br>CRM {e_(medico.get("crm", ""))}/{e_(medico.get("uf", ""))} · {folhas.dmy(a["aso_data"])}</div>'
              + f'<div>{e_(t["nome"])}<br>Recebi a minha via em ____/____/______</div></div>'
+             + (_bloco_autenticidade(link_verificacao(base, codigo_do_aso(aid)), codigo_do_aso(aid)) if base else "")
              + "<footer>O ASO não traz diagnóstico: o resultado dos exames fica no prontuário, sob sigilo médico (LGPD, dados de saúde). "
              + "A empresa guarda este atestado; o prontuário fica guardado por 20 anos depois do desligamento (NR-7).</footer>")
     return folhas.pagina(f"ASO {a['aso_numero']} {t['nome']}", corpo, **({"aviso": aviso} if aviso is not None else {}))
 
 
+def _bloco_autenticidade(link: str, codigo: str) -> str:
+    return ('<div style="display:flex;gap:14px;align-items:center;margin-top:18px;border:1px solid #D5DBE5;border-radius:6px;padding:8px 12px">'
+            + folhas.qr_svg(link, "QR code para conferir a autenticidade do ASO")
+            + f'<div class="pequeno"><b>Confira a autenticidade deste ASO</b><br>Aponte a câmera para o código ou acesse {folhas.e(link)}'
+              f'<br>Código: <b style="letter-spacing:.08em">{folhas.e(codigo)}</b></div></div>')
+
+
 @router.get("/oc/atendimentos/{aid}/aso")
-def aso(aid: int):
+def aso(aid: int, request: Request):
     exigir("aso_emitir", "exame_clinico", "atend_ver", "atend_editar")
-    return aso_html(aid)
+    return aso_html(aid, base=busca_base(request))
+
+
+def busca_base(request: Request) -> str:
+    from .busca import _base  # the address this clinic was opened at (its own domain, the subdomain or the app's)
+    return _base(request)
+
+
+def _mascarar_cpf(cpf: str) -> str:
+    d = "".join(ch for ch in cpf or "" if ch.isdigit())
+    return f"***.{d[3:6]}.{d[6:9]}-**" if len(d) == 11 else ""
+
+
+@router.get("/c/{slug}/aso/{codigo}")
+def verificar_aso(slug: str, codigo: str, request: Request):
+    """The ASO's public check (the QR on the printed ASO): its number, date, kind, company, the worker's first name
+    and part of the CPF, the conclusion and the examining physician. Nothing else of the exam."""
+    chave = f"aso-verificar|{auth._ip(request)}"
+    auth._limite(chave)  # codes tried that do not exist, from one address: 10 in the window, then a pause
+    cod = "".join(ch for ch in codigo.upper() if ch in CODIGO_LETRAS)[:10]
+    with auth._no_consultorio(central.canonico(slug) or slug):
+        a = db.row("SELECT * FROM atendimentos WHERE aso_codigo = ? AND status = 'concluido'", cod) if len(cod) == 10 else None
+        if not a:
+            auth._falhou(chave)
+            raise HTTPException(404, "Não achamos um ASO com este código. Confira o código impresso ou fale com a clínica.")
+        t = trabalhador_row(a["trabalhador_id"])
+        e = empresa_row(a["empresa_id"])
+        med = db.loads(a["medico"], {})
+        return {"valido": True, "numero": a["aso_numero"], "data": a["aso_data"], "tipo": normas.TIPOS_EXAME[a["tipo"]][0], "conclusao": a["conclusao"],
+                "colaborador": normas.nome_painel(t["nome"]), "cpf": _mascarar_cpf(t["cpf"]), "funcao": a["cargo_nome"],
+                "empresa": e["razao_social"], "empresa_inscricao": normas.cnpj_fmt(e["inscricao"]),
+                "medico": {"nome": med.get("nome", ""), "crm": med.get("crm", ""), "uf": med.get("uf", "")},
+                "clinica": folhas.clinica()["nome"], "marca": auth.marca()}
 
 
 def _rotulo(k: str) -> str:

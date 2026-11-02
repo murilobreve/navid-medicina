@@ -83,7 +83,10 @@ PUBLICO = [r"/api/health", r"/api/auth/.*", r"/api/abordagens", r"/api/whatsapp/
            r"/api/nfse/aviso/[a-z0-9-]+",  # Focus NFe's webhook: the secret it carries in a header is checked there (nfse.py)
            r"/api/asaas/webhook/[a-z0-9-]+",  # Asaas's notices: the consultório's own token checks them (asaas.py)
            r"/api/c/[a-z0-9-]+/equipe/[A-Za-z0-9_-]+",  # the invite of a member of the team (equipe.py)
-           r"/api/c/[a-z0-9-]+/empresa/[A-Za-z0-9_-]+"]  # the invite to a client company's portal (portal_empresa.py)
+           r"/api/c/[a-z0-9-]+/empresa/[A-Za-z0-9_-]+",  # the invite to a client company's portal (portal_empresa.py)
+           r"/api/c/[a-z0-9-]+/aso/[A-Za-z0-9]+",  # the check of an ASO's authenticity, by the code its QR carries (atendimentos.py)
+           r"/api/c/[a-z0-9-]+/painel/[A-Za-z0-9_-]+",  # the waiting room's TV, by its link (recepcao.py)
+           r"/api/c/[a-z0-9-]+/pesquisa/[A-Za-z0-9_-]+"]  # a company's anonymous psychosocial survey, by its link (psicossocial.py)
 
 # what a psychologist whose free month ended (and who hasn't paid) can still call: the plan screen, leaving, and taking
 # the clinic's data with them (exportar.py)

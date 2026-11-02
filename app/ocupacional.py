@@ -156,11 +156,13 @@ def catalogo_exames() -> list[dict]:
         out.append({"chave": chave, "nome": nome, "grupo": grupo, "area": area,
                     "preco": s["preco"] if s.get("preco") is not None else preco,
                     "tabela27": s["tabela27"] if s.get("tabela27") is not None and chave in salvos else normas.TABELA27.get(chave, ""),
+                    "preparo": s["preparo"] if s.get("preparo") is not None else normas.PREPARO.get(chave, ""),
                     "ativo": bool(s.get("ativo", 1)), "proprio": False})
     for chave, s in salvos.items():
         if chave not in normas.EXAMES:
             out.append({"chave": chave, "nome": s["nome"], "grupo": s["grupo"] or "outro", "area": s["area"] or "exames",
-                        "preco": s["preco"] or 0.0, "tabela27": s["tabela27"] or "", "ativo": bool(s["ativo"]), "proprio": True})
+                        "preco": s["preco"] or 0.0, "tabela27": s["tabela27"] or "", "preparo": s["preparo"] or "", "ativo": bool(s["ativo"]),
+                        "proprio": True})
     return out
 
 
@@ -204,20 +206,24 @@ def catalogo():
 
 @router.put("/oc/catalogo/exames/{chave}")
 def mudar_exame_catalogo(chave: str, body: dict = Body(...)):
-    """O preço, o código da Tabela 27 do eSocial e se o exame aparece nas listas; o nome só de um exame da clínica."""
-    exigir("configuracoes", "financeiro_caixa", "esocial", "pcmso")
+    """O preço, o código da Tabela 27 do eSocial, o preparo que a guia e o lembrete levam ao colaborador e se o exame
+    aparece nas listas; o nome só de um exame da clínica."""
+    exigir("configuracoes", "financeiro_caixa", "esocial", "pcmso", "atend_editar")
     atual = exame_info(chave)
     if not atual:
         erro("Exame não encontrado.", 404)
+    salvo = db.row("SELECT preparo FROM exames_catalogo WHERE chave = ?", chave) or {}
+    preparo = texto_longo(body["preparo"], 400) if "preparo" in body else salvo.get("preparo")  # NULL: Navid's own text
     preco = valor(body["preco"], "O preço") if "preco" in body else atual["preco"]
     t27 = digitos(body["tabela27"])[:4] if "tabela27" in body else atual["tabela27"]
     ativo = int(bool(body["ativo"])) if "ativo" in body else int(atual["ativo"])
     nome = txt(body.get("nome"), 120) if atual["proprio"] and body.get("nome") else atual["nome"]
     with db.tx() as c:
-        c.execute("INSERT INTO exames_catalogo (chave, nome, grupo, area, preco, tabela27, ativo) VALUES (?, ?, ?, ?, ?, ?, ?) "
-                  "ON CONFLICT(chave) DO UPDATE SET nome = excluded.nome, preco = excluded.preco, tabela27 = excluded.tabela27, ativo = excluded.ativo",
+        c.execute("INSERT INTO exames_catalogo (chave, nome, grupo, area, preco, tabela27, ativo, preparo) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                  "ON CONFLICT(chave) DO UPDATE SET nome = excluded.nome, preco = excluded.preco, tabela27 = excluded.tabela27, ativo = excluded.ativo, "
+                  "preparo = excluded.preparo",
                   (chave, nome if atual["proprio"] else "", atual["grupo"] if atual["proprio"] else "", atual["area"] if atual["proprio"] else "",
-                   preco, t27, ativo))
+                   preco, t27, ativo, preparo))
         registrar(c, f"Mudou o exame {nome} na tabela da clínica.")
     return exame_info(chave)
 
@@ -235,8 +241,9 @@ def criar_exame_catalogo(body: dict = Body(...)):
     while exame_info(chave):
         chave, n = f"{base}_{n}", n + 1
     with db.tx() as c:
-        c.execute("INSERT INTO exames_catalogo (chave, nome, grupo, area, preco, tabela27, ativo) VALUES (?, ?, ?, ?, ?, ?, 1)",
-                  (chave, nome, grupo, area, valor(body.get("preco"), "O preço") or 0.0, digitos(body.get("tabela27"))[:4]))
+        c.execute("INSERT INTO exames_catalogo (chave, nome, grupo, area, preco, tabela27, ativo, preparo) VALUES (?, ?, ?, ?, ?, ?, 1, ?)",
+                  (chave, nome, grupo, area, valor(body.get("preco"), "O preço") or 0.0, digitos(body.get("tabela27"))[:4],
+                   texto_longo(body.get("preparo"), 400)))
         registrar(c, f"Criou o exame {nome} na tabela da clínica.")
     return exame_info(chave)
 

@@ -126,3 +126,27 @@ def test_iris_importa_a_planilha_de_colaboradores(roteiro):
     assert m["propostas"][0]["resumo"] == "Importar 1 colaborador(es) na Bom Preço: 1 novo(s) e 0 atualizado(s)"
     _aprovar(c, m)
     assert _ler(slug, "SELECT COUNT(*) n FROM trabalhadores")[0]["n"] == 3
+
+
+def test_iris_manda_lembrete_e_abre_pesquisa_psicossocial(roteiro):
+    c, slug = _psi("iris.mt-lembrete@exemplo.com.br", "Dra. Helena Prado")
+    eid = c.post("/api/oc/empresas", json={"razao_social": "Supermercado Bom Preço Ltda", "nome_fantasia": "Bom Preço", "inscricao": "11.222.333/0001-81"}).json()["id"]
+    tid = c.post("/api/oc/trabalhadores", json={"empresa_id": eid, "nome": "Bruno Costa", "cpf": "111.444.777-35", "telefone": "19999990000"}).json()["id"]
+    c.post("/api/oc/atendimentos", json={"trabalhador_id": tid, "tipo": "admissional", "agendado_para": "2026-10-06T08:00"})
+    # ela vê o pedido no que precisa de atenção e prepara o lembrete, com o WhatsApp pronto
+    assert any(i["chave"] == "oc:lembretes" for i in c.get("/api/secretaria/atencao").json()["itens"])
+    roteiro["respostas"] = [ferramenta("lembrar_exame", {"colaborador": "bruno"}), texto("Preparei o lembrete do Bruno.")]
+    m = c.post("/api/secretaria/conversa", json={"texto": "manda o lembrete do bruno"}).json()["mensagem"]
+    assert m["propostas"][0]["resumo"].startswith("Mandar o lembrete do exame de Bruno Costa")
+    feita = _aprovar(c, m)[0]
+    assert feita["extra"]["whatsapp"]["telefone"] == "19999990000" and "Leve um documento" in feita["extra"]["whatsapp"]["texto"]
+    assert _ler(slug, "SELECT lembrete_em FROM atendimentos")[0]["lembrete_em"]
+    # a pesquisa psicossocial da NR-1, com a mensagem e o link para o RH
+    roteiro["respostas"] = [ferramenta("abrir_pesquisa_psicossocial", {"empresa": "bom preço"}), texto("Preparei a pesquisa.")]
+    m = c.post("/api/secretaria/conversa", json={"texto": "abre a pesquisa psicossocial do bom preço"}).json()["mensagem"]
+    assert m["propostas"][0]["resumo"] == "Abrir a pesquisa de fatores psicossociais (NR-1) da Bom Preço"
+    feita = _aprovar(c, m)[0]
+    assert f"/c/{slug}/pesquisa/" in feita["extra"]["copiar"]["texto"]
+    roteiro["respostas"] = [ferramenta("abrir_pesquisa_psicossocial", {"empresa": "bom preço"}), texto("Já existe.")]
+    c.post("/api/secretaria/conversa", json={"texto": "abre de novo"})
+    assert "já tem uma pesquisa psicossocial aberta" in _resultados(roteiro["pedidos"][-1])[0]["content"]

@@ -504,8 +504,51 @@ def pedir_exame(body: dict = Body(...)):
     if body.get("tipo") == "mudanca" and body.get("novo_cargo_id"):
         if not db.value("SELECT 1 FROM empresa_cargos WHERE id = ? AND empresa_id = ?", body["novo_cargo_id"], a["empresa_id"]):
             erro("Escolha a nova função entre as da empresa.")
-    aid = atendimentos.criar(tid, body.get("tipo") or "", origem="portal", observacao=obs, novo_cargo_id=body.get("novo_cargo_id"), restricao=restricao(a))
-    return {"id": aid}
+    marcado = None
+    if body.get("agendado_para"):  # a time the clinic opened to the companies (recepcao.horarios): booked straight away
+        from . import recepcao
+        if not recepcao.agenda_config()["ligada"]:
+            erro("A clínica marca o dia: peça o exame sem horário e diga a data que prefere.", 409)
+        if not recepcao.vaga_livre(body["agendado_para"]):
+            erro("Esse horário não tem mais vaga. Escolha outro.", 409)
+        marcado = str(body["agendado_para"])[:16]
+    aid = atendimentos.criar(tid, body.get("tipo") or "", origem="portal", observacao=obs, novo_cargo_id=body.get("novo_cargo_id"), restricao=restricao(a),
+                             agendado_para=marcado)
+    return {"id": aid, "agendado_para": marcado}
+
+
+@router.get("/portal/vencimentos")
+def relatorio_vencimentos(dias: int = 60):
+    """O relatório de vencimentos para imprimir: quem precisa de exame nas áreas de quem pede."""
+    from . import comercial
+    a = eu_portal("colaboradores_ver")
+    if not 1 <= dias <= 365:
+        erro("O período: de 1 a 365 dias.")
+    return comercial.vencimentos_html(a["empresa_id"], dias, restricao(a))
+
+
+@router.get("/portal/psicossocial")
+def pesquisas_psicossociais():
+    """As pesquisas de fatores psicossociais da empresa (NR-1): o link para distribuir, a participação e o resultado
+    somado, que só aparece com respostas suficientes por grupo."""
+    from . import psicossocial
+    a = eu_portal("documentos_ver")
+    if a["setores"] or a["unidades"]:
+        erro("O resultado da pesquisa é da empresa toda: fica com quem não tem acesso restrito.", 403)
+    return {"pesquisas": [psicossocial.publica(p) for p in db.rows("SELECT * FROM psico_pesquisas WHERE empresa_id = ? ORDER BY id DESC",
+                                                                  a["empresa_id"])]}
+
+
+@router.get("/portal/horarios")
+def horarios(de: str = "", dias: int = 7):
+    """Os horários com vaga que a clínica abriu para as empresas marcarem (vazio quando ela marca pelo pedido)."""
+    from . import recepcao
+    eu_portal("exames_solicitar")
+    cfg = recepcao.agenda_config()
+    if not cfg["ligada"]:
+        return {"ligada": False, "dias": []}
+    return {"ligada": True, "dias": recepcao.horarios(normas.data(de) or ocupacional.hoje(), dias, cfg),
+            "endereco": recepcao.folhas.clinica()["endereco"]}
 
 
 @router.post("/portal/atendimentos/{aid}/cancelar")
@@ -523,11 +566,23 @@ def cancelar_exame(aid: int, body: dict = Body(default={})):
 
 
 @router.get("/portal/atendimentos/{aid}/aso")
-def aso(aid: int):
+def aso(aid: int, request: Request):
     a = eu_portal("asos_ver")
     at = atendimentos.atendimento_row(aid)
     _do_portal(at["trabalhador_id"], a)
-    return atendimentos.aso_html(aid)
+    return atendimentos.aso_html(aid, base=atendimentos.busca_base(request))
+
+
+@router.get("/portal/atendimentos/{aid}/guia")
+def guia(aid: int):
+    """A guia de encaminhamento que o RH manda ao colaborador ou ao candidato: os exames e o preparo, sem resultado."""
+    from . import recepcao  # it builds on atendimentos, like this module
+    a = eu_portal()
+    if not set(a["permissoes"]) & {"exames_solicitar", "colaboradores_ver"}:
+        erro("Seu acesso não inclui os exames.", 403)
+    at = atendimentos.atendimento_row(aid)
+    _do_portal(at["trabalhador_id"], a)
+    return recepcao.guia_html(aid)
 
 
 @router.get("/portal/documentos")

@@ -682,6 +682,18 @@ def dados_s2220(aid: int) -> dict:
             "exames": exames, "medico": db.loads(a["medico"], {}), "responsavel": {"nome": med.get("nome"), "crm": med.get("crm"), "uf": med.get("uf"), "cpf": med.get("cpf")}}
 
 
+def _xml_s2220(ev: dict) -> tuple[str, str, list[str]]:
+    """(the file's name, the XML draft, what is missing) of a pending S-2220."""
+    d = dados_s2220(int(ev["ref"].split(":")[1]))
+    faltam = [x for x, ok in (("CPF do colaborador", d["cpf"]), ("inscrição da empresa", d["inscricao"]), ("CRM do médico", (d["medico"] or {}).get("crm")))
+              if not ok] + [f"código da Tabela 27 de {x['nome']}" for x in d["exames"] if not x["codigo"]]
+    xml = normas.xml_s2220(d, sequencial=ev["id"] % 100000, agora=db.now())
+    if faltam:
+        xml = xml.replace("?>", "?>\n<!-- Atenção, falta: " + "; ".join(faltam) + " -->", 1)
+    nome = f"S-2220-{normas.cpf_fmt(d['cpf']).replace('.', '').replace('-', '') or ev['id']}-{d['data_aso']}.xml"
+    return nome, xml, faltam
+
+
 @router.get("/oc/esocial/{vid}/xml")
 def xml_evento(vid: int):
     """O rascunho do XML do S-2220 para conferir e transmitir pelo software do eSocial (sem assinatura)."""
@@ -691,14 +703,43 @@ def xml_evento(vid: int):
         erro("Evento não encontrado.", 404)
     if ev["evento"] != "S-2220":
         erro("O Navid gera o rascunho do XML do S-2220. Os dados do S-2210 e do S-2240 ficam na tela para o software de transmissão.", 409)
-    d = dados_s2220(int(ev["ref"].split(":")[1]))
-    faltam = [x for x, ok in (("CPF do colaborador", d["cpf"]), ("inscrição da empresa", d["inscricao"]), ("CRM do médico", (d["medico"] or {}).get("crm")))
-              if not ok] + [f"código da Tabela 27 de {x['nome']}" for x in d["exames"] if not x["codigo"]]
-    xml = normas.xml_s2220(d, sequencial=vid % 100000, agora=db.now())
-    if faltam:
-        xml = xml.replace("?>", "?>\n<!-- Atenção, falta: " + "; ".join(faltam) + " -->", 1)
-    nome = f"S-2220-{normas.cpf_fmt(d['cpf']).replace('.', '').replace('-', '') or vid}-{d['data_aso']}.xml"
+    if not db.value("SELECT 1 FROM atendimentos WHERE id = ?", int(ev["ref"].split(":")[1])):
+        erro("O atendimento deste evento foi apagado: dispense o evento.", 409)
+    nome, xml, _ = _xml_s2220(ev)
     return Response(xml, media_type="application/xml", headers={"Content-Disposition": f'attachment; filename="{nome}"', "Cache-Control": "no-store"})
+
+
+@router.get("/oc/esocial-lote")
+def lote_esocial(empresa_id: int | None = None):
+    """Os rascunhos do S-2220 pendentes num ZIP, para importar de uma vez no software de transmissão, com um LEIA-ME
+    do que falta em cada um (como o "eSocial em lote" das ferramentas do mercado)."""
+    import io
+    import zipfile
+    exigir("esocial")
+    sql, args = "SELECT * FROM esocial_eventos WHERE evento = 'S-2220' AND status = 'pendente'", []
+    if empresa_id:
+        sql += " AND empresa_id = ?"
+        args.append(empresa_id)
+    evs = [v for v in db.rows(sql + " ORDER BY prazo, id", *args) if db.value("SELECT 1 FROM atendimentos WHERE id = ?", int(v["ref"].split(":")[1]))]
+    if not evs:
+        erro("Nenhum S-2220 pendente para baixar.", 404)
+    buf = io.BytesIO()
+    linhas = ["Rascunhos do S-2220 (leiaute S-1.3) gerados pelo Navid, sem assinatura.",
+              "Confira e transmita pelo software do eSocial com o certificado digital da empresa ou a procuração eletrônica.", ""]
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        usados: set[str] = set()
+        for ev in evs:
+            nome, xml, faltam = _xml_s2220(ev)
+            if nome in usados:
+                nome = nome.replace(".xml", f"-{ev['id']}.xml")
+            usados.add(nome)
+            z.writestr(nome, xml)
+            linhas.append(f"{nome}: prazo {folhas.dmy(ev['prazo'])}" + (f"; falta {', '.join(faltam)}" if faltam else ""))
+        z.writestr("LEIA-ME.txt", "\r\n".join(linhas) + "\r\n")
+    with db.tx() as c:
+        registrar(c, f"Baixou {len(evs)} rascunho(s) do S-2220 em lote.")
+    return Response(buf.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="eSocial-S-2220-{db.now().date().isoformat()}.zip"', "Cache-Control": "no-store"})
 
 
 @router.get("/oc/esocial/{vid}")

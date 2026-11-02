@@ -11,6 +11,7 @@ dependencies = [
     "anthropic>=1.15.0",
     "pillow>=10",  # iPhone photos (HEIC) become JPEG on upload (imagem.py)
     "pillow-heif>=0.18",
+    "segno>=1.6",
 ]
 
 [dependency-groups]

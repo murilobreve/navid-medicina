@@ -9,7 +9,7 @@ from . import db, logic
 # the money that is not a session (lancamentos: what patients and plans paid, with names and CPFs) and the data
 # imports go with the patients, before them
 # medicina do trabalho first: the company's portal logins, its workers' exams and invoices go before what they point at
-OCUPACIONAIS = ["fatura_itens", "faturas", "esocial_eventos", "cats", "pgr_acoes", "pgr_riscos", "sst_documentos", "atendimento_exames",
+OCUPACIONAIS = ["psico_respostas", "psico_pesquisas", "oc_chamadas", "fatura_itens", "faturas", "esocial_eventos", "cats", "pgr_acoes", "pgr_riscos", "sst_documentos", "atendimento_exames",
                 "atendimentos", "afastamentos", "empresa_solicitacoes", "empresa_usuarios", "trabalhadores", "cargo_exames", "cargo_riscos",
                 "empresa_cargos", "empresa_setores", "empresa_unidades", "empresas"]
 TABLES = OCUPACIONAIS + ["push_fila", "contratos", "afazeres", "pendencias_marcas", "questionarios", "nota_versoes", "nota_anexos", "transcricao_trechos", "transcricoes", "consentimentos", "checkins", "retornos", "medida_respostas", "medidas", "planos", "documentos",

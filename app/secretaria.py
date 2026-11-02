@@ -565,7 +565,13 @@ CONSULTAS = {
     "/api/oc/faturas": "faturas das empresas com id e situação, e o que falta faturar (empresa_id, situacao)",
     "/api/oc/sst/documentos": "documentos de SST das empresas com id, validade e situação (empresa_id, situacao)",
     "/api/oc/cats": "CATs registradas com id (empresa_id)",
-    "/api/oc/catalogo": "os catálogos da medicina do trabalho: tipos de exame, riscos, aptidões, tabela de exames com preço e código do eSocial",
+    "/api/oc/catalogo": "os catálogos da medicina do trabalho: tipos de exame, riscos, aptidões, tabela de exames com preço, código do eSocial e preparo",
+    "/api/oc/indicadores": "indicadores da clínica: exames por mês e tipo, aptos e inaptos, faltas, tempo de atendimento, eSocial no prazo, faturado e "
+                           "recebido, e por empresa quem está em dia (meses, empresa_id)",
+    "/api/oc/lembretes": "os exames marcados de um dia (padrão amanhã) e se o lembrete já foi (dia AAAA-MM-DD)",
+    "/api/oc/horarios": "os horários com vaga que as empresas marcam pelo portal (de AAAA-MM-DD, dias) e a configuração",
+    "/api/oc/psicossocial": "as pesquisas de fatores psicossociais (NR-1) com id, empresa, respostas e situação (empresa_id)",
+    "/api/oc/painel-chamada": "o painel de chamada da sala de espera: as salas, o link da TV e as chamadas de hoje",
 }
 MAX_CONSULTA = 9000  # characters of an answer she reads
 
@@ -1031,6 +1037,62 @@ def exec_liberar_portal_empresa(a: dict):
     return "Acesso ao portal criado.", _convite_extra(r, a.get("telefone") or "", a["nome"])
 
 
+def prep_lembrar_exame(e: dict):
+    _exigir("POST", "/api/oc/lembretes")
+    if str(e.get("atendimento_id") or "").isdigit():
+        a = db.row("SELECT a.*, t.nome, t.telefone FROM atendimentos a JOIN trabalhadores t ON t.id = a.trabalhador_id WHERE a.id = ?", int(e["atendimento_id"]))
+    else:
+        t = _achar_colaborador(e)
+        a = db.row("SELECT a.*, t.nome, t.telefone FROM atendimentos a JOIN trabalhadores t ON t.id = a.trabalhador_id WHERE a.trabalhador_id = ? "
+                   "AND a.status = 'agendado' ORDER BY a.agendado_para LIMIT 1", t["id"])
+        if not a:
+            raise Recusa(f"{t['nome']} não tem exame marcado. Quer marcar (agendar_exame)?")
+    if not a or a["status"] != "agendado":
+        raise Recusa("O lembrete é para um exame marcado que ainda não aconteceu.")
+    if not video.numero_whatsapp(a["telefone"] or ""):
+        raise Recusa(f"{a['nome']} está sem celular com WhatsApp no cadastro. Peça o número à empresa (cadastrar ou editar o colaborador).")
+    ja = f" (o lembrete já foi em {logic.fmt_dia(a['lembrete_em'][:10])})" if a["lembrete_em"] else ""
+    return ("alterar", f"Mandar o lembrete do exame de {a['nome']}, {_quando(a['agendado_para'])}{ja}",
+            "A mensagem leva o dia, o endereço e o preparo de cada exame (jejum, repouso auditivo). Abre o WhatsApp com o texto pronto.",
+            {"atendimento_id": a["id"]})
+
+
+def exec_lembrar_exame(a: dict):
+    from . import recepcao  # late: it builds on atendimentos
+    r = recepcao.mandar_lembrete({"atendimento_id": a["atendimento_id"]})
+    nome = db.value("SELECT t.nome FROM atendimentos x JOIN trabalhadores t ON t.id = x.trabalhador_id WHERE x.id = ?", a["atendimento_id"]) or ""
+    extra = {"copiar": {"rotulo": "Copiar o lembrete", "texto": r["mensagem"]}}
+    if r.get("telefone") and video.numero_whatsapp(r["telefone"]):
+        extra["whatsapp"] = {"telefone": r["telefone"], "texto": r["mensagem"], "nome": nome, "outbox_id": None}
+    return "Lembrete pronto.", extra
+
+
+def prep_abrir_pesquisa_psicossocial(e: dict):
+    _exigir("POST", "/api/oc/empresas/1/psicossocial")
+    emp = _achar_empresa(e)
+    nome = emp["nome_fantasia"] or emp["razao_social"]
+    if db.value("SELECT 1 FROM psico_pesquisas WHERE empresa_id = ? AND status = 'aberta'", emp["id"]):
+        raise Recusa(f"A {nome} já tem uma pesquisa psicossocial aberta. Quer o link dela (consultar_tela /api/oc/psicossocial)?")
+    n = db.value("SELECT COUNT(*) FROM trabalhadores WHERE empresa_id = ? AND status != 'desligado'", emp["id"]) or 0
+    return ("adicionar", f"Abrir a pesquisa de fatores psicossociais (NR-1) da {nome}",
+            f"Pesquisa anônima pelo celular, por setor, para os {n} colaborador(es). O resultado aparece com pelo menos 5 respostas por grupo "
+            "e pode ir para o inventário do PGR. Gera o link para o RH distribuir.", {"empresa_id": emp["id"]})
+
+
+def exec_abrir_pesquisa_psicossocial(a: dict):
+    from . import psicossocial, whatsapp  # late: they build on auth
+    p = psicossocial.nova(a["empresa_id"], {})
+    url = f"{whatsapp._base(auth.slug_atual())}{p['link']}"
+    texto = (f"Olá! A {folhas_nome()} abriu a pesquisa sobre as condições de trabalho da {p['empresa']} (NR-1). É anônima, pelo celular, "
+             f"e leva uns 3 minutos: {url}")
+    return "Pesquisa aberta.", {"ref": p["id"], "copiar": {"rotulo": "Copiar a mensagem com o link", "texto": texto},
+                                "link": {"caminho": f"/sst?aba=psicossocial&pesquisa={p['id']}", "rotulo": "Abrir a pesquisa"}}
+
+
+def folhas_nome() -> str:
+    return (db.value("SELECT COALESCE(NULLIF(nome_consultorio, ''), nome) FROM profile WHERE id = 1") or "clínica").strip()
+
+
 def _planilha_colaboradores(e: dict) -> dict:
     """What the importer reads (ocupacional.ler_planilha): the file sent in the conversation (anexo_id) or the lines the
     person pasted (texto, with the titles on the first line)."""
@@ -1088,7 +1150,8 @@ def _at_ocupacional(item, agora: datetime) -> None:
                "venc:pendente": ("Quem tem retorno, mudança ou demissional pendente?", "Ver"), "esocial:atrasado": ("Quais eventos do eSocial estão atrasados?", "Ver"),
                "esocial:urgente": ("Quais eventos do eSocial vencem nos próximos dias?", "Ver"), "faturas:gerar": ("Gere as faturas do mês passado", "Gerar"),
                "faturas:atraso": ("Quais faturas estão em atraso?", "Ver"), "aso:entregar": ("Quais ASOs estão prontos para entregar?", "Ver"),
-               "docs:vencido": ("Quais documentos de SST venceram?", "Ver"), "fila:medico": ("Quem está esperando o médico?", "Ver")}
+               "docs:vencido": ("Quais documentos de SST venceram?", "Ver"), "fila:medico": ("Quem está esperando o médico?", "Ver"),
+               "lembretes": ("Mande os lembretes dos exames de amanhã", "Mandar")}
     tons = {"bad": 0, "warn": 1, "brand": 2}  # the most urgent first: what is late, then what is close
     for p in sorted(painel_ocupacional.pendencias(), key=lambda x: tons.get(x["tom"], 3)):
         if p["chave"] in pedidos and p["tom"] in tons:
@@ -2660,6 +2723,7 @@ _ALVOS = {
                 lambda r: f"{r['evento']} de {r['nome'] or 'empresa'}"),
     "funcao": ("SELECT nome FROM empresa_cargos WHERE id = ?", lambda r: f"função {r['nome']}"),
     "documento_sst": ("SELECT titulo FROM sst_documentos WHERE id = ?", lambda r: r["titulo"]),
+    "pesquisa": ("SELECT p.titulo FROM psico_pesquisas p WHERE p.id = ?", lambda r: r["titulo"]),
 }
 # actions left out of the catalog here: one that renews the session cookie (the page's address) would sign the person out
 FORA_DO_CATALOGO = {("POST", "/api/endereco")}
@@ -2959,6 +3023,8 @@ PROPOSTAS = {
     "gerar_fatura": (prep_gerar_fatura, exec_gerar_fatura),
     "liberar_portal_empresa": (prep_liberar_portal_empresa, exec_liberar_portal_empresa),
     "importar_colaboradores": (prep_importar_colaboradores, exec_importar_colaboradores),
+    "lembrar_exame": (prep_lembrar_exame, exec_lembrar_exame),
+    "abrir_pesquisa_psicossocial": (prep_abrir_pesquisa_psicossocial, exec_abrir_pesquisa_psicossocial),
     "acao_no_navid": (prep_acao_no_navid, exec_acao_no_navid),
 }
 # tools that end the work of a round: a card prepared, a button, a document sent (ia.conversar stops there)
@@ -3192,6 +3258,10 @@ TODAS = [
     _cartao("importar_colaboradores", "colaboradores de uma planilha numa empresa: o arquivo enviado (anexo_id) ou as linhas coladas (texto, com os "
             "títulos na primeira). Confere cada linha; novos são criados e o mesmo CPF ou matrícula é atualizado.",
             {"empresa": _T, "empresa_id": _I, "anexo_id": _I, "texto": _T}),
+    _cartao("lembrar_exame", "lembrete pelo WhatsApp de um exame marcado, com o dia, o endereço e o preparo (jejum, repouso auditivo). Um cartão por "
+            "pessoa.", {"colaborador": _T, "atendimento_id": _I, "empresa": _T}),
+    _cartao("abrir_pesquisa_psicossocial", "pesquisa anônima de fatores psicossociais (NR-1) de uma empresa: gera o link para o RH distribuir.",
+            {"empresa": _T, "empresa_id": _I}),
     # buttons, files and what comes next
     _ferramenta("abrir_tela", "Botão para uma tela do Navid (único jeito de dar um link). caminho como /pacientes/{id}?aba=documentos.",
                 {"caminho": _T, "rotulo": _T}, ["caminho"]),
@@ -3229,8 +3299,10 @@ clínica: só o que o profissional ditar.
 # Medicina do trabalho (o dia a dia da clínica)
 - Colaborador (das empresas clientes) pelo nome em buscar_colaboradores; exame com agendar_exame (tipo e inicio, ou agora); fila com \
 ver_fila_do_dia. Outras: buscar_empresas, ver_empresa, ver_vencimentos, registrar_chegada, cadastrar_empresa, cadastrar_colaborador, \
-importar_colaboradores (planilha enviada ou linhas coladas), convocar_vencidos, gerar_fatura, liberar_portal_empresa. Remarcar, falta, cancelar, entregar ASO, setores, funções, riscos, PCMSO, PGR, \
-documentos, CAT, eSocial, faturas e acessos do portal: acao_no_navid com buscar.
+importar_colaboradores (planilha enviada ou linhas coladas), convocar_vencidos, lembrar_exame (lembretes de amanhã: consultar_tela \
+/api/oc/lembretes e um cartão por pessoa), abrir_pesquisa_psicossocial, gerar_fatura, liberar_portal_empresa. Remarcar, falta, cancelar, entregar ASO, setores, funções, riscos, PCMSO, PGR, \
+documentos, CAT, eSocial, faturas, acessos do portal, horários das empresas, salas do painel e o resultado da pesquisa psicossocial no PGR: \
+acao_no_navid com buscar. Números da clínica: consultar_tela /api/oc/indicadores.
 - Exames: admissional (antes de começar), periódico, retorno (afastado 30 dias ou mais), mudança de riscos (antes da mudança), demissional \
 (até 10 dias do fim do contrato). Regras e prazos (NR-7, NR-1, eSocial): guia.
 - A empresa vê só o andamento e apto ou inapto; nunca conte resultado de exame a quem não é da área clínica.

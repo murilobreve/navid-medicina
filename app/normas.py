@@ -197,6 +197,32 @@ EXAMES: dict[str, tuple[str, str, str, float]] = {
     "psicossocial": ("Avaliação psicossocial", "psicossocial", "psicologo", 90.0),
 }
 EXAMES_ORDEM = list(EXAMES)
+# o preparo que a guia de encaminhamento e o lembrete levam ao colaborador; a clínica muda cada um na tabela de exames
+# (o laboratório parceiro pode pedir outro). Texto curto, para o colaborador ler no celular.
+PREPARO: dict[str, str] = {
+    "clinico": "Leve um documento oficial com foto. Se usa remédios ou tem exames recentes, leve a lista ou os exames.",
+    "audiometria": "Repouso auditivo de 14 horas: desde a véspera, evite barulho forte (máquinas sem protetor, fone de ouvido alto, "
+                   "shows). Se estiver gripado ou com dor de ouvido, avise a clínica antes.",
+    "imitanciometria": "Feita junto com a audiometria: siga o mesmo repouso auditivo de 14 horas.",
+    "acuidade_visual": "Se usa óculos ou lentes de contato, leve-os.",
+    "teste_cores": "Se usa óculos, leve-os.",
+    "espirometria": "Não fume e evite exercício pesado nas horas anteriores ao exame, e não faça refeição pesada logo antes. "
+                    "Se usa remédio de inalar (bombinha), avise a clínica ao marcar.",
+    "rx_torax_oit": "Sem preparo. Avise se houver chance de gravidez.",
+    "rx_coluna": "Sem preparo. Avise se houver chance de gravidez.",
+    "ecg": "Sem preparo. No dia, não passe creme ou óleo no peito.",
+    "eeg": "Vá com o cabelo lavado e seco, sem creme, óleo ou gel. No dia, evite café, chá preto, refrigerante de cola e energéticos.",
+    "glicemia": "Jejum de 8 horas (água pode).",
+    "toxicologico": "Leve um documento oficial com foto. Não corte nem pinte o cabelo antes da coleta.",
+}
+
+
+def nome_painel(nome: str) -> str:
+    """O nome que o painel da sala de espera mostra: o primeiro nome e a inicial do último sobrenome (\"Gustavo T.\")."""
+    partes = [p for p in (nome or "").split() if p]
+    if not partes:
+        return ""
+    return partes[0] + (f" {partes[-1][0].upper()}." if len(partes) > 1 else "")
 # eSocial, Tabela 27 (procedimentos diagnósticos), leiaute S-1.3: o código de cada exame que o S-2220 leva. Vem
 # preenchido para os mais comuns; a clínica confere e completa na tabela de exames (Configurações)
 TABELA27 = {"audiometria": "0281", "hemograma": "0693", "glicemia": "0658", "ecg": "0530", "eeg": "0536", "espirometria": "1057",
@@ -642,6 +668,76 @@ def laudo_audiometria(valores: dict, referencia: dict | None = None) -> dict:
 def _minuscula(t: str) -> str:
     """The first letter in lower case, the acronyms (PAINPSE) as they are."""
     return t[:1].lower() + t[1:]
+
+
+# ------------------------------------------------------------------ riscos psicossociais (NR-1): a pesquisa anônima
+# Os fatores de risco psicossociais relacionados ao trabalho que o guia do MTE descreve para o GRO/PGR, cada um com a
+# severidade que o Navid sugere na matriz (a equipe de SST ajusta no inventário). chave: (nome, severidade 1 a 5)
+FATORES_PSICOSSOCIAIS: dict[str, tuple[str, int]] = {
+    "sobrecarga": ("Excesso de demandas no trabalho (sobrecarga)", 3),
+    "subcarga": ("Baixa demanda no trabalho (subcarga)", 3),
+    "controle": ("Baixo controle no trabalho e falta de autonomia", 3),
+    "suporte": ("Falta de suporte e apoio no trabalho", 3),
+    "relacionamentos": ("Maus relacionamentos no local de trabalho", 3),
+    "assedio": ("Assédio de qualquer natureza no trabalho", 4),
+    "papel": ("Baixa clareza de papel ou função", 3),
+    "reconhecimento": ("Baixas recompensas e reconhecimento", 3),
+    "justica": ("Baixa justiça organizacional", 3),
+    "mudancas": ("Má gestão de mudanças organizacionais", 3),
+    "violencia": ("Eventos violentos ou traumáticos", 4),
+    "comunicacao": ("Trabalho em condições de difícil comunicação", 3),
+    "isolamento": ("Trabalho remoto e isolado", 3),
+}
+# as afirmações da pesquisa (quanto mais frequente, maior o risco), escritas pelo Navid para quem não é da área
+ITENS_PSICOSSOCIAIS: list[tuple[str, str, str]] = [
+    ("s1", "sobrecarga", "Tenho mais trabalho do que consigo fazer no meu horário."),
+    ("s2", "sobrecarga", "Preciso trabalhar em ritmo muito acelerado ou com prazos apertados."),
+    ("b1", "subcarga", "Passo boa parte do dia sem tarefas, ou com tarefas que não usam o que eu sei fazer."),
+    ("c1", "controle", "Não posso decidir como fazer o meu trabalho nem a ordem das tarefas."),
+    ("c2", "controle", "Mudam o meu trabalho sem me ouvir."),
+    ("a1", "suporte", "Quando preciso, não consigo ajuda ou orientação da minha chefia."),
+    ("a2", "suporte", "Quando preciso, não consigo ajuda dos colegas."),
+    ("r1", "relacionamentos", "Há brigas, grosserias ou clima tenso entre as pessoas no meu trabalho."),
+    ("h1", "assedio", "Sou humilhado(a), ameaçado(a), xingado(a) ou exposto(a) ao ridículo no trabalho."),
+    ("h2", "assedio", "Recebo comentários, convites ou contato de cunho sexual que não quero, no trabalho."),
+    ("p1", "papel", "Não sei bem o que esperam de mim no trabalho."),
+    ("p2", "papel", "Recebo ordens ou pedidos que se contradizem."),
+    ("q1", "reconhecimento", "O meu esforço e o meu trabalho não são reconhecidos."),
+    ("j1", "justica", "As decisões sobre escalas, folgas, promoções ou punições não são justas nem explicadas."),
+    ("m1", "mudancas", "Mudanças no trabalho acontecem sem explicação ou sem preparo da equipe."),
+    ("v1", "violencia", "No trabalho, passo por agressões, assaltos, ameaças do público ou situações traumáticas."),
+    ("o1", "comunicacao", "As informações de que preciso para trabalhar não chegam, ou chegam tarde ou confusas."),
+    ("i1", "isolamento", "Trabalho sozinho(a) ou isolado(a), sem contato com colegas ou com a chefia, a maior parte do tempo."),
+]
+ESCALA_PSICOSSOCIAL = ["Nunca", "Raramente", "Às vezes", "Muitas vezes", "Sempre"]  # 0 a 4
+MINIMO_PSICOSSOCIAL = 5  # respostas que um grupo precisa para o resultado aparecer (anonimato)
+
+
+def probabilidade_psicossocial(pontos: float) -> int:
+    """A probabilidade (1 a 5) da matriz do PGR pela pontuação do fator (0 a 100: quanto maior, mais exposição)."""
+    return 1 if pontos < 20 else 2 if pontos < 40 else 3 if pontos < 60 else 4 if pontos < 80 else 5
+
+
+def resultado_psicossocial(respostas: list[dict]) -> dict:
+    """{fator: {pontos 0-100, probabilidade, severidade, nivel, n}} das respostas ({item: 0..4})."""
+    por_item = {i: f for i, f, _ in ITENS_PSICOSSOCIAIS}
+    soma: dict[str, list[float]] = {}
+    for r in respostas:
+        por_fator: dict[str, list[int]] = {}
+        for item, v in r.items():
+            if item in por_item and isinstance(v, int) and 0 <= v <= 4:
+                por_fator.setdefault(por_item[item], []).append(v)
+        for f, vs in por_fator.items():
+            soma.setdefault(f, []).append(sum(vs) / len(vs))
+    out = {}
+    for f, (nome, sev) in FATORES_PSICOSSOCIAIS.items():
+        vs = soma.get(f) or []
+        if not vs:
+            continue
+        pontos = round(100 * (sum(vs) / len(vs)) / 4, 1)
+        prob = probabilidade_psicossocial(pontos)
+        out[f] = {"nome": nome, "pontos": pontos, "probabilidade": prob, "severidade": sev, "nivel": nivel_risco(prob, sev), "n": len(vs)}
+    return out
 
 
 # ------------------------------------------------------------------ documentos de SST

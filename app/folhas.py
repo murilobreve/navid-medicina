@@ -91,6 +91,13 @@ class Html(str):
     """A cell that is already HTML (a chip, a line break), not text to escape."""
 
 
+def qr_svg(texto: str, rotulo: str = "QR code") -> str:
+    """A QR code drawn as inline SVG (no script, no image file): the ASO's authenticity, the invoice's Pix."""
+    import segno  # late: only the sheets that carry a code need it
+    svg = segno.make(texto, error="m").svg_inline(scale=3, border=2, dark="#141A26", light="#ffffff")
+    return f'<span role="img" aria-label="{e(rotulo)}" style="display:inline-block;line-height:0">{svg}</span>'
+
+
 def campo(rotulo: str, valor) -> str:
     return f'<div class="campo"><b>{e(rotulo)}</b>{e(valor) or "—"}</div>'
 

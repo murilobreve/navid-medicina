@@ -5,7 +5,7 @@ de medicina do trabalho."""
 from __future__ import annotations
 
 from collections import Counter
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter
 
@@ -40,6 +40,13 @@ def pendencias() -> list[dict]:
             out.append(_item("aso:entregar", "Hoje na clínica", f"{len(aso)} ASO(s) pronto(s) para entregar", ", ".join(a["nome"] for a in aso[:4]),
                              "/atendimentos?aba=todos", "warn", len(aso)))
     if pode("atend_editar"):
+        amanha = (hoje + timedelta(days=1)).isoformat()
+        sem_lembrete = db.value("SELECT COUNT(*) FROM atendimentos WHERE status = 'agendado' AND substr(agendado_para, 1, 10) = ? AND lembrete_em IS NULL",
+                                amanha) or 0
+        if sem_lembrete:
+            out.append(_item("lembretes", "Hoje na clínica", f"{sem_lembrete} exame(s) marcado(s) para amanhã sem lembrete",
+                             "Mande o lembrete com o preparo (jejum, repouso auditivo) pelo WhatsApp.", "/atendimentos?aba=lembretes", "brand",
+                             sem_lembrete))
         pedidos = atendimentos.lista(status="solicitado")
         if pedidos:
             out.append(_item("pedidos", "Exames e convocações", f"{len(pedidos)} pedido(s) de exame das empresas para agendar",
@@ -126,6 +133,10 @@ def painel():
     kpis = {"hoje": len([a for a in fila if a["status"] not in ("cancelado",)]),
             "aguardando": sum(a["status"] in ("aguardando", "em_atendimento") for a in fila),
             "concluidos": sum(a["status"] == "concluido" and a["aso_data"] == hoje for a in fila)}
+    # the time from arrival to the ASO today, in minutes (the market's "tempo de atendimento")
+    tempos = [(datetime.fromisoformat(a["concluido_em"][:16]) - datetime.fromisoformat(a["chegada_em"][:16])).total_seconds() / 60 for a in fila
+              if a["status"] == "concluido" and a["chegada_em"] and a["concluido_em"] and a["concluido_em"][:10] == hoje and a["concluido_em"] > a["chegada_em"]]
+    kpis["tempo_medio"] = round(sum(tempos) / len(tempos)) if tempos else None
     if pode("empresas_ver", "atend_editar", "atend_ver"):
         kpis["empresas"] = db.value("SELECT COUNT(*) FROM empresas WHERE status = 'ativa'") or 0
         kpis["colaboradores"] = db.value("SELECT COUNT(*) FROM trabalhadores WHERE status != 'desligado'") or 0
