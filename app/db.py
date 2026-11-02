@@ -1516,6 +1516,8 @@ COLUNAS_NOVAS = [
     ("exames_catalogo", "preparo", "TEXT"),                              # the worker's preparation (NULL: Navid's own text, normas.PREPARO)
     ("atendimentos", "aso_codigo", "TEXT NOT NULL DEFAULT ''"),          # the ASO's authenticity code: its QR opens /c/slug/aso/codigo
     ("atendimentos", "lembrete_em", "TEXT"),                             # when the reminder of the exam went to the worker
+    ("atendimentos", "medico_pcmso", "TEXT NOT NULL DEFAULT '{}'"),      # the company's PCMSO physician on the day of the ASO
+    ("esocial_eventos", "retifica_id", "INTEGER"),                       # a rectification: the event already sent that it corrects
     ("profile", "oc_salas", "TEXT NOT NULL DEFAULT '[]'"),              # the rooms the call panel names
     ("profile", "oc_painel_token", "TEXT NOT NULL DEFAULT ''"),          # the TV's link (recepcao.py)
     ("profile", "oc_agenda", "TEXT NOT NULL DEFAULT '{}'"),              # the hours and places the companies book in the portal

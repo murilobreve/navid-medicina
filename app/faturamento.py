@@ -58,9 +58,10 @@ def itens_previstos(eid: int, comp: str) -> list[dict]:
         itens.append({"descricao": f"Mensalidade de {nome_mes(comp)}", "quantidade": 1, "valor_unitario": float(ct["valor_fixo"]), "ref": "mensalidade"})
     inclusos = ct.get("modelo") in ("por_vida", "fixo") and ct.get("exames_inclusos")
     if not inclusos:
+        # every exam concluded up to the end of the month and not invoiced yet (one dated in a month already invoiced comes now)
         for a in db.rows("SELECT a.*, t.nome FROM atendimentos a JOIN trabalhadores t ON t.id = a.trabalhador_id WHERE a.empresa_id = ? "
-                         "AND a.status = 'concluido' AND a.fatura_id IS NULL AND a.aso_data BETWEEN ? AND ? ORDER BY a.aso_data, a.id",
-                         eid, de.isoformat(), ate.isoformat()):
+                         "AND a.status = 'concluido' AND a.fatura_id IS NULL AND a.aso_data <= ? ORDER BY a.aso_data, a.id",
+                         eid, ate.isoformat()):
             tipo = normas.TIPOS_EXAME[a["tipo"]][0].lower()
             itens.append({"descricao": f"Exame clínico {tipo}: {a['nome']} ({folhas.dmy(a['aso_data'])})", "quantidade": 1,
                           "valor_unitario": float(a["preco"] or 0), "ref": f"atendimento:{a['id']}"})
@@ -207,6 +208,13 @@ def gerar(eid: int, comp: str, vencimento=None, extras: list | None = None, obse
     agora = iso(db.now())
     nome = e["nome_fantasia"] or e["razao_social"]
     with db.tx() as c:
+        # checked again inside the write: two clicks at once must not make two invoices (and two entries in the cash flow)
+        if c.execute("SELECT 1 FROM faturas WHERE empresa_id = ? AND competencia = ? AND status != 'cancelada'", (eid, comp)).fetchone():
+            erro(f"A fatura de {nome_mes(comp)} desta empresa já existe.", 409)
+        presos = [i for i in itens if i["ref"].startswith("atendimento:")]
+        if presos and c.execute(f"SELECT 1 FROM atendimentos WHERE fatura_id IS NOT NULL AND id IN "
+                                f"({','.join(str(int(i['ref'].split(':')[1])) for i in presos)})").fetchone():
+            erro("Algum exame desta fatura acabou de entrar em outra. Gere de novo.", 409)
         lid = c.execute("INSERT INTO lancamentos (tipo, origem, categoria, descricao, valor, data, pagador, pagador_doc, pagador_tipo, no_fluxo, criado_em) "
                         "VALUES ('entrada', 'externo', 'medicina_trabalho', ?, ?, ?, ?, ?, 'pj', 1, ?)",
                         (f"Fatura de {nome_mes(comp)}: {nome}", total, venc.isoformat(), e["razao_social"], e["inscricao"], agora)).lastrowid

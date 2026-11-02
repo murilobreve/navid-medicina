@@ -758,6 +758,14 @@ def _oc():
     return atendimentos, faturamento, normas, ocupacional, portal_empresa
 
 
+def _exigir_oc(*perms: str) -> None:
+    """The same switch the screen's route asks (ocupacional.exigir), checked when the card is prepared and again when it
+    runs: a card never does what the same person could not do on the screen."""
+    _, _, _, ocupacional, _ = _oc()
+    if not ocupacional.pode(*perms):
+        raise Recusa("O seu acesso não inclui isso na clínica. Peça a quem cuida dessa parte (o responsável muda os acessos em Configurações, Equipe).")
+
+
 def _achar_empresa(e: dict) -> dict:
     """The company by its id, or by a piece of its name or CNPJ: one match, or the options to choose from."""
     _, _, normas, ocupacional, _ = _oc()
@@ -824,6 +832,7 @@ def ver_empresa(e: dict) -> dict:
 
 
 def buscar_colaboradores(e: dict) -> dict:
+    _exigir_oc('empresas_ver', 'atend_ver', 'atend_editar', 'exame_clinico', 'triagem', 'audiometria', 'psicossocial', 'exames_lancar', 'esocial', 'pgr', 'pcmso', 'documentos_sst')
     _, _, _, ocupacional, _ = _oc()
     _exigir("GET", "/api/oc/trabalhadores")
     eid = _achar_empresa(e)["id"] if (e.get("empresa") or e.get("empresa_id")) else None
@@ -857,6 +866,7 @@ TIPOS_OC = {"admissional": "admissional", "periodico": "periódico", "retorno": 
 
 
 def prep_agendar_exame(e: dict):
+    _exigir_oc('atend_editar')
     atendimentos, _, normas, _, _ = _oc()
     _exigir("POST", "/api/oc/atendimentos")
     t = _achar_colaborador(e)
@@ -884,6 +894,7 @@ def prep_agendar_exame(e: dict):
 
 
 def exec_agendar_exame(a: dict):
+    _exigir_oc('atend_editar')
     atendimentos, _, _, _, _ = _oc()
     aid = atendimentos.criar(a["trabalhador_id"], a["tipo"], agendado_para=a.get("agendado_para"), agora=a.get("agora"), exames=a.get("exames"),
                              novo_cargo_id=a.get("novo_cargo_id"))
@@ -891,6 +902,7 @@ def exec_agendar_exame(a: dict):
 
 
 def prep_registrar_chegada(e: dict):
+    _exigir_oc('atend_editar')
     _exigir("POST", "/api/oc/atendimentos/1/chegou")
     if str(e.get("atendimento_id") or "").isdigit():
         a = db.row("SELECT a.*, t.nome FROM atendimentos a JOIN trabalhadores t ON t.id = a.trabalhador_id WHERE a.id = ?", int(e["atendimento_id"]))
@@ -906,6 +918,7 @@ def prep_registrar_chegada(e: dict):
 
 
 def exec_registrar_chegada(a: dict):
+    _exigir_oc('atend_editar')
     atendimentos, _, _, _, _ = _oc()
     atendimentos.acao(a["atendimento_id"], "chegou", {})
     return "Chegada registrada.", {"ref": a["atendimento_id"], "link": {"caminho": f"/atendimentos/{a['atendimento_id']}", "rotulo": "Abrir a ficha"}}
@@ -916,6 +929,7 @@ CAMPOS_EMPRESA_IRIS = ("razao_social", "nome_fantasia", "cnpj", "cnae", "grau_ri
 
 
 def prep_cadastrar_empresa(e: dict):
+    _exigir_oc('empresas_editar')
     _, _, normas, ocupacional, _ = _oc()
     _exigir("POST", "/api/oc/empresas")
     corpo = {k: e[k] for k in CAMPOS_EMPRESA_IRIS if e.get(k) not in (None, "")}
@@ -937,6 +951,7 @@ def prep_cadastrar_empresa(e: dict):
 
 
 def exec_cadastrar_empresa(a: dict):
+    _exigir_oc('empresas_editar')
     _, _, _, ocupacional, _ = _oc()
     eid = ocupacional.criar_empresa(dict(a))
     return "Empresa cadastrada.", {"ref": eid, "link": {"caminho": f"/empresas/{eid}", "rotulo": "Abrir a empresa"}}
@@ -946,6 +961,7 @@ CAMPOS_COLAB_IRIS = ("nome", "cpf", "nascimento", "sexo", "admissao", "matricula
 
 
 def prep_cadastrar_colaborador(e: dict):
+    _exigir_oc('empresas_editar', 'atend_editar')
     _, _, normas, ocupacional, _ = _oc()
     _exigir("POST", "/api/oc/trabalhadores")
     emp = _achar_empresa(e)
@@ -961,6 +977,7 @@ def prep_cadastrar_colaborador(e: dict):
 
 
 def exec_cadastrar_colaborador(a: dict):
+    _exigir_oc('empresas_editar', 'atend_editar')
     _, _, _, ocupacional, _ = _oc()
     corpo = {k: v for k, v in a.items() if k != "empresa_id"}
     tid = ocupacional.criar_trabalhador(a["empresa_id"], corpo)
@@ -968,6 +985,7 @@ def exec_cadastrar_colaborador(a: dict):
 
 
 def prep_convocar_vencidos(e: dict):
+    _exigir_oc('empresas_editar', 'atend_editar')
     _, _, _, ocupacional, _ = _oc()
     _exigir("POST", "/api/oc/empresas/1/convocar")
     emp = _achar_empresa(e)
@@ -983,6 +1001,7 @@ def prep_convocar_vencidos(e: dict):
 
 
 def exec_convocar_vencidos(a: dict):
+    _exigir_oc('empresas_editar', 'atend_editar')
     _, _, _, ocupacional, _ = _oc()
     r = ocupacional.convocar(a["empresa_id"], {"ids": a["ids"]})
     nome = db.value("SELECT contato_nome FROM empresas WHERE id = ?", a["empresa_id"]) or ""
@@ -993,6 +1012,7 @@ def exec_convocar_vencidos(a: dict):
 
 
 def prep_gerar_fatura(e: dict):
+    _exigir_oc('financeiro_cobrar')
     _, faturamento, _, _, _ = _oc()
     _exigir("POST", "/api/oc/faturas")
     emp = _achar_empresa(e)
@@ -1008,12 +1028,14 @@ def prep_gerar_fatura(e: dict):
 
 
 def exec_gerar_fatura(a: dict):
+    _exigir_oc('financeiro_cobrar')
     _, faturamento, _, _, _ = _oc()
     fid = faturamento.gerar(a["empresa_id"], a["competencia"])
     return "Fatura gerada.", {"ref": fid, "link": {"caminho": "/financeiro?aba=faturamento", "rotulo": "Abrir as faturas"}}
 
 
 def prep_liberar_portal_empresa(e: dict):
+    _exigir_oc('portal_empresas')
     _exigir("POST", "/api/oc/empresas/1/acessos")
     emp = _achar_empresa(e)
     nome = re.sub(r"\s+", " ", str(e.get("nome") or "")).strip()[:120]
@@ -1032,12 +1054,14 @@ def prep_liberar_portal_empresa(e: dict):
 
 
 def exec_liberar_portal_empresa(a: dict):
+    _exigir_oc('portal_empresas')
     _, _, _, _, portal_empresa = _oc()
     r = portal_empresa.convidar(a["empresa_id"], {"nome": a["nome"], "email": a["email"]}, logic.psicologo())
     return "Acesso ao portal criado.", _convite_extra(r, a.get("telefone") or "", a["nome"])
 
 
 def prep_lembrar_exame(e: dict):
+    _exigir_oc('atend_editar')
     _exigir("POST", "/api/oc/lembretes")
     if str(e.get("atendimento_id") or "").isdigit():
         a = db.row("SELECT a.*, t.nome, t.telefone FROM atendimentos a JOIN trabalhadores t ON t.id = a.trabalhador_id WHERE a.id = ?", int(e["atendimento_id"]))
@@ -1058,6 +1082,7 @@ def prep_lembrar_exame(e: dict):
 
 
 def exec_lembrar_exame(a: dict):
+    _exigir_oc('atend_editar')
     from . import recepcao  # late: it builds on atendimentos
     r = recepcao.mandar_lembrete({"atendimento_id": a["atendimento_id"]})
     nome = db.value("SELECT t.nome FROM atendimentos x JOIN trabalhadores t ON t.id = x.trabalhador_id WHERE x.id = ?", a["atendimento_id"]) or ""
@@ -1068,6 +1093,7 @@ def exec_lembrar_exame(a: dict):
 
 
 def prep_abrir_pesquisa_psicossocial(e: dict):
+    _exigir_oc('pgr', 'psicossocial')
     _exigir("POST", "/api/oc/empresas/1/psicossocial")
     emp = _achar_empresa(e)
     nome = emp["nome_fantasia"] or emp["razao_social"]
@@ -1080,6 +1106,7 @@ def prep_abrir_pesquisa_psicossocial(e: dict):
 
 
 def exec_abrir_pesquisa_psicossocial(a: dict):
+    _exigir_oc('pgr', 'psicossocial')
     from . import psicossocial, whatsapp  # late: they build on auth
     p = psicossocial.nova(a["empresa_id"], {})
     url = f"{whatsapp._base(auth.slug_atual())}{p['link']}"
@@ -1109,6 +1136,7 @@ def _planilha_colaboradores(e: dict) -> dict:
 def prep_importar_colaboradores(e: dict):
     """The workers of a spreadsheet into one company: read and checked here (nothing written), the lines without an
     error go in on the yes, new ones created and the same CPF or matrícula updated, as on Importar dados."""
+    _exigir_oc('empresas_editar')
     _, _, _, ocupacional, _ = _oc()
     _exigir("POST", "/api/oc/importar/confirmar")
     emp = _achar_empresa(e)
@@ -1135,6 +1163,7 @@ def prep_importar_colaboradores(e: dict):
 
 
 def exec_importar_colaboradores(a: dict):
+    _exigir_oc('empresas_editar')
     _, _, _, ocupacional, _ = _oc()
     _andar("Importando os colaboradores")
     p = ocupacional.importar_previa(a["empresa_id"], _planilha_colaboradores(a))

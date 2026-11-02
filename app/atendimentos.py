@@ -119,7 +119,8 @@ def exames_planejados(t: dict, tipo: str, cargo_id: int | None, quando: date) ->
 
 
 def criar(tid: int, tipo: str, *, agendado_para: str | None = None, agora: bool = False, origem: str = "clinica", observacao: str = "",
-          novo_cargo_id=None, exames: list | None = None, restricao: dict | None = None) -> int:
+          novo_cargo_id=None, exames: list | None = None, restricao: dict | None = None, vagas: int | None = None) -> int:
+    """`vagas`: the places of the time the portal booked (recepcao.horarios), counted again inside the write."""
     t = trabalhador_row(tid)
     if not dentro(t, restricao):
         erro("Colaborador não encontrado.", 404)
@@ -156,6 +157,10 @@ def criar(tid: int, tipo: str, *, agendado_para: str | None = None, agora: bool 
     contrato = db.loads(empresa_row(t["empresa_id"])["contrato"], {})
     status = "aguardando" if agora else "agendado" if marcado else "solicitado"
     with db.tx() as c:
+        if vagas is not None and marcado and (c.execute("SELECT COUNT(*) FROM atendimentos WHERE substr(agendado_para, 1, 16) = ? AND status IN "
+                                                         "('agendado', 'aguardando', 'em_atendimento', 'concluido')",
+                                                         (marcado.isoformat(timespec="minutes"),)).fetchone()[0] or 0) >= vagas:
+            erro("Esse horário não tem mais vaga. Escolha outro.", 409)
         cur = c.execute(
             "INSERT INTO atendimentos (trabalhador_id, empresa_id, tipo, status, origem, solicitado_por, solicitado_em, observacao_empresa, agendado_para, "
             "chegada_em, setor_nome, cargo_nome, cargo_id, novo_cargo_id, riscos, aptidoes_pedidas, preco, criado_em) "
@@ -281,6 +286,7 @@ def ficha(aid: int) -> dict:
     t = trabalhador_row(a["trabalhador_id"])
     e = empresa_row(a["empresa_id"])
     exames = db.rows("SELECT * FROM atendimento_exames WHERE atendimento_id = ? ORDER BY id", aid)
+    pcmso = exames_do_pcmso(a)
     out = {k: a[k] for k in ("id", "trabalhador_id", "empresa_id", "tipo", "status", "origem", "solicitado_por", "solicitado_em", "observacao_empresa",
                              "agendado_para", "chegada_em", "concluido_em", "setor_nome", "cargo_nome", "cargo_id", "novo_cargo_id", "aso_numero",
                              "aso_data", "aso_entregue_em", "motivo_cancelamento", "autoriza_resultado")}
@@ -294,7 +300,9 @@ def ficha(aid: int) -> dict:
                                 "telefone": t["telefone"], "admissao": t["admissao"], "status": t["status"]},
                 "empresa": {"nome": e["nome_fantasia"] or e["razao_social"], "razao_social": e["razao_social"], "inscricao_fmt": normas.cnpj_fmt(e["inscricao"]),
                             "grau_risco": e["grau_risco"], "medico_pcmso": db.loads(e["medico_pcmso"], {})},
-                "exames": [_exame_publico(x, ac["areas_ver"].get(x["area"], False)) for x in exames], "acesso": ac})
+                "exames": [{**_exame_publico(x, ac["areas_ver"].get(x["area"], False)), "do_pcmso": x["exame"] in pcmso} for x in exames], "acesso": ac,
+                "falta_para_concluir": falta_para_concluir(a, exames) if a["status"] not in ("concluido", "cancelado") else [],
+                "alertas": alertas_da_ficha(a, e) if a["status"] not in ("concluido", "cancelado") and ac["clinico_ver"] else []})
     if ac["triagem_ver"]:
         out.update({"triagem": db.loads(a["triagem"], {}), "triagem_por": a["triagem_por"], "triagem_em": a["triagem_em"]})
     if ac["clinico_ver"]:
@@ -344,8 +352,8 @@ def editar(aid: int, body: dict = Body(...)):
     if "tipo" in body:
         if body["tipo"] not in normas.TIPOS_EXAME:
             erro("Tipo de exame inválido.")
-        if a["triagem_em"] or a["clinico_em"]:
-            erro("O atendimento já começou: o tipo não muda mais.")
+        if a["triagem_em"] or a["clinico_em"] or a["status"] not in ("solicitado", "agendado", "aguardando", "faltou"):
+            erro("O atendimento já começou ou terminou: o tipo não muda mais.", 409)
         sets.append("tipo = ?")
         args.append(body["tipo"])
     if not sets:
@@ -562,6 +570,8 @@ def tirar_exame(eid: int):
     e, a = _exame(eid)
     if a["status"] not in EM_ABERTO:
         erro("Este atendimento já terminou: peça ao(à) médico(a) para reabrir.", 409)
+    if e["exame"] in exames_do_pcmso(a) and not pode("exame_clinico"):
+        erro("Esse exame é pedido pelo PCMSO da empresa: só o(a) médico(a) tira ou dispensa.", 403)
     if e["status"] != "pendente":
         erro("Esse exame já foi lançado: marque como dispensado, se não vale.", 409)
     with db.tx() as c:
@@ -606,9 +616,46 @@ def _medico_padrao() -> dict:
     u = auth.eu() or {}
     if u.get("papel") == "equipe":
         m = db.row("SELECT registro, registro_uf FROM colaboradores WHERE user_id = ?", u["id"]) or {}
-        return {"nome": u.get("nome") or "", "crm": m.get("registro") or "", "uf": m.get("registro_uf") or ""}
+        reg = m.get("registro") or ""
+        return {"nome": u.get("nome") or "", "crm": normas.crm_numero(reg), "uf": normas.crm_uf(reg, m.get("registro_uf") or "")}
     p = db.row("SELECT nome, crp, end_uf FROM profile WHERE id = 1") or {}
-    return {"nome": p.get("nome") or "", "crm": p.get("crp") or "", "uf": p.get("end_uf") or ""}
+    return {"nome": p.get("nome") or "", "crm": normas.crm_numero(p.get("crp")), "uf": normas.crm_uf(p.get("crp"), p.get("end_uf") or "")}
+
+
+def falta_para_concluir(a: dict, exames: list[dict] | None = None) -> list[str]:
+    """What still stands between the ficha and the ASO: the worker in the clinic, the clinical exam recorded, every
+    exam launched or dispensed."""
+    out = []
+    if a["status"] not in ("aguardando", "em_atendimento"):
+        out.append("Registre a chegada do colaborador." if a["status"] in ("solicitado", "agendado", "faltou") else "Este atendimento não está aberto.")
+    if not a["clinico_em"]:
+        out.append("Lance o exame clínico (anamnese e exame físico).")
+    exames = exames if exames is not None else db.rows("SELECT nome, status FROM atendimento_exames WHERE atendimento_id = ?", a["id"])
+    faltam = [x["nome"] for x in exames if x["status"] == "pendente"]
+    if faltam:
+        out.append("Faltam exames: " + ", ".join(faltam) + ". Lance o resultado ou marque como dispensado.")
+    return out
+
+
+def alertas_da_ficha(a: dict, e: dict) -> list[str]:
+    """What the physician should know before signing the ASO."""
+    out = []
+    riscos = db.loads(a["riscos"], [])
+    if not riscos:
+        out.append("A função não tem riscos cadastrados no PGR: o ASO sai com os riscos \"não informados\". Cadastre os riscos da função "
+                   "(ou a ausência deles) na empresa.")
+    if not (db.loads(e["medico_pcmso"], {}) or {}).get("nome") and (e["grau_risco"] or 0) >= 1:
+        out.append("A empresa não tem médico responsável pelo PCMSO cadastrado: o ASO sai com \"Não há\" nesse campo.")
+    if not a["cargo_nome"]:
+        out.append("O colaborador está sem função: o ASO pede a função (NR-7, 7.5.19.1).")
+    return out
+
+
+def exames_do_pcmso(a: dict) -> set[str]:
+    """The exams the company's PCMSO asks for this kind of exam (the ones only the physician removes)."""
+    t = trabalhador_row(a["trabalhador_id"])
+    quando = normas.data(a["agendado_para"]) or db.now().date()
+    return set(exames_planejados(t, a["tipo"], a["novo_cargo_id"] if a["tipo"] == "mudanca" and a["novo_cargo_id"] else a["cargo_id"], quando))
 
 
 def concluir(aid: int, body: dict) -> dict:
@@ -616,11 +663,9 @@ def concluir(aid: int, body: dict) -> dict:
     intervalo do próximo periódico: o ASO ganha número, o S-2220 entra na fila do eSocial."""
     exigir("exame_clinico")
     a = atendimento_row(aid)
-    if a["status"] not in EDITAVEIS:
-        erro("Este atendimento não está aberto.", 409)
-    faltam = [r["nome"] for r in db.rows("SELECT nome FROM atendimento_exames WHERE atendimento_id = ? AND status = 'pendente'", aid)]
-    if faltam:
-        erro("Faltam exames: " + ", ".join(faltam) + ". Lance o resultado ou marque como dispensado.", 409)
+    falta = falta_para_concluir(a)
+    if falta:
+        erro(" ".join(falta), 409)
     conclusao = body.get("conclusao")
     if conclusao not in normas.CONCLUSOES:
         erro("Diga se o colaborador está apto ou inapto para a função.")
@@ -630,7 +675,8 @@ def concluir(aid: int, body: dict) -> dict:
         v = (body.get("aptidoes") or {}).get(k) if isinstance(body.get("aptidoes"), dict) else None
         aptidoes[k] = v if v in ("apto", "inapto") else ("inapto" if conclusao == "inapto" else "apto")
     medico = {**_medico_padrao(), **{k: txt(v, 80) for k, v in (body.get("medico") or {}).items() if k in ("nome", "crm", "uf") and v}}
-    medico["uf"] = (medico.get("uf") or "").upper()[:2]
+    medico["uf"] = normas.crm_uf(medico.get("crm"), medico.get("uf") or "")
+    medico["crm"] = normas.crm_numero(medico.get("crm"))
     if not medico.get("nome") or not medico.get("crm"):
         erro("Falta o nome e o CRM de quem examinou (cadastre o CRM em Configurações, Equipe, ou escreva aqui).")
     dia = normas.data(body.get("data")) or db.now().date()
@@ -641,11 +687,13 @@ def concluir(aid: int, body: dict) -> dict:
     t = trabalhador_row(a["trabalhador_id"])
     with db.tx() as c:
         numero = a["aso_numero"] or (c.execute("SELECT COALESCE(MAX(aso_numero), 0) + 1 FROM atendimentos").fetchone()[0])
+        # the PCMSO physician of the day goes with the ASO: a reprint years later shows who it was then
+        pcmso = db.value("SELECT medico_pcmso FROM empresas WHERE id = ?", a["empresa_id"]) or "{}"
         c.execute("UPDATE atendimentos SET status = 'concluido', conclusao = ?, aptidoes = ?, observacoes_aso = ?, proximo_meses = ?, medico = ?, "
-                  "aso_numero = ?, aso_data = ?, concluido_em = ?, chegada_em = COALESCE(chegada_em, ?), atualizado_em = ?, "
+                  "aso_numero = ?, aso_data = ?, concluido_em = ?, atualizado_em = ?, medico_pcmso = ?, "
                   "aso_codigo = CASE WHEN aso_codigo = '' THEN ? ELSE aso_codigo END WHERE id = ?",
                   (conclusao, db.dumps(aptidoes), txt(body.get("observacoes_aso"), 600), proximo, db.dumps(medico), numero, dia.isoformat(), agora,
-                   agora, agora, novo_codigo(), aid))
+                   agora, pcmso, novo_codigo(), aid))
         if proximo:
             c.execute("UPDATE trabalhadores SET proximo_meses = ? WHERE id = ?", (proximo, t["id"]))
         if a["tipo"] == "admissional" and t["status"] != "desligado":
@@ -675,7 +723,10 @@ def prontuario(tid: int):
     from .ocupacional import situacao_de, trabalhador_publico
     t = trabalhador_row(tid)
     total = pode("exame_clinico")
-    out = {**trabalhador_publico(t), "situacao": situacao_de(tid),
+    sit = situacao_de(tid)
+    if not total and t["proximo_meses"]:  # an interval the physician set for this person says something about their health
+        sit = {**sit, "itens": [{k: v for k, v in i.items() if not (i["exame"] == "clinico" and k == "meses")} for i in sit["itens"]]}
+    out = {**trabalhador_publico(t), "situacao": sit,
            "afastamentos": db.rows("SELECT * FROM afastamentos WHERE trabalhador_id = ? ORDER BY inicio DESC", tid),
            "atendimentos": lista(trabalhador_id=tid), "acesso": {"clinico": total, "audiometria": total or pode("audiometria"),
                                                                 "psicossocial": total or pode("psicossocial"), "editar": pode("empresas_editar", "atend_editar")},
@@ -737,11 +788,13 @@ def aso_html(aid: int, aviso: str | None = None, base: str | None = None):
     exames = db.rows("SELECT nome, data, status FROM atendimento_exames WHERE atendimento_id = ? AND status = 'realizado' ORDER BY data, id", aid)
     riscos = db.loads(a["riscos"], [])
     medico = db.loads(a["medico"], {})
-    pcmso = db.loads(e["medico_pcmso"], {})
+    pcmso = db.loads(a["medico_pcmso"], {}) or db.loads(e["medico_pcmso"], {})
     aptidoes = db.loads(a["aptidoes"], {})
-    tipos = "".join(f'<span style="margin-right:14px"><span class="x">{"X" if k == a["tipo"] else "&nbsp;"}</span>{e_(v[0])}</span>'
+    tipos = "".join(f'<span style="margin-right:14px;white-space:nowrap"><span class="x">{"X" if k == a["tipo"] else "&nbsp;"}</span>{e_(v[0])}</span>'
                     for k, v in normas.TIPOS_EXAME.items())
-    if riscos and any(r["tipo"] != "ausencia" for r in riscos):
+    if not riscos:  # nothing assessed is not the same as "no risk" (NR-7, 7.5.19.1 c)
+        riscos_html = "<div>Riscos ocupacionais não informados no PGR da empresa para esta função.</div>"
+    elif any(r["tipo"] != "ausencia" for r in riscos):
         por_tipo: dict[str, list] = {}
         for r in riscos:
             if r["tipo"] != "ausencia":
@@ -769,14 +822,21 @@ def aso_html(aid: int, aviso: str | None = None, base: str | None = None):
              + apt_html + "<h2>Conclusão</h2>" + conclusao
              + (f"<div><b>Observações:</b> {e_(a['observacoes_aso'])}</div>" if a["observacoes_aso"] else "")
              + "<h2>Médicos</h2><div class=\"grade\">"
-             + folhas.campo("Médico(a) responsável pelo PCMSO", f"{pcmso.get('nome', '')} CRM {pcmso.get('crm', '')}/{pcmso.get('uf', '')}" if pcmso.get("nome") else "Não há")
-             + folhas.campo("Médico(a) examinador(a)", f"{medico.get('nome', '')} CRM {medico.get('crm', '')}/{medico.get('uf', '')}") + "</div>"
-             + f'<div class="assinaturas"><div>{e_(medico.get("nome", ""))}<br>CRM {e_(medico.get("crm", ""))}/{e_(medico.get("uf", ""))} · {folhas.dmy(a["aso_data"])}</div>'
+             + folhas.campo("Médico(a) responsável pelo PCMSO", f"{pcmso.get('nome', '')} {_crm(pcmso)}" if pcmso.get("nome") else "Não há")
+             + folhas.campo("Médico(a) examinador(a)", f"{medico.get('nome', '')} {_crm(medico)}") + "</div>"
+             + f'<div class="assinaturas"><div>{e_(medico.get("nome", ""))}<br>{e_(_crm(medico))} · {folhas.dmy(a["aso_data"])}</div>'
              + f'<div>{e_(t["nome"])}<br>Recebi a minha via em ____/____/______</div></div>'
              + (_bloco_autenticidade(link_verificacao(base, codigo_do_aso(aid)), codigo_do_aso(aid)) if base else "")
              + "<footer>O ASO não traz diagnóstico: o resultado dos exames fica no prontuário, sob sigilo médico (LGPD, dados de saúde). "
              + "A empresa guarda este atestado; o prontuário fica guardado por 20 anos depois do desligamento (NR-7).</footer>")
     return folhas.pagina(f"ASO {a['aso_numero']} {t['nome']}", corpo, **({"aviso": aviso} if aviso is not None else {}))
+
+
+def _crm(m: dict) -> str:
+    """"CRM 123456/SP" once, whatever was typed ("CRM 123456", "CRM-SP 123456")."""
+    n = normas.crm_numero(m.get("crm"))
+    uf = normas.crm_uf(m.get("crm"), m.get("uf") or "")
+    return f"CRM {n}/{uf}" if n and uf else f"CRM {n}" if n else ""
 
 
 def _bloco_autenticidade(link: str, codigo: str) -> str:
@@ -837,6 +897,7 @@ def laudo(eid: int):
     if not acesso(a)["areas_ver"].get(e["area"]):
         erro("Seu acesso não inclui esse exame.", 403)
     t = trabalhador_row(a["trabalhador_id"])
+    _registrar_clinico(a, f"Abriu o resultado de {e['nome']} de {t['nome']} para imprimir.")
     emp = empresa_row(a["empresa_id"])
     v = db.loads(e["valores"], {})
     x = folhas.e
@@ -858,7 +919,7 @@ def laudo(eid: int):
         corpo = (folhas.cabecalho(folhas.dmy(e["data"])) + "<h1>AUDIOMETRIA TONAL OCUPACIONAL</h1>"
                  + f'<div class="sub">NR-7, Anexo II · {"Exame de referência (inicial)" if cls.get("ord_exame") == 1 else "Exame sequencial"}</div>'
                  + "<h2>Identificação</h2>" + ident
-                 + "<h2>Condições do exame</h2><div class=\"grade\">" + folhas.campo("Repouso auditivo", f"{v.get('repouso_horas', '')} horas" if v.get("repouso_horas") is not None else "")
+                 + "<h2>Condições do exame</h2><div class=\"grade\">" + folhas.campo("Repouso auditivo", f"{v['repouso_horas']:g} horas".replace(".", ",") if v.get("repouso_horas") is not None else "")
                  + folhas.campo("Meatoscopia", f"OD: {v.get('meatoscopia_od', '—')} · OE: {v.get('meatoscopia_oe', '—')}")
                  + folhas.campo("Audiômetro", v.get("audiometro", "")) + folhas.campo("Última aferição acústica", folhas.dmy(v.get("aferido_em"))) + "</div>"
                  + "<h2>Audiograma</h2><div class=\"audios\"><div><b>Orelha direita</b>" + folhas.audiograma_svg(v.get("od") or {}, "od") + "</div>"
@@ -908,6 +969,9 @@ def acao(aid: int, acao: str, body: dict = Body(default={})):
                 erro("Já existe outro exame desse tipo em aberto para este colaborador: use aquele.", 409)
             novo = "em_atendimento" if a["status"] == "concluido" else "agendado"
             c.execute("UPDATE atendimentos SET status = ?, concluido_em = NULL, motivo_cancelamento = '', atualizado_em = ? WHERE id = ?", (novo, agora, aid))
+            # already sent: concluding again prepares the rectification (sst.evento)
+            c.execute("UPDATE esocial_eventos SET observacao = 'Reaberto depois de enviado: ao concluir de novo, o Navid prepara a retificação.' "
+                      "WHERE ref = ? AND status = 'enviado'", (f"atendimento:{aid}",))
             c.execute("UPDATE esocial_eventos SET observacao = 'O atendimento foi reaberto: confira antes de enviar.' WHERE ref = ? AND status = 'pendente'",
                       (f"atendimento:{aid}",))
         elif acao == "entregar":

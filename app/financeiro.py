@@ -1039,6 +1039,8 @@ def editar_lancamento(lid: int, body: dict = Body(...), escopo: str = "este"):
 def apagar_lancamento(lid: int, escopo: str = "este"):
     """This entry, or ("proximos") this one and the later ones of its series that were not paid."""
     l = _lancamento(lid)
+    if db.value("SELECT 1 FROM faturas WHERE lancamento_id = ? AND status != 'cancelada'", lid):
+        raise HTTPException(409, "Este lançamento é de uma fatura de empresa: cancele a fatura em Financeiro, Faturas das empresas.")
     with db.tx() as c:
         c.execute("DELETE FROM lancamentos WHERE id = ?", (lid,))
         n = 0

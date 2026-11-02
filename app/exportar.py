@@ -196,6 +196,7 @@ def montar(destino=None):
             z.writestr(f"dados-clinicos/{p['id']}-{_arquivo(p['nome'])}.txt", clinico(p))
         anexos = _anexos(z, {p["id"]: f"{p['id']}-{_arquivo(p['nome'])}" for p in pacientes})
         z.writestr("anexos.csv", _planilha(ANEXOS, anexos))
+        ocupacional = _ocupacional(z)
         z.writestr("LEIA-ME.txt", "Dados da clínica exportados do Navid em " + db.now().strftime("%d/%m/%Y às %H:%M") + ".\n\n"
                    "pacientes.csv, sessoes.csv, cobrancas.csv e pagamentos.csv abrem em qualquer planilha (separadas por ponto e vírgula).\n"
                    "Em prontuarios/, o prontuário de cada paciente, com as evoluções finalizadas.\n"
@@ -204,7 +205,35 @@ def montar(destino=None):
                    "Em pacientes/, a pasta de cada paciente com anexos/: cada arquivo anexado a um registro do prontuário (fotos de anotações, "
                    "desenhos, PDFs, Word), no formato em que foi enviado, com o nome começando pela data e pelo registro. Os arquivos tirados "
                    "de um registro já salvo ficam em anexos/removidos/. A lista de todos, com o registro de cada um, está em anexos.csv.\n\n"
-                   "São dados de saúde, protegidos pelo sigilo profissional e pela LGPD: guarde este arquivo em lugar seguro.\n")
+                   + ("Em medicina-do-trabalho/, uma planilha por tabela da medicina do trabalho (" + ", ".join(ocupacional) + "): empresas, "
+                      "estrutura, riscos e PCMSO, colaboradores, afastamentos, atendimentos e exames com os resultados, ASOs, PGR, documentos, CATs, "
+                      "eventos do eSocial, faturas, pedidos das empresas, os acessos do portal (sem senhas) e as pesquisas psicossociais anônimas. "
+                      "O prontuário ocupacional fica guardado por 20 anos depois do desligamento (NR-7).\n\n" if ocupacional else "")
+                   + "São dados de saúde, protegidos pelo sigilo profissional e pela LGPD: guarde este arquivo em lugar seguro.\n")
+
+
+# Navid Medicina do Trabalho: every table of the clinic's occupational work, as it is kept (the portal's logins without
+# their passwords nor invite codes)
+TABELAS_OC = ["empresas", "empresa_unidades", "empresa_setores", "empresa_cargos", "cargo_riscos", "cargo_exames", "exames_catalogo", "trabalhadores",
+              "afastamentos", "atendimentos", "atendimento_exames", "pgr_riscos", "pgr_acoes", "sst_documentos", "cats", "esocial_eventos", "faturas",
+              "fatura_itens", "empresa_solicitacoes", "psico_pesquisas", "psico_respostas"]
+
+
+def _ocupacional(z: zipfile.ZipFile) -> list[str]:
+    feitas = []
+    for t in TABELAS_OC:
+        linhas = db.rows(f"SELECT * FROM {t} ORDER BY id") if t != "exames_catalogo" else db.rows("SELECT * FROM exames_catalogo ORDER BY chave")
+        if not linhas:
+            continue
+        cols = [(c, c) for c in linhas[0]]
+        z.writestr(f"medicina-do-trabalho/{t}.csv", _planilha(cols, linhas))
+        feitas.append(t)
+    acessos = db.rows("SELECT a.empresa_id, u.nome, u.email, a.master, a.permissoes, a.setores, a.unidades, a.cargo, a.ativo, a.convidado_em "
+                      "FROM empresa_usuarios a JOIN users u ON u.id = a.user_id ORDER BY a.empresa_id, u.nome")
+    if acessos:
+        z.writestr("medicina-do-trabalho/acessos_do_portal.csv", _planilha([(c, c) for c in acessos[0]], acessos))
+        feitas.append("acessos_do_portal")
+    return feitas
 
 
 def _pedacos(f, tamanho: int = 1024 * 1024):

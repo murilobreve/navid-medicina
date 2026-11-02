@@ -300,7 +300,7 @@ def aplicar_pgr(eid: int):
 def _cab_empresa(e: dict) -> str:
     end = ", ".join(x for x in (e["logradouro"], e["numero"], e["bairro"], e["cidade"], e["uf"]) if x)
     return ("<h2>Identificação da empresa</h2><div class=\"grade\">" + folhas.campo("Razão social", e["razao_social"])
-            + folhas.campo("CNPJ/CPF/CAEPF", normas.cnpj_fmt(e["inscricao"])) + folhas.campo("CNAE", e["cnae"])
+            + folhas.campo("CNPJ/CPF/CAEPF", normas.cnpj_fmt(e["inscricao"])) + folhas.campo("CNAE", normas.cnae_fmt(e["cnae"]))
             + folhas.campo("Grau de risco (NR-4)", e["grau_risco"]) + folhas.campo("Endereço", end) + folhas.campo("Atividade", e["atividade"])
             + folhas.campo("Colaboradores ativos", db.value("SELECT COUNT(*) FROM trabalhadores WHERE empresa_id = ? AND status != 'desligado'", e["id"]))
             + "</div>")
@@ -456,7 +456,8 @@ def pcmso_html(eid: int):
     setores = {s["id"]: s["nome"] for s in est["setores"]}
     funcoes = ""
     for k in est["cargos"]:
-        riscos = "; ".join(f"{normas.TIPOS_RISCO.get(r['tipo'], (r['tipo'],))[0]}: {r['agente']}" for r in k["riscos"]) or "Não informados"
+        riscos = "; ".join(r["agente"] if r["tipo"] == "ausencia" else f"{normas.TIPOS_RISCO.get(r['tipo'], (r['tipo'],))[0]}: {r['agente']}"
+                           for r in k["riscos"]) or "Não informados"
         meses = normas.meses_clinico(any(r["tipo"] != "ausencia" for r in k["riscos"]), k["periodicidade_clinica"])
         linhas = [["Exame clínico ocupacional", "Sim", f"{meses} meses", "Sim", "Sim", "Sim"]]
         for ex in k["exames"]:
@@ -545,9 +546,9 @@ def editar_cat(cid: int, body: dict = Body(...)):
     with db.tx() as c:
         c.execute(f"UPDATE cats SET {', '.join(k + ' = ?' for k in d)} WHERE id = ?", (*d.values(), cid))
         registrar(c, "Atualizou uma CAT.")
-    novo = {**atual, **d}  # the accident's day or a death changes the S-2210's deadline, while it was not sent
+    novo = {**atual, **d}  # the accident's day or a death changes the S-2210's deadline; already sent, it becomes a rectification
     evento(evento_="S-2210", empresa_id=atual["empresa_id"], trabalhador_id=atual["trabalhador_id"], ref=f"cat:{cid}", referencia_em=novo["data_acidente"],
-           prazo=normas.prazo_esocial("S-2210", novo["data_acidente"], obito=bool(novo["obito"])))
+           prazo=normas.prazo_esocial("S-2210", novo["data_acidente"], obito=bool(novo["obito"])), retificar=any(atual[k] != v for k, v in d.items()))
     return {"ok": True}
 
 
@@ -556,6 +557,9 @@ def apagar_cat(cid: int):
     exigir("documentos_sst", "esocial")
     if not db.value("SELECT 1 FROM cats WHERE id = ?", cid):
         erro("CAT não encontrada.", 404)
+    if db.value("SELECT 1 FROM esocial_eventos WHERE ref = ? AND status = 'enviado'", f"cat:{cid}"):
+        erro("Esta CAT já foi enviada ao eSocial: para corrigir, edite (o Navid prepara a retificação); para anular, use a exclusão (S-3000) "
+             "no software de transmissão.", 409)
     with db.tx() as c:
         c.execute("DELETE FROM esocial_eventos WHERE ref = ? AND status = 'pendente'", (f"cat:{cid}",))
         c.execute("DELETE FROM cats WHERE id = ?", (cid,))
@@ -568,9 +572,31 @@ def _contrato_esocial(eid: int) -> bool:
     return db.loads(db.value("SELECT contrato FROM empresas WHERE id = ?", eid), {}).get("esocial", True) is not False
 
 
-def evento(*, evento_: str, empresa_id: int, trabalhador_id: int | None, ref: str, referencia_em: str, prazo: date) -> None:
-    """Põe (ou atualiza, enquanto não foi enviado) um evento na fila, quando a clínica envia o eSocial da empresa."""
+def evento(*, evento_: str, empresa_id: int, trabalhador_id: int | None, ref: str, referencia_em: str, prazo: date, retificar: bool = False) -> None:
+    """Põe (ou atualiza, enquanto não foi enviado) um evento na fila, quando a clínica envia o eSocial da empresa. Um
+    evento já enviado que mudou (a data, um ASO reaberto e concluído de novo, uma CAT corrigida) vira uma retificação
+    na fila, ligada ao enviado (o recibo dele vai no XML)."""
     if not _contrato_esocial(empresa_id):
+        return
+    ex = db.row("SELECT * FROM esocial_eventos WHERE evento = ? AND ref = ?", evento_, ref)
+    if ex and ex["status"] == "enviado":
+        reaberto = ex["observacao"].startswith("Reaberto")
+        if not (retificar or reaberto or ex["referencia_em"] != referencia_em):
+            return
+        prazo_r = max(prazo, hoje())  # a correction goes as soon as possible
+        with db.tx() as c:
+            pend = c.execute("SELECT id FROM esocial_eventos WHERE retifica_id = ? AND status = 'pendente'", (ex["id"],)).fetchone()
+            if pend:
+                c.execute("UPDATE esocial_eventos SET referencia_em = ?, prazo = ? WHERE id = ?", (referencia_em, prazo_r.isoformat(), pend["id"]))
+            else:
+                n = (c.execute("SELECT COUNT(*) FROM esocial_eventos WHERE retifica_id = ?", (ex["id"],)).fetchone()[0] or 0) + 1
+                c.execute("INSERT INTO esocial_eventos (evento, empresa_id, trabalhador_id, ref, referencia_em, prazo, observacao, retifica_id, criado_em) "
+                          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                          (evento_, empresa_id, trabalhador_id, f"{ref}:ret:{n}", referencia_em, prazo_r.isoformat(),
+                           f"Retificação do evento enviado (recibo {ex['recibo'] or 'sem número anotado'}): os dados mudaram depois do envio.",
+                           ex["id"], iso(db.now())))
+            if reaberto:
+                c.execute("UPDATE esocial_eventos SET observacao = 'Retificado: veja a retificação na fila.' WHERE id = ?", (ex["id"],))
         return
     with db.tx() as c:
         c.execute("INSERT INTO esocial_eventos (evento, empresa_id, trabalhador_id, ref, referencia_em, prazo, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?) "
@@ -595,9 +621,12 @@ def evento_s2240(tid: int) -> None:
         return
     # a new event when the agents the S-2240 reports change (an ergonomic or accident risk alone stays in the PGR)
     assinatura = "|".join(f"{r['tipo']}:{r['agente']}" for r in _agentes_s2240(t["cargo_id"])["agentes"] if r["tipo"] != "ausencia") or "sem riscos"
-    ref = f"trabalhador:{tid}:{t['cargo_id']}:{hashlib.sha1(assinatura.encode()).hexdigest()[:8]}"
-    if db.value("SELECT 1 FROM esocial_eventos WHERE evento = 'S-2240' AND ref = ?", ref):
-        return
+    chave = f"trabalhador:{tid}:{t['cargo_id']}:{hashlib.sha1(assinatura.encode()).hexdigest()[:8]}"
+    ultimo = db.value("SELECT ref FROM esocial_eventos WHERE evento = 'S-2240' AND trabalhador_id = ? AND status != 'dispensado' AND retifica_id IS NULL "
+                      "ORDER BY id DESC LIMIT 1", tid)
+    if ultimo and (ultimo == chave or ultimo.startswith(chave + ":")):
+        return  # the same function and the same agents as the last condition informed
+    ref = chave if not db.value("SELECT 1 FROM esocial_eventos WHERE evento = 'S-2240' AND ref = ?", chave) else f"{chave}:{hoje().isoformat()}"
     # a new hire counts from the admission; someone who already worked there when the clinic took over (or a change), from today
     adm = normas.data(t["admissao"])
     primeiro = not db.value("SELECT 1 FROM esocial_eventos WHERE evento = 'S-2240' AND trabalhador_id = ?", tid)
@@ -640,8 +669,9 @@ def fila_esocial(status: str = "pendente", empresa_id: int | None = None, evento
     sem_codigo = [x["nome"] for x in catalogo_exames() if x["ativo"] and x["chave"] != "clinico" and not x["tabela27"]
                   and db.value("SELECT 1 FROM atendimento_exames WHERE exame = ? AND status = 'realizado'", x["chave"])]
     return {"eventos": eventos, "tipos": normas.ESOCIAL_EVENTOS, "sem_codigo": sem_codigo,
-            "nota": "O Navid prepara os eventos e os prazos. A transmissão é assinada com o certificado digital da empresa, ou com a procuração "
-                    "eletrônica da Receita no perfil SST, pelo software de transmissão."}
+            "nota": "O Navid prepara os eventos, os prazos e os rascunhos. Para transmitir pela empresa, a clínica usa a procuração eletrônica "
+                    "do perfil \"eSocial – Grupo SST\" no e-CAC (o manual do eSocial não aceita a clínica guardar o certificado do cliente), "
+                    "no software de transmissão."}
 
 
 @router.post("/oc/esocial/{vid}/{acao}")
@@ -683,10 +713,18 @@ def dados_s2220(aid: int) -> dict:
 
 
 def _xml_s2220(ev: dict) -> tuple[str, str, list[str]]:
-    """(the file's name, the XML draft, what is missing) of a pending S-2220."""
+    """(the file's name, the XML draft, what is missing) of a pending S-2220. The exams' results (indResult) only for
+    the physician, and only with the worker's authorization."""
     d = dados_s2220(int(ev["ref"].split(":")[1]))
-    faltam = [x for x, ok in (("CPF do colaborador", d["cpf"]), ("inscrição da empresa", d["inscricao"]), ("CRM do médico", (d["medico"] or {}).get("crm")))
-              if not ok] + [f"código da Tabela 27 de {x['nome']}" for x in d["exames"] if not x["codigo"]]
+    if not pode("exame_clinico"):
+        d["autoriza_resultado"] = False
+    if ev.get("retifica_id"):
+        d["retificar_recibo"] = db.value("SELECT recibo FROM esocial_eventos WHERE id = ?", ev["retifica_id"]) or ""
+    faltam = [x for x, ok in (("CPF do colaborador", d["cpf"]), ("inscrição da empresa", d["inscricao"]), ("CRM do médico", (d["medico"] or {}).get("crm")),
+                              ("matrícula do colaborador (a mesma do S-2200 da empresa)", d["matricula"])) if not ok] \
+        + [f"código da Tabela 27 de {x['nome']}" for x in d["exames"] if not x["codigo"]] \
+        + (["o eSocial identifica o empregador pelo CNPJ ou CPF: a empresa está cadastrada com CAEPF ou CNO"] if d["tp_insc"] in (3, 4) else []) \
+        + (["o número do recibo do evento que esta retificação corrige"] if ev.get("retifica_id") and not d.get("retificar_recibo") else [])
     xml = normas.xml_s2220(d, sequencial=ev["id"] % 100000, agora=db.now())
     if faltam:
         xml = xml.replace("?>", "?>\n<!-- Atenção, falta: " + "; ".join(faltam) + " -->", 1)
@@ -758,7 +796,7 @@ def ver_evento(vid: int):
         out["aviso"] = "O atendimento deste evento foi apagado: dispense o evento."
     elif ev["evento"] == "S-2220":
         out["dados"] = dados_s2220(rid)
-        if not out["dados"]["autoriza_resultado"]:
+        if not out["dados"]["autoriza_resultado"] or not pode("exame_clinico"):  # a result is clinical: the physician's
             for x in out["dados"]["exames"]:
                 x["ind"] = None
     elif ev["evento"] == "S-2240":

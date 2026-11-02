@@ -157,12 +157,13 @@ def catalogo_exames() -> list[dict]:
                     "preco": s["preco"] if s.get("preco") is not None else preco,
                     "tabela27": s["tabela27"] if s.get("tabela27") is not None and chave in salvos else normas.TABELA27.get(chave, ""),
                     "preparo": s["preparo"] if s.get("preparo") is not None else normas.PREPARO.get(chave, ""),
+                    "preparo_padrao": normas.PREPARO.get(chave, ""), "preparo_da_clinica": s.get("preparo") is not None,
                     "ativo": bool(s.get("ativo", 1)), "proprio": False})
     for chave, s in salvos.items():
         if chave not in normas.EXAMES:
             out.append({"chave": chave, "nome": s["nome"], "grupo": s["grupo"] or "outro", "area": s["area"] or "exames",
-                        "preco": s["preco"] or 0.0, "tabela27": s["tabela27"] or "", "preparo": s["preparo"] or "", "ativo": bool(s["ativo"]),
-                        "proprio": True})
+                        "preco": s["preco"] or 0.0, "tabela27": s["tabela27"] or "", "preparo": s["preparo"] or "", "preparo_padrao": "",
+                        "preparo_da_clinica": True, "ativo": bool(s["ativo"]), "proprio": True})
     return out
 
 
@@ -212,8 +213,11 @@ def mudar_exame_catalogo(chave: str, body: dict = Body(...)):
     atual = exame_info(chave)
     if not atual:
         erro("Exame não encontrado.", 404)
+    if set(body) - {"preparo"} and not pode("configuracoes", "financeiro_caixa", "esocial", "pcmso"):
+        erro("O seu acesso muda só o preparo do exame; preço, código do eSocial e se aparece ficam com quem cuida deles.", 403)
     salvo = db.row("SELECT preparo FROM exames_catalogo WHERE chave = ?", chave) or {}
-    preparo = texto_longo(body["preparo"], 400) if "preparo" in body else salvo.get("preparo")  # NULL: Navid's own text
+    # null (or nothing) goes back to Navid's own text; "" is the clinic saying the exam needs no preparation
+    preparo = (None if body["preparo"] is None else texto_longo(body["preparo"], 400)) if "preparo" in body else salvo.get("preparo")
     preco = valor(body["preco"], "O preço") if "preco" in body else atual["preco"]
     t27 = digitos(body["tabela27"])[:4] if "tabela27" in body else atual["tabela27"]
     ativo = int(bool(body["ativo"])) if "ativo" in body else int(atual["ativo"])
@@ -487,8 +491,9 @@ def apagar_empresa(eid: int):
     """Só sem histórico: uma empresa com exames feitos fica inativa (o prontuário guarda 20 anos, NR-7)."""
     exigir("empresas_editar")
     e = empresa_row(eid)
-    if db.value("SELECT 1 FROM atendimentos WHERE empresa_id = ? AND status = 'concluido'", eid) or db.value("SELECT 1 FROM faturas WHERE empresa_id = ?", eid):
-        erro("Esta empresa tem exames ou faturas: o histórico fica guardado. Marque como inativa.", 409)
+    if (db.value("SELECT 1 FROM atendimentos WHERE empresa_id = ? AND status = 'concluido'", eid) or db.value("SELECT 1 FROM faturas WHERE empresa_id = ?", eid)
+            or db.value("SELECT 1 FROM cats WHERE empresa_id = ?", eid) or db.value("SELECT 1 FROM esocial_eventos WHERE empresa_id = ? AND status = 'enviado'", eid)):
+        erro("Esta empresa tem exames, faturas, CAT ou eventos enviados ao eSocial: o histórico fica guardado. Marque como inativa.", 409)
     if not master():
         erro("Só o(a) responsável pela clínica apaga uma empresa.", 403)
     emails = [r["email"] for r in db.rows("SELECT u.email FROM users u JOIN empresa_usuarios a ON a.user_id = u.id WHERE a.empresa_id = ?", eid)]
@@ -630,7 +635,8 @@ def criar_cargo(eid: int, body: dict) -> int:
         cur = c.execute("INSERT INTO empresa_cargos (empresa_id, setor_id, nome, cbo, descricao, ghe, aptidoes, periodicidade_clinica) "
                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                         (eid, setor, nome, digitos(body.get("cbo"))[:6], texto_longo(body.get("descricao"), 3000), txt(body.get("ghe"), 60),
-                         db.dumps(_aptidoes(body.get("aptidoes"))), inteiro(body.get("periodicidade_clinica"), "A periodicidade", 1, 60)))
+                         db.dumps(_aptidoes(body.get("aptidoes"))),
+                         inteiro(body.get("periodicidade_clinica"), "A periodicidade", 1, 24) if pode("pcmso") else None))
         registrar(c, f"Criou a função {nome}.")
     return cur.lastrowid
 
@@ -651,7 +657,7 @@ def editar_cargo(cid: int, body: dict = Body(...)):
     d = {"nome": txt(body.get("nome", k["nome"]), 120) or k["nome"], "setor_id": setor, "cbo": digitos(body.get("cbo", k["cbo"]))[:6],
          "descricao": texto_longo(body.get("descricao", k["descricao"]), 3000), "ghe": txt(body.get("ghe", k["ghe"]), 60),
          "aptidoes": db.dumps(_aptidoes(body["aptidoes"])) if "aptidoes" in body else k["aptidoes"],
-         "periodicidade_clinica": inteiro(body["periodicidade_clinica"], "A periodicidade", 1, 60) if "periodicidade_clinica" in body else k["periodicidade_clinica"],
+         "periodicidade_clinica": inteiro(body["periodicidade_clinica"], "A periodicidade", 1, 24) if "periodicidade_clinica" in body else k["periodicidade_clinica"],
          "ativo": int(bool(body.get("ativo", k["ativo"])))}
     with db.tx() as c:
         c.execute(f"UPDATE empresa_cargos SET {', '.join(x + ' = ?' for x in d)} WHERE id = ?", (*d.values(), cid))
@@ -695,6 +701,9 @@ def definir_riscos(cid: int, riscos: list) -> None:
 def riscos_do_cargo(cid: int, body: dict = Body(...)):
     exigir("pgr", "pcmso", "empresas_editar")
     definir_riscos(cid, body.get("riscos"))
+    from . import sst  # the workers of this function: a new S-2240 when the agents it reports changed
+    for t in db.rows("SELECT id FROM trabalhadores WHERE cargo_id = ? AND status != 'desligado'", cid):
+        sst.evento_s2240(t["id"])
     return {"ok": True}
 
 
@@ -758,9 +767,10 @@ def dentro(t: dict, restricao: dict | None) -> bool:
 
 def _achar_ou_criar(c, tabela: str, eid: int, nome: str, extra: dict | None = None) -> int:
     assert tabela in ("empresa_setores", "empresa_cargos", "empresa_unidades")
-    r = c.execute(f"SELECT id FROM {tabela} WHERE empresa_id = ? AND nome = ? COLLATE NOCASE", (eid, nome)).fetchone()
-    if r:
-        return r[0]
+    alvo = normas.sem_acento(" ".join(nome.split()))  # "Producao" and "Produção", "Acougueiro" and "Açougueiro" are the same
+    for r in c.execute(f"SELECT id, nome FROM {tabela} WHERE empresa_id = ?", (eid,)).fetchall():
+        if normas.sem_acento(" ".join(r["nome"].split())) == alvo:
+            return r["id"]
     campos = {"empresa_id": eid, "nome": nome, **(extra or {})}
     return c.execute(f"INSERT INTO {tabela} ({', '.join(campos)}) VALUES ({', '.join('?' * len(campos))})", tuple(campos.values())).lastrowid
 
@@ -840,6 +850,9 @@ def criar_trabalhador(eid: int, body: dict, origem: str = "clinica", restricao: 
         d = _gravar_estrutura(c, eid, d)
         if not dentro(d, restricao):
             erro("Esse setor ou unidade fica fora do seu acesso.", 403)
+        # the same CPF twice in one company, checked again inside the write (two saves at once would both pass the first check)
+        if d.get("cpf") and c.execute("SELECT 1 FROM trabalhadores WHERE empresa_id = ? AND cpf = ?", (eid, d["cpf"])).fetchone():
+            erro("Já existe um colaborador com este CPF nesta empresa.", 409)
         cur = c.execute(f"INSERT INTO trabalhadores ({', '.join(d)}, empresa_id, origem, criado_em) VALUES ({', '.join('?' * len(d))}, ?, ?, ?)",
                         (*d.values(), eid, origem, agora))
         tid = cur.lastrowid
@@ -867,7 +880,7 @@ def atualizar_trabalhador(tid: int, body: dict, restricao: dict | None = None) -
         if not dentro(d, restricao):
             erro("Esse setor ou unidade fica fora do seu acesso.", 403)
         if "proximo_meses" in body:
-            d["proximo_meses"] = inteiro(body["proximo_meses"], "A periodicidade", 1, 60)
+            d["proximo_meses"] = inteiro(body["proximo_meses"], "A periodicidade", 1, 24)
         mudou_cargo = d.get("cargo_id") != t["cargo_id"]
         c.execute(f"UPDATE trabalhadores SET {', '.join(k + ' = ?' for k in d)}, atualizado_em = ? WHERE id = ?", (*d.values(), iso(db.now()), tid))
         registrar(c, f"Atualizou o cadastro de {d['nome']}.")
@@ -891,6 +904,7 @@ def trabalhador_publico(t: dict, nomes: dict | None = None) -> dict:
 def situacoes(onde: str = "1", args: tuple = ()) -> dict[int, dict]:
     """A situação (normas.proximos_exames) dos colaboradores que `onde` escolhe (sobre o alias t de trabalhadores),
     calculada de uma vez: poucas consultas para a empresa inteira."""
+    sincronizar_afastados()
     trab = db.rows(f"SELECT t.* FROM trabalhadores t WHERE {onde}", *args)
     if not trab:
         return {}
@@ -920,7 +934,8 @@ def situacoes(onde: str = "1", args: tuple = ()) -> dict[int, dict]:
     for t in trab:
         cargo = cargos.get(t["cargo_id"]) or {}
         s = normas.proximos_exames(status=t["status"], admissao=t["admissao"], expostos=expostos.get(t["cargo_id"], 0) > 0,
-                                   meses_definidos=t["proximo_meses"] or cargo.get("periodicidade_clinica"), matriz=matriz.get(t["cargo_id"], []),
+                                   meses_definidos=min([m for m in (t["proximo_meses"], cargo.get("periodicidade_clinica")) if m] or [0]) or None,
+                                   matriz=matriz.get(t["cargo_id"], []),
                                    atendimentos=concl.get(t["id"], []), exames_feitos=feitos.get(t["id"], []), afastamentos=afast.get(t["id"], []),
                                    desligamento=t["desligamento"], grau_risco=graus.get(t["empresa_id"]), cargo_atual=t["cargo_id"], hoje=dia)
         out[t["id"]] = {**s, "empresa_id": t["empresa_id"]}
@@ -971,7 +986,9 @@ def lista_trabalhadores(empresa_id: int | None = None, busca: str = "", situacao
         s = sits.get(t["id"]) or {}
         if t["status"] == "desligado" and status not in ("desligado", "todos") and s.get("situacao") != "pendente":
             continue  # the recently dismissed stay on the list only while the demissional is due
-        if situacao and s.get("situacao") != situacao and not (situacao == "atencao" and s.get("situacao") in ("vencido", "vencendo", "sem_aso", "pendente")):
+        if situacao and s.get("situacao") != situacao and not (situacao == "atencao" and s.get("situacao") in ("vencido", "vencendo", "sem_aso", "pendente")) \
+                and not (situacao == "urgente" and s.get("situacao") in ("vencido", "pendente")) \
+                and not (situacao == "dados" and not (t["cpf"] and t["nascimento"] and t["cargo_id"])):
             continue
         out.append({"id": t["id"], "nome": t["nome"], "cpf_fmt": normas.cpf_fmt(t["cpf"]) if t["cpf"] else "", "matricula": t["matricula"],
                     "empresa_id": t["empresa_id"], "empresa": nomes_emp.get(t["empresa_id"], ""), "setor_id": t["setor_id"], "setor": setores.get(t["setor_id"], ""),
@@ -1020,6 +1037,8 @@ def apagar_trabalhador(tid: int):
     t = trabalhador_row(tid)
     if db.value("SELECT 1 FROM atendimentos WHERE trabalhador_id = ? AND status NOT IN ('cancelado', 'solicitado')", tid):
         erro("Este colaborador tem exames: o prontuário fica guardado por 20 anos depois do desligamento (NR-7). Marque como desligado.", 409)
+    if db.value("SELECT 1 FROM cats WHERE trabalhador_id = ?", tid) or db.value("SELECT 1 FROM esocial_eventos WHERE trabalhador_id = ? AND status = 'enviado'", tid):
+        erro("Este colaborador tem CAT ou eventos enviados ao eSocial: o histórico fica guardado. Marque como desligado.", 409)
     with db.tx() as c:
         c.execute("DELETE FROM trabalhadores WHERE id = ?", (tid,))
         registrar(c, f"Apagou o cadastro de {t['nome']}.")
@@ -1040,10 +1059,24 @@ def afastar(tid: int, body: dict, restricao: dict | None = None) -> int:
     with db.tx() as c:
         cur = c.execute("INSERT INTO afastamentos (trabalhador_id, inicio, fim, motivo, observacao, informado_por, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?)",
                         (tid, inicio, fim, motivo, txt(body.get("observacao"), 300), autor(), iso(db.now())))
-        if not fim or normas.data(fim) >= hoje():
-            c.execute("UPDATE trabalhadores SET status = 'afastado', atualizado_em = ? WHERE id = ? AND status = 'ativo'", (iso(db.now()), tid))
         registrar(c, f"Registrou o afastamento de {t['nome']} desde {normas.data(inicio).strftime('%d/%m/%Y')}.")
+    sincronizar_afastados(tid)
     return cur.lastrowid
+
+
+def sincronizar_afastados(tid: int | None = None) -> None:
+    """The status follows the absences' dates: afastado while one is going on today, ativo once it ended (the return
+    exam then shows as pending) or before it starts. Only what changes is written."""
+    h = hoje().isoformat()
+    filtro, args = ("AND t.id = ?", (tid,)) if tid else ("", ())
+    em_curso = "EXISTS (SELECT 1 FROM afastamentos f WHERE f.trabalhador_id = t.id AND f.inicio <= ? AND (f.fim IS NULL OR f.fim >= ?))"
+    voltar = [r["id"] for r in db.rows(f"SELECT t.id FROM trabalhadores t WHERE t.status = 'afastado' AND NOT {em_curso} {filtro}", h, h, *args)]
+    afastar_ = [r["id"] for r in db.rows(f"SELECT t.id FROM trabalhadores t WHERE t.status = 'ativo' AND {em_curso} {filtro}", h, h, *args)]
+    if not voltar and not afastar_:
+        return
+    with db.tx() as c:
+        c.executemany("UPDATE trabalhadores SET status = 'ativo', atualizado_em = ? WHERE id = ? AND status = 'afastado'", [(iso(db.now()), i) for i in voltar])
+        c.executemany("UPDATE trabalhadores SET status = 'afastado', atualizado_em = ? WHERE id = ? AND status = 'ativo'", [(iso(db.now()), i) for i in afastar_])
 
 
 @router.post("/oc/trabalhadores/{tid}/afastamentos")
@@ -1064,7 +1097,7 @@ def mudar_afastamento(aid: int, body: dict, restricao: dict | None = None, empre
         erro("O fim do afastamento não pode ser antes do início.")
     with db.tx() as c:
         c.execute("UPDATE afastamentos SET fim = ?, observacao = ? WHERE id = ?", (fim, txt(body.get("observacao", a["observacao"]), 300), aid))
-        if fim and normas.data(fim) <= hoje():
+        if fim and normas.data(fim) <= hoje():  # the day it ends is the day back (the return exam shows as pending when due)
             c.execute("UPDATE trabalhadores SET status = 'ativo', atualizado_em = ? WHERE id = ? AND status = 'afastado'", (iso(db.now()), a["trabalhador_id"]))
         registrar(c, f"Registrou a volta de {a['nome']} ao trabalho." if fim and not a["fim"] else "Atualizou um afastamento.")
 
@@ -1079,9 +1112,13 @@ def editar_afastamento(aid: int, body: dict = Body(...)):
 @router.delete("/oc/afastamentos/{aid}")
 def apagar_afastamento(aid: int):
     exigir("empresas_editar")
+    a = db.row("SELECT trabalhador_id FROM afastamentos WHERE id = ?", aid)
+    if not a:
+        erro("Afastamento não encontrado.", 404)
     with db.tx() as c:
         c.execute("DELETE FROM afastamentos WHERE id = ?", (aid,))
         registrar(c, "Apagou um afastamento registrado por engano.")
+    sincronizar_afastados(a["trabalhador_id"])
     return {"ok": True}
 
 
@@ -1125,7 +1162,9 @@ def mensagem_convocacao(e: dict, pessoas: list[dict]) -> str:
     nome_c = clinica.get("nome_consultorio") or clinica.get("nome") or "a clínica"
     linhas = []
     for p in pessoas[:60]:
-        o_que = ", ".join(p["vencidos"]) if p["vencidos"] else next((x["texto"] for x in p["pendencias"]), "") or normas.SITUACOES.get(p["situacao"] or "", "")
+        # what is overdue and what is pending (a change of function, a return), both: the message is all the company reads
+        partes = ([", ".join(p["vencidos"]) + " (vencido)"] if p["vencidos"] else []) + [x["texto"].rstrip(".") for x in p["pendencias"]]
+        o_que = "; ".join(partes) or normas.SITUACOES.get(p["situacao"] or "", "")
         quando = f" (vence {normas.data(p['proximo']).strftime('%d/%m')})" if p.get("proximo") and p["situacao"] == "vencendo" else ""
         linhas.append(f"- {p['nome']}: {o_que}{quando}")
     resto = f"\n(e mais {len(pessoas) - 60})" if len(pessoas) > 60 else ""
@@ -1148,9 +1187,10 @@ def convocar(eid: int, body: dict = Body(default={})):
     if not pessoas:
         erro("Ninguém desta empresa precisa de exame agora (quem já tem exame pedido ou marcado fica de fora).")
     texto = mensagem_convocacao(e, pessoas)
-    with db.tx() as c:
-        c.executemany("UPDATE trabalhadores SET convocado_em = ? WHERE id = ?", [(iso(db.now()), p["id"]) for p in pessoas])
-        registrar(c, f"Convocou {len(pessoas)} colaborador(es) de {e['nome_fantasia'] or e['razao_social']} para exames.")
+    if not body.get("previa"):  # previa: true shows the message without recording a convocation nobody sent
+        with db.tx() as c:
+            c.executemany("UPDATE trabalhadores SET convocado_em = ? WHERE id = ?", [(iso(db.now()), p["id"]) for p in pessoas])
+            registrar(c, f"Convocou {len(pessoas)} colaborador(es) de {e['nome_fantasia'] or e['razao_social']} para exames.")
     tel = e["contato_telefone"] or e["telefone"]
     return {"mensagem": texto, "telefone": tel, "whatsapp": link_whatsapp(tel, texto) if tel else None,
             "email": e["contato_email"] or e["email"], "convocados": len(pessoas)}
@@ -1161,7 +1201,7 @@ FRASE_CONVOCACAO = {"admissional": "o exame admissional", "retorno": "o exame de
 
 
 @router.post("/oc/trabalhadores/{tid}/convocar")
-def convocar_um(tid: int):
+def convocar_um(tid: int, body: dict = Body(default={})):
     exigir("empresas_editar", "atend_editar")
     t = trabalhador_row(tid)
     e = empresa_row(t["empresa_id"])
@@ -1177,9 +1217,10 @@ def convocar_um(tid: int):
         o_que = "o exame ocupacional"
     texto = (f"Olá, {t['nome'].split(' ')[0]}! Aqui é da {nome_c}, a clínica de medicina do trabalho da {e['nome_fantasia'] or e['razao_social']}. "
              f"Está na hora de fazer {o_que}. Qual o melhor dia para você vir?")
-    with db.tx() as c:
-        c.execute("UPDATE trabalhadores SET convocado_em = ? WHERE id = ?", (iso(db.now()), tid))
-        registrar(c, f"Convocou {t['nome']} para exame.")
+    if not body.get("previa"):
+        with db.tx() as c:
+            c.execute("UPDATE trabalhadores SET convocado_em = ? WHERE id = ?", (iso(db.now()), tid))
+            registrar(c, f"Convocou {t['nome']} para exame.")
     return {"mensagem": texto, "telefone": t["telefone"], "whatsapp": link_whatsapp(t["telefone"], texto) if t["telefone"] else None}
 
 
@@ -1224,7 +1265,7 @@ SINONIMOS = {
     "nascimento": ("nascimento", "data de nascimento", "dt nascimento", "data nascimento", "dt nasc", "nasc", "data nasc"),
     "sexo": ("sexo", "genero"),
     "admissao": ("admissao", "data de admissao", "dt admissao", "data admissao", "admitido em", "data de entrada"),
-    "matricula": ("matricula", "registro", "re", "chapa", "codigo", "cod", "id"),
+    "matricula": ("matricula", "matricula esocial", "registro", "re", "chapa", "n matricula", "no matricula", "numero da matricula"),
     "setor": ("setor", "departamento", "area", "lotacao", "centro de custo", "secao"),
     "cargo": ("cargo", "funcao", "ocupacao", "cargo funcao", "cargo/funcao"),
     "unidade": ("unidade", "filial", "estabelecimento", "obra", "loja", "local"),
@@ -1241,15 +1282,20 @@ def _chave_titulo(t: str) -> str:
 
 
 def _mapa(colunas: list[str]) -> dict[str, int]:
+    """Each field's column: the exact titles first (a real "Matrícula" wins over "Matrícula anterior"), then titles that
+    start with a long synonym ("Data de admissão no cargo")."""
     out: dict[str, int] = {}
     titulos = [_chave_titulo(c) for c in colunas]
-    for campo, sins in SINONIMOS.items():
-        for j, t in enumerate(titulos):
-            if j in out.values():
+    for exato in (True, False):
+        for campo, sins in SINONIMOS.items():
+            if campo in out:
                 continue
-            if t in sins or any(t.startswith(s + " ") for s in sins if len(s) > 3):
-                out[campo] = j
-                break
+            for j, t in enumerate(titulos):
+                if j in out.values():
+                    continue
+                if (t in sins) if exato else any(t.startswith(s + " ") for s in sins if len(s) > 3):
+                    out[campo] = j
+                    break
     return out
 
 
@@ -1297,8 +1343,13 @@ def importar_previa(eid: int, body: dict, restricao: dict | None = None) -> dict
     mapa = {k: int(v) for k, v in (body.get("mapa") or {}).items() if k in SINONIMOS and str(v).lstrip("-").isdigit() and int(v) >= 0} or _mapa(p["colunas"])
     if "nome" not in mapa:
         erro("Não achei a coluna do nome. Diga qual é (mapa) ou ponha um título como Nome na primeira linha.")
-    por_cpf = {r["cpf"]: r["id"] for r in db.rows("SELECT id, cpf FROM trabalhadores WHERE empresa_id = ? AND cpf != ''", eid)}
-    por_mat = {r["matricula"].lower(): r["id"] for r in db.rows("SELECT id, matricula FROM trabalhadores WHERE empresa_id = ? AND matricula != ''", eid)}
+    existentes = db.rows("SELECT id, cpf, matricula, nome, setor_id, unidade_id FROM trabalhadores WHERE empresa_id = ?", eid)
+    por_cpf = {r["cpf"]: r["id"] for r in existentes if r["cpf"]}
+    por_mat = {r["matricula"].lower(): r["id"] for r in existentes if r["matricula"]}
+    cpfs_de = {r["id"]: r["cpf"] for r in existentes}
+    fora_row = {r["id"]: r for r in existentes}
+    nomes_existentes = {normas.sem_acento(r["nome"]) for r in existentes}
+    vistas_mat: set[str] = set()
     setores = {normas.sem_acento(r["nome"]): r for r in db.rows("SELECT id, nome FROM empresa_setores WHERE empresa_id = ?", eid)}
     linhas, vistos_cpf = [], set()
     for n, bruta in enumerate(p["linhas"][:MAX_IMPORTACAO], start=1):
@@ -1342,7 +1393,22 @@ def importar_previa(eid: int, body: dict, restricao: dict | None = None) -> dict
                 erros.append("Setor fora do seu acesso.")
         alvo = por_cpf.get(cpf) if cpf else None
         if not alvo and dados.get("matricula"):
-            alvo = por_mat.get(dados["matricula"].lower())
+            pela_mat = por_mat.get(dados["matricula"].lower())
+            # the same matrícula with another CPF is another person (or a column that is not the matrícula): never merged
+            if pela_mat and cpf and cpfs_de.get(pela_mat) and cpfs_de[pela_mat] != cpf:
+                erros.append(f"Matrícula {dados['matricula']} já é de outra pessoa (outro CPF).")
+            else:
+                alvo = pela_mat
+        if dados.get("matricula"):
+            mat = dados["matricula"].lower()
+            if mat in vistas_mat:
+                erros.append(f"Matrícula {dados['matricula']} repetida na planilha.")
+            vistas_mat.add(mat)
+        if alvo and restricao and not dentro(fora_row.get(alvo) or {}, restricao):
+            erros.append("CPF de alguém fora do seu acesso.")  # never says who, nor "atualizar"
+            alvo = None
+        if not cpf and not dados.get("matricula") and normas.sem_acento(dados.get("nome", "")) in nomes_existentes:
+            avisos.append("Sem CPF nem matrícula, e já existe alguém com este nome: confira se não é repetido.")
         linhas.append({"n": n, "dados": dados, "erros": erros, "avisos": avisos, "acao": "atualizar" if alvo else "novo", "trabalhador_id": alvo})
     ok = [l for l in linhas if not l["erros"]]
     return {"colunas": p["colunas"], "mapa": mapa, "campos": CAMPOS_IMPORT, "linhas": linhas, "avisos": p["avisos"] +
@@ -1365,7 +1431,10 @@ def importar_confirmar(eid: int, body: dict, origem: str = "importacao", restric
             cpf = digitos(dados.get("cpf"))
             alvo = db.value("SELECT id FROM trabalhadores WHERE empresa_id = ? AND cpf = ?", eid, cpf) if cpf else None
             if not alvo and dados.get("matricula"):
-                alvo = db.value("SELECT id FROM trabalhadores WHERE empresa_id = ? AND matricula = ? COLLATE NOCASE", eid, dados["matricula"])
+                r = db.row("SELECT id, cpf FROM trabalhadores WHERE empresa_id = ? AND matricula = ? COLLATE NOCASE", eid, dados["matricula"])
+                if r and cpf and r["cpf"] and r["cpf"] != cpf:
+                    erro(f"Matrícula {dados['matricula']} já é de outra pessoa (outro CPF).")
+                alvo = r["id"] if r else None
             if alvo:
                 atualizar_trabalhador(alvo, dados, restricao)
                 atualizados += 1

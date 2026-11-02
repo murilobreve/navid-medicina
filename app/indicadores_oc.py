@@ -67,7 +67,8 @@ def indicadores(meses: int = 6, empresa_id: int | None = None) -> dict:
     ev = db.rows(f"SELECT v.prazo, v.enviado_em FROM esocial_eventos v WHERE v.status = 'enviado' AND substr(v.enviado_em, 1, 7) BETWEEN ? AND ? "
                  + ("AND v.empresa_id = ?" if empresa_id else ""), de, ate, *args)
     audios = db.rows(f"SELECT e.valores FROM atendimento_exames e JOIN atendimentos a ON a.id = e.atendimento_id WHERE e.exame = 'audiometria' "
-                     f"AND e.status = 'realizado' AND substr(COALESCE(e.data, a.aso_data), 1, 7) BETWEEN ? AND ? {filtro}", de, ate, *args)
+                     f"AND e.status = 'realizado' AND a.status = 'concluido' AND substr(COALESCE(e.data, a.aso_data), 1, 7) BETWEEN ? AND ? {filtro}",
+                     de, ate, *args)
     evol = Counter()
     for x in audios:
         cls = (db.loads(x["valores"], {}) or {}).get("classificacao") or {}

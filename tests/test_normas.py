@@ -100,7 +100,8 @@ def test_matriz_de_risco_e_sugestoes():
 def test_prazos_do_esocial():
     assert normas.prazo_esocial("S-2220", "2026-10-05") == date(2026, 11, 16)  # dia 15 caiu num domingo: segunda
     assert normas.prazo_esocial("S-2220", "2026-10-28", admissao="2026-11-03") == date(2026, 12, 15)
-    assert normas.prazo_esocial("S-2210", "2026-10-30") == date(2026, 11, 2)  # sexta: o próximo dia útil é segunda
+    # sexta: o próximo dia útil seria segunda, 02/11, mas é Finados (feriado nacional): terça
+    assert normas.prazo_esocial("S-2210", "2026-10-30") == date(2026, 11, 3)
     assert normas.prazo_esocial("S-2210", "2026-10-30", obito=True) == date(2026, 10, 30)
     assert normas.prazo_esocial("S-2240", "2026-12-10") == date(2027, 1, 15)
 

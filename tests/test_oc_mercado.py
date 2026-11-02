@@ -47,7 +47,8 @@ def test_painel_de_chamada_guia_e_lembrete():
     aid = c.post("/api/oc/atendimentos", json={"trabalhador_id": tid, "tipo": "admissional", "agendado_para": "2026-10-06T08:15"}).json()["id"]
     # a guia leva o preparo de cada exame; o lembrete vai pelo WhatsApp com o preparo
     guia = c.get(f"/api/oc/atendimentos/{aid}/guia").text
-    assert "GUIA DE ENCAMINHAMENTO" in guia and "Repouso auditivo de 14 horas" in guia and "Jejum de 8 horas" in guia and "06/10/2026 às 08:15" in guia
+    assert "GUIA DE ENCAMINHAMENTO" in guia and "Repouso auditivo de pelo menos 14 horas" in guia and "Jejum de 8 a 14 horas" in guia
+    assert "06/10/2026 às 08:15" in guia
     assert any(x["atendimento_id"] == aid and not x["lembrete_em"] for x in c.get("/api/oc/lembretes").json()["lembretes"])
     assert any(p["chave"] == "lembretes" for p in c.get("/api/oc/pendencias").json()["pendencias"])
     r = c.post("/api/oc/lembretes", json={"atendimento_id": aid}).json()
@@ -168,3 +169,18 @@ def test_pesquisa_psicossocial_anonima_vai_ao_pgr():
     # encerrada, não recebe mais respostas
     c.post(f"/api/oc/psicossocial/{p['id']}/encerrar", json={})
     assert pub.post("/api" + p["link"], json={"setor_id": e["setor"], "respostas": alto}).status_code == 409
+
+
+def test_exportacao_leva_a_medicina_do_trabalho():
+    c, slug = _clinica("helena.mercado7@exemplo.com.br")
+    e = _empresa(c)
+    c.post("/api/oc/trabalhadores", json={"empresa_id": e["id"], "nome": "Carlos Nunes", "cpf": CPFS[3], "cargo_id": e["cargo"]})
+    c.post(f"/api/oc/empresas/{e['id']}/acessos", json={"nome": "Rita Ramos", "email": "rita.mercado7@metalvale.com.br"})
+    from app import exportar
+    with db.usar(central.caminho(slug)):
+        z = zipfile.ZipFile(io.BytesIO(exportar.montar()))
+    nomes = z.namelist()
+    assert "medicina-do-trabalho/empresas.csv" in nomes and "medicina-do-trabalho/trabalhadores.csv" in nomes
+    acessos = z.read("medicina-do-trabalho/acessos_do_portal.csv").decode("utf-8-sig")
+    assert "rita.mercado7@metalvale.com.br" in acessos and "senha" not in acessos and "convite" not in acessos.split("\r\n")[0]
+    assert "medicina-do-trabalho/" in z.read("LEIA-ME.txt").decode()

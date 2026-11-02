@@ -194,14 +194,27 @@ def _do_acesso(uid: int, eid: int | None = None) -> dict:
     return a
 
 
+def _dentro_do_teto(alvo: dict, teto: dict) -> bool:
+    """Whether someone with access management (teto) may act on this access: never the master, never someone who sees
+    areas beyond theirs."""
+    if alvo["master"]:
+        return False
+    return not any(teto[k] and (not alvo[k] or any(x not in teto[k] for x in alvo[k])) for k in ("setores", "unidades"))
+
+
+def _confere_teto(alvo: dict, teto: dict, permissoes_tambem: bool = False) -> None:
+    if alvo["master"]:
+        erro("O acesso master só muda pela clínica.", 403)
+    if not _dentro_do_teto(alvo, teto):
+        erro("Esse acesso vê áreas fora do seu: só o master da empresa muda.", 403)
+    if permissoes_tambem and not teto["master"] and any(p not in teto["permissoes"] for p in alvo["permissoes"]):
+        erro("Esse acesso tem permissões que o seu não tem: só o master da empresa muda.", 403)
+
+
 def mudar_acesso(uid: int, body: dict, teto: dict | None = None, eid: int | None = None) -> None:
     a = _do_acesso(uid, eid)
-    if teto is not None and a["master"]:
-        erro("O acesso master só muda pela clínica.", 403)
     if teto is not None:
-        for k in ("setores", "unidades"):  # who is restricted to some areas does not change someone who sees beyond them
-            if teto[k] and (not a[k] or any(x not in teto[k] for x in a[k])):
-                erro("Esse acesso vê áreas fora do seu: só o master da empresa muda.", 403)
+        _confere_teto(a, teto)
     sets, args = [], []
     if "ativo" in body:
         sets.append("ativo = ?")
@@ -235,8 +248,10 @@ def mudar_acesso(uid: int, body: dict, teto: dict | None = None, eid: int | None
 
 def tirar_acesso(uid: int, teto: dict | None = None, eid: int | None = None) -> None:
     a = _do_acesso(uid, eid)
-    if teto is not None and a["master"]:
-        erro("O acesso master só sai pela clínica.", 403)
+    if teto is not None:
+        if a["master"]:
+            erro("O acesso master só sai pela clínica.", 403)
+        _confere_teto(a, teto, permissoes_tambem=True)
     with db.tx() as c:
         c.execute("DELETE FROM users WHERE id = ?", (uid,))
         registrar(c, f"Tirou o acesso de {a['nome']} ao portal da empresa.")
@@ -357,7 +372,7 @@ def inicio():
     if "documentos_ver" in pode:
         out["documentos"] = [{k: d[k] for k in ("id", "tipo", "tipo_nome", "titulo", "emitido_em", "validade", "situacao")}
                              for d in (sst.documento_publico(x) for x in db.rows("SELECT * FROM sst_documentos WHERE empresa_id = ? AND visivel_empresa = 1", eid))]
-    if "financeiro_ver" in pode:
+    if "financeiro_ver" in pode and not r:
         out["faturas"] = [f for f in faturamento.lista(eid) if f["situacao"] in ("aberta", "atrasada")]
     out["solicitacoes"] = _solicitacoes_para(a, db.rows("SELECT * FROM empresa_solicitacoes WHERE empresa_id = ? AND status = 'aberta' ORDER BY id DESC", eid))
     return out
@@ -513,7 +528,7 @@ def pedir_exame(body: dict = Body(...)):
             erro("Esse horário não tem mais vaga. Escolha outro.", 409)
         marcado = str(body["agendado_para"])[:16]
     aid = atendimentos.criar(tid, body.get("tipo") or "", origem="portal", observacao=obs, novo_cargo_id=body.get("novo_cargo_id"), restricao=restricao(a),
-                             agendado_para=marcado)
+                             agendado_para=marcado, vagas=recepcao_vagas() if marcado else None)
     return {"id": aid, "agendado_para": marcado}
 
 
@@ -539,6 +554,11 @@ def pesquisas_psicossociais():
                                                                   a["empresa_id"])]}
 
 
+def recepcao_vagas() -> int:
+    from . import recepcao
+    return recepcao.agenda_config()["vagas"]
+
+
 @router.get("/portal/horarios")
 def horarios(de: str = "", dias: int = 7):
     """Os horários com vaga que a clínica abriu para as empresas marcarem (vazio quando ela marca pelo pedido)."""
@@ -548,6 +568,7 @@ def horarios(de: str = "", dias: int = 7):
     if not cfg["ligada"]:
         return {"ligada": False, "dias": []}
     return {"ligada": True, "dias": recepcao.horarios(normas.data(de) or ocupacional.hoje(), dias, cfg),
+            "ate": (ocupacional.hoje() + ocupacional.timedelta(days=cfg["dias_a_frente"])).isoformat(),  # the last day the clinic opens
             "endereco": recepcao.folhas.clinica()["endereco"]}
 
 
@@ -610,15 +631,22 @@ def documento(qual: str):
     erro("Esse documento ainda não foi liberado pela clínica.", 404)
 
 
+def _sem_restricao(a: dict, o_que: str) -> None:
+    if restricao(a):
+        erro(f"{o_que} são da empresa toda: ficam com quem não tem acesso restrito a setores ou unidades.", 403)
+
+
 @router.get("/portal/faturas")
 def faturas():
     a = eu_portal("financeiro_ver")
+    _sem_restricao(a, "As faturas")  # their items name the workers and exams of every area
     return {"faturas": faturamento.lista(a["empresa_id"])}
 
 
 @router.get("/portal/faturas/{fid}/folha")
 def fatura(fid: int):
     a = eu_portal("financeiro_ver")
+    _sem_restricao(a, "As faturas")
     if faturamento.fatura_row(fid)["empresa_id"] != a["empresa_id"]:
         erro("Fatura não encontrada.", 404)
     return faturamento.folha_fatura(fid)
@@ -651,7 +679,10 @@ def responder(sid: int, body: dict = Body(...)):
 @router.get("/portal/acessos")
 def portal_acessos():
     a = eu_portal("acessos")
-    return {"acessos": acessos(a["empresa_id"]), "permissoes": {k: v for k, v in PERMISSOES.items() if k in a["permissoes"]}}
+    lista = acessos(a["empresa_id"])
+    if restricao(a):  # someone restricted to some areas sees only the accesses inside them
+        lista = [x for x in lista if x["id"] == a["user_id"] or _dentro_do_teto(x, a)]
+    return {"acessos": lista, "permissoes": {k: v for k, v in PERMISSOES.items() if k in a["permissoes"]}}
 
 
 @router.post("/portal/acessos")
@@ -671,7 +702,16 @@ def portal_mudar_acesso(uid: int, body: dict = Body(...)):
 
 @router.post("/portal/acessos/{uid}/convite")
 def portal_link(uid: int):
+    """A new invite link. It also replaces the password of whoever opens it: never for the master or for someone wider
+    than the person asking, and once the password exists, only the master generates one (a reset)."""
     a = eu_portal("acessos")
+    if uid == a["user_id"]:
+        erro("Para trocar a sua senha, use Minha conta.", 403)
+    alvo = _do_acesso(uid, a["empresa_id"])
+    _confere_teto(alvo, a, permissoes_tambem=True)
+    criou_senha = str(alvo["convite"] or "").startswith("usado:") or (db.value("SELECT senha FROM users WHERE id = ?", uid) or "!") != "!"
+    if criou_senha and not a["master"]:
+        erro("Essa pessoa já criou a senha. Um link novo troca a senha dela: só o master da empresa ou a clínica gera.", 403)
     return novo_link(uid, a["empresa_id"])
 
 

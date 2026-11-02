@@ -46,13 +46,18 @@ Os serviços básicos da clínica, como combinado na reunião:
 | Empresas | Cadastro completo (CNPJ, CNAE, grau de risco, contatos, médico do PCMSO, responsável pelo PGR), unidades, setores, funções, riscos de cada função, matriz de exames do PCMSO com sugestões por agente, contrato (por exame, por vida ou fixo, preços por exame, serviços avulsos), acessos do portal, pedidos de dados à empresa |
 | Colaboradores | Todos os colaboradores das empresas com a situação dos exames (em dia, vence em 30 dias, vencido, sem ASO, pendente), convocação, prontuário ocupacional unificado, afastamentos, desligamento com a regra do demissional |
 | SST | Documentos com validade (PGR, PCMSO, LTCAT, laudos, treinamentos), PGR com inventário de riscos e plano de ação, PCMSO com planejamento do ano e relatório analítico, CAT |
-| eSocial | Fila dos eventos S-2210, S-2220 e S-2240 com o prazo de cada um, os dados para transmitir e o rascunho do XML do S-2220; a tabela de exames com o código da Tabela 27 |
-| Financeiro | Faturas das empresas (geradas pelo contrato, entram no fluxo de caixa), fluxo de caixa, custos e impostos do Navid |
+| eSocial | Fila dos eventos S-2210, S-2220 e S-2240 com o prazo de cada um (feriados nacionais contam), os dados para transmitir, o rascunho do XML do S-2220 (com a avaliação clínica, código 0295) e o **lote em ZIP** com um LEIA-ME do que falta; um evento já enviado que muda vira **retificação** com o recibo do original; a tabela de exames com o código da Tabela 27 e o preparo |
+| Financeiro | Faturas das empresas (geradas pelo contrato, entram no fluxo de caixa, com **Pix copia e cola e QR code** na fatura e na mensagem de cobrança), fluxo de caixa, custos e impostos |
 | Importar dados | Colaboradores e empresas de planilha do Excel, CSV ou colando as linhas, com conferência antes de gravar |
 | Meu site | O site da clínica para o Google (o mesmo do Navid, com SEO), falando com as empresas: serviços (exames, audiometria, psicossocial, PCMSO, PGR, LTCAT, eSocial, treinamentos), como trabalhamos, como contratar e as perguntas dos empregadores; a Íris reescreve no tom da clínica sem prometer resultado nem mostrar preço (regras de publicidade do CFM) |
 | Guia NR e eSocial | As regras que a clínica usa todo dia, com as fontes oficiais |
-| Portal da empresa | O RH cadastra e importa colaboradores, vê quem precisa de exame, pede exames, acompanha até o ASO, baixa ASO, PGR, PCMSO e faturas, responde os pedidos da clínica e cria acessos por setor ou unidade |
-| Íris | Consulta empresas, colaboradores, fila e vencimentos; prepara cartões para marcar exame, registrar chegada, cadastrar empresa e colaborador, convocar, gerar fatura e liberar o portal; faz o resto pelo catálogo das telas; explica as NRs e o eSocial |
+| Portal da empresa | O RH cadastra e importa colaboradores, vê quem precisa de exame, pede exames ou **marca sozinho nos horários com vaga**, imprime a **guia de encaminhamento**, acompanha até o ASO, baixa ASO, PGR, PCMSO e faturas (com **Pix**), tira o **relatório de vencimentos**, distribui a **pesquisa psicossocial** e vê o resultado somado, responde os pedidos da clínica e cria acessos por setor ou unidade |
+| Recepção (Atendimentos) | **Painel de chamada** para a TV da sala de espera (primeiro nome e inicial, a sala, com voz), botão Chamar na fila e na ficha, tempo de espera de cada um, **guia de encaminhamento** com o preparo de cada exame, **lembretes** de amanhã pelo WhatsApp (dia, endereço, jejum, repouso auditivo), **horários e vagas** que as empresas marcam pelo portal |
+| ASO | Numerado, com **QR code de autenticidade**: a câmera abre uma página pública que confere número, data, tipo, conclusão, médico e o colaborador com nome e CPF mascarados |
+| Psicossocial (SST) | **Pesquisa anônima dos fatores de risco psicossociais da NR-1** por empresa e setor, com os 13 fatores do guia do MTE, link e QR para o RH distribuir, resultado só com pelo menos 5 respostas por grupo, relatório para imprimir e envio do resultado ao **inventário do PGR** |
+| Indicadores | Exames por mês e tipo, aptos e inaptos, faltas, tempo da chegada ao ASO, pedidos pelo portal, eSocial no prazo, audiometrias com desencadeamento ou agravamento, CATs, faturado e recebido, e a conformidade de cada empresa (quem está em dia) |
+| Comercial | **Proposta de serviços** para a empresa em prospecção, a partir do contrato e da tabela de preços, e o relatório de vencimentos para mandar ao RH |
+| Íris | Consulta empresas, colaboradores, fila, vencimentos, lembretes, horários, pesquisas e indicadores; prepara cartões (sempre com a mesma permissão que a pessoa tem na tela) para marcar exame, registrar chegada, cadastrar empresa e colaborador, importar a planilha de colaboradores enviada no chat, convocar, mandar o lembrete do exame, abrir a pesquisa psicossocial, gerar fatura e liberar o portal; faz o resto pelo catálogo das telas; explica as NRs e o eSocial |
 
 ## Quem vê o quê (o sigilo)
 
@@ -97,7 +102,7 @@ Conferidas em 02/11/2026 nos textos consolidados do MTE e na documentação do e
 
 ## Mercado (benchmark)
 
-Pesquisa feita em 02/11/2026 nos materiais públicos dos fornecedores (não testados):
+Pesquisa feita em 02/11/2026 nos materiais públicos dos fornecedores (não testados). Também foram levantados SESMO e SGG (6 milhões de vidas cada um, portal do cliente, WhatsApp oficial, pesquisa psicossocial com COPSOQ e HSE-IT, NFS-e e boleto), e o RSData ficou em 3º no Top of Mind Proteção 2026 de softwares de SST:
 
 | Produto | Foco | Destaques | Preço |
 |---|---|---|---|
@@ -114,14 +119,22 @@ O básico de todos: empresas e funções com riscos ligando PGR e PCMSO, vencime
 - convocação pelo WhatsApp, a Íris por conversa e preço público;
 - CNPJ alfanumérico e segurança (LGPD), que já vêm de base.
 
+## Revisão e melhorias de mercado (02/11/2026)
+
+Depois da primeira versão, três revisões independentes: uma pesquisa do mercado e das regras de 2026, uma revisão do servidor e uma revisão das telas, clicando em tudo como cada função da clínica e como as empresas. O que mudou:
+
+- **Recursos que o mercado tem** (SOC, RSData, Sistema ESO, Indexmed, SESMO, SGG): painel de chamada, guia de encaminhamento com preparo, lembretes, agendamento pelo portal, Pix nas faturas, QR de autenticidade no ASO, lote do eSocial, proposta comercial, indicadores, pesquisa psicossocial da NR-1 (quatro dos seis concorrentes já têm) e o relatório de vencimentos para o RH.
+- **Falhas corrigidas**: um acesso do portal que não era master conseguia gerar o link que troca a senha do master; alguns cartões da Íris faziam o que a pessoa não podia fazer na tela; a importação podia juntar pessoas diferentes por uma coluna "código"; a engenharia via o resultado dos exames pelo eSocial; a periodicidade podia passar do máximo da NR-7; um afastamento com data de fim não terminava sozinho; o demissional sumia depois do desligamento; o ASO saía sem exame clínico e sem chegada; a recepção podia tirar um exame do PCMSO; o ASO dizia "ausência de riscos" quando ninguém tinha avaliado; corridas que duplicavam faturas e vagas; o tipo do ASO mudava depois de emitido.
+- **Regras conferidas de novo**: os 13 fatores psicossociais com os nomes do guia do MTE (2025); o preparo dos exames pelos laboratórios (Fleury, Sabin, Dasa, Hermes Pardini) e pela NR-7; a Tabela 27 do eSocial na versão publicada; o manual do eSocial, que pede a procuração eletrônica do perfil "eSocial – Grupo SST" para a clínica transmitir pelas empresas.
+- **NR-1 em 2026**: o capítulo 1.5 está em vigor desde 26/05/2026; o STF (ADPF 1316) suspendeu só o efeito das multas em cinco itens ligados aos fatores psicossociais, enquanto corre a conciliação; a obrigação de gerenciar continua. O MTE diz que questionário sozinho não basta, que o anonimato é obrigatório quando houver questionário e que os trabalhadores precisam participar: a pesquisa do Navid é um ponto de partida, e o relatório diz isso.
+
 ## O que ainda não é real (próximos passos)
 
-- **Transmissão do eSocial**: o Navid prepara os eventos, os prazos e o rascunho do XML do S-2220 (sem assinatura). Transmitir pede o certificado digital de cada empresa ou a procuração eletrônica do perfil SST.
-- **Assinatura digital do ASO e dos laudos** (ICP-Brasil, com QR code) e **validade do prontuário eletrônico** pelos requisitos do CFM.
+- **Transmissão do eSocial**: o Navid prepara os eventos, os prazos, os rascunhos e o lote; transmitir pede a procuração eletrônica do perfil "eSocial – Grupo SST" e um software que assine (ou uma integração própria, com recibos e o retorno do eSocial).
+- **Assinatura digital do ASO e dos laudos** (ICP-Brasil, como pedem a NR-1, 1.6, e o CFM) e o formato do validador do ITI no QR code.
 - **Integração com laboratórios e aparelhos** (audiômetro, espirômetro, ECG) e com redes credenciadas.
 - **Arquivos dos documentos de SST** (laudos, LTCAT, PGR assinado) para a empresa baixar: hoje o portal lista os documentos liberados com a validade e abre o PGR e o PCMSO que o Navid monta.
-- **Questionário psicossocial organizacional** (pesquisa com os colaboradores pelo portal) alimentando o inventário do PGR.
-- **App do colaborador** (convocação, agendamento e o próprio ASO) e avisos automáticos pelo WhatsApp oficial.
+- **WhatsApp oficial automático** (lembretes, convocações e cobrança saindo sozinhos; hoje o Navid prepara a mensagem e abre o WhatsApp), **app do colaborador**, boleto e NFS-e Nacional nas faturas (desde 01/11/2026 obrigatória para ME/EPP do Simples), treinamentos, EPI e atestados por colaborador.
 - **Plataforma para outras especialidades** (medicina geral, nutrição, odontologia), com o apoio à decisão e o alerta de interações discutidos no fim da reunião: fica para a próxima etapa, sobre esta mesma base.
 
 ## Onde fica no código
@@ -129,4 +142,5 @@ O básico de todos: empresas e funções com riscos ligando PGR e PCMSO, vencime
 - `app/normas.py`: as regras (NR-7, Anexo II, NR-1, eSocial) como funções puras, testadas em `tests/test_normas.py`.
 - `app/ocupacional.py` (empresas, estrutura, colaboradores, vencimentos, importação), `app/atendimentos.py` (fila, ficha, sigilo, ASO, laudos), `app/sst.py` (PGR, PCMSO, documentos, CAT, eSocial), `app/faturamento.py`, `app/portal_empresa.py`, `app/painel_ocupacional.py`, `app/guia_ocupacional.py`, `app/folhas.py` (as folhas para imprimir).
 - Telas em `web/src/pages/oc/`, com a base em `web/src/lib/oc.ts` e `web/src/components/Ocupacional.tsx`.
-- Testes de ponta a ponta em `tests/test_medicina_trabalho.py` e `tests/test_secretaria_ocupacional.py`.
+- `app/recepcao.py` (painel de chamada, guia, lembretes, horários das empresas), `app/comercial.py` (proposta e relatório de vencimentos), `app/indicadores_oc.py`, `app/psicossocial.py` (pesquisa da NR-1).
+- Testes de ponta a ponta em `tests/test_medicina_trabalho.py`, `tests/test_oc_mercado.py`, `tests/test_oc_revisao.py` e `tests/test_secretaria_ocupacional.py`.

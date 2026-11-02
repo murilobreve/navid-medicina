@@ -201,19 +201,40 @@ EXAMES_ORDEM = list(EXAMES)
 # (o laboratório parceiro pode pedir outro). Texto curto, para o colaborador ler no celular.
 PREPARO: dict[str, str] = {
     "clinico": "Leve um documento oficial com foto. Se usa remédios ou tem exames recentes, leve a lista ou os exames.",
-    "audiometria": "Repouso auditivo de 14 horas: desde a véspera, evite barulho forte (máquinas sem protetor, fone de ouvido alto, "
-                   "shows). Se estiver gripado ou com dor de ouvido, avise a clínica antes.",
+    "audiometria": "Repouso auditivo de pelo menos 14 horas (NR-7, Anexo II): desde a véspera, evite barulho forte (máquinas sem "
+                   "protetor, fone de ouvido alto, shows). Se estiver gripado ou com dor ou secreção no ouvido, avise a clínica antes.",
     "imitanciometria": "Feita junto com a audiometria: siga o mesmo repouso auditivo de 14 horas.",
     "acuidade_visual": "Se usa óculos ou lentes de contato, leve-os.",
     "teste_cores": "Se usa óculos, leve-os.",
-    "espirometria": "Não fume e evite exercício pesado nas horas anteriores ao exame, e não faça refeição pesada logo antes. "
-                    "Se usa remédio de inalar (bombinha), avise a clínica ao marcar.",
-    "rx_torax_oit": "Sem preparo. Avise se houver chance de gravidez.",
-    "rx_coluna": "Sem preparo. Avise se houver chance de gravidez.",
-    "ecg": "Sem preparo. No dia, não passe creme ou óleo no peito.",
-    "eeg": "Vá com o cabelo lavado e seco, sem creme, óleo ou gel. No dia, evite café, chá preto, refrigerante de cola e energéticos.",
-    "glicemia": "Jejum de 8 horas (água pode).",
-    "toxicologico": "Leve um documento oficial com foto. Não corte nem pinte o cabelo antes da coleta.",
+    "espirometria": "Não fume nas 2 horas antes e evite café, chá, chocolate e bebida alcoólica nas 6 horas antes; não faça refeição "
+                    "pesada logo antes e vá com roupa confortável. Se usa remédio de inalar (bombinha), pergunte à clínica se deve "
+                    "suspender antes do exame.",
+    "rx_torax_oit": "Sem preparo. No dia, tire brincos, colares e peças com metal; avise se houver chance de gravidez.",
+    "rx_coluna": "Sem preparo. No dia, tire brincos, colares e peças com metal; avise se houver chance de gravidez.",
+    "ecg": "Sem preparo. Vá com roupa fácil de abrir na frente e não passe creme ou óleo no peito no dia.",
+    "eeg": "Vá com o cabelo lavado e seco, sem gel, creme, mousse ou laquê. Tome os remédios de costume, salvo outra orientação, "
+           "e tire as lentes de contato.",
+    "hemograma": "Em geral sem jejum (alguns laboratórios pedem 3 horas). Evite exercício pesado antes da coleta.",
+    "glicemia": "Jejum de 8 a 14 horas (água pode).",
+    "gama_gt": "Jejum de 3 horas. Evite bebida alcoólica nos 3 dias antes.",
+    "tgo_tgp": "Jejum de 3 horas.",
+    "creatinina": "Jejum de 3 horas.",
+    "lipidograma": "Jejum não é obrigatório (consenso brasileiro de 2016), a não ser que o médico ou o laboratório peça.",
+    "parasitologico": "Colete as fezes em frasco limpo, sem urina e sem contato com o vaso, e entregue em até 12 horas (ou 24 horas na "
+                      "geladeira). Não use laxante oleoso nem contraste nos 2 dias antes.",
+    "coprocultura": "Colete no frasco com meio de transporte que o laboratório entrega e siga o prazo de entrega dele. Avise se tomou "
+                    "antibiótico nos últimos dias.",
+    "anti_hbs": "Sem preparo.",
+    "chumbo_sangue": "Sem preparo: a coleta pode ser em qualquer horário.",
+    "ortocresol": "Coleta de urina no fim da jornada de trabalho (NR-7, Anexo I). A clínica confirma o dia e o horário.",
+    "metil_hipuricos": "Coleta de urina no fim da jornada de trabalho (NR-7, Anexo I). A clínica confirma o dia e o horário.",
+    "hexanodiona": "Coleta de urina no fim da jornada, no último dia de trabalho da semana (NR-7, Anexo I). A clínica confirma o dia.",
+    "mercurio_urina": "Siga o dia e o horário de coleta que a clínica indicar (a NR-7 define o momento de cada indicador).",
+    "colinesterase": "Siga o dia e o horário de coleta que a clínica indicar (a NR-7 define o momento de cada indicador).",
+    "ttma": "Coleta de urina no fim da jornada de trabalho (NR-7, Anexo I). A clínica confirma o dia e o horário.",
+    "toxicologico": "Sem preparo. O cabelo precisa ter pelo menos 3 cm (ou pelos do corpo); cabelo tingido ou com química é aceito. "
+                    "Leve documento oficial com foto e as receitas dos remédios controlados que usa.",
+    "psicossocial": "Durma bem na noite anterior. Se usa óculos, leve-os.",
 }
 
 
@@ -225,8 +246,11 @@ def nome_painel(nome: str) -> str:
     return partes[0] + (f" {partes[-1][0].upper()}." if len(partes) > 1 else "")
 # eSocial, Tabela 27 (procedimentos diagnósticos), leiaute S-1.3: o código de cada exame que o S-2220 leva. Vem
 # preenchido para os mais comuns; a clínica confere e completa na tabela de exames (Configurações)
-TABELA27 = {"audiometria": "0281", "hemograma": "0693", "glicemia": "0658", "ecg": "0530", "eeg": "0536", "espirometria": "1057",
-            "rx_torax_oit": "1415", "acuidade_visual": "0296"}
+TABELA27 = {"clinico": "0295", "audiometria": "0281", "imitanciometria": "0755", "acuidade_visual": "0296", "teste_cores": "0298",
+            "hemograma": "0693", "glicemia": "0658", "gama_gt": "0652", "creatinina": "0456", "lipidograma": "0426", "parasitologico": "0974",
+            "coprocultura": "0472", "anti_hbs": "0704", "chumbo_sangue": "0385", "ortocresol": "0951", "metil_hipuricos": "0116",
+            "hexanodiona": "0029", "mercurio_urina": "0850", "colinesterase": "0068", "ttma": "0130", "ecg": "0530", "eeg": "0536",
+            "espirometria": "1057", "rx_torax_oit": "1415", "rx_coluna": "1075", "psicossocial": "0300"}
 AUDIOMETRIA_DEMISSIONAL_DIAS = 120  # Anexo II, 4.1.1: na demissão, vale a audiometria de até 120 dias antes do fim do contrato
 
 # sugestões de exames por agente ou atividade, para montar a matriz do PCMSO. Cada uma diz de onde vem: o que é da NR-7
@@ -347,11 +371,13 @@ JANELA_DIAS = 30  # "vencendo": vence nos próximos 30 dias
 
 
 def meses_clinico(expostos: bool, definido: int | None = None) -> int:
-    """O intervalo do exame clínico periódico: o que o médico definiu para o empregado ou para a função, senão a regra
-    da NR-7 (12 meses para expostos a riscos que pedem controle médico, 24 para os demais)."""
+    """O intervalo do exame clínico periódico: o que o médico definiu para o empregado ou para a função, nunca maior
+    que a regra da NR-7 (7.5.8: 12 meses para expostos a riscos que pedem controle médico, 24 para os demais); o médico
+    só encurta."""
+    teto = 12 if expostos else 24
     if definido and definido > 0:
-        return int(definido)
-    return 12 if expostos else 24
+        return min(int(definido), teto)
+    return teto
 
 
 def situacao_de(vence_em: date | None, hoje: date, janela: int = JANELA_DIAS) -> str:
@@ -438,8 +464,10 @@ def proximos_exames(*, status: str, admissao, expostos: bool, meses_definidos: i
             feitos = sorted(d for e in exames_feitos if e["exame"] == m["exame"] and (d := data(e.get("data"))))
             if feitos:
                 vence_m = mais_meses(feitos[-1], meses_m)
-            else:
-                vence_m = base  # nunca feito: já devia ter sido
+            elif m.get("admissional"):
+                vence_m = base  # pedido na admissão e nunca feito: já devia ter sido
+            else:  # só no periódico (um indicador biológico a cada 6 meses): o primeiro vence um período depois do início
+                vence_m = mais_meses(data(admissao) or data(clinicos[0]["data"]), meses_m)
             itens.append({"exame": m["exame"], "nome": m.get("nome") or EXAMES.get(m["exame"], (m["exame"],))[0],
                           "ultimo": feitos[-1].isoformat() if feitos else None, "vence_em": vence_m.isoformat(), "meses": meses_m,
                           "situacao": situacao_de(vence_m, hoje, janela)})
@@ -676,11 +704,11 @@ def _minuscula(t: str) -> str:
 FATORES_PSICOSSOCIAIS: dict[str, tuple[str, int]] = {
     "sobrecarga": ("Excesso de demandas no trabalho (sobrecarga)", 3),
     "subcarga": ("Baixa demanda no trabalho (subcarga)", 3),
-    "controle": ("Baixo controle no trabalho e falta de autonomia", 3),
-    "suporte": ("Falta de suporte e apoio no trabalho", 3),
+    "controle": ("Baixo controle no trabalho/falta de autonomia", 3),
+    "suporte": ("Falta de suporte/apoio no trabalho", 3),
     "relacionamentos": ("Maus relacionamentos no local de trabalho", 3),
     "assedio": ("Assédio de qualquer natureza no trabalho", 4),
-    "papel": ("Baixa clareza de papel ou função", 3),
+    "papel": ("Baixa clareza de papel/função", 3),
     "reconhecimento": ("Baixas recompensas e reconhecimento", 3),
     "justica": ("Baixa justiça organizacional", 3),
     "mudancas": ("Má gestão de mudanças organizacionais", 3),
@@ -710,6 +738,9 @@ ITENS_PSICOSSOCIAIS: list[tuple[str, str, str]] = [
     ("i1", "isolamento", "Trabalho sozinho(a) ou isolado(a), sem contato com colegas ou com a chefia, a maior parte do tempo."),
 ]
 ESCALA_PSICOSSOCIAL = ["Nunca", "Raramente", "Às vezes", "Muitas vezes", "Sempre"]  # 0 a 4
+# os agravos que o guia do MTE liga a cada fator (o que vai em "possíveis lesões ou agravos" no inventário do PGR)
+AGRAVOS_PSICOSSOCIAIS = {"sobrecarga": "Transtornos mentais; distúrbios osteomusculares (DORT)", "controle": "Transtornos mentais; DORT",
+                         "mudancas": "Transtornos mentais; DORT", "isolamento": "Transtornos mentais; fadiga"}
 MINIMO_PSICOSSOCIAL = 5  # respostas que um grupo precisa para o resultado aparecer (anonimato)
 
 
@@ -787,18 +818,52 @@ def dia_15_seguinte(d) -> date:
     return date(d.year + (d.month == 12), d.month % 12 + 1, 15)
 
 
+def _feriado(d: date) -> bool:
+    from .tributos import feriados  # the national holidays (fixed, Carnaval, Good Friday, Corpus Christi)
+    return d in feriados(d.year)
+
+
 def proximo_dia_util(d: date) -> date:
     d = d + timedelta(days=1)
-    while d.weekday() >= 5:
+    while d.weekday() >= 5 or _feriado(d):
         d += timedelta(days=1)
     return d
 
 
 def dia_util(d: date) -> date:
-    """O próprio dia, ou o primeiro dia útil depois dele (sem contar feriados)."""
-    while d.weekday() >= 5:
+    """O próprio dia, ou o primeiro dia útil depois dele (fins de semana e feriados nacionais)."""
+    while d.weekday() >= 5 or _feriado(d):
         d += timedelta(days=1)
     return d
+
+
+def cnae_fmt(v) -> str:
+    """"2511000" como o IBGE escreve: "2511-0/00"."""
+    d = _so_digitos(v)
+    return f"{d[:4]}-{d[4]}/{d[5:7]}" if len(d) == 7 else str(v or "")
+
+
+def telefone_fmt(v) -> str:
+    """"19988887777" como se lê: "(19) 98888-7777"."""
+    d = _so_digitos(v)
+    if d.startswith("55") and len(d) in (12, 13):
+        d = d[2:]
+    if len(d) == 11:
+        return f"({d[:2]}) {d[2:7]}-{d[7:]}"
+    if len(d) == 10:
+        return f"({d[:2]}) {d[2:6]}-{d[6:]}"
+    return str(v or "")
+
+
+def crm_numero(v) -> str:
+    """Só os números do CRM ("CRM-SP 123.456" vira "123456"), como o eSocial pede em nrCRM."""
+    return _so_digitos(v)
+
+
+def crm_uf(v, padrao: str = "") -> str:
+    """A UF escrita junto do CRM ("CRM-SP 123456", "123456/SP"), senão a dada."""
+    m = re.search(r"\b([A-Za-z]{2})\b", re.sub(r"(?i)\bcrm\b", " ", str(v or "")))
+    return (m.group(1) if m else padrao or "").upper()[:2]
 
 
 def prazo_esocial(evento: str, quando, obito: bool = False, admissao=None) -> date:
@@ -830,10 +895,13 @@ def xml_s2220(dados: dict, sequencial: int = 1, agora: datetime | None = None) -
     raiz = insc[:8] if tp == 1 else insc
     ident = f"ID{tp}{raiz.ljust(14, '0')[:14]}{agora:%Y%m%d%H%M%S}{sequencial:05d}"
     x = lambda tag, v: f"<{tag}>{escape(str(v))}</{tag}>" if v not in (None, "") else ""
+    # an employee is identified by the matrícula of the S-2200; codCateg is only for workers without a bond (TSVE)
     vinc = x("cpfTrab", _so_digitos(dados.get("cpf"))) + (x("matricula", dados.get("matricula")) if dados.get("matricula")
-                                                          else x("codCateg", dados.get("cod_categ") or "101"))
+                                                          else x("codCateg", dados.get("cod_categ")) if dados.get("cod_categ")
+                                                          else "<matricula></matricula>")
     exames = ""
-    for e in dados.get("exames") or []:
+    clinico = {"data": dados.get("data_aso"), "codigo": TABELA27.get("clinico", "0295"), "obs": "", "ord": None, "ind": None}
+    for e in [clinico] + list(dados.get("exames") or []):
         exames += ("<exame>" + x("dtExm", e.get("data")) + x("procRealizado", e.get("codigo")) + x("obsProc", (e.get("obs") or "")[:999])
                    + x("ordExame", e.get("ord")) + (x("indResult", e.get("ind")) if dados.get("autoriza_resultado") else "") + "</exame>")
     med = dados.get("medico") or {}
@@ -841,14 +909,15 @@ def xml_s2220(dados: dict, sequencial: int = 1, agora: datetime | None = None) -
     tipo = TIPOS_EXAME.get(dados.get("tipo") or "", ("", 1))[1]
     return (f'<?xml version="1.0" encoding="UTF-8"?>\n<eSocial xmlns="http://www.esocial.gov.br/schema/evt/evtMonit/{ESOCIAL_VERSAO}">'
             f'<evtMonit Id="{ident}">'
-            "<ideEvento><indRetif>1</indRetif><tpAmb>" + str(dados.get("tp_amb") or 1) + "</tpAmb><procEmi>1</procEmi>"
+            "<ideEvento>" + (f"<indRetif>2</indRetif>{x('nrRecibo', dados['retificar_recibo'])}" if dados.get("retificar_recibo") else "<indRetif>1</indRetif>")
+            + "<tpAmb>" + str(dados.get("tp_amb") or 1) + "</tpAmb><procEmi>1</procEmi>"
             "<verProc>NavidMT-1.0</verProc></ideEvento>"
             f"<ideEmpregador><tpInsc>{tp}</tpInsc><nrInsc>{raiz}</nrInsc></ideEmpregador>"
             f"<ideVinculo>{vinc}</ideVinculo>"
             f"<exMedOcup><tpExameOcup>{tipo}</tpExameOcup><aso>" + x("dtAso", dados.get("data_aso"))
             + x("resAso", 1 if dados.get("conclusao") == "apto" else 2) + exames
-            + "<medico>" + x("nmMed", med.get("nome")) + x("nrCRM", med.get("crm")) + x("ufCRM", (med.get("uf") or "").upper()) + "</medico>"
-            "</aso>" + ("<respMonit>" + x("cpfResp", _so_digitos(resp.get("cpf"))) + x("nmResp", resp.get("nome")) + x("nrCRM", resp.get("crm"))
+            + "<medico>" + x("nmMed", med.get("nome")) + x("nrCRM", crm_numero(med.get("crm"))) + x("ufCRM", (med.get("uf") or "").upper()) + "</medico>"
+            "</aso>" + ("<respMonit>" + x("cpfResp", _so_digitos(resp.get("cpf"))) + x("nmResp", resp.get("nome")) + x("nrCRM", crm_numero(resp.get("crm")))
                         + x("ufCRM", (resp.get("uf") or "").upper()) + "</respMonit>" if resp.get("nome") else "")
             + "</exMedOcup></evtMonit></eSocial>\n")
 

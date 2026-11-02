@@ -44,11 +44,14 @@ def proposta_html(eid: int, validade_dias: int = 30):
     x = folhas.e
     hoje_ = hoje()
     linhas = [[cat[k]["nome"], folhas.reais(preco_exame(k, ct, list(cat.values())))] for k in _exames_da_proposta(eid) if k in cat]
-    if modelo == "por_vida" and ct.get("valor_vida"):
+    if modelo == "por_vida" and not ct.get("valor_vida") or modelo == "fixo" and not ct.get("valor_fixo"):
+        valores = (f"<p><b>{MODELOS[modelo]}:</b> valor a combinar.</p>"
+                   + ("<p>Os exames estão incluídos na mensalidade.</p>" if ct.get("exames_inclusos") else "<p>Os exames são cobrados à parte, pela tabela abaixo.</p>"))
+    elif modelo == "por_vida":
         valores = (f"<p><b>Mensalidade por colaborador ativo:</b> {folhas.reais(ct['valor_vida'])}"
                    + (f" × {vidas} colaborador(es) = <b>{folhas.reais(float(ct['valor_vida']) * vidas)}</b> por mês" if vidas else "") + ".</p>"
                    + ("<p>Os exames estão incluídos na mensalidade.</p>" if ct.get("exames_inclusos") else "<p>Os exames são cobrados à parte, pela tabela abaixo.</p>"))
-    elif modelo == "fixo" and ct.get("valor_fixo"):
+    elif modelo == "fixo":
         valores = (f"<p><b>Mensalidade fixa:</b> {folhas.reais(ct['valor_fixo'])} por mês.</p>"
                    + ("<p>Os exames estão incluídos na mensalidade.</p>" if ct.get("exames_inclusos") else "<p>Os exames são cobrados à parte, pela tabela abaixo.</p>"))
     else:

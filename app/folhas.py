@@ -25,7 +25,7 @@ table{width:100%;border-collapse:collapse;margin:4px 0 8px}th,td{border:1px soli
 th{background:#F3F5F9;font-weight:600;font-size:12px}td.n,th.n{text-align:right;white-space:nowrap}
 .grade{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px}.campo b{display:block;font-size:10.5px;text-transform:uppercase;color:#6A7488;letter-spacing:.04em}
 .conclusao{border:2px solid #1E3A66;border-radius:6px;padding:10px 14px;margin:14px 0;font-size:15px}
-.conclusao .x{display:inline-block;width:16px;height:16px;border:1.5px solid #1E3A66;margin:0 6px -3px 0;text-align:center;line-height:13px;font-weight:700}
+.x{display:inline-block;width:16px;height:16px;border:1.5px solid #1E3A66;margin:0 6px -3px 0;text-align:center;line-height:13px;font-weight:700}
 .assinaturas{display:grid;grid-template-columns:1fr 1fr;gap:36px;margin-top:46px}.assinaturas div{border-top:1px solid #141A26;padding-top:4px;text-align:center;font-size:12px}
 .pequeno{font-size:11px;color:#4B5568}.ok{color:#1F7A4A}.bad{color:#B42318}.chip{display:inline-block;border-radius:10px;padding:0 8px;font-size:11px;border:1px solid #D5DBE5}
 .audios{display:grid;grid-template-columns:1fr 1fr;gap:14px}.legenda{font-size:11px;color:#4B5568}
@@ -60,7 +60,7 @@ def clinica() -> dict:
     cnpj = (nfse.get("cnpj") if isinstance(nfse, dict) else "") or (fiscal.get("cnpj") if isinstance(fiscal, dict) else "") or ""
     endereco = ", ".join(x for x in (p.get("end_logradouro"), p.get("end_bairro"), p.get("cidade"), p.get("end_uf")) if x)
     return {"nome": (p.get("nome_consultorio") or "").strip() or p.get("nome") or "Clínica", "responsavel": p.get("nome") or "",
-            "registro": p.get("crp") or "", "telefone": p.get("telefone") or "", "email": p.get("email") or "", "cidade": p.get("cidade") or "",
+            "registro": p.get("crp") or "", "telefone": normas.telefone_fmt(p.get("telefone")), "email": p.get("email") or "", "cidade": p.get("cidade") or "",
             "endereco": endereco, "cnpj": normas.cnpj_fmt(cnpj) if cnpj else ""}
 
 

@@ -80,7 +80,8 @@ def resultado(p: dict) -> dict:
         grupos.append({"setor_id": None, "setor": "Outros setores (juntos, para não identificar ninguém)", "n": len(resto),
                        "fatores": normas.resultado_psicossocial(resto)})
     ativos = _ativos(p)
-    return {"respostas": n, "minimo": minimo, "ativos": ativos, "participacao": round(100 * n / ativos, 1) if ativos else None,
+    return {"respostas": n, "minimo": minimo, "ativos": ativos, "participacao": min(100.0, round(100 * n / ativos, 1)) if ativos else None,
+            "acima_do_cadastro": bool(ativos) and n > ativos,
             "geral": normas.resultado_psicossocial(todas) if n >= minimo else None, "setores": grupos,
             "aviso": None if n >= minimo else f"O resultado aparece com pelo menos {minimo} respostas (hoje: {n})."}
 
@@ -114,7 +115,7 @@ def nova(eid: int, body: dict = Body(...)):
     e = empresa_row(eid)
     validos = {r["id"] for r in db.rows("SELECT id FROM empresa_setores WHERE empresa_id = ?", eid)}
     setores = [int(x) for x in (body.get("setores") or []) if str(x).isdigit() and int(x) in validos]
-    minimo = inteiro(body.get("minimo"), "O mínimo de respostas por grupo", 3, 50) or normas.MINIMO_PSICOSSOCIAL
+    minimo = inteiro(body.get("minimo"), "O mínimo de respostas por grupo", normas.MINIMO_PSICOSSOCIAL, 50) or normas.MINIMO_PSICOSSOCIAL
     titulo = txt(body.get("titulo"), 120) or f"Pesquisa de fatores psicossociais {hoje().year}: {e['nome_fantasia'] or e['razao_social']}"
     with db.tx() as c:
         pid = c.execute("INSERT INTO psico_pesquisas (empresa_id, titulo, setores, token, minimo, criado_por, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -157,20 +158,20 @@ def aplicar(p: dict) -> int:
     agora = iso(db.now())
     with db.tx() as c:
         for setor_id, fatores, quantos in grupos:
-            for f in fatores.values():
+            for chave, f in fatores.items():
                 if (f["nivel"]["pontos"] or 0) <= 4:  # baixo: fica no relatório, não pede ação
                     continue
+                agravos = normas.AGRAVOS_PSICOSSOCIAIS.get(chave, "Transtornos mentais")
                 fonte = f"{fonte_base}, {quantos} respostas, pontuação {f['pontos']:g} de 100"
                 existe = c.execute("SELECT id FROM pgr_riscos WHERE empresa_id = ? AND tipo = 'psicossocial' AND agente = ? AND setor_id IS ? "
                                    "AND fonte LIKE ?", (p["empresa_id"], f["nome"], setor_id, fonte_base + "%")).fetchone()
                 if existe:
-                    c.execute("UPDATE pgr_riscos SET fonte = ?, probabilidade = ?, severidade = ?, atualizado_em = ? WHERE id = ?",
-                              (fonte, f["probabilidade"], f["severidade"], agora, existe["id"]))
+                    c.execute("UPDATE pgr_riscos SET fonte = ?, probabilidade = ?, severidade = ?, lesoes = ?, atualizado_em = ? WHERE id = ?",
+                              (fonte, f["probabilidade"], f["severidade"], agravos, agora, existe["id"]))
                 else:
                     c.execute("INSERT INTO pgr_riscos (empresa_id, setor_id, cargos, tipo, agente, fonte, lesoes, exposicao, probabilidade, severidade, "
                               "controle_medico, criado_em) VALUES (?, ?, '[]', 'psicossocial', ?, ?, ?, 'habitual', ?, ?, 0, ?)",
-                              (p["empresa_id"], setor_id, f["nome"], fonte, "Estresse, ansiedade, depressão, esgotamento (burnout) e adoecimentos ligados",
-                               f["probabilidade"], f["severidade"], agora))
+                              (p["empresa_id"], setor_id, f["nome"], fonte, agravos, f["probabilidade"], f["severidade"], agora))
                 n += 1
         c.execute("UPDATE psico_pesquisas SET aplicada_em = ? WHERE id = ?", (agora, p["id"]))
         registrar(c, f"Levou o resultado da pesquisa psicossocial ao inventário do PGR ({n} fator(es)).")

@@ -374,6 +374,8 @@ def _entrada(request: Request, path: str) -> JSONResponse | tuple[dict, object, 
             acesso = portal_empresa.acesso_de(user["id"])
             if not acesso or not acesso["ativo"]:
                 return JSONResponse({"detail": "Seu acesso ao portal foi desativado."}, status_code=401)
+            if db.value("SELECT status FROM empresas WHERE id = ?", acesso["empresa_id"]) == "inativa":  # also the sessions already open
+                return JSONResponse({"detail": "O portal desta empresa está pausado. Fale com a clínica."}, status_code=403)
             user = {**user, "empresa": portal_empresa.publico(acesso)}
         if (user["papel"] == "psi" and not any(re.fullmatch(p, path) for p in PLANO_LIVRE)
                 and central.assinatura(slug)["status"] == "bloqueado"):
