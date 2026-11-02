@@ -489,6 +489,13 @@ Onde: o botão "Íris, Secretária" no canto de todas as telas da clínica (no c
 # The screens the secretary may link to: a path (with ?aba=/?passo= when it opens a tab) and its label. A patient's
 # tabs carry {id}, the patient's number. The patient's own screens are left out: the psychologist never opens them.
 TELAS: dict[str, str] = {
+    # medicina do trabalho
+    "/empresas": "Empresas clientes", "/empresas/{id}": "Ficha da empresa", "/empresas/{id}?aba=estrutura": "Setores, funções e riscos da empresa",
+    "/empresas/{id}?aba=pcmso": "PCMSO da empresa", "/empresas/{id}?aba=portal": "Portal da empresa", "/empresas/{id}?aba=contrato": "Contrato da empresa",
+    "/colaboradores": "Colaboradores das empresas", "/colaboradores?situacao=vencido": "Colaboradores com exame vencido", "/colaboradores/{id}": "Prontuário do colaborador",
+    "/atendimentos": "Atendimentos: fila do dia e agenda", "/atendimentos?aba=pedidos": "Pedidos de exame das empresas", "/atendimentos/{id}": "Ficha do atendimento",
+    "/sst": "SST: PGR, PCMSO e documentos", "/sst?aba=pgr": "PGR", "/sst?aba=cat": "CAT", "/esocial": "eSocial", "/guia": "Guia de medicina do trabalho",
+    "/financeiro?aba=faturamento": "Faturas das empresas", "/importar": "Importar colaboradores e empresas",
     "/": "Visão geral",
     # agenda
     "/agenda": "Agenda, Semana",

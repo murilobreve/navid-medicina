@@ -31,6 +31,14 @@ CONVITE_DIAS = 7
 VISTO_MINUTOS = 30  # a member opening the same patient's clinical data again within this time is one line in the history
 
 FUNCOES = {
+    # medicina do trabalho: cada profissional da clínica na sua área (o sigilo de cada uma fica em atendimentos.py)
+    "medico": "Médico(a) do trabalho",
+    "enfermagem": "Enfermeiro(a) do trabalho",
+    "tec_enfermagem": "Técnico(a) de enfermagem",
+    "fono": "Fonoaudiólogo(a)",
+    "psicologo": "Psicólogo(a)",
+    "engenharia": "Engenheiro(a) ou técnico(a) de segurança do trabalho",
+    "administrativo": "Gestão administrativa",
     "recepcionista": "Recepcionista",
     "secretario": "Secretário(a)",
     "assistente": "Assistente administrativo(a)",
@@ -58,6 +66,29 @@ AREAS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
         ("financeiro_cobrar", "Registrar pagamentos e enviar cobranças", "Inclui convênios e lotes."),
         ("financeiro_caixa", "Custos, fluxo de caixa, tributos e gestão", "Inclui o Receita Saúde e os números da Gestão."),
     ]),
+    ("empresas", "Empresas clientes e colaboradores", [
+        ("empresas_ver", "Ver empresas, colaboradores e vencimentos", "Cadastro, unidades, setores, funções, contratos e a situação dos exames. Nunca resultado de exame."),
+        ("empresas_editar", "Cadastrar e editar empresas e colaboradores", "Inclui importar planilhas, convocar para exames e pedir dados às empresas."),
+        ("portal_empresas", "Acessos do portal das empresas", "Liberar, mudar e desativar o login de cada empresa."),
+    ]),
+    ("atendimentos", "Atendimentos (agenda e fila do dia)", [
+        ("atend_ver", "Ver a agenda e a fila do dia", "Quem vem, o tipo de exame e a etapa. Do resultado, só apto ou inapto."),
+        ("atend_editar", "Marcar, receber e encaminhar", "Inclui os pedidos de exame que as empresas fazem pelo portal."),
+        ("aso_emitir", "Imprimir e entregar o ASO", ""),
+    ]),
+    ("clinico_oc", "Áreas clínicas (cada profissional na sua)", [
+        ("triagem", "Triagem de enfermagem", "Sinais vitais, medidas e acuidade visual, com acesso à ficha aberta: nunca a um atendimento concluído."),
+        ("exames_lancar", "Lançar exames complementares", "Laboratório, imagem, ECG, EEG, espirometria e outros."),
+        ("audiometria", "Audiometria", "Lançar os limiares e ver as audiometrias anteriores do colaborador (para comparar com a de referência)."),
+        ("psicossocial", "Avaliação psicossocial", "A avaliação e o histórico das avaliações psicossociais do colaborador."),
+        ("exame_clinico", "Exame clínico e prontuário (médico)", "Anamnese ocupacional, exame físico, todo o prontuário ocupacional e a conclusão do ASO."),
+    ]),
+    ("sst", "Saúde e segurança do trabalho", [
+        ("pcmso", "PCMSO e relatório analítico", "A matriz de exames por função, o documento do PCMSO e o relatório anual."),
+        ("pgr", "PGR e riscos", "Inventário de riscos, plano de ação e o documento do PGR."),
+        ("documentos_sst", "Documentos de SST e CAT", "LTCAT, laudos, treinamentos e os vencimentos; o registro da CAT."),
+        ("esocial", "eSocial (S-2210, S-2220, S-2240)", "A fila de eventos com os prazos e o rascunho do XML."),
+    ]),
     ("documentos", "Documentos administrativos", [
         ("documentos_adm", "Declaração de comparecimento e comprovante de pagamento", "Os documentos clínicos ficam no acesso clínico."),
     ]),
@@ -74,15 +105,28 @@ AREAS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
 PERMISSOES = [k for _, _, itens in AREAS for k, _, _ in itens]
 # a switch that does something needs the one that shows it
 DEPENDE = {"agenda_editar": "agenda_ver", "agenda_confirmar": "agenda_ver", "pacientes_editar": "pacientes_ver",
-           "financeiro_cobrar": "financeiro_ver", "financeiro_caixa": "financeiro_ver", "documentos_adm": "pacientes_ver"}
+           "financeiro_cobrar": "financeiro_ver", "financeiro_caixa": "financeiro_ver", "documentos_adm": "pacientes_ver",
+           "empresas_editar": "empresas_ver", "portal_empresas": "empresas_ver", "atend_editar": "atend_ver", "aso_emitir": "atend_ver",
+           "triagem": "atend_ver", "exames_lancar": "atend_ver", "audiometria": "atend_ver", "psicossocial": "atend_ver", "exame_clinico": "atend_ver"}
 PADRAO = {
-    "recepcionista": ["agenda_ver", "agenda_editar", "agenda_confirmar", "pacientes_ver", "pacientes_editar", "espera"],
+    "medico": ["empresas_ver", "atend_ver", "atend_editar", "aso_emitir", "triagem", "exames_lancar", "audiometria", "exame_clinico", "pcmso", "esocial",
+               "documentos_sst"],
+    "enfermagem": ["empresas_ver", "atend_ver", "atend_editar", "triagem", "exames_lancar", "aso_emitir"],
+    "tec_enfermagem": ["atend_ver", "triagem"],
+    "fono": ["atend_ver", "audiometria"],
+    "psicologo": ["atend_ver", "psicossocial"],
+    "engenharia": ["empresas_ver", "pgr", "documentos_sst", "esocial"],
+    "administrativo": ["empresas_ver", "empresas_editar", "portal_empresas", "atend_ver", "atend_editar", "aso_emitir", "documentos_sst",
+                       "financeiro_ver", "financeiro_cobrar", "financeiro_caixa", "mensagens", "site"],
+    "recepcionista": ["agenda_ver", "agenda_editar", "agenda_confirmar", "pacientes_ver", "pacientes_editar", "espera",
+                      "empresas_ver", "empresas_editar", "atend_ver", "atend_editar", "aso_emitir"],
     "secretario": ["agenda_ver", "agenda_editar", "agenda_confirmar", "pacientes_ver", "pacientes_editar", "espera",
-                   "financeiro_ver", "financeiro_cobrar", "documentos_adm", "mensagens"],
+                   "financeiro_ver", "financeiro_cobrar", "documentos_adm", "mensagens",
+                   "empresas_ver", "empresas_editar", "portal_empresas", "atend_ver", "atend_editar", "aso_emitir"],
     "assistente": ["agenda_ver", "pacientes_ver", "pacientes_editar", "financeiro_ver", "financeiro_cobrar", "financeiro_caixa",
                    "documentos_adm", "mensagens"],
     "estagiario": ["agenda_ver", "pacientes_ver"],
-    "financeiro": ["pacientes_ver", "financeiro_ver", "financeiro_cobrar", "financeiro_caixa", "documentos_adm"],
+    "financeiro": ["pacientes_ver", "financeiro_ver", "financeiro_cobrar", "financeiro_caixa", "documentos_adm", "empresas_ver"],
     "outro": ["agenda_ver"],
 }
 
@@ -240,6 +284,9 @@ MSG = ("p", "mensagens")
 SITE = ("p", "site")
 CONFIG = ("p", "configuracoes")
 CPAC = ("c", "pac")
+OC = ("p", "empresas_ver", "empresas_editar", "portal_empresas", "atend_ver", "atend_editar", "aso_emitir", "triagem", "exames_lancar",
+      "audiometria", "psicossocial", "exame_clinico", "pcmso", "pgr", "documentos_sst", "esocial", "financeiro_ver", "financeiro_cobrar",
+      "financeiro_caixa", "configuracoes")
 PID = r"(?P<pid>\d+)"
 ID = r"(?P<id>\d+)"
 S = r"[^/]+"
@@ -408,6 +455,14 @@ _ROTAS: list[tuple[str, str, tuple]] = [
     ("GET", rf"/api/charges/{ID}/pix", (COBRAR,)),
     # the agenda as a calendar subscription (calendario.py): the whole agenda, the psychologist's own link
     ("*", r"/api/calendario", (MASTER,)),
+
+    # medicina do trabalho: what any member reads (catalogs, the day's numbers filtered by area, the guide), and the rest
+    # by the occupational switches; each route checks its own switch again (ocupacional.exigir) and each clinical part
+    # its area (atendimentos.acesso)
+    ("GET", r"/api/oc/(catalogo|painel|pendencias|guia)", (TODOS,)),
+    ("*", r"/api/oc/.*", (OC,)),
+    # the client company's portal is the company's own (papel 'empresa', auth.gate); never a member's
+    ("*", r"/api/portal(/.*)?", (MASTER,)),
 ]
 ROTAS = [(frozenset(ms.split("|")) if ms != "*" else None, re.compile(p), regra) for ms, p, regra in _ROTAS]
 # what a member may call before accepting the term
@@ -503,7 +558,8 @@ ESCRITA_AREAS = ((("/api/appointments", "/api/agenda", "/api/blocks", "/api/even
                    "/api/financeiro", "/api/notas"), "Mexeu no financeiro"),
                  (("/api/outbox",), "Mexeu nas mensagens"),
                  (("/api/documentos",), "Mexeu nos documentos"),
-                 (("/api/profile", "/api/meusite", "/api/personalizar"), "Mexeu nas configurações"))
+                 (("/api/profile", "/api/meusite", "/api/personalizar"), "Mexeu nas configurações"),
+                 (("/api/oc",), "Mexeu na medicina do trabalho"))
 # one's own account, the day's list and the alerts: nothing of the clinic changes
 SEM_HISTORICO = ("/api/auth/", "/api/conta/", "/api/push/", "/api/meu-acesso", "/api/pendencias/", "/api/alerts/", "/api/secretaria")
 
@@ -708,7 +764,7 @@ def _linha(m: dict) -> dict:
             "pacientes": m["pacientes"], "clinico_em": m["clinico_em"], "status": _status(m), "ultimo_acesso": m["ultimo_acesso"],
             "convidado_em": m["convidado_em"], "convite_expira": m["convite_expira"] if m["convite"] else None,
             "desativado_em": m["desativado_em"], "termo_em": m["termo_em"] if m["termo_versao"] >= TERMO_VERSAO else None,
-            "sessoes": m["sessoes"]}
+            "sessoes": m["sessoes"], "registro": m.get("registro") or "", "registro_uf": m.get("registro_uf") or ""}
 
 
 def _membros() -> list[dict]:
@@ -780,8 +836,10 @@ def convidar(body: dict = Body(...)):
     agora = iso(db.now())
     with db.tx() as c:
         uid = c.execute("INSERT INTO users (email, nome, senha, papel, criado_em) VALUES (?, ?, '!', 'equipe', ?)", (email, nome, agora)).lastrowid
-        c.execute("INSERT INTO colaboradores (user_id, funcao, funcao_outra, telefone, permissoes, convidado_em) VALUES (?, ?, ?, ?, ?, ?)",
-                  (uid, funcao, outra, tel, json.dumps(perms), agora))
+        c.execute("INSERT INTO colaboradores (user_id, funcao, funcao_outra, telefone, permissoes, convidado_em, registro, registro_uf) "
+                  "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                  (uid, funcao, outra, tel, json.dumps(perms), agora, re.sub(r"\s+", " ", str(body.get("registro") or "")).strip()[:30],
+                   re.sub(r"[^A-Za-z]", "", str(body.get("registro_uf") or "")).upper()[:2]))
         token, expira = _novo_convite(c, uid)
         m = {"id": uid, "nome": nome, "funcao": funcao, "funcao_outra": outra}
         _historico(c, "equipe", f"Convidou {nome} para a equipe, como {funcao_na_frase(m)}.")
@@ -802,6 +860,10 @@ def editar(uid: int, body: dict = Body(...)):
         sets["funcao"], sets["funcao_outra"] = _funcao(body)
     if "telefone" in body:
         sets["telefone"] = _telefone(body["telefone"])
+    if "registro" in body:  # CRM, CRFa, CRP, CREA: vai no ASO, nos laudos e no eSocial
+        sets["registro"] = re.sub(r"\s+", " ", str(body["registro"] or "")).strip()[:30]
+    if "registro_uf" in body:
+        sets["registro_uf"] = re.sub(r"[^A-Za-z]", "", str(body["registro_uf"] or "")).upper()[:2]
     if "permissoes" in body:
         novas = _permissoes(body["permissoes"])
         if novas != m["permissoes"]:

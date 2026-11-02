@@ -8,7 +8,11 @@ from . import db, logic
 
 # the money that is not a session (lancamentos: what patients and plans paid, with names and CPFs) and the data
 # imports go with the patients, before them
-TABLES = ["push_fila", "contratos", "afazeres", "pendencias_marcas", "questionarios", "nota_versoes", "nota_anexos", "transcricao_trechos", "transcricoes", "consentimentos", "checkins", "retornos", "medida_respostas", "medidas", "planos", "documentos",
+# medicina do trabalho first: the company's portal logins, its workers' exams and invoices go before what they point at
+OCUPACIONAIS = ["fatura_itens", "faturas", "esocial_eventos", "cats", "pgr_acoes", "pgr_riscos", "sst_documentos", "atendimento_exames",
+                "atendimentos", "afastamentos", "empresa_solicitacoes", "empresa_usuarios", "trabalhadores", "cargo_exames", "cargo_riscos",
+                "empresa_cargos", "empresa_setores", "empresa_unidades", "empresas"]
+TABLES = OCUPACIONAIS + ["push_fila", "contratos", "afazeres", "pendencias_marcas", "questionarios", "nota_versoes", "nota_anexos", "transcricao_trechos", "transcricoes", "consentimentos", "checkins", "retornos", "medida_respostas", "medidas", "planos", "documentos",
           "registros", "activity", "outbox", "automation_runs", "alerts", "moods", "scales", "notas_fiscais", "charges", "lancamentos", "tasks", "notes",
           "blocks", "eventos", "appointments", "waitlist", "migracao_itens", "migracao_arquivos", "migracoes", "patients", "automations", "profile", "meta"]
 
@@ -19,7 +23,11 @@ HORARIOS = {"dias": [0, 1, 2, 3, 4], "inicio": "08:00", "fim": "20:00", "interva
 def reset(slug: str | None = None) -> None:
     """Empty the consultório's file. Its address (the slug) survives."""
     slug = slug or db.value("SELECT valor FROM meta WHERE chave = 'slug'")
+    # the client companies' logins go with their companies, also from the index of e-mails
+    portal = [r["email"] for r in db.rows("SELECT email FROM users WHERE papel = 'empresa'")] if _tem("users") else []
     with db.tx() as c:
+        if portal:
+            c.execute("DELETE FROM users WHERE papel = 'empresa'")
         # the receipts of those entries go with them (a cost's receipt stays with the cost)
         c.execute("DELETE FROM imagens WHERE papel = 'comprovante' AND id IN (SELECT comprovante FROM lancamentos) "
                   "AND id NOT IN (SELECT comprovante FROM despesas WHERE comprovante IS NOT NULL)")
@@ -33,6 +41,18 @@ def reset(slug: str | None = None) -> None:
         c.execute("INSERT INTO meta (chave, valor) VALUES ('cores_v3', '1')")
         if slug:
             c.execute("INSERT INTO meta (chave, valor) VALUES ('slug', ?)", (slug,))
+    _tirar_do_indice(portal, slug)
+
+
+def _tem(tabela: str) -> bool:
+    return bool(db.value("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", tabela))
+
+
+def _tirar_do_indice(emails: list[str], slug: str | None) -> None:
+    if emails and slug:
+        from . import central  # the index of e-mails (central builds on db only)
+        for e in emails:
+            central.tirar_conta(e, slug)
 
 
 # Earlier default messages, known by their SHA-256 (the old wording is kept out of the code on purpose): from before the

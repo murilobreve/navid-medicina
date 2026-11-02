@@ -82,7 +82,8 @@ PUBLICO = [r"/api/health", r"/api/auth/.*", r"/api/abordagens", r"/api/whatsapp/
            r"/api/agenda/[a-z0-9-]+/[A-Za-z0-9_-]+\.ics",  # the agenda for Google and the phone's calendar: the token is the key
            r"/api/nfse/aviso/[a-z0-9-]+",  # Focus NFe's webhook: the secret it carries in a header is checked there (nfse.py)
            r"/api/asaas/webhook/[a-z0-9-]+",  # Asaas's notices: the consultório's own token checks them (asaas.py)
-           r"/api/c/[a-z0-9-]+/equipe/[A-Za-z0-9_-]+"]  # the invite of a member of the team (equipe.py)
+           r"/api/c/[a-z0-9-]+/equipe/[A-Za-z0-9_-]+",  # the invite of a member of the team (equipe.py)
+           r"/api/c/[a-z0-9-]+/empresa/[A-Za-z0-9_-]+"]  # the invite to a client company's portal (portal_empresa.py)
 
 # what a psychologist whose free month ended (and who hasn't paid) can still call: the plan screen, leaving, and taking
 # the clinic's data with them (exportar.py)
@@ -363,6 +364,14 @@ def _entrada(request: Request, path: str) -> JSONResponse | tuple[dict, object, 
             return JSONResponse({"detail": "Entre com o seu e-mail e senha."}, status_code=401)
         if user["papel"] == "pac" and not any(m == request.method and re.fullmatch(p, path) for m, p in PACIENTE):
             return JSONResponse({"detail": "Essa área é só do psicólogo."}, status_code=403)
+        if user["papel"] == "empresa":
+            from . import portal_empresa  # it builds on this module
+            if not any(re.fullmatch(p, path) for p in portal_empresa.ROTAS):
+                return JSONResponse({"detail": "Essa área é da clínica."}, status_code=403)
+            acesso = portal_empresa.acesso_de(user["id"])
+            if not acesso or not acesso["ativo"]:
+                return JSONResponse({"detail": "Seu acesso ao portal foi desativado."}, status_code=401)
+            user = {**user, "empresa": portal_empresa.publico(acesso)}
         if (user["papel"] == "psi" and not any(re.fullmatch(p, path) for p in PLANO_LIVRE)
                 and central.assinatura(slug)["status"] == "bloqueado"):
             # the patients keep coming in; the psychologist's own area waits for the plan
@@ -557,6 +566,10 @@ def estado(request: Request):
                 from . import equipe
                 membro = equipe.colaborador(user["id"])
                 user = {**user, "equipe": equipe.publico(membro)} if membro and membro["ativo"] else None
+            if user and user["papel"] == "empresa":
+                from . import portal_empresa
+                acesso = portal_empresa.acesso_de(user["id"])
+                user = {**user, "empresa": portal_empresa.publico(acesso)} if acesso and acesso["ativo"] else None
             if user:
                 psi = user["papel"] == "psi"
                 # a member of the team sees only whether the consultório is paused, never the plan itself
@@ -662,6 +675,9 @@ def entrar(request: Request, response: Response, body: dict = Body(...)):
                 if u["papel"] == "equipe":
                     from . import equipe
                     equipe.pode_entrar(u["id"])  # deactivated: says so (the password matched, so nothing leaks)
+                if u["papel"] == "empresa":
+                    from . import portal_empresa
+                    portal_empresa.pode_entrar(u["id"])
                 if u["papel"] in ("psi", "equipe"):
                     # a device not trusted yet: the authenticator app's code, or a code to the e-mail and the phone. The
                     # team follows the psychologist's rule; the admin area, when the same password is also the admin's,

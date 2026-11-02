@@ -197,7 +197,7 @@ CREATE TABLE IF NOT EXISTS users (
   email TEXT NOT NULL UNIQUE COLLATE NOCASE,
   nome TEXT NOT NULL,
   senha TEXT NOT NULL,
-  papel TEXT NOT NULL CHECK (papel IN ('psi', 'pac', 'equipe')),
+  papel TEXT NOT NULL CHECK (papel IN ('psi', 'pac', 'equipe', 'empresa')),
   patient_id INTEGER UNIQUE REFERENCES patients(id) ON DELETE CASCADE,
   criado_em TEXT NOT NULL,
   ultimo_acesso TEXT
@@ -797,6 +797,341 @@ CREATE TABLE IF NOT EXISTS nota_anexos (
   removido_em TEXT
 );
 CREATE INDEX IF NOT EXISTS nota_anexos_note ON nota_anexos(note_id, ordem);
+
+-- ================================================================== Navid Medicina do Trabalho
+-- the clinic's client companies (app/ocupacional.py): the one that hires the clinic and pays the invoices
+CREATE TABLE IF NOT EXISTS empresas (
+  id INTEGER PRIMARY KEY,
+  razao_social TEXT NOT NULL,
+  nome_fantasia TEXT NOT NULL DEFAULT '',
+  tipo_inscricao TEXT NOT NULL DEFAULT 'cnpj',     -- cnpj | cpf | caepf | cno (eSocial tpInsc 1, 2, 3, 4)
+  inscricao TEXT NOT NULL DEFAULT '',               -- digits only
+  cnae TEXT NOT NULL DEFAULT '',
+  grau_risco INTEGER,                               -- 1 to 4 (NR-4, Anexo I)
+  atividade TEXT NOT NULL DEFAULT '',
+  porte TEXT NOT NULL DEFAULT '',                   -- mei | me | epp | medio | grande
+  num_trabalhadores INTEGER,                        -- as the company said; the registered ones are counted apart
+  cep TEXT NOT NULL DEFAULT '',
+  logradouro TEXT NOT NULL DEFAULT '',
+  numero TEXT NOT NULL DEFAULT '',
+  complemento TEXT NOT NULL DEFAULT '',
+  bairro TEXT NOT NULL DEFAULT '',
+  cidade TEXT NOT NULL DEFAULT '',
+  uf TEXT NOT NULL DEFAULT '',
+  telefone TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  contato_nome TEXT NOT NULL DEFAULT '',            -- who speaks for the company (RH, SESMT)
+  contato_cargo TEXT NOT NULL DEFAULT '',
+  contato_telefone TEXT NOT NULL DEFAULT '',
+  contato_email TEXT NOT NULL DEFAULT '',
+  medico_pcmso TEXT NOT NULL DEFAULT '{}',          -- {nome, crm, uf, cpf}: the physician responsible for the PCMSO
+  responsavel_pgr TEXT NOT NULL DEFAULT '{}',       -- {nome, registro, conselho}: who signs the PGR
+  contrato TEXT NOT NULL DEFAULT '{}',              -- {modelo, valor_vida, valor_fixo, dia_vencimento, inicio, fim, servicos, precos, esocial}
+  status TEXT NOT NULL DEFAULT 'ativa',             -- ativa | inativa | proposta
+  observacoes TEXT NOT NULL DEFAULT '',
+  criado_em TEXT NOT NULL,
+  atualizado_em TEXT
+);
+CREATE TABLE IF NOT EXISTS empresa_unidades (
+  id INTEGER PRIMARY KEY,
+  empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+  nome TEXT NOT NULL,
+  inscricao TEXT NOT NULL DEFAULT '',               -- the establishment's own CNPJ or CNO
+  endereco TEXT NOT NULL DEFAULT '',
+  cidade TEXT NOT NULL DEFAULT '',
+  uf TEXT NOT NULL DEFAULT '',
+  ativa INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS empresa_setores (
+  id INTEGER PRIMARY KEY,
+  empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+  unidade_id INTEGER REFERENCES empresa_unidades(id) ON DELETE SET NULL,
+  nome TEXT NOT NULL,
+  descricao TEXT NOT NULL DEFAULT '',               -- the environment: layout, machines, lighting, ventilation
+  ativo INTEGER NOT NULL DEFAULT 1
+);
+-- each function (cargo) of the company: its risks that ask for medical control and the PCMSO's exams for it
+CREATE TABLE IF NOT EXISTS empresa_cargos (
+  id INTEGER PRIMARY KEY,
+  empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+  setor_id INTEGER REFERENCES empresa_setores(id) ON DELETE SET NULL,
+  nome TEXT NOT NULL,
+  cbo TEXT NOT NULL DEFAULT '',
+  descricao TEXT NOT NULL DEFAULT '',               -- the activities, as the company describes them
+  ghe TEXT NOT NULL DEFAULT '',                     -- grupo homogêneo de exposição
+  aptidoes TEXT NOT NULL DEFAULT '[]',              -- normas.APTIDOES the ASO states for this function
+  periodicidade_clinica INTEGER,                    -- months of the periodic clinical exam the PCMSO set; NULL: the NR-7 rule
+  ativo INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS cargo_riscos (
+  id INTEGER PRIMARY KEY,
+  cargo_id INTEGER NOT NULL REFERENCES empresa_cargos(id) ON DELETE CASCADE,
+  tipo TEXT NOT NULL,                               -- normas.TIPOS_RISCO
+  agente TEXT NOT NULL,
+  fonte TEXT NOT NULL DEFAULT '',
+  intensidade TEXT NOT NULL DEFAULT '',
+  tabela24 TEXT NOT NULL DEFAULT '',                -- the eSocial code of the agent (S-2240)
+  pgr_risco_id INTEGER                              -- the PGR's inventory line it came from
+);
+CREATE TABLE IF NOT EXISTS cargo_exames (
+  id INTEGER PRIMARY KEY,
+  cargo_id INTEGER NOT NULL REFERENCES empresa_cargos(id) ON DELETE CASCADE,
+  exame TEXT NOT NULL,                              -- normas.EXAMES or the clinic's own (exames_catalogo)
+  admissional INTEGER NOT NULL DEFAULT 1,
+  periodico_meses INTEGER NOT NULL DEFAULT 12,      -- 0: not part of the periodic
+  retorno INTEGER NOT NULL DEFAULT 0,
+  mudanca INTEGER NOT NULL DEFAULT 1,
+  demissional INTEGER NOT NULL DEFAULT 0,
+  observacao TEXT NOT NULL DEFAULT '',
+  UNIQUE (cargo_id, exame)
+);
+-- the client companies' workers (in the screens, "colaboradores")
+CREATE TABLE IF NOT EXISTS trabalhadores (
+  id INTEGER PRIMARY KEY,
+  empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+  nome TEXT NOT NULL,
+  cpf TEXT NOT NULL DEFAULT '',
+  nascimento TEXT,
+  sexo TEXT NOT NULL DEFAULT '',                    -- M | F | ''
+  matricula TEXT NOT NULL DEFAULT '',               -- the eSocial's matrícula
+  admissao TEXT,
+  desligamento TEXT,
+  unidade_id INTEGER REFERENCES empresa_unidades(id) ON DELETE SET NULL,
+  setor_id INTEGER REFERENCES empresa_setores(id) ON DELETE SET NULL,
+  cargo_id INTEGER REFERENCES empresa_cargos(id) ON DELETE SET NULL,
+  status TEXT NOT NULL DEFAULT 'ativo',             -- ativo | afastado | desligado
+  telefone TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  pcd INTEGER NOT NULL DEFAULT 0,
+  proximo_meses INTEGER,                            -- the periodic interval the physician set for this person (no reason shown)
+  convocado_em TEXT,
+  origem TEXT NOT NULL DEFAULT 'clinica',           -- clinica | portal | importacao
+  observacoes TEXT NOT NULL DEFAULT '',
+  criado_em TEXT NOT NULL,
+  atualizado_em TEXT
+);
+CREATE INDEX IF NOT EXISTS trabalhadores_empresa ON trabalhadores(empresa_id, status);
+CREATE INDEX IF NOT EXISTS trabalhadores_cpf ON trabalhadores(cpf);
+CREATE TABLE IF NOT EXISTS afastamentos (
+  id INTEGER PRIMARY KEY,
+  trabalhador_id INTEGER NOT NULL REFERENCES trabalhadores(id) ON DELETE CASCADE,
+  inicio TEXT NOT NULL,
+  fim TEXT,                                         -- NULL: still away
+  motivo TEXT NOT NULL DEFAULT 'doenca',            -- normas.MOTIVOS_AFASTAMENTO (never a diagnosis)
+  observacao TEXT NOT NULL DEFAULT '',
+  informado_por TEXT NOT NULL DEFAULT '',
+  criado_em TEXT NOT NULL
+);
+-- the clinic's own prices, eSocial codes and exams added to Navid's catalog (normas.EXAMES)
+CREATE TABLE IF NOT EXISTS exames_catalogo (
+  chave TEXT PRIMARY KEY,
+  nome TEXT NOT NULL DEFAULT '',
+  grupo TEXT NOT NULL DEFAULT '',
+  area TEXT NOT NULL DEFAULT '',
+  preco REAL,
+  tabela27 TEXT NOT NULL DEFAULT '',                -- the eSocial's Tabela 27 code (S-2220)
+  ativo INTEGER NOT NULL DEFAULT 1
+);
+-- one occupational exam of one worker (app/atendimentos.py): the request, the visit, each professional's part and the ASO
+CREATE TABLE IF NOT EXISTS atendimentos (
+  id INTEGER PRIMARY KEY,
+  trabalhador_id INTEGER NOT NULL REFERENCES trabalhadores(id) ON DELETE CASCADE,
+  empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+  tipo TEXT NOT NULL,                               -- normas.TIPOS_EXAME
+  status TEXT NOT NULL DEFAULT 'agendado',          -- normas.STATUS_ATENDIMENTO
+  origem TEXT NOT NULL DEFAULT 'clinica',           -- clinica | portal
+  solicitado_por TEXT NOT NULL DEFAULT '',
+  solicitado_em TEXT,
+  observacao_empresa TEXT NOT NULL DEFAULT '',
+  agendado_para TEXT,                               -- YYYY-MM-DDTHH:MM
+  chegada_em TEXT,
+  concluido_em TEXT,
+  setor_nome TEXT NOT NULL DEFAULT '',              -- as they were on the day (the ASO keeps them)
+  cargo_nome TEXT NOT NULL DEFAULT '',
+  cargo_id INTEGER,
+  novo_cargo_id INTEGER,                            -- mudança de riscos: the function it goes to
+  riscos TEXT NOT NULL DEFAULT '[]',
+  aptidoes_pedidas TEXT NOT NULL DEFAULT '[]',
+  triagem TEXT NOT NULL DEFAULT '{}',               -- nursing: vital signs, measures, visual acuity
+  triagem_por TEXT NOT NULL DEFAULT '',
+  triagem_em TEXT,
+  anamnese TEXT NOT NULL DEFAULT '{}',              -- physician only
+  exame_fisico TEXT NOT NULL DEFAULT '{}',
+  clinico_por TEXT NOT NULL DEFAULT '',
+  clinico_em TEXT,
+  conclusao TEXT,                                   -- apto | inapto: the only clinical word the company ever reads
+  aptidoes TEXT NOT NULL DEFAULT '{}',              -- {altura: apto | inapto}
+  observacoes_aso TEXT NOT NULL DEFAULT '',
+  proximo_meses INTEGER,
+  medico TEXT NOT NULL DEFAULT '{}',                -- {nome, crm, uf} of who examined
+  aso_numero INTEGER,
+  aso_data TEXT,
+  aso_entregue_em TEXT,
+  preco REAL,                                       -- the clinical exam's price on the day
+  autoriza_resultado INTEGER NOT NULL DEFAULT 0,    -- the worker allowed the exams' results (indResult) to go to the eSocial
+  motivo_cancelamento TEXT NOT NULL DEFAULT '',
+  fatura_id INTEGER,
+  criado_em TEXT NOT NULL,
+  atualizado_em TEXT
+);
+CREATE INDEX IF NOT EXISTS atendimentos_agenda ON atendimentos(agendado_para);
+CREATE INDEX IF NOT EXISTS atendimentos_trabalhador ON atendimentos(trabalhador_id);
+CREATE INDEX IF NOT EXISTS atendimentos_status ON atendimentos(status, empresa_id);
+CREATE TABLE IF NOT EXISTS atendimento_exames (
+  id INTEGER PRIMARY KEY,
+  atendimento_id INTEGER NOT NULL REFERENCES atendimentos(id) ON DELETE CASCADE,
+  exame TEXT NOT NULL,
+  nome TEXT NOT NULL,
+  area TEXT NOT NULL,                               -- normas.AREAS_EXAME: who launches it
+  status TEXT NOT NULL DEFAULT 'pendente',          -- pendente | realizado | dispensado
+  data TEXT,
+  resultado TEXT NOT NULL DEFAULT '',               -- normal | alterado
+  valores TEXT NOT NULL DEFAULT '{}',               -- audiometria: {od: {aerea, ossea}, oe: ..., repouso_horas, meatoscopia}
+  laudo TEXT NOT NULL DEFAULT '',
+  referencia INTEGER NOT NULL DEFAULT 0,            -- audiometria: the reference exam of this worker
+  responsavel TEXT NOT NULL DEFAULT '',
+  registro TEXT NOT NULL DEFAULT '',                -- CRFa, CRP, CRM of who launched it
+  lancado_em TEXT,
+  preco REAL,
+  UNIQUE (atendimento_id, exame)
+);
+-- the company's SST documents and their deadlines (app/sst.py)
+CREATE TABLE IF NOT EXISTS sst_documentos (
+  id INTEGER PRIMARY KEY,
+  empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+  tipo TEXT NOT NULL,                               -- normas.DOCUMENTOS_SST
+  titulo TEXT NOT NULL DEFAULT '',
+  responsavel TEXT NOT NULL DEFAULT '',
+  registro TEXT NOT NULL DEFAULT '',
+  emitido_em TEXT,
+  validade TEXT,
+  status TEXT NOT NULL DEFAULT 'elaboracao',        -- normas.STATUS_DOC
+  observacao TEXT NOT NULL DEFAULT '',
+  dados TEXT NOT NULL DEFAULT '{}',
+  visivel_empresa INTEGER NOT NULL DEFAULT 1,
+  criado_em TEXT NOT NULL,
+  atualizado_em TEXT
+);
+-- the PGR's inventory of risks (NR-1) and its action plan
+CREATE TABLE IF NOT EXISTS pgr_riscos (
+  id INTEGER PRIMARY KEY,
+  empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+  setor_id INTEGER REFERENCES empresa_setores(id) ON DELETE SET NULL,
+  cargos TEXT NOT NULL DEFAULT '[]',                -- empresa_cargos.id exposed
+  tipo TEXT NOT NULL,
+  agente TEXT NOT NULL,                             -- the hazard or risk factor
+  fonte TEXT NOT NULL DEFAULT '',                   -- source or circumstance
+  lesoes TEXT NOT NULL DEFAULT '',                  -- possible injuries or health effects
+  exposicao TEXT NOT NULL DEFAULT 'habitual',
+  medicao TEXT NOT NULL DEFAULT '',                 -- quantitative evaluation, when there is one
+  limite TEXT NOT NULL DEFAULT '',
+  medidas TEXT NOT NULL DEFAULT '',                 -- measures already in place
+  probabilidade INTEGER,
+  severidade INTEGER,
+  controle_medico INTEGER NOT NULL DEFAULT 1,       -- asks for medical control in the PCMSO
+  tabela24 TEXT NOT NULL DEFAULT '',
+  criado_em TEXT NOT NULL,
+  atualizado_em TEXT
+);
+CREATE TABLE IF NOT EXISTS pgr_acoes (
+  id INTEGER PRIMARY KEY,
+  empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+  risco_id INTEGER REFERENCES pgr_riscos(id) ON DELETE SET NULL,
+  medida TEXT NOT NULL,
+  hierarquia TEXT NOT NULL DEFAULT 'administrativa',
+  responsavel TEXT NOT NULL DEFAULT '',
+  prazo TEXT,
+  status TEXT NOT NULL DEFAULT 'planejada',
+  concluida_em TEXT,
+  acompanhamento TEXT NOT NULL DEFAULT '',
+  criado_em TEXT NOT NULL
+);
+-- work accidents (CAT): the S-2210 event
+CREATE TABLE IF NOT EXISTS cats (
+  id INTEGER PRIMARY KEY,
+  empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+  trabalhador_id INTEGER NOT NULL REFERENCES trabalhadores(id) ON DELETE CASCADE,
+  data_acidente TEXT NOT NULL,
+  hora TEXT NOT NULL DEFAULT '',
+  tipo TEXT NOT NULL DEFAULT 'tipico',              -- tipico | trajeto | doenca
+  tipo_cat TEXT NOT NULL DEFAULT 'inicial',         -- inicial | reabertura | obito
+  local TEXT NOT NULL DEFAULT '',
+  descricao TEXT NOT NULL DEFAULT '',
+  parte_corpo TEXT NOT NULL DEFAULT '',
+  agente_causador TEXT NOT NULL DEFAULT '',
+  afastamento INTEGER NOT NULL DEFAULT 0,
+  obito INTEGER NOT NULL DEFAULT 0,
+  clinico TEXT NOT NULL DEFAULT '{}',               -- {cid, diagnostico, medico, crm, data_atendimento}: clinical access only
+  emitida_em TEXT,
+  numero TEXT NOT NULL DEFAULT '',
+  criado_em TEXT NOT NULL
+);
+-- the SST events of the eSocial the clinic owes, with their deadlines
+CREATE TABLE IF NOT EXISTS esocial_eventos (
+  id INTEGER PRIMARY KEY,
+  evento TEXT NOT NULL,                             -- S-2210 | S-2220 | S-2240
+  empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+  trabalhador_id INTEGER REFERENCES trabalhadores(id) ON DELETE CASCADE,
+  ref TEXT NOT NULL,                                -- atendimento:12 | cat:3 | trabalhador:7:<cargo>
+  referencia_em TEXT NOT NULL,                      -- the date the deadline counts from
+  prazo TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pendente',          -- pendente | enviado | dispensado
+  recibo TEXT NOT NULL DEFAULT '',
+  enviado_em TEXT,
+  observacao TEXT NOT NULL DEFAULT '',
+  criado_em TEXT NOT NULL,
+  UNIQUE (evento, ref)
+);
+-- the monthly invoice of each company (app/faturamento.py); its money is a lancamento of the fluxo de caixa
+CREATE TABLE IF NOT EXISTS faturas (
+  id INTEGER PRIMARY KEY,
+  empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+  competencia TEXT NOT NULL,                        -- YYYY-MM
+  vencimento TEXT NOT NULL,
+  valor REAL NOT NULL,
+  status TEXT NOT NULL DEFAULT 'aberta',            -- aberta | cancelada; paid when its lancamento has pago_em
+  lancamento_id INTEGER REFERENCES lancamentos(id) ON DELETE SET NULL,
+  enviada_em TEXT,
+  observacao TEXT NOT NULL DEFAULT '',
+  criado_em TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS fatura_itens (
+  id INTEGER PRIMARY KEY,
+  fatura_id INTEGER NOT NULL REFERENCES faturas(id) ON DELETE CASCADE,
+  descricao TEXT NOT NULL,
+  quantidade REAL NOT NULL DEFAULT 1,
+  valor_unitario REAL NOT NULL DEFAULT 0,
+  total REAL NOT NULL DEFAULT 0,
+  ref TEXT NOT NULL DEFAULT ''                      -- atendimento:12 | mensalidade | servico
+);
+-- the people of a client company with a login to its portal (papel 'empresa'): the master and the accesses it made
+CREATE TABLE IF NOT EXISTS empresa_usuarios (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+  master INTEGER NOT NULL DEFAULT 0,
+  permissoes TEXT NOT NULL DEFAULT '[]',            -- portal_empresa.PERMISSOES
+  setores TEXT NOT NULL DEFAULT '[]',               -- empresa_setores.id this access reaches; []: every one
+  unidades TEXT NOT NULL DEFAULT '[]',              -- empresa_unidades.id; []: every one
+  cargo TEXT NOT NULL DEFAULT '',                   -- the person's own job at the company
+  ativo INTEGER NOT NULL DEFAULT 1,
+  convite TEXT,                                     -- sha256 of the invite token while no password was set
+  convite_expira TEXT,
+  convidado_em TEXT NOT NULL,
+  convidado_por TEXT NOT NULL DEFAULT ''
+);
+-- what the clinic needs from the company to do its work, asked and answered in the portal
+CREATE TABLE IF NOT EXISTS empresa_solicitacoes (
+  id INTEGER PRIMARY KEY,
+  empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+  trabalhador_id INTEGER REFERENCES trabalhadores(id) ON DELETE CASCADE,
+  texto TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'aberta',            -- aberta | respondida | resolvida
+  resposta TEXT NOT NULL DEFAULT '',
+  criado_por TEXT NOT NULL DEFAULT '',
+  criado_em TEXT NOT NULL,
+  respondido_por TEXT NOT NULL DEFAULT '',
+  respondido_em TEXT
+);
 """
 
 
@@ -890,6 +1225,7 @@ def connect() -> sqlite3.Connection:
             if c.execute("PRAGMA user_version").fetchone()[0] != VERSAO:  # migrated already: reopening it costs nothing more
                 _migrar(c)               # an older file: its tables get the newer columns first
                 _users_com_equipe(c)     # an older file: users takes papel 'equipe' too
+                _users_com_empresa(c)    # an older file: users takes papel 'empresa' too (the client company's portal)
                 _notes_sem_reuso(c)      # an older file: a deleted evolution's id is never given again
                 c.executescript(SCHEMA)
                 _migrar(c)               # a new file: the tables just created get them too
@@ -1142,6 +1478,9 @@ COLUNAS_NOVAS = [
     ("patients", "guardar_ate", "TEXT"),                                # YYYY-MM-DD: the last record plus 5 years (CFP 01/2009 and 06/2019)
     ("patients", "status_antes", "TEXT NOT NULL DEFAULT ''"),           # ativo or alta: where "Desarquivar" takes it back
     ("patients", "acesso_encerrado", "TEXT NOT NULL DEFAULT ''"),       # {email, senha}: the app's login that was closed, to say so at the door
+    # medicina do trabalho: the professional registry of each member (CRM, CRFa, CRP, CREA) for the ASO, the reports and the eSocial
+    ("colaboradores", "registro", "TEXT NOT NULL DEFAULT ''"),
+    ("colaboradores", "registro_uf", "TEXT NOT NULL DEFAULT ''"),
 
 ]
 
@@ -1162,7 +1501,7 @@ PREENCHER = {("charges", "retido"): _retido_antigo}
 # what SCHEMA and COLUNAS_NOVAS make of a file, written in it (PRAGMA user_version) once it is migrated: a change in
 # either changes it, so every file is migrated once more. A migration written only as code (like _users_com_equipe)
 # changes neither: raise MIGRACOES_EM_CODIGO with it, or the files already migrated never run it
-MIGRACOES_EM_CODIGO = 3
+MIGRACOES_EM_CODIGO = 4
 VERSAO = zlib.crc32((SCHEMA + repr(COLUNAS_NOVAS) + str(MIGRACOES_EM_CODIGO)).encode()) & 0x7FFFFFFF or 1
 
 
@@ -1180,6 +1519,34 @@ def _users_com_equipe(c: sqlite3.Connection) -> None:
             cols = [x[1] for x in c.execute("PRAGMA table_info(users)")]
             c.execute(r[0].replace("CREATE TABLE users", "CREATE TABLE users_novo", 1).replace("CREATE TABLE \"users\"", "CREATE TABLE users_novo", 1)
                       .replace("('psi', 'pac')", "('psi', 'pac', 'equipe')", 1))
+            c.execute(f"INSERT INTO users_novo ({', '.join(cols)}) SELECT {', '.join(cols)} FROM users")
+            c.execute("DROP TABLE users")
+            c.execute("ALTER TABLE users_novo RENAME TO users")
+            if c.execute("PRAGMA foreign_key_check").fetchone():
+                raise sqlite3.IntegrityError("users: chaves estrangeiras quebradas na migração")
+            c.execute("COMMIT")
+        except BaseException:
+            c.execute("ROLLBACK")
+            raise
+    finally:
+        c.execute("PRAGMA foreign_keys = ON")
+
+
+def _users_com_empresa(c: sqlite3.Connection) -> None:
+    """users takes papel 'empresa' too (the client company's portal, app/portal_empresa.py): rebuilt with the same rows,
+    as _users_com_equipe does."""
+    r = c.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").fetchone()
+    if not r or "'empresa'" in r[0] or "('psi', 'pac', 'equipe')" not in r[0]:
+        return  # no CHECK on papel (a file of the first versions): 'empresa' already fits
+    novo = re.sub(r"CREATE TABLE \"?users\"?", "CREATE TABLE users_novo", r[0], count=1).replace("('psi', 'pac', 'equipe')", "('psi', 'pac', 'equipe', 'empresa')", 1)
+    if "'empresa'" not in novo:
+        raise sqlite3.OperationalError("users: papel inesperado na migração")
+    c.execute("PRAGMA foreign_keys = OFF")
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            cols = [x[1] for x in c.execute("PRAGMA table_info(users)")]
+            c.execute(novo)
             c.execute(f"INSERT INTO users_novo ({', '.join(cols)}) SELECT {', '.join(cols)} FROM users")
             c.execute("DROP TABLE users")
             c.execute("ALTER TABLE users_novo RENAME TO users")
@@ -1347,6 +1714,11 @@ def log(c: sqlite3.Connection, tipo: str, autor: str, texto: str, quando: dateti
         q["registrado"] = True  # auth.gate: this request is in the history already
         c.execute("INSERT INTO historico (quando, user_id, nome, papel, acao, texto, ip) VALUES (?, ?, ?, ?, 'alteracao', ?, ?)",
                   (now(seconds=True).isoformat(timespec="seconds"), q["user_id"], q["nome"], q["papel"], texto, q.get("ip", "")))
+
+
+def dumps(v) -> str:
+    """JSON for a TEXT column, accents kept as they are."""
+    return json.dumps(v, ensure_ascii=False, separators=(",", ":"))
 
 
 def loads(s: str | None, default):

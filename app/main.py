@@ -27,6 +27,8 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from . import (abordagens, admin, agenda, artigos, asaas, auth, autenticador, backup, busca, calendario, central, contrato, contrato_ia, creditos, custos, db,
                documentos, documentos_ia, envio, equipe, estilo, evolucao, exclusao, exportar, financeiro, gestao, ia, jornada, logic, manuscrito, meusite, migracao, nfse, pendencias,
                personalizar, plano, push, questionario_inicial, questionarios, sala, secretaria, seed, transcricao, tributos, video, whatsapp, wiki)
+# Navid Medicina do Trabalho: as empresas clientes, os atendimentos ocupacionais, SST e eSocial, o faturamento e o portal da empresa
+from . import atendimentos, faturamento, ocupacional, painel_ocupacional, portal_empresa, sst
 from .auth import own_patient, paciente
 from .db import iso, log
 
@@ -138,12 +140,17 @@ app = FastAPI(title="Navid", lifespan=lifespan, **({"docs_url": None, "redoc_url
 app.middleware("http")(auth.gate)
 
 
+# a spreadsheet of workers or of companies, in base64 (up to 10 MB), by the clinic or by the company's portal
+IMPORTACOES_OC = ("/api/oc/importar/previa", "/api/oc/importar/confirmar", "/api/oc/importar/empresas", "/api/portal/importar/previa",
+                  "/api/portal/importar/confirmar")
+
+
 @app.middleware("http")
 async def _tamanho(request: Request, call_next):
     """Refuse a body larger than the screens ever send before it is read: the photo of the consultório is
     under 400 KB and only the posts sent to the phone (up to ten images) are larger. The machine has 256 MB."""
     limite = 24 * 1024 * 1024 if request.url.path == "/api/posts/celular" else 2 * 1024 * 1024  # a stretch of audio is ~100 KB
-    if migracao.ENVIO.fullmatch(request.url.path) or request.url.path in (contrato_ia.ROTA, "/api/secretaria/anexos") \
+    if migracao.ENVIO.fullmatch(request.url.path) or request.url.path in (contrato_ia.ROTA, "/api/secretaria/anexos", *IMPORTACOES_OC) \
             or manuscrito.ENVIO.fullmatch(request.url.path):
         limite = migracao.MAX_CORPO  # one file of a data import, the contract to import or a file for Íris (up to 10 MB), in base64
     if request.headers.get("content-length") is None and "chunked" in request.headers.get("transfer-encoding", "").lower():
@@ -232,6 +239,12 @@ app.include_router(manuscrito.router)
 app.include_router(equipe.router)
 app.include_router(exportar.router)
 app.include_router(exclusao.router)  # before /api/patients/{pid}: /api/patients/arquivados is its own route
+app.include_router(ocupacional.router)
+app.include_router(atendimentos.router)
+app.include_router(sst.router)
+app.include_router(faturamento.router)
+app.include_router(portal_empresa.router)
+app.include_router(painel_ocupacional.router)
 app.add_exception_handler(ia.SemCota, creditos.sem_cota)  # an AI feature with no requests left: 402 that names it
 
 
