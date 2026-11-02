@@ -788,6 +788,8 @@ def dados_trabalhador(body: dict, eid: int, atual: dict | None = None) -> dict:
     d["setor_id"] = _id_da_empresa("empresa_setores", base.get("setor_id"), eid, "O setor")
     d["cargo_id"] = _id_da_empresa("empresa_cargos", base.get("cargo_id"), eid, "A função")
     d["_setor_nome"] = txt(body.get("setor"), 120) if not body.get("setor_id") else ""
+    if d["cargo_id"] and not d["setor_id"] and not d["_setor_nome"]:  # the function's own setor, when none was said
+        d["setor_id"] = db.value("SELECT setor_id FROM empresa_cargos WHERE id = ?", d["cargo_id"])
     d["_cargo_nome"] = txt(body.get("cargo"), 120) if not body.get("cargo_id") else ""
     d["_unidade_nome"] = txt(body.get("unidade"), 120) if not body.get("unidade_id") else ""
     st = base.get("status") or "ativo"

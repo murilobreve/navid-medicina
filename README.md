@@ -1,5 +1,7 @@
 # Navid
 
+> **Branch de medicina do trabalho.** Esta versão é o **Navid Medicina do Trabalho**: exames ocupacionais e complementares, ASO, audiometria (NR-7, Anexo II), avaliação psicossocial, PGR, PCMSO, eSocial, faturamento por empresa e o portal da empresa cliente, sobre a mesma base do Navid. Como testar, o que tem e as regras aplicadas: [MEDICINA-DO-TRABALHO.md](MEDICINA-DO-TRABALHO.md). Dados de exemplo: `uv run python ferramentas/exemplo_medicina_trabalho.py`.
+
 Navid Plataforma de Psicologia: agenda inteligente, sala de vídeo e Google Meet, prontuário com transcrição, o que acontece antes, durante e depois de cada sessão, tarefas e questionários para o paciente, pendências do dia, financeiro com fluxo de caixa, cobrança, convênios e tributos, o site da clínica com artigos, e a importação dos dados de outro sistema. As telas seguem o layout do Veraxo (menu escuro, "Ver como", barra de cima, números do dia em faixa, cartões), com os azuis do Navid (Noite azul).
 
 ## Rodar no seu computador

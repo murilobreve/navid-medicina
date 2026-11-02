@@ -94,3 +94,35 @@ def test_iris_cuida_da_clinica_de_medicina_do_trabalho(roteiro):
     achado = secretaria.guia({"tema": "periodicidade da audiometria"})["guia"]
     assert "Anexo II" in achado and "120 dias" in achado
     assert "Quem vem hoje?" in c.get("/api/secretaria").json()["sugestoes"]
+
+
+def test_iris_importa_a_planilha_de_colaboradores(roteiro):
+    import base64
+    c, slug = _psi("iris.mt-planilha@exemplo.com.br", "Dra. Helena Prado")
+    eid = c.post("/api/oc/empresas", json={"razao_social": "Supermercado Bom Preço Ltda", "nome_fantasia": "Bom Preço", "inscricao": "11.222.333/0001-81"}).json()["id"]
+    existente = c.post("/api/oc/trabalhadores", json={"empresa_id": eid, "nome": "Ana Lima", "cpf": "529.982.247-25"}).json()["id"]
+    # as linhas coladas na conversa: um novo, um que atualiza pelo CPF e uma linha com o CPF errado, que fica de fora
+    colado = ("Nome\tCPF\tNascimento\tAdmissão\tSetor\tFunção\n"
+              "Bruno Costa\t111.444.777-35\t02/05/1995\t01/10/2026\tAçougue\tAçougueiro\n"
+              "Ana Lima\t529.982.247-25\t10/10/1990\t\tFrente de caixa\tOperadora de caixa\n"
+              "Carla Dias\t123.456.789-00\t03/03/2000\t\tAçougue\tAçougueira\n")
+    roteiro["respostas"] = [ferramenta("importar_colaboradores", {"empresa": "bom preço", "texto": colado}), texto("Preparei a importação.")]
+    m = c.post("/api/secretaria/conversa", json={"texto": "importa esses do bom preço"}).json()["mensagem"]
+    p = m["propostas"][0]
+    assert p["resumo"] == "Importar 2 colaborador(es) na Bom Preço: 1 novo(s) e 1 atualizado(s)"
+    assert "linha 3 (Carla Dias)" in p["detalhe"] and "Colunas lidas: Nome, CPF, Nascimento" in p["detalhe"]
+    feita = _aprovar(c, m)[0]
+    assert feita["extra"]["link"]["caminho"] == f"/colaboradores?empresa={eid}"
+    pessoas = {r["nome"]: r for r in _ler(slug, "SELECT t.id, t.nome, t.nascimento, c.nome cargo FROM trabalhadores t "
+                                                "LEFT JOIN empresa_cargos c ON c.id = t.cargo_id")}
+    assert set(pessoas) == {"Ana Lima", "Bruno Costa"} and pessoas["Ana Lima"]["id"] == existente
+    assert pessoas["Ana Lima"]["nascimento"] == "1990-10-10" and pessoas["Bruno Costa"]["cargo"] == "Açougueiro"
+    # a planilha enviada pelo clipe
+    csv = "nome;cpf;funcao\nDiego Rocha;390.533.447-05;Repositor\n".encode()
+    anexo = c.post("/api/secretaria/anexos", json={"nome": "novos.csv", "dados": base64.b64encode(csv).decode()}).json()
+    aid = anexo.get("id") or anexo["anexo"]["id"]
+    roteiro["respostas"] = [ferramenta("importar_colaboradores", {"empresa_id": eid, "anexo_id": aid}), texto("Preparei.")]
+    m = c.post("/api/secretaria/conversa", json={"texto": "põe essa planilha no bom preço", "anexos": [aid]}).json()["mensagem"]
+    assert m["propostas"][0]["resumo"] == "Importar 1 colaborador(es) na Bom Preço: 1 novo(s) e 0 atualizado(s)"
+    _aprovar(c, m)
+    assert _ler(slug, "SELECT COUNT(*) n FROM trabalhadores")[0]["n"] == 3

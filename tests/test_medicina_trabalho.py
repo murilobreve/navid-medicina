@@ -315,3 +315,24 @@ def test_pgr_pcmso_documentos_e_faturamento():
     assert "Elaboração do PGR" in c.get(f"/api/oc/faturas/{fid}/folha").text
     # o exame já faturado não entra de novo
     assert not any(i["ref"].startswith("atendimento:") for i in c.post("/api/oc/faturas/previa", json={"empresa_id": e["id"], "competencia": "2026-10"}).json()["itens"])
+
+
+def test_site_da_clinica_fala_com_empresas():
+    c = TestClient(main.app)
+    r = c.post("/api/auth/criar-consultorio", json={"nome": "Dra. Helena Prado", "email": "helena.mt-site@exemplo.com.br", "senha": SENHA,
+                                                     "nome_consultorio": "Clínica Ocupar", "ramo": "medicina_trabalho"})
+    assert r.status_code == 200, r.text
+    s = c.get("/api/site").json()
+    assert s["ramo"] == "medicina_trabalho" and s["cfp"] == []
+    assert "Exames periódicos" in s["opcoes"]["temas"] and "Indústrias" in s["opcoes"]["publicos"]
+    assert s["passos"]["formacao"] == "Responsáveis técnicos"
+    d = c.post("/api/site/padrao", json={"base": {"temas": ["Exames admissionais", "PCMSO", "eSocial SST"], "publico": ["Indústrias"]}}).json()
+    secoes = {x["tipo"]: x for x in d["rascunho"]["secoes"]} if "rascunho" in d else {x["tipo"]: x for x in d["secoes"]}
+    assert [i["titulo"] for i in secoes["temas"]["itens"]] == ["Exames admissionais", "PCMSO", "eSocial SST"]
+    texto = str(secoes).lower()
+    assert "empresa" in texto and "terapia" not in texto and "sess" not in texto
+    # uma clínica de psicologia continua com o site de antes
+    outra = TestClient(main.app)
+    assert outra.post("/api/auth/criar-consultorio", json={"nome": "Lia Psi", "email": "lia.psi-site@exemplo.com.br", "senha": SENHA}).status_code == 200
+    p = outra.get("/api/site").json()
+    assert p["ramo"] == "" and "Ansiedade" in p["opcoes"]["temas"]

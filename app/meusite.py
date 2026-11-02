@@ -62,6 +62,46 @@ CAMPOS: dict[str, dict[str, tuple]] = {
     "contato": {"titulo": ("linha", 60), "texto": ("texto", 300)},
 }
 
+def ocupacional() -> bool:
+    """A clinic of Navid Medicina do Trabalho (profile.ramo): its site speaks to companies, not to patients."""
+    return db.value("SELECT ramo FROM profile WHERE id = 1") == "medicina_trabalho"
+
+
+# medicina do trabalho: what the wizard offers and calls each part, and a first site made only of true, plain words
+PUBLICOS_OC = ["Indústrias", "Comércio e varejo", "Construção civil", "Transporte e logística", "Serviços e escritórios", "Serviços de saúde",
+               "Agronegócio", "Condomínios"]
+TEMAS_OC = ["Exames admissionais", "Exames periódicos", "Exames demissionais", "Retorno ao trabalho", "Audiometria", "Exames laboratoriais e de imagem",
+            "Avaliação psicossocial", "PCMSO", "PGR", "LTCAT e laudos", "eSocial SST", "Treinamentos de NR"]
+SERVICOS_OC = {
+    "Exames admissionais": "Antes de a pessoa começar, com os exames que a função pede no PCMSO e o ASO pronto para a contratação.",
+    "Exames periódicos": "Na periodicidade da NR-7 e do PCMSO, com a convocação de quem está para vencer.",
+    "Exames demissionais": "Até 10 dias depois do fim do contrato, ou a dispensa quando o último exame é recente.",
+    "Retorno ao trabalho": "Depois de 30 dias ou mais de afastamento, antes de a pessoa voltar à função.",
+    "Audiometria": "Em cabine, com audiograma e a comparação com o exame de referência (NR-7, Anexo II).",
+    "Exames laboratoriais e de imagem": "Hemograma, glicemia, indicadores biológicos, raio-X de tórax OIT, espirometria, ECG e EEG.",
+    "Avaliação psicossocial": "Para trabalho em altura, espaço confinado e o que o médico pedir, feita por psicólogo.",
+    "PCMSO": "O programa com os exames de cada função, o planejamento do ano e o relatório analítico.",
+    "PGR": "O inventário de riscos e o plano de ação da NR-1, incluindo os fatores psicossociais.",
+    "LTCAT e laudos": "Condições ambientais, insalubridade e periculosidade, com engenheiro de segurança.",
+    "eSocial SST": "Os eventos S-2210, S-2220 e S-2240 preparados no prazo de cada um.",
+    "Treinamentos de NR": "Trabalho em altura, espaço confinado, eletricidade e outros, com o vencimento acompanhado.",
+}
+PASSOS_OC = {"sobre": "Sobre a clínica", "formacao": "Responsáveis técnicos", "publico": "Empresas e serviços", "onde": "Onde atende",
+             "visual": "Visual do site", "jeito": "Do seu jeito"}
+SISTEMA_OC = """IMPORTANT, OVERRIDING THE PSYCHOLOGY WORDING BELOW: this clinic is an OCCUPATIONAL MEDICINE clinic in Brazil (clínica de medicina do \
+trabalho). Its clients are COMPANIES (owners and HR), not patients, and its people are occupational physicians, nursing, audiology, psychology and \
+safety engineering. Write for employers, in the first person plural. The services ("temas") are: occupational exams (admissional, periódico, \
+retorno ao trabalho, mudança de riscos, demissional) with the ASO; complementary exams (audiometria, acuidade visual, espirometria, ECG, EEG, \
+laboratory, chest X-ray OIT, toxicológico); psychosocial evaluation (NR-33, NR-35 and the NR-1 psychosocial risks); PGR, PCMSO, LTCAT, reports, \
+NR trainings and the eSocial SST events. "como" is how the clinic works with companies (booking or walk-in, the ASO turnaround, the company \
+portal, the documents and deadlines); "primeira" is how a company hires the clinic (contact and proposal, PGR and PCMSO, exams and portal); \
+the FAQ answers employers (which exams and how often under NR-7, that the company receives only "apto" or "inapto" on the ASO and never the \
+results, PGR and PCMSO, eSocial, booking). Never write about therapy, sessions, approaches or the CFP. Follow the CFM rules on medical publicity: \
+no promised results, no prices, no testimonials, no superlatives.
+
+"""
+
+
 # the wizard's steps, in order (the editor's "Completar" opens one of them: /site?passo=onde)
 PASSOS = {"sobre": "Sobre você", "formacao": "Formação", "publico": "Quem você atende", "onde": "Como e onde", "visual": "Visual do site",
           "jeito": "Do seu jeito"}
@@ -676,6 +716,8 @@ def padrao(base=None) -> dict:
     in their words."""
     p = _dados()
     b = _base(base) if base is not None else respostas()
+    if ocupacional():
+        return _padrao_ocupacional(p, b)
     eu = p["solo"]
     titulo = (p.get("titulo_prof") or "psicóloga").lower()
     lugar = _lugar(p)
@@ -747,6 +789,65 @@ def padrao(base=None) -> dict:
         {"tipo": "onde", "ligada": p["onde_mostra"]},
         {"tipo": "contato", "texto": "Se quiser começar a terapia ou só tirar uma dúvida, deixe o seu contato. "
                                      + ("Eu respondo" if eu else "A gente responde") + f" {canal}{prazo}."},
+    ]
+    return normalizar({"secoes": secoes, "base": b})
+
+
+def _padrao_ocupacional(p: dict, b: dict) -> dict:
+    """The first site of an occupational clinic, without the AI: the services, how it works with companies, how to hire
+    it and the employers' questions, all true and plain, for the clinic to rewrite in its words."""
+    nome = (db.value("SELECT COALESCE(NULLIF(nome_consultorio, ''), nome) FROM profile WHERE id = 1") or "clínica").strip()
+    lugar = _lugar(p)
+    canal = _canal(b)
+    prazo = f" em até {b['resposta_horas']} {'hora' if b['resposta_horas'] == 1 else 'horas'}" if b["resposta_horas"] else ""
+    publico = _e([x.lower() for x in b["publico"]]) if b["publico"] else ""
+    sobre = _ate_frase(b["sobre_voce"] or (p.get("apresentacao") or "").strip(), CAMPOS["sobre"]["texto"][1]) or (
+        f"A {nome} cuida da saúde e da segurança do trabalho das empresas{', ' + lugar if lugar else ''}"
+        + (f", com atenção especial a {publico}" if publico else "") + ". Fazemos os exames ocupacionais e complementares, a avaliação "
+        "psicossocial, o PCMSO, o PGR e os eventos de SST do eSocial, com médicos do trabalho, enfermagem, fonoaudiologia, psicologia e "
+        "engenharia de segurança.")
+    temas = b["temas"] or TEMAS_OC[:8]
+    faq = [
+        {"pergunta": "Quais exames a minha empresa precisa fazer?",
+         "resposta": "A NR-7 pede o exame admissional, o periódico, o de retorno ao trabalho, o de mudança de riscos e o demissional. Os exames "
+                     "complementares dependem dos riscos de cada função, definidos no PCMSO."},
+        {"pergunta": "De quanto em quanto tempo é o exame periódico?",
+         "resposta": "Uma vez por ano para quem está exposto a riscos que pedem controle médico, e a cada dois anos para os demais, ou antes, "
+                     "a critério do médico responsável."},
+        {"pergunta": "A empresa vê o resultado dos exames?",
+         "resposta": "Não. A empresa recebe o ASO, com apto ou inapto para a função. Os resultados ficam no prontuário, sob sigilo médico."},
+        {"pergunta": "Vocês fazem o PGR e o PCMSO?",
+         "resposta": "Sim. O PGR com engenheiro ou técnico de segurança, o PCMSO com médico do trabalho, e o relatório analítico do PCMSO todo ano."},
+        {"pergunta": "E os eventos do eSocial?", "resposta": "Preparamos os eventos de SST (S-2210, S-2220 e S-2240) no prazo de cada um."},
+        {"pergunta": "Como a empresa acompanha os exames?",
+         "resposta": "Pelo portal da empresa: o RH cadastra os colaboradores, pede os exames, vê quem precisa fazer e baixa os ASOs."},
+    ]
+    if p["presencial"] and lugar:
+        rua = (p["endereco"] or {}).get("logradouro") or ""
+        faq.append({"pergunta": "Onde fica a clínica?", "resposta": f"A clínica fica {lugar}." + (f" O endereço é {rua}." if rua else "")
+                                                                  + (f" {b['como_chegar']}" if b["como_chegar"] else "")})
+    secoes = [
+        {"tipo": "capa"},
+        {"tipo": "sobre", "titulo": "Sobre nós", "texto": sobre},
+        {"tipo": "como", "titulo": "Como trabalhamos", "texto": "Cada empresa tem um contrato, um PCMSO e um PGR feitos para as suas funções e riscos.",
+         "itens": [{"titulo": "Exames num lugar só", "texto": "Exame clínico, audiometria, acuidade visual, laboratório e os complementares do PCMSO, "
+                                                               "com hora marcada ou por ordem de chegada."},
+                   {"titulo": "ASO sem demora", "texto": "O ASO sai assim que os exames ficam prontos, com tudo o que a NR-7 pede."},
+                   {"titulo": "Portal da empresa", "texto": "O RH cadastra os colaboradores, pede exames e baixa os ASOs; o sistema avisa quem precisa de exame."},
+                   {"titulo": "Documentação em dia", "texto": "PGR, PCMSO, LTCAT, treinamentos e eSocial com os prazos acompanhados."}]},
+        {"tipo": "temas", "titulo": "Serviços", "ligada": True, "intro": "O que a clínica faz pela sua empresa.",
+         "itens": [{"titulo": t, "texto": SERVICOS_OC.get(t, "")} for t in temas[:8]]},
+        {"tipo": "primeira", "titulo": "Como contratar", "passos": [
+            {"titulo": "Fale com a gente", "texto": "Conte o número de colaboradores e as atividades da empresa. Mandamos a proposta."},
+            {"titulo": "PGR e PCMSO", "texto": "Levantamos os riscos de cada função e definimos os exames de cada uma."},
+            {"titulo": "Exames e portal", "texto": "Os colaboradores fazem os exames e o RH acompanha tudo pelo portal, com os vencimentos avisados."}]},
+        {"tipo": "horarios", "ligada": False},
+        {"tipo": "equipe", "ligada": p["equipe"] > 0 and bool(p.get("mostrar_equipe", 1))},
+        {"tipo": "espaco", "ligada": p["galeria"]},
+        {"tipo": "perguntas", "itens": faq[:8]},
+        {"tipo": "artigos"},
+        {"tipo": "onde", "ligada": p["onde_mostra"]},
+        {"tipo": "contato", "titulo": "Peça uma proposta", "texto": f"Peça uma proposta para a sua empresa ou tire uma dúvida: a gente responde {canal}{prazo}."},
     ]
     return normalizar({"secoes": secoes, "base": b})
 
@@ -902,11 +1003,15 @@ def _pedir(base: dict, schema: dict, extra: str | None = None) -> tuple[dict, bo
         host = (urlsplit(base["link"]).hostname or "").removeprefix("www.")
         ferramentas = [{"type": "web_fetch_20260209", "name": "web_fetch", "max_uses": 2, "allowed_domains": [host]}]
     try:
-        return ia.gerar_json(slug, RECURSO, SISTEMA, _conteudo(base, extra), schema, ferramentas=ferramentas, esforco="medium", por_mes=POR_MES), False
+        return ia.gerar_json(slug, RECURSO, _sistema(), _conteudo(base, extra), schema, ferramentas=ferramentas, esforco="medium", por_mes=POR_MES), False
     except HTTPException as e:
         if not (ferramentas and e.status_code == 502 and str(e.detail).startswith("A IA não aceitou")):
             raise
-        return ia.gerar_json(slug, RECURSO, SISTEMA, _conteudo({**base, "link": ""}, extra), schema, esforco="medium", por_mes=POR_MES), True
+        return ia.gerar_json(slug, RECURSO, _sistema(), _conteudo({**base, "link": ""}, extra), schema, esforco="medium", por_mes=POR_MES), True
+
+
+def _sistema() -> str:
+    return SISTEMA_OC + SISTEMA if ocupacional() else SISTEMA
 
 
 # a note about something "not informed": the wizard says it itself, with the step to complete it
@@ -926,6 +1031,7 @@ def _avisos_ia(bruto: dict) -> list[str]:
 
 # ------------------------------------------------------------------ routes (the psychologist)
 def _estado(request: Request, avisos: list[str] | None = None) -> dict:
+    oc = ocupacional()
     p = db.row("SELECT site_rascunho, site_publicado, site_editado_em, site_publicado_em FROM profile WHERE id = 1") or {}
     r = rascunho()
     slug = auth.slug_atual()
@@ -934,16 +1040,17 @@ def _estado(request: Request, avisos: list[str] | None = None) -> dict:
             "pendente": bool(r) and normalizar(json.loads(p["site_publicado"])) != r if p.get("site_publicado") else bool(r),
             "avisos": avisos if avisos is not None else (avisos_de(r) + avisos_endereco(r) if r else []), "faltas": faltas(r),
             # the same, for the editor: the CFP's rules quoting each sentence, apart from what only asks for a look
-            "cfp": cfp(r),
+            "cfp": [] if oc else cfp(r),  # the CFP's rules are psychology's; an occupational clinic follows the CFM's
             "preenchiveis": _preenchiveis(r) if r else [],
             "atencao": avisos_endereco(r, por_secao=True) + avisos_modalidade(r) if r else [],
             "respostas": r["base"] if r else respostas(), "cadastro": cadastro(),
             "url": busca.url_do_consultorio(slug, request), "ia": ia.configurada(),
             "cota": {"por_mes": POR_MES, "usados_mes": central.ia_no_mes(slug, RECURSO)},
-            "opcoes": {"publicos": PUBLICOS, "temas": TEMAS, "tons": TONS, "idiomas": IDIOMAS, "acessibilidade": ACESSIBILIDADE,
-                       "convenios": convenios, "modalidades": MODALIDADES, "formacoes": FORMACOES, "estilos": ESTILOS, "fontes": FONTES,
-                       "capas": CAPAS, "logos": LOGOS, "contatos": CONTATOS},
-            "passos": PASSOS, "nomes": NOMES}
+            "opcoes": {"publicos": PUBLICOS_OC if oc else PUBLICOS, "temas": TEMAS_OC if oc else TEMAS, "tons": TONS, "idiomas": IDIOMAS,
+                       "acessibilidade": ACESSIBILIDADE, "convenios": convenios, "modalidades": MODALIDADES, "formacoes": FORMACOES, "estilos": ESTILOS,
+                       "fontes": FONTES, "capas": CAPAS, "logos": LOGOS, "contatos": CONTATOS},
+            "passos": PASSOS_OC if oc else PASSOS, "nomes": {**NOMES, "como": "Como trabalhamos", "temas": "Serviços", "primeira": "Como contratar"} if oc else NOMES,
+            "ramo": "medicina_trabalho" if oc else ""}
 
 
 @router.get("/site")

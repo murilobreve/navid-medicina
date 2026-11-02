@@ -633,6 +633,8 @@ def criar_consultorio(request: Request, response: Response, body: dict = Body(..
                       (nome, (body.get("crp") or "").strip(), email, nome_c, celular))
             if body.get("abordagens") is not None:
                 logic.definir_abordagens(c, body["abordagens"])
+            if body.get("ramo") == "medicina_trabalho":  # Navid Medicina do Trabalho: the site and its drafts speak to companies
+                c.execute("UPDATE profile SET ramo = 'medicina_trabalho', titulo_prof = '' WHERE id = 1")
             db.log(c, "psi", nome, "Criou a conta da clínica.")
             if body.get("termos") is True:  # which version, when and from where: kept with the consultório
                 c.execute("INSERT OR REPLACE INTO meta (chave, valor) VALUES ('termos', ?)",

@@ -1481,6 +1481,7 @@ COLUNAS_NOVAS = [
     # medicina do trabalho: the professional registry of each member (CRM, CRFa, CRP, CREA) for the ASO, the reports and the eSocial
     ("colaboradores", "registro", "TEXT NOT NULL DEFAULT ''"),
     ("colaboradores", "registro_uf", "TEXT NOT NULL DEFAULT ''"),
+    ("profile", "ramo", "TEXT NOT NULL DEFAULT ''"),                     # '' psicologia | medicina_trabalho: the words of the site and of the drafts
 
 ]
 

@@ -125,7 +125,7 @@ def painel():
     fila = atendimentos.lista(dia=hoje) if pode("atend_ver", "atend_editar", "exame_clinico", "triagem", "audiometria", "psicossocial", "exames_lancar") else []
     kpis = {"hoje": len([a for a in fila if a["status"] not in ("cancelado",)]),
             "aguardando": sum(a["status"] in ("aguardando", "em_atendimento") for a in fila),
-            "concluidos": sum(a["status"] == "concluido" and (a["concluido_em"] or "")[:10] == hoje for a in fila)}
+            "concluidos": sum(a["status"] == "concluido" and a["aso_data"] == hoje for a in fila)}
     if pode("empresas_ver", "atend_editar", "atend_ver"):
         kpis["empresas"] = db.value("SELECT COUNT(*) FROM empresas WHERE status = 'ativa'") or 0
         kpis["colaboradores"] = db.value("SELECT COUNT(*) FROM trabalhadores WHERE status != 'desligado'") or 0

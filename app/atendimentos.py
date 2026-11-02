@@ -190,7 +190,8 @@ def lista(*, dia: str | None = None, de: str | None = None, ate: str | None = No
           trabalhador_id: int | None = None, restricao: dict | None = None, limite: int = 800) -> list[dict]:
     onde, args = ["1"], []
     if dia:
-        onde.append("(substr(a.agendado_para, 1, 10) = ? OR substr(a.chegada_em, 1, 10) = ? OR substr(a.concluido_em, 1, 10) = ? "
+        # the day's queue: booked or arrived that day, the ASO dated that day, and whoever is still in the clinic
+        onde.append("(substr(a.agendado_para, 1, 10) = ? OR substr(a.chegada_em, 1, 10) = ? OR (a.status = 'concluido' AND a.aso_data = ?) "
                     "OR a.status IN ('aguardando', 'em_atendimento'))")
         args += [dia, dia, dia]
     if de and ate:

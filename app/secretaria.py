@@ -1031,6 +1031,56 @@ def exec_liberar_portal_empresa(a: dict):
     return "Acesso ao portal criado.", _convite_extra(r, a.get("telefone") or "", a["nome"])
 
 
+def _planilha_colaboradores(e: dict) -> dict:
+    """What the importer reads (ocupacional.ler_planilha): the file sent in the conversation (anexo_id) or the lines the
+    person pasted (texto, with the titles on the first line)."""
+    if str(e.get("anexo_id") or "").strip():
+        an = _anexo(e["anexo_id"])
+        return {"arquivo": {"nome": an["nome"], "dados": base64.b64encode(_dados_anexo(an)).decode()}}
+    texto = str(e.get("texto") or "").strip()
+    if not texto:
+        raise Recusa("Falta a planilha: peça para enviar o arquivo pelo clipe ou colar as linhas, com os títulos na primeira linha "
+                     "(Nome, CPF, Nascimento, Admissão, Setor, Função).")
+    return {"texto": texto[:100_000]}
+
+
+def prep_importar_colaboradores(e: dict):
+    """The workers of a spreadsheet into one company: read and checked here (nothing written), the lines without an
+    error go in on the yes, new ones created and the same CPF or matrícula updated, as on Importar dados."""
+    _, _, _, ocupacional, _ = _oc()
+    _exigir("POST", "/api/oc/importar/confirmar")
+    emp = _achar_empresa(e)
+    corpo = _planilha_colaboradores(e)
+    p = _http(ocupacional.importar_previa, emp["id"], corpo)
+    r = p["resumo"]
+    erradas = [x for x in p["linhas"] if x["erros"]]
+    if not r["novos"] and not r["atualizar"]:
+        raise Recusa("Nenhuma linha pode entrar: " + ("; ".join(f"linha {x['n']}, {x['erros'][0]}" for x in erradas[:4]) or "a planilha está vazia") + ".")
+    nome = emp["nome_fantasia"] or emp["razao_social"]
+    resumo = f"Importar {r['novos'] + r['atualizar']} colaborador(es) na {nome}: {r['novos']} novo(s) e {r['atualizar']} atualizado(s)"
+    colunas = ", ".join(ocupacional.CAMPOS_IMPORT[k] for k in p["mapa"])
+    partes = [f"Colunas lidas: {colunas}."]
+    if erradas:
+        partes.append(f"{len(erradas)} linha(s) com erro ficam de fora: " + "; ".join(f"linha {x['n']} ({x['dados'].get('nome') or 'sem nome'}), "
+                                                                                  f"{x['erros'][0].rstrip('.').lower()}" for x in erradas[:3])
+                      + ("..." if len(erradas) > 3 else "") + ".")
+    sem_funcao = sum(1 for x in p["linhas"] if not x["erros"] and not x["dados"].get("cargo"))
+    if sem_funcao:
+        partes.append(f"{sem_funcao} sem função: os exames do PCMSO dependem dela.")
+    partes.append("Setores e funções que faltam são criados.")
+    args = {"empresa_id": emp["id"], **({"anexo_id": int(e["anexo_id"])} if "arquivo" in corpo else {"texto": corpo["texto"]})}
+    return "adicionar", resumo, " ".join(partes + p["avisos"][:2]), args
+
+
+def exec_importar_colaboradores(a: dict):
+    _, _, _, ocupacional, _ = _oc()
+    _andar("Importando os colaboradores")
+    p = ocupacional.importar_previa(a["empresa_id"], _planilha_colaboradores(a))
+    r = ocupacional.importar_confirmar(a["empresa_id"], {"linhas": [x for x in p["linhas"] if not x["erros"]]})
+    feito = f"{r['criados']} novo(s) e {r['atualizados']} atualizado(s)" + (f"; {len(r['falhas'])} não entraram" if r["falhas"] else "") + "."
+    return _maiuscula(feito), {"link": {"caminho": f"/colaboradores?empresa={a['empresa_id']}", "rotulo": "Ver os colaboradores"}}
+
+
 def _at_ocupacional(item, agora: datetime) -> None:
     """O que pede alguém hoje na medicina do trabalho (painel_ocupacional.pendencias), o mais urgente primeiro."""
     from . import painel_ocupacional
@@ -1986,7 +2036,7 @@ def exec_importar_planilha(a: dict):
     _andar(f"Pondo “{an['nome']}” na importação")
     m = migracao.nova({})
     migracao.enviar(m["id"], {"nome": an["nome"], "dados": base64.b64encode(_dados_anexo(an)).decode()})
-    return "Arquivo na importação.", {"link": {"caminho": "/importar", "rotulo": "Abrir a importação"}}
+    return "Arquivo na importação.", {"link": {"caminho": "/importar/sistema", "rotulo": "Abrir a importação"}}
 
 
 def prep_importar_contrato(e: dict):
@@ -2908,6 +2958,7 @@ PROPOSTAS = {
     "convocar_vencidos": (prep_convocar_vencidos, exec_convocar_vencidos),
     "gerar_fatura": (prep_gerar_fatura, exec_gerar_fatura),
     "liberar_portal_empresa": (prep_liberar_portal_empresa, exec_liberar_portal_empresa),
+    "importar_colaboradores": (prep_importar_colaboradores, exec_importar_colaboradores),
     "acao_no_navid": (prep_acao_no_navid, exec_acao_no_navid),
 }
 # tools that end the work of a round: a card prepared, a button, a document sent (ia.conversar stops there)
@@ -3103,7 +3154,8 @@ TODAS = [
             {"membro_id": _I, "acao": {"type": "string", "enum": list(SITUACOES_EQUIPE)}}, ["membro_id", "acao"]),
     _cartao("usar_imagem_enviada", "imagem enviada vira foto do consultório, logo ou foto do psicólogo.",
             {"anexo_id": _I, "destino": {"type": "string", "enum": list(DESTINOS_IMAGEM)}}, ["anexo_id", "destino"]),
-    _cartao("importar_planilha", "arquivo enviado vai para Importar dados (muitos pacientes de uma vez).", {"anexo_id": _I}, ["anexo_id"]),
+    _cartao("importar_planilha", "arquivo de outro sistema (pacientes, sessões, pagamentos) vai para a importação de sistemas. Planilha de "
+            "colaboradores de uma empresa: importar_colaboradores.", {"anexo_id": _I}, ["anexo_id"]),
     _cartao("importar_contrato", "contrato de um arquivo enviado vira o modelo de contrato (outra IA converte ao aprovar).", {"anexo_id": _I}, ["anexo_id"]),
     # medicina do trabalho: as empresas clientes, os colaboradores delas e os exames ocupacionais
     _ferramenta("buscar_empresas", "Empresas clientes pelo nome ou CNPJ (vazio lista todas): id, colaboradores ativos, vencidos, a vencer, sem ASO, pedidos.",
@@ -3137,6 +3189,9 @@ TODAS = [
             "no fluxo de caixa.", {"empresa": _T, "empresa_id": _I, "competencia": _T}),
     _cartao("liberar_portal_empresa", "login do portal para alguém da empresa cliente (o primeiro é o master). Gera o link para criar a senha.",
             {"empresa": _T, "empresa_id": _I, "nome": _T, "email": _T, "telefone": _T}, ["nome", "email"]),
+    _cartao("importar_colaboradores", "colaboradores de uma planilha numa empresa: o arquivo enviado (anexo_id) ou as linhas coladas (texto, com os "
+            "títulos na primeira). Confere cada linha; novos são criados e o mesmo CPF ou matrícula é atualizado.",
+            {"empresa": _T, "empresa_id": _I, "anexo_id": _I, "texto": _T}),
     # buttons, files and what comes next
     _ferramenta("abrir_tela", "Botão para uma tela do Navid (único jeito de dar um link). caminho como /pacientes/{id}?aba=documentos.",
                 {"caminho": _T, "rotulo": _T}, ["caminho"]),
@@ -3174,7 +3229,7 @@ clínica: só o que o profissional ditar.
 # Medicina do trabalho (o dia a dia da clínica)
 - Colaborador (das empresas clientes) pelo nome em buscar_colaboradores; exame com agendar_exame (tipo e inicio, ou agora); fila com \
 ver_fila_do_dia. Outras: buscar_empresas, ver_empresa, ver_vencimentos, registrar_chegada, cadastrar_empresa, cadastrar_colaborador, \
-convocar_vencidos, gerar_fatura, liberar_portal_empresa. Remarcar, falta, cancelar, entregar ASO, setores, funções, riscos, PCMSO, PGR, \
+importar_colaboradores (planilha enviada ou linhas coladas), convocar_vencidos, gerar_fatura, liberar_portal_empresa. Remarcar, falta, cancelar, entregar ASO, setores, funções, riscos, PCMSO, PGR, \
 documentos, CAT, eSocial, faturas e acessos do portal: acao_no_navid com buscar.
 - Exames: admissional (antes de começar), periódico, retorno (afastado 30 dias ou mais), mudança de riscos (antes da mudança), demissional \
 (até 10 dias do fim do contrato). Regras e prazos (NR-7, NR-1, eSocial): guia.

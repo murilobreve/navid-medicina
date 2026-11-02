@@ -591,7 +591,10 @@ def evento_s2240(tid: int) -> None:
     ref = f"trabalhador:{tid}:{t['cargo_id']}:{hashlib.sha1(assinatura.encode()).hexdigest()[:8]}"
     if db.value("SELECT 1 FROM esocial_eventos WHERE evento = 'S-2240' AND ref = ?", ref):
         return
-    inicio = t["admissao"] if t["admissao"] and not db.value("SELECT 1 FROM esocial_eventos WHERE evento = 'S-2240' AND trabalhador_id = ?", tid) else hoje().isoformat()
+    # a new hire counts from the admission; someone who already worked there when the clinic took over (or a change), from today
+    adm = normas.data(t["admissao"])
+    primeiro = not db.value("SELECT 1 FROM esocial_eventos WHERE evento = 'S-2240' AND trabalhador_id = ?", tid)
+    inicio = adm.isoformat() if primeiro and adm and adm >= hoje() - timedelta(days=45) else hoje().isoformat()
     evento(evento_="S-2240", empresa_id=t["empresa_id"], trabalhador_id=tid, ref=ref, referencia_em=inicio, prazo=normas.prazo_esocial("S-2240", inicio))
 
 
