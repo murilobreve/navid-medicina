@@ -1,6 +1,14 @@
 # Navid Medicina do Trabalho
 
-Versão do Navid para **clínicas de medicina do trabalho**, construída sobre a mesma base do Navid de psicologia (servidor, login, equipe com permissões, financeiro, fluxo de caixa, impostos, site, Íris). Fica na branch `claude/clever-turing-evq0ly` para testar localmente antes de qualquer decisão sobre o `main`.
+Versão do Navid para **clínicas de medicina do trabalho**, construída sobre a mesma base do Navid de psicologia (servidor, login, equipe com permissões, financeiro, fluxo de caixa, impostos, site, Íris). Fica na branch `navid-medicina-do-trabalho` (o mesmo código da `claude/clever-turing-evq0ly`) para testar localmente antes de qualquer decisão sobre o `main`:
+
+```bash
+git fetch origin navid-medicina-do-trabalho
+```
+
+```bash
+git checkout navid-medicina-do-trabalho
+```
 
 Os serviços básicos da clínica, como combinado na reunião:
 
