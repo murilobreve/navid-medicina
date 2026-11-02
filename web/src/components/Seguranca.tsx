@@ -1,14 +1,15 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { Copy, ExternalLink, LogOut } from "lucide-react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { CheckCircle2, CircleAlert, Copy, ExternalLink, LogOut } from "lucide-react";
 import { useAcesso, useApp } from "../App";
 import { api } from "../lib/api";
 import { dm, dmHora, first, hm, plural } from "../lib/format";
 import { limparRascunhos } from "../lib/rascunho";
-import { Carregando, Chip, ErrorBox, Field, PageHead, useAction, useConfirmar, useData, useToast } from "./ui";
+import { onLink } from "../lib/router";
+import { Carregando, Chip, ErrorBox, Field, Loading, PageHead, useAction, useConfirmar, useData, useToast } from "./ui";
 import { CampoSenha, SenhaNova, senhaPronta } from "./Senha";
 import { LembretesPortal } from "./DoPaciente";
 import { AvisosAparelho } from "./Avisos";
-import type { ContaPaciente, DoisFatores, Patient } from "../lib/types";
+import type { ContaPaciente, DoisFatores, EquipeLista, Patient } from "../lib/types";
 
 type Passo = null | { acao: "ligar" | "recuperacao" | "desligar" };
 const dmy = (s: string) => `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`;
@@ -322,7 +323,7 @@ export function SegurancaAba() {
         <p className="small">Num aparelho novo, além da senha, o Navid pede um código. {d.ativo
           ? `O código vem do aplicativo autenticador no seu celular, ligado desde ${d.desde ? dmy(d.desde) : "hoje"}.`
           : d.email_codigo ? "Hoje ele vai para o seu e-mail. Com o aplicativo autenticador o código está sempre no seu celular, mesmo sem internet, e não depende de o e-mail chegar."
-          : `Neste servidor os códigos por e-mail estão desligados. Ligue o aplicativo autenticador para proteger ${acesso.membro ? "o seu acesso à clínica" : "o prontuário dos seus pacientes"}.`}</p>
+          : `Neste servidor os códigos por e-mail estão desligados. Ligue o aplicativo autenticador para proteger ${acesso.membro ? "o seu acesso à clínica" : "os prontuários e os dados das empresas"}.`}</p>
 
         {codigos ? <CodigosRecuperacao codigos={codigos} fechar={() => setCodigos(null)} />
           : passo?.acao === "ligar" ? <Ligar trocar={d.ativo} fim={fim(d.ativo ? "Aplicativo trocado de celular." : "Aplicativo autenticador ligado.")} />
@@ -339,11 +340,73 @@ export function SegurancaAba() {
           ) : <div><button type="button" className="btn primary" onClick={() => setPasso({ acao: "ligar" })}>Ligar o aplicativo autenticador</button></div>}
       </section>
       <AparelhosConta />
-      {!acesso.membro && <AvisosAparelho papel="psi" />}
+      {/* the device notices (components/Avisos.tsx) are the patients' waiting room and payments: none of them here */}
       <TrocarSenha />
       <p className="small muted">{acesso.membro
         ? "Perdeu o celular e os códigos de recuperação? Peça ajuda ao(à) responsável pela clínica: junto com a equipe do Navid, o aplicativo é desligado e o próximo login recebe o código por e-mail."
         : "Perdeu o celular e os códigos de recuperação? Fale com a equipe do Navid: depois de confirmar que é você, ela desliga o aplicativo e o próximo login recebe o código por e-mail."}</p>
     </div>
+  );
+}
+
+interface ItemChecklist { chave: string; ok: boolean; titulo: string; texto: ReactNode; link?: [string, string] }
+
+/** Configurações, Segurança, for the clinic's owner: the LGPD and the occupational rules the clinic answers for, what
+ *  is in order and where to look at the rest. Medical secrecy (Código de Ética Médica), the record kept for twenty years
+ *  (NR-7), digital documents signed with ICP-Brasil (NR-1), access by function and the team's confidentiality term.
+ *  The team's term and the second step are read from the clinic itself; the rest is how Navid works. */
+export function ChecklistSst() {
+  const { data: equipe, error, reload } = useData<EquipeLista>("/colaboradores");
+  const { data: dois } = useData<DoisFatores>("/conta/2fa");
+  if (error && !equipe) return <ErrorBox msg={error} retry={reload} />;
+  if (!equipe || !dois) return <Loading />;
+  const ativos = equipe.membros.filter((m) => m.status === "ativo");
+  const semTermo = ativos.filter((m) => !m.termo_em);
+  const convites = equipe.membros.filter((m) => m.status === "convite").length;
+  const equipeLink: [string, string] = ["/configuracoes?aba=equipe", "Ver a equipe"];
+  const itens: ItemChecklist[] = [
+    { chave: "sigilo", ok: true, titulo: "Sigilo médico",
+      texto: "A empresa recebe só apto ou inapto no ASO, nunca o resultado dos exames nem o diagnóstico: eles ficam no prontuário, com a área clínica (Código de Ética Médica, arts. 73 e 76)." },
+    { chave: "funcao", ok: true, titulo: "Acesso por função", link: equipeLink,
+      texto: "Cada pessoa da equipe entra com o próprio e-mail e vê só a parte da sua função: o médico, o prontuário inteiro; a enfermagem, a triagem e a ficha aberta; a fonoaudiologia, as audiometrias; a psicologia, a avaliação psicossocial; recepção, financeiro e engenharia, no máximo apto ou inapto. Quem abre dado clínico fica no histórico." },
+    { chave: "termo", ok: semTermo.length === 0, titulo: "Termo de confidencialidade da equipe", link: equipeLink,
+      texto: <>{ativos.length === 0 ? "Ninguém na equipe ainda: cada pessoa aceita o termo ao criar a senha."
+        : semTermo.length === 0 ? `${ativos.length === 1 ? "A pessoa ativa da equipe aceitou" : `As ${ativos.length} pessoas ativas da equipe aceitaram`} o termo de confidencialidade.`
+        : `${plural(semTermo.length, "pessoa ativa ainda não aceitou", "pessoas ativas ainda não aceitaram")} o termo: ${semTermo.map((m) => m.nome).join(", ")}.`}
+        {convites > 0 ? ` ${plural(convites, "convite pendente aceita", "convites pendentes aceitam")} ao criar a senha.` : ""} O médico orienta a equipe sobre o sigilo (Código de Ética Médica, art. 78).</> },
+    { chave: "prontuario", ok: true, titulo: "Prontuário guardado por 20 anos", link: ["/configuracoes?aba=dados", "Ver os dados"],
+      texto: "O prontuário de cada colaborador fica guardado por no mínimo 20 anos depois do desligamento (NR-7, item 7.6.1.1). Antes de apagar dados ou encerrar a conta, baixe o arquivo da clínica e guarde." },
+    { chave: "icp", ok: false, titulo: "Documentos digitais com certificado ICP-Brasil",
+      texto: "Para guardar o ASO, os laudos e os documentos de SST só em meio digital, eles precisam de assinatura com certificado digital ICP-Brasil (NR-1, item 1.6). O Navid ainda não assina: assine o PDF com o certificado do médico ou guarde a via assinada à mão." },
+    { chave: "duas_etapas", ok: dois.ativo || !!dois.email_codigo, titulo: "Entrada em duas etapas",
+      texto: dois.ativo ? "Ligada com o aplicativo autenticador na sua conta." : dois.email_codigo ? "Num aparelho novo, um código chega no e-mail antes de entrar."
+        : "Desligada neste servidor. Ligue o aplicativo autenticador, acima, para proteger a sua conta." },
+    { chave: "lgpd", ok: true, titulo: "Dado de saúde é sensível (LGPD)",
+      texto: "Os dados da clínica ficam num arquivo só dela, em disco criptografado, com cópias de segurança cifradas, e o que cada pessoa abre e muda fica registrado (LGPD, art. 11)." },
+  ];
+  const pendentes = itens.filter((i) => !i.ok).length;
+  return (
+    <>
+      <div className="callout small col" style={{ gap: 6 }}>
+        <span>A empresa cliente recebe só o ASO, com apto ou inapto. O prontuário fica com a clínica, sob sigilo médico, por no mínimo 20 anos (NR-7). E dado de saúde é sensível para a LGPD.</span>
+        <span>{pendentes ? `${pendentes === 1 ? "Um ponto pede" : `${pendentes} pontos pedem`} atenção na sua clínica.` : "Tudo em ordem na sua clínica."}</span>
+      </div>
+      <section className="card flush" aria-label="Checklist da clínica">
+        <ul className="trib-checklist">
+          {itens.map((i) => (
+            <li key={i.chave} className={i.ok ? "ok" : "pendente"}>
+              {i.ok ? <CheckCircle2 size={18} aria-label="Em ordem" /> : <CircleAlert size={18} aria-label="Pede atenção" />}
+              {/* the link under the words: the list's grid keeps only the icon and the text side by side */}
+              <span className="col" style={{ gap: 3, minWidth: 0 }}>
+                <b>{i.titulo}</b>
+                <span className="small muted">{i.texto}</span>
+                {i.link && <span style={{ marginTop: 4 }}><a className="btn sm" href={i.link[0]} onClick={onLink(i.link[0])}>{i.link[1]}</a></span>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <p className="small muted">O contrato de operador da LGPD e um plano para incidentes ainda não estão no Navid. Nunca compartilhe a sua senha.</p>
+    </>
   );
 }

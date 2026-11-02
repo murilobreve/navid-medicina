@@ -337,7 +337,8 @@ def _criar(ch: dict, pagador: dict, chave: str, cfg: dict) -> None:
     """A PIX payment for the charge, kept on it. The due date is never in the past (Asaas refuses it)."""
     hoje = db.now().date().isoformat()
     corpo = {"billingType": "PIX", "value": round(ch["valor"], 2), "dueDate": max(ch["vencimento"][:10], hoje),
-             "description": DESCRICAO, "externalReference": f"navid:{auth.slug_atual()}:{ch['id']}"}
+             "description": "Serviços de saúde ocupacional" if db.value("SELECT ramo FROM profile WHERE id = 1") == "medicina_trabalho" else DESCRICAO,
+             "externalReference": f"navid:{auth.slug_atual()}:{ch['id']}"}
     guardado = db.value("SELECT 1 FROM asaas_clientes WHERE patient_id = ? AND cpf = ?", ch["patient_id"], pagador["cpf"])
     for vez in (1, 2):
         corpo["customer"] = _cliente(ch["patient_id"], pagador, chave, cfg, novo=vez == 2)

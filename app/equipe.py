@@ -154,6 +154,28 @@ TERMO = [
 ]
 
 
+# Navid Medicina do Trabalho: the same commitments in the words of an occupational clinic (the version is the same
+# number: a clinic has one kind or the other)
+TERMO_OC = [
+    "Vou trabalhar na clínica com acesso a dados pessoais dos colaboradores das empresas clientes, como nome, CPF, contato, "
+    "função e exames marcados, e só ao que o(a) responsável pela clínica liberar para a minha função.",
+    "Guardo sigilo sobre tudo o que eu souber pelo trabalho aqui, inclusive sobre quem fez exame na clínica, durante e depois "
+    "do meu vínculo.",
+    "Uso os dados só para as tarefas da minha função. Não copio, não fotografo, não encaminho e não comento nada fora da "
+    "clínica, nem com a empresa do colaborador.",
+    "Não procuro dados clínicos fora da minha área. Resultado de exame e prontuário são sigilo médico (Código de Ética Médica, "
+    "art. 73): à empresa vai só o apto ou inapto do ASO.",
+    "Meu acesso é pessoal: não empresto a senha e saio do Navid quando uso um aparelho que não é meu.",
+    "Sei que os meus acessos e as minhas alterações ficam registrados e que o(a) responsável pode consultá-los.",
+    "Sigo a Lei Geral de Proteção de Dados (Lei 13.709/2018). Se eu perceber um vazamento ou um acesso indevido, aviso o(a) "
+    "responsável no mesmo dia.",
+]
+
+
+def termo_texto() -> list[str]:
+    return TERMO_OC if db.value("SELECT ramo FROM profile WHERE id = 1") == "medicina_trabalho" else TERMO
+
+
 # ------------------------------------------------------------------ who is calling
 def colaborador(user_id: int) -> dict | None:
     """The member's row, inside the consultório's file."""
@@ -810,7 +832,7 @@ def catalogo() -> dict:
     return {"funcoes": [{"chave": k, "nome": v, "padrao": PADRAO[k]} for k, v in FUNCOES.items()],
             "areas": [{"chave": a, "nome": n, "itens": [{"chave": k, "rotulo": r, "dica": d} for k, r, d in itens]} for a, n, itens in AREAS],
             "depende": DEPENDE, "clinico": {"texto": CLINICO_TEXTO, "aviso": CLINICO_AVISO},
-            "termo": {"versao": TERMO_VERSAO, "texto": TERMO}}
+            "termo": {"versao": TERMO_VERSAO, "texto": termo_texto()}}
 
 
 @router.get("/colaboradores")
@@ -1007,7 +1029,7 @@ def meu_acesso():
     if u.get("papel") != "equipe":
         raise HTTPException(404, "Isso é do acesso da equipe.")
     m = colaborador(u["id"])
-    return {**publico(m), "nome": m["nome"], "email": m["email"], "termo": {"versao": TERMO_VERSAO, "texto": TERMO},
+    return {**publico(m), "nome": m["nome"], "email": m["email"], "termo": {"versao": TERMO_VERSAO, "texto": termo_texto()},
             "termo_em": m["termo_em"], "psicologo": logic.psicologo(), **catalogo()}
 
 
@@ -1045,7 +1067,7 @@ def ver_convite(slug: str, token: str):
         m = _convite(token)
         return {"nome": m["nome"], "email": m["email"], "funcao": funcao_na_frase(m), "psicologo": logic.psicologo(), "marca": auth.marca(),
                 "senha_nova": db.value("SELECT senha != '!' FROM users WHERE id = ?", m["id"]) == 1,
-                "termo": {"versao": TERMO_VERSAO, "texto": TERMO}, "termo_aceito": m["termo_versao"] >= TERMO_VERSAO}
+                "termo": {"versao": TERMO_VERSAO, "texto": termo_texto()}, "termo_aceito": m["termo_versao"] >= TERMO_VERSAO}
 
 
 @router.post("/c/{slug}/equipe/{token}")

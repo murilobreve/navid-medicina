@@ -190,18 +190,20 @@ export default function Personalizar() {
       <div className="grid g-wide" style={{ alignItems: "start" }}>
         <div className="pz-col">
           <Material prints={prints} logo={logo} fotos={fotos} site={site} setSite={setSite} reload={reload} />
-          <Equipe equipe={data.equipe} mostrar={data.mostrar_equipe} />
+          {/* Navid Medicina do Trabalho: the people on the page are psychologists with a CRP for the server (app/personalizar.py
+              _dados_membro): the card shows only for a clinic that already has some; the page already shows the technical director */}
+          {data.equipe.length > 0 && <Equipe equipe={data.equipe} mostrar={data.mostrar_equipe} />}
           <section className="card pz-passo" aria-labelledby="pz-p3">
             <header>
-              <span className="pz-num" aria-hidden>3</span>
+              <span className="pz-num" aria-hidden>{data.equipe.length > 0 ? 3 : 2}</span>
               <div className="col" style={{ gap: 2 }}>
                 <h2 className="h3" id="pz-p3">Como você quer que pareça</h2>
-                <p className="small muted">A IA escolhe cores, letras, capa e textos dentro da estrutura do Navid. Nada muda para os pacientes antes de você aplicar.</p>
+                <p className="small muted">A IA escolhe cores, letras, capa e textos dentro da estrutura do Navid. Nada muda na página da clínica antes de você aplicar.</p>
               </div>
             </header>
             <Field label="Conte com as suas palavras (opcional)">
               <textarea className="input" rows={3} maxLength={600} value={desejo} onChange={(e) => setDesejo(e.target.value)}
-                placeholder="Quero algo calmo e acolhedor, com o verde do meu logo. Atendo adultos e casais." />
+                placeholder="Quero algo sóbrio e confiável, com o azul do nosso logo. Atendemos indústrias e comércio da região." />
             </Field>
             <div className="pz-fichas" role="group" aria-label="O jeito da clínica">
               {data.fichas.map((f) => (
@@ -226,7 +228,7 @@ export default function Personalizar() {
               criar={criar} podeAjustar={data.ia && restantes > 0} />
             : (
               <section className="card">
-                <Vazio cena="consultorio-noite" titulo="A proposta aparece aqui">
+                <Vazio cena="documentos" titulo="A proposta aparece aqui">
                   Separe o que você já tem e conte como quer que fique. Você vê a página da clínica pronta, num celular, antes de decidir.
                 </Vazio>
               </section>
@@ -297,7 +299,7 @@ function Material({ prints, logo, fotos, site, setSite, reload }: {
         <span className="pz-num" aria-hidden>1</span>
         <div className="col" style={{ gap: 2 }}>
           <h2 className="h3" id="pz-p1">O que você já tem</h2>
-          <p className="small muted">Prints do site antigo ou de posts, o logo e fotos do espaço. Os prints servem só de referência para a IA e nunca aparecem para os pacientes.</p>
+          <p className="small muted">Prints do site antigo ou de posts, o logo e fotos do espaço. Os prints servem só de referência para a IA e nunca aparecem na página da clínica.</p>
         </div>
       </header>
       <div className="pz-grupo">
@@ -328,7 +330,7 @@ function Material({ prints, logo, fotos, site, setSite, reload }: {
       <Field label="Endereço do site antigo (opcional)" hint="A IA lê os textos de até duas páginas dele.">
         <input className="input" type="url" inputMode="url" maxLength={300} value={site} onChange={(e) => setSite(e.target.value)} placeholder="https://seusite.com.br" />
       </Field>
-      <p className="tiny muted">Não envie fotos com pacientes, documentos ou prontuários. As imagens e o site são lidos pela IA da Anthropic só para montar a proposta.</p>
+      <p className="tiny muted">Não envie fotos com colaboradores, documentos ou prontuários. As imagens e o site são lidos pela IA da Anthropic só para montar a proposta.</p>
     </section>
   );
 }
@@ -350,7 +352,7 @@ function Equipe({ equipe, mostrar }: { equipe: MembroEquipe[]; mostrar: boolean 
         <span className="pz-num" aria-hidden>2</span>
         <div className="col" style={{ gap: 2 }}>
           <h2 className="h3" id="pz-p2">Profissionais na página</h2>
-          <p className="small muted">Quem aparece em "Quem atende", na página da clínica. Atende sem equipe? Pode deixar vazio: a página já mostra o seu nome e o seu CRP. Isto é só a apresentação: {master
+          <p className="small muted">Quem aparece na página da clínica. Pode deixar vazio: a página já mostra o médico responsável técnico, com o CRM. Isto é só a apresentação: {master
             ? <>para alguém entrar no Navid, use <a href={linkConfig("equipe")} onClick={onLink(linkConfig("equipe"))}>{ondeConfig("equipe")}</a>.</> : "quem dá acesso ao Navid é o(a) responsável pela clínica."}</p>
         </div>
       </header>

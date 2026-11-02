@@ -13,6 +13,27 @@ export const SECOES = [
   ["calendario", "Prazos de impostos"], ["contador", "Para o contador"], ["entenda", "Entenda os tributos"],
 ] as const;
 export type Secao = (typeof SECOES)[number][0];
+/** Navid Medicina do Trabalho: the clinic is a company. The Carnê-Leão (an individual's) and the explainer written for
+ *  psychologists (Entenda.tsx) stay in the code and out of the menu: an old link to them opens the summary. */
+export const SECOES_VISIVEIS = SECOES.filter(([k]) => k !== "carne-leao" && k !== "entenda");
+/** The fiscal profile of an individual (CPF): the server's default, never a clinic's. */
+export const ePf = (f: Pick<PerfilFiscal, "perfil">) => f.perfil === "pf" || f.perfil === "pf_2027";
+
+/** While the profile is still the server's default (an individual, CPF): what the clinic chooses, before any number
+ *  is worked out with an individual's rules. */
+export function RegimePendente() {
+  const [aberto, setAberto] = useState(false);
+  return (
+    <section className="card col" style={{ gap: 10 }} aria-labelledby="trib-regime-t">
+      <span className="small muted">O perfil fiscal da clínica</span>
+      <h2 className="h3" id="trib-regime-t">Escolha o regime da empresa</h2>
+      <p className="small" style={{ margin: 0 }}>A clínica de medicina do trabalho fatura as empresas como pessoa jurídica (CNPJ), no Simples Nacional ou no Lucro Presumido. Com o regime, o CNPJ e a cidade, o Navid estima os impostos do mês e mostra os prazos.</p>
+      <p className="tiny muted" style={{ margin: 0 }}>Não sabe o regime? O contador sabe, ou consulte o CNPJ no Portal do Simples Nacional, em Consulta Optantes.</p>
+      <div><button type="button" className="btn primary" onClick={() => setAberto(true)}>Escolher o regime</button></div>
+      {aberto && <PerfilFiscalDrawer onClose={() => setAberto(false)} />}
+    </section>
+  );
+}
 /** A section of Impostos; the Receita Saúde is a Financeiro tab of its own. */
 export const linkSecao = (s: Secao | "receita") => (s === "receita" ? "/financeiro?aba=receita" : `/financeiro?aba=tributos${s === "resumo" ? "" : `&secao=${s}`}`);
 
@@ -82,7 +103,7 @@ export function Dinheiro({ valor, onChange, id, min, max, sufixo, label }: {
   );
 }
 
-/** One line of the fiscal profile: "Pessoa física (CPF), São Paulo/SP, ISS isento, INSS 20% sobre R$ 1.621,00". */
+/** One line of the fiscal profile: "Empresa no Simples Nacional, Campinas/SP, ISS de 2%, pró-labore e salários de R$ 5.000,00". */
 export function descricaoPerfil(f: PerfilFiscal, nomes?: Record<PerfilFiscalTipo, string>): string[] {
   const pf = f.perfil === "pf" || f.perfil === "pf_2027";
   const out = [nomes?.[f.perfil] ?? (pf ? "Pessoa física (CPF)" : f.perfil === "simples" ? "Empresa no Simples Nacional" : "Empresa no Lucro Presumido")];
@@ -96,14 +117,16 @@ export function descricaoPerfil(f: PerfilFiscal, nomes?: Record<PerfilFiscalTipo
   return out;
 }
 
-/** "Seu perfil fiscal": a few plain questions, saved in the consultório's profile. */
+/** "O perfil fiscal da clínica": a few plain questions, saved in the clinic's profile. Navid Medicina do Trabalho: the
+ *  clinic is a company, so the regime comes first and an individual's profile (the server's default) opens as the
+ *  Simples Nacional; the individual's questions stay below for a profile already saved that way. */
 export function PerfilFiscalDrawer({ onClose }: { onClose: () => void }) {
   const { data } = useData<PerfilFiscalResposta>("/tributos/perfil");
   const act = useAction();
   const [f, setF] = useState<PerfilFiscal | null>(null);
   const [cnpj, setCnpj] = useState("");
-  useEffect(() => { if (data && !f) { setF(data.perfil); setCnpj(data.cnpj_formatado); } }, [data, f]);
-  if (!data || !f) return <Drawer title="Seu perfil fiscal" onClose={onClose}><Loading /></Drawer>;
+  useEffect(() => { if (data && !f) { setF(ePf(data.perfil) ? { ...data.perfil, perfil: "simples" } : data.perfil); setCnpj(data.cnpj_formatado); } }, [data, f]);
+  if (!data || !f) return <Drawer title="O perfil fiscal da clínica" onClose={onClose}><Loading /></Drawer>;
   const pf = f.perfil === "pf" || f.perfil === "pf_2027";
   const set = <K extends keyof PerfilFiscal>(k: K, v: PerfilFiscal[K]) => setF({ ...f, [k]: v });
   const invalido = [f.folha_mensal, f.iss.valor, f.inss.base].some((v) => Number.isNaN(v));
@@ -118,14 +141,9 @@ export function PerfilFiscalDrawer({ onClose }: { onClose: () => void }) {
     </div>
   );
   return (
-    <Drawer title="Seu perfil fiscal" sub="Com ele as contas e o calendário seguem o seu caso." onClose={onClose}
+    <Drawer title="O perfil fiscal da clínica" sub="Com ele as contas e o calendário de impostos seguem o caso da clínica." onClose={onClose}
       footer={<><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={invalido} onClick={salvar}>Salvar</button></>}>
       <div className="form">
-        <fieldset className="field trib-fs">
-          <legend className="com-ajuda">Você atende como pessoa física (CPF) ou tem empresa (CNPJ)?<AjudaTrib k="perfil" /></legend>
-          {opcoes("Pessoa física ou empresa", pf ? "pf" : "pj", [["pf", "Pessoa física (CPF)"], ["pj", "Empresa (CNPJ)"]],
-            (v) => set("perfil", v === "pf" ? "pf" : (f.perfil === "presumido" ? "presumido" : "simples")))}
-        </fieldset>
         {pf ? (
           <label className="row trib-check-l">
             <input type="checkbox" checked={f.perfil === "pf_2027"} onChange={(e) => set("perfil", e.target.checked ? "pf_2027" : "pf")} />
@@ -151,11 +169,11 @@ export function PerfilFiscalDrawer({ onClose }: { onClose: () => void }) {
           </>
         )}
         <div className="two">
-          <Field label="Cidade onde você atende" ajuda={<AjudaTrib k="municipio" />}><input className="input" value={f.municipio} onChange={(e) => set("municipio", e.target.value)} placeholder="São Paulo" /></Field>
+          <Field label="Cidade da clínica" ajuda={<AjudaTrib k="municipio" />}><input className="input" value={f.municipio} onChange={(e) => set("municipio", e.target.value)} placeholder="São Paulo" /></Field>
           <Field label="Estado" ajuda={<AjudaTrib k="uf" />}><input className="input" value={f.uf} maxLength={2} onChange={(e) => set("uf", e.target.value.toUpperCase())} placeholder="SP" /></Field>
         </div>
         <fieldset className="field trib-fs">
-          <legend className="com-ajuda">Como a prefeitura cobra o seu ISS?<AjudaTrib k="iss_modo" /></legend>
+          <legend className="com-ajuda">Como a prefeitura cobra o ISS da clínica?<AjudaTrib k="iss_modo" /></legend>
           {opcoes("ISS", f.iss.modo, [["isento", "Isento"], ["fixo", "Valor fixo"], ["percentual", "Percentual"]],
             (v) => set("iss", { ...f.iss, modo: v, valor: v === "percentual" ? Math.min(5, Math.max(2, f.iss.valor || 2)) : v === "fixo" ? f.iss.valor : 0 }))}
         </fieldset>

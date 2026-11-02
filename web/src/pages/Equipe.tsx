@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { KeyRound, LogOut, ShieldAlert, UserPlus } from "lucide-react";
+import { useState } from "react";
+import { KeyRound, LogOut, UserPlus } from "lucide-react";
 import { useApp } from "../App";
 import { api } from "../lib/api";
 import { ago, dm, dmHora, first, hm, plural } from "../lib/format";
@@ -7,15 +7,52 @@ import { enderecoPublico } from "../lib/marca";
 import { linkConfig, ondeConfig } from "../lib/configuracoes";
 import { onLink } from "../lib/router";
 import { Chip, Drawer, ErrorBox, Field, Loading, Vazio, useAction, useConfirmar, useData, useToast } from "../components/ui";
-import type { CatalogoEquipe, Clinico, Colaborador, ConviteEquipe, EquipeLista, Historico, Permissao } from "../lib/types";
+import type { CatalogoEquipe, Colaborador, ConviteEquipe, EquipeLista, Historico, Permissao } from "../lib/types";
 
-/** Configurações, Equipe: the psychologist (the master) invites people to work in the consultório, gives each one
- *  the switches of their função, turns clinical access on by hand, and reads who did what. Only the master sees it. */
+/** Configurações, Equipe: the clinic's owner (the master) invites people to work in the clinic, gives each one the
+ *  switches of their função and reads who did what. Only the master sees it. Navid Medicina do Trabalho: what each
+ *  person opens comes from the occupational switches (app/equipe.py AREAS: empresas, atendimentos, the clinical areas,
+ *  SST, financeiro...), and each clinical area sees only its part of the exam (app/atendimentos.py). The psychology
+ *  areas (the agenda of sessions, the patients, the waiting list, their documents and messages) and the per-patient
+ *  clinical access stay on the server and out of this screen. */
 const VISTAS = [["pessoas", "Pessoas"], ["historico", "Histórico"]] as const;
+
+/** The switches' areas that belong to the psychology practice: kept as they are, never shown. */
+const AREAS_PSICOLOGIA = new Set(["agenda", "pacientes", "espera", "documentos", "mensagens"]);
+/** A clinic's words for the switches the server still names for a psychology practice: [rótulo, dica]. */
+const ROTULOS_OC: Record<string, [string, string]> = {
+  financeiro_ver: ["Ver as faturas e os recebimentos", ""],
+  financeiro_cobrar: ["Gerar e enviar as faturas e registrar os pagamentos", ""],
+  financeiro_caixa: ["Custos, fluxo de caixa e impostos", ""],
+  site: ["Editar o site, os artigos e a aparência", ""],
+  configuracoes: ["Mudar a chave Pix da clínica", "Ela vai no Pix das faturas. A equipe, o plano e os dados da clínica ficam só com você."],
+};
+/** The catalog as a clinic sees it: the occupational areas, in the clinic's words. */
+function catalogoOc(cat: CatalogoEquipe): CatalogoEquipe {
+  return { ...cat, areas: cat.areas.filter((a) => !AREAS_PSICOLOGIA.has(a.chave)).map((a) => ({ ...a,
+    itens: a.itens.map((i) => (ROTULOS_OC[i.chave] ? { ...i, rotulo: ROTULOS_OC[i.chave][0], dica: ROTULOS_OC[i.chave][1] } : i)) })) };
+}
+/** In the list, what each person opens, short: the clinical areas and SST one by one, the others by area. */
+const CURTOS: Record<string, string> = {
+  triagem: "Triagem", exames_lancar: "Exames complementares", audiometria: "Audiometria", psicossocial: "Avaliação psicossocial",
+  exame_clinico: "Exame clínico e prontuário", pcmso: "PCMSO", pgr: "PGR", documentos_sst: "Documentos de SST", esocial: "eSocial",
+};
+function areasDe(m: Colaborador, cat: CatalogoEquipe): string[] {
+  return cat.areas.flatMap((a) => {
+    const ligados = a.itens.filter((i) => m.permissoes.includes(i.chave));
+    if (!ligados.length) return [];
+    return a.chave === "clinico_oc" || a.chave === "sst" ? ligados.map((i) => CURTOS[i.chave] ?? i.rotulo) : [a.chave === "configuracoes" ? "Chave Pix" : a.nome];
+  });
+}
+/** The council of each função, for the registry field (the number only goes on the ASO and the reports). */
+const CONSELHO: Record<string, string> = { medico: "CRM", enfermagem: "Coren", tec_enfermagem: "Coren", fono: "CRFa", psicologo: "CRP", estagiario: "CRP", engenharia: "CREA" };
+/** The functions a clinic invites: the psychology intern stays with whoever already has it. */
+const FUNCOES_FORA = new Set(["estagiario"]);
 
 export default function Equipe() {
   const [vista, setVista] = useState<"pessoas" | "historico">("pessoas");
-  const { data, error, reload } = useData<EquipeLista>("/colaboradores");
+  const { data: bruto, error, reload } = useData<EquipeLista>("/colaboradores");
+  const data = bruto && { ...bruto, ...catalogoOc(bruto) };
   const [convidar, setConvidar] = useState(false);
   const [editar, setEditar] = useState<number | null>(null);
   const [link, setLink] = useState<{ convite: ConviteEquipe; nome: string; telefone: string } | null>(null);
@@ -57,13 +94,13 @@ export default function Equipe() {
                 {data.membros.map((m) => <LinhaMembro key={m.id} m={m} cat={data} abrir={() => setEditar(m.id)} />)}
               </ul>
             )}
-            <p className="tiny muted">Você é o acesso principal: só você convida, muda permissões, vê o plano e apaga os dados clínicos. Esta lista é de quem entra no Navid; para mostrar profissionais na página da clínica, use <a href={linkConfig("personalizar")} onClick={onLink(linkConfig("personalizar"))}>{ondeConfig("personalizar")}</a>, Profissionais na página.</p>
+            <p className="tiny muted">Você é o acesso principal: só você convida, muda permissões, vê o plano e apaga os dados da clínica. Esta lista é de quem entra no Navid; para mostrar profissionais na página da clínica, use <a href={linkConfig("personalizar")} onClick={onLink(linkConfig("personalizar"))}>{ondeConfig("personalizar")}</a>, Profissionais na página.</p>
           </div>
         )}
       </section>
       {vista === "historico" && <div id="eq-painel-historico" role="tabpanel" aria-labelledby="eq-aba-historico"><HistoricoEquipe /></div>}
       {convidar && <Convidar cat={data} onClose={() => setConvidar(false)} onConvite={(c, nome, telefone) => { setConvidar(false); setLink({ convite: c, nome, telefone }); }} />}
-      {membro && <Editar m={membro} cat={data} pacientes={data.pacientes} onClose={() => setEditar(null)}
+      {membro && <Editar m={membro} cat={data} onClose={() => setEditar(null)}
         onConvite={(c) => { setEditar(null); setLink({ convite: c, nome: membro.nome, telefone: membro.telefone }); }} />}
       {link && <LinkConvite {...link} onClose={() => setLink(null)} />}
     </>
@@ -80,22 +117,19 @@ function statusChip(m: Colaborador, agora?: string) {
   return <Chip tone="ok">Ativo</Chip>;
 }
 
-function resumoClinico(m: Colaborador): string {
-  if (m.clinico === "todos") return "Acesso clínico a todos os pacientes";
-  if (m.clinico === "alguns") return `Acesso clínico a ${plural(m.pacientes.length, "paciente", "pacientes")}`;
-  return "Sem acesso clínico";
-}
-
 function LinhaMembro({ m, cat, abrir }: { m: Colaborador; cat: CatalogoEquipe; abrir: () => void }) {
   const { ov } = useApp();
-  const areas = cat.areas.filter((a) => a.itens.some((i) => m.permissoes.includes(i.chave))).map((a) => a.nome);
+  const areas = areasDe(m, cat);
+  const conselho = CONSELHO[m.funcao];
+  // the council from the função, unless the number was typed with it ("CRM 223344", from before the field asked for the number only)
+  const registro = m.registro ? `${conselho && !/^[A-Za-z]/.test(m.registro) ? `${conselho} ` : ""}${m.registro}${m.registro_uf ? `/${m.registro_uf}` : ""}` : "";
   return (
     <li className={m.status === "desativado" ? "off" : ""}>
       <span className="retrato ini" style={{ width: 40, height: 40, fontSize: 16 }} aria-hidden>{(m.nome || "?")[0].toUpperCase()}</span>
       <div className="col" style={{ gap: 2, minWidth: 0 }}>
-        <div className="row wrap" style={{ gap: 8 }}><b>{m.nome}</b>{statusChip(m, ov?.agora)}{m.clinico && <Chip tone="brand">{m.clinico === "todos" ? "Clínico" : "Clínico, alguns"}</Chip>}</div>
-        <span className="small muted ellipsis">{m.funcao_nome}, {m.email}</span>
-        <span className="tiny muted">{areas.length ? areas.join(", ") : "Nenhuma área liberada"}. {resumoClinico(m)}.</span>
+        <div className="row wrap" style={{ gap: 8 }}><b>{m.nome}</b>{statusChip(m, ov?.agora)}</div>
+        <span className="small muted ellipsis">{[m.funcao_nome, registro, m.email].filter(Boolean).join(", ")}</span>
+        <span className="tiny muted">{areas.length ? `Abre: ${areas.join(", ")}.` : "Nenhuma área liberada."}</span>
         <span className="tiny faint">{m.status === "desativado" ? (m.ultimo_acesso && ov ? `Último acesso ${ago(m.ultimo_acesso, ov.agora)}` : "Nunca entrou")
           : conviteParou(m, ov?.agora) ? "O link de acesso parou de valer e a pessoa ainda não criou a senha. Gere um link novo em Gerenciar."
           : m.status === "convite" ? `Convite enviado em ${dm(m.convidado_em)}${m.convite_expira ? `, vale até ${dm(m.convite_expira)}` : ""}`
@@ -139,7 +173,7 @@ function FuncaoCampos({ cat, f, setF, padrao }: { cat: CatalogoEquipe; f: Dados;
     <>
       <Field label="Função">
         <select className="input" value={f.funcao} onChange={(e) => setF({ ...f, funcao: e.target.value, ...(padrao ? { permissoes: cat.funcoes.find((x) => x.chave === e.target.value)?.padrao ?? [] } : {}) })}>
-          {cat.funcoes.map((x) => <option key={x.chave} value={x.chave}>{x.nome}</option>)}
+          {cat.funcoes.filter((x) => !FUNCOES_FORA.has(x.chave) || x.chave === f.funcao).map((x) => <option key={x.chave} value={x.chave}>{x.nome}</option>)}
         </select>
       </Field>
       {f.funcao === "outro" && <Field label="Qual função" hint="Como aparece para a equipe, por exemplo Auxiliar de limpeza."><input className="input" value={f.funcao_outra} maxLength={60} onChange={(e) => setF({ ...f, funcao_outra: e.target.value })} /></Field>}
@@ -149,12 +183,15 @@ function FuncaoCampos({ cat, f, setF, padrao }: { cat: CatalogoEquipe; f: Dados;
 
 interface Dados { nome: string; email: string; funcao: string; funcao_outra: string; telefone: string; permissoes: Permissao[]; registro: string; registro_uf: string }
 
-/** The professional registry (CRM, CRFa, CRP, CREA): it goes on the ASO, the reports and the eSocial. */
+/** The professional registry (CRM, Coren, CRFa, CRP, CREA): the number only, as it goes on the ASO, the reports and
+ *  the eSocial (the council comes from the função). */
 function RegistroCampos({ f, setF }: { f: Dados; setF: (d: Dados) => void }) {
+  const conselho = CONSELHO[f.funcao];
   return (
     <div className="two">
-      <Field label="Registro profissional (opcional)" hint="CRM, CRFa, CRP ou CREA, como vai no ASO e nos laudos.">
-        <input className="input" value={f.registro} onChange={(e) => setF({ ...f, registro: e.target.value })} placeholder="CRM 123456" />
+      <Field label={conselho ? `Número do ${conselho} (opcional)` : "Número do registro profissional (opcional)"}
+        hint={`Só o número, sem a sigla${conselho ? ` do ${conselho}` : " do conselho"}. Vai no ASO e nos laudos.`}>
+        <input className="input" inputMode="numeric" value={f.registro} onChange={(e) => setF({ ...f, registro: e.target.value })} placeholder="123456" />
       </Field>
       <Field label="UF do registro"><input className="input" value={f.registro_uf} maxLength={2} onChange={(e) => setF({ ...f, registro_uf: e.target.value.toUpperCase() })} placeholder="SP" /></Field>
     </div>
@@ -177,7 +214,7 @@ function Convidar({ cat, onClose, onConvite }: { cat: CatalogoEquipe; onClose: (
         <button type="button" className="btn ghost" onClick={onClose}>Cancelar</button></div>}>
       <div className="form">
         <Field label="Nome"><input className="input" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} autoFocus /></Field>
-        <Field label="E-mail" hint="O e-mail de acesso da pessoa. Não pode ser de outra conta no Navid, nem de paciente."><input className="input" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
+        <Field label="E-mail" hint="O e-mail de acesso da pessoa. Não pode ser de outra conta no Navid, nem de um acesso do portal das empresas."><input className="input" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
         <FuncaoCampos cat={cat} f={f} setF={setF} padrao />
         <RegistroCampos f={f} setF={setF} />
         <Field label="Celular (opcional)" hint="Para mandar o convite pelo WhatsApp e o código de entrada por SMS. Só números, por exemplo 11987654321.">
@@ -187,7 +224,7 @@ function Convidar({ cat, onClose, onConvite }: { cat: CatalogoEquipe; onClose: (
           <b className="small">O que essa pessoa pode fazer</b>
           <Permissoes cat={cat} valor={f.permissoes} set={(v) => setF({ ...f, permissoes: v })} />
         </div>
-        <p className="note brand small">Acesso clínico fica desligado. Se precisar, libere depois, em Gerenciar.</p>
+        <p className="note brand small">Cada área clínica vê só a sua parte do atendimento: o médico, o prontuário inteiro; a enfermagem, a triagem e a ficha aberta; a fonoaudiologia, as audiometrias; a psicologia, a avaliação psicossocial. Recepção, financeiro e engenharia veem no máximo apto ou inapto.</p>
       </div>
     </Drawer>
   );
@@ -219,29 +256,21 @@ function LinkConvite({ convite, nome, telefone, onClose }: { convite: ConviteEqu
 }
 
 /* ---------------------------------------------------------------- manage one person */
-function Editar({ m, cat, pacientes, onClose, onConvite }: { m: Colaborador; cat: CatalogoEquipe; pacientes: EquipeLista["pacientes"]; onClose: () => void; onConvite: (c: ConviteEquipe) => void }) {
+/** One person: the name, the função, the registry, the phone and the switches; then the access (a new link, out of
+ *  every device, deactivate, remove). Navid Medicina do Trabalho: the per-patient clinical access of a psychology
+ *  practice is not offered: each clinical area comes with its função's switches and sees only its part of the exam. */
+function Editar({ m, cat, onClose, onConvite }: { m: Colaborador; cat: CatalogoEquipe; onClose: () => void; onConvite: (c: ConviteEquipe) => void }) {
   const act = useAction();
   const toast = useToast();
   const perguntar = useConfirmar();
   const { ov } = useApp();
   const [f, setF] = useState<Dados>({ nome: m.nome, email: m.email, funcao: m.funcao, funcao_outra: m.funcao_outra, telefone: m.telefone, permissoes: m.permissoes,
     registro: m.registro ?? "", registro_uf: m.registro_uf ?? "" });
-  const [clin, setClin] = useState<Clinico>(m.clinico);
-  const [pacs, setPacs] = useState<number[]>(m.pacientes);
-  const [busca, setBusca] = useState("");
-  const [confirmar, setConfirmar] = useState(false);
-  const [ciente, setCiente] = useState(false);
   const [remover, setRemover] = useState(false);
   const desativado = m.status === "desativado";
-  // more clinical access than before needs the confirmation of the responsibility
-  const amplia = (clin && !m.clinico) || (clin === "todos" && m.clinico !== "todos") || (clin === "alguns" && pacs.some((p) => !m.pacientes.includes(p)));
-  const mudouClin = clin !== m.clinico || pacs.slice().sort().join() !== m.pacientes.slice().sort().join();
-  const lista = useMemo(() => pacientes.filter((p) => p.nome.toLowerCase().includes(busca.trim().toLowerCase())), [pacientes, busca]);
-  const salvar = async (confirmado = false) => {
-    if (amplia && !confirmado) { setConfirmar(true); return; }
-    const corpo = { nome: f.nome, funcao: f.funcao, funcao_outra: f.funcao_outra, telefone: f.telefone, permissoes: f.permissoes, registro: f.registro, registro_uf: f.registro_uf,
-      ...(mudouClin ? { clinico: clin, pacientes: clin === "alguns" ? pacs : [], confirmar: confirmado } : {}) };
-    if (await act(() => api.patch(`/colaboradores/${m.id}`, corpo), confirmado ? "Acesso clínico liberado." : "Acesso atualizado.")) { setConfirmar(false); onClose(); }
+  const salvar = async () => {
+    const corpo = { nome: f.nome, funcao: f.funcao, funcao_outra: f.funcao_outra, telefone: f.telefone, permissoes: f.permissoes, registro: f.registro, registro_uf: f.registro_uf };
+    if (await act(() => api.patch(`/colaboradores/${m.id}`, corpo), "Acesso atualizado.")) onClose();
   };
   const acao = async (caminho: string, ok: string) => { if (await act(() => api.post(`/colaboradores/${m.id}/${caminho}`, {}), ok)) onClose(); };
   const novoLink = async () => { const r = await act(() => api.post<ConviteEquipe>(`/colaboradores/${m.id}/convite`, {}), "Link novo criado."); if (r) onConvite(r); };
@@ -260,89 +289,42 @@ function Editar({ m, cat, pacientes, onClose, onConvite }: { m: Colaborador; cat
   };
   const mudouAlgo = f.nome !== m.nome || f.funcao !== m.funcao || f.funcao_outra !== m.funcao_outra || f.telefone !== m.telefone
     || f.registro !== (m.registro ?? "") || f.registro_uf !== (m.registro_uf ?? "")
-    || f.permissoes.slice().sort().join() !== m.permissoes.slice().sort().join() || mudouClin;
+    || f.permissoes.slice().sort().join() !== m.permissoes.slice().sort().join();
   return (
     <Drawer title={m.nome} sub={`${m.funcao_nome}, ${m.email}`} onClose={onClose} sujo={mudouAlgo}
-      footer={!confirmar && <div className="row wrap"><button type="button" className="btn primary" disabled={!f.nome.trim() || (clin === "alguns" && pacs.length === 0)} onClick={() => salvar()}>Salvar</button>
+      footer={<div className="row wrap"><button type="button" className="btn primary" disabled={!f.nome.trim()} onClick={() => salvar()}>Salvar</button>
         <button type="button" className="btn ghost" onClick={onClose}>Cancelar</button></div>}>
-      {confirmar ? (
-        <div className="col" style={{ gap: 12 }} role="alertdialog" aria-labelledby="clin-h">
-          <div className="clinico-aviso">
-            <ShieldAlert size={22} aria-hidden />
-            <div className="col" style={{ gap: 6 }}>
-              <h3 id="clin-h" className="h3">Liberar acesso clínico para {first(m.nome)}?</h3>
-              <p className="small">{clin === "todos" ? "Vale para todos os pacientes da clínica." : `Vale para ${plural(pacs.length, "paciente", "pacientes")}: ${pacientes.filter((p) => pacs.includes(p.id)).map((p) => p.nome).join(", ")}.`}</p>
-              <p className="small"><b>O que abre:</b> {cat.clinico.texto}</p>
-              <p className="small">{cat.clinico.aviso}</p>
-              <p className="small muted">Cada vez que {first(m.nome)} abrir dados clínicos de um paciente, fica registrado no Histórico.</p>
-            </div>
+      <div className="form">
+        {desativado && <p className="note small">Acesso desativado em {m.desativado_em ? dm(m.desativado_em) : ""}. A pessoa não entra até você reativar.</p>}
+        <Field label="Nome"><input className="input" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></Field>
+        <FuncaoCampos cat={cat} f={f} setF={setF} />
+        <RegistroCampos f={f} setF={setF} />
+        <Field label="Celular (opcional)" hint="Só números, por exemplo 11987654321."><input className="input" inputMode="tel" value={f.telefone} onChange={(e) => setF({ ...f, telefone: e.target.value })} /></Field>
+        <div className="col" style={{ gap: 6 }}>
+          <div className="row wrap" style={{ justifyContent: "space-between", gap: 8 }}>
+            <b className="small">O que essa pessoa pode fazer</b>
+            <button type="button" className="linkbtn small" onClick={() => setF({ ...f, permissoes: cat.funcoes.find((x) => x.chave === f.funcao)?.padrao ?? [] })}>Voltar ao padrão da função</button>
           </div>
-          <label className="row small" style={{ gap: 8, alignItems: "flex-start" }}>
-            <input type="checkbox" checked={ciente} onChange={(e) => setCiente(e.target.checked)} style={{ marginTop: 3 }} />
-            <span>Orientei {first(m.nome)} sobre o sigilo e assumo a responsabilidade por esse acesso.</span>
-          </label>
+          <Permissoes cat={cat} valor={f.permissoes} set={(v) => setF({ ...f, permissoes: v })} />
+          <span className="tiny muted">Nas áreas clínicas, cada profissional vê só a sua parte do atendimento, e quem abre um dado clínico fica no Histórico.</span>
+        </div>
+        <div className="col" style={{ gap: 8 }}>
+          <b className="small">Acesso</b>
+          <span className="tiny muted">{m.termo_em ? `Aceitou o termo de confidencialidade em ${dmHora(m.termo_em)}.` : "Ainda não aceitou o termo de confidencialidade."} {plural(m.sessoes, "aparelho conectado", "aparelhos conectados")}.</span>
           <div className="row wrap">
-            <button type="button" className="btn primary" disabled={!ciente} onClick={() => salvar(true)}>Liberar acesso clínico</button>
-            <button type="button" className="btn ghost" onClick={() => setConfirmar(false)}>Cancelar</button>
+            {!desativado && <button type="button" className="btn sm" onClick={novoLink}><KeyRound size={14} />{conviteParou(m, ov?.agora) ? "Gerar link novo" : m.status === "convite" ? "Reenviar convite" : "Link para senha nova"}</button>}
+            {!desativado && m.sessoes > 0 && <button type="button" className="btn sm" onClick={() => acao("sair", "Sessões encerradas em todos os aparelhos.")}><LogOut size={14} />Sair de todos os aparelhos</button>}
+            {desativado ? <button type="button" className="btn sm" onClick={reativar}>Reativar</button>
+              : <button type="button" className="btn sm" onClick={desativar}>Desativar</button>}
+            <button type="button" className="btn sm ghost" onClick={() => setRemover(true)}>Remover</button>
           </div>
+          {remover && (
+            <div className="confirm"><span className="small">Remover {m.nome} da equipe? A conta é apagada e o e-mail fica livre. O que a pessoa fez continua no Histórico. Para só bloquear, use Desativar.</span>
+              <div className="row"><button type="button" className="btn sm danger" onClick={async () => { if (await act(() => api.del(`/colaboradores/${m.id}`), "Pessoa removida da equipe.")) onClose(); }}>Remover</button>
+                <button type="button" className="btn sm ghost" onClick={() => setRemover(false)}>Manter na equipe</button></div></div>
+          )}
         </div>
-      ) : (
-        <div className="form">
-          {desativado && <p className="note small">Acesso desativado em {m.desativado_em ? dm(m.desativado_em) : ""}. A pessoa não entra até você reativar.</p>}
-          <Field label="Nome"><input className="input" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></Field>
-          <FuncaoCampos cat={cat} f={f} setF={setF} />
-          <RegistroCampos f={f} setF={setF} />
-          <Field label="Celular (opcional)" hint="Só números, por exemplo 11987654321."><input className="input" inputMode="tel" value={f.telefone} onChange={(e) => setF({ ...f, telefone: e.target.value })} /></Field>
-          <div className="col" style={{ gap: 6 }}>
-            <div className="row wrap" style={{ justifyContent: "space-between", gap: 8 }}>
-              <b className="small">O que essa pessoa pode fazer</b>
-              <button type="button" className="linkbtn small" onClick={() => setF({ ...f, permissoes: cat.funcoes.find((x) => x.chave === f.funcao)?.padrao ?? [] })}>Voltar ao padrão da função</button>
-            </div>
-            <Permissoes cat={cat} valor={f.permissoes} set={(v) => setF({ ...f, permissoes: v })} />
-          </div>
-          <fieldset className="perm-area clinico">
-            <legend>Acesso clínico</legend>
-            <p className="tiny muted">{cat.clinico.texto}</p>
-            <div className="toggle-row" role="radiogroup" aria-label="Acesso clínico">
-              {([["", "Desligado"], ["alguns", "Só alguns pacientes"], ["todos", "Todos os pacientes"]] as [Clinico, string][]).map(([k, l]) => (
-                <button key={k} type="button" role="radio" aria-checked={clin === k} className={`opt ${clin === k ? "on" : ""}`} onClick={() => setClin(k)}>{l}</button>
-              ))}
-            </div>
-            {clin === "alguns" && (
-              <div className="col" style={{ gap: 6 }}>
-                <input className="input" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Procurar paciente" aria-label="Procurar paciente" />
-                <div className="pac-escolha">
-                  {lista.map((p) => (
-                    <label key={p.id} className="row small" style={{ gap: 8 }}>
-                      <input type="checkbox" checked={pacs.includes(p.id)} onChange={(e) => setPacs(e.target.checked ? [...pacs, p.id] : pacs.filter((x) => x !== p.id))} />
-                      {p.nome}{p.status !== "ativo" && <span className="tiny muted">alta</span>}
-                    </label>
-                  ))}
-                  {lista.length === 0 && <span className="small muted">Nenhum paciente com esse nome.</span>}
-                </div>
-                <span className="tiny muted">Bom para estagiário(a) sob supervisão: só os pacientes que a pessoa acompanha.</span>
-              </div>
-            )}
-            {m.clinico && m.clinico_em && <span className="tiny muted">Liberado em {dm(m.clinico_em)}.</span>}
-          </fieldset>
-          <div className="col" style={{ gap: 8 }}>
-            <b className="small">Acesso</b>
-            <span className="tiny muted">{m.termo_em ? `Aceitou o termo de confidencialidade em ${dmHora(m.termo_em)}.` : "Ainda não aceitou o termo de confidencialidade."} {plural(m.sessoes, "aparelho conectado", "aparelhos conectados")}.</span>
-            <div className="row wrap">
-              {!desativado && <button type="button" className="btn sm" onClick={novoLink}><KeyRound size={14} />{conviteParou(m, ov?.agora) ? "Gerar link novo" : m.status === "convite" ? "Reenviar convite" : "Link para senha nova"}</button>}
-              {!desativado && m.sessoes > 0 && <button type="button" className="btn sm" onClick={() => acao("sair", "Sessões encerradas em todos os aparelhos.")}><LogOut size={14} />Sair de todos os aparelhos</button>}
-              {desativado ? <button type="button" className="btn sm" onClick={reativar}>Reativar</button>
-                : <button type="button" className="btn sm" onClick={desativar}>Desativar</button>}
-              <button type="button" className="btn sm ghost" onClick={() => setRemover(true)}>Remover</button>
-            </div>
-            {remover && (
-              <div className="confirm"><span className="small">Remover {m.nome} da equipe? A conta é apagada e o e-mail fica livre. O que a pessoa fez continua no Histórico. Para só bloquear, use Desativar.</span>
-                <div className="row"><button type="button" className="btn sm danger" onClick={async () => { if (await act(() => api.del(`/colaboradores/${m.id}`), "Pessoa removida da equipe.")) onClose(); }}>Remover</button>
-                  <button type="button" className="btn sm ghost" onClick={() => setRemover(false)}>Manter na equipe</button></div></div>
-            )}
-          </div>
-        </div>
-      )}
+      </div>
     </Drawer>
   );
 }
@@ -373,7 +355,7 @@ function HistoricoEquipe() {
     <section className="card col" style={{ gap: 12 }}>
       <div className="col" style={{ gap: 4 }}>
         <h2 className="h3">Histórico de acessos e alterações</h2>
-        <p className="small muted">Quem entrou, quem abriu dados clínicos e o que cada pessoa mudou na agenda, nos pacientes e no financeiro. Fica guardado mesmo depois que a pessoa sai da equipe.</p>
+        <p className="small muted">Quem entrou, quem abriu dados clínicos dos colaboradores e o que cada pessoa mudou nos atendimentos, nas empresas e no financeiro. Fica guardado mesmo depois que a pessoa sai da equipe.</p>
       </div>
       <div className="row wrap" style={{ gap: 10 }}>
         <label className="field" style={{ minWidth: 200 }}><span>Pessoa</span>

@@ -19,8 +19,9 @@ function periodo(a: Atalho, hoje: string): [string, string] {
   return [`${y}-01-01`, hoje];
 }
 
-/** What the accountant asks for: the period's payments with who paid, the expenses with what is deductible, the
- *  entries of the fluxo de caixa, the receipts issued, and the DMED. */
+/** What the accountant asks for: the period's payments with who paid, the expenses, the entries of the fluxo de caixa
+ *  (the companies' invoices among them) and the DMED. Navid Medicina do Trabalho: the Receita Saúde receipts are an
+ *  individual's, out of the list. */
 export default function Contador() {
   const { ov } = useApp();
   const hoje = ov?.agora.slice(0, 10) ?? "";
@@ -36,10 +37,9 @@ export default function Contador() {
   const escolher = (a: Atalho) => { setAtalho(a); setFaixa(periodo(a, hoje)); };
   const q = `de=${de}&ate=${ate}`;
   const arquivos: [string, string, string][] = data ? [
-    ["recebimentos", "Recebimentos", `${plural(data.recebimentos.n, "pagamento", "pagamentos")}, ${brl(data.recebimentos.total)}: com o CPF ou CNPJ de quem pagou, a retenção e a glosa${data.recebimentos.sem_doc ? `. ${data.recebimentos.sem_doc} sem documento` : ""}`],
-    ["despesas", "Despesas", `${plural(data.despesas.n, "despesa", "despesas")}, ${brl(data.despesas.total)}, sendo ${brl(data.despesas.dedutivel)} dedutíveis no livro-caixa`],
-    ["lancamentos", "Lançamentos do fluxo de caixa", `${plural(data.lancamentos.n, "lançamento", "lançamentos")}: convênios, outras entradas, impostos e retiradas`],
-    ["recibos", "Recibos do Receita Saúde", `${plural(data.recibos.n, "recibo emitido", "recibos emitidos")}, com os dois CPFs`],
+    ["recebimentos", "Recebimentos", `${plural(data.recebimentos.n, "pagamento", "pagamentos")}, ${brl(data.recebimentos.total)}: com o CPF ou CNPJ de quem pagou e a retenção${data.recebimentos.sem_doc ? `. ${data.recebimentos.sem_doc} sem documento` : ""}`],
+    ["despesas", "Despesas", `${plural(data.despesas.n, "despesa", "despesas")}, ${brl(data.despesas.total)}`],
+    ["lancamentos", "Lançamentos do fluxo de caixa", `${plural(data.lancamentos.n, "lançamento", "lançamentos")}: faturas das empresas, outras entradas, impostos e retiradas`],
   ] : [];
   return (
     <>
@@ -73,7 +73,7 @@ export default function Contador() {
 
       <section className="card col" style={{ gap: 12 }} aria-labelledby="cont-dmed">
         <h2 className="h3" id="cont-dmed">DMED</h2>
-        <p className="small">A Declaração de Serviços Médicos e de Saúde lista o que pessoas físicas pagaram no ano, por CPF de quem pagou e de quem foi atendido. Entregam a <b>empresa (CNPJ)</b> e os equiparados a ela. O autônomo individual não entrega, mas vários profissionais da mesma formação recebendo por um só podem ser equiparados.</p>
+        <p className="small">A Declaração de Serviços Médicos e de Saúde lista o que <b>pessoas físicas</b> pagaram à clínica no ano, por CPF de quem pagou e de quem foi atendido. O que as empresas pagam, como as faturas, não entra nela.</p>
         <div className="row wrap" style={{ justifyContent: "space-between", gap: 12 }}>
           <div className="toggle-row" role="group" aria-label="Ano da DMED">
             {[anoPassado, anoPassado + 1].map((a) => <button key={a} type="button" aria-pressed={dmedAno === a} className={`opt ${dmedAno === a ? "on" : ""}`} onClick={() => setAnoDmed(a)}>{a}</button>)}

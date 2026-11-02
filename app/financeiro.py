@@ -34,7 +34,7 @@ FORMAS = {"pix": "Pix", "dinheiro": "Dinheiro", "debito": "Cartão de débito", 
           "transferencia": "Transferência", "link": "Link de pagamento", "convenio": "Convênio"}
 
 # income from "Outra fonte"
-ENTRADAS = {"medicina_trabalho": "Medicina do trabalho (faturas das empresas)", "palestra": "Palestra ou workshop", "supervisao": "Supervisão dada", "aula": "Aula ou curso", "laudo": "Avaliação ou laudo",
+ENTRADAS = {"medicina_trabalho": "Faturas das empresas", "palestra": "Palestra ou workshop", "supervisao": "Supervisão dada", "aula": "Aula ou curso", "laudo": "Avaliação ou laudo",
             "sublocacao": "Sublocação da sala", "outro": "Outra entrada"}
 # outgoings that are not a cost of the practice: (name, usually deductible in the livro-caixa)
 SAIDAS = {

@@ -17,8 +17,8 @@ export function Retrato({ m, size = 32 }: { m: Pick<Marca, "foto" | "foto_tipo" 
   return <span className="retrato ini" style={{ width: size, height: size, fontSize: Math.round(size * 0.38) }} aria-hidden>{iniciais(m.nome_consultorio) || "C"}</span>;
 }
 
-/** The psychologist's welcome, signed with their name and, when there is one, their own photo. Without a welcome
- * text, the photo and name alone, so the patient still sees who invited them. */
+/** The welcome of the invite, signed with the name and, when there is one, the photo. Without a welcome text, the
+ * photo and name alone, so whoever opens it still sees who invited them. */
 export function BoasVindas({ m, style }: { m: Pick<Marca, "boas_vindas" | "nome" | "foto_psi">; style?: CSSProperties }) {
   const foto = m.foto_psi ? <img className="retrato" src={menor(m.foto_psi, 160)} alt="" width={28} height={28} /> : null;
   if (m.boas_vindas) return <blockquote className="boas-vindas" style={style}>{m.boas_vindas}<span className="assinatura">{foto}{m.nome}</span></blockquote>;
@@ -47,9 +47,27 @@ export function tema(m: Pick<Marca, "cor" | "cor_escura">, escuro = false): CSSP
   return Object.fromEntries(v.split(";").filter(Boolean).map((d) => { const i = d.indexOf(":"); return [d.slice(0, i), d.slice(i + 1)]; })) as CSSProperties;
 }
 
-/** The single mention of the platform inside a consultório. */
+/** The single mention of the platform inside a clinic. */
 export function FeitoCom() {
-  return <a className="feito-com" href="/" target="_blank" rel="noreferrer">Navid · Plataforma de Psicologia</a>;
+  return <a className="feito-com" href="/" target="_blank" rel="noreferrer">Navid · Medicina do Trabalho</a>;
+}
+
+/** "CRM 123456/SP": the registry as typed (the profile's field accepts it with or without the word CRM). */
+export const comCrm = (crm: string) => { const c = crm.trim(); return !c ? "" : /^crm/i.test(c) ? c.replace(/^crm\s*/i, "CRM ") : `CRM ${c}`; };
+
+/** "Médico(a) responsável técnico(a): Helena Prado, CRM 123456/SP": who answers for the clinic, as medical publicity
+ *  asks of a clinic's page and site. Navid Medicina do Trabalho: the profile's `crp` field holds the technical
+ *  director's CRM (Configurações, Clínica e responsável). Nothing without the CRM: the line would say who answers
+ *  without the registry. */
+export function responsavelTecnico(m: Pick<Marca, "nome" | "crp">): string {
+  return m.crp?.trim() ? `Médico(a) responsável técnico(a): ${m.nome ? `${m.nome}, ` : ""}${comCrm(m.crp)}` : "";
+}
+
+/** The clinic's WhatsApp, opened with a request for a proposal ("" when the clinic does not show its WhatsApp). */
+export function linkProposta(m: Pick<Marca, "whatsapp" | "nome_consultorio">): string {
+  if (!m.whatsapp) return "";
+  const texto = `Olá! Vi a página da ${m.nome_consultorio} e gostaria de uma proposta de saúde ocupacional para a minha empresa.`;
+  return `https://wa.me/${m.whatsapp.length <= 11 ? "55" : ""}${m.whatsapp}?text=${encodeURIComponent(texto)}`;
 }
 
 /** The band at the top (public page, invite, patient's home), as the consultório chose it: its dark colour, a gradient

@@ -27,7 +27,6 @@ const Login = lazy(() => auth().then((m) => ({ default: m.Login })));
 const Setup = lazy(() => auth().then((m) => ({ default: m.Setup })));
 const TermoEquipe = lazy(() => auth().then((m) => ({ default: m.TermoEquipe })));
 const Landing = lazy(() => import("./pages/Landing"));
-const Divulgacao = lazy(() => import("./pages/Divulgacao"));
 const Home = lazy(() => import("./pages/Home"));
 const Agenda = lazy(() => import("./pages/Agenda"));
 const Patients = lazy(() => import("./pages/Patients"));
@@ -427,7 +426,8 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
   else if (seg[0] === "admin" && admin && !acesso.membro) page = <Admin />;
   else if (seg[0] === "abordagens" && seg[1]) page = <Wiki key={seg[1]} chave={seg[1]} />;
   else if (seg[0] === "abordagens") page = <Redirecionar para="/configuracoes?aba=abordagens" />;
-  else if (seg[0] === "divulgacao") page = <Divulgacao />;
+  // Navid Medicina do Trabalho: the psychology posts are out of the menu; an old link goes to the clinic's site
+  else if (seg[0] === "divulgacao") page = <Redirecionar para="/site" />;
   else if (seg[0] === "site") page = <MeuSite />;
   else if (seg[0] === "importar" && seg[1] === "sistema") page = <Migracao />;  // the psychology system's import, kept
   else if (seg[0] === "importar") page = <ImportarOc />;

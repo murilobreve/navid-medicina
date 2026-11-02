@@ -5,8 +5,8 @@ import { dm, monthName, plural } from "../lib/format";
 import { useLocation } from "../lib/router";
 import { useApp } from "../App";
 import { Chip, Drawer, ErrorBox, Field, Hint, Kpi, Loading, useAction, useConfirmar, useData, useToast } from "../components/ui";
-import { camposRepeticao, Comprovante, diaDaSemana, erroRepeticao, erroValor, Ferramentas, Lido, mudarEndereco, numero, reais, Repeticao, repeticaoInicial,
-  unidadeDo, type RepeticaoForm } from "./financeiro/comum";
+import { camposRepeticao, catalogoCustos, Comprovante, diaDaSemana, erroRepeticao, erroValor, Ferramentas, Lido, mudarEndereco, nomeCusto, numero, reais, Repeticao, repeticaoInicial,
+  tiposCusto, unidadeDo, type RepeticaoForm } from "./financeiro/comum";
 import type { CategoriaCusto, ContaMes, Custos as CustosT, RegraCusto, TipoCusto } from "../lib/types";
 import { Vazio } from "../components/ui";
 
@@ -16,9 +16,8 @@ const COMO: Record<TipoCusto, string> = {
   percentual: "% do recebido",
 };
 const diaBR = (s: string) => `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`;
-/** The costs nearly every psychologist has: one tap fills the form. */
-const RAPIDOS = ["aluguel", "condominio", "crp", "supervisao", "internet", "contador", "sublocacao", "taxas_pagamento", "inss", "terapia_pessoal"];
-const DEDUTIVEL = "Sugestão comum para quem declara como pessoa física pelo carnê-leão (livro-caixa). Confirme com o seu contador.";
+/** The costs nearly every occupational clinic has: one tap fills the form (the names are the clinic's, comum.tsx). */
+const RAPIDOS = ["aluguel", "supervisao", "terapia_pessoal", "ludico", "crp", "sistema", "contador", "energia", "internet", "condominio"];
 const FLUXO = "Desligado, o custo continua aqui e na Gestão, mas o fluxo de caixa não conta. Serve para o que você paga de uma conta pessoal, por exemplo.";
 
 const somaMes = (m: string, n: number) => {
@@ -32,7 +31,14 @@ export default function Custos() {
   const loc = useLocation();
   // the month lives in the address (&mes=YYYY-MM): a link from the fluxo opens the bill's month, Back and a reload keep it
   const escolhido = /^\d{4}-\d{2}$/.test(loc.params.get("mes") ?? "") ? loc.params.get("mes") : null;
-  const { data, error, reload } = useData<CustosT>(escolhido ? `/custos?mes=${escolhido}` : "/custos", 0, true);
+  const { data: bruto, error, reload } = useData<CustosT>(escolhido ? `/custos?mes=${escolhido}` : "/custos", 0, true);
+  // the categories in a clinic's words, and only the ways of repeating that make sense for it (comum.tsx)
+  const data = bruto && { ...bruto, catalogo: catalogoCustos(bruto.catalogo), tipos: tiposCusto(bruto.tipos) };
+  // what came into the cash in the month (the companies' invoices and the other entries): the server's "recebido" counts
+  // only the patients' charges
+  const mesFluxo = bruto?.mes ?? "";
+  const fimMes = mesFluxo ? `${mesFluxo}-${String(new Date(Number(mesFluxo.slice(0, 4)), Number(mesFluxo.slice(5, 7)), 0).getDate()).padStart(2, "0")}` : "";
+  const { data: fluxo } = useData<{ totais: { entrou: number } }>(mesFluxo ? `/fluxo?de=${mesFluxo}-01&ate=${fimMes}` : null, 0, true);
   const act = useAction();
   const [novo, setNovo] = useState<string | null>(null);         // the category picked to start with ("" = none)
   const [regra, setRegra] = useState<RegraCusto | null>(null);
@@ -41,7 +47,8 @@ export default function Custos() {
   if (!data) return <><Ferramentas acoes={<button type="button" className="btn primary" disabled><Plus size={15} />Novo custo</button>} />{error ? <ErrorBox msg={error} retry={reload} /> : <Loading />}</>;
   const mes = data.mes, atual = data.atual;
   const setMes = (m: string) => mudarEndereco({ mes: m === atual ? null : m });
-  const sobra = data.recebido - data.total;
+  const recebido = fluxo?.totais.entrou ?? null;
+  const sobra = (recebido ?? 0) - data.total;
   const ativas = data.regras.filter((r) => r.ativa), paradas = data.regras.filter((r) => !r.ativa);
   const vazio = data.regras.length === 0 && data.lancadas.length === 0;
   const diff = data.total - data.total_anterior;
@@ -61,14 +68,13 @@ export default function Custos() {
       </Ferramentas>
 
       {/* the cents too: these numbers are checked against the table and the bank statement */}
-      <div className="kstrip">
+      <div className="kstrip k3">
         <Kpi lead label={mes > atual ? "Custos previstos" : "Custos do mês"} value={reais(data.total)}
           sub={data.total_anterior ? `${Math.abs(diff) < 0.005 ? "igual a" : `${reais(Math.abs(diff))} ${diff > 0 ? "a mais que" : "a menos que"}`} ${nomeMes(somaMes(mes, -1), false)}` : "tudo o que o mês custou"} />
-        <Kpi label="Recebido de sessões" value={reais(data.recebido)} sub={plural(data.realizadas, "sessão feita", "sessões feitas")}
-          hint="Cobranças de pacientes e convênios pagas no mês, menos o que o convênio glosou. O mesmo número da Cobrança." />
-        <Kpi label="Sessões menos custos" value={`${sobra < 0 ? "-" : ""}${reais(Math.abs(sobra))}`} bad={sobra < 0} sub="recebido de sessões menos os custos do mês"
-          hint="Não é o caixa: conta os custos do mês, pagos ou não, e só o que veio das sessões. A sobra do caixa está no Resumo e no fluxo de caixa." />
-        <Kpi label="Dedutível no livro-caixa" value={reais(data.dedutivel)} hint={DEDUTIVEL} sub="o que costuma abater do carnê-leão" />
+        <Kpi label="Recebido no mês" value={recebido === null ? "..." : reais(recebido)} sub="faturas das empresas e outras entradas"
+          hint="O que entrou no caixa no mês: as faturas pagas pelas empresas e as outras entradas. O mesmo número do fluxo de caixa." />
+        <Kpi label="Recebido menos custos" value={recebido === null ? "..." : `${sobra < 0 ? "-" : ""}${reais(Math.abs(sobra))}`} bad={recebido !== null && sobra < 0} sub="o que entrou menos os custos do mês"
+          hint="Não é o caixa: conta os custos do mês, pagos ou não. A sobra do caixa está no Resumo e no fluxo de caixa." />
       </div>
 
       {vazio ? (
@@ -85,7 +91,7 @@ export default function Custos() {
             <h2 className="h3">Contas de {nomeMes(mes, false)}</h2>
             <span className="small muted">Clique numa conta para ajustar o valor do mês, como a conta de luz.</span>
           </div>
-          {data.lancadas.length + data.calculados.length === 0 ? <Vazio compacto cena="custos" titulo="Nenhum custo neste mês">Comece pelos que se repetem: o aluguel, a supervisão, o CRP. Eles se lançam sozinhos todo mês.</Vazio> : (
+          {data.lancadas.length + data.calculados.length === 0 ? <Vazio compacto cena="custos" titulo="Nenhum custo neste mês">Comece pelos que se repetem: o aluguel, o laboratório parceiro, a anuidade do CRM. Eles se lançam sozinhos todo mês.</Vazio> : (
             <div className="table-scroll">
               <table className="t custos-t">
                 <thead><tr><th>Dia</th><th>O quê</th><th>Como</th><th className="r">Valor</th><th>Paga</th></tr></thead>
@@ -93,7 +99,7 @@ export default function Custos() {
                   {data.lancadas.map((d) => (
                     <tr key={d.id} className="clicavel" onClick={() => setConta(d)}>
                       <td className="num">{dm(d.data)}</td>
-                      <td><b className="strong">{d.descricao}</b>{d.parcela && <Chip tone="outline">{d.parcela}</Chip>}{d.no_fluxo === false && <Chip tone="outline">fora do fluxo</Chip>}<span className="tiny muted c-sub">{d.nome_categoria}{d.dedutivel ? " · dedutível" : ""}</span></td>
+                      <td><b className="strong">{d.descricao}</b>{d.parcela && <Chip tone="outline">{d.parcela}</Chip>}{d.no_fluxo === false && <Chip tone="outline">fora do fluxo</Chip>}<span className="tiny muted c-sub">{nomeCusto(d.categoria, d.nome_categoria)}</span></td>
                       <td className="small muted">{d.repeticao ?? COMO[d.tipo]}</td>
                       <td className="r num">{reais(d.valor)}</td>
                       <td onClick={(e) => e.stopPropagation()}>
@@ -107,7 +113,7 @@ export default function Custos() {
                   {data.calculados.map((c) => (
                     <tr key={`c${c.custo_id}`} className="clicavel" onClick={() => setRegra(data.regras.find((r) => r.id === c.custo_id) ?? null)}>
                       <td className="muted">mês</td>
-                      <td><b className="strong">{c.descricao}</b>{c.no_fluxo === false && <Chip tone="outline">fora do fluxo</Chip>}<span className="tiny muted c-sub">{c.nome_categoria} · {c.base}</span></td>
+                      <td><b className="strong">{c.descricao}</b>{c.no_fluxo === false && <Chip tone="outline">fora do fluxo</Chip>}<span className="tiny muted c-sub">{nomeCusto(c.categoria, c.nome_categoria)} · {c.base}</span></td>
                       <td className="small muted">{COMO[c.tipo]}</td>
                       <td className="r num">{reais(c.valor)}</td>
                       <td className="tiny muted">calculado</td>
@@ -133,7 +139,7 @@ export default function Custos() {
                 <button type="button" className="regra" onClick={() => setRegra(r)}>
                   <span className="col" style={{ gap: 2, minWidth: 0 }}>
                     <b>{r.descricao}</b>
-                    <span className="tiny muted">{r.nome_categoria} · {r.tipo === "parcelada" ? `${r.parcelas} parcelas, de ${nomeMes(r.inicio)} a ${nomeMes(r.fim!)}`
+                    <span className="tiny muted">{nomeCusto(r.categoria, r.nome_categoria)} · {r.tipo === "parcelada" ? `${r.parcelas} parcelas, de ${nomeMes(r.inicio)} a ${nomeMes(r.fim!)}`
                       : r.por_dia ? (r.fim_data ? `até ${diaBR(r.fim_data)}` : `desde ${diaBR(r.inicio_data ?? "")}`)
                       : r.fim ? `até ${nomeMes(r.fim)}` : `desde ${nomeMes(r.inicio)}`}{r.no_fluxo === false ? " · fora do fluxo" : ""}</span>
                   </span>
@@ -148,7 +154,6 @@ export default function Custos() {
           {paradas.length > 0 && <button type="button" className="btn sm ghost" style={{ alignSelf: "flex-start" }} onClick={() => setEncerrados(!encerrados)}>{encerrados ? "Esconder os encerrados" : `Ver os encerrados (${paradas.length})`}</button>}
         </section>
       )}
-      <p className="small muted">“Dedutível” é só uma sugestão por categoria, para quem declara como pessoa física pelo carnê-leão. Você pode mudar em cada custo. Confirme com o seu contador.</p>
 
       {novo !== null && <FormCusto data={data} inicial={novo} onClose={() => setNovo(null)} />}
       {regra && <FormCusto data={data} regra={regra} onClose={() => setRegra(null)} />}
@@ -241,7 +246,7 @@ function FormCusto({ data, inicial, regra, onClose }: { data: CustosT; inicial?:
   return (
     <Drawer title={regra ? regra.descricao : "Novo custo"} onClose={onClose}
       sub={regra ? `${regra.repeticao || COMO[regra.tipo]}, desde ${regra.por_dia ? diaBR(regra.inicio_data ?? "") : nomeMes(regra.inicio)}. As mudanças valem para ${regra.por_dia ? "hoje" : "este mês"} e as próximas contas que ainda não foram pagas.`
-        : "Qualquer gasto da clínica: todo dia, toda semana, a cada 15 dias, todo mês, a cada 2 meses, anual, parcelado, por sessão ou uma porcentagem do que entra."}
+        : "Qualquer gasto da clínica: todo dia, toda semana, a cada 15 dias, todo mês, a cada 2 meses, anual ou parcelado."}
       footer={<>{falta && <span className="small muted fin-falta" role="status">{falta}</span>}<button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>
         <button type="button" className="btn primary" disabled={!ok} onClick={salvar}>{regra ? "Salvar" : "Registrar custo"}</button></>}>
       <div className="form">
@@ -251,7 +256,7 @@ function FormCusto({ data, inicial, regra, onClose }: { data: CustosT; inicial?:
           </div>
         )}
         <Field label="Categoria"><Categorias catalogo={data.catalogo} value={f.categoria} onChange={escolher} /></Field>
-        <Field label="Descrição" hint="Como aparece na lista. Ex.: Aluguel da sala 3, Diarista, Supervisão com a Ana."><input className="input" value={f.descricao} maxLength={120} onChange={(e) => set("descricao", e.target.value)} /></Field>
+        <Field label="Descrição" hint="Como aparece na lista. Ex.: Aluguel da clínica, Calibração anual do audiômetro, Laboratório Vida."><input className="input" value={f.descricao} maxLength={120} onChange={(e) => set("descricao", e.target.value)} /></Field>
         <Field label={pct ? "Porcentagem (%)" : tipo === "parcelada" ? "Valor de cada parcela (R$)" : tipo === "por_sessao" ? "Valor por sessão (R$)" : u ? "Valor de cada vez (R$)" : "Valor (R$)"}
           hint={tipo === "mensal" ? "Muda todo mês? Use uma média e ajuste quando a conta chegar." : pct ? "Calculado sobre o que você recebe no mês." : tipo === "por_sessao" ? "Multiplicado pelas sessões feitas no mês." : undefined}>
           <input className="input" inputMode="decimal" value={f.valor} onChange={(e) => set("valor", e.target.value)} placeholder={pct ? "6" : "0,00"} aria-invalid={!!erro} />
@@ -273,7 +278,6 @@ function FormCusto({ data, inicial, regra, onClose }: { data: CustosT; inicial?:
         {!regra && tipo === "avulsa" && (
           <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.paga} onChange={(e) => set("paga", e.target.checked)} />Já está pago</label>
         )}
-        <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.dedutivel} onChange={(e) => set("dedutivel", e.target.checked)} />Dedutível no livro-caixa<Hint text={DEDUTIVEL} /></label>
         <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.fluxo} onChange={(e) => set("fluxo", e.target.checked)} />Lançar no fluxo de caixa<Hint text={FLUXO} /></label>
         {regra && regra.ativa && (
           <div className="col callout small" style={{ gap: 8 }}>
@@ -329,7 +333,6 @@ function FormConta({ conta, catalogo, onClose }: { conta: ContaMes; catalogo: Ca
           <Field label="Data"><input className="input" type="date" value={f.data} onChange={(e) => set("data", e.target.value)} /></Field>
         </div>
         <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.paga} onChange={(e) => set("paga", e.target.checked)} />Paga</label>
-        <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.dedutivel} onChange={(e) => set("dedutivel", e.target.checked)} />Dedutível no livro-caixa<Hint text={DEDUTIVEL} /></label>
         <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.no_fluxo} onChange={(e) => set("no_fluxo", e.target.checked)} />Lançar no fluxo de caixa<Hint text={FLUXO} /></label>
         <Comprovante value={f.comprovante} onChange={(v) => set("comprovante", v)} />
         <button type="button" className="btn sm ghost danger" style={{ alignSelf: "flex-start" }} onClick={remover}>{conta.custo_id ? (conta.mes && conta.mes.length === 10 ? "Não houve neste dia" : "Não houve neste mês") : "Apagar este gasto"}</button>

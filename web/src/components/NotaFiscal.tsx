@@ -8,7 +8,10 @@ import { Carregando, Chip, Drawer, ErrorBox, Field, changed, useAction, useAviso
 import type { ConfigNfse, EstadoNfse, NotaFiscal, NotasDasCobrancas, StatusNota } from "../lib/types";
 
 /** NFS-e through Focus NFe (app/nfse.py): the settings tab, and the note of each paid charge in Cobrança (the
- *  patient's link in the app: DoPaciente.tsx). */
+ *  patient's link in the app: DoPaciente.tsx). Navid Medicina do Trabalho: the clinic bills its client companies by
+ *  monthly invoices (pages/oc/Faturamento.tsx), and each invoice needs its NFS-e. The server issues notes only for the
+ *  patients' charges, as psychology (LC 116 item 4.16): the tab says how to issue the invoices' notes meanwhile, and
+ *  the company's setup comes back when the server says it issues them (`faturas` in GET /api/nfse). */
 
 const dmy = (s: string) => `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`;
 const competencia = (s: string) => `${MESES_LONGOS[Number(s.slice(5, 7)) - 1] ?? ""} de ${s.slice(0, 4)}`;
@@ -16,6 +19,8 @@ const CERTIFICADO_MAX = 64 * 1024;
 const AJUSTES = "/configuracoes?aba=nota-fiscal";
 /** NFS-e not offered by this Navid yet: where to issue it meanwhile. */
 const EM_BREVE = "A emissão de NFS-e pelo Navid ainda não está disponível. Por enquanto, emita no Emissor Nacional (nfse.gov.br).";
+/** GET /api/nfse, with whether the server issues the notes of the companies' invoices (not yet: app/nfse.py). */
+type EstadoNfseOc = EstadoNfse & { faturas?: boolean };
 
 export const STATUS_NOTA: Record<StatusNota, [string, "ok" | "warn" | "bad" | "brand" | "outline"]> = {
   fila: ["Nota na fila", "outline"], processando: ["Nota em processamento", "brand"], autorizada: ["Nota emitida", "ok"],
@@ -33,7 +38,7 @@ function lerArquivo(f: File): Promise<string> {
 
 /* ---------------------------------------------------------------- Configurações, Nota fiscal */
 export function ConfigNotaFiscal() {
-  const { data: d, error, reload } = useData<EstadoNfse>("/nfse");
+  const { data: d, error, reload } = useData<EstadoNfseOc>("/nfse");
   const act = useAction();
   const toast = useToast();
   const [f, setF] = useState<ConfigNfse | null>(null);
@@ -70,25 +75,32 @@ export function ConfigNotaFiscal() {
     } catch (e) { toast((e as Error).message, true); } finally { setBuscando(false); }
   };
   const teste = d.ambiente === "homologacao";
+  // the notes of the companies' invoices: only when the server issues them (it issues the patients' charges only)
+  const emite = d.servidor && !!d.faturas;
 
   return (
     <div className="col" style={{ gap: 16, maxWidth: 760 }}>
       <section className="card col" style={{ gap: 12 }}>
         <div className="card-h" style={{ marginBottom: 0 }}>
           <h2 className="h3">Nota fiscal de serviço (NFS-e)</h2>
-          {!d.servidor ? <Chip tone="outline">Em breve</Chip>
+          {!emite ? <Chip tone="outline">Pelo Navid, em breve</Chip>
             : d.pronta ? <span className="row" style={{ gap: 6 }}>{teste && <Chip tone="outline">Notas de teste</Chip>}<Chip tone="ok">Pronta para emitir</Chip></span>
             : <Chip tone="warn">Falta configurar</Chip>}
         </div>
-        <p className="small">Para quem atende com CNPJ. A partir de 1º de novembro de 2026, quem está no Simples Nacional emite a NFS-e só no padrão nacional. O Navid emite a nota de cada pagamento pela Focus NFe, que guarda o certificado digital da sua empresa e fala com a Receita.</p>
-        {/* one notice: who works with a CPF issues the Receita Saúde receipt, whatever this Navid offers */}
-        {!d.perfil_pj ? (
-          <div className="note brand small">No seu perfil fiscal você atende pelo CPF. Quem atende pelo CPF não emite NFS-e: o recibo é o do Receita Saúde. Se você tem CNPJ, mude o perfil em <a href="/financeiro?aba=tributos" onClick={onLink("/financeiro?aba=tributos")}>Financeiro, Impostos</a>.</div>
-        ) : !d.servidor && <div className="note small">{EM_BREVE}</div>}
-        {d.servidor && d.empresa.cnpj_mudou && <div className="note small">O CNPJ mudou. Envie o certificado digital da empresa nova para voltar a emitir.</div>}
+        <p className="small">A clínica fatura as empresas clientes como pessoa jurídica (CNPJ), e cada fatura pede a sua NFS-e. Desde 1º de novembro de 2026, a empresa do Simples Nacional (ME e EPP) emite a NFS-e só no padrão nacional: pelo Emissor Nacional (nfse.gov.br) ou por um sistema ligado a ele.</p>
+        {!d.perfil_pj && (
+          <div className="note brand small">No perfil fiscal do Navid, a clínica ainda está como pessoa física (CPF). Escolha o regime da empresa, Simples Nacional ou Lucro Presumido, em <a href="/financeiro?aba=tributos" onClick={onLink("/financeiro?aba=tributos")}>Financeiro, Impostos</a>: as contas e os prazos de impostos seguem ele.</div>
+        )}
+        {!emite && <div className="note small">A nota de cada fatura ainda não sai pelo Navid. Por enquanto, emita no Emissor Nacional (nfse.gov.br), ou no sistema que a sua prefeitura indicar, com os dados da fatura em <a href="/financeiro" onClick={onLink("/financeiro")}>Financeiro, Faturas das empresas</a>.</div>}
+        {emite && d.empresa.cnpj_mudou && <div className="note small">O CNPJ mudou. Envie o certificado digital da empresa nova para voltar a emitir.</div>}
+        <div className="callout small col" style={{ gap: 4 }}>
+          <b>O que vai na nota</b>
+          <span>A empresa cliente como tomadora, com a razão social e o CNPJ, a competência, o valor e os serviços prestados, como exames ocupacionais, PCMSO e PGR. Nada de resultado de exame nem de outro dado de saúde dos colaboradores.</span>
+          <span>O código de cada serviço, o contador confirma: os serviços de saúde ficam no item 4 da lista da Lei Complementar 116, e os laudos de engenharia de segurança, no item 7.</span>
+        </div>
       </section>
 
-      {d.servidor && (
+      {emite && (
         <>
           <section className="card col" style={{ gap: 12 }}>
             <h2 className="h3">Dados da empresa</h2>
@@ -157,23 +169,13 @@ export function ConfigNotaFiscal() {
                 <span className="hint">Comece com uma nota de teste: ela segue o mesmo caminho e não vale como documento fiscal. Quando sair certa, passe para as notas que valem.</span>
               </div>
             ) : <p className="small muted" style={{ margin: 0 }}>Este servidor emite só notas de teste (homologação): elas seguem o caminho de verdade, mas não valem como documento fiscal.</p>}
-            <label className="row" style={{ gap: 10, fontSize: 14 }}>
-              <input type="checkbox" className="switch" checked={f.automatica}
-                onChange={(e) => act(() => api.put("/nfse", { automatica: e.target.checked }), e.target.checked ? "A nota sai sozinha quando você registra o pagamento." : "A nota sai só quando você pedir.")} />
-              Emitir sozinha ao registrar o pagamento
-            </label>
-            <p className="small muted" style={{ margin: 0 }}>Quando você registra um pagamento, a nota sai em até um minuto. Quando o paciente avisa pelo app que pagou, a nota espera você conferir e emitir em Financeiro, Cobrança.</p>
-            <div className="callout small col" style={{ gap: 4 }}>
-              <b>O que vai na nota</b>
-              <span>Quem pagou (o paciente, ou o responsável quando há um no cadastro) com o CPF, o valor e a descrição "Serviços de psicologia" com o mês. Nada da sessão nem do prontuário. Psicologia é o item 4.16 da lista de serviços, código nacional 041601.</span>
-            </div>
           </section>
 
           {d.notas.length > 0 && (
             <section className="card col" style={{ gap: 6 }}>
               <div className="card-h" style={{ marginBottom: 0 }}>
                 <h2 className="h3">Últimas notas</h2>
-                <a className="small" href="/financeiro?aba=cobranca&filtro=pagas" onClick={onLink("/financeiro?aba=cobranca&filtro=pagas")}>Ver em Cobrança</a>
+                <a className="small" href="/financeiro" onClick={onLink("/financeiro")}>Ver as faturas</a>
               </div>
               <ul className="list">
                 {d.notas.map((n) => (

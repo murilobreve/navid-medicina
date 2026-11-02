@@ -280,7 +280,9 @@ def _brl(v: float) -> str:
 
 def _recebido(m: str) -> float:
     """What the month's charges brought in: what a health plan refused (glosa) never came."""
-    return db.value("SELECT COALESCE(SUM(valor - COALESCE(glosa, 0)), 0) FROM charges WHERE substr(pago_em, 1, 7) = ? AND cancelada_em IS NULL", m)
+    sessoes = db.value("SELECT COALESCE(SUM(valor - COALESCE(glosa, 0)), 0) FROM charges WHERE substr(pago_em, 1, 7) = ? AND cancelada_em IS NULL", m)
+    faturas = db.value("SELECT COALESCE(SUM(valor), 0) FROM lancamentos WHERE categoria = 'medicina_trabalho' AND substr(pago_em, 1, 7) = ?", m)
+    return (sessoes or 0) + (faturas or 0)
 
 
 def _realizadas(m: str) -> int:

@@ -2,42 +2,44 @@ import type { ReactNode } from "react";
 import { Ajuda } from "../../../components/Ajuda";
 
 /** What each field of Impostos means, in plain words, and where the number comes from: for someone who has never dealt
- *  with taxes. One place, so the same field says the same thing in the simulator, the fiscal profile and the receipts. */
+ *  with taxes. One place, so the same field says the same thing in the simulator, the fiscal profile and the receipts.
+ *  Navid Medicina do Trabalho: the clinic's words; the individual's keys (inss, deducao, cpf, registro, pf_2027) only show
+ *  for a profile saved as an individual. */
 const TEXTOS = {
   faturamento: {
     titulo: "Faturamento por mês",
-    texto: "Tudo o que você recebe pelos atendimentos num mês comum, antes de pagar qualquer conta: pacientes, convênios e empresas.",
-    onde: "No Navid, em Financeiro > Impostos > Resumo, no quadro Receita bruta. Ou some os Pix e pagamentos do mês no extrato do banco. O simulador já começa com a média dos seus últimos três meses.",
+    texto: "Tudo o que a clínica recebe num mês comum, antes de pagar qualquer conta: as faturas das empresas e as outras entradas.",
+    onde: "No Navid, em Financeiro > Impostos > Resumo, no quadro Receita bruta. Ou some os pagamentos do mês no extrato do banco. O simulador já começa com a média dos últimos três meses.",
   },
   despesas: {
-    titulo: "Despesas do livro-caixa",
-    texto: "Os gastos para poder atender que a Receita deixa abater do imposto de quem trabalha pelo CPF: aluguel da sala, condomínio, luz, internet, telefone, anuidade do CRP, material de trabalho, secretária. Gastos pessoais não entram, nem a compra de móveis ou computador.",
-    onde: "No Navid, em Financeiro > Impostos > Carnê-Leão e livro-caixa. Para uma conta entrar, marque como dedutível em Financeiro > Custos. Guarde os comprovantes por 5 anos.",
+    titulo: "Custos por mês",
+    texto: "Os gastos da clínica num mês comum: aluguel, laboratório parceiro, material de coleta, calibração dos aparelhos, sistemas, contador. No Simples e no Lucro Presumido eles não diminuem o imposto, que é sobre o faturamento: servem para ver o que sobra.",
+    onde: "No Navid, em Financeiro > Custos, no quadro Custos do mês.",
   },
   folha: {
-    titulo: "Pró-labore por mês",
-    texto: "É o \"salário\" que você tira da sua empresa todo mês. Sobre ele há INSS de 11% e Imposto de Renda. Se tiver funcionários, some os salários. Só vale para quem tem empresa.",
-    onde: "Ainda não tem empresa? Deixe em branco ou teste um valor. Quem já tem encontra no holerite do pró-labore que o contador envia.",
+    titulo: "Pró-labore e salários por mês",
+    texto: "O pró-labore é o \"salário\" que os sócios tiram da clínica todo mês, com INSS de 11% e Imposto de Renda. Some os salários da equipe contratada: a folha conta para o Fator R do Simples.",
+    onde: "No holerite do pró-labore e na folha que o contador fecha todo mês.",
   },
   contador: {
     titulo: "Contador da empresa",
-    texto: "A mensalidade do escritório de contabilidade. Empresa precisa de contador todo mês; quem atende pelo CPF normalmente não. Deixe em branco se não souber.",
-    onde: "Peça um orçamento a um ou dois escritórios de contabilidade. Muitos atendem só profissionais de saúde e cobram um valor fixo por mês.",
+    texto: "A mensalidade do escritório de contabilidade da clínica. Deixe em branco se não souber.",
+    onde: "No contrato ou no boleto do escritório. Muitos atendem só clínicas e profissionais de saúde e cobram um valor fixo por mês.",
   },
   iss_pj: {
-    titulo: "ISS da empresa",
-    texto: "O imposto da prefeitura sobre serviços. Na empresa do Lucro Presumido, é uma porcentagem do que entra, de 2% a 5%. No Simples, ele já vem dentro da guia única (DAS).",
-    onde: "No site da prefeitura da sua cidade (procure por \"alíquota ISS psicologia\") ou com o contador. Na dúvida, deixe 2%.",
+    titulo: "ISS da clínica",
+    texto: "O imposto da prefeitura sobre serviços. No Lucro Presumido, é uma porcentagem do que entra, de 2% a 5%. No Simples, ele já vem dentro da guia única (DAS).",
+    onde: "Na nota fiscal de serviço da clínica, no site da prefeitura (procure pela alíquota do ISS de medicina) ou com o contador. Na dúvida, deixe 2%.",
   },
   cbs: {
     titulo: "CBS de referência",
     texto: "O novo imposto federal sobre serviços, que começa em 2027 no lugar do PIS e da Cofins. A porcentagem final ainda será definida pelo Senado.",
-    onde: "Não precisa mexer: o simulador usa a estimativa oficial (cerca de 9,21%) e já aplica a redução de 60% que a lei dá à psicologia.",
+    onde: "Não precisa mexer: o simulador usa a estimativa oficial (cerca de 9,21%) e já aplica a redução de 60% que a lei dá aos serviços de saúde.",
   },
   preco: {
-    titulo: "Preço da sessão",
-    texto: "Quanto você cobra por uma sessão hoje. Serve para ver quanto dos novos impostos sairia de cada sessão em 2027.",
-    onde: "No Navid, em Configurações > Atendimento, Valor padrão da sessão. Cada paciente pode ter um valor próprio, no cadastro dele.",
+    titulo: "Preço de um serviço",
+    texto: "Quanto a clínica cobra hoje por um serviço, como um exame admissional ou uma audiometria. Serve para ver quanto dos novos impostos sairia dele em 2027.",
+    onde: "No contrato de cada empresa, em Empresas, com os preços por exame.",
   },
   perfil: {
     titulo: "Pessoa física ou empresa",
@@ -56,23 +58,23 @@ const TEXTOS = {
   },
   cnpj: {
     titulo: "CNPJ",
-    texto: "O número da sua empresa, com 14 dígitos.",
+    texto: "O número da clínica na Receita Federal, com 14 caracteres.",
     onde: "No cartão CNPJ que o contador envia, ou no site da Receita Federal, em Comprovante de Inscrição.",
   },
   simples_das: {
     titulo: "IBS e CBS dentro ou fora do DAS",
-    texto: "Em 2027, a empresa do Simples escolhe: pagar os novos impostos dentro da guia única (DAS), como hoje, ou por fora. Por fora só costuma compensar quando quem paga as sessões é outra empresa.",
+    texto: "Em 2027, a empresa do Simples escolhe: pagar os novos impostos dentro da guia única (DAS), como hoje, ou por fora. Por fora pode compensar quando quem paga é outra empresa, que aproveita o crédito, como os clientes da clínica.",
     onde: "A escolha é feita pelo contador, no Portal do Simples Nacional. Na dúvida, fique com Dentro do DAS.",
   },
   municipio: {
-    titulo: "Cidade onde você atende",
-    texto: "É a prefeitura dessa cidade que cobra o seu ISS e define as regras da nota fiscal.",
-    onde: "Atende só on-line? Use a cidade do seu endereço profissional, a da sua inscrição na prefeitura.",
+    titulo: "Cidade da clínica",
+    texto: "É a prefeitura dessa cidade que cobra o ISS da clínica e define as regras da nota fiscal.",
+    onde: "A do endereço da clínica, o da inscrição municipal no cartão do CNPJ.",
   },
   uf: {
     titulo: "Estado",
-    texto: "A sigla do estado da cidade onde você atende, com duas letras, como SP ou MG.",
-    onde: "É o mesmo do seu endereço profissional.",
+    texto: "A sigla do estado da clínica, com duas letras, como SP ou MG.",
+    onde: "É o mesmo do endereço da clínica.",
   },
   iss_periodo: {
     titulo: "Quando o ISS é cobrado",
@@ -81,8 +83,8 @@ const TEXTOS = {
   },
   iss_modo: {
     titulo: "Como a prefeitura cobra o ISS",
-    texto: "Isento: você não paga (por exemplo, o autônomo inscrito em São Paulo). Valor fixo: um valor por mês ou por ano, comum para autônomos. Percentual: uma porcentagem do que você recebe.",
-    onde: "No carnê ou boleto do ISS que chega da prefeitura, no site da prefeitura (área do contribuinte, com a sua inscrição municipal) ou com o contador. Se nunca pagou ISS, confirme a sua inscrição com a prefeitura.",
+    texto: "Percentual: uma porcentagem do que a clínica recebe, o mais comum para empresa. Valor fixo: um valor por mês ou por ano, que algumas prefeituras cobram de sociedades de profissionais. Isento: a clínica não paga.",
+    onde: "Na guia do ISS que chega da prefeitura, no site da prefeitura (área do contribuinte, com a inscrição municipal da clínica) ou com o contador.",
   },
   iss_valor: {
     titulo: "Valor do ISS",
@@ -91,8 +93,8 @@ const TEXTOS = {
   },
   iss_aliquota: {
     titulo: "Alíquota do ISS",
-    texto: "A porcentagem do ISS sobre o que você recebe. Pela lei, fica entre 2% e 5%.",
-    onde: "No site da prefeitura (procure por \"alíquota ISS psicologia\"), na sua nota fiscal de serviço ou com o contador.",
+    texto: "A porcentagem do ISS sobre o que a clínica recebe. Pela lei, fica entre 2% e 5%.",
+    onde: "Na nota fiscal de serviço da clínica, no site da prefeitura ou com o contador.",
   },
   iss_dia: {
     titulo: "Vencimento do ISS",

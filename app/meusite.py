@@ -44,6 +44,8 @@ NOMES = {"capa": "Capa", "sobre": "Sobre", "como": "Como trabalho", "temas": "Co
 TITULOS = {"sobre": "Sobre mim", "como": "Como eu trabalho", "temas": "Com o que posso ajudar", "primeira": "Como é a primeira conversa",
            "horarios": "Horários livres", "equipe": "Quem atende", "espaco": "O espaço", "perguntas": "Perguntas frequentes",
            "artigos": "Artigos", "onde": "Onde atendo", "contato": "Vamos conversar?"}
+TITULOS_OC = {**TITULOS, "sobre": "Sobre nós", "como": "Como trabalhamos", "temas": "Serviços", "primeira": "Como contratar", "equipe": "Equipe",
+              "espaco": "A clínica", "onde": "Onde fica a clínica", "contato": "Peça uma proposta"}
 COM_IA = ("sobre", "como", "temas", "primeira", "perguntas", "contato")  # the sections whose words the AI writes
 
 # each field: (kind, limit...). linha: one line; texto: paragraphs; lista: lines; itens: small cards
@@ -180,7 +182,7 @@ def _secao(s: dict, avisos: list[str] | None = None, tirar: bool = False) -> dic
                     itens.append(item)
             out[campo] = itens
         if campo == "titulo" and not out[campo]:
-            out[campo] = TITULOS.get(tipo, "")
+            out[campo] = (TITULOS_OC if ocupacional() else TITULOS).get(tipo, "")
     return out
 
 
@@ -655,8 +657,22 @@ def faltas(d: dict | None = None) -> list[dict]:
     secao = (lambda t: next(s for s in d["secoes"] if s["tipo"] == t)) if d else (lambda t: {})
     out: list[dict] = []
 
+    oc = ocupacional()
+
     def falta(passo: str, texto: str) -> None:
-        out.append({"passo": passo, "texto": f"{texto} Dá para completar no passo {PASSOS[passo]} do assistente."})
+        out.append({"passo": passo, "texto": f"{texto} Dá para completar no passo {(PASSOS_OC if oc else PASSOS)[passo]} do assistente."})
+
+    if oc:  # an occupational clinic: in person, its people are the technical directors, its themes are services
+        if not (p.get("cidade") or "").strip():
+            falta("onde", "Ficou em branco a cidade da clínica, então o site não diz a cidade.")
+        if not ((p.get("end_logradouro") or "").strip() or (p.get("end_bairro") or "").strip()):
+            falta("onde", "O endereço da clínica ficou em branco, então " + ("Onde fica a clínica mostra só a cidade, sem o botão do mapa."
+                                                                             if (p.get("cidade") or "").strip() else "a seção Onde fica a clínica não aparece."))
+        if not b["formacao"] and not secao("sobre").get("formacao"):
+            falta("formacao", "Os responsáveis técnicos ficaram em branco, então o site não diz quem responde pela clínica.")
+        if not b["temas"] and not secao("temas").get("itens"):
+            falta("publico", "Os serviços ficaram em branco, então a seção Serviços não aparece.")
+        return out
 
     if not p.get("modalidade") and m == "online":
         falta("onde", "Ficou em branco se você atende online, presencialmente ou dos dois jeitos, então o site fala só de atendimento online.")

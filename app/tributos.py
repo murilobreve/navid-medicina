@@ -304,6 +304,8 @@ def perfil() -> dict:
     p = db.row("SELECT fiscal, cidade, end_uf FROM profile WHERE id = 1") or {}
     salvo = db.loads(p.get("fiscal"), {})
     out = json.loads(json.dumps(PADRAO))
+    if not salvo and db.value("SELECT ramo FROM profile WHERE id = 1") == "medicina_trabalho":
+        out["perfil"] = "simples"  # Navid Medicina do Trabalho: a clinic bills companies as a company (PJ)
     if isinstance(salvo, dict):
         for k, v in salvo.items():
             if k in out and isinstance(out[k], dict):

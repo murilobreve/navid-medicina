@@ -21,6 +21,78 @@ export function NomePaciente({ id, nome }: { id: number; nome: string }) {
   return ver ? <a className="fin-link" href={`/pacientes/${id}?aba=financeiro`} onClick={onLink(`/pacientes/${id}?aba=financeiro`)}>{nome}</a> : <span>{nome}</span>;
 }
 
+/* ---------------------------------------------------------------- the clinic's names for the categories */
+// Navid Medicina do Trabalho: the server's categories (app/custos.py CATEGORIAS, app/financeiro.py ENTRADAS and SAIDAS)
+// were a psychology practice's. The keys stay, so nothing already registered moves; each screen shows the clinic's name
+// for them, and the ones with no meaning for a clinic leave the choices (an old entry under one keeps its own name).
+
+/** The cash-flow category of the companies' invoices (app/faturamento.py). */
+export const CATEGORIA_FATURAS = "medicina_trabalho";
+
+/** A cost's category: [name, group], or null when it is not offered to a clinic. */
+const CUSTOS_OC: Record<string, [string, string] | null> = {
+  sublocacao: null,  // a room by the hour, priced per session
+  carne_leao: null,  // an individual's income tax
+  crp: ["Anuidade do CRM e dos conselhos", "Clínica e equipe"],
+  supervisao: ["Laboratório parceiro (exames terceirizados)", "Exames e equipamentos"],
+  terapia_pessoal: ["Calibração do audiômetro e dos aparelhos", "Exames e equipamentos"],
+  ludico: ["Material de coleta e descartáveis", "Exames e equipamentos"],
+  video: ["Equipamentos médicos (aluguel e manutenção)", "Exames e equipamentos"],
+  testes: ["Testes psicológicos (avaliação psicossocial)", "Exames e equipamentos"],
+  equipamentos: ["Computadores e impressoras", "Tecnologia"],
+  sistema: ["Software e sistemas", "Tecnologia"],
+  cursos: ["Cursos e formação da equipe", "Clínica e equipe"],
+  eventos: ["Congressos e eventos", "Clínica e equipe"],
+  livros: ["Livros, normas e assinaturas", "Clínica e equipe"],
+  material: ["Material de escritório e consumo", "Clínica e equipe"],
+  seguro_prof: ["Seguro de responsabilidade profissional", "Clínica e equipe"],
+  secretaria: ["Recepção", "Pessoas"],
+  inss: ["INSS do pró-labore", "Impostos e taxas"],
+  alvara: ["Alvará, vigilância sanitária e taxas", "Impostos e taxas"],
+  diretorios: ["Diretórios e plataformas", "Divulgação"],
+};
+/** How a cost of these categories usually repeats, for a clinic: the server's "% of what comes in" counts only the
+ *  patients' charges (app/custos.py), never the companies' invoices. */
+const TIPO_CUSTO_OC: Record<string, TipoCusto> = { simples: "mensal", taxas_pagamento: "mensal", terapia_pessoal: "anual" };
+const GRUPOS_OC: Record<string, string> = { "Profissão": "Clínica e equipe" };
+
+/** A cost category's name in the clinic's words. */
+export const nomeCusto = (chave: string, nome: string) => CUSTOS_OC[chave]?.[0] ?? nome;
+/** The costs' catalog as a clinic chooses from it: its names, its groups, and only what a clinic pays. */
+export function catalogoCustos<T extends { chave: string; nome: string; grupo: string; tipo: TipoCusto }>(catalogo: T[]): T[] {
+  return catalogo.filter((c) => CUSTOS_OC[c.chave] !== null).map((c) => {
+    const oc = CUSTOS_OC[c.chave];
+    return { ...c, nome: oc?.[0] ?? c.nome, grupo: oc?.[1] ?? GRUPOS_OC[c.grupo] ?? c.grupo, tipo: TIPO_CUSTO_OC[c.chave] ?? c.tipo };
+  });
+}
+/** The ways a new cost repeats, for a clinic: never per session nor a share of the patients' charges. */
+export const tiposCusto = <T extends { chave: TipoCusto }>(tipos: T[]) => tipos.filter((t) => t.chave !== "por_sessao" && t.chave !== "percentual");
+
+/** Income of "Outra fonte": the clinic's name, or null when it is not offered. */
+const ENTRADAS_OC: Record<string, string | null> = {
+  [CATEGORIA_FATURAS]: "Fatura de empresa", palestra: "Palestra ou treinamento", supervisao: null, aula: "Aula ou curso",
+  laudo: "Avaliação ou laudo avulso", sublocacao: "Sublocação de sala",
+};
+export const nomeEntrada = (chave: string, nome: string) => ENTRADAS_OC[chave] ?? nome;
+export const entradasDaClinica = <T extends { chave: string; nome: string }>(xs: T[]) =>
+  xs.filter((x) => ENTRADAS_OC[x.chave] !== null).map((x) => ({ ...x, nome: nomeEntrada(x.chave, x.nome) }));
+
+/** Taxes paid: the individual's carnê-leão is not a clinic's. */
+const IMPOSTOS_OC: Record<string, string | null> = { carne_leao: null, inss: "INSS do pró-labore e da folha" };
+export const nomeImposto = (chave: string, nome: string) => IMPOSTOS_OC[chave] ?? nome;
+export const impostosDaClinica = <T extends { chave: string; nome: string }>(xs: T[]) =>
+  xs.filter((x) => IMPOSTOS_OC[x.chave] !== null).map((x) => ({ ...x, nome: nomeImposto(x.chave, x.nome) }));
+export const RETIRADA = "Retirada dos sócios";
+
+/** A movement's category in the clinic's words (the fluxo de caixa, the summary). */
+export function nomeCategoria(m: { tipo: string; origem: string; categoria: string; nome_categoria: string }): string {
+  if (m.origem === "custo") return nomeCusto(m.categoria, m.nome_categoria);
+  if (m.origem === "externo") return nomeEntrada(m.categoria, m.nome_categoria);
+  if (m.origem === "imposto") return nomeImposto(m.categoria, m.nome_categoria);
+  if (m.origem === "retirada") return RETIRADA;
+  return m.nome_categoria;
+}
+
 /* ---------------------------------------------------------------- numbers and days */
 export { numero };
 /** Money always with its cents, in tables, numbers and documents alike; the short "R$ 5 mil" only on a chart's axis. */

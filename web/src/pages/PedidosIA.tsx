@@ -12,6 +12,11 @@ const dmy = (s: string) => `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`
 const STATUS: Record<CompraIA["status"], [string, "warn" | "ok" | "bad"]> = {
   informado: ["Esperando confirmação", "warn"], confirmado: ["Confirmada", "ok"], recusado: ["Pagamento não encontrado", "bad"],
 };
+/** Navid Medicina do Trabalho: the AI features of the psychology record (the session's evolution draft, the therapy
+ *  contract, the CFP documents, the psychologist's handwritten notes and the import from a psychology system) have no
+ *  screen here: out of the list, unless the clinic still has requests bought for one. The spreadsheets of companies
+ *  and workers come in without the AI (Importar dados), or through the Íris (Secretária). */
+const SO_PSICOLOGIA = new Set(["sessao", "contrato", "documento", "manuscrito", "migracao"]);
 
 export default function PedidosIA() {
   const { data, error, reload } = useCotasIA();
@@ -23,7 +28,7 @@ export default function PedidosIA() {
   useEffect(() => { if (pedido && data?.recursos[pedido]) abrir(pedido); }, [pedido, !!data]);  // eslint-disable-line react-hooks/exhaustive-deps
   if (error && !data) return <ErrorBox msg={error} retry={reload} />;
   if (!data) return <Carregando />;
-  const recursos = Object.values(data.recursos);
+  const recursos = Object.values(data.recursos).filter((c) => !SO_PSICOLOGIA.has(c.recurso) || c.creditos > 0 || !!c.compra_pendente);
   const compras = hist?.compras ?? [];
   return (
     <div className="col pia" style={{ gap: 16 }}>

@@ -273,6 +273,10 @@ def main_() -> None:
     for ev in ok(c.get("/api/oc/esocial"), "ler o eSocial")["eventos"]:
         if ev["prazo"] < (hoje - timedelta(days=30)).isoformat():
             ok(c.post(f"/api/oc/esocial/{ev['id']}/enviado", json={"recibo": f"1.1.{random.randint(10**17, 10**18 - 1)}"}), "marcar o evento como enviado")
+    with db.usar(central.caminho(slug)), db.tx() as t:  # sent in time, as a clinic does (one in seven a little late), on the day it was sent
+        for i, r in enumerate(t.execute("SELECT id, prazo FROM esocial_eventos WHERE status = 'enviado' ORDER BY id").fetchall()):
+            quando = date.fromisoformat(r["prazo"]) - timedelta(days=-2 if i % 7 == 3 else 6)
+            t.execute("UPDATE esocial_eventos SET enviado_em = ? WHERE id = ?", (quando.isoformat() + "T10:00:00", r["id"]))
 
     # ---------------------------------------------------------------- o portal das empresas
     for e, nome, email in ((metal, "Rita Ramos", "rita.rh@metalvale.exemplo.com.br"), (mercado, "Joana Lopes", "joana.rh@bompreco.exemplo.com.br")):

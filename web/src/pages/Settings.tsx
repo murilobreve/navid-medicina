@@ -7,10 +7,10 @@ import { pixCode } from "../lib/pix";
 import { abreConfig, GRUPOS_CONFIG, linkConfig, nomeConfig } from "../lib/configuracoes";
 import { Chip, Drawer, Field, Loading, PageHead, changed, useAction, useAvisoAoSair, useData, useToast } from "../components/ui";
 import { AbordagensPicker, MUDA } from "../components/Abordagens";
-import { aplicarMarca, enderecoPublico, ESTILO_PADRAO, PADRAO, PALETAS, sobre, type Estilo } from "../lib/marca";
+import { aplicarMarca, enderecoPublico, ESTILO_PADRAO, naCidade, PADRAO, PALETAS, sobre, type Estilo } from "../lib/marca";
 import { useAcesso, useApp } from "../App";
 import { useFotoPerfil } from "../components/Fotos";
-import { BoasVindas, Retrato, tema } from "../components/Marca";
+import { responsavelTecnico, Retrato, tema } from "../components/Marca";
 import type { AbordagemResumo, ConfirmarQuando, CotasIA, DoisFatores, MensagemPadrao, PatientRow, PedidoDominio, Profile, SituacaoDominio, StatusPedido, VerificacaoDominio } from "../lib/types";
 import { SalaConfig } from "../components/Meet";
 import { CalendarioConfig } from "../components/Calendario";
@@ -28,9 +28,8 @@ const PlanoAba = lazy(() => import("./Plano").then((m) => ({ default: m.PlanoAba
 const ConfigTranscricao = lazy(() => import("../components/Transcricao").then((m) => ({ default: m.ConfigTranscricao })));
 const SegurancaAba = lazy(() => import("../components/Seguranca").then((m) => ({ default: m.SegurancaAba })));
 const ConfigNotaFiscal = lazy(() => import("../components/NotaFiscal").then((m) => ({ default: m.ConfigNotaFiscal })));
-const AsaasConfig = lazy(() => import("../components/PixAsaas").then((m) => ({ default: m.AsaasConfig })));
-// the CFP and LGPD checklist comes with the look it has in Financeiro, Impostos
-const Regulatorio = lazy(() => Promise.all([import("./financeiro/tributos/Regulatorio"), import("../tributos.css")]).then(([m]) => m));
+// the clinic's LGPD and NR checklist, with the look of a checklist in Financeiro, Impostos
+const ChecklistSst = lazy(() => Promise.all([import("../components/Seguranca"), import("../tributos.css")]).then(([m]) => ({ default: m.ChecklistSst })));
 
 const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 
@@ -40,7 +39,8 @@ const caminho = linkConfig;
 
 // what each tab saves: only these fields go to the server, and only the ones that changed
 const CAMPOS: Record<string, (keyof Profile)[]> = {
-  consultorio: ["nome", "crp", "email", "telefone"],
+  // the clinic's address and WhatsApp: the clinic's page shows them to the companies when its switches are on
+  consultorio: ["nome", "crp", "email", "telefone", "mostrar_whatsapp", "end_cep", "end_logradouro", "end_bairro", "cidade", "end_uf", "mostrar_endereco"],
   aparencia: ["nome_consultorio", "cor", "cor_escura", "apresentacao", "boas_vindas"],
   layout: ["estilo"],
   mensagens: ["mensagens"],
@@ -52,7 +52,7 @@ const CAMPOS: Record<string, (keyof Profile)[]> = {
 const RECARREGA: Record<string, string[]> = { atendimento: ["/c/"], abordagens: ["/patients", "/abordagens"], mensagens: ["/mensagens", "/automations"] };
 // the fields the server checks: a refusal of a save with only one of them is that field's
 const CONFERIDOS = new Set<string>(["nome", "crp", "email", "telefone", "chave_pix", "valor_sessao", "duracao", "antecedencia_cancelamento",
-  "antecedencia_agendamento", "horarios", "cor", "cor_escura", "estilo", "mensagens", "abordagens"]);
+  "antecedencia_agendamento", "horarios", "cor", "cor_escura", "estilo", "mensagens", "abordagens", "end_uf", "end_cep"]);
 
 /** The same value, whatever the order of an object's keys (the layout choices) or how a number came (160 and 160.0). */
 function igual(a: unknown, b: unknown): boolean {
@@ -72,6 +72,10 @@ function conferir(f: Profile, base: Profile): Record<string, string> {
   if (f.email.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email.trim())) e.email = "Esse e-mail não parece certo. Confira.";
   const fone = f.telefone.replace(/\D/g, "");
   if (fone && fone !== base.telefone.replace(/\D/g, "") && (fone.length < 10 || fone.length > 13)) e.telefone = "Escreva o WhatsApp com DDD, por exemplo (11) 98765-4321.";
+  if (f.mostrar_whatsapp && !fone) e.telefone = "Escreva o WhatsApp da clínica para ele aparecer na página.";
+  const cep = (f.end_cep || "").replace(/\D/g, "");
+  if (cep && cep.length !== 8) e.end_cep = "O CEP tem 8 números.";
+  if ((f.end_uf || "").trim() && !/^[A-Za-z]{2}$/.test(f.end_uf.trim())) e.end_uf = "O estado é a sigla de duas letras, por exemplo SP.";
   if (!(f.valor_sessao >= 1 && f.valor_sessao <= 100000)) e.valor_sessao = "Escreva um valor entre R$ 1 e R$ 100.000.";
   if (!(f.duracao >= 15 && f.duracao <= 240)) e.duracao = "Escreva uma duração entre 15 e 240 minutos.";
   const h = f.horarios, ini = minutos(h.inicio), fim = minutos(h.fim);
@@ -87,7 +91,7 @@ function conferir(f: Profile, base: Profile): Record<string, string> {
   return e;
 }
 // the checks of each tab ("fim" and "intervalo" are the hours')
-const ERROS_DA_ABA: Record<string, string[]> = { consultorio: ["nome", "crp", "email", "telefone"], atendimento: ["valor_sessao", "duracao", "fim", "intervalo"] };
+const ERROS_DA_ABA: Record<string, string[]> = { consultorio: ["nome", "crp", "email", "telefone", "end_cep", "end_uf"], atendimento: ["valor_sessao", "duracao", "fim", "intervalo"] };
 
 /** "seg a sex, das 08:00 às 20:00, com intervalo das 12:00 às 13:00" */
 function resumoHorarios(h: Profile["horarios"]): string {
@@ -283,8 +287,14 @@ export default function Settings() {
                     <input {...marcar("cfg-telefone", ver("telefone"))} value={f.telefone} inputMode="tel" onChange={(e) => set("telefone", e.target.value)} autoComplete="tel" />
                   </Campo>
                 </div>
+                <label className="row small" style={{ gap: 10 }}>
+                  <input type="checkbox" className="switch" checked={!!f.mostrar_whatsapp} onChange={(e) => set("mostrar_whatsapp", e.target.checked)} />
+                  <span>Mostrar o WhatsApp na página e no site da clínica, para as empresas pedirem uma proposta</span>
+                </label>
                 <p className="small muted" style={{ margin: 0 }}>Quem assina cada exame e cada ASO é o médico da ficha do atendimento, com o CRM dele (Configurações, Equipe e acessos).</p>
-                {acoes("consultorio", "Perfil salvo.")}
+                <EnderecoClinica f={f} set={set} ver={ver} />
+                {acoes("consultorio", "Dados da clínica salvos.", undefined,
+                  <a className="btn ghost" href={enderecoPublico(f.slug, f.dominio)} target="_blank" rel="noreferrer">Ver a página da clínica</a>)}
               </div>
             </section>
           )}
@@ -335,10 +345,10 @@ export default function Settings() {
           {aba === "transcricao" && <ConfigTranscricao />}
           {aba === "plano" && <PlanoAba />}
           {aba === "seguranca" && <SegurancaAba />}
-          {/* the clinic's own checklist for the CFP's resolutions and the LGPD (it was in Financeiro, Impostos) */}
-          {aba === "seguranca" && acesso.master && <section className="col" style={{ gap: 12, marginTop: 8, maxWidth: 720 }} aria-labelledby="cfg-cfp">
-            <h2 id="cfg-cfp" className="h3">CFP e LGPD</h2>
-            <Regulatorio />
+          {/* the clinic's own checklist for the LGPD and the occupational rules (sigilo médico, NR-7, NR-1) */}
+          {aba === "seguranca" && acesso.master && <section className="col" style={{ gap: 12, marginTop: 8, maxWidth: 720 }} aria-labelledby="cfg-lgpd">
+            <h2 id="cfg-lgpd" className="h3">LGPD e normas da medicina do trabalho</h2>
+            <ChecklistSst />
           </section>}
           {aba === "nota-fiscal" && <ConfigNotaFiscal />}
           {aba === "equipe" && <Equipe />}
@@ -347,20 +357,21 @@ export default function Settings() {
           {aba === "pagamentos" && (
             <section className="card" style={{ maxWidth: 720 }}>
               <div className="form">
-                <Campo id="cfg-chave_pix" label="Chave Pix" hint="CPF, CNPJ, e-mail, celular com +55 ou chave aleatória. Use uma chave só para a clínica." erro={ver("chave_pix")}>
+                <Campo id="cfg-chave_pix" label="Chave Pix" hint="De preferência a do CNPJ da clínica. Vai no Pix de cada fatura das empresas, com o valor da fatura." erro={ver("chave_pix")}>
                   <input {...marcar("cfg-chave_pix", ver("chave_pix"))} value={f.chave_pix} onChange={(e) => set("chave_pix", e.target.value)} />
                 </Campo>
-                <Field label="Cidade" hint="Vai no código Pix, junto com o seu nome."><input className="input" value={f.cidade} onChange={(e) => set("cidade", e.target.value)} placeholder="São Paulo" /></Field>
+                <Field label="Cidade" hint="Vai no código Pix, junto com o nome da clínica. É a mesma do endereço da clínica."><input className="input" value={f.cidade} onChange={(e) => set("cidade", e.target.value)} placeholder="São Paulo" /></Field>
                 {f.chave_pix && !ver("chave_pix") && (
-                  <Field label={`Código de teste, ${money(f.valor_sessao)}`} hint="Cole no app do banco para conferir o nome e a chave antes de mandar para pacientes.">
-                    <div className="code">{pixCode({ chave: f.chave_pix, nome: f.nome, cidade: f.cidade, valor: f.valor_sessao })}</div>
+                  <Field label={`Código de teste, ${money(1)}`} hint="Cole no app do banco para conferir o nome e a chave antes de mandar as faturas para as empresas.">
+                    <div className="code">{pixCode({ chave: f.chave_pix, nome: f.nome_consultorio.trim() || f.nome, cidade: f.cidade, valor: 1 })}</div>
                   </Field>
                 )}
                 {acoes("pagamentos", "Chave Pix salva.")}
               </div>
             </section>
           )}
-          {aba === "pagamentos" && acesso.master && <AsaasConfig />}
+          {/* the Pix automático (Asaas) confirms the Pix of each patient's charge; the companies' invoices carry the clinic's
+              own key above, so its card stays out (components/PixAsaas.tsx) */}
 
           {aba === "dados" && <Dados />}
           </Suspense>
@@ -371,6 +382,49 @@ export default function Settings() {
 }
 
 type SetF = <K extends keyof Profile>(k: K, v: Profile[K]) => void;
+
+/** Where the clinic is: the address the companies send their people to, with the CEP search. The clinic's page and
+ *  site show it (with the map) only with the switch on; the same address as Meu site, Onde atende. */
+function EnderecoClinica({ f, set, ver }: { f: Profile; set: SetF; ver: (c: string, campo?: keyof Profile) => string | undefined }) {
+  const toast = useToast();
+  const [buscando, setBuscando] = useState(false);
+  const buscar = async () => {
+    const n = (f.end_cep || "").replace(/\D/g, "");
+    if (n.length !== 8) { toast("O CEP tem 8 números.", true); return; }
+    setBuscando(true);
+    try {
+      const d = await api.get<{ rua: string; bairro: string; cidade: string; uf: string }>(`/cep/${n}`);
+      if (!f.end_logradouro && d.rua) set("end_logradouro", d.rua);
+      if (d.bairro) set("end_bairro", d.bairro);
+      if (d.cidade) set("cidade", d.cidade);
+      if (d.uf) set("end_uf", d.uf);
+    } catch (e) { toast((e as Error).message, true); } finally { setBuscando(false); }
+  };
+  return (
+    <div role="group" aria-labelledby="cfg-endereco-t" style={{ display: "grid", gap: 12, marginTop: 6 }}>
+      <h2 className="h3" id="cfg-endereco-t" style={{ margin: 0 }}>Endereço da clínica</h2>
+      <div className="row" style={{ gap: 8, alignItems: "flex-end" }}>
+        <Campo id="cfg-end_cep" label="CEP" erro={ver("end_cep")}>
+          <input {...marcar("cfg-end_cep", ver("end_cep"))} inputMode="numeric" maxLength={9} value={f.end_cep || ""} onChange={(e) => set("end_cep", e.target.value)} placeholder="13000000" style={{ maxWidth: 160 }} />
+        </Campo>
+        <button type="button" className="btn" disabled={buscando} onClick={buscar} style={{ marginBottom: ver("end_cep") ? 22 : 0 }}>{buscando ? "Buscando" : "Buscar pelo CEP"}</button>
+      </div>
+      <Field label="Rua e número"><input className="input" maxLength={120} value={f.end_logradouro || ""} onChange={(e) => set("end_logradouro", e.target.value)} placeholder="Av. das Indústrias, 1200, sala 3" autoComplete="street-address" /></Field>
+      <div className="tres">
+        <Field label="Bairro"><input className="input" maxLength={60} value={f.end_bairro || ""} onChange={(e) => set("end_bairro", e.target.value)} /></Field>
+        <Field label="Cidade"><input className="input" maxLength={60} value={f.cidade} onChange={(e) => set("cidade", e.target.value)} placeholder="Campinas" /></Field>
+        <Campo id="cfg-end_uf" label="Estado" erro={ver("end_uf")}>
+          <input {...marcar("cfg-end_uf", ver("end_uf"))} maxLength={2} value={f.end_uf || ""} onChange={(e) => set("end_uf", e.target.value.toUpperCase())} placeholder="SP" />
+        </Campo>
+      </div>
+      <label className="row small" style={{ gap: 10 }}>
+        <input type="checkbox" className="switch" checked={!!f.mostrar_endereco} onChange={(e) => set("mostrar_endereco", e.target.checked)} />
+        <span>Mostrar o endereço na página e no site da clínica, com o mapa</span>
+      </label>
+      {!!f.mostrar_endereco && !(f.end_logradouro || "").trim() && !(f.end_bairro || "").trim() && <p className="small muted" style={{ margin: 0 }}>Preencha a rua ou o bairro para o endereço aparecer.</p>}
+    </div>
+  );
+}
 
 /** Values, length, the cancellation rule, the days and hours of work, with what the page will offer said in a line. */
 function Atendimento({ f, base, set, ver, intervalo, acoes }: { f: Profile; base: Profile; set: SetF; ver: (c: string, campo?: keyof Profile) => string | undefined;
@@ -442,10 +496,12 @@ function Atendimento({ f, base, set, ver, intervalo, acoes }: { f: Profile; base
   );
 }
 
-/** Erasing the clinical data: what goes and what stays, the CFP's five years, and APAGAR with the password (and the app's code). */
+/** Erasing the clinic's data: what goes and what stays (app/seed.reset empties the companies, their workers, the exams
+ *  and records, the SST documents, the invoices and the portal's logins), the NR-7's twenty years, and APAGAR with the
+ *  password (and the app's code). */
 function Dados() {
   const toast = useToast();
-  const { data: pts } = useData<PatientRow[]>("/patients");
+  const { data: emp } = useData<{ empresas: { id: number }[] }>("/oc/empresas");
   const { data: dois } = useData<DoisFatores>("/conta/2fa");
   const [abrir, setAbrir] = useState(false);
   const [txt, setTxt] = useState("");
@@ -461,12 +517,12 @@ function Dados() {
     try {
       await api.post("/reset", { confirmar: txt, senha, codigo });
       fechar();
-      toast("Pronto. Os dados clínicos foram apagados.");
+      toast("Pronto. Os dados da clínica foram apagados.");
       changed();
       navigate("/");
     } catch (e) { setErro((e as Error).message); } finally { setBusy(false); }
   };
-  const n = pts?.length ?? null;
+  const n = emp?.empresas.length ?? null;
   // the whole clinic in one file (LGPD, art. 18): the server writes it while this waits
   const [baixando, setBaixando] = useState(false);
   const baixarTudo = async () => {
@@ -481,29 +537,29 @@ function Dados() {
     <section className="card col" style={{ maxWidth: 720, gap: 16 }}>
       <div>
         <h2 className="h3" style={{ marginBottom: 6 }}>Onde ficam os dados</h2>
-        <p className="small">Os pacientes, prontuários e pagamentos desta clínica ficam num arquivo só dela, separado das outras clínicas do Navid, num disco criptografado em São Paulo, com uma cópia por dia e uma cópia cifrada toda noite fora dele.</p>
+        <p className="small">Os dados da clínica ficam num arquivo só dela, separado das outras clínicas do Navid, num disco criptografado em São Paulo, com uma cópia por dia e uma cópia cifrada toda noite fora dele.</p>
       </div>
       <div className="col" style={{ gap: 8 }}>
         <h2 className="h3">Baixar todos os dados</h2>
-        <p className="small muted" style={{ margin: 0 }}>Um arquivo ZIP com planilhas (CSV) dos pacientes, das sessões, das cobranças e dos pagamentos, e o prontuário de cada paciente em texto. Abre no Excel, no Google Planilhas ou em outro sistema.</p>
-        <p className="small muted" style={{ margin: 0 }}>O arquivo tem dados de saúde dos seus pacientes: guarde num lugar protegido.</p>
+        <p className="small muted" style={{ margin: 0 }}>Um arquivo ZIP com os dados da clínica, em planilhas (CSV) e textos. Abre no Excel, no Google Planilhas ou em outro sistema.</p>
+        <p className="small muted" style={{ margin: 0 }}>O arquivo pode ter dados de saúde dos colaboradores das empresas: guarde num lugar protegido.</p>
         <div><button type="button" className="btn" disabled={baixando} onClick={baixarTudo}><Download size={16} aria-hidden />{baixando ? "Preparando o arquivo..." : "Baixar todos os dados da clínica (ZIP)"}</button></div>
       </div>
       <div className="col" style={{ gap: 8 }}>
-        <h2 className="h3">Apagar todos os dados clínicos</h2>
-        <p className="small muted" style={{ margin: 0 }}>Apaga os pacientes, sessões, prontuários, tarefas, pagamentos e lançamentos do fluxo de caixa, as importações de dados e os acessos dos pacientes. O seu nome, CRP, foto, cores, mensagens, horários e custos ficam.</p>
-        <p className="note small" style={{ margin: 0 }}>Os prontuários precisam ser guardados por no mínimo 5 anos (Resolução CFP 01/2009). Antes de apagar, baixe todos os dados acima e guarde o arquivo.</p>
+        <h2 className="h3">Apagar todos os dados da clínica</h2>
+        <p className="small muted" style={{ margin: 0 }}>Apaga as empresas e os colaboradores, os atendimentos, os exames, os prontuários e os ASOs, o PGR, o PCMSO e os documentos de SST, os eventos do eSocial, as faturas e os lançamentos do fluxo de caixa, e os acessos do portal das empresas. O seu nome, o CRM, a marca, a equipe e os custos ficam.</p>
+        <p className="note small" style={{ margin: 0 }}>O prontuário de cada colaborador precisa ser guardado por no mínimo 20 anos depois do desligamento (NR-7, item 7.6.1.1). Antes de apagar, baixe todos os dados acima e guarde o arquivo.</p>
       </div>
-      <div><button type="button" className="btn perigo" disabled={n === 0} onClick={() => setAbrir(true)}>Apagar todos os dados clínicos</button></div>
-      {n === 0 && <p className="small muted" style={{ margin: 0 }}>Não há pacientes cadastrados.</p>}
+      <div><button type="button" className="btn perigo" disabled={n === 0} onClick={() => setAbrir(true)}>Apagar todos os dados da clínica</button></div>
+      {n === 0 && <p className="small muted" style={{ margin: 0 }}>Não há empresas cadastradas.</p>}
       {abrir && (
-        <Drawer centro pequeno title="Apagar todos os dados clínicos?" onClose={fechar} sujo={!!(txt || senha || codigo)}
+        <Drawer centro pequeno title="Apagar todos os dados da clínica?" onClose={fechar} sujo={!!(txt || senha || codigo)}
           footer={<>
             <button type="button" className="btn ghost" onClick={fechar}>Manter os dados</button>
-            <button type="button" className="btn perigo" disabled={!pode} onClick={apagar}>{busy ? "Apagando..." : "Apagar todos os dados clínicos"}</button>
+            <button type="button" className="btn perigo" disabled={!pode} onClick={apagar}>{busy ? "Apagando..." : "Apagar todos os dados da clínica"}</button>
           </>}>
           <div className="form">
-            <p style={{ margin: 0 }}>{n ? `${plural(n, "paciente", "pacientes")}, com as sessões, os prontuários e os pagamentos, saem da clínica.` : "Os pacientes, as sessões, os prontuários e os pagamentos saem da clínica."} <b>Não dá para desfazer.</b></p>
+            <p style={{ margin: 0 }}>{n ? `${plural(n, "empresa", "empresas")}, com os colaboradores, os atendimentos, os prontuários, os documentos de SST e as faturas, saem da clínica.` : "As empresas, os colaboradores, os atendimentos, os prontuários e as faturas saem da clínica."} <b>Não dá para desfazer.</b></p>
             <Field label="Para confirmar, digite APAGAR"><input className="input" value={txt} onChange={(e) => setTxt(e.target.value)} autoComplete="off" spellCheck={false} autoFocus /></Field>
             <CampoSenha label="Sua senha" value={senha} set={setSenha} autoComplete="current-password" />
             {app && <Field label="Código do aplicativo autenticador, ou um de recuperação"><input className="input" value={codigo} onChange={(e) => setCodigo(e.target.value)} autoComplete="one-time-code" maxLength={9} /></Field>}
@@ -515,11 +571,11 @@ function Dados() {
   );
 }
 
-/** Name, photo, colours and words: what turns the platform into this psychologist's consultório. */
+/** Name, photo, colours and words: what turns the platform into this clinic's own. */
 function Aparencia({ f, set, ia, acoes }: { f: Profile; set: SetF; ia: boolean | null; acoes: ReactNode }) {
   const { reloadOv } = useApp();
   const [copiado, setCopiado] = useState(false);
-  // the invite as the patient sees it: the theme chosen for them in Layout, or the app's own; either can be tried
+  // the clinic's page as a visitor sees it: the theme chosen for it in Layout, or the app's own; either can be tried
   const appEscuro = () => document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
   const tp = f.estilo?.tema_paciente;
   const [escuro, setEscuro] = useState(() => tp === "escuro" || (tp !== "claro" && appEscuro()));
@@ -547,7 +603,7 @@ function Aparencia({ f, set, ia, acoes }: { f: Profile; set: SetF; ia: boolean |
     <div className="grid g-wide" style={{ alignItems: "start" }}>
       <section className="card col" style={{ gap: 18 }}>
         <div className="form">
-          <Field label="Nome da clínica" hint="Aparece no menu, no convite, no celular do paciente e nas mensagens. Vazio: aparece o seu nome.">
+          <Field label="Nome da clínica" hint="Aparece no menu, na página da clínica, no portal das empresas e nas faturas. Vazio: aparece o seu nome.">
             <input className="input" value={f.nome_consultorio} maxLength={80} onChange={(e) => set("nome_consultorio", e.target.value)} placeholder={`Clínica ${f.nome}`} />
           </Field>
           <div className="field">
@@ -562,7 +618,7 @@ function Aparencia({ f, set, ia, acoes }: { f: Profile; set: SetF; ia: boolean |
                   {f.foto && icone.podeAjustar && <button type="button" className="btn" onClick={() => icone.ajustar(f.foto_tipo === "logo" ? "logo" : "foto")}>Ajustar o recorte</button>}
                   {f.foto && <button type="button" className="btn ghost" onClick={icone.tirar}>Tirar</button>}
                 </div>
-                <span className="hint">Aparece no menu, no convite e na página da clínica. Antes de salvar, você posiciona e dá zoom. Logo: um quadrado de 512 px com o fundo transparente. Foto: vira um círculo. Sem imagem, aparecem as iniciais.</span>
+                <span className="hint">Aparece no menu, na página da clínica e no portal das empresas. Antes de salvar, você posiciona e dá zoom. Logo: um quadrado de 512 px com o fundo transparente. Foto: vira um círculo. Sem imagem, aparecem as iniciais.</span>
               </div>
               {icone.elemento}
             </div>
@@ -578,7 +634,7 @@ function Aparencia({ f, set, ia, acoes }: { f: Profile; set: SetF; ia: boolean |
                   {f.foto_psi && psi.podeAjustar && <button type="button" className="btn" onClick={() => psi.ajustar()}>Ajustar o recorte</button>}
                   {f.foto_psi && <button type="button" className="btn ghost" onClick={psi.tirar}>Tirar</button>}
                 </div>
-                <span className="hint">{membro ? `O paciente vê o rosto de ${dono} ao lado do nome` : "O paciente vê o seu rosto ao lado do seu nome"}: no convite, na mensagem de boas-vindas, na página e no site. Retrato 4:5, em 800 × 1000. Fica salva na hora.</span>
+                <span className="hint">{membro ? `A foto de ${dono} aparece` : "A sua foto aparece"} na página e no site da clínica, ao lado do nome do(a) responsável. Retrato 4:5, em 800 × 1000. Fica salva na hora.</span>
               </div>
               {psi.elemento}
             </div>
@@ -594,18 +650,14 @@ function Aparencia({ f, set, ia, acoes }: { f: Profile; set: SetF; ia: boolean |
               })}
             </div>
             <div className="two" style={{ marginTop: 8 }}>
-              <label className="cor-campo"><input type="color" value={cor} onChange={(e) => set("cor", e.target.value)} /><span><b>Cor de destaque</b><span className="hint">{cor.toUpperCase()}, botões da sala, avisos, marcadores</span></span></label>
+              <label className="cor-campo"><input type="color" value={cor} onChange={(e) => set("cor", e.target.value)} /><span><b>Cor de destaque</b><span className="hint">{cor.toUpperCase()}, botões, avisos e marcadores</span></span></label>
               <label className="cor-campo"><input type="color" value={escura} onChange={(e) => set("cor_escura", e.target.value)} /><span><b>Cor do menu</b><span className="hint">{escura.toUpperCase()}, menu lateral e cartões escuros</span></span></label>
             </div>
             {sobre(escura) !== "#FFFFFF" && <span className="small" style={{ color: "var(--warn)" }}>A cor do menu está clara: o texto do menu é claro e pode ficar difícil de ler. Escolha um tom mais escuro.</span>}
           </div>
-          <Field label="Apresentação" hint="Na página da clínica e no convite. Quem você atende, como, em que horários.">
+          <Field label="Apresentação" hint="Na página da clínica. O que a clínica faz, para quais empresas e em que horários.">
             <textarea className="input" rows={4} maxLength={1200} value={f.apresentacao} onChange={(e) => set("apresentacao", e.target.value)}
-              placeholder="Atendo adolescentes e adultos, online, de segunda a sexta. Trabalho com..." />
-          </Field>
-          <Field label="Mensagem de boas-vindas" hint="O paciente lê ao abrir o convite e no início do espaço dele.">
-            <textarea className="input" rows={3} maxLength={600} value={f.boas_vindas} onChange={(e) => set("boas_vindas", e.target.value)}
-              placeholder="Que bom que você chegou. Aqui ficam nossas sessões e o que combinarmos entre elas." />
+              placeholder="Exames ocupacionais, audiometria, PCMSO e PGR para empresas da região. De segunda a sexta, das 7h às 17h." />
           </Field>
           {acoes}
         </div>
@@ -613,7 +665,7 @@ function Aparencia({ f, set, ia, acoes }: { f: Profile; set: SetF; ia: boolean |
       <section className="col cfg-lado" style={{ gap: 14 }}>
         <div className="card col" style={{ gap: 8 }}>
           <h2 className="h3">Página da sua clínica</h2>
-          <p className="small muted">Os pacientes entram por aqui. Dá para pôr na bio do Instagram ou no cartão.</p>
+          <p className="small muted">As empresas conhecem a clínica e entram no portal por aqui. Dá para pôr na assinatura do e-mail, nas propostas e no cartão.</p>
           <div className="invite-link"><div className="code">{link}</div></div>
           <div className="row wrap">
             <button type="button" className="btn sm" onClick={async () => { try { await navigator.clipboard.writeText(link); setCopiado(true); window.setTimeout(() => setCopiado(false), 2000); } catch { /* the link is on screen to select */ } }}>{copiado ? "Copiado" : "Copiar link"}</button>
@@ -621,22 +673,22 @@ function Aparencia({ f, set, ia, acoes }: { f: Profile; set: SetF; ia: boolean |
           </div>
         </div>
         <div className="row" style={{ justifyContent: "space-between", gap: 8, maxWidth: 340, width: "100%", justifySelf: "center", alignSelf: "center" }}>
-          <span className="small muted">Prévia do convite</span>
+          <span className="small muted">Prévia da página</span>
           <div className="toggle-row" role="group" aria-label="Tema da prévia">
             <button type="button" className={`opt ${!escuro ? "on" : ""}`} aria-pressed={!escuro} onClick={() => setEscuro(false)} aria-label="Prévia clara"><Sun size={14} aria-hidden /></button>
             <button type="button" className={`opt ${escuro ? "on" : ""}`} aria-pressed={escuro} onClick={() => setEscuro(true)} aria-label="Prévia escura"><Moon size={14} aria-hidden /></button>
           </div>
         </div>
-        <div className="lp-phone-mock" data-tema={escuro ? "escuro" : "claro"} style={{ ...tema({ cor, cor_escura: escura }, escuro), maxWidth: 340 }} aria-label="Prévia do convite no celular do paciente">
+        <div className="lp-phone-mock" data-tema={escuro ? "escuro" : "claro"} style={{ ...tema({ cor, cor_escura: escura }, escuro), maxWidth: 340 }} aria-label="Prévia da página da clínica no celular">
           <div className="lp-pm-head"><Retrato m={{ foto: f.foto, foto_tipo: f.foto_tipo, nome_consultorio: nomeC }} size={40} /><b>{nomeC}</b></div>
           <div className="lp-pm-card">
-            <b style={{ fontFamily: "var(--font-display)", fontSize: 21, fontWeight: 500 }}>Olá, Marina</b>
-            <p className="small">{f.nome || "Você"} convidou você para o espaço de pacientes da clínica.</p>
-            <BoasVindas m={f} style={{ fontSize: 14 }} />
+            <b style={{ fontFamily: "var(--font-display)", fontSize: 21, fontWeight: 500 }}>{nomeC}</b>
+            <p className="small">Medicina e segurança do trabalho{f.cidade ? ` ${naCidade(f.cidade)}` : ""}</p>
+            {responsavelTecnico(f) && <p className="small muted">{responsavelTecnico(f)}</p>}
             {f.apresentacao && <p className="small muted" style={{ whiteSpace: "pre-wrap" }}>{f.apresentacao.slice(0, 220)}{f.apresentacao.length > 220 ? " (continua)" : ""}</p>}
-            <span className="lp-pm-btn">Criar conta e entrar</span>
+            <span className="lp-pm-btn">Portal da empresa: entrar</span>
           </div>
-          <span className="lp-pm-foot">Navid · Plataforma de Psicologia</span>
+          <span className="lp-pm-foot">Navid · Medicina do Trabalho</span>
         </div>
       </section>
     </div>
@@ -675,7 +727,7 @@ const FONTES: Record<Estilo["fonte"], string> = {
   sistema: "system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
 };
 
-/** Everything about the look besides colours and pictures: type, corners, density, menu, public page, patient theme. */
+/** Everything about the look besides colours and pictures: type, corners, density, menu, the clinic's page and its theme. */
 function Layout({ f, set, acoes }: { f: Profile; set: SetF; acoes: ReactNode }) {
   const amostraFonte = (k: Estilo["fonte"]) => <span className="lay-amostra" style={{ fontFamily: FONTES[k] }}>Aa Clínica</span>;
   const amostraCanto = (r: string) => <span className="lay-canto" style={{ borderRadius: r }} aria-hidden />;
@@ -683,7 +735,7 @@ function Layout({ f, set, acoes }: { f: Profile; set: SetF; acoes: ReactNode }) 
     <section className="card col" style={{ gap: 22, maxWidth: 860 }}>
       <div className="col" style={{ gap: 4 }}>
         <h2 className="h3">Layout da clínica</h2>
-        <p className="small muted">Muda na hora, para você ver. Vale para o seu painel, o celular do paciente, o convite e a página da clínica. Salve para guardar.</p>
+        <p className="small muted">Muda na hora, para você ver. Vale para o painel da equipe, o portal das empresas e a página da clínica. Salve para guardar.</p>
       </div>
       <Escolha f={f} set={set} chave="fonte" titulo="Letra dos títulos" dica="O texto corrido continua na letra de leitura do app."
         opcoes={[
@@ -709,23 +761,23 @@ function Layout({ f, set, acoes }: { f: Profile; set: SetF; acoes: ReactNode }) 
           { v: "escuro", nome: "Escuro", desc: "Na sua cor escura.", amostra: <span className="lay-menu" style={{ background: f.cor_escura || PADRAO.cor_escura }} aria-hidden /> },
           { v: "claro", nome: "Claro", desc: "Da cor da página, com o destaque na sua cor.", amostra: <span className="lay-menu claro" aria-hidden /> },
         ]} />
-      <Escolha f={f} set={set} chave="pagina" titulo="Página da clínica" dica="A página do link na bio, onde os pacientes chegam."
+      <Escolha f={f} set={set} chave="pagina" titulo="Página da clínica" dica="A página do link da clínica, onde as empresas chegam."
         opcoes={[
           { v: "capa", nome: "Com capa", desc: "Uma faixa na sua cor escura no topo." },
-          { v: "simples", nome: "Simples", desc: "Sem faixa, só a foto, o nome e o texto." },
+          { v: "simples", nome: "Simples", desc: "Sem faixa, só o logo, o nome e o texto." },
         ]} />
-      <Escolha f={f} set={set} chave="tema_paciente" titulo="Tema para o paciente" dica="O paciente ainda pode trocar no próprio celular."
+      <Escolha f={f} set={set} chave="tema_paciente" titulo="Tema da página da clínica" dica="Para quem visita a página e o site da clínica."
         opcoes={[
-          { v: "aparelho", nome: "Do aparelho", desc: "Claro ou escuro, como o celular dele." },
+          { v: "aparelho", nome: "Do aparelho", desc: "Claro ou escuro, como o celular ou o computador de quem visita." },
           { v: "claro", nome: "Sempre claro", desc: "Fundo claro." },
-          { v: "escuro", nome: "Sempre escuro", desc: "Fundo escuro, mais discreto à noite." },
+          { v: "escuro", nome: "Sempre escuro", desc: "Fundo escuro." },
         ]} />
       {acoes}
     </section>
   );
 }
 
-/** The consultório's address: the link in the bio and in the invites. */
+/** The clinic's address: the link of its page and of every invite (the team's and the company portal's). */
 function Endereco({ f, onTrocado }: { f: Profile; onTrocado: (p: Profile) => void }) {
   const act = useAction();
   const [novo, setNovo] = useState(f.slug);
@@ -753,7 +805,7 @@ function Endereco({ f, onTrocado }: { f: Profile; onTrocado: (p: Profile) => voi
     <section className="card col" style={{ gap: 18 }}>
       <div className="col" style={{ gap: 4 }}>
         <h2 className="h3">O link da sua página</h2>
-        <p className="small muted">É o link da bio do Instagram, do cartão e de cada convite. Os pacientes entram por ele.</p>
+        <p className="small muted">É o link da página da clínica: vai no cartão, nas propostas e em cada convite da equipe e do portal das empresas. As empresas e a equipe entram por ele.</p>
       </div>
       <div className="row wrap" style={{ gap: 10 }}>
         <code className="end-atual">{atual}</code>
@@ -771,7 +823,7 @@ function Endereco({ f, onTrocado }: { f: Profile; onTrocado: (p: Profile) => voi
           {limpo === f.slug ? "Esse é o endereço atual." : !check ? "Conferindo..." : check.livre ? `Disponível: ${enderecoPublico(limpo, f.dominio)}` : check.motivo}
         </span>
       </label>
-      <p className="small muted">De 3 a 40 letras minúsculas, números e hífen. Use o seu nome ou o da clínica, por exemplo gustavodaniel ou espaco-ipe. Quando você troca, o endereço antigo continua funcionando e leva para o novo, então convites e posts já enviados não quebram.</p>
+      <p className="small muted">De 3 a 40 letras minúsculas, números e hífen. Use o nome da clínica, por exemplo ocupar ou saude-ocupacional-campinas. Quando você troca, o endereço antigo continua funcionando e leva para o novo, então convites e links já enviados não quebram.</p>
       <div><button type="button" className="btn primary" disabled={limpo === f.slug || !check?.livre} onClick={trocar}>Trocar endereço</button></div>
     </section>
     <DominioProprio f={f} atual={atual} />
@@ -784,15 +836,19 @@ const PEDIDO_PSI: Record<StatusPedido, [string, "ok" | "bad" | "warn" | "brand" 
   novo: ["Recebido", "brand"], andamento: ["Em andamento", "warn"], concluido: ["Concluído", "ok"], recusado: ["Não deu certo", "bad"], cancelado: ["Cancelado", "outline"],
 };
 
-/** Ready-made names from the psychologist's own: helena.psc.br, consultoriohelena.com.br, helenapsicologia.com.br... */
-function sugestoesDominio(nome: string, consultorio: string): string[] {
-  const palavras = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^a-z0-9]+/)
-    .filter((w) => w.length > 1 && !["de", "da", "do", "das", "dos", "dra", "dr", "psi", "psicologa", "psicologo", "consultorio", "clinica", "espaco"].includes(w));
-  const p = palavras(nome), c = palavras(consultorio);
-  const [primeiro, ultimo] = [p[0], p.length > 1 ? p[p.length - 1] : ""];
-  if (!primeiro) return [];
-  const ideias = [`${primeiro}.psc.br`, `consultorio${primeiro}.com.br`, `${primeiro}psicologia.com.br`, ultimo && `${primeiro}${ultimo}.com.br`,
-    ultimo && `${primeiro}${ultimo}.psc.br`, c.length > 0 && `${c.join("")}.com.br`];
+/** Ready-made names from the clinic's own: ocupar.com.br, clinicaocupar.com.br, ocuparsaude.com.br,
+ *  ocuparcampinas.com.br... (the person's name only when the clinic has none). */
+function sugestoesDominio(nome: string, consultorio: string, cidade: string): string[] {
+  const palavras = (s: string, fora: string[]) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 1 && !fora.includes(w));
+  const genericas = ["de", "da", "do", "das", "dos", "e", "dra", "dr", "clinica", "consultorio", "espaco", "centro", "saude", "ocupacional", "medicina",
+    "trabalho", "seguranca", "sst", "ltda", "me", "eireli", "sa"];
+  const c = palavras(consultorio, genericas), todas = palavras(consultorio, ["de", "da", "do", "das", "dos", "e", "ltda", "me", "eireli", "sa"]);
+  const base = c.join("") || palavras(nome, genericas)[0] || "";
+  if (!base) return [];
+  const lugar = palavras(cidade, ["de", "da", "do", "das", "dos"]).join("");
+  const ideias = [`${base}.com.br`, `clinica${base}.com.br`, `${base}saude.com.br`, lugar && `${base}${lugar}.com.br`,
+    todas.length > 1 && `${todas.join("")}.com.br`, `${base}sst.com.br`];
   return [...new Set(ideias.filter((x): x is string => !!x && x.split(".")[0].length <= 26))].slice(0, 5);
 }
 
@@ -810,7 +866,7 @@ function DominioProprio({ f, atual }: { f: Profile; atual: string }) {
   const [contato, setContato] = useState(f.telefone || "");
   const [obs, setObs] = useState("");
   const [outro, setOutro] = useState(false);
-  const sugestoes = useMemo(() => sugestoesDominio(f.nome, f.nome_consultorio), [f.nome, f.nome_consultorio]);
+  const sugestoes = useMemo(() => sugestoesDominio(f.nome, f.nome_consultorio, f.cidade), [f.nome, f.nome_consultorio, f.cidade]);
   const r = vistos[nome.trim().toLowerCase()];
   const ver = async (alvo: string) => {
     if (!alvo.trim()) { setErro("Escreva o domínio que você quer."); return; }
@@ -839,7 +895,7 @@ function DominioProprio({ f, atual }: { f: Profile; atual: string }) {
     <section className="card col" style={{ gap: 18 }}>
       <div className="col" style={{ gap: 4 }}>
         <h2 className="h3">Domínio próprio</h2>
-        <p className="small muted">O endereço <b>{atual.replace(/^https?:\/\//, "")}</b> continua funcionando. Com um domínio próprio, os pacientes também entram por um endereço só seu, como <b>consultoriohelena.com.br</b>.</p>
+        <p className="small muted">O endereço <b>{atual.replace(/^https?:\/\//, "")}</b> continua funcionando. Com um domínio próprio, as empresas também chegam por um endereço só da clínica, como <b>{sugestoes[1] ?? sugestoes[0] ?? "suaclinica.com.br"}</b>.</p>
       </div>
       {ligados.length > 0 && (
         <ul className="dom-no-ar">
@@ -852,7 +908,7 @@ function DominioProprio({ f, atual }: { f: Profile; atual: string }) {
       <div className="field">
         <span id="dom-rotulo">Domínio que você quer</span>
         <form className="dom-busca" onSubmit={(e) => { e.preventDefault(); ver(nome); }}>
-          <input id="dom-nome" className={`input ${erro ? "erro" : ""}`} value={nome} onChange={(e) => setNome(e.target.value)} placeholder="consultoriohelena.com.br" aria-labelledby="dom-rotulo"
+          <input id="dom-nome" className={`input ${erro ? "erro" : ""}`} value={nome} onChange={(e) => setNome(e.target.value)} placeholder={sugestoes[1] ?? sugestoes[0] ?? "suaclinica.com.br"} aria-labelledby="dom-rotulo"
             aria-invalid={erro ? true : undefined} aria-describedby={erro ? "dom-erro" : undefined} spellCheck={false} autoCapitalize="none" autoComplete="off" />
           <button type="submit" className="btn" disabled={!!vendo}>{vendo && vendo === nome ? "Vendo..." : "Ver se está livre"}</button>
         </form>
@@ -867,7 +923,7 @@ function DominioProprio({ f, atual }: { f: Profile; atual: string }) {
       )}
       {sugestoes.length > 0 && (
         <div className="col" style={{ gap: 8 }}>
-          <span className="small strong">Ideias a partir do seu nome</span>
+          <span className="small strong">Ideias a partir do nome da clínica</span>
           <ul className="dom-sugestoes">
             {sugestoes.map((s) => {
               const v = vistos[s];
@@ -886,7 +942,7 @@ function DominioProprio({ f, atual }: { f: Profile; atual: string }) {
         <legend className="sr-only">Como você quer o domínio</legend>
         <label>
           <input type="radio" name="dom-tipo" checked={tipo === "comprar"} onChange={() => setTipo("comprar")} />
-          <span className="col" style={{ gap: 2 }}><b>Quero que o Navid compre para mim</b><span className="tiny muted">A equipe registra no seu nome e liga à clínica.</span></span>
+          <span className="col" style={{ gap: 2 }}><b>Quero que o Navid compre para mim</b><span className="tiny muted">A equipe registra no nome da clínica e liga à página.</span></span>
         </label>
         <label>
           <input type="radio" name="dom-tipo" checked={tipo === "apontar"} onChange={() => setTipo("apontar")} />
@@ -897,10 +953,10 @@ function DominioProprio({ f, atual }: { f: Profile; atual: string }) {
         <div className="dom-precos">
           <span className="small strong">Quanto custa e de quem fica</span>
           <ul className="g-lista">
-            <li><span>.com.br e .psc.br</span><b>R$ 40 por ano no Registro.br</b></li>
+            <li><span>.com.br</span><b>R$ 40 por ano no Registro.br</b></li>
             <li><span>.com</span><b>Em torno de R$ 60 a R$ 90 por ano</b></li>
           </ul>
-          <p className="tiny muted">O domínio fica no seu nome, com o seu CPF: ele é seu, mesmo se um dia você sair do Navid. O .psc.br é só para psicólogos.</p>
+          <p className="tiny muted">O domínio fica no nome da clínica, com o CNPJ: ele é da clínica, mesmo se um dia ela sair do Navid.</p>
         </div>
       )}
       <div className="form">
@@ -908,7 +964,7 @@ function DominioProprio({ f, atual }: { f: Profile; atual: string }) {
           <Campo id="dom-contato" label="WhatsApp para a equipe falar com você" erro={erroContato ?? undefined}>
             <input {...marcar("dom-contato", erroContato ?? undefined)} inputMode="tel" value={contato} onChange={(e) => { setContato(e.target.value); setErroContato(null); }} placeholder="11987654321" />
           </Campo>
-          <Field label="Outras opções, se essa não der"><input className="input" value={outras} onChange={(e) => setOutras(e.target.value)} placeholder={sugestoes.slice(0, 2).join(", ") || "helena.psc.br"} spellCheck={false} autoCapitalize="none" /></Field>
+          <Field label="Outras opções, se essa não der"><input className="input" value={outras} onChange={(e) => setOutras(e.target.value)} placeholder={sugestoes.slice(2, 4).join(", ") || "suaclinica.com.br"} spellCheck={false} autoCapitalize="none" /></Field>
         </div>
         <Field label="Observação">
           <textarea className="input" rows={2} maxLength={600} value={obs} onChange={(e) => setObs(e.target.value)}

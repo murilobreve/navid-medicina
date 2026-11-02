@@ -4,19 +4,21 @@ import { useAcesso, useApp } from "../../App";
 import { dm, plural } from "../../lib/format";
 import { navigate, onLink } from "../../lib/router";
 import { ErrorBox, Kpi, Loading, useData } from "../../components/ui";
-import type { LinhaCobranca, ResumoFinanceiro } from "../../lib/types";
-import { Barras, diaCurto, FaltaChavePix, Ferramentas, NomePaciente, reais, ReceberDrawer, rotuloPeriodo, SeletorPeriodo, useCobrarPix, usePeriodo, type ItemBarra } from "./comum";
+import type { Fatura } from "../../lib/oc";
+import type { Movimento, ResumoFinanceiro } from "../../lib/types";
+import { Barras, CATEGORIA_FATURAS, diaCurto, FaltaChavePix, Ferramentas, nomeCategoria, nomeCusto, nomeEntrada, reais, rotuloPeriodo, SeletorPeriodo, usePeriodo, type ItemBarra } from "./comum";
 import { GraficoFluxo, gruposDias, gruposSemanas } from "./Grafico";
 import { LinhaMovimento } from "./Fluxo";
 
-/** informado_em: the patient said they paid, waiting for the psychologist to find it in the bank. A bill's `link`: where
- *  it lives when it is not a cost's (a tax launched in the fluxo de caixa). */
-type Antiga = LinhaCobranca & { informado_em?: string | null };
-type Resumo = Omit<ResumoFinanceiro, "cobranca" | "contas"> & { cobranca: Omit<ResumoFinanceiro["cobranca"], "antigas"> & { n_avisados?: number; antigas: Antiga[] };
-  contas: (ResumoFinanceiro["contas"][number] & { link?: string })[] };
+/** A bill's `link`: where it lives when it is not a cost's (a tax launched in the fluxo de caixa). */
+type Resumo = Omit<ResumoFinanceiro, "contas"> & { contas: (ResumoFinanceiro["contas"][number] & { link?: string })[] };
+/** GET /api/oc/faturas (app/faturamento.py): the invoices, the companies still to invoice and the totals. */
+interface ListaFaturas { faturas: Fatura[]; a_faturar: { empresa_id: number; empresa: string; competencia_nome: string; total: number }[];
+  resumo: { abertas: number; atrasadas: number; pagas: number } }
+const FATURAS = "/financeiro";
 
-/** Financeiro, the summary: the period's money at a glance, its chart, who owes and the next bills. Its numbers are
- *  the fluxo de caixa's (money that reached or left the bank), as their labels say. */
+/** Financeiro, the summary: the period's money at a glance, its chart, the companies' invoices open and late, and the
+ *  next bills. Its numbers are the fluxo de caixa's (money that reached or left the bank), as their labels say. */
 export default function Geral() {
   const { ov } = useApp();
   const hoje = ov?.agora.slice(0, 10) ?? "";
@@ -34,31 +36,25 @@ export default function Geral() {
   return (
     <div className={`fin-pagina ${data.de !== per.de ? "carregando-periodo" : ""}`}>
       {cabeca}
-      {!data.chave_pix && <FaltaChavePix>Sem ela, o paciente não vê o QR code para pagar.</FaltaChavePix>}
+      {!data.chave_pix && <FaltaChavePix>Sem ela, as faturas das empresas saem sem o código Pix para pagar.</FaltaChavePix>}
       <div className="kstrip">
         <Kpi lead label={`Entrou no caixa ${nome}`} value={reais(k.entrou)} sub={k.previsto_entrar > k.entrou ? `de ${reais(k.previsto_entrar)} previstos` : k.entrou > 0 ? "tudo o que era previsto" : "nada previsto"}
-          hint="Tudo o que chegou ao banco no período: sessões e convênios (sem o que o convênio reteve ou glosou) e as outras entradas do fluxo de caixa." />
+          hint="Tudo o que chegou ao banco no período: as faturas pagas pelas empresas (sem o imposto que elas retiveram) e as outras entradas do fluxo de caixa." />
         {/* what is still open, for the period on the screen: up to today in the current one, what fell due in a past one, what is expected in a coming one */}
         {per.atual ? (
           <Kpi label="Em aberto até hoje" value={reais(k.a_receber)} sub={k.atrasado > 0 ? <span style={{ color: "var(--bad)" }}>{reais(k.atrasado)} em atraso</span> : "nada em atraso"}
-            hint="Cobranças e entradas que venceram até hoje e ainda não chegaram ao banco, sem o que o convênio retém." href="/financeiro?aba=cobranca" onClick={onLink("/financeiro?aba=cobranca")} />
+            hint="Faturas e outras entradas que venceram até hoje e ainda não chegaram ao banco." href={FATURAS} onClick={onLink(FATURAS)} />
         ) : per.futuro ? (
-          <Kpi label="Previsto a entrar" value={reais(aEntrar)} sub="vence no período" hint="Cobranças e entradas que vencem no período, sem o que o convênio retém." />
+          <Kpi label="Previsto a entrar" value={reais(aEntrar)} sub="vence no período" hint="Faturas e outras entradas que vencem no período." />
         ) : (
           <Kpi label="Ficou em aberto" value={reais(aEntrar)} bad={aEntrar > 0} sub={aEntrar > 0 ? "venceu no período e não entrou" : "tudo o que venceu entrou"}
-            hint="Cobranças e entradas que venceram no período e ainda não chegaram ao banco." href="/financeiro?aba=cobranca&filtro=atrasadas" onClick={onLink("/financeiro?aba=cobranca&filtro=atrasadas")} />
+            hint="Faturas e outras entradas que venceram no período e ainda não chegaram ao banco." href={FATURAS} onClick={onLink(FATURAS)} />
         )}
         <Kpi label={`Saiu do caixa ${nome}`} value={reais(k.saiu)} sub={k.previsto_sair > k.saiu ? `de ${reais(k.previsto_sair)} previstos` : "custos e saídas pagos"}
           hint="Custos, impostos e outras saídas pagos no período, como no fluxo de caixa." />
         <Kpi label={k.sobrou >= 0 ? `Sobra ${sobra}` : `Faltou ${nome}`} value={reais(Math.abs(k.sobrou))} bad={k.sobrou < 0} sub="o que entrou no caixa menos o que saiu"
           hint="Entrou no caixa menos saiu do caixa, no período. É o mesmo número do fluxo de caixa." />
       </div>
-      {(data.cobranca.n_avisados ?? 0) > 0 && (
-        <div className="note row wrap" style={{ justifyContent: "space-between" }}>
-          <span><b>{data.cobranca.n_avisados === 1 ? "Um paciente avisou que pagou." : `${data.cobranca.n_avisados} pacientes avisaram que pagaram.`}</b> Confira no banco e confirme o recebimento.</span>
-          <a className="btn sm" href="/financeiro?aba=cobranca" onClick={onLink("/financeiro?aba=cobranca")}>Conferir</a>
-        </div>
-      )}
 
       <div className="grid g-wide" style={{ alignItems: "start" }}>
         <div className="col" style={{ gap: 20, minWidth: 0 }}>
@@ -77,7 +73,7 @@ export default function Geral() {
         <DeOndeVem data={data} />
         </div>
         <div className="col" style={{ gap: 20, minWidth: 0 }}>
-          <CobrancaConcisa data={data} />
+          <FaturasConcisa hoje={hoje} />
           <ProximasContas data={data} hoje={hoje} />
         </div>
       </div>
@@ -89,7 +85,7 @@ export default function Geral() {
 function Convite() {
   return (
     <div className="fin-convite">
-      <p className="small">Cadastre as contas da clínica (aluguel, energia, internet) e o que entra além das sessões. Aqui aparece um gráfico do que entra, do que sai e do saldo.</p>
+      <p className="small">Cadastre as contas da clínica (aluguel, energia, laboratório parceiro) e gere as faturas das empresas. Aqui aparece um gráfico do que entra, do que sai e do saldo.</p>
       <div className="row wrap" style={{ gap: 8, justifyContent: "center" }}>
         <a className="btn sm primary" href="/financeiro?aba=custos" onClick={onLink("/financeiro?aba=custos")}><Plus size={14} />Cadastrar custos</a>
         <a className="btn sm" href="/financeiro?aba=fluxo&novo=entrada" onClick={onLink("/financeiro?aba=fluxo&novo=entrada")}><Plus size={14} />Lançar uma entrada</a>
@@ -110,38 +106,41 @@ function ListaDia({ data, hoje, link }: { data: ResumoFinanceiro; hoje: string; 
   );
 }
 
-function CobrancaConcisa({ data }: { data: Resumo }) {
-  const cobra = useAcesso().pode("financeiro_cobrar");
-  const { cobrar, janela } = useCobrarPix();
-  const [receber, setReceber] = useState<Antiga | null>(null);
-  const c = data.cobranca;
+/** Whole days from a due date to today. */
+const diasDesde = (d: string, hoje: string) => Math.max(0, Math.round((Date.parse(`${hoje}T12:00:00`) - Date.parse(`${d.slice(0, 10)}T12:00:00`)) / 86400000));
+
+/** The companies' invoices at a glance: the late ones first (the oldest three), what is still open, and the companies
+ *  with something to invoice. The invoices themselves are in their own tab (pages/oc/Faturamento.tsx). */
+function FaturasConcisa({ hoje }: { hoje: string }) {
+  const { data, error } = useData<ListaFaturas>("/oc/faturas");
+  const atrasadas = (data?.faturas ?? []).filter((f) => f.situacao === "atrasada").sort((a, b) => a.vencimento.localeCompare(b.vencimento));
+  const abertas = (data?.faturas ?? []).filter((f) => f.situacao === "aberta").length;
   return (
     <section className="card fin-secao fin-concisa">
-      <div className="fin-secao-h"><h2 className="h3">Cobrança</h2></div>
-      {c.n_atrasadas === 0 ? <p className="small muted">Nada em atraso.</p> : (
+      <div className="fin-secao-h"><h2 className="h3">Faturas das empresas</h2></div>
+      {!data ? <p className="small muted">{error ?? "Carregando as faturas."}</p> : (
         <>
-          <p className="small"><b style={{ color: "var(--bad)" }}>{plural(c.n_atrasadas, "cobrança em atraso", "cobranças em atraso")}</b>, {reais(c.atrasado)}</p>
-          <ul className="fin-mini">
-            {c.antigas.map((x) => (
-              <li key={x.id}>
-                <span className="col" style={{ gap: 0, minWidth: 0 }}>
-                  <NomePaciente id={x.patient_id} nome={x.nome} />
-                  {/* the patient said they paid: it waits for the bank, never charged again meanwhile */}
-                  {!x.convenio_id && x.informado_em ? <span className="tiny muted">Avisou que pagou em {dm(x.informado_em)}, aguardando confirmação</span>
-                    : <span className="tiny muted">{plural(x.dias ?? 0, "dia", "dias")} de atraso{x.convenio_nome ? `, ${x.convenio_nome}` : ""}</span>}
-                </span>
-                <b className="num">{reais(x.valor)}</b>
-                {cobra && !x.convenio_id && (x.informado_em ? <button type="button" className="btn sm" onClick={() => setReceber(x)}>Confirmar recebimento</button>
-                  : <button type="button" className="btn sm" onClick={() => cobrar(x, x.nome.split(" ")[0])}>{x.cobrado_em ? "Cobrar de novo" : "Cobrar via Pix"}</button>)}
-              </li>
-            ))}
-          </ul>
+          {atrasadas.length === 0 ? <p className="small muted">Nenhuma fatura em atraso.</p> : (
+            <>
+              <p className="small"><b style={{ color: "var(--bad)" }}>{plural(atrasadas.length, "fatura em atraso", "faturas em atraso")}</b>, {reais(data.resumo.atrasadas)}</p>
+              <ul className="fin-mini">
+                {atrasadas.slice(0, 3).map((f) => (
+                  <li key={f.id}>
+                    <span className="col" style={{ gap: 0, minWidth: 0 }}>
+                      <b className="ellipsis">{f.empresa}</b>
+                      <span className="tiny muted">{f.competencia_nome}, venceu em {dm(f.vencimento)} ({plural(diasDesde(f.vencimento, hoje), "dia", "dias")})</span>
+                    </span>
+                    <b className="num">{reais(f.valor)}</b>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <p className="small muted fin-rodape">Em aberto, no prazo: <b className="num">{reais(data.resumo.abertas)}</b> em {plural(abertas, "fatura", "faturas")}
+            {data.a_faturar.length > 0 && <>. A faturar: {plural(data.a_faturar.length, "empresa", "empresas")}</>}</p>
         </>
       )}
-      <p className="small muted fin-rodape">Próximos 7 dias: <b className="num">{reais(c.proximos)}</b> em {plural(c.n_proximos, "sessão", "sessões")}</p>
-      <a className="btn sm ghost fin-ver" href="/financeiro?aba=cobranca" onClick={onLink("/financeiro?aba=cobranca")}>Ver cobrança<ArrowRight size={14} /></a>
-      {janela}
-      {receber && <ReceberDrawer c={receber} onClose={() => setReceber(null)} />}
+      <a className="btn sm ghost fin-ver" href={FATURAS} onClick={onLink(FATURAS)}>Ver as faturas<ArrowRight size={14} /></a>
     </section>
   );
 }
@@ -172,11 +171,37 @@ function ProximasContas({ data, hoje }: { data: Resumo; hoje: string }) {
   );
 }
 
-/** Where the money comes from (patients, plans, other sources) and where it goes (the five largest, then the rest). */
+/** The period's income by what it was: the companies' invoices apart from the other entries (the summary's own sum
+ *  is by origin only, where the invoices are "Outras fontes"), from the fluxo de caixa's movements. */
+function entradasPorCategoria(movs: Movimento[]): ItemBarra[] {
+  const grupos = new Map<string, ItemBarra>();
+  for (const m of movs) {
+    if (m.tipo !== "entrada") continue;
+    const fatura = m.origem === "externo" && m.categoria === CATEGORIA_FATURAS;
+    const chave = fatura ? "faturas" : m.origem === "externo" ? `externo:${m.categoria}` : m.origem;
+    const nome = fatura ? "Faturas das empresas" : m.origem === "externo" ? nomeEntrada(m.categoria, m.nome_categoria) : nomeCategoria(m);
+    const g = grupos.get(chave) ?? { chave, nome, valor: 0, previsto: 0 };
+    if (m.situacao === "realizado") g.valor += m.valor; else g.previsto += m.valor;
+    grupos.set(chave, g);
+  }
+  return [...grupos.values()].sort((a, b) => b.valor + b.previsto - (a.valor + a.previsto));
+}
+/** A cost's category, or another outgoing's ("imposto:das"), in the clinic's words. */
+const nomeSaida = (c: ResumoFinanceiro["por_categoria"][number]) => {
+  const [origem, categoria] = c.categoria.includes(":") ? c.categoria.split(":") : ["custo", c.categoria];
+  return origem === "custo" ? nomeCusto(categoria, c.nome) : nomeCategoria({ tipo: "saida", origem, categoria, nome_categoria: c.nome });
+};
+
+/** Where the money comes from (the companies' invoices, the other entries) and where it goes (the five largest, then the rest).
+ *  The invoices apart need the fluxo's movements, which only whoever sees the cash reads (app/equipe.py): the others see
+ *  the summary's own sum by origin, its "Outras fontes" named for what it holds here. */
 function DeOndeVem({ data }: { data: ResumoFinanceiro }) {
   const [previstos, setPrevistos] = useState(true);
-  const entradas: ItemBarra[] = data.por_origem.map((o) => ({ chave: o.origem, nome: o.nome, valor: o.valor, previsto: o.previsto }));
-  const todas = data.por_categoria.map((c) => ({ chave: c.categoria, nome: c.nome, valor: c.valor, previsto: c.previsto }));
+  const caixa = useAcesso().pode("financeiro_caixa");
+  const { data: fluxo } = useData<{ movimentos: Movimento[] }>(caixa ? `/fluxo?de=${data.de}&ate=${data.ate}` : null, 0, true);
+  const entradas: ItemBarra[] = caixa ? (fluxo ? entradasPorCategoria(fluxo.movimentos) : [])
+    : data.por_origem.map((o) => ({ chave: o.origem, nome: o.origem === "externo" ? "Faturas das empresas e outras entradas" : o.nome, valor: o.valor, previsto: o.previsto }));
+  const todas = data.por_categoria.map((c) => ({ chave: c.categoria, nome: nomeSaida(c), valor: c.valor, previsto: c.previsto }));
   const saidas: ItemBarra[] = todas.length > 6 ? [...todas.slice(0, 5), {
     chave: "outras", nome: `Outras ${todas.length - 5} categorias`, valor: todas.slice(5).reduce((t, c) => t + c.valor, 0), previsto: todas.slice(5).reduce((t, c) => t + c.previsto, 0),
   }] : todas;

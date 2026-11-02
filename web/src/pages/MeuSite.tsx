@@ -1,9 +1,12 @@
-/** Meu site: the consultório's own site (app/meusite.py) and its articles (app/artigos.py), on the psychologist's side.
- *  The wizard asks a lot in six short steps, every question optional (sobre você, formação, quem você atende, como e
- *  onde, visual do site, do seu jeito), keeps each answer as it is given and sends what belongs to the consultório
- *  (where and how it sees people) to the profile. The AI reads every answer and makes the first draft (or the site is
- *  made without it); the psychologist turns sections on and off, puts them in order, rewrites any of them, sees the
- *  draft beside it and publishes when ready. What was skipped shows in the editor with a way to complete it. */
+/** Meu site: the clinic's own site (app/meusite.py) and its articles (app/artigos.py), on the clinic's side.
+ *  The wizard asks a lot in six short steps, every question optional (sobre a clínica, responsáveis técnicos, empresas e
+ *  serviços, onde atende, visual do site, do seu jeito), keeps each answer as it is given and sends what belongs to the
+ *  clinic (where it is) to the profile. The AI reads every answer and makes the first draft (or the site is made without
+ *  it); the clinic turns sections on and off, puts them in order, rewrites any of them, sees the draft beside it and
+ *  publishes when ready. What was skipped shows in the editor with a way to complete it. Navid Medicina do Trabalho: the
+ *  site speaks to companies (GET /api/site answers ramo "medicina_trabalho", its steps and its options): the services
+ *  in place of the themes, the clinic's address in place of online or in person, the technical directors in place of
+ *  a psychologist's formation, a proposal in place of a session, and medical publicity in place of the CFP's rules. */
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpDown, Bold, Check, Copy, Ellipsis, ExternalLink, Eye, Heading2, ImagePlus, Italic, List, Monitor, Palette, Pencil, Plus, Smartphone, Sparkles, Trash2, Undo2, X } from "lucide-react";
 import { useAcesso, useApp } from "../App";
@@ -11,9 +14,7 @@ import { api } from "../lib/api";
 import { hm, parse } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
 import { PECA_AO_RESPONSAVEL } from "../lib/configuracoes";
-import { proximas } from "../lib/posts";
 import { capaComoImagem, desenharCapa } from "../lib/capaArtigo";
-import { verificar } from "../lib/etica";
 import { PALETAS, PADRAO, iniciais, sobre as textoSobre, type Marca } from "../lib/marca";
 import { changed, Chip, Drawer, ErrorBox, Field, Loading, PageHead, useAction, useAvisoAoSair, useConfirmar, useData, useToast, Vazio } from "../components/ui";
 import { Cena } from "../components/Desenhos";
@@ -36,16 +37,68 @@ type Anterior = { secoes: SecaoSite[]; pautas: Pauta[] };
 type Estado = SiteEstado & { cfp?: AvisoCfp[]; atencao?: Atencao[]; anterior?: Anterior | null };
 
 const COM_IA: TipoSecao[] = ["sobre", "como", "temas", "primeira", "perguntas", "contato"];
-const PEDIDOS = ["Mais curto", "Mais acolhedor", "Mais simples", "Outra versão"];
+const PEDIDOS = ["Mais curto", "Mais direto", "Mais simples", "Outra versão"];
 const TONS: Record<TomSite, string> = { acolhedor: "Caloroso e gentil", direto: "Claro e objetivo", leve: "Leve e próximo" };
 const link = (para: string, texto: string) => <a href={para} onClick={onLink(para)}>{texto}</a>;
 const DE_ONDE: Partial<Record<TipoSecao, ReactNode>> = {
-  horarios: "Os horários livres da sua agenda nas próximas duas semanas. Quem visita escolhe um, e você confirma.",
   equipe: <>As pessoas vêm de {link("/configuracoes?aba=personalizar", "Configurações, Personalizar com IA")}, em Quem atende.</>,
   espaco: "Até quatro fotos do lugar, recortadas em 4:3. A seção aparece quando há pelo menos uma.",
   artigos: <>Mostra os três artigos publicados mais recentes. Escreva na {link("/site?aba=artigos", "aba Artigos")}.</>,
-  onde: "Como e onde você atende. Vale para o app todo: a página da clínica, o Google e as mensagens.",
+  onde: "Onde fica a clínica. Vale para a página da clínica, o site e o Google.",
 };
+
+/** The sections' names in the clinic's words where the server still uses a psychologist's (app/meusite.py NOMES). */
+const nomesDe = (e: SiteEstado): Record<TipoSecao, string> => ({ ...e.nomes, onde: "Onde fica a clínica", equipe: "Equipe" });
+/** A section's title as the server first writes it (app/meusite.py TITULOS), in the clinic's words: the same the site
+ *  shows (pages/Site.tsx TITULOS_OC), and the one the editor saves. */
+const TITULOS_OC: Record<string, string> = { "Onde atendo": "Onde fica a clínica", "Quem atende": "Equipe", "Vamos conversar?": "Peça uma proposta" };
+const tituloSecao = (s: SecaoSite) => (s.titulo && TITULOS_OC[s.titulo]) || s.titulo || "";
+
+/** What the wizard left blank (app/meusite.faltas), in the clinic's words; null for what has no meaning for a clinic (a
+ *  psychologist's photo, online or in person: the clinic is a place the companies send their people to). */
+function textoFalta(t: string): string | null {
+  if (/atende online, presencialmente/.test(t) || /Falta a sua foto/.test(t) || /especialização está sem o nome/.test(t)) return null;
+  if (/cidade de onde você atende/.test(t)) return "Ficou em branco a cidade da clínica, então o site não diz a cidade.";
+  if (/endereço ficou em branco/.test(t)) return `O endereço da clínica ficou em branco, então ${/só a cidade/.test(t) ? "Onde fica a clínica mostra só a cidade, sem o botão do mapa" : "a seção Onde fica a clínica não aparece"}.`;
+  if (/formação ficou em branco/.test(t)) return "Os responsáveis técnicos ficaram em branco, então o Sobre não lista quem responde por cada área da clínica.";
+  if (/temas com que você trabalha/.test(t)) return "Os serviços ficaram em branco, então a seção Serviços não aparece.";
+  return t;
+}
+const faltasDe = (fs: FaltaSite[]) => fs.flatMap((f) => { const texto = textoFalta(f.texto); return texto ? [{ ...f, texto }] : []; });
+
+/** A clinic sees people in person, at its address: the wizard never asks online or in person, and a clinic that never
+ *  answered starts with its address shown (the page and the site only show it so). */
+const comPresencial = (c: CadastroSite): CadastroSite => (c.modalidade === "presencial" || c.modalidade === "ambos" ? c : { ...c, modalidade: "presencial", mostrar_endereco: true });
+
+/** The dates of occupational health and safety, for article ideas (the mental-health ones of lib/posts.ts are a
+ *  psychologist's). `dia` empty: the whole month. */
+const DATAS_SST: { id: string; nome: string; mes: number; dia?: number; sobre: string }[] = [
+  { id: "abril-verde", nome: "Abril Verde", mes: 4, sobre: "O mês da segurança e da saúde no trabalho: prevenção de acidentes e de doenças do trabalho." },
+  { id: "28-abril", nome: "28 de abril, Dia Mundial da Segurança e Saúde no Trabalho", mes: 4, dia: 28, sobre: "No Brasil, também o dia em memória das vítimas de acidentes e doenças do trabalho." },
+  { id: "27-julho", nome: "Dia Nacional de Prevenção de Acidentes do Trabalho", mes: 7, dia: 27, sobre: "Um bom momento para falar de PGR, treinamentos e da CIPA." },
+  { id: "outubro-rosa", nome: "Outubro Rosa", mes: 10, sobre: "Prevenção do câncer de mama: o que a empresa pode levar aos colaboradores." },
+  { id: "novembro-azul", nome: "Novembro Azul", mes: 11, sobre: "Saúde do homem: o que a empresa pode levar aos colaboradores." },
+];
+/** The next date of each, from today (as lib/posts.ts proximas does for its own list). */
+function proximasSst(hoje: Date) {
+  const dia = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+  return DATAS_SST.map((c) => {
+    let d = new Date(hoje.getFullYear(), c.mes - 1, c.dia ?? 1);
+    const fim = c.dia ? d : new Date(hoje.getFullYear(), c.mes, 0);
+    if (fim < dia) d = new Date(hoje.getFullYear() + 1, c.mes - 1, c.dia ?? 1);
+    return { ...c, data: d };
+  }).sort((a, b) => a.data.getTime() - b.data.getTime());
+}
+
+/** A reading of an article against what the clinic's publicity leaves out (the site's own rules: no promised result,
+ *  no price, no testimonial, no sensationalism). It looks for words, so it is a reminder, not a verdict. */
+const REGRAS_CFM: [RegExp, string][] = [
+  [/r\$|\bpreço|desconto|promoç|sorteio|\bgr[áa]tis|cupom/i, "Preço, desconto ou promoção: o site da clínica não fala de preço."],
+  [/garant|\bcura\b|\bcurar|100 ?%|resultado (certo|garantido)|definitivamente|para sempre/i, "Promessa de resultado: a publicidade médica não promete resultado."],
+  [/depoimento|meus? pacientes? (disse|contou|falou)|caso real|antes e depois/i, "Depoimento ou caso de paciente: não publique nada que possa identificar alguém."],
+  [/(a|o) melhor (cl[íi]nica|m[ée]dic)|[úu]nic[ao] (cl[íi]nica|que)|milagr|chocante|urgente/i, "Superlativo ou tom sensacionalista: prefira dizer o que a clínica faz."],
+];
+const verificarCfm = (texto: string) => REGRAS_CFM.filter(([re]) => re.test(texto)).map(([, msg]) => msg);
 /** A warning of the wizard's steps without the closing "Dá para completar no passo..." (a button beside it says so). */
 const semPasso = (t: string) => t.replace(/ Dá para completar.*$/, "");
 const descartar = { titulo: "Descartar o que foi escrito?", texto: "O que você digitou nesta janela ainda não foi salvo.", confirmar: "Descartar",
@@ -171,17 +224,17 @@ function Cartoes<K extends string>({ rotulo, opcoes, valor, set, className = "" 
 }
 
 const SUBS: Record<PassoSite, string> = {
-  sobre: "Do seu jeito, com as suas palavras. A IA usa o que você escrever e não inventa formação, números ou métodos.",
-  formacao: "Só o que você quiser mostrar. O que ficar em branco não aparece no site, e a IA não acrescenta nada.",
+  sobre: "Com as palavras da clínica. A IA usa o que você escrever e não inventa serviços, números nem prazos.",
+  formacao: "Quem responde tecnicamente pela clínica, com o registro de cada um. O que ficar em branco não aparece no site, e a IA não acrescenta nada.",
   publico: "Escolha quantos quiser. Se faltar algum, escreva e some.",
-  onde: "Isso vale para o app todo: a página da clínica, o Google e as mensagens.",
+  onde: "Vale para a página da clínica, o site e o Google.",
   visual: "Estilo, cores, letras, capa e fotos. A prévia mostra cada escolha na hora.",
-  jeito: "O tom dos textos e como as pessoas falam com você.",
+  jeito: "O tom dos textos e como as empresas falam com a clínica.",
 };
 /** The same, on a server without the AI: nothing promises it. */
 const SUBS_SEM_IA: Partial<Record<PassoSite, string>> = {
-  sobre: "Do seu jeito, com as suas palavras. O site usa o que você escrever, sem inventar formação, números ou métodos.",
-  formacao: "Só o que você quiser mostrar. O que ficar em branco não aparece no site.",
+  sobre: "Com as palavras da clínica. O site usa o que você escrever, sem inventar serviços, números nem prazos.",
+  formacao: "Quem responde tecnicamente pela clínica, com o registro de cada um. O que ficar em branco não aparece no site.",
 };
 
 type Editaveis = Pick<CadastroSite, "modalidade" | "cidade" | "end_uf" | "end_cep" | "end_logradouro" | "end_bairro" | "endereco_publico" | "mostrar_endereco" | "duracao" | "telefone" | "mostrar_whatsapp">;
@@ -210,7 +263,7 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: Estado; inicio: Pass
   const atalho = !!e.rascunho && inicio !== "sobre";
   const [perguntar, setPerguntar] = useState<boolean | null>(null);  // making it again (with the AI or not): the question first
   const [b, setB] = useState<BaseSite>(() => ({ ...e.respostas, sobre_voce: e.respostas.sobre_voce || marca?.apresentacao || "" }));
-  const [cad, setCad] = useState<CadastroSite>(e.cadastro);
+  const [cad, setCad] = useState<CadastroSite>(() => comPresencial(e.cadastro));
   const [faltas, setFaltas] = useState<FaltaSite[]>(e.faltas);
   const [i, setI] = useState(Math.max(0, PASSOS.indexOf(inicio)));
   const [versao, setVersao] = useState(0);
@@ -269,7 +322,7 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: Estado; inicio: Pass
   const vazias = (e.rascunho?.secoes ?? []).filter((s) => COM_IA.includes(s.tipo) && !temTexto(s));
   // what a new making can fill: without the AI, "Com o que posso ajudar" is made only of the themes of "Quem você atende"
   const enchem = (comIa: boolean) => vazias.filter((s) => comIa || s.tipo !== "temas" || b.temas.length > 0);
-  const nomes = (xs: SecaoSite[]) => emLista(xs.map((s) => e.nomes[s.tipo]));
+  const nomes = (xs: SecaoSite[]) => emLista(xs.map((s) => nomesDe(e)[s.tipo]));
   const pedirMontar = (comIa: boolean) => (comTexto.length ? setPerguntar(comIa) : montar(comIa, false));
   const montar = async (comIa: boolean, soVazias: boolean) => {
     setPerguntar(null);
@@ -286,7 +339,7 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: Estado; inicio: Pass
       const ganharam = vazias.filter((v) => novas.some((s) => s.tipo === v.tipo && temTexto(s)));
       const ficaram = vazias.filter((v) => !ganharam.includes(v));
       const ainda = ficaram.length === 0 ? "" : ficaram.some((s) => s.tipo === "temas") && !b.temas.length && !comIa
-        ? ` ${e.nomes.temas} continua vazia até você responder ${e.passos.publico}.` : ` ${nomes(ficaram)} ${ficaram.length === 1 ? "continua vazia" : "continuam vazias"}.`;
+        ? ` ${nomesDe(e).temas} continua vazia até você responder ${e.passos.publico}.` : ` ${nomes(ficaram)} ${ficaram.length === 1 ? "continua vazia" : "continuam vazias"}.`;
       onPronto(ganharam.length ? r : { ...r, anterior: null }, ganharam.length
         ? `Pronto. ${nomes(ganharam)} ${ganharam.length === 1 ? "ganhou" : "ganharam"} texto, e o que você tinha escrito ficou como estava.${ainda}`
         : `Nada mudou.${ainda}`);
@@ -325,7 +378,7 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: Estado; inicio: Pass
       <div className={visual ? "assistente-visual" : ""}>
         <div className="form assistente-corpo">
           {passo === "sobre" && <PassoSobre b={b} setB={setB} ia={e.ia} />}
-          {passo === "formacao" && <FormacaoEditor itens={b.formacao} set={(formacao) => setB({ ...b, formacao })} nomes={e.opcoes.formacoes} />}
+          {passo === "formacao" && <ResponsaveisEditor itens={b.formacao} set={(formacao) => setB({ ...b, formacao })} />}
           {passo === "publico" && <PassoPublico b={b} setB={setB} e={e} />}
           {passo === "onde" && <OndeCampos cad={cad} setCad={setCad} b={b} setB={setB} e={e} completo />}
           {passo === "visual" && <PassoVisual b={b} setB={setB} cad={cad} setCad={setCad} e={e} marca={marca} onFotos={salvarFotos} onFotoPerfil={() => setVersao((v) => v + 1)} />}
@@ -333,10 +386,10 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: Estado; inicio: Pass
         </div>
         {visual && marca && <PreviaAoLado slug={marca.slug} versao={versao} foco="" noAr={e.no_ar} pendente visual={b.visual} compacta />}
       </div>
-      {ultimo && faltas.length > 0 && (
+      {ultimo && faltasDe(faltas).length > 0 && (
         <div className="faltas-assistente">
           <b className="small">O que ficou em branco</b>
-          <ul>{faltas.map((f) => <li key={f.texto}><span className="small">{semPasso(f.texto)}</span>
+          <ul>{faltasDe(faltas).map((f) => <li key={f.texto}><span className="small">{semPasso(f.texto)}</span>
             <button type="button" className="btn sm" onClick={() => ir(PASSOS.indexOf(f.passo))}>Completar</button></li>)}</ul>
         </div>
       )}
@@ -344,12 +397,12 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: Estado; inicio: Pass
         <div className="note small avisos-secao" role="status">
           <b>Antes de publicar</b>
           <ul>{(e.cfp ?? []).filter((a) => a.ajuste).map((a) => <li key={a.ajuste}>{a.motivos[0]}. {a.ajuste === "crp"
-            ? (master ? link("/configuracoes?aba=consultorio", "Preencher o CRP") : PECA_AO_RESPONSAVEL) : link("/divulgacao?aba=bio", "Escolher em Divulgação, Link na bio")}</li>)}</ul>
+            ? (master ? link("/configuracoes?aba=consultorio", "Preencher o CRM") : PECA_AO_RESPONSAVEL) : link("/divulgacao?aba=bio", "Escolher em Divulgação, Link na bio")}</li>)}</ul>
         </div>
       )}
       {ultimo && e.ia && !material && (
         <div className="note sem-material" role="status">
-          <span className="small">Para a IA escrever o site, responda pelo menos uma pergunta: sobre você, a formação, quem você atende ou como e onde atende. Sem nenhuma, dá para montar sem IA.</span>
+          <span className="small">Para a IA escrever o site, responda pelo menos uma pergunta: sobre a clínica, os responsáveis técnicos, as empresas e os serviços ou onde atende. Sem nenhuma, dá para montar sem IA.</span>
           <span className="row wrap" style={{ gap: 6 }}>
             {(["sobre", "formacao", "publico", "onde"] as PassoSite[]).map((k) => <button key={k} type="button" className="btn sm" onClick={() => ir(PASSOS.indexOf(k))}>{e.passos[k]}</button>)}
           </span>
@@ -382,7 +435,7 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: Estado; inicio: Pass
           <Cota recurso="site" ia={e.ia} />
           <p className="tiny muted" style={{ margin: 0 }}>
             {e.rascunho ? "Montar de novo reescreve os textos das seções (antes, o Navid pergunta quais); a ordem e o que está ligado continuam. " : ""}
-            {e.ia ? "A IA lê todas as respostas e segue" : "O site segue"} as regras de divulgação do CFP: não fala de preço, não promete resultado e não usa depoimentos. Nada vai ao ar antes de você publicar.
+            {e.ia ? "A IA lê todas as respostas e segue" : "O site segue"} a publicidade médica do CFM e não promete resultado, não fala de preço nem usa depoimentos. Nada vai ao ar antes de você publicar.
           </p>
         </div>
       )}
@@ -401,7 +454,7 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: Estado; inicio: Pass
             </p>
             {podem.length > 0 && <p className="small muted" style={{ margin: 0 }}>Só as seções vazias: escreve {nomes(podem)} e não mexe no resto.</p>}
             {semTemas && (
-              <p className="small muted row wrap" style={{ margin: 0, gap: 8 }}>{e.nomes.temas} continua vazia até você responder {e.passos.publico}.
+              <p className="small muted row wrap" style={{ margin: 0, gap: 8 }}>{nomesDe(e).temas} continua vazia até você responder {e.passos.publico}.
                 <button type="button" className="btn sm" onClick={() => { setPerguntar(null); void ir(PASSOS.indexOf("publico")); }}>Responder {e.passos.publico}</button></p>
             )}
             <p className="small muted" style={{ margin: 0 }}>Se mudar de ideia, o editor oferece Desfazer.{perguntar ? " Montar com IA usa 1 pedido de IA." : ""}</p>
@@ -415,12 +468,12 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: Estado; inicio: Pass
 function PassoSobre({ b, setB, ia }: { b: BaseSite; setB: (v: BaseSite) => void; ia: boolean }) {
   return (
     <>
-      <Field label="Como você se apresentaria numa primeira conversa?" hint="Como chegou à psicologia, como trabalha, o que mais gosta no seu trabalho.">
+      <Field label="Como você apresentaria a clínica a uma empresa?" hint="Desde quando atende empresas, a estrutura (consultórios, cabine de audiometria, coleta), a equipe e o que a diferencia.">
         <textarea className="input" rows={7} maxLength={2000} value={b.sobre_voce} onChange={(ev) => setB({ ...b, sobre_voce: ev.target.value })}
-          placeholder="Sou psicóloga e atendo adultos, principalmente pessoas que vivem com ansiedade e cansaço no trabalho. Gosto de explicar o que fazemos em cada sessão." />
+          placeholder="Somos uma clínica de medicina do trabalho desde 2010. Fazemos os exames ocupacionais, a audiometria e o PCMSO no mesmo lugar, e o RH acompanha tudo pelo portal." />
       </Field>
       <div className="two">
-        <Field label="Há quantos anos você atende?" hint="Só o número, por exemplo 10. Em branco, o site não fala disso.">
+        <Field label="Há quantos anos a clínica atende empresas?" hint="Só o número, por exemplo 10. Em branco, o site não fala disso.">
           <input className="input" type="number" inputMode="numeric" min={0} max={70} value={b.anos ?? ""}
             onChange={(ev) => setB({ ...b, anos: ev.target.value === "" ? null : Math.max(0, Math.min(70, Number(ev.target.value))) })} />
         </Field>
@@ -432,8 +485,35 @@ function PassoSobre({ b, setB, ia }: { b: BaseSite; setB: (v: BaseSite) => void;
   );
 }
 
-/** The formation, item by item: graduation, specialisations, master's and doctorate, others and courses. */
-function FormacaoEditor({ itens, set, nomes }: { itens: ItemFormacao[]; set: (v: ItemFormacao[]) => void; nomes: Record<TipoFormacao, string> }) {
+/** Who answers technically for the clinic, one line each ("Dra. Ana Lima, médica do trabalho, diretora técnica, CRM
+ *  123456/SP"): on the site, under Sobre, as written (app/meusite.linha_formacao keeps an "outra" item's words as they
+ *  are). The items keep the formation's shape (ItemFormacao), so nothing on the server changes. */
+function ResponsaveisEditor({ itens, set }: { itens: ItemFormacao[]; set: (v: ItemFormacao[]) => void }) {
+  // one line always on screen: typing in it makes it an item (same key, so the field keeps the focus)
+  const linhas: [ItemFormacao, number][] = itens.length ? itens.map((x, n): [ItemFormacao, number] => [x, n]) : [[{ tipo: "outra", nome: "", instituicao: "", ano: "" }, -1]];
+  const exemplos = ["Dra. Ana Lima, médica do trabalho, diretora técnica, CRM 123456/SP", "Davi Torres, engenheiro de segurança do trabalho, CREA 1234567/SP",
+    "Bia Ramos, fonoaudióloga, CRFa 2-12345"];
+  const mudar = (n: number, nome: string) => (n < 0 ? set([{ tipo: "outra", nome, instituicao: "", ano: "" }]) : set(itens.map((x, k) => (k === n ? { ...x, nome } : x))));
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      <span className="hint" style={{ margin: 0 }}>Um por linha: o nome, a função e o registro no conselho. O médico responsável técnico, com o CRM, já aparece na capa do site.</span>
+      {linhas.map(([x, n], k) => (
+        <div className="row" key={n < 0 ? itens.length : n} style={{ gap: 6 }}>
+          <input className="input grow" maxLength={100} value={x.nome} placeholder={exemplos[k] ?? "Nome, função e registro"} aria-label={`Responsável técnico ${k + 1}`}
+            onChange={(ev) => mudar(n, ev.target.value)} />
+          {n < 0 ? <span className="icon-btn" aria-hidden /> : (
+            <button type="button" className="icon-btn" aria-label={`Tirar o responsável técnico ${k + 1}`} onClick={() => set(itens.filter((_, j) => j !== n))}><Trash2 size={15} /></button>
+          )}
+        </div>
+      ))}
+      {itens.length > 0 && itens.length < 10 && <div><button type="button" className="btn sm" onClick={() => set([...itens, { tipo: "outra", nome: "", instituicao: "", ano: "" }])}><Plus size={14} />Somar um responsável</button></div>}
+    </div>
+  );
+}
+
+/** The formation, item by item: graduation, specialisations, master's and doctorate, others and courses. A
+ *  psychologist's site: the occupational clinic writes its technical directors instead (ResponsaveisEditor). */
+export function FormacaoEditor({ itens, set, nomes }: { itens: ItemFormacao[]; set: (v: ItemFormacao[]) => void; nomes: Record<TipoFormacao, string> }) {
   const grupos: { titulo: string; tipos: TipoFormacao[]; novo: string; exemplo: string; sempre?: boolean }[] = [
     { titulo: "Graduação", tipos: ["graduacao"], novo: "Somar outra graduação", exemplo: "Psicologia", sempre: true },
     { titulo: "Especializações", tipos: ["especializacao"], novo: "Somar uma especialização", exemplo: "Terapia cognitivo-comportamental" },
@@ -489,28 +569,25 @@ function FormacaoEditor({ itens, set, nomes }: { itens: ItemFormacao[]; set: (v:
   );
 }
 
+/** Navid Medicina do Trabalho: the companies' sectors and the clinic's services (GET /api/site opcoes); a patient's age
+ *  range has no meaning here. */
 function PassoPublico({ b, setB, e }: { b: BaseSite; setB: (v: BaseSite) => void; e: SiteEstado }) {
-  const idade = (k: "idade_min" | "idade_max", v: string) => setB({ ...b, [k]: v === "" ? null : Math.max(0, Math.min(99, Number(v))) });
   return (
     <>
-      <Grupo titulo="Para quem"><Escolhas opcoes={e.opcoes.publicos} valor={b.publico} set={(publico) => setB({ ...b, publico })} max={8} rotulo="Para quem" outro="Outro público" /></Grupo>
-      <Grupo titulo="Faixa de idade" dica="Deixe em branco o que não quiser limitar.">
-        <div className="row wrap" style={{ gap: 10, alignItems: "center" }}>
-          <label className="row idade-campo">A partir de<input className="input" type="number" inputMode="numeric" min={0} max={99} value={b.idade_min ?? ""} onChange={(ev) => idade("idade_min", ev.target.value)} aria-label="Idade mínima" />anos</label>
-          <label className="row idade-campo">até<input className="input" type="number" inputMode="numeric" min={0} max={99} value={b.idade_max ?? ""} onChange={(ev) => idade("idade_max", ev.target.value)} aria-label="Idade máxima" />anos</label>
-        </div>
-      </Grupo>
-      <Grupo titulo="Temas com que você trabalha"><Escolhas opcoes={e.opcoes.temas} valor={b.temas} set={(temas) => setB({ ...b, temas })} max={12} rotulo="Temas" outro="Outro tema" /></Grupo>
+      <Grupo titulo="Empresas que a clínica atende" dica="Os setores das empresas clientes."><Escolhas opcoes={e.opcoes.publicos} valor={b.publico} set={(publico) => setB({ ...b, publico })} max={8} rotulo="Empresas que a clínica atende" outro="Outro setor" /></Grupo>
+      <Grupo titulo="Serviços da clínica" dica="Cada serviço escolhido vira um cartão da seção Serviços."><Escolhas opcoes={e.opcoes.temas} valor={b.temas} set={(temas) => setB({ ...b, temas })} max={12} rotulo="Serviços da clínica" outro="Outro serviço" /></Grupo>
     </>
   );
 }
 
-/** Online, in person or both; where; the address with the CEP search; how much of it the pages show; how to get
- *  there and accessibility. `completo`: also the session's length, health plans, the receipt and languages. */
-export function OndeCampos({ cad, setCad, b, setB, e, completo }: { cad: CadastroSite; setCad: (c: CadastroSite) => void; b: BaseSite; setB: (v: BaseSite) => void; e: SiteEstado; completo?: boolean }) {
+/** Where the clinic is: the address with the CEP search; how much of it the pages show; how to get there and
+ *  accessibility. `completo`: also the languages. Navid Medicina do Trabalho: a clinic sees people in person, so the
+ *  question of online or in person is gone, and any change here keeps the clinic in person (comPresencial). */
+export function OndeCampos({ cad, setCad: mudarCad, b, setB, e, completo }: { cad: CadastroSite; setCad: (c: CadastroSite) => void; b: BaseSite; setB: (v: BaseSite) => void; e: SiteEstado; completo?: boolean }) {
   const toast = useToast();
   const [buscando, setBuscando] = useState(false);
-  const presencial = cad.modalidade === "presencial" || cad.modalidade === "ambos";
+  const setCad = (c: CadastroSite) => mudarCad(c.modalidade === "presencial" || c.modalidade === "ambos" ? c : { ...c, modalidade: "presencial" });
+  const presencial = true;
   const mostrar = !cad.mostrar_endereco ? "cidade" : cad.endereco_publico;
   const cep = async () => {
     const n = cad.end_cep.replace(/\D/g, "");
@@ -523,13 +600,7 @@ export function OndeCampos({ cad, setCad, b, setB, e, completo }: { cad: Cadastr
   };
   return (
     <>
-      <Grupo titulo="Como você atende?">
-        <Cartoes rotulo="Como você atende" valor={cad.modalidade || ("" as const)}
-          // starting to see people in person: the address shows, until the psychologist says otherwise below
-          set={(modalidade) => setCad({ ...cad, modalidade, mostrar_endereco: presencial ? cad.mostrar_endereco : modalidade !== "online" })}
-          opcoes={(Object.entries(e.opcoes.modalidades) as [CadastroSite["modalidade"], string][]).map(([k, l]) => [k, l])} className="modos" />
-      </Grupo>
-      <Grupo titulo={presencial ? "Onde fica a clínica?" : "De onde você atende?"} dica={presencial ? undefined : "Mesmo atendendo só online, a cidade ajuda quem procura alguém da região."}>
+      <Grupo titulo="Onde fica a clínica?">
         {presencial && (
           <div className="row" style={{ gap: 8, alignItems: "flex-end" }}>
             <Field label="CEP"><input className="input" inputMode="numeric" maxLength={9} value={cad.end_cep} onChange={(ev) => setCad({ ...cad, end_cep: ev.target.value })} placeholder="04010000" /></Field>
@@ -561,20 +632,8 @@ export function OndeCampos({ cad, setCad, b, setB, e, completo }: { cad: Cadastr
       )}
       {completo && (
         <>
-          <Field label="Quanto dura cada sessão?" hint="Em minutos. É o mesmo tempo da sua agenda.">
-            <input className="input" type="number" inputMode="numeric" min={15} max={240} value={cad.duracao || ""} onChange={(ev) => setCad({ ...cad, duracao: Number(ev.target.value) })} style={{ maxWidth: 140 }} />
-          </Field>
-          <Grupo titulo="Atende por plano de saúde?" dica={e.opcoes.convenios.length ? "Os convênios do seu cadastro aparecem aqui. Escolha os que quer mostrar." : "Escreva o nome de cada plano. Em branco, o site não fala de planos."}>
-            <Escolhas opcoes={e.opcoes.convenios} valor={b.convenios} set={(convenios) => setB({ ...b, convenios })} max={10} rotulo="Planos de saúde" outro="Nome do plano" />
-          </Grupo>
-          <Grupo titulo="Você emite recibo para reembolso do plano de saúde?">
-            <div className="toggle-row" role="radiogroup" aria-label="Recibo para reembolso">
-              {([[true, "Sim"], [false, "Não"], [null, "Prefiro não dizer"]] as const).map(([v, l]) => (
-                <button key={l} type="button" role="radio" aria-checked={b.reembolso === v} className={`opt ${b.reembolso === v ? "on" : ""}`} onClick={() => setB({ ...b, reembolso: v })}>{l}</button>
-              ))}
-            </div>
-          </Grupo>
-          <Grupo titulo="Também atende em outro idioma?"><Escolhas opcoes={e.opcoes.idiomas} valor={b.idiomas} set={(idiomas) => setB({ ...b, idiomas })} max={6} rotulo="Idiomas" /></Grupo>
+          {/* a session's length, health plans and the receipt for a plan's refund are a psychologist's: out of here */}
+          <Grupo titulo="A equipe atende em outro idioma?"><Escolhas opcoes={e.opcoes.idiomas} valor={b.idiomas} set={(idiomas) => setB({ ...b, idiomas })} max={6} rotulo="Idiomas" /></Grupo>
         </>
       )}
     </>
@@ -656,7 +715,7 @@ function PassoVisual({ b, setB, cad, setCad, e, marca, onFotos, onFotoPerfil }: 
         <Cartoes rotulo="Letra dos títulos" valor={v.fonte} set={(fonte) => setV({ fonte })} className="fontes"
           opcoes={([["", "Atual"], ...Object.entries(e.opcoes.fontes)] as [VisualSite["fonte"], string][]).map(([k, l]) => [k, l, <span className="amostra-fonte" data-fonte-site={k || undefined}>Aa</span>])} />
       </Grupo>
-      <Grupo titulo="Capa do site" dica={v.capa === "lado" && !fotoPsi && !cad.capa ? "Envie a sua foto, abaixo, para ela aparecer ao lado do texto." : v.capa === "fundo" && !cad.capa ? "Envie uma foto de capa, abaixo. Sem ela, a capa fica na sua cor." : undefined}>
+      <Grupo titulo="Capa do site" dica={v.capa === "lado" && !fotoPsi && !cad.capa ? "Envie uma foto, abaixo, para ela aparecer ao lado do texto." : v.capa === "fundo" && !cad.capa ? "Envie uma foto de capa, abaixo. Sem ela, a capa fica na sua cor." : undefined}>
         <Cartoes rotulo="Capa do site" valor={v.capa} set={(capa) => setV({ capa })} className="capas"
           opcoes={([["", "Atual"], ...Object.entries(e.opcoes.capas)] as [VisualSite["capa"], string][]).map(([k, l]) => [k, l, <span className="mini-capa" data-capa={k || "atual"} style={{ ["--c" as string]: cor, ["--e" as string]: escura }} aria-hidden><i /><i /></span>])} />
       </Grupo>
@@ -671,17 +730,17 @@ function PassoVisual({ b, setB, cad, setCad, e, marca, onFotos, onFotoPerfil }: 
           <button type="button" className="btn sm" onClick={() => logo.escolher("logo")}>{temLogo && marca?.foto_tipo === "logo" ? "Trocar o logo" : "Enviar um logo"}</button>
           {logo.podeAjustar && temLogo && <button type="button" className="btn sm" onClick={() => logo.ajustar(marca?.foto_tipo === "logo" ? "logo" : "foto")}>Ajustar o recorte</button>}
         </div>
-        <span className="hint">O logo vale para a clínica toda: o menu, o convite e a página. Recortado em 512 × 512, com o fundo transparente.</span>
+        <span className="hint">O logo vale para a clínica toda: o menu, o portal das empresas e a página. Recortado em 512 × 512, com o fundo transparente.</span>
         {logo.elemento}
       </Grupo>
       <Grupo titulo="Fotos">
         <div className="fotos-visual">
           <div className="col" style={{ gap: 8 }}>
-            <b className="small">Sua foto</b>
+            <b className="small">Foto do(a) responsável</b>
             <div className="row" style={{ gap: 12, alignItems: "flex-start" }}>
-              {fotoPsi ? <img className="foto-psi-mini" src={fotoPsi} alt="A sua foto" /> : <span className="foto-psi-mini vazia" aria-hidden />}
+              {fotoPsi ? <img className="foto-psi-mini" src={fotoPsi} alt="A foto do(a) responsável" /> : <span className="foto-psi-mini vazia" aria-hidden />}
               <div className="col" style={{ gap: 6 }}>
-                <button type="button" className="btn sm" onClick={() => psi.escolher()}>{fotoPsi ? "Trocar a foto" : "Enviar a sua foto"}</button>
+                <button type="button" className="btn sm" onClick={() => psi.escolher()}>{fotoPsi ? "Trocar a foto" : "Enviar a foto"}</button>
                 {psi.toque && <button type="button" className="btn sm" onClick={psi.tirarFoto}>Tirar foto</button>}
                 {fotoPsi && psi.podeAjustar && <button type="button" className="btn sm" onClick={() => psi.ajustar()}>Ajustar o recorte</button>}
                 {fotoPsi && <button type="button" className="btn sm ghost" onClick={psi.tirar}>Tirar</button>}
@@ -693,14 +752,14 @@ function PassoVisual({ b, setB, cad, setCad, e, marca, onFotos, onFotoPerfil }: 
           <div className="col" style={{ gap: 8 }}>
             <b className="small">Foto de capa</b>
             <CampoFotos papel="capa" formato="capa" max={1} usadas={cad.capa ? [cad.capa] : []} rotulo="Foto de capa" cores={coresFundo}
-              vazio="Uma foto horizontal do espaço ou de um detalhe dele, em 1920 × 1080."
+              vazio="Uma foto horizontal da clínica ou de um detalhe dela, em 1920 × 1080."
               onMudar={async (ids) => { setCad({ ...cad, capa: ids[0] ?? "" }); await onFotos({ capa: ids[0] ?? "" }); }} />
           </div>
         </div>
         <div className="col" style={{ gap: 8 }}>
           <b className="small">Fotos do espaço <span className="muted" style={{ fontWeight: 400 }}>(até 4)</span></b>
           <CampoFotos papel="espaco" formato="espaco" max={4} usadas={cad.galeria.map((g) => g.id)} rotulo="Foto do espaço" cores={coresFundo}
-            vazio="A sala, a recepção, a vista. Sem pessoas e sem nada de pacientes."
+            vazio="A recepção, os consultórios, a cabine de audiometria. Sem pessoas identificáveis e sem dados de colaboradores."
             onMudar={async (ids) => { setCad({ ...cad, galeria: ids.map((id) => ({ id, url: `/api/personalizar/imagens/${id}` })) }); await onFotos({ galeria: ids }); }} />
         </div>
       </Grupo>
@@ -724,18 +783,18 @@ function PassoJeito({ b, setB, cad, setCad, e }: { b: BaseSite; setB: (v: BaseSi
           ))}
         </div>
       </Grupo>
-      <Grupo titulo="Como as pessoas falam com você?" dica="Marque um ou os dois.">
+      <Grupo titulo="Como as empresas falam com a clínica?" dica="Marque um ou os dois. É por aqui que elas pedem uma proposta.">
         <div className="pz-fichas" role="group" aria-label="Contato preferido">
           {(["whatsapp", "email"] as const).map((k) => <button key={k} type="button" className="pz-ficha" aria-pressed={b.contato.includes(k)} onClick={() => canal(k)}>{e.opcoes.contatos[k]}</button>)}
         </div>
         {b.contato.includes("whatsapp") && (
           <div className="col" style={{ gap: 8 }}>
-            <Field label="Número do WhatsApp" hint="O mesmo número do seu cadastro.">
+            <Field label="Número do WhatsApp" hint="O WhatsApp da clínica, o mesmo de Configurações, Clínica e responsável.">
               <input className="input" inputMode="tel" maxLength={20} value={cad.telefone} onChange={(ev) => setCad({ ...cad, telefone: ev.target.value })} placeholder="(11) 98765-4321" style={{ maxWidth: 260 }} />
             </Field>
             <label className="row small" style={{ gap: 10, cursor: "pointer" }}>
               <input type="checkbox" className="switch" checked={cad.mostrar_whatsapp} onChange={(ev) => setCad({ ...cad, mostrar_whatsapp: ev.target.checked })} />
-              Mostrar o botão do WhatsApp no site
+              Mostrar o WhatsApp na página e no site, para pedirem uma proposta
             </label>
           </div>
         )}
@@ -745,7 +804,7 @@ function PassoJeito({ b, setB, cad, setCad, e }: { b: BaseSite; setB: (v: BaseSi
           </Field>
         )}
       </Grupo>
-      <Grupo titulo="Em quanto tempo você costuma responder?" dica="Aparece no site como Respondo em até tantas horas. Em branco, o site não promete prazo.">
+      <Grupo titulo="Em quanto tempo a clínica costuma responder?" dica="Aparece no site como Respondemos em até tantas horas. Em branco, o site não promete prazo.">
         <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
           <div className="toggle-row" role="radiogroup" aria-label="Prazo de resposta">
             <button type="button" role="radio" aria-checked={b.resposta_horas === null} className={`opt ${b.resposta_horas === null ? "on" : ""}`} onClick={() => setB({ ...b, resposta_horas: null })}>Não dizer</button>
@@ -760,7 +819,7 @@ function PassoJeito({ b, setB, cad, setCad, e }: { b: BaseSite; setB: (v: BaseSi
   );
 }
 
-const ETAPAS = ["Lendo o que você contou", "Escrevendo o Sobre mim e o Como eu trabalho", "Organizando os temas e a primeira conversa", "Montando as perguntas frequentes", "Conferindo as regras do CFP"];
+const ETAPAS = ["Lendo o que você contou", "Escrevendo o Sobre nós e o Como trabalhamos", "Organizando os serviços e como contratar", "Montando as perguntas das empresas", "Conferindo as regras da publicidade médica"];
 
 function Trabalhando({ link }: { link: boolean }) {
   const etapas = link ? ["Lendo o seu site antigo", ...ETAPAS] : ETAPAS;
@@ -779,9 +838,9 @@ function Trabalhando({ link }: { link: boolean }) {
 function resumoSecao(s: SecaoSite, m: Marca | null, e: SiteEstado): string {
   const corta = (t?: string) => (t ? (t.length > 90 ? `${t.slice(0, 88).replace(/\s+\S*$/, "")}...` : t) : "");
   switch (s.tipo) {
-    case "capa": return corta(s.frase || m?.frase) || "Nome, foto, frase e CRP";
+    case "capa": return corta(s.frase || m?.frase) || "Nome, frase e o médico responsável técnico, com o CRM";
     case "sobre": case "como": case "contato": return corta(s.texto) || "Sem texto ainda";
-    case "temas": return s.itens?.map((i) => i.titulo).join(", ") || "Nenhum tema ainda";
+    case "temas": return s.itens?.map((i) => i.titulo).join(", ") || "Nenhum serviço ainda";
     case "primeira": return `${s.passos?.length ?? 0} passos`;
     case "perguntas": return `${s.itens?.length ?? 0} perguntas`;
     case "horarios": return m?.mostrar_horarios ? "Os horários livres da sua agenda" : "Os horários livres estão escondidos na página";
@@ -793,9 +852,8 @@ function resumoSecao(s: SecaoSite, m: Marca | null, e: SiteEstado): string {
     case "artigos": return "Os artigos publicados mais recentes";
     case "onde": {
       const c = e.cadastro;
-      if (c.modalidade === "online" || !c.modalidade) return "Só online: não aparece";
       const lugar = (c.mostrar_endereco ? [c.endereco_publico === "completo" ? c.end_logradouro : "", c.end_bairro, c.cidade] : [c.cidade]).filter(Boolean).join(", ");
-      return `${c.modalidade === "ambos" ? "Online e presencial" : "Presencial"}${lugar ? `. ${lugar}` : ": falta o endereço"}`;
+      return lugar ? `${c.mostrar_endereco ? "" : "Só a cidade: "}${lugar}` : "Falta o endereço da clínica";
     }
   }
 }
@@ -805,7 +863,7 @@ function TextoAviso({ secao, trecho, texto, e }: { secao: TipoSecao | ""; trecho
   const frase = texto.charAt(0).toUpperCase() + texto.slice(1);
   return (
     <span className="small">
-      {secao && trecho ? <>Em {e.nomes[secao]}: <q>{trecho}</q> </> : null}{frase}{/[.!?]$/.test(frase) ? "" : "."}
+      {secao && trecho ? <>Em {nomesDe(e)[secao]}: <q>{trecho}</q> </> : null}{frase}{/[.!?]$/.test(frase) ? "" : "."}
     </span>
   );
 }
@@ -860,11 +918,15 @@ function EditorSite({ e, setE, onMontar, aplicar, anterior, desfazer }: { e: Est
   };
   const ajustarModalidade = async () => {
     const r = await act(() => api.post<Estado>("/site/modalidade", {}));
-    if (r) { aplicar(r, "Pronto. Os cartões de Como trabalho e as perguntas seguem o jeito como você atende agora."); setVersao((v) => v + 1); }
+    if (r) { aplicar(r, "Pronto. Os cartões de Como trabalhamos e as perguntas seguem o jeito como a clínica atende agora."); setVersao((v) => v + 1); }
   };
   const assinar = (titulo_prof: string) => void act(() => api.put("/profile", { titulo_prof }), "Assinatura salva. O site e os posts já usam.");
   const status = e.no_ar ? (e.pendente ? "No ar, com mudanças não publicadas" : "No ar") : "Rascunho, ainda não publicado";
-  const editar = (t: TipoSecao | "") => t && <button type="button" className="btn sm" onClick={() => setEditando(t)} aria-label={`Editar ${e.nomes[t]}`}><Pencil size={13} />Editar</button>;
+  const nomes = nomesDe(e);
+  const editar = (t: TipoSecao | "") => t && <button type="button" className="btn sm" onClick={() => setEditando(t)} aria-label={`Editar ${nomes[t]}`}><Pencil size={13} />Editar</button>;
+  const faltas = faltasDe(e.faltas);
+  // the free times to book a first session are a psychologist's: the section stays in the draft and out of the list
+  const visiveis = d.secoes.map((x, i) => [x, i] as const).filter(([x]) => x.tipo !== "horarios");
   return (
     <div className="editor-site">
       <div className="col" style={{ gap: 14, minWidth: 0 }}>
@@ -904,7 +966,7 @@ function EditorSite({ e, setE, onMontar, aplicar, anterior, desfazer }: { e: Est
             {graves.length > 0 && <span className="tiny muted">O texto continua como você escreveu. Publicar com esses pontos pede uma confirmação.</span>}
           </section>
         )}
-        {(avisosIa.length > 0 || atencao.length > 0 || e.faltas.length > 0) && (
+        {(avisosIa.length > 0 || atencao.length > 0 || faltas.length > 0) && (
           <section className="card col avisos-site" aria-label="Avisos">
             <div className="row" style={{ justifyContent: "space-between" }}>
               <b className="small">{e.no_ar && !e.pendente ? "Pontos para revisar" : "Revise antes de publicar"}</b>
@@ -922,7 +984,7 @@ function EditorSite({ e, setE, onMontar, aplicar, anterior, desfazer }: { e: Est
                 <span className="small">{t}</span>
                 <ul className="faltas-site">
                   {atencao.filter((a) => a.trecho && a.texto === t).map((a) => (
-                    <li key={a.secao + a.trecho}><span className="small">Em {a.secao && e.nomes[a.secao]}: <q>{a.trecho}</q></span>{editar(a.secao)}</li>
+                    <li key={a.secao + a.trecho}><span className="small">Em {a.secao && nomes[a.secao]}: <q>{a.trecho}</q></span>{editar(a.secao)}</li>
                   ))}
                 </ul>
               </div>
@@ -933,9 +995,9 @@ function EditorSite({ e, setE, onMontar, aplicar, anterior, desfazer }: { e: Est
                 <span className="tiny muted">Troca só os cartões e as perguntas sobre online e presencial. O resto do texto fica.</span>
               </div>
             )}
-            {e.faltas.length > 0 && (
+            {faltas.length > 0 && (
               <ul className="faltas-site">
-                {e.faltas.map((f) => (
+                {faltas.map((f) => (
                   <li key={f.texto}>
                     <span className="small">{semPasso(f.texto)}</span>
                     <button type="button" className="btn sm" onClick={() => onMontar(f.passo)} aria-label={`Completar: ${e.passos[f.passo]}`}>Completar</button>
@@ -948,25 +1010,26 @@ function EditorSite({ e, setE, onMontar, aplicar, anterior, desfazer }: { e: Est
         <section className="card col" style={{ gap: 12 }} aria-labelledby="secoes-t">
           <div className="col" style={{ gap: 2 }}>
             <h2 className="h3" id="secoes-t">Seções</h2>
-            <span className="small muted">Ligue, desligue e mude a ordem. A capa abre o site e sempre mostra o seu nome e o CRP.</span>
+            <span className="small muted">Ligue, desligue e mude a ordem. A capa abre o site e sempre mostra o nome da clínica e o médico responsável técnico, com o CRM.</span>
           </div>
           <ol className="secoes-site">
-            {d.secoes.map((s, i) => (
+            {visiveis.map(([s, i], v) => (
               <li key={s.tipo} className={s.ligada ? "" : "desligada"}>
+                {/* moving goes past the hidden section: to the place of the visible one before or after */}
                 {i === 0 ? <span className="secao-fixa" title="A capa fica sempre no começo">1</span> : (
-                  <MenuAcoes rotulo={`Mover ${e.nomes[s.tipo]}`} icone={<ArrowUpDown size={16} />} className="secao-ordem" itens={[
-                    { rotulo: "Subir", fazer: () => mover(i, i - 1), desligado: i === 1 },
-                    { rotulo: "Descer", fazer: () => mover(i, i + 1), desligado: i === d.secoes.length - 1 },
-                    { rotulo: "Para logo depois da capa", fazer: () => mover(i, 1), desligado: i === 1 },
-                    { rotulo: "Para o fim", fazer: () => mover(i, d.secoes.length - 1), desligado: i === d.secoes.length - 1 },
+                  <MenuAcoes rotulo={`Mover ${nomes[s.tipo]}`} icone={<ArrowUpDown size={16} />} className="secao-ordem" itens={[
+                    { rotulo: "Subir", fazer: () => mover(i, visiveis[v - 1][1]), desligado: v <= 1 },
+                    { rotulo: "Descer", fazer: () => mover(i, visiveis[v + 1][1]), desligado: v === visiveis.length - 1 },
+                    { rotulo: "Para logo depois da capa", fazer: () => mover(i, 1), desligado: v <= 1 },
+                    { rotulo: "Para o fim", fazer: () => mover(i, d.secoes.length - 1), desligado: v === visiveis.length - 1 },
                   ]} />
                 )}
                 <button type="button" className="secao-nome" onClick={() => setEditando(s.tipo)}>
-                  <b>{s.tipo === "capa" ? "Capa" : s.titulo || e.nomes[s.tipo]}</b>
+                  <b>{s.tipo === "capa" ? "Capa" : tituloSecao(s) || nomes[s.tipo]}</b>
                   <span className="small muted">{resumoSecao(s, marca, e)}</span>
                 </button>
-                {i > 0 && <input type="checkbox" className="switch" checked={s.ligada} onChange={() => ligar(i)} aria-label={`Mostrar ${e.nomes[s.tipo]} no site`} />}
-                <button type="button" className="btn sm" onClick={() => setEditando(s.tipo)} aria-label={`Editar ${e.nomes[s.tipo]}`}><Pencil size={14} /><span className="hide-sm">Editar</span></button>
+                {i > 0 && <input type="checkbox" className="switch" checked={s.ligada} onChange={() => ligar(i)} aria-label={`Mostrar ${nomes[s.tipo]} no site`} />}
+                <button type="button" className="btn sm" onClick={() => setEditando(s.tipo)} aria-label={`Editar ${nomes[s.tipo]}`}><Pencil size={14} /><span className="hide-sm">Editar</span></button>
               </li>
             ))}
           </ol>
@@ -975,7 +1038,7 @@ function EditorSite({ e, setE, onMontar, aplicar, anterior, desfazer }: { e: Est
           <section className="card col" style={{ gap: 10 }} aria-labelledby="pautas-t">
             <div className="col" style={{ gap: 2 }}>
               <h2 className="h3" id="pautas-t">Ideias de artigos</h2>
-              <span className="small muted">A partir dos seus temas. Artigos levam o site ao Google e ajudam quem procura ajuda a te conhecer.</span>
+              <span className="small muted">A partir dos seus serviços. Artigos levam o site ao Google e ajudam as empresas a conhecer a clínica.</span>
             </div>
             <ul className="pautas">
               {d.pautas.map((p) => (
@@ -1159,9 +1222,9 @@ function EditarSecao({ e, tipo, onClose, onSalvo, onVisual }: { e: Estado; tipo:
   const toast = useToast();
   const act = useAction();
   const confirmar = useConfirmar();
-  const [s, setS] = useState<SecaoSite>(() => e.rascunho!.secoes.find((x) => x.tipo === tipo)!);
+  const [s, setS] = useState<SecaoSite>(() => { const x = e.rascunho!.secoes.find((y) => y.tipo === tipo)!; return { ...x, titulo: tituloSecao(x) || x.titulo }; });
   const [formacao, setFormacao] = useState<ItemFormacao[]>(() => formacaoInicial(e, s));
-  const [cad, setCad] = useState<CadastroSite>(e.cadastro);
+  const [cad, setCad] = useState<CadastroSite>(() => comPresencial(e.cadastro));
   const [b, setB] = useState<BaseSite>(e.respostas);
   const [antes, setAntes] = useState<SecaoSite | null>(null);
   const [pedido, setPedido] = useState("");
@@ -1172,7 +1235,7 @@ function EditarSecao({ e, tipo, onClose, onSalvo, onVisual }: { e: Estado; tipo:
   const sujo = agora !== salvo || !!pedido.trim();
   useAvisoAoSair(sujo);  // closing the tab or going to another screen asks too
   const fechar = async () => { if (!sujo || (await confirmar(descartar))) onClose(); };
-  const nome = e.nomes[tipo];
+  const nome = nomesDe(e)[tipo];
   const cfpAqui = (e.cfp ?? []).filter((a) => a.secao === tipo && a.trecho), atencaoAqui = (e.atencao ?? []).filter((a) => a.secao === tipo);
   const restam = useRestam("site");
   const comS = (secoes: SecaoSite[]) => secoes.map((x) => (x.tipo === tipo ? s : x));
@@ -1215,13 +1278,13 @@ function EditarSecao({ e, tipo, onClose, onSalvo, onVisual }: { e: Estado; tipo:
   const titulo = <Field label="Título da seção"><input className="input" maxLength={60} value={s.titulo ?? ""} onChange={(ev) => setS({ ...s, titulo: ev.target.value })} /></Field>;
   return (
     <Drawer title={tipo === "capa" ? "Capa" : nome} onClose={onClose} sujo={sujo}
-      sub={tipo === "capa" ? "Abre o site com o seu nome, foto e CRP." : DE_ONDE[tipo] ?? "O que aparece nesta seção do site."}
+      sub={tipo === "capa" ? "Abre o site com o nome da clínica e o médico responsável técnico, com o CRM." : DE_ONDE[tipo] ?? "O que aparece nesta seção do site."}
       footer={<><button type="button" className="btn" onClick={fechar}>Fechar</button><button type="button" className="btn primary" onClick={salvar} disabled={refazendo}>Salvar</button></>}>
       <div className="form">
         {tipo === "capa" && (
           <>
-            <Field label="Frase embaixo do nome" hint={`Diz quem você atende e como. Vazia, usa a frase da clínica${marca?.frase ? `: "${marca.frase}"` : ""}.`}>
-              <input className="input" maxLength={140} value={s.frase ?? ""} onChange={(ev) => setS({ ...s, frase: ev.target.value })} placeholder="Psicoterapia para adultos, online" />
+            <Field label="Frase embaixo do nome" hint={`Diz o que a clínica faz e para quem. Vazia, usa a frase da clínica${marca?.frase ? `: "${marca.frase}"` : ""}.`}>
+              <input className="input" maxLength={140} value={s.frase ?? ""} onChange={(ev) => setS({ ...s, frase: ev.target.value })} placeholder="Saúde ocupacional para indústrias e comércio da região" />
             </Field>
             <div><button type="button" className="btn sm" onClick={async () => { if (!sujo || (await confirmar(descartar))) onVisual(); }}><Palette size={14} />Mudar o visual da capa e do site</button></div>
           </>
@@ -1231,10 +1294,10 @@ function EditarSecao({ e, tipo, onClose, onSalvo, onVisual }: { e: Estado; tipo:
         {tipo === "sobre" && (
           <>
             {texto("texto", "Texto", 1500, 9)}
-            <span className="small" style={{ fontWeight: 600 }}>Formação</span>
-            <span className="tiny muted" style={{ marginTop: -8 }}>Aparece embaixo do texto, uma linha por item, só com o que você preencher.</span>
-            <FormacaoEditor itens={formacao} set={setFormacao} nomes={e.opcoes.formacoes} />
-            {!marca?.foto_psi && <p className="tiny muted" style={{ margin: 0 }}>Uma foto sua aparece ao lado do texto. Envie no passo Visual do site, no assistente.</p>}
+            <span className="small" style={{ fontWeight: 600 }}>Responsáveis técnicos</span>
+            <span className="tiny muted" style={{ marginTop: -8 }}>Aparecem embaixo do texto, uma linha por pessoa, só com o que você preencher.</span>
+            <ResponsaveisEditor itens={formacao} set={setFormacao} />
+            {!marca?.foto_psi && <p className="tiny muted" style={{ margin: 0 }}>Uma foto do(a) responsável aparece ao lado do texto. Envie no passo Visual do site, no assistente.</p>}
           </>
         )}
         {tipo === "onde" && <OndeCampos cad={cad} setCad={setCad} b={b} setB={setB} e={e} />}
@@ -1242,7 +1305,7 @@ function EditarSecao({ e, tipo, onClose, onSalvo, onVisual }: { e: Estado; tipo:
           <div className="col" style={{ gap: 8 }}>
             <span className="small" style={{ fontWeight: 600 }}>Fotos do espaço <span className="muted" style={{ fontWeight: 400 }}>(até 4)</span></span>
             <CampoFotos papel="espaco" formato="espaco" max={4} usadas={cad.galeria.map((g) => g.id)} rotulo="Foto do espaço" cores={[marca?.cor ?? "", marca?.cor_escura ?? ""]}
-              vazio="A sala, a recepção, a vista. Sem pessoas e sem nada de pacientes. Elas ficam salvas na hora."
+              vazio="A recepção, os consultórios, a cabine de audiometria. Sem pessoas identificáveis e sem dados de colaboradores. Elas ficam salvas na hora."
               onMudar={async (ids) => {
                 try {
                   const r = await api.put<Estado>("/site/respostas", { cadastro: { galeria: ids } });
@@ -1255,14 +1318,14 @@ function EditarSecao({ e, tipo, onClose, onSalvo, onVisual }: { e: Estado; tipo:
         {tipo === "como" && (
           <>
             {texto("texto", "Texto", 1200, 6)}
-            <span className="small" style={{ fontWeight: 600 }}>Como funcionam as sessões</span>
+            <span className="small" style={{ fontWeight: 600 }}>Como a clínica trabalha</span>
             <ItensEditor itens={s.itens ?? []} set={(itens) => setS({ ...s, itens })} max={4} chaves={["titulo", "texto"]} rotulos={["Item", "Explicação"]} novo="Somar um item" />
           </>
         )}
         {tipo === "temas" && (
           <>
             {texto("intro", "Introdução (opcional)", 300, 2)}
-            <ItensEditor itens={s.itens ?? []} set={(itens) => setS({ ...s, itens })} max={8} chaves={["titulo", "texto"]} rotulos={["Tema", "Em uma ou duas frases (opcional)"]} novo="Somar um tema" />
+            <ItensEditor itens={s.itens ?? []} set={(itens) => setS({ ...s, itens })} max={8} chaves={["titulo", "texto"]} rotulos={["Serviço", "Em uma ou duas frases (opcional)"]} novo="Somar um serviço" />
           </>
         )}
         {tipo === "primeira" && (
@@ -1289,7 +1352,7 @@ function EditarSecao({ e, tipo, onClose, onSalvo, onVisual }: { e: Estado; tipo:
             <b className="small row" style={{ gap: 6 }}><Sparkles size={14} />Pedir à IA para reescrever</b>
             <div className="pz-fichas">{PEDIDOS.map((p) => <button key={p} type="button" className="pz-ficha" disabled={refazendo || restam <= 0} onClick={() => refazer(p)}>{p}</button>)}</div>
             <form className="row" style={{ gap: 8 }} onSubmit={(ev) => { ev.preventDefault(); void refazer(pedido); }}>
-              <input className="input" maxLength={300} value={pedido} onChange={(ev) => setPedido(ev.target.value)} placeholder="Ou diga como: fale mais de casais" aria-label="O que mudar" />
+              <input className="input" maxLength={300} value={pedido} onChange={(ev) => setPedido(ev.target.value)} placeholder="Ou diga como: fale mais do portal da empresa" aria-label="O que mudar" />
               <button type="submit" className="btn sm" disabled={refazendo || restam <= 0 || !pedido.trim()}>Pedir</button>
             </form>
             {refazendo ? <span className="tiny muted">A IA está reescrevendo esta seção...</span> : <Cota recurso="site" />}
@@ -1339,7 +1402,7 @@ function AbaArtigos({ ideia }: { ideia: string | null }) {
   }, [data]);  // eslint-disable-line react-hooks/exhaustive-deps
   if (!data) return <Loading />;
   const novo = async () => { const a = await act(() => api.post<Artigo>("/artigos", { titulo: "Artigo sem título" })); if (a) navigate(`/site/artigos/${a.id}`); };
-  const datas = proximas(ov ? parse(ov.agora) : new Date()).slice(0, 3);
+  const datas = proximasSst(ov ? parse(ov.agora) : new Date()).slice(0, 3);
   return (
     <div className="artigos-psi">
       <section className="card col" style={{ gap: 14 }} aria-labelledby="artigos-t">
@@ -1355,7 +1418,7 @@ function AbaArtigos({ ideia }: { ideia: string | null }) {
         </div>
         {data.artigos.length === 0 ? (
           <Vazio cena="caderno" titulo="Nenhum artigo ainda" compacto>
-            Artigos ajudam quem procura ajuda a te conhecer e levam o seu site ao Google. Comece por uma das ideias para escrever, ou pela sua.
+            Artigos ajudam as empresas a conhecer a clínica e levam o site ao Google. Comece por uma das ideias para escrever, ou pela sua.
           </Vazio>
         ) : (
           <ul className="lista-artigos">
@@ -1377,7 +1440,7 @@ function AbaArtigos({ ideia }: { ideia: string | null }) {
       <section className="card col" style={{ gap: 12 }} aria-labelledby="ideias-t">
         <div className="col" style={{ gap: 2 }}>
           <h2 className="h3" id="ideias-t">Ideias para escrever</h2>
-          <span className="small muted">Dos seus temas e das próximas datas de saúde mental.</span>
+          <span className="small muted">Dos seus serviços e das próximas datas de saúde e segurança do trabalho.</span>
         </div>
         <ul className="pautas">
           {data.pautas.map((p) => (
@@ -1393,7 +1456,7 @@ function AbaArtigos({ ideia }: { ideia: string | null }) {
             </li>
           ))}
         </ul>
-        {data.pautas.length === 0 && data.ia && <p className="tiny muted" style={{ margin: 0 }}>Monte o site com IA, em {link("/site", "Site")}, para receber ideias a partir dos temas com que você trabalha.</p>}
+        {data.pautas.length === 0 && data.ia && <p className="tiny muted" style={{ margin: 0 }}>Monte o site com IA, em {link("/site", "Site")}, para receber ideias a partir dos serviços da clínica.</p>}
       </section>
       {escrever && <EscreverComIA inicial={escrever} onClose={() => setEscrever(null)} />}
     </div>
@@ -1421,14 +1484,14 @@ function EscreverComIA({ inicial, onClose }: { inicial: { ideia: string; pontos:
     } catch (x) { setErro((x as Error).message); setEscrevendo(false); }
   };
   return (
-    <Drawer title="Escrever com IA" sub="A IA escreve um rascunho com o seu tom e a sua abordagem. Você revisa tudo antes de publicar." onClose={onClose} sujo={sujo && !escrevendo}
+    <Drawer title="Escrever com IA" sub="A IA escreve um rascunho no tom da clínica. Você revisa tudo antes de publicar." onClose={onClose} sujo={sujo && !escrevendo}
       footer={<><button type="button" className="btn" onClick={cancelar}>Cancelar</button><button type="submit" form="escrever-ia" className="btn brand" disabled={escrevendo || !f.ideia.trim()}><Sparkles size={15} />{escrevendo ? "Escrevendo" : "Escrever o rascunho"}</button></>}>
       <form id="escrever-ia" className="form" onSubmit={enviar}>
-        <Field label="Sobre o que é o artigo?"><input className="input" required maxLength={300} value={f.ideia} onChange={(ev) => setF({ ...f, ideia: ev.target.value })} placeholder="Ansiedade antes de dormir" autoFocus /></Field>
-        <Field label="O que você quer que ele diga? (opcional)" hint="Pontos, exemplos do dia a dia, o que costuma explicar nas sessões. Números e pesquisas, só se você der a fonte.">
+        <Field label="Sobre o que é o artigo?"><input className="input" required maxLength={300} value={f.ideia} onChange={(ev) => setF({ ...f, ideia: ev.target.value })} placeholder="Quando o exame periódico vence" autoFocus /></Field>
+        <Field label="O que você quer que ele diga? (opcional)" hint="Pontos, exemplos do dia a dia, o que a clínica costuma explicar ao RH. Números e normas, só se você der a fonte.">
           <textarea className="input" rows={5} maxLength={1200} value={f.pontos} onChange={(ev) => setF({ ...f, pontos: ev.target.value })} />
         </Field>
-        <Field label="Para quem? (opcional)"><input className="input" maxLength={120} value={f.publico} onChange={(ev) => setF({ ...f, publico: ev.target.value })} placeholder="Adultos que trabalham muito" /></Field>
+        <Field label="Para quem? (opcional)"><input className="input" maxLength={120} value={f.publico} onChange={(ev) => setF({ ...f, publico: ev.target.value })} placeholder="RH de indústrias" /></Field>
         <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
           <span>Tamanho</span>
           <div className="toggle-row" role="radiogroup" aria-label="Tamanho">
@@ -1438,7 +1501,7 @@ function EscreverComIA({ inicial, onClose }: { inicial: { ideia: string; pontos:
         {escrevendo && <p className="small muted" aria-live="polite" style={{ margin: 0 }}>Escrevendo o rascunho. Leva uns trinta segundos.</p>}
         {erro && <p className="note" role="alert" style={{ background: "var(--bad-soft)", borderColor: "transparent", color: "var(--bad)" }}>{erro}</p>}
         <Cota recurso="artigo" />
-        <p className="tiny muted" style={{ margin: 0 }}>Este rascunho usa 1 pedido de IA para artigos. A IA segue as regras do CFP: sem promessa de resultado, sem diagnóstico do leitor, sem números inventados, e com o CVV quando o tema pede.</p>
+        <p className="tiny muted" style={{ margin: 0 }}>Este rascunho usa 1 pedido de IA para artigos. A IA escreve sem promessa de resultado, sem diagnóstico do leitor e sem números inventados.</p>
       </form>
     </Drawer>
   );
@@ -1633,8 +1696,8 @@ function EditorArtigo({ id }: { id: number }) {
   const raiz = `/c/${marca.slug}`;
   const linkSite = `${raiz}/artigos/${a.slug}${publicado ? "" : "?previa=1"}`;
   const urlPublica = `${location.origin}${raiz}/artigos/${a.slug}`;
-  const avisosLocais = verificar(`${a.titulo}\n${a.resumo}\n${a.corpo ?? ""}`, { crp: marca.crp, titulo_prof: marca.titulo_prof ?? "", nome: marca.nome });
-  const avisos = [...new Set([...(a.avisos ?? []), ...avisosLocais.map((x) => x.texto)])];
+  // the clinic's publicity, read here (the CFP's reading in lib/etica.ts is a psychologist's)
+  const avisos = [...new Set([...(a.avisos ?? []), ...verificarCfm(`${a.titulo}\n${a.resumo}\n${a.corpo ?? ""}`)])];
   const copiar = async () => { try { await navigator.clipboard.writeText(urlPublica); toast("Link copiado."); } catch { toast("Não deu para copiar.", true); } };
   const temBanner = a.capa_tipo === "banner" && !!a.capa && !!a.capa_url;
   const semIa = a.ia === false;
@@ -1659,11 +1722,11 @@ function EditorArtigo({ id }: { id: number }) {
               <button type="button" className="btn sm" onClick={() => inserir("*", "*")}><Italic size={15} />Itálico</button>
             </div>
             <textarea ref={corpoRef} className="input corpo-editor" rows={20} aria-labelledby="corpo-rotulo" value={a.corpo ?? ""} onChange={(ev) => mudar({ corpo: ev.target.value })}
-              placeholder={"Comece pelo que a pessoa sente ou pergunta.\n\n## Um subtítulo\n\nParágrafos curtos, com uma linha em branco entre eles.\n\n- Um item de lista\n- Outro item"} />
+              placeholder={"Comece pela dúvida que a empresa tem.\n\n## Um subtítulo\n\nParágrafos curtos, com uma linha em branco entre eles.\n\n- Um item de lista\n- Outro item"} />
             <span className="hint">Uma linha em branco separa os parágrafos. "## " no começo da linha faz um subtítulo, "- " um item de lista, **duas estrelas** deixam em negrito e *uma* em itálico.</span>
           </div>
           <Field label="Temas (separe por vírgula)">
-            <input className="input" value={a.temas.join(", ")} onChange={(ev) => mudar({ temas: ev.target.value.split(",").map((x) => x.trimStart()).slice(0, 6) })} placeholder="Ansiedade, Sono" />
+            <input className="input" value={a.temas.join(", ")} onChange={(ev) => mudar({ temas: ev.target.value.split(",").map((x) => x.trimStart()).slice(0, 6) })} placeholder="Exames periódicos, NR-7" />
           </Field>
         </section>
         <aside className="col" style={{ gap: 14, minWidth: 0 }}>
@@ -1683,7 +1746,7 @@ function EditorArtigo({ id }: { id: number }) {
             <span className="tiny muted">A capa aparece no site e quando alguém compartilha o link no WhatsApp ou no Instagram.</span>
           </section>
           {avisos.length > 0 && (
-            <section className="card col avisos-site" aria-label="Avisos do Código de Ética">
+            <section className="card col avisos-site" aria-label="Avisos para revisar">
               <b className="small">Revise antes de publicar</b>
               <ul>{avisos.map((x) => <li key={x} className="small">{x}</li>)}</ul>
             </section>
@@ -1708,9 +1771,7 @@ function EditorArtigo({ id }: { id: number }) {
             <div className="row wrap" style={{ gap: 8 }}>
               <a className="btn sm" href={linkSite} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} />{publicado ? "Ver no site" : "Ver a prévia"}</a>
               {publicado && <button type="button" className="btn sm" onClick={copiar}><Copy size={14} />Copiar o link</button>}
-              {publicado && <button type="button" className="btn sm" onClick={() => navigate(`/divulgacao?modelo=artigo-${a.id}`)}>Virar post</button>}
             </div>
-            {!publicado && <span className="tiny muted">Depois de publicado, o artigo vira post para o Instagram em Divulgação.</span>}
           </section>
         </aside>
       </div>

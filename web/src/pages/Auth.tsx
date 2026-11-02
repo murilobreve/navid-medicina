@@ -4,11 +4,11 @@ import { api, type ApiError } from "../lib/api";
 import { baixarTexto, vcard } from "../lib/vcard";
 import { DIAS, DIAS_CURTOS, dm, first, hm, parse } from "../lib/format";
 import { navigate, onLink, useLocation } from "../lib/router";
-import { aplicarMarca, aplicarTemaPaciente, lerPrevia, limparPrevia, menor, PALETAS, textoModalidade, type Marca } from "../lib/marca";
+import { aplicarMarca, aplicarTemaPaciente, lerPrevia, limparPrevia, naCidade, PALETAS, type Marca } from "../lib/marca";
 import { Field } from "../components/ui";
 import { CampoSenha, SenhaNova, senhaPronta } from "../components/Senha";
 import { Assinatura, Cena } from "../components/Desenhos";
-import { BoasVindas, Capa, FeitoCom, Galeria, QuemAtende, Retrato } from "../components/Marca";
+import { BoasVindas, Capa, comCrm, FeitoCom, Galeria, linkProposta, QuemAtende, responsavelTecnico, Retrato } from "../components/Marca";
 import type { CadastroIniciado, Entrada, Enviado, LivresPublicos, Reenviado, User } from "../lib/types";
 import { LinksLegais } from "../components/LinksLegais";
 // the consultório's own site, when it has one published: loaded only then
@@ -27,9 +27,9 @@ function Passos({ atual, total }: { atual: number; total: number }) {
   );
 }
 
-/** Navid's own doors (entrar, criar): the consultório at night on the left, the form on the right (`largo`: a wider
- *  form, for the approaches). A patient's door (the invite) keeps the consultório's own name and colours on one card,
- *  and the wide steps too. `aba`: the browser tab's title. */
+/** Navid's own doors (entrar, criar): a clipboard of the day's exams on the left, the form on the right (`largo`: a
+ *  wider form). An invite's door keeps the clinic's own name and colours on one card, and the wide steps too.
+ *  `aba`: the browser tab's title. */
 function Frame({ title, sub, children, wide, largo, marca, aba, passos }: { title: string; sub?: ReactNode; children: ReactNode; wide?: boolean; largo?: boolean;
   marca?: Marca | null; aba?: string; passos?: { atual: number; total: number } }) {
   useEffect(() => { aplicarMarca(marca ?? null); }, [marca]);
@@ -37,9 +37,9 @@ function Frame({ title, sub, children, wide, largo, marca, aba, passos }: { titl
   if (!marca && !wide) return (
     <div className={`auth-dupla ${largo ? "largo" : ""}`}>
       <aside className="auth-arte" aria-hidden="true">
-        <Cena nome="consultorio-noite" />
-        <h2>Um espaço para o seu trabalho.</h2>
-        <p>A clínica organizada para você estar presente em cada encontro.</p>
+        <Cena nome="tarefas" />
+        <h2>Saúde ocupacional em ordem.</h2>
+        <p>Exames, ASOs, PCMSO, PGR e eSocial num lugar só, com cada empresa acompanhando pelo portal.</p>
       </aside>
       <main className="auth-form" id="conteudo">
         <a href="/" onClick={onLink("/")} aria-label="Navid, página inicial"><Assinatura largura={130} /></a>
@@ -58,7 +58,7 @@ function Frame({ title, sub, children, wide, largo, marca, aba, passos }: { titl
     <div className={`auth-wrap ${comCapa ? "com-capa" : ""} ${marca ? "com-marca" : ""}`}>
       {comCapa && marca && <Capa m={marca} className="auth-capa" />}
       {marca ? (
-        <div className="auth-lockup c"><Retrato m={marca} size={44} /><span className="col" style={{ gap: 0 }}><b>{marca.nome_consultorio}</b>{marca.crp && <span className="tiny muted">{marca.nome}, CRP {marca.crp}</span>}</span></div>
+        <div className="auth-lockup c"><Retrato m={marca} size={44} /><span className="col" style={{ gap: 0 }}><b>{marca.nome_consultorio}</b>{marca.crp && <span className="tiny muted">{marca.nome}, {comCrm(marca.crp)}</span>}</span></div>
       ) : (
         <a className="auth-lockup" href="/" onClick={onLink("/")} aria-label="Navid, página inicial"><Assinatura largura={130} /></a>
       )}
@@ -180,7 +180,7 @@ const celularOk = (v: string) => { const d = v.replace(/\D/g, ""); return /^\d\d
 const CADASTRO = "navid:cadastro";
 type CadastroGuardado = { f: Record<string, string | boolean>; cad: CadastroIniciado | null; passo: number; confirmado: { email: string; celular: string } | null; em: number };
 
-/** A psychologist's own consultório: the account, the e-mail and the phone confirmed by codes, then the approaches.
+/** An occupational clinic of its own: the account, the e-mail and the phone confirmed by codes, then what comes next.
  *  The free month starts with it, without a card. */
 export function Setup({ onDone, codigo, sms = true, cobranca = false }: { onDone: () => void; codigo?: boolean; sms?: boolean; cobranca?: boolean }) {
   const previa = useState(lerPrevia)[0];  // what was tried in "Ver como fica o seu", if anything
@@ -259,7 +259,7 @@ export function Setup({ onDone, codigo, sms = true, cobranca = false }: { onDone
         {confirmado && !f.senha && <p className="note brand small" role="status" style={{ margin: 0 }}>O seu e-mail{confirmado.celular && sms ? " e o seu celular já estão confirmados" : " já está confirmado"}. A senha não fica guardada no navegador: crie de novo para continuar.</p>}
         <Field label="Seu nome profissional" hint={erroDe("nome")}><input id="cad-nome" className={`input ${erroDe("nome") ? "erro" : ""}`} aria-invalid={!!erroDe("nome")} required value={f.nome} onChange={(e) => mudar("nome", { nome: e.target.value })} autoComplete="name" autoFocus /></Field>
         <Field label="Nome da clínica (opcional)" hint="Como as empresas e os colaboradores vão ver. Sem nome, aparece o seu."><input className="input" value={f.nome_consultorio} onChange={(e) => setF({ ...f, nome_consultorio: e.target.value })} placeholder={f.nome ? `Clínica ${f.nome}` : "Ocupar Saúde Ocupacional"} /></Field>
-        <Field label="CRM do médico responsável (opcional)" hint="Número do registro; vai no ASO quando você mesmo examina."><input className="input" value={f.crp} onChange={(e) => setF({ ...f, crp: e.target.value })} /></Field>
+        <Field label="CRM do médico responsável técnico (opcional)" hint="Número e UF, por exemplo 123456/SP. Vai na página da clínica e no ASO quando você mesmo examina."><input className="input" value={f.crp} onChange={(e) => setF({ ...f, crp: e.target.value })} placeholder="123456/SP" /></Field>
         <Field label="E-mail" hint={erroDe("email")}><input id="cad-email" className={`input ${erroDe("email") ? "erro" : ""}`} aria-invalid={!!erroDe("email")} type="email" required value={f.email} onChange={(e) => mudar("email", { email: e.target.value })} autoComplete="email" /></Field>
         <Field label="Celular (WhatsApp)" hint={erroDe("celular") ?? (sms ? "Com DDD. Mandamos um código por SMS para confirmar." : "Com DDD.")}>
           <input id="cad-celular" className={`input ${erroDe("celular") ? "erro" : ""}`} aria-invalid={!!erroDe("celular")} type="tel" inputMode="tel" required value={f.celular} onChange={(e) => mudar("celular", { celular: e.target.value })} autoComplete="tel-national" placeholder="(11) 98765-4321" />
@@ -433,7 +433,11 @@ function CodigoDoConvite({ pedido, marca, enviar, voltar, voltarRotulo, pronto, 
 export type EtapaEntrada = "entrar" | "codigo" | "senha";
 
 /** The title of a login card on a clinic's page (its own page and its site), at each step of the form. */
-export const tituloEntrada = (e: EtapaEntrada) => (e === "senha" ? "Criar uma senha nova" : e === "codigo" ? "Confirme que é você" : "Entrar na clínica");
+export const tituloEntrada = (e: EtapaEntrada) => (e === "senha" ? "Criar uma senha nova" : e === "codigo" ? "Confirme que é você" : "Entrar");
+
+/** Under the login on a clinic's page and site: who comes in there, and how the first access happens. */
+export const QUEM_ENTRA = "Para o RH das empresas clientes e para a equipe da clínica, com o e-mail e a senha de cada um.";
+export const PRIMEIRO_ACESSO = "Primeiro acesso? A senha é criada pelo link do convite que a clínica manda por e-mail ou WhatsApp.";
 
 /** The login a browser started (its token and, on a test server, its code): back on the form, the same e-mail and the
  *  right password bring the same code back instead of sending another one (plano.segundo_fator). For this tab only. */
@@ -523,14 +527,13 @@ export function useMarcaPublica(slug: string, q = "") {
 /** The title and description Google reads on the consultório's front page (never only its name). */
 export const tituloDaClinica = (m: Marca): [string, string | undefined] => (PAGINA?.slug === m.slug ? [PAGINA.titulo, PAGINA.descricao] : [m.nome_consultorio, undefined]);
 
-/** The consultório's own page, /c/<slug>: the link in the Instagram bio. Who it is, a way to ask for a first
- *  conversation (it lands in the waiting list), WhatsApp and Instagram, and the door for its patients. */
+/** The clinic's own page, /c/<slug>, for the client companies: who the clinic is and who answers for it (the
+ *  technical director with the CRM), where it is, a way to ask for a proposal (WhatsApp) and the door of the company
+ *  portal, which is also the team's. Navid Medicina do Trabalho: the psychology parts of this page (sessions to book,
+ *  the approaches, the patients' door, the CVV) stay out. */
 export function ConsultorioPage({ slug, onDone, logado, entrar = false }: { slug: string; onDone: () => void; logado: User | null; entrar?: boolean }) {
-  // /c/<slug>/entrar (the link the psychologist sends a patient who lost the address) opens on the login form
-  const [modo, setModo] = useState<"inicio" | "conversa" | "enviado" | "entrar">(entrar ? "entrar" : "inicio");
-  const [quem, setQuem] = useState("");
-  const [pedido, setPedido] = useState<string | null>(null);
-  const [escolhido, setEscolhido] = useState<string | null>(null);  // a time picked on the page itself
+  // /c/<slug>/entrar (the link a company's HR or the team keeps) opens on the login form
+  const [modo, setModo] = useState<"inicio" | "entrar">(entrar ? "entrar" : "inicio");
   const [etapa, setEtapa] = useState<EtapaEntrada>("entrar");  // the login card's step: its title follows it
   // ?previa=<token>: the page as a proposal of Personalizar com IA would make it (only the parts in ?partes=)
   const params = useLocation().params;
@@ -558,9 +561,12 @@ export function ConsultorioPage({ slug, onDone, logado, entrar = false }: { slug
   if (bad) return <Frame title="Clínica não encontrada" sub={bad}><a className="btn" href="/" onClick={onLink("/")}>Ir para o Navid</a></Frame>;
   if (!m) return <div className="auth-wrap"><p className="muted">Um instante.</p></div>;
   if (m.site && modo !== "entrar") return <Suspense fallback={<div className="auth-wrap"><p className="muted">Um instante.</p></div>}><SitePublico m={m} slug={slug} logado={logado} onDone={onDone} /></Suspense>;
-  const psi = first(m.nome) || "a clínica";
-  const fotoNoTopo = !m.foto && !!m.foto_psi;  // no logo: the psychologist's photo in the big circle, not initials
-  const zap = m.whatsapp ? `https://wa.me/${m.whatsapp.length <= 11 ? "55" : ""}${m.whatsapp}?text=${encodeURIComponent(`Oi, ${psi}. Vi a sua página e queria saber sobre o atendimento.`)}` : "";
+  const fotoNoTopo = !m.foto && !!m.foto_psi;  // no logo: the responsible's photo in the big circle, not initials
+  const proposta = linkProposta(m);
+  const rt = responsavelTecnico(m);
+  const cidade = m.endereco?.cidade || m.cidade;
+  // someone already in: back to their own area (a company's HR to its portal, the team to the clinic)
+  const voltar = logado && !m.previa ? (logado.papel === "empresa" ? "Ir para o portal da empresa" : "Voltar à clínica") : "";
   return (
     <div className={`bio ${m.estilo?.pagina === "simples" ? "simples" : ""}`}>
       {m.previa && <div className="previa-faixa" role="status"><i aria-hidden />Prévia: ainda não está no ar</div>}
@@ -570,49 +576,37 @@ export function ConsultorioPage({ slug, onDone, logado, entrar = false }: { slug
           <Retrato m={fotoNoTopo ? { ...m, foto: m.foto_psi ?? "", foto_tipo: "foto" } : m} size={104} />
           <h1>{m.nome_consultorio}</h1>
           {m.frase && <p className="bio-frase">{m.frase}</p>}
-          <span className="muted row" style={{ gap: 8, justifyContent: "center" }}>
-            {m.foto_psi && !fotoNoTopo && <img className="retrato" src={menor(m.foto_psi, 160)} alt="" width={28} height={28} />}
-            {m.nome_consultorio === m.nome ? (m.titulo_prof || "Psicologia") : m.titulo_prof ? `${m.titulo_prof} ${m.nome}` : m.nome}{m.crp ? `, CRP ${m.crp}` : ""}
-          </span>
-          <span className="small muted">{textoModalidade(m)}</span>
+          <span className="muted">Medicina e segurança do trabalho{cidade ? ` ${naCidade(cidade)}` : ""}</span>
+          {rt && <span className="small muted">{rt}</span>}
         </header>
         {m.apresentacao && <p className="bio-texto">{m.apresentacao}</p>}
-        {m.abordagens.length > 0 && <div className="row wrap" style={{ gap: 6, justifyContent: "center" }}>{m.abordagens.map((a) => <span key={a} className="chip brand">{a}</span>)}</div>}
 
         {modo === "inicio" && (
           <div className="bio-acoes">
-            <button type="button" className="btn primary lg" onClick={() => { setEscolhido(null); setModo("conversa"); }}>{m.aceitando === false || m.aceitando === 0 ? "Entrar na lista de espera" : "Quero marcar uma conversa"}</button>
-            {zap && <a className="btn lg" href={zap} target="_blank" rel="noreferrer">Conversar no WhatsApp</a>}
-            {m.instagram && <a className="btn lg" href={`https://instagram.com/${m.instagram}`} target="_blank" rel="noreferrer">@{m.instagram} no Instagram</a>}
-            {logado && !m.previa ? <a className="btn lg ghost" href="/" onClick={onLink(logado.papel === "pac" ? "/paciente" : "/")}>Voltar à clínica</a>
-              : <button type="button" className="btn lg ghost" onClick={() => setModo("entrar")}>Já sou paciente, entrar</button>}
+            {voltar ? <a className="btn primary lg" href="/" onClick={onLink("/")}>{voltar}</a>
+              : <button type="button" className="btn primary lg" onClick={() => setModo("entrar")}>Portal da empresa: entrar</button>}
+            {proposta && <a className="btn lg" href={proposta} target="_blank" rel="noreferrer">Fale com a clínica: peça uma proposta</a>}
+            {m.instagram && <a className="btn lg ghost" href={`https://instagram.com/${m.instagram}`} target="_blank" rel="noreferrer">@{m.instagram} no Instagram</a>}
           </div>
         )}
-        {modo === "inicio" && m.mostrar_horarios && (m.aceitando ?? true) && <HorariosNaPagina slug={slug} psi={psi} onEscolher={(h) => { setEscolhido(h); setModo("conversa"); }} />}
         {modo === "inicio" && <OndeAtendo m={m} />}
-        {modo === "inicio" && <QuemAtende m={m} />}
+        {modo === "inicio" && <QuemAtende m={m} titulo="Equipe" />}
         {modo === "inicio" && <Galeria m={m} />}
-        {modo === "conversa" && <Interesse m={m} slug={slug} inicial={escolhido} onVoltar={() => setModo("inicio")} onEnviado={(n, h) => { setQuem(n); setPedido(h); setModo("enviado"); }} />}
-        {modo === "enviado" && (
-          <div className="card col" style={{ gap: 8 }}>
-            <h2 className="h3">Pronto, {first(quem)}.</h2>
-            <p>{psi[0].toUpperCase() + psi.slice(1)} recebeu o seu contato e vai responder pelo WhatsApp{pedido ? ` para confirmar ${DIAS[parse(pedido).getDay()]}, ${dm(pedido)} às ${hm(pedido)}` : ""}.</p>
-            <div><button type="button" className="btn" onClick={() => setModo("inicio")}>Voltar</button></div>
-          </div>
-        )}
         {modo === "entrar" && (
           <div className="card col" style={{ gap: 12 }}>
-            <h2 className="h3">{tituloEntrada(etapa)}</h2>
+            <div className="col" style={{ gap: 4 }}>
+              <h2 className="h3">{tituloEntrada(etapa)}</h2>
+              {etapa === "entrar" && <p className="small muted" style={{ margin: 0 }}>{QUEM_ENTRA}</p>}
+            </div>
             <LoginForm onDone={onDone} slug={slug} onEtapa={setEtapa} />
             {/* the code and the new password have their own way back to the form */}
             {etapa === "entrar" && <>
-              <p className="small muted">Primeira vez? A conta é criada pelo link de convite que {psi} envia no WhatsApp.</p>
-              <div><button type="button" className="btn ghost" onClick={() => setModo("inicio")}>Voltar</button></div>
+              <p className="small muted">{PRIMEIRO_ACESSO}</p>
+              <div><button type="button" className="btn ghost" onClick={() => setModo("inicio")}>{m.site ? "Ver o site da clínica" : "Voltar à página da clínica"}</button></div>
             </>}
           </div>
         )}
         {modo === "inicio" && !m.previa && <div style={{ textAlign: "center" }}><button type="button" className="linkbtn small bio-contato" onClick={() => salvarContato(m)}>Salvar o contato no celular</button></div>}
-        <p className="tiny muted" style={{ textAlign: "center" }}>Em emergência, ligue 188 (CVV, 24 horas) ou 192 (SAMU).</p>
         <div className="auth-pe"><FeitoCom /><LinksLegais /></div>
       </main>
     </div>
@@ -801,8 +795,8 @@ export function HorariosNaPagina({ slug, psi, onEscolher, titulo = "Horários li
   );
 }
 
-/** Where the consultório sees people in person, with the map. Nothing when it is online only (the header says so). */
-export function OndeAtendo({ m, titulo = "Onde atendo" }: { m: Marca; titulo?: string }) {
+/** Where the clinic is, with the map. Nothing while the address is not shown (Meu site, Onde atende). */
+export function OndeAtendo({ m, titulo = "Onde fica a clínica" }: { m: Marca; titulo?: string }) {
   const e = m.endereco;
   if (!e) return null;
   const linha = [e.logradouro, e.bairro].filter(Boolean).join(", "), cidade = [e.cidade, e.uf].filter(Boolean).join(", ");
@@ -815,7 +809,6 @@ export function OndeAtendo({ m, titulo = "Onde atendo" }: { m: Marca; titulo?: s
         <div className="col" style={{ gap: 2 }}>
           <span>{linha}</span>
           <span className="small muted">{cidade}{e.cep ? `, CEP ${e.cep.replace(/^(\d{5})(\d{3})$/, "$1-$2")}` : ""}</span>
-          {m.modalidade !== "presencial" && <span className="small muted">E também online, por vídeo.</span>}
         </div>
       </div>
       <div><a className="btn" href={mapa} target="_blank" rel="noopener noreferrer">Abrir no mapa</a></div>
@@ -823,11 +816,12 @@ export function OndeAtendo({ m, titulo = "Onde atendo" }: { m: Marca; titulo?: s
   );
 }
 
-/** "Salvar o contato no celular": the consultório as a contact card (only what the page itself shows). */
+/** "Salvar o contato no celular": the clinic as a contact card (only what the page itself shows), with the technical
+ *  director's CRM as the title (the card's own field would write it as a CRP). */
 export function salvarContato(m: Marca) {
   const url = `${location.origin}${location.pathname}`;
-  baixarTexto(vcard({ nome_consultorio: m.nome_consultorio, nome: m.nome, titulo: m.titulo_prof || "", crp: m.crp, whatsapp: m.whatsapp || "",
-    url, instagram: m.instagram || "", frase: m.frase || "", endereco: m.endereco }), `${m.slug || "consultorio"}.vcf`, "text/vcard");
+  baixarTexto(vcard({ nome_consultorio: m.nome_consultorio, nome: m.nome, titulo: m.crp ? `Médico(a) responsável técnico(a), ${comCrm(m.crp)}` : "Medicina e segurança do trabalho",
+    crp: "", whatsapp: m.whatsapp || "", url, instagram: m.instagram || "", frase: m.frase || "", endereco: m.endereco }), `${m.slug || "clinica"}.vcf`, "text/vcard");
 }
 
 function Apresentacao({ m }: { m: Marca }) {
@@ -1037,7 +1031,7 @@ export function ConviteEquipe({ slug, token, onDone, logado }: { slug: string; t
         )}
         <Err msg={s.err} />
         <button type="submit" className="btn primary lg" disabled={s.busy || !aceito || !senhaPronta(senha, repetir)}>{s.busy ? "Entrando" : "Criar senha e entrar"}</button>
-        <p className="tiny muted">Depois, você entra pela página de entrada do Navid com este e-mail e vê só o que a sua função permite. Os dados clínicos dos pacientes ficam só com quem atende.</p>
+        <p className="tiny muted">Depois, você entra pela página de entrada do Navid com este e-mail e vê só o que a sua função permite. Os resultados dos exames ficam só com a área clínica de cada um, sob sigilo médico.</p>
         <p className="tiny muted">Ao criar a senha, você concorda com os <a href="/termos" target="_blank" rel="noopener">Termos de Uso</a> e a <a href="/privacidade" target="_blank" rel="noopener">Política de Privacidade</a> do Navid.</p>
       </form>
     </Frame>

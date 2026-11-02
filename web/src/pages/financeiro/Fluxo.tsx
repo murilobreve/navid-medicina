@@ -6,7 +6,7 @@ import { dm } from "../../lib/format";
 import { navigate, useLocation } from "../../lib/router";
 import { Chip, ErrorBox, Kpi, Loading, Vazio, useAction, useData } from "../../components/ui";
 import type { Fluxo as FluxoT, Movimento, TotaisFluxo } from "../../lib/types";
-import { diaCurto, diaLongo, Ferramentas, nomeForma, reais, ReceberDrawer, rotuloPeriodo, SeletorPeriodo, SITUACAO, usePeriodo, Valor } from "./comum";
+import { diaCurto, diaLongo, Ferramentas, nomeCategoria, nomeForma, reais, ReceberDrawer, rotuloPeriodo, SeletorPeriodo, SITUACAO, usePeriodo, Valor } from "./comum";
 import { GraficoFluxo, gruposDias } from "./Grafico";
 import { EditarLancamento, NovaEntrada, NovaSaida, SaldoInicial } from "./Lancar";
 
@@ -78,7 +78,7 @@ export default function Fluxo() {
         </div>
       )}
       <div className="kstrip k6">
-        <Kpi lead label="Entrou no caixa" value={reais(t.entrou)} sub={`recebido ${nome}`} hint="Sessões e convênios pagos (sem o que o convênio reteve ou glosou) e as outras entradas, no dia em que chegaram." />
+        <Kpi lead label="Entrou no caixa" value={reais(t.entrou)} sub={`recebido ${nome}`} hint="As faturas pagas pelas empresas (sem o imposto que elas retiveram) e as outras entradas, no dia em que chegaram." />
         <Kpi label="Saiu do caixa" value={reais(t.saiu)} sub={`pago ${nome}`} hint="Custos, impostos e outras saídas, no dia em que foram pagos." />
         <Kpi label={t.resultado >= 0 ? `Sobra ${nome}` : `Faltou ${no}`} value={reais(Math.abs(t.resultado))} bad={t.resultado < 0} sub="entrou menos saiu" />
         <Kpi label="A entrar" value={reais(t.previsto_entrar)} sub={t.atrasado_entrar ? <span style={{ color: "var(--bad)" }}>{reais(t.atrasado_entrar)} em atraso</span> : `ainda a receber ${nome}`} />
@@ -119,7 +119,7 @@ export default function Fluxo() {
         {movs.length === 0 ? (
           <Vazio compacto cena="custos" titulo={data.movimentos.length ? "Nada com esse filtro" : "Nenhum movimento neste período"}
             acao={!data.movimentos.length ? <div className="row wrap" style={{ gap: 8, justifyContent: "center" }}><button type="button" className="btn sm" onClick={() => setNovo("entrada")}><Plus size={14} />Nova entrada</button><button type="button" className="btn sm" onClick={() => setNovo("saida")}><Minus size={14} />Nova saída</button></div> : undefined}>
-            {data.movimentos.length ? "Mude o filtro ou ligue os previstos." : "As sessões, as contas e o que você lançar aparecem aqui, dia a dia."}
+            {data.movimentos.length ? "Mude o filtro ou ligue os previstos." : "As faturas das empresas, as contas e o que você lançar aparecem aqui, dia a dia."}
           </Vazio>
         ) : (
           <div className="fin-dias">
@@ -148,7 +148,7 @@ export default function Fluxo() {
 }
 
 /** One movement: what it was, from where or to what, who, how much, and whether it happened. A click opens it where
- *  it lives (the patient, Custos, or the entry here); what is expected has its "Registrar recebimento" or "pagamento" at hand. */
+ *  it lives (Custos, or the entry here); what is expected has its "Registrar recebimento" or "pagamento" at hand. */
 export function LinhaMovimento({ m, hoje, onEditar }: { m: Movimento; hoje: string; onEditar?: (id: number) => void }) {
   const acesso = useAcesso();
   const pode = acesso.pode(m.fonte === "cobranca" ? "financeiro_cobrar" : "financeiro_caixa");  // what the server lets this person register
@@ -170,6 +170,7 @@ export function LinhaMovimento({ m, hoje, onEditar }: { m: Movimento; hoje: stri
   // a session reads by whom it was with; anything else by what it was
   const sessao = m.fonte === "cobranca";
   const titulo = sessao ? m.quem : m.descricao, detalhe = sessao ? m.descricao : m.quem;
+  const categoria = nomeCategoria(m);  // in the clinic's words (comum.tsx)
   return (
     <li className={`fin-mov ${m.tipo} ${aberto && m.fonte !== "calculado" ? "aberto" : ""}`}>
       <button type="button" className="fin-mov-corpo" onClick={abrir}>
@@ -177,7 +178,7 @@ export function LinhaMovimento({ m, hoje, onEditar }: { m: Movimento; hoje: stri
           <b>{titulo}</b>
           <span className="fin-mov-meta">
             {detalhe && <span className="small muted">{detalhe}</span>}
-            {m.nome_categoria !== "Sessão" && m.nome_categoria !== titulo && <Chip tone="outline">{m.nome_categoria}</Chip>}
+            {m.nome_categoria !== "Sessão" && categoria !== titulo && <Chip tone="outline">{categoria}</Chip>}
             {m.fonte === "calculado" && m.base && <span className="tiny muted">{m.base}</span>}
             {m.retido > 0 && <span className="tiny muted">{reais(m.retido)} retido</span>}
             {m.glosa > 0 && <span className="tiny muted">{reais(m.glosa)} de glosa</span>}
