@@ -103,7 +103,8 @@ def lista(empresa_id: int | None = None, situacao: str = "") -> list[dict]:
 @router.get("/oc/faturas")
 def listar(empresa_id: int | None = None, situacao: str = ""):
     exigir("financeiro_ver")
-    faturas = lista(empresa_id, situacao)
+    todas = lista(empresa_id)
+    faturas = [f for f in todas if not situacao or f["situacao"] == situacao]
     # o que ainda não foi faturado: o mês passado de cada empresa ativa com algo a cobrar
     comp = _competencia(None)
     a_faturar = []
@@ -117,9 +118,10 @@ def listar(empresa_id: int | None = None, situacao: str = ""):
             a_faturar.append({"empresa_id": e["id"], "empresa": e["nome"], "competencia": comp, "competencia_nome": nome_mes(comp),
                               "itens": len(itens), "total": round(sum(i["total"] for i in itens), 2)})
     return {"faturas": faturas, "a_faturar": a_faturar,
-            "resumo": {"abertas": round(sum(f["valor"] for f in faturas if f["situacao"] == "aberta"), 2),
-                       "atrasadas": round(sum(f["valor"] for f in faturas if f["situacao"] == "atrasada"), 2),
-                       "pagas": round(sum(f["valor"] for f in faturas if f["situacao"] == "paga"), 2)}}
+            # the totals of every invoice, whatever the filter
+            "resumo": {"abertas": round(sum(f["valor"] for f in todas if f["situacao"] == "aberta"), 2),
+                       "atrasadas": round(sum(f["valor"] for f in todas if f["situacao"] == "atrasada"), 2),
+                       "pagas": round(sum(f["valor"] for f in todas if f["situacao"] == "paga"), 2)}}
 
 
 @router.post("/oc/faturas/previa")
@@ -208,6 +210,8 @@ def acao(fid: int, acao: str, body: dict = Body(default={})):
             c.execute("UPDATE lancamentos SET pago_em = NULL WHERE id = ?", (f["lancamento_id"],))
             registrar(c, f"Desfez o pagamento da fatura de {nome_mes(f['competencia'])} de {f['empresa']}.")
         elif acao == "cancelar":
+            if db.value("SELECT pago_em FROM lancamentos WHERE id = ?", f["lancamento_id"]):
+                erro("Esta fatura já foi paga: desfaça o pagamento antes de cancelar, para o dinheiro sair do fluxo de caixa junto.", 409)
             c.execute("UPDATE faturas SET status = 'cancelada' WHERE id = ?", (fid,))
             c.execute("DELETE FROM lancamentos WHERE id = ? AND pago_em IS NULL", (f["lancamento_id"],))
             c.execute("UPDATE atendimentos SET fatura_id = NULL WHERE fatura_id = ?", (fid,))

@@ -15,36 +15,36 @@ type Navid = { email: string; whatsapp: string; preco: number | null };
 
 /** What the platform does, in four groups of three, each beside a real screen of it. */
 const GRUPOS: { id: string; titulo: string; icone: NomeIcone; resumo: string; tela: { src: string; alt: string; cel?: boolean }; itens: [LucideIcon, string, string][] }[] = [
-  { id: "rotina", titulo: "A rotina da clínica, organizada", icone: "agenda", resumo: "Menos tempo com agenda e recado, mais tempo com quem você atende.",
-    tela: { src: "/lp/agenda.webp", alt: "A agenda da semana no Navid, com as sessões de cada dia" }, itens: [
-    [CalendarCheck, "Agenda inteligente", "Sessões, eventos e bloqueios num só lugar, com sugestão dos melhores horários para cada paciente."],
-    [Repeat, "Lembretes que confirmam", "Lembretes automáticos pelo WhatsApp, com um botão para o paciente confirmar a sessão."],
-    [ListOrdered, "Pedidos de horário e lista de espera", "Quem escolhe um horário na sua página aparece nos pedidos, e você confirma com um clique. Quem só deixa o contato entra na lista de espera."],
+  { id: "rotina", titulo: "O dia da clínica, do pedido ao ASO", icone: "agenda", resumo: "Agenda e ordem de chegada, cada profissional na sua etapa, o ASO pronto para entregar.",
+    tela: { src: "/lp/agenda.webp", alt: "A agenda da semana no Navid" }, itens: [
+    [CalendarCheck, "Fila do dia por etapa", "Recepção, triagem de enfermagem, exames complementares, exame clínico e ASO: cada um vê quem está esperando por ele."],
+    [Repeat, "Convocação automática", "O Navid calcula o próximo exame de cada colaborador pela NR-7 e pelo PCMSO, e prepara a mensagem para o RH."],
+    [ListOrdered, "Pedidos das empresas", "A empresa pede o exame pelo portal e a clínica marca com um clique."],
   ] },
-  { id: "clinica", titulo: "A prática clínica, do seu jeito", icone: "prontuario", resumo: "Registros que seguem a sua abordagem, com o sigilo que a profissão pede.",
-    tela: { src: "/lp/prontuario.webp", alt: "O prontuário de um paciente no Navid, com as evoluções das sessões" }, itens: [
-    [FolderOpen, "Prontuário por abordagem", "Evoluções, formulação do caso e plano de tratamento com os modelos da sua abordagem."],
-    [ClipboardList, "Escalas e questionários", "O paciente responde pelo celular, e você acompanha a evolução de cada escala."],
-    [FileText, "Documentos sem começar do zero", "Declarações, relatórios e laudos com modelos, em Word ou PDF. A IA pode rascunhar, sempre com a sua revisão."],
+  { id: "clinica", titulo: "Exames, ASO e audiometria com as regras da NR-7", icone: "prontuario", resumo: "Prontuário ocupacional unificado, com o sigilo de cada área.",
+    tela: { src: "/lp/prontuario.webp", alt: "O prontuário de um colaborador no Navid" }, itens: [
+    [FolderOpen, "Prontuário ocupacional", "Anamnese, exame físico, triagem e exames complementares num só lugar; a enfermagem vê a ficha aberta, a empresa só apto ou inapto."],
+    [ClipboardList, "Audiometria pelo Anexo II", "Audiograma, classificação e comparação com o exame de referência (desencadeamento e agravamento) feitas sozinhas."],
+    [FileText, "ASO, PCMSO e PGR prontos", "ASO com tudo o que a NR-7 pede, PCMSO com a matriz de exames por função, PGR com inventário de riscos e plano de ação."],
   ] },
-  { id: "financeiro", titulo: "O financeiro sem planilha", icone: "financeiro", resumo: "O que entrou, o que falta receber e o que vai para o imposto, sem planilha.",
-    tela: { src: "/lp/financeiro.webp", alt: "O financeiro da clínica no Navid, com o recebido e o que falta receber no mês" }, itens: [
-    [Wallet, "Cobranças e Pix", "Cobranças por sessão ou por pacote, Pix para o paciente e os atrasos à vista."],
-    [Receipt, "Receita Saúde e nota fiscal", "Recibos organizados para o Receita Saúde e nota fiscal de serviço quando você conecta o emissor."],
-    [ChartColumn, "Sua clínica em números", "Faturamento, faltas, ocupação da agenda e custos, mês a mês."],
+  { id: "financeiro", titulo: "eSocial e faturamento sem planilha", icone: "financeiro", resumo: "Os eventos de SST com os prazos e a fatura de cada empresa no fluxo de caixa.",
+    tela: { src: "/lp/financeiro.webp", alt: "O financeiro da clínica no Navid" }, itens: [
+    [Wallet, "Fatura por empresa", "Por exame, por vida ou mensalidade fixa, com os preços do contrato de cada cliente."],
+    [Receipt, "eSocial S-2210, S-2220 e S-2240", "A fila dos eventos com o prazo de cada um e o XML do S-2220 pronto para conferir."],
+    [ChartColumn, "Fluxo de caixa e impostos", "O que entrou, o que falta receber, os custos e os impostos da clínica."],
   ] },
-  { id: "pacientes", titulo: "Seus pacientes, com a sua marca", icone: "meu-site", resumo: "Uma experiência com o nome, as cores e o jeito da sua clínica.",
-    tela: { src: "/lp/paciente.webp", alt: "O espaço do paciente no celular, com a próxima sessão e o botão para confirmar", cel: true }, itens: [
-    [Globe, "Um site com a sua identidade", "Página com as suas cores, a sua foto e os horários livres para marcar a primeira conversa."],
-    [Smartphone, "Um espaço para cada paciente", "Login próprio para ver as sessões, confirmar presença, fazer as tarefas e pagar."],
-    [Video, "Sala de atendimento on-line", "Sessões por vídeo no navegador, com sala de espera, sem instalar nada."],
+  { id: "pacientes", titulo: "Um portal para cada empresa cliente", icone: "meu-site", resumo: "O RH cadastra os colaboradores, pede exames e baixa os ASOs, com a marca da sua clínica.",
+    tela: { src: "/lp/paciente.webp", alt: "O portal da empresa no celular", cel: true }, itens: [
+    [Globe, "Site e Google", "Página da clínica com os serviços, pronta para aparecer no Google."],
+    [Smartphone, "Acessos por setor", "O master da empresa cria os acessos do RH de cada unidade ou setor."],
+    [Video, "A Íris, secretária com IA", "Cadastra, marca, convoca e fatura por conversa, e explica as NRs e o eSocial."],
   ] },
 ];
 
 /** Security in a few true lines, not more cards. */
 const SIGILO: [LucideIcon, string, string][] = [
   [Lock, "Dados no Brasil, criptografados", "Cada clínica num arquivo só dela, em servidores em São Paulo, com cópia de segurança cifrada toda noite."],
-  [KeyRound, "Cada acesso no seu lugar", "A equipe vê só o que a função dela permite. O prontuário fica com você."],
+  [KeyRound, "Cada acesso no seu lugar", "Médico, enfermagem, fono, psicologia, engenharia e recepção veem só a sua parte. A empresa recebe só apto ou inapto."],
   [History, "Histórico de acessos", "Você vê quem entrou e o que a equipe abriu, quando quiser."],
 ];
 
@@ -68,7 +68,7 @@ function Contato({ href, rotulo, children }: { href: string; rotulo: string; chi
 
 /** Navid's public page: what a psychologist gets, by area beside real screens, the approaches, the price and the way in. */
 export default function Landing({ cobranca = false }: { cobranca?: boolean }) {
-  useEffect(() => { aplicarMarca(null); document.title = "Navid · Plataforma de Psicologia"; }, []);
+  useEffect(() => { aplicarMarca(null); document.title = "Navid · Medicina do Trabalho"; }, []);
   const [cat, setCat] = useState<AbordagemResumo[]>([]);
   const [navid, setNavid] = useState<Navid | null>(null);
   useEffect(() => { api.get<AbordagemResumo[]>("/abordagens").then(setCat, () => {}); }, []);
@@ -91,9 +91,9 @@ export default function Landing({ cobranca = false }: { cobranca?: boolean }) {
       <main id="conteudo">
       <section className="lp-hero">
         <div className="lp-hero-t">
-          <span className="contexto">Navid · Plataforma de Psicologia</span>
-          <h1>Gestão ágil e inteligente<br /><span className="lp-para">para você.</span><br />Experiência personalizada<br /><span className="lp-para">para seus pacientes.</span></h1>
-          <p className="lp-lead">Tenha tudo o que precisa para gerir sua clínica em um só lugar: agenda inteligente, controle financeiro e tributário e uma página exclusiva com a sua identidade, para oferecer uma experiência mais próxima e personalizada aos seus pacientes.</p>
+          <span className="contexto">Navid · Medicina do Trabalho</span>
+          <h1>A clínica de medicina do trabalho<br /><span className="lp-para">organizada.</span><br />As empresas clientes<br /><span className="lp-para">bem atendidas.</span></h1>
+          <p className="lp-lead">Exames ocupacionais e complementares, avaliação psicossocial, PGR, PCMSO e eSocial num só lugar, com as regras da NR-7 e da NR-1 aplicadas sozinhas, um portal para o RH de cada empresa e o financeiro da clínica sem planilha.</p>
           <div className="row wrap" style={{ gap: 10 }}>
             <a className="btn primary lg" href="/criar" onClick={onLink("/criar")}>Criar minha clínica</a>
           </div>
@@ -137,8 +137,8 @@ export default function Landing({ cobranca = false }: { cobranca?: boolean }) {
       {cat.length > 0 && (
         <section className="lp-sec lp-abs">
           <div className="lp-abs-t">
-            <h2>Feito para a sua abordagem</h2>
-            <p className="muted">Na criação você marca como atende. Os modelos do prontuário, a formulação do caso, o roteiro da sala e o que o paciente preenche no celular mudam com isso.</p>
+            <h2>Também para a psicologia</h2>
+            <p className="muted">O Navid nasceu para clínicas de psicologia e continua com tudo delas: prontuário por abordagem, sessões e o espaço do paciente.</p>
           </div>
           <ul>
             {cat.map((a) => (
@@ -160,8 +160,8 @@ export default function Landing({ cobranca = false }: { cobranca?: boolean }) {
 
       <footer className="lp-foot">
         <div className="lp-foot-col">
-          <span className="row" style={{ gap: 8 }}><Simbolo largura={34} /><span>Navid · Plataforma de Psicologia</span></span>
-          <span>© {new Date().getFullYear()} Navid · Plataforma de Psicologia. Todos os direitos reservados.</span>
+          <span className="row" style={{ gap: 8 }}><Simbolo largura={34} /><span>Navid · Medicina do Trabalho</span></span>
+          <span>© {new Date().getFullYear()} Navid · Medicina do Trabalho. Todos os direitos reservados.</span>
         </div>
         <div className="lp-foot-col">
           <b>Navid</b>

@@ -257,6 +257,8 @@ def editar_acao(acid: int, body: dict = Body(...)):
 @router.delete("/oc/pgr/acoes/{acid}")
 def apagar_acao(acid: int):
     exigir("pgr")
+    if not db.value("SELECT 1 FROM pgr_acoes WHERE id = ?", acid):
+        erro("Ação não encontrada.", 404)
     with db.tx() as c:
         c.execute("DELETE FROM pgr_acoes WHERE id = ?", (acid,))
         registrar(c, "Tirou uma ação do plano do PGR.")
@@ -543,12 +545,17 @@ def editar_cat(cid: int, body: dict = Body(...)):
     with db.tx() as c:
         c.execute(f"UPDATE cats SET {', '.join(k + ' = ?' for k in d)} WHERE id = ?", (*d.values(), cid))
         registrar(c, "Atualizou uma CAT.")
+    novo = {**atual, **d}  # the accident's day or a death changes the S-2210's deadline, while it was not sent
+    evento(evento_="S-2210", empresa_id=atual["empresa_id"], trabalhador_id=atual["trabalhador_id"], ref=f"cat:{cid}", referencia_em=novo["data_acidente"],
+           prazo=normas.prazo_esocial("S-2210", novo["data_acidente"], obito=bool(novo["obito"])))
     return {"ok": True}
 
 
 @router.delete("/oc/cats/{cid}")
 def apagar_cat(cid: int):
     exigir("documentos_sst", "esocial")
+    if not db.value("SELECT 1 FROM cats WHERE id = ?", cid):
+        erro("CAT não encontrada.", 404)
     with db.tx() as c:
         c.execute("DELETE FROM esocial_eventos WHERE ref = ? AND status = 'pendente'", (f"cat:{cid}",))
         c.execute("DELETE FROM cats WHERE id = ?", (cid,))
@@ -586,8 +593,8 @@ def evento_s2240(tid: int) -> None:
     t = db.row("SELECT * FROM trabalhadores WHERE id = ?", tid)
     if not t or t["status"] == "desligado" or not t["cargo_id"]:
         return
-    riscos = db.rows("SELECT tipo, agente, tabela24 FROM cargo_riscos WHERE cargo_id = ? ORDER BY id", t["cargo_id"])
-    assinatura = "|".join(f"{r['tipo']}:{r['agente']}" for r in riscos) or "sem riscos"
+    # a new event when the agents the S-2240 reports change (an ergonomic or accident risk alone stays in the PGR)
+    assinatura = "|".join(f"{r['tipo']}:{r['agente']}" for r in _agentes_s2240(t["cargo_id"])["agentes"] if r["tipo"] != "ausencia") or "sem riscos"
     ref = f"trabalhador:{tid}:{t['cargo_id']}:{hashlib.sha1(assinatura.encode()).hexdigest()[:8]}"
     if db.value("SELECT 1 FROM esocial_eventos WHERE evento = 'S-2240' AND ref = ?", ref):
         return
@@ -596,6 +603,16 @@ def evento_s2240(tid: int) -> None:
     primeiro = not db.value("SELECT 1 FROM esocial_eventos WHERE evento = 'S-2240' AND trabalhador_id = ?", tid)
     inicio = adm.isoformat() if primeiro and adm and adm >= hoje() - timedelta(days=45) else hoje().isoformat()
     evento(evento_="S-2240", empresa_id=t["empresa_id"], trabalhador_id=tid, ref=ref, referencia_em=inicio, prazo=normas.prazo_esocial("S-2240", inicio))
+
+
+def _agentes_s2240(cargo_id: int | None) -> dict:
+    """The S-2240 reports the harmful agents of Tabela 24 (physical, chemical and biological, the codes the PGR gave
+    them); ergonomic and accident risks stay in the PGR. Without any agent, the absence code 09.01.001."""
+    riscos = db.rows("SELECT tipo, agente, intensidade, tabela24 FROM cargo_riscos WHERE cargo_id = ? ORDER BY id", cargo_id) if cargo_id else []
+    agentes = [r for r in riscos if r["tipo"] in ("fisico", "quimico", "biologico") or (r["tabela24"] and r["tipo"] not in ("ausencia", "ergonomico", "acidente"))]
+    if not agentes:
+        agentes = [{"tipo": "ausencia", "agente": "Ausência de agente nocivo", "intensidade": "", "tabela24": normas.AUSENCIA_AGENTE}]
+    return {"agentes": agentes, "outros_riscos": [r["agente"] for r in riscos if r not in agentes and r["tipo"] != "ausencia"]}
 
 
 def _evento_publico(ev: dict) -> dict:
@@ -638,7 +655,7 @@ def acao_esocial(vid: int, acao: str, body: dict = Body(default={})):
     elif acao == "dispensar":
         sets, args = "status = 'dispensado', observacao = ?", (txt(body.get("motivo"), 300) or "Dispensado",)
     elif acao == "pendente":
-        sets, args = "status = 'pendente', recibo = '', enviado_em = NULL", ()
+        sets, args = "status = 'pendente', recibo = '', enviado_em = NULL, observacao = ''", ()
     else:
         erro("Ação desconhecida.", 404)
     with db.tx() as c:
@@ -692,8 +709,13 @@ def ver_evento(vid: int):
     if not ev:
         erro("Evento não encontrado.", 404)
     out = _evento_publico(ev)
+    out["trabalhador"] = db.value("SELECT nome FROM trabalhadores WHERE id = ?", ev["trabalhador_id"]) if ev["trabalhador_id"] else ""
+    out["empresa"] = db.value("SELECT COALESCE(NULLIF(nome_fantasia, ''), razao_social) FROM empresas WHERE id = ?", ev["empresa_id"]) or ""
     tipo, rid = ev["ref"].split(":")[0], int(ev["ref"].split(":")[1])
-    if ev["evento"] == "S-2220":
+    if ev["evento"] == "S-2220" and not db.value("SELECT 1 FROM atendimentos WHERE id = ?", rid):
+        out["dados"] = None
+        out["aviso"] = "O atendimento deste evento foi apagado: dispense o evento."
+    elif ev["evento"] == "S-2220":
         out["dados"] = dados_s2220(rid)
         if not out["dados"]["autoriza_resultado"]:
             for x in out["dados"]["exames"]:
@@ -704,7 +726,7 @@ def ver_evento(vid: int):
                         "setor": db.value("SELECT nome FROM empresa_setores WHERE id = ?", t["setor_id"]) if t["setor_id"] else "",
                         "funcao": db.value("SELECT nome FROM empresa_cargos WHERE id = ?", t["cargo_id"]) if t["cargo_id"] else "",
                         "atividades": db.value("SELECT descricao FROM empresa_cargos WHERE id = ?", t["cargo_id"]) if t["cargo_id"] else "",
-                        "agentes": db.rows("SELECT tipo, agente, intensidade, tabela24 FROM cargo_riscos WHERE cargo_id = ?", t["cargo_id"]) if t["cargo_id"] else [],
+                        **_agentes_s2240(t["cargo_id"]),
                         "responsavel": db.loads(db.value("SELECT responsavel_pgr FROM empresas WHERE id = ?", t["empresa_id"]), {})}
     elif tipo == "cat":
         c = db.row("SELECT * FROM cats WHERE id = ?", rid) or {}

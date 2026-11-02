@@ -38,6 +38,16 @@ export function areaPermitida(a: Acesso, seg: string): boolean {
     case "divulgacao": case "site": return a.pode("site");
     case "documento": return a.pode("documentos_adm") || a.algumClinico;
     case "abordagens": return true;
+    // medicina do trabalho (app/equipe.py): each area by its switches; the server checks each request anyway
+    case "empresas": return a.pode("empresas_ver");
+    case "colaboradores": return a.pode("empresas_ver") || a.pode("atend_ver") || a.pode("exame_clinico") || a.pode("audiometria") || a.pode("psicossocial");
+    case "atendimentos": return a.pode("atend_ver") || a.pode("atend_editar") || a.pode("triagem") || a.pode("audiometria") || a.pode("psicossocial")
+      || a.pode("exames_lancar") || a.pode("exame_clinico") || a.pode("aso_emitir");
+    // the documents, the PGR, the PCMSO and the CAT (which the physician and whoever sends the eSocial also register)
+    case "sst": return a.pode("documentos_sst") || a.pode("pgr") || a.pode("pcmso") || a.pode("esocial") || a.pode("exame_clinico");
+    case "esocial": return a.pode("esocial");
+    case "guia": return true;
+    case "importar": return a.pode("empresas_editar");
     default: return false;
   }
 }

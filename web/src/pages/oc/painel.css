@@ -1,0 +1,3 @@
+/* Navid Medicina do Trabalho, Visão geral: the day's queue beside the pendências; one under the other on a phone */
+.painel-oc { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: start; }
+@media (max-width: 860px) { .painel-oc { grid-template-columns: minmax(0, 1fr); } }

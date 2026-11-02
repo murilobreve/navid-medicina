@@ -186,7 +186,12 @@ export interface OpcaoQ { rotulo: string; valor: number }
 export interface ScaleDef { chave: string; nome: string; sobre: string; pergunta: string; itens: { texto: string; opcoes: OpcaoQ[] | null }[]; max: number;
   faixas: [number, string][]; menor_melhor: boolean; fonte: string; proprio: boolean; arquivado: boolean; escala?: string }
 
-export interface User { id: number; email: string; nome: string; papel: "psi" | "pac" | "equipe"; patient_id: number | null; slug: string; equipe?: AcessoEquipe }
+export interface User { id: number; email: string; nome: string; papel: "psi" | "pac" | "equipe" | "empresa"; patient_id: number | null; slug: string; equipe?: AcessoEquipe;
+  empresa?: AcessoEmpresa }
+/** Who is logged in to a client company's portal (papel "empresa", app/portal_empresa.py). */
+export interface AcessoEmpresa { empresa_id: number; empresa: string; razao_social: string; master: boolean; permissoes: PermissaoPortal[]; setores: number[];
+  unidades: number[]; cargo: string }
+export type PermissaoPortal = "colaboradores_ver" | "colaboradores_editar" | "exames_solicitar" | "asos_ver" | "documentos_ver" | "financeiro_ver" | "acessos";
 export interface PublicProfile { nome: string; crp: string; chave_pix: string; cidade: string; antecedencia_cancelamento: number; duracao: number }
 export interface Pub { agora: string; perfil: PublicProfile; marca?: Marca; paciente?: ContaPaciente }
 /** What the patient's Minha conta shows of their record (from /me when the server sends it, else GET /patients/{id}). */
@@ -882,7 +887,10 @@ export interface Patient { pix_automatico?: boolean }
 
 /* ---------------------------------------------------------------- a equipe do consultório (app/equipe.py) */
 export type Permissao = "agenda_ver" | "agenda_editar" | "agenda_confirmar" | "pacientes_ver" | "pacientes_editar" | "espera" | "financeiro_ver"
-  | "financeiro_cobrar" | "financeiro_caixa" | "documentos_adm" | "mensagens" | "site" | "configuracoes";
+  | "financeiro_cobrar" | "financeiro_caixa" | "documentos_adm" | "mensagens" | "site" | "configuracoes"
+  // medicina do trabalho (app/equipe.py)
+  | "empresas_ver" | "empresas_editar" | "portal_empresas" | "atend_ver" | "atend_editar" | "aso_emitir" | "triagem" | "exames_lancar" | "audiometria"
+  | "psicossocial" | "exame_clinico" | "pcmso" | "pgr" | "documentos_sst" | "esocial";
 export type Clinico = "" | "todos" | "alguns";
 /** What a member of the team may do, as their session says (the server checks every request anyway). */
 export interface AcessoEquipe { funcao: string; funcao_nome: string; permissoes: Permissao[]; clinico: Clinico; pacientes: number[]; termo_pendente: boolean }
@@ -892,6 +900,8 @@ export interface Colaborador {
   id: number; nome: string; email: string; funcao: string; funcao_outra: string; funcao_nome: string; telefone: string; permissoes: Permissao[];
   clinico: Clinico; pacientes: number[]; clinico_em: string | null; status: "ativo" | "convite" | "desativado"; ultimo_acesso: string | null;
   convidado_em: string; convite_expira: string | null; desativado_em: string | null; termo_em: string | null; sessoes: number;
+  /** the professional registry (CRM, CRFa, CRP, CREA) that goes on the ASO, the reports and the eSocial */
+  registro?: string; registro_uf?: string;
 }
 export interface CatalogoEquipe {
   funcoes: { chave: string; nome: string; padrao: Permissao[] }[];

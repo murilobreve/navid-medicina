@@ -272,7 +272,8 @@ def test_planilha_vai_para_importar_e_contrato_vem_do_arquivo(roteiro):
     p = c.post("/api/secretaria/conversa", json={"texto": "importa essa planilha", "anexos": [lista["id"]]}).json()["mensagem"]["propostas"][0]
     assert p["resumo"] == "Levar “pacientes.csv” para Importar dados" and "Nada entra antes de você conferir" in p["detalhe"]
     r = c.post("/api/secretaria/conversa", json={"texto": "sim"}).json()
-    assert r["atualizadas"][0]["extra"]["link"] == {"caminho": "/importar", "rotulo": "Abrir a importação"}
+    # Navid Medicina do Trabalho: /importar is the workers' and companies' importer; another system's file opens at /importar/sistema
+    assert r["atualizadas"][0]["extra"]["link"] == {"caminho": "/importar/sistema", "rotulo": "Abrir a importação"}
     assert _ler(slug, "SELECT nome FROM migracao_arquivos") == [{"nome": "pacientes.csv"}]
     assert not _ler(slug, "SELECT 1 FROM patients WHERE nome = 'Otávio Lima'")  # nothing comes in before the import screen
     # the contract of a file: the contract's own AI converts it on the yes, and the screen says she waits for it

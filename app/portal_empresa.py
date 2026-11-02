@@ -82,6 +82,34 @@ def restricao(a: dict) -> dict | None:
     return {"setores": a["setores"], "unidades": a["unidades"]} if (a["setores"] or a["unidades"]) else None
 
 
+# ------------------------------------------------------------------ o que sai para a empresa
+# The company never reads clinical data; the apto or inapto only with "asos_ver", and never the interval a physician
+# set for one person (it says something about their health): the dates are enough to call them in time.
+def _aso_para(a: dict, aso: dict | None) -> dict | None:
+    return aso if not aso or "asos_ver" in a["permissoes"] else {**aso, "conclusao": None}
+
+
+def _trabalhadores_para(a: dict, lista: list[dict]) -> list[dict]:
+    return [{**t, "ultimo_aso": _aso_para(a, t.get("ultimo_aso"))} for t in lista]
+
+
+def _situacao_para(a: dict, s: dict) -> dict:
+    return {**s, "itens": [{k: v for k, v in i.items() if k != "meses"} for i in s.get("itens") or []], "ultimo_aso": _aso_para(a, s.get("ultimo_aso"))}
+
+
+def _atendimentos_para(a: dict, ats: list[dict]) -> list[dict]:
+    return ats if "asos_ver" in a["permissoes"] else [{**x, "conclusao": None} for x in ats]
+
+
+def _solicitacoes_para(a: dict, linhas: list[dict]) -> list[dict]:
+    """The clinic's requests: someone restricted to some areas sees only the ones about the workers there."""
+    r = restricao(a)
+    if not r:
+        return linhas
+    dentro = {t["id"] for t in db.rows("SELECT id, setor_id, unidade_id FROM trabalhadores WHERE empresa_id = ?", a["empresa_id"]) if ocupacional.dentro(t, r)}
+    return [x for x in linhas if x["trabalhador_id"] in dentro]
+
+
 def _permissoes(v, teto: list[str] | None = None) -> list[str]:
     ps = [p for p in (v if isinstance(v, list) else []) if p in PERMISSOES and (teto is None or p in teto)]
     for p, precisa in DEPENDE.items():
@@ -170,6 +198,10 @@ def mudar_acesso(uid: int, body: dict, teto: dict | None = None, eid: int | None
     a = _do_acesso(uid, eid)
     if teto is not None and a["master"]:
         erro("O acesso master só muda pela clínica.", 403)
+    if teto is not None:
+        for k in ("setores", "unidades"):  # who is restricted to some areas does not change someone who sees beyond them
+            if teto[k] and (not a[k] or any(x not in teto[k] for x in a[k])):
+                erro("Esse acesso vê áreas fora do seu: só o master da empresa muda.", 403)
     sets, args = [], []
     if "ativo" in body:
         sets.append("ativo = ?")
@@ -178,8 +210,11 @@ def mudar_acesso(uid: int, body: dict, teto: dict | None = None, eid: int | None
         sets.append("master = ?")
         args.append(int(bool(body["master"])))
     if "permissoes" in body:
+        novas = _permissoes(body["permissoes"], None if teto is None else teto["permissoes"])
+        if teto is not None:  # what the editor does not have, they neither give nor take away
+            novas = _permissoes(novas + [p for p in a["permissoes"] if p not in teto["permissoes"]])
         sets.append("permissoes = ?")
-        args.append(db.dumps(_permissoes(body["permissoes"], None if teto is None else teto["permissoes"])))
+        args.append(db.dumps(novas))
     if "setores" in body:
         sets.append("setores = ?")
         args.append(db.dumps(_areas(body["setores"], a["empresa_id"], "empresa_setores", (teto or {}).get("setores"))))
@@ -312,19 +347,19 @@ def inicio():
         cont = {k: 0 for k in normas.SITUACOES}
         for t in lista:
             cont[t["situacao"]] = cont.get(t["situacao"], 0) + 1
-        out["colaboradores"] = {"total": len(lista), "situacoes": cont,
-                                "atencao": [t for t in lista if t["situacao"] in ("vencido", "sem_aso", "pendente", "vencendo")][:12],
+        atencao = [t for t in lista if t["situacao"] in ("vencido", "sem_aso", "pendente", "vencendo")]
+        out["colaboradores"] = {"total": len(lista), "situacoes": cont, "atencao": _trabalhadores_para(a, atencao[:12]), "atencao_total": len(atencao),
                                 "faltam_dados": sum(1 for t in lista if t["faltam_dados"])}
     if pode & {"colaboradores_ver", "exames_solicitar", "asos_ver"}:
-        ats = atendimentos.lista(empresa_id=eid, restricao=r, limite=200)
-        out["exames"] = {"em_aberto": [x for x in ats if x["status"] in atendimentos.EM_ABERTO][:20],
-                         "concluidos": [x for x in ats if x["status"] == "concluido"][:10]}
+        ats = _atendimentos_para(a, atendimentos.lista(empresa_id=eid, restricao=r, limite=500))
+        abertos = [x for x in ats if x["status"] in atendimentos.EM_ABERTO]
+        out["exames"] = {"em_aberto": abertos[:20], "em_aberto_total": len(abertos), "concluidos": [x for x in ats if x["status"] == "concluido"][:10]}
     if "documentos_ver" in pode:
         out["documentos"] = [{k: d[k] for k in ("id", "tipo", "tipo_nome", "titulo", "emitido_em", "validade", "situacao")}
                              for d in (sst.documento_publico(x) for x in db.rows("SELECT * FROM sst_documentos WHERE empresa_id = ? AND visivel_empresa = 1", eid))]
     if "financeiro_ver" in pode:
         out["faturas"] = [f for f in faturamento.lista(eid) if f["situacao"] in ("aberta", "atrasada")]
-    out["solicitacoes"] = db.rows("SELECT * FROM empresa_solicitacoes WHERE empresa_id = ? AND status = 'aberta' ORDER BY id DESC", eid)
+    out["solicitacoes"] = _solicitacoes_para(a, db.rows("SELECT * FROM empresa_solicitacoes WHERE empresa_id = ? AND status = 'aberta' ORDER BY id DESC", eid))
     return out
 
 
@@ -361,15 +396,16 @@ def novo_setor(body: dict = Body(...)):
 def novo_cargo(body: dict = Body(...)):
     """A função com a descrição das atividades: é dela que a clínica tira os riscos e os exames."""
     a = eu_portal("colaboradores_editar")
-    if a["setores"] and body.get("setor_id") not in a["setores"]:
+    setor = int(body["setor_id"]) if str(body.get("setor_id") or "").isdigit() else None
+    if a["setores"] and setor not in a["setores"]:
         erro("Escolha um setor do seu acesso.", 403)
-    return {"id": ocupacional.criar_cargo(a["empresa_id"], {k: body.get(k) for k in ("nome", "cbo", "descricao", "setor_id")})}
+    return {"id": ocupacional.criar_cargo(a["empresa_id"], {**{k: body.get(k) for k in ("nome", "cbo", "descricao")}, "setor_id": setor})}
 
 
 @router.get("/portal/colaboradores")
 def colaboradores(busca: str = "", situacao: str = "", status: str = ""):
     a = eu_portal("colaboradores_ver")
-    return {"trabalhadores": ocupacional.lista_trabalhadores(a["empresa_id"], busca, situacao, status, restricao=restricao(a))}
+    return {"trabalhadores": _trabalhadores_para(a, ocupacional.lista_trabalhadores(a["empresa_id"], busca, situacao, status, restricao=restricao(a)))}
 
 
 @router.get("/portal/colaboradores/{tid}")
@@ -378,11 +414,11 @@ def colaborador(tid: int):
     t = ocupacional.trabalhador_row(tid)
     if t["empresa_id"] != a["empresa_id"] or not ocupacional.dentro(t, restricao(a)):
         erro("Colaborador não encontrado.", 404)
-    out = {**ocupacional.trabalhador_publico(t), "situacao": ocupacional.situacao_de(tid),
+    out = {**ocupacional.trabalhador_publico(t), "situacao": _situacao_para(a, ocupacional.situacao_de(tid)),
            "afastamentos": db.rows("SELECT id, inicio, fim, motivo FROM afastamentos WHERE trabalhador_id = ? ORDER BY inicio DESC", tid)}
     out.pop("proximo_meses", None)  # o intervalo que o médico definiu diz algo de saúde: a empresa vê só a data
     if set(a["permissoes"]) & {"asos_ver", "exames_solicitar"}:
-        out["atendimentos"] = atendimentos.lista(trabalhador_id=tid)
+        out["atendimentos"] = _atendimentos_para(a, atendimentos.lista(trabalhador_id=tid))
     return out
 
 
@@ -420,6 +456,14 @@ def afastar(tid: int, body: dict = Body(...)):
     a = eu_portal("colaboradores_editar")
     _do_portal(tid, a)
     return {"id": ocupacional.afastar(tid, body, restricao(a))}
+
+
+@router.patch("/portal/afastamentos/{fid}")
+def encerrar_afastamento(fid: int, body: dict = Body(...)):
+    """A volta ao trabalho: {fim}. Afastamento de 30 dias ou mais por doença ou acidente pede o exame de retorno antes."""
+    a = eu_portal("colaboradores_editar")
+    ocupacional.mudar_afastamento(fid, {k: body[k] for k in ("fim", "observacao") if k in body}, restricao(a), a["empresa_id"])
+    return {"ok": True}
 
 
 @router.post("/portal/importar/previa")
@@ -493,17 +537,20 @@ def documentos():
                                                        a["empresa_id"])]
     return {"documentos": [{k: d[k] for k in ("id", "tipo", "tipo_nome", "titulo", "responsavel", "registro", "emitido_em", "validade", "situacao", "observacao")}
                            for d in docs],
-            "tem_pgr": bool(db.value("SELECT 1 FROM pgr_riscos WHERE empresa_id = ?", a["empresa_id"])),
-            "tem_pcmso": bool(db.value("SELECT 1 FROM cargo_exames x JOIN empresa_cargos c ON c.id = x.cargo_id WHERE c.empresa_id = ?", a["empresa_id"]))}
+            "tem_pgr": bool(_liberado(a["empresa_id"], "pgr")), "tem_pcmso": bool(_liberado(a["empresa_id"], "pcmso"))}
+
+
+def _liberado(eid: int, tipo: str):
+    """The PGR or the PCMSO opens in the portal once the clinic released a current one (sst_documentos)."""
+    return db.value("SELECT 1 FROM sst_documentos WHERE empresa_id = ? AND tipo = ? AND visivel_empresa = 1 AND status = 'vigente'", eid, tipo)
 
 
 @router.get("/portal/documentos/{qual}")
 def documento(qual: str):
     a = eu_portal("documentos_ver")
-    visivel = lambda t: db.value("SELECT 1 FROM sst_documentos WHERE empresa_id = ? AND tipo = ? AND visivel_empresa = 1 AND status = 'vigente'", a["empresa_id"], t)
-    if qual == "pgr" and visivel("pgr"):
+    if qual == "pgr" and _liberado(a["empresa_id"], "pgr"):
         return sst.pgr_html(a["empresa_id"])
-    if qual == "pcmso" and visivel("pcmso"):
+    if qual == "pcmso" and _liberado(a["empresa_id"], "pcmso"):
         return sst.pcmso_html(a["empresa_id"])
     erro("Esse documento ainda não foi liberado pela clínica.", 404)
 
@@ -525,15 +572,16 @@ def fatura(fid: int):
 @router.get("/portal/solicitacoes")
 def solicitacoes():
     a = eu_portal()
-    return {"solicitacoes": db.rows("SELECT s.*, t.nome trabalhador FROM empresa_solicitacoes s LEFT JOIN trabalhadores t ON t.id = s.trabalhador_id "
-                                    "WHERE s.empresa_id = ? ORDER BY s.status = 'resolvida', s.id DESC LIMIT 100", a["empresa_id"])}
+    return {"solicitacoes": _solicitacoes_para(a, db.rows("SELECT s.*, t.nome trabalhador FROM empresa_solicitacoes s LEFT JOIN trabalhadores t "
+                                                          "ON t.id = s.trabalhador_id WHERE s.empresa_id = ? ORDER BY s.status = 'resolvida', s.id DESC "
+                                                          "LIMIT 100", a["empresa_id"]))}
 
 
 @router.post("/portal/solicitacoes/{sid}/responder")
 def responder(sid: int, body: dict = Body(...)):
     a = eu_portal()
     s = db.row("SELECT * FROM empresa_solicitacoes WHERE id = ? AND empresa_id = ?", sid, a["empresa_id"])
-    if not s:
+    if not s or not _solicitacoes_para(a, [s]):
         erro("Pedido não encontrado.", 404)
     resposta = ocupacional.texto_longo(body.get("resposta"), 2000)
     if not resposta:

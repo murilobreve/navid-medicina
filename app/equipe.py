@@ -109,8 +109,8 @@ DEPENDE = {"agenda_editar": "agenda_ver", "agenda_confirmar": "agenda_ver", "pac
            "empresas_editar": "empresas_ver", "portal_empresas": "empresas_ver", "atend_editar": "atend_ver", "aso_emitir": "atend_ver",
            "triagem": "atend_ver", "exames_lancar": "atend_ver", "audiometria": "atend_ver", "psicossocial": "atend_ver", "exame_clinico": "atend_ver"}
 PADRAO = {
-    "medico": ["empresas_ver", "atend_ver", "atend_editar", "aso_emitir", "triagem", "exames_lancar", "audiometria", "exame_clinico", "pcmso", "esocial",
-               "documentos_sst"],
+    "medico": ["empresas_ver", "atend_ver", "atend_editar", "aso_emitir", "triagem", "exames_lancar", "audiometria", "psicossocial", "exame_clinico", "pcmso",
+               "esocial", "documentos_sst"],
     "enfermagem": ["empresas_ver", "atend_ver", "atend_editar", "triagem", "exames_lancar", "aso_emitir"],
     "tec_enfermagem": ["atend_ver", "triagem"],
     "fono": ["atend_ver", "audiometria"],

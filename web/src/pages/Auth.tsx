@@ -8,9 +8,8 @@ import { aplicarMarca, aplicarTemaPaciente, lerPrevia, limparPrevia, menor, PALE
 import { Field } from "../components/ui";
 import { CampoSenha, SenhaNova, senhaPronta } from "../components/Senha";
 import { Assinatura, Cena } from "../components/Desenhos";
-import { AbordagensPicker } from "../components/Abordagens";
 import { BoasVindas, Capa, FeitoCom, Galeria, QuemAtende, Retrato } from "../components/Marca";
-import type { AbordagemResumo, CadastroIniciado, Entrada, Enviado, LivresPublicos, Reenviado, User } from "../lib/types";
+import type { CadastroIniciado, Entrada, Enviado, LivresPublicos, Reenviado, User } from "../lib/types";
 import { LinksLegais } from "../components/LinksLegais";
 // the consultório's own site, when it has one published: loaded only then
 const SitePublico = lazy(() => import("./Site").then((m) => ({ default: m.SitePublico })));
@@ -20,7 +19,7 @@ export { LinksLegais };
 
 /** Where the sign-up is: "1 Seus dados · 2 Confirmação · 3 Abordagens" (no Confirmação when no code is sent). */
 function Passos({ atual, total }: { atual: number; total: number }) {
-  const nomes = total === 3 ? ["Seus dados", "Confirmação", "Abordagens"] : ["Seus dados", "Abordagens"];
+  const nomes = total === 3 ? ["Seus dados", "Confirmação", "Pronto"] : ["Seus dados", "Pronto"];
   return (
     <ol className="passos" aria-label={`Passo ${atual} de ${total}`}>
       {nomes.map((n, i) => <li key={n} className={i + 1 === atual ? "on" : i + 1 < atual ? "feito" : undefined} aria-current={i + 1 === atual ? "step" : undefined}><b>{i + 1}</b>{n}</li>)}
@@ -188,8 +187,6 @@ export function Setup({ onDone, codigo, sms = true, cobranca = false }: { onDone
   const salvo = useState(() => { const g = guardado<CadastroGuardado>(CADASTRO); return g && Date.now() - g.em < 30 * 60000 ? g : null; })[0];
   const [f, setF] = useState({ nome: "", nome_consultorio: previa?.nome ?? "", crp: "", email: "", celular: "", termos: false, ...salvo?.f, senha: "", codigo: "" });
   const [repetir, setRepetir] = useState("");
-  const [abs, setAbs] = useState<string[]>([]);
-  const [cat, setCat] = useState<AbordagemResumo[] | null>(null);
   const [passo, setPasso] = useState<1 | 2 | 3>(salvo?.passo === 2 && salvo.cad ? 2 : 1);
   const [cad, setCad] = useState<CadastroIniciado | null>(salvo?.cad ?? null);
   // the e-mail and the phone already confirmed: going back to fix the name doesn't send new codes
@@ -197,8 +194,6 @@ export function Setup({ onDone, codigo, sms = true, cobranca = false }: { onDone
   // patients and agenda in another system: the consultório opens on Importar dados (the first import is free)
   const [trazer, setTrazer] = useState(false);
   const total = cad && !cad.dois_fatores ? 2 : 3;
-  const carregarAbordagens = useCallback(() => { setCat(null); api.get<AbordagemResumo[]>("/abordagens").then(setCat, () => setCat([])); }, []);
-  useEffect(carregarAbordagens, [carregarAbordagens]);
   useEffect(() => { guardar(CADASTRO, { f: { ...f, senha: "", codigo: "" }, cad, passo, confirmado, em: Date.now() }); }, [f, cad, passo, confirmado]);
   useEffect(() => { window.scrollTo(0, 0); }, [passo]);  // each step starts at its title, not where the last button was
   const ini = useSubmit(async () => {
@@ -213,7 +208,8 @@ export function Setup({ onDone, codigo, sms = true, cobranca = false }: { onDone
   const erroDe = (c: CampoCadastro) => (campo === c ? ini.err : null) ?? undefined;
   const mudar = (c: CampoCadastro, v: Partial<typeof f>) => { setF({ ...f, ...v }); if (campo === c) ini.limpar(); };
   const s = useSubmit(async () => {
-    await api.post("/auth/criar-consultorio", { ...f, abordagens: abs, cadastro: cad?.cadastro });
+    // medicina do trabalho: no psychology approaches to choose (the server keeps its default); the ramo sets the site and the texts
+    await api.post("/auth/criar-consultorio", { ...f, cadastro: cad?.cadastro, ramo: "medicina_trabalho" });
     guardar(CADASTRO, null);
     const cor = previa && PALETAS[previa.paleta];
     if (previa) {
@@ -221,7 +217,7 @@ export function Setup({ onDone, codigo, sms = true, cobranca = false }: { onDone
         ...(previa.logo ? { foto: previa.logo, foto_tipo: "logo" } : {}), ...(previa.foto_psi ? { foto_psi: previa.foto_psi } : {}) });
       limparPrevia();
     }
-  }, () => { navigate(trazer ? "/importar?inicio=1" : "/", true); onDone(); });
+  }, () => { navigate(trazer ? "/importar" : "/", true); onDone(); });
   // on a phone the last step's buttons stay at the bottom while the refusal sits far above them, past the approaches
   useEffect(() => {
     const el = s.err ? document.getElementById("erro-criar") : null;
@@ -233,23 +229,25 @@ export function Setup({ onDone, codigo, sms = true, cobranca = false }: { onDone
   // after a reload the password is gone (it is never kept): the codes' step leads back to it, then to the approaches
   if (passo === 2 && cad) return <ConfirmarCadastro cad={cad} total={total} voltar={() => setPasso(1)} pronto={() => { setConfirmado({ email: f.email, celular: f.celular }); setPasso(f.senha ? 3 : 1); }} />;
   if (passo === 3) return (
-    <Frame largo aba="Criar clínica | Navid" passos={{ atual: total, total }} title="Como você atende?" sub="Escolha uma ou mais abordagens. A clínica se ajusta a cada uma: modelos do prontuário, formulação do caso, roteiro da sessão, tarefas e o que o paciente preenche no celular.">
+    <Frame largo aba="Criar clínica | Navid" passos={{ atual: total, total }} title="Sua clínica de medicina do trabalho" sub="Depois de criar: cadastre as empresas clientes, monte os riscos (PGR) e os exames de cada função (PCMSO), traga os colaboradores e libere o portal para o RH de cada empresa.">
       <form className="form" onSubmit={s.submit}>
-        {cat === null ? <p className="muted">Carregando as abordagens.</p>
-          : cat.length === 0 ? <div className="note small row wrap" role="alert" style={{ justifyContent: "space-between" }}>Não deu para carregar as abordagens.<button type="button" className="btn sm" onClick={carregarAbordagens}>Tentar de novo</button></div>
-          : <AbordagensPicker catalogo={cat} value={abs} onChange={setAbs} />}
-        <p className="small muted">{abs.length === 0 ? "Escolha pelo menos uma." : abs.length === 1 ? "Todos os pacientes ficam nessa abordagem." : "A principal é a que os pacientes novos recebem. Em cada paciente você escolhe a dele."}</p>
+        <ul className="small muted" style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 4 }}>
+          <li>Exames ocupacionais e complementares, com a periodicidade da NR-7 calculada sozinha.</li>
+          <li>Audiometria pelo Anexo II, avaliação psicossocial e o ASO pronto para imprimir.</li>
+          <li>PGR, PCMSO, documentos de SST com vencimento e a fila do eSocial.</li>
+          <li>A equipe com o acesso de cada função: médico, enfermagem, fono, psicologia, engenharia, recepção e financeiro.</li>
+        </ul>
         <label className="trazer-dados">
           <input type="checkbox" checked={trazer} onChange={(e) => setTrazer(e.target.checked)} />
           <span className="col" style={{ gap: 2 }}>
-            <b>Já tenho pacientes e agenda em outro sistema ou planilha</b>
-            <span className="small muted">Depois de criar, você traz tudo de uma vez: planilhas, exportações, fotos da agenda. A primeira importação é grátis.</span>
+            <b>Já tenho empresas e colaboradores numa planilha</b>
+            <span className="small muted">Depois de criar, você traz tudo de uma vez, do Excel ou de um CSV.</span>
           </span>
         </label>
         <Err msg={s.err} id="erro-criar" />
         <div className="acoes-fixas">
           <button type="button" className="btn lg" onClick={() => setPasso(1)}>Voltar</button>
-          <button type="submit" className="btn primary lg" disabled={s.busy || abs.length === 0}>{s.busy ? "Criando" : cobranca ? "Criar clínica e começar os 30 dias grátis" : "Criar minha clínica"}</button>
+          <button type="submit" className="btn primary lg" disabled={s.busy}>{s.busy ? "Criando" : cobranca ? "Criar clínica e começar os 30 dias grátis" : "Criar minha clínica"}</button>
         </div>
       </form>
     </Frame>
@@ -260,8 +258,8 @@ export function Setup({ onDone, codigo, sms = true, cobranca = false }: { onDone
         {previa && <p className="note small">A clínica vai nascer com o nome, as cores{previa.logo ? ", o ícone" : ""}{previa.foto_psi ? " e a sua foto" : ""} que você montou na prévia. Dá para mudar depois em Configurações, Aparência.</p>}
         {confirmado && !f.senha && <p className="note brand small" role="status" style={{ margin: 0 }}>O seu e-mail{confirmado.celular && sms ? " e o seu celular já estão confirmados" : " já está confirmado"}. A senha não fica guardada no navegador: crie de novo para continuar.</p>}
         <Field label="Seu nome profissional" hint={erroDe("nome")}><input id="cad-nome" className={`input ${erroDe("nome") ? "erro" : ""}`} aria-invalid={!!erroDe("nome")} required value={f.nome} onChange={(e) => mudar("nome", { nome: e.target.value })} autoComplete="name" autoFocus /></Field>
-        <Field label="Nome da clínica (opcional)" hint="Como os pacientes vão ver. Sem nome, aparece o seu."><input className="input" value={f.nome_consultorio} onChange={(e) => setF({ ...f, nome_consultorio: e.target.value })} placeholder={f.nome ? `Clínica ${f.nome}` : "Espaço Terapêutico Ipê"} /></Field>
-        <Field label="CRP (opcional)" hint="Região e número, por exemplo 06/123456."><input className="input" value={f.crp} onChange={(e) => setF({ ...f, crp: e.target.value })} /></Field>
+        <Field label="Nome da clínica (opcional)" hint="Como as empresas e os colaboradores vão ver. Sem nome, aparece o seu."><input className="input" value={f.nome_consultorio} onChange={(e) => setF({ ...f, nome_consultorio: e.target.value })} placeholder={f.nome ? `Clínica ${f.nome}` : "Ocupar Saúde Ocupacional"} /></Field>
+        <Field label="CRM do médico responsável (opcional)" hint="Número do registro; vai no ASO quando você mesmo examina."><input className="input" value={f.crp} onChange={(e) => setF({ ...f, crp: e.target.value })} /></Field>
         <Field label="E-mail" hint={erroDe("email")}><input id="cad-email" className={`input ${erroDe("email") ? "erro" : ""}`} aria-invalid={!!erroDe("email")} type="email" required value={f.email} onChange={(e) => mudar("email", { email: e.target.value })} autoComplete="email" /></Field>
         <Field label="Celular (WhatsApp)" hint={erroDe("celular") ?? (sms ? "Com DDD. Mandamos um código por SMS para confirmar." : "Com DDD.")}>
           <input id="cad-celular" className={`input ${erroDe("celular") ? "erro" : ""}`} aria-invalid={!!erroDe("celular")} type="tel" inputMode="tel" required value={f.celular} onChange={(e) => mudar("celular", { celular: e.target.value })} autoComplete="tel-national" placeholder="(11) 98765-4321" />
@@ -478,9 +476,9 @@ export function Login({ onDone, cobranca = false }: { onDone: () => void; cobran
   const [etapa, setEtapa] = useState<EtapaEntrada>("entrar");
   const titulo = etapa === "codigo" ? "Confirme que é você" : etapa === "senha" ? "Criar uma senha nova" : "Entrar na sua clínica";
   return (
-    <Frame aba={etapa === "senha" ? "Esqueci a senha | Navid" : "Entrar | Navid"} title={titulo} sub={etapa === "entrar" ? "Para psicólogos e equipes. O e-mail leva você à sua clínica." : undefined}>
+    <Frame aba={etapa === "senha" ? "Esqueci a senha | Navid" : "Entrar | Navid"} title={titulo} sub={etapa === "entrar" ? "Para a clínica, a equipe e as empresas clientes. O e-mail leva você ao lugar certo." : undefined}>
       <LoginForm onDone={onDone} onEtapa={setEtapa} />
-      {etapa === "entrar" && <p className="small muted" style={{ marginTop: 14 }}>Paciente? Entre pela página da sua clínica, pelo link que a clínica envia. Para psicólogas, psicólogos e equipes: ainda sem clínica? <a className="link-alvo" href="/criar" onClick={onLink("/criar")}>Criar a sua</a>{cobranca ? ", com 30 dias grátis" : ", de graça durante a fase de testes"}.</p>}
+      {etapa === "entrar" && <p className="small muted" style={{ marginTop: 14 }}>Empresa cliente? Use o e-mail do convite que a clínica mandou. Clínica de medicina do trabalho ainda sem conta? <a className="link-alvo" href="/criar" onClick={onLink("/criar")}>Criar a sua</a>{cobranca ? ", com 30 dias grátis" : ", de graça durante a fase de testes"}.</p>}
     </Frame>
   );
 }
@@ -848,11 +846,12 @@ function Apresentacao({ m }: { m: Marca }) {
  *  Without it, a psychologist who opened a patient's invite in their own browser could not get back to their area. */
 export function JaConectado({ user, sair, marca }: { user: User; sair: () => void; marca?: Marca | null }) {
   const pac = user.papel === "pac";
+  const empresa = user.papel === "empresa";  // the client company's portal (Navid Medicina do Trabalho)
   return (
     <Frame aba={`Conta aberta | ${marca?.nome_consultorio ?? "Navid"}`} marca={marca} title={`Este navegador já está na conta de ${first(user.nome)}`}
-      sub={<>{pac ? "Conta de paciente" : "Conta da clínica"} de {user.nome} (<span style={{ whiteSpace: "nowrap" }}>{user.email}</span>).</>}>
+      sub={<>{pac ? "Conta de paciente" : empresa ? "Acesso ao portal da empresa" : "Conta da clínica"} de {user.nome} (<span style={{ whiteSpace: "nowrap" }}>{user.email}</span>).</>}>
       <div className="col" style={{ gap: 10 }}>
-        <button type="button" className="btn primary lg" onClick={() => navigate(pac ? "/paciente" : "/", true)}>Continuar como {first(user.nome)}</button>
+        <button type="button" className="btn primary lg" onClick={() => navigate(pac ? "/paciente" : empresa ? "/portal" : "/", true)}>Continuar como {first(user.nome)}</button>
         <button type="button" className="btn lg" onClick={sair}>Sair e entrar com outra conta</button>
       </div>
     </Frame>

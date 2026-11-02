@@ -67,7 +67,8 @@ const minutos = (s: string) => (/^\d\d:\d\d$/.test(s) ? Number(s.slice(0, 2)) * 
 function conferir(f: Profile, base: Profile): Record<string, string> {
   const e: Record<string, string> = {};
   if (f.nome.trim().length < 3) e.nome = "Escreva o seu nome profissional, com pelo menos 3 letras.";
-  if (f.crp.trim() && !/^\d{2}\s*\/\s*\d{3,6}(-?[A-Za-z])?$/.test(f.crp.trim())) e.crp = "Escreva o CRP com a região e o número, por exemplo 06/123456.";
+  // medicina do trabalho: the field holds the CRM of the technical director (app/main.py put_profile)
+  if (f.crp.trim() && !/^(CRM[\s/-]*)?([A-Z]{2}[\s/-]*)?\d{3,7}([\s/-]*[A-Z]{2})?$/i.test(f.crp.trim())) e.crp = "Escreva o CRM com o número e a UF, por exemplo 123456/SP.";
   if (f.email.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email.trim())) e.email = "Esse e-mail não parece certo. Confira.";
   const fone = f.telefone.replace(/\D/g, "");
   if (fone && fone !== base.telefone.replace(/\D/g, "") && (fone.length < 10 || fone.length > 13)) e.telefone = "Escreva o WhatsApp com DDD, por exemplo (11) 98765-4321.";
@@ -206,7 +207,7 @@ export default function Settings() {
     });
   }, []);
   useEffect(() => { if (data) receber(data); }, [data, receber]);
-  const { data: cat } = useData<AbordagemResumo[]>(aba === "abordagens" || aba === "consultorio" ? "/abordagens" : null);
+  const { data: cat } = useData<AbordagemResumo[]>(aba === "abordagens" ? "/abordagens" : null);
   const { data: pts } = useData<PatientRow[]>(aba === "abordagens" ? "/patients" : null);
   const [tentou, setTentou] = useState<Record<string, boolean>>({});
   const [doServidor, setDoServidor] = useState<Record<string, string>>({});
@@ -253,14 +254,8 @@ export default function Settings() {
     <Acoes sujo={sujas.includes(k)} salvar={() => salvar(k, msg)} descartar={() => descartar(k)} rotulo={rotulo}>{extra}</Acoes>
   );
   const intervalo = f.horarios.intervalo.length === 2;
-  const sub = !acesso.membro ? "Seu perfil, a marca e o atendimento da clínica, as mensagens, os pagamentos e quem tem acesso."
+  const sub = !acesso.membro ? "A clínica e o responsável técnico, a marca, o site, os pagamentos e quem tem acesso."
     : chaves.length === 1 ? "Sua senha e a entrada em duas etapas." : "Sua conta e o que a sua função permite mudar na clínica.";
-  const resumoAbordagens = (() => {
-    const nomes = f.abordagens.map((k) => cat?.find((a) => a.chave === k)?.curto ?? k);
-    if (!nomes.length) return "Nenhuma escolhida";
-    const resto = nomes.slice(1);
-    return `${nomes[0]} (principal)${resto.length ? `, ${resto.slice(0, 2).join(", ")}${resto.length > 2 ? ` e mais ${resto.length - 2}` : ""}` : ""}`;
-  })();
 
   return (
     <>
@@ -274,22 +269,12 @@ export default function Settings() {
           {aba === "consultorio" && (
             <section className="card" style={{ maxWidth: 720 }}>
               <div className="form">
-                <Campo id="cfg-nome" label="Nome profissional" hint="Como aparece nas mensagens, nos recibos, no contrato e para o paciente." erro={ver("nome")}>
+                <Campo id="cfg-nome" label="Seu nome" hint="Como aparece nas mensagens, nas faturas e no portal das empresas. O nome da clínica fica em Aparência." erro={ver("nome")}>
                   <input {...marcar("cfg-nome", ver("nome"))} value={f.nome} onChange={(e) => set("nome", e.target.value)} placeholder="Seu nome" autoComplete="name" />
                 </Campo>
-                <div className="two">
-                  <Campo id="cfg-crp" label="CRP" hint="Região e número, por exemplo 06/123456." erro={ver("crp")}>
-                    <input {...marcar("cfg-crp", ver("crp"))} value={f.crp} onChange={(e) => set("crp", e.target.value)} />
-                  </Campo>
-                  <div className="field">
-                    <span>Abordagens</span>
-                    <div className="cfg-linha">
-                      <span className="ellipsis">{cat || !f.abordagens.length ? resumoAbordagens : "Carregando..."}</span>
-                      <a href="/configuracoes?aba=abordagens" onClick={(e) => { e.preventDefault(); navigate("/configuracoes?aba=abordagens", true); }}>Mudar</a>
-                    </div>
-                    <span className="hint">Aparece para o paciente. A principal é a que os pacientes novos recebem.</span>
-                  </div>
-                </div>
+                <Campo id="cfg-crp" label="CRM do diretor técnico" hint="Número e UF, por exemplo 123456/SP. O médico responsável pelo PCMSO de cada empresa fica no cadastro da empresa." erro={ver("crp")}>
+                  <input {...marcar("cfg-crp", ver("crp"))} value={f.crp} onChange={(e) => set("crp", e.target.value)} />
+                </Campo>
                 <div className="two">
                   <Campo id="cfg-email" label="E-mail profissional" erro={ver("email")}>
                     <input {...marcar("cfg-email", ver("email"))} type="email" value={f.email} onChange={(e) => set("email", e.target.value)} autoComplete="email" />
@@ -298,7 +283,7 @@ export default function Settings() {
                     <input {...marcar("cfg-telefone", ver("telefone"))} value={f.telefone} inputMode="tel" onChange={(e) => set("telefone", e.target.value)} autoComplete="tel" />
                   </Campo>
                 </div>
-                <p className="small muted" style={{ margin: 0 }}>O atendimento online segue a Resolução CFP 09/2024, que não exige mais o cadastro no e-Psi. O CRP precisa estar ativo.</p>
+                <p className="small muted" style={{ margin: 0 }}>Quem assina cada exame e cada ASO é o médico da ficha do atendimento, com o CRM dele (Configurações, Equipe e acessos).</p>
                 {acoes("consultorio", "Perfil salvo.")}
               </div>
             </section>

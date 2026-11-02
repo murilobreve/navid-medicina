@@ -554,7 +554,11 @@ def put_profile(body: dict = Body(...)):
             raise HTTPException(422, "Esse e-mail não parece certo. Confira.")
     if "crp" in sets:
         sets["crp"] = str(sets["crp"] or "").strip().upper()
-        if sets["crp"] and not re.fullmatch(r"\d{2}\s*/\s*\d{3,6}(-?[A-Z])?", sets["crp"]):
+        if db.value("SELECT ramo FROM profile WHERE id = 1") == "medicina_trabalho":
+            # Navid Medicina do Trabalho: the field holds the CRM of the clinic's technical director, with the UF
+            if sets["crp"] and not re.fullmatch(r"(CRM[\s/-]*)?([A-Z]{2}[\s/-]*)?\d{3,7}([\s/-]*[A-Z]{2})?", sets["crp"]):
+                raise HTTPException(422, "Escreva o CRM com o número e a UF, por exemplo 123456/SP.")
+        elif sets["crp"] and not re.fullmatch(r"\d{2}\s*/\s*\d{3,6}(-?[A-Z])?", sets["crp"]):
             raise HTTPException(422, "Escreva o CRP com a região e o número, por exemplo 06/123456.")
     if "chave_pix" in sets:
         sets["chave_pix"] = str(sets["chave_pix"] or "").strip()

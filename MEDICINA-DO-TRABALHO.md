@@ -63,6 +63,7 @@ O servidor confere cada pedido, não só a tela (`app/equipe.py`, `app/atendimen
 - **Fonoaudiologia**: as audiometrias do colaborador, inclusive as anteriores (para comparar com a de referência).
 - **Psicologia**: só a avaliação psicossocial.
 - **Recepção, financeiro, engenharia e a empresa cliente**: no máximo **apto ou inapto**. A empresa recebe o ASO, que não traz diagnóstico nem resultado.
+- **No portal da empresa**, cada acesso vê só os setores e unidades que o master liberou; o apto ou inapto só chega a quem tem a permissão de ASOs, e ninguém da empresa recebe a periodicidade individual que o médico definiu (só a data do próximo exame).
 - Cada membro aceita o termo de confidencialidade; quem abre dados clínicos fica no histórico (Configurações, Equipe).
 
 ## As regras que o Navid aplica
@@ -118,6 +119,7 @@ O básico de todos: empresas e funções com riscos ligando PGR e PCMSO, vencime
 - **Transmissão do eSocial**: o Navid prepara os eventos, os prazos e o rascunho do XML do S-2220 (sem assinatura). Transmitir pede o certificado digital de cada empresa ou a procuração eletrônica do perfil SST.
 - **Assinatura digital do ASO e dos laudos** (ICP-Brasil, com QR code) e **validade do prontuário eletrônico** pelos requisitos do CFM.
 - **Integração com laboratórios e aparelhos** (audiômetro, espirômetro, ECG) e com redes credenciadas.
+- **Arquivos dos documentos de SST** (laudos, LTCAT, PGR assinado) para a empresa baixar: hoje o portal lista os documentos liberados com a validade e abre o PGR e o PCMSO que o Navid monta.
 - **Questionário psicossocial organizacional** (pesquisa com os colaboradores pelo portal) alimentando o inventário do PGR.
 - **App do colaborador** (convocação, agendamento e o próprio ASO) e avisos automáticos pelo WhatsApp oficial.
 - **Plataforma para outras especialidades** (medicina geral, nutrição, odontologia), com o apoio à decisão e o alerta de interações discutidos no fim da reunião: fica para a próxima etapa, sobre esta mesma base.

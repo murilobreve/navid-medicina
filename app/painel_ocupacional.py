@@ -45,7 +45,7 @@ def pendencias() -> list[dict]:
             out.append(_item("pedidos", "Exames e convocações", f"{len(pedidos)} pedido(s) de exame das empresas para agendar",
                              ", ".join(f"{p['nome']} ({p['empresa']})" for p in pedidos[:3]), "/atendimentos?aba=pedidos", "bad", len(pedidos)))
     if pode("empresas_ver", "atend_editar"):
-        sits = ocupacional.situacoes("t.status != 'desligado'")
+        sits = ocupacional.situacoes(*ocupacional.acompanhados())
         por: dict[str, Counter] = {}
         for s in sits.values():
             por.setdefault(s["situacao"], Counter())[s["empresa_id"]] += 1
@@ -129,7 +129,7 @@ def painel():
     if pode("empresas_ver", "atend_editar", "atend_ver"):
         kpis["empresas"] = db.value("SELECT COUNT(*) FROM empresas WHERE status = 'ativa'") or 0
         kpis["colaboradores"] = db.value("SELECT COUNT(*) FROM trabalhadores WHERE status != 'desligado'") or 0
-        sits = Counter(s["situacao"] for s in ocupacional.situacoes("t.status != 'desligado'").values())
+        sits = Counter(s["situacao"] for s in ocupacional.situacoes(*ocupacional.acompanhados()).values())
         kpis["vencidos"] = sits.get("vencido", 0) + sits.get("pendente", 0)
         kpis["vencendo"] = sits.get("vencendo", 0)
         kpis["sem_aso"] = sits.get("sem_aso", 0)

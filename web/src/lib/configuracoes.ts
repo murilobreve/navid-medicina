@@ -4,9 +4,10 @@ import type { Permissao } from "./types";
 /** The tabs of Configurações in their groups (pages/Settings.tsx draws them), kept here so that a text pointing to a tab
  *  takes its current name and address from the same place: the next rename changes it everywhere. The keys stay the
  *  addresses (?aba=) the rest of the app links to. */
+// Navid Medicina do Trabalho: the psychology tabs (sessions, approaches, the initial questionnaire, the therapy contract,
+// the transcription and the patients' message texts) stay in the code but out of the menu
 export const GRUPOS_CONFIG: [string, [string, string][]][] = [
-  ["Perfil e marca", [["consultorio", "Perfil profissional"], ["aparencia", "Aparência"], ["layout", "Layout"], ["endereco", "Link da página"], ["personalizar", "Personalizar com IA"]]],
-  ["Atendimento", [["atendimento", "Sessões e horários"], ["abordagens", "Abordagens"], ["questionario", "Questionário inicial"], ["contrato", "Contrato"], ["transcricao", "Transcrição"], ["mensagens", "Textos das mensagens"]]],
+  ["Clínica e marca", [["consultorio", "Clínica e responsável"], ["aparencia", "Aparência"], ["layout", "Layout"], ["endereco", "Link da página"], ["personalizar", "Personalizar com IA"]]],
   ["Financeiro", [["pagamentos", "Pagamentos"], ["nota-fiscal", "Nota fiscal"], ["plano", "Plano"], ["ia", "Uso da IA"]]],
   ["Conta e acesso", [["equipe", "Equipe e acessos"], ["seguranca", "Segurança"], ["dados", "Dados"]]],
 ];

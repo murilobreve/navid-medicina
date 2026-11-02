@@ -1,0 +1,95 @@
+/* The client company's portal (pages/oc/PortalEmpresa.tsx): its own shell reuses the app's (styles.css); these are
+   only the pieces of its screens. Phone first: the HR person checks it on the phone. */
+
+/* the company's name at the top, on the computer (on the phone the clinic's lockup takes the place) */
+@media (min-width: 861px) {
+  .topbar .topo-titulo.pe-topo { display: inline-flex; align-items: center; gap: 8px; }
+}
+.pe-topo { min-width: 0; }
+.pe-topo svg { color: var(--muted); flex: none; }
+
+/* two columns of cards on the computer, one on the phone */
+.pe-duas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: 18px; align-items: start; }
+.pe-h { font-size: 15px; }
+
+/* a line of a list: who or what, and its chips and buttons, which go under it on a narrow screen */
+.pe-lista > li { flex-wrap: wrap; gap: 8px 14px; }
+.pe-quem { flex: 1 1 230px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pe-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pe-lista > li > .pe-acoes { margin-left: auto; }
+@media (pointer: coarse) { .pe-acoes .btn.sm, .pe-lista .btn.sm { min-height: 40px; } }
+
+/* a person's name that opens their record */
+.pe-nome { border: 0; background: none; padding: 0; margin: 0; font: inherit; font-weight: 600; color: var(--ink); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.pe-nome:hover { text-decoration: underline; text-underline-offset: 3px; }
+.pe-nome:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 4px; }
+
+/* the workers' table: on the phone the função and the last ASO go under the name */
+.pe-tabela td > .pe-linha { display: block; }
+.pe-tabela .pe-estreito { display: none; }
+.pe-falta { color: var(--warn); }
+@media (max-width: 640px) {
+  .pe-tabela .pe-largo { display: none; }
+  .pe-tabela td > .pe-estreito { display: block; }
+  .pe-tabela td, .pe-tabela th { padding: 12px; }
+}
+
+/* the filters over a list */
+.pe-filtros { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
+.pe-filtros .search .input { min-width: 240px; }
+.pe-filtros select.input { width: auto; }
+@media (max-width: 860px) { .pe-filtros .search .input { min-width: 0; } .pe-filtros select.input { flex: 1 1 auto; } }
+
+/* a choice among a few, each with what it means (the type of exam) */
+.pe-opcoes { display: grid; gap: 8px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.pe-opcoes legend { padding: 0; margin-bottom: 7px; font-size: 12.5px; font-weight: 500; color: var(--ink); }
+.pe-opcao { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); cursor: pointer; }
+.pe-opcao:hover { border-color: var(--faint); }
+.pe-opcao:has(input:checked) { border-color: var(--brand-line); background: var(--brand-soft); }
+.pe-opcao:has(input:disabled) { opacity: .55; cursor: default; }
+.pe-opcao:has(input:focus-visible) { outline: 2px solid var(--brand); outline-offset: 2px; }
+.pe-opcao input { width: 18px; height: 18px; margin: 2px 0 0; flex: none; accent-color: var(--brand); }
+.pe-opcao .col { gap: 2px; min-width: 0; }
+
+/* the worker picked for an exam, and the list to pick from */
+.pe-escolhido { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--brand-soft); }
+.pe-escolha { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.pe-escolha button { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--surface); color: var(--ink); text-align: left; cursor: pointer; }
+.pe-escolha button:hover { border-color: var(--faint); }
+.pe-escolha button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+/* a small form inside a bigger one (a new função, a new setor) */
+.pe-caixa { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+
+/* facts of a record */
+.pe-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 12px 18px; }
+
+/* boxes of checks (permissions, areas) */
+.pe-checks { display: grid; gap: 0; }
+.pe-checks .aceite { min-height: 40px; }
+.pe-checks .aceite span { display: flex; flex-direction: column; gap: 1px; }
+
+/* what went well (a box beside the app's .note, which is the warning) */
+.note.pe-ok { background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok) 35%, transparent); }
+.note ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+
+/* the medical secrecy, said once and quietly */
+.pe-sigilo { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: var(--radius); background: var(--info-soft); border: 1px solid var(--info-line); }
+.pe-sigilo > svg { color: var(--info); flex: none; margin-top: 2px; }
+
+/* a request of the clinic and its answer */
+.pe-pedido > .col { flex: 1 1 260px; min-width: 0; }
+.pe-resposta { padding: 10px 12px; border-radius: 8px; background: var(--surface-2); display: grid; gap: 2px; }
+.pe-texto { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* the list of what a person may do (Minha conta) */
+.pe-permissoes { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13.5px; }
+.pe-permissoes li { display: flex; gap: 8px; align-items: flex-start; }
+.pe-permissoes svg { color: var(--ok); flex: none; margin-top: 2px; }
+
+/* the lines read from a spreadsheet */
+.pe-previa td { padding: 10px 12px; vertical-align: top; }
+.pe-previa th { padding: 10px 12px; }
+.pe-erro { color: var(--bad); }
+.pe-aviso { color: var(--warn); }

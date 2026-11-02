@@ -36,7 +36,7 @@ export default function Equipe() {
         <div className="row wrap" style={{ justifyContent: "space-between", gap: 12 }}>
           <div className="col" style={{ gap: 4, maxWidth: 620 }}>
             <h2 className="h3">Equipe da clínica</h2>
-            <p className="small muted">Recepção, secretaria, estágio e financeiro: cada pessoa entra com o próprio e-mail e vê só o que a função permite. Os dados clínicos ficam fechados até você liberar.</p>
+            <p className="small muted">Médicos, enfermagem, fonoaudiologia, psicologia, engenharia de segurança, recepção e financeiro: cada pessoa entra com o próprio e-mail e vê só o que a função permite. Cada área clínica vê só a sua parte do atendimento.</p>
           </div>
           <div className="toggle-row" role="tablist" aria-label="Equipe" onKeyDown={setas}>
             {VISTAS.map(([k, l]) => (
@@ -147,12 +147,25 @@ function FuncaoCampos({ cat, f, setF, padrao }: { cat: CatalogoEquipe; f: Dados;
   );
 }
 
-interface Dados { nome: string; email: string; funcao: string; funcao_outra: string; telefone: string; permissoes: Permissao[] }
+interface Dados { nome: string; email: string; funcao: string; funcao_outra: string; telefone: string; permissoes: Permissao[]; registro: string; registro_uf: string }
+
+/** The professional registry (CRM, CRFa, CRP, CREA): it goes on the ASO, the reports and the eSocial. */
+function RegistroCampos({ f, setF }: { f: Dados; setF: (d: Dados) => void }) {
+  return (
+    <div className="two">
+      <Field label="Registro profissional (opcional)" hint="CRM, CRFa, CRP ou CREA, como vai no ASO e nos laudos.">
+        <input className="input" value={f.registro} onChange={(e) => setF({ ...f, registro: e.target.value })} placeholder="CRM 123456" />
+      </Field>
+      <Field label="UF do registro"><input className="input" value={f.registro_uf} maxLength={2} onChange={(e) => setF({ ...f, registro_uf: e.target.value.toUpperCase() })} placeholder="SP" /></Field>
+    </div>
+  );
+}
 
 /* ---------------------------------------------------------------- invite */
 function Convidar({ cat, onClose, onConvite }: { cat: CatalogoEquipe; onClose: () => void; onConvite: (c: ConviteEquipe, nome: string, telefone: string) => void }) {
   const act = useAction();
-  const [f, setF] = useState<Dados>({ nome: "", email: "", funcao: "recepcionista", funcao_outra: "", telefone: "", permissoes: cat.funcoes[0].padrao });
+  const [f, setF] = useState<Dados>({ nome: "", email: "", funcao: cat.funcoes[0].chave, funcao_outra: "", telefone: "", permissoes: cat.funcoes[0].padrao,
+    registro: "", registro_uf: "" });
   const enviar = async () => {
     const r = await act(() => api.post<ConviteEquipe>("/colaboradores", f), "Convite criado.");
     if (r) onConvite(r, f.nome, f.telefone);
@@ -166,6 +179,7 @@ function Convidar({ cat, onClose, onConvite }: { cat: CatalogoEquipe; onClose: (
         <Field label="Nome"><input className="input" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} autoFocus /></Field>
         <Field label="E-mail" hint="O e-mail de acesso da pessoa. Não pode ser de outra conta no Navid, nem de paciente."><input className="input" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
         <FuncaoCampos cat={cat} f={f} setF={setF} padrao />
+        <RegistroCampos f={f} setF={setF} />
         <Field label="Celular (opcional)" hint="Para mandar o convite pelo WhatsApp e o código de entrada por SMS. Só números, por exemplo 11987654321.">
           <input className="input" inputMode="tel" value={f.telefone} onChange={(e) => setF({ ...f, telefone: e.target.value })} placeholder="11987654321" />
         </Field>
@@ -210,7 +224,8 @@ function Editar({ m, cat, pacientes, onClose, onConvite }: { m: Colaborador; cat
   const toast = useToast();
   const perguntar = useConfirmar();
   const { ov } = useApp();
-  const [f, setF] = useState<Dados>({ nome: m.nome, email: m.email, funcao: m.funcao, funcao_outra: m.funcao_outra, telefone: m.telefone, permissoes: m.permissoes });
+  const [f, setF] = useState<Dados>({ nome: m.nome, email: m.email, funcao: m.funcao, funcao_outra: m.funcao_outra, telefone: m.telefone, permissoes: m.permissoes,
+    registro: m.registro ?? "", registro_uf: m.registro_uf ?? "" });
   const [clin, setClin] = useState<Clinico>(m.clinico);
   const [pacs, setPacs] = useState<number[]>(m.pacientes);
   const [busca, setBusca] = useState("");
@@ -224,7 +239,7 @@ function Editar({ m, cat, pacientes, onClose, onConvite }: { m: Colaborador; cat
   const lista = useMemo(() => pacientes.filter((p) => p.nome.toLowerCase().includes(busca.trim().toLowerCase())), [pacientes, busca]);
   const salvar = async (confirmado = false) => {
     if (amplia && !confirmado) { setConfirmar(true); return; }
-    const corpo = { nome: f.nome, funcao: f.funcao, funcao_outra: f.funcao_outra, telefone: f.telefone, permissoes: f.permissoes,
+    const corpo = { nome: f.nome, funcao: f.funcao, funcao_outra: f.funcao_outra, telefone: f.telefone, permissoes: f.permissoes, registro: f.registro, registro_uf: f.registro_uf,
       ...(mudouClin ? { clinico: clin, pacientes: clin === "alguns" ? pacs : [], confirmar: confirmado } : {}) };
     if (await act(() => api.patch(`/colaboradores/${m.id}`, corpo), confirmado ? "Acesso clínico liberado." : "Acesso atualizado.")) { setConfirmar(false); onClose(); }
   };
@@ -244,6 +259,7 @@ function Editar({ m, cat, pacientes, onClose, onConvite }: { m: Colaborador; cat
     else { toast("Acesso reativado."); onClose(); }
   };
   const mudouAlgo = f.nome !== m.nome || f.funcao !== m.funcao || f.funcao_outra !== m.funcao_outra || f.telefone !== m.telefone
+    || f.registro !== (m.registro ?? "") || f.registro_uf !== (m.registro_uf ?? "")
     || f.permissoes.slice().sort().join() !== m.permissoes.slice().sort().join() || mudouClin;
   return (
     <Drawer title={m.nome} sub={`${m.funcao_nome}, ${m.email}`} onClose={onClose} sujo={mudouAlgo}
@@ -275,6 +291,7 @@ function Editar({ m, cat, pacientes, onClose, onConvite }: { m: Colaborador; cat
           {desativado && <p className="note small">Acesso desativado em {m.desativado_em ? dm(m.desativado_em) : ""}. A pessoa não entra até você reativar.</p>}
           <Field label="Nome"><input className="input" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></Field>
           <FuncaoCampos cat={cat} f={f} setF={setF} />
+          <RegistroCampos f={f} setF={setF} />
           <Field label="Celular (opcional)" hint="Só números, por exemplo 11987654321."><input className="input" inputMode="tel" value={f.telefone} onChange={(e) => setF({ ...f, telefone: e.target.value })} /></Field>
           <div className="col" style={{ gap: 6 }}>
             <div className="row wrap" style={{ justifyContent: "space-between", gap: 8 }}>

@@ -33,7 +33,8 @@ export function Lockup({ m }: { m: Marca }) {
       <Retrato m={m} size={34} />
       <span className="col" style={{ gap: 0, minWidth: 0 }}>
         <b className="ellipsis">{m.nome_consultorio}</b>
-        {m.crp && <span className="tiny" style={{ opacity: 0.7 }}>CRP {m.crp}</span>}
+        {/* Navid Medicina do Trabalho: the field holds the technical director's CRM (Configurações) */}
+        {m.crp && <span className="tiny" style={{ opacity: 0.7 }}>CRM {m.crp}</span>}
       </span>
     </span>
   );

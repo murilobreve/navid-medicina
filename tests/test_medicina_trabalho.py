@@ -326,6 +326,10 @@ def test_site_da_clinica_fala_com_empresas():
     assert s["ramo"] == "medicina_trabalho" and s["cfp"] == []
     assert "Exames periódicos" in s["opcoes"]["temas"] and "Indústrias" in s["opcoes"]["publicos"]
     assert s["passos"]["formacao"] == "Responsáveis técnicos"
+    # o campo do registro guarda o CRM do diretor técnico, com a UF
+    assert c.put("/api/profile", json={"crp": "123456/SP"}).status_code == 200
+    assert c.put("/api/profile", json={"crp": "CRM-SP 98765"}).status_code == 200
+    assert c.put("/api/profile", json={"crp": "abc"}).status_code == 422
     d = c.post("/api/site/padrao", json={"base": {"temas": ["Exames admissionais", "PCMSO", "eSocial SST"], "publico": ["Indústrias"]}}).json()
     secoes = {x["tipo"]: x for x in d["rascunho"]["secoes"]} if "rascunho" in d else {x["tipo"]: x for x in d["secoes"]}
     assert [i["titulo"] for i in secoes["temas"]["itens"]] == ["Exames admissionais", "PCMSO", "eSocial SST"]
@@ -336,3 +340,160 @@ def test_site_da_clinica_fala_com_empresas():
     assert outra.post("/api/auth/criar-consultorio", json={"nome": "Lia Psi", "email": "lia.psi-site@exemplo.com.br", "senha": SENHA}).status_code == 200
     p = outra.get("/api/site").json()
     assert p["ramo"] == "" and "Ansiedade" in p["opcoes"]["temas"]
+    assert outra.put("/api/profile", json={"crp": "123456/SP"}).status_code == 422  # a psicóloga continua com o CRP
+
+
+def test_portal_so_mostra_o_que_cada_acesso_pode():
+    c, slug = _clinica("helena.mt-portal2@exemplo.com.br")
+    e = _empresa(c)
+    d = c.post(f"/api/oc/empresas/{e['id']}/acessos", json={"nome": "Rita Ramos", "email": "rita.portal2@metalvale.com.br"}).json()
+    m = TestClient(main.app)
+    assert m.post(f"/api/c/{slug}/empresa/{d['token']}", json={"senha": SENHA, "termo": True}).status_code == 200
+    joao = m.post("/api/portal/colaboradores", json={"nome": "João Batista Souza", "cpf": CPFS[0], "setor_id": e["setor"], "cargo_id": e["cargo"]}).json()["id"]
+    bia = m.post("/api/portal/colaboradores", json={"nome": "Bia Lopes", "cpf": CPFS[1], "setor_id": e["setor2"], "cargo_id": e["cargo2"]}).json()["id"]
+    # o médico define um intervalo menor só para o João, e o exame dele termina apto
+    assert c.patch(f"/api/oc/trabalhadores/{joao}", json={"proximo_meses": 6}).status_code == 200
+    aid = c.post("/api/oc/atendimentos", json={"trabalhador_id": joao, "tipo": "admissional", "agora": True}).json()["id"]
+    for x in c.get(f"/api/oc/atendimentos/{aid}").json()["exames"]:
+        c.patch(f"/api/oc/atendimento-exames/{x['id']}", json={"status": "dispensado"})
+    c.put(f"/api/oc/atendimentos/{aid}/clinico", json={"anamnese": {}})
+    assert c.post(f"/api/oc/atendimentos/{aid}/concluir", json={"conclusao": "apto"}).status_code == 200
+    # um acesso sem os ASOs não recebe o apto ou inapto em lugar nenhum, e ninguém recebe o intervalo do médico
+    s = m.post("/api/portal/acessos", json={"nome": "Caio Compras", "email": "caio.portal2@metalvale.com.br",
+                                            "permissoes": ["colaboradores_ver", "exames_solicitar"]}).json()
+    q = TestClient(main.app)
+    assert q.post(f"/api/c/{slug}/empresa/{s['token']}", json={"senha": SENHA, "termo": True}).status_code == 200
+    tudo = str(q.get("/api/portal/inicio").json()) + str(q.get("/api/portal/colaboradores").json()) + str(q.get(f"/api/portal/colaboradores/{joao}").json()) \
+        + str(q.get("/api/portal/atendimentos").json())
+    assert "'apto'" not in tudo and "'meses'" not in tudo and "proximo_meses" not in tudo
+    assert m.get(f"/api/portal/colaboradores/{joao}").json()["situacao"]["ultimo_aso"]["conclusao"] == "apto"  # o master vê
+    assert "'meses'" not in str(m.get(f"/api/portal/colaboradores/{joao}").json())
+    # um acesso restrito ao Escritório não vê nem responde o pedido da clínica sobre alguém da Produção
+    r = m.post("/api/portal/acessos", json={"nome": "Pedro Escritório", "email": "pedro.portal2@metalvale.com.br", "setores": [e["setor2"]],
+                                            "permissoes": ["colaboradores_ver", "colaboradores_editar", "acessos"]}).json()
+    pe = TestClient(main.app)
+    assert pe.post(f"/api/c/{slug}/empresa/{r['token']}", json={"senha": SENHA, "termo": True}).status_code == 200
+    s1 = c.post(f"/api/oc/empresas/{e['id']}/solicitacoes", json={"texto": "Qual o turno do João?", "trabalhador_id": joao}).json()["id"]
+    s2 = c.post(f"/api/oc/empresas/{e['id']}/solicitacoes", json={"texto": "Qual o turno da Bia?", "trabalhador_id": bia}).json()["id"]
+    assert [x["id"] for x in pe.get("/api/portal/solicitacoes").json()["solicitacoes"]] == [s2]
+    assert [x["id"] for x in pe.get("/api/portal/inicio").json()["solicitacoes"]] == [s2]
+    assert pe.post(f"/api/portal/solicitacoes/{s1}/responder", json={"resposta": "Manhã"}).status_code == 404
+    assert {x["id"] for x in m.get("/api/portal/solicitacoes").json()["solicitacoes"]} == {s1, s2}
+    # quem é restrito não muda um acesso que vê mais do que ele; e o que ele não tem, não tira de ninguém
+    assert pe.patch(f"/api/portal/acessos/{s['id']}", json={"permissoes": ["colaboradores_ver"]}).status_code == 403
+    sub = pe.post("/api/portal/acessos", json={"nome": "Sub do Pedro", "email": "sub.portal2@metalvale.com.br", "permissoes": ["colaboradores_ver"]}).json()
+    assert m.patch(f"/api/portal/acessos/{sub['id']}", json={"permissoes": ["colaboradores_ver", "financeiro_ver"]}).status_code == 200
+    assert pe.patch(f"/api/portal/acessos/{sub['id']}", json={"permissoes": ["colaboradores_ver", "colaboradores_editar"]}).status_code == 200
+    final = next(a for a in m.get("/api/portal/acessos").json()["acessos"] if a["id"] == sub["id"])
+    assert set(final["permissoes"]) == {"colaboradores_ver", "colaboradores_editar", "financeiro_ver"}
+    # a função com o setor escrito como texto; e a volta de um afastamento pelo portal
+    assert m.post("/api/portal/cargos", json={"nome": "Recepcionista", "setor_id": str(e["setor2"])}).status_code == 200
+    fid = m.post(f"/api/portal/colaboradores/{bia}/afastamentos", json={"inicio": "2026-09-01", "motivo": "doenca"}).json()["id"]
+    assert m.get(f"/api/portal/colaboradores/{bia}").json()["status"] == "afastado"
+    assert q.patch(f"/api/portal/afastamentos/{fid}", json={"fim": "2026-10-04"}).status_code == 403  # sem colaboradores_editar
+    assert pe.patch(f"/api/portal/afastamentos/{fid}", json={"fim": "2026-10-04"}).status_code == 200  # a Bia é do Escritório
+    b = m.get(f"/api/portal/colaboradores/{bia}").json()
+    assert b["status"] == "ativo" and b["afastamentos"][0]["fim"] == "2026-10-04"
+    assert any(x["tipo"] == "retorno" for x in b["situacao"]["pendencias"])  # 34 dias afastada: o exame de retorno antes de reassumir
+
+
+def test_ficha_esocial_e_faturas_sem_surpresas():
+    c, slug = _clinica("helena.mt-ficha@exemplo.com.br")
+    e = _empresa(c)
+    c.put(f"/api/oc/cargos/{e['cargo']}/exames", json={"exames": [{"exame": "audiometria", "periodico_meses": 12},
+                                                                  {"exame": "acuidade_visual", "periodico_meses": 12}]})
+    tid = c.post("/api/oc/trabalhadores", json={"empresa_id": e["id"], "nome": "Maria das Dores", "cpf": CPFS[1], "cargo_id": e["cargo"]}).json()["id"]
+    aid = c.post("/api/oc/atendimentos", json={"trabalhador_id": tid, "tipo": "periodico", "agora": True}).json()["id"]
+    enf = _membro(c, slug, "enf.mt-ficha@exemplo.com.br", "enfermagem")
+    fono = _membro(c, slug, "fono.mt-ficha@exemplo.com.br", "fono")
+    # a acuidade digitada sem o resultado ainda não conta como feita; com o resultado, sim; e o resultado pode mudar
+    acu = lambda f: next(x for x in f["exames"] if x["exame"] == "acuidade_visual")  # noqa: E731
+    f = enf.put(f"/api/oc/atendimentos/{aid}/triagem", json={"acuidade_od": "20/20", "acuidade_oe": "20/25"}).json()
+    assert acu(f)["status"] == "pendente"
+    f = enf.put(f"/api/oc/atendimentos/{aid}/triagem", json={"acuidade_od": "20/20", "acuidade_oe": "20/25", "acuidade_resultado": "normal"}).json()
+    assert acu(f)["status"] == "realizado" and acu(f)["resultado"] == "normal"
+    f = enf.put(f"/api/oc/atendimentos/{aid}/triagem", json={"acuidade_od": "20/20", "acuidade_oe": "20/60", "acuidade_resultado": "alterado"}).json()
+    assert acu(f)["resultado"] == "alterado"
+    # a audiometria: o laudo diz PAINPSE em maiúsculas, e o texto da fono fica quando só se salva de novo
+    ea = next(x["id"] for x in f["exames"] if x["exame"] == "audiometria")
+    audio = {"od": {"aerea": {str(q): 45 if q == 4000 else 15 for q in (500, 1000, 2000, 3000, 4000, 6000, 8000)}},
+             "oe": {"aerea": {str(q): 15 for q in (500, 1000, 2000, 3000, 4000, 6000, 8000)}}}
+    f = fono.patch(f"/api/oc/atendimento-exames/{ea}", json={"status": "realizado", "valores": audio, "data": "2026-10-05"}).json()
+    laudo = next(x for x in f["exames"] if x["id"] == ea)["laudo"]
+    assert "PAINPSE" in laudo and "painpse" not in laudo
+    fono.patch(f"/api/oc/atendimento-exames/{ea}", json={"status": "realizado", "valores": audio, "data": "2026-10-05", "laudo": laudo + " Repetir em 6 meses."})
+    f = fono.patch(f"/api/oc/atendimento-exames/{ea}", json={"status": "realizado", "valores": audio, "data": "2026-10-05"}).json()
+    assert next(x for x in f["exames"] if x["id"] == ea)["laudo"].endswith("Repetir em 6 meses.")
+    # o histórico das audiometrias é da fono e do médico, não da enfermagem com a ficha aberta
+    assert "audiometrias" in fono.get(f"/api/oc/atendimentos/{aid}").json() and "audiometrias" not in enf.get(f"/api/oc/atendimentos/{aid}").json()
+    # concluído: nenhum exame sai da ficha
+    c.put(f"/api/oc/atendimentos/{aid}/clinico", json={"anamnese": {}})
+    c.post(f"/api/oc/atendimentos/{aid}/concluir", json={"conclusao": "apto"})
+    with db.usar(central.caminho(slug)), db.tx() as t:
+        cur = t.execute("INSERT INTO atendimento_exames (atendimento_id, exame, nome, area, preco) VALUES (?, 'hemograma', 'Hemograma', 'exames', 0)", (aid,))
+        hid = cur.lastrowid
+    assert c.delete(f"/api/oc/atendimento-exames/{hid}").status_code == 409
+    # remarcar para um dia que passou, não; reabrir um cancelado com outro igual em aberto, também não
+    b = c.post("/api/oc/atendimentos", json={"trabalhador_id": tid, "tipo": "retorno", "agendado_para": "2026-10-06T09:00"}).json()["id"]
+    assert c.patch(f"/api/oc/atendimentos/{b}", json={"agendado_para": "2026-10-01T09:00"}).status_code == 422
+    assert c.post(f"/api/oc/atendimentos/{b}/cancelar", json={}).status_code == 200
+    c.post("/api/oc/atendimentos", json={"trabalhador_id": tid, "tipo": "retorno", "agendado_para": "2026-10-07T09:00"})
+    assert c.post(f"/api/oc/atendimentos/{b}/reabrir", json={}).status_code == 409
+    # a CAT editada leva o prazo do S-2210 junto; apagar o que não existe dá 404
+    cat = c.post("/api/oc/cats", json={"trabalhador_id": tid, "data_acidente": "2026-10-02", "tipo": "tipico", "descricao": "Corte na mão"}).json()["id"]
+    prazo = lambda: next(v for v in c.get("/api/oc/esocial").json()["eventos"] if v["ref"] == f"cat:{cat}")["prazo"]  # noqa: E731
+    assert prazo() == "2026-10-05"  # dia útil seguinte ao acidente (sexta, 2/10 → segunda, 5/10)
+    assert c.patch(f"/api/oc/cats/{cat}", json={"data_acidente": "2026-10-05"}).status_code == 200
+    assert prazo() == "2026-10-06"
+    assert c.delete("/api/oc/cats/99999").status_code == 404 and c.delete("/api/oc/pgr/acoes/99999").status_code == 404
+    # o S-2240 informa só os agentes da Tabela 24; ergonômico e acidente ficam no PGR
+    c.put(f"/api/oc/cargos/{e['cargo']}/riscos", json={"riscos": [{"tipo": "fisico", "agente": "Ruído contínuo", "tabela24": "02.01.001"},
+                                                                   {"tipo": "ergonomico", "agente": "Postura em pé"}]})
+    s2240 = [v for v in c.get("/api/oc/esocial").json()["eventos"] if v["evento"] == "S-2240" and v["trabalhador_id"] == tid][-1]
+    dados = c.get(f"/api/oc/esocial/{s2240['id']}").json()
+    assert [a["agente"] for a in dados["dados"]["agentes"]] == ["Ruído contínuo"] and dados["dados"]["outros_riscos"] == ["Postura em pé"]
+    assert dados["trabalhador"] == "Maria das Dores" and dados["empresa"] == "Metal Vale"
+    # a fatura paga não se cancela; o filtro não zera os totais
+    fid = c.post("/api/oc/faturas", json={"empresa_id": e["id"], "competencia": "2026-10"}).json()["id"]
+    assert c.post(f"/api/oc/faturas/{fid}/pagar", json={"pago_em": "2026-10-05"}).status_code == 200
+    assert c.post(f"/api/oc/faturas/{fid}/cancelar", json={}).status_code == 409
+    r = c.get("/api/oc/faturas?situacao=aberta").json()
+    assert r["faturas"] == [] and r["resumo"]["pagas"] > 0
+
+
+def test_demissional_periodicidade_convocacao_e_previa_de_empresas():
+    c, slug = _clinica("helena.mt-dem@exemplo.com.br")
+    e = _empresa(c)
+    tid = c.post("/api/oc/trabalhadores", json={"empresa_id": e["id"], "nome": "Carlos Nunes", "cpf": CPFS[2], "cargo_id": e["cargo"],
+                                                "admissao": "2025-01-10", "telefone": "19999990000"}).json()["id"]
+    with db.usar(central.caminho(slug)), db.tx() as t:  # o último ASO foi há mais de 90 dias (grau 3): o demissional não se dispensa
+        t.execute("INSERT INTO atendimentos (trabalhador_id, empresa_id, tipo, status, origem, aso_data, conclusao, cargo_id, proximo_meses, criado_em) "
+                  "VALUES (?, ?, 'admissional', 'concluido', 'clinica', '2025-01-08', 'apto', ?, 12, '2025-01-08')", (tid, e["id"], e["cargo"]))
+        t.execute("UPDATE trabalhadores SET proximo_meses = 12 WHERE id = ?", (tid,))
+    # o médico muda a periodicidade depois do ASO: vale a nova
+    assert c.patch(f"/api/oc/trabalhadores/{tid}", json={"proximo_meses": 6}).status_code == 200
+    item = next(i for i in c.get(f"/api/oc/trabalhadores/{tid}").json()["situacao"]["itens"] if i["exame"] == "clinico")
+    assert item["meses"] == 6 and item["vence_em"] == "2025-07-08"
+    # a convocação de um só, em frase inteira
+    msg = c.post(f"/api/oc/trabalhadores/{tid}/convocar", json={}).json()["mensagem"]
+    assert ".." not in msg and "Está na hora de fazer os exames vencidos: exame clínico periódico." in msg
+    # desligado hoje: some da lista de ativos, mas o demissional fica pendente na lista, no painel e na convocação
+    r = c.post(f"/api/oc/trabalhadores/{tid}/desligar", json={"data": "2026-10-05"}).json()
+    assert r["dispensavel"] is False
+    lista = c.get("/api/oc/trabalhadores").json()["trabalhadores"]
+    carlos = next(x for x in lista if x["id"] == tid)
+    assert carlos["status"] == "desligado" and carlos["situacao"] == "pendente" and carlos["pendencias"][0]["tipo"] == "demissional"
+    assert any(p["chave"] == "venc:pendente" for p in c.get("/api/oc/pendencias").json()["pendencias"])
+    assert "exame demissional" in c.post(f"/api/oc/trabalhadores/{tid}/convocar", json={}).json()["mensagem"]
+    # com o demissional feito, sai da lista
+    aid = c.post("/api/oc/atendimentos", json={"trabalhador_id": tid, "tipo": "demissional", "agora": True}).json()["id"]
+    for x in c.get(f"/api/oc/atendimentos/{aid}").json()["exames"]:
+        c.patch(f"/api/oc/atendimento-exames/{x['id']}", json={"status": "dispensado"})
+    c.put(f"/api/oc/atendimentos/{aid}/clinico", json={"anamnese": {}})
+    assert c.post(f"/api/oc/atendimentos/{aid}/concluir", json={"conclusao": "apto"}).status_code == 200
+    assert all(x["id"] != tid for x in c.get("/api/oc/trabalhadores").json()["trabalhadores"])
+    # a prévia da importação de empresas já mostra o CNPJ errado e o repetido
+    planilha = "Razão social;CNPJ\nPadaria Pão Bom Ltda;11.444.777/0001-61\nCNPJ Errado Ltda;11.111.111/1111-11\nRepetida Ltda;11.444.777/0001-61\n"
+    arq = {"nome": "empresas.csv", "dados": base64.b64encode(planilha.encode()).decode()}
+    prev = c.post("/api/oc/importar/empresas", json={"arquivo": arq}).json()
+    assert prev["criadas"] == 1 and prev["existentes"] == 1 and len(prev["falhas"]) == 1 and prev["confirmado"] is False

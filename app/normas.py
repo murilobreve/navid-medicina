@@ -358,6 +358,13 @@ def proximos_exames(*, status: str, admissao, expostos: bool, meses_definidos: i
     pend: list[dict] = []
     itens: list[dict] = []
     if status == "desligado":
+        # dismissed: still pending while the demissional is due (NR-7, 7.5.11: up to 10 days after the end of the contract)
+        dem = data(desligamento)
+        if dem and hoje <= dem + timedelta(days=DEMISSIONAL_JANELA) and not any(a["tipo"] == "demissional" for a in concl):
+            d = demissional(grau_risco, data(clinicos[-1]["data"]) if clinicos else None, dem)
+            if not d["dispensavel"]:
+                return {"situacao": "pendente", "proximo": d["prazo"], "itens": [], "ultimo_aso": _aso(ultimo),
+                        "pendencias": [{"tipo": "demissional", "texto": d["texto"], "prazo": d["prazo"]}]}
         return {"situacao": "desligado", "proximo": None, "itens": [], "pendencias": [], "ultimo_aso": _aso(ultimo)}
     adm = data(admissao)
     # admissional: nenhum ASO ainda
@@ -392,7 +399,8 @@ def proximos_exames(*, status: str, admissao, expostos: bool, meses_definidos: i
     # o periódico clínico
     if clinicos:
         base = data(clinicos[-1]["data"])
-        meses = meses_clinico(expostos, clinicos[-1].get("proximo_meses") or meses_definidos)
+        # the interval the physician set last (kept on the worker, and changed there later) comes before the one of the ASO
+        meses = meses_clinico(expostos, meses_definidos or clinicos[-1].get("proximo_meses"))
         vence = mais_meses(base, meses)
         itens.append({"exame": "clinico", "nome": "Exame clínico periódico", "ultimo": base.isoformat(), "vence_em": vence.isoformat(),
                       "meses": meses, "situacao": situacao_de(vence, hoje, janela)})
@@ -434,6 +442,9 @@ def _aso(a: dict | None) -> dict | None:
 MOTIVOS_AFASTAMENTO = {"doenca": "Doença", "acidente_trabalho": "Acidente de trabalho", "doenca_ocupacional": "Doença ocupacional",
                        "acidente": "Acidente fora do trabalho", "maternidade": "Licença-maternidade", "outro": "Outro motivo"}
 MOTIVOS_RETORNO = ("doenca", "acidente_trabalho", "doenca_ocupacional", "acidente")
+
+
+DEMISSIONAL_JANELA = 40  # days after the dismissal a pending demissional is still shown (the 10 of the NR and a month to catch up)
 
 
 def demissional(grau_risco: int | None, ultimo_clinico: date | None, desligamento: date) -> dict:
@@ -620,12 +631,17 @@ def laudo_audiometria(valores: dict, referencia: dict | None = None) -> dict:
     partes = []
     for lado, nome in (("od", "Orelha direita"), ("oe", "Orelha esquerda")):
         o = out["orelhas"][lado]
-        frase = f"{nome}: {o['classe_nome'].lower()}"
+        frase = f"{nome}: {_minuscula(o['classe_nome'])}"
         if o.get("evolucao") and o["evolucao"] != "estavel":
-            frase += f"; {o['evolucao_nome'].lower()}"
+            frase += f"; {_minuscula(o['evolucao_nome'])}"
         partes.append(frase + ".")
     out["texto"] = " ".join(partes)
     return out
+
+
+def _minuscula(t: str) -> str:
+    """The first letter in lower case, the acronyms (PAINPSE) as they are."""
+    return t[:1].lower() + t[1:]
 
 
 # ------------------------------------------------------------------ documentos de SST

@@ -299,7 +299,8 @@ def ficha(aid: int) -> dict:
     if ac["clinico_ver"]:
         out.update({"anamnese": db.loads(a["anamnese"], {}), "exame_fisico": db.loads(a["exame_fisico"], {}), "clinico_por": a["clinico_por"],
                     "clinico_em": a["clinico_em"]})
-    if ac["areas_ver"]["fono"] and any(x["exame"] == "audiometria" for x in exames):
+    # the earlier audiometries come from closed atendimentos: the physician and the audiology, never the nursing of the open ficha
+    if ac["areas_ver"]["fono"] and pode("audiometria", "exame_clinico") and any(x["exame"] == "audiometria" for x in exames):
         out["audiometrias"] = audiometrias_do(a["trabalhador_id"])
     if ac["clinico_ver"] or any(ac["areas_ver"][k] for k in ("fono", "psicologo")):
         _registrar_clinico(a, f"Abriu a ficha do atendimento de {t['nome']}.")
@@ -329,6 +330,8 @@ def editar(aid: int, body: dict = Body(...)):
             quando = datetime.fromisoformat(str(body["agendado_para"])[:16])
         except ValueError:
             erro("Escreva o dia e a hora do exame.")
+        if quando.date() < db.now().date():
+            erro("Esse dia já passou.")
         sets += ["agendado_para = ?", "status = 'agendado'"]
         args.append(quando.isoformat(timespec="minutes"))
     if "observacao_empresa" in body:
@@ -417,10 +420,14 @@ def triagem(aid: int, body: dict = Body(...)):
         c.execute("UPDATE atendimentos SET triagem = ?, triagem_por = ?, triagem_em = ?, status = 'em_atendimento', atualizado_em = ? WHERE id = ?",
                   (db.dumps(t), nome, agora, agora, aid))
         if any(k in t for k in ("acuidade_od", "acuidade_oe")):
-            c.execute("UPDATE atendimento_exames SET status = 'realizado', data = ?, valores = ?, responsavel = ?, registro = ?, lancado_em = ?, "
-                      "resultado = CASE WHEN resultado = '' THEN ? ELSE resultado END WHERE atendimento_id = ? AND exame = 'acuidade_visual'",
-                      (db.now().date().isoformat(), db.dumps({k: t[k] for k in ("acuidade_od", "acuidade_oe", "acuidade_ao", "correcao") if k in t}),
-                       nome, reg, agora, body.get("acuidade_resultado") if body.get("acuidade_resultado") in ("normal", "alterado") else "", aid))
+            # the values go in as they are typed; the exam counts as done once its result (normal or alterado) is said
+            res = body.get("acuidade_resultado") if body.get("acuidade_resultado") in ("normal", "alterado") else ""
+            c.execute("UPDATE atendimento_exames SET valores = ?, responsavel = ?, registro = ?, lancado_em = ?, "
+                      "resultado = CASE WHEN ? != '' THEN ? ELSE resultado END, "
+                      "status = CASE WHEN ? != '' OR resultado != '' THEN 'realizado' ELSE status END, "
+                      "data = CASE WHEN ? != '' OR resultado != '' THEN ? ELSE data END WHERE atendimento_id = ? AND exame = 'acuidade_visual'",
+                      (db.dumps({k: t[k] for k in ("acuidade_od", "acuidade_oe", "acuidade_ao", "correcao") if k in t}), nome, reg, agora,
+                       res, res, res, res, db.now().date().isoformat(), aid))
         tn = db.value("SELECT nome FROM trabalhadores WHERE id = ?", a["trabalhador_id"])
         registrar(c, f"Lançou a triagem de {tn}.")
     return ficha(aid)
@@ -510,6 +517,8 @@ def lancar_exame(eid: int, body: dict = Body(...)):
     referencia = 0
     if e["exame"] == "audiometria" and status == "realizado":
         valores = _valores_audiometria(valores)
+        antes = {k: v for k, v in db.loads(e["valores"], {}).items() if k != "classificacao"}
+        mudou = antes != valores or e["data"] != d["data"]
         anteriores = [x for x in audiometrias_do(a["trabalhador_id"]) if x["id"] != eid and (x["data"] or "") <= d["data"]]
         refs = normas.referencias(anteriores + [{"valores": valores}])
         ref = anteriores[refs[-1]]["valores"] if refs and refs[-1] is not None else None
@@ -520,7 +529,7 @@ def lancar_exame(eid: int, body: dict = Body(...)):
                                     "avisos": r["avisos"], "referencia_id": anteriores[refs[-1]]["id"] if ref else None}
         if "resultado" not in body:
             resultado = r["resultado"]
-        if not body.get("laudo"):
+        if not body.get("laudo") and ("laudo" in body or mudou or not e["laudo"]):
             laudo = r["texto"]
         evols = {o.get("evolucao") for o in r["orelhas"].values()}
         referencia = int(r["ord_exame"] == 1 or bool(evols & {"desencadeamento", "agravamento"}))
@@ -550,6 +559,8 @@ def lancar_exame(eid: int, body: dict = Body(...)):
 def tirar_exame(eid: int):
     exigir("atend_editar", "exame_clinico")
     e, a = _exame(eid)
+    if a["status"] not in EM_ABERTO:
+        erro("Este atendimento já terminou: peça ao(à) médico(a) para reabrir.", 409)
     if e["status"] != "pendente":
         erro("Esse exame já foi lançado: marque como dispensado, se não vale.", 409)
     with db.tx() as c:
@@ -746,6 +757,12 @@ def aso(aid: int):
     return aso_html(aid)
 
 
+def _rotulo(k: str) -> str:
+    """A value's name on the printed result: the first letter up, the rest as typed (VEF1, CVF, pH)."""
+    t = k.replace("_", " ").strip()
+    return t[:1].upper() + t[1:]
+
+
 @router.get("/oc/atendimento-exames/{eid}/laudo")
 def laudo(eid: int):
     """O resultado de um exame para imprimir; a audiometria com os dois audiogramas e o conteúdo do Anexo II (3.5)."""
@@ -787,7 +804,7 @@ def laudo(eid: int):
         return folhas.pagina(f"Audiometria {t['nome']}", corpo)
     corpo = (folhas.cabecalho(folhas.dmy(e["data"])) + f"<h1>{x(e['nome'].upper())}</h1>" + "<h2>Identificação</h2>" + ident
              + f"<h2>Resultado</h2><p><b>{'Normal' if e['resultado'] == 'normal' else 'Alterado' if e['resultado'] == 'alterado' else ''}</b></p>"
-             + "".join(f"<div><b>{x(k.replace('_', ' ').capitalize())}:</b> {x(val if not isinstance(val, list) else ', '.join(map(str, val)))}</div>"
+             + "".join(f"<div><b>{x(_rotulo(k))}:</b> {x(val if not isinstance(val, list) else ', '.join(map(str, val)))}</div>"
                        for k, val in v.items() if k != "classificacao" and val not in (None, "", []))
              + (f"<p>{x(e['laudo'])}</p>" if e["laudo"] else "")
              + f'<div class="assinaturas"><div>{x(e["responsavel"])}<br>{x(e["registro"])}</div><div></div></div>')
@@ -817,6 +834,11 @@ def acao(aid: int, acao: str, body: dict = Body(default={})):
             c.execute("UPDATE atendimentos SET status = 'aguardando', chegada_em = ?, agendado_para = COALESCE(agendado_para, ?), atualizado_em = ? WHERE id = ?",
                       (agora, agora, agora, aid))
         elif acao == "reabrir":
+            # a missed or cancelled exam comes back only when no other exam of the same kind is open for the person
+            if a["status"] != "concluido" and c.execute(
+                    f"SELECT 1 FROM atendimentos WHERE trabalhador_id = ? AND tipo = ? AND id != ? AND status IN ({', '.join('?' * len(EM_ABERTO))})",
+                    (a["trabalhador_id"], a["tipo"], aid, *EM_ABERTO)).fetchone():
+                erro("Já existe outro exame desse tipo em aberto para este colaborador: use aquele.", 409)
             novo = "em_atendimento" if a["status"] == "concluido" else "agendado"
             c.execute("UPDATE atendimentos SET status = ?, concluido_em = NULL, motivo_cancelamento = '', atualizado_em = ? WHERE id = ?", (novo, agora, aid))
             c.execute("UPDATE esocial_eventos SET observacao = 'O atendimento foi reaberto: confira antes de enviar.' WHERE ref = ? AND status = 'pendente'",

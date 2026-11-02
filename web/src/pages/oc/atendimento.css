@@ -1,0 +1,185 @@
+/* Navid Medicina do Trabalho: os atendimentos (Atendimentos.tsx) e a ficha de cada um (Atendimento.tsx). Só o que as
+ * classes do app (styles.css) não cobrem: as colunas da fila do dia, a agenda da semana, os pedidos, a janela do novo
+ * atendimento, a grade da audiometria, a anamnese e o exame físico. Tudo com as cores do tema, claro e escuro. */
+
+/* the right ear red and the left blue, as in the audiogram (components/Ocupacional) and in the printed report */
+:root { --at-od: #C62828; --at-oe: #1E5BB8; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --at-od: #F28B82; --at-oe: #8AB4F8; } }
+:root[data-theme="dark"] { --at-od: #F28B82; --at-oe: #8AB4F8; }
+
+.at-ruim { color: var(--bad); }
+.at-painel { gap: 16px; }
+.at-nota { margin-top: -6px; }
+
+/* ---------------------------------------------------------------- hoje: one column per step */
+.at-quadro { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.at-coluna { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); }
+.at-coluna-h { display: flex; align-items: center; gap: 8px; padding: 2px 4px; }
+.at-coluna-h h2 { margin-right: auto; font: 600 13.5px/1.3 var(--font-body); letter-spacing: 0; }
+.at-coluna-h .n { min-width: 24px; padding: 3px 7px; border-radius: 99px; background: var(--surface); color: var(--muted); font: 600 12px/1.2 var(--font-body);
+  font-variant-numeric: tabular-nums; text-align: center; }
+.at-coluna-vazia { padding: 2px 4px 6px; font-size: 12.5px; color: var(--faint); }
+.at-cartoes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.at-cartoes-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); margin-top: 14px; }
+.at-cartao { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 10px 12px; background: var(--surface);
+  border: 1px solid var(--line); border-radius: 10px; transition: border-color .12s; }
+.at-cartao:hover { border-color: var(--faint); }
+.at-cartao:has(.at-nome:focus-visible) { outline: 2px solid var(--brand); outline-offset: 2px; }
+.at-cartao.fora .at-nome { color: var(--muted); }
+.at-cartao-hora { gap: 6px; align-items: baseline; }
+.at-hora { font: 600 13px/1.3 var(--font-body); font-variant-numeric: tabular-nums; }
+.at-nome { color: var(--ink); font-weight: 600; line-height: 1.3; text-decoration: none; overflow-wrap: anywhere; }
+.at-nome:focus-visible { outline: none; }
+/* the whole card opens the ficha: the name's link covers it, and the buttons stay above the link */
+.at-nome::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.at-acoes { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.at-encerrados > summary { cursor: pointer; font-size: 14px; font-weight: 600; }
+@media (max-width: 1180px) { .at-quadro { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 860px) { .at-quadro { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------------------------------------------------------------- agenda: the week, day by day */
+.at-semana { gap: 8px; }
+.at-semana-t { margin-left: 6px; font-variant-numeric: tabular-nums; }
+.at-dias { display: flex; flex-direction: column; gap: 12px; }
+/* a day with nothing marked: one line (the day, "Nada marcado.", Marcar) */
+.at-dia.at-dia-vazio { padding-block: 12px; }
+.at-dia.at-dia-vazio .card-h { flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 14px; margin-bottom: 0; }
+.at-dia.hoje { box-shadow: inset 3px 0 0 var(--brand); }
+.list.at-linhas > li { padding: 0; }
+.at-linha { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; padding: 10px 6px; border-radius: 8px; color: inherit; text-decoration: none; }
+.at-linha:hover { background: var(--surface-2); }
+.at-linha:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+
+/* ---------------------------------------------------------------- pedidos das empresas */
+.at-pedidos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.at-pedido { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 16px; }
+.at-pedido-acoes { gap: 8px; }
+.at-obs { margin-top: 4px; padding: 8px 12px; border-left: 3px solid var(--line); border-radius: 0 8px 8px 0; background: var(--surface-2); color: var(--ink); white-space: pre-wrap; }
+@media (max-width: 640px) { .at-pedido-acoes { width: 100%; } .at-pedido-acoes .btn { flex: 1 1 auto; } }
+
+/* ---------------------------------------------------------------- todos: the filters and the table */
+.at-filtros { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding: 16px; border-bottom: 1px solid var(--line); }
+.at-filtros .field { flex: 0 1 auto; }
+.at-filtros .input { width: auto; }
+.at-tabela td { padding-block: 12px; white-space: nowrap; }  /* on a phone the table scrolls sideways instead of squeezing the names */
+.at-tabela-pe { padding: 10px 16px; border-top: 1px solid var(--line-soft); }
+@media (max-width: 640px) {
+  .at-filtros .field { flex: 1 1 140px; }
+  .at-filtros .input { width: 100%; min-width: 0 !important; }  /* the companies' select brings its own width */
+}
+
+/* ---------------------------------------------------------------- novo atendimento */
+.at-busca { position: relative; display: flex; align-items: center; }
+.at-busca > svg { position: absolute; left: 12px; color: var(--faint); pointer-events: none; }
+.at-busca .input { padding-left: 36px; }
+.at-achados { list-style: none; margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.at-achados > li + li { border-top: 1px solid var(--line-soft); }
+.at-achado { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 10px 12px; border: 0; background: none; text-align: left; cursor: pointer; }
+.at-achado:hover { background: var(--surface-2); }
+.at-achado:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.at-escolhido { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.at-pend { display: flex; flex-direction: column; gap: 2px; margin: 0; padding-left: 18px; color: var(--warn); }
+.at-tipos, .at-grupo { display: flex; flex-direction: column; min-width: 0; margin: 0; padding: 0; border: 0; }
+.at-tipos { gap: 6px; }
+.at-grupo { gap: 10px; }
+.at-tipos > legend, .at-grupo > legend { margin-bottom: 8px; padding: 0; color: var(--ink); font-size: 12.5px; font-weight: 500; }
+.at-tipo { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); cursor: pointer; }
+.at-tipo:hover { border-color: var(--faint); }
+.at-tipo.on { border-color: var(--brand); background: var(--brand-soft); }
+.at-tipo.off { opacity: .55; cursor: not-allowed; }
+.at-tipo > input { flex: none; margin: 3px 0 0; }
+.at-mais { padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.at-mais > summary { min-height: 28px; font-size: 13px; font-weight: 500; cursor: pointer; }
+.at-mais[open] > summary { margin-bottom: 6px; }
+.at-mais .at-grupo { margin-top: 12px; }
+.at-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 2px 16px; }
+.at-check { display: flex; align-items: flex-start; gap: 8px; padding: 5px 0; font-size: 13px; cursor: pointer; }
+.at-check > input { flex: none; margin: 2px 0 0; }
+
+/* ---------------------------------------------------------------- the ficha */
+.at-cabeca h1 { font-size: clamp(24px, 3.2vw, 32px); }
+.at-cabeca h1 a { color: inherit; text-decoration: none; }
+.at-cabeca h1 a:hover { text-decoration: underline; text-decoration-thickness: 1px; }
+.at-forte { color: var(--ink); font-weight: 600; }
+.at-dados { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px 22px; }
+.at-dados-largos { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+@media (max-width: 520px) { .at-dados:not(.at-dados-largos) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; } }
+.at-sublinha { display: block; margin-top: 2px; }
+.at-bloco { display: flex; flex-direction: column; gap: 8px; margin-top: 20px; }
+.at-sub { color: var(--ink); font: 600 13.5px/1.3 var(--font-body); letter-spacing: 0; }
+.at-riscos { gap: 6px; }
+.at-riscos .chip { white-space: normal; text-align: left; }
+.at-texto { white-space: pre-wrap; overflow-wrap: anywhere; }
+.at-interruptor { display: flex; align-items: flex-start; gap: 12px; cursor: pointer; }
+.at-interruptor .switch { margin-top: 1px; }
+.at-aptidoes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.at-aptidoes > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
+.at-aptidoes > li:last-child { border-bottom: 0; }
+/* a flush card's heading, centred as every card heading (styles.css, "centred titles and panels") */
+.at-card-topo { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 20px 20px 14px; text-align: center; }
+
+/* fields side by side: the inputs line up at the bottom, whatever the length of their labels */
+.at-campos { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); align-items: end; gap: 14px 16px; }
+@media (max-width: 520px) { .at-campos { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } }
+.at-medico { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 84px; }
+@media (max-width: 640px) {
+  .at-medico { grid-template-columns: minmax(0, 1fr) 84px; }
+  .at-medico > :first-child { grid-column: 1 / -1; }
+}
+.at-imc { display: flex; align-items: center; min-height: 42px; padding: 0 12px; border: 1px dashed var(--line); border-radius: 7px; font-size: 16px; font-weight: 600; }
+.at-textos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
+@media (max-width: 860px) { .at-textos { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------------------------------------------------------------- exames complementares */
+.at-exames { list-style: none; margin: 0; padding: 0; }
+.at-exames > li { display: flex; flex-direction: column; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--line-soft); }
+.at-exames > li:first-child { padding-top: 0; }
+.at-exames > li:last-child { padding-bottom: 0; border-bottom: 0; }
+.at-exame-cab { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.at-exame-cab > .col { flex: 1 1 220px; }
+.at-exame-acoes { gap: 6px; margin-left: auto; }
+.at-incluir { gap: 8px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
+.at-incluir .input { flex: 1 1 240px; width: auto; max-width: 440px; }
+.at-resultado { display: flex; flex-direction: column; gap: 14px; padding: 14px 16px; border-radius: 10px; background: var(--surface-2); }
+.at-lancar { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+.at-lancar .input { background: var(--surface); }
+.at-lancar .cad-salvar.sujo { background: var(--surface-2); }
+.at-par { gap: 8px; }
+.at-par > .input:first-child { flex: 0 1 40%; }
+
+/* the audiometry: four rows (each ear, air and bone) by the frequencies */
+.at-grade-audio { border-collapse: collapse; font-size: 12.5px; }
+.at-grade-audio th, .at-grade-audio td { padding: 3px; text-align: center; }
+.at-grade-audio thead th { padding-bottom: 6px; color: var(--muted); font-weight: 500; white-space: nowrap; }
+/* on a phone the grid scrolls sideways: the row's name stays in sight */
+.at-grade-audio th[scope="row"] { position: sticky; left: 0; z-index: 1; padding-right: 10px; background: var(--surface-2); text-align: left; font-weight: 600; white-space: nowrap; }
+.at-grade-audio .input { width: 64px; min-height: 38px; padding: 6px 4px; text-align: center; -moz-appearance: textfield; appearance: textfield; }
+/* the arrows of the number field crowd a 64px cell: the keyboard's up and down still step by 5 */
+.at-grade-audio .input::-webkit-inner-spin-button, .at-grade-audio .input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.at-od { color: var(--at-od); }
+.at-oe { color: var(--at-oe); }
+.at-audios { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+@media (max-width: 640px) { .at-audios { grid-template-columns: minmax(0, 1fr); } }
+.at-classif { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.at-classif .chip { white-space: normal; }
+.at-orelhas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; }
+@media (max-width: 640px) { .at-orelhas { grid-template-columns: minmax(0, 1fr); } }
+.at-orelha { display: flex; flex-direction: column; gap: 4px; padding-left: 10px; border-left: 3px solid var(--line); }
+.at-orelha.at-od, .at-orelha.at-oe { color: inherit; }
+.at-orelha.at-od { border-left-color: var(--at-od); }
+.at-orelha.at-oe { border-left-color: var(--at-oe); }
+.at-orelha.at-od > b { color: var(--at-od); }
+.at-orelha.at-oe > b { color: var(--at-oe); }
+.at-avisos { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 10px 14px 10px 30px; }
+
+/* ---------------------------------------------------------------- exame clínico: the anamnesis and the physical exam */
+.at-perguntas, .at-fisico { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; }
+@media (max-width: 960px) { .at-perguntas, .at-fisico { grid-template-columns: minmax(0, 1fr); } }
+.at-pergunta { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
+.at-pergunta-l { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.at-simnao { flex: none; }
+@media (min-width: 861px) { .form .at-simnao .opt { min-height: 30px; padding: 5px 12px; } }  /* a finger keeps its 40px on a phone */
+.at-fis { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
+.at-fis-l { flex: 1 1 180px; }
+.at-fis > .input { flex: 1 1 100%; }
+.at-lista { display: flex; flex-direction: column; gap: 4px; margin: 0; padding-left: 18px; }
