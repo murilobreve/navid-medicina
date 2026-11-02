@@ -181,7 +181,7 @@ def lembretes(dia: date) -> list[dict]:
         row = atendimentos.atendimento_row(a["id"])
         out.append({"atendimento_id": a["id"], "nome": a["nome"], "empresa": a["empresa"], "tipo_nome": a["tipo_nome"], "agendado_para": a["agendado_para"],
                     "telefone": a["telefone"], "lembrete_em": row["lembrete_em"]})
-    return out
+    return sorted(out, key=lambda x: (x["agendado_para"], x["nome"]))  # in the day's order
 
 
 @router.get("/oc/lembretes")

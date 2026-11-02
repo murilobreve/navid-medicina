@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
-  ArrowRight, Bandage, Building2, CalendarPlus, Check, FileDown, FileText, Home, Inbox, KeyRound, Link2, LogOut, Menu, MoreHorizontal, Pencil, Plus,
-  Receipt, Search, Send, ShieldCheck, Stethoscope, Trash2, Upload, UserMinus, UserPlus, UserRound, Users,
+  ArrowRight, Bandage, Building2, CalendarCheck, CalendarPlus, Check, ChevronLeft, ChevronRight, Copy, FileDown, FileText, HeartHandshake, Home, Inbox,
+  KeyRound, Link2, LogOut, Mail, MapPin, Menu, MessageCircle, MoreHorizontal, Pencil, Plus, Printer, QrCode, Receipt, Search, Send, ShieldCheck, Stethoscope,
+  Trash2, Upload, UserMinus, UserPlus, UserRound, Users,
 } from "lucide-react";
 import { api, type ApiError } from "../../lib/api";
 import { navigate, onLink, useLocation } from "../../lib/router";
@@ -10,12 +11,14 @@ import { aplicarMarca, type Marca } from "../../lib/marca";
 import { Capa, Lockup, Retrato } from "../../components/Marca";
 import { LinksLegais } from "../../components/LinksLegais";
 import { CampoSenha, SenhaNova, senhaPronta } from "../../components/Senha";
-import { Chip, Drawer, ErrorBox, Field, Kpi, Loading, PageHead, ToastHost, Vazio, useAction, useConfirmar, useData, useJanela, useToast } from "../../components/ui";
+import {
+  Chip, Drawer, ErrorBox, Field, Kpi, Loading, PageHead, ToastHost, Vazio, recarregar, useAction, useConfirmar, useData, useJanela, useToast,
+} from "../../components/ui";
 import { Abas, ConclusaoChip, Dado, EtapaChip, MensagemPronta, SituacaoChip } from "../../components/Ocupacional";
 import {
-  abrirFolha, dataBr, dataHoraBr, hojeDe, lerArquivo, mascaraCpf, reais,
+  TIPO_NOME, abrirFolha, dataBr, dataHoraBr, hojeDe, lerArquivo, mascaraCpf, reais,
   type Afastamento, type AtendimentoLinha, type DocumentoSst, type Fatura, type PendenciaTrab, type Situacao, type SituacaoTrab, type Solicitacao,
-  type TipoExame, type Tom, type TrabalhadorLinha,
+  type StatusAtendimento, type TipoExame, type Tom, type TrabalhadorLinha,
 } from "../../lib/oc";
 import type { AcessoEmpresa, PermissaoPortal, User } from "../../lib/types";
 import "./portal.css";
@@ -26,10 +29,10 @@ import "./portal.css";
  *  as ?aba=), never the clinic's. Of each exam the company reads the progress and, at the end, the ASO with apto or
  *  inapto: never a result (medical secrecy, LGPD). ConviteEmpresa is the invite page, before the login. */
 
-type Aba = "inicio" | "colaboradores" | "exames" | "documentos" | "faturas" | "pedidos" | "acessos" | "conta";
+type Aba = "inicio" | "colaboradores" | "exames" | "documentos" | "psicossocial" | "faturas" | "pedidos" | "acessos" | "conta";
 const TITULOS: Record<Aba, string> = {
-  inicio: "Início", colaboradores: "Colaboradores", exames: "Exames", documentos: "Documentos", faturas: "Faturas", pedidos: "Pedidos da clínica",
-  acessos: "Acessos", conta: "Minha conta",
+  inicio: "Início", colaboradores: "Colaboradores", exames: "Exames", documentos: "Documentos", psicossocial: "Psicossocial (NR-1)", faturas: "Faturas",
+  pedidos: "Pedidos da clínica", acessos: "Acessos", conta: "Minha conta",
 };
 const ehAba = (s: string | null): s is Aba => !!s && Object.prototype.hasOwnProperty.call(TITULOS, s);
 
@@ -52,7 +55,7 @@ interface InicioPortal {
   colaboradores?: { total: number; situacoes: Partial<Record<Situacao, number>>; atencao: TrabalhadorLinha[]; atencao_total: number; faltam_dados: number };
   exames?: { em_aberto: AtendimentoLinha[]; em_aberto_total: number; concluidos: AtendimentoLinha[] };
   documentos?: DocResumo[];
-  faturas?: Fatura[];
+  faturas?: FaturaPortal[];
   solicitacoes: Solicitacao[];
 }
 interface CatalogoPortal {
@@ -84,6 +87,28 @@ interface Convite { id: number; caminho: string; expira_em: string; mensagem: st
 interface AcessoLinha {
   id: number; nome: string; email: string; cargo: string; master: boolean; ativo: boolean; permissoes: PermissaoPortal[]; setores: number[];
   unidades: number[]; areas: string[]; pendente: boolean; convite_expira: string | null; ultimo_acesso: string | null; convidado_por: string;
+}
+/** An invoice as the portal reads it: an open or late one brings its Pix copia e cola (null when paid or cancelled, or
+ *  when the clinic has no Pix key). */
+type FaturaPortal = Fatura & { pix?: string | null };
+/** GET /portal/horarios: the times the clinic opened for the companies to book (app/recepcao.py horarios). `ligada`
+ *  false: the clinic books the day itself, from the request. */
+interface Horario { hora: string; quando: string; livres: number }
+interface DiaAgenda { dia: string; horarios: Horario[] }
+interface Agenda { ligada: boolean; dias: DiaAgenda[]; endereco?: string }
+/** GET /portal/psicossocial (app/psicossocial.py publica): the anonymous survey of the NR-1's psychosocial factors. */
+interface FatorPsico {
+  nome: string; pontos: number; probabilidade: number; severidade: number; n: number;
+  nivel: { pontos: number | null; nivel: string; tom: Tom; acao: string };
+}
+interface GrupoPsico { setor_id: number | null; setor: string; n: number; fatores: Record<string, FatorPsico> }
+interface ResultadoPsico {
+  respostas: number; minimo: number; ativos: number; participacao: number | null; geral: Record<string, FatorPsico> | null; setores: GrupoPsico[];
+  aviso: string | null;
+}
+interface Pesquisa {
+  id: number; titulo: string; status: "aberta" | "encerrada"; minimo: number; criado_em: string; encerrada_em: string | null; aplicada_em: string | null;
+  empresa: string; setores: { id: number; nome: string }[]; link: string; respostas: number; resultado: ResultadoPsico;
 }
 
 /* ---------------------------------------------------------------- small helpers */
@@ -158,8 +183,9 @@ function tipoSugerido(t: Pessoa): TipoExame | "" {
 }
 
 /** Opens a sheet only once the server says it is there (the PGR or the PCMSO the clinic did not release yet answers a
- *  message, not a page). The tab opens now, inside the click, so no pop-up blocker holds it, and goes to the sheet after. */
-async function abrirSeLiberado(caminho: string, avisar: (msg: string) => void) {
+ *  message, not a page; the guide of an exam that already happened, a 409). The tab opens now, inside the click, so no
+ *  pop-up blocker holds it, and goes to the sheet after. `padrao`: what to say when the answer brings no reason. */
+async function abrirSeLiberado(caminho: string, avisar: (msg: string) => void, padrao = "Esse documento ainda não foi liberado pela clínica.") {
   const aba = window.open("", "_blank");
   try {
     const r = await fetch(`/api${caminho}`);
@@ -169,13 +195,111 @@ async function abrirSeLiberado(caminho: string, avisar: (msg: string) => void) {
     }
     aba?.close();
     if (r.status === 401) window.dispatchEvent(new Event("diva:auth"));
-    let msg = "Esse documento ainda não foi liberado pela clínica.";
+    let msg = padrao;
     try { const j = await r.json(); if (typeof j?.detail === "string") msg = j.detail; } catch { /* not JSON */ }
     avisar(msg);
   } catch {
     aba?.close();
     avisar("Sem conexão com o Navid. Confira a internet e tente de novo.");
   }
+}
+
+/** The exams that have not happened yet: the ones a guide of referral is for (app/recepcao.py guia_html). */
+const ANTES_DO_EXAME: StatusAtendimento[] = ["solicitado", "agendado", "aguardando", "em_atendimento"];
+
+/** "2026-11-09" from "2026-11-02" and 7 (noon UTC, so no time zone moves the day). */
+function somarDias(d: string, n: number): string {
+  const x = new Date(`${d.slice(0, 10)}T12:00:00Z`);
+  x.setUTCDate(x.getUTCDate() + n);
+  return x.toISOString().slice(0, 10);
+}
+const SEMANA_CURTA = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+const SEMANA_LONGA = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
+const diaDaSemana = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00Z`).getUTCDay();
+/** "terça-feira, 03/11 às 08:20" from "2026-11-03T08:20" (or only the day, from "2026-11-03"). */
+const quandoLongo = (q: string) => `${SEMANA_LONGA[diaDaSemana(q)]}, ${dataHoraBr(q)}`;
+
+/** A QR code as an image (a data URL), drawn by the qrcode library, which loads only when a code is drawn: "" while it
+ *  draws, null when there is nothing to draw or it could not be drawn. */
+function useQr(texto: string | null | undefined, largura = 240): string | null {
+  const [src, setSrc] = useState<string | null>(texto ? "" : null);
+  useEffect(() => {
+    if (!texto) { setSrc(null); return; }
+    let vivo = true;
+    setSrc("");
+    import("qrcode")
+      .then((m) => m.default.toDataURL(texto, { margin: 1, width: largura, color: { dark: "#0A101B", light: "#FFFFFF" } }))
+      .then((s) => { if (vivo) setSrc(s); }, () => { if (vivo) setSrc(null); });
+    return () => { vivo = false; };
+  }, [texto, largura]);
+  return src;
+}
+
+/** Copies a code or a message. Where the browser does not let the page write to the clipboard (an address without
+ *  https, a permission said no), the text on the screen (`alvo`, an element's id) is selected for the person to copy. */
+function CopiarTexto({ texto, alvo, rotulo = "Copiar", nome, primario }: { texto: string; alvo: string; rotulo?: string; nome?: string; primario?: boolean }) {
+  const toast = useToast();
+  const [ok, setOk] = useState(false);
+  useEffect(() => { setOk(false); }, [texto]);
+  useEffect(() => {
+    if (!ok) return;
+    const t = window.setTimeout(() => setOk(false), 2500);
+    return () => window.clearTimeout(t);
+  }, [ok]);
+  const copiar = async () => {
+    try {
+      await navigator.clipboard.writeText(texto);
+      setOk(true);
+      toast("Copiado.");
+    } catch {
+      const el = document.getElementById(alvo);
+      const sel = window.getSelection();
+      if (el && sel) { const r = document.createRange(); r.selectNodeContents(el); sel.removeAllRanges(); sel.addRange(r); }
+      toast("O navegador não deixou copiar sozinho. O texto ficou selecionado: copie com Ctrl+C ou, no celular, toque e segure.", true);
+    }
+  };
+  return (
+    <button type="button" className={`btn sm ${primario ? "primary" : ""}`} onClick={() => void copiar()} aria-label={nome && !ok ? nome : undefined}>
+      {ok ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}{ok ? "Copiado" : rotulo}
+    </button>
+  );
+}
+
+/** The message the company sends its workers with the survey's link (WhatsApp, e-mail, the intranet). */
+function mensagemPesquisa(empresa: string, url: string): string {
+  return `Olá! A ${empresa} quer saber como está o dia a dia de trabalho de cada um, para cuidar melhor das condições de trabalho.\n\n`
+    + "A pesquisa é anônima: não pede nome, e-mail nem documento, e ninguém vê a resposta de uma pessoa, só o resultado somado do setor. "
+    + `Leva uns 3 minutos e dá para responder pelo celular:\n${url}\n\nObrigado por participar!`;
+}
+
+/** The survey's poster for the notice board, printed from this page as the business cards are (lib/cartao.ts): a sheet
+ *  added to the page, everything else hidden while the browser prints (portal.css). Its texts go in as text, never HTML. */
+function imprimirCartaz(empresa: string, url: string, qr: string) {
+  document.getElementById("pe-cartaz")?.remove();
+  const folha = document.createElement("div");
+  folha.id = "pe-cartaz";
+  const linha = (tag: string, texto: string, classe?: string) => {
+    const el = document.createElement(tag);
+    el.textContent = texto;
+    if (classe) el.className = classe;
+    folha.appendChild(el);
+  };
+  linha("p", empresa, "pe-cartaz-empresa");
+  linha("h1", "Como está o seu dia a dia no trabalho?");
+  linha("p", "Responda a pesquisa anônima: ela não pede nome, e-mail nem documento, e ninguém vê a resposta de uma pessoa. Leva uns 3 minutos.");
+  const img = document.createElement("img");
+  img.src = qr;
+  img.alt = "";
+  folha.appendChild(img);
+  linha("p", "Aponte a câmera do celular para o código", "pe-cartaz-chamada");
+  linha("p", url, "pe-cartaz-link");
+  linha("p", "Pesquisa de fatores psicossociais (NR-1)", "pe-cartaz-rodape");
+  document.body.appendChild(folha);
+  document.body.classList.add("pe-imprimindo-cartaz");
+  const fim = () => { folha.remove(); document.body.classList.remove("pe-imprimindo-cartaz"); window.removeEventListener("afterprint", fim); };
+  window.addEventListener("afterprint", fim);
+  // the QR is a data URL: decoded before the print dialog takes its picture
+  img.decode().catch(() => null).then(() => window.print());
 }
 
 /* ---------------------------------------------------------------- the portal's context */
@@ -185,6 +309,8 @@ interface PortalCtx {
   pedirExame: (inicial?: PedidoInicial) => void;
   verColaborador: (id: number) => void;
   novoColaborador: () => void;
+  /** The window that opens the printable report of who needs an exam (GET /portal/vencimentos). */
+  relatorio: () => void;
 }
 const Ctx = createContext<PortalCtx | null>(null);
 function usePortal(): PortalCtx {
@@ -217,8 +343,11 @@ function Casca({ user, marca, sair }: { user: User; marca: Marca | null; sair: (
   const perms = acesso?.permissoes ?? [];
   const pode = (p: PermissaoPortal) => perms.includes(p);
   const verExames = pode("colaboradores_ver") || pode("exames_solicitar") || pode("asos_ver");
+  // an access kept to some areas (setores, unidades) sees neither the invoices (their items name workers of other areas)
+  // nor the survey's result: both are the whole company's (app/portal_empresa.py)
+  const restrito = !!acesso && (acesso.setores.length > 0 || acesso.unidades.length > 0);
   const permitida = (a: Aba): boolean => (a === "colaboradores" ? pode("colaboradores_ver") : a === "exames" ? verExames : a === "documentos" ? pode("documentos_ver")
-    : a === "faturas" ? pode("financeiro_ver") : a === "acessos" ? pode("acessos") : true);
+    : a === "psicossocial" ? pode("documentos_ver") && !restrito : a === "faturas" ? pode("financeiro_ver") && !restrito : a === "acessos" ? pode("acessos") : true);
   const pedida = loc.params.get("aba");
   const aba: Aba = ehAba(pedida) ? pedida : "inicio";
   const empresa = acesso?.empresa || ini?.empresa.nome || "Empresa";
@@ -228,6 +357,7 @@ function Casca({ user, marca, sair }: { user: User; marca: Marca | null; sair: (
   const [ver, setVer] = useState<number | null>(null);
   const [pedido, setPedido] = useState<PedidoInicial | null>(null);
   const [novo, setNovo] = useState(false);
+  const [relatorio, setRelatorio] = useState(false);
 
   // the phone's menu, a window over the page (as in the clinic's shell, App.tsx)
   const menuRef = useRef<HTMLDivElement>(null);
@@ -259,7 +389,7 @@ function Casca({ user, marca, sair }: { user: User; marca: Marca | null; sair: (
     ? { rotulo: "Pedir o admissional", fazer: () => setPedido({ trabalhador: t, tipo: "admissional" }) } : undefined);
   const ctx: PortalCtx = {
     user, acesso, empresa, hoje: hojeDe(ini?.agora), resumo: ini, pode,
-    pedirExame: (i) => setPedido(i ?? {}), verColaborador: setVer, novoColaborador: () => setNovo(true),
+    pedirExame: (i) => setPedido(i ?? {}), verColaborador: setVer, novoColaborador: () => setNovo(true), relatorio: () => setRelatorio(true),
   };
 
   let page: ReactNode;
@@ -267,6 +397,7 @@ function Casca({ user, marca, sair }: { user: User; marca: Marca | null; sair: (
   else if (aba === "colaboradores") page = <Colaboradores />;
   else if (aba === "exames") page = <Exames />;
   else if (aba === "documentos") page = <Documentos />;
+  else if (aba === "psicossocial") page = <Psicossocial />;
   else if (aba === "faturas") page = <Faturas />;
   else if (aba === "pedidos") page = <Pedidos />;
   else if (aba === "acessos") page = <Acessos />;
@@ -274,7 +405,7 @@ function Casca({ user, marca, sair }: { user: User; marca: Marca | null; sair: (
   else page = <Inicio q={inicio} />;
 
   const pedidosAbertos = ini?.solicitacoes.length ?? 0;
-  const atrasada = !!ini?.faturas?.some((f) => f.situacao === "atrasada");
+  const atrasada = !restrito && !!ini?.faturas?.some((f) => f.situacao === "atrasada");
   const item = (a: Aba, rotulo: string, icone: ReactNode, extra?: ReactNode) => permitida(a) && (
     <a className={`nav ${aba === a ? "on" : ""}`} href={urlAba(a)} onClick={(e) => { onLink(urlAba(a))(e); escolheu(); }} aria-current={aba === a ? "page" : undefined}>
       {icone}<span className="label">{rotulo}</span>{extra}
@@ -282,7 +413,8 @@ function Casca({ user, marca, sair }: { user: User; marca: Marca | null; sair: (
   );
   // the phone's bar: the first three tabs this access has, and "Mais" (the menu, with the rest and the way out)
   const atalhos = ([["inicio", "Início", Home], ["colaboradores", "Colaboradores", Users], ["exames", "Exames", Stethoscope], ["pedidos", "Pedidos", Inbox],
-    ["documentos", "Documentos", FileText], ["faturas", "Faturas", Receipt]] as const).filter(([a]) => permitida(a)).slice(0, 3);
+    ["documentos", "Documentos", FileText], ["faturas", "Faturas", Receipt], ["psicossocial", "Psicossocial", HeartHandshake]] as const)
+    .filter(([a]) => permitida(a)).slice(0, 3);
   const naMais = !atalhos.some(([a]) => a === aba);
   const contaMais = atalhos.some(([a]) => a === "pedidos") ? 0 : pedidosAbertos;
 
@@ -300,6 +432,7 @@ function Casca({ user, marca, sair }: { user: User; marca: Marca | null; sair: (
             {item("colaboradores", "Colaboradores", <Users size={18} />)}
             {item("exames", "Exames", <Stethoscope size={18} />)}
             {item("documentos", "Documentos", <FileText size={18} />)}
+            {item("psicossocial", "Psicossocial (NR-1)", <HeartHandshake size={18} />)}
             {item("faturas", "Faturas", <Receipt size={18} />,
               atrasada ? <span className="dot" style={{ background: "#EF8A80" }}><span className="sr-only">, fatura atrasada</span></span> : null)}
             {item("pedidos", "Pedidos da clínica", <Inbox size={18} />,
@@ -346,6 +479,7 @@ function Casca({ user, marca, sair }: { user: User; marca: Marca | null; sair: (
       {ver !== null && <ColaboradorDrawer id={ver} onClose={() => setVer(null)} />}
       {novo && <ColaboradorForm onClose={() => setNovo(false)} onCriado={criado} />}
       {pedido && <PedirExame inicial={pedido} onClose={() => setPedido(null)} />}
+      {relatorio && <RelatorioVencimentos onClose={() => setRelatorio(false)} />}
     </Ctx.Provider>
   );
 }
@@ -386,11 +520,14 @@ function Inicio({ q }: { q: Consulta<InicioPortal> }) {
   if (!d) return <Loading />;
   const c = d.colaboradores;
   const s = c?.situacoes ?? {};
-  const agora = (s.vencido ?? 0) + (s.pendente ?? 0) + (s.sem_aso ?? 0);
+  // who needs an exam: the same set the Colaboradores filter "Precisam de exame" lists (overdue, without ASO, pending, falling due)
+  const precisam = c?.atencao_total ?? 0;
+  const urgentes = (s.vencido ?? 0) + (s.pendente ?? 0) + (s.sem_aso ?? 0);
   const ex = d.exames;
   const emAberto = ex?.em_aberto_total ?? ex?.em_aberto.length ?? 0;
   const atencao = [...(c?.atencao ?? [])].sort((a, b) => (ORDEM_SIT[a.situacao] ?? 9) - (ORDEM_SIT[b.situacao] ?? 9));
-  const faturas = d.faturas ?? [];
+  // an access kept to some areas sees nothing of the invoices
+  const faturas = p.acesso.setores.length || p.acesso.unidades.length ? [] : d.faturas ?? [];
   return (
     <>
       <PageHead title={`Olá, ${first(p.user.nome)}`} sub={c || ex ? `O que pede atenção na ${d.empresa.nome} e o andamento dos exames.` : `O portal da ${d.empresa.nome} na clínica.`}>
@@ -405,7 +542,8 @@ function Inicio({ q }: { q: Consulta<InicioPortal> }) {
       {c && (
         <div className="kstrip">
           <Kpi lead label="Colaboradores" value={c.total} sub="ativos e afastados" {...link("colaboradores")} />
-          <Kpi label="Precisam de exame" value={agora} bad={agora > 0} sub="vencidos, sem ASO ou com exame pendente" {...link("colaboradores", { situacao: "atencao" })} />
+          <Kpi label="Precisam de exame" value={precisam} bad={urgentes > 0} sub="vencidos, sem ASO, com exame pendente ou vencendo em 30 dias"
+            {...link("colaboradores", { situacao: "atencao" })} />
           <Kpi label="Vencem em 30 dias" value={s.vencendo ?? 0} sub="para pedir com antecedência" {...link("colaboradores", { situacao: "vencendo" })} />
           <Kpi label="Exames em andamento" value={emAberto} sub="do pedido ao ASO" {...link("exames")} />
         </div>
@@ -433,7 +571,10 @@ function Inicio({ q }: { q: Consulta<InicioPortal> }) {
           <section className="card col" style={{ gap: 6 }} aria-labelledby="pe-atencao-h">
             <div className="card-h" style={{ marginBottom: 0 }}>
               <h2 className="h3" id="pe-atencao-h">Quem precisa de exame</h2>
-              {atencao.length > 0 && <a className="small" {...link("colaboradores", { situacao: "atencao" })}>Ver todos <ArrowRight size={13} aria-hidden /></a>}
+              <span className="pe-card-acoes">
+                {atencao.length > 0 && <a className="small" {...link("colaboradores", { situacao: "atencao" })}>Ver todos <ArrowRight size={13} aria-hidden /></a>}
+                <button type="button" className="linkbtn" onClick={p.relatorio}><Printer size={13} aria-hidden /> Relatório de vencimentos</button>
+              </span>
             </div>
             {atencao.length === 0 ? (
               <Vazio compacto cena="atencao-em-dia" titulo="Ninguém precisa de exame agora">
@@ -513,8 +654,9 @@ function PrecisaDeExame({ t }: { t: TrabalhadorLinha }) {
   );
 }
 
-function FaturaItem({ f }: { f: Fatura }) {
+function FaturaItem({ f }: { f: FaturaPortal }) {
   const [n, tom] = FATURA_SITUACAO[f.situacao];
+  const pix = !!f.pix && (f.situacao === "aberta" || f.situacao === "atrasada");
   return (
     <li>
       <div className="pe-quem">
@@ -523,6 +665,7 @@ function FaturaItem({ f }: { f: Fatura }) {
       </div>
       <div className="pe-acoes">
         <Chip tone={tom}>{n}</Chip>
+        {pix && <a className="btn sm" {...link("faturas", { pix: String(f.id) })} aria-label={`Pagar com Pix a fatura de ${f.competencia_nome}`}><QrCode size={14} aria-hidden />Pix</a>}
         <button type="button" className="btn sm" onClick={() => abrirFolha(`/portal/faturas/${f.id}/folha`)} aria-label={`Ver a fatura de ${f.competencia_nome}`}><FileText size={14} aria-hidden />Ver</button>
       </div>
     </li>
@@ -532,8 +675,13 @@ function FaturaItem({ f }: { f: Fatura }) {
 /** One exam: who, which, where it stands and, concluded, the ASO. `naFicha`: inside the worker's own record (no name). */
 function ExameItem({ a, cancelar, naFicha }: { a: AtendimentoLinha; cancelar?: (a: AtendimentoLinha) => void; naFicha?: boolean }) {
   const p = usePortal();
+  const toast = useToast();
   const asos = p.pode("asos_ver");
   const concluido = a.status === "concluido";
+  // the guide the worker (or the candidate) takes to the clinic: the exams and the preparation, before the exam happens
+  const guia = (p.pode("exames_solicitar") || p.pode("colaboradores_ver")) && ANTES_DO_EXAME.includes(a.status);
+  const abrirGuia = () => void abrirSeLiberado(`/portal/atendimentos/${a.id}/guia`, (m) => { toast(m, true); recarregar(["/portal"]); },
+    "Não deu para abrir a guia agora. Tente de novo.");
   return (
     <li>
       <div className="pe-quem">
@@ -547,6 +695,11 @@ function ExameItem({ a, cancelar, naFicha }: { a: AtendimentoLinha; cancelar?: (
       <div className="pe-acoes">
         <EtapaChip e={a.etapa} />
         {asos && <ConclusaoChip c={a.conclusao} />}
+        {guia && (
+          <button type="button" className="btn sm" onClick={abrirGuia} aria-label={`Guia de encaminhamento de ${a.nome}, exame ${a.tipo_nome.toLowerCase()}`}>
+            <Printer size={14} aria-hidden />Guia
+          </button>
+        )}
         {asos && concluido && (
           <button type="button" className="btn sm" onClick={() => abrirFolha(`/portal/atendimentos/${a.id}/aso`)} aria-label={`ASO de ${a.nome}, exame ${a.tipo_nome.toLowerCase()}`}>
             <FileDown size={14} aria-hidden />ASO
@@ -587,7 +740,7 @@ function Colaboradores() {
   const n = (k: Filtro): number | undefined => {
     if (!s || status) return undefined;
     if (k === "") return p.resumo?.colaboradores?.total;
-    if (k === "atencao") return (s.vencido ?? 0) + (s.pendente ?? 0) + (s.sem_aso ?? 0) + (s.vencendo ?? 0);
+    if (k === "atencao") return p.resumo?.colaboradores?.atencao_total;  // the home's number, the same set
     return s[k];
   };
   const editar = p.pode("colaboradores_editar");
@@ -598,12 +751,11 @@ function Colaboradores() {
   return (
     <>
       <PageHead title="Colaboradores" sub="Quem trabalha na empresa e quando vence o exame de cada um.">
-        {editar && (
-          <div className="row wrap" style={{ gap: 8 }}>
-            <button type="button" className="btn" onClick={() => setImportar(true)}><Upload size={16} aria-hidden />Importar planilha</button>
-            <button type="button" className="btn primary" onClick={p.novoColaborador}><UserPlus size={16} aria-hidden />Novo colaborador</button>
-          </div>
-        )}
+        <div className="row wrap" style={{ gap: 8 }}>
+          <button type="button" className="btn" onClick={p.relatorio}><Printer size={16} aria-hidden />Relatório de vencimentos</button>
+          {editar && <button type="button" className="btn" onClick={() => setImportar(true)}><Upload size={16} aria-hidden />Importar planilha</button>}
+          {editar && <button type="button" className="btn primary" onClick={p.novoColaborador}><UserPlus size={16} aria-hidden />Novo colaborador</button>}
+        </div>
       </PageHead>
       <Abas rotulo="Situação dos exames" abas={FILTROS.map(([k, l]) => [k, l, n(k)] as const)} aba={situacao}
         setAba={(k) => navigate(urlAba("colaboradores", { situacao: k }), true)} />
@@ -1201,6 +1353,41 @@ function Importar({ onClose }: { onClose: () => void }) {
   );
 }
 
+/* ---------------------------------------------------------------- the report of who needs an exam */
+const PERIODOS_RELATORIO = [30, 60, 90] as const;
+
+/** The printable report of who needs an exam (GET /portal/vencimentos): without ASO, overdue or with an exam pending,
+ *  and who falls due in the period chosen. It opens in a new tab, to print, save as PDF or send to the managers. */
+function RelatorioVencimentos({ onClose }: { onClose: () => void }) {
+  const p = usePortal();
+  const [dias, setDias] = useState<(typeof PERIODOS_RELATORIO)[number]>(60);
+  const restrito = p.acesso.setores.length > 0 || p.acesso.unidades.length > 0;
+  const rotulo = useId();
+  const abrir = () => { abrirFolha(`/portal/vencimentos?dias=${dias}`); onClose(); };
+  return (
+    <Drawer centro pequeno title="Relatório de vencimentos" onClose={onClose} footer={<>
+      <button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>
+      <button type="button" className="btn primary" onClick={abrir}><Printer size={16} aria-hidden />Abrir o relatório</button>
+    </>}>
+      <div className="form">
+        <p className="small">
+          Quem está sem ASO, com exame vencido ou pendente, e quem vence no período{restrito ? ", nas áreas do seu acesso" : ""}. Abre numa aba
+          nova, pronto para imprimir, salvar em PDF ou mandar aos gestores.
+        </p>
+        <div className="field">
+          <span id={rotulo}>Incluir quem vence nos próximos</span>
+          <div className="toggle-row" role="radiogroup" aria-labelledby={rotulo}>
+            {PERIODOS_RELATORIO.map((d) => (
+              <button key={d} type="button" role="radio" aria-checked={dias === d} className={`opt ${dias === d ? "on" : ""}`} onClick={() => setDias(d)}>{d} dias</button>
+            ))}
+          </div>
+        </div>
+        <p className="tiny muted">Só datas e situações: o resultado dos exames fica com a clínica, sob sigilo médico.</p>
+      </div>
+    </Drawer>
+  );
+}
+
 /* ---------------------------------------------------------------- Exames */
 const FILTROS_EXAME = [["andamento", "Em andamento"], ["concluidos", "Concluídos"], ["todos", "Todos"]] as const;
 type FiltroExame = (typeof FILTROS_EXAME)[number][0];
@@ -1246,41 +1433,129 @@ function Exames() {
           )}
         </section>
       )}
+      {(p.pode("exames_solicitar") || p.pode("colaboradores_ver")) && lista.some((a) => ANTES_DO_EXAME.includes(a.status)) && (
+        <p className="tiny muted">A guia de encaminhamento traz o dia, o endereço e o preparo de cada exame (jejum, repouso auditivo). Imprima ou salve em PDF e mande para a pessoa antes do exame.</p>
+      )}
     </>
   );
 }
 
-/** The request of an exam: who, which type (with when the NR-7 asks for it), a preferred day and a note. The clinic books it. */
+/** The request of an exam: who, which type (with when the NR-7 asks for it) and when. When the clinic opened its
+ *  calendar to the companies (GET /portal/horarios), the person picks a day and a free time and the exam is booked at
+ *  once, with the guide to hand the worker right after; otherwise, or by choice, it is a request with a preferred day
+ *  and the clinic books it. */
 function PedirExame({ inicial, onClose }: { inicial: PedidoInicial; onClose: () => void }) {
   const p = usePortal();
+  const toast = useToast();
   const { data: cat, error: erroCat, reload: recarregarCat } = useData<CatalogoPortal>("/portal/catalogo");
   const { data: est } = useData<EstruturaPortal>("/portal/estrutura");
-  const act = useAction();
   const [quem, setQuem] = useState<Pessoa | null>(inicial.trabalhador ?? null);
   const [tipo, setTipo] = useState<TipoExame | "">(inicial.tipo ?? (inicial.trabalhador ? tipoSugerido(inicial.trabalhador) : ""));
   const [escolheuTipo, setEscolheuTipo] = useState(!!inicial.tipo);
   const [dia, setDia] = useState("");
   const [obs, setObs] = useState("");
   const [novoCargo, setNovoCargo] = useState("");
+  // the clinic's calendar, a week at a time. Whether it is open to the companies is known at its first answer and kept
+  // while another week loads, so the form does not jump between the two ways
+  const [de, setDe] = useState(p.hoje);
+  const agenda = useData<Agenda>(`/portal/horarios?de=${de}&dias=7`);
+  const [ligada, setLigada] = useState<boolean | null>(null);
+  const [endereco, setEndereco] = useState("");
+  useEffect(() => {
+    if (!agenda.data) return;
+    setLigada(agenda.data.ligada);
+    if (agenda.data.endereco) setEndereco(agenda.data.endereco);
+  }, [agenda.data]);
+  const [modo, setModo] = useState<"marcar" | "pedir">("marcar");
+  const marcar = ligada === true && modo === "marcar";
+  const [quando, setQuando] = useState("");
+  const [conflito, setConflito] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  const ocupado = useRef(false);
+  const [feito, setFeito] = useState<{ id: number; quando: string; nome: string; tipo: TipoExame } | null>(null);
+  // the focus follows what changed: the notice of a time taken, or the guide once the exam is booked
+  const avisoRef = useRef<HTMLParagraphElement>(null);
+  const guiaRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (conflito) avisoRef.current?.focus(); }, [conflito]);
+  useEffect(() => { if (feito) guiaRef.current?.focus(); }, [feito]);
+  // a time that filled up meanwhile (the calendar comes again after any save) is no longer the one chosen
+  useEffect(() => {
+    const d = agenda.data;
+    if (!d?.ligada || !quando) return;
+    const doDia = d.dias.find((x) => x.dia === quando.slice(0, 10));
+    if (doDia && !doDia.horarios.some((h) => h.quando === quando && h.livres > 0)) setQuando("");
+  }, [agenda.data, quando]);
   const escolher = (t: Pessoa | null) => {
     setQuem(t);
     if (t && (!escolheuTipo || t.status === "desligado")) setTipo(tipoSugerido(t));
   };
+  const mudarSemana = (n: number) => { setDe((x) => somarDias(x, n)); setQuando(""); setConflito(null); };
+  const escolherHora = (q: string) => { setQuando(q); setConflito(null); };
   const desligado = quem?.status === "desligado";
-  const sujo = (!inicial.trabalhador && !!quem) || !!dia || !!obs.trim() || !!novoCargo;
+  const abrindo = ligada === null && !agenda.error;  // the calendar's first answer has not come yet
+  // the button stays enabled while sending (a second click is ignored), so the focus stays on it
+  const pronto = !!quem && !!tipo && !abrindo && (!marcar || !!quando);
+  const sujo = !feito && ((!inicial.trabalhador && !!quem) || !!dia || !!obs.trim() || !!novoCargo || !!quando);
   const enviar = async (e: FormEvent) => {
     e.preventDefault();
-    if (!quem || !tipo) return;
-    const r = await act(() => api.post<{ id: number }>("/portal/atendimentos", {
-      trabalhador_id: quem.id, tipo, data_preferida: dia || null, observacao: obs.trim(), novo_cargo_id: tipo === "mudanca" && novoCargo ? Number(novoCargo) : null,
-    }), "Pedido enviado à clínica.");
-    if (r) onClose();
+    if (!quem || !tipo || !pronto || ocupado.current) return;
+    ocupado.current = true;
+    setEnviando(true);
+    setConflito(null);
+    document.body.classList.add("salvando");
+    try {
+      const r = await api.post<{ id: number; agendado_para: string | null }>("/portal/atendimentos", {
+        trabalhador_id: quem.id, tipo, observacao: obs.trim(), novo_cargo_id: tipo === "mudanca" && novoCargo ? Number(novoCargo) : null,
+        ...(marcar ? { agendado_para: quando } : { data_preferida: dia || null }),
+      });
+      recarregar();
+      if (r.agendado_para) setFeito({ id: r.id, quando: r.agendado_para, nome: quem.nome, tipo });
+      else {
+        onClose();
+        toast("Pedido enviado à clínica.", false, { rotulo: "Imprimir a guia", fazer: () => abrirFolha(`/portal/atendimentos/${r.id}/guia`) });
+      }
+    } catch (x) {
+      const er = x as ApiError;
+      // a 409: the time was taken a moment ago, the clinic stopped the companies' booking, or this person already has an
+      // exam of this type open. The calendar comes again: the time stays chosen only if it is still free (the effect above)
+      if (er.status === 409 && marcar) { setConflito(er.message); agenda.reload(); }
+      else toast(er.message, true);
+    } finally {
+      ocupado.current = false;
+      setEnviando(false);
+      document.body.classList.remove("salvando");
+    }
   };
-  return (
-    <Drawer title="Pedir exame" sub="A clínica marca o dia e o horário. O pedido aparece em Exames, com o andamento até o ASO." onClose={onClose} sujo={sujo} footer={<>
-      <button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>
-      <button type="submit" form="pe-pedido" className="btn primary" disabled={!quem || !tipo}><Send size={16} aria-hidden />Enviar o pedido</button>
+
+  if (feito) return (
+    <Drawer title="Exame marcado" sub={`${feito.nome} · ${TIPO_NOME[feito.tipo]}`} onClose={onClose} footer={<>
+      <button type="button" className="btn ghost" onClick={onClose}>Fechar</button>
+      <button type="button" className="btn primary" ref={guiaRef} onClick={() => abrirFolha(`/portal/atendimentos/${feito.id}/guia`)}>
+        <Printer size={16} aria-hidden />Imprimir a guia
+      </button>
     </>}>
+      <div className="note pe-ok" role="status">
+        <b>Marcado para {quandoLongo(feito.quando)}</b>
+        {endereco && <p style={{ marginTop: 4 }}>Na clínica: {endereco}.</p>}
+      </div>
+      <p className="small">
+        Mande a guia de encaminhamento para {first(feito.nome)}: ela traz o dia, o horário, o endereço e o preparo de cada exame, como jejum e repouso
+        auditivo. Imprima, ou salve em PDF e mande pelo WhatsApp.
+      </p>
+      <p className="small muted">O exame aparece em Exames, com o andamento até o ASO. Se a pessoa não puder ir, cancele por lá: o horário fica livre para outra pessoa.</p>
+    </Drawer>
+  );
+
+  return (
+    <Drawer title="Pedir exame" onClose={onClose} sujo={sujo}
+      sub={marcar ? "Escolha o dia e o horário na agenda da clínica: o exame já fica marcado. Ele aparece em Exames, com o andamento até o ASO."
+        : "A clínica marca o dia e o horário. O pedido aparece em Exames, com o andamento até o ASO."}
+      footer={<>
+        <button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>
+        <button type="submit" form="pe-pedido" className="btn primary" disabled={!pronto}>
+          {marcar ? <><CalendarCheck size={16} aria-hidden />{enviando ? "Marcando" : "Marcar o exame"}</> : <><Send size={16} aria-hidden />{enviando ? "Enviando" : "Enviar o pedido"}</>}
+        </button>
+      </>}>
       <form id="pe-pedido" className="form" onSubmit={enviar}>
         <div className="field" role="group" aria-labelledby="pe-quem-r">
           <span id="pe-quem-r">Colaborador<i className="obrig" aria-hidden> *</i></span>
@@ -1308,14 +1583,105 @@ function PedirExame({ inicial, onClose }: { inicial: PedidoInicial; onClose: () 
             </select>
           </Field>
         )}
-        <Field label="Dia que a empresa prefere" hint="Opcional. A clínica tenta encaixar e confirma o horário.">
-          <input className="input" type="date" min={p.hoje} value={dia} onChange={(e) => setDia(e.target.value)} />
-        </Field>
+        {abrindo ? <p className="small muted" aria-live="polite">Abrindo a agenda da clínica.</p>
+          : ligada ? (
+            <fieldset className="pe-opcoes">
+              <legend>Quando</legend>
+              <label className="pe-opcao">
+                <input type="radio" name="pe-modo" value="marcar" checked={modo === "marcar"} onChange={() => setModo("marcar")} />
+                <span className="col"><b className="small">Escolher o dia e o horário agora</b><span className="tiny muted">Na agenda da clínica: o exame já fica marcado.</span></span>
+              </label>
+              <label className="pe-opcao">
+                <input type="radio" name="pe-modo" value="pedir" checked={modo === "pedir"} onChange={() => setModo("pedir")} />
+                <span className="col"><b className="small">Deixar a clínica marcar</b><span className="tiny muted">Diga o dia que a empresa prefere; a clínica confirma o horário.</span></span>
+              </label>
+            </fieldset>
+          ) : agenda.error ? (
+            <p className="small" role="alert">
+              Não deu para abrir a agenda da clínica ({agenda.error.replace(/\.$/, "")}). Você pode pedir sem horário, e a clínica marca.{" "}
+              <button type="button" className="linkbtn" onClick={() => agenda.reload()}>Tentar de novo</button>
+            </p>
+          ) : null}
+        {conflito && <p className="note small" ref={avisoRef} tabIndex={-1}>{conflito}</p>}
+        {marcar && <EscolherHorario agenda={agenda} de={de} mudarSemana={mudarSemana} valor={quando} setValor={escolherHora} endereco={endereco} />}
+        {!marcar && !abrindo && (
+          <Field label="Dia que a empresa prefere" hint="Opcional. A clínica tenta encaixar e confirma o horário.">
+            <input className="input" type="date" min={p.hoje} value={dia} onChange={(e) => setDia(e.target.value)} />
+          </Field>
+        )}
         <Field label="Observação para a clínica" hint="Opcional: turno, urgência, quem acompanha. Sem dados de saúde: isso a clínica conversa com a própria pessoa.">
           <textarea className="input" rows={3} maxLength={600} value={obs} onChange={(e) => setObs(e.target.value)} />
         </Field>
       </form>
     </Drawer>
+  );
+}
+
+const maiuscula = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** The clinic's calendar, a week at a time: the days with times, then the times of the day chosen (a full one shows,
+ *  but cannot be picked), and the address, for whoever takes the worker there. */
+function EscolherHorario({ agenda, de, mudarSemana, valor, setValor, endereco }: {
+  agenda: Consulta<Agenda>; de: string; mudarSemana: (n: number) => void; valor: string; setValor: (q: string) => void; endereco: string;
+}) {
+  const p = usePortal();
+  const dias = agenda.data?.dias ?? [];
+  const [diaSel, setDiaSel] = useState(valor.slice(0, 10));
+  // a week that arrives: the day chosen stays when it is there, else the first one with a free time
+  useEffect(() => {
+    const ds = agenda.data?.dias ?? [];
+    if (!ds.length || ds.some((d) => d.dia === diaSel)) return;
+    setDiaSel((ds.find((d) => d.horarios.some((h) => h.livres > 0)) ?? ds[0]).dia);
+  }, [agenda.data, diaSel]);
+  const dia = dias.find((d) => d.dia === diaSel);
+  const semana = `${dataBr(de).slice(0, 5)} a ${dataBr(somarDias(de, 6)).slice(0, 5)}`;
+  return (
+    <fieldset className="pe-opcoes pe-agenda">
+      <legend>Dia e horário<i className="obrig" aria-hidden> *</i></legend>
+      <div className="pe-semana">
+        <button type="button" className="btn sm ghost" onClick={() => mudarSemana(-7)} disabled={de <= p.hoje} aria-label="Semana anterior"><ChevronLeft size={16} aria-hidden /></button>
+        <span className="small" aria-live="polite"><span className="sr-only">Semana de </span><b>{semana}</b></span>
+        <button type="button" className="btn sm ghost" onClick={() => mudarSemana(7)} disabled={de >= somarDias(p.hoje, 112)} aria-label="Próxima semana"><ChevronRight size={16} aria-hidden /></button>
+      </div>
+      {!agenda.data ? (
+        agenda.error ? (
+          <p className="small pe-agenda-espera" role="alert">{agenda.error} <button type="button" className="linkbtn" onClick={() => agenda.reload()}>Tentar de novo</button></p>
+        ) : <p className="small muted pe-agenda-espera">Carregando os horários.</p>
+      ) : !dias.length ? (
+        <p className="small muted pe-agenda-espera">Nenhum horário aberto de {semana}. Veja a próxima semana, ou deixe a clínica marcar.</p>
+      ) : (
+        <>
+          <div className="pe-dias" role="radiogroup" aria-label="Dia">
+            {dias.map((d) => {
+              const livre = d.horarios.some((h) => h.livres > 0);
+              return (
+                <button key={d.dia} type="button" role="radio" aria-checked={d.dia === diaSel} disabled={!livre} className="pe-dia"
+                  onClick={() => { setDiaSel(d.dia); if (valor.slice(0, 10) !== d.dia) setValor(""); }}>
+                  <span className="tiny" aria-hidden>{SEMANA_CURTA[diaDaSemana(d.dia)]}</span>
+                  <span className="sr-only">{SEMANA_LONGA[diaDaSemana(d.dia)]}, </span>
+                  <b className="num">{dataBr(d.dia).slice(0, 5)}</b>
+                  {!livre && <span className="tiny">lotado</span>}
+                </button>
+              );
+            })}
+          </div>
+          {dia && (
+            <div className="pe-horas" role="radiogroup" aria-label={`Horário de ${quandoLongo(dia.dia)}`}>
+              {dia.horarios.map((h) => (
+                <button key={h.quando} type="button" role="radio" aria-checked={valor === h.quando} disabled={h.livres <= 0} className="pe-hora"
+                  onClick={() => setValor(h.quando)}>
+                  <span className="num">{h.hora}</span>{h.livres <= 0 && <span className="tiny">lotado</span>}
+                </button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+      <p className={`small pe-escolha-hora ${valor ? "" : "muted"}`} aria-live="polite">
+        {valor ? <><CalendarCheck size={15} aria-hidden /><b>{maiuscula(quandoLongo(valor))}</b></> : "Escolha o dia e o horário."}
+      </p>
+      {endereco && <p className="tiny muted pe-endereco"><MapPin size={13} aria-hidden /><span>Endereço da clínica: {endereco}</span></p>}
+    </fieldset>
   );
 }
 
@@ -1409,15 +1775,177 @@ function Documentos() {
   );
 }
 
-/* ---------------------------------------------------------------- Faturas */
-function Faturas() {
-  const { data, error, reload } = useData<{ faturas: Fatura[] }>("/portal/faturas");
+/* ---------------------------------------------------------------- Psicossocial (NR-1) */
+/** "41,7" from 41.7, "75" from 75.0. */
+const numBr = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+
+/** The anonymous survey of the psychosocial risk factors the clinic opened for the company (NR-1): the link to send the
+ *  workers, the participation and the result added up by factor, for the whole company and each sector with enough
+ *  answers. The result is the whole company's: only for who has no area restriction (the shell's permitida). */
+function Psicossocial() {
+  const { data, error, reload } = useData<{ pesquisas: Pesquisa[] }>("/portal/psicossocial", 60000);
   if (error && !data) return <ErrorBox msg={error} retry={reload} />;
   if (!data) return <Loading />;
-  const aberto = data.faturas.filter((f) => f.situacao === "aberta" || f.situacao === "atrasada").reduce((s, f) => s + f.valor, 0);
+  return (
+    <>
+      <PageHead title="Psicossocial (NR-1)"
+        sub="A pesquisa anônima sobre o dia a dia de trabalho: o link para os colaboradores responderem, a participação e o resultado somado." />
+      {data.pesquisas.length === 0 ? (
+        <div className="card">
+          <Vazio cena="escuta" titulo="Nenhuma pesquisa aberta ainda">
+            A NR-1 pede que a empresa avalie os fatores de risco psicossociais do trabalho, como sobrecarga, falta de apoio e assédio, ouvindo os
+            trabalhadores. Quando a clínica abrir a pesquisa da empresa, o link para os colaboradores responderem aparece aqui.
+          </Vazio>
+        </div>
+      ) : data.pesquisas.map((x) => <PesquisaCard key={x.id} x={x} />)}
+    </>
+  );
+}
+
+function PesquisaCard({ x }: { x: Pesquisa }) {
+  const id = useId();
+  const url = `${window.location.origin}${x.link}`;
+  const r = x.resultado;
+  const aberta = x.status === "aberta";
+  const msg = mensagemPesquisa(x.empresa, url);
+  // big enough for the poster; on the screen it shows at 180 px
+  const qr = useQr(aberta ? url : null, 720);
+  const part = r.participacao;
+  return (
+    <section className="card col pe-pesquisa" aria-labelledby={`${id}h`}>
+      <div className="pe-pq-cabeca">
+        <div className="col" style={{ gap: 2, minWidth: 0 }}>
+          <h2 className="h3" id={`${id}h`}>{x.titulo}</h2>
+          <span className="tiny muted">
+            {[`Aberta em ${dataBr(x.criado_em)}`, x.encerrada_em ? `encerrada em ${dataBr(x.encerrada_em)}` : "",
+              x.setores.length ? `setores: ${x.setores.map((s) => s.nome).join(", ")}` : ""].filter(Boolean).join(" · ")}
+          </span>
+        </div>
+        <div className="row wrap" style={{ gap: 6 }}>
+          <Chip tone={aberta ? "ok" : "outline"} dot={aberta}>{aberta ? "Recebendo respostas" : "Encerrada"}</Chip>
+          {x.aplicada_em && <Chip tone="brand">No PGR</Chip>}
+        </div>
+      </div>
+
+      {aberta ? (
+        <section className="col pe-pq-bloco" aria-labelledby={`${id}d`}>
+          <h3 className="pe-h" id={`${id}d`}>Mande o link para os colaboradores</h3>
+          <p className="small muted">Cada um responde pelo celular, sem login e sem se identificar. Quanto mais gente responder, mais fiel o resultado.</p>
+          <div className="pe-link">
+            <div className="code" id={`${id}l`}>{url}</div>
+            <CopiarTexto texto={url} alvo={`${id}l`} rotulo="Copiar o link" nome="Copiar o link da pesquisa" />
+          </div>
+          <div className="pe-divulgar">
+            <div className="col" style={{ gap: 8, minWidth: 0 }}>
+              <span className="small" style={{ fontWeight: 500 }}>Mensagem pronta para o WhatsApp ou o e-mail</span>
+              <p className="pe-mensagem" id={`${id}m`}>{msg}</p>
+              <div className="row wrap" style={{ gap: 8 }}>
+                <CopiarTexto texto={msg} alvo={`${id}m`} rotulo="Copiar a mensagem" />
+                <a className="btn sm" href={`https://wa.me/?text=${encodeURIComponent(msg)}`} target="_blank" rel="noopener noreferrer">
+                  <MessageCircle size={14} aria-hidden />Abrir no WhatsApp
+                </a>
+                <a className="btn sm" href={`mailto:?subject=${encodeURIComponent("Pesquisa anônima sobre o trabalho (3 minutos)")}&body=${encodeURIComponent(msg)}`}>
+                  <Mail size={14} aria-hidden />Mandar por e-mail
+                </a>
+              </div>
+            </div>
+            <figure className="pe-qr">
+              {qr ? <img src={qr} alt="QR code do link da pesquisa" />
+                : qr === null ? <div className="pix-qr-espera pe-qr-falhou"><span className="tiny muted">Não deu para desenhar o QR code. Use o link.</span></div>
+                  : <div className="pix-qr-espera" aria-hidden />}
+              <figcaption className="tiny muted">Para o mural ou o refeitório: quem aponta a câmera do celular abre a pesquisa.</figcaption>
+              <button type="button" className="btn sm" disabled={!qr} onClick={() => { if (qr) imprimirCartaz(x.empresa, url, qr); }}>
+                <Printer size={14} aria-hidden />Imprimir o cartaz
+              </button>
+            </figure>
+          </div>
+        </section>
+      ) : (
+        <p className="small muted">A pesquisa foi encerrada{x.encerrada_em ? ` em ${dataBr(x.encerrada_em)}` : ""}: o link não recebe mais respostas.</p>
+      )}
+
+      <section className="col pe-pq-bloco" aria-labelledby={`${id}p`}>
+        <h3 className="pe-h" id={`${id}p`}>Participação</h3>
+        <p className="small">
+          <b className="pe-pq-num">{r.respostas}</b> {r.respostas === 1 ? "resposta" : "respostas"}
+          {r.ativos > 0 && ` de ${plural(r.ativos, "colaborador ativo", "colaboradores ativos")}`}
+          {part !== null && part <= 100 && <> · <b>{numBr(part)}%</b> de participação</>}
+        </p>
+        {part !== null && <div className="pe-medidor" aria-hidden><span style={{ width: `${Math.min(100, Math.max(0, part))}%` }} /></div>}
+        {part !== null && part > 100 && (
+          <p className="tiny pe-aviso">Há mais respostas do que colaboradores ativos no cadastro: confira se todos estão cadastrados no portal.</p>
+        )}
+      </section>
+
+      <section className="col pe-pq-bloco" aria-labelledby={`${id}t`}>
+        <h3 className="pe-h" id={`${id}t`}>Resultado</h3>
+        {r.geral ? <ResultadoPsicossocial r={r} />
+          : <p className="note brand small">{r.aviso ?? `O resultado aparece com pelo menos ${r.minimo} respostas.`}</p>}
+      </section>
+
+      <p className="tiny muted pe-pq-nota">
+        <ShieldCheck size={14} aria-hidden />
+        <span>
+          O resultado só aparece com pelo menos {r.minimo} respostas por grupo, para ninguém ser identificado. A clínica leva o resultado ao
+          inventário de riscos do PGR, com a participação dos trabalhadores (NR-1).{x.aplicada_em ? ` Este resultado entrou no PGR em ${dataBr(x.aplicada_em)}.` : ""}
+        </span>
+      </p>
+    </section>
+  );
+}
+
+/** Each factor's score (0 to 100: how often the situation happens) as a bar, with the level the clinic's matrix
+ *  suggests, the most present first: for the whole company and for each sector that has a result of its own. */
+function ResultadoPsicossocial({ r }: { r: ResultadoPsico }) {
+  const grupos = useMemo(() => [
+    { chave: "geral", rotulo: "Empresa toda", n: r.respostas, fatores: r.geral ?? {}, nota: "" },
+    ...r.setores.map((g) => ({
+      chave: g.setor_id ? `s${g.setor_id}` : "outros", rotulo: g.setor_id ? g.setor : "Outros setores", n: g.n, fatores: g.fatores,
+      nota: g.setor_id ? "" : `Os setores com menos de ${r.minimo} respostas, juntos, para ninguém ser identificado.`,
+    })),
+  ], [r]);
+  const [aba, setAba] = useState("geral");
+  const g = grupos.find((x) => x.chave === aba) ?? grupos[0];
+  const fatores = Object.values(g.fatores)
+    .sort((a, b) => b.pontos - a.pontos || (b.nivel.pontos ?? 0) - (a.nivel.pontos ?? 0) || a.nome.localeCompare(b.nome));
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      {grupos.length > 1 && <Abas rotulo="Resultado de" abas={grupos.map((x) => [x.chave, x.rotulo] as const)} aba={g.chave} setAba={setAba} />}
+      <p className="small muted">
+        {g.rotulo}: {plural(g.n, "resposta", "respostas")}. Do fator mais presente para o menos presente.{g.nota ? ` ${g.nota}` : ""}
+        {grupos.length === 1 && " Nenhum setor tem respostas suficientes para aparecer sozinho."}
+      </p>
+      <ul className="pe-fatores" aria-label={`Fatores de risco psicossociais: ${g.rotulo}`}>
+        {fatores.map((f) => (
+          <li key={f.nome} data-tom={f.nivel.tom}>
+            <span className="small pe-fator-nome">{f.nome}</span>
+            <span className="pe-barra" aria-hidden><span style={{ width: `${Math.max(0, Math.min(100, f.pontos))}%` }} /></span>
+            <span className="small pe-pontos num">{numBr(f.pontos)}<span className="sr-only"> de 100,</span></span>
+            <span className="pe-nivel"><Chip tone={f.nivel.tom}>{f.nivel.nivel}</Chip></span>
+          </li>
+        ))}
+      </ul>
+      <p className="tiny muted">
+        Como ler: a pontuação vai de 0 (ninguém passa por isso) a 100 (todos passam sempre). O nível junta a pontuação com a gravidade de cada fator:
+        Baixo, Moderado, Alto ou Crítico. É um ponto de partida para a conversa com as equipes, não um diagnóstico de ninguém.
+      </p>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- Faturas */
+function Faturas() {
+  const loc = useLocation();
+  const { data, error, reload } = useData<{ faturas: FaturaPortal[] }>("/portal/faturas");
+  if (error && !data) return <ErrorBox msg={error} retry={reload} />;
+  if (!data) return <Loading />;
+  const abertas = data.faturas.filter((f) => f.situacao === "aberta" || f.situacao === "atrasada");
+  const aberto = abertas.reduce((s, f) => s + f.valor, 0);
+  const comPix = abertas.filter((f) => !!f.pix);
   return (
     <>
       <PageHead title="Faturas" sub={aberto > 0 ? `Em aberto: ${reais(aberto)}.` : "As cobranças da clínica para a empresa."} />
+      {comPix.length > 0 && <PagarPix faturas={comPix} pedida={Number(loc.params.get("pix")) || undefined} />}
       {data.faturas.length === 0 ? (
         <div className="card"><Vazio cena="custos" titulo="Nenhuma fatura ainda">As faturas da clínica aparecem aqui, mês a mês, para conferir e imprimir.</Vazio></div>
       ) : (
@@ -1425,16 +1953,21 @@ function Faturas() {
           <div className="table-scroll">
             <table className="t pe-tabela">
               <caption className="sr-only">Faturas</caption>
-              <thead><tr><th scope="col">Competência</th><th scope="col" className="pe-largo">Vencimento</th><th scope="col" className="r">Valor</th><th scope="col">Situação</th><th scope="col"><span className="sr-only">Abrir</span></th></tr></thead>
+              <thead><tr><th scope="col">Competência</th><th scope="col" className="pe-largo">Vencimento</th><th scope="col" className="r">Valor</th><th scope="col" className="pe-largo">Situação</th><th scope="col"><span className="sr-only">Abrir</span></th></tr></thead>
               <tbody>
                 {data.faturas.map((f) => {
                   const [n, tom] = FATURA_SITUACAO[f.situacao];
+                  const paga = f.situacao === "paga" && f.pago_em ? `em ${dataBr(f.pago_em)}` : "";
                   return (
                     <tr key={f.id}>
-                      <td><b style={{ fontWeight: 500 }}>{f.competencia_nome}</b><span className="tiny muted pe-estreito">Vence em {dataBr(f.vencimento)}</span></td>
+                      <td>
+                        <b style={{ fontWeight: 500 }}>{f.competencia_nome}</b><span className="tiny muted pe-estreito">Vence em {dataBr(f.vencimento)}</span>
+                        {/* on the phone the situation goes under the month, so the line fits */}
+                        <span className="pe-estreito pe-chip-linha"><Chip tone={tom}>{n}</Chip>{paga && <span className="tiny muted">{paga}</span>}</span>
+                      </td>
                       <td className="pe-largo num">{dataBr(f.vencimento)}</td>
                       <td className="r num">{reais(f.valor)}</td>
-                      <td><Chip tone={tom}>{n}</Chip>{f.situacao === "paga" && f.pago_em && <span className="tiny muted pe-linha">em {dataBr(f.pago_em)}</span>}</td>
+                      <td className="pe-largo"><Chip tone={tom}>{n}</Chip>{paga && <span className="tiny muted pe-linha">{paga}</span>}</td>
                       <td className="r"><button type="button" className="btn sm" onClick={() => abrirFolha(`/portal/faturas/${f.id}/folha`)} aria-label={`Ver a fatura de ${f.competencia_nome}`}>
                         <FileText size={14} aria-hidden />Ver</button></td>
                     </tr>
@@ -1446,6 +1979,66 @@ function Faturas() {
         </div>
       )}
     </>
+  );
+}
+
+/** The open invoices the clinic receives by Pix: the QR code and the copia e cola of one at a time (the late ones
+ *  first, or the one asked for in the address), with the amount and the due date. This Pix does not confirm itself: the
+ *  clinic checks the payment and the invoice turns paid. */
+function PagarPix({ faturas, pedida }: { faturas: FaturaPortal[]; pedida?: number }) {
+  const ordem = useMemo(() => [...faturas].sort((a, b) => (a.situacao === b.situacao ? a.vencimento.localeCompare(b.vencimento)
+    : a.situacao === "atrasada" ? -1 : 1)), [faturas]);
+  const [sel, setSel] = useState<number | undefined>(pedida);
+  useEffect(() => { if (pedida) setSel(pedida); }, [pedida]);
+  const f = ordem.find((x) => x.id === sel) ?? ordem[0];
+  const qr = useQr(f.pix);
+  const codigo = useId();
+  const qual = useId();
+  const atrasada = f.situacao === "atrasada";
+  return (
+    <section className="card col pe-pix" aria-labelledby="pe-pix-h">
+      <div className="card-h" style={{ marginBottom: 0 }}>
+        <h2 className="h3" id="pe-pix-h">Pagar com Pix</h2>
+      </div>
+      {ordem.length > 1 && (
+        <div className="col" style={{ gap: 6 }}>
+          <span className="small muted" id={qual}>Cada fatura tem o seu Pix. Escolha qual pagar agora:</span>
+          <div className="toggle-row pe-pix-qual" role="radiogroup" aria-labelledby={qual}>
+            {ordem.map((x) => (
+              <button key={x.id} type="button" role="radio" aria-checked={x.id === f.id} className={`opt ${x.id === f.id ? "on" : ""}`} onClick={() => setSel(x.id)}>
+                {x.competencia_nome}, <span className="num">{reais(x.valor)}</span>{x.situacao === "atrasada" ? " (atrasada)" : ""}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="pix-box">
+        {qr ? <img src={qr} alt={`QR code do Pix da fatura de ${f.competencia_nome}, ${reais(f.valor)}`} />
+          : qr === null ? <div className="pix-qr-espera pe-qr-falhou"><span className="tiny muted">Não deu para desenhar o QR code. Use o código copia e cola.</span></div>
+            : <div className="pix-qr-espera" aria-hidden />}
+        <div className="col" style={{ gap: 12, minWidth: 0 }}>
+          <dl className="pe-pix-dados">
+            <div><dt>Valor</dt><dd className="num">{reais(f.valor)}</dd></div>
+            <div><dt>{atrasada ? "Venceu em" : "Vence em"}</dt><dd className="num">{dataBr(f.vencimento)}{atrasada && <> <Chip tone="bad">Atrasada</Chip></>}</dd></div>
+            <div><dt>Fatura</dt><dd>{f.competencia_nome}</dd></div>
+          </dl>
+          <div className="col" style={{ gap: 6 }}>
+            <span className="small" style={{ fontWeight: 500 }}>Pix copia e cola</span>
+            <div className="code pe-codigo" id={codigo}>{f.pix}</div>
+          </div>
+          <div className="row wrap" style={{ gap: 8 }}>
+            <CopiarTexto texto={f.pix ?? ""} alvo={codigo} rotulo="Copiar o código" primario />
+            <button type="button" className="btn sm" onClick={() => abrirFolha(`/portal/faturas/${f.id}/folha`)} aria-label={`Ver a fatura de ${f.competencia_nome}`}>
+              <FileText size={14} aria-hidden />Ver a fatura
+            </button>
+          </div>
+          <p className="tiny muted" style={{ margin: 0 }}>
+            No app do banco, escolha pagar com Pix copia e cola (ou leia o QR code) e confira o nome da clínica antes de confirmar.
+            Depois do pagamento, a clínica confere e a fatura passa para paga.
+          </p>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -1540,7 +2133,8 @@ function Acessos() {
     v ? `${first(a.nome)} pode entrar de novo.` : `Acesso de ${first(a.nome)} pausado: a pessoa não entra até você reativar.`);
   return (
     <>
-      <PageHead title="Acessos" sub="Quem da empresa entra no portal e o que cada pessoa vê. Cada um entra com o próprio e-mail.">
+      <PageHead title="Acessos" sub={`Quem da empresa entra no portal e o que cada pessoa vê. Cada um entra com o próprio e-mail.${
+        p.acesso.setores.length || p.acesso.unidades.length ? " Aqui aparecem os acessos das áreas que você vê." : ""}`}>
         <button type="button" className="btn primary" onClick={() => setForm({ atual: null })}><UserPlus size={16} aria-hidden />Novo acesso</button>
       </PageHead>
       <section className="card" aria-label="Pessoas com acesso ao portal">
@@ -1548,6 +2142,8 @@ function Acessos() {
           {data.acessos.map((a) => {
             const eu = a.id === p.user.id;
             const mexe = !a.master && !eu;
+            // a new link replaces the password: once the person created one, only the master (or the clinic) makes it
+            const linkNovo = p.acesso.master || a.pendente;
             const vencido = a.pendente && !!a.convite_expira && a.convite_expira.slice(0, 10) < p.hoje;
             return (
               <li key={a.id}>
@@ -1576,7 +2172,7 @@ function Acessos() {
                       <span aria-hidden>Ativo</span>
                     </label>
                     <button type="button" className="btn sm" onClick={() => setForm({ atual: a })} aria-label={`Editar o acesso de ${a.nome}`}><Pencil size={14} aria-hidden />Editar</button>
-                    <button type="button" className="btn sm" onClick={() => void novoLink(a)} aria-label={`Novo link para ${a.nome}`}><Link2 size={14} aria-hidden />Novo link</button>
+                    {linkNovo && <button type="button" className="btn sm" onClick={() => void novoLink(a)} aria-label={`Novo link para ${a.nome}`}><Link2 size={14} aria-hidden />Novo link</button>}
                     <button type="button" className="btn sm ghost danger" onClick={() => void remover(a)} aria-label={`Remover o acesso de ${a.nome}`}><Trash2 size={14} aria-hidden />Remover</button>
                   </div>
                 )}
@@ -1585,7 +2181,10 @@ function Acessos() {
           })}
         </ul>
       </section>
-      <p className="tiny muted">O acesso do responsável (master) só muda pela clínica. O link novo também serve para quem esqueceu a senha.</p>
+      <p className="tiny muted">
+        O acesso do responsável (master) só muda pela clínica. {p.acesso.master ? "O link novo também serve para quem esqueceu a senha."
+          : "Quem já criou a senha e esqueceu pede um link novo ao responsável (master) ou à clínica."}
+      </p>
       {form && <AcessoForm atual={form.atual} permissoes={data.permissoes} onClose={() => setForm(null)}
         onConvite={(c, nome, telefone) => { setForm(null); setMsg({ titulo: `Convite para ${first(nome)}`, mensagem: texto(c), telefone }); }} />}
       {msg && <MensagemPronta titulo={msg.titulo} mensagem={msg.mensagem} telefone={msg.telefone} onClose={() => setMsg(null)} />}
@@ -1681,6 +2280,7 @@ function AcessoForm({ atual, permissoes, onClose, onConvite }: { atual: AcessoLi
           <fieldset className="pe-opcoes">
             <legend>Áreas que a pessoa vê</legend>
             <p className="tiny muted">Deixe tudo desmarcado para a pessoa ver todas as áreas que {restrito ? "o seu acesso vê" : "você vê"}. Marcando, ela vê só os colaboradores dessas áreas (o RH de uma filial, por exemplo).</p>
+            <p className="tiny muted">Quem fica com algumas áreas não vê as faturas nem o resultado da pesquisa psicossocial: eles são da empresa toda.</p>
             {unidades.length > 0 && (
               <div className="pe-checks" role="group" aria-label="Unidades">
                 <span className="tiny muted">Unidades</span>
@@ -1734,6 +2334,9 @@ function MinhaConta({ sair }: { sair: () => void }) {
             {a.permissoes.length === 0 && <li><span>Ver o início e responder os pedidos da clínica.</span></li>}
           </ul>
           <p className="small muted">{restrito ? `Você vê os colaboradores de: ${areas.join(", ") || "algumas áreas da empresa"}.` : "Você vê os colaboradores de todas as áreas da empresa."}</p>
+          {restrito && (a.permissoes.includes("financeiro_ver") || a.permissoes.includes("documentos_ver")) && (
+            <p className="small muted">As faturas e o resultado da pesquisa psicossocial são da empresa toda: ficam com quem vê todas as áreas.</p>
+          )}
         </section>
         <TrocarSenha />
         <button type="button" className="btn sair-conta" onClick={sair}><LogOut size={18} aria-hidden />Sair da conta</button>
@@ -1833,8 +2436,9 @@ export function ConviteEmpresa({ slug, token, onDone }: { slug: string; token: s
       if (er.status === 404 || er.status === 410) setBad({ msg: er.message, status: er.status }); else setErr(er.message);
     } finally { setBusy(false); }
   };
-  // the clinic's own door, the same one the portal's logout goes back to (App.tsx)
-  const entrar = <a className="btn primary lg" href={`/c/${slug}/entrar`} onClick={onLink(`/c/${slug}/entrar`)}>Ir para a entrada</a>;
+  // Navid's door (/entrar), the same one the portal's logout goes back to: the clinic's own page (/c/{slug}/entrar) is the
+  // psychology practice's, not the company portal's
+  const entrar = <a className="btn primary lg" href="/entrar" onClick={onLink("/entrar")}>Ir para a entrada</a>;
   if (bad?.status === 410) return (
     <Porta marca={inv?.marca ?? null} titulo="Você já criou a sua senha" sub="Entre com o seu e-mail e a senha que você criou. Esqueceu a senha? Na entrada, toque em “Esqueci a senha”.">
       {entrar}

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useState } from "react";
 import { ArrowRight, ChevronLeft, ChevronRight, FileText, Plus, Printer, Search, ShieldCheck, Stethoscope, Workflow } from "lucide-react";
 import { useAcesso, useApp } from "../../App";
 import { api } from "../../lib/api";
@@ -16,16 +16,19 @@ import "./sst.css";
  *  and action plan, NR-1), the PCMSO (the document, the year's plan and the analytic report, NR-7) and the CATs. The tab
  *  and the company live in the address (?aba=documentos|pgr|pcmso|cat&empresa=3). (app/sst.py) */
 
-type Aba = "documentos" | "pgr" | "pcmso" | "cat";
+type Aba = "documentos" | "pgr" | "psicossocial" | "pcmso" | "cat";
 type Pode = (p: Permissao) => boolean;
 
-const ABAS: readonly (readonly [Aba, string])[] = [["documentos", "Documentos e vencimentos"], ["pgr", "PGR"], ["pcmso", "PCMSO"], ["cat", "CAT"]];
+const ABAS: readonly (readonly [Aba, string])[] = [["documentos", "Documentos e vencimentos"], ["pgr", "PGR"], ["psicossocial", "Psicossocial (NR-1)"], ["pcmso", "PCMSO"], ["cat", "CAT"]];
+// the NR-1's anonymous psychosocial survey (app/psicossocial.py), loaded when its tab first opens
+const PsicossocialOc = lazy(() => import("./PsicossocialOc"));
 
 /** The tabs a person may open: what the server lets them read (app/sst.py, each route's exigir). */
 function podeAba(k: Aba, pode: Pode): boolean {
   if (k === "documentos") return pode("documentos_sst") || pode("pgr") || pode("pcmso") || pode("empresas_ver") || pode("esocial");
   if (k === "pgr") return pode("pgr") || pode("pcmso") || pode("documentos_sst") || pode("empresas_ver");
   if (k === "pcmso") return pode("pcmso");
+  if (k === "psicossocial") return pode("pgr") || pode("psicossocial") || pode("documentos_sst") || pode("empresas_ver");
   return pode("documentos_sst") || pode("esocial") || pode("exame_clinico") || pode("pgr");
 }
 
@@ -85,6 +88,7 @@ export default function Sst() {
           <div className="sst-painel" role="tabpanel" aria-label={lista.find(([k]) => k === aba)?.[1]}>
             {aba === "documentos" ? <Documentos empresa={empresa} setEmpresa={setEmpresa} hoje={hoje} />
               : aba === "pgr" ? <PgrAba empresa={empresa} setEmpresa={setEmpresa} />
+                : aba === "psicossocial" ? <Suspense fallback={<Loading />}><PsicossocialOc empresa={empresa} setEmpresa={setEmpresa} /></Suspense>
                 : aba === "pcmso" ? <PcmsoAba empresa={empresa} setEmpresa={setEmpresa} hoje={hoje} />
                   : <CatAba empresa={empresa} setEmpresa={setEmpresa} hoje={hoje} />}
           </div>

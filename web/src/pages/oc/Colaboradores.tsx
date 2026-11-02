@@ -245,8 +245,8 @@ export function NovoColaborador({ empresaId, fixa, onClose }: { empresaId?: numb
 
 /* ---------------------------------------------------------------- the list */
 const SITUACOES = [
-  ["todos", "Todos"], ["atencao", "Precisam de exame"], ["vencido", "Vencidos"], ["vencendo", "Vencem em 30 dias"], ["sem_aso", "Sem ASO"],
-  ["pendente", "Pendentes"], ["em_dia", "Em dia"],
+  ["todos", "Todos"], ["atencao", "Precisam de exame"], ["urgente", "Vencidos ou pendentes"], ["vencido", "Vencidos"], ["vencendo", "Vencem em 30 dias"],
+  ["sem_aso", "Sem ASO"], ["pendente", "Pendentes"], ["em_dia", "Em dia"], ["dados", "Faltam dados"],
 ] as const;
 type FiltroSit = (typeof SITUACOES)[number][0];
 const STATUS = [["", "Ativos e afastados"], ["desligado", "Desligados"], ["todos", "Todos"]] as const;
@@ -259,6 +259,8 @@ const VAZIO_SIT: Record<FiltroSit, [string, string]> = {
   sem_aso: ["Todos têm ASO", "Quem ainda não fez o admissional aparece aqui."],
   pendente: ["Nenhum exame pendente", "Retorno ao trabalho, mudança de riscos e demissional que faltam aparecem aqui."],
   em_dia: ["Ninguém em dia ainda", "Quem estiver com todos os exames em dia aparece aqui."],
+  urgente: ["Nada vencido nem pendente", "Exames vencidos e retorno, mudança de riscos ou demissional que faltam aparecem aqui."],
+  dados: ["Cadastros completos", "Quem estiver sem CPF, data de nascimento ou função aparece aqui: sem eles não sai o ASO nem o eSocial."],
 };
 
 export default function Colaboradores() {

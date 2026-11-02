@@ -1,3 +1,15 @@
 /* Navid Medicina do Trabalho, Visão geral: the day's queue beside the pendências; one under the other on a phone */
 .painel-oc { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: start; }
 @media (max-width: 860px) { .painel-oc { grid-template-columns: minmax(0, 1fr); } }
+
+/* the day's numbers, with the time of care: one column per number on a wide screen (--rc-n, set by Painel.tsx), two on
+ * a smaller one, the first across when the count is odd. Each number draws the line before and above it, which the
+ * strip's rounded edge cuts off where there is no neighbour: any count lines up */
+.kstrip.rc-kpis { grid-template-columns: repeat(var(--rc-n, 4), minmax(0, 1fr)); }
+.kstrip.rc-kpis > .kpi:nth-child(n) { border: 0; box-shadow: -1px 0 0 var(--line), 0 -1px 0 var(--line); }
+@media (max-width: 1180px) {
+  .kstrip.rc-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kstrip.rc-kpis.rc-impar > .kpi:first-child { grid-column: 1 / -1; }
+}
+/* a member who does not work the queue (finance, engineering): no queue card, the pendências across the page */
+.painel-oc.rc-sem-fila { grid-template-columns: minmax(0, 1fr); }

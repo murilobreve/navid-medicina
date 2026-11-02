@@ -1,6 +1,6 @@
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  BookOpen, Building2, ClipboardCheck, CreditCard, FileCheck2, FolderInput, HardHat, Home as HomeIcon, ListChecks, Menu, PanelLeftClose, PanelLeftOpen, MoreHorizontal, LogOut,
+  BookOpen, Building2, ChartColumn, ClipboardCheck, CreditCard, FileCheck2, FolderInput, HardHat, Home as HomeIcon, ListChecks, Menu, PanelLeftClose, PanelLeftOpen, MoreHorizontal, LogOut,
   NotebookPen, ShieldCheck, FileText, Stethoscope, UserRound, Users,
 } from "lucide-react";
 import { Assinatura, Icone, Simbolo, type NomeIcone } from "./components/Desenhos";
@@ -79,6 +79,11 @@ const ImportarOc = lazy(() => import("./pages/oc/Importar"));
 const portalEmpresa = () => import("./pages/oc/PortalEmpresa");
 const PortalEmpresa = lazy(portalEmpresa);
 const ConviteEmpresa = lazy(() => portalEmpresa().then((m) => ({ default: m.ConviteEmpresa })));
+// public, without a login: the waiting room's TV, the ASO's authenticity check (its QR) and a company's anonymous survey
+const PainelTv = lazy(() => import("./pages/oc/PainelTv"));
+const VerificarAso = lazy(() => import("./pages/oc/VerificarAso"));
+const PesquisaPublica = lazy(() => import("./pages/oc/PesquisaPublica"));
+const Indicadores = lazy(() => import("./pages/oc/Indicadores"));
 
 /** The first screen after a door, loaded while the person types. Each import on its own (one expression with both made
  *  the build join their preloads, and the patient's door downloaded the psychologist's Home with its pieces). */
@@ -186,6 +191,9 @@ export default function App() {
   const invite = loc.path.match(/^\/c\/([a-z0-9-]+)\/convite\/([A-Za-z0-9_-]+)/);
   const conviteEquipe = loc.path.match(/^\/c\/([a-z0-9-]+)\/equipe\/([A-Za-z0-9_-]+)/);
   const conviteEmpresa = loc.path.match(/^\/c\/([a-z0-9-]+)\/empresa\/([A-Za-z0-9_-]+)/);
+  const painelTv = loc.path.match(/^\/c\/([a-z0-9-]+)\/painel\/([A-Za-z0-9_-]+)/);
+  const verificarAso = loc.path.match(/^\/c\/([a-z0-9-]+)\/aso\/([A-Za-z0-9]+)/);
+  const pesquisa = loc.path.match(/^\/c\/([a-z0-9-]+)\/pesquisa\/([A-Za-z0-9_-]+)/);
   const posts = loc.path.match(/^\/p\/([A-Za-z0-9_-]+)\/?$/);
   const pagina = loc.path.match(/^\/c\/([a-z0-9-]+)\/?$/);
   const paginaEntrar = loc.path.match(/^\/c\/([a-z0-9-]+)\/entrar\/?$/);  // the clinic's page, open on the login form
@@ -208,6 +216,7 @@ export default function App() {
   // an address inside the app opened without a session (a bookmark, a link sent, the session gone in another tab): the
   // login right there, never Navid's front page, and back to that address once logged in
   const naApp = !(pagina || artigosC || posts || invite || conviteEquipe || conviteEmpresa || paginaEntrar || artigosHost || publica || porta
+    || painelTv || verificarAso || pesquisa
     || ["/", "/termos", "/privacidade", "/admin"].includes(loc.path));
   const aqui = loc.path + loc.search;  // the address this render saw (a redirect may already have replaced the bar's)
   useEffect(() => {
@@ -232,6 +241,10 @@ export default function App() {
   // the posts sent to the phone open without a login (a random link that lasts half an hour). The screens below load
   // on first use, under the one Suspense around the app (main.tsx)
   if (posts) return <PostsCelular token={posts[1]} />;
+  // Navid Medicina do Trabalho's public pages: the same for anyone, logged in or not
+  if (painelTv) return <PainelTv slug={painelTv[1]} token={painelTv[2]} />;
+  if (verificarAso) return <VerificarAso slug={verificarAso[1]} codigo={verificarAso[2]} />;
+  if (pesquisa) return <ToastHost><PesquisaPublica slug={pesquisa[1]} token={pesquisa[2]} /></ToastHost>;
   // Navid's Terms of Use and Privacy Policy: public, the same logged in or not
   if (loc.path === "/termos" || loc.path === "/privacidade") return <Legal pagina={loc.path === "/termos" ? "termos" : "privacidade"} />;
   if (!st) return null;
@@ -284,7 +297,8 @@ export default function App() {
   }
   // a client company's login: its own portal, at /portal, with the clinic's look; leaving goes back to the clinic's door
   if (st.user.papel === "empresa") {
-    const sairEmpresa = () => { void podeSair(`/c/${st.user!.slug}/entrar`).then((ok) => { if (ok) sair(`/c/${st.user!.slug}/entrar`, "Você saiu. Até a próxima."); }); };
+    // the company's people leave to Navid's own door (the same one their invite links to)
+    const sairEmpresa = () => { void podeSair("/entrar").then((ok) => { if (ok) sair("/entrar", "Você saiu. Até a próxima."); }); };
     if (!loc.path.startsWith("/portal")) return <Redirecionar para="/portal" />;
     return <PortalEmpresa user={st.user} marca={st.marca} sair={sairEmpresa} />;
   }
@@ -301,7 +315,7 @@ export default function App() {
 }
 
 const TITULOS: [string, string][] = [["/empresas", "Empresas"], ["/colaboradores", "Colaboradores"], ["/atendimentos", "Atendimentos"],
-  ["/sst", "Saúde e segurança do trabalho"], ["/esocial", "eSocial"], ["/guia", "Guia de medicina do trabalho"], ["/agenda", "Agenda"], ["/pacientes", "Pacientes"], ["/sala", "Sala de atendimento"], ["/importar", "Importar dados"],
+  ["/sst", "Saúde e segurança do trabalho"], ["/esocial", "eSocial"], ["/guia", "Guia de medicina do trabalho"], ["/indicadores", "Indicadores"], ["/agenda", "Agenda"], ["/pacientes", "Pacientes"], ["/sala", "Sala de atendimento"], ["/importar", "Importar dados"],
   ["/financeiro", "Financeiro"], ["/gestao", "Gestão"], ["/automacoes", "Automações"], ["/configuracoes", "Configurações"], ["/admin", "Admin"], ["/abordagens", "Wiki das abordagens"], ["/divulgacao", "Divulgação"], ["/site", "Meu site"], ["/documento", "Documento"],
   ["/paciente/registros", "Registros"], ["/paciente/sessao", "Sessão"], ["/paciente/plano", "Plano de segurança"], ["/paciente/documentos", "Documentos"],
   ["/paciente/tarefas", "Tarefas"], ["/paciente/questionarios", "Questionários"], ["/paciente/pagamentos", "Pagamentos"], ["/paciente/conta", "Minha conta"], ["/paciente", "Início"]];
@@ -397,6 +411,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
   else if (seg[0] === "sst") page = <Sst />;
   else if (seg[0] === "esocial") page = <Esocial />;
   else if (seg[0] === "guia") page = <Guia />;
+  else if (seg[0] === "indicadores") page = <Indicadores />;
   else if (seg[0] === "portal") page = <Redirecionar para="/" />;
   else if (seg[0] === "agenda") page = <Agenda />;
   // keyed by id: going from one patient or room to another must not carry the last one's notes along
@@ -485,10 +500,10 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
                   {areaPermitida(acesso, "colaboradores") && nav("/colaboradores", "Colaboradores", <Users size={18} strokeWidth={1.6} />, seg[0] === "colaboradores")}
                   {areaPermitida(acesso, "sst") && nav("/sst", "SST: PGR e PCMSO", <HardHat size={18} strokeWidth={1.6} />, seg[0] === "sst")}
                   {areaPermitida(acesso, "esocial") && nav("/esocial", "eSocial", <FileCheck2 size={18} strokeWidth={1.6} />, seg[0] === "esocial")}
+                  {areaPermitida(acesso, "indicadores") && nav("/indicadores", "Indicadores", <ChartColumn size={18} strokeWidth={1.6} />, seg[0] === "indicadores")}
                   {pode("financeiro_ver") && nav("/financeiro", "Financeiro", "financeiro", seg[0] === "financeiro")}
                   {(configuracoes || acesso.membro) && <div className="group">{configuracoes ? "Clínica" : "Você"}</div>}
                   {pode("site") && nav("/site", "Meu site", "meu-site", seg[0] === "site")}
-                  {pode("site") && nav("/divulgacao", "Divulgação", "divulgacao", seg[0] === "divulgacao")}
                   {areaPermitida(acesso, "importar") && nav("/importar", "Importar dados", <FolderInput size={18} strokeWidth={1.6} />, seg[0] === "importar")}
                   {nav("/guia", "Guia NR e eSocial", <BookOpen size={18} strokeWidth={1.6} />, seg[0] === "guia")}
                   {configuracoes && nav("/configuracoes", "Configurações", "configuracoes", seg[0] === "configuracoes")}

@@ -60,14 +60,18 @@ export function Abas<K extends string>({ abas, aba, setAba, rotulo }: { abas: re
 }
 
 /** A message the server prepared (a convocation, an invoice, an invite): copy it or open it in WhatsApp. */
-export function MensagemPronta({ titulo, mensagem, telefone, whatsapp, onClose }: { titulo: string; mensagem: string; telefone?: string | null; whatsapp?: string | null; onClose: () => void }) {
+/** A message ready to send. `onEnviado`: called when the person copies it or opens it in WhatsApp (what counts as sent,
+ *  e.g. to record a convocation only then). */
+export function MensagemPronta({ titulo, mensagem, telefone, whatsapp, onClose, onEnviado }: {
+  titulo: string; mensagem: string; telefone?: string | null; whatsapp?: string | null; onClose: () => void; onEnviado?: () => void;
+}) {
   const toast = useToast();
   const zap = whatsapp ?? (telefone ? linkWhatsApp(telefone, mensagem) : null);
   return (
     <Drawer centro pequeno title={titulo} onClose={onClose} footer={<>
       <button type="button" className="btn ghost" onClick={onClose}>Fechar</button>
-      <button type="button" className="btn" onClick={() => { void navigator.clipboard?.writeText(mensagem).then(() => toast("Mensagem copiada.")); }}><Copy size={16} />Copiar</button>
-      {zap && <a className="btn primary" href={zap} target="_blank" rel="noopener noreferrer"><MessageCircle size={16} />Abrir no WhatsApp</a>}
+      <button type="button" className="btn" onClick={() => { void navigator.clipboard?.writeText(mensagem).then(() => toast("Mensagem copiada.")); onEnviado?.(); }}><Copy size={16} />Copiar</button>
+      {zap && <a className="btn primary" href={zap} target="_blank" rel="noopener noreferrer" onClick={() => onEnviado?.()}><MessageCircle size={16} />Abrir no WhatsApp</a>}
     </>}>
       <pre className="small" style={{ whiteSpace: "pre-wrap", font: "inherit", margin: 0, background: "var(--surface-2)", padding: 14, borderRadius: 8 }}>{mensagem}</pre>
       {!zap && <p className="tiny muted" style={{ marginTop: 10 }}>Sem celular cadastrado: copie e mande pelo canal que preferir.</p>}

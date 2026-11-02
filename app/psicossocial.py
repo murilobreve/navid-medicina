@@ -38,6 +38,11 @@ INTRO = ("Esta pesquisa é anônima: não pede nome, e-mail nem documento, e o r
          "últimos 6 meses. Leva uns 3 minutos.")
 
 
+def _num(v: float) -> str:
+    """54.2 as a Brazilian reads it: 54,2."""
+    return f"{v:g}".replace(".", ",")
+
+
 def pesquisa_row(pid: int) -> dict:
     p = db.row("SELECT * FROM psico_pesquisas WHERE id = ?", pid)
     if not p:
@@ -88,9 +93,12 @@ def resultado(p: dict) -> dict:
 
 def publica(p: dict, com_resultado: bool = True) -> dict:
     e = empresa_row(p["empresa_id"])
+    n = db.value("SELECT COUNT(*) FROM psico_respostas WHERE pesquisa_id = ?", p["id"]) or 0
+    ativos = _ativos(p)
     out = {**{k: p[k] for k in ("id", "empresa_id", "titulo", "status", "minimo", "criado_em", "criado_por", "encerrada_em", "aplicada_em")},
-           "empresa": e["nome_fantasia"] or e["razao_social"], "setores": _setores(p), "link": f"/c/{auth.slug_atual()}/pesquisa/{p['token']}",
-           "respostas": db.value("SELECT COUNT(*) FROM psico_respostas WHERE pesquisa_id = ?", p["id"]) or 0}
+           "empresa": e["nome_fantasia"] or e["razao_social"], "setores": _setores(p), "todos_os_setores": not db.loads(p["setores"], []),
+           "link": f"/c/{auth.slug_atual()}/pesquisa/{p['token']}", "respostas": n, "ativos": ativos,
+           "participacao": min(100.0, round(100 * n / ativos, 1)) if ativos else None}
     if com_resultado:
         out["resultado"] = resultado(p)
     return out
@@ -110,7 +118,7 @@ def listar(empresa_id: int | None = None):
 
 @router.post("/oc/empresas/{eid}/psicossocial")
 def nova(eid: int, body: dict = Body(...)):
-    """{titulo?, setores?: [ids], minimo?: 5..20}: abre a pesquisa e devolve o link para a empresa distribuir."""
+    """{titulo?, setores?: [ids], minimo?: 5..50}: abre a pesquisa e devolve o link para a empresa distribuir."""
     exigir("pgr", "psicossocial")
     e = empresa_row(eid)
     validos = {r["id"] for r in db.rows("SELECT id FROM empresa_setores WHERE empresa_id = ?", eid)}
@@ -152,8 +160,10 @@ def aplicar(p: dict) -> int:
     r = resultado(p)
     if not r["geral"]:
         erro(r["aviso"] or "Ainda não há respostas suficientes.", 409)
-    grupos = [(g["setor_id"], g["fatores"], g["n"]) for g in r["setores"] if g["setor_id"]] or [(None, r["geral"], r["respostas"])]
-    fonte_base = f"Pesquisa psicossocial anônima ({folhas.dmy(p['criado_em'])})"
+    # each sector with its own result; the sectors below the minimum together (as the company, setor vazio); with no
+    # sector of its own, the whole company
+    grupos = [(g["setor_id"], g["fatores"], g["n"]) for g in r["setores"]] or [(None, r["geral"], r["respostas"])]
+    fonte_base = f"Pesquisa psicossocial anônima nº {p['id']} ({folhas.dmy(p['criado_em'])})"
     n = 0
     agora = iso(db.now())
     with db.tx() as c:
@@ -162,9 +172,10 @@ def aplicar(p: dict) -> int:
                 if (f["nivel"]["pontos"] or 0) <= 4:  # baixo: fica no relatório, não pede ação
                     continue
                 agravos = normas.AGRAVOS_PSICOSSOCIAIS.get(chave, "Transtornos mentais")
-                fonte = f"{fonte_base}, {quantos} respostas, pontuação {f['pontos']:g} de 100"
+                outros = " (setores com poucas respostas, juntos)" if setor_id is None and r["setores"] else ""
+                fonte = f"{fonte_base}{outros}, {quantos} respostas, pontuação {_num(f['pontos'])} de 100"
                 existe = c.execute("SELECT id FROM pgr_riscos WHERE empresa_id = ? AND tipo = 'psicossocial' AND agente = ? AND setor_id IS ? "
-                                   "AND fonte LIKE ?", (p["empresa_id"], f["nome"], setor_id, fonte_base + "%")).fetchone()
+                                   "AND fonte LIKE ?", (p["empresa_id"], f["nome"], setor_id, f"Pesquisa psicossocial anônima nº {p['id']} %")).fetchone()
                 if existe:
                     c.execute("UPDATE pgr_riscos SET fonte = ?, probabilidade = ?, severidade = ?, lesoes = ?, atualizado_em = ? WHERE id = ?",
                               (fonte, f["probabilidade"], f["severidade"], agravos, agora, existe["id"]))
@@ -196,13 +207,13 @@ def relatorio_html(p: dict):
     def tabela(fatores: dict) -> str:
         linhas = sorted(fatores.values(), key=lambda f: -f["pontos"])
         return folhas.tabela(["Fator de risco (guia do MTE)", "Pontuação (0 a 100)", "Nível sugerido"],
-                             [[f["nome"], f"{f['pontos']:g}", folhas.Html(f'<b class="{"bad" if f["nivel"]["tom"] == "bad" else ""}">{x(f["nivel"]["nivel"])}</b>')]
+                             [[f["nome"], _num(f["pontos"]), folhas.Html(f'<b class="{"bad" if f["nivel"]["tom"] == "bad" else ""}">{x(f["nivel"]["nivel"])}</b>')]
                               for f in linhas], (1,))
     corpo = (folhas.cabecalho(folhas.dmy(hoje()))
              + "<h1>AVALIAÇÃO DOS FATORES DE RISCO PSICOSSOCIAIS</h1>"
              + f'<div class="sub">NR-1 (GRO/PGR) · {x(e["razao_social"])}</div>'
              + "<h2>Participação</h2><div class=\"grade\">" + folhas.campo("Respostas", r["respostas"])
-             + folhas.campo("Colaboradores no escopo", r["ativos"]) + folhas.campo("Participação", f"{r['participacao']:g}%" if r["participacao"] is not None else "—")
+             + folhas.campo("Colaboradores no escopo", r["ativos"]) + folhas.campo("Participação", f"{_num(r['participacao'])}%" if r["participacao"] is not None else "—")
              + folhas.campo("Período", f"{folhas.dmy(p['criado_em'])} a {folhas.dmy(p['encerrada_em']) or 'em aberto'}") + "</div>"
              + ("<h2>Empresa toda</h2>" + tabela(r["geral"]) if r["geral"] else f"<p>{x(r['aviso'])}</p>")
              + "".join(f"<h2>{x(g['setor'])} ({g['n']} respostas)</h2>" + tabela(g["fatores"]) for g in r["setores"])

@@ -1,20 +1,24 @@
 import { useEffect, useRef, useState } from "react";
 import { Plus, Printer, Send, X } from "lucide-react";
 import { useAcesso, useApp } from "../../App";
-import { api } from "../../lib/api";
+import { api, type ApiError } from "../../lib/api";
 import { isoDate, plural } from "../../lib/format";
+import { abreConfig, linkConfig, ondeConfig, PECA_AO_RESPONSAVEL } from "../../lib/configuracoes";
 import { onLink } from "../../lib/router";
-import { Chip, Drawer, ErrorBox, Field, Kpi, Loading, Vazio, useAction, useConfirmar, useData, useToast } from "../../components/ui";
-import { Dado, EmpresaSelect, MensagemPronta } from "../../components/Ocupacional";
+import { Chip, Drawer, ErrorBox, Field, Kpi, Loading, Vazio, recarregar, useAction, useConfirmar, useData, useToast } from "../../components/ui";
+import { Copiar, Dado, EmpresaSelect, MensagemPronta } from "../../components/Ocupacional";
 import { abrirFolha, dataBr, reais, type Fatura, type Tom } from "../../lib/oc";
 import { erroValor, Ferramentas, Lido, Menu, numero, Secao } from "../financeiro/comum";
 import "./sst.css";
+import "./gestao.css";
 
 /** Faturas das empresas, a tab of Financeiro: each company's invoice of the month (the exams done, the monthly fee of
  *  the contract and the services), what is still to be invoiced, and the payments. Each invoice is an entry of the
  *  fluxo de caixa, so the balance and the taxes never disagree with it. (app/faturamento.py) */
 
 type Situacao = Fatura["situacao"];
+/** An invoice with its Pix "copia e cola" (GET /oc/faturas): null when paid or cancelled, or while the clinic has no Pix key. */
+type FaturaPix = Fatura & { pix?: string | null };
 interface AFaturar { empresa_id: number; empresa: string; competencia: string; competencia_nome: string; itens: number; total: number }
 interface ListaFaturas { faturas: Fatura[]; a_faturar: AFaturar[]; resumo: { abertas: number; atrasadas: number; pagas: number } }
 interface ItemFatura { descricao: string; quantidade: number; valor_unitario: number; total: number }
@@ -70,7 +74,7 @@ export default function Faturamento() {
   const paineis = (
     <>
       {gerar && <GerarFatura inicial={gerar} hoje={hoje} cobra={cobra} onClose={() => setGerar(null)} onGerada={gerada} />}
-      {ver && <VerFatura f={ver} onClose={() => setVer(null)} />}
+      {ver && <VerFatura f={data?.faturas.find((x) => x.id === ver.id) ?? ver} onClose={() => setVer(null)} />}
       {pagar && <PagarDrawer f={pagar} hoje={hoje} onClose={() => setPagar(null)} />}
       {mensagem && <MensagemPronta titulo={`Fatura de ${mensagem.competencia_nome}`} mensagem={mensagem.mensagem} telefone={mensagem.telefone}
         whatsapp={mensagem.whatsapp} onClose={() => setMensagem(null)} />}
@@ -178,7 +182,15 @@ function AcoesFatura({ f, cobra, onVer, onEnviar, onPagar }: { f: Fatura; cobra:
     if (await confirmar({ titulo: "Cancelar esta fatura?", confirmar: "Cancelar a fatura", cancelar: "Manter a fatura", perigo: true,
       texto: `Fatura de ${nomeFatura(f)}, ${reais(f.valor)}. Ela sai do fluxo de caixa e os exames dela voltam para o que falta faturar. `
         + "Não dá para reabrir: para cobrar de novo, gere outra fatura do mês." }))
-      act(() => api.post(`/oc/faturas/${f.id}/cancelar`, {}), "Fatura cancelada.");
+      act(async () => {
+        try {
+          return await api.post(`/oc/faturas/${f.id}/cancelar`, {});
+        } catch (e) {
+          // paid (or cancelled) meanwhile, on another screen: the notice says what to do and the list shows the invoice as it is
+          if ((e as ApiError).status === 409) recarregar(["/oc/faturas"]);
+          throw e;
+        }
+      }, "Fatura cancelada.");
   };
   const verItens = { texto: "Ver os itens", fazer: onVer };
   const imprimirItem = { texto: "Imprimir", fazer: imprimir };
@@ -220,7 +232,7 @@ function Itens({ itens, total }: { itens: ItemFatura[]; total: number }) {
   );
 }
 
-function VerFatura({ f, onClose }: { f: Fatura; onClose: () => void }) {
+function VerFatura({ f, onClose }: { f: FaturaPix; onClose: () => void }) {
   const [rotulo, tom] = CHIP[f.situacao];
   return (
     <Drawer title={`Fatura de ${f.competencia_nome}`} sub={f.empresa} onClose={onClose}
@@ -235,9 +247,50 @@ function VerFatura({ f, onClose }: { f: Fatura; onClose: () => void }) {
         {f.pago_em && <Dado rotulo="Paga em">{dataBr(f.pago_em)}</Dado>}
         {f.enviada_em && <Dado rotulo="Enviada à empresa">{dataBr(f.enviada_em)}</Dado>}
       </div>
+      <PixFatura f={f} />
       {f.itens.length ? <Itens itens={f.itens} total={f.valor} /> : <p className="small muted">Esta fatura não tem itens.</p>}
       {f.observacao && <p className="small">{f.observacao}</p>}
     </Drawer>
+  );
+}
+
+/** The Pix of an invoice still to be paid: the QR code and the "copia e cola", the same the message to the company
+ *  carries (POST /oc/faturas/{id}/enviar). Without the clinic's Pix key, where to register it. */
+function PixFatura({ f }: { f: FaturaPix }) {
+  const acesso = useAcesso();
+  const [qr, setQr] = useState("");
+  const aPagar = f.situacao === "aberta" || f.situacao === "atrasada";
+  const codigo = aPagar ? f.pix ?? "" : "";
+  useEffect(() => {
+    if (!codigo) { setQr(""); return; }
+    let vivo = true;
+    // the QR library loads only here, not with the rest of the app
+    import("qrcode").then((m) => m.default.toDataURL(codigo, { margin: 1, width: 240, color: { dark: "#0A101B", light: "#FFFFFF" } }))
+      .then((u) => { if (vivo) setQr(u); }, () => { if (vivo) setQr(""); });
+    return () => { vivo = false; };
+  }, [codigo]);
+  if (!aPagar) return null;
+  if (!codigo) {
+    const link = linkConfig("pagamentos");
+    return (
+      <p className="note brand small" style={{ margin: 0 }}>Esta fatura vai sem Pix: a clínica ainda não tem chave Pix cadastrada.{" "}
+        {abreConfig(acesso, "pagamentos") ? <>Cadastre em <a href={link} onClick={onLink(link)}>{ondeConfig("pagamentos")}</a> e o código entra na fatura e na mensagem.</>
+          : PECA_AO_RESPONSAVEL}</p>
+    );
+  }
+  return (
+    <section className="sst-bloco gt-pix" aria-labelledby={`gt-pix-${f.id}`}>
+      <h3 id={`gt-pix-${f.id}`}>Pagar com Pix</h3>
+      <div className="pix-box">
+        {qr ? <img src={qr} alt={`QR code do Pix da fatura, ${reais(f.valor)}`} /> : <div className="pix-qr-espera" aria-hidden />}
+        <div className="col" style={{ gap: 8, minWidth: 0 }}>
+          <b>Pix copia e cola, {reais(f.valor)}</b>
+          <div className="code">{codigo}</div>
+          <div><Copiar texto={codigo} rotulo="Copiar código" /></div>
+          <span className="tiny muted">O mesmo código vai na mensagem quando a fatura é enviada à empresa.</span>
+        </div>
+      </div>
+    </section>
   );
 }
 

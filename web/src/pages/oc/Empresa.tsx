@@ -1,22 +1,24 @@
 import { useEffect, useId, useRef, useState } from "react";
 import {
-  Check, ChevronLeft, ChevronRight, FileText, FolderInput, KeyRound, Lightbulb, Megaphone, MessageSquareText, Pencil, Plus, Search, Trash2, UserPlus,
+  CalendarClock, Check, CheckCircle2, ChevronLeft, ChevronRight, Copy, FileSignature, FileText, FolderInput, KeyRound, Lightbulb, Megaphone, MessageCircle,
+  MessageSquareText, Pencil, Plus, Search, Trash2, TriangleAlert, UserPlus,
 } from "lucide-react";
 import { useAcesso, useApp } from "../../App";
 import { api } from "../../lib/api";
 import { MESES_LONGOS, first, plural } from "../../lib/format";
 import { enderecoPublico } from "../../lib/marca";
 import { onLink, useLocation } from "../../lib/router";
-import { Chip, Drawer, ErrorBox, Field, Kpi, Loading, Vazio, useAction, useAvisoAoSair, useConfirmar, useData } from "../../components/ui";
+import { Chip, Drawer, ErrorBox, Field, Kpi, Loading, Vazio, recarregar, useAction, useAvisoAoSair, useConfirmar, useData, useToast } from "../../components/ui";
 import { Abas, MensagemPronta, RiscoChip, useCatalogoOc } from "../../components/Ocupacional";
 import {
-  abrirFolha, dataBr, mascaraCnpj, mascaraCpf, reais,
+  abrirFolha, dataBr, linkWhatsApp, mascaraCnpj, mascaraCpf, reais,
   type Cargo, type CatalogoOc, type Contrato, type Empresa as EmpresaT, type ExameMatriz, type Setor, type Solicitacao, type Sugestao, type TipoRisco,
   type TrabalhadorLinha, type Unidade,
 } from "../../lib/oc";
 import { MODELOS, PORTES, STATUS_EMPRESA, STATUS_TOM, UFS, erroValor, foneBr, lerValor, trocarEndereco, valorCampo } from "./Empresas";
 import { NovoColaborador, TabelaColaboradores } from "./Colaboradores";
 import "./empresas.css";
+import "./gestao.css";
 
 /** One client company: how its workers' exams are, and every part of it in a tab (?aba=): the workers, the register,
  *  the structure (units, sectors, functions and their risks), the PCMSO's exam matrix and the year's planning, the
@@ -35,6 +37,8 @@ export default function Empresa({ id }: { id: number }) {
   const { data: cat, error: erroCat, reload: recarregarCat } = useCatalogoOc();
   const [conv, setConv] = useState<Convocacao | null>(null);
   const [pedir, setPedir] = useState(false);
+  const [propor, setPropor] = useState(false);
+  const [vencimentos, setVencimentos] = useState(false);
   if (error && !e) return <ErrorBox msg={error} retry={reload} voltar={{ href: "/empresas", rotulo: "Ver as empresas" }} />;
   if (erroCat && !cat) return <ErrorBox msg={erroCat} retry={recarregarCat} />;
   if (!e || !cat) return <Loading />;
@@ -42,7 +46,13 @@ export default function Empresa({ id }: { id: number }) {
   const pode = {
     editar: acesso.pode("empresas_editar"), atend: acesso.pode("atend_editar"), pcmso: acesso.pode("pcmso"), pgr: acesso.pode("pgr"),
     financeiro: acesso.pode("financeiro_ver"), portal: acesso.pode("portal_empresas"), docs: acesso.pode("documentos_sst"),
+    // the commercial proposal and the HR's expiry report (app/comercial.py checks the same switches)
+    proposta: acesso.pode("empresas_editar") || acesso.pode("financeiro_cobrar"),
+    // the report lists workers: without any active one (a proposal, a new client) it would come out empty
+    vencimentos: (acesso.pode("empresas_ver") || acesso.pode("atend_editar")) && e.contagens.ativos > 0,
   };
+  // still negotiating: the proposal is the header's first action
+  const emProposta = e.status === "proposta" && pode.proposta;
   const s = e.situacoes;
   const abertos = e.solicitacoes.filter((x) => x.status !== "resolvida").length;
   const abas: [Aba, string, number?][] = [
@@ -54,8 +64,9 @@ export default function Empresa({ id }: { id: number }) {
   const aba = abas.find(([k]) => k === loc.params.get("aba"))?.[0] ?? "colaboradores";
   const precisam = s.vencido + s.pendente + s.vencendo + s.sem_aso;
   const lista = (sit: string) => `/colaboradores?empresa=${id}&situacao=${sit}`;
+  // only the message (previa): nobody is marked as convoked until it goes (ConvocacaoDrawer); nothing on the screen changes
   const convocar = async () => {
-    const r = await act(() => api.post<Convocacao>(`/oc/empresas/${id}/convocar`, {}));
+    const r = await act(() => api.post<Convocacao>(`/oc/empresas/${id}/convocar`, { previa: true }), undefined, []);
     if (r) setConv(r);
   };
 
@@ -73,10 +84,14 @@ export default function Empresa({ id }: { id: number }) {
           </span>
         </div>
         <div className="oce-acoes">
+          {emProposta && <button type="button" className="btn primary" onClick={() => setPropor(true)}><FileSignature size={16} aria-hidden />Proposta comercial</button>}
           {(pode.editar || pode.atend) && (
-            <button type="button" className="btn primary" onClick={convocar} disabled={!precisam} title={precisam ? undefined : "Ninguém desta empresa precisa de exame agora."}>
+            <button type="button" className={`btn ${emProposta ? "" : "primary"}`} onClick={convocar} disabled={!precisam} title={precisam ? undefined : "Ninguém desta empresa precisa de exame agora."}>
               <Megaphone size={16} aria-hidden />Convocar quem precisa de exame
             </button>
+          )}
+          {pode.vencimentos && (
+            <button type="button" className="btn" onClick={() => setVencimentos(true)}><CalendarClock size={16} aria-hidden />Relatório de vencimentos</button>
           )}
           {(pode.editar || pode.atend || pode.pcmso || pode.pgr) && (
             <button type="button" className="btn" onClick={() => setPedir(true)}><MessageSquareText size={16} aria-hidden />Pedir dados à empresa</button>
@@ -108,10 +123,190 @@ export default function Empresa({ id }: { id: number }) {
         {aba === "pedidos" && <AbaPedidos e={e} />}
       </div>
 
-      {conv && <MensagemPronta titulo={conv.convocados ? `Convocação de ${plural(conv.convocados, "colaborador", "colaboradores")}` : "Convocação"}
-        mensagem={conv.mensagem} telefone={conv.telefone} whatsapp={conv.whatsapp} onClose={() => setConv(null)} />}
+      {conv && <ConvocacaoDrawer empresaId={id} conv={conv} onClose={() => setConv(null)} />}
       {pedir && <PedirDados empresaId={id} onClose={() => setPedir(false)} />}
+      {propor && <PropostaDrawer e={e} onClose={() => setPropor(false)}
+        conferir={(pode.financeiro || pode.editar) && aba !== "contrato" ? () => { setPropor(false); trocarEndereco({ aba: "contrato" }); } : undefined} />}
+      {vencimentos && <VencimentosDrawer e={e} onClose={() => setVencimentos(false)} />}
     </>
+  );
+}
+
+/* ================================================================ the convocation */
+/** The convocation's message before it goes (POST .../convocar with previa): nothing is recorded while the person only
+ *  reads it. Copying the text or opening it in WhatsApp counts as sending, and so does "Já mandei" for another channel:
+ *  then the same call without previa marks each one as convoked. Closing the window leaves no trace. */
+function ConvocacaoDrawer({ empresaId, conv, onClose }: { empresaId: number; conv: Convocacao; onClose: () => void }) {
+  const toast = useToast();
+  const [registrada, setRegistrada] = useState<number | null>(null);  // how many were marked, once sent
+  const indo = useRef(false);
+  const zap = conv.whatsapp ?? (conv.telefone ? linkWhatsApp(conv.telefone, conv.mensagem) : null);
+  const pre = useRef<HTMLPreElement>(null);
+  const registrar = async (antes = "") => {
+    if (registrada !== null || indo.current) { if (antes) toast(antes); return; }
+    indo.current = true;
+    try {
+      const r = await api.post<Convocacao>(`/oc/empresas/${empresaId}/convocar`, {});
+      const n = r.convocados ?? conv.convocados ?? 0;
+      setRegistrada(n);
+      toast(`${antes ? `${antes} ` : ""}Convocação registrada: ${plural(n, "colaborador marcado como convocado", "colaboradores marcados como convocados")}.`);
+      recarregar();
+    } catch (e) {
+      toast(`${antes ? `${antes} ` : ""}A convocação não foi registrada: ${(e as Error).message}`, true);
+    } finally {
+      indo.current = false;
+    }
+  };
+  const copiar = async () => {
+    try {
+      await navigator.clipboard.writeText(conv.mensagem);
+    } catch {
+      // no clipboard here (an address without https): the text is selected, to copy by hand, and nothing is recorded yet
+      const r = document.createRange();
+      if (pre.current) { r.selectNodeContents(pre.current); getSelection()?.removeAllRanges(); getSelection()?.addRange(r); }
+      toast("Não deu para copiar sozinho: o texto ficou selecionado. Copie, mande e toque em Já mandei.", true);
+      return;
+    }
+    void registrar("Mensagem copiada.");
+  };
+  const titulo = conv.convocados ? `Convocação de ${plural(conv.convocados, "colaborador", "colaboradores")}` : "Convocação";
+  return (
+    <Drawer centro pequeno title={titulo} onClose={onClose} footer={<>
+      <button type="button" className="btn ghost" onClick={onClose}>Fechar</button>
+      <button type="button" className="btn" onClick={() => void copiar()}><Copy size={16} aria-hidden />Copiar</button>
+      {zap && <a className="btn primary" href={zap} target="_blank" rel="noopener noreferrer" onClick={() => void registrar()}><MessageCircle size={16} aria-hidden />Abrir no WhatsApp</a>}
+    </>}>
+      <pre ref={pre} className="small" style={{ whiteSpace: "pre-wrap", font: "inherit", margin: 0, background: "var(--surface-2)", padding: 14, borderRadius: 8 }}>{conv.mensagem}</pre>
+      {!zap && <p className="tiny muted" style={{ margin: 0 }}>Sem celular do contato cadastrado: copie e mande pelo canal que preferir.</p>}
+      {registrada !== null ? (
+        <p className="small row" role="status" style={{ margin: 0, gap: 8, color: "var(--ok)" }}>
+          <CheckCircle2 size={16} aria-hidden style={{ flex: "none" }} />Convocação registrada: {plural(registrada, "colaborador marcado", "colaboradores marcados")} como convocado.
+        </p>
+      ) : (
+        <div className="row wrap" style={{ gap: "6px 10px" }}>
+          <span className="tiny muted">Ninguém é marcado como convocado só por abrir esta janela: ao copiar ou abrir no WhatsApp, a convocação fica registrada.
+            Mandou por outro canal?</span>
+          <button type="button" className="btn sm" onClick={() => void registrar()}><Check size={14} aria-hidden />Já mandei</button>
+        </div>
+      )}
+    </Drawer>
+  );
+}
+
+/* ================================================================ the proposal and the expiry report */
+const VALIDADES = [15, 30, 60] as const;
+const HORIZONTES = [30, 60, 90] as const;
+/** "o CNPJ, o contato e o número de colaboradores". */
+const juntar = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} e ${xs[xs.length - 1]}` : xs[0] ?? "");
+
+/** A few days to choose for a sheet (the proposal's validity, the report's horizon): a label over a row of radios (the
+ *  arrows walk them, as every group of radios in Navid). */
+function EscolhaDias({ rotulo, opcoes, valor, onChange }: { rotulo: string; opcoes: readonly number[]; valor: number; onChange: (d: number) => void }) {
+  const id = useId();
+  return (
+    <div className="field gt-escolha">
+      <span id={id}>{rotulo}</span>
+      <div className="toggle-row" role="radiogroup" aria-labelledby={id}>
+        {opcoes.map((d) => (
+          <button key={d} type="button" role="radio" aria-checked={valor === d} className={`opt ${valor === d ? "on" : ""}`} onClick={() => onChange(d)}>{d} dias</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** What would come out wrong in the proposal (app/comercial.proposta_html): a monthly model without its value goes out as
+ *  "por exame", and the register's gaps go out blank or "a informar". */
+function avisosProposta(e: EmpresaT): string[] {
+  const c = e.contrato ?? {};
+  const avisos: string[] = [];
+  if (c.modelo === "por_vida" && !c.valor_vida) avisos.push("O contrato está como mensalidade por colaborador, mas sem o valor por colaborador: a proposta sai como cobrança por exame.");
+  if (c.modelo === "fixo" && !c.valor_fixo) avisos.push("O contrato está como mensalidade fixa, mas sem o valor da mensalidade: a proposta sai como cobrança por exame.");
+  const faltam = [!e.inscricao && "o CNPJ", !e.contato_nome && "o nome do contato", !e.contagens.ativos && !e.num_trabalhadores && "o número de colaboradores"]
+    .filter((x): x is string => !!x);
+  if (faltam.length) avisos.push(`${faltam.length > 1 ? "Faltam" : "Falta"} na aba Dados ${juntar(faltam)}: na proposta, ${faltam.length > 1 ? "ficam" : "fica"} em branco ou “a informar”.`);
+  return avisos;
+}
+
+function Conferir({ avisos }: { avisos: string[] }) {
+  if (!avisos.length) return null;
+  return (
+    <div className="gt-conferir">
+      <b>Confira antes de mandar</b>
+      <ul className="oce-pend">{avisos.map((a) => <li key={a}><TriangleAlert size={15} aria-hidden />{a}</li>)}</ul>
+    </div>
+  );
+}
+
+const abrirProposta = (id: number, dias: number) => abrirFolha(`/oc/empresas/${id}/proposta?validade=${dias}`);
+
+/** The commercial proposal from the header (a company still negotiating): the validity, what to check, and it opens in a
+ *  new tab to print or save as PDF. `conferir`: goes to the Contrato tab. */
+function PropostaDrawer({ e, onClose, conferir }: { e: EmpresaT; onClose: () => void; conferir?: () => void }) {
+  const [dias, setDias] = useState<number>(30);
+  return (
+    <Drawer centro pequeno title="Proposta comercial" sub={e.nome} onClose={onClose} footer={<>
+      <button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>
+      <button type="button" className="btn primary" onClick={() => { abrirProposta(e.id, dias); onClose(); }}><FileSignature size={16} aria-hidden />Abrir a proposta</button>
+    </>}>
+      <p className="small" style={{ margin: 0 }}>A proposta sai do contrato desta empresa (o modelo de cobrança, os preços e os serviços) e da tabela de exames da clínica.
+        Ela abre numa nova aba, para imprimir ou salvar em PDF e mandar à empresa.</p>
+      <EscolhaDias rotulo="Validade da proposta" opcoes={VALIDADES} valor={dias} onChange={setDias} />
+      <Conferir avisos={avisosProposta(e)} />
+      {conferir && <div><button type="button" className="btn sm" onClick={conferir}>Conferir o contrato</button></div>}
+    </Drawer>
+  );
+}
+
+/** The proposal inside the Contrato tab, for any company: it uses the saved contract, so it waits for a pending save. */
+function PropostaCartao({ e, sujo }: { e: EmpresaT; sujo: boolean }) {
+  const [dias, setDias] = useState<number>(30);
+  return (
+    <section className="card col" style={{ gap: 12 }} aria-labelledby="gt-proposta-h">
+      <div className="oce-secao-h">
+        <div className="col">
+          <h2 className="h3" id="gt-proposta-h">Proposta comercial</h2>
+          <span className="small muted">O modelo de cobrança, os preços e os serviços deste contrato, com a tabela de exames da clínica, para mandar à empresa.
+            Abre numa nova aba, para imprimir ou salvar em PDF.</span>
+        </div>
+      </div>
+      <div className="gt-folha">
+        <EscolhaDias rotulo="Validade da proposta" opcoes={VALIDADES} valor={dias} onChange={setDias} />
+        <button type="button" className="btn" disabled={sujo} onClick={() => abrirProposta(e.id, dias)}><FileSignature size={16} aria-hidden />Abrir a proposta</button>
+      </div>
+      {sujo && <p className="small oce-erro" role="status" style={{ margin: 0, textAlign: "center" }}>Salve o contrato antes: a proposta sai do contrato salvo.</p>}
+      <Conferir avisos={avisosProposta(e)} />
+    </section>
+  );
+}
+
+/** The expiry report for the company's HR (app/comercial.vencimentos_html): who is late, without the ASO or with an exam
+ *  pending, and who expires in the next days. Only dates and situations: no exam result. */
+function VencimentosDrawer({ e, onClose }: { e: EmpresaT; onClose: () => void }) {
+  const [dias, setDias] = useState<number>(60);
+  const s = e.situacoes;
+  const hoje: [number, string, string, "bad" | "warn"][] = [
+    [s.vencido + s.pendente, "vencido ou pendente", "vencidos ou pendentes", "bad"], [s.sem_aso, "sem ASO", "sem ASO", "warn"],
+    [s.vencendo, "vence em 30 dias", "vencem em 30 dias", "warn"],
+  ];
+  const com = hoje.filter(([n]) => n > 0);
+  return (
+    <Drawer centro pequeno title="Relatório de vencimentos" sub={e.nome} onClose={onClose} footer={<>
+      <button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>
+      <button type="button" className="btn primary" onClick={() => { abrirFolha(`/oc/empresas/${e.id}/vencimentos?dias=${dias}`); onClose(); }}>
+        <CalendarClock size={16} aria-hidden />Abrir o relatório
+      </button>
+    </>}>
+      <p className="small" style={{ margin: 0 }}>A lista para mandar ao RH da empresa: quem está com exame vencido, sem ASO ou com exame pendente (retorno, mudança de
+        riscos, demissional) e quem vence no período. Só datas e situações, sem resultado de exame.</p>
+      <EscolhaDias rotulo="Quem vence nos próximos" opcoes={HORIZONTES} valor={dias} onChange={setDias} />
+      <div className="col" style={{ gap: 6 }}>
+        <span className="tiny muted">Hoje, nesta empresa</span>
+        {com.length ? <span className="gt-hoje">{com.map(([n, um, varios, tom]) => <Chip key={um} tone={tom}>{plural(n, um, varios)}</Chip>)}</span>
+          : <span className="small">Ninguém vencido, pendente ou sem ASO. O relatório traz quem vence no período.</span>}
+      </div>
+      <p className="tiny muted" style={{ margin: 0 }}>Abre numa nova aba, para imprimir ou salvar em PDF.</p>
+    </Drawer>
   );
 }
 
@@ -972,7 +1167,10 @@ function contratoDe(c: Contrato): FormContrato {
  *  its eSocial. Whoever sees the finances but does not edit companies reads it. */
 function AbaContrato({ e, cat }: { e: EmpresaT; cat: CatalogoOc }) {
   const act = useAction();
-  const editar = useAcesso().pode("empresas_editar");
+  const acesso = useAcesso();
+  const editar = acesso.pode("empresas_editar");
+  // the proposal: on top while the company is still negotiating, at the end once it is a client
+  const proposta = editar || acesso.pode("financeiro_cobrar");
   const atual = contratoDe(e.contrato ?? {});
   const chave = JSON.stringify(atual);
   const [base, setBase] = useState(atual);
@@ -1009,6 +1207,7 @@ function AbaContrato({ e, cat }: { e: EmpresaT; cat: CatalogoOc }) {
   return (
     <form className="col" style={{ gap: 18 }} onSubmit={(ev) => { ev.preventDefault(); void salvar(); }}>
       {!editar && <p className="note brand small">Aqui você vê o contrato. Quem cadastra empresas muda os valores.</p>}
+      {proposta && e.status === "proposta" && <PropostaCartao e={e} sujo={sujo} />}
       <div className="grid g2" style={{ alignItems: "start" }}>
         <section className="card col" style={{ gap: 14 }}>
           <h2 className="h3">Como a empresa paga</h2>
@@ -1120,6 +1319,8 @@ function AbaContrato({ e, cat }: { e: EmpresaT; cat: CatalogoOc }) {
           </div>
         </fieldset>
       </section>
+
+      {proposta && e.status !== "proposta" && <PropostaCartao e={e} sujo={sujo} />}
 
       {sujo && (
         <div className="card oce-fixo" role="region" aria-label="Salvar o contrato">

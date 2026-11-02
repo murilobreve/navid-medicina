@@ -1,13 +1,15 @@
 /** Navid Medicina do Trabalho: a ficha de um atendimento (/atendimentos/:id). O cabeçalho com o que dá para fazer agora
- *  (a chegada, remarcar, cancelar, reabrir, o ASO), os dados do colaborador e da função, e a parte de cada profissional:
- *  a triagem da enfermagem, os exames complementares (a audiometria classificada pelo Anexo II da NR-7, a avaliação
- *  psicossocial e os demais), o exame clínico e a conclusão no ASO.
+ *  (a chegada, chamar no painel da sala de espera, a guia de encaminhamento, remarcar, cancelar, reabrir, o ASO), os
+ *  dados do colaborador e da função, e a parte de cada profissional: a triagem da enfermagem (cada sinal vital na faixa
+ *  que o servidor aceita), os exames complementares (a audiometria classificada pelo Anexo II da NR-7, a avaliação
+ *  psicossocial e os demais), o exame clínico (cada sistema do exame físico respondido, nunca "sem alterações" por
+ *  padrão) e a conclusão no ASO, com o que ainda falta para concluir.
  *
  *  O sigilo é do servidor (atendimentos.ficha): ele só manda o que a pessoa pode ver. Cada parte aparece quando os seus
  *  dados vieram (a triagem, a anamnese, o resultado de cada exame), e `acesso` diz o que ela pode lançar. Enquanto o
  *  atendimento está em aberto, a ficha se atualiza a cada 20 segundos; o que está sendo digitado não se perde. */
-import { useState, type FormEvent } from "react";
-import { CalendarClock, CalendarPlus, PackageCheck, Plus, Printer, RotateCcw, UserCheck, UserX, X } from "lucide-react";
+import { useId, useState, type FormEvent } from "react";
+import { CalendarClock, CalendarPlus, Megaphone, PackageCheck, Plus, Printer, RotateCcw, UserCheck, UserX, X } from "lucide-react";
 import { useAcesso, useApp } from "../../App";
 import { api } from "../../lib/api";
 import { first, isoMin, plural } from "../../lib/format";
@@ -19,8 +21,9 @@ import {
   type AudiometriaHistorico, type CatalogoOc, type ExameFicha, type Ficha, type Orelha, type StatusAtendimento, type Tom, type Triagem,
   type ValoresAudiometria,
 } from "../../lib/oc";
-import { MarcarDrawer, agruparExames, useCancelar } from "./Atendimentos";
+import { BotaoChamar, BotaoGuia, MarcarDrawer, agruparExames, chamadaDe, podeGuia, useCancelar, useChamadas, useRecepcao } from "./Atendimentos";
 import "./atendimento.css";
+import "./recepcao.css";
 
 const EM_ABERTO: StatusAtendimento[] = ["solicitado", "agendado", "aguardando", "em_atendimento"];
 const SEXO: Record<string, string> = { M: "Masculino", F: "Feminino" };
@@ -38,6 +41,13 @@ const lerNum = (s: string) => { const n = Number(s.replace(",", ".")); return s.
 const medicoTxt = (m?: { nome?: string; crm?: string; uf?: string } | null) =>
   (m?.nome ? `${m.nome}${m.crm ? `, CRM ${m.crm}${m.uf ? `/${m.uf}` : ""}` : ""}` : "");
 const umDosDois = (ev?: string | null) => ev === "desencadeamento" || ev === "agravamento";
+/** What GET /oc/atendimentos/{id} adds (app/atendimentos.py): `alertas`, the data the ASO lacks (a function without risks,
+ *  a company without the PCMSO's physician); `falta_para_concluir`, what keeps the exam from being concluded (the server
+ *  refuses with 409 meanwhile). Absent on an older server: the ficha then works as before. */
+type Avisos = { alertas?: string[]; falta_para_concluir?: string[] };
+const avisos = (f: Ficha) => f as Ficha & Avisos;
+/** An exam the company's PCMSO asks for in this kind of exam: the physician dispenses it, nobody takes it out. */
+const doPcmso = (e: ExameFicha) => !!(e as ExameFicha & { do_pcmso?: boolean }).do_pcmso;
 
 /** JSON with the keys in order: the same answers given in another order read as the same. */
 const json = (v: unknown) => JSON.stringify(v, (_k, x: unknown) => (x && typeof x === "object" && !Array.isArray(x)
@@ -84,6 +94,11 @@ export default function Atendimento({ id }: { id: number }) {
       {f.triagem && <SecaoTriagem f={f} />}
       <Exames f={f} cat={cat} hoje={hoje} />
       {f.anamnese && <ExameClinico f={f} />}
+      {aberto && !!avisos(f).alertas?.length && (
+        <div className="note" role="status">
+          {avisos(f).alertas!.length === 1 ? avisos(f).alertas![0] : <ul className="at-lista">{avisos(f).alertas!.map((x, i) => <li key={i}>{x}</li>)}</ul>}
+        </div>
+      )}
       {f.acesso.concluir && <Conclusao f={f} cat={cat} hoje={hoje} />}
       {!!f.audiometrias?.length && <HistoricoAudio f={f} />}
     </>
@@ -96,9 +111,14 @@ function Cabecalho({ f, hoje }: { f: Ficha; hoje: string }) {
   const confirmar = useConfirmar();
   const cancelar = useCancelar();
   const { pode } = useAcesso();
+  const rec = useRecepcao();
   const [marcar, setMarcar] = useState(false);
   const ag = f.acesso.agenda;
   const nome = f.trabalhador.nome;
+  // in the clinic: the call on the waiting room's panel, with the last one today
+  const dentro = f.status === "aguardando" || f.status === "em_atendimento";
+  const { data: painel } = useChamadas(rec.fila && dentro);
+  const chamada = dentro ? chamadaDe(painel, f.id) : null;
   const fazer = (acao: string, ok: string) => act(() => api.post<Ficha>(`/oc/atendimentos/${f.id}/${acao}`, {}), ok, ["/oc/"]);
   const naoVeio = async () => {
     if (await confirmar({ titulo: "Registrar que não compareceu?", confirmar: "Não compareceu", cancelar: "Voltar",
@@ -127,13 +147,16 @@ function Cabecalho({ f, hoje }: { f: Ficha; hoje: string }) {
             <span>{f.status_nome}</span>
             {f.agendado_para && <span>Marcado para {dataHoraBr(f.agendado_para)}</span>}
             {f.chegada_em && <span>Chegou em {dataHoraBr(f.chegada_em)}</span>}
+            {chamada && <span className="rc-chamado-fato"><Megaphone size={13} aria-hidden />Chamado(a) às {chamada.chamado_em.slice(11, 16)} para {chamada.sala}</span>}
             {f.origem === "portal" && <Chip tone="outline">Pedido pelo portal{f.solicitado_por ? `, por ${f.solicitado_por}` : ""}</Chip>}
           </div>
         </div>
         <div className="row wrap p-acoes">
+          {dentro && rec.fila && painel && <BotaoChamar a={{ id: f.id, nome }} salas={painel.salas} chamada={chamada} principal />}
           {ag && antes && <button type="button" className="btn primary" onClick={() => void fazer("chegou", `Chegada de ${first(nome)} registrada.`)}><UserCheck size={16} />Registrar chegada</button>}
           {ag && f.status === "agendado" && <button type="button" className="btn" onClick={() => void naoVeio()}><UserX size={16} />Não compareceu</button>}
           {ag && antes && <button type="button" className="btn" onClick={() => setMarcar(true)}><CalendarClock size={16} />{f.agendado_para ? "Remarcar" : "Agendar"}</button>}
+          {rec.fila && podeGuia(f.status) && <BotaoGuia a={{ id: f.id, nome }} grande />}
           {ag && (antes || f.status === "aguardando") && <button type="button" className="btn danger" onClick={() => void cancelar({ id: f.id, nome })}>Cancelar</button>}
           {f.acesso.reabrir && <button type="button" className="btn" onClick={() => void reabrir()}><RotateCcw size={16} />Reabrir</button>}
           {concluido && f.acesso.aso && <button type="button" className="btn" onClick={() => abrirFolha(`/oc/atendimentos/${f.id}/aso`)}><Printer size={16} />Imprimir ASO</button>}
@@ -265,6 +288,45 @@ type Vital = (typeof VITAIS)[number][0];
 const TEXTOS_TRIAGEM = [["queixa", "Queixa"], ["alergias", "Alergias"], ["medicamentos", "Medicamentos em uso"], ["observacoes", "Observações"]] as const;
 type TextoTriagem = (typeof TEXTOS_TRIAGEM)[number][0];
 type FormTriagem = Record<Vital | TextoTriagem | "acuidade_od" | "acuidade_oe" | "acuidade_ao" | "acuidade_resultado", string> & { correcao: boolean };
+/** The ranges the server accepts for each vital sign (app/atendimentos.py): a value out of them is a typo. */
+const FAIXA: Record<Vital, [number, number]> = {
+  pa_sistolica: [50, 260], pa_diastolica: [30, 160], fc: [30, 220], fr: [6, 60], temperatura: [33, 42], spo2: [50, 100],
+  peso: [25, 300], altura: [120, 230], cintura: [40, 200], glicemia: [20, 600],
+};
+/** What is wrong with a vital sign as typed (null: nothing, or still empty). A height in meters ("1,75") comes with its
+ *  value in centimeters, to use with one touch. */
+function erroVital(k: Vital, txt: string, un = ""): { texto: string; cm?: number } | null {
+  if (!txt.trim()) return null;
+  const n = lerNum(txt);
+  if (n === null) return { texto: "Escreva só o número, como 36,5." };
+  if (k === "altura" && n > 0.5 && n < 2.5) {
+    const cm = Math.round(n * 100);
+    return { texto: `A altura vai em centímetros: ${cm}?`, cm };
+  }
+  const [lo, hi] = FAIXA[k];
+  return n < lo || n > hi ? { texto: `De ${numBr(lo)} a ${numBr(hi)}${un === "%" ? "%" : un ? ` ${un}` : ""}.` } : null;
+}
+
+/** One vital sign: its field and, once left (or on saving), what is wrong with it, under it. */
+function CampoVital({ k, rotulo, un, valor, mostrar, onChange, onSair }: {
+  k: Vital; rotulo: string; un: string; valor: string; mostrar: boolean; onChange: (v: string) => void; onSair: () => void;
+}) {
+  const id = useId();
+  const erro = mostrar ? erroVital(k, valor, un) : null;
+  return (
+    <div className="rc-campo">
+      <Field label={`${rotulo} (${un})`}>
+        <input className="input num" inputMode="decimal" autoComplete="off" data-vital={k} value={valor} aria-invalid={erro ? true : undefined}
+          aria-describedby={erro ? id : undefined} onChange={(e) => onChange(e.target.value)} onBlur={onSair} />
+      </Field>
+      {erro && (
+        <p className="tiny at-ruim rc-erro" id={id}>
+          {erro.texto}{erro.cm !== undefined && <> <button type="button" className="linkbtn" onClick={() => onChange(String(erro.cm))}>Usar {erro.cm}</button></>}
+        </p>
+      )}
+    </div>
+  );
+}
 
 function deTriagem(t: Triagem, acuidade?: ExameFicha): FormTriagem {
   const out = { correcao: !!t.correcao, acuidade_od: t.acuidade_od ?? "", acuidade_oe: t.acuidade_oe ?? "", acuidade_ao: t.acuidade_ao ?? "",
@@ -296,12 +358,23 @@ function FormTriagemSecao({ f }: { f: Ficha }) {
   const [form, setForm, sujo] = useFormulario(deTriagem(f.triagem ?? {}, acuidade));
   useAvisoAoSair(sujo);
   const set = <K extends keyof FormTriagem>(k: K, v: FormTriagem[K]) => setForm((x) => ({ ...x, [k]: v }));
+  const [vistos, setVistos] = useState<Vital[]>([]);  // the fields already left: their errors show
+  const [tentou, setTentou] = useState(false);         // saved with an error: every error shows
+  const erros = VITAIS.filter(([k]) => erroVital(k, form[k])).map(([k]) => k);
+  // the IMC only from a weight and a height that make sense, and only when it makes sense itself
   const peso = lerNum(form.peso), altura = lerNum(form.altura);
-  const imc = peso && altura ? peso / (altura / 100) ** 2 : null;
+  const imc = peso && altura && form.peso.trim() && form.altura.trim() && !erroVital("peso", form.peso) && !erroVital("altura", form.altura)
+    ? peso / (altura / 100) ** 2 : null;
+  const imcOk = imc !== null && imc >= 10 && imc <= 80;
   // the triagem fills the acuity exam; its result goes along only while the exam has none (after that, in the exam itself)
   const comResultado = !!acuidade && !acuidade.resultado;
-  const salvar = async (ev: FormEvent) => {
+  const salvar = async (ev: FormEvent<HTMLFormElement>) => {
     ev.preventDefault();
+    if (erros.length) {
+      setTentou(true);
+      ev.currentTarget.querySelector<HTMLInputElement>(`[data-vital="${erros[0]}"]`)?.focus();
+      return;
+    }
     const corpo = {
       ...Object.fromEntries([...VITAIS.map(([k]) => k), ...TEXTOS_TRIAGEM.map(([k]) => k), "acuidade_od", "acuidade_oe", "acuidade_ao"].map((k) => [k, form[k as keyof FormTriagem]])),
       correcao: form.correcao, acuidade_resultado: comResultado && form.acuidade_resultado ? form.acuidade_resultado : undefined,
@@ -311,17 +384,17 @@ function FormTriagemSecao({ f }: { f: Ficha }) {
   };
   return (
     <form className="form" onSubmit={salvar}>
-      <div className="at-campos">
+      <div className="at-campos rc-vitais">
         {VITAIS.map(([k, rotulo, un]) => (
-          <Field key={k} label={`${rotulo} (${un})`}>
-            <input className="input num" inputMode="decimal" autoComplete="off" value={form[k]} onChange={(e) => set(k, e.target.value)} />
-          </Field>
+          <CampoVital key={k} k={k} rotulo={rotulo} un={un} valor={form[k]} mostrar={tentou || vistos.includes(k)} onChange={(v) => set(k, v)}
+            onSair={() => setVistos((x) => (x.includes(k) ? x : [...x, k]))} />
         ))}
         <div className="field">
           <span id="at-imc-l">IMC</span>
-          <output className="at-imc num" aria-labelledby="at-imc-l" aria-live="polite">{imc ? imc.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : "—"}</output>
+          <output className="at-imc num" aria-labelledby="at-imc-l" aria-live="polite">{imcOk ? imc.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : "—"}</output>
         </div>
       </div>
+      {tentou && erros.length > 0 && <p className="small at-ruim" role="alert">Confira os campos marcados em vermelho: a triagem não foi salva.</p>}
       <fieldset className="at-grupo">
         <legend>Acuidade visual</legend>
         <div className="at-campos">
@@ -389,7 +462,8 @@ function Exames({ f, cat, hoje }: { f: Ficha; cat: CatalogoOc; hoje: string }) {
         <h2 className="h3" id="at-exames-t">Exames complementares</h2>
         {f.exames.length > 0 && <span className="small muted">{faltam ? `${plural(faltam, "pendente", "pendentes")} de ${f.exames.length}` : "Nenhum pendente"}</span>}
       </div>
-      {f.exames.length === 0 ? <p className="small muted">Só o exame clínico: a função não pede exames complementares neste tipo de exame.</p> : (
+      {/* nothing said of the PCMSO here: an exam taken out of this one leaves the list empty too */}
+      {f.exames.length === 0 ? <p className="small muted">Nenhum exame complementar neste atendimento, só o exame clínico.{incluir ? " Se precisar de um, inclua abaixo." : ""}</p> : (
         <ul className="at-exames">{f.exames.map((e) => <LinhaExame key={e.id} e={e} f={f} cat={cat} hoje={hoje} />)}</ul>
       )}
       {incluir && <IncluirExame f={f} cat={cat} />}
@@ -408,7 +482,8 @@ function LinhaExame({ e, f, cat, hoje }: { e: ExameFicha; f: Ficha; cat: Catalog
   // a specialist (audiology, psychology) finds their exam open, ready to launch
   const [aberto, setAberto] = useState(() => lanca && !f.acesso.clinico_editar && e.status === "pendente" && (e.exame === "audiometria" || e.exame === "psicossocial"));
   const dispensa = e.status === "pendente" && (lanca || f.acesso.clinico_editar);
-  const tira = e.status === "pendente" && EM_ABERTO.includes(f.status) && (pode("atend_editar") || pode("exame_clinico"));
+  // an exam of the company's PCMSO stays (the physician dispenses it); one added to this exam can be taken out
+  const tira = e.status === "pendente" && !doPcmso(e) && EM_ABERTO.includes(f.status) && (pode("atend_editar") || pode("exame_clinico"));
   const realizado = e.status === "realizado";
   const dispensar = async () => {
     if (!(await confirmar({ titulo: `Dispensar ${e.nome}?`, confirmar: "Dispensar", cancelar: "Voltar",
@@ -421,7 +496,8 @@ function LinhaExame({ e, f, cat, hoje }: { e: ExameFicha; f: Ficha; cat: Catalog
     void act(() => api.del<Ficha>(`/oc/atendimento-exames/${e.id}`), `${e.nome} saiu do atendimento.`, ["/oc/"]);
   };
   const [st, tom] = STATUS_EXAME[e.status];
-  const meta = [cat.areas[e.area], e.data ? dataBr(e.data) : "", visivel && e.responsavel ? `${e.responsavel}${e.registro ? `, ${e.registro}` : ""}` : ""].filter(Boolean);
+  const meta = [cat.areas[e.area], doPcmso(e) ? "pedido pelo PCMSO" : "", e.data ? dataBr(e.data) : "",
+    visivel && e.responsavel ? `${e.responsavel}${e.registro ? `, ${e.registro}` : ""}` : ""].filter(Boolean);
   return (
     <li>
       <div className="at-exame-cab">
@@ -837,7 +913,10 @@ function FormGenerico({ e, hoje, onFechar }: { e: ExameFicha; hoje: string; onFe
 }
 
 /* ---------------------------------------------------------------- exame clínico (the physician) */
-interface FormClinico { respostas: Record<string, boolean>; detalhes: Record<string, string>; textos: Record<string, string>; fisico: Record<string, { normal: boolean; texto: string }>; observacoes: string }
+/** `fisico[k].normal`: null while the system was not examined (never "sem alterações" by default). */
+interface FormClinico { respostas: Record<string, boolean>; detalhes: Record<string, string>; textos: Record<string, string>; fisico: Record<string, Fisico>; observacoes: string }
+type Fisico = { normal: boolean | null; texto: string };
+const SEM_RESPOSTA: Fisico = { normal: null, texto: "" };
 
 function deClinico(f: Ficha): FormClinico {
   const an = f.anamnese ?? {};
@@ -847,7 +926,7 @@ function deClinico(f: Ficha): FormClinico {
   const fisico: FormClinico["fisico"] = {};
   for (const [k] of f.formularios.exame_fisico) {
     const x = ef[k];
-    fisico[k] = x && typeof x === "object" ? { normal: x.normal !== false, texto: x.texto ?? "" } : { normal: true, texto: "" };
+    fisico[k] = x && typeof x === "object" ? { normal: x.normal !== false, texto: x.texto ?? "" } : SEM_RESPOSTA;
   }
   return { respostas: { ...(an.respostas ?? {}) }, detalhes: { ...(an.detalhes ?? {}) }, textos, fisico, observacoes: typeof ef.observacoes === "string" ? ef.observacoes : "" };
 }
@@ -888,7 +967,14 @@ function FormClinicoSecao({ f }: { f: Ficha }) {
     return { ...x, respostas: r };
   });
   const naoAsQueFaltam = () => setForm((x) => ({ ...x, respostas: Object.fromEntries(perguntas.map(([k]) => [k, x.respostas[k] ?? false])) }));
-  const setFisico = (k: string, m: Partial<{ normal: boolean; texto: string }>) => setForm((x) => ({ ...x, fisico: { ...x.fisico, [k]: { ...(x.fisico[k] ?? { normal: true, texto: "" }), ...m } } }));
+  const setFisico = (k: string, m: Partial<Fisico>) => setForm((x) => ({ ...x, fisico: { ...x.fisico, [k]: { ...(x.fisico[k] ?? SEM_RESPOSTA), ...m } } }));
+  const sistemas = f.formularios.exame_fisico;
+  const semExame = sistemas.filter(([k]) => (form.fisico[k] ?? SEM_RESPOSTA).normal === null).length;
+  // the ones not examined yet as "sem alterações"; a system marked "alterado" keeps its finding
+  const restoNormal = () => setForm((x) => ({ ...x, fisico: Object.fromEntries(sistemas.map(([k]) => {
+    const v = x.fisico[k] ?? SEM_RESPOSTA;
+    return [k, v.normal === null ? { ...v, normal: true } : v];
+  })) }));
   const salvar = async (ev: FormEvent) => {
     ev.preventDefault();
     const anamnese = {
@@ -896,8 +982,9 @@ function FormClinicoSecao({ f }: { f: Ficha }) {
       detalhes: Object.fromEntries(Object.entries(form.detalhes).filter(([k, v]) => form.respostas[k] && v.trim()).map(([k, v]) => [k, v.trim()])),
       ...Object.fromEntries(Object.entries(form.textos).map(([k, v]) => [k, v.trim()])),
     };
+    // only the systems examined go: one left unanswered is not "sem alterações"
     const exame_fisico = {
-      ...Object.fromEntries(Object.entries(form.fisico).map(([k, v]) => [k, { normal: v.normal, texto: v.normal ? "" : v.texto.trim() }])),
+      ...Object.fromEntries(Object.entries(form.fisico).filter(([, v]) => v.normal !== null).map(([k, v]) => [k, { normal: v.normal, texto: v.normal ? "" : v.texto.trim() }])),
       observacoes: form.observacoes.trim(),
     };
     const r = await act(() => api.put<Ficha>(`/oc/atendimentos/${f.id}/clinico`, { anamnese, exame_fisico }), "Exame clínico salvo.", ["/oc/"]);
@@ -930,18 +1017,27 @@ function FormClinicoSecao({ f }: { f: Ficha }) {
           </Field>
         ))}
       </div>
-      <h3 className="at-sub">Exame físico</h3>
+      <div className="row wrap" style={{ justifyContent: "space-between" }}>
+        <h3 className="at-sub">Exame físico</h3>
+        {semExame > 0 && (
+          <button type="button" className="btn sm ghost" onClick={restoNormal}>
+            {semExame === sistemas.length ? "Todos sem alterações" : semExame === 1 ? "O que falta: sem alterações" : `Os ${semExame} que faltam: sem alterações`}
+          </button>
+        )}
+      </div>
       <div className="at-fisico">
-        {f.formularios.exame_fisico.map(([k, rotulo]) => {
-          const x = form.fisico[k] ?? { normal: true, texto: "" };
+        {sistemas.map(([k, rotulo]) => {
+          const x = form.fisico[k] ?? SEM_RESPOSTA;
           return (
             <div key={k} className="at-fis">
-              <span className="small at-fis-l">{rotulo}</span>
-              <label className="at-check">
-                <input type="checkbox" aria-label={`${rotulo}: sem alterações`} checked={x.normal} onChange={(ev) => setFisico(k, { normal: ev.target.checked })} />
-                <span>Sem alterações</span>
-              </label>
-              {!x.normal && (
+              <span className="small at-fis-l" id={`at-f-${k}`}>{rotulo}</span>
+              <div className="toggle-row at-simnao" role="radiogroup" aria-labelledby={`at-f-${k}`}>
+                {([[true, "Sem alterações"], [false, "Alterado"]] as const).map(([v, l]) => (
+                  <button key={l} type="button" role="radio" aria-checked={x.normal === v} className={`opt ${x.normal === v ? "on" : ""}`}
+                    onClick={() => setFisico(k, { normal: x.normal === v ? null : v })}>{l}</button>
+                ))}
+              </div>
+              {x.normal === false && (
                 <input className="input" aria-label={`${rotulo}: o que foi encontrado`} placeholder="O que foi encontrado" maxLength={1000} value={x.texto}
                   onChange={(ev) => setFisico(k, { texto: ev.target.value })} />
               )}
@@ -953,8 +1049,7 @@ function FormClinicoSecao({ f }: { f: Ficha }) {
         <textarea className="input" rows={3} maxLength={2000} value={form.observacoes} onChange={(ev) => setForm((x) => ({ ...x, observacoes: ev.target.value }))} />
       </Field>
       <div className={`row wrap cad-salvar ${sujo ? "sujo" : ""}`}>
-        {/* never launched: the defaults ("sem alterações") are an answer too, so it saves as it is */}
-        <button type="submit" className="btn primary" disabled={!sujo && !!f.clinico_em}>Salvar o exame clínico</button>
+        <button type="submit" className="btn primary" disabled={!sujo}>Salvar o exame clínico</button>
         {sujo && <span className="tiny muted">Há mudanças não salvas.</span>}
       </div>
     </form>
@@ -1011,11 +1106,18 @@ function Conclusao({ f, cat, hoje }: { f: Ficha; cat: CatalogoOc; hoje: string }
   useAvisoAoSair(sujo);
   const set = <K extends keyof FormConclusao>(k: K, v: FormConclusao[K]) => setForm((x) => ({ ...x, [k]: v }));
   const faltam = f.exames.filter((e) => e.status === "pendente").map((e) => e.nome);
+  // what keeps the exam from being concluded: the server's list; an older server's ficha, the same checks made here
+  const doServidor = avisos(f).falta_para_concluir;
+  const falta = doServidor ?? [
+    ...(faltam.length ? [`Faltam exames: ${faltam.join(", ")}. Lance o resultado ou dispense.`] : []),
+    ...(!f.clinico_em ? ["O exame clínico ainda não foi lançado nesta ficha."] : []),
+  ];
+  const travado = !!doServidor?.length;
   // an aptitude not marked follows the conclusion, as the server does
   const apt = (k: string) => form.aptidoes[k] ?? (form.conclusao === "inapto" ? "inapto" : "apto");
   const concluir = async (ev: FormEvent) => {
     ev.preventDefault();
-    if (!form.conclusao) return;
+    if (!form.conclusao || travado) return;
     const medico = Object.fromEntries(([["nome", form.nome], ["crm", form.crm], ["uf", form.uf]] as const).filter(([, v]) => v.trim()).map(([k, v]) => [k, v.trim()]));
     const r = await act(() => api.post<Ficha>(`/oc/atendimentos/${f.id}/concluir`, {
       conclusao: form.conclusao, aptidoes: Object.fromEntries(f.aptidoes_pedidas.map((k) => [k, apt(k)])), observacoes_aso: form.observacoes_aso.trim(),
@@ -1027,8 +1129,12 @@ function Conclusao({ f, cat, hoje }: { f: Ficha; cat: CatalogoOc; hoje: string }
     <section className="card" aria-labelledby="at-conc-t">
       <div className="card-h"><h2 className="h3" id="at-conc-t">Conclusão e ASO</h2></div>
       <form className="form" onSubmit={concluir}>
-        {faltam.length > 0 && <div className="note small" role="status">Faltam exames: {faltam.join(", ")}. Lance o resultado ou dispense antes de concluir.</div>}
-        {!f.clinico_em && <p className="small muted">O exame clínico ainda não foi lançado nesta ficha.</p>}
+        {falta.length > 0 && (
+          <div className="note small" role="status">
+            <b>Para concluir, falta:</b>
+            <ul className="at-lista" style={{ marginTop: 4 }}>{falta.map((x, i) => <li key={i}>{x}</li>)}</ul>
+          </div>
+        )}
         <div className="field">
           <span id="at-conc-l">Conclusão</span>
           <div className="toggle-row" role="radiogroup" aria-labelledby="at-conc-l">
@@ -1078,8 +1184,8 @@ function Conclusao({ f, cat, hoje }: { f: Ficha; cat: CatalogoOc; hoje: string }
           </div>
         </fieldset>
         <div className={`row wrap cad-salvar ${sujo ? "sujo" : ""}`}>
-          <button type="submit" className="btn primary" disabled={!form.conclusao}>Concluir e emitir o ASO</button>
-          {!form.conclusao && <span className="tiny muted">Escolha apto ou inapto.</span>}
+          <button type="submit" className="btn primary" disabled={!form.conclusao || travado}>Concluir e emitir o ASO</button>
+          {travado ? <span className="tiny muted">Resolva o que falta, acima, para concluir.</span> : !form.conclusao && <span className="tiny muted">Escolha apto ou inapto.</span>}
         </div>
       </form>
     </section>

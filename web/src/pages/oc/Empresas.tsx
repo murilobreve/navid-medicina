@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
-import { FolderInput, Plus, Search } from "lucide-react";
+import { ChartColumn, FolderInput, Plus, Search } from "lucide-react";
 import { useAcesso } from "../../App";
+import { areaPermitida } from "../../lib/acesso";
 import { api } from "../../lib/api";
 import { plural } from "../../lib/format";
 import { navigate, onLink, useLocation } from "../../lib/router";
@@ -70,7 +71,8 @@ type Filtro = (typeof FILTROS)[number][0];
 
 export default function Empresas() {
   const loc = useLocation();
-  const editar = useAcesso().pode("empresas_editar");
+  const acesso = useAcesso();
+  const editar = acesso.pode("empresas_editar");
   // the filter and the search live in the address: a reload or Back keeps them
   const filtro: Filtro = FILTROS.find(([k]) => k === loc.params.get("status"))?.[0] ?? "ativa";
   const [busca, setBusca] = useState(() => loc.params.get("busca") ?? "");
@@ -87,12 +89,15 @@ export default function Empresas() {
 
   const cabecalho = (
     <PageHead title="Empresas" sub="As empresas clientes da clínica, com os colaboradores e os exames de cada uma.">
-      {editar && (
-        <div className="oce-acoes">
+      <div className="oce-acoes">
+        {areaPermitida(acesso, "indicadores") && (
+          <a className="btn ghost" href="/indicadores" onClick={onLink("/indicadores")}><ChartColumn size={16} aria-hidden />Indicadores</a>
+        )}
+        {editar && <>
           <a className="btn" href="/importar" onClick={onLink("/importar")}><FolderInput size={16} aria-hidden />Importar planilha</a>
           <button type="button" className="btn primary" onClick={() => setNova(true)}><Plus size={16} aria-hidden />Nova empresa</button>
-        </div>
-      )}
+        </>}
+      </div>
     </PageHead>
   );
   const janela = nova && <NovaEmpresa modelos={data?.modelos ?? MODELOS} onClose={() => setNova(false)} />;

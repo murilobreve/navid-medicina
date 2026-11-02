@@ -1,27 +1,39 @@
 /** Navid Medicina do Trabalho: os atendimentos (/atendimentos). A fila de hoje, uma coluna por etapa e de 30 em 30
- *  segundos; a agenda da semana; os pedidos que as empresas fizeram pelo portal, para marcar o dia; e todos, com filtros.
- *  A aba fica no endereço (?aba=hoje|agenda|pedidos|todos). O "Novo atendimento" abre também pelo endereço
- *  (?novo=<colaborador>), vindo do prontuário, com a pessoa já escolhida. A janela de marcar o dia, a pergunta de
- *  cancelar e os exames agrupados servem também à ficha (Atendimento.tsx). */
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { CalendarClock, CalendarPlus, ChevronLeft, ChevronRight, PackageCheck, Plus, Printer, Search, UserCheck, UserX } from "lucide-react";
+ *  segundos; a agenda da semana; os pedidos que as empresas fizeram pelo portal, para marcar o dia; os lembretes dos
+ *  exames marcados; e todos, com filtros. A aba fica no endereço (?aba=hoje|agenda|pedidos|lembretes|todos). O "Novo
+ *  atendimento" abre também pelo endereço (?novo=<colaborador>), vindo do prontuário, com a pessoa já escolhida. A janela
+ *  de marcar o dia, a pergunta de cancelar, os exames agrupados e as peças da recepção servem também à ficha
+ *  (Atendimento.tsx).
+ *
+ *  A recepção, como nas ferramentas do mercado (app/recepcao.py): chamar no painel da sala de espera (a TV, em
+ *  PainelTv.tsx, mostra o primeiro nome e a inicial do sobrenome e a sala), quanto tempo cada um espera, a guia de
+ *  encaminhamento com o preparo de cada exame, o lembrete pelo WhatsApp na véspera e os horários que as empresas marcam
+ *  sozinhas pelo portal, que aparecem também aqui, para a clínica escolher num toque. */
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import {
+  ArrowUp, CalendarCheck, CalendarClock, CalendarCog, CalendarPlus, Check, ChevronLeft, ChevronRight, Copy, FileText, Link2, Megaphone, MessageCircle,
+  PackageCheck, Plus, Printer, RefreshCw, Search, Tv, UserCheck, UserX, X,
+} from "lucide-react";
 import { useAcesso, useApp } from "../../App";
 import { api } from "../../lib/api";
-import { DIAS, ago, dm, first, isoDate, isoMin, parse, plural } from "../../lib/format";
+import { DIAS, DIAS_CURTOS, ago, dm, first, isoDate, isoMin, parse, plural } from "../../lib/format";
 import { navigate, onLink, useLocation } from "../../lib/router";
+import type { Permissao } from "../../lib/types";
 import { Chip, Drawer, ErrorBox, Field, Loading, PageHead, Vazio, useAction, useConfirmar, useData, useToast } from "../../components/ui";
-import { Abas, ConclusaoChip, EmpresaSelect, EtapaChip, SituacaoChip, useCatalogoOc } from "../../components/Ocupacional";
+import { Abas, ConclusaoChip, Copiar, EmpresaSelect, EtapaChip, SituacaoChip, useCatalogoOc } from "../../components/Ocupacional";
 import {
   TIPO_NOME, abrirFolha, dataBr, dataHoraBr,
   type AtendimentoLinha, type CatalogoOc, type Empresa, type Etapa, type ExameCatalogo, type Ficha, type PendenciaTrab, type Prontuario, type Situacao,
   type StatusAtendimento, type TipoExame, type TrabalhadorLinha,
 } from "../../lib/oc";
 import "./atendimento.css";
+import "./recepcao.css";
 
 /** GET /oc/atendimentos (app/atendimentos.py, listar). */
 export interface ListaAtendimentos { atendimentos: AtendimentoLinha[]; etapas: Record<Etapa, string>; hoje: string }
 
-const ABAS = [["hoje", "Hoje"], ["agenda", "Agenda"], ["pedidos", "Pedidos das empresas"], ["todos", "Todos"]] as const;
+const ABAS = [["hoje", "Hoje"], ["agenda", "Agenda"], ["pedidos", "Pedidos das empresas"], ["lembretes", "Lembretes"], ["todos", "Todos"]] as const;
 type Aba = (typeof ABAS)[number][0];
 const EM_ABERTO: StatusAtendimento[] = ["solicitado", "agendado", "aguardando", "em_atendimento"];
 const LIMITE = 800;  // the most the server lists at once
@@ -32,9 +44,23 @@ const segundaDe = (ds: string) => { const d = parse(ds); d.setDate(d.getDate() -
 /** A date from the address, only when it is a real one ("2026-02-31" is not). */
 const dataValida = (s: string | null) => (s && /^\d{4}-\d{2}-\d{2}$/.test(s) && isoDate(parse(s)) === s ? s : null);
 const hora = (s?: string | null) => (s && s.length > 10 ? s.slice(11, 16) : "");
-/** When the exam happens: the time marked, else the arrival, else the request. */
-const quandoDe = (a: AtendimentoLinha) => a.agendado_para ?? a.chegada_em ?? a.solicitado_em ?? "";
+/** When the exam happens: the time marked, else the arrival; "" for a company's request not marked yet, which is never
+ *  placed by the time it was asked (its place is the Pedidos tab). */
+const quandoDe = (a: AtendimentoLinha) => a.agendado_para ?? a.chegada_em ?? "";
 const naClinica = (s: StatusAtendimento) => s === "aguardando" || s === "em_atendimento";
+/** Whole minutes from one moment to another ("2026-11-02T17:53"), never below zero. */
+const minutos = (de: string, ate: string) => Math.max(0, Math.floor((parse(ate).getTime() - parse(de).getTime()) / 60000));
+/** "45 min", "1 h 05 min", "2 h": a stretch of time as the reception says it. */
+export const duracaoTxt = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${String(min % 60).padStart(2, "0")} min` : ""}`);
+/** "ter. 03/11", for a row of days. */
+const diaCurto = (ds: string) => `${DIAS_CURTOS[parse(ds).getDay()]} ${dm(ds)}`;
+/** "amanhã, 03/11", "quarta, 04/11": a day inside a sentence. */
+const diaTxt = (ds: string, hoje: string) => (ds === hoje ? `hoje, ${dm(ds)}` : ds === somaDias(hoje, 1) ? `amanhã, ${dm(ds)}` : `${DIAS[parse(ds).getDay()]}, ${dm(ds)}`);
+/** "(19) 99617-1716" from the digits the server keeps. */
+const foneTxt = (t: string) => {
+  const d = (t || "").replace(/\D/g, "");
+  return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : t;
+};
 
 /* ---------------------------------------------------------------- shared with the ficha */
 /** The clinic's exams (active, never the clinical one, which every exam has), by group in the catalog's order. */
@@ -73,7 +99,7 @@ export function useCancelar() {
 }
 
 /** The day and time of an exam: marking one the company asked for (its preferred date, written by the portal in the
- *  note, comes filled in) or moving one already marked. */
+ *  note, comes filled in) or moving one already marked. The free times of the companies' agenda come as quick picks. */
 export function MarcarDrawer({ a, hoje, onClose }: { a: { id: number; nome: string; agendado_para: string | null; observacao_empresa?: string }; hoje: string; onClose: () => void }) {
   const act = useAction();
   const pref = /Prefere (\d{2})\/(\d{2})\/(\d{4})/.exec(a.observacao_empresa ?? "");
@@ -96,8 +122,173 @@ export function MarcarDrawer({ a, hoje, onClose }: { a: { id: number; nome: stri
           <input className="input" type="datetime-local" value={quando} min={`${hoje}T00:00`} onChange={(e) => setQuando(e.target.value)} autoFocus />
         </Field>
         {passou && <p className="small at-ruim" role="alert">Esse dia já passou: escolha hoje ou um dia à frente.</p>}
+        <HorariosLivres hoje={hoje} quando={quando} onEscolher={setQuando} />
       </div>
     </Drawer>
+  );
+}
+
+/* ---------------------------------------------------------------- a recepção (app/recepcao.py) */
+/** A call on the waiting room's panel; `nome` is what the TV shows (the first name and the surname's initial). */
+export interface Chamada { id: number; atendimento_id: number; nome: string; sala: string; chamado_por: string; chamado_em: string }
+/** GET /oc/painel-chamada: the rooms, the TV's link (a path) and today's calls, newest first. */
+export interface PainelChamada { salas: string[]; link: string | null; chamadas: Chamada[]; nota: string }
+/** GET /oc/agenda-config: the times the companies book by themselves in the portal (dias: 0 is Monday). */
+export interface AgendaConfig {
+  ligada: boolean; dias: number[]; periodos: { inicio: string; fim: string }[]; intervalo: number; vagas: number; antecedencia_horas: number; dias_a_frente: number;
+}
+interface Horario { hora: string; quando: string; livres: number }
+/** GET /oc/horarios: each day with its times and how many places are free (holidays and the too-soon left out). */
+interface ListaHorarios { config: AgendaConfig; dias: { dia: string; horarios: Horario[] }[] }
+interface Lembrete { atendimento_id: number; nome: string; empresa: string; tipo_nome: string; agendado_para: string; telefone: string; lembrete_em: string | null }
+/** GET /oc/lembretes: the exams marked for a day (tomorrow when none is asked). */
+interface ListaLembretes { dia: string; lembretes: Lembrete[] }
+/** POST /oc/lembretes: the message with each exam's preparation, ready for WhatsApp. */
+interface MensagemLembrete { mensagem: string; telefone: string; whatsapp: string | null }
+
+/** Who works the queue (app/recepcao.py FILA): calls on the panel, prints the guide, sees the free times. */
+const FILA: Permissao[] = ["atend_ver", "atend_editar", "triagem", "audiometria", "psicossocial", "exames_lancar", "exame_clinico", "aso_emitir"];
+/** The exams that have not happened yet: the guide is for them. */
+const ANTES_DO_EXAME: StatusAtendimento[] = ["solicitado", "agendado", "aguardando", "em_atendimento"];
+
+/** What this person may do at the reception (the server checks every request anyway). */
+export function useRecepcao() {
+  const { pode } = useAcesso();
+  return {
+    fila: FILA.some((p) => pode(p)),
+    configura: pode("atend_editar") || pode("configuracoes"),  // the rooms, the TV's link, the companies' hours
+    lembretes: pode("atend_ver") || pode("atend_editar"),
+    lembrar: pode("atend_editar"),
+  };
+}
+/** The rooms and today's calls, fresh with the queue (every 30 seconds and after each call). */
+export const useChamadas = (sim: boolean) => useData<PainelChamada>(sim ? "/oc/painel-chamada" : null, 30000, true);
+/** A person's latest call today (the server lists them newest first). */
+export const chamadaDe = (p: PainelChamada | null | undefined, id: number) => p?.chamadas.find((c) => c.atendimento_id === id) ?? null;
+export const podeGuia = (s: StatusAtendimento) => ANTES_DO_EXAME.includes(s);
+
+// the room this person called to last, on this browser: it comes marked, with the focus, in the next call's menu
+const SALA = "navid:oc-sala";
+const salaUsada = () => { try { return localStorage.getItem(SALA) ?? ""; } catch { return ""; } };
+const guardarSala = (s: string) => { try { localStorage.setItem(SALA, s); } catch { /* private mode: it is just not remembered */ } };
+
+/** "Chamar": the rooms in a small menu beside the button, one of them marked and with the focus, so Enter calls there: the
+ *  room this worker was called to today (calling again is mostly to the same room), else the last one this member of
+ *  the team used. The call goes to the waiting room's TV. The menu is drawn over the page, so the cards below it never
+ *  cover it; the arrows walk the rooms, Esc closes it. */
+export function BotaoChamar({ a, salas, chamada, principal }: { a: { id: number; nome: string }; salas: string[]; chamada: Chamada | null; principal?: boolean }) {
+  const act = useAction();
+  const toast = useToast();
+  const [pos, setPos] = useState<CSSProperties | null>(null);
+  const botao = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const id = useId();
+  const aberto = !!pos;
+  const lista = salas.length ? salas : ["Recepção"];
+  const ultima = chamada && lista.includes(chamada.sala) ? chamada.sala : salaUsada();
+  /** Under the button, or over it when the window (or the phone's tab bar) ends first; null once it left the window. */
+  const lugar = useCallback((): CSSProperties | null => {
+    const r = botao.current?.getBoundingClientRect();
+    if (!r || r.bottom < 0 || r.top > window.innerHeight) return null;
+    const alto = 40 + lista.length * (window.innerWidth <= 860 ? 44 : 38);
+    const left = Math.max(8, Math.min(r.left, window.innerWidth - 240));
+    const chao = window.innerHeight - (document.querySelector<HTMLElement>(".bottom-nav")?.offsetHeight ?? 0);
+    return r.bottom + 4 + alto <= chao || r.top < alto ? { top: r.bottom + 4, left } : { bottom: Math.max(8, window.innerHeight - r.top + 4), left };
+  }, [lista.length]);
+  useEffect(() => {
+    if (!aberto) return;
+    (menu.current?.querySelector<HTMLButtonElement>("[data-ultima]") ?? menu.current?.querySelector<HTMLButtonElement>("[role=menuitem]"))?.focus({ preventScroll: true });
+    const fora = (e: MouseEvent) => { if (!menu.current?.contains(e.target as Node) && !botao.current?.contains(e.target as Node)) setPos(null); };
+    const seguir = () => setPos(lugar());  // the page scrolled: the menu follows its button
+    document.addEventListener("mousedown", fora);
+    window.addEventListener("scroll", seguir, true);
+    window.addEventListener("resize", seguir);
+    return () => {
+      document.removeEventListener("mousedown", fora);
+      window.removeEventListener("scroll", seguir, true);
+      window.removeEventListener("resize", seguir);
+    };
+  }, [aberto, lugar]);
+  const fechar = () => { setPos(null); botao.current?.focus(); };
+  const teclas = (e: KeyboardEvent) => {
+    const itens = Array.from(menu.current?.querySelectorAll<HTMLButtonElement>("[role=menuitem]") ?? []);
+    const i = itens.indexOf(document.activeElement as HTMLButtonElement);
+    const ir = (n: number) => { e.preventDefault(); itens[(n + itens.length) % itens.length]?.focus(); };
+    if (e.key === "ArrowDown") ir(i + 1);
+    else if (e.key === "ArrowUp") ir(i - 1);
+    else if (e.key === "Home") ir(0);
+    else if (e.key === "End") ir(itens.length - 1);
+    else if (e.key === "Escape" || e.key === "Tab") { e.preventDefault(); e.stopPropagation(); fechar(); }
+  };
+  const chamar = async (sala: string) => {
+    fechar();
+    guardarSala(sala);
+    const r = await act(() => api.post<Chamada>("/oc/chamadas", { atendimento_id: a.id, sala }), undefined, ["/oc/painel-chamada"]);
+    if (r) toast(`${r.nome} chamado(a) para ${r.sala} no painel.`);
+  };
+  // on a card the button stays short (the line above it already says the last call); the ficha's header says it whole
+  const rotulo = chamada ? "Chamar de novo" : "Chamar";
+  return (
+    <>
+      <button ref={botao} type="button" className={`btn ${principal ? "primary" : "sm"}`} aria-haspopup="menu" aria-expanded={aberto} aria-controls={aberto ? id : undefined}
+        aria-label={`${rotulo} no painel: ${a.nome}`} onClick={() => setPos(aberto ? null : lugar())}>
+        <Megaphone size={principal ? 16 : 14} />{principal ? rotulo : "Chamar"}
+      </button>
+      {pos && createPortal(
+        <div ref={menu} id={id} className="rc-menu" role="menu" aria-label={`Chamar ${first(a.nome)} para a sala`} style={pos} onKeyDown={teclas}>
+          <span className="rc-menu-t" aria-hidden>Chamar {first(a.nome)} para</span>
+          {lista.map((s) => (
+            <button key={s} type="button" role="menuitem" data-ultima={s === ultima ? "" : undefined} onClick={() => void chamar(s)}>
+              <span className="grow ellipsis">{s}</span>
+              {s === ultima && <span className="rc-menu-ultima"><Check size={14} aria-hidden /> a última
+                <span className="sr-only">{chamada ? `, para onde ${first(a.nome)} foi chamado(a)` : " que você usou"}</span></span>}
+            </button>
+          ))}
+        </div>,
+        document.body,
+      )}
+    </>
+  );
+}
+
+/** The guide the worker takes (or the company sends): who, the exam, each exam's preparation, where and when. */
+export function BotaoGuia({ a, grande }: { a: { id: number; nome: string }; grande?: boolean }) {
+  return (
+    <button type="button" className={`btn ${grande ? "" : "sm"}`} aria-label={`Guia de encaminhamento: ${a.nome}`} onClick={() => abrirFolha(`/oc/atendimentos/${a.id}/guia`)}>
+      <FileText size={grande ? 16 : 14} />Guia
+    </button>
+  );
+}
+
+/** The next free times of the companies' agenda (the same the portal offers), as quick picks under the date field: one
+ *  touch fills it, and the clinic can still type any day and time. Only while the clinic lets the companies book. */
+function HorariosLivres({ hoje, quando, onEscolher }: { hoje: string; quando: string; onEscolher: (q: string) => void }) {
+  const { data } = useData<ListaHorarios>(`/oc/horarios?de=${hoje}&dias=7`);
+  const [dia, setDia] = useState<string | null>(null);
+  const rotulo = useId();
+  if (!data?.config.ligada) return null;
+  const dias = data.dias.map((d) => ({ dia: d.dia, livres: d.horarios.filter((h) => h.livres > 0) })).filter((d) => d.livres.length).slice(0, 6);
+  if (!dias.length) return <p className="tiny muted">A agenda das empresas não tem horário livre nos próximos dias: escreva o dia e a hora acima.</p>;
+  const atual = dias.find((d) => d.dia === dia) ?? dias.find((d) => d.dia === quando.slice(0, 10)) ?? dias[0];
+  return (
+    <div className="field rc-livres">
+      <span id={rotulo}>Horários livres</span>
+      <div className="toggle-row" role="group" aria-labelledby={rotulo}>
+        {dias.map((d) => (
+          <button key={d.dia} type="button" className={`opt ${d.dia === atual.dia ? "on" : ""}`} aria-pressed={d.dia === atual.dia}
+            aria-label={`${DIAS[parse(d.dia).getDay()]}, ${dm(d.dia)}: ${plural(d.livres.length, "horário livre", "horários livres")}`} onClick={() => setDia(d.dia)}>
+            {diaCurto(d.dia)}
+          </button>
+        ))}
+      </div>
+      <div className="rc-horas" role="group" aria-label={`Horários livres de ${DIAS[parse(atual.dia).getDay()]}, ${dm(atual.dia)}`}>
+        {atual.livres.map((h) => (
+          <button key={h.quando} type="button" className="rc-hora" aria-pressed={quando === h.quando}
+            aria-label={`${h.hora}, ${plural(h.livres, "vaga livre", "vagas livres")}`} onClick={() => onEscolher(h.quando)}>{h.hora}</button>
+        ))}
+      </div>
+      <span className="hint">Os mesmos horários que as empresas veem no portal. Para outro horário, escreva no campo acima.</span>
+    </div>
   );
 }
 
@@ -106,20 +297,24 @@ export default function Atendimentos() {
   const loc = useLocation();
   const { ov } = useApp();
   const { pode } = useAcesso();
+  const rec = useRecepcao();
   const editar = pode("atend_editar");
   const asoPode = editar || pode("aso_emitir") || pode("exame_clinico");
   const pedida = loc.params.get("aba");
-  const aba: Aba = ABAS.find(([k]) => k === pedida)?.[0] ?? "hoje";
+  const aba: Aba = ABAS.find(([k]) => k === pedida && (k !== "lembretes" || rec.lembretes))?.[0] ?? "hoje";
   const { data: cat } = useCatalogoOc();
   // the companies' requests: their count on the tab and their list (one request for both); its answer brings the
   // server's day, which the other tabs follow (never the browser's)
   const pedidos = useData<ListaAtendimentos>("/oc/atendimentos?status=solicitado", 60000, true);
+  // tomorrow's exams without a reminder: the count on their tab (the same request as the tab's own, on its first day)
+  const lembretes = useData<ListaLembretes>(rec.lembretes ? "/oc/lembretes" : null, 60000, true);
   const agora = ov?.agora ?? isoMin(new Date());
   const hoje = pedidos.data?.hoje ?? agora.slice(0, 10);
   const novoId = Number(loc.params.get("novo")) || null;
   const novoPedido = loc.params.has("novo");  // ?novo=sim (the overview's button) opens it with no one chosen yet
   const [novo, setNovo] = useState<{ quando?: string } | null>(null);
   const [marcar, setMarcar] = useState<AtendimentoLinha | null>(null);
+  const [painel, setPainel] = useState(false);
   const cancelar = useCancelar();
   const irAba = (k: Aba) => navigate(`/atendimentos${k === "hoje" ? "" : `?aba=${k}`}`, true);
   const fecharNovo = () => {
@@ -130,24 +325,31 @@ export default function Atendimentos() {
     navigate(`/atendimentos${q.size ? `?${q}` : ""}`, true);
   };
   const abrirNovo = editar ? (quando?: string) => setNovo({ quando }) : null;
-  const abas = ABAS.map(([k, l]) => [k, l, k === "pedidos" ? pedidos.data?.atendimentos.length : undefined] as [Aba, string, number | undefined]);
+  const semLembrete = lembretes.data?.lembretes.filter((l) => !l.lembrete_em).length;
+  const abas = ABAS.filter(([k]) => k !== "lembretes" || rec.lembretes)
+    .map(([k, l]) => [k, l, k === "pedidos" ? pedidos.data?.atendimentos.length : k === "lembretes" ? semLembrete : undefined] as [Aba, string, number | undefined]);
   return (
     <>
       <PageHead title="Atendimentos" sub="A fila do dia, a agenda dos exames e os pedidos das empresas.">
-        {editar && <button type="button" className="btn primary" onClick={() => setNovo({})}><Plus size={16} />Novo atendimento</button>}
+        <div className="row wrap" style={{ gap: 8, justifyContent: "center" }}>
+          {editar && <button type="button" className="btn primary" onClick={() => setNovo({})}><Plus size={16} />Novo atendimento</button>}
+          {rec.fila && <button type="button" className="btn" onClick={() => setPainel(true)}><Tv size={16} />Painel de chamada</button>}
+        </div>
       </PageHead>
       <Abas rotulo="Atendimentos" abas={abas} aba={aba} setAba={irAba} />
       <div role="tabpanel" aria-label={ABAS.find(([k]) => k === aba)?.[1]} className="col at-painel">
         {aba === "hoje" && <Fila hoje={hoje} agora={agora} editar={editar} aso={asoPode} onNovo={abrirNovo && (() => abrirNovo())} />}
         {aba === "agenda" && <AgendaSemana hoje={hoje} agora={agora} onMarcar={abrirNovo} />}
-        {aba === "pedidos" && <Pedidos data={pedidos.data} error={pedidos.error} reload={pedidos.reload} editar={editar} onAgendar={setMarcar}
+        {aba === "pedidos" && <Pedidos data={pedidos.data} error={pedidos.error} reload={pedidos.reload} editar={editar} guia={rec.fila} onAgendar={setMarcar}
           onCancelar={(a) => void cancelar(a)} />}
+        {aba === "lembretes" && <Lembretes hoje={hoje} />}
         {aba === "todos" && <Todos cat={cat} hoje={hoje} />}
       </div>
       {editar && cat && (novo || novoPedido) && (
         <NovoAtendimento key={novoId ?? "novo"} cat={cat} hoje={hoje} tid={novoId} quando={novo?.quando} onClose={fecharNovo} />
       )}
       {marcar && <MarcarDrawer a={marcar} hoje={hoje} onClose={() => setMarcar(null)} />}
+      {painel && <PainelChamadaDrawer onClose={() => setPainel(false)} />}
     </>
   );
 }
@@ -169,6 +371,8 @@ const ordemNaFila = (a: AtendimentoLinha) =>
 
 function Fila({ hoje, agora, editar, aso, onNovo }: { hoje: string; agora: string; editar: boolean; aso: boolean; onNovo: (() => void) | null }) {
   const { data, error, reload } = useData<ListaAtendimentos>(`/oc/atendimentos?dia=${hoje}`, 30000, true);
+  const { fila } = useRecepcao();
+  const { data: painel } = useChamadas(fila);
   const act = useAction();
   const toast = useToast();
   if (error && !data) return <ErrorBox msg={error} retry={reload} />;
@@ -188,15 +392,18 @@ function Fila({ hoje, agora, editar, aso, onNovo }: { hoje: string; agora: strin
   };
   const entregar = (a: AtendimentoLinha) => act(() => api.post(`/oc/atendimentos/${a.id}/entregar`, {}), `Entrega do ASO de ${first(a.nome)} registrada.`, ["/oc/"]);
   const acoes = (a: AtendimentoLinha): ReactNode => {
+    const guia = fila && podeGuia(a.status) ? <BotaoGuia a={a} /> : null;
     if ((a.etapa === "agendado" || a.etapa === "pedido") && editar) return <>
       <button type="button" className="btn sm primary" aria-label={`Chegou: ${a.nome}`} onClick={() => void chegou(a)}><UserCheck size={14} />Chegou</button>
       {a.status === "agendado" && <button type="button" className="btn sm" aria-label={`Faltou: ${a.nome}`} onClick={() => void faltou(a)}><UserX size={14} />Faltou</button>}
+      {guia}
     </>;
+    if (naClinica(a.status) && fila && painel) return <><BotaoChamar a={a} salas={painel.salas} chamada={chamadaDe(painel, a.id)} />{guia}</>;
     if (a.etapa === "aso" && aso) return <>
       <button type="button" className="btn sm primary" aria-label={`Entregar ASO: ${a.nome}`} onClick={() => void entregar(a)}><PackageCheck size={14} />Entregar ASO</button>
       <button type="button" className="btn sm" aria-label={`Imprimir ASO: ${a.nome}`} onClick={() => abrirFolha(`/oc/atendimentos/${a.id}/aso`)}><Printer size={14} />Imprimir ASO</button>
     </>;
-    return null;
+    return guia;
   };
   const agoraNa = lista.filter((a) => naClinica(a.status)).length;
   const feitos = lista.filter((a) => a.status === "concluido").length;
@@ -225,7 +432,9 @@ function Fila({ hoje, agora, editar, aso, onNovo }: { hoje: string; agora: strin
               <section key={c.chave} className="at-coluna" aria-labelledby={`at-col-${c.chave}`}>
                 <div className="at-coluna-h"><h2 id={`at-col-${c.chave}`}>{c.titulo}</h2><span className="n">{itens.length}</span></div>
                 {itens.length === 0 ? <p className="at-coluna-vazia">{c.vazio}</p> : (
-                  <ul className="at-cartoes">{itens.map((a) => <Cartao key={a.id} a={a} hoje={hoje} agora={agora}>{acoes(a)}</Cartao>)}</ul>
+                  <ul className="at-cartoes">
+                    {itens.map((a) => <Cartao key={a.id} a={a} hoje={hoje} agora={agora} chamada={naClinica(a.status) ? chamadaDe(painel, a.id) : null}>{acoes(a)}</Cartao>)}
+                  </ul>
                 )}
               </section>
             );
@@ -242,20 +451,24 @@ function Fila({ hoje, agora, editar, aso, onNovo }: { hoje: string; agora: strin
   );
 }
 
-/** One person in the queue: the whole card opens the ficha (its name is the link); the buttons act on their own. */
-function Cartao({ a, hoje, agora, children }: { a: AtendimentoLinha; hoje: string; agora: string; children?: ReactNode }) {
+/** One person in the queue: the whole card opens the ficha (its name is the link); the buttons act on their own. Who is
+ *  in the clinic shows how long they have been waiting and their last call on the panel, fresh with the queue. */
+function Cartao({ a, hoje, agora, chamada, children }: { a: AtendimentoLinha; hoje: string; agora: string; chamada?: Chamada | null; children?: ReactNode }) {
   const dentro = naClinica(a.status) && !!a.chegada_em;
   const [rotulo, t] = dentro ? ["chegou", a.chegada_em ?? ""]
     : (a.etapa === "aso" || a.etapa === "entregue") && a.concluido_em ? ["concluído", a.concluido_em] : ["", quandoDe(a)];
   const outroDia = !!t && t.slice(0, 10) !== hoje;
-  const espera = dentro ? ago(t, agora) : "";  // how long they have been in the clinic ("há 25 min")
+  // waiting since the arrival today ("esperando há 25 min"); an arrival on another day keeps the plain "ontem"
+  const espera = dentro && !outroDia ? minutos(t, agora) : null;
+  const antes = dentro && outroDia ? ago(t, agora) : "";
   const pendentes = a.etapa === "exames" ? a.exames.filter((e) => e.status === "pendente").map((e) => e.nome) : [];
   return (
     <li className={`at-cartao ${a.status === "cancelado" || a.status === "faltou" ? "fora" : ""}`}>
       <span className="row wrap at-cartao-hora">
         {rotulo && <span className="tiny muted">{rotulo}</span>}
         <span className="at-hora">{outroDia ? `${dm(t)} ` : ""}{hora(t) || (outroDia ? "" : "sem hora")}</span>
-        {espera && espera !== "agora" && <span className="tiny faint">{espera}</span>}
+        {espera !== null && espera >= 1 && <span className={`tiny rc-espera ${espera >= 60 ? "longa" : ""}`}>esperando há {duracaoTxt(espera)}</span>}
+        {antes && antes !== "agora" && <span className="tiny faint">{antes}</span>}
       </span>
       <a className="at-nome" href={`/atendimentos/${a.id}`} onClick={onLink(`/atendimentos/${a.id}`)}>{a.nome}</a>
       <span className="tiny muted">{a.empresa}</span>
@@ -265,6 +478,7 @@ function Cartao({ a, hoje, agora, children }: { a: AtendimentoLinha; hoje: strin
         {a.origem === "portal" && <Chip tone="outline">portal</Chip>}
       </span>
       {pendentes.length > 0 && <span className="tiny">Falta: {pendentes.join(", ")}</span>}
+      {chamada && <span className="tiny rc-chamado"><Megaphone size={12} aria-hidden />Chamado(a) às {hora(chamada.chamado_em)} para {chamada.sala}</span>}
       {children && <span className="at-acoes">{children}</span>}
     </li>
   );
@@ -273,6 +487,9 @@ function Cartao({ a, hoje, agora, children }: { a: AtendimentoLinha; hoje: strin
 /* ---------------------------------------------------------------- agenda: the week */
 function AgendaSemana({ hoje, agora, onMarcar }: { hoje: string; agora: string; onMarcar: ((quando?: string) => void) | null }) {
   const loc = useLocation();
+  const { fila, configura } = useRecepcao();
+  const { data: cfg } = useData<AgendaConfig>(fila ? "/oc/agenda-config" : null);
+  const [horarios, setHorarios] = useState(false);
   const esta = segundaDe(hoje);
   const pedida = dataValida(loc.params.get("semana"));
   const ini = pedida ? segundaDe(pedida) : esta;
@@ -285,12 +502,18 @@ function AgendaSemana({ hoje, agora, onMarcar }: { hoje: string; agora: string; 
   const horaDe = (ds: string) => (ds === hoje ? `${hoje}T${String(Math.min(23, Number(agora.slice(11, 13)) + 1)).padStart(2, "0")}:00` : `${ds}T08:00`);
   return (
     <>
-      <div className="row wrap at-semana" role="group" aria-label="Semana">
-        <button type="button" className="btn sm" onClick={() => ir(somaDias(ini, -7))}><ChevronLeft size={15} />Anterior</button>
-        <button type="button" className="btn sm" disabled={ini === esta} onClick={() => ir(esta)}>Esta semana</button>
-        <button type="button" className="btn sm" onClick={() => ir(somaDias(ini, 7))}>Próxima<ChevronRight size={15} /></button>
-        <b className="at-semana-t" aria-live="polite">{dm(ini)} a {dm(fim)}{ini === esta ? ", esta semana" : ""}</b>
+      <div className="row wrap rc-semana">
+        <div className="row wrap at-semana" role="group" aria-label="Semana">
+          <button type="button" className="btn sm" onClick={() => ir(somaDias(ini, -7))}><ChevronLeft size={15} />Anterior</button>
+          <button type="button" className="btn sm" disabled={ini === esta} onClick={() => ir(esta)}>Esta semana</button>
+          <button type="button" className="btn sm" onClick={() => ir(somaDias(ini, 7))}>Próxima<ChevronRight size={15} /></button>
+          <b className="at-semana-t" aria-live="polite">{dm(ini)} a {dm(fim)}{ini === esta ? ", esta semana" : ""}</b>
+        </div>
+        {configura && cfg && (
+          <button type="button" className="btn sm rc-portal-btn" onClick={() => setHorarios(true)}><CalendarCog size={15} />Horários das empresas</button>
+        )}
       </div>
+      {cfg?.ligada && <p className="rc-portal-linha"><CalendarCheck size={15} aria-hidden /><span>{resumoAgenda(cfg)}</span></p>}
       {error && !data ? <ErrorBox msg={error} retry={reload} /> : !data ? <Loading /> : (
         <div className="at-dias">
           {Array.from({ length: 7 }, (_, i) => somaDias(ini, i)).map((ds, i) => {
@@ -308,18 +531,22 @@ function AgendaSemana({ hoje, agora, onMarcar }: { hoje: string; agora: string; 
                 </div>
                 {itens.length > 0 && (
                   <ul className="list at-linhas">
-                    {itens.map((a) => (
-                      <li key={a.id} className={a.status === "cancelado" || a.status === "faltou" ? "done" : ""}>
-                        <a className="at-linha" href={`/atendimentos/${a.id}`} onClick={onLink(`/atendimentos/${a.id}`)}>
-                          <span className="time">{hora(quandoDe(a)) || "—"}</span>
-                          <span className="col grow" style={{ gap: 1 }}>
-                            <b className="ellipsis">{a.nome}</b>
-                            <span className="tiny muted ellipsis">{a.empresa} · {TIPO_NOME[a.tipo]}</span>
-                          </span>
-                          <EtapaChip e={a.etapa} />
-                        </a>
-                      </li>
-                    ))}
+                    {itens.map((a) => {
+                      const guia = fila && podeGuia(a.status);
+                      return (
+                        <li key={a.id} className={`${a.status === "cancelado" || a.status === "faltou" ? "done" : ""} ${guia ? "rc-com-acao" : ""}`}>
+                          <a className="at-linha" href={`/atendimentos/${a.id}`} onClick={onLink(`/atendimentos/${a.id}`)}>
+                            <span className="time">{hora(quandoDe(a)) || "—"}</span>
+                            <span className="col grow" style={{ gap: 1 }}>
+                              <b className="ellipsis">{a.nome}</b>
+                              <span className="tiny muted ellipsis">{a.empresa} · {TIPO_NOME[a.tipo]}</span>
+                            </span>
+                            <EtapaChip e={a.etapa} />
+                          </a>
+                          {guia && <BotaoGuia a={a} />}
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </section>
@@ -328,13 +555,181 @@ function AgendaSemana({ hoje, agora, onMarcar }: { hoje: string; agora: string; 
           {data.atendimentos.length === 0 && <p className="small muted">Nenhum exame nesta semana{onMarcar ? ". Use “Marcar” no dia que quiser." : "."}</p>}
         </div>
       )}
+      {horarios && cfg && <HorariosDrawer cfg={cfg} hoje={hoje} onClose={() => setHorarios(false)} />}
     </>
   );
 }
 
+/* ---------------------------------------------------------------- the companies' hours (agenda-config) */
+const SEMANA: [string, string][] = [["Seg", "Segunda"], ["Ter", "Terça"], ["Qua", "Quarta"], ["Qui", "Quinta"], ["Sex", "Sexta"], ["Sáb", "Sábado"], ["Dom", "Domingo"]];
+const SEMANA_CURTA = ["seg.", "ter.", "qua.", "qui.", "sex.", "sáb.", "dom."];
+const INTERVALOS = [5, 10, 15, 20, 30, 40, 45, 60, 90, 120];
+const ANTECEDENCIAS: [number, string][] = [[0, "Nenhuma: pode marcar para daqui a pouco"], [1, "1 hora"], [2, "2 horas"], [4, "4 horas"], [12, "12 horas"],
+  [24, "1 dia (24 horas)"], [48, "2 dias"], [72, "3 dias"], [168, "1 semana"]];
+const emMin = (h: string) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5));
+const deMin = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+/** "a, b e c". */
+const emFrase = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} e ${xs[xs.length - 1]}` : xs[0] ?? "");
+/** "de seg. a sex.", or "seg., qua. e sex." when the days are not in a row. */
+function diasTxt(dias: number[]) {
+  const d = [...dias].sort((x, y) => x - y);
+  if (d.length >= 3 && d.every((x, i) => !i || x === d[i - 1] + 1)) return `de ${SEMANA_CURTA[d[0]]} a ${SEMANA_CURTA[d[d.length - 1]]}`;
+  return emFrase(d.map((x) => SEMANA_CURTA[x]));
+}
+const periodosTxt = (ps: AgendaConfig["periodos"]) => emFrase(ps.map((p) => `das ${p.inicio} às ${p.fim}`));
+/** The line under the week: what the companies can book right now. */
+const resumoAgenda = (c: AgendaConfig) =>
+  `As empresas marcam pelo portal ${diasTxt(c.dias)}, ${periodosTxt(c.periodos)}, de ${c.intervalo} em ${c.intervalo} minutos, até ${plural(c.vagas, "pessoa", "pessoas")} por horário.`;
+
+type FormAgenda = Omit<AgendaConfig, "vagas" | "dias_a_frente"> & { vagas: string; dias_a_frente: string };
+const formAgenda = (c: AgendaConfig): FormAgenda => ({
+  ...c, dias: [...c.dias].sort((x, y) => x - y), periodos: c.periodos.length ? c.periodos.map((p) => ({ ...p })) : [{ inicio: "08:00", fim: "12:00" }],
+  vagas: String(c.vagas), dias_a_frente: String(c.dias_a_frente),
+});
+/** What keeps the form from being saved, in the server's own terms (app/recepcao.py _valida_agenda). */
+function errosAgenda(f: FormAgenda): string[] {
+  const out: string[] = [];
+  const ps = f.periodos;
+  if (ps.some((p) => !p.inicio || !p.fim || p.fim <= p.inicio)) out.push("Cada período precisa de um início antes do fim, como 07:30 e 11:00.");
+  else if ([...ps].sort((x, y) => x.inicio.localeCompare(y.inicio)).some((p, i, s) => i > 0 && p.inicio < s[i - 1].fim)) out.push("Os dois períodos se cruzam: um precisa acabar antes do outro começar.");
+  if (f.ligada && !f.dias.length) out.push("Escolha pelo menos um dia da semana.");
+  const v = Number(f.vagas), d = Number(f.dias_a_frente);
+  if (!/^\d+$/.test(f.vagas.trim()) || v < 1 || v > 30) out.push("Pessoas por horário: de 1 a 30.");
+  if (!/^\d+$/.test(f.dias_a_frente.trim()) || d < 1 || d > 120) out.push("Até quantos dias à frente: de 1 a 120.");
+  return out;
+}
+
+/** How the companies book by themselves in the portal: on or off, the weekdays, one or two periods, the time between
+ *  slots, how many people per slot, the notice and how far ahead. Below it, the next free times as the portal shows
+ *  them (the saved settings, holidays and full slots left out). */
+function HorariosDrawer({ cfg, hoje, onClose }: { cfg: AgendaConfig; hoje: string; onClose: () => void }) {
+  const act = useAction();
+  const [base, setBase] = useState(() => formAgenda(cfg));
+  const [f, setF] = useState(base);
+  const { data: prev, error: erroPrev } = useData<ListaHorarios>(`/oc/horarios?de=${hoje}&dias=7`);
+  const sujo = JSON.stringify(f) !== JSON.stringify(base);
+  const erros = errosAgenda(f);
+  const set = <K extends keyof FormAgenda>(k: K, v: FormAgenda[K]) => setF((x) => ({ ...x, [k]: v }));
+  const setPeriodo = (i: number, m: Partial<{ inicio: string; fim: string }>) => set("periodos", f.periodos.map((p, j) => (j === i ? { ...p, ...m } : p)));
+  const maisPeriodo = () => {
+    const ultimo = f.periodos[f.periodos.length - 1];
+    set("periodos", [...f.periodos, ultimo && ultimo.fim <= "12:00" ? { inicio: "13:30", fim: "17:00" } : { inicio: "18:00", fim: "20:00" }]);
+  };
+  // the live count of the form, before saving: each period from its start, a slot every `intervalo` while before its end
+  const blocos = f.periodos.filter((p) => p.inicio && p.fim && p.fim > p.inicio).map((p) => {
+    const n = Math.ceil((emMin(p.fim) - emMin(p.inicio)) / f.intervalo);
+    return { n, de: p.inicio, ultimo: deMin(emMin(p.inicio) + (n - 1) * f.intervalo) };
+  });
+  const porDia = blocos.reduce((s, b) => s + b.n, 0);
+  const vagas = Number(f.vagas) || 0;
+  const salvar = async () => {
+    const r = await act(() => api.put<AgendaConfig>("/oc/agenda-config", {
+      ligada: f.ligada, dias: f.dias, periodos: f.periodos.map((p) => ({ inicio: p.inicio.slice(0, 5), fim: p.fim.slice(0, 5) })), intervalo: f.intervalo, vagas: Number(f.vagas), antecedencia_horas: f.antecedencia_horas,
+      dias_a_frente: Number(f.dias_a_frente),
+    }), f.ligada ? "Horários das empresas salvos." : "Salvo: as empresas continuam pedindo, e a clínica marca o dia.", ["/oc/"]);
+    if (r) { const novo = formAgenda(r); setBase(novo); setF(novo); }
+  };
+  const dias = (prev?.dias ?? []).map((d) => ({ dia: d.dia, livres: d.horarios.filter((h) => h.livres > 0), total: d.horarios.length }));
+  const MOSTRA = 14;
+  return (
+    <Drawer title="Horários das empresas" sub="Quando a empresa pede um exame pelo portal, ela já escolhe um horário livre." onClose={onClose} sujo={sujo}
+      footer={<>
+        <button type="button" className="btn ghost" onClick={onClose}>{sujo ? "Voltar" : "Fechar"}</button>
+        <button type="button" className="btn primary" disabled={!sujo || erros.length > 0} onClick={() => void salvar()}>Salvar</button>
+      </>}>
+      <div className="form">
+        <label className="rc-liga">
+          <input type="checkbox" className="switch" checked={f.ligada} onChange={(e) => set("ligada", e.target.checked)} />
+          <span className="col" style={{ gap: 2 }}>
+            <b className="small">As empresas marcam pelo portal</b>
+            <span className="tiny muted">{f.ligada ? "A empresa escolhe o dia e o horário entre os livres; o exame já entra marcado na agenda."
+              : "Desligado: a empresa só pede o exame, e a clínica marca o dia em Pedidos das empresas."}</span>
+          </span>
+        </label>
+        <div className="field">
+          <span id="rc-dias-l">Dias da semana</span>
+          <div className="toggle-row rc-dias" role="group" aria-labelledby="rc-dias-l">
+            {SEMANA.map(([curto, longo], i) => (
+              <button key={i} type="button" className={`opt ${f.dias.includes(i) ? "on" : ""}`} aria-pressed={f.dias.includes(i)} aria-label={longo}
+                onClick={() => set("dias", f.dias.includes(i) ? f.dias.filter((d) => d !== i) : [...f.dias, i].sort((x, y) => x - y))}>{curto}</button>
+            ))}
+          </div>
+          <span className="hint">Os feriados nacionais ficam fora sozinhos.</span>
+        </div>
+        <div className="field">
+          <span id="rc-per-l">Períodos de atendimento</span>
+          <div className="rc-periodos" role="group" aria-labelledby="rc-per-l">
+            {f.periodos.map((p, i) => (
+              <div key={i} className="rc-periodo">
+                <span className="small muted">{i ? "e das" : "Das"}</span>
+                <input className="input num" type="time" step={300} aria-label={`Início do ${i + 1}º período`} value={p.inicio} onChange={(e) => setPeriodo(i, { inicio: e.target.value })} />
+                <span className="small muted">às</span>
+                <input className="input num" type="time" step={300} aria-label={`Fim do ${i + 1}º período`} value={p.fim} onChange={(e) => setPeriodo(i, { fim: e.target.value })} />
+                {f.periodos.length > 1 && (
+                  <button type="button" className="icon-btn" aria-label={`Tirar o ${i + 1}º período`} onClick={() => set("periodos", f.periodos.filter((_, j) => j !== i))}><X size={16} /></button>
+                )}
+              </div>
+            ))}
+          </div>
+          {f.periodos.length < 2 && <span><button type="button" className="btn sm ghost" onClick={maisPeriodo}><Plus size={14} />Adicionar um período (a tarde, por exemplo)</button></span>}
+        </div>
+        <div className="rc-campos">
+          <Field label="De quanto em quanto tempo">
+            <select className="input" value={f.intervalo} onChange={(e) => set("intervalo", Number(e.target.value))}>
+              {[...new Set([...INTERVALOS, f.intervalo])].sort((x, y) => x - y).map((n) => <option key={n} value={n}>De {n} em {n} minutos</option>)}
+            </select>
+          </Field>
+          <Field label="Pessoas por horário" hint="Quantos colaboradores a clínica recebe no mesmo horário.">
+            <input className="input num" type="number" inputMode="numeric" min={1} max={30} value={f.vagas} onChange={(e) => set("vagas", e.target.value)} />
+          </Field>
+          <Field label="Antecedência mínima" hint="A empresa não marca em cima da hora.">
+            <select className="input" value={f.antecedencia_horas} onChange={(e) => set("antecedencia_horas", Number(e.target.value))}>
+              {(ANTECEDENCIAS.some(([n]) => n === f.antecedencia_horas) ? ANTECEDENCIAS
+                : [...ANTECEDENCIAS, [f.antecedencia_horas, `${f.antecedencia_horas} horas`] as [number, string]].sort(([x], [y]) => x - y))
+                .map(([n, t]) => <option key={n} value={n}>{t}</option>)}
+            </select>
+          </Field>
+          <Field label="Até quantos dias à frente" hint="Até onde a agenda fica aberta para as empresas.">
+            <input className="input num" type="number" inputMode="numeric" min={1} max={120} value={f.dias_a_frente} onChange={(e) => set("dias_a_frente", e.target.value)} />
+          </Field>
+        </div>
+        {erros.length > 0 ? <p className="small at-ruim" role="alert">{erros.join(" ")}</p> : porDia > 0 && (
+          <p className="rc-resumo" aria-live="polite">
+            Por dia, {plural(porDia, "horário", "horários")} ({emFrase(blocos.map((b) => (b.n === 1 ? `às ${b.de}` : `das ${b.de} às ${b.ultimo}`)))}),
+            até {plural(porDia * vagas, "colaborador", "colaboradores")}.
+          </p>
+        )}
+      </div>
+      <section className="rc-secao" aria-labelledby="rc-prev-t" style={{ marginTop: 8 }}>
+        <h3 id="rc-prev-t">{base.ligada ? "Os próximos horários livres no portal" : "Os horários que as empresas veriam"}</h3>
+        <p className="tiny muted">{sujo ? "Mostra o que está salvo: salve para ver a mudança aqui." : "Nos próximos 7 dias, sem feriados, sem os horários cheios e respeitando a antecedência."}</p>
+        {erroPrev && !prev ? <p className="small at-ruim">{erroPrev}</p> : !prev ? <p className="small faint">Carregando os horários.</p>
+          : !dias.length ? <p className="small muted">Nenhum horário nos próximos 7 dias. Confira os dias da semana e os períodos.</p> : (
+            <ul className="rc-prev">
+              {dias.map((d) => (
+                <li key={d.dia}>
+                  <b className="small">{diaCurto(d.dia)}</b>
+                  <span className="col" style={{ gap: 6, minWidth: 0 }}>
+                    <span className="tiny muted">{d.livres.length === d.total ? plural(d.total, "horário livre", "horários livres") : `${d.livres.length} de ${d.total} horários livres`}</span>
+                    {d.livres.length > 0 && (
+                      <span className="rc-slots">
+                        {d.livres.slice(0, MOSTRA).map((h) => <span key={h.quando} className="rc-slot">{h.hora}</span>)}
+                        {d.livres.length > MOSTRA && <span className="tiny muted">e mais {d.livres.length - MOSTRA}</span>}
+                      </span>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+      </section>
+    </Drawer>
+  );
+}
+
 /* ---------------------------------------------------------------- pedidos: what the companies asked for */
-function Pedidos({ data, error, reload, editar, onAgendar, onCancelar }: { data: ListaAtendimentos | null; error: string | null; reload: () => void; editar: boolean;
-  onAgendar: (a: AtendimentoLinha) => void; onCancelar: (a: AtendimentoLinha) => void }) {
+function Pedidos({ data, error, reload, editar, guia, onAgendar, onCancelar }: { data: ListaAtendimentos | null; error: string | null; reload: () => void; editar: boolean;
+  guia: boolean; onAgendar: (a: AtendimentoLinha) => void; onCancelar: (a: AtendimentoLinha) => void }) {
   if (error && !data) return <ErrorBox msg={error} retry={reload} />;
   if (!data) return <Loading />;
   // the oldest first: it has waited the longest
@@ -362,16 +757,234 @@ function Pedidos({ data, error, reload, editar, onAgendar, onCancelar }: { data:
               {a.solicitado_em && <span className="tiny muted">Pedido em {dataHoraBr(a.solicitado_em)}</span>}
               {a.observacao_empresa && <p className="small at-obs">{a.observacao_empresa}</p>}
             </div>
-            {editar && (
+            {(editar || guia) && (
               <div className="row wrap at-pedido-acoes">
-                <button type="button" className="btn sm primary" aria-label={`Agendar: ${a.nome}`} onClick={() => onAgendar(a)}><CalendarClock size={14} />Agendar</button>
-                <button type="button" className="btn sm ghost" aria-label={`Cancelar: ${a.nome}`} onClick={() => onCancelar(a)}>Cancelar</button>
+                {editar && <button type="button" className="btn sm primary" aria-label={`Agendar: ${a.nome}`} onClick={() => onAgendar(a)}><CalendarClock size={14} />Agendar</button>}
+                {guia && <BotaoGuia a={a} />}
+                {editar && <button type="button" className="btn sm ghost" aria-label={`Cancelar: ${a.nome}`} onClick={() => onCancelar(a)}>Cancelar</button>}
               </div>
             )}
           </li>
         ))}
       </ol>
     </>
+  );
+}
+
+/* ---------------------------------------------------------------- lembretes: the day before, by WhatsApp */
+/** The exams marked for a day (tomorrow when the address names none), each with its reminder: the message comes from the
+ *  server with each exam's preparation (fasting, hearing rest), opens in WhatsApp, and the reminder is marked as sent. */
+function Lembretes({ hoje }: { hoje: string }) {
+  const loc = useLocation();
+  const { fila, lembrar } = useRecepcao();
+  const act = useAction();
+  const toast = useToast();
+  const pedido = dataValida(loc.params.get("dia"));
+  const amanha = somaDias(hoje, 1);
+  const { data, error, reload } = useData<ListaLembretes>(pedido && pedido !== amanha ? `/oc/lembretes?dia=${pedido}` : "/oc/lembretes", 60000, true);
+  const dia = pedido ?? data?.dia ?? amanha;
+  // by the time marked (the server lists the newest first); the day before stays out while the next one loads
+  const doDia = data && data.dia === dia ? [...data.lembretes].sort((x, y) => x.agendado_para.localeCompare(y.agendado_para)) : null;
+  const [msg, setMsg] = useState<(MensagemLembrete & { nome: string; bloqueado: boolean }) | null>(null);
+  const ir = (d: string) => navigate(`/atendimentos?aba=lembretes${d === amanha ? "" : `&dia=${d}`}`, true);
+  const mandar = async (l: Lembrete) => {
+    // WhatsApp's tab opens on the click itself (one opened after the server's answer would be blocked as a pop-up)
+    // and goes to the message when it comes
+    let aba: Window | null = null;
+    if (l.telefone) {
+      aba = window.open("", "_blank");
+      try { if (aba) { aba.document.title = "Abrindo o WhatsApp"; aba.document.body.textContent = "Abrindo o WhatsApp…"; } } catch { /* another origin: fine */ }
+    }
+    const r = await act(() => api.post<MensagemLembrete>("/oc/lembretes", { atendimento_id: l.atendimento_id }), undefined, ["/oc/lembretes", "/oc/painel"]);
+    if (!r) { aba?.close(); return; }
+    if (r.whatsapp && aba && !aba.closed) {
+      aba.opener = null;
+      aba.location.href = r.whatsapp;
+      toast(`Lembrete de ${first(l.nome)} aberto no WhatsApp: confira e toque em enviar.`);
+      return;
+    }
+    aba?.close();
+    setMsg({ ...r, nome: l.nome, bloqueado: !!r.whatsapp });
+  };
+  const pendentes = doDia?.filter((l) => !l.lembrete_em).length ?? 0;
+  return (
+    <>
+      <div className="row wrap rc-dia-nav" role="group" aria-label="Dia dos exames">
+        <button type="button" className="btn sm" aria-label="Dia anterior" disabled={dia <= hoje} onClick={() => ir(somaDias(dia, -1))}><ChevronLeft size={15} /></button>
+        <input className="input num" type="date" aria-label="Dia dos exames" value={dia} min={hoje} onChange={(e) => { const d = dataValida(e.target.value); if (d) ir(d); }} />
+        <button type="button" className="btn sm" aria-label="Próximo dia" onClick={() => ir(somaDias(dia, 1))}><ChevronRight size={15} /></button>
+        {dia !== amanha && <button type="button" className="btn sm" onClick={() => ir(amanha)}>Amanhã</button>}
+        <b className="at-semana-t" aria-live="polite">Exames de {diaTxt(dia, hoje)}</b>
+      </div>
+      {error && !doDia ? <ErrorBox msg={error} retry={reload} /> : !doDia ? <Loading /> : doDia.length === 0 ? (
+        <section className="card">
+          <Vazio cena="agenda" titulo={`Nenhum exame marcado para ${diaTxt(dia, hoje)}`}>
+            Os exames marcados do dia aparecem aqui, para mandar o lembrete com o preparo (jejum, repouso auditivo) pelo WhatsApp.
+          </Vazio>
+        </section>
+      ) : (
+        <>
+          <p className="small muted" aria-live="polite">
+            {plural(doDia.length, "exame marcado", "exames marcados")}: {pendentes === 0 ? "todos com lembrete." : `${plural(pendentes, "ainda sem lembrete", "ainda sem lembrete")}.`}
+            {lembrar ? " O lembrete leva o dia, a hora, o endereço e o preparo de cada exame." : ""}
+          </p>
+          <ul className="rc-lembretes">
+            {doDia.map((l) => (
+              <li key={l.atendimento_id} className="card rc-lembrete">
+                <span className="rc-lembrete-hora">{hora(l.agendado_para)}</span>
+                <div className="col grow" style={{ gap: 4, minWidth: 200 }}>
+                  <span className="row wrap" style={{ gap: 8 }}>
+                    <a className="strong" href={`/atendimentos/${l.atendimento_id}`} onClick={onLink(`/atendimentos/${l.atendimento_id}`)}>{l.nome}</a>
+                    <Chip tone="brand">{l.tipo_nome}</Chip>
+                  </span>
+                  <span className="small muted">{l.empresa} · {l.telefone ? foneTxt(l.telefone) : "sem celular cadastrado"}</span>
+                  {l.lembrete_em && <span><Chip tone="ok"><Check size={12} aria-hidden />Lembrete enviado em {dataHoraBr(l.lembrete_em)}</Chip></span>}
+                </div>
+                {(lembrar || fila) && (
+                  <div className="row wrap rc-lembrete-acoes">
+                    {lembrar && (
+                      <button type="button" className={`btn sm ${l.lembrete_em ? "" : "primary"}`} aria-label={`${l.lembrete_em ? "Mandar de novo" : "Mandar lembrete"}: ${l.nome}`}
+                        onClick={() => void mandar(l)}>
+                        {l.telefone ? <MessageCircle size={14} /> : <Copy size={14} />}{l.lembrete_em ? "Mandar de novo" : "Mandar lembrete"}
+                      </button>
+                    )}
+                    {fila && <BotaoGuia a={{ id: l.atendimento_id, nome: l.nome }} />}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {msg && <MensagemDoLembrete m={msg} onClose={() => setMsg(null)} />}
+    </>
+  );
+}
+
+/** The reminder that did not open in WhatsApp by itself: no mobile number to send it to, or the browser held the tab. */
+function MensagemDoLembrete({ m, onClose }: { m: MensagemLembrete & { nome: string; bloqueado: boolean }; onClose: () => void }) {
+  const toast = useToast();
+  const copiar = () => {
+    const falhou = () => toast("Não deu para copiar daqui: selecione o texto da mensagem e copie.", true);
+    if (!navigator.clipboard) { falhou(); return; }  // a page not on https has no clipboard to write to
+    navigator.clipboard.writeText(m.mensagem).then(() => toast("Mensagem copiada."), falhou);
+  };
+  return (
+    <Drawer centro pequeno title={`Lembrete de ${first(m.nome)}`} sub="O lembrete ficou marcado como enviado." onClose={onClose} footer={<>
+      <button type="button" className="btn ghost" onClick={onClose}>Fechar</button>
+      <button type="button" className="btn" onClick={copiar}><Copy size={16} />Copiar</button>
+      {m.whatsapp && <a className="btn primary" href={m.whatsapp} target="_blank" rel="noopener noreferrer"><MessageCircle size={16} />Abrir no WhatsApp</a>}
+    </>}>
+      <pre className="rc-mensagem">{m.mensagem}</pre>
+      <p className="tiny muted" style={{ marginTop: 10 }}>
+        {m.bloqueado ? "O navegador não deixou abrir o WhatsApp sozinho: use o botão abaixo."
+          : m.telefone ? `O celular cadastrado (${foneTxt(m.telefone)}) não está num formato que o WhatsApp abra: copie a mensagem e mande pelo canal que preferir.`
+            : "Sem celular cadastrado: copie a mensagem e mande pelo canal que preferir."}
+      </p>
+    </Drawer>
+  );
+}
+
+/* ---------------------------------------------------------------- painel de chamada (the waiting room's TV) */
+/** The waiting room's TV: its link (copy, open, or a new one, which takes the old one off the air), the rooms offered
+ *  when calling, and today's calls. The TV shows only the first name and the surname's initial (LGPD). */
+function PainelChamadaDrawer({ onClose }: { onClose: () => void }) {
+  const { configura } = useRecepcao();
+  const { data: p, error, reload } = useChamadas(true);
+  const act = useAction();
+  const confirmar = useConfirmar();
+  const [editadas, setEditadas] = useState<string[] | null>(null);  // null: as the server has them (nothing typed)
+  const [salvas, setSalvas] = useState<string[] | null>(null);      // the last save's answer, until the list catches up
+  const servidor = salvas ?? p?.salas ?? [];
+  const salas = editadas ?? servidor;
+  const limpas = [...new Set(salas.map((s) => s.trim()).filter(Boolean))];
+  const sujo = editadas !== null && JSON.stringify(limpas) !== JSON.stringify(servidor);
+  const listaRef = useRef<HTMLUListElement>(null);
+  const focar = useRef<number | null>(null);
+  useEffect(() => {
+    if (focar.current === null) return;
+    listaRef.current?.querySelectorAll<HTMLInputElement>("input")[focar.current]?.focus();
+    focar.current = null;
+  });
+  const mudar = (s: string[], foco?: number) => { setEditadas(s); if (foco !== undefined) focar.current = foco; };
+  const url = p?.link ? `${window.location.origin}${p.link}` : "";
+  const gerar = async () => {
+    if (p?.link && !(await confirmar({
+      titulo: "Gerar outro link para a TV?", confirmar: "Gerar outro link", cancelar: "Manter o link",
+      texto: "O link de agora para de funcionar na hora: a TV que estiver com ele aberto sai do ar e mostra que o link não vale mais. Depois, abra o link novo na TV.",
+    }))) return;
+    await act(() => api.post<PainelChamada>("/oc/painel-chamada/link", {}), p?.link ? "Link novo gerado. Abra-o na TV da sala de espera." : "Link da TV gerado.", ["/oc/painel-chamada"]);
+  };
+  const salvarSalas = async () => {
+    const r = await act(() => api.put<PainelChamada>("/oc/painel-chamada", { salas: limpas }), "Salas salvas.", ["/oc/painel-chamada"]);
+    if (r) { setSalvas(r.salas); setEditadas(null); }
+  };
+  return (
+    <Drawer title="Painel de chamada" sub="A TV da sala de espera chama cada colaborador para a sala certa." onClose={onClose} sujo={sujo}>
+      {error && !p ? <ErrorBox msg={error} retry={reload} /> : !p ? <Loading /> : <>
+        <section className="rc-secao" aria-labelledby="rc-tv-t">
+          <h3 id="rc-tv-t">A TV da sala de espera</h3>
+          {p.link ? <>
+            <div className="rc-link">
+              <input className="input" readOnly value={url} aria-label="Link do painel para abrir na TV" onFocus={(e) => e.currentTarget.select()} />
+              <Copiar texto={url} />
+            </div>
+            <div className="rc-botoes">
+              <button type="button" className="btn primary" onClick={() => window.open(p.link!, "_blank", "noopener")}><Tv size={16} />Abrir a TV</button>
+              {configura && <button type="button" className="btn ghost" onClick={() => void gerar()}><RefreshCw size={16} />Gerar outro link</button>}
+            </div>
+          </> : configura ? <>
+            <p className="small muted">O painel ainda não tem link. Gere o link e abra-o no navegador da TV.</p>
+            <span><button type="button" className="btn primary" onClick={() => void gerar()}><Link2 size={16} />Gerar o link da TV</button></span>
+          </> : <p className="small muted">O painel ainda não tem link. Peça a quem cuida da clínica para gerar o link da TV.</p>}
+          <ol className="rc-passos small">
+            <li>Na TV (ou no computador ligado a ela), abra o navegador e entre no link.</li>
+            <li>Toque na tela uma vez para ligar o som: a cada chamada, a TV toca um aviso e fala o nome e a sala.</li>
+            <li>Para tirar a TV do ar, gere outro link: o de antes para de funcionar.</li>
+          </ol>
+          <p className="note brand small">Por privacidade (LGPD), a TV mostra só o primeiro nome e a inicial do sobrenome, como “Gustavo T.”, e a sala.</p>
+        </section>
+        <section className="rc-secao" aria-labelledby="rc-salas-t">
+          <h3 id="rc-salas-t">Salas</h3>
+          <p className="tiny muted">As salas que aparecem ao tocar em “Chamar”, nesta ordem.</p>
+          {configura ? <>
+            <ul className="rc-salas" ref={listaRef}>
+              {salas.map((s, i) => (
+                <li key={i}>
+                  <input className="input" value={s} maxLength={40} aria-label={`Sala ${i + 1}`} autoComplete="off"
+                    onChange={(e) => mudar(salas.map((x, j) => (j === i ? e.target.value : x)))} />
+                  <button type="button" className="icon-btn" aria-label={`Subir ${s.trim() || `a sala ${i + 1}`} na lista`} disabled={i === 0}
+                    onClick={() => mudar(salas.map((x, j) => (j === i - 1 ? salas[i] : j === i ? salas[i - 1] : x)), i - 1)}><ArrowUp size={16} /></button>
+                  <button type="button" className="icon-btn" aria-label={`Tirar ${s.trim() || `a sala ${i + 1}`}`} disabled={salas.length === 1}
+                    onClick={() => mudar(salas.filter((_, j) => j !== i), Math.max(0, i - 1))}><X size={16} /></button>
+                </li>
+              ))}
+            </ul>
+            <div className="rc-botoes">
+              {salas.length < 20 && <button type="button" className="btn sm ghost" onClick={() => mudar([...salas, ""], salas.length)}><Plus size={14} />Adicionar sala</button>}
+              {sujo && <button type="button" className="btn sm primary" disabled={!limpas.length} onClick={() => void salvarSalas()}>Salvar as salas</button>}
+            </div>
+            {sujo && !limpas.length && <p className="small at-ruim" role="alert">Escreva pelo menos uma sala.</p>}
+          </> : <div className="rc-salas-lidas">{p.salas.map((s) => <Chip key={s}>{s}</Chip>)}</div>}
+        </section>
+        <section className="rc-secao" aria-labelledby="rc-ch-t">
+          <h3 id="rc-ch-t">Chamadas de hoje</h3>
+          {p.chamadas.length === 0 ? <p className="small muted">Nenhuma chamada hoje. Use “Chamar” no cartão de quem está na clínica, na fila de hoje.</p> : (
+            <ul className="list rc-chamadas">
+              {p.chamadas.map((c) => (
+                <li key={c.id}>
+                  <span className="time small">{hora(c.chamado_em)}</span>
+                  <span className="col grow" style={{ gap: 1, minWidth: 0 }}>
+                    <a className="small strong" href={`/atendimentos/${c.atendimento_id}`} onClick={onLink(`/atendimentos/${c.atendimento_id}`)}>{c.nome}</a>
+                    <span className="tiny muted">{c.sala}{c.chamado_por ? ` · chamado por ${c.chamado_por}` : ""}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </>}
+    </Drawer>
   );
 }
 
@@ -393,7 +1006,12 @@ function Todos({ cat, hoje }: { cat: CatalogoOc | null; hoje: string }) {
   if (st) q.set("status", st);
   if (emp) q.set("empresa_id", emp);
   const { data, error, reload } = useData<ListaAtendimentos>(`/oc/atendimentos?${q}`, 0, true);
-  const lista = data?.atendimentos ?? [];
+  // the newest first; the companies' requests not marked yet before them, with no time (the server orders them by the
+  // time they were asked, which is not when the exam happens)
+  const lista = [...(data?.atendimentos ?? [])].sort((x, y) => {
+    const a = quandoDe(x), b = quandoDe(y);
+    return !a !== !b ? (a ? 1 : -1) : b.localeCompare(a) || y.id - x.id;
+  });
   const filtrado = !!st || !!emp || loc.params.has("de") || loc.params.has("ate");
   return (
     <section className="card flush">
@@ -421,7 +1039,10 @@ function Todos({ cat, hoje }: { cat: CatalogoOc | null; hoje: string }) {
               <tbody>
                 {lista.map((a) => (
                   <tr key={a.id} className="click" onClick={() => navigate(`/atendimentos/${a.id}`)}>
-                    <td className="num">{dataBr(quandoDe(a))}{hora(quandoDe(a)) && <span className="tiny muted"> {hora(quandoDe(a))}</span>}</td>
+                    <td className="num">
+                      {quandoDe(a) ? <>{dataBr(quandoDe(a))}{hora(quandoDe(a)) && <span className="tiny muted"> {hora(quandoDe(a))}</span>}</>
+                        : <span className="muted">{a.status === "solicitado" ? "A marcar" : "—"}{a.solicitado_em && <span className="tiny"> (pedido {dm(a.solicitado_em)})</span>}</span>}
+                    </td>
                     <td><a className="strong" href={`/atendimentos/${a.id}`} onClick={(e) => { e.stopPropagation(); onLink(`/atendimentos/${a.id}`)(e); }}>{a.nome}</a></td>
                     <td className="small">{a.empresa}</td>
                     <td className="small">{TIPO_NOME[a.tipo]}</td>
@@ -555,11 +1176,12 @@ function NovoAtendimento({ cat, hoje, tid, quando: quandoInicial, onClose }: { c
               <button type="button" role="radio" aria-checked={agora} className={`opt ${agora ? "on" : ""}`} onClick={() => setAgora(true)}>Chegou agora (ordem de chegada)</button>
             </div>
           </div>
-          {agora ? <p className="tiny muted" style={{ marginTop: -6 }}>O atendimento entra direto na fila de hoje, na recepção.</p> : (
+          {agora ? <p className="tiny muted" style={{ marginTop: -6 }}>O atendimento entra direto na fila de hoje, na recepção.</p> : <>
             <Field label="Dia e hora">
               <input className="input" type="datetime-local" value={quando} min={`${hoje}T00:00`} onChange={(e) => setQuando(e.target.value)} />
             </Field>
-          )}
+            <HorariosLivres hoje={hoje} quando={quando} onEscolher={setQuando} />
+          </>}
           {escolhido === "mudanca" && (
             <Field label="Nova função" hint="Os riscos e os exames do atendimento saem da nova função. Se só os riscos mudaram, deixe a mesma.">
               <select className="input" value={novoCargo} disabled={!emp} onChange={(e) => setNovoCargo(e.target.value)}>

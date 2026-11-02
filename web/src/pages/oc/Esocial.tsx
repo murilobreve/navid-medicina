@@ -1,13 +1,14 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Download, Eye, RotateCcw, Send, ShieldCheck, TriangleAlert } from "lucide-react";
+import { Download, Eye, FileArchive, Pencil, RotateCcw, Send, ShieldCheck, TriangleAlert } from "lucide-react";
 import { useAcesso } from "../../App";
-import { api, baixar } from "../../lib/api";
+import { api, baixar, type ApiError } from "../../lib/api";
 import { plural } from "../../lib/format";
 import { Chip, Drawer, ErrorBox, Field, Hint, Loading, PageHead, Vazio, useAction, useConfirmar, useData, useToast } from "../../components/ui";
 import { Abas, Dado, EmpresaSelect, RiscoChip, useCatalogoOc } from "../../components/Ocupacional";
 import { dataBr, mascaraCnpj, mascaraCpf, TIPO_NOME, type CatalogoOc, type EventoEsocial, type ExameCatalogo, type TipoExame, type TipoRisco } from "../../lib/oc";
 import { numero } from "../financeiro/numero";
 import "./sst.css";
+import "./gestao.css";
 
 /** eSocial (/esocial): the queue of the SST events the clinic sends for its client companies (S-2210, S-2220, S-2240),
  *  with their deadlines; the data of each one to check or type into the transmission software, the S-2220's XML draft,
@@ -16,7 +17,8 @@ import "./sst.css";
 type Status = EventoEsocial["status"];
 interface Fila { eventos: EventoEsocial[]; tipos: Record<string, string>; sem_codigo: string[]; nota: string }
 
-interface ExameS2220 { data: string | null; codigo: string; obs: string; ord: number | null; ind: number | null; nome: string }
+// `ind` (each exam's result) comes only for who has the clinical exam's switch (app/sst.dados_s2220): absent, it is not shown
+interface ExameS2220 { data: string | null; codigo: string; obs: string; ord: number | null; ind?: number | null; nome: string }
 interface DadosS2220 {
   tp_insc: number; inscricao: string; cpf: string; matricula: string; tipo: TipoExame; data_aso: string | null; conclusao: "apto" | "inapto" | null;
   autoriza_resultado: boolean; exames: ExameS2220[]; medico: { nome?: string; crm?: string; uf?: string } | null;
@@ -63,6 +65,21 @@ export default function Esocial() {
   const [ver, setVer] = useState<EventoEsocial | null>(null);
   const [enviar, setEnviar] = useState<EventoEsocial | null>(null);
   const [dispensar, setDispensar] = useState<EventoEsocial | null>(null);
+  const toast = useToast();
+  const [baixando, setBaixando] = useState(false);
+  // every pending S-2220 draft (of the chosen company) in one ZIP with a LEIA-ME; nothing pending is the server's 404, in its words
+  const baixarLote = async () => {
+    if (baixando) return;
+    setBaixando(true);
+    try {
+      await baixar(`/oc/esocial-lote${empresa ? `?empresa_id=${empresa}` : ""}`, "eSocial-S-2220.zip");
+      toast("Lote baixado. Abra o LEIA-ME do arquivo: ele diz o que falta em cada rascunho antes de transmitir.");
+    } catch (e) {
+      toast((e as ApiError).message, (e as ApiError).status !== 404);
+    } finally {
+      setBaixando(false);
+    }
+  };
   const podeTabela = acesso.master || acesso.pode("esocial") || acesso.pode("pcmso");
   const irParaTabela = () => {
     const h = document.getElementById("tabela-exames-h");
@@ -72,6 +89,8 @@ export default function Esocial() {
   const filtrado = !!(evento || empresa);
   const lista = data?.eventos ?? [];
   const coluna = status === "pendente" ? "Prazo" : status === "enviado" ? "Recibo" : "Motivo";
+  // the pending S-2220 the list shows now (unknown while other filters load): none, and the batch has nothing to bring
+  const n2220 = !data || antigo ? null : lista.filter((ev) => ev.evento === "S-2220").length;
   return (
     <>
       <PageHead title="eSocial" sub="Os eventos de SST que a clínica envia pelas empresas: S-2210 (CAT), S-2220 (ASO) e S-2240 (condições ambientais), com os prazos." />
@@ -98,6 +117,15 @@ export default function Esocial() {
             {EVENTOS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
           <EmpresaSelect todas value={empresa} onChange={setEmpresa} />
+          {status === "pendente" && (evento === "" || evento === "S-2220") && (
+            <div className="sst-barra-a">
+              <button type="button" className="btn" onClick={() => void baixarLote()} disabled={baixando || n2220 === 0} aria-busy={baixando}>
+                <FileArchive size={16} aria-hidden />{baixando ? "Baixando o lote..." : "Baixar lote (ZIP)"}
+              </button>
+              <Hint text={n2220 === 0 ? `Nenhum S-2220 (ASO) pendente${empresa ? " desta empresa" : ""} agora. Quando houver, os rascunhos saem num só arquivo ZIP, para importar de uma vez no software do eSocial.`
+                : `${n2220 === 1 ? "O rascunho do S-2220 (ASO) pendente" : n2220 ? `Os ${n2220} rascunhos do S-2220 (ASO) pendentes` : "Os rascunhos do S-2220 (ASO) pendentes"}${empresa ? " desta empresa" : ""} num só arquivo ZIP, para importar de uma vez no software do eSocial. O LEIA-ME dentro dele diz o que falta em cada rascunho.`} />
+            </div>
+          )}
         </div>
         {error && (!data || antigo) ? <ErrorBox msg={error} retry={reload} /> : !data ? <Loading /> : (
           <section className="card flush" aria-labelledby="eventos-h" aria-busy={antigo} style={{ opacity: antigo ? 0.55 : 1, transition: "opacity .15s" }}>
@@ -249,6 +277,9 @@ function DadosAso({ dados, cat }: { dados: DadosS2220; cat: CatalogoOc | null })
   const tipo = cat?.tipos_exame.find((t) => t.chave === dados.tipo);
   const insc = dados.tp_insc === 1 ? mascaraCnpj(dados.inscricao) : dados.tp_insc === 2 ? mascaraCpf(dados.inscricao) : dados.inscricao;
   const semCodigo = dados.exames.filter((x) => !x.codigo).length;
+  // the results hidden from this person: the column and the indResult stay out (their XML goes without it too)
+  const comResultado = dados.exames.some((x) => x.ind !== undefined);
+  const ocultos = dados.exames.length > 0 && !comResultado;
   const resp = dados.responsavel ?? {};
   return (
     <>
@@ -266,7 +297,8 @@ function DadosAso({ dados, cat }: { dados: DadosS2220; cat: CatalogoOc | null })
           <Dado rotulo="Tipo de exame (tpExameOcup)">{`${tipo?.nome ?? TIPO_NOME[dados.tipo] ?? dados.tipo}${tipo ? ` · ${tipo.esocial}` : ""}`}</Dado>
           <Dado rotulo="Data do ASO (dtAso)">{dataBr(dados.data_aso)}</Dado>
           <Dado rotulo="Resultado (resAso)">{dados.conclusao === "apto" ? "Apto · 1" : dados.conclusao === "inapto" ? "Inapto · 2" : ""}</Dado>
-          <Dado rotulo="Resultado de cada exame">{dados.autoriza_resultado ? "Autorizado pelo trabalhador: o indResult vai no evento"
+          <Dado rotulo="Resultado de cada exame">{ocultos ? "Só quem tem acesso ao exame clínico vê o resultado e o envia (indResult)"
+            : dados.autoriza_resultado ? "Autorizado pelo trabalhador: o indResult vai no evento"
             : "Sem a autorização do trabalhador: o indResult não vai, pelo sigilo médico"}</Dado>
         </div>
       </div>
@@ -276,7 +308,7 @@ function DadosAso({ dados, cat }: { dados: DadosS2220; cat: CatalogoOc | null })
         {dados.exames.length === 0 ? <p className="small muted">Nenhum exame complementar realizado neste atendimento.</p> : (
           <div className="table-scroll">
             <table className="t sst-t">
-              <thead><tr><th>Exame</th><th>Data<Tag>dtExm</Tag></th><th>Código<Tag>procRealizado</Tag></th><th>Ordem<Tag>ordExame</Tag></th><th>Resultado<Tag>indResult</Tag></th></tr></thead>
+              <thead><tr><th>Exame</th><th>Data<Tag>dtExm</Tag></th><th>Código<Tag>procRealizado</Tag></th><th>Ordem<Tag>ordExame</Tag></th>{comResultado && <th>Resultado<Tag>indResult</Tag></th>}</tr></thead>
               <tbody>
                 {dados.exames.map((x, i) => (
                   <tr key={i}>
@@ -284,7 +316,7 @@ function DadosAso({ dados, cat }: { dados: DadosS2220; cat: CatalogoOc | null })
                     <td className="num">{dataBr(x.data) || falta("a data")}</td>
                     <td className="num">{x.codigo || falta("o código")}</td>
                     <td>{x.ord ? `${x.ord} · ${ORD_EXAME[x.ord] ?? ""}` : <span className="faint">—</span>}</td>
-                    <td>{x.ind ? `${x.ind} · ${IND_RESULT[x.ind] ?? ""}` : <span className="faint">—</span>}</td>
+                    {comResultado && <td>{x.ind ? `${x.ind} · ${IND_RESULT[x.ind] ?? ""}` : <span className="faint">—</span>}</td>}
                   </tr>
                 ))}
               </tbody>
@@ -441,30 +473,69 @@ function DispensarDrawer({ ev, onClose }: { ev: EventoEsocial; onClose: () => vo
 
 /* ---------------------------------------------------------------- the clinic's exam table */
 function TabelaExames({ cat, semCodigo }: { cat: CatalogoOc | null; semCodigo: string[] }) {
+  const [preparo, setPreparo] = useState<ExameComPreparo | null>(null);
   return (
     <section className="card flush" id="tabela-exames" aria-labelledby="tabela-exames-h">
       <div className="sst-card-h">
         <div className="col">
-          <h2 className="h3" id="tabela-exames-h" tabIndex={-1}>Tabela de exames (preço e código do eSocial)</h2>
-          <span className="small muted">O preço vale para a empresa sem preço próprio no contrato; o código da Tabela 27 vai em cada exame do S-2220. Desligado, o exame some das listas.</span>
+          <h2 className="h3" id="tabela-exames-h" tabIndex={-1}>Tabela de exames (preço, código do eSocial e preparo)</h2>
+          <span className="small muted">O preço vale para a empresa sem preço próprio no contrato; o código da Tabela 27 vai em cada exame do S-2220; o preparo vai na guia
+            de encaminhamento e no lembrete do colaborador. Desligado, o exame some das listas.</span>
         </div>
       </div>
       {!cat ? <div style={{ padding: 16 }}><Loading /></div> : (
         <div className="table-scroll">
           <table className="t sst-t sst-cartoes">
-            <thead><tr><th>Exame</th><th>Grupo</th><th>Área</th><th>Preço (R$)</th><th>Tabela 27</th><th>Ativo</th><th><span className="sr-only">Salvar</span></th></tr></thead>
-            <tbody>{cat.exames.map((x) => <LinhaExame key={x.chave} x={x} cat={cat} urgente={semCodigo.includes(x.nome)} />)}</tbody>
+            <thead><tr>
+              <th>Exame</th><th>Grupo</th><th>Área</th><th>Preço (R$)</th><th>Tabela 27</th>
+              <th>Preparo <Hint text="O que o colaborador faz antes do exame (jejum, repouso auditivo, levar os óculos). Vai na guia de encaminhamento e no lembrete pelo WhatsApp. Sem mudança da clínica, vale o texto que o Navid sugere." /></th>
+              <th>Ativo</th><th><span className="sr-only">Salvar</span></th>
+            </tr></thead>
+            <tbody>{cat.exames.map((x) => <LinhaExame key={x.chave} x={x} cat={cat} urgente={semCodigo.includes(x.nome)} onPreparo={() => setPreparo(x)} />)}</tbody>
           </table>
         </div>
       )}
+      {preparo && <PreparoDrawer x={preparo} onClose={() => setPreparo(null)} />}
     </section>
+  );
+}
+
+/** The catalog's exam with the preparation the guide and the reminder give the worker (GET /oc/catalogo): the clinic's
+ *  text, or Navid's own while the clinic has not changed it. */
+type ExameComPreparo = ExameCatalogo & { preparo?: string };
+const LIMITE_PREPARO = 400;  // as app/ocupacional.mudar_exame_catalogo keeps it
+
+/** The preparation of one exam, in its own window: a long text does not fit the table's line. Saved with the exam's PUT. */
+function PreparoDrawer({ x, onClose }: { x: ExameComPreparo; onClose: () => void }) {
+  const act = useAction();
+  const inicial = x.preparo ?? "";
+  const [texto, setTexto] = useState(inicial);
+  const mudou = texto.trim() !== inicial.trim();
+  const salvar = async () => {
+    if (!mudou) { onClose(); return; }
+    if (await act(() => api.put(`/oc/catalogo/exames/${x.chave}`, { preparo: texto.trim() }), `Preparo de ${x.nome} salvo.`) !== null) onClose();
+  };
+  return (
+    <Drawer centro pequeno title="Preparo do exame" sub={x.nome} onClose={onClose} sujo={mudou} footer={<>
+      <button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>
+      <button type="button" className="btn primary" disabled={!mudou} onClick={() => void salvar()}>Salvar preparo</button>
+    </>}>
+      <p className="small" style={{ margin: 0 }}>O que o colaborador precisa fazer antes deste exame. O texto vai na guia de encaminhamento e no lembrete do exame pelo WhatsApp.</p>
+      <div className="form">
+        <Field label="Preparo" hint="Frases curtas, para ler no celular. Vazio, a guia diz “Sem preparo”.">
+          <textarea className="input" rows={5} maxLength={LIMITE_PREPARO} value={texto} autoFocus onChange={(e) => setTexto(e.target.value)} />
+        </Field>
+        <span className={`limite ${texto.length >= LIMITE_PREPARO ? "cheio" : ""}`}>{texto.length} de {LIMITE_PREPARO}</span>
+      </div>
+      {!x.proprio && <p className="tiny muted" style={{ margin: 0 }}>Enquanto a clínica não muda, vale o texto que o Navid sugere para este exame.</p>}
+    </Drawer>
   );
 }
 
 const precoTexto = (v: number) => v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** One exam of the table: the price and the code are saved with the line's button (or Enter); the switch at once. */
-function LinhaExame({ x, cat, urgente }: { x: ExameCatalogo; cat: CatalogoOc; urgente: boolean }) {
+function LinhaExame({ x, cat, urgente, onPreparo }: { x: ExameComPreparo; cat: CatalogoOc; urgente: boolean; onPreparo: () => void }) {
   const act = useAction();
   const [preco, setPreco] = useState(() => precoTexto(x.preco));
   const [codigo, setCodigo] = useState(x.tabela27);
@@ -498,6 +569,13 @@ function LinhaExame({ x, cat, urgente }: { x: ExameCatalogo; cat: CatalogoOc; ur
             {urgente && !codigo && <Chip tone="warn">Falta</Chip>}
           </span>
         )}
+      </td>
+      <td className="meio sst-cel-inteira" data-rotulo="Preparo">
+        <button type="button" className="gt-preparo" onClick={onPreparo}>
+          <span className={`gt-preparo-t ${x.preparo ? "" : "gt-sem"}`}>{x.preparo || "Sem preparo"}</span>
+          <span className="sr-only">: editar o preparo de {x.nome}</span>
+          <Pencil size={13} aria-hidden />
+        </button>
       </td>
       <td className="meio" data-rotulo="Ativo">
         <input type="checkbox" role="switch" className="switch" checked={x.ativo} aria-label={`${x.nome} nas listas`} onChange={(e) => ativar(e.target.checked)} />

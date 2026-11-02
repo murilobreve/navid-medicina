@@ -145,7 +145,7 @@ table.t.sst-t th:last-child, table.t.sst-t td:last-child { padding-right: 16px; 
 .guia-busca { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; }
 .guia-busca .search { flex: 1 1 320px; max-width: 520px; }
 .guia-busca .search .input { width: 100%; min-width: 0; }
-.guia-secao { scroll-margin-top: 88px; display: flex; flex-direction: column; gap: 12px; }
+.guia-secao { scroll-margin-top: 88px; display: flex; flex-direction: column; gap: 12px; overflow-wrap: anywhere; }  /* long addresses (the eSocial's namespaces) wrap on a phone */
 .guia-secao > h2 { font-size: 20px; }
 .guia-secao .wiki-lista { line-height: 1.6; }
 .guia-rodape { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--line-soft); }

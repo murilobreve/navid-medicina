@@ -1,0 +1,95 @@
+/* Navid Medicina do Trabalho: management and commercial pieces (pages/oc/Indicadores, and the proposal, the expiry
+   report, the eSocial batch, the exams' preparation and the invoices' Pix in Empresa, Esocial and Faturamento).
+   Tokens from styles.css, so light and dark follow the app; the charts reuse its g- classes (Gestão). Every class
+   here starts with gt-. */
+
+/* ---------------------------------------------------------------- chart colours
+   Slots 3 and 4 of the app's validated categorical order (--viz-1 blue and --viz-2 orange are in styles.css), each
+   stepped for its own surface. Checked with the dataviz validator on the app's surfaces (#FAFBFD and #141D2C): adjacent
+   pairs pass in both modes; in light mode aqua and yellow sit under 3:1, so every chart that uses them keeps its legend,
+   the values in the tooltip and the table view. */
+:root { --gt-viz-3: #1baf7a; --gt-viz-4: #eda100; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --gt-viz-3: #199e70; --gt-viz-4: #c98500; } }
+:root[data-theme="dark"] { --gt-viz-3: #199e70; --gt-viz-4: #c98500; }
+
+/* ---------------------------------------------------------------- Indicadores */
+/* the filters: one row above everything they scope */
+.gt-filtros { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 16px; }
+.gt-filtros .toggle-row { align-self: auto; }
+.gt-filtro-rot { align-self: center; margin-right: 4px; }
+.gt-periodo { text-align: center; margin: -8px 0 0; }
+@media (max-width: 520px) {
+  .gt-filtros { flex-direction: column; align-items: stretch; }
+  .gt-filtros .toggle-row { width: 100%; justify-content: center; }
+  .gt-filtros select.input { width: 100% !important; min-width: 0 !important; }
+}
+/* a chart card's line under its title, centred as the title (styles.css, "centred titles") */
+.gt-sub { text-align: center; margin: -4px 0 0; }
+/* the total of each month, written on top of its column */
+.g-grafico text.gt-topo { fill: var(--ink); font-weight: 600; }
+.gt-ver-tabela { display: flex; justify-content: center; }
+/* the tables: a total line at the end */
+table.t.gt-t tfoot td { border-top: 1px solid var(--line); font-weight: 600; background: var(--surface-2); }
+table.t.gt-t td.gt-mes { white-space: nowrap; }
+table.t.gt-t th.r, table.t.gt-t td.r { text-align: right; }
+
+/* the companies: their header with the order, and each line's facts */
+.gt-card-h { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 16px; padding: 18px 16px 14px; border-bottom: 1px solid var(--line-soft); }
+.gt-card-h > .col { gap: 3px; min-width: 0; max-width: 640px; }
+.gt-ordem { display: flex; align-items: center; gap: 8px; }
+.gt-ordem select.input { width: auto; min-height: 36px; padding: 6px 10px; }
+.gt-nome { font-weight: 600; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.gt-nome:hover { text-decoration: underline; }
+.gt-ruim { color: var(--bad); font-weight: 600; }
+.gt-atencao { color: var(--warn); font-weight: 600; }
+.gt-emdia { display: flex; align-items: center; gap: 8px; min-width: 220px; }
+/* the same length on every line, so the bars compare (styles.css stretches .g-medidor: here it sits in the middle) */
+.gt-emdia .g-medidor { display: block; flex: none; width: 120px; align-self: center; }
+.gt-emdia b { min-width: 46px; text-align: right; font-variant-numeric: tabular-nums; }
+.gt-emdia .tiny { white-space: nowrap; }
+table.t.gt-t td { padding-top: 12px; padding-bottom: 12px; }
+/* on a phone the companies become cards: the name on top, the bar across, each number under its name (data-rotulo) */
+@media (max-width: 720px) {
+  .gt-card-h { flex-direction: column; align-items: stretch; text-align: left; }
+  .gt-ordem select.input { flex: 1; }
+  .table-scroll:has(> table.gt-cartoes) { overflow: visible; }
+  table.t.gt-cartoes thead { display: none; }
+  table.t.gt-cartoes, table.t.gt-cartoes tbody { display: block; width: 100%; }
+  table.t.gt-cartoes tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; padding: 14px 16px; border-bottom: 1px solid var(--line-soft); }
+  table.t.gt-cartoes tr:last-child { border-bottom: 0; }
+  table.t.gt-cartoes td, table.t.gt-cartoes td.r { display: block; border: 0; padding: 0; min-width: 0; text-align: left; }
+  table.t.gt-cartoes .gt-cel-titulo { grid-column: 1 / -1; font-size: 15px; order: -2; }
+  table.t.gt-cartoes .gt-cel-inteira { grid-column: 1 / -1; order: -1; }
+  table.t.gt-cartoes td[data-rotulo]::before { content: attr(data-rotulo); display: block; margin-bottom: 2px; color: var(--muted); font-size: 11.5px; font-weight: 400; }
+  table.t.gt-cartoes tbody tr.click:hover td { background: none; }
+  table.t.gt-cartoes tbody tr.click:active { background: var(--surface-2); }
+  .gt-emdia { min-width: 0; }
+  .gt-emdia .g-medidor { flex: 1 1 auto; width: auto; min-width: 60px; }
+}
+
+/* ---------------------------------------------------------------- Empresa: the proposal and the expiry report */
+/* the days to choose (validity, horizon): a label over a row of radios */
+.gt-escolha { gap: 8px; }
+.gt-escolha .toggle-row { width: fit-content; max-width: 100%; }
+.gt-folha { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: center; gap: 12px 16px; }
+.gt-folha .gt-escolha { flex: 0 1 auto; }
+.gt-conferir { display: flex; flex-direction: column; gap: 6px; }
+.gt-conferir > b { font-size: 12.5px; font-weight: 600; }
+.gt-hoje { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* ---------------------------------------------------------------- eSocial: the exam's preparation */
+.gt-preparo { all: unset; box-sizing: border-box; display: flex; align-items: flex-start; gap: 6px; width: 100%; min-width: 170px; max-width: 280px; padding: 6px 8px; margin: -6px -8px;
+  border-radius: 7px; cursor: pointer; font-size: 12.5px; line-height: 1.4; color: var(--ink); }
+.gt-preparo:hover { background: var(--surface-2); }
+.gt-preparo:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.gt-preparo svg { flex: none; margin-top: 2px; color: var(--muted); }
+.gt-preparo-t { flex: 1 1 auto; min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.gt-preparo-t.gt-sem { color: var(--faint); font-style: italic; }
+@media (max-width: 720px) { .gt-preparo { max-width: none; margin: 0; background: var(--surface-2); } }
+.gt-previa { background: var(--surface-2); border: 1px solid var(--line-soft); border-radius: 10px; padding: 10px 12px; font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+.gt-previa p { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ---------------------------------------------------------------- Faturamento: the invoice's Pix */
+.gt-pix .code { user-select: all; -webkit-user-select: all; max-height: 132px; overflow: auto; }
+.gt-pix .pix-box { align-items: center; }
+@media (max-width: 860px) { .gt-pix .pix-box { justify-items: center; } .gt-pix .pix-box > .col { width: 100%; } }

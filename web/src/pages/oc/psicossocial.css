@@ -1,0 +1,246 @@
+/* Psicossocial (NR-1): the clinic's tab inside SST (pages/oc/PsicossocialOc) and the anonymous survey the workers answer
+   on their phones (pages/oc/PesquisaPublica). Tokens from styles.css, so light and dark follow the app, and the public
+   page wears the clinic's colours (lib/marca aplicarMarca). Every class starts with ps-. */
+
+/* ================================================================ the clinic's tab */
+
+/* ---------------------------------------------------------------- the method, folded */
+.card.ps-explica { padding: 0; }
+.ps-explica > summary { list-style: none; display: flex; align-items: center; gap: 12px; padding: 14px 16px; cursor: pointer; border-radius: var(--radius); }
+.ps-explica > summary::-webkit-details-marker { display: none; }
+.ps-explica > summary:hover { background: var(--surface-2); }
+.ps-explica > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ps-explica > summary > .col { gap: 2px; min-width: 0; }
+.ps-explica > summary > .ps-icone { flex: none; color: var(--muted); }
+.ps-explica[open] > summary { border-radius: var(--radius) var(--radius) 0 0; border-bottom: 1px solid var(--line-soft); }
+.ps-seta { margin-left: auto; flex: none; color: var(--muted); transition: transform .15s; }
+details[open] > summary .ps-seta { transform: rotate(180deg); }
+.ps-explica-corpo { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 18px 32px; padding: 16px 16px 20px; }
+.ps-pontos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; font-size: 13.5px; line-height: 1.5; }
+.ps-pontos b { font-weight: 600; }
+.ps-fatores-mte { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ps-fatores-mte h3 { font-size: 14px; }
+.ps-fatores-mte ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: 13px; color: var(--ink); }
+.ps-fatores-mte ol li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 860px) { .ps-explica-corpo { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------------------------------------------------------------- a new survey (the drawer) */
+.ps-escolha { display: flex; align-items: center; gap: 9px; min-height: 34px; font-size: 13.5px; cursor: pointer; }
+.ps-escolha input { margin: 0; flex: none; }
+
+/* ---------------------------------------------------------------- the list */
+.ps-resumo { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.ps-carregando { display: inline-block; width: 46px; height: 12px; border-radius: 4px; background: var(--il-suave); vertical-align: middle; }
+
+/* ---------------------------------------------------------------- a survey */
+.ps-voltar { align-self: flex-start; margin: -6px 0 -8px -10px; }
+.ps-cabeca { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px 20px; flex-wrap: wrap; }
+.ps-cabeca > .col { gap: 6px; min-width: 0; flex: 1 1 340px; }
+.ps-cabeca h2 { font-size: 21px; overflow-wrap: anywhere; }
+.ps-cabeca h2:focus { outline: none; }
+.ps-acoes { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .ps-acoes { width: 100%; }
+  .ps-acoes > .btn { flex: 1 1 auto; }
+}
+.ps-feito { display: flex; align-items: center; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; }
+.ps-feito > span { display: inline-flex; align-items: baseline; gap: 4px 8px; flex-wrap: wrap; min-width: 0; }
+.ps-feito svg { flex: none; align-self: center; }
+
+/* the result beside the link to send, one under the other below a computer's width */
+.ps-grade { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 1100px) { .ps-grade { grid-template-columns: minmax(0, 1fr); } }
+.ps-resultado, .ps-divulgar { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.ps-titulo { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; }
+.ps-titulo > .col { gap: 2px; min-width: 0; }
+.ps-grupos.toggle-row { padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.ps-grupos .opt { min-height: 36px; }
+
+/* waiting for the minimum of answers */
+.ps-aguarda { display: flex; gap: 14px; align-items: flex-start; padding: 16px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line-soft); }
+.ps-aguarda > svg { flex: none; color: var(--muted); margin-top: 2px; }
+.ps-aguarda .col { gap: 8px; min-width: 0; flex: 1; }
+.ps-meta { display: block; height: 8px; border-radius: 4px; background: var(--line-soft); overflow: hidden; max-width: 320px; }
+.ps-meta > i { display: block; height: 100%; background: var(--info); border-radius: 0 4px 4px 0; }
+
+/* each factor: its name, the score (0 to 100) as a bar in the level's colour, the number and the level. The track is
+   split in fifths, the steps of the probability (normas.probabilidade_psicossocial) */
+.ps-fatores { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.ps-fator { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(110px, 1fr) 44px 92px; grid-template-areas: "nome barra pontos nivel";
+  align-items: center; gap: 6px 14px; padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
+.ps-fator:last-child { border-bottom: 0; }
+.ps-fator-nome { grid-area: nome; font-size: 13.5px; line-height: 1.35; min-width: 0; overflow-wrap: anywhere; }
+.ps-fator-pontos { grid-area: pontos; text-align: right; font-weight: 600; font-size: 14px; font-variant-numeric: tabular-nums; }
+.ps-fator-nivel { grid-area: nivel; display: flex; }
+.ps-trilho { grid-area: barra; position: relative; height: 10px; min-width: 0;
+  background: repeating-linear-gradient(90deg, var(--surface-2) 0, var(--surface-2) calc(20% - 2px), transparent calc(20% - 2px), transparent 20%); }
+.ps-trilho > i { position: absolute; left: 0; top: 0; bottom: 0; min-width: 3px; border-radius: 0 4px 4px 0; background: var(--muted); }
+.ps-trilho > i.ok { background: var(--ok); }
+.ps-trilho > i.warn { background: var(--warn); }
+.ps-trilho > i.bad { background: var(--bad); }
+.ps-escala { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(110px, 1fr) 44px 92px; gap: 0 14px; font-size: 11px; color: var(--muted); padding-bottom: 4px; border-bottom: 1px solid var(--line-soft); }
+.ps-escala > span:nth-child(2) { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) {
+  /* the level's column as wide as its widest chip, so every track has the same length (one scale for all bars) */
+  .ps-fator { grid-template-columns: minmax(0, 1fr) 40px 84px; grid-template-areas: "nome nome nome" "barra pontos nivel"; gap: 6px 10px; }
+  .ps-escala { grid-template-columns: minmax(0, 1fr) 40px 84px; gap: 0 10px; }
+  .ps-escala > span:first-child, .ps-escala > span:nth-child(n+3) { display: none; }
+}
+@media (forced-colors: active) { .ps-trilho { border: 1px solid CanvasText; } .ps-trilho > i { background: CanvasText !important; forced-color-adjust: none; } }
+
+.ps-nota-grupo { font-size: 12.5px; color: var(--muted); }
+.ps-como { border-top: 1px solid var(--line-soft); padding-top: 12px; }
+.ps-como > summary { list-style: none; display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 500; font-size: 13.5px; min-height: 36px; border-radius: 6px; }
+.ps-como > summary::-webkit-details-marker { display: none; }
+.ps-como > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ps-como > summary .ps-seta { margin-left: 0; }
+.ps-como-corpo { display: flex; flex-direction: column; gap: 10px; padding-top: 8px; font-size: 13px; line-height: 1.5; }
+.ps-niveis { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ps-niveis li { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 10px; align-items: baseline; }
+
+/* the link, the ready message and the QR code */
+.ps-url { display: block; margin: 0; }
+.ps-bloco { display: flex; flex-direction: column; gap: 8px; }
+.ps-rotulo { font-size: 12.5px; font-weight: 500; color: var(--ink); }
+.ps-msg { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.5; background: var(--surface-2); border: 1px solid var(--line-soft); border-radius: 8px; padding: 10px 12px; }
+.ps-botoes { display: flex; flex-wrap: wrap; gap: 6px; }
+.ps-qr { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 14px; align-items: start; padding-top: 14px; border-top: 1px solid var(--line-soft); }
+.ps-qr > .col { gap: 6px; min-width: 0; }
+.ps-qr img, .ps-qr .ps-qr-vazio { width: 132px; height: 132px; border-radius: 8px; background: #FFFFFF; padding: 6px; border: 1px solid var(--line); display: block; }
+.ps-qr .ps-qr-vazio { background: var(--surface-2); }
+@media (max-width: 420px) { .ps-qr { grid-template-columns: minmax(0, 1fr); } }
+
+.ps-zona { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; padding-top: 4px; }
+
+/* the poster for the notice board: only on paper, while it prints (body.ps-imprimindo) */
+#ps-cartaz { display: none; }
+@media print {
+  body.ps-imprimindo { background: #FFFFFF !important; }
+  body.ps-imprimindo > *:not(#ps-cartaz) { display: none !important; }
+  body.ps-imprimindo #ps-cartaz { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12pt; padding: 6mm 4mm; color: #0A101B; font-family: var(--font-body); }
+  #ps-cartaz .ps-c-clinica { font-size: 12pt; color: #3A4250; }
+  #ps-cartaz h1 { font: 700 30pt/1.1 var(--font-display); letter-spacing: -0.02em; color: #0A101B; max-width: 17cm; }
+  #ps-cartaz .ps-c-empresa { font-size: 16pt; font-weight: 600; }
+  #ps-cartaz img { width: 9.5cm; height: 9.5cm; image-rendering: pixelated; }
+  #ps-cartaz .ps-c-passo { font-size: 16pt; font-weight: 600; max-width: 16cm; }
+  #ps-cartaz .ps-c-sigilo { font-size: 12.5pt; line-height: 1.45; color: #2A3240; max-width: 15.5cm; }
+  #ps-cartaz .ps-c-url { font: 10pt var(--font-mono); color: #2A3240; word-break: break-all; max-width: 17cm; }
+  #ps-cartaz .ps-c-pe { font-size: 9.5pt; color: #5A6270; }
+}
+
+/* ================================================================ the public survey (a phone first) */
+/* the main colour: the clinic's dark one in light, its accent in the dark (as on its other public pages) */
+.ps-pub { --ps-acao: var(--graphite); --ps-sobre-acao: var(--on-graphite, #FFFFFF); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ps-pub { --ps-acao: var(--brand); --ps-sobre-acao: var(--on-brand); } }
+:root[data-theme="dark"] .ps-pub { --ps-acao: var(--brand); --ps-sobre-acao: var(--on-brand); }
+
+.ps-pub { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; background: var(--bg);
+  padding: 0 16px calc(20px + env(safe-area-inset-bottom, 0px)); }
+.ps-pub .btn.primary { background: var(--ps-acao); border-color: var(--ps-acao); color: var(--ps-sobre-acao); }
+.ps-pub .btn.primary:hover:not(:disabled) { background: color-mix(in oklab, var(--ps-acao) 86%, var(--surface)); border-color: color-mix(in oklab, var(--ps-acao) 86%, var(--surface)); }
+.ps-pub .btn:focus-visible { outline-color: var(--ps-acao); }
+.ps-pub-capa { align-self: stretch; height: 92px; margin: 0 -16px; }
+.ps-pub-capa[data-capa="foto"] { height: 120px; }
+.ps-pub-marca { position: relative; display: flex; align-items: center; gap: 10px; max-width: 100%; margin-top: -24px; padding: 6px 16px 6px 6px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 999px; box-shadow: var(--lift-pop); }
+.ps-pub-marca b { font: 500 15px/1.25 var(--font-display); min-width: 0; overflow-wrap: anywhere; }
+.ps-pub.sem-capa { padding-top: 16px; }
+.ps-pub.sem-capa .ps-pub-marca { margin-top: 8px; }
+.ps-pub-main { width: min(560px, 100%); margin-top: 16px; }
+.ps-pub-main:focus { outline: none; }
+.card.ps-pub-card { padding: 22px 18px 24px; display: flex; flex-direction: column; gap: 18px; }
+.ps-pub-card h1 { font-size: 25px; line-height: 1.2; overflow-wrap: anywhere; }
+.ps-pub-card h1:focus, .ps-pub-card legend:focus { outline: none; }
+.ps-pub-card p { line-height: 1.55; }
+.ps-pub-pe { width: min(560px, 100%); display: flex; flex-direction: column; align-items: center; gap: 2px; margin-top: 16px; text-align: center; }
+.ps-pub-pe > p { font-size: 12.5px; color: var(--muted); max-width: 44ch; }
+@media (min-width: 641px) {
+  .ps-pub-capa { height: 128px; }
+  .ps-pub-capa[data-capa="foto"] { height: 160px; }
+  .ps-pub-main { margin-top: 22px; }
+  .card.ps-pub-card { padding: 30px 32px 32px; }
+  .ps-pub-card h1 { font-size: 28px; }
+}
+.ps-sobre { font-size: 13px; color: var(--muted); font-weight: 500; }
+.ps-topo { display: flex; flex-direction: column; gap: 6px; }
+.ps-fatos { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.ps-fatos li { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line-soft); font-size: 13px; }
+.ps-fatos svg { flex: none; color: var(--muted); }
+.ps-largo { width: 100%; }
+.ps-pub .btn.lg { min-height: 52px; font-size: 16px; }
+.ps-erro { color: var(--bad); font-size: 13.5px; font-weight: 500; }
+.ps-aviso { padding: 10px 14px; border-radius: 10px; background: var(--warn-soft); color: var(--ink); border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent); font-size: 14px; }
+.ps-discreto { align-self: center; background: none; border: 0; padding: 12px 8px; color: var(--muted); font: inherit; font-size: 13.5px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; border-radius: 6px; }
+.ps-discreto:hover { color: var(--ink); }
+.ps-discreto:focus-visible { outline: 2px solid var(--ps-acao); outline-offset: 2px; }
+
+/* the choices: the sector and the answers, a whole line to the finger */
+.ps-grupo-pub { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.ps-grupo-pub > legend { padding: 0; margin-bottom: 4px; font: 600 16px/1.35 var(--font-display); letter-spacing: -0.01em; color: var(--ink); }
+.ps-grupo-pub .ps-dica { font-size: 13px; color: var(--muted); margin-top: -4px; }
+.ps-opcoes { display: flex; flex-direction: column; gap: 8px; }
+.ps-setores { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: 8px; }
+.ps-opcao { position: relative; display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--surface); font-size: 16.5px; font-weight: 500; line-height: 1.3; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: border-color .12s, background-color .12s, box-shadow .12s; }
+.ps-setores .ps-opcao { min-height: 50px; font-size: 15.5px; }
+.ps-opcao:hover { border-color: var(--faint); }
+.ps-opcao:has(input:checked) { border-color: var(--ps-acao); box-shadow: inset 0 0 0 1px var(--ps-acao); background: var(--brand-soft); }
+.ps-opcao:has(input:focus-visible) { outline: 2px solid var(--ps-acao); outline-offset: 2px; }
+.ps-opcao > span { min-width: 0; overflow-wrap: anywhere; }
+.ps-opcao input.ps-radio { appearance: none; -webkit-appearance: none; margin: 0; width: 24px; height: 24px; flex: none; border-radius: 50%;
+  border: 2px solid var(--faint); background: var(--surface); display: grid; place-items: center; cursor: pointer; }
+.ps-opcao input.ps-radio::after { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--ps-acao); transform: scale(0); transition: transform .12s; }
+.ps-opcao input.ps-radio:checked { border-color: var(--ps-acao); }
+.ps-opcao input.ps-radio:checked::after { transform: scale(1); }
+.ps-opcao input.ps-radio:focus-visible { outline: none; }
+/* how often, drawn: four steps from "nunca" (none) to "sempre" (all four) */
+.ps-freq { margin-left: auto; display: inline-flex; align-items: flex-end; gap: 3px; height: 16px; flex: none; }
+.ps-freq i { width: 4px; border-radius: 2px; background: var(--line); }
+.ps-freq i:nth-child(1) { height: 6px; }
+.ps-freq i:nth-child(2) { height: 9px; }
+.ps-freq i:nth-child(3) { height: 12px; }
+.ps-freq i:nth-child(4) { height: 16px; }
+.ps-freq i.on { background: var(--muted); }
+.ps-opcao:has(input:checked) .ps-freq i.on { background: var(--ps-acao); }
+@media (forced-colors: active) {
+  .ps-opcao:has(input:checked) { outline: 3px solid Highlight; }
+  .ps-opcao input.ps-radio::after { background: CanvasText; forced-color-adjust: none; }
+  .ps-freq i { background: GrayText; forced-color-adjust: none; }
+  .ps-freq i.on { background: CanvasText; }
+}
+
+/* one statement at a time */
+.ps-progresso { display: flex; flex-direction: column; gap: 8px; }
+.ps-progresso-txt { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ps-progresso-trilho { display: block; height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; box-shadow: inset 0 0 0 1px var(--line-soft); }
+.ps-progresso-trilho > i { display: block; height: 100%; border-radius: 0 3px 3px 0; background: var(--brand-line); transition: width .25s ease; }
+.ps-pergunta { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.ps-pergunta > legend { padding: 0; margin-bottom: 14px; font: 600 21px/1.35 var(--font-display); letter-spacing: -0.015em; color: var(--ink); overflow-wrap: anywhere; }
+.ps-eyebrow { font-size: 13.5px; color: var(--muted); margin-bottom: -8px; }
+.ps-nav { display: flex; justify-content: space-between; gap: 10px; }
+.ps-nav .btn { min-height: 48px; }
+.ps-nav .btn:only-child { margin-left: auto; }
+@media (min-width: 641px) { .ps-pergunta > legend { font-size: 23px; } }
+
+/* the review before sending */
+.ps-revisao { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.ps-revisao li + li { border-top: 1px solid var(--line-soft); }
+.ps-revisao button { width: 100%; display: grid; grid-template-columns: 26px minmax(0, 1fr); grid-template-areas: "n t" ". r"; gap: 3px 8px; padding: 12px 14px;
+  background: var(--surface); border: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; min-height: 52px; }
+.ps-revisao button:hover { background: var(--surface-2); }
+.ps-revisao button:focus-visible { outline: 2px solid var(--ps-acao); outline-offset: -3px; border-radius: 10px; }
+.ps-rev-n { grid-area: n; color: var(--muted); font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.ps-rev-txt { grid-area: t; font-size: 14px; line-height: 1.4; }
+.ps-rev-resp { grid-area: r; font-size: 13.5px; font-weight: 600; }
+.ps-revisao button.falta { background: var(--warn-soft); }
+.ps-revisao button.falta .ps-rev-resp { color: var(--warn); }
+.ps-setor-escolhido { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 12px 10px 14px; border-radius: 10px; background: var(--surface-2); font-size: 14px; }
+
+/* the end: sent, already answered, closed, gone */
+.ps-fim { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 10px 0 4px; }
+.ps-fim p { max-width: 42ch; }
+.ps-fim-icone { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--brand-soft); color: var(--ps-acao); margin-bottom: 4px; }
+.ps-fim-icone.neutro { background: var(--surface-2); color: var(--muted); }
+.ps-esqueleto { display: grid; gap: 12px; }
+.ps-esqueleto i { display: block; height: 14px; border-radius: 6px; background: var(--il-suave); }

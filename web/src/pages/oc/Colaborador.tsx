@@ -41,7 +41,8 @@ export default function Colaborador({ id }: { id: number }) {
   const aberto = p.atendimentos.find((a) => ABERTOS.includes(a.status));
   const funcao = [p.cargo, p.setor].filter(Boolean).join(" · ");
   const convocar = async () => {
-    const r = await act(() => api.post<Convocacao>(`/oc/trabalhadores/${id}/convocar`, {}));
+    // previa: the message only; the convocation is recorded when it is copied or opened in WhatsApp (MensagemPronta)
+    const r = await act(() => api.post<Convocacao>(`/oc/trabalhadores/${id}/convocar`, { previa: true }));
     // the server's text can end a pending item's sentence twice ("atividades.. Qual"): one period, and the WhatsApp
     // link made here from the text as shown
     if (r) setConv({ mensagem: r.mensagem.replace(/(?<!\.)\.\.(?=\s)/g, "."), telefone: r.telefone });
@@ -92,7 +93,8 @@ export default function Colaborador({ id }: { id: number }) {
       {janela === "afastar" && <RegistrarAfastamento p={p} cat={cat} onClose={() => setJanela(null)} />}
       {janela === "desligar" && <Desligamento p={p} marcar={marcar} onClose={() => setJanela(null)} />}
       {encerrar && <EncerrarAfastamento a={encerrar} onClose={() => setEncerrar(null)} />}
-      {conv && <MensagemPronta titulo={`Convocação de ${first(p.nome)}`} mensagem={conv.mensagem} telefone={conv.telefone} whatsapp={conv.whatsapp} onClose={() => setConv(null)} />}
+      {conv && <MensagemPronta titulo={`Convocação de ${first(p.nome)}`} mensagem={conv.mensagem} telefone={conv.telefone} whatsapp={conv.whatsapp}
+        onClose={() => setConv(null)} onEnviado={() => { void api.post(`/oc/trabalhadores/${id}/convocar`, {}).then(reload, () => {}); }} />}
     </>
   );
 }
