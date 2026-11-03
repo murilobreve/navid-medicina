@@ -18,6 +18,15 @@ if not errorlevel 1 (
   exit /b 1
 )
 
+rem o fly.toml e o Navid de verdade, com os pacientes: so a main vai para ele (a branch da medicina do trabalho tem o
+rem publicar-teste-medicina.bat, que publica num app separado)
+set "BRANCH="
+if exist .git (
+  where git >nul 2>nul
+  if not errorlevel 1 for /f "delims=" %%B in ('git rev-parse --abbrev-ref HEAD') do set "BRANCH=%%B"
+)
+if defined BRANCH if /i not "%BRANCH%"=="main" goto :outra_branch
+
 if exist .git (
   where git >nul 2>nul
   if not errorlevel 1 (
@@ -45,6 +54,12 @@ echo Publicado.
 call fly status
 pause
 exit /b 0
+
+:outra_branch
+echo Esta pasta esta na branch %BRANCH%. O publicar.bat publica no Navid de verdade, e so a partir da main.
+echo Para testar a medicina do trabalho num servidor separado, use o publicar-teste-medicina.bat.
+pause
+exit /b 1
 
 :testes
 echo.

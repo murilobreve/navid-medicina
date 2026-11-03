@@ -10,6 +10,8 @@ Cria, na pasta "dados" (a mesma do rodar-local), a clínica "Ocupar Saúde Ocupa
 
 Rode uma vez, com o Navid parado:   uv run python ferramentas/exemplo_medicina_trabalho.py
 Depois ligue o Navid (./rodar-local.sh ou rodar-local.bat) e entre com os e-mails que o script mostra no fim.
+No servidor de teste do Fly (fly.medicina-teste.toml), o publicar-teste-medicina.bat roda este script lá dentro, com uma
+senha sorteada (NAVID_DEMO_SENHA); num servidor do Navid de verdade ele se recusa a rodar.
 Todos os nomes, CPFs e CNPJs são inventados (com dígitos válidos)."""
 
 from __future__ import annotations
@@ -22,13 +24,15 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ))
-os.environ.setdefault("NAVID_2FA", "0")  # só para este script: os convites e logins de exemplo não pedem código
+# só neste processo (o servidor continua pedindo o código): os convites e logins de exemplo não pedem código
+os.environ["NAVID_2FA"] = "0"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app import central, db, main  # noqa: E402
 
-SENHA = "navid-demo-1"
+SENHA = os.environ.get("NAVID_DEMO_SENHA") or "navid-demo-1"  # no servidor de teste, uma senha só dele
+SERVIDOR = os.environ.get("FLY_APP_NAME") or ""
 DONO = "helena@ocupar.exemplo.com.br"
 random.seed(42)
 
@@ -66,13 +70,29 @@ def ok(r, o_que: str):
 def main_() -> None:
     hoje = db.now().date()
     agora = db.now()
+    if SERVIDOR and os.environ.get("NAVID_SERVIDOR_TESTE") != "1":
+        raise SystemExit("Este é um servidor do Navid de verdade: a clínica de exemplo só entra no servidor de teste (fly.medicina-teste.toml).")
+    if len(SENHA) < 8:
+        raise SystemExit("A senha de exemplo (NAVID_DEMO_SENHA) precisa ter pelo menos 8 caracteres.")
     c = TestClient(main.app)
     if central.psi_existe(DONO):
-        print(f"A clínica de exemplo já existe (e-mail {DONO}). Para criar de novo, apague a pasta dados (com o Navid parado).")
+        if os.environ.get("NAVID_DEMO_SENHA"):
+            # o servidor de teste pediu de novo (de outro computador, ou o .fly-teste-medicina se perdeu): as contas de exemplo
+            # passam a usar a senha nova, para valer a que o script mostrou e guardou
+            from app import auth
+            for slug in central.consultorios_do_email(DONO):
+                with db.usar(central.caminho(slug)), db.tx() as t:
+                    ids = [r[0] for r in t.execute("SELECT id FROM users WHERE email LIKE '%.exemplo.com.br' AND senha != '!'")]
+                    t.execute("UPDATE users SET senha = ? WHERE email LIKE '%.exemplo.com.br' AND senha != '!'", (auth.hash_senha(SENHA),))
+                    t.executemany("DELETE FROM auth_sessions WHERE user_id = ?", [(i,) for i in ids])
+            print(f"A clínica de exemplo já existe (e-mail {DONO}). As contas de exemplo passam a usar a senha: {SENHA}")
+            return
+        print(f"A clínica de exemplo já existe (e-mail {DONO})." + ("" if SERVIDOR else " Para criar de novo, apague a pasta dados (com o Navid parado)."))
         return
     print("Criando a clínica de exemplo...")
     ok(c.post("/api/auth/criar-consultorio", json={"nome": "Dra. Helena Prado", "email": DONO, "senha": SENHA, "crp": "123456",
-                                                   "nome_consultorio": "Ocupar Saúde Ocupacional", "ramo": "medicina_trabalho"}), "criar a clínica")
+                                                   "nome_consultorio": "Ocupar Saúde Ocupacional", "ramo": "medicina_trabalho",
+                                                   "codigo": os.environ.get("NAVID_CODIGO_CADASTRO") or ""}), "criar a clínica")
     slug = c.get("/api/auth/estado").json()["user"]["slug"]
     with db.usar(central.caminho(slug)), db.tx() as t:
         t.execute("UPDATE profile SET telefone = '19988887777', cidade = 'Campinas', end_uf = 'SP', end_logradouro = 'Av. das Indústrias, 1200', "
@@ -297,7 +317,8 @@ def main_() -> None:
     ok(c.post(f"/api/oc/empresas/{metal['id']}/solicitacoes", json={"texto": "Precisamos do CPF e da data de nascimento de quem entra na prensa na semana que vem."}),
        "pedir dados")
 
-    print("\nPronto. Ligue o Navid (./rodar-local.sh ou rodar-local.bat) e abra http://localhost:8000/entrar")
+    print(f"\nPronto. Abra https://{SERVIDOR}.fly.dev/entrar" if SERVIDOR else
+          "\nPronto. Ligue o Navid (./rodar-local.sh ou rodar-local.bat) e abra http://localhost:8000/entrar")
     print(f"Senha de todos: {SENHA}\n")
     print("Clínica (acesso principal, vê tudo):  ", DONO)
     for nome, email, funcao, _, _ in equipe:
@@ -306,7 +327,7 @@ def main_() -> None:
     print("  Metal Vale, master:               rita.rh@metalvale.exemplo.com.br")
     print("  Bom Preço, master:                joana.rh@bompreco.exemplo.com.br")
     print("  Bom Preço, só o Açougue:          sergio.acougue@bompreco.exemplo.com.br")
-    print("\nNo seu computador, o código de entrada aparece na própria tela (NAVID_CODIGOS_NA_TELA).")
+    print(f"\n{'No servidor de teste' if SERVIDOR else 'No seu computador'}, o código de entrada aparece na própria tela (NAVID_CODIGOS_NA_TELA).")
 
 
 AUDIO_NORMAL = {"od": {"aerea": {"250": 10, "500": 10, "1000": 15, "2000": 15, "3000": 20, "4000": 20, "6000": 20, "8000": 15}},

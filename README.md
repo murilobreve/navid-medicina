@@ -404,10 +404,11 @@ Dois cliques em `rodar-na-internet.bat`. Ele instala o `cloudflared` (o programa
 | `rodar-na-internet.bat` | Roda o Navid no seu PC e abre um endereço `https` público e gratuito pelo Cloudflare, para pacientes e outros psicólogos | quem quer testar com pessoas de fora sem pagar hospedagem |
 | `baixar-e-rodar.bat` | Funciona sozinho em qualquer PC: instala Git, uv e Node.js se faltarem, baixa a `main` do GitHub para `%USERPROFILE%\Navid` (ou traz a versão mais nova) e roda o `rodar-local.bat`. Os `dados` ficam entre as atualizações; mudanças à mão no código dessa pasta são descartadas | quem quer usar a versão mais nova sem mexer no código (precisa de acesso ao repositório no GitHub) |
 | `configurar-fly.bat` | Primeira vez no Fly: instala o `fly`, entra na conta, cria o app e o disco em São Paulo e publica | só quem cria o app, uma vez |
-| `publicar.bat` | Traz as mudanças do GitHub, roda os testes e publica no Fly. Se um teste falhar, não publica nada | os dois, toda vez que mudar algo |
+| `publicar.bat` | Traz as mudanças do GitHub, roda os testes e publica no Fly. Se um teste falhar, não publica nada. Só publica a partir da `main` | os dois, toda vez que mudar algo |
+| `publicar-teste-medicina.bat` | Na branch `navid-medicina-do-trabalho`: cria (na primeira vez) e publica o servidor de teste da Medicina do Trabalho, um app separado no Fly, com a clínica de exemplo. Veja o [MEDICINA-DO-TRABALHO.md](MEDICINA-DO-TRABALHO.md) | quem testa a medicina do trabalho |
 | `ver-logs.bat` | Mostra o que está acontecendo no servidor do Fly | quando algo der errado |
 
-No Mac ou Linux: `./rodar-local.sh` e `./publicar.sh`.
+No Mac ou Linux: `./rodar-local.sh`, `./publicar.sh` e `./publicar-teste-medicina.sh`.
 
 **O amigo publicando no mesmo app:** quem criou o app roda `fly tokens create deploy -x 999999h` e manda a chave para o amigo por um canal privado. O amigo salva a chave num arquivo `.fly-token` na pasta do Navid. O `publicar.bat` usa esse arquivo, sem precisar de login no Fly. A chave só publica este app, e o `.gitignore` impede que ela vá para o GitHub. O `fly.toml` com o nome do app precisa estar igual nos dois computadores (vai junto pelo GitHub).
 

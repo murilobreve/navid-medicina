@@ -28,6 +28,8 @@ jobs:
 
   publicar:
     needs: testes
+    # só a main vai para o Navid de verdade: "Run workflow" numa outra branch (a da medicina do trabalho) roda só os testes
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     concurrency: deploy-fly   # um deploy de cada vez
     steps:

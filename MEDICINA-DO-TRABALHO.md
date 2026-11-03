@@ -44,6 +44,36 @@ Os serviços básicos da clínica, como combinado na reunião:
    No computador, o código de entrada aparece na própria tela. Para recomeçar do zero, apague a pasta `dados` com o Navid parado.
 3. Para testar a Íris (secretária com IA), ponha a chave da Anthropic em `dados/config-local.txt` (`ANTHROPIC_API_KEY=...`), como no Navid de sempre.
 
+## Testar no Fly (servidor de teste)
+
+O mesmo código e o mesmo jeito de publicar do Navid, mas num **app separado** no Fly: o `navid-medicina-teste`, em São Paulo, com disco próprio. O app do `fly.toml` (`navid-olattw`) é o Navid de verdade, com os psicólogos e pacientes do piloto, e esta branch não vai para ele: as telas dela são as da medicina do trabalho e todo cadastro novo vira clínica de medicina do trabalho. Por isso o `publicar.bat`, o `publicar.sh` e a publicação automática do GitHub só publicam a partir da `main`.
+
+1. Na branch `navid-medicina-do-trabalho`, dê dois cliques em `publicar-teste-medicina.bat` (no Mac ou Linux: `./publicar-teste-medicina.sh`). Ele:
+   - instala o programa do Fly, se faltar, e entra na sua conta (abre o navegador);
+   - cria o app `navid-medicina-teste` e o disco `dados` em São Paulo. Se o nome já for de outra pessoa no Fly, pede outro;
+   - sorteia um **código de cadastro**: o endereço fica aberto na internet, e só cria clínica nova quem souber o código;
+   - se o `dados/config-local.txt` tiver a chave da Anthropic, pergunta se pode copiá-la para o servidor, para a Íris funcionar lá;
+   - publica a versão desta pasta (a primeira vez leva uns 5 minutos);
+   - pergunta se deve pôr a **clínica de exemplo** no servidor. Ela é a mesma do computador, com uma senha sorteada só para o servidor.
+2. No fim, ele mostra o endereço (`https://navid-medicina-teste.fly.dev`), o código de cadastro e a senha da clínica de exemplo, e guarda os três no arquivo `.fly-teste-medicina` desta pasta, que não vai para o GitHub. Os e-mails da clínica de exemplo são os da tabela acima.
+3. Para pôr uma versão nova no ar, rode o mesmo arquivo de novo: ele traz as mudanças do GitHub e publica. Os dados de teste continuam.
+
+Como é um servidor de teste:
+
+- Ele não manda e-mail: o código de entrada aparece na própria tela, como no computador.
+- Ele para quando ninguém usa e liga sozinho na primeira visita (a primeira tela demora uns segundos). Parado, custa quase nada: o disco de 1 GB sai por uns US$ 0,15 por mês, e a máquina só é cobrada enquanto está ligada (uns US$ 6 por mês, se ficasse ligada o mês inteiro). Os lembretes e as convocações automáticas só rodam enquanto ele está ligado.
+- Para apagar o servidor de teste e tudo o que tem nele: `fly apps destroy navid-medicina-teste`. O Navid de verdade não muda.
+
+**Opcional: atualizar sozinho a cada mudança.** Com isto, todo push na branch `navid-medicina-do-trabalho` roda os testes e publica no servidor de teste (`.github/workflows/teste-medicina.yml`), como a `main` faz com o Navid de verdade:
+
+1. Crie uma chave que só publica o app de teste:
+
+   ```bash
+   fly tokens create deploy -a navid-medicina-teste -x 999999h
+   ```
+
+2. No GitHub, em Settings, Secrets and variables, Actions, crie o segredo `FLY_API_TOKEN_TESTE_MEDICINA` com essa chave. Se o app tiver outro nome, crie também a variável `FLY_APP_TESTE_MEDICINA` com o nome dele, na aba Variables.
+
 ## O que tem
 
 | Tela | O que faz |
