@@ -406,6 +406,7 @@ Dois cliques em `rodar-na-internet.bat`. Ele instala o `cloudflared` (o programa
 | `configurar-fly.bat` | Primeira vez no Fly: instala o `fly`, entra na conta, cria o app e o disco em São Paulo e publica | só quem cria o app, uma vez |
 | `publicar.bat` | Traz as mudanças do GitHub, roda os testes e publica no Fly. Se um teste falhar, não publica nada. Só publica a partir da `main` | os dois, toda vez que mudar algo |
 | `publicar-teste-medicina.bat` | Na branch `navid-medicina-do-trabalho`: cria (na primeira vez) e publica o servidor de teste da Medicina do Trabalho, um app separado no Fly, com a clínica de exemplo. Veja o [MEDICINA-DO-TRABALHO.md](MEDICINA-DO-TRABALHO.md) | quem testa a medicina do trabalho |
+| `Navid-medicina-fly.bat` | Funciona sozinho em qualquer PC: baixa a branch `navid-medicina-do-trabalho` para `%USERPROFILE%\Navid-medicina` (ou traz a versão mais nova) e roda de lá o `publicar-teste-medicina.bat`. A pasta do Navid de sempre continua na `main` | quem testa a medicina do trabalho no Fly sem trocar de branch |
 | `ver-logs.bat` | Mostra o que está acontecendo no servidor do Fly | quando algo der errado |
 
 No Mac ou Linux: `./rodar-local.sh`, `./publicar.sh` e `./publicar-teste-medicina.sh`.

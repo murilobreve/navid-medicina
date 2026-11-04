@@ -18,9 +18,9 @@ na_main() {
 }
 if [ -d .git ] && command -v git >/dev/null; then
   ramo="$(git rev-parse --abbrev-ref HEAD)"
-  if [ "$ramo" = main ]; then na_main; fi
+  if [ "$ramo" = main ] || [ "$ramo" = HEAD ]; then na_main; fi
   echo "1 de 5: trazendo as mudanças do GitHub para a branch $ramo..."
-  git pull --ff-only
+  git pull --ff-only origin "$ramo"
 fi
 [ -f "$CONF" ] || na_main
 

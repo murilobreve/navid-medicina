@@ -4,15 +4,24 @@ rem Primeira vez: entra na sua conta do Fly, cria o app e o disco, poe um codigo
 rem cria a clinica de exemplo la. Das proximas vezes: traz as mudancas do GitHub e publica de novo; os dados de teste ficam.
 rem O que e so deste computador (nome do app, codigo de cadastro, senha da clinica de exemplo) fica no arquivo
 rem .fly-teste-medicina desta pasta, que nao vai para o GitHub.
+rem De outra pasta, sem trocar a branch da sua pasta do Navid de sempre: Navid-medicina-fly.bat.
 setlocal EnableExtensions
 cd /d "%~dp0"
 rem a chave do publicar.bat (.fly-token) so publica o Navid de verdade: aqui vale o seu login no Fly
 set "FLY_API_TOKEN="
+rem o programa do Fly recem-instalado so entra no PATH de janelas novas: poe o caminho dele ja nesta. E o flyctl,
+rem que o instalador sempre cria (o atalho fly depende de aceitar o pedido de permissao do Windows)
+set "PATH=%PATH%;%USERPROFILE%\.fly\bin"
 set "CONF=fly.medicina-teste.toml"
 set "LOCAL=.fly-teste-medicina"
 
-where fly >nul 2>nul
-if errorlevel 1 goto :instalar_fly
+where flyctl >nul 2>nul
+if not errorlevel 1 goto :tem_fly
+echo Instalando o programa do Fly. Se o Windows pedir permissao, pode aceitar...
+powershell -NoProfile -ExecutionPolicy Bypass -Command "iwr https://fly.io/install.ps1 -useb | iex"
+where flyctl >nul 2>nul
+if errorlevel 1 goto :reabrir
+:tem_fly
 
 if not exist .git goto :configuracao
 where git >nul 2>nul
@@ -20,8 +29,9 @@ if errorlevel 1 goto :configuracao
 set "BRANCH="
 for /f "delims=" %%B in ('git rev-parse --abbrev-ref HEAD') do set "BRANCH=%%B"
 if /i "%BRANCH%"=="main" goto :na_main
+if /i "%BRANCH%"=="HEAD" goto :na_main
 echo 1 de 5: trazendo as mudancas do GitHub para a branch %BRANCH%...
-call git pull --ff-only || goto :erro
+call git pull --ff-only origin %BRANCH% || goto :erro
 
 :configuracao
 if not exist "%CONF%" goto :na_main
@@ -40,17 +50,17 @@ if /i "%APP%"=="%PROD%" goto :e_producao
 
 echo.
 echo 2 de 5: entrando na sua conta do Fly, pode abrir o navegador...
-fly auth whoami >nul 2>nul
-if errorlevel 1 call fly auth login
-fly auth whoami >nul 2>nul
+flyctl auth whoami >nul 2>nul
+if errorlevel 1 call flyctl auth login
+flyctl auth whoami >nul 2>nul
 if errorlevel 1 goto :erro
 
 echo.
 echo 3 de 5: o app de teste %APP%, o disco dos dados e o codigo de cadastro...
-fly status -a %APP% >nul 2>nul
+flyctl status -a %APP% >nul 2>nul
 if not errorlevel 1 goto :app_ok
 :criar
-call fly apps create %APP%
+call flyctl apps create %APP%
 if not errorlevel 1 goto :app_ok
 echo.
 echo Nao deu para criar o app %APP%: o nome provavelmente ja e de outra pessoa no Fly.
@@ -62,18 +72,18 @@ if not defined APP goto :nome
 echo %APP%| findstr /r /x "[a-z0-9-]*" >nul
 if errorlevel 1 goto :nome
 if /i "%APP%"=="%PROD%" goto :nome
-fly status -a %APP% >nul 2>nul
+flyctl status -a %APP% >nul 2>nul
 if errorlevel 1 goto :criar
 :app_ok
 call :guardar
-fly volumes list -a %APP% 2>nul | findstr /c:"dados" >nul
+flyctl volumes list -a %APP% 2>nul | findstr /c:"dados" >nul
 if not errorlevel 1 goto :disco_ok
-call fly volumes create dados --region gru --size 1 --yes -a %APP% || goto :erro
+call flyctl volumes create dados --region gru --size 1 --yes -a %APP% || goto :erro
 :disco_ok
 rem so cria clinica nova quem souber o codigo: o endereco fica aberto na internet
 if not defined L_CODIGO call :sortear 8 L_CODIGO ABCDEFGHJKLMNPQRSTUVWXYZ23456789
 if not defined L_CODIGO goto :erro
-call fly secrets set NAVID_CODIGO_CADASTRO=%L_CODIGO% -a %APP% --stage || goto :erro
+call flyctl secrets set NAVID_CODIGO_CADASTRO=%L_CODIGO% -a %APP% --stage || goto :erro
 call :guardar
 
 rem a Iris (secretaria com IA) precisa da chave da Anthropic: a mesma do dados\config-local.txt, se voce quiser
@@ -87,12 +97,12 @@ if errorlevel 2 (set "L_IA=nao") else set "L_IA=sim"
 call :guardar
 :ia_decidida
 if /i not "%L_IA%"=="sim" goto :ia_ok
-call fly secrets set ANTHROPIC_API_KEY=%CHAVE_IA% -a %APP% --stage || goto :erro
+call flyctl secrets set ANTHROPIC_API_KEY=%CHAVE_IA% -a %APP% --stage || goto :erro
 :ia_ok
 
 echo.
 echo 4 de 5: publicando a versao desta pasta. A primeira vez leva uns 5 minutos...
-call fly deploy -c "%CONF%" -a %APP% --ha=false || goto :erro
+call flyctl deploy -c "%CONF%" -a %APP% --ha=false || goto :erro
 
 if defined L_SENHA goto :pronto
 echo.
@@ -102,7 +112,7 @@ call :sortear 12 L_SENHA abcdefghjkmnpqrstuvwxyz23456789
 if not defined L_SENHA goto :erro
 rem acorda o servidor, se ele ja parou por falta de visitas
 powershell -NoProfile -Command "try { Invoke-WebRequest -UseBasicParsing https://%APP%.fly.dev/api/health -TimeoutSec 60 | Out-Null } catch {}"
-call fly ssh console -a %APP% -C "env NAVID_DEMO_SENHA=%L_SENHA% DIVA_DB=/data/diva.db DIVA_TZ=America/Sao_Paulo /app/.venv/bin/python /app/ferramentas/exemplo_medicina_trabalho.py" || goto :erro
+call flyctl ssh console -a %APP% -C "env NAVID_DEMO_SENHA=%L_SENHA% DIVA_DB=/data/diva.db DIVA_TZ=America/Sao_Paulo /app/.venv/bin/python /app/ferramentas/exemplo_medicina_trabalho.py" || goto :erro
 call :guardar
 
 :pronto
@@ -115,17 +125,15 @@ if defined L_SENHA echo   Clinica de exemplo: helena@ocupar.exemplo.com.br, senh
 if defined L_SENHA echo   As outras contas de exemplo estao no MEDICINA-DO-TRABALHO.md, com a mesma senha.
 echo   O codigo de entrada aparece na propria tela: o servidor de teste nao manda e-mail.
 echo   Tudo isso fica guardado no arquivo %LOCAL% desta pasta.
-echo   Para apagar o servidor de teste e os dados dele: fly apps destroy %APP%
+echo   Para apagar o servidor de teste e os dados dele: flyctl apps destroy %APP%
 echo ===============================================================
 start "" https://%APP%.fly.dev/entrar
 pause
 exit /b 0
 
-:instalar_fly
-echo Instalando o programa do Fly...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "iwr https://fly.io/install.ps1 -useb | iex"
+:reabrir
 echo.
-echo Instalado. Feche esta janela e abra este arquivo de novo.
+echo Instalei o programa do Fly. Feche esta janela e abra este arquivo de novo.
 pause
 exit /b 0
 

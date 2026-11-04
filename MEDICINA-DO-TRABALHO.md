@@ -48,6 +48,10 @@ Os serviços básicos da clínica, como combinado na reunião:
 
 O mesmo código e o mesmo jeito de publicar do Navid, mas num **app separado** no Fly: o `navid-medicina-teste`, em São Paulo, com disco próprio. O app do `fly.toml` (`navid-olattw`) é o Navid de verdade, com os psicólogos e pacientes do piloto, e esta branch não vai para ele: as telas dela são as da medicina do trabalho e todo cadastro novo vira clínica de medicina do trabalho. Por isso o `publicar.bat`, o `publicar.sh` e a publicação automática do GitHub só publicam a partir da `main`.
 
+**De outra pasta, sem mexer na sua pasta do Navid (Windows):** copie só o `Navid-medicina-fly.bat` para qualquer lugar do computador (a Área de Trabalho, por exemplo) e dê dois cliques. Ele instala o Git se faltar, baixa esta branch em `C:\Users\<você>\Navid-medicina` (nas próximas vezes, atualiza), aproveita a chave da IA das suas outras pastas do Navid e roda de lá o `publicar-teste-medicina.bat`. Não precisa de uv nem de Node.js: as telas e o servidor são montados no próprio Fly. A sua pasta do Navid de sempre continua na `main`, e o `publicar.bat` dela continua publicando o Navid de verdade. Para atualizar o servidor de teste, dê dois cliques de novo.
+
+**Na própria pasta do Navid:**
+
 1. Na branch `navid-medicina-do-trabalho`, dê dois cliques em `publicar-teste-medicina.bat` (no Mac ou Linux: `./publicar-teste-medicina.sh`). Ele:
    - instala o programa do Fly, se faltar, e entra na sua conta (abre o navegador);
    - cria o app `navid-medicina-teste` e o disco `dados` em São Paulo. Se o nome já for de outra pessoa no Fly, pede outro;
@@ -62,14 +66,14 @@ Como é um servidor de teste:
 
 - Ele não manda e-mail: o código de entrada aparece na própria tela, como no computador.
 - Ele para quando ninguém usa e liga sozinho na primeira visita (a primeira tela demora uns segundos). Parado, custa quase nada: o disco de 1 GB sai por uns US$ 0,15 por mês, e a máquina só é cobrada enquanto está ligada (uns US$ 6 por mês, se ficasse ligada o mês inteiro). Os lembretes e as convocações automáticas só rodam enquanto ele está ligado.
-- Para apagar o servidor de teste e tudo o que tem nele: `fly apps destroy navid-medicina-teste`. O Navid de verdade não muda.
+- Para apagar o servidor de teste e tudo o que tem nele: `flyctl apps destroy navid-medicina-teste`. O Navid de verdade não muda.
 
 **Opcional: atualizar sozinho a cada mudança.** Com isto, todo push na branch `navid-medicina-do-trabalho` roda os testes e publica no servidor de teste (`.github/workflows/teste-medicina.yml`), como a `main` faz com o Navid de verdade:
 
 1. Crie uma chave que só publica o app de teste:
 
    ```bash
-   fly tokens create deploy -a navid-medicina-teste -x 999999h
+   flyctl tokens create deploy -a navid-medicina-teste -x 999999h
    ```
 
 2. No GitHub, em Settings, Secrets and variables, Actions, crie o segredo `FLY_API_TOKEN_TESTE_MEDICINA` com essa chave. Se o app tiver outro nome, crie também a variável `FLY_APP_TESTE_MEDICINA` com o nome dele, na aba Variables.
