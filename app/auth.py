@@ -86,7 +86,8 @@ PUBLICO = [r"/api/health", r"/api/auth/.*", r"/api/abordagens", r"/api/whatsapp/
            r"/api/c/[a-z0-9-]+/empresa/[A-Za-z0-9_-]+",  # the invite to a client company's portal (portal_empresa.py)
            r"/api/c/[a-z0-9-]+/aso/[A-Za-z0-9]+",  # the check of an ASO's authenticity, by the code its QR carries (atendimentos.py)
            r"/api/c/[a-z0-9-]+/painel/[A-Za-z0-9_-]+",  # the waiting room's TV, by its link (recepcao.py)
-           r"/api/c/[a-z0-9-]+/pesquisa/[A-Za-z0-9_-]+"]  # a company's anonymous psychosocial survey, by its link (psicossocial.py)
+           r"/api/c/[a-z0-9-]+/pesquisa/[A-Za-z0-9_-]+",  # a company's anonymous psychosocial survey, by its link (psicossocial.py)
+           r"/api/anotacoes(/\d+|/arquivo)?"]  # the notes of someone testing on their own computer: 404 unless NAVID_ANOTACOES=1 (anotacoes.py)
 
 # what a psychologist whose free month ended (and who hasn't paid) can still call: the plan screen, leaving, and taking
 # the clinic's data with them (exportar.py)

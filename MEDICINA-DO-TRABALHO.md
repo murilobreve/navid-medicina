@@ -44,6 +44,22 @@ Os serviços básicos da clínica, como combinado na reunião:
    No computador, o código de entrada aparece na própria tela. Para recomeçar do zero, apague a pasta `dados` com o Navid parado.
 3. Para testar a Íris (secretária com IA), ponha a chave da Anthropic em `dados/config-local.txt` (`ANTHROPIC_API_KEY=...`), como no Navid de sempre.
 
+## Mandar para alguém testar no computador dele
+
+Para alguém de fora testar e anotar o que mudaria, sem GitHub, Git nem Node.js, gere o pacote:
+
+```bash
+uv run python ferramentas/pacote_teste.py
+```
+
+Ele cria `ferramentas/saida/Navid-Medicina-teste.zip` (uns 4 MB), com as telas já montadas, o servidor, a clínica de exemplo e um `LEIA-ME.txt` para a pessoa. Ela extrai o ZIP e dá dois cliques em `Abrir Navid Medicina.bat` (no Mac, `Abrir Navid Medicina.command`). Na primeira vez, com internet, o atalho instala o uv (que traz o Python sozinho), cria a clínica de exemplo e abre o navegador em http://127.0.0.1:8010. Depois funciona sem internet. Ela entra sem código por e-mail, com os e-mails da tabela acima e a senha `navid-demo-1`.
+
+Em toda tela aparece o botão **Anotar**: a pessoa escreve o que mudaria, e a anotação guarda a tela e com quem ela entrou. No fim ela clica em "Baixar as anotações" e manda o arquivo, que também fica em `dados/anotacoes-do-teste.txt`, na pasta do pacote.
+
+- O botão só existe nesse pacote: as telas dele são montadas com `VITE_ANOTACOES=1`, e o servidor só aceita anotações com `NAVID_ANOTACOES=1` (`app/anotacoes.py`).
+- A Íris não responde no pacote, porque ele não leva a chave da IA. Para ela funcionar, ponha uma linha `ANTHROPIC_API_KEY=...` em `dados/config-local.txt`, na pasta do pacote; o gasto com a IA fica na conta dessa chave.
+- A senha do admin embutido não vai no pacote.
+
 ## Testar no Fly (servidor de teste)
 
 O mesmo código e o mesmo jeito de publicar do Navid, mas num **app separado** no Fly: o `navid-medicina-teste`, em São Paulo, com disco próprio. O app do `fly.toml` (`navid-olattw`) é o Navid de verdade, com os psicólogos e pacientes do piloto, e esta branch não vai para ele: as telas dela são as da medicina do trabalho e todo cadastro novo vira clínica de medicina do trabalho. Por isso o `publicar.bat`, o `publicar.sh` e a publicação automática do GitHub só publicam a partir da `main`.
@@ -186,3 +202,4 @@ Depois da primeira versão, três revisões independentes: uma pesquisa do merca
 - Telas em `web/src/pages/oc/`, com a base em `web/src/lib/oc.ts` e `web/src/components/Ocupacional.tsx`.
 - `app/recepcao.py` (painel de chamada, guia, lembretes, horários das empresas), `app/comercial.py` (proposta e relatório de vencimentos), `app/indicadores_oc.py`, `app/psicossocial.py` (pesquisa da NR-1).
 - Testes de ponta a ponta em `tests/test_medicina_trabalho.py`, `tests/test_oc_mercado.py`, `tests/test_oc_revisao.py` e `tests/test_secretaria_ocupacional.py`.
+- O pacote para alguém testar no próprio computador: `ferramentas/pacote_teste.py`, com o botão Anotar em `web/src/components/Anotacoes.tsx` e `app/anotacoes.py` (testado em `tests/test_anotacoes.py`).

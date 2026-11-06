@@ -25,6 +25,7 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ))
 # só neste processo (o servidor continua pedindo o código): os convites e logins de exemplo não pedem código
+CODIGO_NO_SERVIDOR = os.environ.get("NAVID_2FA") != "0"
 os.environ["NAVID_2FA"] = "0"
 
 from fastapi.testclient import TestClient  # noqa: E402
@@ -327,7 +328,8 @@ def main_() -> None:
     print("  Metal Vale, master:               rita.rh@metalvale.exemplo.com.br")
     print("  Bom Preço, master:                joana.rh@bompreco.exemplo.com.br")
     print("  Bom Preço, só o Açougue:          sergio.acougue@bompreco.exemplo.com.br")
-    print(f"\n{'No servidor de teste' if SERVIDOR else 'No seu computador'}, o código de entrada aparece na própria tela (NAVID_CODIGOS_NA_TELA).")
+    if CODIGO_NO_SERVIDOR:
+        print(f"\n{'No servidor de teste' if SERVIDOR else 'No seu computador'}, o código de entrada aparece na própria tela (NAVID_CODIGOS_NA_TELA).")
 
 
 AUDIO_NORMAL = {"od": {"aerea": {"250": 10, "500": 10, "1000": 15, "2000": 15, "3000": 20, "4000": 20, "6000": 20, "8000": 15}},

@@ -30,6 +30,7 @@ from . import (abordagens, admin, agenda, artigos, asaas, auth, autenticador, ba
 # Navid Medicina do Trabalho: as empresas clientes, os atendimentos ocupacionais, SST e eSocial, o faturamento e o portal da empresa
 from . import (atendimentos, comercial, faturamento, indicadores_oc, ocupacional, painel_ocupacional, portal_empresa, psicossocial, recepcao,
                sst)
+from . import anotacoes  # the test build for someone's own computer (ferramentas/pacote_teste.py): what they would change
 from .auth import own_patient, paciente
 from .db import iso, log
 
@@ -206,6 +207,7 @@ async def _seguranca(request: Request, call_next):
     return r
 
 app.include_router(auth.router)
+app.include_router(anotacoes.router)
 app.include_router(jornada.router)
 app.include_router(sala.router)
 app.include_router(questionarios.router)
