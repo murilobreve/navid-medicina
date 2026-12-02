@@ -175,13 +175,13 @@
 @media print {
   body.pe-imprimindo-cartaz > *:not(#pe-cartaz) { display: none !important; }
   body.pe-imprimindo-cartaz #pe-cartaz { display: flex; flex-direction: column; align-items: center; gap: 6mm; padding-top: 6mm; text-align: center;
-    color: #0A101B; font-family: var(--font-body); page: pe-cartaz; }
-  #pe-cartaz h1 { margin: 0; max-width: 165mm; font-size: 30pt; line-height: 1.15; color: #0A101B; }
-  #pe-cartaz p { margin: 0; max-width: 150mm; font-size: 15pt; line-height: 1.45; color: #0A101B; }
+    color: #081113; font-family: var(--font-body); page: pe-cartaz; }
+  #pe-cartaz h1 { margin: 0; max-width: 165mm; font-size: 30pt; line-height: 1.15; color: #081113; }
+  #pe-cartaz p { margin: 0; max-width: 150mm; font-size: 15pt; line-height: 1.45; color: #081113; }
   #pe-cartaz img { width: 100mm; height: 100mm; image-rendering: pixelated; }
   #pe-cartaz .pe-cartaz-empresa { font-size: 14pt; font-weight: 600; color: #3A4458; }
   #pe-cartaz .pe-cartaz-chamada { font-size: 19pt; font-weight: 700; }
   #pe-cartaz .pe-cartaz-link { font: 11pt/1.4 ui-monospace, Menlo, Consolas, monospace; word-break: break-all; color: #3A4458; }
-  #pe-cartaz .pe-cartaz-rodape { font-size: 10pt; color: #5F6B7E; }
+  #pe-cartaz .pe-cartaz-rodape { font-size: 10pt; color: #5E6B68; }
 }
 @page pe-cartaz { size: A4; margin: 15mm; }

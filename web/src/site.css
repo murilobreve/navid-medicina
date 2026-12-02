@@ -20,7 +20,7 @@
 .recorte-palco.movendo { cursor: grabbing; }
 .recorte-palco:focus-visible { box-shadow: 0 0 0 3px var(--accent); }
 .recorte-palco canvas { display: block; }
-.recorte-carregando { position: absolute; inset: 0; display: grid; place-items: center; color: #DDE4EE; font-size: 14px; padding: 20px; text-align: center; }
+.recorte-carregando { position: absolute; inset: 0; display: grid; place-items: center; color: #DCE5E4; font-size: 14px; padding: 20px; text-align: center; }
 .recorte-controles { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }
 .recorte-zoom { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 230px; }
 .recorte-zoom .icon-btn { border: 1px solid var(--line); background: var(--surface); width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; }
@@ -198,7 +198,7 @@
   linear-gradient(var(--ink), var(--ink)) 0 0 / 100% 22% no-repeat, linear-gradient(var(--muted), var(--muted)) 0 52% / 72% 13% no-repeat,
   linear-gradient(var(--c), var(--c)) 0 100% / 46% 22% no-repeat; }
 .mini-capa[data-capa="lado"] > i:last-child { display: block; width: 30%; height: 112%; border-radius: 5px; background: linear-gradient(160deg, #D2C1AE, #7D8B9A); }
-.mini-capa[data-capa="fundo"] { background: linear-gradient(rgb(8 12 20 / .3), rgb(8 12 20 / .55)), linear-gradient(150deg, #B1BF9F 10%, #6E7F69 45%, #4C5B70 90%); }
+.mini-capa[data-capa="fundo"] { background: linear-gradient(rgb(6 14 16 / .3), rgb(6 14 16 / .55)), linear-gradient(150deg, #B1BF9F 10%, #6E7F69 45%, #4C5B70 90%); }
 .mini-capa[data-capa="texto"] { background: linear-gradient(125deg, var(--c), color-mix(in oklab, var(--c) 40%, var(--e)) 42%, var(--e)); }
 .mini-logo { display: grid; place-items: center; width: 100%; height: 56px; border-radius: 8px; background: var(--surface-2); }
 .mini-logo > i, .mini-logo > img { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font: 600 14px/1 var(--font-body); font-style: normal; object-fit: cover; background: var(--surface); }

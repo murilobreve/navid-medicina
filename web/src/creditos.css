@@ -16,8 +16,8 @@
 .cota-ia.compacto .cota-ia-link { font-size: 12px; }
 .pz-criar .cota-ia { flex: 1 1 260px; }
 /* the session room's side panel is always dark */
-.room .cota-ia { color: #9AA6B8; }
-.room .cota-ia-link { color: #DDE4EE; }
+.room .cota-ia { color: #98A6A5; }
+.room .cota-ia-link { color: #DCE5E4; }
 .room .cota-ia-espera, .room .cota-ia.compacto.acabou { color: #E2A05C; }
 
 /* the purchase */

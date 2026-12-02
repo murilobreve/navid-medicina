@@ -18,7 +18,7 @@ const dmy = (s: string) => `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`
 function Qr({ uri }: { uri: string }) {
   const [src, setSrc] = useState("");
   useEffect(() => {
-    import("qrcode").then((m) => m.default.toDataURL(uri, { margin: 1, width: 232, color: { dark: "#0A101B", light: "#FFFFFF" } })).then(setSrc, () => setSrc(""));
+    import("qrcode").then((m) => m.default.toDataURL(uri, { margin: 1, width: 232, color: { dark: "#081113", light: "#FFFFFF" } })).then(setSrc, () => setSrc(""));
   }, [uri]);
   return src ? <img src={src} width={232} height={232} alt="QR code para o aplicativo autenticador" style={{ borderRadius: 8, background: "#fff" }} /> : <div style={{ width: 232, height: 232 }} />;
 }

@@ -77,11 +77,14 @@ export interface MembroPublico { nome: string; titulo: "" | "Psicóloga" | "Psic
 /** "Psicóloga, CRP 06/123456": how a person of the team signs. */
 export const assinaturaProf = (m: Pick<MembroPublico, "titulo" | "crp">) => [m.titulo, m.crp ? `CRP ${m.crp}` : ""].filter(Boolean).join(", ");
 
-export const PADRAO = { cor: "#3D6FE6", cor_escura: "#152035" };
+export const PADRAO = { cor: "#0E6B80", cor_escura: "#0E2A30" };
 
 /** Ready pairs for the settings page: a light colour that marks things, and the dark of the menu. */
 export const PALETAS: { nome: string; cor: string; cor_escura: string }[] = [
-  { nome: "Noite azul", cor: "#3D6FE6", cor_escura: "#152035" },
+  { nome: "Petróleo", cor: "#0E6B80", cor_escura: "#0E2A30" },
+  { nome: "Azul marinho", cor: "#2F5FD0", cor_escura: "#152035" },
+  { nome: "Verde segurança", cor: "#1F8A5B", cor_escura: "#12261D" },
+  { nome: "Laranja e grafite", cor: "#E8590C", cor_escura: "#1F2326" },
   { nome: "Amarelo e grafite", cor: "#FFD21A", cor_escura: "#1C1E21" },
   { nome: "Sálvia", cor: "#9CC5A1", cor_escura: "#1E2B24" },
   { nome: "Lavanda", cor: "#BFAEF0", cor_escura: "#231F33" },
@@ -101,7 +104,7 @@ function lum(hex: string): number {
 const ESCURO_SOBRE = "#17191C";
 
 /** Dark text on a light brand colour, light text on a dark one: whichever has more contrast, measured against the dark
- *  text actually used (not pure black, which made a mid blue like #3D6FE6 get dark text at 3.9:1 instead of white at 4.4:1). */
+ *  text actually used (not pure black, which made a mid blue like #0E6B80 get dark text at 3.9:1 instead of white at 4.4:1). */
 export function sobre(hex: string): string {
   const l = lum(hex);
   return (l + 0.05) / (lum(ESCURO_SOBRE) + 0.05) >= 1.05 / (l + 0.05) ? ESCURO_SOBRE : "#FFFFFF";

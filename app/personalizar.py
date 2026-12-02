@@ -25,7 +25,7 @@ from . import abordagens, auth, central, db, estilo, ia, logic
 
 router = APIRouter(prefix="/api")
 
-PADRAO = {"cor": "#3D6FE6", "cor_escura": "#152035"}  # lib/marca.ts PADRAO: Navid's own "Noite azul"
+PADRAO = {"cor": "#0E6B80", "cor_escura": "#0E2A30"}  # lib/marca.ts PADRAO: Navid's own "Noite azul"
 TEXTO_ESCURO = "#17191C"  # the dark text lib/marca.ts sobre() puts on a light brand colour
 
 # 'material' only ever goes to the AI; 'artigo': an article's cover; 'original': the photo a crop was made from, kept

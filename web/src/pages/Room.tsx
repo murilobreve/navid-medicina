@@ -516,7 +516,7 @@ export default function Room({ id }: { id: number }) {
           )}
           {/* within reach the whole session, before anything that scrolls */}
           <div className="crisis">
-            <b style={{ color: "#EEF2F8" }}>Plano de segurança</b>
+            <b style={{ color: "#F1F3F2" }}>Plano de segurança</b>
             <span>{a.contato_emergencia ? `Contato de emergência: ${a.contato_emergencia}` : "Contato de emergência não cadastrado"}</span>
             <span className="muted small">CVV 188, 24 horas. SAMU 192.{a.tem_plano && <> <a style={{ color: "var(--brand)" }} href={`/pacientes/${a.patient_id}?aba=plano`} {...(naChamada ? { target: "_blank", rel: "noopener" } : { onClick: onLink(`/pacientes/${a.patient_id}?aba=plano`) })}>Ver o plano de {nome}</a></>}</span>
           </div>
@@ -558,7 +558,7 @@ export default function Room({ id }: { id: number }) {
           )}
           {realizada && a.notas_pessoais && (
             <div className="col pessoais" style={{ gap: 4 }}>
-              <b style={{ color: "#EEF2F8" }}>Notas pessoais</b>
+              <b style={{ color: "#F1F3F2" }}>Notas pessoais</b>
               <span className="small muted">Só você vê. Ficaram fora da evolução e do prontuário.</span>
               <p className="small" style={{ margin: 0, whiteSpace: "pre-wrap" }}>{a.notas_pessoais}</p>
             </div>
@@ -626,7 +626,7 @@ export default function Room({ id }: { id: number }) {
           )}
           {a.medidas.length > 0 && (
             <div className="prev"><b>Perguntas do dia, últimos 14 dias</b>
-              {a.medidas.map((m) => <p key={m.id} style={{ marginTop: 4 }}>{m.pergunta} <span className="num" style={{ color: "#EEF2F8" }}>{m.respostas.slice(-7).map((r) => r.valor).join(" ") || "sem respostas"}</span></p>)}
+              {a.medidas.map((m) => <p key={m.id} style={{ marginTop: 4 }}>{m.pergunta} <span className="num" style={{ color: "#F1F3F2" }}>{m.respostas.slice(-7).map((r) => r.valor).join(" ") || "sem respostas"}</span></p>)}
             </div>
           )}
           <div className="prev">

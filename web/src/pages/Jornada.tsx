@@ -192,9 +192,9 @@ export function CheckinForm({ a, now, psi, inicial, onFeito, onVoltar }: { a: Ap
 /** The line that says the check-in went, with the way to change it. */
 export function CheckinFeito({ c, psi, onMudar, claro }: { c: Checkin; psi: string; onMudar: () => void; claro?: boolean }) {
   return (
-    <span className="small row wrap" style={{ gap: 8, color: claro ? undefined : "#DDE4EE" }}>
+    <span className="small row wrap" style={{ gap: 8, color: claro ? undefined : "#DCE5E4" }}>
       <span>Check-in feito{c.chegada !== null ? `: você chega ${c.chegada} de 10` : ""}. {quem(psi, true)} lê antes da sessão.</span>
-      <button type="button" className="btn sm ghost" style={claro ? undefined : { color: "#DDE4EE" }} onClick={onMudar}>Mudar</button>
+      <button type="button" className="btn sm ghost" style={claro ? undefined : { color: "#DCE5E4" }} onClick={onMudar}>Mudar</button>
     </span>
   );
 }
@@ -351,7 +351,7 @@ export function PortalPlano({ pid }: { pid: number }) {
     <>
       <PageHead title="Seu plano de segurança" sub={`Feito com ${quem(psi)}, para os momentos difíceis. Fica aqui no seu acesso, para abrir quando precisar.`} />
       <section className="card dark col sos" style={{ gap: 10 }}>
-        <b style={{ color: "#EEF2F8" }}>Se estiver em perigo agora</b>
+        <b style={{ color: "#F1F3F2" }}>Se estiver em perigo agora</b>
         <Crise lg>
           {ligaveis.slice(0, 2).map((x) => <a key={x.nome + x.telefone} className="btn lg" href={tel(x.telefone)}><Phone size={16} aria-hidden />{first(x.nome) || x.telefone}</a>)}
         </Crise>

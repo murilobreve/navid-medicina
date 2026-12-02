@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useRef, useSt
 import { CheckCircle2, CircleAlert, Info, WifiOff, X } from "lucide-react";
 import { api, type ApiError } from "../lib/api";
 import { definirPergunta, navigate, onLink, saidaGuardas } from "../lib/router";
-import { COUCH, CUSHION, VIEWBOX } from "../lib/mark";
+import { CABECA, CAPACETE, VIEWBOX } from "../lib/mark";
 import { initials, scaleMax } from "../lib/format";
 import type { Status } from "../lib/types";
 import { Cena, type NomeCena } from "./Desenhos";
@@ -318,9 +318,9 @@ export function useAction() {
 /* ---------------------------------------------------------------- brand */
 export function Seal({ className, size }: { className?: string; size?: number }) {
   return (
-    <svg viewBox={VIEWBOX} className={className} width={size} height={size ? size * 0.6 : undefined} role="img" aria-label="Navid">
-      <path d={COUCH} fill="currentColor" />
-      <circle cx={CUSHION.cx} cy={CUSHION.cy} r={CUSHION.r} fill="var(--mark-dot, var(--brand))" />
+    <svg viewBox={VIEWBOX} className={className} width={size} height={size} role="img" aria-label="Navid">
+      <circle cx={CABECA.cx} cy={CABECA.cy} r={CABECA.r} fill="currentColor" />
+      {CAPACETE.map((d) => <path key={d} d={d} fillRule="evenodd" fill="var(--mark-dot)" />)}
     </svg>
   );
 }

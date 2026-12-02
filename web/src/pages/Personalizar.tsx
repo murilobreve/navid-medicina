@@ -637,7 +637,7 @@ function PainelProposta({ p, lista, onSel, slug, criar, podeAjustar }: {
               <div className="rot"><span className="small">Destaque</span><code>{d.cores.marca}</code></div>
             </div>
             <div className="pz-cor">
-              <div className="amostra" style={{ background: d.cores.escura, color: "#EEF2F8" }}>Menu</div>
+              <div className="amostra" style={{ background: d.cores.escura, color: "#F1F3F2" }}>Menu</div>
               <div className="rot"><span className="small">Menu e capa</span><code>{d.cores.escura}</code></div>
             </div>
           </div>

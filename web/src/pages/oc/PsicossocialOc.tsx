@@ -609,7 +609,7 @@ function Divulgar({ p, muda }: { p: Pesquisa; muda: boolean }) {
   const [cartaz, setCartaz] = useState<string | null>(null);
   useEffect(() => {
     let vivo = true;
-    import("qrcode").then((m) => m.default.toDataURL(url, { margin: 1, width: 280, color: { dark: "#0A101B", light: "#FFFFFF" } }))
+    import("qrcode").then((m) => m.default.toDataURL(url, { margin: 1, width: 280, color: { dark: "#081113", light: "#FFFFFF" } }))
       .then((d) => { if (vivo) setQr(d); }, () => { if (vivo) setQr(""); });
     return () => { vivo = false; };
   }, [url]);
@@ -619,7 +619,7 @@ function Divulgar({ p, muda }: { p: Pesquisa; muda: boolean }) {
   const email = `mailto:?subject=${encodeURIComponent(assunto)}&body=${encodeURIComponent(mensagem)}`;
   // the poster's QR code bigger than the screen's, so it prints sharp at 9.5 cm
   const imprimir = () => {
-    import("qrcode").then((m) => m.default.toDataURL(url, { margin: 1, width: 720, color: { dark: "#0A101B", light: "#FFFFFF" } }))
+    import("qrcode").then((m) => m.default.toDataURL(url, { margin: 1, width: 720, color: { dark: "#081113", light: "#FFFFFF" } }))
       .then(setCartaz, () => toast("Não deu para montar o QR code. Tente de novo.", true));
   };
   return (

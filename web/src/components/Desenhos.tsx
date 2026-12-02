@@ -54,12 +54,12 @@ export function Icone({ nome, size = 18, aceso = false }: { nome: NomeIcone; siz
     strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" dangerouslySetInnerHTML={{ __html: p.corpo }} />;
 }
 
-/** The Navid mark: the mirrored divan with the cushion. `micro` for 16 to 24 px. */
+/** The Navid Medicina do Trabalho mark: the hard hat over the head of who works (lib/mark.ts). `micro` for 16 to 24 px. */
 export function Simbolo({ micro = false, largura, className = "" }: { micro?: boolean; largura?: number; className?: string }) {
   return <Svg p={MARCA[micro ? "simbolo-micro" : "simbolo"]} className={`il simbolo ${className}`} largura={largura} />;
 }
 
-/** The mark with "navid" beside it, the letters drawn as curves. */
+/** The wordmark: "navid" with its i wearing the hard hat, the letters drawn as curves. */
 export function Assinatura({ largura = 126, className = "" }: { largura?: number; className?: string }) {
   return <Svg p={MARCA["assinatura-horizontal"]} className={`il assinatura ${className}`} largura={largura} />;
 }

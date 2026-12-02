@@ -5,7 +5,7 @@
 
 /* ---------------------------------------------------------------- chart colours
    Slots 3 and 4 of the app's validated categorical order (--viz-1 blue and --viz-2 orange are in styles.css), each
-   stepped for its own surface. Checked with the dataviz validator on the app's surfaces (#FAFBFD and #141D2C): adjacent
+   stepped for its own surface. Checked with the dataviz validator on the app's surfaces (#FCFDFC and #111E21): adjacent
    pairs pass in both modes; in light mode aqua and yellow sit under 3:1, so every chart that uses them keeps its legend,
    the values in the tooltip and the table view. */
 :root { --gt-viz-3: #1baf7a; --gt-viz-4: #eda100; }

@@ -97,7 +97,7 @@ export function PortalHome({ pid }: { pid: number }) {
 
   const cartao = prox ? (
     <section className="card dark next">
-      <h2 className="h3" style={{ color: "#EEF2F8" }}>{emCurso ? "Sua sessão está acontecendo" : "Sua próxima sessão"}</h2>
+      <h2 className="h3" style={{ color: "#F1F3F2" }}>{emCurso ? "Sua sessão está acontecendo" : "Sua próxima sessão"}</h2>
       <span className="when">{hm(prox.inicio)}</span>
       <span className="who">{emCurso ? (local ? "No consultório" : meetProx ? "Pelo Google Meet" : "Por vídeo") : `${when(prox.inicio, now).replace(/ às.*/, "")}, ${local ? "no consultório" : meetProx ? "pelo Google Meet" : "por vídeo"}`}</span>
       {prox.status === "confirmada" && <Chip tone="ok">Presença confirmada</Chip>}
@@ -123,9 +123,9 @@ export function PortalHome({ pid }: { pid: number }) {
       </div>
       {pode && !emCurso && !desmarcar && <button type="button" className="linkbtn small" style={{ color: "#B8C2D3", alignSelf: "flex-start" }} onClick={() => setDesmarcar(true)}>Não vou conseguir ir</button>}
       {!pode && podeMexer && naRegra && !remarcar && !desmarcar && <span id="remarcar-regra" className="small muted">Faltam menos de {limite} horas: para remarcar, fale com {quem(psi)}{zapLink}.</span>}
-      {remarcar && <div className="next-acao" style={{ borderTop: "1px solid #2A3650", paddingTop: 10 }}><Remarcar a={prox} now={now} onFim={() => setRemarcar(false)} /></div>}
+      {remarcar && <div className="next-acao" style={{ borderTop: "1px solid #27383C", paddingTop: 10 }}><Remarcar a={prox} now={now} onFim={() => setRemarcar(false)} /></div>}
       {desmarcar && (
-        <div className="col next-acao" style={{ gap: 8, borderTop: "1px solid #2A3650", paddingTop: 10 }}>
+        <div className="col next-acao" style={{ gap: 8, borderTop: "1px solid #27383C", paddingTop: 10 }}>
           <span className="small">{naRegra ? `Faltam menos de ${limite} horas: pela regra combinada, a sessão continua cobrada.` : (limite > 0 ? `Sem custo: faltam mais de ${limite} horas.` : "Sem custo.")}</span>
           <div className="row"><button type="button" className="btn sm primary" onClick={async () => { if (await act(() => api.patch(`/appointments/${prox.id}`, { status: "cancelada", por: "pac" }), `Sessão desmarcada. ${Psi} recebeu o aviso.`)) setDesmarcar(false); }}>Desmarcar sessão</button>
             <button type="button" className="btn sm" onClick={() => setDesmarcar(false)}>Manter a sessão</button></div>
@@ -135,7 +135,7 @@ export function PortalHome({ pid }: { pid: number }) {
     </section>
   ) : !alta && (
     <section className="card dark next">
-      <h2 className="h3" style={{ color: "#EEF2F8" }}>Sessões</h2>
+      <h2 className="h3" style={{ color: "#F1F3F2" }}>Sessões</h2>
       <p className="muted">Nada marcado por enquanto. Para marcar, fale com {quem(psi)}{zapLink}.</p>
     </section>
   );
@@ -557,7 +557,7 @@ export function PortalPay({ pid }: { pid: number }) {
   useEffect(() => {
     if (!code) { setQr(""); return; }
     let vivo = true;
-    import("qrcode").then(({ default: QRCode }) => QRCode.toDataURL(code, { margin: 1, width: 360, color: { dark: "#0A101B", light: "#FFFFFF" } }))
+    import("qrcode").then(({ default: QRCode }) => QRCode.toDataURL(code, { margin: 1, width: 360, color: { dark: "#081113", light: "#FFFFFF" } }))
       .then((u) => { if (vivo) setQr(u); }, () => { if (vivo) setQr(""); });
     return () => { vivo = false; };
   }, [code]);

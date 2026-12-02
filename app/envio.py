@@ -128,17 +128,17 @@ def html_conta(titulo: str, paragrafos: list[str], codigo: str | None = None) ->
     paragraphs. Inline styles and no images: mail apps strip everything else."""
     e = _html.escape
     fonte = "Arial, Helvetica, sans-serif"
-    bloco = (f'<p style="margin:4px 0 18px;font:700 32px/1.2 {fonte};letter-spacing:6px;color:#1C2638">{e(codigo)}</p>'
+    bloco = (f'<p style="margin:4px 0 18px;font:700 32px/1.2 {fonte};letter-spacing:6px;color:#15262A">{e(codigo)}</p>'
              if codigo else "")
     corpo = "".join(f'<p style="margin:0 0 14px">{e(p)}</p>' for p in paragrafos)
-    return (f'<!doctype html><html lang="pt-BR"><body style="margin:0;padding:24px 12px;background:#EEF2F8">'
+    return (f'<!doctype html><html lang="pt-BR"><body style="margin:0;padding:24px 12px;background:#F1F3F2">'
             f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">'
-            f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#FAFBFD;'
-            f'border:1px solid #D9E0EA;border-radius:12px">'
-            f'<tr><td style="padding:24px 28px 4px;font:700 22px/1 {fonte};letter-spacing:-0.5px;color:#152035">navid</td></tr>'
-            f'<tr><td style="padding:12px 28px 10px;font:15px/1.55 {fonte};color:#1C2638">'
-            f'<h1 style="margin:0 0 14px;font:600 20px/1.3 {fonte};color:#1C2638">{e(titulo)}</h1>{bloco}{corpo}</td></tr>'
-            f'<tr><td style="padding:14px 28px 22px;border-top:1px solid #E6EBF2;font:12px/1.5 {fonte};color:#566275">'
+            f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#FCFDFC;'
+            f'border:1px solid #D3DAD8;border-radius:12px">'
+            f'<tr><td style="padding:24px 28px 4px;font:700 22px/1 {fonte};letter-spacing:-0.5px;color:#0E2A30">navid</td></tr>'
+            f'<tr><td style="padding:12px 28px 10px;font:15px/1.55 {fonte};color:#15262A">'
+            f'<h1 style="margin:0 0 14px;font:600 20px/1.3 {fonte};color:#15262A">{e(titulo)}</h1>{bloco}{corpo}</td></tr>'
+            f'<tr><td style="padding:14px 28px 22px;border-top:1px solid #E3E8E6;font:12px/1.5 {fonte};color:#55625F">'
             f'Navid · Plataforma de Psicologia. {e(RODAPE)}</td></tr></table></td></tr></table></body></html>')
 
 

@@ -228,7 +228,7 @@ function useQr(texto: string | null | undefined, largura = 240): string | null {
     let vivo = true;
     setSrc("");
     import("qrcode")
-      .then((m) => m.default.toDataURL(texto, { margin: 1, width: largura, color: { dark: "#0A101B", light: "#FFFFFF" } }))
+      .then((m) => m.default.toDataURL(texto, { margin: 1, width: largura, color: { dark: "#081113", light: "#FFFFFF" } }))
       .then((s) => { if (vivo) setSrc(s); }, () => { if (vivo) setSrc(null); });
     return () => { vivo = false; };
   }, [texto, largura]);

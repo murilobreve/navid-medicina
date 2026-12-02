@@ -117,9 +117,9 @@ details[open] > summary .ps-seta { transform: rotate(180deg); }
 @media print {
   body.ps-imprimindo { background: #FFFFFF !important; }
   body.ps-imprimindo > *:not(#ps-cartaz) { display: none !important; }
-  body.ps-imprimindo #ps-cartaz { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12pt; padding: 6mm 4mm; color: #0A101B; font-family: var(--font-body); }
+  body.ps-imprimindo #ps-cartaz { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12pt; padding: 6mm 4mm; color: #081113; font-family: var(--font-body); }
   #ps-cartaz .ps-c-clinica { font-size: 12pt; color: #3A4250; }
-  #ps-cartaz h1 { font: 700 30pt/1.1 var(--font-display); letter-spacing: -0.02em; color: #0A101B; max-width: 17cm; }
+  #ps-cartaz h1 { font: 700 30pt/1.1 var(--font-display); letter-spacing: -0.02em; color: #081113; max-width: 17cm; }
   #ps-cartaz .ps-c-empresa { font-size: 16pt; font-weight: 600; }
   #ps-cartaz img { width: 9.5cm; height: 9.5cm; image-rendering: pixelated; }
   #ps-cartaz .ps-c-passo { font-size: 16pt; font-weight: 600; max-width: 16cm; }

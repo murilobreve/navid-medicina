@@ -57,7 +57,7 @@ function PagarPix({ p }: { p: PlanoDetalhe }) {
     if (!code) { setQr(""); return; }
     let vivo = true;
     // the QR library loads only here, not with the rest of the app
-    import("qrcode").then((m) => m.default.toDataURL(code, { margin: 1, width: 360, color: { dark: "#0A101B", light: "#FFFFFF" } }))
+    import("qrcode").then((m) => m.default.toDataURL(code, { margin: 1, width: 360, color: { dark: "#081113", light: "#FFFFFF" } }))
       .then((u) => { if (vivo) setQr(u); }, () => { if (vivo) setQr(""); });
     return () => { vivo = false; };
   }, [code]);

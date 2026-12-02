@@ -137,7 +137,7 @@ export function PixAutomatico({ pid, cobrancas, estatico, temChave }: { pid: num
   useEffect(() => {
     if (!codigo || pix?.imagem) { setQr(""); return; }
     // the QR library comes only when a code is drawn
-    import("qrcode").then((m) => m.default.toDataURL(codigo, { margin: 1, width: 360, color: { dark: "#0A101B", light: "#FFFFFF" } })).then(setQr, () => setQr(""));
+    import("qrcode").then((m) => m.default.toDataURL(codigo, { margin: 1, width: 360, color: { dark: "#081113", light: "#FFFFFF" } })).then(setQr, () => setQr(""));
   }, [codigo, pix?.imagem]);
 
   if (pix?.modo === "estatico" || chave) return <>{estatico}</>;

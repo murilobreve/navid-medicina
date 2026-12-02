@@ -107,7 +107,7 @@ a.ag-marco:hover, button.ag-marco:hover { filter: brightness(.98); box-shadow: i
 .ev.ag-evento.lembrete { background: var(--ag-lembrete-soft); border-left-color: var(--ag-lembrete); }
 .ev.ag-evento.lembrete b svg { color: var(--ag-lembrete); }
 .ag-lembrete { position: absolute; right: 4px; max-width: calc(100% - 8px); z-index: 2; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px;
-  border-radius: 99px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: 500 11px/1 var(--font-body); cursor: pointer; box-shadow: 0 1px 2px rgb(21 32 53 / .08); }
+  border-radius: 99px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: 500 11px/1 var(--font-body); cursor: pointer; box-shadow: 0 1px 2px rgb(13 33 38 / .08); }
 .ag-lembrete span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-lembrete svg { flex: none; color: var(--ag-lembrete); }
 .ag-lembrete.pessoal svg { color: var(--ag-pessoal); }
@@ -130,7 +130,7 @@ a.ag-marco:hover, button.ag-marco:hover { filter: brightness(.98); box-shadow: i
 .week .ev.lado b svg { display: none; }
 .week .ev.lado span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ag-mais-n { position: absolute; z-index: 2; height: 24px; padding: 0 6px; border-radius: 7px; border: 1px solid var(--line); background: var(--surface); color: var(--ink);
-  font: 600 12px/1 var(--font-body); cursor: pointer; box-shadow: 0 1px 2px rgb(21 32 53 / .08); }
+  font: 600 12px/1 var(--font-body); cursor: pointer; box-shadow: 0 1px 2px rgb(13 33 38 / .08); }
 .ag-mais-n:hover, .ag-mais-n[aria-expanded="true"] { border-color: var(--faint); }
 .ag-mais-n:focus-visible { outline: 2px solid var(--brand-line); outline-offset: 1px; }
 /* a session dragged over a free time: where it would go */
@@ -178,8 +178,8 @@ a.ag-marco:hover, button.ag-marco:hover { filter: brightness(.98); box-shadow: i
 .legend i.ag-leg-confirmada { background: var(--graphite); }
 .legend i.ag-leg-realizada { background: var(--surface-2); border: 1px solid var(--faint); }
 .legend i.ag-leg-fora { background: repeating-linear-gradient(135deg, var(--line) 0 3px, transparent 3px 6px); border: 1px solid var(--faint); }
-:root[data-theme="dark"] .legend i.ag-leg-confirmada { background: #DDE4EE; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .legend i.ag-leg-confirmada { background: #DDE4EE; } }
+:root[data-theme="dark"] .legend i.ag-leg-confirmada { background: #DCE5E4; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .legend i.ag-leg-confirmada { background: #DCE5E4; } }
 
 /* suggested times, with their reasons */
 .ag-horas { display: flex; flex-wrap: wrap; gap: 6px; }
