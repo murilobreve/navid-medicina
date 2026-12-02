@@ -15,6 +15,48 @@
 table.t td.oce-acao { white-space: nowrap; text-align: right; }
 table.t.oce-t td { padding-top: 12px; padding-bottom: 12px; }
 
+/* the workers' table: each cell two short lines, so the rows keep one height and fit 1280 px without scrolling */
+table.t.oce-t-colab th, table.t.oce-t-colab td { padding-left: 12px; padding-right: 12px; }
+table.t.oce-t-colab th:first-child, table.t.oce-t-colab td:first-child { padding-left: 16px; }
+table.t.oce-t-colab th:last-child, table.t.oce-t-colab td:last-child { padding-right: 16px; }
+.oce-ef-emp { display: block; white-space: nowrap; }
+.oce-ef-func { display: block; margin-top: 2px; max-width: 240px; }
+.oce-cel-aso { white-space: nowrap; }
+.oce-aso-linha { display: flex; align-items: center; gap: 6px; }
+.oce-cel-sit { min-width: 170px; }
+/* a narrower filter that came from a link (?situacao=urgente): what is shown, and the way to the whole tab */
+.oce-parte { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; padding: 10px 16px 0; }
+
+/* the companies' list: the contact's phone in one piece */
+.oce-fone { white-space: nowrap; }
+
+/* on a phone the lists of workers and companies become cards: the name on top, then the facts, each under its name
+   (data-rotulo), as the eSocial's and the SST's lists (sst.css) */
+@media (max-width: 720px) {
+  .table-scroll:has(> table.oce-cartoes) { overflow: visible; }
+  table.t.oce-cartoes thead { display: none; }
+  table.t.oce-cartoes, table.t.oce-cartoes tbody { display: block; width: 100%; }
+  table.t.oce-cartoes tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; padding: 14px 16px;
+    border-bottom: 1px solid var(--line-soft); }
+  table.t.oce-cartoes tr:last-child { border-bottom: 0; }
+  table.t.oce-cartoes td, table.t.oce-cartoes td:first-child, table.t.oce-cartoes td:last-child { display: block; border: 0; padding: 0; min-width: 0; text-align: left; }
+  table.t.oce-cartoes td:empty { display: none; }
+  table.t.oce-cartoes .oce-cel-titulo, table.t.oce-cartoes .oce-cel-inteira { grid-column: 1 / -1; }
+  table.t.oce-cartoes td[data-rotulo]:not([data-rotulo=""])::before { content: attr(data-rotulo); display: block; margin-bottom: 2px; color: var(--muted); font-size: 11.5px; font-weight: 400; }
+  table.t.oce-cartoes tbody tr.click:hover td { background: none; }
+  table.t.oce-cartoes tbody tr.click:active { background: var(--surface-2); }
+  table.t.oce-cartoes .oce-so-mesa { display: none; }
+  /* a worker: the company and the function in one line */
+  table.t.oce-t-colab td.oce-ef { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  table.t.oce-t-colab .oce-ef-emp, table.t.oce-t-colab .oce-ef-func { display: inline; max-width: none; margin: 0; }
+  table.t.oce-t-colab .oce-ef-emp + .oce-ef-func::before { content: " · "; }
+  table.t.oce-t-colab td.oce-cel-aso { display: none; }
+  table.t.oce-t-colab td.oce-cel-sit { min-width: 0; }
+  table.t.oce-t-colab td.oce-acao:empty { display: none; }
+  /* a company: the numbers side by side, the exams and the contact across */
+  table.t.oce-t-emp tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 /* the header of a company or a worker: the context link, the name, the facts in one line and the actions */
 .oce-cab .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .oce-acoes { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -29,9 +71,8 @@ table.t.oce-t td { padding-top: 12px; padding-bottom: 12px; }
 /* a card's own header row: the title, a line about it and its buttons */
 .oce-secao-h { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 14px; }
 .oce-secao-h > .col { gap: 3px; min-width: 0; max-width: 680px; }
-/* as a card's own header it sits in the centre, as every card heading of the app (styles.css, "centred titles") */
-.card > .oce-secao-h:first-child { flex-direction: column; align-items: center; text-align: center; }
-.card > .oce-secao-h:first-child > .col { align-items: center; }
+/* as a card's own header: the title where the eye starts reading, as every card heading of the app (styles.css) */
+.card > .oce-secao-h:first-child { text-align: left; }
 .card.flush > .oce-secao-h:first-child { padding: 18px 16px 14px; }
 .oce-form-h { font-size: 14px; margin-top: 4px; }
 .oce-erro { color: var(--bad); }

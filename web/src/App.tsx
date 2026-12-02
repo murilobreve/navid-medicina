@@ -498,13 +498,14 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
                   {areaPermitida(acesso, "atendimentos") && nav("/atendimentos", "Atendimentos", "atendimentos", seg[0] === "atendimentos")}
                   {areaPermitida(acesso, "empresas") && nav("/empresas", "Empresas", "empresas", seg[0] === "empresas")}
                   {areaPermitida(acesso, "colaboradores") && nav("/colaboradores", "Colaboradores", "colaboradores", seg[0] === "colaboradores")}
+                  {/* work, not the person's own account: beside the companies and the workers it brings in, for every role */}
+                  {areaPermitida(acesso, "importar") && nav("/importar", "Importar dados", "importar-dados", seg[0] === "importar")}
                   {areaPermitida(acesso, "sst") && nav("/sst", "SST: PGR e PCMSO", "sst", seg[0] === "sst")}
                   {areaPermitida(acesso, "esocial") && nav("/esocial", "eSocial", "esocial", seg[0] === "esocial")}
                   {areaPermitida(acesso, "indicadores") && nav("/indicadores", "Indicadores", "indicadores", seg[0] === "indicadores")}
                   {pode("financeiro_ver") && nav("/financeiro", "Financeiro", "financeiro", seg[0] === "financeiro")}
                   {(configuracoes || acesso.membro) && <div className="group">{configuracoes ? "Clínica" : "Você"}</div>}
                   {pode("site") && nav("/site", "Meu site", "meu-site", seg[0] === "site")}
-                  {areaPermitida(acesso, "importar") && nav("/importar", "Importar dados", "importar-dados", seg[0] === "importar")}
                   {nav("/guia", "Guia NR e eSocial", "guia-normas", seg[0] === "guia")}
                   {configuracoes && nav("/configuracoes", "Configurações", "configuracoes", seg[0] === "configuracoes")}
                   {!configuracoes && nav(minhaConta, "Minha conta", "minha-conta", seg[0] === "configuracoes")}

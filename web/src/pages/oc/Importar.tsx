@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Building2, ClipboardPaste, FileSpreadsheet, Users } from "lucide-react";
+import { Building2, ClipboardPaste, Download, FileSpreadsheet, Users } from "lucide-react";
 import { useAcesso } from "../../App";
 import { api } from "../../lib/api";
 import { plural } from "../../lib/format";
@@ -53,6 +53,41 @@ function useLerArquivo() {
     if (f.size > LIMITE_MB * 1024 * 1024) { toast(`A planilha passou de ${LIMITE_MB} MB. Divida em partes menores.`, true); return null; }
     try { return await lerArquivo(f); } catch (e) { toast((e as Error).message, true); return null; }
   };
+}
+
+/** The model spreadsheets: the column titles the import reads at once (app/ocupacional.py SINONIMOS and
+ *  importar_empresas, by their main names) and two made-up lines to show the format. A CSV with ";" and a BOM, so Excel
+ *  in Portuguese opens it in columns and with the accents right. */
+const MODELO_COLABORADORES = [
+  ["Nome", "CPF", "Nascimento", "Sexo", "Admissão", "Matrícula", "Setor", "Função", "Unidade", "Celular", "E-mail", "Desligamento"],
+  ["Maria Exemplo da Silva", "123.456.780-62", "12/03/1990", "F", "01/02/2024", "1023", "Produção", "Operadora de máquinas", "Matriz", "(19) 98888-7777", "maria.exemplo@empresa.com.br", ""],
+  ["João Exemplo Souza", "987.654.320-29", "25/08/1985", "M", "15/07/2022", "1024", "Manutenção", "Eletricista de manutenção", "Matriz", "(19) 97777-6666", "", ""],
+];
+const MODELO_EMPRESAS = [
+  ["Razão social", "Nome fantasia", "CNPJ", "CNAE", "Grau de risco", "Cidade", "UF", "Telefone", "E-mail", "Contato", "Celular", "E-mail do contato"],
+  ["Exemplo Metalúrgica Ltda", "Exemplo Metal", "58.391.742/0001-75", "2511-0/00", "3", "Campinas", "SP", "(19) 3333-4444", "contato@exemplometal.com.br", "Ana Exemplo", "(19) 98888-1111", "ana@exemplometal.com.br"],
+  ["Exemplo Comércio de Alimentos Ltda", "Mercado Exemplo", "44.555.666/0001-81", "4711-3/02", "2", "Sumaré", "SP", "(19) 3555-6666", "", "Carlos Exemplo", "(19) 97777-2222", ""],
+];
+
+function baixarModelo(linhas: string[][], nome: string) {
+  const celula = (v: string) => (/[";\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const csv = "\uFEFF" + linhas.map((l) => l.map(celula).join(";")).join("\r\n") + "\r\n";
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = nome;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function BaixarModelo({ linhas, nome }: { linhas: string[][]; nome: string }) {
+  return (
+    <button type="button" className="btn ghost" onClick={() => baixarModelo(linhas, nome)}>
+      <Download size={15} aria-hidden />Baixar planilha modelo
+    </button>
+  );
 }
 
 /** A date the server read ("2026-03-01" as 01/03/2026), or the text as it came when it could not. */
@@ -159,6 +194,7 @@ function ImportarColaboradores() {
                   <div className="row wrap" style={{ gap: 10 }}>
                     <EnviarArquivo accept={ACEITA} rotulo={arquivo ? "Trocar a planilha" : "Escolher a planilha"} icone={<FileSpreadsheet size={15} aria-hidden />}
                       classe="btn" aoEscolher={async (fs) => { const a = await lerArq(fs); if (a) { setArquivo(a); setPrevia(null); } }} />
+                    <BaixarModelo linhas={MODELO_COLABORADORES} nome="modelo-colaboradores.csv" />
                     <span className="small muted ellipsis">{arquivo ? arquivo.nome : "Excel (.xlsx), planilha do LibreOffice (.ods) ou CSV."}</span>
                   </div>
                 ) : (
@@ -179,7 +215,7 @@ function ImportarColaboradores() {
             <div className="col" style={{ gap: 8 }}>
               <b className="small">Para dar certo</b>
               <ul className="oce-dicas">
-                <li>A primeira linha precisa ter os títulos das colunas: Nome, CPF, Nascimento, Admissão, Setor, Função...</li>
+                <li>A primeira linha precisa ter os títulos das colunas: Nome, CPF, Nascimento, Admissão, Setor, Função... A planilha modelo já vem com eles e com duas linhas de exemplo para apagar.</li>
                 <li>Datas como dd/mm/aaaa. O CPF pode vir com ou sem pontos.</li>
                 <li>Quem já está cadastrado (mesmo CPF ou matrícula) é atualizado, não duplicado.</li>
                 <li>Os setores e as funções que ainda não existem na empresa são criados. Depois, ponha os riscos e os exames de cada função na página da empresa.</li>
@@ -320,6 +356,7 @@ function ImportarEmpresas() {
           <div className="row wrap" style={{ gap: 10 }}>
             <EnviarArquivo accept={ACEITA} rotulo={arquivo ? "Trocar a planilha" : "Escolher a planilha"} icone={<FileSpreadsheet size={15} aria-hidden />} classe="btn" desativado={lendo}
               aoEscolher={async (fs) => { const a = await lerArq(fs); if (a) { setArquivo(a); void conferir(a); } }} />
+            <BaixarModelo linhas={MODELO_EMPRESAS} nome="modelo-empresas.csv" />
             <span className="small muted ellipsis">{lendo ? "Lendo…" : arquivo ? arquivo.nome : "A primeira linha com os títulos: Razão social, CNPJ, CNAE, Cidade, UF, Contato, Celular, E-mail."}</span>
           </div>
           {erro && <p className="small oce-erro" role="alert">{erro}</p>}

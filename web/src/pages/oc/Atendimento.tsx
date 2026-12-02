@@ -8,8 +8,8 @@
  *  O sigilo é do servidor (atendimentos.ficha): ele só manda o que a pessoa pode ver. Cada parte aparece quando os seus
  *  dados vieram (a triagem, a anamnese, o resultado de cada exame), e `acesso` diz o que ela pode lançar. Enquanto o
  *  atendimento está em aberto, a ficha se atualiza a cada 20 segundos; o que está sendo digitado não se perde. */
-import { useId, useState, type FormEvent } from "react";
-import { CalendarClock, CalendarPlus, Megaphone, PackageCheck, Plus, Printer, RotateCcw, UserCheck, UserX, X } from "lucide-react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { CalendarClock, CalendarPlus, Check, Megaphone, PackageCheck, Plus, Printer, RotateCcw, UserCheck, UserX, X } from "lucide-react";
 import { useAcesso, useApp } from "../../App";
 import { api } from "../../lib/api";
 import { first, isoMin, plural } from "../../lib/format";
@@ -70,6 +70,7 @@ function useFormulario<T>(doServidor: T) {
 export default function Atendimento({ id }: { id: number }) {
   const { ov } = useApp();
   const [vivo, setVivo] = useState(true);
+  const [focarAso, setFocarAso] = useState(false);  // just concluded: the ASO's card comes into view, its print button focused
   // `keep`: the refresh stops when the exam is closed without blanking the page
   const { data: f, error, reload } = useData<Ficha>(`/oc/atendimentos/${id}`, vivo ? 20000 : 0, true);
   const { data: cat, error: erroCat, reload: reloadCat } = useCatalogoOc();
@@ -82,6 +83,7 @@ export default function Atendimento({ id }: { id: number }) {
   return (
     <>
       <Cabecalho f={f} hoje={hoje} />
+      <IndiceEtapas f={f} />
       {f.status === "cancelado" && <div className="note" role="status">Este exame foi cancelado{f.motivo_cancelamento ? `: ${f.motivo_cancelamento}` : "."}</div>}
       {f.status === "faltou" && (
         <div className="note" role="status">
@@ -89,7 +91,7 @@ export default function Atendimento({ id }: { id: number }) {
           {f.acesso.agenda ? " Remarque, ou registre a chegada se a pessoa veio depois." : ""}
         </div>
       )}
-      {f.status === "concluido" && <ResumoAso f={f} cat={cat} />}
+      {f.status === "concluido" && <ResumoAso f={f} cat={cat} focar={focarAso} onFocado={() => setFocarAso(false)} />}
       <Dados f={f} cat={cat} />
       {f.triagem && <SecaoTriagem f={f} />}
       <Exames f={f} cat={cat} hoje={hoje} />
@@ -99,9 +101,106 @@ export default function Atendimento({ id }: { id: number }) {
           {avisos(f).alertas!.length === 1 ? avisos(f).alertas![0] : <ul className="at-lista">{avisos(f).alertas!.map((x, i) => <li key={i}>{x}</li>)}</ul>}
         </div>
       )}
-      {f.acesso.concluir && <Conclusao f={f} cat={cat} hoje={hoje} />}
+      {f.acesso.concluir && <Conclusao f={f} cat={cat} hoje={hoje} onConcluido={() => setFocarAso(true)} />}
       {!!f.audiometrias?.length && <HistoricoAudio f={f} />}
     </>
+  );
+}
+
+/* ---------------------------------------------------------------- the steps' index */
+type EstadoEtapa = "feito" | "pendente" | "fora";
+type Passo = { id: string; nome: string; estado: EstadoEtapa };
+const ESTADO_TXT: Record<EstadoEtapa, string> = { feito: "feito", pendente: "pendente", fora: "não se aplica a este perfil" };
+const EM_CLINICA: StatusAtendimento[] = ["aguardando", "em_atendimento"];
+
+/** The ficha's parts this person sees (the same conditions the page uses to draw them), each with its state for them:
+ *  done, pending (theirs to fill) or not for this profile. */
+function passosDa(f: Ficha): Passo[] {
+  const estado = (feito: boolean, meu: boolean): EstadoEtapa => (feito ? "feito" : meu ? "pendente" : "fora");
+  const out: Passo[] = [];
+  if (f.triagem) out.push({ id: "at-triagem", nome: "Triagem", estado: estado(!!f.triagem_em, f.acesso.triagem_editar) });
+  const pend = f.exames.filter((e) => e.status === "pendente");
+  out.push({ id: "at-exames", nome: "Exames", estado: estado(!pend.length, pend.some((e) => f.acesso.areas_editar[e.area]) || f.acesso.clinico_editar) });
+  if (f.anamnese) out.push({ id: "at-clinico", nome: "Exame clínico", estado: estado(!!f.clinico_em, f.acesso.clinico_editar) });
+  if (f.status === "concluido") out.push({ id: "at-aso", nome: "Conclusão", estado: "feito" });
+  else if (f.acesso.concluir) out.push({ id: "at-conclusao", nome: "Conclusão", estado: "pendente" });
+  return out;
+}
+/** The height of the app's top bar while it stays on top of the page (0 when it scrolls away). */
+function alturaDoTopo() {
+  const bar = document.querySelector<HTMLElement>(".topbar");
+  return bar && ["sticky", "fixed"].includes(getComputedStyle(bar).position) ? bar.getBoundingClientRect().height : 0;
+}
+/** Scrolls a part of the ficha to just under the top bar and the steps' strip, both held on top. */
+function rolarAte(el: HTMLElement | null, suave = true) {
+  if (!el) return;
+  const folga = alturaDoTopo() + (document.querySelector<HTMLElement>(".at-indice")?.offsetHeight ?? 0) + 12;
+  window.scrollTo({ top: Math.max(0, window.scrollY + el.getBoundingClientRect().top - folga), behavior: suave ? "smooth" : "auto" });
+}
+/** Where the exam stands, by the server's step. */
+const PASSO_DA_ETAPA: Partial<Record<Ficha["etapa"], string>> = { recepcao: "at-triagem", triagem: "at-triagem", exames: "at-exames", medico: "at-clinico", aso: "at-conclusao" };
+
+/** A strip held under the app's top bar with the ficha's parts (Triagem · Exames · Exame clínico · Conclusão) and the
+ *  state of each; a touch scrolls to the part. On opening a ficha of someone in the clinic, the page goes by itself to the
+ *  first part this person has to fill, else to the step the exam is in. On a phone the strip scrolls sideways. */
+function IndiceEtapas({ f }: { f: Ficha }) {
+  const passos = passosDa(f);
+  const [topo, setTopo] = useState(0);
+  const [atual, setAtual] = useState<string | null>(null);
+  const nav = useRef<HTMLElement>(null);
+  const rolou = useRef(false);
+  // the app's top bar stays on top while scrolling: the strip goes right under it
+  useEffect(() => {
+    const medir = () => setTopo(alturaDoTopo());
+    medir();
+    window.addEventListener("resize", medir);
+    return () => window.removeEventListener("resize", medir);
+  }, []);
+  const folga = () => alturaDoTopo() + (nav.current?.offsetHeight ?? 0) + 12;
+  // the part in view, marked in the strip
+  const ids = passos.map((p) => p.id).join(" ");
+  useEffect(() => {
+    const ver = () => {
+      let em: string | null = null;
+      for (const id of ids.split(" ")) {
+        const el = document.getElementById(id);
+        if (el && el.getBoundingClientRect().top <= folga() + 40) em = id;
+      }
+      setAtual(em);
+    };
+    ver();
+    window.addEventListener("scroll", ver, { passive: true });
+    return () => window.removeEventListener("scroll", ver);
+  });  // eslint-disable-line react-hooks/exhaustive-deps
+  const ir = (id: string, suave = true) => {
+    rolarAte(document.getElementById(id), suave);
+    // the active strip button follows on a phone
+    nav.current?.querySelector<HTMLElement>(`[data-passo="${id}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
+  // once, on opening: to this person's first part to fill, else to the step the exam is in
+  useEffect(() => {
+    if (rolou.current) return;
+    rolou.current = true;
+    if (!EM_CLINICA.includes(f.status) || window.scrollY > 40 || location.hash) return;
+    const alvo = passos.find((p) => p.estado === "pendente")?.id ?? passos.find((p) => p.id === PASSO_DA_ETAPA[f.etapa])?.id;
+    if (alvo) window.setTimeout(() => ir(alvo, false), 60);
+  });  // eslint-disable-line react-hooks/exhaustive-deps
+  if (passos.length < 2) return null;
+  return (
+    <nav ref={nav} className="at-indice" aria-label="Etapas do atendimento" style={{ top: topo }}>
+      <ol>
+        {passos.map((p) => (
+          <li key={p.id}>
+            <a href={`#${p.id}`} data-passo={p.id} className={`at-passo ${p.estado}`} aria-current={atual === p.id ? "location" : undefined}
+              onClick={(e) => { e.preventDefault(); ir(p.id); }}>
+              <span className="at-passo-marca" aria-hidden>{p.estado === "feito" ? <Check size={12} strokeWidth={3} /> : null}</span>
+              <span className="at-passo-nome">{p.nome}</span>
+              <span className="at-passo-estado">{p.estado === "fora" ? "não se aplica" : ESTADO_TXT[p.estado]}<span className="sr-only">{p.estado === "fora" ? " a este perfil" : ""}</span></span>
+            </a>
+          </li>
+        ))}
+      </ol>
+    </nav>
   );
 }
 
@@ -174,11 +273,20 @@ function Cabecalho({ f, hoje }: { f: Ficha; hoje: string }) {
 }
 
 /* ---------------------------------------------------------------- the ASO, once concluded */
-function ResumoAso({ f, cat }: { f: Ficha; cat: CatalogoOc }) {
+function ResumoAso({ f, cat, focar, onFocado }: { f: Ficha; cat: CatalogoOc; focar: boolean; onFocado: () => void }) {
   const act = useAction();
   const aptidoes = Object.entries(f.aptidoes ?? {});
+  const secao = useRef<HTMLElement>(null);
+  const imprimir = useRef<HTMLButtonElement>(null);
+  // after "Concluir e emitir o ASO" the page was at the bottom: bring this card into view and the print button to hand
+  useEffect(() => {
+    if (!focar) return;
+    rolarAte(secao.current);
+    (imprimir.current ?? secao.current)?.focus({ preventScroll: true });
+    onFocado();
+  }, [focar, onFocado]);
   return (
-    <section className="card" aria-labelledby="at-aso-t">
+    <section ref={secao} className="card at-secao" id="at-aso" tabIndex={-1} aria-labelledby="at-aso-t">
       <div className="card-h">
         <h2 className="h3" id="at-aso-t">ASO nº {f.aso_numero}</h2>
         <span className="row wrap" style={{ gap: 6 }}>
@@ -202,7 +310,7 @@ function ResumoAso({ f, cat }: { f: Ficha; cat: CatalogoOc }) {
       {f.observacoes_aso && <div className="at-bloco"><h3 className="at-sub">Observações do ASO</h3><p className="small at-texto">{f.observacoes_aso}</p></div>}
       {f.acesso.aso && (
         <div className="row wrap" style={{ marginTop: 20, gap: 8 }}>
-          <button type="button" className="btn" onClick={() => abrirFolha(`/oc/atendimentos/${f.id}/aso`)}><Printer size={16} />Imprimir ASO</button>
+          <button ref={imprimir} type="button" className="btn" onClick={() => abrirFolha(`/oc/atendimentos/${f.id}/aso`)}><Printer size={16} />Imprimir ASO</button>
           {!f.aso_entregue_em && (
             <button type="button" className="btn primary" onClick={() => void act(() => api.post<Ficha>(`/oc/atendimentos/${f.id}/entregar`, {}), "Entrega do ASO registrada.", ["/oc/"])}>
               <PackageCheck size={16} />Entregar ASO</button>
@@ -340,7 +448,7 @@ function SecaoTriagem({ f }: { f: Ficha }) {
   const t = f.triagem ?? {};
   const lancada = Object.keys(t).some((k) => k !== "correcao");
   return (
-    <section className="card" aria-labelledby="at-tri-t">
+    <section className="card at-secao" id="at-triagem" aria-labelledby="at-tri-t">
       <div className="card-h">
         <h2 className="h3" id="at-tri-t">Triagem</h2>
         {f.triagem_em && <span className="small muted">Lançada por {f.triagem_por || "alguém da equipe"} em {dataHoraBr(f.triagem_em)}.</span>}
@@ -368,6 +476,11 @@ function FormTriagemSecao({ f }: { f: Ficha }) {
   const imcOk = imc !== null && imc >= 10 && imc <= 80;
   // the triagem fills the acuity exam; its result goes along only while the exam has none (after that, in the exam itself)
   const comResultado = !!acuidade && !acuidade.resultado;
+  // the eyes measured but no result: the acuity exam stays pending until Normal or Alterado is chosen (never guessed here)
+  const semResultado = comResultado && !form.acuidade_resultado && !![form.acuidade_od, form.acuidade_oe, form.acuidade_ao].some((v) => v.trim());
+  const [cobrar, setCobrar] = useState(false);  // saved without it: the select stands out
+  const resultadoId = useId();
+  const resultadoRef = useRef<HTMLSelectElement>(null);
   const salvar = async (ev: FormEvent<HTMLFormElement>) => {
     ev.preventDefault();
     if (erros.length) {
@@ -380,7 +493,13 @@ function FormTriagemSecao({ f }: { f: Ficha }) {
       correcao: form.correcao, acuidade_resultado: comResultado && form.acuidade_resultado ? form.acuidade_resultado : undefined,
     };
     const r = await act(() => api.put<Ficha>(`/oc/atendimentos/${f.id}/triagem`, corpo), "Triagem salva.", ["/oc/"]);
-    if (r) setForm(deTriagem(r.triagem ?? {}, r.exames.find((e) => e.exame === "acuidade_visual")));
+    if (!r) return;
+    setForm(deTriagem(r.triagem ?? {}, r.exames.find((e) => e.exame === "acuidade_visual")));
+    if (semResultado) {
+      setCobrar(true);
+      resultadoRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      resultadoRef.current?.focus({ preventScroll: true });
+    }
   };
   return (
     <form className="form" onSubmit={salvar}>
@@ -402,13 +521,21 @@ function FormTriagemSecao({ f }: { f: Ficha }) {
           <Field label="Olho esquerdo (OE)"><input className="input" maxLength={12} placeholder="20/20" value={form.acuidade_oe} onChange={(e) => set("acuidade_oe", e.target.value)} /></Field>
           <Field label="Ambos os olhos (AO)"><input className="input" maxLength={12} placeholder="20/20" value={form.acuidade_ao} onChange={(e) => set("acuidade_ao", e.target.value)} /></Field>
           {comResultado && (
-            <Field label="Resultado da acuidade">
-              <select className="input" value={form.acuidade_resultado} onChange={(e) => set("acuidade_resultado", e.target.value)}>
-                <option value="">A definir</option><option value="normal">Normal</option><option value="alterado">Alterado</option>
-              </select>
-            </Field>
+            <div className={`at-acuidade-res ${semResultado && cobrar ? "cobrar" : ""}`}>
+              <Field label="Resultado da acuidade">
+                <select ref={resultadoRef} className="input" value={form.acuidade_resultado} aria-invalid={semResultado && cobrar ? true : undefined}
+                  aria-describedby={semResultado ? resultadoId : undefined} onChange={(e) => set("acuidade_resultado", e.target.value)}>
+                  <option value="">A definir</option><option value="normal">Normal</option><option value="alterado">Alterado</option>
+                </select>
+              </Field>
+            </div>
           )}
         </div>
+        {semResultado && (
+          <p className={`small at-acuidade-aviso ${cobrar ? "cobrar" : ""}`} id={resultadoId} role={cobrar ? "alert" : undefined}>
+            Escolha Normal ou Alterado para concluir a acuidade visual.{cobrar ? " Os valores foram salvos, mas o exame continua pendente." : ""}
+          </p>
+        )}
         <label className="at-check"><input type="checkbox" checked={form.correcao} onChange={(e) => set("correcao", e.target.checked)} /><span>Com correção (óculos ou lentes)</span></label>
         {acuidade && !comResultado && <p className="tiny muted">O resultado da acuidade visual está no exame, em Exames complementares.</p>}
       </fieldset>
@@ -457,7 +584,7 @@ function Exames({ f, cat, hoje }: { f: Ficha; cat: CatalogoOc; hoje: string }) {
   const incluir = EM_ABERTO.includes(f.status) && (pode("atend_editar") || pode("exame_clinico") || pode("exames_lancar"));
   const faltam = f.exames.filter((e) => e.status === "pendente").length;
   return (
-    <section className="card" aria-labelledby="at-exames-t">
+    <section className="card at-secao" id="at-exames" aria-labelledby="at-exames-t">
       <div className="card-h">
         <h2 className="h3" id="at-exames-t">Exames complementares</h2>
         {f.exames.length > 0 && <span className="small muted">{faltam ? `${plural(faltam, "pendente", "pendentes")} de ${f.exames.length}` : "Nenhum pendente"}</span>}
@@ -933,7 +1060,7 @@ function deClinico(f: Ficha): FormClinico {
 
 function ExameClinico({ f }: { f: Ficha }) {
   return (
-    <section className="card" aria-labelledby="at-cli-t">
+    <section className="card at-secao" id="at-clinico" aria-labelledby="at-cli-t">
       <div className="card-h">
         <h2 className="h3" id="at-cli-t">Exame clínico</h2>
         {f.clinico_em && <span className="small muted">Lançado por {f.clinico_por || "o(a) médico(a)"} em {dataHoraBr(f.clinico_em)}.</span>}
@@ -1099,7 +1226,7 @@ const deConclusao = (f: Ficha, hoje: string): FormConclusao => ({
   nome: f.medico?.nome ?? "", crm: f.medico?.crm ?? "", uf: f.medico?.uf ?? "", data: f.aso_data ?? hoje,
 });
 
-function Conclusao({ f, cat, hoje }: { f: Ficha; cat: CatalogoOc; hoje: string }) {
+function Conclusao({ f, cat, hoje, onConcluido }: { f: Ficha; cat: CatalogoOc; hoje: string; onConcluido: () => void }) {
   const act = useAction();
   const toast = useToast();
   const [form, setForm, sujo] = useFormulario(deConclusao(f, hoje));
@@ -1123,10 +1250,10 @@ function Conclusao({ f, cat, hoje }: { f: Ficha; cat: CatalogoOc; hoje: string }
       conclusao: form.conclusao, aptidoes: Object.fromEntries(f.aptidoes_pedidas.map((k) => [k, apt(k)])), observacoes_aso: form.observacoes_aso.trim(),
       proximo_meses: form.proximo_meses ? Number(form.proximo_meses) : undefined, medico, data: form.data,
     }), undefined, ["/oc/"]);
-    if (r) toast(`Atendimento concluído: ASO nº ${r.aso_numero}.`);
+    if (r) { toast(`Atendimento concluído: ASO nº ${r.aso_numero}.`); onConcluido(); }
   };
   return (
-    <section className="card" aria-labelledby="at-conc-t">
+    <section className="card at-secao" id="at-conclusao" aria-labelledby="at-conc-t">
       <div className="card-h"><h2 className="h3" id="at-conc-t">Conclusão e ASO</h2></div>
       <form className="form" onSubmit={concluir}>
         {falta.length > 0 && (

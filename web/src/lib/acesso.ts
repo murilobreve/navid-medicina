@@ -46,7 +46,11 @@ export function areaPermitida(a: Acesso, seg: string): boolean {
     // the documents, the PGR, the PCMSO and the CAT (which the physician and whoever sends the eSocial also register)
     case "sst": return a.pode("documentos_sst") || a.pode("pgr") || a.pode("pcmso") || a.pode("esocial") || a.pode("exame_clinico") || a.pode("psicossocial");
     case "esocial": return a.pode("esocial");
-    case "indicadores": return a.pode("empresas_ver") || a.pode("atend_ver") || a.pode("financeiro_ver");
+    // the management panel: whoever sees the money, or a technical role (physician, SST, eSocial) among who sees the companies
+    // or the exams. The front desk's switches alone (empresas, atendimentos, ASO) leave it out of the menu; the server
+    // (app/indicadores_oc.py) still answers anyone with empresas_ver, atend_ver or financeiro_ver
+    case "indicadores": return a.pode("financeiro_ver") || ((a.pode("empresas_ver") || a.pode("atend_ver"))
+      && (a.pode("exame_clinico") || a.pode("pcmso") || a.pode("pgr") || a.pode("documentos_sst") || a.pode("esocial")));
     case "guia": return true;
     case "importar": return a.pode("empresas_editar");
     default: return false;

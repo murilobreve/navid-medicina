@@ -36,6 +36,25 @@ const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 // the tabs in groups (lib/configuracoes, where the texts that point to a tab take its name from)
 const GRUPOS = GRUPOS_CONFIG;
 const caminho = linkConfig;
+/** Items of the side list that open another screen instead of a tab here: the exam table (prices, eSocial codes,
+ *  preparation) lives in eSocial, Tabela de exames. */
+const ATALHOS: Record<string, string> = { "exames-precos": "/esocial?aba=tabela" };
+const ATALHO_EXAMES: [string, string] = ["exames-precos", "Exames e preços"];
+const destino = (k: string) => ATALHOS[k] ?? caminho(k);
+
+/** A phone as it is read, "(19) 98888-7777", while it is typed too; the value kept is only the digits. Longer than a
+ *  Brazilian number (a country code in front), it stays as typed. */
+function mascaraFone(v: string): string {
+  const d = (v || "").replace(/\D/g, "");
+  if (!d || d.length > 11) return d;
+  if (d.length <= 2) return `(${d}`;
+  const fim = d.slice(2);
+  const corte = d.length === 11 ? 5 : 4;
+  return fim.length <= corte ? `(${d.slice(0, 2)}) ${fim}` : `(${d.slice(0, 2)}) ${fim.slice(0, corte)}-${fim.slice(corte)}`;
+}
+/** "13000-000"; the value kept is only the digits. */
+const mascaraCep = (v: string) => { const d = (v || "").replace(/\D/g, "").slice(0, 8); return d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d; };
+const soDigitos = (v: string) => v.replace(/\D/g, "");
 
 // what each tab saves: only these fields go to the server, and only the ones that changed
 const CAMPOS: Record<string, (keyof Profile)[]> = {
@@ -127,8 +146,9 @@ function Acoes({ sujo, salvar, descartar, rotulo = "Salvar", children }: { sujo:
 }
 
 /** The sections: a list in groups at the side on a wide screen, a single choice on a narrow one. */
-function Navegacao({ grupos, aba, sujas, iaDesligada }: { grupos: [string, [string, string][]][]; aba: string; sujas: string[]; iaDesligada: boolean }) {
-  const ir = (k: string) => navigate(caminho(k), true);
+function Navegacao({ grupos, aba, sujas }: { grupos: [string, [string, string][]][]; aba: string; sujas: string[] }) {
+  // a tab replaces the address; a shortcut to another screen is a new step, so Voltar comes back here
+  const ir = (k: string) => (k in ATALHOS ? navigate(ATALHOS[k]) : navigate(caminho(k), true));
   return (
     <>
       <nav className="cfg-nav" aria-label="Seções das configurações">
@@ -138,11 +158,9 @@ function Navegacao({ grupos, aba, sujas, iaDesligada }: { grupos: [string, [stri
             <ul aria-label={g}>
               {itens.map(([k, l]) => (
                 <li key={k}>
-                  <a href={caminho(k)} aria-current={aba === k ? "page" : undefined}
+                  <a href={destino(k)} aria-current={aba === k ? "page" : undefined}
                     onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); ir(k); }}>
                     <span>{l}</span>
-                    {/* the section already holds the logo, the photos and the team on the page: only its AI is still to come */}
-                    {k === "personalizar" && iaDesligada && <span className="cfg-breve">IA em breve</span>}
                     {sujas.includes(k) && <i className="cfg-sujo" title="Alterações não salvas"><span className="sr-only">, com alterações não salvas</span></i>}
                   </a>
                 </li>
@@ -156,7 +174,7 @@ function Navegacao({ grupos, aba, sujas, iaDesligada }: { grupos: [string, [stri
         <select className="input" value={aba} onChange={(e) => ir(e.target.value)}>
           {grupos.map(([g, itens]) => (
             <optgroup key={g} label={g}>
-              {itens.map(([k, l]) => <option key={k} value={k}>{l}{sujas.includes(k) ? " (não salvo)" : ""}{k === "personalizar" && iaDesligada ? " (IA em breve)" : ""}</option>)}
+              {itens.map(([k, l]) => <option key={k} value={k}>{l}{sujas.includes(k) ? " (não salvo)" : ""}</option>)}
             </optgroup>
           ))}
         </select>
@@ -170,9 +188,20 @@ export default function Settings() {
   const acesso = useAcesso();
   const { cobranca } = useApp();
   // Segurança is the member's own account (the authenticator app): every member has it
-  const podeAba = (k: string) => (k !== "plano" || !!cobranca) && abreConfig(acesso, k);
-  const grupos = GRUPOS.map(([g, itens]) => [g, itens.filter(([k]) => podeAba(k))] as [string, [string, string][]]).filter(([, itens]) => itens.length > 0);
-  const chaves = grupos.flatMap(([, itens]) => itens.map(([k]) => k));
+  const podeBase = (k: string) => (k !== "plano" || !!cobranca) && abreConfig(acesso, k);
+  const { data: cotas } = useData<CotasIA>(acesso.master ? "/ia/cotas" : null);
+  // a member does not see the AI requests, but whoever reaches Personalizar com IA learns from it whether the AI is on
+  const { data: pz } = useData<{ ia: boolean }>(!acesso.master && podeBase("personalizar") ? "/personalizar" : null);
+  const ia = acesso.master ? cotas?.ia ?? null : pz?.ia ?? null;
+  // Personalizar com IA does nothing while the AI is off: out of the list then (and its address goes to the first tab)
+  const podeAba = (k: string) => podeBase(k) && (k !== "personalizar" || ia !== false);
+  const naLista = (k: string) => podeAba(k) && (k !== "personalizar" || ia === true);
+  const chaves = GRUPOS.flatMap(([, itens]) => itens.map(([k]) => k)).filter(podeAba);
+  // the exam table's shortcut, for who sees it (as Esocial.tsx podeTabela); not on "Minha conta" (a member with only
+  // Segurança), where it would stand alone: that person reaches it by eSocial in the menu
+  const verExames = (acesso.master || acesso.pode("esocial") || acesso.pode("pcmso")) && chaves.length > 1;
+  const grupos = GRUPOS.map(([g, itens], i) => [g, [...itens.filter(([k]) => naLista(k)), ...(i === 0 && verExames ? [ATALHO_EXAMES] : [])]] as [string, [string, string][]])
+    .filter(([, itens]) => itens.length > 0);
   const pedida = loc.params.get("aba") ?? "consultorio";
   const aba = chaves.includes(pedida) ? pedida : chaves[0];
   // a member who came to a tab that stays with the psychologist reads so above the one shown, while it is shown
@@ -186,10 +215,6 @@ export default function Settings() {
   }, [aba, pedida, loc.path]);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (fora && aba !== fora.em) setFora(null); }, [aba, fora]);
   const { data } = useData<Profile>("/profile");
-  const { data: cotas } = useData<CotasIA>(acesso.master ? "/ia/cotas" : null);
-  // a member does not see the AI requests, but whoever reaches Personalizar com IA learns from it whether the AI is on
-  const { data: pz } = useData<{ ia: boolean }>(!acesso.master && podeAba("personalizar") ? "/personalizar" : null);
-  const ia = acesso.master ? cotas?.ia ?? null : pz?.ia ?? null;
   const act = useAction();
   const [f, setF] = useState<Profile | null>(null);
   // what the server has: each field the person did not touch follows it, what is being typed stays
@@ -267,7 +292,7 @@ export default function Settings() {
       <PageHead title={acesso.membro && chaves.length === 1 ? "Minha conta" : "Configurações"} sub={sub} />
       {fora && <p className="note small" role="status" style={{ maxWidth: 720 }}>A seção <b>{nomeConfig(fora.pedida)}</b> fica com o(a) responsável pela clínica. Se precisar mudar algo ali, peça a essa pessoa.</p>}
       <div className={`cfg ${chaves.length > 1 ? "" : "so-uma"}`}>
-        {chaves.length > 1 && <Navegacao grupos={grupos} aba={aba} sujas={sujas} iaDesligada={ia === false} />}
+        {chaves.length > 1 && <Navegacao grupos={grupos} aba={aba} sujas={sujas} />}
         <div className="cfg-corpo">
           <Suspense fallback={<Loading />}>
           {aba === "consultorio" && (
@@ -284,7 +309,7 @@ export default function Settings() {
                     <input {...marcar("cfg-email", ver("email"))} type="email" value={f.email} onChange={(e) => set("email", e.target.value)} autoComplete="email" />
                   </Campo>
                   <Campo id="cfg-telefone" label="WhatsApp da clínica" erro={ver("telefone")}>
-                    <input {...marcar("cfg-telefone", ver("telefone"))} value={f.telefone} inputMode="tel" onChange={(e) => set("telefone", e.target.value)} autoComplete="tel" />
+                    <input {...marcar("cfg-telefone", ver("telefone"))} value={mascaraFone(f.telefone)} inputMode="tel" onChange={(e) => set("telefone", soDigitos(e.target.value))} autoComplete="tel" placeholder="(19) 98888-7777" />
                   </Campo>
                 </div>
                 <label className="row small" style={{ gap: 10 }}>
@@ -405,7 +430,7 @@ function EnderecoClinica({ f, set, ver }: { f: Profile; set: SetF; ver: (c: stri
       <h2 className="h3" id="cfg-endereco-t" style={{ margin: 0 }}>Endereço da clínica</h2>
       <div className="row" style={{ gap: 8, alignItems: "flex-end" }}>
         <Campo id="cfg-end_cep" label="CEP" erro={ver("end_cep")}>
-          <input {...marcar("cfg-end_cep", ver("end_cep"))} inputMode="numeric" maxLength={9} value={f.end_cep || ""} onChange={(e) => set("end_cep", e.target.value)} placeholder="13000000" style={{ maxWidth: 160 }} />
+          <input {...marcar("cfg-end_cep", ver("end_cep"))} inputMode="numeric" maxLength={9} value={mascaraCep(f.end_cep || "")} onChange={(e) => set("end_cep", soDigitos(e.target.value).slice(0, 8))} placeholder="13000-000" autoComplete="postal-code" style={{ maxWidth: 160 }} />
         </Campo>
         <button type="button" className="btn" disabled={buscando} onClick={buscar} style={{ marginBottom: ver("end_cep") ? 22 : 0 }}>{buscando ? "Buscando" : "Buscar pelo CEP"}</button>
       </div>

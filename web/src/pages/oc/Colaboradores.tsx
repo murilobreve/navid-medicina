@@ -17,17 +17,19 @@ import "./empresas.css";
 /* ---------------------------------------------------------------- the table, shared */
 const PASSO = 200;
 
-/** The workers in a table: the situation of the exams of each one, the last ASO and the way to book the next exam. */
+/** The workers in a table: the situation of the exams of each one, the last ASO and the way to book the next exam.
+ *  On a phone each worker becomes a card (empresas.css, oce-cartoes): the name, the company and function in one line,
+ *  the situation with its date and the button. */
 export function TabelaColaboradores({ linhas, mostrarEmpresa = true }: { linhas: TrabalhadorLinha[]; mostrarEmpresa?: boolean }) {
   const marcar = useAcesso().pode("atend_editar");
   const [limite, setLimite] = useState(PASSO);
   return (
     <>
       <div className="table-scroll">
-        <table className="t oce-t">
+        <table className="t oce-t oce-cartoes oce-t-colab">
           <thead>
             <tr>
-              <th>Nome</th>{mostrarEmpresa && <th>Empresa</th>}<th>Função · setor</th><th>Situação dos exames</th><th>Último ASO</th>
+              <th>Colaborador</th><th>{mostrarEmpresa ? "Empresa e função" : "Função e setor"}</th><th>Situação dos exames</th><th>Último ASO</th>
               {marcar && <th><span className="sr-only">Ações</span></th>}
             </tr>
           </thead>
@@ -37,7 +39,7 @@ export function TabelaColaboradores({ linhas, mostrarEmpresa = true }: { linhas:
         </table>
       </div>
       {linhas.length > limite && (
-        <div style={{ padding: "12px 16px", textAlign: "center" }}>
+        <div style={{ padding: "12px 16px" }}>
           <button type="button" className="btn sm" onClick={() => setLimite((l) => l + PASSO)}>Mostrar mais ({linhas.length - limite} de {linhas.length})</button>
         </div>
       )}
@@ -49,16 +51,25 @@ function LinhaColaborador({ t, mostrarEmpresa, marcar }: { t: TrabalhadorLinha; 
   const href = `/colaboradores/${t.id}`;
   const funcao = [t.cargo, t.setor].filter(Boolean).join(" · ");
   const aberto = t.em_aberto;
+  const empresa = `/empresas/${t.empresa_id}`;
   return (
     <tr {...linhaClicavel(href)}>
-      <td style={{ minWidth: 200 }}>
+      <td className="oce-cel-titulo">
         <a className="oce-nome" href={href} onClick={onLink(href)}>{t.nome}</a>
         <span className="oce-sub tiny muted num">{[t.cpf_fmt, t.matricula ? `matrícula ${t.matricula}` : ""].filter(Boolean).join(" · ") || "Sem CPF"}</span>
         {t.faltam_dados.length > 0 && <span className="oce-sub tiny faint">Falta no cadastro: {t.faltam_dados.join(", ")}</span>}
       </td>
-      {mostrarEmpresa && <td><a href={`/empresas/${t.empresa_id}`} onClick={onLink(`/empresas/${t.empresa_id}`)} className="small">{t.empresa}</a></td>}
-      <td className="small">{funcao || <span className="faint">Sem função</span>}{t.unidade && <span className="oce-sub tiny muted">{t.unidade}</span>}</td>
-      <td style={{ minWidth: 190 }}>
+      {/* the company on top, the function and the sector under it; on a phone all of it in one line */}
+      <td className="oce-cel-inteira oce-ef" title={[mostrarEmpresa ? t.empresa : "", funcao, t.unidade].filter(Boolean).join(" · ") || undefined}>
+        {mostrarEmpresa ? <>
+          <a className="oce-ef-emp small" href={empresa} onClick={onLink(empresa)}>{t.empresa}</a>
+          <span className="oce-ef-func tiny muted">{funcao || "Sem função"}{t.unidade ? ` · ${t.unidade}` : ""}</span>
+        </> : <>
+          <span className="oce-ef-emp small">{t.cargo || <span className="faint">Sem função</span>}</span>
+          {(t.setor || t.unidade) && <span className="oce-ef-func tiny muted">{[t.setor, t.unidade].filter(Boolean).join(" · ")}</span>}
+        </>}
+      </td>
+      <td className="oce-cel-sit">
         <span className="oce-chips">
           <SituacaoChip s={t.situacao} />
           {aberto && <Chip tone="brand">{aberto.status === "solicitado" ? "Exame pedido" : "Exame marcado"}{aberto.quando && aberto.status !== "solicitado" ? ` ${dataBr(aberto.quando).slice(0, 5)}` : ""}</Chip>}
@@ -66,9 +77,11 @@ function LinhaColaborador({ t, mostrarEmpresa, marcar }: { t: TrabalhadorLinha; 
         {t.proximo && t.situacao !== "desligado" && <span className="oce-sub tiny muted">{t.situacao === "vencido" ? "venceu" : "vence"} {dataBr(t.proximo)}</span>}
         {t.pendencias[0] && <span className="oce-sub tiny muted">{t.pendencias[0].texto}</span>}
       </td>
-      <td className="small">
-        {t.ultimo_aso ? <><span className="num">{dataBr(t.ultimo_aso.data)}</span> <ConclusaoChip c={t.ultimo_aso.conclusao} />
-          <span className="oce-sub tiny muted">{TIPO_NOME[t.ultimo_aso.tipo] ?? ""}</span></> : <span className="faint">Nenhum</span>}
+      <td className="small oce-cel-aso">
+        {t.ultimo_aso ? <>
+          <span className="num">{dataBr(t.ultimo_aso.data)}</span>
+          <span className="oce-sub oce-aso-linha"><ConclusaoChip c={t.ultimo_aso.conclusao} /> <span className="tiny muted">{TIPO_NOME[t.ultimo_aso.tipo] ?? ""}</span></span>
+        </> : <span className="faint">Nenhum</span>}
       </td>
       {marcar && (
         <td className="oce-acao">
@@ -244,12 +257,29 @@ export function NovoColaborador({ empresaId, fixa, onClose }: { empresaId?: numb
 }
 
 /* ---------------------------------------------------------------- the list */
+// the tabs, each with how many it holds; the narrower filters older links and the API still use open the nearest tab
 const SITUACOES = [
-  ["todos", "Todos"], ["atencao", "Precisam de exame"], ["urgente", "Vencidos ou pendentes"], ["vencido", "Vencidos"], ["vencendo", "Vencem em 30 dias"],
-  ["sem_aso", "Sem ASO"], ["pendente", "Pendentes"], ["em_dia", "Em dia"], ["dados", "Faltam dados"],
+  ["todos", "Todos"], ["atencao", "Precisam de exame"], ["vencendo", "Vencem em 30 dias"], ["sem_aso", "Sem ASO"], ["em_dia", "Em dia"], ["dados", "Faltam dados"],
 ] as const;
-type FiltroSit = (typeof SITUACOES)[number][0];
+type Aba = (typeof SITUACOES)[number][0];
+type FiltroSit = Aba | "urgente" | "vencido" | "pendente";
+/** The filters that are only part of "Precisam de exame": the list keeps them, with a line that says so. */
+const PARTE: Partial<Record<FiltroSit, string>> = {
+  urgente: "Só os vencidos ou com exame pendente", vencido: "Só os vencidos", pendente: "Só os com exame pendente (retorno, mudança de riscos, demissional)",
+};
 const STATUS = [["", "Ativos e afastados"], ["desligado", "Desligados"], ["todos", "Todos"]] as const;
+
+/** Whether a worker is in a filter: the same rule as the server's (app/ocupacional.py, lista_trabalhadores). */
+function entra(t: TrabalhadorLinha, f: FiltroSit): boolean {
+  const s = t.situacao;
+  switch (f) {
+    case "todos": return true;
+    case "atencao": return s === "vencido" || s === "vencendo" || s === "sem_aso" || s === "pendente";
+    case "urgente": return s === "vencido" || s === "pendente";
+    case "dados": return t.faltam_dados.length > 0;
+    default: return s === f;
+  }
+}
 
 const VAZIO_SIT: Record<FiltroSit, [string, string]> = {
   todos: ["Ninguém aqui", "Nenhum colaborador com esses filtros."],
@@ -262,6 +292,7 @@ const VAZIO_SIT: Record<FiltroSit, [string, string]> = {
   urgente: ["Nada vencido nem pendente", "Exames vencidos e retorno, mudança de riscos ou demissional que faltam aparecem aqui."],
   dados: ["Cadastros completos", "Quem estiver sem CPF, data de nascimento ou função aparece aqui: sem eles não sai o ASO nem o eSocial."],
 };
+const LIMITE_API = 2000;  // the most the server sends at once
 
 export default function Colaboradores() {
   const loc = useLocation();
@@ -269,7 +300,9 @@ export default function Colaboradores() {
   const podeNovo = acesso.pode("empresas_editar") || acesso.pode("atend_editar");
   // the filters live in the address (?empresa=, ?situacao=, ?status=, ?busca=): the overview's links open them, a reload keeps them
   const empresa = /^\d+$/.test(loc.params.get("empresa") ?? "") ? loc.params.get("empresa")! : "";
-  const situacao: FiltroSit = SITUACOES.find(([k]) => k === loc.params.get("situacao"))?.[0] ?? "todos";
+  const pedido = loc.params.get("situacao") ?? "";
+  const situacao: FiltroSit = SITUACOES.find(([k]) => k === pedido)?.[0] ?? (pedido in PARTE ? pedido as FiltroSit : "todos");
+  const aba: Aba = situacao in PARTE ? "atencao" : situacao as Aba;
   const status = STATUS.find(([k]) => k === loc.params.get("status"))?.[0] ?? "";
   const [busca, setBusca] = useState(() => loc.params.get("busca") ?? "");
   const [q, setQ] = useState(() => busca.trim());
@@ -280,10 +313,16 @@ export default function Colaboradores() {
   const qs = new URLSearchParams();
   if (empresa) qs.set("empresa_id", empresa);
   if (q) qs.set("busca", q);
-  if (situacao !== "todos") qs.set("situacao", situacao);
   if (status) qs.set("status", status);
   const s = qs.toString();
-  const { data, error, reload } = useData<{ trabalhadores: TrabalhadorLinha[] }>(`/oc/trabalhadores${s ? `?${s}` : ""}`, 0, true);
+  // everyone of the other filters, once: the tabs count from it and filter it here. Past the server's limit the counts
+  // would be short, so then they are left out and the tab asks the server for its own list.
+  const { data: base, error, reload } = useData<{ trabalhadores: TrabalhadorLinha[] }>(`/oc/trabalhadores${s ? `?${s}` : ""}`, 0, true);
+  const cheia = !!base && base.trabalhadores.length >= LIMITE_API;
+  const { data: doServidor, error: erroSit } = useData<{ trabalhadores: TrabalhadorLinha[] }>(
+    cheia && situacao !== "todos" ? `/oc/trabalhadores?${s ? `${s}&` : ""}situacao=${situacao}` : null, 0, true);
+  const data = !base ? null : situacao === "todos" ? base : cheia ? doServidor : { trabalhadores: base.trabalhadores.filter((t) => entra(t, situacao)) };
+  const abas = SITUACOES.map(([k, l]) => [k, l, base && !cheia ? base.trabalhadores.filter((t) => entra(t, k)).length : undefined] as const);
   const [novo, setNovo] = useState(false);
   const filtrado = !!(empresa || q || situacao !== "todos" || status);
   const importar = `/importar${empresa ? `?empresa=${empresa}` : ""}`;
@@ -298,7 +337,7 @@ export default function Colaboradores() {
       </PageHead>
       <section className="card flush" aria-label="Colaboradores">
         <div style={{ padding: "12px 16px 0" }}>
-          <Abas rotulo="Situação dos exames" abas={SITUACOES} aba={situacao} setAba={(k) => trocarEndereco({ situacao: k === "todos" ? null : k })} />
+          <Abas rotulo="Situação dos exames" abas={abas} aba={aba} setAba={(k) => trocarEndereco({ situacao: k === "todos" ? null : k })} />
         </div>
         <div className="oce-barra">
           <div className="oce-filtros">
@@ -312,8 +351,14 @@ export default function Colaboradores() {
             <input className="input" type="search" placeholder="Nome, CPF ou matrícula" value={busca} onChange={(e) => setBusca(e.target.value)} aria-label="Buscar colaborador pelo nome, CPF ou matrícula" />
           </label>
         </div>
-        <div role="tabpanel" aria-label={SITUACOES.find(([k]) => k === situacao)?.[1]}>
-          {error && !data ? <div style={{ padding: 16 }}><ErrorBox msg={error} retry={reload} /></div>
+        <div role="tabpanel" aria-label={SITUACOES.find(([k]) => k === aba)?.[1]}>
+          {PARTE[situacao] && (
+            <p className="small oce-parte" role="status">
+              <span>{PARTE[situacao]}{data ? `: ${data.trabalhadores.length}` : ""}.</span>
+              <button type="button" className="btn sm ghost" onClick={() => trocarEndereco({ situacao: "atencao" })}>Ver todos que precisam de exame</button>
+            </p>
+          )}
+          {(error || erroSit) && !data ? <div style={{ padding: 16 }}><ErrorBox msg={error || erroSit || ""} retry={reload} /></div>
             : !data ? <Loading />
             : data.trabalhadores.length === 0 ? (
               q ? (
@@ -333,7 +378,7 @@ export default function Colaboradores() {
               )
             ) : (
               <>
-                <p className="small muted oce-conta" aria-live="polite">{plural(data.trabalhadores.length, "colaborador", "colaboradores")}{data.trabalhadores.length >= 2000 ? " (os primeiros; use a busca ou a empresa para achar os outros)" : ""}</p>
+                <p className="small muted oce-conta" aria-live="polite">{plural(data.trabalhadores.length, "colaborador", "colaboradores")}{data.trabalhadores.length >= LIMITE_API ? " (os primeiros; use a busca ou a empresa para achar os outros)" : ""}</p>
                 <TabelaColaboradores linhas={data.trabalhadores} mostrarEmpresa={!empresa} />
               </>
             )}

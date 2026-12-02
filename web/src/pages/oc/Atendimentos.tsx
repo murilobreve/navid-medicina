@@ -1358,7 +1358,7 @@ function CadastroRapido({ termo, onVoltar, onCadastrado, onClose }: { termo: str
             <UserPlus size={16} />Cadastrar e continuar</button>
         </span>
       </>}>
-      <form id={fid} className="form" onSubmit={(e) => { e.preventDefault(); void salvar(); }}>
+      <form id={fid} className="form at-cadastro" onSubmit={(e) => { e.preventDefault(); void salvar(); }}>
         <Field label="Empresa" obrigatorio><EmpresaSelect value={empresa} onChange={trocarEmpresa} /></Field>
         <Field label="Nome completo" obrigatorio>
           <input className="input" value={f.nome} maxLength={160} autoComplete="off" autoFocus={!f.nome} onChange={(e) => set("nome", e.target.value)} />

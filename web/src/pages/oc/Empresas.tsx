@@ -31,6 +31,45 @@ export function foneBr(t?: string | null): string {
   return t ?? "";
 }
 
+/** "(19) 99888-7766" while typing: the area code in brackets, the dash before the last four. A number from abroad
+ *  (starting with +) stays as typed. */
+export function mascaraFone(v: string): string {
+  if (v.trim().startsWith("+")) return v.replace(/[^\d+ ()-]/g, "").slice(0, 20);
+  const d = v.replace(/\D/g, "").slice(0, 11);
+  if (!d) return "";
+  if (d.length <= 2) return `(${d}`;
+  if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
+  if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+  return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+}
+/** What is wrong with a typed phone ("" when it is right or empty). */
+export function erroFone(v: string): string {
+  if (!v.trim() || v.trim().startsWith("+")) return "";
+  const n = v.replace(/\D/g, "").length;
+  return n === 10 || n === 11 ? "" : `Com o DDD: o celular tem 11 números e o fixo 10 (${n} digitados).`;
+}
+
+/** Whether a CNPJ's check digits are right; also the alphanumeric CNPJ of 2026, where each letter counts as its
+ *  code minus 48 (the Receita's rule). */
+export function cnpjValido(v: string): boolean {
+  const c = v.replace(/[^0-9A-Za-z]/g, "").toUpperCase();
+  if (!/^[0-9A-Z]{12}\d{2}$/.test(c) || /^(\w)\1{13}$/.test(c)) return false;
+  const dv = (n: number) => {
+    let soma = 0;
+    for (let i = 0; i < n; i++) soma += (c.charCodeAt(i) - 48) * [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2].slice(13 - n)[i];
+    const r = soma % 11;
+    return r < 2 ? 0 : 11 - r;
+  };
+  return dv(12) === Number(c[12]) && dv(13) === Number(c[13]);
+}
+/** What is wrong with a typed CNPJ ("" when it is right or empty). */
+export function erroCnpj(v: string): string {
+  const n = v.replace(/[^0-9A-Za-z]/g, "").length;
+  if (!n) return "";
+  if (n < 14) return `O CNPJ tem 14 caracteres: faltam ${14 - n}.`;
+  return cnpjValido(v) ? "" : "Esse CNPJ não confere. Confira os números.";
+}
+
 /** A value typed in reais ("1.234,50", "35"): null when empty, NaN when it can't be read. */
 export const lerValor = (s: string): number | null => (s.trim() ? numero(s) : null);
 /** A value back in a field, with the comma and the cents when there are any ("35,90", "300"). */
@@ -148,9 +187,9 @@ export default function Empresas() {
           )
         ) : (
           <div className="table-scroll">
-            <table className="t oce-t">
+            <table className="t oce-t oce-cartoes oce-t-emp">
               <thead>
-                <tr><th>Empresa</th><th className="r">Colaboradores</th><th>Exames</th><th>Grau de risco</th><th>Cidade</th><th>Contato</th></tr>
+                <tr><th>Empresa</th><th className="r">Colaboradores</th><th>Exames</th><th>Grau de risco</th><th>Contato</th></tr>
               </thead>
               <tbody>
                 {lista.map((e) => <LinhaEmpresa key={e.id} e={e} />)}
@@ -166,21 +205,21 @@ export default function Empresas() {
 
 function LinhaEmpresa({ e }: { e: EmpresaLinha }) {
   const href = `/empresas/${e.id}`;
-  const sub = [e.nome_fantasia && e.razao_social !== e.nome ? e.razao_social : "", e.inscricao_fmt].filter(Boolean).join(" · ");
+  // the legal name, the CNPJ and the city under the name: the row stays low without a column of its own for the city
+  const sub = [e.nome_fantasia && e.razao_social !== e.nome ? e.razao_social : "", e.inscricao_fmt, [e.cidade, e.uf].filter(Boolean).join("/")].filter(Boolean).join(" · ");
   return (
     <tr {...linhaClicavel(href)}>
-      <td style={{ minWidth: 220 }}>
+      <td className="oce-cel-titulo" style={{ minWidth: 220 }}>
         <a className="oce-nome" href={href} onClick={onLink(href)}>{e.nome}</a>
         {e.status !== "ativa" && <> <Chip tone={STATUS_TOM[e.status]}>{STATUS_EMPRESA[e.status]}</Chip></>}
         {sub && <span className="oce-sub tiny muted">{sub}</span>}
       </td>
-      <td className="r num">{e.ativos}{e.total > e.ativos && <span className="oce-sub tiny faint">{plural(e.total - e.ativos, "desligado", "desligados")}</span>}</td>
-      <td><ExamesChips e={e} /></td>
-      <td className="num">{e.grau_risco ?? <span className="faint">—</span>}</td>
-      <td>{[e.cidade, e.uf].filter(Boolean).join("/") || <span className="faint">—</span>}</td>
-      <td>
-        {e.contato_nome || <span className="faint">—</span>}
-        {e.contato_telefone && <span className="oce-sub tiny muted num">{foneBr(e.contato_telefone)}</span>}
+      <td className="r num" data-rotulo="Colaboradores">{e.ativos}{e.total > e.ativos && <span className="oce-sub tiny faint">{plural(e.total - e.ativos, "desligado", "desligados")}</span>}</td>
+      <td className="oce-cel-inteira" data-rotulo="Exames"><ExamesChips e={e} /></td>
+      <td className="num" data-rotulo="Grau de risco">{e.grau_risco ?? <span className="faint">—</span>}</td>
+      <td className="oce-cel-inteira" data-rotulo="Contato">
+        {e.contato_nome ? <span className="oce-contato">{e.contato_nome}</span> : <span className="faint">—</span>}
+        {e.contato_telefone && <span className="oce-sub tiny muted num oce-fone">{foneBr(e.contato_telefone)}</span>}
       </td>
     </tr>
   );
@@ -217,10 +256,17 @@ function NovaEmpresa({ modelos, onClose }: { modelos: Record<string, string>; on
   const erroV = mensal ? erroValor(f.valor) : "";
   const dia = Number(f.dia_vencimento);
   const erroDia = f.dia_vencimento && !(Number.isInteger(dia) && dia >= 1 && dia <= 28) ? "Escolha um dia de 1 a 28." : "";
-  const pronto = f.razao_social.trim().length >= 2 && !erroV && !erroDia;
+  // the CNPJ and the phone say what is wrong once the person leaves the field (or tries to save)
+  const [saiu, setSaiu] = useState<Record<string, boolean>>({});
+  const sair = (k: string) => () => setSaiu((x) => ({ ...x, [k]: true }));
+  const erroC = erroCnpj(f.inscricao);
+  const erroT = erroFone(f.contato_telefone);
+  const mostraC = saiu.cnpj ? erroC : "", mostraT = saiu.fone ? erroT : "";
+  const pronto = f.razao_social.trim().length >= 2 && !erroV && !erroDia && !erroC && !erroT;
   const sujo = JSON.stringify(f) !== JSON.stringify(NOVA);
 
   const salvar = async () => {
+    if (erroC || erroT) { setSaiu({ cnpj: true, fone: true }); return; }
     if (!pronto) return;
     const valor = lerValor(f.valor);
     const contrato = {
@@ -241,14 +287,15 @@ function NovaEmpresa({ modelos, onClose }: { modelos: Record<string, string>; on
     <Drawer title="Nova empresa" sub="Os dados básicos agora. A estrutura, os colaboradores e o resto do contrato ficam na página da empresa." onClose={onClose} sujo={sujo}
       footer={<>
         <button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>
-        <button type="submit" form={fid} className="btn primary" disabled={!pronto}>Cadastrar empresa</button>
+        <button type="submit" form={fid} className="btn primary" disabled={f.razao_social.trim().length < 2 || !!erroV || !!erroDia}>Cadastrar empresa</button>
       </>}>
       <form id={fid} className="form" onSubmit={(e) => { e.preventDefault(); void salvar(); }}>
         <Field label="Razão social" obrigatorio><input className="input" {...campo("razao_social")} autoFocus maxLength={160} /></Field>
         <Field label="Nome fantasia" hint="Como a clínica chama a empresa no dia a dia."><input className="input" {...campo("nome_fantasia")} maxLength={120} /></Field>
         <div className="two">
-          <Field label="CNPJ">
-            <input className="input num" value={f.inscricao} onChange={(e) => setF({ ...f, inscricao: mascaraCnpj(e.target.value) })} placeholder="00.000.000/0000-00" autoComplete="off" />
+          <Field label="CNPJ" hint={mostraC || undefined}>
+            <input className={`input num ${mostraC ? "erro" : ""}`} value={f.inscricao} onChange={(e) => setF({ ...f, inscricao: mascaraCnpj(e.target.value) })}
+              onBlur={sair("cnpj")} aria-invalid={!!mostraC} placeholder="00.000.000/0000-00" autoComplete="off" />
           </Field>
           <Field label="CNAE" hint="A atividade principal, como 4711-3/02."><input className="input num" {...campo("cnae")} maxLength={12} autoComplete="off" /></Field>
         </div>
@@ -279,7 +326,10 @@ function NovaEmpresa({ modelos, onClose }: { modelos: Record<string, string>; on
         <h3 className="h3 oce-form-h">Contato na empresa</h3>
         <Field label="Nome do contato" hint="Quem fala pela empresa: o RH, o SESMT, o dono."><input className="input" {...campo("contato_nome")} maxLength={120} /></Field>
         <div className="two">
-          <Field label="Celular" hint="Com DDD. A convocação para os exames sai por aqui."><input className="input" inputMode="tel" {...campo("contato_telefone")} placeholder="(11) 98765-4321" /></Field>
+          <Field label="Celular" hint={mostraT || "Com DDD. A convocação para os exames sai por aqui."}>
+            <input className={`input num ${mostraT ? "erro" : ""}`} inputMode="tel" value={f.contato_telefone} onChange={(e) => setF({ ...f, contato_telefone: mascaraFone(e.target.value) })}
+              onBlur={sair("fone")} aria-invalid={!!mostraT} placeholder="(19) 99888-7766" autoComplete="off" />
+          </Field>
           <Field label="E-mail"><input className="input" type="email" {...campo("contato_email")} /></Field>
         </div>
 
