@@ -157,3 +157,25 @@ table.t.sst-t th:last-child, table.t.sst-t td:last-child { padding-right: 16px; 
 .guia-indice .n { margin-left: 6px; color: var(--faint); font-variant-numeric: tabular-nums; }
 mark.guia-realce { background: color-mix(in srgb, var(--warn) 26%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
 @media (max-width: 860px) { .guia-fontes a { padding-block: 6px; } }
+
+/* eSocial: the events by company, each a group that opens (pages/oc/Esocial.tsx GrupoEmpresa) */
+.esc-grupos { display: flex; flex-direction: column; }
+.esc-grupo { border-bottom: 1px solid var(--line-soft); }
+.esc-grupo:last-child { border-bottom: 0; }
+.esc-grupo > summary { list-style: none; cursor: pointer; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; padding: 12px 16px; min-height: 48px; }
+.esc-grupo > summary::-webkit-details-marker { display: none; }
+.esc-grupo > summary:hover { background: var(--surface-2); }
+.esc-grupo > summary:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.esc-grupo-nome { font-weight: 600; color: var(--ink); min-width: 0; }
+.esc-grupo-info { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; flex: 1 1 auto; }
+.esc-grupo-seta { flex: none; color: var(--muted); margin-left: auto; transition: transform .15s; }
+.esc-grupo[open] > summary .esc-grupo-seta { transform: rotate(180deg); }
+.esc-grupo[open] > summary { border-bottom: 1px solid var(--line-soft); background: var(--surface-2); }
+.esc-mais { display: flex; justify-content: center; padding: 12px 16px; border-top: 1px solid var(--line-soft); }
+@media (prefers-reduced-motion: reduce) { .esc-grupo-seta { transition: none; } }
+@media (max-width: 720px) {
+  /* on the phone the event's chip and name sit on one line, to keep each card short */
+  table.t.sst-cartoes td.esc-cel-evento { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+  table.t.sst-cartoes td.esc-cel-evento::before { display: none; }
+  table.t.sst-cartoes td.esc-cel-evento .sst-sub { margin: 0; }
+}

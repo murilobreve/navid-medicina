@@ -1,7 +1,8 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { Download, Eye, FileArchive, Pencil, RotateCcw, Send, ShieldCheck, TriangleAlert } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { ChevronDown, Download, Eye, FileArchive, Pencil, RotateCcw, Send, ShieldCheck, TriangleAlert } from "lucide-react";
 import { useAcesso } from "../../App";
 import { api, baixar, type ApiError } from "../../lib/api";
+import { navigate, useLocation } from "../../lib/router";
 import { plural } from "../../lib/format";
 import { Chip, Drawer, ErrorBox, Field, Hint, Loading, PageHead, Vazio, useAction, useConfirmar, useData, useToast } from "../../components/ui";
 import { Abas, Dado, EmpresaSelect, RiscoChip, useCatalogoOc } from "../../components/Ocupacional";
@@ -37,6 +38,9 @@ interface DadosS2210 {
 type Detalhe = EventoEsocial & { dados?: DadosS2220 | DadosS2240 | DadosS2210 };
 
 const STATUS: readonly (readonly [Status, string])[] = [["pendente", "Pendentes"], ["enviado", "Enviados"], ["dispensado", "Dispensados"]];
+/** The screen's two parts: the events' queue, and the clinic's exam table (?aba=tabela). */
+type Parte = "eventos" | "tabela";
+const POR_VEZ = 10;  // events drawn at a time in a company's group
 const EVENTOS = [["S-2210", "S-2210 · CAT"], ["S-2220", "S-2220 · ASO"], ["S-2240", "S-2240 · condições ambientais"]] as const;
 
 /** "Fulano · CRM 1234/SP" and the like: the parts that exist, joined. */
@@ -81,16 +85,23 @@ export default function Esocial() {
     }
   };
   const podeTabela = acesso.master || acesso.pode("esocial") || acesso.pode("pcmso");
+  const loc = useLocation();
+  const parte: Parte = podeTabela && loc.params.get("aba") === "tabela" ? "tabela" : "eventos";
+  const mudarParte = (k: Parte) => navigate(k === "tabela" ? "/esocial?aba=tabela" : "/esocial", true);
   const irParaTabela = () => {
-    const h = document.getElementById("tabela-exames-h");
-    h?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
-    h?.focus({ preventScroll: true });
+    mudarParte("tabela");
+    window.setTimeout(() => document.getElementById("tabela-exames-h")?.focus(), 60);
   };
   const filtrado = !!(evento || empresa);
   const lista = data?.eventos ?? [];
   const coluna = status === "pendente" ? "Prazo" : status === "enviado" ? "Recibo" : "Motivo";
   // the pending S-2220 the list shows now (unknown while other filters load): none, and the batch has nothing to bring
   const n2220 = !data || antigo ? null : lista.filter((ev) => ev.evento === "S-2220").length;
+  const grupos = useMemo(() => agrupar(lista, status), [lista, status]);
+  // which companies are open: by default only the first group (the nearest deadline, when pending); a new list starts over
+  const [abertos, setAbertos] = useState<Record<string, boolean>>({});
+  useEffect(() => { setAbertos({}); }, [caminho]);
+  const aberto = (k: string, i: number) => abertos[k] ?? (i === 0 || grupos.length === 1);
   return (
     <>
       <PageHead title="eSocial" sub="Os eventos de SST que a clínica envia pelas empresas: S-2210 (CAT), S-2220 (ASO) e S-2240 (condições ambientais), com os prazos." />
@@ -106,9 +117,15 @@ export default function Esocial() {
             <span><b>{plural(data.sem_codigo.length, "exame realizado está", "exames realizados estão")} sem o código da Tabela 27:</b> {data.sem_codigo.join(", ")}.
               {" "}Sem ele, o eSocial não aceita o S-2220 desses exames.</span>
           </span>
-          {podeTabela && <button type="button" className="btn sm" onClick={irParaTabela}>Completar na tabela de exames</button>}
+          {podeTabela && parte === "eventos" && <button type="button" className="btn sm" onClick={irParaTabela}>Completar na tabela de exames</button>}
         </div>
       )}
+      {podeTabela && <Abas abas={[["eventos", "Eventos"], ["tabela", "Tabela de exames"]] as const} aba={parte} setAba={mudarParte} rotulo="Partes do eSocial" />}
+      {parte === "tabela" ? (
+        <div className="sst-painel" role="tabpanel" aria-label="Tabela de exames">
+          {erroCat && !cat ? <ErrorBox msg={erroCat} retry={recarregarCat} /> : <TabelaExames cat={cat} semCodigo={data?.sem_codigo ?? []} />}
+        </div>
+      ) : <>
       <Abas abas={STATUS} aba={status} setAba={setStatus} rotulo="Situação dos eventos" />
       <div className="sst-painel" role="tabpanel" aria-label={STATUS.find(([k]) => k === status)?.[1]}>
         <div className="sst-barra">
@@ -141,44 +158,108 @@ export default function Esocial() {
                     : status === "enviado" ? "Depois de transmitir, marque cada evento como enviado, com o número do recibo." : "Um evento que a clínica não vai enviar fica aqui, com o motivo."}
               </Vazio>
             ) : (
-              <div className="table-scroll">
-                <table className="t sst-t sst-cartoes">
-                  <thead><tr>
-                    <th>Evento</th><th>Colaborador</th><th>Empresa</th>
-                    <th>Referência <Hint text="A data de onde o prazo conta: o ASO (S-2220), o acidente (S-2210) ou o início da condição (S-2240)." /></th>
-                    <th>{coluna}</th><th><span className="sr-only">Ações</span></th>
-                  </tr></thead>
-                  <tbody>
-                    {lista.map((ev) => (
-                      <tr key={ev.id}>
-                        <td className="media sst-cel-inteira" data-rotulo="Evento"><Chip tone="brand">{ev.evento}</Chip><span className="tiny muted sst-sub">{ev.evento_nome}</span></td>
-                        <td className="media sst-cel-titulo">
-                          <button type="button" className="sst-abrir" onClick={() => setVer(ev)}>{ev.trabalhador ?? "Sem colaborador"}</button>
-                          {ev.cpf && <span className="tiny muted sst-sub sst-junto">CPF {mascaraCpf(ev.cpf)}</span>}
-                        </td>
-                        <td className="media" data-rotulo="Empresa">{ev.empresa}</td>
-                        <td className="num" data-rotulo="Referência">{dataBr(ev.referencia_em)}</td>
-                        <td data-rotulo={coluna}>{status === "pendente" ? <>
-                          <Prazo ev={ev} />
-                          {ev.observacao && <span className="tiny sst-sub" style={{ color: "var(--warn)" }}>{ev.observacao}</span>}
-                        </> : status === "enviado" ? (
-                          <>{ev.recibo || <span className="faint">sem recibo</span>}{ev.enviado_em && <span className="tiny muted sst-sub">enviado em {dataBr(ev.enviado_em)}</span>}</>
-                        ) : (ev.observacao || <span className="faint">—</span>)}</td>
-                        <td className="r sst-cel-inteira"><AcoesEvento ev={ev} onVer={() => setVer(ev)} onEnviar={() => setEnviar(ev)} onDispensar={() => setDispensar(ev)} /></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div className="esc-grupos">
+                {grupos.map((g, i) => (
+                  <GrupoEmpresa key={g.chave} g={g} status={status} coluna={coluna} aberto={aberto(g.chave, i)}
+                    setAberto={(v) => setAbertos((x) => ({ ...x, [g.chave]: v }))}
+                    onVer={setVer} onEnviar={setEnviar} onDispensar={setDispensar} />
+                ))}
               </div>
             )}
           </section>
         )}
       </div>
-      {podeTabela && (erroCat && !cat ? <ErrorBox msg={erroCat} retry={recarregarCat} /> : <TabelaExames cat={cat} semCodigo={data?.sem_codigo ?? []} />)}
+      </>}
       {ver && <DadosEvento ev={ver} cat={cat} onClose={() => setVer(null)} onEnviar={() => { setVer(null); setEnviar(ver); }} />}
       {enviar && <EnviadoDrawer ev={enviar} onClose={() => setEnviar(null)} />}
       {dispensar && <DispensarDrawer ev={dispensar} onClose={() => setDispensar(null)} />}
     </>
+  );
+}
+
+/** The events of one company, with how many there are and the nearest deadline. */
+interface Grupo { chave: string; empresa: string; eventos: EventoEsocial[]; prazo: string | null; atrasados: number; urgentes: number }
+
+/** The list by company: pending, the company with the nearest deadline first (and its events by deadline); otherwise by name. */
+function agrupar(lista: EventoEsocial[], status: Status): Grupo[] {
+  const m = new Map<string, Grupo>();
+  for (const ev of lista) {
+    const k = String(ev.empresa_id);
+    let g = m.get(k);
+    if (!g) { g = { chave: k, empresa: ev.empresa, eventos: [], prazo: null, atrasados: 0, urgentes: 0 }; m.set(k, g); }
+    g.eventos.push(ev);
+    if (status === "pendente") {
+      if (!g.prazo || ev.prazo < g.prazo) g.prazo = ev.prazo;
+      if (ev.situacao === "atrasado") g.atrasados++;
+      else if (ev.situacao === "urgente") g.urgentes++;
+    }
+  }
+  const gs = [...m.values()];
+  if (status === "pendente") {
+    for (const g of gs) g.eventos.sort((a, b) => a.prazo.localeCompare(b.prazo));
+    return gs.sort((a, b) => (a.prazo ?? "").localeCompare(b.prazo ?? "") || a.empresa.localeCompare(b.empresa));
+  }
+  return gs.sort((a, b) => a.empresa.localeCompare(b.empresa));
+}
+
+function GrupoEmpresa({ g, status, coluna, aberto, setAberto, onVer, onEnviar, onDispensar }: {
+  g: Grupo; status: Status; coluna: string; aberto: boolean; setAberto: (v: boolean) => void;
+  onVer: (ev: EventoEsocial) => void; onEnviar: (ev: EventoEsocial) => void; onDispensar: (ev: EventoEsocial) => void;
+}) {
+  const [n, setN] = useState(POR_VEZ);
+  const vistos = g.eventos.slice(0, n);
+  const resta = g.eventos.length - vistos.length;
+  return (
+    <details className="esc-grupo" open={aberto} onToggle={(e) => { const v = (e.currentTarget as HTMLDetailsElement).open; if (v !== aberto) setAberto(v); }}>
+      <summary>
+        <span className="esc-grupo-nome">{g.empresa}</span>
+        <span className="esc-grupo-info">
+          <span className="small muted">{plural(g.eventos.length, "evento", "eventos")}</span>
+          {g.atrasados > 0 ? <Chip tone="bad" dot>{plural(g.atrasados, "atrasado", "atrasados")}</Chip>
+            : g.urgentes > 0 ? <Chip tone="warn">{plural(g.urgentes, "vence logo", "vencem logo")}</Chip> : null}
+          {g.prazo && <span className="small muted">prazo mais próximo <span className="num">{dataBr(g.prazo)}</span></span>}
+        </span>
+        <ChevronDown size={16} aria-hidden className="esc-grupo-seta" />
+      </summary>
+      {aberto && (
+        <div className="table-scroll">
+          <table className="t sst-t sst-cartoes">
+            <caption className="sr-only">Eventos da {g.empresa}</caption>
+            <thead><tr>
+              <th>Evento</th><th>Colaborador</th>
+              <th>Referência <Hint text="A data de onde o prazo conta: o ASO (S-2220), o acidente (S-2210) ou o início da condição (S-2240)." /></th>
+              <th>{coluna}</th><th><span className="sr-only">Ações</span></th>
+            </tr></thead>
+            <tbody>
+              {vistos.map((ev) => (
+                <tr key={ev.id}>
+                  <td className="media sst-cel-inteira esc-cel-evento" data-rotulo="Evento"><Chip tone="brand">{ev.evento}</Chip><span className="tiny muted sst-sub">{ev.evento_nome}</span></td>
+                  <td className="media sst-cel-titulo">
+                    <button type="button" className="sst-abrir" onClick={() => onVer(ev)}>{ev.trabalhador ?? "Sem colaborador"}</button>
+                    {ev.cpf && <span className="tiny muted sst-sub sst-junto">CPF {mascaraCpf(ev.cpf)}</span>}
+                  </td>
+                  <td className="num" data-rotulo="Referência">{dataBr(ev.referencia_em)}</td>
+                  <td data-rotulo={coluna}>{status === "pendente" ? <>
+                    <Prazo ev={ev} />
+                    {ev.observacao && <span className="tiny sst-sub" style={{ color: "var(--warn)" }}>{ev.observacao}</span>}
+                  </> : status === "enviado" ? (
+                    <>{ev.recibo || <span className="faint">sem recibo</span>}{ev.enviado_em && <span className="tiny muted sst-sub">enviado em {dataBr(ev.enviado_em)}</span>}</>
+                  ) : (ev.observacao || <span className="faint">—</span>)}</td>
+                  <td className="r sst-cel-inteira"><AcoesEvento ev={ev} onVer={() => onVer(ev)} onEnviar={() => onEnviar(ev)} onDispensar={() => onDispensar(ev)} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {resta > 0 && (
+            <div className="esc-mais">
+              <button type="button" className="btn sm" onClick={() => setN((x) => x + POR_VEZ)}>
+                Mostrar mais {Math.min(resta, POR_VEZ)} <span className="muted">(faltam {resta})</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </details>
   );
 }
 
@@ -304,7 +385,7 @@ function DadosAso({ dados, cat }: { dados: DadosS2220; cat: CatalogoOc | null })
       </div>
       <div className="sst-bloco">
         <h3>Exames ({dados.exames.length})</h3>
-        {semCodigo > 0 && <p className="note small" style={{ margin: 0 }}>Sem o código da Tabela 27 (procRealizado), o exame vai só com o nome em observação e o eSocial não aceita o evento. Complete na tabela de exames, no fim desta página.</p>}
+        {semCodigo > 0 && <p className="note small" style={{ margin: 0 }}>Sem o código da Tabela 27 (procRealizado), o exame vai só com o nome em observação e o eSocial não aceita o evento. Complete na aba Tabela de exames desta tela.</p>}
         {dados.exames.length === 0 ? <p className="small muted">Nenhum exame complementar realizado neste atendimento.</p> : (
           <div className="table-scroll">
             <table className="t sst-t">
