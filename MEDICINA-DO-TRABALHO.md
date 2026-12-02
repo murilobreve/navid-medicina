@@ -186,6 +186,19 @@ Depois da primeira versão, três revisões independentes: uma pesquisa do merca
 - **Regras conferidas de novo**: os 13 fatores psicossociais com os nomes do guia do MTE (2025); o preparo dos exames pelos laboratórios (Fleury, Sabin, Dasa, Hermes Pardini) e pela NR-7; a Tabela 27 do eSocial na versão publicada; o manual do eSocial, que pede a procuração eletrônica do perfil "eSocial – Grupo SST" para a clínica transmitir pelas empresas.
 - **NR-1 em 2026**: o capítulo 1.5 está em vigor desde 26/05/2026; o STF (ADPF 1316) suspendeu só o efeito das multas em cinco itens ligados aos fatores psicossociais, enquanto corre a conciliação; a obrigação de gerenciar continua. O MTE diz que questionário sozinho não basta, que o anonimato é obrigatório quando houver questionário e que os trabalhadores precisam participar: a pesquisa do Navid é um ponto de partida, e o relatório diz isso.
 
+## Marca e interface (02/12/2026)
+
+A medicina do trabalho ganhou identidade própria, fiel ao Navid na estrutura e diferente no caráter: firme e sóbria, como pede quem emite ASO e responde por norma.
+
+- **Símbolo:** saiu o divã. O "i" de navid é quem trabalha, de capacete; sozinho, o símbolo é a cabeça sob o capacete com a cruz da saúde vazada (`web/src/desenhos/marca/`, `web/src/lib/mark.ts`). O capacete é o âmbar de sinalização nos dois temas.
+- **Cores ("Petróleo e sinal"):** cinzas neutros no lugar do azul clarinho, petróleo `#0E6B80` na marca e `#0E2A30` no menu, texto mais contrastado, e o âmbar `#F5B301` só na marca e nos sinais acesos (o ponto do item ativo do menu, a etapa atual). Verde, âmbar-marrom, vermelho e azul continuam sendo estado (em dia, atenção, vencido, informação). Tudo em variáveis no começo de `web/src/styles.css`; a clínica ainda pode trocar a cor em Configurações.
+- **Ícones:** conjunto próprio no traço do Navid, com o ponto que acende (`web/src/desenhos/icones/`): atendimentos, empresas, colaboradores, SST, eSocial, indicadores, importar, guia, exames, faturas, acessos e outros. O abajur do tema virou sol e lua.
+- **Ilustrações:** 17 cenas de saúde ocupacional nos estados vazios e nas telas de entrada (`web/src/desenhos/cenas/`), no lugar das de consultório.
+- **Visão geral:** uma frase diz o que pede atenção; a faixa "Fluxo de hoje" mostra as cinco etapas com uma luz acesa onde há gente; "O que pede ação" traz a cor da urgência em cada linha, com o que é da função de quem entrou em primeiro ("Para você agora"); os prazos ficam ao lado.
+- **Etapas:** a etiqueta de etapa é um trilho de cinco passos (os percorridos em petróleo, o atual em âmbar, tudo verde com o ASO entregue).
+- **Ferramenta de trabalho:** títulos e abas à esquerda com as ações à direita, abas sublinhadas, tabelas que viram cartões no celular, índice de etapas fixo no atendimento, cadastro rápido de quem chega sem cadastro, eSocial agrupado por empresa, planilha modelo na importação.
+- **Fora do app:** landing, e-mails, página sem conexão e folhas impressas (ASO numa página A4, PGR, PCMSO, proposta, fatura) na mesma marca (`app/folhas.py`, `app/envio.py`).
+
 ## O que ainda não é real (próximos passos)
 
 - **Transmissão do eSocial**: o Navid prepara os eventos, os prazos, os rascunhos e o lote; transmitir pede a procuração eletrônica do perfil "eSocial – Grupo SST" e um software que assine (ou uma integração própria, com recibos e o retorno do eSocial).

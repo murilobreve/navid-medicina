@@ -56,7 +56,7 @@ function LinhaColaborador({ t, mostrarEmpresa, marcar }: { t: TrabalhadorLinha; 
     <tr {...linhaClicavel(href)}>
       <td className="oce-cel-titulo">
         <a className="oce-nome" href={href} onClick={onLink(href)}>{t.nome}</a>
-        <span className="oce-sub tiny muted num">{[t.cpf_fmt, t.matricula ? `matrícula ${t.matricula}` : ""].filter(Boolean).join(" · ") || "Sem CPF"}</span>
+        <span className="oce-sub oce-cpf tiny muted num">{[t.cpf_fmt, t.matricula ? `matrícula ${t.matricula}` : ""].filter(Boolean).join(" · ") || "Sem CPF"}</span>
         {t.faltam_dados.length > 0 && <span className="oce-sub tiny faint">Falta no cadastro: {t.faltam_dados.join(", ")}</span>}
       </td>
       {/* the company on top, the function and the sector under it; on a phone all of it in one line */}

@@ -24,6 +24,10 @@ table.t.oce-t-colab th:last-child, table.t.oce-t-colab td:last-child { padding-r
 .oce-cel-aso { white-space: nowrap; }
 .oce-aso-linha { display: flex; align-items: center; gap: 6px; }
 .oce-cel-sit { min-width: 170px; }
+@media (min-width: 721px) {
+  table.t.oce-t-colab .oce-cpf { white-space: nowrap; }
+  table.t.oce-t-colab td.oce-cel-sit { max-width: 250px; }
+}
 /* a narrower filter that came from a link (?situacao=urgente): what is shown, and the way to the whole tab */
 .oce-parte { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; padding: 10px 16px 0; }
 
@@ -62,6 +66,12 @@ table.t.oce-t-colab th:last-child, table.t.oce-t-colab td:last-child { padding-r
 /* the header of a company or a worker: the context link, the name, the facts in one line and the actions */
 .oce-cab .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .oce-acoes { display: flex; flex-wrap: wrap; gap: 8px; }
+/* a header's row of actions: a little tighter, so the company's five fit one line at 1280 px */
+.oce-cab .oce-acoes { gap: 6px; }
+.oce-cab .oce-acoes .btn { padding-inline: 12px; }
+.oce-cab .oce-acoes .btn.ghost { padding-inline: 10px; }
+/* numbers and short values of a cell stay in one piece ("12 meses", "nº 1") */
+table.t.oce-t td.r, table.t.oce-t td.num { white-space: nowrap; }
 
 /* the header's "Mais" menu (Colaborador): the less frequent actions, as the invoices' menu (financeiro.css, fin-menu) */
 .oce-menu { position: fixed; z-index: 60; min-width: 210px; display: flex; flex-direction: column; padding: 4px; background: var(--surface);

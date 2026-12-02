@@ -147,7 +147,8 @@ def test_validar_corrige_tudo(api):
                             "nome_consultorio": "Consultório **Dra. Lívia**"},
                     imagens={"logo": 7, "capa": 0, "espaco": [-1, 99, "x"]})
         d = personalizar.validar(bruto, lista)
-    assert d["cores"]["marca"] == personalizar.ajustar_destaque("#3D6FE6")   # a colour that isn't one: the one in force (readable)
+    # a colour that isn't one: the one in force (readable), which is the product's own default (petrol, in Medicina do Trabalho)
+    assert d["cores"]["marca"] == personalizar.ajustar_destaque(personalizar.PADRAO["cor"])
     assert personalizar.contraste(d["cores"]["escura"], "#FFFFFF") >= 7
     assert d["estilo"]["fonte"] == "atual" and d["estilo"]["cantos"] == "redondos"
     assert d["textos"]["frase"] == "Psicoterapia online."

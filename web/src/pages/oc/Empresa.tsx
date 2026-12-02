@@ -106,8 +106,8 @@ export default function Empresa({ id }: { id: number }) {
           {(pode.editar || pode.atend || pode.pcmso || pode.pgr) && (
             <button type="button" className="btn" onClick={pedirDados}><MessageSquareText size={16} aria-hidden />Pedir dados à empresa</button>
           )}
-          {(pode.pcmso || pode.docs) && <button type="button" className="btn" onClick={() => abrirFolha(`/oc/empresas/${id}/pcmso/documento`)}><Printer size={16} aria-hidden />Imprimir PCMSO</button>}
-          {(pode.pgr || pode.docs) && <button type="button" className="btn" onClick={() => abrirFolha(`/oc/empresas/${id}/pgr/documento`)}><Printer size={16} aria-hidden />Imprimir PGR</button>}
+          {(pode.pcmso || pode.docs) && <button type="button" className="btn ghost" onClick={() => abrirFolha(`/oc/empresas/${id}/pcmso/documento`)}><Printer size={16} aria-hidden />Imprimir PCMSO</button>}
+          {(pode.pgr || pode.docs) && <button type="button" className="btn ghost" onClick={() => abrirFolha(`/oc/empresas/${id}/pgr/documento`)}><Printer size={16} aria-hidden />Imprimir PGR</button>}
         </div>
       </header>
 
