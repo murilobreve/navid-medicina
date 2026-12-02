@@ -123,28 +123,43 @@ def email(destino: str, assunto: str, texto: str, html: str | None = None, de: s
 RODAPE = "A equipe do Navid nunca pede a sua senha nem os seus códigos."
 
 
+ASSINATURA = "Navid · Medicina do Trabalho"
+
+
 def html_conta(titulo: str, paragrafos: list[str], codigo: str | None = None) -> str:
-    """One account e-mail as a small page: Navid's name, the title, the code in large type when there is one, the
-    paragraphs. Inline styles and no images: mail apps strip everything else."""
+    """One account e-mail as a small page: Navid's signature on a petrol band, the title, the code in large type in its
+    own box when there is one, the paragraphs. Tables and inline styles only, no images, no SVG: mail apps strip the rest.
+    The colours are the brand's (petrol #0E2A30 / #0E6B80, the amber light #F5B301 only as the small mark)."""
     e = _html.escape
     fonte = "Arial, Helvetica, sans-serif"
-    bloco = (f'<p style="margin:4px 0 18px;font:700 32px/1.2 {fonte};letter-spacing:6px;color:#15262A">{e(codigo)}</p>'
+    bloco = (f'<table role="presentation" cellpadding="0" cellspacing="0" style="margin:6px 0 20px"><tr>'
+             f'<td style="padding:12px 20px;background:#F1F3F2;border:1px solid #D3DAD8;border-radius:8px;'
+             f'font:700 30px/1.1 {fonte};letter-spacing:8px;color:#0E2A30">{e(codigo)}</td></tr></table>'
              if codigo else "")
     corpo = "".join(f'<p style="margin:0 0 14px">{e(p)}</p>' for p in paragrafos)
-    return (f'<!doctype html><html lang="pt-BR"><body style="margin:0;padding:24px 12px;background:#F1F3F2">'
+    return (f'<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="color-scheme" content="light">'
+            f'<title>{e(titulo)}</title></head><body style="margin:0;padding:24px 12px;background:#F1F3F2">'
             f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">'
             f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#FCFDFC;'
-            f'border:1px solid #D3DAD8;border-radius:12px">'
-            f'<tr><td style="padding:24px 28px 4px;font:700 22px/1 {fonte};letter-spacing:-0.5px;color:#0E2A30">navid</td></tr>'
-            f'<tr><td style="padding:12px 28px 10px;font:15px/1.55 {fonte};color:#15262A">'
-            f'<h1 style="margin:0 0 14px;font:600 20px/1.3 {fonte};color:#15262A">{e(titulo)}</h1>{bloco}{corpo}</td></tr>'
+            f'border:1px solid #D3DAD8;border-radius:10px;border-collapse:separate;overflow:hidden">'
+            f'<tr><td style="padding:16px 28px;background:#0E2A30;border-radius:10px 10px 0 0">'
+            f'<table role="presentation" cellpadding="0" cellspacing="0"><tr>'
+            f'<td style="font:700 22px/1 {fonte};letter-spacing:-0.5px;color:#FFFFFF">navid</td>'
+            f'<td style="padding:0 0 0 7px;vertical-align:top"><table role="presentation" cellpadding="0" cellspacing="0"><tr>'
+            f'<td width="8" height="8" style="width:8px;height:8px;background:#F5B301;border-radius:4px;font-size:0;line-height:0">&nbsp;</td>'
+            f'</tr></table></td>'
+            f'<td style="padding:0 0 0 12px;font:600 11px/1 {fonte};letter-spacing:1.5px;text-transform:uppercase;color:#A9C4C9">'
+            f'Medicina do Trabalho</td></tr></table></td></tr>'
+            f'<tr><td style="padding:26px 28px 10px;font:15px/1.55 {fonte};color:#15262A">'
+            f'<h1 style="margin:0 0 14px;font:700 20px/1.3 {fonte};color:#0E2A30">{e(titulo)}</h1>{bloco}{corpo}</td></tr>'
             f'<tr><td style="padding:14px 28px 22px;border-top:1px solid #E3E8E6;font:12px/1.5 {fonte};color:#55625F">'
-            f'Navid · Plataforma de Psicologia. {e(RODAPE)}</td></tr></table></td></tr></table></body></html>')
+            f'<span style="color:#0E6B80;font-weight:700">{e(ASSINATURA)}</span><br>{e(RODAPE)}</td></tr>'
+            f'</table></td></tr></table></body></html>')
 
 
 def mensagem(destino: str, assunto: str, titulo: str, paragrafos: list[str], codigo: str | None = None) -> bool:
     """An account e-mail (a code, a password changed, an alert): the text and the laid-out version together."""
-    texto = "\n\n".join([titulo] + ([f"Código: {codigo}"] if codigo else []) + paragrafos + [f"Navid · Plataforma de Psicologia. {RODAPE}"])
+    texto = "\n\n".join([titulo] + ([f"Código: {codigo}"] if codigo else []) + paragrafos + [f"{ASSINATURA}. {RODAPE}"])
     return email(destino, assunto, texto, html_conta(titulo, paragrafos, codigo))
 
 
