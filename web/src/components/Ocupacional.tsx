@@ -14,8 +14,20 @@ export function SituacaoChip({ s }: { s: Situacao | null | undefined }) {
   return <Chip tone={SITUACAO_TOM[s]} dot={s === "vencido" || s === "pendente"}>{SITUACAO_NOME[s]}</Chip>;
 }
 
+/** The five steps a worker walks in the clinic, in order. */
+const PASSOS: Etapa[] = ["recepcao", "triagem", "exames", "medico", "aso"];
+
+/** Where an exam is: the five steps as a small track (the ones done, the one it is in now) and the step's name. What is
+ *  outside the walk (a company's request to schedule, a no-show, a cancelled one) stays a plain chip. */
 export function EtapaChip({ e }: { e: Etapa }) {
-  return <Chip tone={ETAPA_TOM[e]} dot={e === "triagem" || e === "medico" || e === "recepcao"}>{ETAPA_NOME[e]}</Chip>;
+  if (e === "pedido" || e === "faltou" || e === "cancelado") return <Chip tone={ETAPA_TOM[e]}>{ETAPA_NOME[e]}</Chip>;
+  const em = e === "entregue" ? PASSOS.length : PASSOS.indexOf(e);  // -1: scheduled, not arrived yet
+  return (
+    <span className={`etapa ${e === "entregue" ? "fim" : ""} ${e === "agendado" ? "espera" : ""}`}>
+      <span className="etapa-trilho" aria-hidden>{PASSOS.map((p, i) => <i key={p} className={i < em ? "on" : i === em ? "agora" : ""} />)}</span>
+      <span className="etapa-nome">{ETAPA_NOME[e]}</span>
+    </span>
+  );
 }
 
 export function ConclusaoChip({ c }: { c: "apto" | "inapto" | null | undefined }) {

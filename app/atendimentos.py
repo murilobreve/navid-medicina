@@ -840,10 +840,10 @@ def _crm(m: dict) -> str:
 
 
 def _bloco_autenticidade(link: str, codigo: str) -> str:
-    return ('<div style="display:flex;gap:14px;align-items:center;margin-top:18px;border:1px solid #D5DBE5;border-radius:6px;padding:8px 12px">'
+    return ('<div class="autentica">'
             + folhas.qr_svg(link, "QR code para conferir a autenticidade do ASO")
             + f'<div class="pequeno"><b>Confira a autenticidade deste ASO</b><br>Aponte a câmera para o código ou acesse {folhas.e(link)}'
-              f'<br>Código: <b style="letter-spacing:.08em">{folhas.e(codigo)}</b></div></div>')
+              f'<br>Código: <b class="codigo">{folhas.e(codigo)}</b></div></div>')
 
 
 @router.get("/oc/atendimentos/{aid}/aso")

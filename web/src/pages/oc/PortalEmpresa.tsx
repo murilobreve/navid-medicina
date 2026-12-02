@@ -1,9 +1,10 @@
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
-  ArrowRight, Bandage, Building2, CalendarCheck, CalendarPlus, Check, ChevronLeft, ChevronRight, Copy, FileDown, FileText, HeartHandshake, Home, Inbox,
-  KeyRound, Link2, LogOut, Mail, MapPin, Menu, MessageCircle, MoreHorizontal, Pencil, Plus, Printer, QrCode, Receipt, Search, Send, ShieldCheck, Stethoscope,
-  Trash2, Upload, UserMinus, UserPlus, UserRound, Users,
+  ArrowRight, Bandage, Building2, CalendarCheck, CalendarPlus, Check, ChevronLeft, ChevronRight, Copy, FileDown, FileText,
+  Link2, LogOut, Mail, MapPin, Menu, MessageCircle, MoreHorizontal, Pencil, Plus, Printer, QrCode, Search, Send, ShieldCheck,
+  Trash2, Upload, UserMinus, UserPlus,
 } from "lucide-react";
+import { Icone, type NomeIcone } from "../../components/Desenhos";
 import { api, type ApiError } from "../../lib/api";
 import { navigate, onLink, useLocation } from "../../lib/router";
 import { first, plural } from "../../lib/format";
@@ -406,14 +407,14 @@ function Casca({ user, marca, sair }: { user: User; marca: Marca | null; sair: (
 
   const pedidosAbertos = ini?.solicitacoes.length ?? 0;
   const atrasada = !restrito && !!ini?.faturas?.some((f) => f.situacao === "atrasada");
-  const item = (a: Aba, rotulo: string, icone: ReactNode, extra?: ReactNode) => permitida(a) && (
+  const item = (a: Aba, rotulo: string, icone: NomeIcone, extra?: ReactNode) => permitida(a) && (
     <a className={`nav ${aba === a ? "on" : ""}`} href={urlAba(a)} onClick={(e) => { onLink(urlAba(a))(e); escolheu(); }} aria-current={aba === a ? "page" : undefined}>
-      {icone}<span className="label">{rotulo}</span>{extra}
+      <Icone nome={icone} size={19} aceso={aba === a} /><span className="label">{rotulo}</span>{extra}
     </a>
   );
   // the phone's bar: the first three tabs this access has, and "Mais" (the menu, with the rest and the way out)
-  const atalhos = ([["inicio", "Início", Home], ["colaboradores", "Colaboradores", Users], ["exames", "Exames", Stethoscope], ["pedidos", "Pedidos", Inbox],
-    ["documentos", "Documentos", FileText], ["faturas", "Faturas", Receipt], ["psicossocial", "Psicossocial", HeartHandshake]] as const)
+  const atalhos = ([["inicio", "Início", "visao-geral"], ["colaboradores", "Colaboradores", "colaboradores"], ["exames", "Exames", "exames"], ["pedidos", "Pedidos", "pedidos"],
+    ["documentos", "Documentos", "documentos"], ["faturas", "Faturas", "faturas"], ["psicossocial", "Psicossocial", "pesquisa-psicossocial"]] as const)
     .filter(([a]) => permitida(a)).slice(0, 3);
   const naMais = !atalhos.some(([a]) => a === aba);
   const contaMais = atalhos.some(([a]) => a === "pedidos") ? 0 : pedidosAbertos;
@@ -428,17 +429,17 @@ function Casca({ user, marca, sair }: { user: User; marca: Marca | null; sair: (
           </a>
           <div className="workspace"><b>{empresa}</b><span>Portal da empresa</span></div>
           <nav className="nav-principal" aria-label="Portal da empresa">
-            {item("inicio", "Início", <Home size={18} />)}
-            {item("colaboradores", "Colaboradores", <Users size={18} />)}
-            {item("exames", "Exames", <Stethoscope size={18} />)}
-            {item("documentos", "Documentos", <FileText size={18} />)}
-            {item("psicossocial", "Psicossocial (NR-1)", <HeartHandshake size={18} />)}
-            {item("faturas", "Faturas", <Receipt size={18} />,
+            {item("inicio", "Início", "visao-geral")}
+            {item("colaboradores", "Colaboradores", "colaboradores")}
+            {item("exames", "Exames", "exames")}
+            {item("documentos", "Documentos", "documentos")}
+            {item("psicossocial", "Psicossocial (NR-1)", "pesquisa-psicossocial")}
+            {item("faturas", "Faturas", "faturas",
               atrasada ? <span className="dot" style={{ background: "#EF8A80" }}><span className="sr-only">, fatura atrasada</span></span> : null)}
-            {item("pedidos", "Pedidos da clínica", <Inbox size={18} />,
+            {item("pedidos", "Pedidos da clínica", "pedidos",
               pedidosAbertos ? <Conta n={pedidosAbertos} texto={pedidosAbertos === 1 ? "pedido esperando resposta" : "pedidos esperando resposta"} /> : null)}
-            {item("acessos", "Acessos", <KeyRound size={18} />)}
-            {item("conta", "Minha conta", <UserRound size={18} />)}
+            {item("acessos", "Acessos", "acessos")}
+            {item("conta", "Minha conta", "minha-conta")}
           </nav>
           <div className="spacer" />
           <div className="who">
@@ -465,9 +466,9 @@ function Casca({ user, marca, sair }: { user: User; marca: Marca | null; sair: (
         </div>
       </div>
       <nav className="bottom-nav" aria-label="Atalhos" inert={open || undefined}>
-        {atalhos.map(([a, rotulo, Icone]) => (
+        {atalhos.map(([a, rotulo, icone]) => (
           <a key={a} href={urlAba(a)} onClick={onLink(urlAba(a))} aria-current={aba === a ? "page" : undefined}>
-            <span className="bn-ico"><Icone size={20} aria-hidden />{a === "pedidos" && pedidosAbertos > 0 && <span className="bn-conta" aria-hidden>{pedidosAbertos}</span>}</span>
+            <span className="bn-ico"><Icone nome={icone} size={20} aceso={aba === a} />{a === "pedidos" && pedidosAbertos > 0 && <span className="bn-conta" aria-hidden>{pedidosAbertos}</span>}</span>
             {rotulo}{a === "pedidos" && pedidosAbertos > 0 && <span className="sr-only">, {plural(pedidosAbertos, "pedido esperando resposta", "pedidos esperando resposta")}</span>}
           </a>
         ))}

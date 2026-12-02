@@ -334,7 +334,7 @@ def pgr_html(eid: int):
              + folhas.tabela(["Nota", "Probabilidade", "Severidade"], [[k, normas.PROBABILIDADE[k], normas.SEVERIDADE[k]] for k in range(1, 6)], (0,))
              + criterio
              + "<h2>Inventário de riscos</h2>" + folhas.tabela(["Setor", "Tipo", "Perigo / fator de risco", "Fonte", "Possíveis lesões", "Funções",
-                                                                "Exposição", "Avaliação", "Medidas existentes", "P × S", "Nível"], linhas)
+                                                                "Exposição", "Avaliação", "Medidas existentes", "P × S", "Nível"], linhas, (9,))
              + "<h2>Plano de ação</h2>" + folhas.tabela(["Medida", "Hierarquia de controle", "Risco", "Responsável", "Prazo", "Situação"], acoes)
              + "<h2>Revisão</h2><p>A avaliação de riscos é contínua e é revista a cada 2 anos (3 anos com sistema de gestão de SST certificado, "
              + "NR-1, 1.5.4.4.6.1) e quando houver mudança de processo ou organização, medidas inadequadas, acidente ou doença do trabalho, "
@@ -464,7 +464,7 @@ def pcmso_html(eid: int):
             linhas.append([ex["nome"], "Sim" if ex["admissional"] else "—", f"{ex['periodico_meses']} meses" if ex["periodico_meses"] else "—",
                            "Sim" if ex["retorno"] else "—", "Sim" if ex["mudanca"] else "—", "Sim" if ex["demissional"] else "—"])
         apt = ", ".join(normas.APTIDOES.get(a, a) for a in k["aptidoes"])
-        funcoes += (f"<h2>{x(k['nome'])}{' · ' + x(setores.get(k['setor_id'], '')) if k['setor_id'] else ''}</h2>"
+        funcoes += (f"<h3>{x(k['nome'])}{' · ' + x(setores.get(k['setor_id'], '')) if k['setor_id'] else ''}</h3>"
                     + (f"<p class=\"pequeno\">{x(k['descricao'])}</p>" if k["descricao"] else "")
                     + f"<div><b>Riscos com controle médico:</b> {x(riscos)}</div>" + (f"<div><b>Aptidões no ASO:</b> {x(apt)}</div>" if apt else "")
                     + folhas.tabela(["Exame", "Admissional", "Periódico", "Retorno", "Mudança de riscos", "Demissional"], linhas))

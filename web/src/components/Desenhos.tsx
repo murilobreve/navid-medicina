@@ -28,7 +28,9 @@ export type NomeCena = "escuta" | "em-espera" | "noite" | "caderno" | "atencao-e
   | "inicio-horarios" | "inicio-pagamento" | "periodo-manha" | "periodo-tarde" | "periodo-noite" | "consultorio-noite";
 export type NomeIcone = "visao-geral" | "agenda" | "pacientes" | "em-espera" | "sala-de-atendimento" | "prontuario" | "tarefas-e-questionarios"
   | "financeiro" | "gestao" | "automacoes" | "divulgacao" | "configuracoes" | "transcricao" | "plano-de-seguranca" | "disponibilidade"
-  | "convenio" | "abajur-aceso" | "abajur-apagado" | "contato-whatsapp" | "lista-de-espera-publica" | "wiki-abordagens" | "meu-site";
+  | "convenio" | "abajur-aceso" | "abajur-apagado" | "contato-whatsapp" | "lista-de-espera-publica" | "wiki-abordagens" | "meu-site"
+  | "atendimentos" | "empresas" | "colaboradores" | "sst" | "esocial" | "indicadores" | "importar-dados" | "guia-normas" | "minha-conta"
+  | "admin" | "tema-claro" | "tema-escuro" | "exames" | "documentos" | "faturas" | "acessos" | "pesquisa-psicossocial" | "pedidos";
 
 function Svg({ p, className, style, largura }: { p: Peca | undefined; className: string; style?: CSSProperties; largura?: number }) {
   if (!p) return null;

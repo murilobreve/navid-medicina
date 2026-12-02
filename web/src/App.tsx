@@ -1,7 +1,7 @@
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  BookOpen, Building2, ChartColumn, ClipboardCheck, CreditCard, FileCheck2, FolderInput, HardHat, Home as HomeIcon, ListChecks, Menu, PanelLeftClose, PanelLeftOpen, MoreHorizontal, LogOut,
-  NotebookPen, ShieldCheck, FileText, Stethoscope, UserRound, Users,
+  ClipboardCheck, CreditCard, Home as HomeIcon, ListChecks, Menu, PanelLeftClose, PanelLeftOpen, MoreHorizontal, LogOut,
+  NotebookPen, ShieldCheck, FileText, UserRound,
 } from "lucide-react";
 import { Assinatura, Icone, Simbolo, type NomeIcone } from "./components/Desenhos";
 import { navigate, onLink, podeSair, useLocation } from "./lib/router";
@@ -454,8 +454,8 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
     ? [["/paciente", "Início", <HomeIcon size={20} />], ["/paciente/registros", "Registros", <NotebookPen size={20} />],
       comTarefas ? ["/paciente/tarefas", "Tarefas", <ListChecks size={20} />] : comQuest ? ["/paciente/questionarios", "Questionários", <ClipboardCheck size={20} />] : null,
       ["/paciente/pagamentos", "Pagar", <CreditCard size={20} />]].filter((x) => x !== null) as [string, string, ReactNode][]
-    : ([["/", "Início", <Icone nome="visao-geral" size={20} />], ["/atendimentos", "Atendimentos", <Stethoscope size={20} />],
-        ["/colaboradores", "Colaboradores", <Users size={20} />], ["/financeiro", "Financeiro", <Icone nome="financeiro" size={20} />]] as [string, string, ReactNode][])
+    : ([["/", "Início", <Icone nome="visao-geral" size={20} />], ["/atendimentos", "Atendimentos", <Icone nome="atendimentos" size={20} />],
+        ["/colaboradores", "Colaboradores", <Icone nome="colaboradores" size={20} />], ["/financeiro", "Financeiro", <Icone nome="financeiro" size={20} />]] as [string, string, ReactNode][])
       .filter(([to]) => areaPermitida(acesso, to.slice(1)) && (to !== "/financeiro" || pode("financeiro_ver")))
   ).map(([to, label, icon]) => ({ to, label, icon, on: to === "/" || to === "/paciente" ? loc.path === to : loc.path.startsWith(to) }));
   const naMais = !tabs.some((t) => t.on);   // a screen of the "Mais" menu
@@ -495,20 +495,20 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
               ) : (
                 <>
                   {nav("/", "Visão geral", "visao-geral", seg.length === 0)}
-                  {areaPermitida(acesso, "atendimentos") && nav("/atendimentos", "Atendimentos", <Stethoscope size={18} strokeWidth={1.6} />, seg[0] === "atendimentos")}
-                  {areaPermitida(acesso, "empresas") && nav("/empresas", "Empresas", <Building2 size={18} strokeWidth={1.6} />, seg[0] === "empresas")}
-                  {areaPermitida(acesso, "colaboradores") && nav("/colaboradores", "Colaboradores", <Users size={18} strokeWidth={1.6} />, seg[0] === "colaboradores")}
-                  {areaPermitida(acesso, "sst") && nav("/sst", "SST: PGR e PCMSO", <HardHat size={18} strokeWidth={1.6} />, seg[0] === "sst")}
-                  {areaPermitida(acesso, "esocial") && nav("/esocial", "eSocial", <FileCheck2 size={18} strokeWidth={1.6} />, seg[0] === "esocial")}
-                  {areaPermitida(acesso, "indicadores") && nav("/indicadores", "Indicadores", <ChartColumn size={18} strokeWidth={1.6} />, seg[0] === "indicadores")}
+                  {areaPermitida(acesso, "atendimentos") && nav("/atendimentos", "Atendimentos", "atendimentos", seg[0] === "atendimentos")}
+                  {areaPermitida(acesso, "empresas") && nav("/empresas", "Empresas", "empresas", seg[0] === "empresas")}
+                  {areaPermitida(acesso, "colaboradores") && nav("/colaboradores", "Colaboradores", "colaboradores", seg[0] === "colaboradores")}
+                  {areaPermitida(acesso, "sst") && nav("/sst", "SST: PGR e PCMSO", "sst", seg[0] === "sst")}
+                  {areaPermitida(acesso, "esocial") && nav("/esocial", "eSocial", "esocial", seg[0] === "esocial")}
+                  {areaPermitida(acesso, "indicadores") && nav("/indicadores", "Indicadores", "indicadores", seg[0] === "indicadores")}
                   {pode("financeiro_ver") && nav("/financeiro", "Financeiro", "financeiro", seg[0] === "financeiro")}
                   {(configuracoes || acesso.membro) && <div className="group">{configuracoes ? "Clínica" : "Você"}</div>}
                   {pode("site") && nav("/site", "Meu site", "meu-site", seg[0] === "site")}
-                  {areaPermitida(acesso, "importar") && nav("/importar", "Importar dados", <FolderInput size={18} strokeWidth={1.6} />, seg[0] === "importar")}
-                  {nav("/guia", "Guia NR e eSocial", <BookOpen size={18} strokeWidth={1.6} />, seg[0] === "guia")}
+                  {areaPermitida(acesso, "importar") && nav("/importar", "Importar dados", "importar-dados", seg[0] === "importar")}
+                  {nav("/guia", "Guia NR e eSocial", "guia-normas", seg[0] === "guia")}
                   {configuracoes && nav("/configuracoes", "Configurações", "configuracoes", seg[0] === "configuracoes")}
-                  {!configuracoes && nav(minhaConta, "Minha conta", <UserRound size={18} />, seg[0] === "configuracoes")}
-                  {admin && !acesso.membro && nav("/admin", "Admin", <ShieldCheck size={18} />, seg[0] === "admin")}
+                  {!configuracoes && nav(minhaConta, "Minha conta", "minha-conta", seg[0] === "configuracoes")}
+                  {admin && !acesso.membro && nav("/admin", "Admin", "admin", seg[0] === "admin")}
                 </>
               )}
             </nav>
@@ -560,8 +560,8 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
                   <i aria-hidden />{waiting.length === 1 ? `${first(waiting[0].nome)} chegou` : `${waiting.length} na sala`}
                 </a>
               )}
-              <button type="button" className="icon-btn" onClick={theme.toggle} aria-label={theme.dark ? "Acender a luz: tema claro" : "Apagar a luz: tema escuro"} title={theme.dark ? "Tema claro" : "Tema escuro"}>
-                <Icone nome={theme.dark ? "abajur-apagado" : "abajur-aceso"} size={20} aceso={!theme.dark} />
+              <button type="button" className="icon-btn" onClick={theme.toggle} aria-label={theme.dark ? "Mudar para o tema claro" : "Mudar para o tema escuro"} title={theme.dark ? "Tema claro" : "Tema escuro"}>
+                <Icone nome={theme.dark ? "tema-escuro" : "tema-claro"} size={20} aceso />
               </button>
               {/* the patient's way out, in sight on every screen (the menu's own is behind "Mais" on the phone) */}
               {isPac && <button type="button" className="btn sm ghost topo-sair" onClick={logout} title="Sair da conta"><LogOut size={16} aria-hidden />Sair</button>}

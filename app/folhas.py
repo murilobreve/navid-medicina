@@ -12,25 +12,52 @@ from fastapi.responses import HTMLResponse
 
 from . import db, normas
 
+# Navid Medicina do Trabalho's palette, for paper: neutral greys, ink with a green-grey cast, deep petrol for the
+# letterhead rule and the conclusion, the brand petrol (#0E6B80) only on the section titles. Everything reads in black
+# and white: no meaning carried by colour alone, no tinted fill a laser printer turns into mud.
 CSS = """
-*{box-sizing:border-box}body{font:13px/1.45 "IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;color:#141A26;margin:0;background:#EEF1F6}
-.folha{background:#fff;max-width:820px;margin:24px auto;padding:36px 44px;box-shadow:0 2px 14px rgba(20,26,38,.12);border-radius:6px}
-.aviso{max-width:820px;margin:16px auto 0;font-size:12px;color:#4B5568;text-align:center}
-header.cab{display:flex;justify-content:space-between;gap:24px;border-bottom:2px solid #1E3A66;padding-bottom:12px;margin-bottom:18px}
-header.cab .nome{font-size:17px;font-weight:700;color:#1E3A66}header.cab .linha{font-size:11.5px;color:#4B5568}
-h1{font-size:18px;text-align:center;letter-spacing:.04em;margin:6px 0 2px;color:#1E3A66}
-.sub{text-align:center;color:#4B5568;font-size:12px;margin-bottom:16px}
-h2{font-size:13.5px;margin:18px 0 6px;color:#1E3A66;text-transform:uppercase;letter-spacing:.05em;border-bottom:1px solid #D5DBE5;padding-bottom:3px}
-table{width:100%;border-collapse:collapse;margin:4px 0 8px}th,td{border:1px solid #D5DBE5;padding:5px 7px;text-align:left;vertical-align:top}
-th{background:#F3F5F9;font-weight:600;font-size:12px}td.n,th.n{text-align:right;white-space:nowrap}
-.grade{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px}.campo b{display:block;font-size:10.5px;text-transform:uppercase;color:#6A7488;letter-spacing:.04em}
-.conclusao{border:2px solid #1E3A66;border-radius:6px;padding:10px 14px;margin:14px 0;font-size:15px}
-.x{display:inline-block;width:16px;height:16px;border:1.5px solid #1E3A66;margin:0 6px -3px 0;text-align:center;line-height:13px;font-weight:700}
-.assinaturas{display:grid;grid-template-columns:1fr 1fr;gap:36px;margin-top:46px}.assinaturas div{border-top:1px solid #141A26;padding-top:4px;text-align:center;font-size:12px}
-.pequeno{font-size:11px;color:#4B5568}.ok{color:#1F7A4A}.bad{color:#B42318}.chip{display:inline-block;border-radius:10px;padding:0 8px;font-size:11px;border:1px solid #D5DBE5}
-.audios{display:grid;grid-template-columns:1fr 1fr;gap:14px}.legenda{font-size:11px;color:#4B5568}
-footer{margin-top:22px;font-size:10.5px;color:#6A7488;border-top:1px solid #D5DBE5;padding-top:6px}
-@media print{body{background:#fff}.folha{box-shadow:none;margin:0;max-width:none;padding:0}.aviso{display:none}@page{margin:16mm 14mm}}
+*{box-sizing:border-box}
+html{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{font:13px/1.5 "IBM Plex Sans","Helvetica Neue",Arial,system-ui,sans-serif;color:#15262A;margin:0;background:#E6EAE9}
+td,th{font-variant-numeric:tabular-nums}
+.folha{background:#fff;max-width:820px;margin:20px auto 32px;padding:40px 48px 36px;box-shadow:0 1px 2px rgba(14,42,48,.08),0 6px 24px rgba(14,42,48,.10);border-radius:4px}
+.aviso{max-width:820px;margin:18px auto 0;font-size:12px;color:#55625F;text-align:center}
+header.cab{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;border-bottom:2px solid #0E2A30;padding-bottom:10px;margin-bottom:22px}
+header.cab .nome{font-size:18px;font-weight:700;color:#0E2A30;letter-spacing:-.005em;line-height:1.25;margin-bottom:2px}
+header.cab .linha{font-size:11px;color:#55625F;line-height:1.5}
+header.cab .doc{text-align:right;font-size:11px;color:#55625F;line-height:1.45;white-space:nowrap}
+header.cab .doc b{display:block;font-size:13px;color:#15262A;font-weight:700}
+h1{font-size:17px;font-weight:700;text-align:center;letter-spacing:.05em;margin:4px 0 3px;color:#0E2A30;line-height:1.3}
+.sub{text-align:center;color:#55625F;font-size:12px;margin-bottom:18px}
+h2{font-size:11.5px;font-weight:700;margin:20px 0 8px;color:#0E6B80;text-transform:uppercase;letter-spacing:.08em;border-bottom:1px solid #C9D2D0;padding-bottom:4px;break-after:avoid;page-break-after:avoid}
+h3{font-size:12.5px;font-weight:700;margin:14px 0 4px;color:#15262A;break-after:avoid;page-break-after:avoid}
+p{margin:0 0 8px}
+table{width:100%;border-collapse:collapse;margin:4px 0 10px;border-top:1.5px solid #0E2A30;border-bottom:1px solid #9AA8A5}
+th,td{border-bottom:1px solid #D3DAD8;padding:5px 8px;text-align:left;vertical-align:top}
+th{font-weight:700;font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;color:#3E4B48;background:#F1F4F3;border-bottom:1px solid #9AA8A5}
+tr{break-inside:avoid;page-break-inside:avoid}
+td.n,th.n{text-align:right;white-space:nowrap}
+table.larga{font-size:11px}table.larga th{font-size:9.5px;letter-spacing:.02em}table.larga th,table.larga td{padding:4px 5px}
+.nw{white-space:nowrap}
+.grade{display:grid;grid-template-columns:1fr 1fr;gap:6px 24px}
+.campo b{display:block;font-size:9.5px;text-transform:uppercase;color:#55625F;letter-spacing:.06em;font-weight:600;margin-bottom:1px}
+.conclusao{border:1.5px solid #0E2A30;border-radius:3px;padding:11px 16px;margin:10px 0 14px;font-size:15px;break-inside:avoid}
+.x{display:inline-block;width:15px;height:15px;border:1.5px solid #15262A;border-radius:2px;margin:0 6px -3px 0;text-align:center;line-height:12px;font-weight:700;font-size:12px}
+.assinaturas{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:52px;break-inside:avoid}
+.assinaturas div{border-top:1px solid #15262A;padding-top:5px;text-align:center;font-size:11.5px;line-height:1.45}
+.pequeno{font-size:11px;color:#55625F}
+.ok{color:#1D6B43}.bad{color:#A8261B}
+.chip{display:inline-block;border-radius:3px;padding:0 6px;font-size:10.5px;border:1px solid #9AA8A5;white-space:nowrap}
+.audios{display:grid;grid-template-columns:1fr 1fr;gap:16px}.legenda{font-size:11px;color:#55625F}
+.autentica{display:flex;gap:14px;align-items:center;margin-top:20px;border:1px solid #C9D2D0;border-radius:3px;padding:8px 14px;break-inside:avoid}
+.codigo{letter-spacing:.1em;font-family:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace}
+footer{margin-top:24px;font-size:10px;color:#55625F;border-top:1px solid #C9D2D0;padding-top:6px;line-height:1.45}
+@page{size:A4;margin:12mm 13mm 13mm}
+@media print{body{background:#fff;font-size:11.5px;line-height:1.42}.folha{box-shadow:none;margin:0;max-width:none;padding:0;border-radius:0}.aviso{display:none}
+header.cab{margin-bottom:14px;padding-bottom:8px}h1{font-size:15.5px}.sub{margin-bottom:10px}h2{font-size:10.5px;margin:13px 0 5px;padding-bottom:3px}
+th,td{padding:3px 7px}.grade{gap:3px 24px}.conclusao{font-size:13.5px;padding:8px 14px;margin:6px 0 10px}
+.assinaturas{margin-top:32px}.autentica{margin-top:12px;padding:5px 12px}.autentica svg{width:72px;height:72px}footer{margin-top:10px}}
+@media (max-width:640px){.folha{margin:0;padding:24px 18px;border-radius:0}.grade{grid-template-columns:1fr}header.cab{flex-direction:column;align-items:flex-start}header.cab .doc{text-align:left}}
 """
 
 
@@ -66,9 +93,18 @@ def clinica() -> dict:
 
 def cabecalho(extra: str = "") -> str:
     c = clinica()
-    linha = " · ".join(x for x in (c["endereco"], c["telefone"], c["email"]) if x)
-    return (f'<header class="cab"><div><div class="nome">{e(c["nome"])}</div><div class="linha">{e(linha)}</div>'
-            + (f'<div class="linha">CNPJ {e(c["cnpj"])}</div>' if c["cnpj"] else "") + f'</div><div class="linha" style="text-align:right">{extra}</div></header>')
+    # the address on its own line, the contacts and the CNPJ under it: no line broken in the middle of an e-mail
+    linhas = [c["endereco"], " · ".join(x for x in (c["telefone"], c["email"], f'CNPJ {c["cnpj"]}' if c["cnpj"] else "") if x)]
+    return (f'<header class="cab"><div><div class="nome">{e(c["nome"])}</div>'
+            + "".join(f'<div class="linha">{e(l)}</div>' for l in linhas if l) + f'</div><div class="doc">{_doc(extra)}</div></header>')
+
+
+def _doc(extra: str) -> str:
+    """The sheet's number and date at the letterhead's right: the first line (the number) in bold."""
+    if not extra:
+        return ""
+    primeira, _, resto = extra.partition("<br>")
+    return f"<b>{primeira}</b>{resto}"
 
 
 def pagina(titulo: str, corpo: str, aviso: str = "Para guardar em PDF, use Imprimir no navegador (Ctrl+P) e escolha Salvar como PDF.") -> HTMLResponse:
@@ -84,7 +120,8 @@ def tabela(cab: list[str], linhas: list[list], numericas: tuple[int, ...] = ()) 
                                      for i, c in enumerate(l)) + "</tr>" for l in linhas)
     if not linhas:
         corpo = f'<tr><td colspan="{len(cab)}" class="pequeno">Nada registrado.</td></tr>'
-    return f"<table><thead><tr>{th}</tr></thead><tbody>{corpo}</tbody></table>"
+    larga = ' class="larga"' if len(cab) >= 7 else ""
+    return f"<table{larga}><thead><tr>{th}</tr></thead><tbody>{corpo}</tbody></table>"
 
 
 class Html(str):
@@ -94,7 +131,7 @@ class Html(str):
 def qr_svg(texto: str, rotulo: str = "QR code") -> str:
     """A QR code drawn as inline SVG (no script, no image file): the ASO's authenticity, the invoice's Pix."""
     import segno  # late: only the sheets that carry a code need it
-    svg = segno.make(texto, error="m").svg_inline(scale=3, border=2, dark="#141A26", light="#ffffff")
+    svg = segno.make(texto, error="m").svg_inline(scale=3, border=2, dark="#0E2A30", light="#ffffff")
     return f'<span role="img" aria-label="{e(rotulo)}" style="display:inline-block;line-height:0">{svg}</span>'
 
 
@@ -111,15 +148,15 @@ def audiograma_svg(orelha: dict, lado: str, w: int = 340, h: int = 260) -> str:
     lw, lh = w - esq - dir_, h - topo - base
     x = lambda f: esq + lw * (math.log2(f / 250) / math.log2(8000 / 250))
     y = lambda db_: topo + lh * ((db_ + 10) / 130)
-    cor = "#C62828" if lado == "od" else "#1E5BB8"
+    cor = "#C62828" if lado == "od" else "#1E5BB8"  # the audiogram's own convention (right red, left blue), not the brand
     partes = [f'<svg viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="Audiograma da orelha {"direita" if lado == "od" else "esquerda"}" '
-              f'style="font:10px sans-serif">', f'<rect x="{esq}" y="{y(-10):.1f}" width="{lw}" height="{y(25) - y(-10):.1f}" fill="#E8F3EC"/>']
+              f'style="font:10px sans-serif">', f'<rect x="{esq}" y="{y(-10):.1f}" width="{lw}" height="{y(25) - y(-10):.1f}" fill="#E3F1E7"/>']
     for dbv in range(-10, 121, 10):
-        partes.append(f'<line x1="{esq}" x2="{esq + lw}" y1="{y(dbv):.1f}" y2="{y(dbv):.1f}" stroke="#D5DBE5" stroke-width="{1.2 if dbv == 25 else .6}"/>')
-        partes.append(f'<text x="{esq - 4}" y="{y(dbv) + 3:.1f}" text-anchor="end" fill="#6A7488">{dbv}</text>')
+        partes.append(f'<line x1="{esq}" x2="{esq + lw}" y1="{y(dbv):.1f}" y2="{y(dbv):.1f}" stroke="#C9D2D0" stroke-width="{1.2 if dbv == 25 else .6}"/>')
+        partes.append(f'<text x="{esq - 4}" y="{y(dbv) + 3:.1f}" text-anchor="end" fill="#55625F">{dbv}</text>')
     for f in freqs:
-        partes.append(f'<line x1="{x(f):.1f}" x2="{x(f):.1f}" y1="{topo}" y2="{topo + lh}" stroke="#D5DBE5" stroke-width=".6"/>')
-        partes.append(f'<text x="{x(f):.1f}" y="{topo - 7}" text-anchor="middle" fill="#6A7488">{f // 1000 if f >= 1000 else f}{"k" if f >= 1000 else ""}</text>')
+        partes.append(f'<line x1="{x(f):.1f}" x2="{x(f):.1f}" y1="{topo}" y2="{topo + lh}" stroke="#C9D2D0" stroke-width=".6"/>')
+        partes.append(f'<text x="{x(f):.1f}" y="{topo - 7}" text-anchor="middle" fill="#55625F">{f // 1000 if f >= 1000 else f}{"k" if f >= 1000 else ""}</text>')
     pontos = []
     for f in freqs:
         v = (orelha.get("aerea") or {}).get(str(f), (orelha.get("aerea") or {}).get(f))
@@ -142,5 +179,5 @@ def audiograma_svg(orelha: dict, lado: str, w: int = 340, h: int = 260) -> str:
             continue
         simbolo = "&lt;" if lado == "od" else "&gt;"
         partes.append(f'<text x="{a + (-9 if lado == "od" else 9):.1f}" y="{b + 4:.1f}" text-anchor="middle" fill="{cor}" style="font:bold 13px sans-serif">{simbolo}</text>')
-    partes.append(f'<text x="{esq}" y="{h - 4}" fill="#6A7488">Hz · dB(NA)</text></svg>')
+    partes.append(f'<text x="{esq}" y="{h - 4}" fill="#55625F">Hz · dB(NA)</text></svg>')
     return "".join(partes)

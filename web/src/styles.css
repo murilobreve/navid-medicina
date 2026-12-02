@@ -184,12 +184,24 @@ main.content:focus { outline: none; }
 a.kpi:hover { background: var(--surface-2); }
 a.kpi .go { position: absolute; right: 16px; top: 16px; color: var(--muted); }
 
-.chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 5px; font: 500 11.5px/1.5 var(--font-body); white-space: nowrap; background: var(--surface-2); color: var(--muted); border: 0; }
-.chip.ok { background: color-mix(in srgb, var(--ok) 11%, var(--surface)); color: var(--ok); }
-.chip.warn { background: color-mix(in srgb, var(--warn) 11%, var(--surface)); color: var(--warn); }
-.chip.bad { background: color-mix(in srgb, var(--bad) 11%, var(--surface)); color: var(--bad); }
-.chip.brand { background: var(--brand-soft); color: var(--brand-ink); }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 5px; font: 600 11.5px/1.6 var(--font-body); white-space: nowrap; background: var(--surface-2); color: var(--muted); border: 0;
+  box-shadow: inset 0 0 0 1px var(--line); }
+.chip.ok { background: color-mix(in srgb, var(--ok) 13%, var(--surface)); color: var(--ok); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 34%, var(--surface)); }
+.chip.warn { background: color-mix(in srgb, var(--warn) 13%, var(--surface)); color: var(--warn); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 34%, var(--surface)); }
+.chip.bad { background: color-mix(in srgb, var(--bad) 11%, var(--surface)); color: var(--bad); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bad) 34%, var(--surface)); }
+.chip.brand { background: var(--brand-soft); color: var(--brand-ink); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 30%, var(--surface)); }
 .chip.outline { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
+/* the step of an occupational exam (components/Ocupacional.tsx EtapaChip): the five steps as a small track, the ones walked
+   in the brand's petrol and the one the worker is in now lit in the mark's amber; all green once the ASO is delivered */
+.etapa { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-width: 0; font: 600 12px/1.4 var(--font-body); color: var(--ink); white-space: nowrap; }
+.etapa-nome { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.etapa-trilho { display: inline-flex; gap: 2px; flex: none; }
+.etapa-trilho i { width: 9px; height: 7px; border-radius: 1.5px; background: var(--line); }
+.etapa-trilho i.on { background: var(--brand); }
+.etapa-trilho i.agora { background: var(--mark-dot); box-shadow: 0 0 0 1px color-mix(in srgb, var(--mark-dot) 60%, #000); }
+.etapa.fim .etapa-trilho i { background: var(--ok); box-shadow: none; }
+.etapa.fim { color: var(--ok); }
+.etapa.espera { color: var(--muted); font-weight: 500; }
 .chip .d { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .card.dark .chip { background: color-mix(in srgb, var(--graphite) 82%, #FFFFFF); color: #C7D3D3; }
 .callout { background: var(--surface-2); border: 1px solid var(--line); color: var(--ink); border-radius: 10px; padding: 12px 14px; font-size: 13.5px; }
@@ -1234,25 +1246,14 @@ ol.transcricao li.pac b { color: var(--brand-ink, var(--ink)); }
 :root[data-theme="dark"] .side { box-shadow: inset -1px 0 0 rgb(255 255 255 / .09); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .side { box-shadow: inset -1px 0 0 rgb(255 255 255 / .09); } }
 
-/* ---------------------------------------------------------------- centred titles and panels
-   Page titles, card headings and the number panels sit in the centre; lists, tables and long text stay
-   aligned to the left, where they read best. */
-.page-h { flex-direction: column; align-items: center; text-align: center; }
-.page-h .t { margin: 0 auto; align-items: center; }
-.page-h > :not(.t) { justify-content: center; }
-.kpi { align-items: center; text-align: center; }
-.kpi .l { justify-content: center; }
-.card-h { flex-direction: column; align-items: center; text-align: center; gap: 2px; }
-.card-h h2, .card-h h3 { margin: 0; }
-.card > h2.h3:first-child, .card.col > h2:first-child { text-align: center; align-self: center; }
-.card.col > .row.wrap:first-child, .card.flush > .row.wrap:first-child { flex-direction: column; justify-content: center; text-align: center; }
-.g-agora .card { align-items: center; text-align: center; }
-.g-agora .card .row { justify-content: center; }
+/* ---------------------------------------------------------------- titles and panels
+   Navid Medicina do Trabalho is a tool people work in with a queue at the door: the page's title sits on the left with its
+   actions on the right, card headings and numbers start where the eye starts reading. (Psychology's Navid centred them.) */
+.page-h { align-items: flex-end; }
+.page-h > :not(.t) { margin-left: auto; }
+.page-h .t { flex: 1 1 340px; }
+.page-h h1 { letter-spacing: -0.02em; }
 .g-medidor { align-self: stretch; }
-.next { align-items: center; text-align: center; }
-.next .row { justify-content: center; }
-.portal-hello { text-align: center; }
-.toggle-row[role="tablist"], .toggle-row[aria-label="Período"] { align-self: center; }
 @media (max-width: 640px) {
   .toggle-row[role="tablist"] { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; width: 100%; align-self: stretch; scroll-padding-inline: 16px; }
   .toggle-row[role="tablist"]::-webkit-scrollbar { display: none; }

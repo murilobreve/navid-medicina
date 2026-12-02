@@ -1,8 +1,8 @@
-import type { CSSProperties, ReactNode } from "react";
-import { ArrowRight, BookOpen, Building2, CalendarPlus, FolderInput, Users } from "lucide-react";
+import type { ReactNode } from "react";
+import { ArrowRight, BookOpen, Building2, CalendarPlus, ChevronRight, FolderInput, Users } from "lucide-react";
 import { useAcesso, useApp } from "../../App";
-import { ErrorBox, Kpi, Loading, PageHead, Vazio, useData } from "../../components/ui";
-import { ConclusaoChip, EtapaChip } from "../../components/Ocupacional";
+import { ErrorBox, Hint, Loading, PageHead, Vazio, useData } from "../../components/ui";
+import { ConclusaoChip } from "../../components/Ocupacional";
 import { onLink } from "../../lib/router";
 import { DIAS, MESES_LONGOS, first, plural } from "../../lib/format";
 import { dataHoraBr, reais, type AtendimentoLinha, type Etapa, type PainelOc, type PendenciaOc } from "../../lib/oc";
@@ -47,98 +47,145 @@ export default function Painel() {
       : k.esocial !== undefined ? { key: "esocial", label: "eSocial pendente", value: k.esocial, href: "/esocial" }
         : k.a_receber !== undefined && { key: "receber", label: "A receber das empresas", value: reais(k.a_receber), href: "/financeiro?aba=faturamento" },
   ] as (KpiDef | false)[]).filter((x): x is KpiDef => !!x);
+  // one sentence that says where to look: who is in the clinic, what is ready, what is late
+  const naClinica = data.fila.filter((a) => ["recepcao", "triagem", "exames", "medico"].includes(a.etapa)).length;
+  const prontos = data.fila.filter((a) => a.etapa === "aso").length;
+  const resumo = [
+    fila && (naClinica ? `${plural(naClinica, "pessoa", "pessoas")} na clínica agora` : data.fila.length ? "Ninguém na clínica agora" : ""),
+    fila && prontos > 0 && `${plural(prontos, "ASO pronto", "ASOs prontos")} para entregar`,
+    (k.vencidos ?? 0) > 0 && `${plural(k.vencidos!, "colaborador precisa", "colaboradores precisam")} de exame`,
+    (k.pedidos ?? 0) > 0 && `${plural(k.pedidos!, "pedido de empresa esperando", "pedidos de empresas esperando")}`,
+  ].filter(Boolean).join(" · ");
+  // the numbers beside the pendências: the deadlines and the requests (the day's own numbers sit on the flow)
+  const prazos = kpis.filter((x) => x.key !== "hoje" && x.key !== "tempo");
+  const total = data.pendencias.reduce((n, p) => n + (p.n ?? 1), 0);
   return (
     <>
-      <PageHead title={nome ? `Olá, ${nome}` : "Visão geral"} sub={`${dia.charAt(0).toUpperCase()}${dia.slice(1)}. ${fila ? "A fila de hoje e o que pede alguém na clínica." : "O que pede alguém na clínica hoje."}`}>
+      <PageHead title={nome ? `Olá, ${nome}` : "Visão geral"} sub={resumo || `${dia.charAt(0).toUpperCase()}${dia.slice(1)}. ${fila ? "O fluxo de hoje e o que pede alguém na clínica." : "O que pede alguém na clínica hoje."}`}>
         <div className="row wrap" style={{ gap: 8 }}>
-          {acesso.pode("atend_editar") && <a className="btn primary" href="/atendimentos?novo=sim" onClick={onLink("/atendimentos?novo=sim")}><CalendarPlus size={16} />Novo atendimento</a>}
           {acesso.pode("empresas_editar") && <a className="btn" href="/importar" onClick={onLink("/importar")}><FolderInput size={16} />Importar</a>}
+          {acesso.pode("atend_editar") && <a className="btn primary" href="/atendimentos?novo=sim" onClick={onLink("/atendimentos?novo=sim")}><CalendarPlus size={16} />Novo atendimento</a>}
         </div>
       </PageHead>
 
-      {kpis.length > 0 && (
-        <div className={`kstrip rc-kpis ${kpis.length % 2 ? "rc-impar" : ""}`} style={{ "--rc-n": kpis.length } as CSSProperties}>
-          {kpis.map(({ key, href, ...x }, i) => <Kpi key={key} {...x} lead={i === 0} href={href} onClick={href ? onLink(href) : undefined} />)}
-        </div>
-      )}
-
       {semEmpresas && acesso.master && <PrimeirosPassos />}
 
-      <div className={`grid painel-oc ${fila ? "" : "rc-sem-fila"}`}>
-        {fila && <section className="card col" style={{ gap: 12 }} aria-labelledby="fila-h">
-          <div className="card-h" style={{ marginBottom: 0 }}>
-            <h2 className="h3" id="fila-h">Fila de hoje</h2>
-            <a className="small" href="/atendimentos" onClick={onLink("/atendimentos")}>Abrir a fila <ArrowRight size={13} /></a>
+      {fila && <Fluxo fila={data.fila} hoje={k.hoje} concluidos={k.concluidos} tempo={tempo} />}
+
+      <div className={`painel-oc ${prazos.length ? "" : "rc-so"}`}>
+        <section className="card pend-card" aria-labelledby="pend-h">
+          <div className="pend-h">
+            <h2 className="h3" id="pend-h">O que pede ação</h2>
+            {total > 0 && <span className="pend-total num">{total}</span>}
           </div>
-          {data.fila.length === 0 ? (
-            <Vazio compacto cena="inicio-paciente" titulo="Ninguém marcado para hoje">
-              Os exames marcados e quem chega por ordem de chegada aparecem aqui, por etapa: recepção, triagem, exames, médico e ASO.
-            </Vazio>
-          ) : <Fila fila={data.fila} />}
-        </section>}
-        <section className="card col" style={{ gap: 14 }} aria-labelledby="pend-h">
-          <h2 className="h3" id="pend-h">Pendências do dia</h2>
           {data.pendencias.length === 0 ? (
-            <p className="small muted">Tudo em dia por aqui. Exames vencendo, pedidos das empresas, prazos do eSocial, documentos e faturas aparecem nesta lista.</p>
+            <Vazio compacto cena="atencao-em-dia" titulo="Tudo em dia por aqui">
+              Exames vencendo, pedidos das empresas, prazos do eSocial, documentos e faturas aparecem nesta lista.
+            </Vazio>
           ) : Object.entries(grupos).map(([g, itens]) => (
-            <div key={g} className="col" style={{ gap: 6 }}>
-              <span className="tiny muted" style={{ textTransform: "uppercase", letterSpacing: ".05em" }}>{g}</span>
-              <ul className="list">
+            <div key={g} className="pend-grupo">
+              <span className="pend-rotulo">{g}</span>
+              <ul>
                 {itens.map((p) => (
-                  <li key={p.chave} style={{ padding: "9px 0" }}>
-                    <span className={`chip ${p.tom}`} style={{ minWidth: 34, justifyContent: "center" }}>{p.n ?? "!"}</span>
-                    <a className="grow col" style={{ gap: 1, textDecoration: "none", color: "inherit" }} href={p.link} onClick={onLink(p.link)}>
-                      <span className="small" style={{ fontWeight: 500 }}>{p.titulo}</span>
-                      {p.detalhe && <span className="tiny muted ellipsis">{p.detalhe}</span>}
+                  <li key={p.chave}>
+                    <a className={`pend ${p.tom}`} href={p.link} onClick={onLink(p.link)}>
+                      <span className="pend-n num">{p.n ?? "!"}</span>
+                      <span className="pend-t">
+                        <b>{p.titulo}</b>
+                        {p.detalhe && <span className="ellipsis">{p.detalhe}</span>}
+                      </span>
+                      <ChevronRight size={16} aria-hidden />
                     </a>
-                    <ArrowRight size={15} className="faint" aria-hidden />
                   </li>
                 ))}
               </ul>
             </div>
           ))}
         </section>
+        {prazos.length > 0 && (
+          <aside className="prazos" aria-label="Prazos e pedidos">
+            {prazos.map((x) => {
+              const dentro = (
+                <>
+                  <span className="prazo-l">{x.label}{x.hint && <Hint text={x.hint} />}</span>
+                  <span className={`prazo-v num ${x.bad ? "bad" : ""}`}>{x.value}</span>
+                  {x.sub && <span className="prazo-s">{x.sub}</span>}
+                </>
+              );
+              return x.href ? <a key={x.key} className={`prazo ${x.bad ? "bad" : ""}`} href={x.href} onClick={onLink(x.href)}>{dentro}<ArrowRight size={15} className="prazo-ir" aria-hidden /></a>
+                : <div key={x.key} className="prazo">{dentro}</div>;
+            })}
+            <p className="tiny muted prazos-guia">
+              Dúvida sobre prazo, periodicidade ou eSocial? Veja o <a href="/guia" onClick={onLink("/guia")}><BookOpen size={12} /> Guia de medicina do trabalho</a> ou pergunte à Íris.
+            </p>
+          </aside>
+        )}
       </div>
-      <p className="tiny muted" style={{ textAlign: "center" }}>
-        Dúvida sobre prazo, periodicidade ou eSocial? Veja o <a href="/guia" onClick={onLink("/guia")}><BookOpen size={12} /> Guia de medicina do trabalho</a> ou pergunte à Íris.
-      </p>
     </>
   );
 }
 
-const ORDEM: [string, Etapa[]][] = [
-  ["Agendados", ["agendado", "pedido"]], ["Recepção e triagem", ["recepcao", "triagem"]], ["Exames complementares", ["exames"]],
-  ["Exame clínico", ["medico"]], ["ASO", ["aso", "entregue"]],
+/** The day's steps, in the order a worker walks them. */
+const ORDEM: [string, string, Etapa[]][] = [
+  ["Agendados", "ainda não chegaram", ["agendado", "pedido"]], ["Recepção e triagem", "chegada e enfermagem", ["recepcao", "triagem"]],
+  ["Exames", "complementares", ["exames"]], ["Exame clínico", "com o médico", ["medico"]], ["ASO", "pronto ou entregue", ["aso", "entregue"]],
 ];
 
-function Fila({ fila }: { fila: AtendimentoLinha[] }) {
+/** The day as a line: the five steps side by side, each with who is in it now. A step with someone waiting has its lamp
+ *  lit (the mark's amber); the ASO's lamp is green. On a phone the steps come one under the other, the empty ones hidden. */
+function Fluxo({ fila, hoje, concluidos, tempo }: { fila: AtendimentoLinha[]; hoje: number; concluidos: number; tempo: number | null }) {
+  const faltaram = fila.filter((a) => a.etapa === "faltou");
   return (
-    <div className="col" style={{ gap: 12 }}>
-      {ORDEM.map(([titulo, etapas]) => {
-        const itens = fila.filter((a) => etapas.includes(a.etapa));
-        if (!itens.length) return null;
-        return (
-          <div key={titulo} className="col" style={{ gap: 4 }}>
-            <span className="tiny muted">{titulo} · {plural(itens.length, "pessoa", "pessoas")}</span>
-            <ul className="list">
-              {itens.map((a) => (
-                <li key={a.id} style={{ padding: "8px 0" }}>
-                  <span className="time num small">{(a.agendado_para ?? a.chegada_em ?? "").slice(11, 16) || "—"}</span>
-                  <a className="grow col" style={{ gap: 0, textDecoration: "none", color: "inherit", minWidth: 0 }} href={`/atendimentos/${a.id}`} onClick={onLink(`/atendimentos/${a.id}`)}>
-                    <span className="small ellipsis" style={{ fontWeight: 500 }}>{a.nome}</span>
-                    <span className="tiny muted ellipsis">{a.tipo_nome} · {a.empresa}{a.pendentes ? ` · ${plural(a.pendentes, "exame pendente", "exames pendentes")}` : ""}</span>
-                  </a>
-                  {a.conclusao ? <ConclusaoChip c={a.conclusao} /> : <EtapaChip e={a.etapa} />}
-                </li>
-              ))}
-            </ul>
-          </div>
-        );
-      })}
-      {fila.some((a) => a.etapa === "faltou") && (
-        <span className="tiny muted">Não compareceram: {fila.filter((a) => a.etapa === "faltou").map((a) => `${a.nome} (${dataHoraBr(a.agendado_para)})`).join(", ")}</span>
+    <section className="fluxo" aria-labelledby="fila-h">
+      <div className="fluxo-h">
+        <div className="fluxo-titulo">
+          <h2 id="fila-h">Fluxo de hoje</h2>
+          <span>{hoje === 0 ? "Ninguém marcado para hoje" : `${plural(hoje, "atendimento", "atendimentos")} · ${plural(concluidos, "concluído", "concluídos")}`}{tempo !== null && ` · ${duracao(tempo)} da chegada ao ASO, em média`}</span>
+        </div>
+        <a className="fluxo-abrir" href="/atendimentos" onClick={onLink("/atendimentos")}>Abrir a fila <ArrowRight size={14} aria-hidden /></a>
+      </div>
+      {fila.length === 0 ? (
+        <div className="fluxo-vazio">
+          <Vazio compacto cena="inicio-paciente" titulo="Ninguém marcado para hoje">
+            Os exames marcados e quem chega por ordem de chegada aparecem aqui, por etapa: recepção, triagem, exames, médico e ASO.
+          </Vazio>
+        </div>
+      ) : (
+        <ol className="fluxo-etapas">
+          {ORDEM.map(([titulo, sub, etapas], i) => {
+            const itens = fila.filter((a) => etapas.includes(a.etapa));
+            return (
+              <li key={titulo} className={`fluxo-etapa ${itens.length ? "tem" : "sem"} ${i === 4 ? "fim" : ""}`}>
+                <div className="fluxo-topo">
+                  <span className="fluxo-luz" aria-hidden />
+                  <span className="fluxo-n num">{itens.length}</span>
+                  <span className="fluxo-nome"><b>{titulo}</b><span>{sub}</span></span>
+                </div>
+                <ul className="fluxo-pessoas">
+                  {itens.map((a) => (
+                    <li key={a.id}>
+                      <a className="fluxo-p" href={`/atendimentos/${a.id}`} onClick={onLink(`/atendimentos/${a.id}`)}>
+                        <span className="fluxo-hora num">{(a.agendado_para ?? a.chegada_em ?? "").slice(11, 16) || "—"}</span>
+                        <b className="ellipsis">{a.nome}</b>
+                        <span className="fluxo-quem ellipsis">{a.empresa} · {a.tipo_nome}</span>
+                        {a.conclusao ? <ConclusaoChip c={a.conclusao} />
+                          : a.etapa === "pedido" ? <span className="chip bad">Pedido a marcar</span>
+                            : a.pendentes ? <span className="fluxo-falta">{plural(a.pendentes, "exame pendente", "exames pendentes")}</span>
+                              : a.etapa === "aso" ? <span className="chip ok">ASO pronto</span> : null}
+                      </a>
+                    </li>
+                  ))}
+                  {itens.length === 0 && <li className="fluxo-ninguem" aria-hidden>Ninguém nesta etapa</li>}
+                </ul>
+              </li>
+            );
+          })}
+        </ol>
       )}
-    </div>
+      {faltaram.length > 0 && (
+        <p className="fluxo-faltas">Não compareceram: {faltaram.map((a) => `${a.nome} (${dataHoraBr(a.agendado_para)})`).join(", ")}</p>
+      )}
+    </section>
   );
 }
 
