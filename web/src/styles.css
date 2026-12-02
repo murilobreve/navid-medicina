@@ -139,7 +139,7 @@ main.content:focus { outline: none; }
   .wait-pill.curta { display: inline-flex; min-height: 40px; }
   .topbar.com-espera .hoje { display: none; }
 }
-.content { padding: 24px 28px 64px; display: flex; flex-direction: column; gap: 18px; width: 100%; }
+.content { padding: 24px 28px 96px; display: flex; flex-direction: column; gap: 18px; width: 100%; }
 .page-h { display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap; }
 .page-h .t { display: flex; flex-direction: column; gap: 4px; margin-right: auto; min-width: 0; }
 .page-h .t .sub { font-size: 13.5px; color: var(--muted); }
@@ -1415,7 +1415,13 @@ ol.transcricao li.pac b { color: var(--brand-ink, var(--ink)); }
 .kpi.lead::before { background: var(--brand); }
 
 /* ---------------------------------------------------------------- tabs */
-.toggle-row[role="tablist"] { width: 100%; justify-content: center; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+/* a page's tabs: on the left, where the title is, each one underlined in the brand's petrol when it is the open one */
+.toggle-row[role="tablist"] { width: 100%; justify-content: flex-start; gap: 4px 22px; border-bottom: 1px solid var(--line); padding-bottom: 0; }
+.toggle-row[role="tablist"] .opt { padding: 9px 1px 11px; border-radius: 0; margin-bottom: -1px; box-shadow: inset 0 -2px 0 transparent; font-size: 13.5px; }
+.toggle-row[role="tablist"] .opt:hover:not(.on) { background: none; color: var(--ink); box-shadow: inset 0 -2px 0 var(--line); }
+.toggle-row[role="tablist"] .opt.on { background: none; color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--brand); }
+.toggle-row[role="tablist"] .opt .n { padding: 1px 6px; border-radius: 99px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); font-size: 11.5px; }
+.toggle-row[role="tablist"] .opt.on .n { background: var(--brand-soft); color: var(--brand-ink); box-shadow: none; }
 /* on a phone the tabs scroll sideways: centred, the first ones would sit before the start and could never be reached */
 @media (max-width: 640px) { .toggle-row[role="tablist"] { justify-content: flex-start; } }
 /* a row that scrolls fades on the side where more tabs are waiting (data-mais, set by components/ui) */

@@ -165,11 +165,19 @@ function oQueFalta(t: TrabalhadorLinha): string {
   return funcaoSetor(t);
 }
 
-/** The exam already asked for or booked, in a chip. */
+/** The exam already asked for or booked, in a short chip: who has one cannot be picked for another (a second request). */
 function rotuloAberto(x: NonNullable<TrabalhadorLinha["em_aberto"]>): string {
-  if (x.status === "solicitado") return "Exame pedido";
-  if (x.status === "agendado") return x.quando ? `Marcado para ${dataHoraBr(x.quando)}` : "Exame marcado";
-  return "Na clínica agora";
+  if (x.status === "solicitado") return "Exame já pedido";
+  if (x.status === "agendado") return "Exame já marcado";
+  return "Já em atendimento";
+}
+
+/** The same exam in a line of text: when it is, or since when it was asked. */
+function detalheAberto(x: NonNullable<TrabalhadorLinha["em_aberto"]>): string {
+  const tipo = TIPO_NOME[x.tipo] ?? "Exame";
+  if (x.status === "solicitado") return `${tipo} pedido: aguardando a clínica marcar`;
+  if (x.status === "agendado") return x.quando ? `${tipo} marcado para ${dataHoraBr(x.quando)}` : `${tipo} marcado`;
+  return `${tipo}: na clínica agora`;
 }
 
 /** The type of exam a worker's situation points to. */
@@ -581,7 +589,7 @@ function Inicio({ q }: { q: Consulta<InicioPortal> }) {
               <Vazio compacto cena="tudo-em-dia" titulo="Ninguém precisa de exame agora">
                 Quando um exame vencer, ou alguém precisar do admissional, do retorno ou do demissional, a pessoa aparece aqui.
               </Vazio>
-            ) : <ul className="list pe-lista">{atencao.map((t) => <PrecisaDeExame key={t.id} t={t} />)}</ul>}
+            ) : <ul className="list pe-precisa">{atencao.map((t) => <PrecisaDeExame key={t.id} t={t} />)}</ul>}
           </section>
         )}
         {ex && (
@@ -641,16 +649,17 @@ function Inicio({ q }: { q: Consulta<InicioPortal> }) {
 function PrecisaDeExame({ t }: { t: TrabalhadorLinha }) {
   const p = usePortal();
   return (
-    <li>
+    <li className={t.em_aberto ? "pe-em-curso" : undefined}>
       <div className="pe-quem">
         <button type="button" className="pe-nome" onClick={() => p.verColaborador(t.id)}>{t.nome}</button>
-        <span className="tiny muted">{oQueFalta(t)}</span>
+        <span className="tiny muted pe-falta-txt" title={oQueFalta(t)}>{oQueFalta(t)}</span>
+        {t.em_aberto && <span className="tiny pe-aberto-txt">{detalheAberto(t.em_aberto)}</span>}
       </div>
-      <div className="pe-acoes">
-        <SituacaoChip s={t.situacao} />
+      <span className="pe-sit"><SituacaoChip s={t.situacao} /></span>
+      <span className="pe-acao">
         {t.em_aberto ? <Chip tone="brand">{rotuloAberto(t.em_aberto)}</Chip>
           : p.pode("exames_solicitar") && <button type="button" className="btn sm" onClick={() => p.pedirExame({ trabalhador: t })} aria-label={`Pedir exame de ${t.nome}`}>Pedir exame</button>}
-      </div>
+      </span>
     </li>
   );
 }
@@ -1562,7 +1571,7 @@ function PedirExame({ inicial, onClose }: { inicial: PedidoInicial; onClose: () 
           <span id="pe-quem-r">Colaborador<i className="obrig" aria-hidden> *</i></span>
           <EscolherColaborador valor={quem} setValor={escolher} />
         </div>
-        {quem?.em_aberto && <p className="note small">{first(quem.nome)} já tem um exame {quem.em_aberto.tipo === tipo ? "desse tipo " : ""}em aberto: {rotuloAberto(quem.em_aberto).toLowerCase()}.</p>}
+        {quem?.em_aberto && <p className="note small">{first(quem.nome)} já tem um exame em aberto ({detalheAberto(quem.em_aberto).replace(/^./, (c) => c.toLowerCase())}). Confira em Exames antes de pedir outro.</p>}
         <fieldset className="pe-opcoes">
           <legend>Tipo de exame<i className="obrig" aria-hidden> *</i></legend>
           {erroCat && !cat ? <p className="small" role="alert">{erroCat} <button type="button" className="linkbtn" onClick={recarregarCat}>Tentar de novo</button></p>
@@ -1694,7 +1703,8 @@ function EscolherColaborador({ valor, setValor }: { valor: Pessoa | null; setVal
   // desligados too: the demissional is theirs
   const { data, error } = useData<{ trabalhadores: TrabalhadorLinha[] }>(valor ? null
     : busca ? `/portal/colaboradores?status=todos&busca=${encodeURIComponent(termo)}` : "/portal/colaboradores?situacao=atencao");
-  const lista = (data?.trabalhadores ?? []).slice(0, 8);
+  // who can be picked first; who already has an exam under way after, still in sight
+  const lista = [...(data?.trabalhadores ?? [])].sort((a, b) => Number(!!a.em_aberto) - Number(!!b.em_aberto)).slice(0, 8);
   const rotulo = useId();
   if (valor) return (
     <div className="pe-escolhido">
@@ -1707,7 +1717,7 @@ function EscolherColaborador({ valor, setValor }: { valor: Pessoa | null; setVal
       <div className="search">
         <Search size={15} aria-hidden />
         <input className="input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nome, CPF ou matrícula" aria-label="Buscar o colaborador"
-          autoComplete="off" autoFocus onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (busca && lista[0]) setValor(lista[0]); } }} />
+          autoComplete="off" autoFocus onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); const t = lista.find((x) => !x.em_aberto); if (busca && t) setValor(t); } }} />
       </div>
       <span className="tiny muted" id={rotulo} aria-live="polite">
         {error ? "" : !data ? "Procurando." : busca ? (lista.length ? "Escolha quem vai fazer o exame:" : "Ninguém com essa busca.")
@@ -1718,9 +1728,14 @@ function EscolherColaborador({ valor, setValor }: { valor: Pessoa | null; setVal
         <ul className="pe-escolha" aria-labelledby={rotulo}>
           {lista.map((t) => (
             <li key={t.id}>
-              <button type="button" onClick={() => setValor(t)}>
-                <span className="col grow" style={{ gap: 0, minWidth: 0 }}><b className="small">{t.nome}</b><span className="tiny muted">{funcaoSetor(t) || t.cpf_fmt}</span></span>
-                <SituacaoChip s={t.situacao} />
+              {/* who already has an exam asked for, booked or under way stays in sight, but cannot be picked again */}
+              <button type="button" onClick={() => setValor(t)} disabled={!!t.em_aberto}
+                aria-describedby={t.em_aberto ? `pe-aberto-${t.id}` : undefined}>
+                <span className="col grow" style={{ gap: 0, minWidth: 0 }}>
+                  <b className="small">{t.nome}</b>
+                  <span className="tiny muted">{t.em_aberto ? <span id={`pe-aberto-${t.id}`}>{detalheAberto(t.em_aberto)}</span> : funcaoSetor(t) || t.cpf_fmt}</span>
+                </span>
+                {t.em_aberto ? <Chip tone="brand">{rotuloAberto(t.em_aberto)}</Chip> : <SituacaoChip s={t.situacao} />}
               </button>
             </li>
           ))}

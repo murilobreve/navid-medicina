@@ -12,6 +12,12 @@ import "./painel.css";
  *  the ASO today, null before the day's first ASO. */
 type KpisOc = PainelOc["kpis"] & { tempo_medio?: number | null };
 type KpiDef = { key: string; label: string; value: ReactNode; sub?: string; bad?: boolean; href?: string; hint?: string };
+/** The pendências (app/painel_ocupacional.py, by their key) that are each function's own work. */
+const MEUS: Record<string, string[]> = {
+  medico: ["fila:medico", "aso"], enfermagem: ["fila:triagem", "fila:exames"], fono: ["fila:exames"], psicologo: ["fila:exames"],
+  recepcionista: ["fila:agendado", "fila:recepcao", "aso", "pedidos", "lembretes"], financeiro: ["faturas"], engenharia: ["docs", "pgr", "pcmso", "esocial"],
+  tecnico: ["docs", "pgr", "esocial"],
+};
 /** Who works the queue (app/recepcao.py FILA): the others (finance, engineering) see no queue nor its numbers. */
 const FILA = ["atend_ver", "atend_editar", "triagem", "audiometria", "psicossocial", "exames_lancar", "exame_clinico", "aso_emitir"] as const;
 /** "48 min", "1 h 12 min", "2 h". */
@@ -31,7 +37,12 @@ export default function Painel() {
   const dia = `${DIAS[d.getDay()]}${d.getDay() >= 1 && d.getDay() <= 5 ? "-feira" : ""}, ${d.getDate()} de ${MESES_LONGOS[d.getMonth()]}`;
   const nome = first(user?.nome || "");  // the person logged in (the nurse is greeted by her own name, not the clinic's owner's)
   const semEmpresas = k.empresas === 0;
-  const grupos = data.pendencias.reduce<Record<string, PendenciaOc[]>>((acc, p) => ((acc[p.grupo] ??= []).push(p), acc), {});
+  // what is this person's own work comes first, under its own heading: the doctor's queue, the reception's arrivals, the
+  // finance's invoices (the owner sees everything in the order of the day)
+  const meus = MEUS[user?.equipe?.funcao ?? ""] ?? [];
+  const eMeu = (p: PendenciaOc) => meus.some((m) => p.chave === m || p.chave.startsWith(`${m}:`));
+  const ordenadas = meus.length ? [...data.pendencias.filter(eMeu).map((p) => ({ ...p, grupo: "Para você agora" })), ...data.pendencias.filter((p) => !eMeu(p))] : data.pendencias;
+  const grupos = ordenadas.reduce<Record<string, PendenciaOc[]>>((acc, p) => ((acc[p.grupo] ??= []).push(p), acc), {});
   const tempo = k.tempo_medio ?? null;
   // the numbers this person sees (the server sends only those of their areas): today's queue first, with the time of
   // care, for whoever works it; the first one shown carries the brand's line
@@ -50,7 +61,8 @@ export default function Painel() {
   // one sentence that says where to look: who is in the clinic, what is ready, what is late
   const naClinica = data.fila.filter((a) => ["recepcao", "triagem", "exames", "medico"].includes(a.etapa)).length;
   const prontos = data.fila.filter((a) => a.etapa === "aso").length;
-  const resumo = [
+  const daFuncao = ordenadas.filter((p) => p.grupo === "Para você agora").slice(0, 3).map((p) => p.titulo);
+  const resumo = daFuncao.length ? daFuncao.join(" · ") : meus.length ? "" : [
     fila && (naClinica ? `${plural(naClinica, "pessoa", "pessoas")} na clínica agora` : data.fila.length ? "Ninguém na clínica agora" : ""),
     fila && prontos > 0 && `${plural(prontos, "ASO pronto", "ASOs prontos")} para entregar`,
     (k.vencidos ?? 0) > 0 && `${plural(k.vencidos!, "colaborador precisa", "colaboradores precisam")} de exame`,
@@ -165,7 +177,7 @@ function Fluxo({ fila, hoje, concluidos, tempo }: { fila: AtendimentoLinha[]; ho
                   {itens.map((a) => (
                     <li key={a.id}>
                       <a className="fluxo-p" href={`/atendimentos/${a.id}`} onClick={onLink(`/atendimentos/${a.id}`)}>
-                        <span className="fluxo-hora num">{(a.agendado_para ?? a.chegada_em ?? "").slice(11, 16) || "—"}</span>
+                        <span className="fluxo-hora"><span>{i > 0 && a.chegada_em ? "chegou" : a.agendado_para ? "marcado" : ""}</span> <b className="num">{((i > 0 && a.chegada_em) || a.agendado_para || a.chegada_em || "").slice(11, 16) || "sem hora"}</b></span>
                         <b className="ellipsis">{a.nome}</b>
                         <span className="fluxo-quem ellipsis">{a.empresa} · {a.tipo_nome}</span>
                         {a.conclusao ? <ConclusaoChip c={a.conclusao} />

@@ -185,3 +185,26 @@
   #pe-cartaz .pe-cartaz-rodape { font-size: 10pt; color: #5E6B68; }
 }
 @page pe-cartaz { size: A4; margin: 15mm; }
+
+/* "Quem precisa de exame" on the start page: the text on the left, and two fixed columns on the right (the situation,
+   the action) shared by every line through a subgrid, so chips and buttons line up down the card. On a narrow card
+   the chips go under the text, always the same way. */
+.pe-precisa { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; container-type: inline-size; }
+.pe-precisa > li { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; gap: 4px 10px; }
+.pe-precisa .pe-quem { gap: 1px; }
+.pe-precisa .pe-falta-txt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.pe-precisa .pe-aberto-txt { color: var(--brand-ink); }
+.pe-precisa .pe-sit { justify-self: end; }
+.pe-precisa .pe-acao { justify-self: stretch; display: flex; justify-content: flex-end; }
+.pe-precisa .pe-acao .btn { width: 100%; justify-content: center; }
+.pe-precisa > li.pe-em-curso .pe-nome { color: var(--muted); }
+@container (max-width: 420px) {
+  .pe-precisa > li { grid-template-columns: minmax(0, 1fr) auto; grid-column: 1 / -1; }
+  .pe-precisa > li .pe-quem { grid-column: 1 / -1; }
+  .pe-precisa .pe-sit { justify-self: start; }
+}
+
+/* a worker who already has an exam under way, in the list to pick from: in sight, not pickable */
+.pe-escolha button:disabled { cursor: not-allowed; background: var(--surface-2); color: var(--muted); border-style: dashed; }
+.pe-escolha button:disabled:hover { border-color: var(--line); }
+.pe-escolha button:disabled b { color: var(--muted); }

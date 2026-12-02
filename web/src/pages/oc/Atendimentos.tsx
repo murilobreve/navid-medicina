@@ -13,7 +13,7 @@ import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, ty
 import { createPortal } from "react-dom";
 import {
   ArrowUp, CalendarCheck, CalendarClock, CalendarCog, CalendarPlus, Check, ChevronLeft, ChevronRight, Copy, FileText, Link2, Megaphone, MessageCircle,
-  PackageCheck, Plus, Printer, RefreshCw, Search, Tv, UserCheck, UserX, X,
+  PackageCheck, Plus, Printer, RefreshCw, Search, Tv, UserCheck, UserPlus, UserX, X,
 } from "lucide-react";
 import { useAcesso, useApp } from "../../App";
 import { api } from "../../lib/api";
@@ -23,10 +23,11 @@ import type { Permissao } from "../../lib/types";
 import { Chip, Drawer, ErrorBox, Field, Loading, PageHead, Vazio, useAction, useConfirmar, useData, useToast } from "../../components/ui";
 import { Abas, ConclusaoChip, Copiar, EmpresaSelect, EtapaChip, SituacaoChip, useCatalogoOc } from "../../components/Ocupacional";
 import {
-  TIPO_NOME, abrirFolha, dataBr, dataHoraBr,
+  ETAPA_NOME, TIPO_NOME, abrirFolha, dataBr, dataHoraBr, mascaraCpf,
   type AtendimentoLinha, type CatalogoOc, type Empresa, type Etapa, type ExameCatalogo, type Ficha, type PendenciaTrab, type Prontuario, type Situacao,
   type StatusAtendimento, type TipoExame, type TrabalhadorLinha,
 } from "../../lib/oc";
+import { TRAB_VAZIO, corpoTrab, faltaTrab, type FormTrab } from "./Colaboradores";
 import "./atendimento.css";
 import "./recepcao.css";
 
@@ -37,6 +38,7 @@ const ABAS = [["hoje", "Hoje"], ["agenda", "Agenda"], ["pedidos", "Pedidos das e
 type Aba = (typeof ABAS)[number][0];
 const EM_ABERTO: StatusAtendimento[] = ["solicitado", "agendado", "aguardando", "em_atendimento"];
 const LIMITE = 800;  // the most the server lists at once
+const NOVO = "novo";  // in the sign-up's selects of setor and função: a name typed, created on saving (as in Colaboradores)
 
 /* ---------------------------------------------------------------- dates */
 const somaDias = (ds: string, n: number) => { const d = parse(ds); d.setDate(d.getDate() + n); return isoDate(d); };
@@ -433,7 +435,7 @@ function Fila({ hoje, agora, editar, aso, onNovo }: { hoje: string; agora: strin
                 <div className="at-coluna-h"><h2 id={`at-col-${c.chave}`}>{c.titulo}</h2><span className="n">{itens.length}</span></div>
                 {itens.length === 0 ? <p className="at-coluna-vazia">{c.vazio}</p> : (
                   <ul className="at-cartoes">
-                    {itens.map((a) => <Cartao key={a.id} a={a} hoje={hoje} agora={agora} chamada={naClinica(a.status) ? chamadaDe(painel, a.id) : null}>{acoes(a)}</Cartao>)}
+                    {itens.map((a) => <Cartao key={a.id} quadro a={a} hoje={hoje} agora={agora} chamada={naClinica(a.status) ? chamadaDe(painel, a.id) : null}>{acoes(a)}</Cartao>)}
                   </ul>
                 )}
               </section>
@@ -453,20 +455,29 @@ function Fila({ hoje, agora, editar, aso, onNovo }: { hoje: string; agora: strin
 
 /** One person in the queue: the whole card opens the ficha (its name is the link); the buttons act on their own. Who is
  *  in the clinic shows how long they have been waiting and their last call on the panel, fresh with the queue. */
-function Cartao({ a, hoje, agora, chamada, children }: { a: AtendimentoLinha; hoje: string; agora: string; chamada?: Chamada | null; children?: ReactNode }) {
+function Cartao({ a, hoje, agora, chamada, quadro, children }: { a: AtendimentoLinha; hoje: string; agora: string; chamada?: Chamada | null; quadro?: boolean; children?: ReactNode }) {
   const dentro = naClinica(a.status) && !!a.chegada_em;
-  const [rotulo, t] = dentro ? ["chegou", a.chegada_em ?? ""]
-    : (a.etapa === "aso" || a.etapa === "entregue") && a.concluido_em ? ["concluído", a.concluido_em] : ["", quandoDe(a)];
-  const outroDia = !!t && t.slice(0, 10) !== hoje;
+  // every time goes with its label ("marcado 08:00", "chegou 21:05"): a bare time read as the wrong one
+  const horarios: [string, string][] = [];
+  if (a.agendado_para) horarios.push(["marcado", a.agendado_para]);
+  if (dentro) horarios.push(["chegou", a.chegada_em ?? ""]);
+  else if ((a.etapa === "aso" || a.etapa === "entregue") && a.concluido_em) horarios.push(["concluído", a.concluido_em]);
+  else if (!a.agendado_para && a.chegada_em) horarios.push(["chegou", a.chegada_em]);
+  const outro = (t: string) => !!t && t.slice(0, 10) !== hoje;
+  const chegada = dentro ? a.chegada_em ?? "" : "";
   // waiting since the arrival today ("esperando há 25 min"); an arrival on another day keeps the plain "ontem"
-  const espera = dentro && !outroDia ? minutos(t, agora) : null;
-  const antes = dentro && outroDia ? ago(t, agora) : "";
+  const espera = dentro && !outro(chegada) ? minutos(chegada, agora) : null;
+  const antes = dentro && outro(chegada) ? ago(chegada, agora) : "";
   const pendentes = a.etapa === "exames" ? a.exames.filter((e) => e.status === "pendente").map((e) => e.nome) : [];
+  const etapa = ETAPA_NOME[a.etapa];
   return (
     <li className={`at-cartao ${a.status === "cancelado" || a.status === "faltou" ? "fora" : ""}`}>
       <span className="row wrap at-cartao-hora">
-        {rotulo && <span className="tiny muted">{rotulo}</span>}
-        <span className="at-hora">{outroDia ? `${dm(t)} ` : ""}{hora(t) || (outroDia ? "" : "sem hora")}</span>
+        {horarios.length === 0 ? <span className="tiny muted">sem hora marcada</span> : horarios.map(([r, t]) => (
+          <span key={r} className="at-cartao-h">
+            <span className="tiny muted">{r}</span> <span className="at-hora">{outro(t) ? `${dm(t)} ` : ""}{hora(t)}</span>
+          </span>
+        ))}
         {espera !== null && espera >= 1 && <span className={`tiny rc-espera ${espera >= 60 ? "longa" : ""}`}>esperando há {duracaoTxt(espera)}</span>}
         {antes && antes !== "agora" && <span className="tiny faint">{antes}</span>}
       </span>
@@ -474,7 +485,8 @@ function Cartao({ a, hoje, agora, chamada, children }: { a: AtendimentoLinha; ho
       <span className="tiny muted">{a.empresa}</span>
       <span className="row wrap" style={{ gap: 6 }}>
         <span className="tiny">{TIPO_NOME[a.tipo]}</span>
-        <EtapaChip e={a.etapa} />
+        {/* in the board the column already says the step: only the progress bar shows there (atendimento.css) */}
+        <span className="at-cartao-etapa" title={quadro ? `Etapa: ${etapa}` : undefined}><EtapaChip e={a.etapa} />{quadro && <span className="sr-only">Etapa: {etapa}</span>}</span>
         {a.origem === "portal" && <Chip tone="outline">portal</Chip>}
       </span>
       {pendentes.length > 0 && <span className="tiny">Falta: {pendentes.join(", ")}</span>}
@@ -1110,14 +1122,22 @@ function NovoAtendimento({ cat, hoje, tid, quando: quandoInicial, onClose }: { c
   const [novoCargo, setNovoCargo] = useState("");
   const [extras, setExtras] = useState<string[]>([]);
   const [obs, setObs] = useState("");
+  const [cadastro, setCadastro] = useState<{ termo: string } | null>(null);  // signing up someone not found
+  const { pode } = useAcesso();
+  const podeCadastrar = pode("empresas_editar") || pode("atend_editar");
+  const faltaId = useId();
   const sugestao = t ? sugerir(t) : null;
   const so = t?.status === "desligado";
   const escolhido: TipoExame | "" = so ? "demissional" : tipo || sugestao?.tipo || "";
   const { data: emp } = useData<Empresa>(t && escolhido === "mudanca" ? `/oc/empresas/${t.empresa_id}` : null);
   const carregando = !!tid && !pront && !erroPront && !trocou && !achado;
   const escolher = (p: Pessoa | null) => { setAchado(p); setTrocou(true); setTipo(""); setNovoCargo(""); };
-  const pronto = !!t && !!escolhido && (agora || !!quando);
-  const sujo = !!obs.trim() || extras.length > 0 || (!!t && t.id !== tid);
+  const igual = !!t?.em_aberto && t.em_aberto.tipo === escolhido;
+  // what keeps "Marcar o exame" off, said beside it
+  const falta = cadastro ? "Termine o cadastro" : !t ? "Escolha o colaborador" : !escolhido ? "Escolha o tipo de exame"
+    : igual ? "Já há um exame igual em aberto" : !agora && !quando ? "Escolha quando" : "";
+  const pronto = !falta;
+  const sujo = !!obs.trim() || extras.length > 0 || (!!t && t.id !== tid) || !!cadastro;
   const salvar = async () => {
     if (!t || !escolhido) return;
     const r = await act(() => api.post<{ id: number }>("/oc/atendimentos", {
@@ -1129,20 +1149,28 @@ function NovoAtendimento({ cat, hoje, tid, quando: quandoInicial, onClose }: { c
     navigate(`/atendimentos/${r.id}`);
   };
   const grupos = agruparExames(cat);
+  // the person's pending items are already listed in their card: the reason of the suggestion only when it says more
+  const motivoNovo = sugestao && !t?.pendencias.some((p) => p.texto === sugestao.motivo) ? sugestao.motivo : "";
+  if (cadastro) {
+    return <CadastroRapido termo={cadastro.termo} onVoltar={() => setCadastro(null)} onCadastrado={(p) => { setCadastro(null); escolher(p); }} onClose={onClose} />;
+  }
   return (
     <Drawer centro title="Novo atendimento" sub="O colaborador, o tipo de exame e quando." onClose={onClose} sujo={sujo}
       footer={<>
         <button type="button" className="btn ghost" onClick={onClose}>Voltar</button>
-        <button type="button" className="btn primary" disabled={!pronto} onClick={salvar}>
-          {agora ? <><UserCheck size={16} />Registrar a chegada</> : <><CalendarPlus size={16} />Marcar o exame</>}
-        </button>
+        <span className="row at-df-acao">
+          {falta && <span className="tiny muted" id={faltaId}>{falta}.</span>}
+          <button type="button" className="btn primary" disabled={!pronto} aria-describedby={falta ? faltaId : undefined} onClick={salvar}>
+            {agora ? <><UserCheck size={16} />Registrar a chegada</> : <><CalendarPlus size={16} />Marcar o exame</>}
+          </button>
+        </span>
       </>}>
       <div className="form">
         {t ? <CartaoPessoa t={t} onTrocar={() => escolher(null)} />
           : carregando ? <p className="small faint">Carregando o colaborador.</p>
           : <>
             {erroPront && !trocou && <p className="small at-ruim" role="alert">{erroPront}</p>}
-            <BuscaColaborador onEscolher={escolher} />
+            <BuscaColaborador onEscolher={escolher} onCadastrar={podeCadastrar ? (termo) => setCadastro({ termo }) : null} />
           </>}
         {t && <>
           {t.em_aberto && (
@@ -1153,17 +1181,19 @@ function NovoAtendimento({ cat, hoje, tid, quando: quandoInicial, onClose }: { c
               {" "}<a href={`/atendimentos/${t.em_aberto.id}`} onClick={onLink(`/atendimentos/${t.em_aberto.id}`)}>Abrir esse atendimento</a>
             </div>
           )}
+          {/* the chosen type (the suggested one, at first) in full, with what the norm says; the others one line each */}
           <fieldset className="at-tipos">
             <legend>Tipo de exame</legend>
             {cat.tipos_exame.map((x) => {
               const fora = so && x.chave !== "demissional";
+              const on = escolhido === x.chave;
               return (
-                <label key={x.chave} className={`at-tipo ${escolhido === x.chave ? "on" : ""} ${fora ? "off" : ""}`}>
-                  <input type="radio" name="novo-tipo" value={x.chave} checked={escolhido === x.chave} disabled={fora} onChange={() => setTipo(x.chave)} />
+                <label key={x.chave} className={`at-tipo ${on ? "on" : "curto"} ${fora ? "off" : ""}`}>
+                  <input type="radio" name="novo-tipo" value={x.chave} checked={on} disabled={fora} onChange={() => setTipo(x.chave)} />
                   <span className="col" style={{ gap: 2, minWidth: 0 }}>
                     <span className="row wrap" style={{ gap: 6 }}><b>{x.nome}</b>{sugestao?.tipo === x.chave && <Chip tone="brand">Sugerido</Chip>}</span>
-                    {sugestao?.tipo === x.chave && <span className="tiny">{sugestao.motivo}</span>}
-                    <span className="tiny muted">{x.quando}</span>
+                    {on && sugestao?.tipo === x.chave && motivoNovo && <span className="tiny">{motivoNovo}</span>}
+                    {on && <span className="tiny muted">{x.quando}</span>}
                   </span>
                 </label>
               );
@@ -1234,7 +1264,7 @@ function CartaoPessoa({ t, onTrocar }: { t: Pessoa; onTrocar: () => void }) {
   );
 }
 
-function BuscaColaborador({ onEscolher }: { onEscolher: (t: Pessoa) => void }) {
+function BuscaColaborador({ onEscolher, onCadastrar }: { onEscolher: (t: Pessoa) => void; onCadastrar: ((termo: string) => void) | null }) {
   const [busca, setBusca] = useState("");
   const [termo, setTermo] = useState("");
   // asks only when the typing stops for a moment
@@ -1244,14 +1274,22 @@ function BuscaColaborador({ onEscolher }: { onEscolher: (t: Pessoa) => void }) {
   const MOSTRA = 8;
   return (
     <div className="col" style={{ gap: 8 }}>
-      <Field label="Colaborador" hint="Nome, CPF ou matrícula. Quem ainda não está cadastrado entra pela empresa.">
+      <Field label="Colaborador" hint={onCadastrar ? "Nome, CPF ou matrícula. Quem ainda não está cadastrado dá para cadastrar aqui mesmo."
+        : "Nome, CPF ou matrícula. Quem ainda não está cadastrado entra pela empresa."}>
         <span className="at-busca">
           <Search size={16} aria-hidden />
           <input className="input" type="search" value={busca} onChange={(e) => setBusca(e.target.value)} autoFocus autoComplete="off" spellCheck={false} />
         </span>
       </Field>
       {termo.length >= 2 && (error ? <p className="small at-ruim" role="alert">{error}</p> : !data ? <p className="small faint">Procurando.</p>
-        : achados.length === 0 ? <p className="small muted">Ninguém encontrado com “{termo}”. Confira a grafia ou procure pelo CPF.</p> : (
+        : achados.length === 0 ? (
+          <div className="at-ninguem">
+            <p className="small muted">Ninguém encontrado com “{termo}”. Confira a grafia ou procure pelo CPF.</p>
+            {onCadastrar ? (
+              <span><button type="button" className="btn" onClick={() => onCadastrar(termo)}><UserPlus size={16} />Cadastrar “{termo}”</button></span>
+            ) : <p className="tiny muted">Quem ainda não está cadastrado entra pela empresa: peça a quem cuida dos cadastros.</p>}
+          </div>
+        ) : (
           <>
             <ul className="at-achados" aria-label="Colaboradores encontrados">
               {achados.slice(0, MOSTRA).map((t) => (
@@ -1268,8 +1306,93 @@ function BuscaColaborador({ onEscolher }: { onEscolher: (t: Pessoa) => void }) {
               ))}
             </ul>
             {achados.length > MOSTRA && <p className="tiny muted">Mostrando {MOSTRA} de {achados.length}. Escreva mais do nome para achar quem procura.</p>}
+            {onCadastrar && <p className="tiny muted">Não é ninguém da lista? <button type="button" className="linkbtn" onClick={() => onCadastrar(termo)}>Cadastrar “{termo}”</button></p>}
           </>
         ))}
     </div>
+  );
+}
+
+/** Signing up, inside the new exam's window, someone the search did not find: the least the ASO and the eSocial need
+ *  (the company, the name, the CPF, the birth date, the sector and the function), the rest later in the record. The search
+ *  term comes as the name, or as the CPF when it was digits. Once saved, the person comes back chosen. */
+function CadastroRapido({ termo, onVoltar, onCadastrado, onClose }: { termo: string; onVoltar: () => void; onCadastrado: (p: Pessoa) => void; onClose: () => void }) {
+  const act = useAction();
+  const fid = useId();
+  const digitos = termo.replace(/\D/g, "");
+  const [inicial] = useState<FormTrab>(() => (/^[\d.\-\s]+$/.test(termo) && digitos.length >= 3
+    ? { ...TRAB_VAZIO, cpf: mascaraCpf(digitos) } : { ...TRAB_VAZIO, nome: termo }));
+  const [f, setF] = useState<FormTrab>(inicial);
+  const [empresa, setEmpresa] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const { data: est } = useData<Empresa>(empresa ? `/oc/empresas/${empresa}` : null);
+  const falta = !empresa ? "Escolha a empresa" : faltaTrab(f).replace(/\.$/, "");
+  const set = (k: keyof FormTrab, v: string) => setF((x) => ({ ...x, [k]: v }));
+  const trocarEmpresa = (v: string) => { setEmpresa(v); setF((x) => ({ ...x, unidade_id: "", setor_id: "", cargo_id: "" })); };
+  const setores = est?.setores ?? [];
+  const cargos = est?.cargos ?? [];
+  const setor = f.setor_id && f.setor_id !== NOVO ? Number(f.setor_id) : null;
+  const ordenados = [...cargos].filter((c) => c.ativo).sort((x, y) => Number(y.setor_id === setor) - Number(x.setor_id === setor));
+  const escolherCargo = (v: string) => {
+    const c = cargos.find((x) => String(x.id) === v);
+    setF((x) => ({ ...x, cargo_id: v, ...(c?.setor_id && !x.setor_id ? { setor_id: String(c.setor_id) } : {}) }));
+  };
+  const salvar = async () => {
+    if (falta || salvando) return;
+    setSalvando(true);
+    const r = await act(async () => {
+      const novo = await api.post<{ id: number }>("/oc/trabalhadores", { empresa_id: Number(empresa), ...corpoTrab(f) });
+      return api.get<Prontuario>(`/oc/trabalhadores/${novo.id}`);
+    }, `${first(f.nome)} cadastrado(a).`, ["/oc/"]);
+    setSalvando(false);
+    if (r) onCadastrado(doProntuario(r));
+  };
+  return (
+    <Drawer centro title="Cadastrar colaborador" sub="O essencial para o exame. O resto do cadastro fica no prontuário." onClose={onClose}
+      sujo={JSON.stringify(f) !== JSON.stringify(inicial) || !!empresa}
+      footer={<>
+        <button type="button" className="btn ghost" onClick={onVoltar}><ChevronLeft size={16} />Voltar à busca</button>
+        <span className="row at-df-acao">
+          {falta && <span className="tiny muted" id={`${fid}-falta`}>{falta}.</span>}
+          <button type="submit" form={fid} className="btn primary" disabled={!!falta || salvando} aria-describedby={falta ? `${fid}-falta` : undefined}>
+            <UserPlus size={16} />Cadastrar e continuar</button>
+        </span>
+      </>}>
+      <form id={fid} className="form" onSubmit={(e) => { e.preventDefault(); void salvar(); }}>
+        <Field label="Empresa" obrigatorio><EmpresaSelect value={empresa} onChange={trocarEmpresa} /></Field>
+        <Field label="Nome completo" obrigatorio>
+          <input className="input" value={f.nome} maxLength={160} autoComplete="off" autoFocus={!f.nome} onChange={(e) => set("nome", e.target.value)} />
+        </Field>
+        <div className="two">
+          <Field label="CPF" hint="O eSocial pede o CPF de cada um.">
+            <input className="input num" inputMode="numeric" value={f.cpf} placeholder="000.000.000-00" autoComplete="off" onChange={(e) => set("cpf", mascaraCpf(e.target.value))} />
+          </Field>
+          <Field label="Data de nascimento"><input className="input" type="date" value={f.nascimento} onChange={(e) => set("nascimento", e.target.value)} /></Field>
+        </div>
+        <div className="two">
+          <Field label="Setor">
+            <select className="input" value={f.setor_id} disabled={!est} onChange={(e) => set("setor_id", e.target.value)}>
+              <option value="">{!empresa ? "Escolha a empresa antes" : est ? "Sem setor" : "Carregando…"}</option>
+              {setores.filter((x) => x.ativo).map((x) => <option key={x.id} value={String(x.id)}>{x.nome}</option>)}
+              <option value={NOVO}>Outro: escrever um setor novo</option>
+            </select>
+          </Field>
+          <Field label="Função" hint="Os riscos e os exames do PCMSO saem da função.">
+            <select className="input" value={f.cargo_id} disabled={!est} onChange={(e) => escolherCargo(e.target.value)}>
+              <option value="">{!empresa ? "Escolha a empresa antes" : est ? "Sem função" : "Carregando…"}</option>
+              {ordenados.map((c) => <option key={c.id} value={String(c.id)}>{c.nome}</option>)}
+              <option value={NOVO}>Outra: escrever uma função nova</option>
+            </select>
+          </Field>
+        </div>
+        {(f.setor_id === NOVO || f.cargo_id === NOVO) && (
+          <div className="two">
+            {f.setor_id === NOVO ? <Field label="Nome do setor novo"><input className="input" value={f.setor_novo} maxLength={120} onChange={(e) => set("setor_novo", e.target.value)} /></Field> : <span aria-hidden />}
+            {f.cargo_id === NOVO ? <Field label="Nome da função nova" hint="Depois, ponha os riscos e os exames dela na página da empresa.">
+              <input className="input" value={f.cargo_novo} maxLength={120} onChange={(e) => set("cargo_novo", e.target.value)} /></Field> : <span aria-hidden />}
+          </div>
+        )}
+      </form>
+    </Drawer>
   );
 }

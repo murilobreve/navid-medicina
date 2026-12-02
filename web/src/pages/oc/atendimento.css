@@ -183,3 +183,24 @@
 .at-fis-l { flex: 1 1 180px; }
 .at-fis > .input { flex: 1 1 100%; }
 .at-lista { display: flex; flex-direction: column; gap: 4px; margin: 0; padding-left: 18px; }
+
+/* ---------------------------------------------------------------- the queue's cards: labelled times and the step */
+.at-cartao-h { white-space: nowrap; }
+.at-cartao-etapa { display: inline-flex; min-width: 0; max-width: 100%; }
+/* in the board the column already names the step: the card keeps only the progress bar (the name goes to the title and
+   to screen readers) */
+.at-quadro .at-cartao-etapa .etapa-nome { display: none; }
+
+/* ---------------------------------------------------------------- novo atendimento: the types, compact */
+/* the chosen type in full (with the norm's text), the others one line each, two by two on a wide window */
+.at-tipos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; }
+.at-tipos > legend { grid-column: 1 / -1; }
+.at-tipo.on { grid-column: 1 / -1; order: -1; }
+.at-tipo.curto { align-items: center; min-height: 40px; padding: 7px 12px; }
+.at-tipo.curto > input { margin-top: 0; }
+.at-tipo.curto b { font-weight: 500; }
+@media (max-width: 560px) { .at-tipos { grid-template-columns: minmax(0, 1fr); } }
+.at-df-acao { gap: 12px; margin-left: auto; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
+.at-df-acao > .tiny { text-align: right; }
+.at-ninguem { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 10px; }
+.at-ninguem p { margin: 0; }
