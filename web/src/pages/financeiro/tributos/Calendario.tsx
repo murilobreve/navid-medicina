@@ -32,7 +32,7 @@ export default function Calendario() {
       </div>
       {/* the CNPJ's dates are in the list for whoever works by the CPF: the card says what they are about */}
       {data.itens.some((v) => v.tipo === "reforma" && v.titulo.includes("CNPJ")) && <CartaoCnpjTecnico hoje={ov.agora} compacto />}
-      {data.itens.length === 0 ? <div className="card"><Vazio cena="agenda" titulo="Nenhuma data neste período" /></div> : [...grupos].map(([m, itens]) => (
+      {data.itens.length === 0 ? <div className="card"><Vazio cena="convocacao" titulo="Nenhuma data neste período" /></div> : [...grupos].map(([m, itens]) => (
         <section key={m} className="card col trib-mesbloco" style={{ gap: 10 }} aria-labelledby={`cal-${m}`}>
           <h2 className="h3" id={`cal-${m}`}>{mesAno(m).replace(/^./, (c) => c.toUpperCase())}</h2>
           <ListaDatas itens={itens} hoje={ov.agora} />

@@ -209,7 +209,7 @@ function Lista({ empresa, setEmpresa, abrir }: { empresa: string; setEmpresa: (v
           <span className="small muted">{plural(lista.length, "pesquisa", "pesquisas")}</span>
         </div>
         {lista.length === 0 ? (
-          <Vazio compacto cena="escuta" titulo={empresa ? "Nenhuma pesquisa desta empresa" : "Nenhuma pesquisa ainda"} acao={botao}>
+          <Vazio compacto cena="pesquisa-psicossocial" titulo={empresa ? "Nenhuma pesquisa desta empresa" : "Nenhuma pesquisa ainda"} acao={botao}>
             Abra uma pesquisa para a empresa: os colaboradores respondem pelo celular, sem se identificar, e o resultado vai para o PGR.
           </Vazio>
         ) : (

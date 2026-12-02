@@ -6,7 +6,7 @@
  * failed gets the offline page instead of the browser's own error. Served at /sw.js with Cache-Control: no-cache
  * (app/main.py), so a change here reaches phones on the next visit. */
 
-const OFFLINE = "navid-offline-1";
+const OFFLINE = "navid-offline-2";  // a new name when offline.html changes: the installed workers fetch it again
 
 self.addEventListener("install", (e) => e.waitUntil((async () => {
   try { await (await caches.open(OFFLINE)).add("/offline.html"); } catch { /* without it, the browser's own page: the notices still work */ }

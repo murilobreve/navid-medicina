@@ -86,7 +86,7 @@ export default function Equipe() {
           <div id="eq-painel-pessoas" role="tabpanel" aria-labelledby="eq-aba-pessoas" className="col" style={{ gap: 14 }}>
             <div><button type="button" className="btn primary" onClick={() => setConvidar(true)}><UserPlus size={16} />Convidar pessoa</button></div>
             {data.membros.length === 0 ? (
-              <Vazio compacto cena="inicio-paciente" titulo="Ninguém na equipe ainda">
+              <Vazio compacto cena="colaboradores" titulo="Ninguém na equipe ainda">
                 Convide quem trabalha com você. A pessoa recebe um link para criar a senha e aceitar o termo de confidencialidade.
               </Vazio>
             ) : (

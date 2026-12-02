@@ -419,7 +419,7 @@ function Fila({ hoje, agora, editar, aso, onNovo }: { hoje: string; agora: strin
       )}
       {lista.length === 0 ? (
         <section className="card">
-          <Vazio cena="aguardando-paciente" titulo="Nenhum exame para hoje"
+          <Vazio cena="fila-vazia" titulo="Nenhum exame para hoje"
             acao={onNovo && <button type="button" className="btn primary" onClick={onNovo}><Plus size={16} />Novo atendimento</button>}>
             Os exames marcados para hoje e quem chegar sem hora marcada aparecem aqui, etapa por etapa.
           </Vazio>
@@ -737,7 +737,7 @@ function Pedidos({ data, error, reload, editar, guia, onAgendar, onCancelar }: {
   if (!lista.length) {
     return (
       <section className="card">
-        <Vazio cena="atencao-em-dia" titulo="Nenhum pedido esperando">Quando uma empresa pede um exame pelo portal, o pedido aparece aqui para você marcar o dia.</Vazio>
+        <Vazio cena="tudo-em-dia" titulo="Nenhum pedido esperando">Quando uma empresa pede um exame pelo portal, o pedido aparece aqui para você marcar o dia.</Vazio>
       </section>
     );
   }
@@ -818,7 +818,7 @@ function Lembretes({ hoje }: { hoje: string }) {
       </div>
       {error && !doDia ? <ErrorBox msg={error} retry={reload} /> : !doDia ? <Loading /> : doDia.length === 0 ? (
         <section className="card">
-          <Vazio cena="agenda" titulo={`Nenhum exame marcado para ${diaTxt(dia, hoje)}`}>
+          <Vazio cena="convocacao" titulo={`Nenhum exame marcado para ${diaTxt(dia, hoje)}`}>
             Os exames marcados do dia aparecem aqui, para mandar o lembrete com o preparo (jejum, repouso auditivo) pelo WhatsApp.
           </Vazio>
         </section>
@@ -1028,7 +1028,7 @@ function Todos({ cat, hoje }: { cat: CatalogoOc | null; hoje: string }) {
         {filtrado && <button type="button" className="btn sm ghost" onClick={() => navigate("/atendimentos?aba=todos", true)}>Limpar os filtros</button>}
       </div>
       {error && !data ? <div style={{ padding: 16 }}><ErrorBox msg={error} retry={reload} /></div> : !data ? <Loading /> : lista.length === 0 ? (
-        <Vazio compacto cena="caderno" titulo="Nenhum atendimento com esses filtros">Mude o período, a empresa ou a situação.</Vazio>
+        <Vazio compacto cena="exames" titulo="Nenhum atendimento com esses filtros">Mude o período, a empresa ou a situação.</Vazio>
       ) : (
         <>
           <div className="table-scroll">

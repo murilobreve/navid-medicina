@@ -120,7 +120,7 @@ export function PlanoBloqueado({ assinatura, sair, admin }: { assinatura: PlanoN
   return (
     <div className="auth-dupla">
       <aside className="auth-arte" aria-hidden="true">
-        <Cena nome="consultorio-noite" />
+        <Cena nome="clinica-ocupacional" />
         <h2>A sua clínica continua guardada.</h2>
         <p>Pacientes, prontuários e agenda ficam como você deixou. Tudo volta a abrir assim que o plano for ativado.</p>
       </aside>

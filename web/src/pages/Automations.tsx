@@ -219,9 +219,9 @@ function Messages() {
       <section className="card flush">
         {erro && !itens ? <ErrorBox msg={erro} retry={() => buscar()} /> : !itens ? <div style={{ padding: 20 }}><Loading /></div> : itens.length === 0 ? (
           filtrando || estado !== "todas"
-            ? <Vazio compacto cena="automacoes" titulo={estado === "pendentes" ? "Nada esperando envio" : estado === "enviadas" ? "Nenhuma mensagem enviada" : "Nenhuma mensagem encontrada"}>
+            ? <Vazio compacto cena="convocacao" titulo={estado === "pendentes" ? "Nada esperando envio" : estado === "enviadas" ? "Nenhuma mensagem enviada" : "Nenhuma mensagem encontrada"}>
                 {filtrando ? "Nada com esses filtros." : estado === "pendentes" ? "Tudo o que a clínica preparou já foi enviado." : "As mensagens que você enviar, ou que saírem sozinhas, aparecem aqui."}</Vazio>
-            : <Vazio cena="automacoes" titulo="Nenhuma mensagem ainda">Os lembretes, as cobranças, os comprovantes e os questionários que a clínica preparar aparecem aqui, prontos para enviar.</Vazio>
+            : <Vazio cena="convocacao" titulo="Nenhuma mensagem ainda">Os lembretes, as cobranças, os comprovantes e os questionários que a clínica preparar aparecem aqui, prontos para enviar.</Vazio>
         ) : (
           <ul className="auto-msgs">
             {itens.map((m) => {

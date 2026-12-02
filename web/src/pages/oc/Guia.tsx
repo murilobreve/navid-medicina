@@ -74,7 +74,7 @@ export default function Guia() {
       </p>
       {secoes.length === 0 ? (
         <div className="card">
-          <Vazio compacto cena="caderno" titulo="Nada com essa busca" acao={<button type="button" className="btn sm" onClick={() => setBusca("")}>Limpar a busca</button>}>
+          <Vazio compacto cena="pgr-pcmso" titulo="Nada com essa busca" acao={<button type="button" className="btn sm" onClick={() => setBusca("")}>Limpar a busca</button>}>
             Tente outra palavra: o nome do exame, a NR ou o evento do eSocial.
           </Vazio>
         </div>

@@ -134,7 +134,7 @@ export default function Esocial() {
               <span className="small muted" aria-live="polite">{plural(lista.length, "evento", "eventos")}</span>
             </div>
             {lista.length === 0 ? (
-              <Vazio compacto cena={status === "pendente" ? "atencao-em-dia" : "tarefas"}
+              <Vazio compacto cena={status === "pendente" ? "tudo-em-dia" : "esocial"}
                 titulo={filtrado ? "Nenhum evento com esses filtros" : status === "pendente" ? "Nenhum evento pendente" : status === "enviado" ? "Nenhum evento enviado ainda" : "Nenhum evento dispensado"}>
                 {filtrado ? "Mude o evento ou a empresa para ver os outros."
                   : status === "pendente" ? "Os ASOs concluídos (S-2220), as CAT (S-2210) e as admissões e mudanças de função ou de riscos (S-2240) entram aqui com o prazo."

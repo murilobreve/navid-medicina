@@ -354,7 +354,7 @@ function Assistente({ e, inicio, onPronto, onVoltar }: { e: Estado; inicio: Pass
   return (
     <section className={`card assistente-site ${visual ? "largo" : ""}`} aria-labelledby="assistente-t">
       <div className="assistente-topo">
-        {primeiraVez && <Cena nome="inicio-endereco" className="cena-lado" />}
+        {primeiraVez && <Cena nome="site-clinica" className="cena-lado" />}
         <div className="col" style={{ gap: 4, minWidth: 0 }}>
           <span className="contexto">Passo {i + 1} de {PASSOS.length}. Tudo é opcional.</span>
           <h2 id="assistente-t" ref={titulo} tabIndex={-1}>{primeiraVez ? "Seu site, pronto em alguns minutos" : e.passos[passo]}</h2>
@@ -827,7 +827,7 @@ function Trabalhando({ link }: { link: boolean }) {
   useEffect(() => { const t = window.setInterval(() => setI((x) => Math.min(x + 1, etapas.length - 1)), 7000); return () => window.clearInterval(t); }, [etapas.length]);
   return (
     <section className="card trabalhando-ia" aria-live="polite" aria-busy="true">
-      <Cena nome="caderno" />
+      <Cena nome="site-clinica" />
       <h2>Montando o seu site</h2>
       <ol>{etapas.map((x, k) => <li key={x} className={k < i ? "feito" : k === i ? "agora" : ""}>{k < i ? <Check size={14} /> : <i />}{x}</li>)}</ol>
       <p className="tiny muted">Leva cerca de um minuto. Pode ficar nesta tela.</p>
@@ -1417,7 +1417,7 @@ function AbaArtigos({ ideia }: { ideia: string | null }) {
           </div>
         </div>
         {data.artigos.length === 0 ? (
-          <Vazio cena="caderno" titulo="Nenhum artigo ainda" compacto>
+          <Vazio cena="site-clinica" titulo="Nenhum artigo ainda" compacto>
             Artigos ajudam as empresas a conhecer a clínica e levam o site ao Google. Comece por uma das ideias para escrever, ou pela sua.
           </Vazio>
         ) : (

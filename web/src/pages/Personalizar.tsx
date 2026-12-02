@@ -228,7 +228,7 @@ export default function Personalizar() {
               criar={criar} podeAjustar={data.ia && restantes > 0} />
             : (
               <section className="card">
-                <Vazio cena="documentos" titulo="A proposta aparece aqui">
+                <Vazio cena="site-clinica" titulo="A proposta aparece aqui">
                   Separe o que você já tem e conte como quer que fique. Você vê a página da clínica pronta, num celular, antes de decidir.
                 </Vazio>
               </section>

@@ -581,7 +581,7 @@ export function ErrorBox({ msg, retry, status, voltar }: { msg: string; retry?: 
   }
   return (
     <div className="card" role="alert">
-      <Vazio cena="sem-conexao" titulo="Não deu para carregar" acao={retry && <button type="button" className="btn sm" onClick={retry}>Tentar de novo</button>}>{msg}</Vazio>
+      <Vazio cena="sem-rede" titulo="Não deu para carregar" acao={retry && <button type="button" className="btn sm" onClick={retry}>Tentar de novo</button>}>{msg}</Vazio>
     </div>
   );
 }

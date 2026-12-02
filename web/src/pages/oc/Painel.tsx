@@ -146,7 +146,7 @@ function Fluxo({ fila, hoje, concluidos, tempo }: { fila: AtendimentoLinha[]; ho
       </div>
       {fila.length === 0 ? (
         <div className="fluxo-vazio">
-          <Vazio compacto cena="inicio-paciente" titulo="Ninguém marcado para hoje">
+          <Vazio compacto cena="fila-vazia" titulo="Ninguém marcado para hoje">
             Os exames marcados e quem chega por ordem de chegada aparecem aqui, por etapa: recepção, triagem, exames, médico e ASO.
           </Vazio>
         </div>

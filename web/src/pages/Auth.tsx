@@ -37,7 +37,7 @@ function Frame({ title, sub, children, wide, largo, marca, aba, passos }: { titl
   if (!marca && !wide) return (
     <div className={`auth-dupla ${largo ? "largo" : ""}`}>
       <aside className="auth-arte" aria-hidden="true">
-        <Cena nome="tarefas" />
+        <Cena nome="aso" />
         <h2>Saúde ocupacional em ordem.</h2>
         <p>Exames, ASOs, PCMSO, PGR e eSocial num lugar só, com cada empresa acompanhando pelo portal.</p>
       </aside>

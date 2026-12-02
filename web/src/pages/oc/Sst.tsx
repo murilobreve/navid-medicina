@@ -80,7 +80,7 @@ export default function Sst() {
       <PageHead title="Saúde e segurança do trabalho" sub="PGR, PCMSO, documentos com vencimento e CAT de cada empresa." />
       {!aba ? (
         <div className="card">
-          <Vazio cena="documentos" titulo="Seu acesso não inclui esta área">Peça ao(à) responsável pela clínica para liberar os documentos de SST, o PGR, o PCMSO ou a CAT.</Vazio>
+          <Vazio cena="pgr-pcmso" titulo="Seu acesso não inclui esta área">Peça ao(à) responsável pela clínica para liberar os documentos de SST, o PGR, o PCMSO ou a CAT.</Vazio>
         </div>
       ) : (
         <>
@@ -158,11 +158,11 @@ function Documentos({ empresa, setEmpresa, hoje }: PropsAba & { hoje: string }) 
           </div>
         </div>
         {docs.length === 0 ? (
-          <Vazio compacto cena="documentos" titulo={empresa ? "Nenhum documento desta empresa" : "Nenhum documento registrado"} acao={novo}>
+          <Vazio compacto cena="pgr-pcmso" titulo={empresa ? "Nenhum documento desta empresa" : "Nenhum documento registrado"} acao={novo}>
             Registre o PGR, o PCMSO, o LTCAT, os laudos e os treinamentos com a validade: o Navid avisa 60 dias antes de vencer e mostra à empresa os que você liberar.
           </Vazio>
         ) : lista.length === 0 ? (
-          <Vazio compacto cena="atencao-em-dia" titulo={NADA_NO_FILTRO[filtro] ?? "Nada nesta situação"}>Escolha outra situação para ver os demais documentos.</Vazio>
+          <Vazio compacto cena="tudo-em-dia" titulo={NADA_NO_FILTRO[filtro] ?? "Nada nesta situação"}>Escolha outra situação para ver os demais documentos.</Vazio>
         ) : (
           <div className="table-scroll">
             <table className="t sst-t sst-cartoes">
@@ -310,7 +310,7 @@ function PgrAba({ empresa, setEmpresa }: PropsAba) {
   if (!empresa) return (
     <>
       <div className="sst-barra">{seletor}</div>
-      <div className="card"><Vazio compacto cena="plano-de-seguranca" titulo="Escolha a empresa">O inventário de riscos e o plano de ação do PGR são de cada empresa.</Vazio></div>
+      <div className="card"><Vazio compacto cena="pgr-pcmso" titulo="Escolha a empresa">O inventário de riscos e o plano de ação do PGR são de cada empresa.</Vazio></div>
     </>
   );
   const aplicar = async () => {
@@ -361,7 +361,7 @@ function PgrAba({ empresa, setEmpresa }: PropsAba) {
           <span className="small muted">{plural(data.riscos.length, "risco", "riscos")}</span>
         </div>
         {data.riscos.length === 0 ? (
-          <Vazio compacto cena="plano-de-seguranca" titulo="Nenhum risco no inventário"
+          <Vazio compacto cena="pgr-pcmso" titulo="Nenhum risco no inventário"
             acao={edita ? <button type="button" className="btn sm" onClick={() => setRisco("novo")}><Plus size={14} />Novo risco</button> : undefined}>
             Liste os perigos de cada setor: físicos, químicos, biológicos, ergonômicos, de acidente e os fatores psicossociais.
           </Vazio>
@@ -402,7 +402,7 @@ function PgrAba({ empresa, setEmpresa }: PropsAba) {
           <span className="small muted">{plural(r.acoes_abertas, "ação aberta", "ações abertas")}</span>
         </div>
         {data.acoes.length === 0 ? (
-          <Vazio compacto cena="tarefas" titulo="Nenhuma ação no plano"
+          <Vazio compacto cena="pgr-pcmso" titulo="Nenhuma ação no plano"
             acao={edita ? <button type="button" className="btn sm" onClick={() => setAcao("nova")}><Plus size={14} />Nova ação</button> : undefined}>
             Para cada risco que pede melhoria: a medida, quem faz e até quando.
           </Vazio>
@@ -676,7 +676,7 @@ function PcmsoAba({ empresa, setEmpresa, hoje }: PropsAba & { hoje: string }) {
   if (!empresa) return (
     <>
       {seletor}
-      <div className="card"><Vazio compacto cena="medidas" titulo="Escolha a empresa">O documento do PCMSO, o planejamento do ano e o relatório analítico são de cada empresa.</Vazio></div>
+      <div className="card"><Vazio compacto cena="pgr-pcmso" titulo="Escolha a empresa">O documento do PCMSO, o planejamento do ano e o relatório analítico são de cada empresa.</Vazio></div>
     </>
   );
   const matriz = `/empresas/${empresa}?aba=pcmso`;
@@ -719,7 +719,7 @@ function PlanejamentoAno({ eid, hoje }: { eid: string; hoje: string }) {
       {error && !data ? <ErrorBox msg={error} retry={reload} /> : !data ? <Loading /> : (
         <div className="col" style={{ gap: 10, opacity: data.ano !== ano ? 0.55 : 1, transition: "opacity .15s" }} aria-busy={data.ano !== ano}>
           {total === 0 ? (
-            <Vazio compacto cena="agenda" titulo={`Nenhum exame previsto em ${data.ano}`}>
+            <Vazio compacto cena="convocacao" titulo={`Nenhum exame previsto em ${data.ano}`}>
               Os exames entram aqui quando a empresa tem colaboradores ativos com função e a função tem a matriz de exames do PCMSO.
             </Vazio>
           ) : <>
@@ -905,7 +905,7 @@ function CatAba({ empresa, setEmpresa, hoje }: PropsAba & { hoje: string }) {
           <span className="small muted">{plural(data.cats.length, "CAT registrada", "CAT registradas")}</span>
         </div>
         {data.cats.length === 0 ? (
-          <Vazio compacto cena="atencao-em-dia" titulo="Nenhuma CAT registrada" acao={nova}>
+          <Vazio compacto cena="tudo-em-dia" titulo="Nenhuma CAT registrada" acao={nova}>
             Que continue assim. Num acidente ou doença do trabalho, registre aqui a CAT do colaborador.
           </Vazio>
         ) : (

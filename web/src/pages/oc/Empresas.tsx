@@ -128,12 +128,12 @@ export default function Empresas() {
         </div>
         {lista.length === 0 ? (
           q ? (
-            <Vazio compacto cena="pagina-nao-encontrada" titulo="Nenhuma empresa com essa busca"
+            <Vazio compacto cena="empresas" titulo="Nenhuma empresa com essa busca"
               acao={<button type="button" className="btn sm" onClick={() => setBusca("")}>Limpar a busca</button>}>
               Confira o nome ou os números do CNPJ.
             </Vazio>
           ) : todas.length === 0 ? (
-            <Vazio cena="inicio-endereco" titulo="Nenhuma empresa ainda"
+            <Vazio cena="empresas" titulo="Nenhuma empresa ainda"
               acao={editar ? <div className="oce-acoes" style={{ justifyContent: "center" }}>
                 <button type="button" className="btn primary" onClick={() => setNova(true)}><Plus size={16} aria-hidden />Nova empresa</button>
                 <a className="btn" href="/importar" onClick={onLink("/importar")}><FolderInput size={16} aria-hidden />Importar planilha</a>
@@ -141,7 +141,7 @@ export default function Empresas() {
               Cadastre as empresas clientes da clínica. Depois, os colaboradores de cada uma: um por um ou de uma planilha.
             </Vazio>
           ) : (
-            <Vazio compacto cena="atencao-em-dia" titulo={`Nenhuma empresa ${nomeFiltro}`}
+            <Vazio compacto cena="empresas" titulo={`Nenhuma empresa ${nomeFiltro}`}
               acao={<button type="button" className="btn sm" onClick={() => trocarEndereco({ status: "todas" })}>Ver todas</button>}>
               {plural(todas.length, "empresa cadastrada", "empresas cadastradas")} em outras situações.
             </Vazio>

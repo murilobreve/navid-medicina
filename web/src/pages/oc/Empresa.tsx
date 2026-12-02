@@ -343,9 +343,9 @@ function AbaColaboradores({ e }: { e: EmpresaT }) {
       {error && !data ? <div style={{ padding: 16 }}><ErrorBox msg={error} retry={reload} /></div>
         : !data ? <Loading />
         : linhas.length === 0 ? (
-          termo || digitos ? <Vazio compacto cena="pagina-nao-encontrada" titulo="Ninguém com essa busca" acao={<button type="button" className="btn sm" onClick={() => setBusca("")}>Limpar a busca</button>} />
+          termo || digitos ? <Vazio compacto cena="colaboradores" titulo="Ninguém com essa busca" acao={<button type="button" className="btn sm" onClick={() => setBusca("")}>Limpar a busca</button>} />
             : (
-              <Vazio compacto cena="inicio-paciente" titulo="Nenhum colaborador nesta empresa">
+              <Vazio compacto cena="colaboradores" titulo="Nenhum colaborador nesta empresa">
                 Importe a planilha da empresa (a primeira linha com os títulos) ou cadastre um por um. Os setores e as funções que ainda não existem são criados.
                 A empresa também pode cadastrar pelo portal dela.
               </Vazio>
@@ -619,7 +619,7 @@ function AbaEstrutura({ e, cat }: { e: EmpresaT; cat: CatalogoOc }) {
           {podeCargo && <button type="button" className="btn sm primary" onClick={() => setCargo("nova")}><Plus size={14} aria-hidden />Nova função</button>}
         </div>
         {e.cargos.length === 0 ? (
-          <Vazio compacto cena="tarefas" titulo="Nenhuma função ainda">Cadastre as funções da empresa, ou importe os colaboradores: as funções da planilha são criadas.</Vazio>
+          <Vazio compacto cena="colaboradores" titulo="Nenhuma função ainda">Cadastre as funções da empresa, ou importe os colaboradores: as funções da planilha são criadas.</Vazio>
         ) : (
           <div className="oce-cargos">
             {e.cargos.map((c) => (
@@ -904,7 +904,7 @@ function AbaPcmso({ e, cat }: { e: EmpresaT; cat: CatalogoOc }) {
         <p className="small"><b>Exame clínico periódico.</b> <span className="muted">{sug0?.regra ?? REGRA_NR7} O médico pode definir outro intervalo para a função.</span></p>
         {!editavel && <p className="note brand small">Só quem cuida do PCMSO muda a matriz. Aqui você vê o que está valendo.</p>}
         {e.cargos.length === 0 ? (
-          <Vazio compacto cena="tarefas" titulo="Nenhuma função ainda">Cadastre as funções e os riscos de cada uma na aba Estrutura. Depois, a matriz de exames fica aqui.</Vazio>
+          <Vazio compacto cena="exames" titulo="Nenhuma função ainda">Cadastre as funções e os riscos de cada uma na aba Estrutura. Depois, a matriz de exames fica aqui.</Vazio>
         ) : (
           <div className="oce-cargos">
             {e.cargos.map((c) => (
@@ -1385,7 +1385,7 @@ function AbaPortal({ e, cat }: { e: EmpresaT; cat: CatalogoOc }) {
       </div>
       <p className="note brand small">A empresa só vê se cada colaborador está apto ou inapto, nunca o resultado dos exames.</p>
       {error && !data ? <ErrorBox msg={error} retry={reload} /> : !data ? <Loading /> : data.acessos.length === 0 ? (
-        <Vazio compacto cena="inicio-paciente" titulo="Ninguém da empresa no portal ainda">
+        <Vazio compacto cena="portal-empresa" titulo="Ninguém da empresa no portal ainda">
           Libere o primeiro acesso para quem cuida dos colaboradores na empresa. Ele é o master e cria os acessos dos outros, cada um com as suas áreas.
         </Vazio>
       ) : (
@@ -1533,7 +1533,7 @@ function AbaPedidos({ e }: { e: EmpresaT }) {
       <section className="card col" style={{ gap: 8 }} aria-label="Pedidos feitos">
         <h2 className="h3">Pedidos feitos</h2>
         {e.solicitacoes.length === 0 ? (
-          <Vazio compacto cena="tarefas" titulo="Nenhum pedido ainda">Quando faltar um dado da empresa (a descrição de uma função, o CPF de alguém), peça por aqui.</Vazio>
+          <Vazio compacto cena="portal-empresa" titulo="Nenhum pedido ainda">Quando faltar um dado da empresa (a descrição de uma função, o CPF de alguém), peça por aqui.</Vazio>
         ) : (
           <ul className="oce-lista">
             {e.solicitacoes.map((x) => (

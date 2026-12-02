@@ -160,7 +160,7 @@ function Atendimentos({ p }: { p: Prontuario }) {
     <section className="card flush" aria-labelledby="oce-atend-h">
       <div className="oce-secao-h"><div className="col"><h2 className="h3" id="oce-atend-h">Atendimentos</h2><span className="small muted">Cada exame ocupacional, com o ASO.</span></div></div>
       {p.atendimentos.length === 0 ? (
-        <Vazio compacto cena="agenda" titulo="Nenhum exame ainda">Os exames ocupacionais marcados e feitos aparecem aqui, com o ASO de cada um.</Vazio>
+        <Vazio compacto cena="exames" titulo="Nenhum exame ainda">Os exames ocupacionais marcados e feitos aparecem aqui, com o ASO de cada um.</Vazio>
       ) : (
         <div className="table-scroll">
           <table className="t oce-t">

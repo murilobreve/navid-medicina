@@ -128,7 +128,7 @@ export default function Faturamento() {
           </div>
         </div>
         {lista.length === 0 ? (
-          <Vazio compacto cena="custos" titulo={faturas.length === 0 ? "Nenhuma fatura ainda" : situacao ? NADA[situacao] : "Nenhuma fatura"}
+          <Vazio compacto cena="faturas" titulo={faturas.length === 0 ? "Nenhuma fatura ainda" : situacao ? NADA[situacao] : "Nenhuma fatura"}
             acao={faturas.length === 0 && cobra ? <button type="button" className="btn sm" onClick={() => setGerar({})}><Plus size={14} />Nova fatura</button> : undefined}>
             {faturas.length === 0 ? "No começo do mês, gere a fatura de cada empresa: os exames do mês, a mensalidade e os serviços." : "Escolha outra situação para ver as demais."}
           </Vazio>

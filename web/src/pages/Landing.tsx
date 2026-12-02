@@ -1,51 +1,60 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { CalendarCheck, ChartColumn, ClipboardList, FileText, FolderOpen, Globe, History, KeyRound, ListOrdered, Lock, Mail, Receipt, Repeat,
-  Smartphone, Video, Wallet, type LucideIcon } from "lucide-react";
+import { BellRing, CalendarCheck, ClipboardList, Ear, FileText, FolderOpen, History, KeyRound, ListOrdered, Lock, Mail, Receipt, Repeat,
+  Send, ShieldCheck, Users, type LucideIcon } from "lucide-react";
 import { api } from "../lib/api";
 import { money } from "../lib/format";
 import { onLink } from "../lib/router";
 import { aplicarMarca } from "../lib/marca";
-import { Assinatura, Cena, Emblema, Icone, Simbolo, temEmblema, type NomeIcone } from "../components/Desenhos";
+import { Assinatura, Cena, Icone, Simbolo, type NomeIcone } from "../components/Desenhos";
 import { LinksLegais } from "../components/LinksLegais";
-import type { AbordagemResumo } from "../lib/types";
 import "../landing.css";
 
 /** What the server says about Navid itself (auth.navid_publico): the team's contacts, when set up, and the plan's price. */
 type Navid = { email: string; whatsapp: string; preco: number | null };
 
-/** What the platform does, in four groups of three, each beside a real screen of it. */
+/** The rules the clinic answers for, in one line under the headline: what a buyer checks first. */
+const NORMAS: [string, string][] = [
+  ["NR-7", "PCMSO, ASO e audiometria"], ["NR-1", "PGR e riscos psicossociais"], ["eSocial", "S-2210, S-2220 e S-2240"], ["LGPD", "sigilo médico por área"],
+];
+
+/** What the platform does, in four groups of three, each beside a real screen of it. The screens are in public/lp/
+ *  (1280 x 800 for a computer, 390 x 780 for a phone). */
 const GRUPOS: { id: string; titulo: string; icone: NomeIcone; resumo: string; tela: { src: string; alt: string; cel?: boolean }; itens: [LucideIcon, string, string][] }[] = [
-  { id: "rotina", titulo: "O dia da clínica, do pedido ao ASO", icone: "agenda", resumo: "Agenda e ordem de chegada, cada profissional na sua etapa, o ASO pronto para entregar.",
-    tela: { src: "/lp/agenda.webp", alt: "A agenda da semana no Navid" }, itens: [
-    [CalendarCheck, "Fila do dia por etapa", "Recepção, triagem de enfermagem, exames complementares, exame clínico e ASO: cada um vê quem está esperando por ele."],
-    [Repeat, "Convocação automática", "O Navid calcula o próximo exame de cada colaborador pela NR-7 e pelo PCMSO, e prepara a mensagem para o RH."],
-    [ListOrdered, "Pedidos das empresas", "A empresa pede o exame pelo portal e a clínica marca com um clique."],
+  { id: "rotina", titulo: "O dia da clínica, do pedido ao ASO", icone: "atendimentos",
+    resumo: "Cada colaborador que chega entra na fila certa. Cada profissional vê só quem está esperando por ele.",
+    tela: { src: "/lp/atendimentos.webp", alt: "A fila de atendimentos do dia no Navid, por etapa" }, itens: [
+    [CalendarCheck, "Fila do dia por etapa", "Recepção, triagem, exames complementares, exame clínico e ASO, com o tempo de espera de cada um."],
+    [ListOrdered, "Pedidos das empresas", "O RH pede o exame pelo portal; a recepção confirma o horário e imprime a guia com o preparo."],
+    [Repeat, "Convocação no prazo", "O próximo periódico de cada colaborador sai do PCMSO e da NR-7, e o aviso ao RH vai pronto."],
   ] },
-  { id: "clinica", titulo: "Exames, ASO e audiometria com as regras da NR-7", icone: "prontuario", resumo: "Prontuário ocupacional unificado, com o sigilo de cada área.",
-    tela: { src: "/lp/prontuario.webp", alt: "O prontuário de um colaborador no Navid" }, itens: [
-    [FolderOpen, "Prontuário ocupacional", "Anamnese, exame físico, triagem e exames complementares num só lugar; a enfermagem vê a ficha aberta, a empresa só apto ou inapto."],
-    [ClipboardList, "Audiometria pelo Anexo II", "Audiograma, classificação e comparação com o exame de referência (desencadeamento e agravamento) feitas sozinhas."],
-    [FileText, "ASO, PCMSO e PGR prontos", "ASO com tudo o que a NR-7 pede, PCMSO com a matriz de exames por função, PGR com inventário de riscos e plano de ação."],
+  { id: "clinica", titulo: "Exame clínico, complementares e ASO dentro da NR-7", icone: "prontuario",
+    resumo: "Um prontuário ocupacional por colaborador, com o sigilo de cada área e o ASO conferível por QR code.",
+    tela: { src: "/lp/atendimento.webp", alt: "Um atendimento ocupacional no Navid, com a audiometria" }, itens: [
+    [FolderOpen, "Prontuário ocupacional", "Anamnese, exame físico e complementares num só lugar. A empresa recebe apto ou inapto, nunca o diagnóstico."],
+    [Ear, "Audiometria pelo Anexo II", "Audiograma, classificação e comparação com o exame de referência, com desencadeamento e agravamento apontados."],
+    [ClipboardList, "ASO com autenticidade", "O ASO sai com todos os campos da NR-7 e um QR code que qualquer pessoa confere, sem ver o resultado dos exames."],
   ] },
-  { id: "financeiro", titulo: "eSocial e faturamento sem planilha", icone: "financeiro", resumo: "Os eventos de SST com os prazos e a fatura de cada empresa no fluxo de caixa.",
-    tela: { src: "/lp/financeiro.webp", alt: "O financeiro da clínica no Navid" }, itens: [
-    [Wallet, "Fatura por empresa", "Por exame, por vida ou mensalidade fixa, com os preços do contrato de cada cliente."],
-    [Receipt, "eSocial S-2210, S-2220 e S-2240", "A fila dos eventos com o prazo de cada um e o XML do S-2220 pronto para conferir."],
-    [ChartColumn, "Fluxo de caixa e impostos", "O que entrou, o que falta receber, os custos e os impostos da clínica."],
+  { id: "sst", titulo: "PCMSO, PGR e eSocial no mesmo lugar", icone: "sst",
+    resumo: "Os riscos do PGR definem os exames do PCMSO; os exames feitos viram os eventos do eSocial.",
+    tela: { src: "/lp/sst.webp", alt: "O PGR e o PCMSO de uma empresa cliente no Navid" }, itens: [
+    [ShieldCheck, "PGR com plano de ação", "Inventário de riscos por setor e função, matriz de probabilidade e severidade e o plano de ação com prazos."],
+    [FileText, "PCMSO e relatório analítico", "A matriz de exames por função, o planejamento do ano e o relatório analítico que a NR-7 pede."],
+    [Send, "eSocial S-2210, S-2220 e S-2240", "A fila dos eventos com o prazo de cada um e o XML pronto para conferir e transmitir."],
   ] },
-  { id: "pacientes", titulo: "Um portal para cada empresa cliente", icone: "meu-site", resumo: "O RH cadastra os colaboradores, pede exames e baixa os ASOs, com a marca da sua clínica.",
-    tela: { src: "/lp/paciente.webp", alt: "O portal da empresa no celular", cel: true }, itens: [
-    [Globe, "Site e Google", "Página da clínica com os serviços, pronta para aparecer no Google."],
-    [Smartphone, "Acessos por setor", "O master da empresa cria os acessos do RH de cada unidade ou setor."],
-    [Video, "A Íris, secretária com IA", "Cadastra, marca, convoca e fatura por conversa, e explica as NRs e o eSocial."],
+  { id: "empresas", titulo: "Um portal e uma fatura para cada empresa", icone: "empresas",
+    resumo: "O RH acompanha os colaboradores pelo celular; a clínica fatura cada cliente pelo contrato dele.",
+    tela: { src: "/lp/portal.webp", alt: "O portal da empresa cliente no celular", cel: true }, itens: [
+    [Users, "Portal do RH", "Cadastro e importação de colaboradores, pedidos de exame, ASOs para baixar e acessos por unidade ou setor."],
+    [BellRing, "Vencimentos à vista", "A empresa vê quem está com exame vencido ou a vencer e recebe o relatório antes do prazo."],
+    [Receipt, "Faturamento sem planilha", "Por exame, por vida ou mensalidade fixa, com Pix na fatura e o fluxo de caixa da clínica ao lado."],
   ] },
 ];
 
 /** Security in a few true lines, not more cards. */
 const SIGILO: [LucideIcon, string, string][] = [
   [Lock, "Dados no Brasil, criptografados", "Cada clínica num arquivo só dela, em servidores em São Paulo, com cópia de segurança cifrada toda noite."],
-  [KeyRound, "Cada acesso no seu lugar", "Médico, enfermagem, fono, psicologia, engenharia e recepção veem só a sua parte. A empresa recebe só apto ou inapto."],
-  [History, "Histórico de acessos", "Você vê quem entrou e o que a equipe abriu, quando quiser."],
+  [KeyRound, "Cada acesso no seu lugar", "Médico, enfermagem, fonoaudiologia, engenharia e recepção veem só a sua parte. A empresa recebe só apto ou inapto."],
+  [History, "Histórico de acessos", "Quem entrou, quando, e o que abriu: o registro fica com a clínica, para qualquer auditoria."],
 ];
 
 /** On the phone the four groups fold (only their titles show, the first one open): the page stays short. */
@@ -66,12 +75,10 @@ function Contato({ href, rotulo, children }: { href: string; rotulo: string; chi
   return <a className="lp-contato" href={href} target="_blank" rel="noopener noreferrer">{children}<span>{rotulo}</span></a>;
 }
 
-/** Navid's public page: what a psychologist gets, by area beside real screens, the approaches, the price and the way in. */
+/** Navid's public page: what an occupational health clinic gets, by area beside real screens, the rules it covers, the price and the way in. */
 export default function Landing({ cobranca = false }: { cobranca?: boolean }) {
   useEffect(() => { aplicarMarca(null); document.title = "Navid · Medicina do Trabalho"; }, []);
-  const [cat, setCat] = useState<AbordagemResumo[]>([]);
   const [navid, setNavid] = useState<Navid | null>(null);
-  useEffect(() => { api.get<AbordagemResumo[]>("/abordagens").then(setCat, () => {}); }, []);
   useEffect(() => { api.get<Navid>("/auth/navid").then(setNavid, () => {}); }, []);
   const cel = useCelular();
   const oferta = cobranca ? "30 dias grátis, sem cartão." : "Gratuito durante a fase de testes.";
@@ -92,14 +99,22 @@ export default function Landing({ cobranca = false }: { cobranca?: boolean }) {
       <section className="lp-hero">
         <div className="lp-hero-t">
           <span className="contexto">Navid · Medicina do Trabalho</span>
-          <h1>A clínica de medicina do trabalho<br /><span className="lp-para">organizada.</span><br />As empresas clientes<br /><span className="lp-para">bem atendidas.</span></h1>
-          <p className="lp-lead">Exames ocupacionais e complementares, avaliação psicossocial, PGR, PCMSO e eSocial num só lugar, com as regras da NR-7 e da NR-1 aplicadas sozinhas, um portal para o RH de cada empresa e o financeiro da clínica sem planilha.</p>
-          <div className="row wrap" style={{ gap: 10 }}>
+          <h1>Do pedido do RH<br />ao ASO assinado.<br /><span className="lp-para">Tudo dentro da norma.</span></h1>
+          <p className="lp-lead">O sistema da clínica de medicina do trabalho: atendimentos, exames complementares, audiometria, PCMSO, PGR e eSocial
+            num só lugar, com a NR-7 e a NR-1 aplicadas em cada passo. Cada empresa cliente acompanha os seus colaboradores pelo próprio portal.</p>
+          <div className="row wrap" style={{ gap: 10, alignItems: "center" }}>
             <a className="btn primary lg" href="/criar" onClick={onLink("/criar")}>Criar minha clínica</a>
+            <a className="btn lg" href="#recursos">Ver o que o Navid faz</a>
           </div>
           <p className="small muted"><b className="selo-gratis">{oferta}</b></p>
         </div>
-        <Cena nome="consultorio-noite" className="lp-cena" />
+        <Cena nome="clinica-ocupacional" className="lp-cena" />
+      </section>
+
+      <section className="lp-normas" aria-label="Normas que o Navid acompanha">
+        <ul>
+          {NORMAS.map(([n, d]) => <li key={n}><b>{n}</b><span>{d}</span></li>)}
+        </ul>
       </section>
 
       <section className="lp-sec lp-grupos" id="recursos" aria-label="Recursos">
@@ -128,29 +143,16 @@ export default function Landing({ cobranca = false }: { cobranca?: boolean }) {
       </section>
 
       <section className="lp-sec lp-sigilo" aria-labelledby="lp-sigilo-t">
-        <h2 id="lp-sigilo-t">Sigilo levado a sério</h2>
+        <h2 id="lp-sigilo-t">Sigilo médico de verdade</h2>
+        <p className="muted lp-sigilo-r">O resultado dos exames fica no prontuário. A empresa recebe o que a lei manda: a conclusão do ASO.</p>
         <ul>
           {SIGILO.map(([Ic, t, d]) => <li key={t}><Ic size={22} strokeWidth={1.75} aria-hidden /><span className="col" style={{ gap: 2 }}><b>{t}</b><span className="muted">{d}</span></span></li>)}
         </ul>
       </section>
 
-      {cat.length > 0 && (
-        <section className="lp-sec lp-abs">
-          <div className="lp-abs-t">
-            <h2>Também para a psicologia</h2>
-            <p className="muted">O Navid nasceu para clínicas de psicologia e continua com tudo delas: prontuário por abordagem, sessões e o espaço do paciente.</p>
-          </div>
-          <ul>
-            {cat.map((a) => (
-              <li key={a.chave} className="lp-ab">{temEmblema(a.chave) && <Emblema chave={a.chave} largura={52} />}<b>{a.nome}</b></li>
-            ))}
-          </ul>
-        </section>
-      )}
-
       <section className="lp-final" aria-labelledby="lp-final-t">
-        <h2 id="lp-final-t">Crie sua clínica em 3 minutos</h2>
-        <p>{oferta}{cobranca && navid?.preco ? ` Depois, o Plano Básico custa ${money(navid.preco, true)} por mês.` : ""}</p>
+        <h2 id="lp-final-t">Sua clínica no Navid em 3 minutos</h2>
+        <p>Cadastre a clínica, importe as empresas e os colaboradores, e o primeiro atendimento já sai com ASO. {oferta}{cobranca && navid?.preco ? ` Depois, o Plano Básico custa ${money(navid.preco, true)} por mês.` : ""}</p>
         <div className="row wrap" style={{ gap: 10, justifyContent: "center" }}>
           <a className="btn primary lg" href="/criar" onClick={onLink("/criar")}>Criar minha clínica</a>
           <a className="btn lg" href="/entrar" onClick={onLink("/entrar")}>Já tenho clínica</a>

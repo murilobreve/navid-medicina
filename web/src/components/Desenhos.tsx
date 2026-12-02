@@ -25,7 +25,10 @@ const MARCA = ler(import.meta.glob("../desenhos/marca/*.svg", { query: "?raw", i
 export type NomeCena = "escuta" | "em-espera" | "noite" | "caderno" | "atencao-em-dia" | "agenda" | "aguardando-paciente" | "sessao-encerrada"
   | "medidas" | "plano-de-seguranca" | "documentos" | "alta" | "tarefas" | "chave-pix" | "custos" | "gestao" | "automacoes" | "transcricao"
   | "sem-conexao" | "pagina-nao-encontrada" | "fila-entrada" | "fila-vaga" | "fila-inicio" | "inicio-endereco" | "inicio-paciente"
-  | "inicio-horarios" | "inicio-pagamento" | "periodo-manha" | "periodo-tarde" | "periodo-noite" | "consultorio-noite";
+  | "inicio-horarios" | "inicio-pagamento" | "periodo-manha" | "periodo-tarde" | "periodo-noite" | "consultorio-noite"
+  // Navid Medicina do Trabalho: the occupational-health scenes
+  | "clinica-ocupacional" | "fila-vazia" | "aso" | "exames" | "empresas" | "colaboradores" | "pgr-pcmso" | "esocial" | "faturas"
+  | "indicadores" | "portal-empresa" | "pesquisa-psicossocial" | "convocacao" | "importar" | "tudo-em-dia" | "site-clinica" | "sem-rede";
 export type NomeIcone = "visao-geral" | "agenda" | "pacientes" | "em-espera" | "sala-de-atendimento" | "prontuario" | "tarefas-e-questionarios"
   | "financeiro" | "gestao" | "automacoes" | "divulgacao" | "configuracoes" | "transcricao" | "plano-de-seguranca" | "disponibilidade"
   | "convenio" | "abajur-aceso" | "abajur-apagado" | "contato-whatsapp" | "lista-de-espera-publica" | "wiki-abordagens" | "meu-site"

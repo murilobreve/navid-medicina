@@ -124,7 +124,7 @@ export default function Indicadores() {
       {cabeca}
       {filtros}
       <div className="card" style={esmaece} aria-busy={antigo}>
-        <Vazio cena="gestao" titulo={empresa ? "Nenhum número desta empresa no período" : "Ainda não há números para mostrar"}
+        <Vazio cena="indicadores" titulo={empresa ? "Nenhum número desta empresa no período" : "Ainda não há números para mostrar"}
           acao={meses < 12 || empresa ? (
             <div className="row wrap" style={{ gap: 8, justifyContent: "center" }}>
               {meses < 12 && <button type="button" className="btn sm" onClick={() => trocarEndereco({ meses: "12" })}>Ver os últimos 12 meses</button>}
@@ -192,7 +192,7 @@ export default function Indicadores() {
               series={series.map(({ chave, nome, cor }) => ({ chave, nome, cor }))}
               valor={(m, chave) => { const serie = SERIES_TIPO.find((x) => x.chave === chave); return serie ? doTipo(m, serie.tipos) : 0; }}
               extra={(m) => [{ nome: m.inaptos === 1 ? "inapto" : "inaptos", valor: num(m.inaptos) }, { nome: m.faltas === 1 ? "falta" : "faltas", valor: num(m.faltas) }]} />
-          ) : <Vazio compacto cena="agenda" titulo="Nenhum exame concluído no período">Os ASOs concluídos aparecem aqui, mês a mês.</Vazio>}
+          ) : <Vazio compacto cena="aso" titulo="Nenhum exame concluído no período">Os ASOs concluídos aparecem aqui, mês a mês.</Vazio>}
         </section>
         {dinheiro && (
           <section className="card col" style={{ gap: 10 }} aria-labelledby="gt-dinheiro-h">
@@ -202,7 +202,7 @@ export default function Indicadores() {
               <Colunas titulo="Valor faturado e valor recebido por mês" meses={d.por_mes} dinheiro
                 series={[{ chave: "faturado", nome: "Faturado", cor: "var(--viz-1)" }, { chave: "recebido", nome: "Recebido", cor: "var(--viz-2)" }]}
                 valor={(m, chave) => (chave === "faturado" ? m.faturado ?? 0 : m.recebido ?? 0)} />
-            ) : <Vazio compacto cena="custos" titulo="Nenhuma fatura no período">As faturas das empresas aparecem aqui pelo mês dos serviços.</Vazio>}
+            ) : <Vazio compacto cena="faturas" titulo="Nenhuma fatura no período">As faturas das empresas aparecem aqui pelo mês dos serviços.</Vazio>}
           </section>
         )}
       </div>
@@ -440,12 +440,12 @@ function TabelaEmpresas({ d, filtrada, podeAbrir, antigo }: { d: DadosIndicadore
       </div>
       {lista.length === 0 ? (
         filtrada ? (
-          <Vazio compacto cena="atencao-em-dia" titulo="Esta empresa não está ativa"
+          <Vazio compacto cena="empresas" titulo="Esta empresa não está ativa"
             acao={<button type="button" className="btn sm" onClick={() => trocarEndereco({ empresa: null })}>Ver todas as empresas</button>}>
             Quem está em dia aparece só para as empresas ativas. Os exames e as faturas do período estão nos números acima.
           </Vazio>
         ) : (
-          <Vazio compacto cena="inicio-endereco" titulo="Nenhuma empresa ativa"
+          <Vazio compacto cena="empresas" titulo="Nenhuma empresa ativa"
             acao={podeAbrir ? <a className="btn sm" href="/empresas" onClick={onLink("/empresas")}>Ver as empresas</a> : undefined}>
             As empresas clientes ativas aparecem aqui, cada uma com quem está em dia e os exames do período.
           </Vazio>

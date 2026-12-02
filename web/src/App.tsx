@@ -235,7 +235,7 @@ export default function App() {
   // question before closing over something typed (ToastHost)
   if (pagina) return <ToastHost><ConsultorioPage slug={pagina[1]} onDone={load} logado={st?.user ?? null} /></ToastHost>;
   if (artigosC) return <ToastHost><PaginaArtigos slug={artigosC[1]} artigo={artigosC[2]} logado={st?.user ?? null} onDone={load} /></ToastHost>;
-  if (err && !st) return <div className="auth-wrap"><div className="card" role="alert" style={{ width: "min(520px, 100%)" }}><Vazio cena="sem-conexao" titulo="Não deu para abrir o Navid"
+  if (err && !st) return <div className="auth-wrap"><div className="card" role="alert" style={{ width: "min(520px, 100%)" }}><Vazio cena="sem-rede" titulo="Não deu para abrir o Navid"
     acao={<button type="button" className="btn sm" onClick={load}>Tentar de novo</button>}>{err}</Vazio></div></div>;
   // the posts sent to the phone open without a login (a random link that lasts half an hour). The screens below load
   // on first use, under the one Suspense around the app (main.tsx)

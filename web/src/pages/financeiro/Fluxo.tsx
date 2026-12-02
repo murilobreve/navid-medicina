@@ -117,7 +117,7 @@ export default function Fluxo() {
           </span>
         </div>
         {movs.length === 0 ? (
-          <Vazio compacto cena="custos" titulo={data.movimentos.length ? "Nada com esse filtro" : "Nenhum movimento neste período"}
+          <Vazio compacto cena="faturas" titulo={data.movimentos.length ? "Nada com esse filtro" : "Nenhum movimento neste período"}
             acao={!data.movimentos.length ? <div className="row wrap" style={{ gap: 8, justifyContent: "center" }}><button type="button" className="btn sm" onClick={() => setNovo("entrada")}><Plus size={14} />Nova entrada</button><button type="button" className="btn sm" onClick={() => setNovo("saida")}><Minus size={14} />Nova saída</button></div> : undefined}>
             {data.movimentos.length ? "Mude o filtro ou ligue os previstos." : "As faturas das empresas, as contas e o que você lançar aparecem aqui, dia a dia."}
           </Vazio>

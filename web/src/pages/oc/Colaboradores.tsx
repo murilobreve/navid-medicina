@@ -317,13 +317,13 @@ export default function Colaboradores() {
             : !data ? <Loading />
             : data.trabalhadores.length === 0 ? (
               q ? (
-                <Vazio compacto cena="pagina-nao-encontrada" titulo="Ninguém com essa busca" acao={<button type="button" className="btn sm" onClick={() => setBusca("")}>Limpar a busca</button>}>
+                <Vazio compacto cena="colaboradores" titulo="Ninguém com essa busca" acao={<button type="button" className="btn sm" onClick={() => setBusca("")}>Limpar a busca</button>}>
                   Confira o nome, os números do CPF ou a matrícula.
                 </Vazio>
               ) : filtrado ? (
-                <Vazio compacto cena="atencao-em-dia" titulo={VAZIO_SIT[situacao][0]}>{VAZIO_SIT[situacao][1]}</Vazio>
+                <Vazio compacto cena={situacao === "todos" ? "colaboradores" : "tudo-em-dia"} titulo={VAZIO_SIT[situacao][0]}>{VAZIO_SIT[situacao][1]}</Vazio>
               ) : (
-                <Vazio cena="inicio-paciente" titulo="Nenhum colaborador ainda"
+                <Vazio cena="colaboradores" titulo="Nenhum colaborador ainda"
                   acao={podeNovo ? <div className="oce-acoes" style={{ justifyContent: "center" }}>
                     {acesso.pode("empresas_editar") && <a className="btn primary" href={importar} onClick={onLink(importar)}><FolderInput size={16} aria-hidden />Importar planilha</a>}
                     <button type="button" className="btn" onClick={() => setNovo(true)}><Plus size={16} aria-hidden />Novo colaborador</button>

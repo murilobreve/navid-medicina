@@ -35,7 +35,7 @@ export default function Importar() {
       <PageHead title="Importar dados" sub="Traga os colaboradores (e as empresas) de uma planilha do Excel, de um CSV ou colando as linhas." />
       {editar ? <><ImportarColaboradores /><ImportarEmpresas /></> : (
         <div className="card">
-          <Vazio cena="pagina-nao-encontrada" titulo="Importar fica com quem cadastra empresas">
+          <Vazio cena="importar" titulo="Importar fica com quem cadastra empresas">
             Seu acesso não inclui cadastrar empresas e colaboradores. Se precisar, peça ao(à) responsável pela clínica.
           </Vazio>
         </div>

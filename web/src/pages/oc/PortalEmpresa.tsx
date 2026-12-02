@@ -379,7 +379,7 @@ function Casca({ user, marca, sair }: { user: User; marca: Marca | null; sair: (
   if (!acesso) return (
     <div className="auth-wrap">
       <div className="card" role="alert" style={{ width: "min(520px, 100%)" }}>
-        <Vazio cena="pagina-nao-encontrada" titulo="Este acesso não está ligado a uma empresa" acao={<button type="button" className="btn" onClick={sair}>Sair</button>}>
+        <Vazio cena="portal-empresa" titulo="Este acesso não está ligado a uma empresa" acao={<button type="button" className="btn" onClick={sair}>Sair</button>}>
           Fale com a clínica para receber um convite novo.
         </Vazio>
       </div>
@@ -578,7 +578,7 @@ function Inicio({ q }: { q: Consulta<InicioPortal> }) {
               </span>
             </div>
             {atencao.length === 0 ? (
-              <Vazio compacto cena="atencao-em-dia" titulo="Ninguém precisa de exame agora">
+              <Vazio compacto cena="tudo-em-dia" titulo="Ninguém precisa de exame agora">
                 Quando um exame vencer, ou alguém precisar do admissional, do retorno ou do demissional, a pessoa aparece aqui.
               </Vazio>
             ) : <ul className="list pe-lista">{atencao.map((t) => <PrecisaDeExame key={t.id} t={t} />)}</ul>}
@@ -774,11 +774,11 @@ function Colaboradores() {
       {error && !data ? <ErrorBox msg={error} retry={reload} /> : !data ? <Loading /> : lista.length === 0 ? (
         <div className="card">
           {filtrado ? (
-            <Vazio compacto cena="caderno" titulo="Ninguém com esse filtro" acao={<button type="button" className="btn sm" onClick={limpar}>Ver todos</button>}>
+            <Vazio compacto cena="colaboradores" titulo="Ninguém com esse filtro" acao={<button type="button" className="btn sm" onClick={limpar}>Ver todos</button>}>
               {situacao === "atencao" ? "Ninguém precisa de exame agora." : "Confira a busca ou escolha outra situação."}
             </Vazio>
           ) : (
-            <Vazio cena="caderno" titulo="Nenhum colaborador cadastrado ainda" acao={editar ? (
+            <Vazio cena="colaboradores" titulo="Nenhum colaborador cadastrado ainda" acao={editar ? (
               <div className="row wrap" style={{ gap: 8, justifyContent: "center" }}>
                 <button type="button" className="btn" onClick={() => setImportar(true)}><Upload size={16} aria-hidden />Importar planilha</button>
                 <button type="button" className="btn primary" onClick={p.novoColaborador}><UserPlus size={16} aria-hidden />Novo colaborador</button>
@@ -1418,7 +1418,7 @@ function Exames() {
       <Abas rotulo="Exames" abas={FILTROS_EXAME} aba={filtro} setAba={(k) => navigate(urlAba("exames", { filtro: k === "andamento" ? "" : k }), true)} />
       {error && !data ? <ErrorBox msg={error} retry={reload} /> : !data ? <Loading /> : lista.length === 0 ? (
         <div className="card">
-          <Vazio compacto cena={filtro === "concluidos" ? "sessao-encerrada" : "agenda"}
+          <Vazio compacto cena={filtro === "concluidos" ? "aso" : "exames"}
             titulo={filtro === "andamento" ? "Nenhum exame em andamento" : filtro === "concluidos" ? "Nenhum exame concluído ainda" : "Nenhum exame ainda"}
             acao={p.pode("exames_solicitar") && filtro !== "concluidos" ? <button type="button" className="btn sm primary" onClick={() => p.pedirExame()}><CalendarPlus size={14} aria-hidden />Pedir exame</button> : undefined}>
             {filtro === "concluidos" ? "Quando a clínica concluir um exame, o ASO fica aqui." : "Peça um exame e acompanhe aqui: a clínica marca o dia, a pessoa faz os exames e o ASO sai no fim."}
@@ -1749,7 +1749,7 @@ function Documentos() {
       </PageHead>
       {data.documentos.length === 0 ? (
         <div className="card">
-          <Vazio cena="documentos" titulo="Nenhum documento liberado ainda">Quando a clínica liberar o PGR, o PCMSO e os laudos da empresa, eles aparecem aqui, com a validade de cada um.</Vazio>
+          <Vazio cena="pgr-pcmso" titulo="Nenhum documento liberado ainda">Quando a clínica liberar o PGR, o PCMSO e os laudos da empresa, eles aparecem aqui, com a validade de cada um.</Vazio>
         </div>
       ) : (
         <section className="card" aria-label="Documentos liberados">
@@ -1793,7 +1793,7 @@ function Psicossocial() {
         sub="A pesquisa anônima sobre o dia a dia de trabalho: o link para os colaboradores responderem, a participação e o resultado somado." />
       {data.pesquisas.length === 0 ? (
         <div className="card">
-          <Vazio cena="escuta" titulo="Nenhuma pesquisa aberta ainda">
+          <Vazio cena="pesquisa-psicossocial" titulo="Nenhuma pesquisa aberta ainda">
             A NR-1 pede que a empresa avalie os fatores de risco psicossociais do trabalho, como sobrecarga, falta de apoio e assédio, ouvindo os
             trabalhadores. Quando a clínica abrir a pesquisa da empresa, o link para os colaboradores responderem aparece aqui.
           </Vazio>
@@ -1948,7 +1948,7 @@ function Faturas() {
       <PageHead title="Faturas" sub={aberto > 0 ? `Em aberto: ${reais(aberto)}.` : "As cobranças da clínica para a empresa."} />
       {comPix.length > 0 && <PagarPix faturas={comPix} pedida={Number(loc.params.get("pix")) || undefined} />}
       {data.faturas.length === 0 ? (
-        <div className="card"><Vazio cena="custos" titulo="Nenhuma fatura ainda">As faturas da clínica aparecem aqui, mês a mês, para conferir e imprimir.</Vazio></div>
+        <div className="card"><Vazio cena="faturas" titulo="Nenhuma fatura ainda">As faturas da clínica aparecem aqui, mês a mês, para conferir e imprimir.</Vazio></div>
       ) : (
         <div className="card flush">
           <div className="table-scroll">
@@ -2055,7 +2055,7 @@ function Pedidos() {
         : "O que a clínica precisa saber da empresa: a descrição de uma função, um dado de um colaborador."} />
       {data.solicitacoes.length === 0 ? (
         <div className="card">
-          <Vazio cena="em-espera" titulo="Nenhum pedido da clínica">Quando a clínica precisar de algum dado (a descrição de uma função, o CPF de alguém), o pedido aparece aqui para você responder.</Vazio>
+          <Vazio cena="tudo-em-dia" titulo="Nenhum pedido da clínica">Quando a clínica precisar de algum dado (a descrição de uma função, o CPF de alguém), o pedido aparece aqui para você responder.</Vazio>
         </div>
       ) : (
         <section className="card" aria-label="Pedidos da clínica">

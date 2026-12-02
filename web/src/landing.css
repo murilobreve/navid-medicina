@@ -13,30 +13,30 @@
 .lp-lead { font-size: 17px; line-height: 1.6; color: var(--muted); max-width: 54ch; }
 .lp-sec { max-width: 1360px; margin: 0 auto; padding: clamp(40px, 6vw, 80px) clamp(16px, 4vw, 48px); }
 .lp-sec h2 { font-size: clamp(26px, 3vw, 38px); letter-spacing: -0.012em; }
-.lp-abs { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.4fr); gap: clamp(24px, 4vw, 64px); border-top: 1px solid var(--line); }
-.lp-abs-t { display: flex; flex-direction: column; gap: 12px; }
-.lp-abs ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
-.lp-abs li { display: flex; flex-direction: column; gap: 2px; padding: 14px 0; border-top: 1px solid var(--line-soft); }
-.lp-abs li b { font-weight: 600; }
-.lp-abs li span { color: var(--muted); font-size: 14px; }
 .lp-foot { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 24px clamp(16px, 4vw, 48px) 40px; color: var(--muted); font-size: 13px; }
 .lp-foot svg { width: 22px; height: 22px; color: var(--ink); }
 @media (max-width: 900px) {
-  .lp-hero, .lp-abs { grid-template-columns: minmax(0, 1fr); }
-  .lp-abs ul { grid-template-columns: minmax(0, 1fr); }
+  .lp-hero { grid-template-columns: minmax(0, 1fr); }
   .lp-top .lp-largo { display: none; }
 }
 .lp-top .assinatura { width: 130px; }
 .lp-cena { width: 100%; max-width: 620px; justify-self: center; }
-.lp-abs li.lp-ab { flex-direction: row; align-items: center; gap: 14px; }
 .lp-hero h1 { font-size: clamp(38px, 5vw, 58px); letter-spacing: -0.04em; }
 @media (max-width: 520px) {
   .lp-top { padding: 10px 14px; }
   .lp-top .btn { padding: 7px 11px; font-size: 13px; min-height: 36px; }
   .lp-top .assinatura { width: 104px; }
 }
-/* Navid's public page: four groups beside real screens (folded on the phone), security in three lines, approach
-   names only, a last call and the footer */
+/* Navid's public page: the rules it covers in one strip, four groups beside real screens (folded on the phone),
+   security in three lines, a last call and the footer */
+.lp-normas { max-width: 1360px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 48px); }
+.lp-normas ul { list-style: none; margin: 0; padding: 18px 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 32px;
+  border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.lp-normas li { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-left: 14px; border-left: 3px solid var(--brand); }
+.lp-normas b { font: 700 18px/1.2 var(--font-display); letter-spacing: -0.01em; color: var(--ink); }
+.lp-normas span { color: var(--muted); font-size: 13.5px; line-height: 1.4; }
+@media (max-width: 900px) { .lp-normas ul { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.lp-sigilo-r { margin: 10px 0 0; font-size: 16px; max-width: 60ch; }
 .lp-grupos { display: flex; flex-direction: column; gap: clamp(44px, 6vw, 80px); }
 .lp-grupo h2 { font-size: clamp(22px, 2.4vw, 30px); margin: 0 0 20px; align-items: center; }
 .lp-grupo-c { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: clamp(24px, 4vw, 64px); align-items: center; }
@@ -49,7 +49,7 @@
 .lp-itens p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
 .lp-tela { margin: 0; min-width: 0; }
 .lp-tela img { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); background: var(--surface);
-  box-shadow: 0 1px 2px rgb(28 38 56 / .06), 0 18px 40px -24px rgb(28 38 56 / .35); }
+  box-shadow: 0 1px 2px rgb(14 42 48 / .06), 0 18px 40px -24px rgb(14 42 48 / .35); }
 .lp-tela.cel { justify-self: center; width: min(250px, 100%); }
 .lp-tela.cel img { border-radius: 30px; border: 7px solid var(--graphite); }
 /* the screens are light: a little dimmer on the dark page */
@@ -81,7 +81,6 @@ details.lp-grupo > summary::after { content: ""; flex: none; width: 9px; height:
 details.lp-grupo[open] > summary::after { transform: rotate(-135deg); }
 details.lp-grupo > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 details.lp-grupo > .lp-grupo-c { padding: 4px 0 24px; }
-.lp-abs li.lp-ab { flex-direction: row; align-items: center; gap: 14px; min-height: 52px; }
 .lp-foot { align-items: flex-start; gap: 24px 40px; border-top: 1px solid var(--line); padding-top: 32px; }
 .lp-foot-col { display: flex; flex-direction: column; gap: 8px; }
 .lp-foot-col b { color: var(--ink); font-size: 13px; }
@@ -93,8 +92,8 @@ a.lp-contato:hover { color: var(--ink); }
 .lp-hero h1 { font-size: clamp(30px, 3.7vw, 50px); line-height: 1.08; }
 .lp-card-ic { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 16px; background: var(--brand-soft, color-mix(in srgb, var(--brand) 12%, transparent)); color: var(--brand); }
 @media (min-width: 901px) { .lp-hero { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); } }
-/* the mark with the divã over "navid" is taller than the old one: a little narrower keeps the same weight */
+/* the signature with the hard hat over the i is tall: a little narrower keeps the same weight */
 .lp-logo svg.assinatura, .lp-top .assinatura { width: 112px; height: auto; }
 @media (max-width: 640px) { .lp-logo svg.assinatura, .lp-top .assinatura { width: 92px; } }
-/* the headline's two halves tied by "para você" / "para seus pacientes" */
+/* the headline's last line, the promise, in the brand's petrol */
 .lp-hero h1 .lp-para { color: var(--brand); }
