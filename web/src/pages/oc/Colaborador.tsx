@@ -1,5 +1,5 @@
-import { Fragment, useId, useState } from "react";
-import { CalendarClock, CalendarPlus, FileText, Megaphone, Pencil, TriangleAlert, UserX } from "lucide-react";
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { CalendarClock, CalendarPlus, ChevronDown, FileText, Megaphone, Pencil, TriangleAlert, UserX } from "lucide-react";
 import { useAcesso } from "../../App";
 import { api } from "../../lib/api";
 import { first, isoDate, plural } from "../../lib/format";
@@ -69,9 +69,11 @@ export default function Colaborador({ id }: { id: number }) {
             ? <a className="btn primary" href={`/atendimentos/${aberto.id}`} onClick={onLink(`/atendimentos/${aberto.id}`)}><CalendarPlus size={16} aria-hidden />Ver o exame em aberto</a>
             : <a className="btn primary" href={`/atendimentos?novo=${id}`} onClick={onLink(`/atendimentos?novo=${id}`)}><CalendarPlus size={16} aria-hidden />Marcar exame</a>)}
           {editar && !desligado && <button type="button" className="btn" onClick={convocar}><Megaphone size={16} aria-hidden />Convocar</button>}
-          {editar && <button type="button" className="btn" onClick={() => setJanela("editar")}><Pencil size={16} aria-hidden />Editar cadastro</button>}
-          {editar && !desligado && <button type="button" className="btn" onClick={() => setJanela("afastar")}><CalendarClock size={16} aria-hidden />Registrar afastamento</button>}
-          {editar && !desligado && <button type="button" className="btn" onClick={() => setJanela("desligar")}><UserX size={16} aria-hidden />Desligamento</button>}
+          {editar && <button type="button" className="btn ghost" onClick={() => setJanela("editar")}><Pencil size={16} aria-hidden />Editar cadastro</button>}
+          {editar && !desligado && <MenuMais rotulo={`Mais ações: ${first(p.nome)}`} itens={[
+            { texto: "Registrar afastamento", icone: <CalendarClock size={15} aria-hidden />, fazer: () => setJanela("afastar") },
+            { texto: "Desligamento", icone: <UserX size={15} aria-hidden />, fazer: () => setJanela("desligar") },
+          ]} />}
         </div>
       </header>
 
@@ -95,6 +97,61 @@ export default function Colaborador({ id }: { id: number }) {
       {encerrar && <EncerrarAfastamento a={encerrar} onClose={() => setEncerrar(null)} />}
       {conv && <MensagemPronta titulo={`Convocação de ${first(p.nome)}`} mensagem={conv.mensagem} telefone={conv.telefone} whatsapp={conv.whatsapp}
         onClose={() => setConv(null)} onEnviado={() => { void api.post(`/oc/trabalhadores/${id}/convocar`, {}).then(reload, () => {}); }} />}
+    </>
+  );
+}
+
+/** "Mais": the header's less frequent actions in a small menu, as the invoices' menu (pages/financeiro/comum, Menu),
+ *  with its name written on the button. Below the button, or above it when the window ends first. */
+function MenuMais({ rotulo, itens }: { rotulo: string; itens: { texto: string; icone?: ReactNode; fazer: () => void }[] }) {
+  const [pos, setPos] = useState<{ top?: number; bottom?: number; right: number } | null>(null);
+  const botao = useRef<HTMLButtonElement>(null);
+  const lista = useRef<HTMLDivElement>(null);
+  const aberto = !!pos;
+  const lugar = () => {
+    const r = botao.current?.getBoundingClientRect();
+    if (!r || r.bottom < 0 || r.top > window.innerHeight) return null;
+    const alto = itens.length * 40 + 12;
+    const right = Math.max(8, window.innerWidth - r.right);
+    const chao = window.innerHeight - (document.querySelector<HTMLElement>(".bottom-nav")?.offsetHeight ?? 0);
+    return r.bottom + 4 + alto <= chao ? { top: r.bottom + 4, right } : { bottom: Math.max(8, window.innerHeight - r.top + 4), right };
+  };
+  useEffect(() => {
+    if (!aberto) return;
+    lista.current?.querySelector("button")?.focus({ preventScroll: true });
+    const fora = (e: MouseEvent) => { if (!lista.current?.contains(e.target as Node) && !botao.current?.contains(e.target as Node)) setPos(null); };
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { setPos(null); botao.current?.focus(); return; }
+      // the arrows walk the items, as in any menu
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      const bs = [...(lista.current?.querySelectorAll("button") ?? [])];
+      const i = bs.indexOf(document.activeElement as HTMLButtonElement);
+      bs[(i + (e.key === "ArrowDown" ? 1 : bs.length - 1)) % bs.length]?.focus();
+      e.preventDefault();
+    };
+    const seguir = () => setPos(lugar());
+    document.addEventListener("mousedown", fora);
+    document.addEventListener("keydown", tecla);
+    window.addEventListener("scroll", seguir, true);
+    window.addEventListener("resize", seguir);
+    return () => {
+      document.removeEventListener("mousedown", fora);
+      document.removeEventListener("keydown", tecla);
+      window.removeEventListener("scroll", seguir, true);
+      window.removeEventListener("resize", seguir);
+    };
+  }, [aberto]);  // eslint-disable-line react-hooks/exhaustive-deps
+  if (!itens.length) return null;
+  return (
+    <>
+      <button ref={botao} type="button" className="btn ghost" aria-label={rotulo} aria-haspopup="menu" aria-expanded={aberto} onClick={() => setPos(pos ? null : lugar())}>
+        Mais<ChevronDown size={16} aria-hidden />
+      </button>
+      {pos && (
+        <div ref={lista} className="oce-menu" role="menu" style={pos}>
+          {itens.map((i) => <button key={i.texto} type="button" role="menuitem" onClick={() => { setPos(null); i.fazer(); }}>{i.icone}{i.texto}</button>)}
+        </div>
+      )}
     </>
   );
 }

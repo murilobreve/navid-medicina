@@ -477,7 +477,7 @@ function LinhaEmpresa({ e, dinheiro, podeAbrir }: { e: EmpresaIndicador; dinheir
   const href = `/empresas/${e.id}`;
   return (
     <tr {...(podeAbrir ? linhaClicavel(href) : {})}>
-      <td className="gt-cel-titulo" style={{ minWidth: 180 }}>
+      <td className="gt-cel-titulo" style={{ minWidth: 150 }}>
         {podeAbrir ? <a className="gt-nome" href={href} onClick={onLink(href)}>{e.nome}</a> : <b className="gt-nome">{e.nome}</b>}
       </td>
       <td className="r num" data-rotulo="Colaboradores">{num(e.colaboradores)}</td>

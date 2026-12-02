@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import {
-  CalendarClock, Check, CheckCircle2, ChevronLeft, ChevronRight, Copy, FileSignature, FileText, FolderInput, KeyRound, Lightbulb, Megaphone, MessageCircle,
-  MessageSquareText, Pencil, Plus, Search, Trash2, TriangleAlert, UserPlus,
+  CalendarClock, Check, CheckCircle2, ChevronLeft, ChevronRight, Copy, FileSignature, FolderInput, KeyRound, Lightbulb, Megaphone, MessageCircle,
+  MessageSquareText, Pencil, Plus, Printer, Search, Trash2, TriangleAlert, UserPlus,
 } from "lucide-react";
 import { useAcesso, useApp } from "../../App";
 import { api } from "../../lib/api";
@@ -15,7 +15,7 @@ import {
   type Cargo, type CatalogoOc, type Contrato, type Empresa as EmpresaT, type ExameMatriz, type Setor, type Solicitacao, type Sugestao, type TipoRisco,
   type TrabalhadorLinha, type Unidade,
 } from "../../lib/oc";
-import { MODELOS, PORTES, STATUS_EMPRESA, STATUS_TOM, UFS, erroValor, foneBr, lerValor, trocarEndereco, valorCampo } from "./Empresas";
+import { MODELOS, PORTES, STATUS_EMPRESA, STATUS_TOM, UFS, erroCnpj, erroValor, foneBr, mascaraFone, lerValor, trocarEndereco, valorCampo } from "./Empresas";
 import { NovoColaborador, TabelaColaboradores } from "./Colaboradores";
 import "./empresas.css";
 import "./gestao.css";
@@ -36,7 +36,6 @@ export default function Empresa({ id }: { id: number }) {
   const { data: e, error, reload } = useData<EmpresaT>(`/oc/empresas/${id}`);
   const { data: cat, error: erroCat, reload: recarregarCat } = useCatalogoOc();
   const [conv, setConv] = useState<Convocacao | null>(null);
-  const [pedir, setPedir] = useState(false);
   const [propor, setPropor] = useState(false);
   const [vencimentos, setVencimentos] = useState(false);
   if (error && !e) return <ErrorBox msg={error} retry={reload} voltar={{ href: "/empresas", rotulo: "Ver as empresas" }} />;
@@ -64,6 +63,17 @@ export default function Empresa({ id }: { id: number }) {
   const aba = abas.find(([k]) => k === loc.params.get("aba"))?.[0] ?? "colaboradores";
   const precisam = s.vencido + s.pendente + s.vencendo + s.sem_aso;
   const lista = (sit: string) => `/colaboradores?empresa=${id}&situacao=${sit}`;
+  // the header's button opens the tab of requests, with its text field ready (one place to ask, not two)
+  const pedirDados = () => {
+    trocarEndereco({ aba: "pedidos" });
+    let tentativas = 0;
+    const focar = () => {
+      const t = document.getElementById("oce-novo-pedido");
+      if (t) { t.scrollIntoView({ block: "center", behavior: "smooth" }); t.focus({ preventScroll: true }); }
+      else if (++tentativas < 20) requestAnimationFrame(focar);
+    };
+    requestAnimationFrame(focar);
+  };
   // only the message (previa): nobody is marked as convoked until it goes (ConvocacaoDrawer); nothing on the screen changes
   const convocar = async () => {
     const r = await act(() => api.post<Convocacao>(`/oc/empresas/${id}/convocar`, { previa: true }), undefined, []);
@@ -94,10 +104,10 @@ export default function Empresa({ id }: { id: number }) {
             <button type="button" className="btn" onClick={() => setVencimentos(true)}><CalendarClock size={16} aria-hidden />Relatório de vencimentos</button>
           )}
           {(pode.editar || pode.atend || pode.pcmso || pode.pgr) && (
-            <button type="button" className="btn" onClick={() => setPedir(true)}><MessageSquareText size={16} aria-hidden />Pedir dados à empresa</button>
+            <button type="button" className="btn" onClick={pedirDados}><MessageSquareText size={16} aria-hidden />Pedir dados à empresa</button>
           )}
-          {(pode.pcmso || pode.docs) && <button type="button" className="btn" onClick={() => abrirFolha(`/oc/empresas/${id}/pcmso/documento`)}><FileText size={16} aria-hidden />PCMSO</button>}
-          {(pode.pgr || pode.docs) && <button type="button" className="btn" onClick={() => abrirFolha(`/oc/empresas/${id}/pgr/documento`)}><FileText size={16} aria-hidden />PGR</button>}
+          {(pode.pcmso || pode.docs) && <button type="button" className="btn" onClick={() => abrirFolha(`/oc/empresas/${id}/pcmso/documento`)}><Printer size={16} aria-hidden />Imprimir PCMSO</button>}
+          {(pode.pgr || pode.docs) && <button type="button" className="btn" onClick={() => abrirFolha(`/oc/empresas/${id}/pgr/documento`)}><Printer size={16} aria-hidden />Imprimir PGR</button>}
         </div>
       </header>
 
@@ -108,7 +118,7 @@ export default function Empresa({ id }: { id: number }) {
           href={lista("atencao")} onClick={onLink(lista("atencao"))} />
         <Kpi label="Vencem em breve" value={s.vencendo} sub="nos próximos 30 dias" href={lista("vencendo")} onClick={onLink(lista("vencendo"))} />
         <Kpi label="Sem ASO" value={s.sem_aso} sub="ainda sem o admissional" href={lista("sem_aso")} onClick={onLink(lista("sem_aso"))} />
-        <Kpi label="Pedidos da empresa" value={e.contagens.pedidos} bad={e.contagens.pedidos > 0} sub={`esperando a clínica · ${e.contagens.abertos} marcado(s)`}
+        <Kpi label="Pedidos de exame" value={e.contagens.pedidos} bad={e.contagens.pedidos > 0} sub={`esperando a clínica · ${e.contagens.abertos} marcado(s)`}
           href="/atendimentos?aba=pedidos" onClick={onLink("/atendimentos?aba=pedidos")} />
       </div>
 
@@ -124,7 +134,6 @@ export default function Empresa({ id }: { id: number }) {
       </div>
 
       {conv && <ConvocacaoDrawer empresaId={id} conv={conv} onClose={() => setConv(null)} />}
-      {pedir && <PedirDados empresaId={id} onClose={() => setPedir(false)} />}
       {propor && <PropostaDrawer e={e} onClose={() => setPropor(false)}
         conferir={(pode.financeiro || pode.editar) && aba !== "contrato" ? () => { setPropor(false); trocarEndereco({ aba: "contrato" }); } : undefined} />}
       {vencimentos && <VencimentosDrawer e={e} onClose={() => setVencimentos(false)} />}
@@ -274,7 +283,7 @@ function PropostaCartao({ e, sujo }: { e: EmpresaT; sujo: boolean }) {
         <EscolhaDias rotulo="Validade da proposta" opcoes={VALIDADES} valor={dias} onChange={setDias} />
         <button type="button" className="btn" disabled={sujo} onClick={() => abrirProposta(e.id, dias)}><FileSignature size={16} aria-hidden />Abrir a proposta</button>
       </div>
-      {sujo && <p className="small oce-erro" role="status" style={{ margin: 0, textAlign: "center" }}>Salve o contrato antes: a proposta sai do contrato salvo.</p>}
+      {sujo && <p className="small oce-erro" role="status" style={{ margin: 0 }}>Salve o contrato antes: a proposta sai do contrato salvo.</p>}
       <Conferir avisos={avisosProposta(e)} />
     </section>
   );
@@ -395,6 +404,9 @@ function AbaDados({ e }: { e: EmpresaT }) {
   const [f, setF] = useState(atual);
   const sujo = JSON.stringify(f) !== JSON.stringify(base);
   useAvisoAoSair(sujo, true);
+  // a CNPJ whose digits don't match says so under the field, once the person leaves it
+  const [saiuInscr, setSaiuInscr] = useState(false);
+  const erroInscr = saiuInscr && f.tipo_inscricao === "cnpj" ? erroCnpj(f.inscricao) : "";
   // the company changed elsewhere (another screen, someone else): the form follows while nothing is being edited here
   useEffect(() => { if (!sujo) { setBase(atual); setF(atual); } }, [chave]);  // eslint-disable-line react-hooks/exhaustive-deps
   const campo = (k: keyof FormDados) => ({
@@ -433,7 +445,8 @@ function AbaDados({ e }: { e: EmpresaT }) {
                   <option value="cnpj">CNPJ</option><option value="cpf">CPF (empregador pessoa física)</option><option value="caepf">CAEPF</option><option value="cno">CNO (obra)</option>
                 </select>
               </Field>
-              <Field label="Número"><input className="input num" value={f.inscricao} onChange={(ev) => setF({ ...f, inscricao: mascaraInscricao(f.tipo_inscricao, ev.target.value) })} autoComplete="off" /></Field>
+              <Field label="Número" hint={erroInscr || undefined}><input className={`input num ${erroInscr ? "erro" : ""}`} value={f.inscricao} aria-invalid={!!erroInscr}
+                onChange={(ev) => setF({ ...f, inscricao: mascaraInscricao(f.tipo_inscricao, ev.target.value) })} onBlur={() => setSaiuInscr(true)} autoComplete="off" /></Field>
             </div>
             <div className="two">
               <Field label="CNAE" hint="A atividade principal."><input className="input num" {...campo("cnae")} maxLength={12} autoComplete="off" /></Field>
@@ -484,7 +497,7 @@ function AbaDados({ e }: { e: EmpresaT }) {
               <Field label="Cidade"><input className="input" {...campo("cidade")} maxLength={80} /></Field>
             </div>
             <div className="two">
-              <Field label="Telefone da empresa"><input className="input" inputMode="tel" {...campo("telefone")} /></Field>
+              <Field label="Telefone da empresa"><input className="input num" inputMode="tel" value={f.telefone} onChange={(ev) => setF({ ...f, telefone: mascaraFone(ev.target.value) })} placeholder="(19) 3888-7766" /></Field>
               <Field label="E-mail da empresa"><input className="input" type="email" {...campo("email")} /></Field>
             </div>
             <h3 className="h3 oce-form-h">Quem fala pela empresa</h3>
@@ -493,7 +506,7 @@ function AbaDados({ e }: { e: EmpresaT }) {
               <Field label="Cargo" hint="RH, SESMT, dono."><input className="input" {...campo("contato_cargo")} maxLength={80} /></Field>
             </div>
             <div className="two">
-              <Field label="Celular" hint="A convocação para os exames sai por aqui."><input className="input" inputMode="tel" {...campo("contato_telefone")} /></Field>
+              <Field label="Celular" hint="A convocação para os exames sai por aqui."><input className="input num" inputMode="tel" value={f.contato_telefone} onChange={(ev) => setF({ ...f, contato_telefone: mascaraFone(ev.target.value) })} placeholder="(19) 99888-7766" /></Field>
               <Field label="E-mail"><input className="input" type="email" {...campo("contato_email")} /></Field>
             </div>
           </fieldset>
@@ -1565,8 +1578,8 @@ function AbaPedidos({ e }: { e: EmpresaT }) {
   );
 }
 
-/** The request's text and its button, in the tab and in the header's window. */
-function NovoPedido({ empresaId, depois, foco }: { empresaId: number; depois?: () => void; foco?: boolean }) {
+/** The request's text and its button, in the tab (the header's button brings the person here). */
+function NovoPedido({ empresaId, depois }: { empresaId: number; depois?: () => void }) {
   const act = useAction();
   const [texto, setTexto] = useState("");
   useAvisoAoSair(!!texto.trim());
@@ -1577,18 +1590,10 @@ function NovoPedido({ empresaId, depois, foco }: { empresaId: number; depois?: (
   return (
     <form className="form" onSubmit={(ev) => { ev.preventDefault(); void enviar(); }}>
       <Field label="O que a clínica precisa">
-        <textarea className="input" rows={3} value={texto} onChange={(ev) => setTexto(ev.target.value)} maxLength={1000} autoFocus={foco}
+        <textarea className="input" rows={3} value={texto} onChange={(ev) => setTexto(ev.target.value)} maxLength={1000} id="oce-novo-pedido"
           placeholder="Ex.: a descrição das atividades da função Operador de empilhadeira, e o CPF do João da Silva." />
       </Field>
       <div><button type="submit" className="btn primary" disabled={texto.trim().length < 5}><MessageSquareText size={15} aria-hidden />Enviar pedido</button></div>
     </form>
-  );
-}
-
-function PedirDados({ empresaId, onClose }: { empresaId: number; onClose: () => void }) {
-  return (
-    <Drawer centro pequeno title="Pedir dados à empresa" sub="Aparece no portal da empresa, que responde por lá." onClose={onClose}>
-      <NovoPedido empresaId={empresaId} depois={onClose} foco />
-    </Drawer>
   );
 }

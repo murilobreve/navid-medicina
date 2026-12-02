@@ -14,20 +14,20 @@
 
 /* ---------------------------------------------------------------- Indicadores */
 /* the filters: one row above everything they scope */
-.gt-filtros { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 16px; }
+.gt-filtros { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 10px 16px; }
 .gt-filtros .toggle-row { align-self: auto; }
 .gt-filtro-rot { align-self: center; margin-right: 4px; }
-.gt-periodo { text-align: center; margin: -8px 0 0; }
+.gt-periodo { text-align: left; margin: -8px 0 0; }
 @media (max-width: 520px) {
   .gt-filtros { flex-direction: column; align-items: stretch; }
-  .gt-filtros .toggle-row { width: 100%; justify-content: center; }
+  .gt-filtros .toggle-row { width: 100%; justify-content: flex-start; }
   .gt-filtros select.input { width: 100% !important; min-width: 0 !important; }
 }
-/* a chart card's line under its title, centred as the title (styles.css, "centred titles") */
-.gt-sub { text-align: center; margin: -4px 0 0; }
+/* a chart card's line under its title, aligned with it at the left (styles.css) */
+.gt-sub { text-align: left; margin: -4px 0 0; }
 /* the total of each month, written on top of its column */
 .g-grafico text.gt-topo { fill: var(--ink); font-weight: 600; }
-.gt-ver-tabela { display: flex; justify-content: center; }
+.gt-ver-tabela { display: flex; justify-content: flex-start; }
 /* the tables: a total line at the end */
 table.t.gt-t tfoot td { border-top: 1px solid var(--line); font-weight: 600; background: var(--surface-2); }
 table.t.gt-t td.gt-mes { white-space: nowrap; }
@@ -42,12 +42,20 @@ table.t.gt-t th.r, table.t.gt-t td.r { text-align: right; }
 .gt-nome:hover { text-decoration: underline; }
 .gt-ruim { color: var(--bad); font-weight: 600; }
 .gt-atencao { color: var(--warn); font-weight: 600; }
-.gt-emdia { display: flex; align-items: center; gap: 8px; min-width: 220px; }
+.gt-emdia { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 /* the same length on every line, so the bars compare (styles.css stretches .g-medidor: here it sits in the middle) */
-.gt-emdia .g-medidor { display: block; flex: none; width: 120px; align-self: center; }
-.gt-emdia b { min-width: 46px; text-align: right; font-variant-numeric: tabular-nums; }
+.gt-emdia .g-medidor { display: block; flex: none; width: 64px; align-self: center; }
+.gt-emdia b { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
 .gt-emdia .tiny { white-space: nowrap; }
 table.t.gt-t td { padding-top: 12px; padding-bottom: 12px; }
+/* the companies' table fits 1280 px: lean sides, and the long headings of the numbers in two lines */
+@media (min-width: 721px) {
+  table.t.gt-cartoes th, table.t.gt-cartoes td { padding-left: 10px; padding-right: 10px; }
+  table.t.gt-cartoes th:first-child, table.t.gt-cartoes td:first-child { padding-left: 16px; }
+  table.t.gt-cartoes th:last-child, table.t.gt-cartoes td:last-child { padding-right: 16px; }
+  table.t.gt-cartoes th.r { white-space: normal; max-width: 96px; vertical-align: bottom; }
+  table.t.gt-cartoes td.r { white-space: nowrap; }
+}
 /* on a phone the companies become cards: the name on top, the bar across, each number under its name (data-rotulo) */
 @media (max-width: 720px) {
   .gt-card-h { flex-direction: column; align-items: stretch; text-align: left; }
@@ -71,7 +79,7 @@ table.t.gt-t td { padding-top: 12px; padding-bottom: 12px; }
 /* the days to choose (validity, horizon): a label over a row of radios */
 .gt-escolha { gap: 8px; }
 .gt-escolha .toggle-row { width: fit-content; max-width: 100%; }
-.gt-folha { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: center; gap: 12px 16px; }
+.gt-folha { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: flex-start; gap: 12px 16px; }
 .gt-folha .gt-escolha { flex: 0 1 auto; }
 .gt-conferir { display: flex; flex-direction: column; gap: 6px; }
 .gt-conferir > b { font-size: 12.5px; font-weight: 600; }
