@@ -1,73 +1,125 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { BellRing, CalendarCheck, ClipboardList, Ear, FileText, FolderOpen, History, KeyRound, ListOrdered, Lock, Mail, Receipt, Repeat,
-  Send, ShieldCheck, Users, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowRight, BellRing, Mail, QrCode } from "lucide-react";
 import { api } from "../lib/api";
 import { money } from "../lib/format";
 import { onLink } from "../lib/router";
 import { aplicarMarca } from "../lib/marca";
-import { Assinatura, Cena, Icone, Simbolo, type NomeIcone } from "../components/Desenhos";
+import { Assinatura, Icone, Simbolo } from "../components/Desenhos";
 import { LinksLegais } from "../components/LinksLegais";
+import "../sala.css";
 import "../landing.css";
 
 /** What the server says about Navid itself (auth.navid_publico): the team's contacts, when set up, and the plan's price. */
 type Navid = { email: string; whatsapp: string; preco: number | null };
 
-/** The rules the clinic answers for, in one line under the headline: what a buyer checks first. */
+/** One worker's morning in the clinic, step by step: what the record on the photograph shows as the track advances.
+ *  Demonstration data (the page says so): the names are the example clinic's. */
+const PASSOS: { nome: string; hora: string; titulo: string; linhas: [string, string] }[] = [
+  { nome: "Recepção", hora: "07:42", titulo: "Chegou e já está na fila", linhas: ["Pedido feito pelo RH no portal da empresa", "Guia impressa com o preparo de cada exame"] },
+  { nome: "Triagem", hora: "07:51", titulo: "Triagem lançada pela enfermagem", linhas: ["Pressão 120 × 80, acuidade visual 20/20", "Segue para os exames complementares"] },
+  { nome: "Exames", hora: "08:06", titulo: "Audiometria pelo Anexo II", linhas: ["Comparada com o exame de referência", "Sem desencadeamento nem agravamento"] },
+  { nome: "Exame clínico", hora: "08:24", titulo: "Com o médico examinador", linhas: ["Anamnese e exame físico no prontuário", "O diagnóstico fica só com o médico"] },
+  { nome: "ASO", hora: "08:31", titulo: "ASO assinado", linhas: ["QR code que qualquer pessoa confere", "Evento S-2220 na fila do eSocial"] },
+];
+
+/** The rules the clinic answers for: what a buyer checks first. */
 const NORMAS: [string, string][] = [
-  ["NR-7", "PCMSO, ASO e audiometria"], ["NR-1", "PGR e riscos psicossociais"], ["eSocial", "S-2210, S-2220 e S-2240"], ["LGPD", "sigilo médico por área"],
+  ["NR-7", "Periodicidade, exames por risco, audiometria pelo Anexo II e todos os campos do ASO."],
+  ["NR-1", "PGR com inventário e plano de ação, e os riscos psicossociais avaliados com anonimato."],
+  ["eSocial", "S-2210, S-2220 e S-2240 com o prazo de cada um e o arquivo pronto para transmitir."],
+  ["LGPD", "Sigilo médico por função: a empresa recebe apto ou inapto, nunca o diagnóstico."],
 ];
 
-/** What the platform does, in four groups of three, each beside a real screen of it. The screens are in public/lp/
- *  (1280 x 800 for a computer, 390 x 780 for a phone). */
-const GRUPOS: { id: string; titulo: string; icone: NomeIcone; resumo: string; tela: { src: string; alt: string; cel?: boolean }; itens: [LucideIcon, string, string][] }[] = [
-  { id: "rotina", titulo: "O dia da clínica, do pedido ao ASO", icone: "atendimentos",
-    resumo: "Cada colaborador que chega entra na fila certa. Cada profissional vê só quem está esperando por ele.",
-    tela: { src: "/lp/atendimentos.webp", alt: "A fila de atendimentos do dia no Navid, por etapa" }, itens: [
-    [CalendarCheck, "Fila do dia por etapa", "Recepção, triagem, exames complementares, exame clínico e ASO, com o tempo de espera de cada um."],
-    [ListOrdered, "Pedidos das empresas", "O RH pede o exame pelo portal; a recepção confirma o horário e imprime a guia com o preparo."],
-    [Repeat, "Convocação no prazo", "O próximo periódico de cada colaborador sai do PCMSO e da NR-7, e o aviso ao RH vai pronto."],
-  ] },
-  { id: "clinica", titulo: "Exame clínico, complementares e ASO dentro da NR-7", icone: "prontuario",
-    resumo: "Um prontuário ocupacional por colaborador, com o sigilo de cada área e o ASO conferível por QR code.",
-    tela: { src: "/lp/atendimento.webp", alt: "Um atendimento ocupacional no Navid, com a audiometria" }, itens: [
-    [FolderOpen, "Prontuário ocupacional", "Anamnese, exame físico e complementares num só lugar. A empresa recebe apto ou inapto, nunca o diagnóstico."],
-    [Ear, "Audiometria pelo Anexo II", "Audiograma, classificação e comparação com o exame de referência, com desencadeamento e agravamento apontados."],
-    [ClipboardList, "ASO com autenticidade", "O ASO sai com todos os campos da NR-7 e um QR code que qualquer pessoa confere, sem ver o resultado dos exames."],
-  ] },
-  { id: "sst", titulo: "PCMSO, PGR e eSocial no mesmo lugar", icone: "sst",
-    resumo: "Os riscos do PGR definem os exames do PCMSO; os exames feitos viram os eventos do eSocial.",
-    tela: { src: "/lp/sst.webp", alt: "O PGR e o PCMSO de uma empresa cliente no Navid" }, itens: [
-    [ShieldCheck, "PGR com plano de ação", "Inventário de riscos por setor e função, matriz de probabilidade e severidade e o plano de ação com prazos."],
-    [FileText, "PCMSO e relatório analítico", "A matriz de exames por função, o planejamento do ano e o relatório analítico que a NR-7 pede."],
-    [Send, "eSocial S-2210, S-2220 e S-2240", "A fila dos eventos com o prazo de cada um e o XML pronto para conferir e transmitir."],
-  ] },
-  { id: "empresas", titulo: "Um portal e uma fatura para cada empresa", icone: "empresas",
-    resumo: "O RH acompanha os colaboradores pelo celular; a clínica fatura cada cliente pelo contrato dele.",
-    tela: { src: "/lp/portal.webp", alt: "O portal da empresa cliente no celular", cel: true }, itens: [
-    [Users, "Portal do RH", "Cadastro e importação de colaboradores, pedidos de exame, ASOs para baixar e acessos por unidade ou setor."],
-    [BellRing, "Vencimentos à vista", "A empresa vê quem está com exame vencido ou a vencer e recebe o relatório antes do prazo."],
-    [Receipt, "Faturamento sem planilha", "Por exame, por vida ou mensalidade fixa, com Pix na fatura e o fluxo de caixa da clínica ao lado."],
-  ] },
+type Item = [string, string];
+/** What the platform does, in four parts, each beside a real screen of it (public/lp/) or a photograph (public/fotos/). */
+const ROTINA: Item[] = [
+  ["Fila do dia por etapa", "Recepção, triagem, exames complementares, exame clínico e ASO, com o tempo de espera de cada pessoa."],
+  ["Pedidos das empresas", "O RH pede o exame pelo portal; a recepção confirma o horário e imprime a guia com o preparo."],
+  ["Convocação no prazo", "O próximo periódico de cada colaborador sai do PCMSO e da NR-7, e o aviso ao RH vai pronto."],
+];
+const CLINICA: Item[] = [
+  ["Prontuário ocupacional", "Anamnese, exame físico e complementares num só lugar, com o sigilo de cada área."],
+  ["Audiometria pelo Anexo II", "Audiograma, classificação e comparação com o exame de referência, com o agravamento apontado."],
+  ["ASO com autenticidade", "Todos os campos da NR-7 e um QR code que qualquer pessoa confere, sem ver o resultado dos exames."],
+];
+const SST: Item[] = [
+  ["PGR com plano de ação", "Inventário de riscos por setor e função, matriz de probabilidade e severidade e o plano com prazos."],
+  ["PCMSO e relatório analítico", "A matriz de exames por função, o planejamento do ano e o relatório analítico que a NR-7 pede."],
+  ["eSocial sem susto", "A fila dos eventos com o prazo de cada um e o XML pronto para conferir e transmitir."],
+];
+const EMPRESAS: Item[] = [
+  ["Portal do RH", "Cadastro e importação de colaboradores, pedidos de exame, ASOs para baixar e acessos por unidade ou setor."],
+  ["Vencimentos à vista", "A empresa vê quem está com exame vencido ou a vencer e recebe o relatório antes do prazo."],
+  ["Faturamento sem planilha", "Por exame, por vida ou mensalidade fixa, com Pix na fatura e o fluxo de caixa da clínica ao lado."],
+];
+const SIGILO: Item[] = [
+  ["Dados no Brasil, criptografados", "Cada clínica num arquivo só dela, em servidores em São Paulo, com cópia de segurança cifrada toda noite."],
+  ["Cada acesso no seu lugar", "Médico, enfermagem, fonoaudiologia, engenharia e recepção veem só a sua parte do atendimento."],
+  ["Histórico de acessos", "Quem entrou, quando, e o que abriu: o registro fica com a clínica, para qualquer auditoria."],
 ];
 
-/** Security in a few true lines, not more cards. */
-const SIGILO: [LucideIcon, string, string][] = [
-  [Lock, "Dados no Brasil, criptografados", "Cada clínica num arquivo só dela, em servidores em São Paulo, com cópia de segurança cifrada toda noite."],
-  [KeyRound, "Cada acesso no seu lugar", "Médico, enfermagem, fonoaudiologia, engenharia e recepção veem só a sua parte. A empresa recebe só apto ou inapto."],
-  [History, "Histórico de acessos", "Quem entrou, quando, e o que abriu: o registro fica com a clínica, para qualquer auditoria."],
-];
+const foto = (nome: string, grande: number, pequena: number) => ({ src: `/fotos/${nome}-${grande}.webp`, srcSet: `/fotos/${nome}-${pequena}.webp ${pequena}w, /fotos/${nome}-${grande}.webp ${grande}w` });
 
-/** On the phone the four groups fold (only their titles show, the first one open): the page stays short. */
-function useCelular() {
-  const q = "(max-width: 640px)";
-  const [cel, setCel] = useState(() => typeof window.matchMedia === "function" && window.matchMedia(q).matches);
+function Itens({ itens }: { itens: Item[] }) {
+  return <dl className="lp-itens">{itens.map(([t, d]) => <div key={t}><dt>{t}</dt><dd>{d}</dd></div>)}</dl>;
+}
+
+/** The record on the photograph and the track under it: the five steps of one exam, advancing on their own until the
+ *  visitor takes over (a press on a step, the pointer or the focus on the record). With reduced motion, the last step. */
+function Jornada() {
+  const parado = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const [passo, setPasso] = useState(parado ? PASSOS.length - 1 : 0);
+  const [sozinho, setSozinho] = useState(!parado);
+  const pausa = useRef(false);
   useEffect(() => {
-    if (typeof window.matchMedia !== "function") return;
-    const m = window.matchMedia(q), f = () => setCel(m.matches);
-    m.addEventListener("change", f);
-    return () => m.removeEventListener("change", f);
-  }, []);
-  return cel;
+    if (!sozinho) return;
+    const t = window.setInterval(() => { if (!pausa.current) setPasso((p) => (p + 1) % PASSOS.length); }, 3400);
+    return () => window.clearInterval(t);
+  }, [sozinho]);
+  const p = PASSOS[passo];
+  const ir = (i: number) => { setSozinho(false); setPasso(i); };
+  const teclas = (e: React.KeyboardEvent) => {
+    const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!d) return;
+    e.preventDefault();
+    const n = (passo + d + PASSOS.length) % PASSOS.length;
+    ir(n);
+    (e.currentTarget.children[n] as HTMLElement | undefined)?.focus();
+  };
+  return (
+    <>
+      <div className="lp-ficha sala-ficha" id="lp-ficha" role="tabpanel" aria-labelledby={`lp-passo-${passo}`}
+        onPointerEnter={() => { pausa.current = true; }} onPointerLeave={() => { pausa.current = false; }}>
+        <div className="lp-ficha-quem">
+          <span className="lp-ficha-ini" aria-hidden>AB</span>
+          <span><b>André Batista</b><span>Soldador, Metal Vale · Admissional</span></span>
+        </div>
+        <div className="lp-ficha-passo" key={passo}>
+          <div className="lp-ficha-topo">
+            <span className="sala-trilho" aria-hidden>{PASSOS.map((x, i) => <i key={x.nome} className={i < passo ? "feito" : i === passo ? "agora" : ""} />)}</span>
+            <span className="lp-ficha-hora">{p.hora}</span>
+          </div>
+          <b className="lp-ficha-titulo">{p.titulo}{passo === PASSOS.length - 1 && <span className="sala-selo">Apto</span>}</b>
+          <ul>{p.linhas.map((l) => <li key={l}>{l}</li>)}</ul>
+        </div>
+      </div>
+      <div className="lp-aviso sala-ficha" aria-hidden>
+        <BellRing size={17} />
+        <span><b>3 exames vencem em 30 dias</b><span>O aviso ao RH já está pronto</span></span>
+      </div>
+      <div className="lp-trilho">
+        <div className={`lp-trilho-passos ${sozinho ? "sozinho" : ""}`} role="tablist" aria-label="As etapas de um exame ocupacional" onKeyDown={teclas}>
+          {PASSOS.map((x, i) => (
+            <button key={x.nome} type="button" role="tab" id={`lp-passo-${i}`} aria-selected={i === passo} aria-controls="lp-ficha" tabIndex={i === passo ? 0 : -1}
+              className={i < passo ? "feito" : i === passo ? "agora" : ""} onClick={() => ir(i)}>
+              <i aria-hidden /><span>{x.nome}</span>
+            </button>
+          ))}
+        </div>
+        <span className="lp-demo">Dados de demonstração</span>
+      </div>
+    </>
+  );
 }
 
 /** A footer contact: only the ones with somewhere to go. */
@@ -75,102 +127,155 @@ function Contato({ href, rotulo, children }: { href: string; rotulo: string; chi
   return <a className="lp-contato" href={href} target="_blank" rel="noopener noreferrer">{children}<span>{rotulo}</span></a>;
 }
 
-/** Navid's public page: what an occupational health clinic gets, by area beside real screens, the rules it covers, the price and the way in. */
+/** Navid's public page, for the owner of an occupational health clinic: care happening and the record it produces, the
+ *  rules the system applies, its four parts beside real screens, medical secrecy, and the way in. */
 export default function Landing({ cobranca = false }: { cobranca?: boolean }) {
   useEffect(() => { aplicarMarca(null); document.title = "Navid · Medicina do Trabalho"; }, []);
   const [navid, setNavid] = useState<Navid | null>(null);
   useEffect(() => { api.get<Navid>("/auth/navid").then(setNavid, () => {}); }, []);
-  const cel = useCelular();
   const oferta = cobranca ? "30 dias grátis, sem cartão." : "Gratuito durante a fase de testes.";
   const contatos = navid && (navid.email || navid.whatsapp);
 
   return (
-    <div className="lp">
-      <header className="lp-top">
-        <a className="lp-logo" href="/" onClick={onLink("/")} aria-label="Navid, página inicial"><Assinatura largura={130} /></a>
-        <nav className="row" style={{ gap: 6 }}>
-          <a className="btn ghost lp-largo" href="#recursos">Recursos</a>
-          <a className="btn ghost" href="/entrar" onClick={onLink("/entrar")}><span className="hide-sm">Já tenho clínica</span><span className="so-cel">Entrar</span></a>
-          <a className="btn primary" href="/criar" onClick={onLink("/criar")}>Criar clínica</a>
+    <div className="sala lp">
+      <header className="lp-topo sala-largo">
+        <a className="lp-logo" href="/" onClick={onLink("/")} aria-label="Navid, página inicial"><Assinatura largura={118} /></a>
+        <nav aria-label="Seções da página">
+          <a href="#recursos">O que faz</a>
+          <a href="#normas">Normas</a>
+          <a href="#sigilo">Sigilo</a>
         </nav>
+        <div className="lp-topo-acoes">
+          <a className="lp-entrar" href="/entrar" onClick={onLink("/entrar")}>Entrar</a>
+          <a className="sala-btn pequeno" href="/criar" onClick={onLink("/criar")}>Criar clínica</a>
+        </div>
       </header>
 
       <main id="conteudo">
-      <section className="lp-hero">
-        <div className="lp-hero-t">
-          <span className="contexto">Navid · Medicina do Trabalho</span>
-          <h1>Do pedido do RH<br />ao ASO assinado.<br /><span className="lp-para">Tudo dentro da norma.</span></h1>
-          <p className="lp-lead">O sistema da clínica de medicina do trabalho: atendimentos, exames complementares, audiometria, PCMSO, PGR e eSocial
-            num só lugar, com a NR-7 e a NR-1 aplicadas em cada passo. Cada empresa cliente acompanha os seus colaboradores pelo próprio portal.</p>
-          <div className="row wrap" style={{ gap: 10, alignItems: "center" }}>
-            <a className="btn primary lg" href="/criar" onClick={onLink("/criar")}>Criar minha clínica</a>
-            <a className="btn lg" href="#recursos">Ver o que o Navid faz</a>
-          </div>
-          <p className="small muted"><b className="selo-gratis">{oferta}</b></p>
-        </div>
-        <Cena nome="clinica-ocupacional" className="lp-cena" />
-      </section>
-
-      <section className="lp-normas" aria-label="Normas que o Navid acompanha">
-        <ul>
-          {NORMAS.map(([n, d]) => <li key={n}><b>{n}</b><span>{d}</span></li>)}
-        </ul>
-      </section>
-
-      <section className="lp-sec lp-grupos" id="recursos" aria-label="Recursos">
-        {GRUPOS.map((g, i) => {
-          const titulo = <h2 id={`lp-${g.id}`} className="row" style={{ gap: 12 }}><Icone nome={g.icone} size={30} aceso /><span>{g.titulo}</span></h2>;
-          const corpo = (
-            <div className={`lp-grupo-c ${i % 2 ? "inv" : ""}`}>
-              <div className="lp-grupo-t">
-                {!cel && titulo}
-                <p className="muted lp-grupo-r">{g.resumo}</p>
-                <ul className="lp-itens">
-                  {g.itens.map(([Ic, t, d]) => (
-                    <li key={t}><span className="lp-card-ic" aria-hidden><Ic size={22} strokeWidth={1.75} /></span><span className="col" style={{ gap: 2 }}><h3>{t}</h3><p>{d}</p></span></li>
-                  ))}
-                </ul>
+        <section className="lp-abre sala-largo" aria-labelledby="lp-h1">
+          <div className="lp-painel sala-campo">
+            <img className="lp-painel-foto" {...foto("medica-atendendo", 1600, 800)} sizes="(max-width: 860px) 100vw, 66vw" width={1600} height={1267}
+              alt="Médica do trabalho, de jaleco e estetoscópio, sorri para o trabalhador que está atendendo" fetchPriority="high" decoding="async" />
+            <div className="lp-fala">
+              <h1 id="lp-h1">Do pedido do RH ao ASO assinado.</h1>
+              <p className="lp-lead">O sistema da clínica de medicina do trabalho. Fila, exames, audiometria, PCMSO, PGR e eSocial num só lugar,
+                com a NR-7 e a NR-1 aplicadas em cada passo.</p>
+              <div className="lp-acoes">
+                <a className="sala-btn sinal" href="/criar" onClick={onLink("/criar")}>Criar minha clínica <ArrowRight size={18} aria-hidden /></a>
+                <a className="sala-btn quieto" href="#recursos">Ver por dentro</a>
               </div>
-              <figure className={`lp-tela ${g.tela.cel ? "cel" : ""}`}>
-                <img src={g.tela.src} alt={g.tela.alt} loading="lazy" decoding="async" width={g.tela.cel ? 390 : 1280} height={g.tela.cel ? 780 : 800} />
+              <p className="lp-oferta sala-apoio">{oferta}</p>
+            </div>
+            <Jornada />
+          </div>
+        </section>
+
+        <section className="lp-normas sala-largo" id="normas" aria-labelledby="lp-normas-t">
+          <h2 id="lp-normas-t">A norma já vem aplicada.</h2>
+          <dl>
+            {NORMAS.map(([n, d]) => <div key={n}><dt>{n}</dt><dd>{d}</dd></div>)}
+          </dl>
+        </section>
+
+        <div id="recursos" className="lp-partes sala-largo">
+          <section className="lp-parte agua" aria-labelledby="lp-rotina">
+            <div className="lp-parte-t">
+              <h2 id="lp-rotina">O dia da clínica, do pedido ao ASO.</h2>
+              <p className="sala-apoio">Cada colaborador que chega entra na fila certa. Cada profissional vê só quem está esperando por ele.</p>
+              <Itens itens={ROTINA} />
+            </div>
+            <figure className="sala-tela lp-sangra">
+              <img src="/lp/atendimentos.webp" alt="A fila de atendimentos do dia no Navid, com uma coluna para cada etapa" loading="lazy" decoding="async" width={1280} height={800} />
+            </figure>
+          </section>
+
+          <section className="lp-parte foto" aria-labelledby="lp-clinica">
+            <div className="lp-parte-arte">
+              <figure className="sala-foto">
+                <img {...foto("exame-pressao", 1400, 700)} sizes="(max-width: 860px) 100vw, 46vw" width={1400} height={933} loading="lazy" decoding="async"
+                  alt="Médica mede a pressão de uma paciente sentada à mesa do consultório" />
+              </figure>
+              <figure className="sala-tela lp-sobre">
+                <img src="/lp/atendimento.webp" alt="Um atendimento no Navid, com a audiometria e os audiogramas das duas orelhas" loading="lazy" decoding="async" width={1280} height={800} />
               </figure>
             </div>
-          );
-          return cel
-            ? <details key={g.id} className="lp-grupo" open={i === 0}><summary>{titulo}</summary>{corpo}</details>
-            : <section key={g.id} className="lp-grupo" aria-labelledby={`lp-${g.id}`}>{corpo}</section>;
-        })}
-      </section>
+            <div className="lp-parte-t">
+              <h2 id="lp-clinica">Exame clínico e ASO dentro da NR-7.</h2>
+              <p className="sala-apoio">Um prontuário ocupacional por colaborador. A empresa recebe apto ou inapto, nunca o diagnóstico.</p>
+              <Itens itens={CLINICA} />
+            </div>
+          </section>
 
-      <section className="lp-sec lp-sigilo" aria-labelledby="lp-sigilo-t">
-        <h2 id="lp-sigilo-t">Sigilo médico de verdade</h2>
-        <p className="muted lp-sigilo-r">O resultado dos exames fica no prontuário. A empresa recebe o que a lei manda: a conclusão do ASO.</p>
-        <ul>
-          {SIGILO.map(([Ic, t, d]) => <li key={t}><Ic size={22} strokeWidth={1.75} aria-hidden /><span className="col" style={{ gap: 2 }}><b>{t}</b><span className="muted">{d}</span></span></li>)}
-        </ul>
-      </section>
+          <section className="lp-parte sala-campo" aria-labelledby="lp-sst">
+            <div className="lp-parte-t">
+              <h2 id="lp-sst">PCMSO, PGR e eSocial se conversam.</h2>
+              <p className="sala-apoio">Os riscos do PGR definem os exames do PCMSO. Os exames feitos viram os eventos do eSocial.</p>
+              <Itens itens={SST} />
+            </div>
+            <figure className="sala-tela lp-sangra">
+              <img src="/lp/sst.webp" alt="O PGR de uma empresa cliente no Navid, com o inventário de riscos por setor" loading="lazy" decoding="async" width={1280} height={800} />
+            </figure>
+          </section>
 
-      <section className="lp-final" aria-labelledby="lp-final-t">
-        <h2 id="lp-final-t">Sua clínica no Navid em 3 minutos</h2>
-        <p>Cadastre a clínica, importe as empresas e os colaboradores, e o primeiro atendimento já sai com ASO. {oferta}{cobranca && navid?.preco ? ` Depois, o Plano Básico custa ${money(navid.preco, true)} por mês.` : ""}</p>
-        <div className="row wrap" style={{ gap: 10, justifyContent: "center" }}>
-          <a className="btn primary lg" href="/criar" onClick={onLink("/criar")}>Criar minha clínica</a>
-          <a className="btn lg" href="/entrar" onClick={onLink("/entrar")}>Já tenho clínica</a>
+          <section className="lp-parte foto inv" aria-labelledby="lp-empresas">
+            <div className="lp-parte-t">
+              <h2 id="lp-empresas">Um portal e uma fatura para cada empresa.</h2>
+              <p className="sala-apoio">O RH acompanha os colaboradores pelo celular. A clínica fatura cada cliente pelo contrato dele.</p>
+              <Itens itens={EMPRESAS} />
+            </div>
+            <div className="lp-parte-arte">
+              <figure className="sala-foto alta">
+                <img {...foto("rh-computador", 1000, 500)} sizes="(max-width: 860px) 100vw, 36vw" width={1000} height={1250} loading="lazy" decoding="async"
+                  alt="Profissional de RH trabalha ao computador numa mesa de escritório" />
+              </figure>
+              <figure className="sala-tela celular lp-sobre">
+                <img src="/lp/portal.webp" alt="O portal da empresa no celular, com a lista de colaboradores e a situação de cada exame" loading="lazy" decoding="async" width={390} height={780} />
+              </figure>
+            </div>
+          </section>
         </div>
-      </section>
+
+        <section className="lp-sigilo sala-largo" id="sigilo" aria-labelledby="lp-sigilo-t">
+          <div className="lp-sigilo-t">
+            <h2 id="lp-sigilo-t">Sigilo médico de verdade.</h2>
+            <p className="sala-apoio">O resultado dos exames fica no prontuário. A empresa recebe o que a lei manda: a conclusão do ASO, que qualquer pessoa
+              confere pelo <QrCode size={17} aria-hidden /> QR code.</p>
+          </div>
+          <dl>
+            {SIGILO.map(([t, d]) => <div key={t}><dt>{t}</dt><dd>{d}</dd></div>)}
+          </dl>
+        </section>
+
+        <section className="lp-fecha sala-largo" aria-labelledby="lp-fecha-t">
+          <div className="lp-painel fecha sala-campo">
+            <img className="lp-painel-foto" {...foto("trabalhador-capacete", 1200, 600)} sizes="(max-width: 860px) 100vw, 50vw" width={1200} height={1042} loading="lazy" decoding="async"
+              alt="Trabalhador de capacete branco e óculos olha para a câmera" />
+            <div className="lp-fala">
+              <h2 id="lp-fecha-t">Sua clínica no Navid em três minutos.</h2>
+              <p className="lp-lead">Cadastre a clínica, traga as empresas e os colaboradores numa planilha, e o primeiro atendimento já sai com ASO.
+                {cobranca && navid?.preco ? ` Depois do período grátis, o Plano Básico custa ${money(navid.preco, true)} por mês.` : ""}</p>
+              <div className="lp-acoes">
+                <a className="sala-btn sinal" href="/criar" onClick={onLink("/criar")}>Criar minha clínica <ArrowRight size={18} aria-hidden /></a>
+                <a className="sala-btn quieto" href="/entrar" onClick={onLink("/entrar")}>Já tenho clínica</a>
+              </div>
+              <p className="lp-oferta sala-apoio">{oferta} Em teste com uma clínica de medicina do trabalho de verdade.</p>
+            </div>
+          </div>
+        </section>
       </main>
 
-      <footer className="lp-foot">
-        <div className="lp-foot-col">
-          <span className="row" style={{ gap: 8 }}><Simbolo largura={34} /><span>Navid · Medicina do Trabalho</span></span>
-          <span>© {new Date().getFullYear()} Navid · Medicina do Trabalho. Todos os direitos reservados.</span>
+      <footer className="lp-pe sala-largo">
+        <div>
+          <span className="lp-pe-marca"><Simbolo largura={30} /><b>Navid · Medicina do Trabalho</b></span>
+          <span>© {new Date().getFullYear()} Navid. Todos os direitos reservados.</span>
+          <span>Fotos de banco de imagens.</span>
         </div>
-        <div className="lp-foot-col">
+        <div>
           <b>Navid</b>
           <LinksLegais mesmaAba />
         </div>
         {contatos && (
-          <div className="lp-foot-col">
+          <div>
             <b>Contato</b>
             {navid.whatsapp && <Contato href={`https://wa.me/${navid.whatsapp}`} rotulo="WhatsApp"><Icone nome="contato-whatsapp" size={16} /></Contato>}
             {navid.email && <Contato href={`mailto:${navid.email}`} rotulo={navid.email}><Mail size={16} aria-hidden /></Contato>}
