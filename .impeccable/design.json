@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-07T14:30:00Z",
+  "generatedAt": "2026-12-07T15:00:00Z",
   "title": "Design System: Navid Medicina do Trabalho, páginas públicas",
   "extensions": {
     "colorMeta": {
@@ -636,7 +636,7 @@
       },
       {
         "name": "A Regra da Mesa",
-        "body": "Uma ficha fica sobre a fotografia, nunca sobre as palavras, e a pelo menos 24px delas.",
+        "body": "Uma ficha fica sobre a fotografia, na ponta da mesa: junto à borda direita do painel, no alto ou no pé. Nunca cobre um rosto nem o ato do exame, e nunca fica sobre as palavras. Quando a largura não dá para todas, as fichas menores saem e fica a que está em leitura.",
         "section": "layout"
       },
       {
@@ -651,7 +651,7 @@
       }
     ],
     "dos": [
-      "Do abrir cada página pública com um painel de campo que contenha uma fotografia real, as palavras na coluna da esquerda e pelo menos um registro do sistema pousado sobre a fotografia.",
+      "Do abrir cada página pública com um painel de campo que contenha uma fotografia real, as palavras na coluna da esquerda e pelo menos um registro do sistema pousado sobre a fotografia, junto à borda direita.",
       "Do usar os tokens de `.sala` pelo nome (`--campo`, `--sinal`, `--chao`, `--papel`, `--agua`, `--tinta`, `--fio`), para que a mesma peça funcione com as cores do Navid e com as de qualquer clínica.",
       "Do dar a ação principal de um painel de campo ao botão de sinal e a segunda ao botão quieto, lado a lado.",
       "Do mostrar o sistema por capturas reais e por fragmentos fiéis das telas, e dizer na própria peça quando o dado é de exemplo.",
@@ -666,7 +666,7 @@
       "Don't pintar com o sinal nada que não se aperte ou que não seja o passo de agora.",
       "Don't levar o âmbar do Navid ao site de uma clínica, fora do capacete da marca do Navid.",
       "Don't pôr sombra em painel, nem usar sombra de preto puro: as sombras são de `rgb(8 34 38)`.",
-      "Don't pousar uma ficha sobre as palavras da capa, nem pôr legenda de tela sobre uma fotografia.",
+      "Don't pousar uma ficha sobre um rosto, sobre o ato do exame ou sobre as palavras da capa, nem pôr legenda de tela sobre uma fotografia.",
       "Don't usar aqui classes ou tokens de `web/src/styles.css`, nem levar classes `.sala` para dentro do sistema: são dois mundos vizinhos.",
       "Don't redesenhar a marca do capacete nem trocar a cor do capacete na marca do Navid."
     ]

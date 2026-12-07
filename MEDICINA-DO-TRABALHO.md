@@ -191,6 +191,15 @@ A medicina do trabalho ganhou identidade própria, fiel ao Navid na estrutura e 
 - **Ferramenta de trabalho:** títulos e abas à esquerda com as ações à direita, abas sublinhadas, tabelas que viram cartões no celular, índice de etapas fixo no atendimento, cadastro rápido de quem chega sem cadastro, eSocial agrupado por empresa, planilha modelo na importação.
 - **Fora do app:** landing, e-mails, página sem conexão e folhas impressas (ASO numa página A4, PGR, PCMSO, proposta, fatura) na mesma marca (`app/folhas.py`, `app/envio.py`).
 
+## Páginas públicas (07/12/2026)
+
+As duas páginas que quem está de fora vê foram refeitas num mundo próprio, "Sala de exame", registrado em [DESIGN.md](DESIGN.md) (o contexto do produto está em [PRODUCT.md](PRODUCT.md)). O sistema por dentro continua com o visual descrito acima.
+
+- **Página inicial do Navid (`/`)**, para o dono de uma clínica: uma fotografia real de exame no topo, com as fichas do sistema sobre ela (o atendimento, a fila do dia, os exames a vencer) e as cinco etapas do exame, que se podem apertar; as normas que o sistema aplica; quatro partes ao lado de telas reais recortadas; sigilo; e a chamada para criar a clínica.
+- **Site de cada clínica (`/c/<clínica>`, o "Meu site")**, para o RH de uma empresa: a mesma linguagem com as cores da clínica, a chamada "Peça uma proposta", a linha do responsável técnico com o CRM, serviços em lista, "Como contratar" em passos, perguntas, artigos e onde fica. Todas as opções do assistente (estilo, letras, capa, logo, cores próprias) continuam valendo.
+- **Fotos:** são de banco de imagens gratuito, provisórias (`web/public/fotos/CREDITOS.md` diz de onde veio cada uma). No site da clínica, a capa e as fotos enviadas pela clínica entram no lugar delas, e enquanto não houver a foto leva a etiqueta "Foto ilustrativa".
+- **Nada inventado:** não há cliente, número nem depoimento nas páginas. Os registros mostrados são de demonstração e dizem isso.
+
 ## O que ainda não é real (próximos passos)
 
 - **Transmissão do eSocial**: o Navid prepara os eventos, os prazos, os rascunhos e o lote; transmitir pede a procuração eletrônica do perfil "eSocial – Grupo SST" e um software que assine (ou uma integração própria, com recibos e o retorno do eSocial).

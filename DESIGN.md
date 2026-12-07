@@ -250,13 +250,13 @@ No site da clínica os mesmos nomes recebem outros valores. `tons(cor, cor_escur
 
 A página é uma coluna de até `largura` (1320px), com `margem` de cada lado, feita de painéis grandes empilhados sobre o chão. Dentro de um painel o respiro é `dentro`; entre seções do site, `entre`; dois painéis seguidos ficam a uma `margem` um do outro, como duas janelas da mesma parede.
 
-A capa é um painel de campo com altura mínima de `clamp(540px, 100svh - 112px, 700px)`: as palavras na primeira coluna (46% da largura), a fotografia sob os dois terços da direita (começa em 32%) e as fichas na segunda coluna, nunca sobre as palavras. O trilho de passos corre ao longo do pé do painel. O fechamento repete o mesmo painel, mais baixo.
+A capa é um painel de campo com altura mínima de `clamp(540px, 100svh - 112px, 700px)`: as palavras na primeira coluna (46% da largura), a fotografia sob os dois terços da direita (começa em 32%, ancorada pela borda direita) e as fichas na segunda coluna, encostadas à borda direita do painel: as fichas menores (o aviso de vencimento, a lista) empilhadas no alto, a ficha em leitura (o exame, o ASO) no pé, acima do trilho. O meio da fotografia, onde estão os rostos e o ato do exame, fica livre. O trilho de passos corre ao longo do pé do painel. O fechamento repete o mesmo painel, mais baixo.
 
 As seções de leitura usam um par fixo: título à esquerda, conteúdo à direita (`.8fr` e `2fr`, com vão de `clamp(24px, 4vw, 64px)`). Listas ficam em duas ou três colunas sob fios. Nas partes do produto, a tela do sistema sangra pela borda direita e inferior do painel.
 
-Quebras observadas: 1340px (some o link "entrar" do topo do site), 1240px (some a ficha da fila), 1180px (a navegação do site vira menu), 1080px (a coluna das palavras passa a 52% e fica uma ficha só), 860px (tudo em uma coluna), 520px (ajustes de telefone). Abaixo de 860px a capa se lê de cima para baixo: palavras e ação, fotografia (dissolvida no topo), fichas pousadas sobre o pé da fotografia, trilho. Alvos de toque têm 44px no mínimo; os botões da capa ocupam a largura.
+Quebras observadas: 1340px (some o link "entrar" do topo do site), 1240px (some a ficha da fila), 1180px (a navegação do site vira menu), 1080px (a coluna das palavras passa a 52% e fica uma ficha só), 860px (tudo em uma coluna), 520px (ajustes de telefone). Abaixo de 860px a capa se lê de cima para baixo: palavras e ação, fotografia (dissolvida no topo), fichas pousadas sobre a beira de baixo da fotografia, trilho. Alvos de toque têm 44px no mínimo; os botões da capa ocupam a largura.
 
-**A Regra da Mesa.** Uma ficha fica sobre a fotografia, nunca sobre as palavras, e a pelo menos 24px delas.
+**A Regra da Mesa.** Uma ficha fica sobre a fotografia, na ponta da mesa: junto à borda direita do painel, no alto ou no pé. Nunca cobre um rosto nem o ato do exame, e nunca fica sobre as palavras. Quando a largura não dá para todas, as fichas menores saem e fica a que está em leitura.
 
 ## Elevation & Depth
 
@@ -309,7 +309,7 @@ Os passos de um caminho em ordem, cada um com uma barra baixa sobre o nome: `cam
 
 ### Telas e fotografias
 - **Tela:** captura real do sistema (`web/public/lp/`), mostrada inteira, com raio de 14px e a sombra de tela; a legenda fica acima ou abaixo dela, no chão, nunca sobre a imagem.
-- **Fotografia:** sem tingimento, numa janela de `raio-painel` ou sob um painel de campo. As fotografias atuais são de banco de imagens, provisórias, com origem em `web/public/fotos/CREDITOS.md` e num `.json` ao lado de cada arquivo. No site da clínica, uma fotografia de banco leva a etiqueta "Foto ilustrativa" sobre ela, e as fotos da própria clínica a substituem.
+- **Fotografia:** sem tingimento, numa janela de `raio-painel` ou sob um painel de campo. As fotografias atuais são de banco de imagens, provisórias, com origem em `web/public/fotos/CREDITOS.md` e num `.json` ao lado de cada arquivo. No site da clínica, a capa sem foto própria usa a fotografia da sala de exame (`exame-pressao`, a médica medindo a pressão de uma trabalhadora), a mesma da página inicial. Uma fotografia de banco leva a etiqueta "Foto ilustrativa", pequena e sólida, no canto direito da faixa do trilho, e as fotos da própria clínica a substituem.
 
 ### Navigation
 Barra clara sobre o chão: a marca à esquerda (a assinatura do Navid com 118px; no site, o retrato ou as iniciais da clínica e o nome em display 650 de 19px), links em pílula de 15px em `tinta-2` que ganham fundo `agua` no hover, e à direita um link de texto e o botão pequeno. No site a barra é fixa no topo com 76px e, abaixo de 1180px, vira um menu que abre como uma ficha.
@@ -321,12 +321,12 @@ Serviços, normas, equipe, perguntas e artigos são listas: o nome em display, g
 Cada escolha do assistente é a mesma sala com outros valores, por atributos em `.site`.
 - **Estilo** (`data-estilo`): Sóbrio (cantos de 6px, chão neutro, títulos 600), Acolhedor (cantos de 28 a 52px, chão quente tingido pela cor da clínica, fios todos de 1px), Moderno (cantos de 14px, chão branco, títulos 800 e maiores, fios de 3px na cor da clínica), Natural (terra e papel, chão `#F6F1E7`), Minimalista (cantos de 4px; nenhuma cor é dona de painel: o campo vira papel numa moldura fina, a fotografia é cortada reta e a cor da clínica fica só no que se aperta).
 - **Letras** (`data-fonte-site`): troca só o display. Clássica (Newsreader, 500), Moderna (Inter Tight, 700), Arredondada (Nunito, 800). O texto continua em IBM Plex Sans.
-- **Capa** (`data-capa`): a fotografia dissolvida no campo (padrão), numa janela ao lado das palavras, de fundo com o campo como folha sobre ela, ou só texto, sem fotografia.
+- **Capa** (`data-capa`): a fotografia dissolvida no campo (padrão, com a lista no alto à direita e o fragmento do ASO no pé à direita); numa janela ao lado das palavras (só o fragmento do ASO, no pé da janela); de fundo, presa pelo topo, com uma faixa de pelo menos 22vw reservada aos rostos e o campo como folha sob ela segurando as palavras; ou só texto, sem fotografia.
 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** abrir cada página pública com um painel de campo que contenha uma fotografia real, as palavras na coluna da esquerda e pelo menos um registro do sistema pousado sobre a fotografia.
+- **Do** abrir cada página pública com um painel de campo que contenha uma fotografia real, as palavras na coluna da esquerda e pelo menos um registro do sistema pousado sobre a fotografia, junto à borda direita.
 - **Do** usar os tokens de `.sala` pelo nome (`--campo`, `--sinal`, `--chao`, `--papel`, `--agua`, `--tinta`, `--fio`), para que a mesma peça funcione com as cores do Navid e com as de qualquer clínica.
 - **Do** dar a ação principal de um painel de campo ao botão de sinal e a segunda ao botão quieto, lado a lado.
 - **Do** mostrar o sistema por capturas reais e por fragmentos fiéis das telas, e dizer na própria peça quando o dado é de exemplo.
@@ -341,6 +341,6 @@ Cada escolha do assistente é a mesma sala com outros valores, por atributos em 
 - **Don't** pintar com o sinal nada que não se aperte ou que não seja o passo de agora.
 - **Don't** levar o âmbar do Navid ao site de uma clínica, fora do capacete da marca do Navid.
 - **Don't** pôr sombra em painel, nem usar sombra de preto puro: as sombras são de `rgb(8 34 38)`.
-- **Don't** pousar uma ficha sobre as palavras da capa, nem pôr legenda de tela sobre uma fotografia.
+- **Don't** pousar uma ficha sobre um rosto, sobre o ato do exame ou sobre as palavras da capa, nem pôr legenda de tela sobre uma fotografia.
 - **Don't** usar aqui classes ou tokens de `web/src/styles.css`, nem levar classes `.sala` para dentro do sistema: são dois mundos vizinhos.
 - **Don't** redesenhar a marca do capacete nem trocar a cor do capacete na marca do Navid.
