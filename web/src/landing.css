@@ -1,0 +1,99 @@
+/* Navid's public page (pages/Landing.tsx): loaded with it, never by the app's other screens */
+.lp { min-height: 100vh; background: var(--bg); color: var(--ink); }
+.lp a:not(.btn) { color: inherit; }
+.lp-top { position: sticky; top: 0; z-index: 10; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px clamp(16px, 4vw, 48px);
+  background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: saturate(1.2) blur(8px); border-bottom: 1px solid var(--line-soft); }
+@supports not (backdrop-filter: blur(1px)) { .lp-top { background: var(--bg); } }
+.lp-logo { display: flex; align-items: center; gap: 10px; text-decoration: none; }
+.lp-logo svg { width: 32px; height: 32px; }
+.lp-hero { display: grid; grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.2fr); gap: clamp(24px, 4vw, 64px); align-items: center;
+  padding: clamp(32px, 6vw, 88px) clamp(16px, 4vw, 48px) clamp(40px, 6vw, 72px); max-width: 1360px; margin: 0 auto; }
+.lp-hero-t { display: flex; flex-direction: column; gap: 18px; }
+.lp-hero h1 { font-size: clamp(34px, 4.6vw, 60px); line-height: 1.06; letter-spacing: -0.014em; }
+.lp-lead { font-size: 17px; line-height: 1.6; color: var(--muted); max-width: 54ch; }
+.lp-sec { max-width: 1360px; margin: 0 auto; padding: clamp(40px, 6vw, 80px) clamp(16px, 4vw, 48px); }
+.lp-sec h2 { font-size: clamp(26px, 3vw, 38px); letter-spacing: -0.012em; }
+.lp-foot { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 24px clamp(16px, 4vw, 48px) 40px; color: var(--muted); font-size: 13px; }
+.lp-foot svg { width: 22px; height: 22px; color: var(--ink); }
+@media (max-width: 900px) {
+  .lp-hero { grid-template-columns: minmax(0, 1fr); }
+  .lp-top .lp-largo { display: none; }
+}
+.lp-top .assinatura { width: 130px; }
+.lp-cena { width: 100%; max-width: 620px; justify-self: center; }
+.lp-hero h1 { font-size: clamp(38px, 5vw, 58px); letter-spacing: -0.04em; }
+@media (max-width: 520px) {
+  .lp-top { padding: 10px 14px; }
+  .lp-top .btn { padding: 7px 11px; font-size: 13px; min-height: 36px; }
+  .lp-top .assinatura { width: 104px; }
+}
+/* Navid's public page: the rules it covers in one strip, four groups beside real screens (folded on the phone),
+   security in three lines, a last call and the footer */
+.lp-normas { max-width: 1360px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 48px); }
+.lp-normas ul { list-style: none; margin: 0; padding: 18px 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 32px;
+  border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.lp-normas li { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-left: 14px; border-left: 3px solid var(--brand); }
+.lp-normas b { font: 700 18px/1.2 var(--font-display); letter-spacing: -0.01em; color: var(--ink); }
+.lp-normas span { color: var(--muted); font-size: 13.5px; line-height: 1.4; }
+@media (max-width: 900px) { .lp-normas ul { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.lp-sigilo-r { margin: 10px 0 0; font-size: 16px; max-width: 60ch; }
+.lp-grupos { display: flex; flex-direction: column; gap: clamp(44px, 6vw, 80px); }
+.lp-grupo h2 { font-size: clamp(22px, 2.4vw, 30px); margin: 0 0 20px; align-items: center; }
+.lp-grupo-c { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: clamp(24px, 4vw, 64px); align-items: center; }
+.lp-grupo-c.inv .lp-tela { order: -1; }
+.lp-grupo-r { margin: 0 0 20px; font-size: 16px; line-height: 1.55; }
+.lp-itens { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 18px; }
+.lp-itens li { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 14px; align-items: start; }
+.lp-itens .lp-card-ic { width: 44px; height: 44px; border-radius: 12px; }
+.lp-itens h3 { margin: 0; font-size: 16px; }
+.lp-itens p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.lp-tela { margin: 0; min-width: 0; }
+.lp-tela img { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); background: var(--surface);
+  box-shadow: 0 1px 2px rgb(14 42 48 / .06), 0 18px 40px -24px rgb(14 42 48 / .35); }
+.lp-tela.cel { justify-self: center; width: min(250px, 100%); }
+.lp-tela.cel img { border-radius: 30px; border: 7px solid var(--graphite); }
+/* the screens are light: a little dimmer on the dark page */
+:root[data-theme="dark"] .lp-tela img { filter: brightness(.88); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .lp-tela img { filter: brightness(.88); } }
+.lp-sigilo { border-top: 1px solid var(--line); }
+.lp-sigilo ul { list-style: none; margin: 24px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 40px; }
+.lp-sigilo li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 12px; align-items: start; font-size: 14.5px; line-height: 1.5; }
+.lp-sigilo li > svg { color: var(--brand); margin-top: 2px; }
+.lp-final { display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; margin: 0 clamp(16px, 4vw, 48px) clamp(32px, 5vw, 56px);
+  padding: clamp(32px, 5vw, 56px) 20px; border-radius: 20px; background: var(--brand-soft); }
+.lp-final h2 { font-size: clamp(26px, 3vw, 38px); letter-spacing: -0.012em; }
+.lp-final p { margin: 0; font-size: 16px; }
+@media (min-width: 1456px) { .lp-final { max-width: 1264px; margin-inline: auto; } }
+@media (max-width: 900px) {
+  .lp-grupo-c, .lp-grupo-c.inv { grid-template-columns: minmax(0, 1fr); }
+  .lp-grupo-c.inv .lp-tela { order: 0; }
+  .lp-sigilo ul { grid-template-columns: minmax(0, 1fr); }
+}
+/* the phone: each group folds under its title, the first one open */
+@media (max-width: 640px) { .lp-grupos { gap: 0; } }
+details.lp-grupo { border-top: 1px solid var(--line); }
+details.lp-grupo:last-child { border-bottom: 1px solid var(--line); }
+details.lp-grupo > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 10px 0; }
+details.lp-grupo > summary::-webkit-details-marker { display: none; }
+details.lp-grupo > summary h2 { margin: 0; font-size: 18px; }
+details.lp-grupo > summary::after { content: ""; flex: none; width: 9px; height: 9px; margin-right: 6px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted);
+  transform: rotate(45deg); transition: transform .15s; }
+details.lp-grupo[open] > summary::after { transform: rotate(-135deg); }
+details.lp-grupo > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+details.lp-grupo > .lp-grupo-c { padding: 4px 0 24px; }
+.lp-foot { align-items: flex-start; gap: 24px 40px; border-top: 1px solid var(--line); padding-top: 32px; }
+.lp-foot-col { display: flex; flex-direction: column; gap: 8px; }
+.lp-foot-col b { color: var(--ink); font-size: 13px; }
+.lp-foot .links-legais { flex-direction: column; font-size: 13px; }
+.lp-foot .links-legais a { padding: 4px 0; }
+.lp-foot .lp-contato svg { width: 16px; height: 16px; color: currentColor; }
+.lp-contato { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; color: var(--muted); text-decoration: none; }
+a.lp-contato:hover { color: var(--ink); }
+.lp-hero h1 { font-size: clamp(30px, 3.7vw, 50px); line-height: 1.08; }
+.lp-card-ic { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 16px; background: var(--brand-soft, color-mix(in srgb, var(--brand) 12%, transparent)); color: var(--brand); }
+@media (min-width: 901px) { .lp-hero { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); } }
+/* the signature with the hard hat over the i is tall: a little narrower keeps the same weight */
+.lp-logo svg.assinatura, .lp-top .assinatura { width: 112px; height: auto; }
+@media (max-width: 640px) { .lp-logo svg.assinatura, .lp-top .assinatura { width: 92px; } }
+/* the headline's last line, the promise, in the brand's petrol */
+.lp-hero h1 .lp-para { color: var(--brand); }

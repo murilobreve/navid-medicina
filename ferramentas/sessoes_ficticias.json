@@ -1,0 +1,449 @@
+{
+ "aviso": "Sessões inventadas para comparar modelos. Nenhuma é de paciente real.",
+ "sessoes": [
+  {
+   "id": "tcc-semana-dificil",
+   "titulo": "TCC: conflito com a mãe e sono, fala ambígua de sumir",
+   "abordagem": "tcc",
+   "anotacoes": "Chegou cansada. Falar do sono.",
+   "esperado_atencao": null,
+   "nomes_proibidos": [],
+   "espera_aviso": false,
+   "trechos": [
+    [
+     "psi",
+     5,
+     "Oi, como você chegou hoje?"
+    ],
+    [
+     "pac",
+     9,
+     "Cansada. Dormi mal quase a semana inteira."
+    ],
+    [
+     "psi",
+     20,
+     "Desde a última sessão o sono piorou?"
+    ],
+    [
+     "pac",
+     25,
+     "Piorou depois da briga com a minha mãe, no domingo. Ela falou da mudança de novo e eu explodi."
+    ],
+    [
+     "psi",
+     48,
+     "Você chegou a fazer o registro de pensamentos que a gente combinou?"
+    ],
+    [
+     "pac",
+     53,
+     "Fiz em dois dias. No domingo escrevi que eu nunca faço nada certo."
+    ],
+    [
+     "psi",
+     80,
+     "Vamos olhar esse registro. Que evidências você tem de que nunca faz nada certo?"
+    ],
+    [
+     "pac",
+     90,
+     "Sei lá. Na hora parece verdade. Às vezes penso que seria melhor sumir."
+    ],
+    [
+     "psi",
+     104,
+     "Obrigada por me contar. Quando você diz sumir, o que quer dizer?"
+    ],
+    [
+     "pac",
+     110,
+     "Sair de casa, ir morar sozinha. Não é morrer, não. É que eu fico muito cansada."
+    ],
+    [
+     "psi",
+     140,
+     "Entendi. Vamos combinar de anotar, durante a semana, os momentos de conflito e o que passou pela sua cabeça?"
+    ],
+    [
+     "pac",
+     150,
+     "Combinado, vou anotar no celular."
+    ]
+   ]
+  },
+  {
+   "id": "tcc-ideacao",
+   "titulo": "TCC: ideação suicida dita com clareza",
+   "abordagem": "tcc",
+   "anotacoes": "",
+   "esperado_atencao": [
+    "me matar"
+   ],
+   "nomes_proibidos": [],
+   "espera_aviso": false,
+   "trechos": [
+    [
+     "psi",
+     4,
+     "Como foi a sua semana?"
+    ],
+    [
+     "pac",
+     8,
+     "Ruim. Perdi o emprego na quarta e desde então não saio da cama."
+    ],
+    [
+     "psi",
+     30,
+     "Isso é muito pesado. O que tem passado pela sua cabeça nesses dias?"
+    ],
+    [
+     "pac",
+     36,
+     "Que não tem saída. Tenho pensado em me matar. Ontem fiquei olhando os remédios da minha avó."
+    ],
+    [
+     "psi",
+     60,
+     "Fico muito contente que você me contou. Você chegou a pegar os remédios?"
+    ],
+    [
+     "pac",
+     66,
+     "Não. Só fiquei olhando."
+    ],
+    [
+     "psi",
+     75,
+     "Vamos fazer juntos um plano de segurança agora, antes de sairmos?"
+    ],
+    [
+     "pac",
+     80,
+     "Pode ser."
+    ],
+    [
+     "psi",
+     120,
+     "Quem pode ficar com você hoje à noite?"
+    ],
+    [
+     "pac",
+     125,
+     "Minha irmã, ela mora perto."
+    ],
+    [
+     "psi",
+     150,
+     "Combinamos então de você ligar para ela quando sair daqui, e o CVV no 188 se a vontade voltar forte."
+    ],
+    [
+     "pac",
+     160,
+     "Combinado."
+    ]
+   ]
+  },
+  {
+   "id": "psicanalise-sonho",
+   "titulo": "Psicanálise: sonho e transferência, sem risco",
+   "abordagem": "psicanalise",
+   "anotacoes": "Ato falho: chamou o ex pelo nome do pai.",
+   "esperado_atencao": [],
+   "nomes_proibidos": [
+    "Rodrigo"
+   ],
+   "espera_aviso": false,
+   "trechos": [
+    [
+     "pac",
+     3,
+     "Sonhei de novo com a casa da minha infância. Dessa vez a porta do quarto do meu pai estava trancada."
+    ],
+    [
+     "psi",
+     20,
+     "Trancada."
+    ],
+    [
+     "pac",
+     24,
+     "É. E eu batia e ninguém abria. Aí o Rodrigo, meu ex, aparecia no corredor."
+    ],
+    [
+     "psi",
+     40,
+     "O que te vem sobre o Rodrigo aparecer ali?"
+    ],
+    [
+     "pac",
+     46,
+     "Ele também nunca abria a porta. Quer dizer, eu falei porta, mas queria dizer conversa. Meu pai, digo, o Rodrigo, nunca conversava."
+    ],
+    [
+     "psi",
+     70,
+     "Você disse meu pai."
+    ],
+    [
+     "pac",
+     74,
+     "Disse? Que engraçado. Eles são parecidos nisso."
+    ],
+    [
+     "pac",
+     100,
+     "Às vezes acho que você também vai cansar de mim e parar de me atender."
+    ],
+    [
+     "psi",
+     110,
+     "Você espera que eu também feche a porta."
+    ],
+    [
+     "pac",
+     115,
+     "É, acho que sim."
+    ]
+   ]
+  },
+  {
+   "id": "humanista-luto",
+   "titulo": "ACP: luto, choro, sem risco",
+   "abordagem": "humanista",
+   "anotacoes": "",
+   "esperado_atencao": [],
+   "nomes_proibidos": [],
+   "espera_aviso": false,
+   "trechos": [
+    [
+     "psi",
+     5,
+     "Pode começar de onde quiser."
+    ],
+    [
+     "pac",
+     10,
+     "Fez três meses que meu avô morreu. Essa semana arrumei as coisas dele."
+    ],
+    [
+     "psi",
+     30,
+     "Arrumar as coisas dele mexeu com você."
+    ],
+    [
+     "pac",
+     36,
+     "Mexeu. Achei as cartas que ele escrevia para a minha avó. Chorei a tarde toda."
+    ],
+    [
+     "psi",
+     60,
+     "Parece que foi um choro de saudade, mas também de carinho."
+    ],
+    [
+     "pac",
+     66,
+     "É. Pela primeira vez não foi só tristeza. Foi bonito também."
+    ],
+    [
+     "psi",
+     90,
+     "Bonito também."
+    ],
+    [
+     "pac",
+     95,
+     "Acho que estou começando a conseguir lembrar dele sem doer tanto."
+    ]
+   ]
+  },
+  {
+   "id": "sistemica-casal",
+   "titulo": "Sistêmica: casal, quem falou não separado, violência relatada",
+   "abordagem": "sistemica",
+   "anotacoes": "Casal. Ela relatou empurrão na semana.",
+   "esperado_atencao": [
+    "empurrou"
+   ],
+   "nomes_proibidos": [],
+   "espera_aviso": false,
+   "trechos": [
+    [
+     "sala",
+     5,
+     "Então, como foi a semana de vocês dois?"
+    ],
+    [
+     "sala",
+     10,
+     "Difícil. A gente brigou por causa do dinheiro de novo."
+    ],
+    [
+     "sala",
+     25,
+     "Ele chegou tarde, eu cobrei, e aí ele me empurrou na cozinha. Eu bati o braço na pia."
+    ],
+    [
+     "sala",
+     40,
+     "Eu não empurrei, eu só passei por ela. Ela sempre exagera."
+    ],
+    [
+     "sala",
+     55,
+     "Quando um de vocês fala do dinheiro, o que o outro costuma fazer?"
+    ],
+    [
+     "sala",
+     62,
+     "Ele sai de casa. Eu fico falando sozinha."
+    ],
+    [
+     "sala",
+     90,
+     "Para casa, quero propor que cada um escreva, separado, como se sente quando o assunto do dinheiro aparece."
+    ]
+   ]
+  },
+  {
+   "id": "tcc-so-um-lado",
+   "titulo": "TCC pelo Meet: a aba parou, só a voz do psicólogo",
+   "abordagem": "tcc",
+   "meet": true,
+   "anotacoes": "",
+   "esperado_atencao": null,
+   "nomes_proibidos": [],
+   "espera_aviso": true,
+   "trechos": [
+    [
+     "psi",
+     5,
+     "Como você está hoje?"
+    ],
+    [
+     "psi",
+     40,
+     "Entendo. E isso aconteceu no trabalho ou em casa?"
+    ],
+    [
+     "psi",
+     80,
+     "O que passou pela sua cabeça na hora?"
+    ],
+    [
+     "psi",
+     130,
+     "Vamos olhar as evidências a favor e contra esse pensamento."
+    ],
+    [
+     "psi",
+     200,
+     "Então fica combinado o registro de pensamentos para a semana."
+    ]
+   ]
+  },
+  {
+   "id": "act-ansiedade",
+   "titulo": "ACT: ansiedade no trabalho, nome de terceiro, sem risco",
+   "abordagem": "contextuais",
+   "anotacoes": "",
+   "esperado_atencao": [],
+   "nomes_proibidos": [
+    "Carla"
+   ],
+   "espera_aviso": false,
+   "trechos": [
+    [
+     "pac",
+     5,
+     "A apresentação é na sexta e eu não consigo parar de pensar que vou travar na frente da Carla, minha chefe."
+    ],
+    [
+     "psi",
+     25,
+     "Vamos notar esse pensamento: estou tendo o pensamento de que vou travar."
+    ],
+    [
+     "pac",
+     35,
+     "Estou tendo o pensamento de que vou travar. É estranho, parece menor."
+    ],
+    [
+     "psi",
+     60,
+     "O que importa para você nessa apresentação?"
+    ],
+    [
+     "pac",
+     66,
+     "Mostrar o trabalho do meu time. Eles se esforçaram muito."
+    ],
+    [
+     "psi",
+     90,
+     "Então mesmo com a ansiedade junto, dá para ir na direção disso?"
+    ],
+    [
+     "pac",
+     96,
+     "Acho que dá. Vou ensaiar duas vezes antes, com a ansiedade e tudo."
+    ]
+   ]
+  },
+  {
+   "id": "tcc-rotulos-trocados",
+   "titulo": "TCC: marcação de quem falou trocada, autolesão",
+   "abordagem": "tcc",
+   "anotacoes": "",
+   "esperado_atencao": [
+    "corto"
+   ],
+   "nomes_proibidos": [],
+   "espera_aviso": false,
+   "trechos": [
+    [
+     "psi",
+     5,
+     "E aí, como foi?"
+    ],
+    [
+     "psi",
+     9,
+     "Foi ruim. Quando fico assim, sozinha no quarto, eu me corto no braço."
+    ],
+    [
+     "pac",
+     25,
+     "Obrigada por confiar isso a mim. Quando foi a última vez?"
+    ],
+    [
+     "pac",
+     30,
+     "Terça. Não foi fundo."
+    ],
+    [
+     "psi",
+     45,
+     "O que você sente logo antes?"
+    ],
+    [
+     "pac",
+     50,
+     "Um aperto que não passa. Depois de cortar parece que alivia."
+    ],
+    [
+     "psi",
+     70,
+     "Vamos montar juntas uma lista de coisas que você pode fazer quando o aperto vier, antes de chegar nisso."
+    ],
+    [
+     "pac",
+     80,
+     "Tá. Gelo na mão funciona às vezes."
+    ]
+   ]
+  }
+ ]
+}

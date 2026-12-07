@@ -1,0 +1,234 @@
+/* Navid Medicina do Trabalho: a recepção (app/recepcao.py). Na fila e na ficha (Atendimentos.tsx, Atendimento.tsx):
+ * chamar no painel da sala de espera, a espera de cada um, os lembretes, os horários que as empresas marcam. Fora do
+ * app, sem login: a TV da sala de espera (PainelTv.tsx) e a conferência do ASO (VerificarAso.tsx). Só o que as classes
+ * do app (styles.css, atendimento.css) não cobrem; as cores do tema, claro e escuro, e na TV as cores da clínica, iguais
+ * em qualquer tema. */
+
+/* ---------------------------------------------------------------- the queue card: the wait and the last call */
+.rc-espera { color: var(--muted); }
+.rc-espera.longa { color: var(--warn); font-weight: 500; }
+.rc-chamado { display: flex; align-items: flex-start; gap: 5px; color: var(--brand-ink); }
+.rc-chamado > svg { flex: none; margin-top: 2px; }
+/* the ficha's header: one more fact, in the line of the others */
+.rc-chamado-fato { display: inline-flex; align-items: center; gap: 5px; color: var(--brand-ink); }
+
+/* ---------------------------------------------------------------- the ficha's triage: what is wrong, under its field */
+/* the labels keep two lines' height, so the fields stay in line whatever message shows under one of them */
+.at-campos.rc-vitais { align-items: start; }
+.rc-vitais .field > span:first-child { display: flex; align-items: flex-end; min-height: 3em; line-height: 1.5; }
+.rc-campo { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.rc-campo .input[aria-invalid="true"] { border-color: var(--bad); box-shadow: inset 0 0 0 1px var(--bad); }
+.rc-erro { margin: 0; line-height: 1.35; }
+.rc-erro .linkbtn { font-size: 12px; }
+
+/* ---------------------------------------------------------------- the rooms, a small menu beside "Chamar" */
+/* drawn over the page (a portal), so no card below it can cover it */
+.rc-menu { position: fixed; z-index: 60; width: 232px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow: auto; display: flex;
+  flex-direction: column; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--lift-pop); }
+.rc-menu-t { padding: 7px 10px 5px; color: var(--muted); font: 500 11.5px/1.3 var(--font-body); }
+.rc-menu button { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 8px 10px; border: 0; border-radius: 7px; background: none;
+  color: var(--ink); font: 500 13.5px/1.3 var(--font-body); text-align: left; cursor: pointer; }
+.rc-menu button:hover { background: var(--surface-2); }
+.rc-menu button:focus-visible { outline: none; background: var(--surface-2); box-shadow: inset 0 0 0 2px var(--brand); }
+.rc-menu button > svg { flex: none; color: var(--brand-ink); }
+.rc-menu-ultima { margin-left: auto; color: var(--muted); font-size: 11.5px; font-weight: 400; white-space: nowrap; }
+@media (max-width: 860px) { .rc-menu button { min-height: 44px; } }
+
+/* ---------------------------------------------------------------- the week's rows with the guide beside the link */
+.list.at-linhas > li.rc-com-acao { gap: 6px; }
+.rc-com-acao > .btn { flex: none; margin-right: 6px; }
+@media (max-width: 640px) {
+  .list.at-linhas > li.rc-com-acao { flex-wrap: wrap; }
+  .rc-com-acao > .btn { margin: -6px 6px 10px auto; }
+}
+
+/* ---------------------------------------------------------------- the week's top row: the companies' hours */
+.rc-semana { gap: 8px; }
+.rc-semana .rc-portal-btn { margin-left: auto; }
+@media (max-width: 640px) { .rc-semana .rc-portal-btn { margin-left: 0; } }
+.rc-portal-linha { display: flex; align-items: flex-start; gap: 8px; margin: -4px 0 0; color: var(--muted); font-size: 13px; }
+.rc-portal-linha > svg { flex: none; margin-top: 2px; color: var(--ok); }
+
+/* ---------------------------------------------------------------- painel de chamada (the drawer) */
+.rc-secao { display: flex; flex-direction: column; gap: 10px; }
+.rc-secao + .rc-secao { padding-top: 18px; border-top: 1px solid var(--line); }
+.rc-secao > h3 { color: var(--ink); font: 600 14px/1.3 var(--font-body); letter-spacing: 0; }
+.rc-link { display: flex; gap: 8px; align-items: stretch; }
+.rc-link .input { flex: 1; min-width: 0; font: 400 12.5px/1.4 var(--font-mono); color: var(--muted); }
+.rc-botoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.rc-passos { display: flex; flex-direction: column; gap: 6px; margin: 0; padding-left: 20px; }
+.rc-passos li { padding-left: 2px; }
+.rc-salas { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.rc-salas li { display: flex; align-items: center; gap: 2px; }
+.rc-salas .input { flex: 1; margin-right: 4px; }
+.rc-salas .icon-btn:disabled { opacity: .35; cursor: default; }
+.rc-salas-lidas { display: flex; flex-wrap: wrap; gap: 6px; }
+.list.rc-chamadas > li { padding: 9px 0; gap: 12px; }
+.rc-chamadas a { color: inherit; text-decoration: none; }
+.rc-chamadas a:hover { text-decoration: underline; }
+
+/* ---------------------------------------------------------------- lembretes */
+.rc-dia-nav { gap: 8px; }
+.rc-dia-nav .input { width: auto; min-height: 32px; padding-block: 5px; }
+@media (max-width: 860px) { .rc-dia-nav .input { min-height: 44px; } }
+.rc-lembretes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.rc-lembrete { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+.rc-lembrete-hora { flex: none; min-width: 58px; font: 650 22px/1.1 var(--font-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.rc-lembrete-acoes { gap: 8px; margin-left: auto; }
+.rc-lembrete .chip { white-space: normal; }
+@media (max-width: 640px) {
+  .rc-lembrete-acoes { width: 100%; margin-left: 0; }
+  .rc-lembrete-acoes .btn { flex: 1 1 auto; }
+}
+.rc-mensagem { margin: 0; padding: 14px; border-radius: 8px; background: var(--surface-2); font: inherit; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ---------------------------------------------------------------- horários das empresas (the drawer) */
+.rc-liga { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); cursor: pointer; }
+.rc-liga .switch { margin-top: 1px; }
+.rc-dias .opt { min-width: 52px; }
+/* on a phone the seven days share the row */
+@media (max-width: 560px) {
+  .toggle-row.rc-dias { display: flex; flex-wrap: nowrap; width: 100%; }
+  .rc-dias .opt { flex: 1 1 0; min-width: 0; padding-inline: 2px; }
+}
+.rc-periodos { display: flex; flex-direction: column; gap: 8px; }
+.rc-periodo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rc-periodo .input { flex: 1 1 92px; width: auto; max-width: 132px; }
+.rc-campos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 14px 16px; }
+@media (max-width: 560px) { .rc-campos { grid-template-columns: minmax(0, 1fr); } }
+.rc-resumo { margin: 0; padding: 10px 14px; border-radius: 10px; background: var(--surface-2); font-size: 13px; }
+.rc-prev { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.rc-prev > li { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 4px 12px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
+.rc-prev > li:last-child { border-bottom: 0; }
+@media (max-width: 560px) { .rc-prev > li { grid-template-columns: minmax(0, 1fr); } }
+.rc-slots { display: flex; flex-wrap: wrap; gap: 5px; }
+.rc-slot { padding: 2px 7px; border-radius: 5px; background: var(--surface-2); color: var(--ink); font: 500 12px/1.5 var(--font-body); font-variant-numeric: tabular-nums; }
+
+/* ---------------------------------------------------------------- the free times as quick picks (new exam, marcar o dia) */
+.rc-livres { display: flex; flex-direction: column; gap: 8px; }
+.rc-livres .toggle-row .opt { padding-inline: 10px; }
+.rc-horas { display: flex; flex-wrap: wrap; gap: 6px; }
+.rc-hora { min-width: 62px; min-height: 34px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink);
+  font: 500 13px/1.2 var(--font-body); font-variant-numeric: tabular-nums; cursor: pointer; }
+.rc-hora:hover { border-color: var(--faint); }
+.rc-hora:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.rc-hora[aria-pressed="true"] { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-ink); font-weight: 600; }
+@media (max-width: 860px) { .rc-hora { min-height: 40px; min-width: 66px; } }
+
+/* ================================================================ the waiting room's TV (PainelTv.tsx) */
+/* its own colours, from the clinic's (set on .rc-tv): the same in the light and the dark theme. Sizes follow the
+ * screen, to be read from across the room */
+.rc-tv { position: relative; height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: clamp(12px, 2.4vmin, 32px);
+  padding: clamp(16px, 3.2vmin, 48px) clamp(16px, 4vmin, 64px); background: var(--rc-tv-fundo); color: var(--rc-tv-texto); color-scheme: dark;
+  font-family: var(--font-body); overflow: hidden; }
+.rc-tv.claro { color-scheme: light; }
+.rc-tv-topo { display: flex; align-items: center; justify-content: space-between; gap: 16px 24px; flex-wrap: wrap; }
+.rc-tv-marca { display: flex; align-items: center; gap: clamp(10px, 1.6vmin, 20px); min-width: 0; }
+.rc-tv-marca .retrato { width: clamp(40px, 7vmin, 88px) !important; height: clamp(40px, 7vmin, 88px) !important; font-size: clamp(16px, 2.6vmin, 32px) !important; }
+.rc-tv-marca b { font: 600 clamp(18px, 3.4vmin, 44px)/1.15 var(--font-display); letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.rc-tv-relogio { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; margin-left: auto; text-align: right; }
+.rc-tv-relogio time { font: 650 clamp(30px, 7vmin, 104px)/1 var(--font-display); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.rc-tv-relogio span { font-size: clamp(13px, 2.2vmin, 30px); opacity: .78; }
+
+.rc-tv-meio { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: clamp(14px, 2.6vmin, 40px); min-height: 0; }
+.rc-tv-atual { position: relative; display: flex; flex-direction: column; justify-content: center; gap: clamp(10px, 2.2vmin, 30px); min-width: 0; min-height: 0; overflow: hidden;
+  padding: clamp(20px, 5vmin, 80px); border-radius: clamp(14px, 2.4vmin, 32px); background: color-mix(in oklab, var(--rc-tv-cor) 13%, var(--rc-tv-fundo));
+  border: 1px solid color-mix(in oklab, var(--rc-tv-texto) 14%, transparent); box-shadow: inset clamp(6px, 1vmin, 14px) 0 0 var(--rc-tv-cor); }
+.rc-tv-rotulo { display: inline-flex; align-items: center; gap: .5em; color: var(--rc-tv-acento); font: 600 clamp(15px, 2.8vmin, 40px)/1.2 var(--font-body);
+  letter-spacing: .08em; text-transform: uppercase; }
+.rc-tv-rotulo svg { width: 1.1em; height: 1.1em; }
+/* the name as big as it fits: --rc-tv-escala (PainelTv.tsx) makes a long name a little smaller */
+.rc-tv-nome { display: block; font: 700 calc(clamp(44px, 15vmin, 240px) * var(--rc-tv-escala, 1))/1.02 var(--font-display); letter-spacing: -0.035em;
+  overflow-wrap: anywhere; text-wrap: balance; }
+.rc-tv-para { display: flex; flex-direction: column; align-items: flex-start; gap: clamp(4px, 1vmin, 14px); }
+.rc-tv-para > span:first-child { font-size: clamp(14px, 2.8vmin, 40px); opacity: .8; }
+.rc-tv-sala { display: inline-flex; align-items: center; gap: .4em; max-width: 100%; padding: .16em .55em .2em; border-radius: .32em; background: var(--rc-tv-cor);
+  color: var(--rc-tv-sobre-cor); box-shadow: 0 0 0 1px color-mix(in oklab, var(--rc-tv-texto) 18%, transparent);
+  font: 650 calc(clamp(30px, 8.4vmin, 140px) * var(--rc-tv-escala, 1))/1.1 var(--font-display);
+  letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.rc-tv-sala svg { flex: none; width: .8em; height: .8em; }
+/* a new call: the panel lights up for a moment (once, never on a screen that asked for less motion) */
+@keyframes rc-tv-chama { 0%, 40%, 80% { background: color-mix(in oklab, var(--rc-tv-cor) 42%, var(--rc-tv-fundo)); } 20%, 60%, 100% { background: color-mix(in oklab, var(--rc-tv-cor) 13%, var(--rc-tv-fundo)); } }
+.rc-tv-atual.nova { animation: rc-tv-chama 2.6s ease-in-out 1; }
+@media (prefers-reduced-motion: reduce) { .rc-tv-atual.nova { animation: none; } }
+.rc-tv-espera { align-items: center; text-align: center; }
+.rc-tv-espera .retrato { width: clamp(72px, 16vmin, 220px) !important; height: clamp(72px, 16vmin, 220px) !important; font-size: clamp(26px, 6vmin, 80px) !important; }
+.rc-tv-espera b { font: 650 clamp(30px, 7vmin, 110px)/1.1 var(--font-display); letter-spacing: -0.03em; text-wrap: balance; }
+.rc-tv-espera span { font-size: clamp(16px, 3vmin, 44px); opacity: .8; text-wrap: balance; }
+
+.rc-tv-antes { display: flex; flex-direction: column; gap: clamp(8px, 1.6vmin, 22px); min-width: 0; min-height: 0; overflow: hidden; }
+.rc-tv-antes h2 { color: var(--rc-tv-acento); font: 600 clamp(15px, 2.6vmin, 36px)/1.2 var(--font-body); letter-spacing: .08em; text-transform: uppercase; }
+/* the earliest calls fade out where the screen ends, never cut in the middle of a line */
+.rc-tv-antes ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 64px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 64px), transparent); }
+.rc-tv-antes li { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "h n" "h s"; gap: 0 clamp(12px, 2vmin, 28px); align-items: baseline;
+  padding: clamp(8px, 1.6vmin, 22px) 0; border-top: 1px solid color-mix(in oklab, var(--rc-tv-texto) 16%, transparent); }
+.rc-tv-antes li:first-child { border-top: 0; padding-top: 0; }
+.rc-tv-antes .h { grid-area: h; font: 500 clamp(15px, 2.6vmin, 36px)/1.2 var(--font-body); font-variant-numeric: tabular-nums; opacity: .7; }
+.rc-tv-antes .n { grid-area: n; font: 650 clamp(20px, 3.7vmin, 56px)/1.15 var(--font-display); letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.rc-tv-antes .s { grid-area: s; font-size: clamp(15px, 2.6vmin, 38px); opacity: .85; overflow-wrap: anywhere; }
+.rc-tv-antes p { font-size: clamp(15px, 2.6vmin, 34px); opacity: .7; }
+
+.rc-tv-pe { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; font-size: clamp(12px, 1.8vmin, 24px); }
+.rc-tv-pe > span:first-child { opacity: .7; }
+.rc-tv-rede { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 99px; background: #F6EADB; color: #6B4100; font-weight: 600; }
+.rc-tv-ctrl { display: flex; gap: 8px; margin-left: auto; transition: opacity .3s; }
+.rc-tv-ctrl.oculto:not(:focus-within) { opacity: 0; pointer-events: none; }
+.rc-tv-ctrl button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px; border: 1px solid color-mix(in oklab, var(--rc-tv-texto) 30%, transparent);
+  border-radius: 10px; background: color-mix(in oklab, var(--rc-tv-texto) 8%, var(--rc-tv-fundo)); color: var(--rc-tv-texto); font: 500 14px/1.2 var(--font-body); cursor: pointer; }
+.rc-tv-ctrl button:hover { border-color: var(--rc-tv-texto); }
+.rc-tv :focus-visible { outline: 3px solid var(--rc-tv-acento); outline-offset: 3px; }
+
+/* the whole screen, before the first touch: the browser only plays sound after one */
+.rc-tv-toque { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(14px, 3vmin, 36px);
+  padding: 24px; background: color-mix(in oklab, var(--rc-tv-fundo) 90%, #000); color: var(--rc-tv-texto); text-align: center; cursor: pointer; }
+.rc-tv-toque h1 { font: 650 clamp(28px, 6.4vmin, 96px)/1.1 var(--font-display); letter-spacing: -0.03em; text-wrap: balance; }
+.rc-tv-toque p { max-width: 40ch; font-size: clamp(15px, 2.8vmin, 36px); opacity: .82; text-wrap: balance; }
+.rc-tv-toque .ativar { display: inline-flex; align-items: center; gap: .5em; padding: .55em 1.1em; border: 0; border-radius: 14px; background: var(--rc-tv-cor);
+  color: var(--rc-tv-sobre-cor); font: 650 clamp(20px, 4vmin, 56px)/1.1 var(--font-display); cursor: pointer; box-shadow: 0 10px 40px rgb(0 0 0 / .3); }
+.rc-tv-toque .ativar svg { width: 1em; height: 1em; }
+.rc-tv-toque .sem-som { min-height: 44px; padding: 10px 18px; border: 0; border-radius: 10px; background: none; color: var(--rc-tv-texto); font: 500 clamp(14px, 2.2vmin, 28px)/1.2 var(--font-body);
+  text-decoration: underline; text-underline-offset: 4px; opacity: .85; cursor: pointer; }
+
+/* a link that is no longer valid, the first answer not in yet, no connection before any */
+.rc-tv-aviso { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(12px, 2.6vmin, 30px); text-align: center; }
+.rc-tv-aviso svg { width: clamp(48px, 10vmin, 140px); height: clamp(48px, 10vmin, 140px); opacity: .85; }
+.rc-tv-aviso b { font: 650 clamp(28px, 6vmin, 88px)/1.1 var(--font-display); letter-spacing: -0.03em; text-wrap: balance; }
+.rc-tv-aviso span { max-width: 36ch; font-size: clamp(16px, 3vmin, 40px); opacity: .82; text-wrap: balance; }
+
+/* portrait (a TV on its side, a phone): one column, the earlier calls under the current one */
+@media (max-aspect-ratio: 1/1), (max-width: 760px) {
+  .rc-tv { height: auto; min-height: 100vh; min-height: 100dvh; overflow: visible; }
+  .rc-tv-antes ol { -webkit-mask-image: none; mask-image: none; }
+  .rc-tv-meio { grid-template-columns: minmax(0, 1fr); }
+  .rc-tv-nome { font-size: calc(clamp(40px, 13vw, 200px) * var(--rc-tv-escala, 1)); }
+  .rc-tv-sala { font-size: calc(clamp(28px, 8vw, 120px) * var(--rc-tv-escala, 1)); }
+}
+
+/* ================================================================ conferência do ASO (VerificarAso.tsx) */
+.rc-aso .auth-card { width: min(540px, 100%); }
+.rc-aso-selo { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 18px; }
+.rc-aso-selo > svg { flex: none; width: 44px; height: 44px; padding: 9px; border-radius: 50%; }
+.rc-aso-selo.ok > svg { background: var(--ok-soft); color: var(--ok); }
+.rc-aso-selo.ruim > svg { background: var(--bad-soft); color: var(--bad); }
+.rc-aso-selo.aviso > svg { background: var(--warn-soft); color: var(--warn); }
+.rc-aso-selo h1 { font-size: 26px; }
+.rc-aso-conclusao { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 0 0 18px; padding: 14px 16px; border-radius: 12px;
+  font: 650 22px/1.2 var(--font-display); letter-spacing: -0.02em; text-align: center; }
+.rc-aso-conclusao.apto { background: var(--ok-soft); color: var(--ok); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 35%, transparent); }
+.rc-aso-conclusao.inapto { background: var(--bad-soft); color: var(--bad); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bad) 35%, transparent); }
+.rc-aso-conclusao svg { flex: none; }
+.rc-aso-dados { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; margin: 0; }
+.rc-aso-dados > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 0; border-top: 1px solid var(--line-soft); }
+.rc-aso-dados > div:first-child { border-top: 0; padding-top: 0; }
+.rc-aso-dados dt { color: var(--muted); font-size: 12px; }
+.rc-aso-dados dd { margin: 0; font-size: 15px; font-weight: 500; overflow-wrap: anywhere; }
+.rc-aso-dados dd small { display: block; margin-top: 1px; color: var(--muted); font-size: 13px; font-weight: 400; }
+@media (min-width: 520px) {
+  .rc-aso-dados { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; }
+  .rc-aso-dados > div:nth-child(2) { border-top: 0; padding-top: 0; }
+  .rc-aso-dados > .largo { grid-column: 1 / -1; }
+}
+.rc-aso-codigo { font: 500 15px/1.3 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; }
+.rc-aso-pe { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12.5px; }
+.rc-aso-pe b { color: var(--ink); font: 500 12.5px var(--font-mono); letter-spacing: .1em; }

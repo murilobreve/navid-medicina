@@ -1,0 +1,50 @@
+# Servidor de TESTE do Navid Medicina do Trabalho no Fly.io: um app separado do Navid de verdade (navid-olattw, o fly.toml),
+# com disco próprio. Nada daqui alcança os psicólogos e pacientes do piloto, e apagar este app não mexe neles.
+# Publique com publicar-teste-medicina.bat (Windows) ou publicar-teste-medicina.sh (Mac/Linux), nunca com o publicar.bat.
+#
+# O nome do app é o endereço: https://navid-medicina-teste.fly.dev. Se o nome já for de outra pessoa no Fly, o script pede
+# outro e guarda no arquivo .fly-teste-medicina, que fica só no seu computador.
+
+app = 'navid-medicina-teste'
+primary_region = 'gru'   # São Paulo, como o Navid de verdade
+kill_timeout = 30
+swap_size_mb = 512
+
+[build]
+  dockerfile = 'Dockerfile'
+
+[env]
+  DIVA_DB = '/data/diva.db'
+  DIVA_TZ = 'America/Sao_Paulo'
+  NAVID_SERVIDOR_TESTE = '1'     # deixa a clínica de exemplo entrar (ferramentas/exemplo_medicina_trabalho.py)
+  NAVID_2FA = '1'                # o mesmo login do Navid de verdade, com o código num aparelho novo...
+  NAVID_CODIGOS_NA_TELA = '1'    # ...que aparece na própria tela, porque o servidor de teste não manda e-mail
+  NAVID_SMS = '0'
+  NAVID_DADOS_NO_BRASIL = '0'    # a Íris funciona se você puser a ANTHROPIC_API_KEY (o script pergunta)
+  # Sem NAVID_HOST_PRINCIPAL: este servidor fica no endereço .fly.dev (com o do fly.toml, ele levaria todo mundo para
+  # www.navid.com.br, que é o Navid de verdade).
+
+[[mounts]]
+  source = 'dados'
+  destination = '/data'
+  snapshot_retention = 5
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # parado quando ninguém usa (cobra quase nada) e liga sozinho na primeira visita, em poucos segundos; as automações
+  # (lembretes, convocações) só rodam enquanto ele está ligado
+  auto_stop_machines = 'stop'
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    interval = '30s'
+    timeout = '5s'
+    grace_period = '20s'
+    method = 'GET'
+    path = '/api/health'
+
+[[vm]]
+  size = 'shared-cpu-1x'
+  memory = '512mb'

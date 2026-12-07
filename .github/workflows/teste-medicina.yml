@@ -1,0 +1,59 @@
+# Servidor de teste da Medicina do Trabalho (fly.medicina-teste.toml): a cada push na branch navid-medicina-do-trabalho,
+# roda os testes e publica no app de teste do Fly, nunca no Navid de verdade (navid-olattw).
+# Opcional: só publica com o segredo FLY_API_TOKEN_TESTE_MEDICINA (Settings > Secrets and variables > Actions), criado com
+#   fly tokens create deploy -a navid-medicina-teste -x 999999h
+# Se o app de teste tiver outro nome, ponha o nome na variável FLY_APP_TESTE_MEDICINA (mesma tela, aba Variables).
+name: Servidor de teste (medicina do trabalho)
+
+on:
+  push:
+    branches: [navid-medicina-do-trabalho]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  configurado:
+    runs-on: ubuntu-latest
+    outputs:
+      sim: ${{ steps.conferir.outputs.sim }}
+    steps:
+      - id: conferir
+        env:
+          TOKEN: ${{ secrets.FLY_API_TOKEN_TESTE_MEDICINA }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            echo "sim=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Sem o segredo FLY_API_TOKEN_TESTE_MEDICINA: nada é publicado no servidor de teste."
+          fi
+
+  testes:
+    needs: configurado
+    if: needs.configurado.outputs.sim == '1'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen
+      - run: uv run pytest -q
+
+  publicar:
+    needs: testes
+    runs-on: ubuntu-latest
+    concurrency: deploy-fly-teste-medicina   # um deploy de cada vez
+    env:
+      APP: ${{ vars.FLY_APP_TESTE_MEDICINA || 'navid-medicina-teste' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nunca o Navid de verdade
+        run: |
+          if grep -q "^app = '$APP'" fly.toml; then
+            echo "::error::$APP é o app do fly.toml, o Navid de verdade. O servidor de teste precisa ser outro app."
+            exit 1
+          fi
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - run: flyctl deploy -c fly.medicina-teste.toml -a "$APP" --local-only --ha=false
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN_TESTE_MEDICINA }}

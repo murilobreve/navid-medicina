@@ -1,0 +1,43 @@
+/* Anotações do teste (components/Anotacoes.tsx): o botão fica no canto de baixo, logo acima do da Íris quando a tela tem
+   a Íris, e a janela abre no mesmo canto. No celular, acima da barra de baixo. Só existe no pacote de teste (VITE_ANOTACOES=1). */
+.anot-lancador { position: fixed; right: 20px; bottom: 20px; z-index: 36; display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px;
+  border-radius: var(--r-pill); border: 1px solid var(--brand-line); background: var(--surface); color: var(--brand-ink); box-shadow: var(--lift-pop);
+  font: 600 13.5px/1.2 var(--font-body); cursor: pointer; transition: transform .12s; }
+.anot-lancador:hover { transform: translateY(-1px); }
+.anot-lancador:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.anot-conta { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--brand); color: var(--on-brand); font: 700 11.5px/20px var(--font-body);
+  text-align: center; }
+
+.anot-janela { position: fixed; right: 20px; bottom: 20px; z-index: 47; width: min(390px, calc(100vw - 40px)); max-height: calc(100dvh - 110px); overflow: auto;
+  display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: var(--r-lg); border: 1px solid var(--line); background: var(--surface);
+  color: var(--ink); box-shadow: var(--lift-pop); }
+.anot-cabeca { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.anot-cabeca h2 { margin: 0; font: 600 16px/1.3 var(--font-display, var(--font-body)); }
+.anot-tela { margin: 3px 0 0; font-size: 12.5px; color: var(--muted); }
+.anot-fechar { flex: none; display: inline-flex; padding: 6px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
+.anot-fechar:hover { background: var(--surface-2); color: var(--ink); }
+.anot-fechar:focus-visible, .anot-apagar:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.anot-texto { width: 100%; box-sizing: border-box; resize: vertical; min-height: 110px; font: inherit; }
+.anot-acoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.anot-aviso { margin: 0; font-size: 13px; color: var(--ok, var(--brand-ink)); }
+.anot-aviso.erro { color: var(--bad); }
+.anot-lista { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.anot-lista li { padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: var(--radius); background: var(--surface-2); }
+.anot-lista p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; }
+.anot-item-cabeca { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); }
+.anot-apagar { flex: none; display: inline-flex; padding: 4px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
+.anot-apagar:hover { color: var(--bad); }
+.anot-rodape { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding-top: 10px; border-top: 1px solid var(--line-soft); font-size: 12.5px;
+  color: var(--muted); }
+.anot-rodape .btn { display: inline-flex; align-items: center; gap: 6px; }
+
+:root:has(.sec-lancador) :is(.anot-lancador, .anot-janela) { bottom: 80px; }
+
+@media (max-width: 860px) {
+  .anot-lancador { right: 12px; bottom: calc(66px + env(safe-area-inset-bottom, 0px)); }
+  :root:has(.sec-lancador) .anot-lancador { bottom: calc(132px + env(safe-area-inset-bottom, 0px)); }
+  .anot-janela, :root:has(.sec-lancador) .anot-janela { right: 12px; left: 12px; width: auto; bottom: calc(66px + env(safe-area-inset-bottom, 0px));
+    max-height: calc(100dvh - 90px); }
+}
+@media (prefers-reduced-motion: reduce) { .anot-lancador { transition: none; } }
+@media print { .anot-lancador, .anot-janela { display: none; } }

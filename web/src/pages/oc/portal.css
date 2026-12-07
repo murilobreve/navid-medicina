@@ -1,0 +1,210 @@
+/* The client company's portal (pages/oc/PortalEmpresa.tsx): its own shell reuses the app's (styles.css); these are
+   only the pieces of its screens. Phone first: the HR person checks it on the phone. */
+
+/* the company's name at the top, on the computer (on the phone the clinic's lockup takes the place) */
+@media (min-width: 861px) {
+  .topbar .topo-titulo.pe-topo { display: inline-flex; align-items: center; gap: 8px; }
+}
+.pe-topo { min-width: 0; }
+.pe-topo svg { color: var(--muted); flex: none; }
+
+/* two columns of cards on the computer, one on the phone */
+.pe-duas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: 18px; align-items: start; }
+.pe-h { font-size: 15px; }
+
+/* a line of a list: who or what, and its chips and buttons, which go under it on a narrow screen */
+.pe-lista > li { flex-wrap: wrap; gap: 8px 14px; }
+.pe-quem { flex: 1 1 230px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pe-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pe-lista > li > .pe-acoes { margin-left: auto; }
+@media (pointer: coarse) { .pe-acoes .btn.sm, .pe-lista .btn.sm { min-height: 40px; } }
+
+/* a person's name that opens their record */
+.pe-nome { border: 0; background: none; padding: 0; margin: 0; font: inherit; font-weight: 600; color: var(--ink); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.pe-nome:hover { text-decoration: underline; text-underline-offset: 3px; }
+.pe-nome:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 4px; }
+
+/* the workers' table: on the phone the função and the last ASO go under the name */
+.pe-tabela td > .pe-linha { display: block; }
+.pe-tabela .pe-estreito { display: none; }
+.pe-tabela td > .pe-chip-linha { margin-top: 5px; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.pe-falta { color: var(--warn); }
+@media (max-width: 640px) {
+  .pe-tabela .pe-largo { display: none; }
+  .pe-tabela td > .pe-estreito { display: block; }
+  .pe-tabela td > .pe-chip-linha.pe-estreito { display: flex; }
+  .pe-tabela td, .pe-tabela th { padding: 12px; }
+}
+
+/* the filters over a list */
+.pe-filtros { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
+.pe-filtros .search .input { min-width: 240px; }
+.pe-filtros select.input { width: auto; }
+@media (max-width: 860px) { .pe-filtros .search .input { min-width: 0; } .pe-filtros select.input { flex: 1 1 auto; } }
+
+/* a choice among a few, each with what it means (the type of exam) */
+.pe-opcoes { display: grid; gap: 8px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.pe-opcoes legend { padding: 0; margin-bottom: 7px; font-size: 12.5px; font-weight: 500; color: var(--ink); }
+.pe-opcao { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); cursor: pointer; }
+.pe-opcao:hover { border-color: var(--faint); }
+.pe-opcao:has(input:checked) { border-color: var(--brand-line); background: var(--brand-soft); }
+.pe-opcao:has(input:disabled) { opacity: .55; cursor: default; }
+.pe-opcao:has(input:focus-visible) { outline: 2px solid var(--brand); outline-offset: 2px; }
+.pe-opcao input { width: 18px; height: 18px; margin: 2px 0 0; flex: none; accent-color: var(--brand); }
+.pe-opcao .col { gap: 2px; min-width: 0; }
+
+/* the worker picked for an exam, and the list to pick from */
+.pe-escolhido { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--brand-soft); }
+.pe-escolha { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.pe-escolha button { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--surface); color: var(--ink); text-align: left; cursor: pointer; }
+.pe-escolha button:hover { border-color: var(--faint); }
+.pe-escolha button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+/* a small form inside a bigger one (a new função, a new setor) */
+.pe-caixa { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+
+/* facts of a record */
+.pe-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 12px 18px; }
+
+/* boxes of checks (permissions, areas) */
+.pe-checks { display: grid; gap: 0; }
+.pe-checks .aceite { min-height: 40px; }
+.pe-checks .aceite span { display: flex; flex-direction: column; gap: 1px; }
+
+/* what went well (a box beside the app's .note, which is the warning) */
+.note.pe-ok { background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok) 35%, transparent); }
+.note ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+
+/* the medical secrecy, said once and quietly */
+.pe-sigilo { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: var(--radius); background: var(--info-soft); border: 1px solid var(--info-line); }
+.pe-sigilo > svg { color: var(--info); flex: none; margin-top: 2px; }
+
+/* a request of the clinic and its answer */
+.pe-pedido > .col { flex: 1 1 260px; min-width: 0; }
+.pe-resposta { padding: 10px 12px; border-radius: 8px; background: var(--surface-2); display: grid; gap: 2px; }
+.pe-texto { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* the list of what a person may do (Minha conta) */
+.pe-permissoes { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13.5px; }
+.pe-permissoes li { display: flex; gap: 8px; align-items: flex-start; }
+.pe-permissoes svg { color: var(--ok); flex: none; margin-top: 2px; }
+
+/* the lines read from a spreadsheet */
+.pe-previa td { padding: 10px 12px; vertical-align: top; }
+.pe-previa th { padding: 10px 12px; }
+.pe-erro { color: var(--bad); }
+.pe-aviso { color: var(--warn); }
+
+/* a card's links beside its title (Ver todos, the report) */
+.pe-card-acoes { display: inline-flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 4px 14px; }
+/* the report's button reads as the link beside it */
+.pe-card-acoes .linkbtn { display: inline-flex; align-items: center; gap: 4px; font-weight: 400; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+@media (pointer: coarse) { .pe-card-acoes .linkbtn, .pe-card-acoes a { padding: 8px 0; } }
+
+/* Pagar com Pix: the invoice's QR code (the app's .pix-box), its facts and the copia e cola */
+.pe-pix { gap: 14px; }
+.pe-pix-qual .opt { white-space: normal; text-align: left; box-shadow: inset 0 0 0 1px var(--line); }
+.pe-pix-qual .opt.on { box-shadow: inset 0 0 0 1px var(--brand-line); }
+.pe-pix-dados { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(130px, 100%), 1fr)); gap: 8px 18px; }
+.pe-pix-dados > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pe-pix-dados dt { font-size: 12px; color: var(--muted); }
+.pe-pix-dados dd { margin: 0; font-weight: 600; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+/* one tap selects the whole code, for who copies it by hand */
+.pe-codigo { user-select: all; -webkit-user-select: all; }
+.pe-qr-falhou { display: grid; place-items: center; padding: 14px; text-align: center; }
+
+/* the clinic's calendar in the request of an exam: the week, its days, the times of the day chosen */
+.pe-semana { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.pe-semana .btn.sm { min-width: 40px; min-height: 36px; padding: 6px; }
+.pe-dias { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; }
+.pe-horas { display: grid; grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); gap: 6px; }
+.pe-dia, .pe-hora { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; min-height: 52px; padding: 6px 4px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; line-height: 1.25; cursor: pointer; }
+.pe-hora { min-height: 44px; font-weight: 500; }
+.pe-dia > .tiny:first-child { color: var(--muted); text-transform: capitalize; }
+.pe-dia:hover:not(:disabled), .pe-hora:hover:not(:disabled) { border-color: var(--faint); }
+.pe-dia[aria-checked="true"], .pe-hora[aria-checked="true"] { border-color: var(--brand-line); background: var(--brand-soft); color: var(--brand-ink); box-shadow: inset 0 0 0 1px var(--brand-line); }
+.pe-dia[aria-checked="true"] > .tiny:first-child { color: inherit; }
+.pe-dia:disabled, .pe-hora:disabled { cursor: default; color: var(--muted); background: var(--surface-2); border-style: dashed; }
+.pe-dia:focus-visible, .pe-hora:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.pe-agenda-espera { min-height: 52px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.pe-escolha-hora { display: flex; align-items: center; gap: 6px; }
+.pe-escolha-hora:not(.muted) { color: var(--brand-ink); }
+.pe-escolha-hora svg { flex: none; }
+.pe-endereco { display: flex; align-items: flex-start; gap: 6px; }
+.pe-endereco svg { flex: none; margin-top: 2px; }
+
+/* Psicossocial (NR-1): a survey, its link to send, the participation and the result */
+.pe-pesquisa { gap: 20px; }
+.pe-pq-cabeca { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 14px; }
+.pe-pq-bloco { gap: 10px; padding-top: 16px; border-top: 1px solid var(--line-soft); }
+.pe-link { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pe-link .code { flex: 1 1 260px; min-width: 0; }
+.pe-divulgar { display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 16px 22px; align-items: start; }
+@media (max-width: 760px) { .pe-divulgar { grid-template-columns: minmax(0, 1fr); } }
+.pe-mensagem { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.55; background: var(--surface-2); padding: 12px 14px; border-radius: 8px; }
+.pe-qr { margin: 0; display: grid; justify-items: center; gap: 8px; text-align: center; }
+.pe-qr img, .pe-qr .pix-qr-espera { width: 180px; height: 180px; border-radius: 8px; background: #FFFFFF; padding: 8px; border: 1px solid var(--line); }
+.pe-pq-num { font-size: 20px; font-weight: 650; }
+.pe-pq-nota { display: flex; align-items: flex-start; gap: 8px; }
+.pe-pq-nota svg { flex: none; margin-top: 1px; color: var(--info); }
+
+/* a meter: the participation, and each factor's score with the colour of its level (the track a lighter step of it) */
+.pe-medidor { height: 8px; border-radius: 4px; background: var(--brand-soft); overflow: hidden; }
+.pe-medidor > span { display: block; height: 100%; border-radius: 4px; background: var(--brand); }
+.pe-fatores { list-style: none; margin: 0; padding: 0; }
+.pe-fatores > li { --tom: var(--muted); display: grid; grid-template-columns: minmax(0, 1fr) minmax(110px, 240px) 3.2em 6.6em; align-items: center;
+  gap: 6px 14px; padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
+.pe-fatores > li:last-child { border-bottom: 0; }
+.pe-fatores > li[data-tom="ok"] { --tom: var(--ok); }
+.pe-fatores > li[data-tom="warn"] { --tom: var(--warn); }
+.pe-fatores > li[data-tom="bad"] { --tom: var(--bad); }
+.pe-fator-nome { min-width: 0; overflow-wrap: anywhere; }
+.pe-barra { height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--tom) 16%, var(--surface)); overflow: hidden; }
+.pe-barra > span { display: block; height: 100%; border-radius: 4px; background: var(--tom); }
+.pe-pontos { text-align: right; font-weight: 600; }
+.pe-nivel { display: flex; }
+@media (max-width: 640px) {
+  .pe-fatores > li { grid-template-columns: minmax(0, 1fr) 3.2em 6.6em; }
+  .pe-fator-nome { grid-column: 1 / -1; }
+}
+
+/* the survey's poster, printed from the page (imprimirCartaz): on the screen it exists only while printing */
+#pe-cartaz { display: none; }
+@media print {
+  body.pe-imprimindo-cartaz > *:not(#pe-cartaz) { display: none !important; }
+  body.pe-imprimindo-cartaz #pe-cartaz { display: flex; flex-direction: column; align-items: center; gap: 6mm; padding-top: 6mm; text-align: center;
+    color: #081113; font-family: var(--font-body); page: pe-cartaz; }
+  #pe-cartaz h1 { margin: 0; max-width: 165mm; font-size: 30pt; line-height: 1.15; color: #081113; }
+  #pe-cartaz p { margin: 0; max-width: 150mm; font-size: 15pt; line-height: 1.45; color: #081113; }
+  #pe-cartaz img { width: 100mm; height: 100mm; image-rendering: pixelated; }
+  #pe-cartaz .pe-cartaz-empresa { font-size: 14pt; font-weight: 600; color: #3A4458; }
+  #pe-cartaz .pe-cartaz-chamada { font-size: 19pt; font-weight: 700; }
+  #pe-cartaz .pe-cartaz-link { font: 11pt/1.4 ui-monospace, Menlo, Consolas, monospace; word-break: break-all; color: #3A4458; }
+  #pe-cartaz .pe-cartaz-rodape { font-size: 10pt; color: #5E6B68; }
+}
+@page pe-cartaz { size: A4; margin: 15mm; }
+
+/* "Quem precisa de exame" on the start page: the text on the left, and two fixed columns on the right (the situation,
+   the action) shared by every line through a subgrid, so chips and buttons line up down the card. On a narrow card
+   the chips go under the text, always the same way. */
+.pe-precisa { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; container-type: inline-size; }
+.pe-precisa > li { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; gap: 4px 10px; }
+.pe-precisa .pe-quem { gap: 1px; }
+.pe-precisa .pe-falta-txt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.pe-precisa .pe-aberto-txt { color: var(--brand-ink); }
+.pe-precisa .pe-sit { justify-self: end; }
+.pe-precisa .pe-acao { justify-self: stretch; display: flex; justify-content: flex-end; }
+.pe-precisa .pe-acao .btn { width: 100%; justify-content: center; }
+.pe-precisa > li.pe-em-curso .pe-nome { color: var(--muted); }
+@container (max-width: 420px) {
+  .pe-precisa > li { grid-template-columns: minmax(0, 1fr) auto; grid-column: 1 / -1; }
+  .pe-precisa > li .pe-quem { grid-column: 1 / -1; }
+  .pe-precisa .pe-sit { justify-self: start; }
+}
+
+/* a worker who already has an exam under way, in the list to pick from: in sight, not pickable */
+.pe-escolha button:disabled { cursor: not-allowed; background: var(--surface-2); color: var(--muted); border-style: dashed; }
+.pe-escolha button:disabled:hover { border-color: var(--line); }
+.pe-escolha button:disabled b { color: var(--muted); }

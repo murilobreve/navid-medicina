@@ -1,0 +1,40 @@
+# A cada push na main: roda os testes e, se passarem, publica no Fly.io.
+# A imagem é montada aqui no GitHub (--local-only), dentro dos minutos grátis do Actions.
+# Precisa do segredo FLY_API_TOKEN (Settings > Secrets and variables > Actions),
+# criado com: fly tokens create deploy -x 999999h
+name: Testar e publicar
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen
+      - run: uv run pytest -q
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm --prefix web ci --no-audit --no-fund
+      - run: npm --prefix web run build
+
+  publicar:
+    needs: testes
+    # só a main vai para o Navid de verdade: "Run workflow" numa outra branch (a da medicina do trabalho) roda só os testes
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency: deploy-fly   # um deploy de cada vez
+    steps:
+      - uses: actions/checkout@v4
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - run: flyctl deploy --local-only --ha=false
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}

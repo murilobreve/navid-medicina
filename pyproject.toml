@@ -1,0 +1,27 @@
+[project]
+name = "diva"
+version = "0.1.0"
+description = "Navid Plataforma de Psicologia (agenda, sala, prontuário, financeiro, tributos, site)"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "tzdata>=2024.1",  # time zones on Windows and slim servers
+    "cryptography>=42",  # session transcripts are kept encrypted (AES-GCM)
+    "anthropic>=1.15.0",
+    "pillow>=10",  # iPhone photos (HEIC) become JPEG on upload (imagem.py)
+    "pillow-heif>=0.18",
+    "segno>=1.6",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "httpx>=0.27",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

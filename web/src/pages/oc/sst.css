@@ -1,0 +1,181 @@
+/* Saúde e segurança do trabalho, eSocial, faturas das empresas e o guia (pages/oc/Sst, Esocial, Faturamento, Guia).
+   Tokens from styles.css, so light and dark follow the app. Every class starts with sst- or guia-. */
+
+/* ---------------------------------------------------------------- a tab's panel and its first line */
+.sst-painel { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
+.sst-barra { display: flex; align-items: center; gap: 10px 12px; flex-wrap: wrap; min-width: 0; }
+.sst-barra-a { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+@media (max-width: 640px) {
+  .sst-barra > .input, .sst-barra > select.input { flex: 1 1 100%; width: 100% !important; }
+  .sst-barra-a { margin-left: 0; width: 100%; }
+  .sst-barra-a > .btn { flex: 1 1 auto; }
+}
+
+/* ---------------------------------------------------------------- cards */
+.sst-card-h { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 14px; flex-wrap: wrap; padding: 14px 16px; border-bottom: 1px solid var(--line-soft); }
+.sst-card-h > .col { gap: 2px; min-width: 0; }
+.sst-card-h .toggle-row { margin: -4px 0; }
+.sst-titulo { display: flex; align-items: center; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; }
+.sst-titulo > .col { gap: 2px; min-width: 0; }
+
+/* ---------------------------------------------------------------- tables */
+.sst-sub { display: block; margin-top: 2px; }
+.sst-chips { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+/* the SST tables have many columns: a little less air on the sides, so they fit a computer's width */
+table.t.sst-t th, table.t.sst-t td { padding-left: 12px; padding-right: 12px; }
+table.t.sst-t th:first-child, table.t.sst-t td:first-child { padding-left: 16px; }
+table.t.sst-t th:last-child, table.t.sst-t td:last-child { padding-right: 16px; }
+.sst-t td { vertical-align: top; }
+.sst-t td.meio { vertical-align: middle; }
+.sst-t .larga { min-width: 190px; }
+.sst-t .media { min-width: 120px; }
+.sst-junto { white-space: nowrap; }
+.sst-t tfoot td { border-top: 1px solid var(--line); font-weight: 600; }
+/* the name that opens the line: a button that reads as the line's title */
+.sst-abrir { background: none; border: 0; padding: 0; margin: 0; font: inherit; font-weight: 600; color: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.sst-abrir:hover { text-decoration: underline; text-underline-offset: 2px; }
+.sst-abrir:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.sst-acoes { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
+/* the eSocial's row actions stay on one line (the table scrolls sideways on a phone) */
+.sst-acoes-linha { flex-wrap: nowrap; }
+.sst-t input.input { min-height: 36px; padding: 6px 10px; }
+.sst-t .sst-preco { width: 110px; }
+.sst-t .sst-codigo { width: 84px; font-variant-numeric: tabular-nums; }
+@media (max-width: 860px) { .sst-abrir { display: inline-block; padding-block: 8px; margin-block: -8px; } }
+/* on a phone, the lists become cards: the line's title on top, each fact under its name (data-rotulo) */
+@media (max-width: 720px) {
+  .table-scroll:has(> table.sst-cartoes) { overflow: visible; }
+  table.t.sst-cartoes thead { display: none; }
+  table.t.sst-cartoes, table.t.sst-cartoes tbody { display: block; width: 100%; }
+  table.t.sst-cartoes tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; padding: 14px 16px; border-bottom: 1px solid var(--line-soft); }
+  table.t.sst-cartoes tr:last-child { border-bottom: 0; }
+  table.t.sst-cartoes td, table.t.sst-cartoes td:first-child, table.t.sst-cartoes td:last-child { display: block; border: 0; padding: 0; min-width: 0; text-align: left; }
+  table.t.sst-cartoes td:empty { display: none; }
+  table.t.sst-cartoes .sst-cel-titulo { grid-column: 1 / -1; order: -1; }
+  table.t.sst-cartoes .sst-cel-inteira { grid-column: 1 / -1; }
+  table.t.sst-cartoes td[data-rotulo]::before { content: attr(data-rotulo); display: block; margin-bottom: 2px; color: var(--muted); font-size: 11.5px; font-weight: 400; }
+  table.t.sst-cartoes tbody tr.click:hover td { background: none; }
+  table.t.sst-cartoes .sst-acoes { justify-content: flex-start; flex-wrap: wrap; }
+}
+
+/* ---------------------------------------------------------------- forms */
+/* a form as a fieldset, so a read-only view disables every field at once */
+.sst-form { border: 0; padding: 0; margin: 0; min-width: 0; }
+.sst-form:disabled .switch { cursor: default; opacity: .7; }
+.sst-grupo { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 7px; }
+.sst-grupo > legend { padding: 0; margin-bottom: 7px; font-size: 12.5px; font-weight: 500; color: var(--ink); }
+.sst-grupo .hint { font-size: var(--fs-xs); color: var(--faint); }
+.sst-funcoes { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 2px 12px; max-height: 220px; overflow: auto;
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.sst-funcoes label { display: flex; align-items: center; gap: 8px; font-size: 13.5px; padding: 5px 0; min-width: 0; overflow-wrap: anywhere; }
+.sst-picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.sst-pick { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 99px; padding: 4px 10px; font: 500 12.5px/1.4 var(--font-body); cursor: pointer; text-align: left; }
+.sst-pick:hover { border-color: var(--faint); }
+.sst-pick[aria-pressed="true"] { background: var(--brand-soft); border-color: transparent; color: var(--brand-ink); }
+.sst-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sst-nivel { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line-soft); font-size: 13px; }
+.sst-nivel .row { gap: 8px; flex-wrap: wrap; }
+.sst-interruptor { display: flex; align-items: flex-start; gap: 10px; font-size: 13.5px; cursor: pointer; }
+.sst-interruptor .switch { margin-top: 1px; }
+.sst-interruptor .col { gap: 2px; }
+.sst-secao-form { display: flex; flex-direction: column; gap: var(--sp-4); padding-top: 14px; border-top: 1px solid var(--line-soft); }
+.sst-secao-form > h3 { font-size: 15px; display: flex; align-items: center; gap: 8px; }
+.sst-erro { color: var(--bad); }
+.sst-zona { display: flex; flex-direction: column; gap: 6px; padding-top: 12px; border-top: 1px solid var(--line-soft); align-items: flex-start; }
+
+/* ---------------------------------------------------------------- picking a worker */
+.sst-busca-lista { list-style: none; margin: 0; padding: 4px; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); max-height: 280px; overflow: auto; }
+.sst-busca-lista button { width: 100%; display: flex; flex-direction: column; gap: 1px; text-align: left; background: none; border: 0; padding: 8px 10px; border-radius: 6px; font: inherit; color: inherit; cursor: pointer; }
+.sst-busca-lista button:hover, .sst-busca-lista button:focus-visible { background: var(--surface-2); outline: none; }
+.sst-busca-lista button:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.sst-escolhido { display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.sst-escolhido .col { gap: 1px; min-width: 0; }
+
+/* ---------------------------------------------------------------- facts in a grid (the eSocial data, the CAT) */
+.sst-dados { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px 16px; }
+.sst-dados .inteira { grid-column: 1 / -1; }
+.sst-bloco { display: flex; flex-direction: column; gap: 10px; }
+.sst-bloco > h3 { font-size: 15px; }
+.sst-bloco .table-scroll { border: 1px solid var(--line-soft); border-radius: 10px; }
+.sst-bloco table.t th, .sst-bloco table.t td { padding: 9px 10px; }
+.sst-bloco table.t th:first-child, .sst-bloco table.t td:first-child { padding-left: 12px; }
+.sst-bloco table.t th:last-child, .sst-bloco table.t td:last-child { padding-right: 12px; }
+
+/* ---------------------------------------------------------------- PCMSO: the year, month by month */
+.sst-ano { display: inline-flex; align-items: center; gap: 4px; }
+.sst-ano b { min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; }
+.sst-meses { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.sst-meses li { display: grid; grid-template-columns: 92px minmax(60px, 1fr) 40px; grid-template-areas: "m t n" ". e e"; gap: 2px 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
+.sst-meses li:last-child { border-bottom: 0; }
+.sst-meses .mes { grid-area: m; font-size: 13.5px; }
+.sst-meses .trilho { grid-area: t; height: 12px; border-radius: 0 4px 4px 0; background: var(--surface-2); overflow: hidden; }
+.sst-meses .trilho i { display: block; height: 100%; min-width: 2px; background: color-mix(in srgb, var(--brand) 78%, var(--ink)); border-radius: 0 4px 4px 0; }
+.sst-meses .n { grid-area: n; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sst-meses .exames { grid-area: e; font-size: 12px; color: var(--muted); }
+.sst-meses li.vazio-mes .trilho i { display: none; }
+.sst-meses li.vazio-mes .n { color: var(--faint); font-weight: 500; }
+@media (max-width: 480px) { .sst-meses li { grid-template-columns: 72px minmax(40px, 1fr) 34px; } }
+
+/* ---------------------------------------------------------------- PCMSO: the analytic report */
+.sst-rel { display: flex; flex-direction: column; gap: 22px; }
+.sst-rel > section { display: flex; flex-direction: column; gap: 8px; }
+.sst-rel > section > h3 { font-size: 15px; }
+.sst-periodo { display: flex; align-items: flex-end; gap: 10px 12px; flex-wrap: wrap; }
+.sst-periodo .field { flex: 0 1 180px; }
+.sst-var.mais { color: var(--bad); }
+.sst-var.menos { color: var(--ok); }
+
+/* ---------------------------------------------------------------- the companies' invoices (inside Financeiro) */
+.sst-avulso { display: grid; grid-template-columns: minmax(0, 1fr) 132px auto; gap: 8px; align-items: start; }
+@media (max-width: 480px) { .sst-avulso { grid-template-columns: minmax(0, 1fr) 104px auto; } }
+/* on a phone (financeiro.css turns table.fin-t into cards): who and how much, the month and the due date, the state, the actions */
+@media (max-width: 720px) {
+  table.t.sst-faturas tr { grid-template-areas: "a d" "b c" "e e" "f f"; }
+  table.t.sst-faturas td:nth-child(1) { grid-area: a; }
+  table.t.sst-faturas td:nth-child(2) { grid-area: b; }
+  table.t.sst-faturas td:nth-child(3) { grid-area: c; text-align: right; }
+  table.t.sst-faturas td:nth-child(4) { grid-area: d; text-align: right; font-weight: 600; }
+  table.t.sst-faturas td:nth-child(5) { grid-area: e; }
+  table.t.sst-faturas td:nth-child(6) { grid-area: f; }
+  table.t.sst-faturas td::before { content: none !important; }
+  table.t.sst-faturas td:nth-child(3)::before { content: "vence " !important; color: var(--muted); font-size: 12px; }
+}
+
+/* ---------------------------------------------------------------- the guide */
+.guia-busca { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; }
+.guia-busca .search { flex: 1 1 320px; max-width: 520px; }
+.guia-busca .search .input { width: 100%; min-width: 0; }
+.guia-secao { scroll-margin-top: 88px; display: flex; flex-direction: column; gap: 12px; overflow-wrap: anywhere; }  /* long addresses (the eSocial's namespaces) wrap on a phone */
+.guia-secao > h2 { font-size: 20px; }
+.guia-secao .wiki-lista { line-height: 1.6; }
+.guia-rodape { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+.guia-fontes { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 260px; }
+.guia-fontes ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; overflow-wrap: anywhere; }
+.guia-fontes a { display: inline-flex; align-items: baseline; gap: 4px; }
+.guia-fontes a svg { flex: none; align-self: center; }
+.guia-conteudo { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.guia-indice .n { margin-left: 6px; color: var(--faint); font-variant-numeric: tabular-nums; }
+mark.guia-realce { background: color-mix(in srgb, var(--warn) 26%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+@media (max-width: 860px) { .guia-fontes a { padding-block: 6px; } }
+
+/* eSocial: the events by company, each a group that opens (pages/oc/Esocial.tsx GrupoEmpresa) */
+.esc-grupos { display: flex; flex-direction: column; }
+.esc-grupo { border-bottom: 1px solid var(--line-soft); }
+.esc-grupo:last-child { border-bottom: 0; }
+.esc-grupo > summary { list-style: none; cursor: pointer; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; padding: 12px 16px; min-height: 48px; }
+.esc-grupo > summary::-webkit-details-marker { display: none; }
+.esc-grupo > summary:hover { background: var(--surface-2); }
+.esc-grupo > summary:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.esc-grupo-nome { font-weight: 600; color: var(--ink); min-width: 0; }
+.esc-grupo-info { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; flex: 1 1 auto; }
+.esc-grupo-seta { flex: none; color: var(--muted); margin-left: auto; transition: transform .15s; }
+.esc-grupo[open] > summary .esc-grupo-seta { transform: rotate(180deg); }
+.esc-grupo[open] > summary { border-bottom: 1px solid var(--line-soft); background: var(--surface-2); }
+.esc-mais { display: flex; justify-content: center; padding: 12px 16px; border-top: 1px solid var(--line-soft); }
+@media (prefers-reduced-motion: reduce) { .esc-grupo-seta { transition: none; } }
+@media (max-width: 720px) {
+  /* on the phone the event's chip and name sit on one line, to keep each card short */
+  table.t.sst-cartoes td.esc-cel-evento { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+  table.t.sst-cartoes td.esc-cel-evento::before { display: none; }
+  table.t.sst-cartoes td.esc-cel-evento .sst-sub { margin: 0; }
+}

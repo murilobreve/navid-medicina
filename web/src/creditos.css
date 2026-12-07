@@ -1,0 +1,67 @@
+/* ------------------------------------------------------------------ IA: pedidos comprados
+   components/CotaIA.tsx (the line and the purchase), pages/PedidosIA.tsx and the admin area's sales. */
+
+/* the line next to every AI button */
+.cota-ia { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; line-height: 1.45; color: var(--muted); min-width: 0; text-align: left; }
+.cota-ia-i { color: var(--brand); flex: none; margin-top: 2px; }  /* on the first line when the text wraps */
+.cota-ia-t { flex: 1 1 220px; min-width: 0; }
+.cota-ia-espera { color: var(--warn); font-weight: 500; }
+.cota-ia-link { color: var(--ink); font-size: 13px; white-space: nowrap; }
+.cota-ia.acabou { background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); border-radius: 10px; padding: 10px 12px; color: var(--ink); }
+.cota-ia.acabou b { color: var(--warn); font-weight: 600; }
+.cota-ia.acabou .cota-ia-i { color: var(--warn); }
+.cota-ia.compacto { font-size: 12px; gap: 2px 8px; }
+.cota-ia.compacto.acabou { background: none; border: 0; padding: 0; color: var(--warn); align-items: center; }
+.cota-ia.compacto .cota-ia-t { flex-basis: 160px; }
+.cota-ia.compacto .cota-ia-link { font-size: 12px; }
+.pz-criar .cota-ia { flex: 1 1 260px; }
+/* the session room's side panel is always dark */
+.room .cota-ia { color: #98A6A5; }
+.room .cota-ia-link { color: #DCE5E4; }
+.room .cota-ia-espera, .room .cota-ia.compacto.acabou { color: #E2A05C; }
+
+/* the purchase */
+.ia-pacotes { display: grid; grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); gap: 10px; }
+.ia-pacote { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+.ia-pacote:hover { border-color: color-mix(in srgb, var(--brand-line) 55%, var(--line)); }
+.ia-pacote:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.ia-pacote b { font-size: 22px; font-weight: 600; line-height: 1.1; }
+.ia-pacote span { font-size: 13px; color: var(--muted); }
+.ia-pacote .ia-pacote-preco { margin-top: 6px; color: var(--ink); font-weight: 600; font-size: 14px; }
+.ia-pacote.on { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); background: var(--brand-soft); }
+.ia-saldo { padding: 12px 14px; border-radius: 10px; background: var(--surface-2); }
+.ia-saldo dd { font-size: 15px; }
+
+/* Configurações, Pedidos de IA */
+.pia { max-width: 1040px; }
+.pia-intro { display: flex; flex-direction: column; gap: 12px; }
+.pia-intro .note { margin: 0; }
+.pia-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.pia-rec { display: flex; flex-direction: column; gap: 14px; }
+.pia-rec.acabou { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+.pia-cab { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.pia-cab h3 { margin: 0; min-width: 0; }
+.pia-cab .chip { flex: none; margin-top: 1px; }  /* a long name wraps; the chip stays at the top right, as in the other cards */
+.pia-total { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.pia-total b { font-size: 34px; font-weight: 600; line-height: 1; font-variant-numeric: normal; }
+.pia-linha { display: flex; justify-content: space-between; gap: 10px; }
+.pia-fatos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; margin: 0; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+.pia-fatos dt { font-size: 12.5px; color: var(--muted); }
+.pia-fatos dd { margin: 2px 0 0; font-weight: 600; font-size: 15px; }
+.pia-acao { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; margin-top: auto; }
+.pia-espera { color: var(--warn); font-weight: 500; }
+
+/* the admin area */
+.adm-ia-compra .adm-cab { align-items: flex-start; }
+.adm-tipo { font: 600 11px/1.2 var(--font-body); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.adm-pedidos-ia { width: 100%; }
+.adm-pedidos-ia td, .adm-pedidos-ia th { padding-left: 6px; padding-right: 6px; }
+.adm-margem.neg { color: var(--bad); }
+.adm-dir { align-items: flex-end; }
+@media (max-width: 760px) {
+  .adm-tab .adm-dir { align-items: flex-start; }
+  .ia-pacote { padding: 10px 12px; }
+  .ia-pacote b { font-size: 19px; }
+  .pia-total b { font-size: 30px; }
+}
