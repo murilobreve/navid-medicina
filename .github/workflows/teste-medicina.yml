@@ -1,5 +1,5 @@
-# Servidor de teste da Medicina do Trabalho (fly.medicina-teste.toml): a cada push na branch navid-medicina-do-trabalho,
-# roda os testes e publica no app de teste do Fly, nunca no Navid de verdade (navid-olattw).
+# Servidor de teste da Medicina do Trabalho (fly.medicina-teste.toml): a cada push na main, roda os testes e publica no
+# app de teste do Fly, nunca no Navid de psicologia (navid-olattw).
 # Opcional: só publica com o segredo FLY_API_TOKEN_TESTE_MEDICINA (Settings > Secrets and variables > Actions), criado com
 #   fly tokens create deploy -a navid-medicina-teste -x 999999h
 # Se o app de teste tiver outro nome, ponha o nome na variável FLY_APP_TESTE_MEDICINA (mesma tela, aba Variables).
@@ -7,7 +7,7 @@ name: Servidor de teste (medicina do trabalho)
 
 on:
   push:
-    branches: [navid-medicina-do-trabalho]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -49,8 +49,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Nunca o Navid de verdade
         run: |
-          if grep -q "^app = '$APP'" fly.toml; then
-            echo "::error::$APP é o app do fly.toml, o Navid de verdade. O servidor de teste precisa ser outro app."
+          if [ "$APP" = "navid-olattw" ]; then
+            echo "::error::$APP é o Navid de psicologia, com os pacientes. O servidor de teste precisa ser outro app."
             exit 1
           fi
       - uses: superfly/flyctl-actions/setup-flyctl@master

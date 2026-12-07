@@ -434,7 +434,7 @@ def test_service_worker_e_manifesto_servidos(api):
     assert m.status_code == 200 and m.headers["content-type"].startswith("application/manifest+json") and m.headers["cache-control"] == "no-cache"
     j = m.json()
     # the installed app opens at /?app=1: a patient whose session ended goes to their clinic's door (App.tsx), not Navid's
-    assert (j["name"], j["id"], j["start_url"], j["scope"], j["display"]) == ("Navid", "/", "/?app=1", "/", "standalone")
+    assert (j["name"], j["id"], j["start_url"], j["scope"], j["display"]) == ("Navid Medicina do Trabalho", "/", "/?app=1", "/", "standalone")
     assert {i["sizes"] for i in j["icons"]} == {"192x192", "512x512"} and any(i["purpose"] == "maskable" for i in j["icons"])
     for i in j["icons"]:
         assert api.get(i["src"]).status_code == 200

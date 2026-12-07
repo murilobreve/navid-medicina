@@ -1,13 +1,13 @@
 @echo off
 rem Navid Medicina do Trabalho no servidor de TESTE do Fly.io, de uma pasta separada, em qualquer PC com Windows.
 rem Este arquivo funciona sozinho: copie so ele para o computador e de dois cliques.
-rem Baixa (ou atualiza) a branch navid-medicina-do-trabalho em %USERPROFILE%\Navid-medicina e roda de la o
+rem Baixa (ou atualiza) o repositorio navid-medicina em %USERPROFILE%\Navid-medicina e roda de la o
 rem publicar-teste-medicina.bat, que cria o servidor de teste no Fly (na primeira vez) e publica a versao nova.
-rem A sua pasta do Navid de sempre continua na main, e o publicar.bat dela continua publicando o Navid de verdade.
+rem A sua pasta do Navid de psicologia (outro repositorio) nao e tocada.
 rem Nao precisa de uv nem de Node.js: as telas e o servidor sao montados no proprio Fly.
 setlocal
-set "REPO=https://github.com/murilobreve/navid.git"
-set "RAMO=navid-medicina-do-trabalho"
+set "REPO=https://github.com/murilobreve/navid-medicina.git"
+set "RAMO=main"
 set "PASTA=%USERPROFILE%\Navid-medicina"
 
 rem programas instalados agora so entram no PATH de janelas novas: poe os caminhos de sempre ja nesta

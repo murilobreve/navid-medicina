@@ -6,26 +6,25 @@
 # cadastro, senha da clínica de exemplo) fica no arquivo .fly-teste-medicina, que não vai para o GitHub.
 set -e
 cd "$(dirname "$0")"
-unset FLY_API_TOKEN  # a chave do publicar.sh (.fly-token) só publica o Navid de verdade: aqui vale o seu login no Fly
+unset FLY_API_TOKEN  # uma chave de deploy deixada no ambiente pode ser de outro app: aqui vale o seu login no Fly
 CONF=fly.medicina-teste.toml
 LOCAL=.fly-teste-medicina
 
 command -v fly >/dev/null || { echo "Falta o programa do Fly: brew install flyctl (ou curl -L https://fly.io/install.sh | sh)"; exit 1; }
-na_main() {
-  echo "Esta pasta não está na branch da medicina do trabalho. Rode, nesta pasta:"
-  echo "  git fetch origin navid-medicina-do-trabalho && git checkout navid-medicina-do-trabalho"
+sem_branch() {
+  echo "Esta pasta não está numa branch do Navid Medicina do Trabalho. Rode, nesta pasta: git checkout main"
   exit 1
 }
 if [ -d .git ] && command -v git >/dev/null; then
   ramo="$(git rev-parse --abbrev-ref HEAD)"
-  if [ "$ramo" = main ] || [ "$ramo" = HEAD ]; then na_main; fi
+  if [ "$ramo" = HEAD ]; then sem_branch; fi
   echo "1 de 5: trazendo as mudanças do GitHub para a branch $ramo..."
   git pull --ff-only origin "$ramo"
 fi
-[ -f "$CONF" ] || na_main
+[ -f "$CONF" ] || sem_branch
 
 APP="$(sed -n "s/^app = '\([^']*\)'.*/\1/p" "$CONF")"
-PROD="$(sed -n "s/^app = '\([^']*\)'.*/\1/p" fly.toml)"
+PROD=navid-olattw  # o app do Navid de psicologia, com os pacientes: este script nunca publica nele
 L_APP="" L_CODIGO="" L_SENHA="" L_IA=""
 if [ -f "$LOCAL" ]; then
   while IFS='=' read -r k v; do
@@ -34,7 +33,7 @@ if [ -f "$LOCAL" ]; then
 fi
 if [ -n "$L_APP" ]; then APP="$L_APP"; fi
 if [ -z "$APP" ] || [ "$APP" = "$PROD" ]; then
-  echo "O app de teste não pode ser o Navid de verdade ($PROD). Corrija ou apague o arquivo $LOCAL."
+  echo "O app de teste não pode ser o Navid de psicologia ($PROD). Corrija ou apague o arquivo $LOCAL."
   exit 1
 fi
 

@@ -1,13 +1,13 @@
 @echo off
-rem Navid Medicina do Trabalho num servidor de TESTE no Fly.io, em Sao Paulo, separado do Navid de verdade (navid-olattw).
+rem Navid Medicina do Trabalho num servidor de TESTE no Fly.io, em Sao Paulo (o app navid-medicina-teste).
 rem Primeira vez: entra na sua conta do Fly, cria o app e o disco, poe um codigo de cadastro, publica e, se voce quiser,
 rem cria a clinica de exemplo la. Das proximas vezes: traz as mudancas do GitHub e publica de novo; os dados de teste ficam.
 rem O que e so deste computador (nome do app, codigo de cadastro, senha da clinica de exemplo) fica no arquivo
 rem .fly-teste-medicina desta pasta, que nao vai para o GitHub.
-rem De outra pasta, sem trocar a branch da sua pasta do Navid de sempre: Navid-medicina-fly.bat.
+rem De outra pasta, sem ter baixado o repositorio: Navid-medicina-fly.bat.
 setlocal EnableExtensions
 cd /d "%~dp0"
-rem a chave do publicar.bat (.fly-token) so publica o Navid de verdade: aqui vale o seu login no Fly
+rem uma chave de deploy deixada no ambiente pode ser de outro app: aqui vale o seu login no Fly
 set "FLY_API_TOKEN="
 rem o programa do Fly recem-instalado so entra no PATH de janelas novas: poe o caminho dele ja nesta. E o flyctl,
 rem que o instalador sempre cria (o atalho fly depende de aceitar o pedido de permissao do Windows)
@@ -28,17 +28,16 @@ where git >nul 2>nul
 if errorlevel 1 goto :configuracao
 set "BRANCH="
 for /f "delims=" %%B in ('git rev-parse --abbrev-ref HEAD') do set "BRANCH=%%B"
-if /i "%BRANCH%"=="main" goto :na_main
-if /i "%BRANCH%"=="HEAD" goto :na_main
+if /i "%BRANCH%"=="HEAD" goto :sem_branch
 echo 1 de 5: trazendo as mudancas do GitHub para a branch %BRANCH%...
 call git pull --ff-only origin %BRANCH% || goto :erro
 
 :configuracao
-if not exist "%CONF%" goto :na_main
+if not exist "%CONF%" goto :sem_branch
 set "APP="
 for /f "tokens=2 delims='" %%A in ('findstr /b /c:"app = " "%CONF%"') do set "APP=%%A"
-set "PROD="
-for /f "tokens=2 delims='" %%A in ('findstr /b /c:"app = " fly.toml') do set "PROD=%%A"
+rem o app do Navid de psicologia, com os pacientes: este script nunca publica nele
+set "PROD=navid-olattw"
 set "L_APP="
 set "L_CODIGO="
 set "L_SENHA="
@@ -137,16 +136,15 @@ echo Instalei o programa do Fly. Feche esta janela e abra este arquivo de novo.
 pause
 exit /b 0
 
-:na_main
-echo Esta pasta nao esta na branch da medicina do trabalho. No terminal, nesta pasta, rode:
-echo   git fetch origin navid-medicina-do-trabalho
-echo   git checkout navid-medicina-do-trabalho
+:sem_branch
+echo Esta pasta nao esta numa branch do Navid Medicina do Trabalho. No terminal, nesta pasta, rode:
+echo   git checkout main
 echo e abra este arquivo de novo.
 pause
 exit /b 1
 
 :e_producao
-echo O app %APP% e o Navid de verdade, o do fly.toml. O servidor de teste precisa ser outro app.
+echo O app %APP% e o Navid de psicologia, com os pacientes. O servidor de teste precisa ser outro app.
 echo Corrija ou apague o arquivo %LOCAL% e abra este arquivo de novo.
 pause
 exit /b 1
