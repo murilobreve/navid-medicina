@@ -6,7 +6,7 @@
  *  The page lives in the world of sala.css ("Sala de exame", as Navid's own page), painted with the clinic's colours:
  *  its dark colour owns the field panels, its colour is the one lit thing to press. Navid's amber never enters here. */
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, ArrowRight, ArrowUpRight, BellRing, Check, Copy, Mail, MapPin, Menu, QrCode, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Check, Copy, Mail, MapPin, Menu, QrCode, X } from "lucide-react";
 import { MESES_LONGOS, parse } from "../lib/format";
 import { onLink, useLocation } from "../lib/router";
 import { aplicarMarca, aplicarTemaPaciente, assinaturaProf, iniciais, menor, naCidade, PADRAO, sobre as textoSobre, srcsetDe, variaveis, type Marca } from "../lib/marca";
@@ -130,20 +130,31 @@ type Foto = { src: string; srcSet?: string; alt: string; retrato?: boolean; banc
 const doBanco = (nome: string, grande: number, pequena: number, alt: string): Foto =>
   ({ src: `/fotos/${nome}-${grande}.webp`, srcSet: `/fotos/${nome}-${pequena}.webp ${pequena}w, /fotos/${nome}-${grande}.webp ${grande}w`, alt, banco: true });
 const BANCO = {
-  exame: doBanco("exame-pressao", 1400, 700, "Médica mede a pressão de uma paciente sentada à mesa do consultório"),
+  medica: doBanco("medica-atendendo", 1600, 800, "Médica do trabalho, de jaleco e estetoscópio, sorri para o trabalhador que está atendendo"),
   galpao: doBanco("galpao-colete", 1400, 700, "Trabalhador de colete refletivo segura o capacete num galpão"),
   capacete: doBanco("trabalhador-capacete", 1200, 600, "Trabalhador de capacete branco e óculos olha para a câmera"),
 };
 /** The cover's photograph: none on "Só texto"; beside the words, the responsible's portrait when there is one; else the
- *  clinic's cover; else a stock photograph of an exam. */
+ *  clinic's cover; else a stock photograph of a doctor seeing a worker. */
 function fotoDaCapa(m: Marca, v?: VisualSite): Foto | null {
   if (v?.capa === "texto") return null;
   if (v?.capa === "lado" && m.foto_psi) return { src: m.foto_psi, srcSet: srcsetPerfil(m.foto_psi, 800), alt: `Foto de ${m.nome}`, retrato: true };
   if (m.capa) return { src: m.capa, srcSet: srcsetDe(m.capa), alt: `Foto da ${m.nome_consultorio}` };
-  return BANCO.exame;
+  return BANCO.medica;
 }
 /** Stock photographs fill the middle of the page only while the clinic has sent none of its own. */
 const semFotos = (m: Marca) => !m.capa && !m.galeria?.length;
+
+/** A photograph on a panel (the cover's, the closing call's), or in a window of it. A stock one says so on itself:
+ *  beside the clinic's name and the real CRM, nobody should take the person in it for someone of the clinic. */
+function FotoNoCampo({ foto, sizes, janela, primeira }: { foto: Foto; sizes: string; janela?: boolean; primeira?: boolean }) {
+  return (
+    <figure className={`st-capa-fig ${janela ? "st-capa-janela sala-foto" : ""}`}>
+      <img className="st-capa-foto" src={foto.src} srcSet={foto.srcSet} sizes={sizes} alt={foto.alt} decoding="async" {...(primeira ? { fetchPriority: "high" as const } : { loading: "lazy" as const })} />
+      {foto.banco && <figcaption className="st-ilustra">Foto ilustrativa</figcaption>}
+    </figure>
+  );
+}
 
 /* ---------------------------------------------------------------- the window over the site: the portal's login */
 function useJanelas(m: Marca | null, slug: string, onDone: () => void) {
@@ -265,23 +276,28 @@ export function SitePublico({ m, slug, logado, onDone }: { m: Marca; slug: strin
   );
 }
 
-/** What the company gets because the clinic works on Navid: true of every clinic's site, so nothing here is invented.
- *  The ASO carries a QR code anyone checks, and the company's portal shows whose exam is about to expire. */
+/** What the company gets because the clinic works on Navid, shown as two fragments of the system itself, never as a
+ *  sales line: the conclusion and the authenticity code of an ASO, and the company portal's list of exams about to
+ *  expire. Both say "Exemplo": the people and the code are made up, and no result, client or number is. The ASO is
+ *  the larger and nearer one; the list sits further back. */
 function Fichas() {
   return (
-    <ul className="st-fichas" aria-label="O que a sua empresa recebe">
+    <ul className="st-fichas" aria-label="Exemplos do que a sua empresa recebe">
       <li className="st-ficha aso sala-ficha">
-        <div className="st-ficha-linha">
-          <span className="st-ficha-ico" aria-hidden><QrCode size={26} /></span>
-          <span><b>ASO com QR code</b><span>Cada atestado sai com um código que qualquer pessoa confere.</span></span>
-        </div>
-        <p className="st-ficha-pe"><span className="sala-selo"><Check size={13} strokeWidth={3} aria-hidden />Apto</span><span>ou inapto para a função: é o que a empresa recebe. O diagnóstico fica em sigilo.</span></p>
+        <p className="st-ficha-topo"><b>ASO · Admissional</b><span className="st-exemplo">Exemplo</span></p>
+        <p className="st-aso-conclusao">
+          <span className="st-so-leitor">Conclusão: </span>
+          <span className="st-caixa marcada" aria-hidden><svg viewBox="0 0 12 12"><path d="M2.4 6.3 5 8.9l4.7-5.6" /></svg></span><b>Apto para a função</b>
+          <span className="st-caixa" aria-hidden /><span aria-hidden>Inapto</span>
+        </p>
+        <p className="st-aso-auth"><QrCode size={20} aria-hidden /><span>Autenticidade</span><span className="st-codigo">7K4Q-2M9X</span></p>
       </li>
       <li className="st-ficha portal sala-ficha">
-        <div className="st-ficha-linha">
-          <span className="st-ficha-ico" aria-hidden><BellRing size={20} /></span>
-          <span><b>Portal do RH</b><span>Quem está com exame a vencer, à vista</span></span>
-        </div>
+        <p className="st-ficha-topo"><b>Vencem em 30 dias</b><span className="st-exemplo">Exemplo</span></p>
+        <ul className="st-venc">
+          <li><span><b>Marcos Tavares</b><span>Soldador</span></span><span className="st-venc-data">vence 16/12</span></li>
+          <li><span><b>Lívia Rocha</b><span>Auxiliar de produção</span></span><span className="st-venc-data">vence 29/12</span></li>
+        </ul>
       </li>
     </ul>
   );
@@ -289,41 +305,41 @@ function Fichas() {
 
 /** The cover: one field panel in the clinic's dark colour, with the photograph as chosen in the wizard: filling the
  *  panel's right side and fading into the field (the site's own), in a window beside the words, from edge to edge
- *  under the field, or none. The words: the clinic's name, what it is and where, its phrase, the proposal and the
- *  portal's door, and who answers for it. On the photograph, what the company receives; at the foot, its path. */
+ *  with the field laid over it as a sheet, or none. The words: the clinic's name, what it is and where, its phrase,
+ *  the proposal and the portal's door, and who answers for it. Beside them, in their own column of the panel's grid
+ *  (never over the words), the two records; at the foot, the company's path, one step after the other.
+ *  The clinic's mark shows here only when it is a picture the clinic sent: the initials are already in the top bar. */
 function Heroi({ s, m, v, logado, onEntrar, caminho, foto }: { s: SecaoSite; m: Marca; v?: VisualSite; caminho?: SecaoSite; foto: Foto | null } & Porta) {
   const rt = assinatura(m);
   const frase = s.frase || m.frase;
   const passos = (caminho?.passos ?? []).filter((p) => p.titulo);
   const capa = v?.capa || "campo";
-  const tamanhos = capa === "fundo" ? "100vw" : capa === "lado" ? "(max-width: 860px) 100vw, 44vw" : "(max-width: 860px) 100vw, 66vw";
-  const img = foto && <img className="st-capa-foto" src={foto.src} srcSet={foto.srcSet} sizes={foto.retrato ? "(max-width: 860px) 100vw, 420px" : tamanhos}
-    alt={foto.alt} fetchPriority="high" decoding="async" />;
+  const tamanhos = foto?.retrato ? "(max-width: 860px) 100vw, 420px" : capa === "fundo" ? "100vw" : capa === "lado" ? "(max-width: 860px) 100vw, 44vw" : "(max-width: 860px) 100vw, 68vw";
+  const logo = !!m.foto && v?.logo !== "iniciais" && v?.logo !== "nenhum";
   return (
     <section className="st-capa sala-largo" id="inicio" aria-labelledby="st-h1">
       <div className={`st-painel sala-campo ${passos.length > 1 ? "com-trilho" : ""} ${foto?.retrato ? "retrato" : ""}`} data-capa={capa}>
-        {capa === "lado" ? <figure className="st-capa-janela sala-foto">{img}</figure> : img}
+        {foto && <FotoNoCampo foto={foto} sizes={tamanhos} janela={capa === "lado"} primeira />}
         <div className="st-fala">
-          {/* two groups only where the cover lays them side by side ("Foto de fundo"); elsewhere one column */}
-          <div className="st-fala-a">
-            <MarcaSite m={m} v={v} size={56} />
-            <h1 id="st-h1" className={m.nome_consultorio.length > 30 ? "longo" : ""}>{m.nome_consultorio}</h1>
-            <p className="st-oque">{textoClinica(m)}</p>
+          {logo && <Retrato m={m} size={56} />}
+          <h1 id="st-h1" className={m.nome_consultorio.length > 30 ? "longo" : ""}>{m.nome_consultorio}</h1>
+          <p className="st-oque">{textoClinica(m)}</p>
+          {frase && <p className="st-lead">{frase}</p>}
+          <div className="st-acoes">
+            <BotaoProposta m={m} className="sala-btn sinal" seta />
+            <BotaoPortal m={m} logado={logado} onEntrar={onEntrar} className="sala-btn quieto" />
           </div>
-          <div className="st-fala-b">
-            {frase && <p className="st-lead">{frase}</p>}
-            <div className="st-acoes">
-              <BotaoProposta m={m} className="sala-btn sinal" seta />
-              <BotaoPortal m={m} logado={logado} onEntrar={onEntrar} className="sala-btn quieto" />
-            </div>
-            {rt && <p className="st-assina sala-apoio">{rt}</p>}
-          </div>
+          {rt && <p className="st-assina sala-apoio">{rt}</p>}
         </div>
         <Fichas />
         {passos.length > 1 && (
-          <nav className="st-capa-trilho" aria-label={tituloDe(caminho!) || "Como contratar"}>
+          <nav className="st-capa-trilho" aria-label={`${tituloDe(caminho!) || "Como contratar"}, em ${passos.length} passos`}>
             <ol>
-              {passos.map((p, i) => <li key={p.titulo} className={i === 0 ? "agora" : ""}><a href="#primeira" aria-current={i === 0 ? "step" : undefined}><i aria-hidden /><span>{p.titulo}</span></a></li>)}
+              {passos.map((p, i) => (
+                <li key={p.titulo} className={i === 0 ? "agora" : ""}>
+                  <a href="#primeira" aria-current={i === 0 ? "step" : undefined}><i aria-hidden /><span><b aria-hidden>{i + 1}</b>{p.titulo}</span></a>
+                </li>
+              ))}
             </ol>
           </nav>
         )}
@@ -463,10 +479,10 @@ function Secao({ s, m, v, raiz, logado, onEntrar, caminho, foto, banco }: SecaoP
           </div>
           <div className="st-prosa">
             <Paragrafos texto={s.texto} />
-            {/* the wizard's "Responsáveis técnicos", one per line */}
+            {/* the wizard's step "Responsáveis técnicos" (base.formacao): degrees, people and registries, one per line */}
             {!!s.formacao?.length && (
               <div className="st-rt">
-                <h3>Responsáveis técnicos</h3>
+                <h3>Formação e responsabilidade técnica</h3>
                 <ul>{s.formacao.map((f) => <li key={f}>{f}</li>)}</ul>
               </div>
             )}
@@ -483,7 +499,12 @@ function Secao({ s, m, v, raiz, logado, onEntrar, caminho, foto, banco }: SecaoP
             <div className="st-como-texto sala-apoio"><Paragrafos texto={s.texto} /></div>
             {!!itens.length && <dl className="st-itens">{itens.map((i) => <div key={i.titulo}><dt>{i.titulo}</dt>{i.texto && <dd>{i.texto}</dd>}</div>)}</dl>}
           </div>
-          {banco && <figure className="st-como-foto"><img src={BANCO.galpao.src} srcSet={BANCO.galpao.srcSet} sizes="(max-width: 860px) 100vw, 40vw" alt={BANCO.galpao.alt} loading="lazy" decoding="async" /></figure>}
+          {banco && (
+            <figure className="st-como-foto">
+              <img src={BANCO.galpao.src} srcSet={BANCO.galpao.srcSet} sizes="(max-width: 860px) 100vw, 40vw" alt={BANCO.galpao.alt} loading="lazy" decoding="async" />
+              <figcaption className="st-ilustra">Foto ilustrativa</figcaption>
+            </figure>
+          )}
         </section>
       );
     }
@@ -538,7 +559,7 @@ function Secao({ s, m, v, raiz, logado, onEntrar, caminho, foto, banco }: SecaoP
       return (
         <section id="contato" className="st-sec st-fecha sala-largo" aria-labelledby="st-t-contato">
           <div className={`st-painel fecha sala-campo ${banco ? "" : "sem-foto"}`} data-capa="campo">
-            {banco && <img className="st-capa-foto" src={BANCO.capacete.src} srcSet={BANCO.capacete.srcSet} sizes="(max-width: 860px) 100vw, 50vw" alt={BANCO.capacete.alt} loading="lazy" decoding="async" />}
+            {banco && <FotoNoCampo foto={BANCO.capacete} sizes="(max-width: 860px) 100vw, 68vw" />}
             <div className="st-fala">
               <h2 id="st-t-contato">{tituloDe(s)}</h2>
               {s.texto && <p className="st-lead">{s.texto}</p>}
