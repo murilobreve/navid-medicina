@@ -30,7 +30,7 @@
 }
 .sala ::selection { background: var(--campo); color: var(--no-campo); }
 .sala .sala-campo ::selection, .sala-campo::selection { background: var(--sinal); color: var(--no-sinal); }
-.sala :focus-visible { outline: 2px solid var(--campo); outline-offset: 3px; border-radius: 6px; }
+.sala :focus-visible { outline: 2px solid var(--campo); outline-offset: 3px; }
 .sala .sala-campo :focus-visible { outline-color: var(--sinal); }
 .sala h1, .sala h2, .sala h3 { margin: 0; font-family: var(--display); color: inherit; text-wrap: balance; }
 .sala h1 { font-weight: 700; font-size: clamp(38px, 5.1vw, 68px); line-height: 1.02; letter-spacing: -0.032em; }

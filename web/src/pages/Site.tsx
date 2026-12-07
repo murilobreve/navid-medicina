@@ -2,17 +2,21 @@
  *  articles (app/artigos.py). The words are the clinic's; the page, its colours, letters and photos come from Navid
  *  and from Personalizar. Navid Medicina do Trabalho: the site speaks to companies. The cover always carries the
  *  clinic's name and the technical director with the CRM (medical publicity); the call is a proposal (WhatsApp or
- *  e-mail) and the door is the company portal's, never a session to book. */
-import { useEffect, useState, type ReactNode } from "react";
-import { Accessibility, Check, Copy, Mail, MapPin, Menu, MessageCircle, Navigation } from "lucide-react";
+ *  e-mail) and the door is the company portal's, never a session to book.
+ *  The page lives in the world of sala.css ("Sala de exame", as Navid's own page), painted with the clinic's colours:
+ *  its dark colour owns the field panels, its colour is the one lit thing to press. Navid's amber never enters here. */
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, BellRing, Check, Copy, Mail, MapPin, Menu, QrCode, X } from "lucide-react";
 import { MESES_LONGOS, parse } from "../lib/format";
 import { onLink, useLocation } from "../lib/router";
-import { aplicarMarca, aplicarTemaPaciente, menor, naCidade, variaveis, type Marca } from "../lib/marca";
+import { aplicarMarca, aplicarTemaPaciente, assinaturaProf, iniciais, menor, naCidade, PADRAO, sobre as textoSobre, srcsetDe, variaveis, type Marca } from "../lib/marca";
 import { Drawer } from "../components/ui";
-import { Capa, comCrm, FeitoCom, Galeria, linkProposta, QuemAtende, responsavelTecnico, Retrato, srcsetPerfil } from "../components/Marca";
+import { Icone } from "../components/Desenhos";
+import { comCrm, FeitoCom, linkProposta, responsavelTecnico, Retrato, srcsetPerfil } from "../components/Marca";
 import { Corpo, Paragrafos } from "../components/Corpo";
 import { cabecalhoDaPagina, LinksLegais, LoginForm, PRIMEIRO_ACESSO, QUEM_ENTRA, salvarContato, tituloEntrada, useDaPagina, useMarcaPublica, type EtapaEntrada } from "./Auth";
 import type { ArtigoPublico, ArtigoResumo, SecaoSite, TipoSecao, User, VisualSite } from "../lib/types";
+import "../sala.css";
 import "../site.css";
 
 /** Where the clinic's pages live: /c/slug, or the root of its own address. */
@@ -31,9 +35,9 @@ function proposta(m: Marca): { href: string; zap: boolean } | null {
   if (email) return { href: `mailto:${email}?subject=${encodeURIComponent(`Proposta de saúde ocupacional: ${m.nome_consultorio}`)}`, zap: false };
   return null;
 }
-const BotaoProposta = ({ m, className, rotulo = "Peça uma proposta" }: { m: Marca; className: string; rotulo?: string }) => {
+const BotaoProposta = ({ m, className, rotulo = "Peça uma proposta", seta }: { m: Marca; className: string; rotulo?: string; seta?: boolean }) => {
   const p = proposta(m);
-  return p ? <a className={className} href={p.href} target={p.zap ? "_blank" : undefined} rel={p.zap ? "noreferrer" : undefined}>{rotulo}</a> : null;
+  return p ? <a className={className} href={p.href} target={p.zap ? "_blank" : undefined} rel={p.zap ? "noreferrer" : undefined}>{rotulo}{seta && <ArrowRight size={18} aria-hidden />}</a> : null;
 };
 
 /** "Medicina e segurança do trabalho em Campinas": what the clinic is and where. */
@@ -50,8 +54,46 @@ export const assinatura = (m: Marca): string => responsavelTecnico(m);
 /** Under the author's name in an article: the clinic and the CRM. */
 const profissao = (m: Marca) => [m.nome_consultorio !== m.nome ? m.nome_consultorio : "", m.crp ? comCrm(m.crp) : ""].filter(Boolean).join(", ");
 
+/* ---------------------------------------------------------------- the clinic's colours, as the room's field and signal */
+const HEX = /^#[0-9a-f]{6}$/i;
+const canais = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const lum = (h: string) => {
+  const [r, g, b] = canais(h).map((v) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contraste = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+const mistura = (a: string, b: string, t: number) => { const ca = canais(a), cb = canais(b); return `#${ca.map((v, i) => Math.round(v + (cb[i] - v) * t).toString(16).padStart(2, "0")).join("")}`.toUpperCase(); };
+/** `cor` moved towards `alvo` by the smallest step that reaches `min` against `fundo`. */
+const ate = (cor: string, alvo: string, fundo: string, min: number) => {
+  for (let t = 0; t <= 1.0001; t += 0.04) { const c = mistura(cor, alvo, t); if (contraste(c, fundo) >= min) return c; }
+  return alvo;
+};
+const oposto = (texto: string) => (texto === "#FFFFFF" ? "#000000" : "#FFFFFF");
+
+/** The room's tokens (sala.css) for one pair of colours. The dark colour is the field, with the text that reads on it
+ *  (4.5:1 at least, the softer text included); the clinic's colour is the signal, lifted away from the field when the
+ *  two are too close (3:1) and carrying its own text at 4.5:1. `--marca-tinta` is the clinic's colour as ink on the
+ *  ground, in the light room and in the dark one, and `--marca-escura` the dark colour as the base of the room's ink.
+ *  A pair not yet checked by the server (the wizard's live preview) comes out readable all the same. */
+export function tons(cor?: string, escura?: string): { claro: string; escuro: string } {
+  const b = cor && HEX.test(cor) ? cor : PADRAO.cor, g = escura && HEX.test(escura) ? escura : PADRAO.cor_escura;
+  const noCampo = textoSobre(g);
+  const campo = ate(g, oposto(noCampo), noCampo, 4.5);
+  let noCampo2 = noCampo;
+  for (let t = 0.36; t > 0.01; t -= 0.04) { const c = mistura(noCampo, campo, t); if (contraste(c, campo) >= 4.6) { noCampo2 = c; break; } }
+  let sinal = contraste(b, campo) >= 3 ? b : ate(b, lum(campo) < 0.18 ? "#FFFFFF" : "#000000", campo, 3);
+  const noSinal = textoSobre(sinal);
+  sinal = ate(sinal, oposto(noSinal), noSinal, 4.5);
+  // the tinted panels of the light room (the darkest a style paints) and of the dark one (the lightest)
+  const tintaClara = ate(ate(b, "#000000", mistura("#FFFFFF", b, 0.2), 4.5), "#000000", "#E9E0CF", 4.5);
+  const tintaEscura = ate(ate(b, "#FFFFFF", mistura("#1B2224", b, 0.16), 4.5), "#FFFFFF", "#1B2224", 4.5);
+  const base = `--campo:${campo};--campo-2:${mistura(campo, noCampo, 0.12)};--no-campo:${noCampo};--no-campo-2:${noCampo2};`
+    + `--sinal:${sinal};--no-sinal:${noSinal};--sinal-2:${mistura(sinal, oposto(noSinal), 0.12)};--marca:${b};--na-marca:${textoSobre(b)};--marca-escura:${ate(campo, "#000000", "#FFFFFF", 10)};`;
+  return { claro: `${base}--marca-tinta:${tintaClara};`, escuro: `${base}--marca-tinta:${tintaEscura};` };
+}
+
 /** The look chosen in the wizard (app/meusite.py base.visual), on the site's own element: style, letters, the cover's
- *  layout and, when the site has colours of its own, their variables for light and dark. In the psychologist's
+ *  layout and the colours (the site's own, or the clinic's), as the room's tokens for light and dark. In the clinic's
  *  preview, the wizard sends the choices still on screen (postMessage, same origin only). */
 function useVisual(m: Marca): { attrs: Record<string, string | undefined>; estilo: ReactNode; v: VisualSite | undefined } {
   const [v, setV] = useState<VisualSite | undefined>(m.site?.visual);
@@ -64,33 +106,68 @@ function useVisual(m: Marca): { attrs: Record<string, string | undefined>; estil
     if (window.parent !== window) window.parent.postMessage({ tipo: "navid-pronto" }, location.origin);
     return () => window.removeEventListener("message", ouvir);
   }, [m.previa]);
-  const hex = /^#[0-9a-f]{6}$/i;
-  const cores = v?.cores === "proprias" && hex.test(v.cor) && hex.test(v.cor_escura) ? variaveis(v.cor, v.cor_escura) : null;
-  const css = cores ? `.site{${cores.claro}}@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .site{${cores.escuro}}}:root[data-theme="dark"] .site{${cores.escuro}}` : "";
-  return { v, estilo: css ? <style>{css}</style> : null,
+  const proprias = v?.cores === "proprias" && HEX.test(v.cor) && HEX.test(v.cor_escura);
+  const [cor, escura] = proprias ? [v!.cor, v!.cor_escura] : [m.cor, m.cor_escura];
+  // the app's own variables too, for what the app draws here (the portal's login window, the initials)
+  const app = proprias ? variaveis(cor, escura) : { claro: "", escuro: "" };
+  const t = tons(cor, escura);
+  const quem = ":is(.site, .site-porta)";
+  const css = `${quem}{${app.claro}${t.claro}}@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) ${quem}{${app.escuro}${t.escuro}}}`
+    + `:root[data-theme="dark"] ${quem}{${app.escuro}${t.escuro}}`;
+  return { v, estilo: <style>{css}</style>,
     attrs: { "data-estilo": v?.estilo || undefined, "data-fonte-site": v?.fonte || undefined, "data-capa-site": v?.capa || undefined } };
 }
 
-/** The consultório's mark as the site shows it: its logo or photo, the initials, or nothing. */
+/** The clinic's mark as the site shows it: its logo or photo, the initials, or nothing. */
 function MarcaSite({ m, v, size }: { m: Marca; v?: VisualSite; size: number }) {
   if (v?.logo === "nenhum") return null;
   return <Retrato m={v?.logo === "iniciais" ? { ...m, foto: "" } : m} size={size} />;
 }
+
+/* ---------------------------------------------------------------- photographs: the clinic's own, else the stock ones */
+type Foto = { src: string; srcSet?: string; alt: string; retrato?: boolean; banco?: boolean };
+/** A stock photograph of public/fotos (CREDITOS.md), in its two sizes. */
+const doBanco = (nome: string, grande: number, pequena: number, alt: string): Foto =>
+  ({ src: `/fotos/${nome}-${grande}.webp`, srcSet: `/fotos/${nome}-${pequena}.webp ${pequena}w, /fotos/${nome}-${grande}.webp ${grande}w`, alt, banco: true });
+const BANCO = {
+  exame: doBanco("exame-pressao", 1400, 700, "Médica mede a pressão de uma paciente sentada à mesa do consultório"),
+  galpao: doBanco("galpao-colete", 1400, 700, "Trabalhador de colete refletivo segura o capacete num galpão"),
+  capacete: doBanco("trabalhador-capacete", 1200, 600, "Trabalhador de capacete branco e óculos olha para a câmera"),
+};
+/** The cover's photograph: none on "Só texto"; beside the words, the responsible's portrait when there is one; else the
+ *  clinic's cover; else a stock photograph of an exam. */
+function fotoDaCapa(m: Marca, v?: VisualSite): Foto | null {
+  if (v?.capa === "texto") return null;
+  if (v?.capa === "lado" && m.foto_psi) return { src: m.foto_psi, srcSet: srcsetPerfil(m.foto_psi, 800), alt: `Foto de ${m.nome}`, retrato: true };
+  if (m.capa) return { src: m.capa, srcSet: srcsetDe(m.capa), alt: `Foto da ${m.nome_consultorio}` };
+  return BANCO.exame;
+}
+/** Stock photographs fill the middle of the page only while the clinic has sent none of its own. */
+const semFotos = (m: Marca) => !m.capa && !m.galeria?.length;
 
 /* ---------------------------------------------------------------- the window over the site: the portal's login */
 function useJanelas(m: Marca | null, slug: string, onDone: () => void) {
   const [aberta, setAberta] = useState(false);
   const [etapa, setEtapa] = useState<EtapaEntrada>("entrar");  // the login's step: the window's title follows it
   const fechar = () => { setAberta(false); setEtapa("entrar"); };
+  // the window is the app's own: it stays outside the room (.sala), in the clinic's colours (.site-porta)
   const elemento = !m || !aberta ? null : (
-    <Drawer title={tituloEntrada(etapa)} sub={etapa === "entrar" ? QUEM_ENTRA : undefined} onClose={fechar}>
-      <div className="col" style={{ gap: 12 }}>
-        <LoginForm onDone={onDone} slug={slug} onEtapa={setEtapa} />
-        {etapa === "entrar" && <p className="small muted" style={{ margin: 0 }}>{PRIMEIRO_ACESSO}</p>}
-      </div>
-    </Drawer>
+    <div className="site-porta">
+      <Drawer title={tituloEntrada(etapa)} sub={etapa === "entrar" ? QUEM_ENTRA : undefined} onClose={fechar}>
+        <div className="col" style={{ gap: 12 }}>
+          <LoginForm onDone={onDone} slug={slug} onEtapa={setEtapa} />
+          {etapa === "entrar" && <p className="small muted" style={{ margin: 0 }}>{PRIMEIRO_ACESSO}</p>}
+        </div>
+      </Drawer>
+    </div>
   );
   return { entrar: () => setAberta(true), elemento };
+}
+
+/** The portal's door, or the way back for whoever is already in (a company's HR to its portal, the team to the clinic). */
+function BotaoPortal({ m, logado, onEntrar, className, curto }: { m: Marca; logado: User | null; onEntrar: () => void; className: string; curto?: boolean }) {
+  if (logado && !m.previa) return <a className={className} href="/" onClick={onLink("/")}>{logado.papel === "empresa" ? "Ir para o portal da empresa" : "Voltar à clínica"}</a>;
+  return <button type="button" className={className} onClick={onEntrar}>{curto ? "Portal da empresa" : "Portal da empresa: entrar"}</button>;
 }
 
 /* ---------------------------------------------------------------- top and bottom of every page of the site */
@@ -99,7 +176,9 @@ const ANCORAS: [TipoSecao, string][] = [["sobre", "Sobre"], ["temas", "Serviços
 /** "Onde fica a clínica" has something to show: an address, or the city of a clinic that sees people in person. */
 const temOnde = (m: Marca) => !!m.endereco || (m.modalidade !== "online" && !!m.modalidade && !!m.cidade);
 
-function TopoSite({ m, v, raiz, secoes, naHome }: { m: Marca; v?: VisualSite; raiz: string; secoes: SecaoSite[]; naHome: boolean }) {
+type Porta = { logado: User | null; onEntrar: () => void };
+
+function TopoSite({ m, v, raiz, secoes, naHome, logado, onEntrar }: { m: Marca; v?: VisualSite; raiz: string; secoes: SecaoSite[]; naHome: boolean } & Porta) {
   const [aberto, setAberto] = useState(false);
   const tem = (t: TipoSecao) => secoes.some((s) => s.tipo === t);
   const links: { href: string; label: string; spa?: boolean }[] = ANCORAS.filter(([t]) => tem(t) && (t !== "onde" || temOnde(m)))
@@ -107,44 +186,50 @@ function TopoSite({ m, v, raiz, secoes, naHome }: { m: Marca; v?: VisualSite; ra
   if (m.artigos?.length) links.push({ href: `${raiz}/artigos`, label: "Artigos", spa: true });
   const inicio = raiz || "/";
   return (
-    <header className="site-topo">
-      <div className="site-wrap site-topo-in">
-        <a className="site-marca" href={inicio} onClick={onLink(inicio)}><MarcaSite m={m} v={v} size={34} /><b>{m.nome_consultorio}</b></a>
-        <nav className="site-nav" aria-label="Seções do site">
+    <header className={`st-topo ${m.previa ? "sob-faixa" : ""}`}>
+      <div className="sala-largo st-topo-in">
+        <a className="st-marca" href={inicio} onClick={onLink(inicio)}><MarcaSite m={m} v={v} size={38} /><b>{m.nome_consultorio}</b></a>
+        <nav className="st-nav" aria-label="Seções do site">
           {links.map((l) => <a key={l.href} href={l.href} onClick={l.spa ? onLink(l.href) : undefined}>{l.label}</a>)}
         </nav>
-        <BotaoProposta m={m} className="btn brand sm" />
-        {links.length > 0 && (
-          <button type="button" className="icon-btn site-menu-btn" aria-expanded={aberto} aria-label={aberto ? "Fechar o menu" : "Abrir o menu"} onClick={() => setAberto(!aberto)}>
-            <Menu size={20} />
+        <div className="st-topo-acoes">
+          <BotaoPortal m={m} logado={logado} onEntrar={onEntrar} className="st-entrar" curto />
+          <BotaoProposta m={m} className="sala-btn pequeno" />
+          <button type="button" className="st-menu-btn" aria-expanded={aberto} aria-controls="st-menu" aria-label={aberto ? "Fechar o menu" : "Abrir o menu"} onClick={() => setAberto(!aberto)}>
+            {aberto ? <X size={22} aria-hidden /> : <Menu size={22} aria-hidden />}
           </button>
-        )}
+        </div>
       </div>
       {aberto && (
-        <nav className="site-nav-celular" aria-label="Seções do site">
+        <nav className="st-menu sala-largo" id="st-menu" aria-label="Seções do site">
           {links.map((l) => <a key={l.href} href={l.href} onClick={(e) => { setAberto(false); if (l.spa) onLink(l.href)(e); }}>{l.label}</a>)}
+          <BotaoPortal m={m} logado={logado} onEntrar={() => { setAberto(false); onEntrar(); }} className="st-menu-porta" />
         </nav>
       )}
     </header>
   );
 }
 
-function RodapeSite({ m, raiz, logado, onEntrar }: { m: Marca; raiz: string; logado: User | null; onEntrar: () => void }) {
+function RodapeSite({ m, v, raiz, logado, onEntrar, banco }: { m: Marca; v?: VisualSite; raiz: string; banco?: boolean } & Porta) {
+  const rt = assinatura(m);
   return (
-    <footer className="site-rodape">
-      <div className="site-wrap site-rodape-in">
-        <div className="col" style={{ gap: 2 }}>
-          <b>{m.nome_consultorio}</b>
-          <span className="small muted">{[assinatura(m), m.cidade].filter(Boolean).join(". ")}</span>
-        </div>
-        <nav className="site-rodape-links" aria-label="Mais">
-          {!!m.artigos?.length && <a href={`${raiz}/artigos`} onClick={onLink(`${raiz}/artigos`)}>Artigos</a>}
-          {m.instagram && <a href={`https://instagram.com/${m.instagram}`} target="_blank" rel="noreferrer">Instagram</a>}
-          {logado && !m.previa ? <a href="/" onClick={onLink("/")}>{logado.papel === "empresa" ? "Ir para o portal da empresa" : "Voltar à clínica"}</a>
-            : <button type="button" className="linkbtn" onClick={onEntrar}>Portal da empresa: entrar</button>}
-          {!m.previa && <button type="button" className="linkbtn" onClick={() => salvarContato(m)}>Salvar o contato no celular</button>}
-        </nav>
-        <div className="row wrap" style={{ gap: "4px 18px" }}><FeitoCom /><LinksLegais /></div>
+    <footer className="st-pe sala-largo">
+      <div>
+        <span className="st-pe-marca"><MarcaSite m={m} v={v} size={30} /><b>{m.nome_consultorio}</b></span>
+        {rt && <span>{rt}</span>}
+        <span>{textoClinica(m)}</span>
+      </div>
+      <nav aria-label="Mais">
+        {!!m.artigos?.length && <a href={`${raiz}/artigos`} onClick={onLink(`${raiz}/artigos`)}>Artigos</a>}
+        {m.instagram && <a href={`https://instagram.com/${m.instagram}`} target="_blank" rel="noreferrer">Instagram</a>}
+        <BotaoPortal m={m} logado={logado} onEntrar={onEntrar} className="st-pe-botao" />
+        {!m.previa && <button type="button" className="st-pe-botao" onClick={() => salvarContato(m)}>Salvar o contato no celular</button>}
+      </nav>
+      <div>
+        <span>© {new Date().getFullYear()} {m.nome_consultorio}</span>
+        {banco && <span>Fotos ilustrativas, de banco de imagens.</span>}
+        <span className="st-pe-navid">Site feito com <FeitoCom /></span>
+        <LinksLegais />
       </div>
     </footer>
   );
@@ -158,66 +243,131 @@ export function SitePublico({ m, slug, logado, onDone }: { m: Marca; slug: strin
   const visual = useVisual(m);
   // coming from an article to "Sobre" (/#sobre): the section exists only after the page is drawn
   useEffect(() => { const h = location.hash.slice(1); if (h) window.setTimeout(() => document.getElementById(h)?.scrollIntoView(), 60); }, []);
+  // the company's path, as the clinic wrote it ("Como contratar"): the track at the cover's foot and its own panel
+  const caminho = secoes.find((s) => s.tipo === "primeira");
+  const fotoCapa = fotoDaCapa(m, visual.v);
+  const banco = semFotos(m);
+  const temBanco = !!fotoCapa?.banco || (banco && secoes.some((s) => s.tipo === "como" || s.tipo === "contato"));
   return (
-    <div className={`site ${m.estilo?.pagina === "simples" && !visual.v?.capa ? "simples" : ""}`} {...visual.attrs}>
-      {visual.estilo}
-      {m.previa && <div className="previa-faixa" role="status"><i aria-hidden />Prévia do rascunho: só você vê esta versão</div>}
-      <a className="skip" href="#conteudo">Pular para o conteúdo</a>
-      <TopoSite m={m} v={visual.v} raiz={raiz} secoes={secoes} naHome />
-      <main id="conteudo">
-        {secoes.map((s) => <Secao key={s.tipo} s={s} m={m} v={visual.v} raiz={raiz} onEntrar={j.entrar} logado={logado} />)}
-      </main>
-      <RodapeSite m={m} raiz={raiz} logado={logado} onEntrar={j.entrar} />
-      {j.elemento}
-    </div>
-  );
-}
-
-function Bloco({ id, className = "", estreito, children }: { id: string; className?: string; estreito?: boolean; children: ReactNode }) {
-  return <section id={id} className={`site-sec ${className}`}><div className={`site-wrap ${estreito ? "estreito" : ""}`}>{children}</div></section>;
-}
-
-/** The portal's door, or the way back for whoever is already in (a company's HR to its portal, the team to the clinic). */
-function BotaoPortal({ m, logado, onEntrar, className }: { m: Marca; logado: User | null; onEntrar: () => void; className: string }) {
-  if (logado && !m.previa) return <a className={className} href="/" onClick={onLink("/")}>{logado.papel === "empresa" ? "Ir para o portal da empresa" : "Voltar à clínica"}</a>;
-  return <button type="button" className={className} onClick={onEntrar}>Portal da empresa: entrar</button>;
-}
-
-/** The cover: as the clinic's page always was (centred, on its band), or as chosen in the wizard: a photo beside the
- *  words, a photo of the space behind them, or only the words. */
-function Heroi({ s, m, v, logado, onEntrar }: { s: SecaoSite; m: Marca; v?: VisualSite; logado: User | null; onEntrar: () => void }) {
-  const rt = assinatura(m);
-  const textos = (
     <>
-      <h1>{m.nome_consultorio}</h1>
-      {(s.frase || m.frase) && <p className="site-frase">{s.frase || m.frase}</p>}
-      {rt && <p className="site-assina">{rt}</p>}
-      <p className="site-modo">{textoClinica(m)}</p>
-      <div className="site-acoes">
-        <BotaoProposta m={m} className="btn brand lg" />
-        <BotaoPortal m={m} logado={logado} onEntrar={onEntrar} className="btn lg fantasma" />
+      <div className={`sala site ${m.estilo?.pagina === "simples" && !visual.v?.capa ? "simples" : ""}`} {...visual.attrs}>
+        {visual.estilo}
+        {m.previa && <div className="previa-faixa" role="status"><i aria-hidden />Prévia do rascunho: só você vê esta versão</div>}
+        <a className="skip" href="#conteudo">Pular para o conteúdo</a>
+        <TopoSite m={m} v={visual.v} raiz={raiz} secoes={secoes} naHome logado={logado} onEntrar={j.entrar} />
+        <main id="conteudo" className="st-pagina">
+          {secoes.map((s) => <Secao key={s.tipo} s={s} m={m} v={visual.v} raiz={raiz} onEntrar={j.entrar} logado={logado} caminho={caminho} foto={fotoCapa} banco={banco} />)}
+        </main>
+        <RodapeSite m={m} v={visual.v} raiz={raiz} logado={logado} onEntrar={j.entrar} banco={temBanco} />
       </div>
+      {j.elemento}
     </>
   );
-  const foto = m.foto_psi || m.capa;
-  if (v?.capa === "lado" && foto) return (
-    <section className="site-heroi lado" id="inicio">
-      <div className="site-wrap site-heroi-lado">
-        <div className="site-heroi-texto"><MarcaSite m={m} v={v} size={56} />{textos}</div>
-        <img className={`site-heroi-foto ${m.foto_psi ? "" : "espaco"}`} src={foto} alt={m.foto_psi ? `Foto de ${m.nome}` : `Foto da ${m.nome_consultorio}`} fetchPriority="high"
-          {...(m.foto_psi ? { srcSet: srcsetPerfil(foto, 800), sizes: "(max-width: 760px) 200px, 380px" } : {})} />
+}
+
+/** What the company gets because the clinic works on Navid: true of every clinic's site, so nothing here is invented.
+ *  The ASO carries a QR code anyone checks, and the company's portal shows whose exam is about to expire. */
+function Fichas() {
+  return (
+    <ul className="st-fichas" aria-label="O que a sua empresa recebe">
+      <li className="st-ficha aso sala-ficha">
+        <div className="st-ficha-linha">
+          <span className="st-ficha-ico" aria-hidden><QrCode size={26} /></span>
+          <span><b>ASO com QR code</b><span>Cada atestado sai com um código que qualquer pessoa confere.</span></span>
+        </div>
+        <p className="st-ficha-pe"><span className="sala-selo"><Check size={13} strokeWidth={3} aria-hidden />Apto</span><span>ou inapto para a função: é o que a empresa recebe. O diagnóstico fica em sigilo.</span></p>
+      </li>
+      <li className="st-ficha portal sala-ficha">
+        <div className="st-ficha-linha">
+          <span className="st-ficha-ico" aria-hidden><BellRing size={20} /></span>
+          <span><b>Portal do RH</b><span>Quem está com exame a vencer, à vista</span></span>
+        </div>
+      </li>
+    </ul>
+  );
+}
+
+/** The cover: one field panel in the clinic's dark colour, with the photograph as chosen in the wizard: filling the
+ *  panel's right side and fading into the field (the site's own), in a window beside the words, from edge to edge
+ *  under the field, or none. The words: the clinic's name, what it is and where, its phrase, the proposal and the
+ *  portal's door, and who answers for it. On the photograph, what the company receives; at the foot, its path. */
+function Heroi({ s, m, v, logado, onEntrar, caminho, foto }: { s: SecaoSite; m: Marca; v?: VisualSite; caminho?: SecaoSite; foto: Foto | null } & Porta) {
+  const rt = assinatura(m);
+  const frase = s.frase || m.frase;
+  const passos = (caminho?.passos ?? []).filter((p) => p.titulo);
+  const capa = v?.capa || "campo";
+  const tamanhos = capa === "fundo" ? "100vw" : capa === "lado" ? "(max-width: 860px) 100vw, 44vw" : "(max-width: 860px) 100vw, 66vw";
+  const img = foto && <img className="st-capa-foto" src={foto.src} srcSet={foto.srcSet} sizes={foto.retrato ? "(max-width: 860px) 100vw, 420px" : tamanhos}
+    alt={foto.alt} fetchPriority="high" decoding="async" />;
+  return (
+    <section className="st-capa sala-largo" id="inicio" aria-labelledby="st-h1">
+      <div className={`st-painel sala-campo ${passos.length > 1 ? "com-trilho" : ""} ${foto?.retrato ? "retrato" : ""}`} data-capa={capa}>
+        {capa === "lado" ? <figure className="st-capa-janela sala-foto">{img}</figure> : img}
+        <div className="st-fala">
+          {/* two groups only where the cover lays them side by side ("Foto de fundo"); elsewhere one column */}
+          <div className="st-fala-a">
+            <MarcaSite m={m} v={v} size={56} />
+            <h1 id="st-h1" className={m.nome_consultorio.length > 30 ? "longo" : ""}>{m.nome_consultorio}</h1>
+            <p className="st-oque">{textoClinica(m)}</p>
+          </div>
+          <div className="st-fala-b">
+            {frase && <p className="st-lead">{frase}</p>}
+            <div className="st-acoes">
+              <BotaoProposta m={m} className="sala-btn sinal" seta />
+              <BotaoPortal m={m} logado={logado} onEntrar={onEntrar} className="sala-btn quieto" />
+            </div>
+            {rt && <p className="st-assina sala-apoio">{rt}</p>}
+          </div>
+        </div>
+        <Fichas />
+        {passos.length > 1 && (
+          <nav className="st-capa-trilho" aria-label={tituloDe(caminho!) || "Como contratar"}>
+            <ol>
+              {passos.map((p, i) => <li key={p.titulo} className={i === 0 ? "agora" : ""}><a href="#primeira" aria-current={i === 0 ? "step" : undefined}><i aria-hidden /><span>{p.titulo}</span></a></li>)}
+            </ol>
+          </nav>
+        )}
       </div>
     </section>
   );
-  // "Foto de fundo" without a cover photo, and "Só texto", keep the band in the consultório's colours
-  const capa = v?.capa === "fundo" ? "foto" : v?.capa === "texto" || v?.capa === "lado" ? (v?.estilo === "sobrio" ? "cor" : "degrade") : undefined;
+}
+
+/** True once the element has come into view: what starts a section's one movement. */
+function useVisto<T extends Element>() {
+  const ref = useRef<T>(null);
+  const [visto, setVisto] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || visto) return;
+    if (typeof IntersectionObserver !== "function") { setVisto(true); return; }
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { setVisto(true); io.disconnect(); } }, { threshold: 0.35 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [visto]);
+  return [ref, visto] as const;
+}
+
+/** "Como contratar": the company's path as the clinic wrote it, one step after the other on a track that fills as the
+ *  panel comes into view. Every step stays written out: nothing waits behind a press. */
+function Caminho({ s, m }: { s: SecaoSite; m: Marca }) {
+  const [ref, visto] = useVisto<HTMLOListElement>();
+  const passos = s.passos ?? [];
+  if (!passos.length) return null;
   return (
-    <section className={`site-heroi ${v?.capa ? `capa-${v.capa}` : ""}`} id="inicio">
-      <Capa m={capa ? { ...m, estilo: { ...m.estilo, capa } } : m} className="site-heroi-fundo" />
-      <div className="site-wrap site-heroi-in">
-        <MarcaSite m={m} v={v} size={112} />
-        {textos}
+    <section id="primeira" className="st-sec st-caminho sala-campo sala-largo" aria-labelledby="st-t-primeira">
+      <div className="st-caminho-topo">
+        <h2 id="st-t-primeira">{tituloDe(s)}</h2>
+        <BotaoProposta m={m} className="sala-btn sinal" seta />
       </div>
+      <ol ref={ref} className={`st-trilho ${visto ? "visto" : ""}`} style={{ "--n": passos.length } as React.CSSProperties}>
+        {passos.map((p, i) => (
+          <li key={p.titulo} style={{ "--i": i } as React.CSSProperties}>
+            <i aria-hidden />
+            <h3>{p.titulo}</h3>
+            {p.texto && <p>{p.texto}</p>}
+          </li>
+        ))}
+      </ol>
     </section>
   );
 }
@@ -229,139 +379,217 @@ function OndeSite({ m, titulo }: { m: Marca; titulo?: string }) {
   const linha = e ? [e.logradouro, e.bairro ? (e.logradouro ? e.bairro : `Bairro ${e.bairro}`) : ""].filter(Boolean).join(", ") : "";
   const local = [cidade, e?.uf].filter(Boolean).join(", ");
   const mapa = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([e?.logradouro, e?.bairro, cidade, e?.uf].filter(Boolean).join(", "))}`;
+  const detalhes = !!extra?.como_chegar || !!extra?.acessibilidade.length;
   return (
-    <div className="site-onde">
-      <h2>{titulo}</h2>
-      <div className="site-onde-grade">
-        <div className="col" style={{ gap: 14 }}>
-          <div className="site-onde-linha"><MapPin size={20} aria-hidden />
-            <div className="col" style={{ gap: 2 }}>
-              <b>{linha || (cidade ? `Clínica ${naCidade(cidade)}` : "Clínica")}</b>
-              {(linha && local) && <span className="muted">{local}{e?.cep ? `, CEP ${e.cep.replace(/^(\d{5})(\d{3})$/, "$1-$2")}` : ""}</span>}
-            </div>
-          </div>
-          {extra?.como_chegar && <div className="site-onde-linha"><Navigation size={20} aria-hidden /><div className="col" style={{ gap: 2 }}><b>Como chegar</b><span className="muted">{extra.como_chegar}</span></div></div>}
-          {!!extra?.acessibilidade.length && (
-            <div className="site-onde-linha"><Accessibility size={20} aria-hidden /><div className="col" style={{ gap: 6 }}><b>Acessibilidade</b>
-              <div className="row wrap" style={{ gap: 6 }}>{extra.acessibilidade.map((a) => <span key={a} className="chip">{a}</span>)}</div></div></div>
-          )}
-        </div>
+    <section id="onde" className={`st-sec st-onde st-agua sala-largo ${detalhes ? "" : "so"}`} aria-labelledby="st-t-onde">
+      <div className="st-onde-t">
+        <h2 id="st-t-onde">{titulo}</h2>
+        <address>
+          <b>{linha || (cidade ? `Clínica ${naCidade(cidade)}` : "Clínica")}</b>
+          {(linha && local) && <span>{local}{e?.cep ? `, CEP ${e.cep.replace(/^(\d{5})(\d{3})$/, "$1-$2")}` : ""}</span>}
+        </address>
         {/* the map only with an address: the city alone would point anywhere in it */}
-        {e && <div><a className="btn" href={mapa} target="_blank" rel="noopener noreferrer"><MapPin size={16} />Abrir no mapa</a></div>}
+        {e && <a className="sala-btn" href={mapa} target="_blank" rel="noopener noreferrer"><MapPin size={18} aria-hidden />Abrir no mapa</a>}
       </div>
-    </div>
+      {detalhes && (
+        <dl className="st-itens">
+          {extra?.como_chegar && <div><dt>Como chegar</dt><dd>{extra.como_chegar}</dd></div>}
+          {!!extra?.acessibilidade.length && (
+            <div><dt>Acessibilidade</dt><dd><ul className="st-selos">{extra.acessibilidade.map((a) => <li key={a} className="sala-selo campo">{a}</li>)}</ul></dd></div>
+          )}
+        </dl>
+      )}
+    </section>
   );
 }
 
-function Secao({ s, m, v, raiz, logado, onEntrar }: { s: SecaoSite; m: Marca; v?: VisualSite; raiz: string; logado: User | null; onEntrar: () => void }) {
+/** Photographs of the place, each in a window of the room; the first is the large one. */
+function Espaco({ m, titulo }: { m: Marca; titulo: string }) {
+  const fotos = (m.galeria ?? []).slice(0, 4);
+  const [toda, parte] = ["(max-width: 860px) 100vw, 1320px", "(max-width: 860px) 50vw, 660px"];
+  return (
+    <section id="espaco" className="st-sec st-espaco sala-largo" aria-labelledby="st-t-espaco">
+      <h2 id="st-t-espaco">{titulo}</h2>
+      <div className={`st-janelas n${fotos.length}`}>
+        {fotos.map((f, i) => (
+          <figure key={f} className="sala-foto">
+            <img src={f} srcSet={srcsetDe(f)} sizes={fotos.length === 1 ? toda : parte} alt={`Foto ${i + 1} do espaço da ${m.nome_consultorio}`} loading="lazy" decoding="async" />
+          </figure>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** The team: each person on a line, with the round photo (only with written authorization), the title and a few words. */
+function Equipe({ m, titulo }: { m: Marca; titulo: string }) {
+  return (
+    <section id="equipe" className="st-sec st-duas sala-largo" aria-labelledby="st-t-equipe">
+      <h2 id="st-t-equipe">{titulo}</h2>
+      <ul className="st-equipe">
+        {(m.equipe ?? []).map((p, i) => (
+          <li key={i}>
+            {p.foto ? <img className="retrato" src={menor(p.foto, 160)} alt="" width={64} height={64} loading="lazy" />
+              : <span className="retrato ini" style={{ width: 64, height: 64, fontSize: 22 }} aria-hidden>{iniciais(p.nome) || "?"}</span>}
+            <div>
+              <h3>{p.nome}</h3>
+              {assinaturaProf(p) && <p className="sala-apoio">{assinaturaProf(p)}</p>}
+              {p.sobre && <p>{p.sobre}</p>}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+type SecaoProps = { s: SecaoSite; m: Marca; v?: VisualSite; raiz: string; caminho?: SecaoSite; foto: Foto | null; banco: boolean } & Porta;
+
+/** One section of the clinic's page, each kind in its own place of the room: a field panel, a tinted one, a sheet of
+ *  paper, or straight on the ground with thin rules. The words and the order are the clinic's. */
+function Secao({ s, m, v, raiz, logado, onEntrar, caminho, foto, banco }: SecaoProps) {
   const zap = linkProposta(m);
   const contato = m.site?.contato;
   switch (s.tipo) {
     case "capa":
-      return <Heroi s={s} m={m} v={v} logado={logado} onEntrar={onEntrar} />;
+      return <Heroi s={s} m={m} v={v} logado={logado} onEntrar={onEntrar} caminho={caminho} foto={foto} />;
     case "sobre": {
-      const foto = m.foto_psi && v?.capa !== "lado" ? m.foto_psi : "";  // already beside the words on the cover: not twice
+      const retrato = m.foto_psi && !foto?.retrato ? m.foto_psi : "";  // already beside the words on the cover: not twice
       return (
-        <Bloco id="sobre" className="site-sobre">
-          <div className={foto ? "site-duas" : ""}>
-            {foto && <img className="site-foto-psi" src={foto} srcSet={srcsetPerfil(foto, 800)} sizes="(max-width: 760px) 240px, 300px" alt={`Foto de ${m.nome}`} fetchPriority="high" />}
-            <div className="site-texto">
-              <h2>{tituloDe(s)}</h2>
-              <Paragrafos texto={s.texto} />
-              {/* the wizard's "Responsáveis técnicos", one per line */}
-              {!!s.formacao?.length && <ul className="site-formacao" aria-label="Responsáveis técnicos">{s.formacao.map((f) => <li key={f}>{f}</li>)}</ul>}
-            </div>
+        <section id="sobre" className="st-sec st-duas st-sobre sala-largo" aria-labelledby="st-t-sobre">
+          <div className="st-duas-t">
+            <h2 id="st-t-sobre">{tituloDe(s)}</h2>
+            {retrato && <figure className="sala-foto st-retrato"><img src={retrato} srcSet={srcsetPerfil(retrato, 800)} sizes="(max-width: 860px) 240px, 300px" alt={`Foto de ${m.nome}`} loading="lazy" /></figure>}
           </div>
-        </Bloco>
+          <div className="st-prosa">
+            <Paragrafos texto={s.texto} />
+            {/* the wizard's "Responsáveis técnicos", one per line */}
+            {!!s.formacao?.length && (
+              <div className="st-rt">
+                <h3>Responsáveis técnicos</h3>
+                <ul>{s.formacao.map((f) => <li key={f}>{f}</li>)}</ul>
+              </div>
+            )}
+          </div>
+        </section>
       );
     }
-    case "como":
+    case "como": {
+      const itens = (s.itens ?? []).filter((i) => i.titulo);
       return (
-        <Bloco id="como">
-          <h2>{tituloDe(s)}</h2>
-          <div className="site-texto"><Paragrafos texto={s.texto} /></div>
-          {!!s.itens?.length && <div className="site-cartoes">{s.itens.map((i) => <div key={i.titulo} className="site-cartao"><b>{i.titulo}</b>{i.texto && <p>{i.texto}</p>}</div>)}</div>}
-        </Bloco>
+        <section id="como" className={`st-sec st-como st-agua sala-largo ${banco ? "com-foto" : ""}`} aria-labelledby="st-t-como">
+          <div className="st-como-t">
+            <h2 id="st-t-como">{tituloDe(s)}</h2>
+            <div className="st-como-texto sala-apoio"><Paragrafos texto={s.texto} /></div>
+            {!!itens.length && <dl className="st-itens">{itens.map((i) => <div key={i.titulo}><dt>{i.titulo}</dt>{i.texto && <dd>{i.texto}</dd>}</div>)}</dl>}
+          </div>
+          {banco && <figure className="st-como-foto"><img src={BANCO.galpao.src} srcSet={BANCO.galpao.srcSet} sizes="(max-width: 860px) 100vw, 40vw" alt={BANCO.galpao.alt} loading="lazy" decoding="async" /></figure>}
+        </section>
       );
+    }
     case "temas": {
-      const itens = s.itens ?? [];
+      const itens = (s.itens ?? []).filter((i) => i.titulo);
       if (!itens.length) return null;
       const comTexto = itens.some((i) => i.texto);
       return (
-        <Bloco id="temas">
-          <h2>{tituloDe(s)}</h2>
-          {s.intro && <p className="site-intro">{s.intro}</p>}
-          {comTexto ? <div className="site-cartoes">{itens.map((i) => <div key={i.titulo} className="site-cartao"><b>{i.titulo}</b>{i.texto && <p>{i.texto}</p>}</div>)}</div>
-            : <div className="site-temas">{itens.map((i) => <span key={i.titulo} className="chip brand">{i.titulo}</span>)}</div>}
-        </Bloco>
+        <section id="temas" className="st-sec st-servicos sala-largo" aria-labelledby="st-t-temas">
+          <div className="st-servicos-topo">
+            <h2 id="st-t-temas">{tituloDe(s)}</h2>
+            {s.intro && <p className="sala-apoio">{s.intro}</p>}
+          </div>
+          {comTexto ? <dl className="st-lista">{itens.map((i) => <div key={i.titulo}><dt>{i.titulo}</dt>{i.texto && <dd>{i.texto}</dd>}</div>)}</dl>
+            : <ul className="st-lista nomes">{itens.map((i) => <li key={i.titulo}>{i.titulo}</li>)}</ul>}
+        </section>
       );
     }
     case "primeira":
-      return (
-        <Bloco id="primeira">
-          <h2>{tituloDe(s)}</h2>
-          <ol className="site-passos">{(s.passos ?? []).map((p) => <li key={p.titulo}><b>{p.titulo}</b>{p.texto && <p>{p.texto}</p>}</li>)}</ol>
-          <div className="site-acoes esquerda"><BotaoProposta m={m} className="btn brand" /></div>
-        </Bloco>
-      );
+      return <Caminho s={s} m={m} />;
     case "horarios":
       return null;  // a session to book has no meaning for a company: the clinic schedules the exams with its HR
     case "equipe":
-      return m.equipe?.length && m.mostrar_equipe !== false ? <Bloco id="equipe"><QuemAtende m={m} titulo={tituloDe(s)} /></Bloco> : null;
+      return m.equipe?.length && m.mostrar_equipe !== false ? <Equipe m={m} titulo={tituloDe(s)} /> : null;
     case "espaco":
-      return m.galeria?.length ? <Bloco id="espaco"><Galeria m={m} titulo={tituloDe(s)} site /></Bloco> : null;
-    case "perguntas":
-      if (!s.itens?.length) return null;
+      return m.galeria?.length ? <Espaco m={m} titulo={tituloDe(s)} /> : null;
+    case "perguntas": {
+      const itens = (s.itens ?? []).filter((i) => i.pergunta);
+      if (!itens.length) return null;
       return (
-        <Bloco id="perguntas">
-          <h2>{tituloDe(s)}</h2>
-          <div className="site-perguntas">{s.itens.map((i) => <details key={i.pergunta}><summary>{i.pergunta}</summary><p>{i.resposta}</p></details>)}</div>
-        </Bloco>
+        <section id="perguntas" className="st-sec st-duas st-perguntas st-papel sala-largo" aria-labelledby="st-t-perguntas">
+          <h2 id="st-t-perguntas">{tituloDe(s)}</h2>
+          <div className="st-faq">{itens.map((i) => <details key={i.pergunta}><summary><span>{i.pergunta}</span><i aria-hidden /></summary><p>{i.resposta}</p></details>)}</div>
+        </section>
       );
+    }
     case "artigos":
       if (!m.artigos?.length) return null;
       return (
-        <Bloco id="artigos">
-          <div className="site-titulo-linha"><h2>{tituloDe(s)}</h2><a className="linkbtn" href={`${raiz}/artigos`} onClick={onLink(`${raiz}/artigos`)}>Ver todos</a></div>
-          <div className="site-artigos">{m.artigos.map((a) => <CartaoArtigo key={a.slug} a={a} raiz={raiz} />)}</div>
-        </Bloco>
+        <section id="artigos" className="st-sec st-artigos sala-largo" aria-labelledby="st-t-artigos">
+          <div className="st-titulo-linha">
+            <h2 id="st-t-artigos">{tituloDe(s)}</h2>
+            <a className="sala-link" href={`${raiz}/artigos`} onClick={onLink(`${raiz}/artigos`)}>Ver todos</a>
+          </div>
+          <ListaDeArtigos artigos={m.artigos} raiz={raiz} />
+        </section>
       );
     case "onde":
-      return temOnde(m) ? <Bloco id="onde"><OndeSite m={m} titulo={tituloDe(s)} /></Bloco> : null;
-    case "contato":
+      return temOnde(m) ? <OndeSite m={m} titulo={tituloDe(s)} /> : null;
+    case "contato": {
+      const email = contato?.email ? `mailto:${contato.email}?subject=${encodeURIComponent(`Proposta de saúde ocupacional: ${m.nome_consultorio}`)}` : "";
       return (
-        <Bloco id="contato" className="site-contato">
-          <h2>{tituloDe(s)}</h2>
-          {s.texto && <p className="site-intro">{s.texto}</p>}
-          <div className="site-acoes">
-            {zap && <a className="btn brand lg" href={zap} target="_blank" rel="noreferrer"><MessageCircle size={17} />Peça uma proposta pelo WhatsApp</a>}
-            {contato?.email && <a className={`btn lg ${zap ? "" : "brand"}`} href={`mailto:${contato.email}?subject=${encodeURIComponent(`Proposta de saúde ocupacional: ${m.nome_consultorio}`)}`}><Mail size={17} />E-mail</a>}
-            {m.instagram && <a className="btn lg" href={`https://instagram.com/${m.instagram}`} target="_blank" rel="noreferrer">@{m.instagram}</a>}
-            <BotaoPortal m={m} logado={logado} onEntrar={onEntrar} className="btn lg ghost" />
+        <section id="contato" className="st-sec st-fecha sala-largo" aria-labelledby="st-t-contato">
+          <div className={`st-painel fecha sala-campo ${banco ? "" : "sem-foto"}`} data-capa="campo">
+            {banco && <img className="st-capa-foto" src={BANCO.capacete.src} srcSet={BANCO.capacete.srcSet} sizes="(max-width: 860px) 100vw, 50vw" alt={BANCO.capacete.alt} loading="lazy" decoding="async" />}
+            <div className="st-fala">
+              <h2 id="st-t-contato">{tituloDe(s)}</h2>
+              {s.texto && <p className="st-lead">{s.texto}</p>}
+              <div className="st-acoes">
+                {zap && <a className="sala-btn sinal" href={zap} target="_blank" rel="noreferrer"><Icone nome="contato-whatsapp" size={19} />Peça uma proposta pelo WhatsApp</a>}
+                {email && <a className={`sala-btn ${zap ? "quieto" : "sinal"}`} href={email}><Mail size={18} aria-hidden />{zap ? "E-mail" : "Peça uma proposta por e-mail"}</a>}
+              </div>
+              <p className="st-portas sala-apoio">
+                {contato?.resposta_horas && !(s.texto ?? "").includes(`${contato.resposta_horas} hora`)
+                  && <span>{`Respondemos em até ${contato.resposta_horas} ${contato.resposta_horas === 1 ? "hora" : "horas"}.`}</span>}
+                {m.instagram && <a className="sala-link" href={`https://instagram.com/${m.instagram}`} target="_blank" rel="noreferrer">@{m.instagram}</a>}
+                <BotaoPortal m={m} logado={logado} onEntrar={onEntrar} className="sala-link st-porta" />
+              </p>
+            </div>
           </div>
-          {contato?.resposta_horas && !(s.texto ?? "").includes(`${contato.resposta_horas} hora`) && <p className="small muted" style={{ marginTop: 14 }}>
-            {`Respondemos em até ${contato.resposta_horas} ${contato.resposta_horas === 1 ? "hora" : "horas"}.`}</p>}
-        </Bloco>
+        </section>
       );
+    }
   }
 }
 
 /* ---------------------------------------------------------------- the articles */
-function CartaoArtigo({ a, raiz }: { a: ArtigoResumo; raiz: string }) {
-  const href = `${raiz}/artigos/${a.slug}`;
+const dadosDoArtigo = (a: ArtigoResumo) => [quando(a.publicado_em), `${a.leitura} min de leitura`].filter(Boolean).join(" · ");
+
+/** The articles as a list set in type: the date, the title and its summary, and the cover in a small window when
+ *  the article has one. */
+function ListaDeArtigos({ artigos, raiz }: { artigos: ArtigoResumo[]; raiz: string }) {
   return (
-    <a className="site-artigo-card" href={href} onClick={onLink(href)}>
-      {a.capa ? <img src={a.capa} alt="" loading="lazy" /> : <span className="site-artigo-sem-capa" aria-hidden><b>{a.temas[0] || "Artigo"}</b></span>}
-      <span className="site-artigo-txt">
-        <b>{a.titulo}</b>
-        {a.resumo && <span className="small muted">{a.resumo}</span>}
-        <span className="tiny muted">{[quando(a.publicado_em), `${a.leitura} min de leitura`].filter(Boolean).join(". ")}</span>
-      </span>
-    </a>
+    <ul className="st-lista-artigos">
+      {artigos.map((a) => {
+        const href = `${raiz}/artigos/${a.slug}`;
+        return (
+          <li key={a.slug}>
+            <a href={href} onClick={onLink(href)}>
+              <span className="st-artigo-dados">{dadosDoArtigo(a)}</span>
+              <span className="st-artigo-corpo">
+                <span className="st-artigo-txt">
+                  <b>{a.titulo}</b>
+                  {a.resumo && <span>{a.resumo}</span>}
+                </span>
+                {a.capa ? <img className="st-artigo-janela" src={a.capa} alt="" loading="lazy" decoding="async" /> : <ArrowUpRight className="st-artigo-seta" size={26} aria-hidden />}
+              </span>
+            </a>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
-/** /c/slug/artigos (or /artigos at the consultório's own address) and one article. */
+/** /c/slug/artigos (or /artigos at the clinic's own address) and one article. */
 export function PaginaArtigos({ slug, artigo, logado, onDone }: { slug: string; artigo?: string; logado: User | null; onDone: () => void }) {
   const { m, bad } = useMarcaPublica(slug);
   useEffect(() => { if (m) { aplicarMarca(m); aplicarTemaPaciente(m.estilo); } }, [m]);
@@ -375,16 +603,18 @@ function PaginaArtigosCom({ m, slug, artigo, logado, j }: { m: Marca; slug: stri
   const raiz = raizDe(slug);
   const visual = useVisual(m);
   return (
-    <div className="site" {...visual.attrs}>
-      {visual.estilo}
-      <a className="skip" href="#conteudo">Pular para o conteúdo</a>
-      <TopoSite m={m} v={visual.v} raiz={raiz} secoes={m.site?.secoes ?? []} naHome={false} />
-      <main id="conteudo">
-        {artigo ? <UmArtigo key={artigo} m={m} slug={slug} a={artigo} raiz={raiz} /> : <ListaArtigos m={m} slug={slug} raiz={raiz} />}
-      </main>
-      <RodapeSite m={m} raiz={raiz} logado={logado} onEntrar={j.entrar} />
+    <>
+      <div className="sala site" {...visual.attrs}>
+        {visual.estilo}
+        <a className="skip" href="#conteudo">Pular para o conteúdo</a>
+        <TopoSite m={m} v={visual.v} raiz={raiz} secoes={m.site?.secoes ?? []} naHome={false} logado={logado} onEntrar={j.entrar} />
+        <main id="conteudo" className="st-pagina">
+          {artigo ? <UmArtigo key={artigo} m={m} slug={slug} a={artigo} raiz={raiz} /> : <ListaArtigos m={m} slug={slug} raiz={raiz} />}
+        </main>
+        <RodapeSite m={m} v={visual.v} raiz={raiz} logado={logado} onEntrar={j.entrar} />
+      </div>
       {j.elemento}
-    </div>
+    </>
   );
 }
 
@@ -395,13 +625,13 @@ function ListaArtigos({ m, slug, raiz }: { m: Marca; slug: string; raiz: string 
   const sobre = `Textos da ${m.nome_consultorio} sobre saúde e segurança do trabalho, para as empresas e quem cuida das pessoas nelas.`;
   useEffect(() => { cabecalhoDaPagina(`Artigos | ${m.nome_consultorio}`, sobre); }, [sobre, m.nome_consultorio]);
   return (
-    <section className="site-sec site-lista-artigos">
-      <div className="site-wrap">
-        <h1>Artigos</h1>
-        <p className="site-intro">{sobre}</p>
-        {!lista ? <p className="muted">Um instante.</p> : lista.length === 0 ? <p className="muted">Ainda não há artigos publicados.</p>
-          : <div className="site-artigos">{lista.map((a) => <CartaoArtigo key={a.slug} a={a} raiz={raiz} />)}</div>}
+    <section className="st-sec st-artigos primeira sala-largo" aria-labelledby="st-t-lista">
+      <div className="st-servicos-topo">
+        <h1 id="st-t-lista">Artigos</h1>
+        <p className="sala-apoio">{sobre}</p>
       </div>
+      {!lista ? <p className="sala-apoio">Um instante.</p> : lista.length === 0 ? <p className="sala-apoio">Ainda não há artigos publicados.</p>
+        : <ListaDeArtigos artigos={lista} raiz={raiz} />}
     </section>
   );
 }
@@ -418,57 +648,64 @@ function UmArtigo({ m, slug, a, raiz }: { m: Marca; slug: string; a: string; rai
     const t = d.artigo.titulo, nome = m.nome_consultorio;
     cabecalhoDaPagina(t.length + nome.length <= 67 ? `${t} | ${nome}` : t, d.artigo.resumo || resumoDoCorpo(d.artigo.corpo));
   }, [d, bad, m.nome_consultorio]);
+  const todos = <a className="st-volta" href={`${raiz}/artigos`} onClick={onLink(`${raiz}/artigos`)}><ArrowLeft size={17} aria-hidden />Todos os artigos</a>;
   if (bad) return (
-    <section className="site-sec"><div className="site-wrap estreito col" style={{ gap: 12 }}>
-      <h1>Artigo não encontrado</h1><p className="muted">{bad}</p>
-      <div><a className="btn" href={`${raiz}/artigos`} onClick={onLink(`${raiz}/artigos`)}>Ver os artigos</a></div>
-    </div></section>
+    <section className="st-sec st-artigo primeira">
+      <div className="st-artigo-cabeca">
+        {todos}
+        <h1>Artigo não encontrado</h1>
+        <p className="st-artigo-lead">{bad}</p>
+      </div>
+    </section>
   );
-  if (!d) return <section className="site-sec"><div className="site-wrap estreito"><p className="muted">Um instante.</p></div></section>;
+  if (!d) return <section className="st-sec st-artigo primeira"><div className="st-artigo-cabeca"><p className="sala-apoio">Um instante.</p></div></section>;
   const art = d.artigo;
   const url = `${location.origin}${location.pathname}`;
   const sobre = m.site?.secoes.find((s) => s.tipo === "sobre")?.texto?.split("\n")[0];
   const copiar = async () => { try { await navigator.clipboard.writeText(url); setCopiado(true); window.setTimeout(() => setCopiado(false), 2500); } catch { /* no clipboard */ } };
+  const retrato = (size: number) => (m.foto_psi ? <img className="retrato" src={menor(m.foto_psi, 160)} alt="" width={size} height={size} /> : <Retrato m={m} size={size} />);
   return (
     <>
       {d.previa && <div className="previa-faixa" role="status"><i aria-hidden />Prévia: este artigo ainda não está publicado</div>}
-      <article className="artigo">
-        {art.capa && <img className="artigo-capa" src={art.capa} alt="" />}
-        {!!art.temas.length && <p className="artigo-temas">{art.temas.join(", ")}</p>}
-        <h1>{art.titulo}</h1>
-        {art.resumo && <p className="artigo-lead">{art.resumo}</p>}
-        <div className="artigo-autor">
-          {m.foto_psi ? <img className="retrato" src={menor(m.foto_psi, 160)} alt="" width={44} height={44} /> : <Retrato m={m} size={44} />}
-          <span className="col" style={{ gap: 0 }}>
-            <b>{m.nome}</b>
-            <span className="small muted">{profissao(m)}</span>
-          </span>
-          <span className="small muted artigo-data">{[quando(art.publicado_em), `${art.leitura} min de leitura`].filter(Boolean).join(". ")}</span>
-        </div>
-        <Corpo texto={art.corpo} />
-        <div className="artigo-compartilhar">
-          <a className="btn sm" href={`https://wa.me/?text=${encodeURIComponent(`${art.titulo} ${url}`)}`} target="_blank" rel="noreferrer"><MessageCircle size={15} />Mandar no WhatsApp</a>
-          <button type="button" className="btn sm" onClick={copiar}>{copiado ? <Check size={15} /> : <Copy size={15} />}{copiado ? "Link copiado" : "Copiar o link"}</button>
-        </div>
-        <p className="artigo-aviso">Este texto é informativo e não substitui a avaliação do médico do trabalho nem a orientação técnica para a sua empresa.</p>
-        <aside className="artigo-quem" aria-label="Quem escreve">
-          {m.foto_psi ? <img className="retrato" src={menor(m.foto_psi, 160)} alt="" width={64} height={64} /> : <Retrato m={m} size={64} />}
-          <div className="col" style={{ gap: 6 }}>
-            <b>{m.nome}</b>
-            <span className="small muted">{profissao(m)}</span>
-            {sobre && <p className="small" style={{ margin: 0 }}>{sobre.length > 280 ? `${sobre.slice(0, 277).replace(/\s+\S*$/, "")}...` : sobre}</p>}
-            <div className="row wrap" style={{ gap: 8, marginTop: 4 }}>
-              <BotaoProposta m={m} className="btn brand sm" />
-              <a className="btn sm" href={raiz || "/"} onClick={onLink(raiz || "/")}>Conhecer a clínica</a>
+      <article className="st-sec st-artigo primeira">
+        <header className="st-artigo-cabeca">
+          {todos}
+          <h1>{art.titulo}</h1>
+          {art.resumo && <p className="st-artigo-lead">{art.resumo}</p>}
+          <div className="st-artigo-autor">
+            {retrato(44)}
+            <span className="st-artigo-nome"><b>{m.nome}</b><span>{profissao(m)}</span></span>
+            <span className="st-artigo-data">{dadosDoArtigo(art)}</span>
+          </div>
+        </header>
+        {art.capa && <figure className="sala-foto st-artigo-capa"><img src={art.capa} alt="" /></figure>}
+        <Corpo texto={art.corpo} className="corpo-artigo st-corpo" />
+        <footer className="st-artigo-pe">
+          {!!art.temas.length && <ul className="st-selos" aria-label="Assuntos">{art.temas.map((t) => <li key={t} className="sala-selo campo">{t}</li>)}</ul>}
+          <div className="st-acoes">
+            <a className="sala-btn quieto pequeno" href={`https://wa.me/?text=${encodeURIComponent(`${art.titulo} ${url}`)}`} target="_blank" rel="noreferrer"><Icone nome="contato-whatsapp" size={17} />Mandar no WhatsApp</a>
+            <button type="button" className="sala-btn quieto pequeno" onClick={copiar}>{copiado ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}<span aria-live="polite">{copiado ? "Link copiado" : "Copiar o link"}</span></button>
+          </div>
+          <p className="st-artigo-aviso">Este texto é informativo e não substitui a avaliação do médico do trabalho nem a orientação técnica para a sua empresa.</p>
+        </footer>
+        <aside className="st-quem st-agua" aria-label="Quem escreve">
+          {retrato(64)}
+          <div>
+            <h2>{m.nome}</h2>
+            <p className="sala-apoio">{profissao(m)}</p>
+            {sobre && <p className="st-quem-sobre">{sobre.length > 280 ? `${sobre.slice(0, 277).replace(/\s+\S*$/, "")}...` : sobre}</p>}
+            <div className="st-acoes">
+              <BotaoProposta m={m} className="sala-btn pequeno" />
+              <a className="sala-btn quieto pequeno" href={raiz || "/"} onClick={onLink(raiz || "/")}>Conhecer a clínica</a>
             </div>
           </div>
         </aside>
       </article>
       {d.outros.length > 0 && (
-        <section className="site-sec site-outros"><div className="site-wrap">
-          <h2>Outros artigos</h2>
-          <div className="site-artigos">{d.outros.map((o) => <CartaoArtigo key={o.slug} a={o} raiz={raiz} />)}</div>
-        </div></section>
+        <section className="st-sec st-artigos sala-largo" aria-labelledby="st-t-outros">
+          <h2 id="st-t-outros">Outros artigos</h2>
+          <ListaDeArtigos artigos={d.outros} raiz={raiz} />
+        </section>
       )}
     </>
   );
