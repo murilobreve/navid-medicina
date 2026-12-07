@@ -1,0 +1,674 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-07T14:30:00Z",
+  "title": "Design System: Navid Medicina do Trabalho, páginas públicas",
+  "extensions": {
+    "colorMeta": {
+      "campo": {
+        "role": "primary",
+        "displayName": "Campo, petróleo fundo",
+        "canonical": "#0B363C",
+        "tonalRamp": [
+          "oklch(15% 0.012 209)",
+          "oklch(26% 0.015 209)",
+          "oklch(38% 0.026 209)",
+          "oklch(49% 0.036 209)",
+          "oklch(61% 0.046 209)",
+          "oklch(72% 0.035 209)",
+          "oklch(84% 0.025 209)",
+          "oklch(95% 0.014 209)"
+        ]
+      },
+      "campo-2": {
+        "role": "primary",
+        "displayName": "Campo no hover",
+        "canonical": "#114B52",
+        "tonalRamp": [
+          "oklch(15% 0.015 207)",
+          "oklch(26% 0.019 207)",
+          "oklch(38% 0.032 207)",
+          "oklch(49% 0.046 207)",
+          "oklch(61% 0.057 207)",
+          "oklch(72% 0.044 207)",
+          "oklch(84% 0.031 207)",
+          "oklch(95% 0.017 207)"
+        ]
+      },
+      "no-campo": {
+        "role": "primary",
+        "displayName": "Texto sobre o campo",
+        "canonical": "#EEF6F4",
+        "tonalRamp": [
+          "oklch(15% 0.002 180)",
+          "oklch(26% 0.003 180)",
+          "oklch(38% 0.005 180)",
+          "oklch(49% 0.007 180)",
+          "oklch(61% 0.009 180)",
+          "oklch(72% 0.007 180)",
+          "oklch(84% 0.005 180)",
+          "oklch(95% 0.003 180)"
+        ]
+      },
+      "no-campo-2": {
+        "role": "primary",
+        "displayName": "Apoio sobre o campo",
+        "canonical": "#A8C8C5",
+        "tonalRamp": [
+          "oklch(15% 0.009 190)",
+          "oklch(26% 0.011 190)",
+          "oklch(38% 0.019 190)",
+          "oklch(49% 0.027 190)",
+          "oklch(61% 0.034 190)",
+          "oklch(72% 0.026 190)",
+          "oklch(84% 0.018 190)",
+          "oklch(95% 0.010 190)"
+        ]
+      },
+      "sinal": {
+        "role": "secondary",
+        "displayName": "Sinal, âmbar do capacete",
+        "canonical": "#F5B301",
+        "tonalRamp": [
+          "oklch(15% 0.040 82)",
+          "oklch(26% 0.053 82)",
+          "oklch(38% 0.089 82)",
+          "oklch(49% 0.126 82)",
+          "oklch(61% 0.158 82)",
+          "oklch(72% 0.121 82)",
+          "oklch(84% 0.085 82)",
+          "oklch(95% 0.048 82)"
+        ]
+      },
+      "sinal-2": {
+        "role": "secondary",
+        "displayName": "Sinal no hover",
+        "canonical": "#FFC933",
+        "tonalRamp": [
+          "oklch(15% 0.040 87)",
+          "oklch(26% 0.053 87)",
+          "oklch(38% 0.089 87)",
+          "oklch(49% 0.126 87)",
+          "oklch(61% 0.158 87)",
+          "oklch(72% 0.121 87)",
+          "oklch(84% 0.085 87)",
+          "oklch(95% 0.048 87)"
+        ]
+      },
+      "no-sinal": {
+        "role": "secondary",
+        "displayName": "Texto sobre o sinal",
+        "canonical": "#1B1A0C",
+        "tonalRamp": [
+          "oklch(15% 0.006 105)",
+          "oklch(26% 0.008 105)",
+          "oklch(38% 0.014 105)",
+          "oklch(49% 0.020 105)",
+          "oklch(61% 0.025 105)",
+          "oklch(72% 0.019 105)",
+          "oklch(84% 0.013 105)",
+          "oklch(95% 0.008 105)"
+        ]
+      },
+      "chao": {
+        "role": "neutral",
+        "displayName": "Chão, branco frio de clínica",
+        "canonical": "#F2F6F5",
+        "tonalRamp": [
+          "oklch(15% 0.001 180)",
+          "oklch(26% 0.001 180)",
+          "oklch(38% 0.002 180)",
+          "oklch(49% 0.003 180)",
+          "oklch(61% 0.004 180)",
+          "oklch(72% 0.003 180)",
+          "oklch(84% 0.002 180)",
+          "oklch(95% 0.001 180)"
+        ]
+      },
+      "papel": {
+        "role": "neutral",
+        "displayName": "Papel",
+        "canonical": "#FDFEFD",
+        "tonalRamp": [
+          "oklch(15% 0.000 146)",
+          "oklch(26% 0.001 146)",
+          "oklch(38% 0.001 146)",
+          "oklch(49% 0.001 146)",
+          "oklch(61% 0.002 146)",
+          "oklch(72% 0.001 146)",
+          "oklch(84% 0.001 146)",
+          "oklch(95% 0.001 146)"
+        ]
+      },
+      "agua": {
+        "role": "neutral",
+        "displayName": "Água",
+        "canonical": "#DDECE9",
+        "tonalRamp": [
+          "oklch(15% 0.004 183)",
+          "oklch(26% 0.005 183)",
+          "oklch(38% 0.009 183)",
+          "oklch(49% 0.013 183)",
+          "oklch(61% 0.016 183)",
+          "oklch(72% 0.012 183)",
+          "oklch(84% 0.009 183)",
+          "oklch(95% 0.005 183)"
+        ]
+      },
+      "agua-2": {
+        "role": "neutral",
+        "displayName": "Água funda",
+        "canonical": "#C9E0DC",
+        "tonalRamp": [
+          "oklch(15% 0.006 184)",
+          "oklch(26% 0.008 184)",
+          "oklch(38% 0.014 184)",
+          "oklch(49% 0.020 184)",
+          "oklch(61% 0.025 184)",
+          "oklch(72% 0.019 184)",
+          "oklch(84% 0.013 184)",
+          "oklch(95% 0.008 184)"
+        ]
+      },
+      "tinta": {
+        "role": "neutral",
+        "displayName": "Tinta",
+        "canonical": "#0E2529",
+        "tonalRamp": [
+          "oklch(15% 0.007 210)",
+          "oklch(26% 0.010 210)",
+          "oklch(38% 0.017 210)",
+          "oklch(49% 0.023 210)",
+          "oklch(61% 0.029 210)",
+          "oklch(72% 0.023 210)",
+          "oklch(84% 0.016 210)",
+          "oklch(95% 0.009 210)"
+        ]
+      },
+      "tinta-2": {
+        "role": "neutral",
+        "displayName": "Tinta de apoio",
+        "canonical": "#4E6163",
+        "tonalRamp": [
+          "oklch(15% 0.006 204)",
+          "oklch(26% 0.008 204)",
+          "oklch(38% 0.013 204)",
+          "oklch(49% 0.018 204)",
+          "oklch(61% 0.023 204)",
+          "oklch(72% 0.018 204)",
+          "oklch(84% 0.012 204)",
+          "oklch(95% 0.007 204)"
+        ]
+      },
+      "fio": {
+        "role": "neutral",
+        "displayName": "Fio",
+        "canonical": "#D3DEDC",
+        "tonalRamp": [
+          "oklch(15% 0.003 184)",
+          "oklch(26% 0.004 184)",
+          "oklch(38% 0.007 184)",
+          "oklch(49% 0.010 184)",
+          "oklch(61% 0.012 184)",
+          "oklch(72% 0.009 184)",
+          "oklch(84% 0.006 184)",
+          "oklch(95% 0.004 184)"
+        ]
+      },
+      "apto": {
+        "role": "tertiary",
+        "displayName": "Apto, verde de laudo",
+        "canonical": "#17714A",
+        "tonalRamp": [
+          "oklch(15% 0.026 159)",
+          "oklch(26% 0.034 159)",
+          "oklch(38% 0.057 159)",
+          "oklch(49% 0.081 159)",
+          "oklch(61% 0.102 159)",
+          "oklch(72% 0.078 159)",
+          "oklch(84% 0.054 159)",
+          "oklch(95% 0.031 159)"
+        ]
+      },
+      "apto-fundo": {
+        "role": "tertiary",
+        "displayName": "Fundo do selo apto",
+        "canonical": "#DDF0E5",
+        "tonalRamp": [
+          "oklch(15% 0.006 161)",
+          "oklch(26% 0.008 161)",
+          "oklch(38% 0.014 161)",
+          "oklch(49% 0.020 161)",
+          "oklch(61% 0.024 161)",
+          "oklch(72% 0.019 161)",
+          "oklch(84% 0.013 161)",
+          "oklch(95% 0.007 161)"
+        ]
+      },
+      "clinica-cor-padrao": {
+        "role": "secondary",
+        "displayName": "Cor padrão da clínica (entrada de tons())",
+        "canonical": "#0E6B80",
+        "tonalRamp": [
+          "oklch(15% 0.021 218)",
+          "oklch(26% 0.028 218)",
+          "oklch(38% 0.047 218)",
+          "oklch(49% 0.066 218)",
+          "oklch(61% 0.083 218)",
+          "oklch(72% 0.064 218)",
+          "oklch(84% 0.045 218)",
+          "oklch(95% 0.025 218)"
+        ]
+      },
+      "clinica-cor-escura-padrao": {
+        "role": "primary",
+        "displayName": "Cor escura padrão da clínica (entrada de tons())",
+        "canonical": "#0E2A30",
+        "tonalRamp": [
+          "oklch(15% 0.009 214)",
+          "oklch(26% 0.012 214)",
+          "oklch(38% 0.020 214)",
+          "oklch(49% 0.028 214)",
+          "oklch(61% 0.035 214)",
+          "oklch(72% 0.027 214)",
+          "oklch(84% 0.019 214)",
+          "oklch(95% 0.011 214)"
+        ]
+      },
+      "campo-linha": {
+        "role": "primary",
+        "displayName": "Linha sobre o campo",
+        "canonical": "rgb(238 246 244 / .18)",
+        "tonalRamp": [
+          "oklch(15% 0.002 180)",
+          "oklch(26% 0.003 180)",
+          "oklch(38% 0.005 180)",
+          "oklch(49% 0.007 180)",
+          "oklch(61% 0.009 180)",
+          "oklch(72% 0.007 180)",
+          "oklch(84% 0.005 180)",
+          "oklch(95% 0.003 180)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "O h1 da capa, em linhas curtas."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "O h2 de cada seção e de cada painel."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "h3 e termos de lista."
+      },
+      "lead": {
+        "displayName": "Lead",
+        "purpose": "A frase de apoio sob o título, até 42ch."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Texto corrente das páginas públicas."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Rótulo de botão."
+      },
+      "ficha": {
+        "displayName": "Ficha",
+        "purpose": "O texto de dentro de um registro."
+      },
+      "selo": {
+        "displayName": "Selo",
+        "purpose": "Selos de estado, em caixa normal."
+      },
+      "codigo": {
+        "displayName": "Código",
+        "purpose": "O código de autenticidade do ASO."
+      }
+    },
+    "shadows": [
+      {
+        "name": "sombra-ficha",
+        "value": "0 2px 4px rgb(8 34 38 / .10), 0 18px 36px -14px rgb(8 34 38 / .38)",
+        "purpose": "A ficha comum e o menu aberto do site."
+      },
+      {
+        "name": "sombra-perto",
+        "value": "0 3px 6px rgb(8 34 38 / .12), 0 30px 54px -18px rgb(8 34 38 / .52)",
+        "purpose": "O registro em leitura, o maior."
+      },
+      {
+        "name": "sombra-longe",
+        "value": "0 1px 2px rgb(8 34 38 / .10), 0 8px 14px -8px rgb(8 34 38 / .30)",
+        "purpose": "A ficha do fundo."
+      },
+      {
+        "name": "sombra-tela",
+        "value": "0 2px 4px rgb(8 34 38 / .07), 0 30px 60px -30px rgb(8 34 38 / .42)",
+        "purpose": "Uma captura do sistema, com contorno de 1px rgb(14 37 41 / .08)."
+      },
+      {
+        "name": "botao-hover",
+        "value": "0 10px 22px -12px rgb(8 34 38 / .7)",
+        "purpose": "Só como resposta ao ponteiro, com 1px de subida."
+      },
+      {
+        "name": "botao-sinal-hover",
+        "value": "0 12px 26px -12px rgb(245 179 1 / .75)",
+        "purpose": "O hover do botão de sinal."
+      }
+    ],
+    "motion": [
+      {
+        "name": "saida",
+        "value": "cubic-bezier(.16, 1, .3, 1)",
+        "purpose": "A curva de tudo o que se move: botões, fichas pousando, trilhos."
+      },
+      {
+        "name": "botao",
+        "value": ".18s",
+        "purpose": "Transição de fundo, subida e sombra do botão."
+      },
+      {
+        "name": "pousa",
+        "value": ".9s, de translateY(18px) scale(.97) blur(6px); atrasos .25s, .5s, .7s",
+        "purpose": "As fichas pousam uma vez, ao carregar."
+      },
+      {
+        "name": "troca",
+        "value": ".55s, de translateY(6px) blur(3px)",
+        "purpose": "O conteúdo da ficha em leitura quando o passo muda."
+      },
+      {
+        "name": "enche-passo",
+        "value": "3.4s linear, scaleX(0) a 1",
+        "purpose": "A barra do passo aceso enquanto o trilho da página inicial anda sozinho."
+      },
+      {
+        "name": "enche-caminho",
+        "value": ".8s, em sequência de .5s por passo",
+        "purpose": "O trilho de 'Como contratar' enche uma vez, ao entrar na tela."
+      },
+      {
+        "name": "movimento-reduzido",
+        "value": "animation: none; transition: none",
+        "purpose": "Com prefers-reduced-motion a página mostra o estado final."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "topo-sem-entrar",
+        "value": "1340px"
+      },
+      {
+        "name": "sem-ficha-fila",
+        "value": "1240px"
+      },
+      {
+        "name": "menu-do-site",
+        "value": "1180px"
+      },
+      {
+        "name": "capa-estreita",
+        "value": "1080px"
+      },
+      {
+        "name": "uma-coluna",
+        "value": "860px"
+      },
+      {
+        "name": "telefone",
+        "value": "520px"
+      }
+    ],
+    "clinicSite": {
+      "source": "web/src/pages/Site.tsx tons(cor, cor_escura)",
+      "writes": [
+        "--campo",
+        "--campo-2",
+        "--no-campo",
+        "--no-campo-2",
+        "--sinal",
+        "--no-sinal",
+        "--sinal-2",
+        "--marca",
+        "--marca-cheia",
+        "--na-marca",
+        "--marca-tinta",
+        "--marca-escura"
+      ],
+      "contrast": {
+        "texto-sobre-campo": 4.5,
+        "texto-sobre-sinal": 4.5,
+        "sinal-contra-campo": 3
+      },
+      "defaults": {
+        "cor": "#0E6B80",
+        "cor_escura": "#0E2A30"
+      },
+      "estilos": {
+        "padrao": {
+          "raio-painel": "clamp(20px, 2.4vw, 32px)",
+          "raio-ficha": "18px",
+          "raio-btn": "999px",
+          "peso-display": 700,
+          "chao": "#F3F5F5",
+          "papel": "#FDFEFE"
+        },
+        "sobrio": {
+          "raio-painel": "6px",
+          "raio-ficha": "6px",
+          "raio-btn": "6px",
+          "peso-display": 600,
+          "chao": "#F1F2F2"
+        },
+        "acolhedor": {
+          "raio-painel": "clamp(28px, 3.6vw, 52px)",
+          "raio-ficha": "26px",
+          "peso-display": 600,
+          "chao": "color-mix(in oklab, var(--marca) 4%, #FAF5EC)",
+          "papel": "#FFFFFF"
+        },
+        "moderno": {
+          "raio-painel": "14px",
+          "raio-ficha": "12px",
+          "raio-btn": "12px",
+          "peso-display": 800,
+          "chao": "#FFFFFF",
+          "papel": "#FFFFFF"
+        },
+        "natural": {
+          "raio-painel": "clamp(22px, 2.8vw, 38px)",
+          "raio-ficha": "20px",
+          "peso-display": 600,
+          "chao": "#F6F1E7",
+          "papel": "#FFFCF6",
+          "fio": "#DDD2BD"
+        },
+        "minimalista": {
+          "raio-painel": "4px",
+          "raio-ficha": "4px",
+          "raio-btn": "4px",
+          "peso-display": 500,
+          "chao": "#FFFFFF",
+          "papel": "#FFFFFF"
+        }
+      },
+      "letras": {
+        "padrao": {
+          "display": "Bricolage Grotesque",
+          "peso-display": 700
+        },
+        "classica": {
+          "display": "Newsreader, Georgia, serif",
+          "peso-display": 500
+        },
+        "moderna": {
+          "display": "Inter Tight, IBM Plex Sans, system-ui, sans-serif",
+          "peso-display": 700
+        },
+        "arredondada": {
+          "display": "Nunito, ui-rounded, SF Pro Rounded, system-ui, sans-serif",
+          "peso-display": 800
+        }
+      },
+      "capas": [
+        "campo (padrão)",
+        "lado",
+        "fundo",
+        "texto"
+      ],
+      "noite": {
+        "chao": "#0D1112",
+        "papel": "#171D1F",
+        "tinta": "#E6ECEB",
+        "tinta-2": "#A9B5B4",
+        "fio": "#2B3538",
+        "apto": "#82D8A7",
+        "apto-fundo": "#17301F"
+      }
+    }
+  },
+  "components": [
+    {
+      "name": "Botão comum",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "A ação nas seções claras e no topo: pílula em campo.",
+      "html": "<a class=\"ds-btn\" href=\"#\">Criar clínica</a>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 52px; padding: 0 26px; border: 0; border-radius: 999px; background: #0B363C; color: #EEF6F4; font: 600 16px/1 'IBM Plex Sans', system-ui, sans-serif; letter-spacing: -0.005em; text-decoration: none; cursor: pointer; white-space: nowrap; transition: transform .18s cubic-bezier(.16, 1, .3, 1), background-color .18s, box-shadow .18s; } .ds-btn:hover { background: #114B52; transform: translateY(-1px); box-shadow: 0 10px 22px -12px rgb(8 34 38 / .7); } .ds-btn:active { transform: translateY(0); box-shadow: none; } .ds-btn:focus-visible { outline: 2px solid #0B363C; outline-offset: 3px; }"
+    },
+    {
+      "name": "Botão de sinal",
+      "kind": "button",
+      "refersTo": "button-sinal",
+      "description": "A ação principal de um painel de campo, uma por painel.",
+      "html": "<div class=\"ds-campo\"><a class=\"ds-btn ds-btn-sinal\" href=\"#\">Criar minha clínica <svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/></svg></a></div>",
+      "css": ".ds-campo { background: #0B363C; color: #EEF6F4; border-radius: 24px; padding: 28px; font: 400 17px/1.6 'IBM Plex Sans', system-ui, sans-serif; } .ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 52px; padding: 0 26px; border: 0; border-radius: 999px; background: #0B363C; color: #EEF6F4; font: 600 16px/1 'IBM Plex Sans', system-ui, sans-serif; letter-spacing: -0.005em; text-decoration: none; cursor: pointer; white-space: nowrap; transition: transform .18s cubic-bezier(.16, 1, .3, 1), background-color .18s, box-shadow .18s; } .ds-btn:hover { background: #114B52; transform: translateY(-1px); box-shadow: 0 10px 22px -12px rgb(8 34 38 / .7); } .ds-btn:active { transform: translateY(0); box-shadow: none; } .ds-btn:focus-visible { outline: 2px solid #0B363C; outline-offset: 3px; } .ds-btn-sinal { background: #F5B301; color: #1B1A0C; } .ds-btn-sinal:hover { background: #FFC933; box-shadow: 0 12px 26px -12px rgb(245 179 1 / .75); } .ds-campo .ds-btn:focus-visible { outline-color: #F5B301; }"
+    },
+    {
+      "name": "Botão quieto",
+      "kind": "button",
+      "refersTo": "button-quieto-no-campo",
+      "description": "A segunda ação, ao lado do sinal: contorno interno de 1,5px.",
+      "html": "<div class=\"ds-campo\"><a class=\"ds-btn ds-btn-quieto\" href=\"#\">Ver por dentro</a></div>",
+      "css": ".ds-campo { background: #0B363C; color: #EEF6F4; border-radius: 24px; padding: 28px; font: 400 17px/1.6 'IBM Plex Sans', system-ui, sans-serif; } .ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 52px; padding: 0 26px; border: 0; border-radius: 999px; background: #0B363C; color: #EEF6F4; font: 600 16px/1 'IBM Plex Sans', system-ui, sans-serif; letter-spacing: -0.005em; text-decoration: none; cursor: pointer; white-space: nowrap; transition: transform .18s cubic-bezier(.16, 1, .3, 1), background-color .18s, box-shadow .18s; } .ds-btn:hover { background: #114B52; transform: translateY(-1px); box-shadow: 0 10px 22px -12px rgb(8 34 38 / .7); } .ds-btn:active { transform: translateY(0); box-shadow: none; } .ds-btn:focus-visible { outline: 2px solid #0B363C; outline-offset: 3px; } .ds-btn-quieto, .ds-btn-quieto:hover { background: transparent; color: #EEF6F4; box-shadow: inset 0 0 0 1.5px rgb(238 246 244 / .18); } .ds-btn-quieto:hover { background: rgb(238 246 244 / .1); box-shadow: inset 0 0 0 1.5px #A8C8C5; } .ds-campo .ds-btn:focus-visible { outline-color: #F5B301; }"
+    },
+    {
+      "name": "Navegação",
+      "kind": "nav",
+      "refersTo": "nav-link",
+      "description": "Barra clara sobre o chão: links em pílula, um link de texto e o botão pequeno.",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-nav-link\" href=\"#\">O que faz</a><a class=\"ds-nav-link\" href=\"#\">Normas</a><a class=\"ds-nav-link\" href=\"#\">Sigilo</a><span class=\"ds-nav-fim\"><a class=\"ds-nav-entrar\" href=\"#\">Entrar</a><a class=\"ds-btn ds-btn-pequeno\" href=\"#\">Criar clínica</a></span></nav>",
+      "css": ".ds-nav { display: flex; align-items: center; gap: 2px; padding: 16px; background: #F2F6F5; font-family: 'IBM Plex Sans', system-ui, sans-serif; } .ds-nav-link { padding: 9px 14px; border-radius: 999px; font: 500 15px/1.2 'IBM Plex Sans', system-ui, sans-serif; color: #4E6163; text-decoration: none; transition: background-color .15s, color .15s; } .ds-nav-link:hover { background: #DDECE9; color: #0E2529; } .ds-nav-link:focus-visible, .ds-nav-entrar:focus-visible { outline: 2px solid #0B363C; outline-offset: 3px; } .ds-nav-fim { margin-left: auto; display: flex; align-items: center; gap: 18px; } .ds-nav-entrar { font: 600 15px/1.2 'IBM Plex Sans', system-ui, sans-serif; color: #0E2529; text-decoration: none; } .ds-nav-entrar:hover { text-decoration: underline; } .ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 52px; padding: 0 26px; border: 0; border-radius: 999px; background: #0B363C; color: #EEF6F4; font: 600 16px/1 'IBM Plex Sans', system-ui, sans-serif; letter-spacing: -0.005em; text-decoration: none; cursor: pointer; white-space: nowrap; transition: transform .18s cubic-bezier(.16, 1, .3, 1), background-color .18s, box-shadow .18s; } .ds-btn:hover { background: #114B52; transform: translateY(-1px); box-shadow: 0 10px 22px -12px rgb(8 34 38 / .7); } .ds-btn:active { transform: translateY(0); box-shadow: none; } .ds-btn:focus-visible { outline: 2px solid #0B363C; outline-offset: 3px; } .ds-btn-pequeno { min-height: 42px; padding: 0 20px; font-size: 15px; }"
+    },
+    {
+      "name": "Ficha de um exame",
+      "kind": "card",
+      "refersTo": "ficha",
+      "description": "Um registro do sistema como papel sobre a mesa; a ficha em leitura usa a sombra de perto.",
+      "html": "<div class=\"ds-ficha ds-ficha-exame\"><div class=\"ds-ficha-quem\"><span class=\"ds-ficha-ini\">AB</span><span><b>André Batista</b><span>Soldador, Metal Vale · Admissional</span></span></div><div class=\"ds-ficha-topo\"><span class=\"ds-trilho\"><i class=\"ds-feito\"></i><i class=\"ds-feito\"></i><i class=\"ds-feito\"></i><i class=\"ds-feito\"></i><i class=\"ds-agora\"></i></span><span class=\"ds-ficha-hora\">09:15</span></div><b class=\"ds-ficha-titulo\">ASO emitido <span class=\"ds-selo\">Apto</span></b></div>",
+      "css": ".ds-ficha { background: #FDFEFD; color: #0E2529; border-radius: 18px; font: 400 14px/1.45 'IBM Plex Sans', system-ui, sans-serif; } .ds-ficha-exame { width: 328px; padding: 16px 18px 18px; box-shadow: 0 3px 6px rgb(8 34 38 / .12), 0 30px 54px -18px rgb(8 34 38 / .52); display: flex; flex-direction: column; gap: 10px; } .ds-ficha-quem { display: flex; align-items: center; gap: 11px; padding-bottom: 13px; border-bottom: 1px solid #D3DEDC; } .ds-ficha-ini { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: #DDECE9; color: #0B363C; font: 700 13px/1 'IBM Plex Sans', system-ui, sans-serif; } .ds-ficha-quem > span:last-child { display: flex; flex-direction: column; } .ds-ficha-quem b { font-weight: 600; font-size: 15px; line-height: 1.3; } .ds-ficha-quem span span { font-size: 12.5px; color: #4E6163; } .ds-ficha-topo { display: flex; align-items: center; justify-content: space-between; } .ds-ficha-hora { font: 600 12.5px/1 'IBM Plex Sans', system-ui, sans-serif; font-variant-numeric: tabular-nums; color: #4E6163; } .ds-ficha-titulo { display: flex; align-items: center; gap: 9px; font: 600 16.5px/1.25 'Bricolage Grotesque', 'IBM Plex Sans', system-ui, sans-serif; letter-spacing: -0.01em; } .ds-trilho { display: inline-flex; gap: 3px; } .ds-trilho i { width: 14px; height: 6px; border-radius: 2px; background: #D3DEDC; } .ds-trilho i.ds-feito { background: #0B363C; } .ds-trilho i.ds-agora { background: #F5B301; } .ds-selo { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; background: #DDF0E5; color: #17714A; font: 700 12.5px/1.5 'IBM Plex Sans', system-ui, sans-serif; letter-spacing: .01em; }"
+    },
+    {
+      "name": "Selos",
+      "kind": "chip",
+      "refersTo": "selo-apto",
+      "description": "Estado de um registro: apto (padrão), campo e atenção.",
+      "html": "<span class=\"ds-selo\">Apto</span> <span class=\"ds-selo ds-selo-campo\">Admissional</span> <span class=\"ds-selo ds-selo-sinal\">Vence em 30 dias</span>",
+      "css": ".ds-selo { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: #DDF0E5; color: #17714A; font: 700 12.5px/1.5 'IBM Plex Sans', system-ui, sans-serif; letter-spacing: .01em; } .ds-selo-campo { background: #DDECE9; color: #0B363C; } .ds-selo-sinal { background: #FFF1C2; color: #6B4A00; }"
+    },
+    {
+      "name": "Trilho de passos",
+      "kind": "custom",
+      "refersTo": "painel-campo",
+      "description": "Os cinco passos de um exame ao pé do painel de campo: feito, agora (sinal) e por vir; cada passo pode ser apertado.",
+      "html": "<div class=\"ds-campo\"><div class=\"ds-passos\"><button class=\"ds-passo ds-feito\"><i></i><span>Recepção</span></button><button class=\"ds-passo ds-agora\"><i></i><span>Triagem</span></button><button class=\"ds-passo\"><i></i><span>Exames</span></button><button class=\"ds-passo\"><i></i><span>Exame clínico</span></button><button class=\"ds-passo\"><i></i><span>ASO</span></button></div></div>",
+      "css": ".ds-campo { background: #0B363C; color: #EEF6F4; border-radius: 24px; padding: 28px; font: 400 17px/1.6 'IBM Plex Sans', system-ui, sans-serif; } .ds-passos { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; max-width: 780px; } .ds-passo { display: flex; flex-direction: column; gap: 9px; padding: 8px 0 4px; border: 0; background: none; color: #A8C8C5; font: 500 14px/1.25 'IBM Plex Sans', system-ui, sans-serif; text-align: left; cursor: pointer; transition: color .2s; } .ds-passo:hover { color: #EEF6F4; } .ds-passo:focus-visible { outline: 2px solid #F5B301; outline-offset: 3px; } .ds-passo i { display: block; height: 4px; border-radius: 2px; background: rgb(238 246 244 / .18); } .ds-passo.ds-feito i { background: #EEF6F4; } .ds-passo.ds-agora { color: #EEF6F4; font-weight: 600; } .ds-passo.ds-agora i { background: #F5B301; }"
+    },
+    {
+      "name": "Lista em tipografia",
+      "kind": "custom",
+      "refersTo": "painel-papel",
+      "description": "Normas e serviços: o nome em display, grande, sobre o seu fio, com a descrição embaixo. No lugar de cartões com ícone.",
+      "html": "<dl class=\"ds-lista\"><div><dt>NR-7</dt><dd>A periodicidade de cada exame sai do PCMSO, não da memória da recepção.</dd></div><div><dt>eSocial</dt><dd>Os exames feitos viram os eventos, com o prazo de cada um à vista.</dd></div></dl>",
+      "css": ".ds-lista { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; color: #0E2529; background: #F2F6F5; padding: 16px; } .ds-lista > div { padding: 18px 0 26px; border-top: 1.5px solid #0E2529; } .ds-lista dt { font: 700 clamp(24px, 2.2vw, 30px)/1.1 'Bricolage Grotesque', 'IBM Plex Sans', system-ui, sans-serif; letter-spacing: -0.022em; } .ds-lista dd { margin: 7px 0 0; font: 400 15.5px/1.5 'IBM Plex Sans', system-ui, sans-serif; color: #4E6163; max-width: 44ch; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Sala de exame",
+    "overview": "Este documento registra o mundo visual das **páginas públicas** do produto, e só delas: a página inicial do Navid (`/`, `web/src/pages/Landing.tsx` com `landing.css`) e o site de cada clínica (`/c/<clínica>`, `web/src/pages/Site.tsx` com `site.css`). As peças comuns e os tokens moram em `web/src/sala.css`, sob a classe `.sala`. Foi escrito depois da construção, a partir do código entregue; onde este texto e o código divergirem, o código vale e o texto deve ser corrigido.\n\nA sala de exame é a página. Uma fotografia real de atendimento segura a primeira tela, e os registros do próprio sistema (o ASO marcado \"Apto\", a fila do dia, o exame que vai vencer) ficam pousados sobre ela como papel sobre a mesa do médico. Um campo de cor funda é dono de painéis inteiros; entre eles o chão é um branco frio de clínica; e um único sinal marca o que se aperta e o passo que está acontecendo agora. O tom é firme e sério, de luz do dia: quem lê está numa mesa de escritório ou no balcão da clínica. A direção foi escolhida pelo dono como a mais próxima de três páginas de saúde que ele deu como inspiração, e foi construída só com código e fotografias de banco de imagens, sem imagem gerada.\n\nNo site da clínica o mundo é o mesmo com o rosto dela: a cor escura da clínica vira o campo, a cor dela vira o sinal, e o âmbar do Navid não entra. Essas cores são calculadas por `tons()` em `Site.tsx`, que ajusta cada par até o contraste pedido (texto sobre o campo e sobre o sinal em 4,5:1, sinal contra o campo em 3:1). As escolhas do assistente \"Meu site\" (estilo, letras, capa) são variantes desta mesma sala, descritas em Components.\n\n**Sistema vizinho: \"Petróleo e sinal\".** O sistema por dentro (fila, prontuário, portal: `web/src/styles.css` e `web/src/pages/oc/`) tem o seu próprio mundo de trabalho: cinzas neutros, petróleo, âmbar só na marca e nos sinais acesos, com tokens próprios (`--bg`, `--surface`, `--ink`, `--brand`, `--accent`). Este arquivo não o redefine. As páginas públicas não usam nenhuma classe dele e nada de `sala.css` chega a ele. Os dois compartilham só a marca do capacete (`web/src/desenhos/marca/`, `web/src/lib/mark.ts`), a família IBM Plex Sans e, no site da clínica, o tema escuro do sistema. As telas do sistema aparecem nas páginas públicas como capturas (`web/public/lp/`), nunca redesenhadas.",
+    "keyCharacteristics": [
+      "Uma fotografia real por painel de campo, sem tingimento, que se dissolve no campo pelo lado das palavras.",
+      "Registros do sistema como fichas de papel em profundidades diferentes; a que está sendo lida fica mais perto.",
+      "Painéis grandes de cantos largos, como as janelas da sala; botões em pílula.",
+      "Uma cor funda dona de painéis inteiros e um único sinal aceso.",
+      "Listas compostas em tipografia sobre fios finos, no lugar de grades de cartões com ícone.",
+      "Movimento curto: as fichas pousam uma vez, depois só o trilho anda."
+    ],
+    "rules": [
+      {
+        "name": "A Regra do Sinal",
+        "body": "O sinal aparece no que se aperta e no passo que está acontecendo agora, e em mais nada. Fundo, título, ícone decorativo e painel nunca são da cor do sinal.",
+        "section": "colors"
+      },
+      {
+        "name": "A Regra do Campo Inteiro",
+        "body": "O campo é dono do painel todo, de canto a canto. Não existe faixa, borda lateral ou bloco pequeno de campo solto no chão; fora dos painéis, o campo só aparece no botão.",
+        "section": "colors"
+      },
+      {
+        "name": "A Regra da Cor da Casa",
+        "body": "No site da clínica o âmbar do Navid não entra: o sinal é a cor da clínica, corrigida por `tons()`. O âmbar só volta no capacete da marca do Navid.",
+        "section": "colors"
+      },
+      {
+        "name": "A Regra das Duas Vozes",
+        "body": "Bricolage Grotesque é para títulos, termos de lista e o nome de um registro. Tudo o que se lê em frase, e tudo dentro de uma ficha, é IBM Plex Sans.",
+        "section": "typography"
+      },
+      {
+        "name": "A Regra da Caixa Normal",
+        "body": "Nenhum rótulo em maiúsculas espaçadas. Selos, legendas e avisos (\"Exemplo\", \"Foto ilustrativa\", \"Dados de demonstração\") são frases pequenas em caixa normal.",
+        "section": "typography"
+      },
+      {
+        "name": "A Regra da Mesa",
+        "body": "Uma ficha fica sobre a fotografia, nunca sobre as palavras, e a pelo menos 24px delas.",
+        "section": "layout"
+      },
+      {
+        "name": "A Regra do Que Está Pousado",
+        "body": "Sombra só no que está sobre outra coisa: ficha, tela, menu aberto, botão sob o ponteiro. Painel não tem sombra.",
+        "section": "elevation"
+      },
+      {
+        "name": "A Regra das Três Distâncias",
+        "body": "Fichas juntas usam sombras diferentes, da perto à longe, e a mais perto é a maior. Duas fichas na mesma distância são uma pilha, não uma mesa.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do abrir cada página pública com um painel de campo que contenha uma fotografia real, as palavras na coluna da esquerda e pelo menos um registro do sistema pousado sobre a fotografia.",
+      "Do usar os tokens de `.sala` pelo nome (`--campo`, `--sinal`, `--chao`, `--papel`, `--agua`, `--tinta`, `--fio`), para que a mesma peça funcione com as cores do Navid e com as de qualquer clínica.",
+      "Do dar a ação principal de um painel de campo ao botão de sinal e a segunda ao botão quieto, lado a lado.",
+      "Do mostrar o sistema por capturas reais e por fragmentos fiéis das telas, e dizer na própria peça quando o dado é de exemplo.",
+      "Do registrar a origem de cada fotografia em `web/public/fotos/CREDITOS.md` e marcar com \"Foto ilustrativa\" a de banco de imagens no site da clínica.",
+      "Do compor listas em tipografia sobre fios (1px em `fio`, 1,5px em `tinta` na abertura).",
+      "Do respeitar `prefers-reduced-motion`: sem animação nem transição, a página mostra o estado final.",
+      "Do passar toda cor nova de clínica por `tons()`, que garante os contrastes, em vez de escrever a cor direto no CSS."
+    ],
+    "donts": [
+      "Don't usar grade de cartões com ícone para serviços ou recursos; a lista em tipografia é a forma deste mundo.",
+      "Don't usar médico recortado sobre degradê, nem tingir, filtrar ou aplicar duotone numa fotografia.",
+      "Don't pintar com o sinal nada que não se aperte ou que não seja o passo de agora.",
+      "Don't levar o âmbar do Navid ao site de uma clínica, fora do capacete da marca do Navid.",
+      "Don't pôr sombra em painel, nem usar sombra de preto puro: as sombras são de `rgb(8 34 38)`.",
+      "Don't pousar uma ficha sobre as palavras da capa, nem pôr legenda de tela sobre uma fotografia.",
+      "Don't usar aqui classes ou tokens de `web/src/styles.css`, nem levar classes `.sala` para dentro do sistema: são dois mundos vizinhos.",
+      "Don't redesenhar a marca do capacete nem trocar a cor do capacete na marca do Navid."
+    ]
+  }
+}

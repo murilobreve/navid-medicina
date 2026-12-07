@@ -14,7 +14,7 @@
 /* ------------------------------------------------------------------ the field panel, with the photograph in it */
 .lp-painel { position: relative; isolation: isolate; overflow: hidden; display: grid; grid-template-columns: minmax(0, 46%) minmax(0, 1fr);
   min-height: clamp(560px, 100svh - 118px, 700px); }
-.lp-painel-foto { position: absolute; z-index: -1; inset: 0 0 0 32%; width: 68%; height: 100%; object-fit: cover; object-position: 38% 50%;
+.lp-painel-foto { position: absolute; z-index: -1; inset: 0 0 0 32%; width: 68%; height: 100%; object-fit: cover; object-position: 100% 50%;
   -webkit-mask-image: linear-gradient(90deg, transparent 0, rgb(0 0 0 / .45) 12%, #000 30%); mask-image: linear-gradient(90deg, transparent 0, rgb(0 0 0 / .45) 12%, #000 30%); }
 .lp-fala { grid-column: 1; align-self: center; display: flex; flex-direction: column; gap: 22px; padding: clamp(28px, 4.4vw, 64px); padding-bottom: 128px; }
 .lp-lead { font-size: clamp(17px, 1.35vw, 19px); line-height: 1.55; max-width: 42ch; color: color-mix(in srgb, var(--no-campo) 86%, var(--campo)); }
@@ -23,8 +23,8 @@
 
 /* the desk: the photograph's side of the panel, where the records lie. They never reach the words' column */
 .lp-mesa { grid-column: 2; position: relative; min-width: 0; }
-/* the record of one exam, nearest */
-.lp-ficha { position: absolute; left: clamp(14px, 4%, 36px); bottom: 118px; width: min(328px, 62%); padding: 16px 18px 18px; box-shadow: var(--sombra-perto);
+/* the record of one exam, nearest: at the right, on the desk's far end, clear of the faces and of the cuff */
+.lp-ficha { position: absolute; right: clamp(18px, 2.4vw, 30px); bottom: 118px; width: min(318px, 60%); padding: 16px 18px 18px; box-shadow: var(--sombra-perto);
   animation: lp-pousa .9s var(--saida) .25s both; }
 .lp-ficha-quem { display: flex; align-items: center; gap: 11px; padding-bottom: 13px; border-bottom: 1px solid var(--fio); }
 .lp-ficha-ini { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: var(--agua); color: var(--campo); font: 700 13px/1 var(--texto); }
@@ -39,7 +39,7 @@
 /* the expiring exams, in the middle distance; the day's queue, furthest */
 .lp-aviso { position: absolute; top: clamp(18px, 2.4vw, 30px); right: clamp(18px, 2.4vw, 30px); display: flex; align-items: center; gap: 11px; padding: 11px 16px 11px 13px;
   border-radius: 14px; animation: lp-pousa .9s var(--saida) .5s both; }
-.lp-fila { position: absolute; right: clamp(18px, 2.4vw, 30px); bottom: 152px; width: 212px; padding: 12px 14px 13px; border-radius: 13px; box-shadow: var(--sombra-longe);
+.lp-fila { position: absolute; right: clamp(18px, 2.4vw, 30px); top: calc(clamp(18px, 2.4vw, 30px) + 74px); width: 212px; padding: 12px 14px 13px; border-radius: 13px; box-shadow: var(--sombra-longe);
   font-size: 12.5px; animation: lp-pousa .9s var(--saida) .7s both; }
 .lp-fila b { display: block; padding-bottom: 7px; font-size: 12.5px; }
 .lp-fila ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
@@ -55,7 +55,7 @@
 
 /* the five steps, along the panel's foot: each one is pressed to see its record */
 .lp-trilho { position: absolute; inset: auto 0 0 0; display: flex; align-items: flex-end; justify-content: space-between; gap: 24px;
-  padding: 48px clamp(28px, 4.4vw, 64px) 24px; background: linear-gradient(0deg, rgb(11 54 60 / .96) 34%, rgb(11 54 60 / 0)); }
+  padding: 48px clamp(28px, 4.4vw, 64px) 24px; background: linear-gradient(0deg, color-mix(in srgb, var(--campo) 96%, transparent) 34%, color-mix(in srgb, var(--campo) 0%, transparent)); }
 .lp-trilho-passos { flex: 1; max-width: 780px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 .lp-trilho-passos button { display: flex; flex-direction: column; gap: 9px; padding: 8px 0 4px; border: 0; background: none; color: var(--no-campo-2); font: 500 14px/1.25 var(--texto);
   text-align: left; cursor: pointer; transition: color .2s; }
@@ -145,7 +145,7 @@
 /* ------------------------------------------------------------------ smaller screens */
 @media (max-width: 1240px) { .lp-fila { display: none; } }
 @media (max-width: 1080px) {
-  .lp-ficha { left: auto; right: clamp(18px, 2.4vw, 30px); width: min(310px, 78%); }
+  .lp-ficha { width: min(300px, 70%); }
   .lp-aviso { display: none; }
   .lp-painel { grid-template-columns: minmax(0, 52%) minmax(0, 1fr); }
   .lp-painel-foto { inset-inline-start: 38%; width: 62%; }
