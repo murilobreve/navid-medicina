@@ -252,7 +252,7 @@
    company's path, the closing call), its colour is the signal (the one lit thing to press), and the ground between
    the panels is a clinic white with tinted "água" panels, a sheet of paper and thin rules. Navid's amber never enters.
    pages/Site.tsx tons() gives the colours, checked for contrast: --campo, --campo-2, --no-campo, --no-campo-2, --sinal,
-   --no-sinal, --sinal-2, --marca, --na-marca, --marca-tinta, --marca-escura. Everything else is derived here.
+   --no-sinal, --sinal-2, --marca, --marca-cheia, --na-marca, --marca-tinta, --marca-escura. Everything else is derived here.
    The wizard's "Visual do site" turns into attributes on .site: data-estilo, data-fonte-site, data-capa-site. */
 .sala.site {
   --campo-linha: color-mix(in srgb, var(--no-campo) 20%, transparent);
@@ -272,7 +272,7 @@
 .site .sala-btn.quieto:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
 .site .sala-campo .sala-btn.quieto:hover { background: color-mix(in srgb, var(--no-campo) 11%, transparent); box-shadow: inset 0 0 0 1.5px var(--no-campo-2); }
 .site .sala-selo.campo { background: var(--papel); color: var(--tinta); box-shadow: inset 0 0 0 1px var(--fio); font-weight: 600; }
-.site .retrato.ini { background: var(--marca); color: var(--na-marca); }
+.site .retrato.ini { background: var(--marca-cheia); color: var(--na-marca); }
 .site .previa-faixa { z-index: 31; }
 .st-pagina .previa-faixa { position: static; }  /* an article's preview: the strip stays above the text, not over the top bar */
 
@@ -307,80 +307,98 @@
 :is(.st-agua, .st-papel, .st-caminho, .st-fecha) + :is(.st-agua, .st-papel, .st-caminho, .st-fecha) { margin-top: var(--margem); }
 .st-acoes { display: flex; flex-wrap: wrap; gap: 12px; }
 
-/* ---------------------------------------------------------------- the cover: a field panel, with the photograph in it */
-.st-painel { position: relative; isolation: isolate; overflow: hidden; display: grid; grid-template-columns: minmax(0, 48%) minmax(0, 1fr);
-  min-height: clamp(540px, 100svh - 112px, 700px); }
-.st-capa-foto { position: absolute; z-index: -1; inset: 0 0 0 34%; width: 66%; height: 100%; object-fit: cover; object-position: 50% 30%;
+/* ---------------------------------------------------------------- the cover: a field panel, with the photograph in it
+   One grid: the words in the first column, the two records in the second (so a record is never over the words, and
+   at least 24 px from them), the company's path along the foot. The photograph lies under all of it. */
+.st-painel { --borda: clamp(18px, 2.4vw, 30px); --janela: clamp(14px, 1.8vw, 24px); position: relative; isolation: isolate; overflow: hidden;
+  display: grid; grid-template-columns: minmax(0, 46%) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; min-height: clamp(540px, 100svh - 112px, 700px); }
+.st-capa-fig { position: absolute; inset: 0 0 0 32%; margin: 0; }
+.st-capa-foto { width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%;
   -webkit-mask-image: linear-gradient(90deg, transparent 0, rgb(0 0 0 / .4) 15%, #000 40%); mask-image: linear-gradient(90deg, transparent 0, rgb(0 0 0 / .4) 15%, #000 40%); }
-.st-fala { grid-column: 1; align-self: center; display: flex; flex-direction: column; align-items: flex-start; gap: 18px; padding: var(--dentro); }
-.st-painel.com-trilho .st-fala { padding-bottom: 128px; }
-.st-fala-a, .st-fala-b { display: contents; }
-.st-fala .retrato { margin-bottom: 6px; box-shadow: 0 0 0 4px var(--campo-linha); }
+.st-fala, .st-fichas, .st-capa-trilho { position: relative; z-index: 1; min-width: 0; }
+.st-fala { grid-column: 1; grid-row: 1; align-self: center; display: flex; flex-direction: column; align-items: flex-start; gap: 18px;
+  padding: var(--dentro) clamp(24px, 2.4vw, 32px) var(--dentro) var(--dentro); }
+.st-fala .retrato { margin-bottom: 6px; }
 .st-fala h1 { max-width: 13ch; }
 .st-fala h1.longo { font-size: clamp(32px, 3.9vw, 52px); line-height: 1.06; max-width: 20ch; }
-.st-oque { font: 600 clamp(18px, 1.6vw, 22px)/1.3 var(--display); letter-spacing: -0.012em; }
-.st-lead { font-size: clamp(17px, 1.35vw, 19px); line-height: 1.55; max-width: 42ch; }
+.st-oque { max-width: 36ch; font: 600 clamp(18px, 1.6vw, 22px)/1.3 var(--display); letter-spacing: -0.012em; text-wrap: balance; }
+.st-lead { max-width: 42ch; font-size: clamp(17px, 1.35vw, 19px); line-height: 1.55; }
 .st-fala .st-acoes { margin-top: 8px; }
-.st-assina { font-size: 14.5px; line-height: 1.5; }
+.st-assina { max-width: 52ch; font-size: 14.5px; line-height: 1.5; }
+/* a stock photograph says so on itself, on a small solid label */
+.st-ilustra { position: absolute; z-index: 2; right: clamp(12px, 1.6vw, 22px); bottom: clamp(12px, 1.6vw, 22px); padding: 5px 8px; border-radius: min(6px, var(--raio-ficha));
+  background: var(--campo); color: var(--no-campo); box-shadow: inset 0 0 0 1px var(--campo-linha); font: 500 11.5px/1 var(--texto); letter-spacing: .01em; white-space: nowrap; }
+.st-so-leitor { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* what the company receives, as paper on the photograph */
-.st-fichas { position: absolute; inset: 0; margin: 0; padding: 0; list-style: none; pointer-events: none; }
-.st-ficha { position: absolute; pointer-events: auto; animation: st-pousa .9s var(--saida) .25s both; }
-.st-ficha.aso { left: 43%; bottom: 12%; width: min(344px, 31%); padding: 16px 18px; }
-.st-painel.com-trilho .st-ficha.aso { bottom: 122px; }
-.st-ficha.portal { top: clamp(18px, 2.4vw, 30px); right: clamp(18px, 2.4vw, 30px); padding: 11px 18px 11px 12px; border-radius: min(14px, var(--raio-ficha)); animation-delay: .5s; }
-.st-ficha-linha { display: flex; align-items: center; gap: 12px; }
-.st-ficha-linha > span:last-child { display: flex; flex-direction: column; min-width: 0; }
-.st-ficha-linha b { font-size: 15px; line-height: 1.3; }
-.st-ficha-linha span span { font-size: 13px; line-height: 1.4; color: var(--tinta-2); }
-.st-ficha-ico { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: min(12px, var(--raio-ficha)); background: var(--agua); color: var(--tinta); }
-.st-ficha.portal .st-ficha-ico { width: 38px; height: 38px; border-radius: min(50%, var(--raio-ficha)); }
-.sala .st-ficha-pe { display: flex; align-items: flex-start; gap: 10px; margin-top: 13px; padding-top: 12px; border-top: 1px solid var(--fio); font-size: 13px; line-height: 1.45; color: var(--tinta-2); }
-.st-ficha-pe .sala-selo { flex: none; }
+/* the two records, fragments of the system's own screens, at two depths: the ASO near and large, the list further back */
+.st-fichas { grid-column: 2; grid-row: 1; display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin: 0; padding: var(--borda) var(--borda) 8px 0; list-style: none; }
+.st-painel:not(.com-trilho) > .st-fichas { padding-bottom: var(--borda); }
+.st-ficha { min-width: 0; animation: st-pousa .9s var(--saida) .25s both; }
+.st-ficha.aso { flex: 0 1 336px; padding: 15px 18px 16px; box-shadow: 0 3px 6px rgb(8 34 38 / .12), 0 28px 52px -18px rgb(8 34 38 / .55); }
+.st-ficha.portal { flex: 0 1 246px; margin-bottom: 42px; padding: 11px 14px 6px; border-radius: min(14px, var(--raio-ficha)); font-size: 12.5px;
+  box-shadow: 0 1px 2px rgb(8 34 38 / .10), 0 8px 18px -10px rgb(8 34 38 / .38); animation-delay: .5s; }
+.st-ficha-topo { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.st-ficha-topo b { font: 600 15.5px/1.3 var(--display); letter-spacing: -0.01em; }
+.st-ficha.portal .st-ficha-topo b { font-size: 13.5px; }
+.st-exemplo { flex: none; font-size: 11px; line-height: 1.3; font-weight: 500; color: var(--tinta-2); }
+.sala .st-aso-conclusao { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 11px; padding: 10px 12px; border-radius: min(9px, var(--raio-ficha)); box-shadow: inset 0 0 0 1px var(--fio);
+  font-size: 13.5px; line-height: 1.3; }
+.st-aso-conclusao b { margin-right: 10px; font-size: 14px; }
+.st-aso-conclusao > span:last-child { color: var(--tinta-2); }
+.st-caixa { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border-radius: min(4px, var(--raio-ficha)); box-shadow: inset 0 0 0 1.5px var(--tinta-2); }
+.st-caixa.marcada { background: var(--apto); box-shadow: none; }
+.st-caixa svg { width: 12px; height: 12px; fill: none; stroke: var(--papel); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.sala .st-aso-auth { display: flex; align-items: center; gap: 8px; margin-top: 11px; font-size: 13px; line-height: 1.3; color: var(--tinta-2); }
+.st-aso-auth svg { flex: none; color: var(--tinta); }
+.st-codigo { margin-left: auto; font: 500 12.5px/1.3 "IBM Plex Mono", ui-monospace, Consolas, monospace; letter-spacing: .04em; color: var(--tinta); }
+.st-venc { list-style: none; margin: 8px 0 0; padding: 0; }
+.st-venc li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid var(--fio); }
+.st-venc li > span:first-child { display: flex; flex-direction: column; min-width: 0; }
+.st-venc b { font-size: 12.5px; line-height: 1.3; }
+.st-venc li > span:first-child > span { font-size: 11.5px; line-height: 1.3; color: var(--tinta-2); }
+.st-venc-data { flex: none; font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 @keyframes st-pousa { from { opacity: 0; transform: translateY(18px) scale(.97); filter: blur(6px); } }
 
-/* the company's path, along the panel's foot: the first step is the lit one, the one to take now */
-.st-capa-trilho { position: absolute; inset: auto 0 0 0; padding: 48px var(--dentro) 22px;
-  background: linear-gradient(0deg, color-mix(in srgb, var(--campo) 96%, transparent) 42%, transparent); }
+/* the company's path, along the panel's foot: steps in order, the first the lit one (the one to take now), the others to come */
+.st-capa-trilho { grid-column: 1 / -1; grid-row: 2; padding: 40px 170px 16px var(--dentro);
+  background: linear-gradient(0deg, color-mix(in srgb, var(--campo) 96%, transparent) 46%, transparent); }
 .st-capa-trilho ol { list-style: none; margin: 0; padding: 0; max-width: 780px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
-.sala.site .st-capa-trilho a { display: flex; flex-direction: column; gap: 9px; padding: 8px 0 4px; color: var(--no-campo-2); font: 500 14px/1.25 var(--texto); text-decoration: none; transition: color .2s; }
+.sala.site .st-capa-trilho a { display: flex; flex-direction: column; gap: 9px; min-height: 44px; padding: 8px 0 6px; color: var(--no-campo-2); font: 500 14px/1.25 var(--texto); text-decoration: none; transition: color .2s; }
 .sala.site .st-capa-trilho a:hover { color: var(--no-campo); }
 .st-capa-trilho i { display: block; height: 4px; border-radius: 2px; background: var(--campo-linha); }
+.st-capa-trilho b { margin-right: 8px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .sala.site .st-capa-trilho .agora a { color: var(--no-campo); font-weight: 600; }
 .st-capa-trilho .agora i { background: var(--sinal); }
 
-/* "Foto ao lado": the photograph in a window of the panel, the field all around it */
-.st-painel[data-capa="lado"] { grid-template-columns: minmax(0, 54%) minmax(0, 1fr); }
+/* "Foto ao lado": the photograph in a window of the panel, the field all around it; the ASO lies over the window's edge */
+.st-painel[data-capa="lado"] { grid-template-columns: minmax(0, 52%) minmax(0, 1fr); }
 .st-painel.retrato[data-capa="lado"] { grid-template-columns: minmax(0, 1fr) minmax(0, 440px); }
-.st-capa-janela { grid-column: 2; grid-row: 1; position: relative; margin: clamp(14px, 1.8vw, 24px); margin-left: 0; border-radius: max(4px, calc(var(--raio-painel) - 8px)); }
-.st-capa-janela .st-capa-foto { inset: 0; width: 100%; z-index: 0; -webkit-mask-image: none; mask-image: none; }
-.st-painel[data-capa="lado"] .st-ficha.aso { left: calc(54% - 36px); bottom: clamp(34px, 4vw, 52px); width: min(330px, 30%); }
-.st-painel.retrato[data-capa="lado"] .st-ficha.aso { left: auto; right: 300px; }
-.st-painel[data-capa="lado"] .st-ficha.portal { top: clamp(30px, 3.6vw, 48px); right: clamp(30px, 3.6vw, 48px); }
-.st-painel[data-capa="lado"] .st-capa-trilho { right: 46%; background: none; }
-.st-painel.retrato[data-capa="lado"] .st-capa-trilho { right: 440px; }
+.st-capa-janela { position: relative; inset: auto; grid-column: 2; grid-row: 1 / span 2; margin: var(--janela) var(--janela) var(--janela) 28px; border-radius: max(4px, calc(var(--raio-painel) - 8px)); }
+.st-capa-janela .st-capa-foto { position: absolute; inset: 0; -webkit-mask-image: none; mask-image: none; }
+.st-painel[data-capa="lado"] > .st-fichas { grid-row: 1 / span 2; padding: calc(var(--janela) + 14px) calc(var(--janela) + 14px) calc(var(--janela) + 14px) 0; }
+.st-painel.retrato[data-capa="lado"] .st-ficha.portal { display: none; }
+.st-painel[data-capa="lado"] .st-capa-trilho { grid-column: 1; padding-right: 24px; background: none; }
 
-/* "Foto de fundo": the photograph from edge to edge, the field rising over it from the foot */
-.st-painel[data-capa="fundo"] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(clamp(150px, 15vw, 210px), 1fr) auto; min-height: clamp(560px, 100svh - 112px, 740px); }
-.st-painel[data-capa="fundo"] .st-capa-foto { inset: 0; width: 100%; object-position: 50% 18%; -webkit-mask-image: none; mask-image: none; }
-.st-painel[data-capa="fundo"] .st-fala { grid-row: 2; align-self: end; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: 20px clamp(24px, 4vw, 64px);
-  padding-top: 124px; background: linear-gradient(0deg, var(--campo) 0, var(--campo) calc(100% - 118px), transparent); }  /* the words always on the solid field */
-.st-painel[data-capa="fundo"] :is(.st-fala-a, .st-fala-b) { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
-.st-painel[data-capa="fundo"] h1 { max-width: 16ch; }
-.st-painel[data-capa="fundo"] .st-ficha.aso { left: auto; right: clamp(18px, 2.4vw, 30px); top: calc(clamp(18px, 2.4vw, 30px) + 76px); bottom: auto; width: min(344px, 31%); }
-.st-painel[data-capa="fundo"] .st-capa-trilho { background: none; }
+/* "Foto de fundo": the photograph from edge to edge, and the field laid over it as a sheet that holds the words */
+.st-painel[data-capa="fundo"] { grid-template-columns: minmax(0, 43%) minmax(0, 1fr); }
+.st-painel[data-capa="fundo"] .st-capa-fig { inset: 0; }
+.st-painel[data-capa="fundo"] .st-capa-foto { object-position: 50% 10%; -webkit-mask-image: none; mask-image: none; }
+.st-painel[data-capa="fundo"] .st-fala { align-self: end; margin: var(--janela) 0 var(--janela) var(--janela); padding: clamp(24px, 3.2vw, 44px); background: var(--campo);
+  border-radius: max(4px, calc(var(--raio-painel) - 8px)); }
+.st-painel[data-capa="fundo"].com-trilho .st-fala { margin-bottom: 0; padding-bottom: 10px; border-end-start-radius: 0; border-end-end-radius: 0; }
+.st-painel[data-capa="fundo"] .st-capa-trilho { grid-column: 1; margin: 0 0 var(--janela) var(--janela); padding: 16px clamp(24px, 3.2vw, 44px) 14px; background: var(--campo);
+  border-radius: 0 0 max(4px, calc(var(--raio-painel) - 8px)) max(4px, calc(var(--raio-painel) - 8px)); }
+.st-painel[data-capa="fundo"] > .st-fichas { grid-row: 1 / span 2; padding-bottom: var(--borda); padding-left: 24px; }
 
 /* "Só texto": no photograph; the field, the words and the two records */
-.st-painel[data-capa="texto"] { grid-template-columns: minmax(0, 58%) minmax(0, 1fr); min-height: clamp(460px, 100svh - 220px, 600px); }
+.st-painel[data-capa="texto"] { grid-template-columns: minmax(0, 56%) minmax(0, 1fr); min-height: clamp(460px, 100svh - 220px, 600px); }
 .st-painel[data-capa="texto"] h1 { font-size: clamp(40px, 5.6vw, 76px); max-width: 15ch; }
-.st-painel[data-capa="texto"] .st-fichas { position: static; grid-column: 2; align-self: center; display: flex; flex-direction: column; align-items: flex-start; gap: 16px;
-  padding: var(--dentro) var(--dentro) var(--dentro) 0; }
-.st-painel[data-capa="texto"].com-trilho .st-fichas { padding-bottom: 128px; }
-.st-painel[data-capa="texto"] .st-ficha { position: static; width: min(360px, 100%); }
-.st-painel[data-capa="texto"] .st-ficha.portal { order: -1; width: auto; margin-left: 22%; }
+.st-painel[data-capa="texto"] > .st-fichas { flex-direction: column; align-items: flex-start; justify-content: center; gap: 18px; padding: var(--dentro) var(--dentro) var(--dentro) 0; }
+.st-painel[data-capa="texto"] .st-ficha.aso { flex: none; order: 2; width: min(336px, 100%); }
+.st-painel[data-capa="texto"] .st-ficha.portal { flex: none; width: min(246px, 100%); margin: 0 0 0 28%; }
 
 /* the closing call: the same field, the same lit action */
-.st-painel.fecha { min-height: clamp(380px, 38vw, 480px); }
+.st-painel.fecha { grid-template-rows: auto; min-height: clamp(380px, 38vw, 480px); }
 .st-painel.fecha .st-capa-foto { object-position: 58% 22%; }
 .st-painel.fecha.sem-foto { grid-template-columns: minmax(0, 1fr); min-height: 0; }
 .st-painel.fecha.sem-foto .st-fala { max-width: 860px; }
@@ -416,6 +434,7 @@
 .st-como.com-foto .st-itens { margin-top: 14px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 clamp(20px, 2.6vw, 40px); }
 .st-como-foto { position: relative; margin: 0; min-height: 300px; }
 .st-como-foto img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 56% 30%; }
+.st-como-foto .st-ilustra { z-index: 1; }
 
 /* "Serviços": the names, large, each over its line; never a grid of icon cards */
 .st-servicos-topo { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 2fr); gap: 12px clamp(24px, 4vw, 64px); align-items: end; margin-bottom: clamp(28px, 3.4vw, 48px); }
@@ -578,14 +597,15 @@
 /* (one class more than the colours pages/Site.tsx writes for the dark room, so the paper wins there too) */
 .sala.site.site[data-estilo="minimalista"], .sala.site.simples .st-capa .st-painel {
   --campo: var(--papel); --campo-2: var(--agua-2); --no-campo: var(--tinta); --no-campo-2: var(--tinta-2); --campo-linha: var(--fio);
-  --sinal: var(--marca); --no-sinal: var(--na-marca); --sinal-2: color-mix(in oklab, var(--marca) 86%, var(--tinta)); }
+  --sinal: var(--marca-cheia); --no-sinal: var(--na-marca); --sinal-2: color-mix(in oklab, var(--marca-cheia) 86%, var(--tinta)); }
 .site[data-estilo="minimalista"] .sala-campo, .site.simples .st-capa .st-painel { box-shadow: inset 0 0 0 1px var(--fio); }
 .site[data-estilo="minimalista"] .sala-btn:not(.sinal, .quieto) { background: var(--tinta); color: var(--papel); }
 .site[data-estilo="minimalista"] .sala-btn.sinal, .site.simples .st-capa .sala-btn.sinal { box-shadow: inset 0 0 0 1.5px var(--tinta); }
 .site[data-estilo="minimalista"] .st-capa-trilho .agora i, .site[data-estilo="minimalista"] .st-trilho i::after { background: var(--tinta); }
-.site[data-estilo="minimalista"] .sala-ficha { box-shadow: 0 0 0 1px var(--fio), 0 14px 30px -18px rgb(0 0 0 / .3); }
-.site[data-estilo="minimalista"] .st-painel:not([data-capa="lado"], [data-capa="fundo"]) > .st-capa-foto, .site.simples .st-painel[data-capa="campo"] > .st-capa-foto {
-  inset-inline-start: 50%; width: 50%; -webkit-mask-image: none; mask-image: none; }
+.site[data-estilo="minimalista"] .sala-ficha { box-shadow: 0 0 0 1px var(--fio), 0 10px 22px -16px rgb(0 0 0 / .3); }
+.site[data-estilo="minimalista"] .st-painel:not([data-capa="lado"], [data-capa="fundo"]) > .st-capa-fig, .site.simples .st-painel[data-capa="campo"] > .st-capa-fig { inset-inline-start: 50%; }
+.site[data-estilo="minimalista"] .st-capa-foto, .site.simples .st-capa .st-capa-foto { -webkit-mask-image: none; mask-image: none; }
+.site[data-estilo="minimalista"] .st-ficha.aso { box-shadow: 0 0 0 1px var(--fio), 0 22px 40px -20px rgb(0 0 0 / .4); }
 .site[data-estilo="minimalista"] .st-agua { background: none; box-shadow: inset 0 0 0 1px var(--fio); }
 .site[data-estilo="minimalista"] .sala-selo { border-radius: 2px; }
 .site[data-estilo="minimalista"] :is(.st-lista > *, .st-rt li:first-child, .st-faq details:first-child, .st-equipe li:first-child, .st-lista-artigos li:first-child, .st-artigo-autor) { border-top-width: 1px; }
@@ -621,7 +641,7 @@
 }
 
 /* ---------------------------------------------------------------- smaller screens */
-@media (max-width: 1240px) { .st-entrar { display: none; } }
+@media (max-width: 1340px) { .st-entrar { display: none; } }
 @media (max-width: 1180px) {
   .st-nav { display: none; }
   .st-menu-btn { display: grid; }
@@ -629,12 +649,12 @@
   .st-topo-acoes { gap: 6px; }
 }
 @media (max-width: 1080px) {
-  .st-ficha.aso { left: auto; right: clamp(18px, 2.4vw, 30px); width: min(320px, 40%); }
+  /* a narrower second column: the ASO alone, at its foot */
+  .st-painel { grid-template-columns: minmax(0, 52%) minmax(0, 1fr); }
+  .st-capa-fig { inset-inline-start: 38%; }
   .st-ficha.portal { display: none; }
-  .st-painel { grid-template-columns: minmax(0, 54%) minmax(0, 1fr); }
-  .st-capa-foto { inset-inline-start: 40%; width: 60%; }
-  .st-painel[data-capa="fundo"] .st-ficha.aso { top: clamp(18px, 2.4vw, 30px); }
   .st-painel[data-capa="texto"] .st-ficha.portal { display: block; margin-left: 0; }
+  .st-painel[data-capa="fundo"] > .st-fichas { justify-content: flex-end; }
 }
 @media (max-width: 860px) {
   .st-topo-in { min-height: 64px; gap: 10px; }
@@ -642,29 +662,30 @@
   .st-sec { scroll-margin-top: 76px; }
   /* the cover reads top to bottom: the words and the action, the photograph, the records over its foot, the path */
   .st-painel, .st-painel[data-capa] { display: flex; flex-direction: column; min-height: 0; }
-  .st-fala, .st-painel.com-trilho .st-fala { order: 1; align-self: stretch; padding: 28px 22px 24px; gap: 15px; }
-  .st-capa-foto { order: 2; position: relative; inset: auto; width: 100%; height: clamp(230px, 62vw, 380px); z-index: 0; object-position: 50% 24%;
-    -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 26%); mask-image: linear-gradient(180deg, transparent 0, #000 26%); }
-  .st-fichas, .st-painel[data-capa="texto"] .st-fichas, .st-painel[data-capa="texto"].com-trilho .st-fichas { order: 3; position: relative; inset: auto; display: flex; flex-direction: column; align-items: stretch; gap: 10px; margin: -56px 14px 14px; padding: 0; pointer-events: auto; }
-  .st-ficha, .st-ficha.aso, .st-painel[data-capa] .st-ficha.aso, .st-painel[data-capa="texto"] .st-ficha { position: static; width: auto; }
-  .st-ficha.portal, .st-painel[data-capa="texto"] .st-ficha.portal { display: block; order: 2; margin: 0; }
-  .st-capa-trilho, .st-painel[data-capa] .st-capa-trilho { order: 4; position: static; padding: 4px 14px 18px; background: none; }
-  .st-capa-trilho a { min-height: 44px; padding-block: 10px 6px; font-size: 13px; }
+  .st-fala, .st-painel[data-capa] .st-fala { order: 1; align-self: stretch; margin: 0; padding: 28px 22px 24px; gap: 15px; background: none; border-radius: 0; }
+  .st-capa-fig { order: 2; position: relative; inset: auto; height: clamp(230px, 62vw, 380px); }
+  .st-capa-foto { object-position: 50% 14%; -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 22%); mask-image: linear-gradient(180deg, transparent 0, #000 22%); }
+  .st-capa-fig > .st-ilustra { right: 10px; bottom: 66px; }  /* above the records, which lie over the photograph's foot */
+  .st-fichas, .st-painel[data-capa] > .st-fichas { order: 3; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 10px; margin: -56px 14px 14px; padding: 0; }
+  .st-ficha.aso, .st-ficha.portal, .st-painel[data-capa] .st-ficha.aso, .st-painel[data-capa] .st-ficha.portal { display: block; flex: none; order: 0; width: auto; margin: 0; }
+  .st-capa-trilho, .st-painel[data-capa] .st-capa-trilho { order: 4; margin: 0; padding: 4px 14px 16px; background: none; border-radius: 0; }
+  .sala.site .st-capa-trilho a { font-size: 13px; }
+  .st-capa-trilho b { margin-right: 6px; }
   .st-acoes .sala-btn { flex: 1 1 auto; }
   .site .sala-btn.pequeno { min-height: 44px; }
   .st-capa-janela, .st-painel.retrato[data-capa="lado"] .st-capa-janela { order: 2; margin: 0 14px; height: clamp(230px, 62vw, 380px); }
   .st-painel.retrato .st-capa-janela { height: auto; aspect-ratio: 4 / 5; }
-  .st-capa-janela .st-capa-foto { position: absolute; height: 100%; -webkit-mask-image: none; mask-image: none; }
-  .st-painel[data-capa="lado"] .st-fichas { margin-inline: 26px; }
-  .st-painel[data-capa="fundo"]::before { content: ""; order: 0; height: 44vw; }
-  .st-painel[data-capa="fundo"] .st-capa-foto { position: absolute; inset: 0 0 auto 0; height: 78vw; z-index: -1; -webkit-mask-image: none; mask-image: none; }
-  .st-painel[data-capa="fundo"] .st-fala { display: flex; align-items: flex-start; padding-top: 100px; background: linear-gradient(0deg, var(--campo) 0, var(--campo) calc(100% - 94px), transparent); }
-  .st-painel[data-capa="fundo"] :is(.st-fala-a, .st-fala-b) { display: contents; }
-  .st-painel[data-capa="fundo"] .st-fichas, .st-painel[data-capa="texto"] .st-fichas { margin-top: 0; }
-  .site[data-estilo="minimalista"] .st-painel > .st-capa-foto, .site.simples .st-painel > .st-capa-foto { inset-inline-start: auto; width: 100%; }
+  .st-painel[data-capa="lado"] > .st-fichas { margin-inline: 26px; }
+  .st-painel[data-capa="fundo"]::before { content: ""; order: 0; height: 46vw; }
+  .st-painel[data-capa="fundo"] .st-capa-fig { position: absolute; inset: 0 0 auto 0; height: 78vw; }
+  .st-painel[data-capa="fundo"] .st-capa-fig > .st-ilustra { top: 10px; bottom: auto; }
+  .st-painel[data-capa="fundo"] .st-fala { margin: 0 12px; padding: 22px 20px 20px; background: var(--campo); border-radius: max(4px, calc(var(--raio-painel) - 8px)); }
+  .st-painel[data-capa="fundo"] > .st-fichas, .st-painel[data-capa="texto"] > .st-fichas { margin-top: 4px; }
+  .site[data-estilo="minimalista"] .st-painel > .st-capa-fig, .site.simples .st-painel > .st-capa-fig { inset-inline-start: auto; }
+  .st-painel.fecha .st-capa-fig > .st-ilustra { bottom: 10px; }
   .st-painel.fecha .st-fala { padding-bottom: 8px; }
   .st-painel.fecha.sem-foto .st-fala { padding-bottom: 28px; }
-  .st-painel.fecha .st-capa-foto { height: clamp(220px, 56vw, 340px); }
+  .st-painel.fecha .st-capa-fig { height: clamp(220px, 56vw, 340px); }
   .st-duas, .st-servicos-topo, .st-onde { grid-template-columns: minmax(0, 1fr); }
   .st-duas { gap: 22px; }
   .st-como, .st-como.com-foto { padding: 0; display: flex; flex-direction: column; overflow: hidden; }

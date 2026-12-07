@@ -84,11 +84,13 @@ export function tons(cor?: string, escura?: string): { claro: string; escuro: st
   let sinal = contraste(b, campo) >= 3 ? b : ate(b, lum(campo) < 0.18 ? "#FFFFFF" : "#000000", campo, 3);
   const noSinal = textoSobre(sinal);
   sinal = ate(sinal, oposto(noSinal), noSinal, 4.5);
+  // the clinic's colour where it is a surface with words on it away from the field (the initials, the paper room's button)
+  const cheia = ate(b, oposto(textoSobre(b)), textoSobre(b), 4.5);
   // the tinted panels of the light room (the darkest a style paints) and of the dark one (the lightest)
   const tintaClara = ate(ate(b, "#000000", mistura("#FFFFFF", b, 0.2), 4.5), "#000000", "#E9E0CF", 4.5);
   const tintaEscura = ate(ate(b, "#FFFFFF", mistura("#1B2224", b, 0.16), 4.5), "#FFFFFF", "#1B2224", 4.5);
   const base = `--campo:${campo};--campo-2:${mistura(campo, noCampo, 0.12)};--no-campo:${noCampo};--no-campo-2:${noCampo2};`
-    + `--sinal:${sinal};--no-sinal:${noSinal};--sinal-2:${mistura(sinal, oposto(noSinal), 0.12)};--marca:${b};--na-marca:${textoSobre(b)};--marca-escura:${ate(campo, "#000000", "#FFFFFF", 10)};`;
+    + `--sinal:${sinal};--no-sinal:${noSinal};--sinal-2:${mistura(sinal, oposto(noSinal), 0.12)};--marca:${b};--marca-cheia:${cheia};--na-marca:${textoSobre(cheia)};--marca-escura:${ate(campo, "#000000", "#FFFFFF", 10)};`;
   return { claro: `${base}--marca-tinta:${tintaClara};`, escuro: `${base}--marca-tinta:${tintaEscura};` };
 }
 
@@ -281,6 +283,8 @@ export function SitePublico({ m, slug, logado, onDone }: { m: Marca; slug: strin
  *  expire. Both say "Exemplo": the people and the code are made up, and no result, client or number is. The ASO is
  *  the larger and nearer one; the list sits further back. */
 function Fichas() {
+  // the example's dates stay inside the list's thirty days, whenever the page is read
+  const daqui = (dias: number) => { const d = new Date(); d.setDate(d.getDate() + dias); return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`; };
   return (
     <ul className="st-fichas" aria-label="Exemplos do que a sua empresa recebe">
       <li className="st-ficha aso sala-ficha">
@@ -295,8 +299,8 @@ function Fichas() {
       <li className="st-ficha portal sala-ficha">
         <p className="st-ficha-topo"><b>Vencem em 30 dias</b><span className="st-exemplo">Exemplo</span></p>
         <ul className="st-venc">
-          <li><span><b>Marcos Tavares</b><span>Soldador</span></span><span className="st-venc-data">vence 16/12</span></li>
-          <li><span><b>Lívia Rocha</b><span>Auxiliar de produção</span></span><span className="st-venc-data">vence 29/12</span></li>
+          <li><span><b>Marcos Tavares</b><span>Soldador</span></span><span className="st-venc-data">vence {daqui(9)}</span></li>
+          <li><span><b>Lívia Rocha</b><span>Auxiliar de produção</span></span><span className="st-venc-data">vence {daqui(22)}</span></li>
         </ul>
       </li>
     </ul>
