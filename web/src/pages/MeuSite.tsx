@@ -715,7 +715,7 @@ function PassoVisual({ b, setB, cad, setCad, e, marca, onFotos, onFotoPerfil }: 
         <Cartoes rotulo="Letra dos títulos" valor={v.fonte} set={(fonte) => setV({ fonte })} className="fontes"
           opcoes={([["", "Atual"], ...Object.entries(e.opcoes.fontes)] as [VisualSite["fonte"], string][]).map(([k, l]) => [k, l, <span className="amostra-fonte" data-fonte-site={k || undefined}>Aa</span>])} />
       </Grupo>
-      <Grupo titulo="Capa do site" dica={v.capa === "lado" && !fotoPsi && !cad.capa ? "Envie uma foto, abaixo, para ela aparecer ao lado do texto." : v.capa === "fundo" && !cad.capa ? "Envie uma foto de capa, abaixo. Sem ela, a capa fica na sua cor." : undefined}>
+      <Grupo titulo="Capa do site" dica={v.capa === "lado" && !fotoPsi && !cad.capa ? "Envie uma foto sua ou da clínica, abaixo. Enquanto não houver, o site mostra uma foto ilustrativa." : v.capa === "fundo" && !cad.capa ? "Envie uma foto de capa, abaixo. Enquanto não houver, o site mostra uma foto ilustrativa." : undefined}>
         <Cartoes rotulo="Capa do site" valor={v.capa} set={(capa) => setV({ capa })} className="capas"
           opcoes={([["", "Atual"], ...Object.entries(e.opcoes.capas)] as [VisualSite["capa"], string][]).map(([k, l]) => [k, l, <span className="mini-capa" data-capa={k || "atual"} style={{ ["--c" as string]: cor, ["--e" as string]: escura }} aria-hidden><i /><i /></span>])} />
       </Grupo>
