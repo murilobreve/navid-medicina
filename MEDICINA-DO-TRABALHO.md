@@ -86,6 +86,33 @@ Como é um servidor de teste:
 
 2. No GitHub, em Settings, Secrets and variables, Actions, crie o segredo `FLY_API_TOKEN_TESTE_MEDICINA` com essa chave. Se o app tiver outro nome, crie também a variável `FLY_APP_TESTE_MEDICINA` com o nome dele, na aba Variables.
 
+## Um servidor para uma clínica usar (Fly, sem domínio)
+
+Para alguém usar de verdade, sem domínio próprio por enquanto: um app novo no Fly, em São Paulo, no endereço `https://NOME.fly.dev`. É outro app e outro disco: não é o servidor de teste (não leva a clínica de exemplo) nem o Navid de psicologia.
+
+**Sem ter baixado o repositório (Windows):** copie só o `Navid-medicina-servidor.bat` para qualquer lugar do computador e dê dois cliques. Ele instala o Git se faltar, baixa este repositório em `C:\Users\<você>\Navid-medicina` (nas próximas vezes, atualiza) e roda de lá o `publicar-medicina.bat`. Enquanto esse script não estiver na `main`, ele usa a branch `claude/paginas-publicas`.
+
+**Na pasta deste repositório:** dois cliques em `publicar-medicina.bat` (no Mac ou Linux: `./publicar-medicina.sh`). Ele:
+
+- instala o programa do Fly, se faltar, e entra na sua conta (abre o navegador). A conta do Fly precisa ter um cartão cadastrado;
+- pergunta o **nome do servidor**, que vira o endereço `NOME.fly.dev`, e cria o app e o disco `dados` de 1 GB em São Paulo;
+- sorteia o **código de cadastro** (só cria clínica nova quem souber) e a **chave mestra** (32 bytes, `NAVID_CHAVE_MESTRA`), que cifra o segredo do aplicativo autenticador e as transcrições. A chave só é criada num app novo: num servidor que já rodou sem ela, uma chave nova deixaria de abrir o que já foi cifrado;
+- se o `dados/config-local.txt` tiver a chave da Anthropic, pergunta se pode copiá-la para o servidor, para a Íris funcionar lá (o uso sai na sua conta da Anthropic);
+- publica a versão desta pasta com o `fly.medicina.toml` (a primeira vez leva uns 5 minutos) e mostra o endereço e o código.
+
+O nome do app, o código e a chave mestra ficam no arquivo `.fly-medicina` desta pasta, que não vai para o GitHub. **Faça uma cópia dele.** Para pôr uma versão nova no ar, rode o mesmo arquivo de novo: ele não pergunta mais nada, e os dados ficam.
+
+Quem vai usar abre `https://NOME.fly.dev/criar`, cria a clínica com o código de cadastro e convida a equipe em Equipe. Depois todos entram em `https://NOME.fly.dev/entrar`.
+
+O que este servidor ainda não tem, por estar sem domínio e sem e-mail:
+
+- **E-mail.** Sem `NAVID_SMTP_*`, o servidor não manda nada por e-mail, então o `fly.medicina.toml` desliga os códigos (`NAVID_2FA = '0'`): a entrada é só com senha, e "esqueci a senha" não funciona. Cada pessoa pode ligar o aplicativo autenticador em Configurações, Segurança. Senha perdida: `flyctl ssh console -a NOME` e, lá dentro, `/app/.venv/bin/python -m app.trocar_senha email@da.pessoa`. Os convites da equipe e do portal da empresa saem como link para copiar e mandar pelo WhatsApp.
+- **Cópia fora do Fly.** O Fly guarda cópias diárias do disco por 30 dias. A cópia cifrada num bucket (`NAVID_BACKUP_URL`, no NAVID-BASE.md) fica para quando o uso for para valer.
+- **Sempre ligado.** O servidor para quando ninguém usa e liga sozinho na primeira visita (a primeira tela demora uns segundos); as convocações e os lembretes automáticos só rodam enquanto ele está ligado. Parado, custa quase nada (o disco, uns US$ 0,15 por mês); ligado o mês inteiro, uns US$ 6. Para deixar sempre ligado, troque as três linhas indicadas no `fly.medicina.toml` e publique de novo.
+- **Admin.** A área `/admin` desse servidor entra com o e-mail e a senha do admin embutido, os mesmos do seu computador. Troque a senha lá na primeira vez.
+
+Para apagar o servidor e tudo o que tem nele: `flyctl apps destroy NOME`.
+
 ## O que tem
 
 | Tela | O que faz |

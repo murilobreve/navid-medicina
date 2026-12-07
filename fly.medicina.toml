@@ -1,0 +1,59 @@
+# Um servidor do Navid Medicina do Trabalho para uma clínica USAR, no Fly.io, em São Paulo, ainda sem domínio próprio:
+# o endereço é https://NOME.fly.dev. É um app próprio, com disco próprio, separado do servidor de teste
+# (fly.medicina-teste.toml) e do Navid de psicologia (navid-olattw, em outro repositório).
+# Publique com publicar-medicina.bat (Windows) ou publicar-medicina.sh (Mac/Linux): o script pergunta o nome do app na
+# primeira vez, guarda no arquivo .fly-medicina (que fica só no seu computador) e publica sempre nele. O nome abaixo só
+# vale se alguém rodar o flyctl à mão.
+
+app = 'navid-medicina'
+primary_region = 'gru'   # os dados ficam no Brasil e perto de quem usa
+kill_timeout = 30        # o minuto das automações termina antes de os bancos fecharem
+swap_size_mb = 512       # folga para um pico (uma importação grande) sem derrubar a máquina
+
+[build]
+  dockerfile = 'Dockerfile'
+
+[env]
+  DIVA_DB = '/data/diva.db'
+  DIVA_TZ = 'America/Sao_Paulo'
+  # Este servidor ainda não manda e-mail (sem NAVID_SMTP_*): com os códigos ligados ninguém concluiria o cadastro nem
+  # entraria de um aparelho novo. Então a entrada é só com senha, e quem quiser o segundo passo liga o aplicativo
+  # autenticador em Configurações, Segurança. Com o e-mail configurado (NAVID-BASE.md), troque para '1'.
+  NAVID_2FA = '0'
+  NAVID_SMS = '0'
+  # A IA (a Íris) só funciona se o script puser a ANTHROPIC_API_KEY, e aí o texto de cada pedido vai à Anthropic, fora
+  # do Brasil. Com '1', nada de colaborador sai do país pela IA.
+  NAVID_DADOS_NO_BRASIL = '0'
+  MALLOC_ARENA_MAX = '2'
+  # Sem NAVID_SERVIDOR_TESTE: a clínica de exemplo não entra aqui. Sem NAVID_HOST_PRINCIPAL: não há domínio ainda.
+
+[[mounts]]
+  source = 'dados'
+  destination = '/data'
+  snapshot_retention = 30  # cópias diárias do disco por 30 dias, no próprio Fly
+  # cheio, nenhuma clínica salva nada: com 80% ocupado o Fly aumenta 1 GB, até 10 GB
+  auto_extend_size_threshold = 80
+  auto_extend_size_increment = '1GB'
+  auto_extend_size_limit = '10GB'
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Para quando ninguém usa (cobra quase nada) e liga sozinho na primeira visita, em poucos segundos. As automações
+  # (convocações, lembretes) só rodam enquanto ele está ligado. Para deixar sempre ligado, troque as três linhas por
+  #   auto_stop_machines = 'off'  /  auto_start_machines = false  /  min_machines_running = 1
+  # e rode o publicar-medicina de novo.
+  auto_stop_machines = 'stop'
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    interval = '30s'
+    timeout = '5s'
+    grace_period = '20s'
+    method = 'GET'
+    path = '/api/health'
+
+[[vm]]
+  size = 'shared-cpu-1x'
+  memory = '512mb'

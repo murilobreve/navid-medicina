@@ -12,3 +12,4 @@ web/dist/
 *.key
 ferramentas/saida/
 .fly-teste-medicina
+.fly-medicina
