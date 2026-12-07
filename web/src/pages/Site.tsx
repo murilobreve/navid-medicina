@@ -132,17 +132,18 @@ type Foto = { src: string; srcSet?: string; alt: string; retrato?: boolean; banc
 const doBanco = (nome: string, grande: number, pequena: number, alt: string): Foto =>
   ({ src: `/fotos/${nome}-${grande}.webp`, srcSet: `/fotos/${nome}-${pequena}.webp ${pequena}w, /fotos/${nome}-${grande}.webp ${grande}w`, alt, banco: true });
 const BANCO = {
-  medica: doBanco("medica-atendendo", 1600, 800, "Médica do trabalho, de jaleco e estetoscópio, sorri para o trabalhador que está atendendo"),
+  exame: doBanco("exame-pressao", 1400, 700, "No consultório, a médica mede a pressão de uma trabalhadora sentada à mesa"),
   galpao: doBanco("galpao-colete", 1400, 700, "Trabalhador de colete refletivo segura o capacete num galpão"),
   capacete: doBanco("trabalhador-capacete", 1200, 600, "Trabalhador de capacete branco e óculos olha para a câmera"),
 };
 /** The cover's photograph: none on "Só texto"; beside the words, the responsible's portrait when there is one; else the
- *  clinic's cover; else a stock photograph of a doctor seeing a worker. */
+ *  clinic's cover; else a stock photograph of the exam room (never a portrait: beside the technical director's name and
+ *  CRM, a large face would read as hers). */
 function fotoDaCapa(m: Marca, v?: VisualSite): Foto | null {
   if (v?.capa === "texto") return null;
   if (v?.capa === "lado" && m.foto_psi) return { src: m.foto_psi, srcSet: srcsetPerfil(m.foto_psi, 800), alt: `Foto de ${m.nome}`, retrato: true };
   if (m.capa) return { src: m.capa, srcSet: srcsetDe(m.capa), alt: `Foto da ${m.nome_consultorio}` };
-  return BANCO.medica;
+  return BANCO.exame;
 }
 /** Stock photographs fill the middle of the page only while the clinic has sent none of its own. */
 const semFotos = (m: Marca) => !m.capa && !m.galeria?.length;
@@ -281,7 +282,8 @@ export function SitePublico({ m, slug, logado, onDone }: { m: Marca; slug: strin
 /** What the company gets because the clinic works on Navid, shown as two fragments of the system itself, never as a
  *  sales line: the conclusion and the authenticity code of an ASO, and the company portal's list of exams about to
  *  expire. Both say "Exemplo": the people and the code are made up, and no result, client or number is. The ASO is
- *  the larger and nearer one; the list sits further back. */
+ *  the larger and nearer one, at the foot of the photograph's far side; the list sits further back, at its top, so
+ *  the faces and the exam itself (the cuff, the gloved hands) stay in view. */
 function Fichas() {
   // the example's dates stay inside the list's thirty days, whenever the page is read
   const daqui = (dias: number) => { const d = new Date(); d.setDate(d.getDate() + dias); return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`; };
