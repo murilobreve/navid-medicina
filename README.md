@@ -28,7 +28,8 @@ Depois entre em http://localhost:8000/entrar com `helena@ocupar.exemplo.com.br` 
 | `publicar-teste-medicina.bat` | Cria (na primeira vez) e publica o servidor de teste no Fly, o app `navid-medicina-teste` |
 | `Navid-medicina-fly.bat` | Funciona sozinho em qualquer PC: baixa este repositório e roda o `publicar-teste-medicina.bat` |
 | `publicar-medicina.bat` | Cria (na primeira vez) e publica um servidor no Fly para uma clínica usar, em `NOME.fly.dev`, sem domínio |
-| `Navid-medicina-servidor.bat` | Funciona sozinho em qualquer PC: baixa este repositório e roda o `publicar-medicina.bat` |
+| `Navid-medicina-servidor.bat` | Funciona sozinho em qualquer PC: baixa este repositório e roda o `publicar-medicina.bat`. Também cria a chave para outra pessoa publicar |
+| `Navid-medicina-atualizar.bat` | Para quem recebeu a chave de publicação: publica a versão nova num servidor que outra pessoa criou, sem conta no Fly |
 
 No Mac ou Linux: `./rodar-local.sh`, `./publicar-teste-medicina.sh` e `./publicar-medicina.sh`. Para mandar a alguém testar sem GitHub: `uv run python ferramentas/pacote_teste.py`.
 

@@ -13,3 +13,6 @@ __pycache__
 .github
 .fly-teste-medicina
 .fly-medicina
+.fly-medicina-chave
+chave-de-publicacao.txt
+ferramentas/saida

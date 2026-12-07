@@ -68,8 +68,18 @@ if not defined CHAVE goto :publicar
 >> "%CFG%" echo ANTHROPIC_API_KEY=%CHAVE%
 
 :publicar
+rem depois que este computador ja criou o servidor, da para escolher: publicar, ou fazer a chave para outra pessoa publicar
+set "MODO="
+if not exist "%PASTA%\.fly-medicina" goto :rodar
 echo.
-call "%PASTA%\%SCRIPT%"
+echo Este computador ja criou o servidor. O que voce quer fazer?
+echo   1. Publicar a versao nova
+echo   2. Criar a chave para outra pessoa poder publicar: um zip para mandar para ela
+choice /c 12 /m "Escolha"
+if errorlevel 2 set "MODO=criar-chave"
+:rodar
+echo.
+call "%PASTA%\%SCRIPT%" %MODO%
 exit /b %errorlevel%
 
 :winget

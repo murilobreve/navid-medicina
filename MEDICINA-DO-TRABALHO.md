@@ -113,6 +113,17 @@ O que este servidor ainda não tem, por estar sem domínio e sem e-mail:
 
 Para apagar o servidor e tudo o que tem nele: `flyctl apps destroy NOME`.
 
+### Outra pessoa publicar (sem a sua conta do Fly)
+
+Para alguém pôr a versão nova no ar quando quiser, sem ter a sua conta do Fly: uma **chave de publicação**, que só vale para esse servidor e vence em 1 ano.
+
+1. **Você cria a chave.** Abra o `Navid-medicina-servidor.bat` e escolha "2. Criar a chave para outra pessoa poder publicar" (na pasta do repositório: `publicar-medicina.bat criar-chave`; no Mac ou Linux, `./publicar-medicina.sh criar-chave`). Ele cria a chave no Fly e monta `ferramentas\saida\Navid-medicina-publicar-NOME.zip`, com o `Navid-medicina-atualizar.bat` e o `chave-de-publicacao.txt`.
+2. **Você convida a pessoa no GitHub.** O repositório é privado: em github.com/murilobreve/navid-medicina, Settings, Collaborators, Add people, com o usuário dela do GitHub. Num repositório pessoal, quem é convidado também pode enviar mudanças para o código.
+3. **Você manda o zip** só para ela. Quem tiver o zip publica nesse servidor.
+4. **A pessoa** extrai os dois arquivos numa pasta e dá dois cliques no `Navid-medicina-atualizar.bat`. Na primeira vez ele instala o Git e o programa do Fly, pede a entrada no GitHub e guarda a chave em `C:\Users\<ela>\Navid-medicina`. Depois, é só abrir o mesmo .bat sempre que quiser publicar: ele traz o que há de mais novo no GitHub e publica. Ela não precisa de conta no Fly.
+
+A chave publica, mas não cria nem apaga servidor, e não alcança os seus outros apps do Fly. Para cancelar: `flyctl tokens list -a NOME` mostra as chaves e `flyctl tokens revoke ID` cancela uma. Para renovar depois de 1 ano, crie outra e mande o zip novo.
+
 ## O que tem
 
 | Tela | O que faz |

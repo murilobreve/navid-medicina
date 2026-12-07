@@ -7,6 +7,10 @@ rem O que e so deste computador (nome do app, codigo de cadastro, chave mestra) 
 rem pasta, que nao vai para o GitHub. Guarde uma copia dele.
 rem De outra pasta, sem ter baixado o repositorio: Navid-medicina-servidor.bat.
 rem O servidor de teste, com a clinica de exemplo, e outro: publicar-teste-medicina.bat.
+rem
+rem Outra pessoa tambem pode publicar, sem a sua conta do Fly:
+rem   publicar-medicina.bat criar-chave   voce, o dono: cria uma chave que so publica neste app e monta o zip para mandar
+rem   publicar-medicina.bat chave         a outra pessoa: publica com essa chave (o Navid-medicina-atualizar.bat faz isso)
 setlocal EnableExtensions
 cd /d "%~dp0"
 rem uma chave de deploy deixada no ambiente pode ser de outro app: aqui vale o seu login no Fly
@@ -18,6 +22,8 @@ set "CONF=fly.medicina.toml"
 set "LOCAL=.fly-medicina"
 rem o app do Navid de psicologia, com os pacientes: este script nunca publica nele
 set "PROD=navid-olattw"
+set "MODO=%~1"
+set "CHAVE_ARQ=.fly-medicina-chave"
 
 where flyctl >nul 2>nul
 if not errorlevel 1 goto :tem_fly
@@ -27,17 +33,26 @@ where flyctl >nul 2>nul
 if errorlevel 1 goto :reabrir
 :tem_fly
 
+if defined NAVID_ATUALIZADO goto :configuracao
 if not exist .git goto :configuracao
 where git >nul 2>nul
 if errorlevel 1 goto :configuracao
 set "BRANCH="
 for /f "delims=" %%B in ('git rev-parse --abbrev-ref HEAD') do set "BRANCH=%%B"
 if /i "%BRANCH%"=="HEAD" goto :sem_branch
-echo 1 de 4: trazendo as mudancas do GitHub para a branch %BRANCH%...
-call git pull --ff-only origin %BRANCH% || goto :erro
+echo Trazendo as mudancas do GitHub para a branch %BRANCH%...
+rem as mudancas podem trocar este proprio arquivo, e o Windows le um .bat aos poucos: por isso ele comeca de novo
+rem depois de atualizar, e este bloco entre parenteses, lido inteiro de uma vez, e a ultima coisa que a versao antiga faz
+set "NAVID_ATUALIZADO=1"
+(
+  call git pull --ff-only origin %BRANCH% || goto :erro
+  call "%~f0" %*
+  exit /b
+)
 
 :configuracao
 if not exist "%CONF%" goto :sem_branch
+if /i "%MODO%"=="chave" goto :com_chave
 set "APP="
 set "NOVO="
 set "L_APP="
@@ -48,14 +63,15 @@ if exist "%LOCAL%" for /f "usebackq tokens=1,* delims==" %%A in ("%LOCAL%") do s
 if /i "%L_APP%"=="%PROD%" goto :e_producao
 
 echo.
-echo 2 de 4: entrando na sua conta do Fly, pode abrir o navegador...
+echo 1 de 3: entrando na sua conta do Fly, pode abrir o navegador...
 flyctl auth whoami >nul 2>nul
 if errorlevel 1 call flyctl auth login
 flyctl auth whoami >nul 2>nul
 if errorlevel 1 goto :erro
+if /i "%MODO%"=="criar-chave" goto :criar_chave
 
 echo.
-echo 3 de 4: o app, o disco dos dados, o codigo de cadastro e a chave mestra...
+echo 2 de 3: o app, o disco dos dados, o codigo de cadastro e a chave mestra...
 if not defined L_APP goto :perguntar
 set "APP=%L_APP%"
 goto :conferir
@@ -132,7 +148,7 @@ call flyctl secrets set ANTHROPIC_API_KEY=%CHAVE_IA% -a %APP% --stage || goto :e
 :ia_ok
 
 echo.
-echo 4 de 4: publicando a versao desta pasta. A primeira vez leva uns 5 minutos...
+echo 3 de 3: publicando a versao desta pasta. A primeira vez leva uns 5 minutos...
 call flyctl deploy -c "%CONF%" -a %APP% --ha=false || goto :erro
 
 echo.
@@ -149,11 +165,93 @@ echo.
 if defined L_CHAVE echo   O arquivo %LOCAL% desta pasta guarda o nome do app, o codigo e a CHAVE MESTRA: faca uma copia dele.
 if not defined L_CHAVE echo   Este app ja existia: a chave mestra dele nao foi criada por este computador.
 echo   Versao nova: abra este arquivo de novo. Os dados ficam.
+echo   Para outra pessoa poder publicar sem a sua conta do Fly: publicar-medicina.bat criar-chave
 echo   Para apagar o servidor e TUDO o que tem nele: flyctl apps destroy %APP%
 echo ===============================================================
 start "" https://%APP%.fly.dev/criar
 pause
 exit /b 0
+
+:com_chave
+rem outra pessoa publica com a chave que o dono do servidor mandou: ela so vale para aquele app, e quem publica
+rem nao precisa de conta no Fly
+set "K_APP="
+set "K_TOKEN="
+if exist "%CHAVE_ARQ%" for /f "usebackq tokens=1,* delims==" %%A in ("%CHAVE_ARQ%") do set "K_%%A=%%B"
+if not defined K_APP goto :sem_chave
+if not defined K_TOKEN goto :sem_chave
+if /i "%K_APP%"=="%PROD%" goto :e_producao
+set "APP=%K_APP%"
+set "FLY_API_TOKEN=%K_TOKEN%"
+echo.
+echo Publicando a versao desta pasta no servidor %APP%. Leva uns 5 minutos...
+call flyctl deploy -c "%CONF%" -a %APP% --ha=false || goto :erro_chave
+echo.
+echo ===============================================================
+echo   Versao nova no ar: https://%APP%.fly.dev
+echo   Para publicar de novo, abra o mesmo arquivo. Os dados ficam.
+echo ===============================================================
+pause
+exit /b 0
+
+:sem_chave
+echo.
+echo Falta a chave de publicacao. Quem cuida do servidor manda um arquivo chave-de-publicacao.txt:
+echo ponha esse arquivo na mesma pasta do Navid-medicina-atualizar.bat e abra o .bat de novo.
+pause
+exit /b 1
+
+:erro_chave
+echo.
+echo Nao deu para publicar. Se a mensagem acima fala de token ou de autorizacao (unauthorized), a chave venceu
+echo ou foi cancelada: peca outra a quem cuida do servidor. Se nao, copie a mensagem e mande para o Claude.
+pause
+exit /b 1
+
+:criar_chave
+rem o dono do servidor cria uma chave que so publica neste app e monta o zip que a outra pessoa abre
+if not defined L_APP goto :sem_servidor
+set "APP=%L_APP%"
+set "SAIDA=ferramentas\saida"
+set "KIT=%SAIDA%\publicar-%APP%"
+set "ZIP=%SAIDA%\Navid-medicina-publicar-%APP%.zip"
+if not exist "Navid-medicina-atualizar.bat" goto :sem_branch
+echo.
+echo Criando uma chave que so publica no servidor %APP%, valida por 1 ano...
+if exist "%KIT%" rd /s /q "%KIT%"
+mkdir "%KIT%" || goto :erro
+call flyctl tokens create deploy -a %APP% -x 8760h -n publicar-de-outro-computador > "%KIT%\chave.tmp"
+if errorlevel 1 goto :erro
+set "TOKEN="
+for /f "usebackq delims=" %%T in (`findstr /b /c:"FlyV1" "%KIT%\chave.tmp"`) do set "TOKEN=%%T"
+del "%KIT%\chave.tmp" >nul 2>nul
+if not defined TOKEN goto :erro
+> "%KIT%\chave-de-publicacao.txt" echo APP=%APP%
+>> "%KIT%\chave-de-publicacao.txt" echo TOKEN=%TOKEN%
+copy /y "Navid-medicina-atualizar.bat" "%KIT%\" >nul || goto :erro
+if exist "%ZIP%" del "%ZIP%"
+powershell -NoProfile -Command "Compress-Archive -Force -Path '%KIT%\*' -DestinationPath '%ZIP%'" || goto :erro
+rd /s /q "%KIT%"
+echo.
+echo ===============================================================
+echo   Pronto: %CD%\%ZIP%
+echo.
+echo   Mande esse zip para quem vai publicar. A pessoa extrai os dois arquivos numa pasta e abre o
+echo   Navid-medicina-atualizar.bat. Ela precisa de uma conta do GitHub convidada para o repositorio
+echo   navid-medicina, e nao precisa de conta no Fly.
+echo.
+echo   Quem tiver esse zip publica versoes no servidor %APP% (e so nele) por 1 ano. Nao mande para mais ninguem.
+echo   Para cancelar a chave: flyctl tokens list -a %APP%   e depois   flyctl tokens revoke ID
+echo ===============================================================
+explorer /select,"%CD%\%ZIP%"
+pause
+exit /b 0
+
+:sem_servidor
+echo.
+echo Este computador ainda nao criou o servidor: abra primeiro o publicar-medicina.bat, sem nada depois do nome.
+pause
+exit /b 1
 
 :reabrir
 echo.
