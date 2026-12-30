@@ -39,6 +39,10 @@ tr{break-inside:avoid;page-break-inside:avoid}
 td.n,th.n{text-align:right;white-space:nowrap}
 table.larga{font-size:11px}table.larga th{font-size:9.5px;letter-spacing:.02em}table.larga th,table.larga td{padding:4px 5px}
 .nw{white-space:nowrap}
+.grade.tres{grid-template-columns:1.5fr 1fr 1fr}.linha-apt{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #D3DAD8;padding:3px 0}
+table.form{table-layout:fixed}table.form td{padding:3px 8px}table.form tr.g td{font-weight:700;padding-top:7px;background:#F8FAF9;break-after:avoid;page-break-after:avoid}
+table.form .o{white-space:nowrap}table.form .x,.opcoes .x{width:13px;height:13px;line-height:10px;font-size:11px;margin-right:4px}table.form .o span+span,.opcoes span+span{margin-left:12px}
+.blocos{display:grid;grid-template-columns:1fr 1fr;gap:0 24px}.blocos h3{margin-top:8px}.blocos .todo{grid-column:1/-1}.escrever{height:34px;border-bottom:1px solid #9AA8A5}
 .grade{display:grid;grid-template-columns:1fr 1fr;gap:6px 24px}
 .campo b{display:block;font-size:9.5px;text-transform:uppercase;color:#55625F;letter-spacing:.06em;font-weight:600;margin-bottom:1px}
 .conclusao{border:1.5px solid #0E2A30;border-radius:3px;padding:11px 16px;margin:10px 0 14px;font-size:15px;break-inside:avoid}
@@ -56,8 +60,8 @@ footer{margin-top:24px;font-size:10px;color:#55625F;border-top:1px solid #C9D2D0
 @media print{body{background:#fff;font-size:11.5px;line-height:1.42}.folha{box-shadow:none;margin:0;max-width:none;padding:0;border-radius:0}.aviso{display:none}
 header.cab{margin-bottom:14px;padding-bottom:8px}h1{font-size:15.5px}.sub{margin-bottom:10px}h2{font-size:10.5px;margin:13px 0 5px;padding-bottom:3px}
 th,td{padding:3px 7px}.grade{gap:3px 24px}.conclusao{font-size:13.5px;padding:8px 14px;margin:6px 0 10px}
-.assinaturas{margin-top:32px}.autentica{margin-top:12px;padding:5px 12px}.autentica svg{width:72px;height:72px}footer{margin-top:10px}}
-@media (max-width:640px){.folha{margin:0;padding:24px 18px;border-radius:0}.grade{grid-template-columns:1fr}header.cab{flex-direction:column;align-items:flex-start}header.cab .doc{text-align:left}}
+table.form td{padding:2px 7px}table.form tr.g td{padding-top:5px}.assinaturas{margin-top:32px}.autentica{margin-top:12px;padding:5px 12px}.autentica svg{width:60px;height:60px}footer{margin-top:10px}}
+@media (max-width:640px){.folha{margin:0;padding:24px 18px;border-radius:0}.grade,.grade.tres{grid-template-columns:1fr}header.cab{flex-direction:column;align-items:flex-start}header.cab .doc{text-align:left}}
 """
 
 
@@ -136,7 +140,7 @@ def qr_svg(texto: str, rotulo: str = "QR code") -> str:
 
 
 def campo(rotulo: str, valor) -> str:
-    return f'<div class="campo"><b>{e(rotulo)}</b>{e(valor) or "—"}</div>'
+    return f'<div class="campo"><b>{e(rotulo)}</b>{valor if isinstance(valor, Html) else e(valor) or "—"}</div>'
 
 
 # ------------------------------------------------------------------ the audiogram

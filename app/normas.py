@@ -70,19 +70,69 @@ ANAMNESE_PERGUNTAS = [
     ("respiratoria", "Asma, bronquite ou outra doença pulmonar"), ("coluna", "Dor ou problema de coluna"),
     ("ler_dort", "Dor ou lesão por esforço repetitivo (LER/DORT)"), ("audicao", "Perda de audição ou zumbido"),
     ("visao", "Problema de visão (usa óculos ou lentes?)"), ("pele", "Doença de pele ou alergia de contato"),
-    ("cirurgia", "Cirurgias ou internações"), ("fratura", "Fraturas ou acidentes graves"),
+    ("renal", "Doença dos rins ou do fígado"), ("infecciosa", "Hepatite, tuberculose ou outra doença infecciosa"),
+    ("hernia", "Hérnia ou varizes"), ("cirurgia", "Cirurgias ou internações"), ("fratura", "Fraturas ou acidentes graves"),
     ("medicamentos", "Usa remédio de uso contínuo"), ("alergia", "Alergia a medicamentos"),
     ("tabagismo", "Fuma"), ("alcool", "Bebe álcool com frequência"), ("substancias", "Usa outras substâncias"),
+    ("atividade_fisica", "Pratica atividade física"),
     ("altura_medo", "Medo de altura ou de lugares fechados"), ("sono", "Problemas de sono ou sonolência durante o dia"),
     ("saude_mental", "Acompanhamento de saúde mental"), ("inss", "Já foi afastado pelo INSS"),
     ("acidente_trabalho", "Já teve acidente de trabalho"), ("doenca_ocupacional", "Já teve doença relacionada ao trabalho"),
     ("gestacao", "Gestação atual (quando se aplica)"),
 ]
+# as perguntas na ordem em que se conversa; o que não estiver em nenhum grupo aparece no fim
+ANAMNESE_GRUPOS = [
+    ("Trabalho", ["acidente_trabalho", "doenca_ocupacional", "inss"]),
+    ("Doenças e sintomas", ["hipertensao", "diabetes", "cardiaca", "epilepsia", "tontura", "respiratoria", "renal", "infecciosa"]),
+    ("Movimento, sentidos e pele", ["coluna", "ler_dort", "hernia", "fratura", "audicao", "visao", "pele"]),
+    ("Sono, emoções e medos", ["sono", "saude_mental", "altura_medo"]),
+    ("Remédios, alergias e cirurgias", ["medicamentos", "alergia", "cirurgia"]),
+    ("Hábitos", ["tabagismo", "alcool", "substancias", "atividade_fisica"]),
+    ("Gestação", ["gestacao"]),
+]
 ANAMNESE_TEXTOS = [
     ("queixa", "Queixas atuais"), ("historia_ocupacional", "História ocupacional (empresas, funções e exposições anteriores)"),
     ("antecedentes_pessoais", "Antecedentes pessoais"), ("antecedentes_familiares", "Antecedentes familiares"),
     ("habitos", "Hábitos de vida (atividade física, alimentação, sono)"), ("vacinas", "Vacinas"), ("observacoes", "Outras observações"),
+    # depois do exame físico: a avaliação do(a) médico(a), que nunca vai ao ASO
+    ("avaliacao", "Avaliação (hipóteses, CID)"), ("conduta", "Conduta, orientações e encaminhamentos"),
 ]
+EPI_USO = {"sim": "Usa sempre", "as_vezes": "Usa às vezes", "nao": "Não usa", "nao_se_aplica": "A função não pede"}
+MAO_DOMINANTE = {"direita": "Direita", "esquerda": "Esquerda", "ambas": "As duas"}
+# o que olhar com mais atenção em cada exposição: (palavras do agente ou da aptidão, perguntas, sistemas do exame físico)
+FOCO_CLINICO: list[tuple[tuple[str, ...], list[str], list[str]]] = [
+    (("ruido",), ["audicao", "tontura", "hipertensao"], ["ouvidos"]),
+    (("poeira", "silica", "fumo metalico", "fumos", "asbesto", "amianto", "gases", "vapores", "madeira"), ["respiratoria", "tabagismo"], ["respiratorio"]),
+    (("solvente", "tolueno", "xileno", "hexano", "benzeno", "chumbo", "mercurio", "agrotox", "organofosforado"),
+     ["renal", "pele", "alcool"], ["neurologico", "pele", "abdome"]),
+    (("quimic", "oleo", "graxa", "cimento", "produto de limpeza", "domissanitario"), ["pele", "respiratoria"], ["pele", "respiratorio"]),
+    (("vibrac",), ["ler_dort", "coluna"], ["membros_superiores", "coluna"]),
+    (("calor", "frio"), ["hipertensao", "cardiaca", "renal"], ["cardiovascular", "pele"]),
+    (("biologic", "sangue", "perfurocortante"), ["infecciosa", "pele"], ["pele"]),
+    (("postura", "repetitiv", "peso", "carga", "ergonom", "levantamento", "digitacao", "esforco"), ["coluna", "ler_dort", "hernia"],
+     ["coluna", "membros_superiores", "membros_inferiores"]),
+    (("altura", "confinado", "eletric"), ["altura_medo", "tontura", "epilepsia", "cardiaca", "diabetes", "hipertensao", "sono"],
+     ["neurologico", "cardiovascular", "psiquico"]),
+    (("empilhadeira", "motorista", "direcao", "condutor", "maquinas", "prensa"), ["visao", "sono", "epilepsia", "alcool", "substancias"], ["olhos", "neurologico"]),
+    (("psicossocia", "metas", "assedio", "estresse", "sobrecarga"), ["saude_mental", "sono"], ["psiquico"]),
+    (("radiac", "ionizante"), ["infecciosa", "gestacao"], ["pele"]),
+]
+
+
+def foco_clinico(textos: list[str]) -> dict:
+    """{perguntas: {chave: [agentes]}, sistemas: {chave: [agentes]}}: o que os riscos da função pedem para olhar."""
+    out: dict[str, dict[str, list[str]]] = {"perguntas": {}, "sistemas": {}}
+    for t in textos:
+        limpo = sem_acento(t)
+        for chaves, perguntas, sistemas in FOCO_CLINICO:
+            if any(k in limpo for k in chaves):
+                for campo, itens in (("perguntas", perguntas), ("sistemas", sistemas)):
+                    for i in itens:
+                        if t not in out[campo].setdefault(i, []):
+                            out[campo][i].append(t)
+    return out
+
+
 EXAME_FISICO = [
     ("estado_geral", "Estado geral"), ("pele", "Pele e mucosas"), ("cabeca_pescoco", "Cabeça e pescoço"), ("olhos", "Olhos"),
     ("ouvidos", "Ouvidos (otoscopia)"), ("respiratorio", "Aparelho respiratório"), ("cardiovascular", "Aparelho cardiovascular"),
@@ -327,6 +377,34 @@ def sugerir_exames(agentes: list[str], aptidoes: list[str] | None = None) -> lis
                 s["motivos"].append(rotulo)
                 s["fontes"].append(fonte)
     return sorted(por_exame.values(), key=lambda s: EXAMES_ORDEM.index(s["exame"]))
+
+
+def rotulos_da_funcao(agentes: list[str], aptidoes: list[str] | None = None) -> list[str]:
+    """Os agentes e as atividades da função, sem dizer duas vezes a mesma coisa: "Eletricidade (NR-10)" nos riscos já diz
+    a aptidão "Serviços em eletricidade (NR-10)"."""
+    out = [a for a in agentes if a]
+    ditos = [sem_acento(a) for a in out]
+    for k in aptidoes or []:
+        nome = APTIDOES.get(k, k)
+        t = sem_acento(nome)
+        nr = re.search(r"nr-?\s*(\d+)", t)
+        if any(t.split(" (")[0] in d or (nr and re.search(rf"nr-?\s*{nr[1]}\b", d)) for d in ditos):
+            continue
+        out.append(nome)
+    return out
+
+
+def motivos_dos_exames(agentes: list[str], aptidoes: list[str] | None = None) -> dict[str, list[str]]:
+    """{exame: os agentes e as atividades da função que costumam pedir este exame}, para o ASO e a ficha dizerem o porquê."""
+    out: dict[str, list[str]] = {}
+    for rotulo in rotulos_da_funcao(agentes, aptidoes):
+        t = sem_acento(rotulo)
+        for chaves, _, exames, _ in SUGESTOES:
+            if any(ch in t for ch in chaves):
+                for ex, *_r in exames:
+                    if rotulo not in out.setdefault(ex, []):
+                        out[ex].append(rotulo)
+    return out
 
 
 # ------------------------------------------------------------------ datas

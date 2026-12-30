@@ -208,6 +208,7 @@ def montar(destino=None):
                    + ("Em medicina-do-trabalho/, uma planilha por tabela da medicina do trabalho (" + ", ".join(ocupacional) + "): empresas, "
                       "estrutura, riscos e PCMSO, colaboradores, afastamentos, atendimentos e exames com os resultados, ASOs, PGR, documentos, CATs, "
                       "eventos do eSocial, faturas, pedidos das empresas, os acessos do portal (sem senhas) e as pesquisas psicossociais anônimas. "
+                      "Em medicina-do-trabalho/documentos/, os arquivos de cada documento de SST (a pasta é o id em sst_documentos.csv). "
                       "O prontuário ocupacional fica guardado por 20 anos depois do desligamento (NR-7).\n\n" if ocupacional else "")
                    + "São dados de saúde, protegidos pelo sigilo profissional e pela LGPD: guarde este arquivo em lugar seguro.\n")
 
@@ -225,9 +226,19 @@ def _ocupacional(z: zipfile.ZipFile) -> list[str]:
         linhas = db.rows(f"SELECT * FROM {t} ORDER BY id") if t != "exames_catalogo" else db.rows("SELECT * FROM exames_catalogo ORDER BY chave")
         if not linhas:
             continue
-        cols = [(c, c) for c in linhas[0]]
+        cols = [(c, c) for c in linhas[0] if c != "folha_emitida"]
         z.writestr(f"medicina-do-trabalho/{t}.csv", _planilha(cols, linhas))
         feitas.append(t)
+    from . import sst_arquivos  # the files of the SST documents, as they were sent (the signed PDFs), and the sheets issued
+    arquivos = db.rows(f"SELECT {sst_arquivos.COLUNAS} FROM sst_arquivos ORDER BY documento_id, id")
+    for a in arquivos:
+        _, dados = sst_arquivos.conteudo(a["id"])
+        z.writestr(f"medicina-do-trabalho/documentos/{a['documento_id']}/{a['id']}-{re.sub(r'[^A-Za-z0-9._ -]+', '_', a['nome'])[:100]}", dados)
+    if arquivos:
+        z.writestr("medicina-do-trabalho/sst_arquivos.csv", _planilha([(c, c) for c in arquivos[0]], arquivos))
+        feitas.append("sst_arquivos")
+    for d in db.rows("SELECT id, tipo, folha_emitida FROM sst_documentos WHERE folha_emitida != ''"):
+        z.writestr(f"medicina-do-trabalho/documentos/{d['id']}/{d['tipo']}-emitido.html", d["folha_emitida"])
     acessos = db.rows("SELECT a.empresa_id, u.nome, u.email, a.master, a.permissoes, a.setores, a.unidades, a.cargo, a.ativo, a.convidado_em "
                       "FROM empresa_usuarios a JOIN users u ON u.id = a.user_id ORDER BY a.empresa_id, u.nome")
     if acessos:

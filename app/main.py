@@ -28,8 +28,8 @@ from . import (abordagens, admin, agenda, artigos, asaas, auth, autenticador, ba
                documentos, documentos_ia, envio, equipe, estilo, evolucao, exclusao, exportar, financeiro, gestao, ia, jornada, logic, manuscrito, meusite, migracao, nfse, pendencias,
                personalizar, plano, push, questionario_inicial, questionarios, sala, secretaria, seed, transcricao, tributos, video, whatsapp, wiki)
 # Navid Medicina do Trabalho: as empresas clientes, os atendimentos ocupacionais, SST e eSocial, o faturamento e o portal da empresa
-from . import (atendimentos, comercial, faturamento, indicadores_oc, ocupacional, painel_ocupacional, portal_empresa, psicossocial, recepcao,
-               sst)
+from . import (atendimentos, comercial, elaborar, faturamento, indicadores_oc, ocupacional, painel_ocupacional, portal_empresa, psicossocial, recepcao,
+               sst, sst_arquivos)
 from . import anotacoes  # the test build for someone's own computer (ferramentas/pacote_teste.py): what they would change
 from .auth import own_patient, paciente
 from .db import iso, log
@@ -155,6 +155,8 @@ async def _tamanho(request: Request, call_next):
     if migracao.ENVIO.fullmatch(request.url.path) or request.url.path in (contrato_ia.ROTA, "/api/secretaria/anexos", *IMPORTACOES_OC) \
             or manuscrito.ENVIO.fullmatch(request.url.path):
         limite = migracao.MAX_CORPO  # one file of a data import, the contract to import or a file for Íris (up to 10 MB), in base64
+    if sst_arquivos.ENVIO.fullmatch(request.url.path) or elaborar.ENVIO.fullmatch(request.url.path):
+        limite = sst_arquivos.MAX_CORPO  # a signed document, a PGR to read (up to 15 MB), in base64
     if request.headers.get("content-length") is None and "chunked" in request.headers.get("transfer-encoding", "").lower():
         # a body sent in pieces would get past the size check: the screens always say how big it is
         return JSONResponse({"detail": "Envie o tamanho do conteúdo."}, status_code=411)
@@ -245,6 +247,8 @@ app.include_router(exclusao.router)  # before /api/patients/{pid}: /api/patients
 app.include_router(ocupacional.router)
 app.include_router(atendimentos.router)
 app.include_router(sst.router)
+app.include_router(sst_arquivos.router)
+app.include_router(elaborar.router)
 app.include_router(faturamento.router)
 app.include_router(portal_empresa.router)
 app.include_router(painel_ocupacional.router)

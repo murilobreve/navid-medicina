@@ -1010,7 +1010,40 @@ CREATE TABLE IF NOT EXISTS sst_documentos (
   dados TEXT NOT NULL DEFAULT '{}',
   visivel_empresa INTEGER NOT NULL DEFAULT 1,
   criado_em TEXT NOT NULL,
-  atualizado_em TEXT
+  atualizado_em TEXT,
+  folha_emitida TEXT NOT NULL DEFAULT ''             -- the sheet of a document written in Navid, frozen as it was issued
+);
+-- the files of an SST document (app/sst_arquivos.py): the signed PDF, a report, a photo, encrypted with the clinic's key
+CREATE TABLE IF NOT EXISTS sst_arquivos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  documento_id INTEGER NOT NULL REFERENCES sst_documentos(id) ON DELETE CASCADE,
+  nome TEXT NOT NULL,
+  tipo TEXT NOT NULL,                               -- imagem | pdf | documento | planilha | texto
+  mime TEXT NOT NULL,
+  bytes INTEGER NOT NULL,
+  paginas INTEGER,
+  dados BLOB NOT NULL,
+  assinado INTEGER NOT NULL DEFAULT 0,              -- the clinic says it is the signed copy
+  assinado_por TEXT NOT NULL DEFAULT '',
+  assinado_em TEXT,
+  assinatura_digital INTEGER NOT NULL DEFAULT 0,    -- the PDF carries a digital signature (found, not validated)
+  enviado_por TEXT NOT NULL DEFAULT '',
+  criado_em TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sst_arquivos_doc ON sst_arquivos(documento_id, id);
+-- what the AI read or wrote for an SST document (app/elaborar.py), kept until someone reviews it: a long request goes on
+-- in the background and the screen asks for it
+CREATE TABLE IF NOT EXISTS sst_pedidos_ia (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+  documento_id INTEGER REFERENCES sst_documentos(id) ON DELETE CASCADE,
+  tipo TEXT NOT NULL,                               -- pgr (a PGR read into the structure) | texto (sections written)
+  status TEXT NOT NULL DEFAULT 'andando',           -- andando | pronto | erro
+  origem TEXT NOT NULL DEFAULT '',                  -- the file's name
+  resultado TEXT NOT NULL DEFAULT '{}',
+  erro TEXT NOT NULL DEFAULT '',
+  criado_em TEXT NOT NULL,
+  aplicado_em TEXT
 );
 -- the PGR's inventory of risks (NR-1) and its action plan
 CREATE TABLE IF NOT EXISTS pgr_riscos (
@@ -1517,6 +1550,8 @@ COLUNAS_NOVAS = [
     ("atendimentos", "aso_codigo", "TEXT NOT NULL DEFAULT ''"),          # the ASO's authenticity code: its QR opens /c/slug/aso/codigo
     ("atendimentos", "lembrete_em", "TEXT"),                             # when the reminder of the exam went to the worker
     ("atendimentos", "medico_pcmso", "TEXT NOT NULL DEFAULT '{}'"),      # the company's PCMSO physician on the day of the ASO
+    ("sst_documentos", "folha_emitida", "TEXT NOT NULL DEFAULT ''"),
+    ("atendimentos", "funcao", "TEXT NOT NULL DEFAULT '{}'"),            # {cbo, descricao} of the function on the day, for the ASO
     ("esocial_eventos", "retifica_id", "INTEGER"),                       # a rectification: the event already sent that it corrects
     ("profile", "oc_salas", "TEXT NOT NULL DEFAULT '[]'"),              # the rooms the call panel names
     ("profile", "oc_painel_token", "TEXT NOT NULL DEFAULT ''"),          # the TV's link (recepcao.py)

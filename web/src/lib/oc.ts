@@ -119,7 +119,7 @@ export interface ExameFicha {
   id: number; exame: string; nome: string; area: AreaExame; status: "pendente" | "realizado" | "dispensado"; data: string | null;
   // only for who is of the exam's area (the physician sees all)
   resultado?: "normal" | "alterado" | ""; valores?: Record<string, unknown>; laudo?: string; referencia?: boolean; responsavel?: string; registro?: string;
-  lancado_em?: string | null;
+  lancado_em?: string | null; do_pcmso?: boolean; motivos?: string[];  // motivos: the function's risks and activities that ask for it
 }
 export interface AcessoFicha {
   ver: boolean; triagem_ver: boolean; triagem_editar: boolean; clinico_ver: boolean; clinico_editar: boolean;
@@ -130,7 +130,11 @@ export interface Triagem {
   imc?: number; cintura?: number; glicemia?: number; acuidade_od?: string; acuidade_oe?: string; acuidade_ao?: string; correcao?: boolean;
   queixa?: string; observacoes?: string; alergias?: string; medicamentos?: string;
 }
-export interface Anamnese { respostas?: Record<string, boolean>; detalhes?: Record<string, string>; [texto: string]: unknown }
+export interface Emprego { empresa: string; funcao: string; tempo: string; exposicao: string }
+export interface Anamnese {
+  respostas?: Record<string, boolean>; detalhes?: Record<string, string>; empregos?: Emprego[]; epi_uso?: string; epi_quais?: string; outro_trabalho?: string;
+  mao_dominante?: string; [texto: string]: unknown;
+}
 export type ExameFisico = Record<string, { normal: boolean; texto: string } | string>;
 export interface AudiometriaHistorico {
   id: number; atendimento_id: number; data: string; tipo: TipoExame; valores: ValoresAudiometria; laudo: string; referencia_id: number | null;
@@ -149,7 +153,11 @@ export interface Ficha {
   triagem?: Triagem; triagem_por?: string; triagem_em?: string | null;
   anamnese?: Anamnese; exame_fisico?: ExameFisico; clinico_por?: string; clinico_em?: string | null;
   audiometrias?: AudiometriaHistorico[];
-  formularios: { anamnese: [string, string][]; anamnese_textos: [string, string][]; exame_fisico: [string, string][];
+  funcao?: { cbo?: string; descricao?: string; anterior?: string };  // the function on the day of the exam
+  funcao_mudou?: string[];  // what the function says today and this open exam does not
+  foco?: { perguntas: Record<string, string[]>; sistemas: Record<string, string[]> };  // what the function's risks ask to look at
+  anterior?: { data: string; tipo_nome: string; anamnese: Anamnese; exame_fisico: ExameFisico } | null;
+  formularios: { anamnese_grupos: [string, string[]][]; epi: Record<string, string>; mao: Record<string, string>; anamnese: [string, string][]; anamnese_textos: [string, string][]; exame_fisico: [string, string][];
     parecer_psicossocial: Record<string, string>; instrumentos: string[] };
 }
 export interface Prontuario extends Omit<TrabalhadorLinha, "situacao" | "pendencias" | "vencidos" | "faltam_dados" | "em_aberto" | "ultimo_aso" | "proximo"> {
@@ -176,6 +184,12 @@ export interface PainelOc {
 export interface DocumentoSst {
   id: number; empresa_id: number; empresa?: string; tipo: string; tipo_nome: string; titulo: string; responsavel: string; registro: string;
   emitido_em: string | null; validade: string | null; status: string; situacao: string; observacao: string; dados: Record<string, unknown>; visivel_empresa: boolean;
+  elaborado?: boolean; tem_folha?: boolean; atualizado_em?: string | null; arquivos?: ArquivoSst[];
+}
+/** A file of an SST document: the signed PDF, an attachment (app/sst_arquivos.py). */
+export interface ArquivoSst {
+  id: number; documento_id: number; nome: string; tipo: string; mime: string; bytes: number; paginas: number | null; assinado: boolean; assinado_por: string;
+  assinado_em: string | null; assinatura_digital: boolean; enviado_por: string; criado_em: string;
 }
 export interface RiscoPgr {
   id: number; empresa_id: number; setor_id: number | null; setor: string; cargos: number[]; cargos_nomes: string[]; tipo: TipoRisco; tipo_nome: string;

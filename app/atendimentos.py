@@ -10,6 +10,7 @@ financeiro, a engenharia e a empresa cliente leem no máximo "apto" ou "inapto".
 from __future__ import annotations
 
 import secrets
+import time
 from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Body, HTTPException, Request
@@ -91,7 +92,13 @@ def etapa(a: dict, exames: list[dict]) -> str:
 def _riscos_do_cargo(cid: int | None) -> list[dict]:
     if not cid:
         return []
-    return [{"tipo": r["tipo"], "agente": r["agente"]} for r in db.rows("SELECT tipo, agente FROM cargo_riscos WHERE cargo_id = ? ORDER BY id", cid)]
+    return [{k: r[k] for k in ("tipo", "agente", "fonte", "intensidade") if r[k]}
+            for r in db.rows("SELECT tipo, agente, fonte, intensidade FROM cargo_riscos WHERE cargo_id = ? ORDER BY id", cid)]
+
+
+def _funcao(cargo: dict | None, anterior: str = "") -> str:
+    """The function as it was on the day, for the ASO: its CBO and what it does; on a change of risks, the one before."""
+    return db.dumps({k: v for k, v in {**{k: (cargo or {}).get(k) for k in ("cbo", "descricao")}, "anterior": anterior}.items() if v})
 
 
 def exames_planejados(t: dict, tipo: str, cargo_id: int | None, quando: date) -> list[str]:
@@ -163,12 +170,13 @@ def criar(tid: int, tipo: str, *, agendado_para: str | None = None, agora: bool 
             erro("Esse horário não tem mais vaga. Escolha outro.", 409)
         cur = c.execute(
             "INSERT INTO atendimentos (trabalhador_id, empresa_id, tipo, status, origem, solicitado_por, solicitado_em, observacao_empresa, agendado_para, "
-            "chegada_em, setor_nome, cargo_nome, cargo_id, novo_cargo_id, riscos, aptidoes_pedidas, preco, criado_em) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "chegada_em, setor_nome, cargo_nome, cargo_id, novo_cargo_id, riscos, aptidoes_pedidas, preco, criado_em, funcao) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (tid, t["empresa_id"], tipo, status, origem, auth.eu()["nome"] if auth.eu() else "", iso(agora_dt), texto_longo(observacao, 1000),
              marcado.isoformat(timespec="minutes") if marcado else None, iso(agora_dt) if agora else None, setor_nome, (cargo or {}).get("nome") or "",
              cargo_id, int(novo_cargo_id) if tipo == "mudanca" and novo_cargo_id else None, db.dumps(_riscos_do_cargo(cargo_id)),
-             (cargo or {}).get("aptidoes") or "[]", preco_exame("clinico", contrato, list(catalogo_.values())), iso(agora_dt)))
+             (cargo or {}).get("aptidoes") or "[]", preco_exame("clinico", contrato, list(catalogo_.values())), iso(agora_dt),
+             _funcao(cargo, (db.value("SELECT nome FROM empresa_cargos WHERE id = ?", t["cargo_id"]) or "") if tipo == "mudanca" and cargo_id != t["cargo_id"] else "")))
         aid = cur.lastrowid
         for ex in planejados:
             info = catalogo_.get(ex) or {"nome": ex, "area": "exames"}
@@ -278,6 +286,81 @@ def audiometrias_do(tid: int, ate_id: int | None = None) -> list[dict]:
     return out
 
 
+def _agentes(riscos: list[dict]) -> list[str]:
+    return [r["agente"] for r in riscos if r["tipo"] != "ausencia"]
+
+
+def _clinico_anterior(a: dict) -> dict | None:
+    """The last concluded exam's anamnesis, so the physician starts from it instead of asking everything again."""
+    x = db.row("SELECT * FROM atendimentos WHERE trabalhador_id = ? AND id != ? AND status = 'concluido' AND clinico_em IS NOT NULL ORDER BY aso_data DESC, id DESC LIMIT 1",
+               a["trabalhador_id"], a["id"])
+    return {"data": x["aso_data"], "tipo_nome": normas.TIPOS_EXAME[x["tipo"]][0], "anamnese": db.loads(x["anamnese"], {}),
+            "exame_fisico": db.loads(x["exame_fisico"], {})} if x else None
+
+
+def _cargo_do_exame(a: dict, cargo_id: int | None = None) -> dict | None:
+    cid = cargo_id or (a["novo_cargo_id"] if a["tipo"] == "mudanca" and a["novo_cargo_id"] else a["cargo_id"]) \
+        or db.value("SELECT cargo_id FROM trabalhadores WHERE id = ?", a["trabalhador_id"])
+    return db.row("SELECT c.*, s.nome setor FROM empresa_cargos c LEFT JOIN empresa_setores s ON s.id = c.setor_id WHERE c.id = ? AND c.empresa_id = ?",
+                  cid, a["empresa_id"]) if cid else None
+
+
+def funcao_mudou(a: dict) -> list[str]:
+    """What the function says today and this atendimento, opened before, does not: the ASO prints what is in the atendimento."""
+    k = _cargo_do_exame(a)
+    if not k:
+        return []
+    out = []
+    chave = lambda rs: {(r["tipo"], r["agente"]) for r in rs}  # noqa: E731
+    agora, antes = chave(_riscos_do_cargo(k["id"])), chave(db.loads(a["riscos"], []))
+    if agora != antes:
+        novos, saiu = [x[1] for x in sorted(agora - antes)], [x[1] for x in sorted(antes - agora)]
+        out.append("Riscos: " + "; ".join(x for x in (f"entrou {', '.join(novos)}" if novos else "", f"saiu {', '.join(saiu)}" if saiu else "") if x) + ".")
+    if set(db.loads(k["aptidoes"], [])) != set(db.loads(a["aptidoes_pedidas"], [])):
+        out.append("As aptidões que a função pede são outras.")
+    if k["nome"] != a["cargo_nome"]:
+        out.append(f"Função: {k['nome']}.")
+    tem = {r["exame"] for r in db.rows("SELECT exame FROM atendimento_exames WHERE atendimento_id = ?", a["id"])}
+    faltam = [x["nome"] for x in catalogo_exames() if x["chave"] in exames_do_pcmso(a, k["id"]) - tem]
+    if faltam:
+        out.append("Exames do PCMSO que não estão aqui: " + ", ".join(faltam) + ".")
+    return out
+
+
+@router.post("/oc/atendimentos/{aid}/atualizar-funcao")
+def atualizar_funcao(aid: int, body: dict = Body(default={})):
+    """Leva para o atendimento aberto a função como está hoje na empresa: riscos, aptidões, descrição e os exames do
+    PCMSO que faltam (nenhum exame sai). {cargo_id}: escolhe a função de quem estava sem."""
+    exigir("atend_editar", "exame_clinico")
+    a = atendimento_row(aid)
+    if a["status"] not in EM_ABERTO:
+        erro("Este atendimento já terminou: o ASO fica como foi emitido.", 409)
+    escolhido = None
+    if body.get("cargo_id"):
+        if a["cargo_id"]:
+            erro("O colaborador já tem função. Mude no cadastro dele, ou marque um exame de mudança de riscos.", 409)
+        escolhido = int(body["cargo_id"])
+    k = _cargo_do_exame(a, escolhido)
+    if not k:
+        erro("Escolha uma função desta empresa.")
+    contrato = db.loads(empresa_row(a["empresa_id"])["contrato"], {})
+    info = {x["chave"]: x for x in catalogo_exames()}
+    with db.tx() as c:
+        if escolhido:
+            c.execute("UPDATE trabalhadores SET cargo_id = ?, setor_id = COALESCE(setor_id, ?) WHERE id = ?", (k["id"], k["setor_id"], a["trabalhador_id"]))
+        c.execute("UPDATE atendimentos SET cargo_id = COALESCE(cargo_id, ?), cargo_nome = ?, setor_nome = CASE WHEN setor_nome = '' THEN ? ELSE setor_nome END, "
+                  "riscos = ?, aptidoes_pedidas = ?, funcao = ?, atualizado_em = ? WHERE id = ?",
+                  (k["id"], k["nome"], k["setor"] or "", db.dumps(_riscos_do_cargo(k["id"])), k["aptidoes"] or "[]", _funcao(k, db.loads(a["funcao"], {}).get("anterior") or ""),
+                   iso(db.now()), aid))
+        tem = {r[0] for r in c.execute("SELECT exame FROM atendimento_exames WHERE atendimento_id = ?", (aid,))}
+        for ex in sorted(exames_do_pcmso(a, k["id"]) - tem):
+            x = info.get(ex) or {"nome": ex, "area": "exames"}
+            c.execute("INSERT OR IGNORE INTO atendimento_exames (atendimento_id, exame, nome, area, preco) VALUES (?, ?, ?, ?, ?)",
+                      (aid, ex, x["nome"], x["area"], preco_exame(ex, contrato)))
+        registrar(c, f"Atualizou a função e os riscos do atendimento pela função {k['nome']}.")
+    return ficha(aid)
+
+
 def ficha(aid: int) -> dict:
     a = atendimento_row(aid)
     ac = acesso(a)
@@ -287,6 +370,9 @@ def ficha(aid: int) -> dict:
     e = empresa_row(a["empresa_id"])
     exames = db.rows("SELECT * FROM atendimento_exames WHERE atendimento_id = ? ORDER BY id", aid)
     pcmso = exames_do_pcmso(a)
+    aberto = a["status"] not in ("concluido", "cancelado")
+    riscos = db.loads(a["riscos"], [])
+    porque = normas.motivos_dos_exames(_agentes(riscos), db.loads(a["aptidoes_pedidas"], []))
     out = {k: a[k] for k in ("id", "trabalhador_id", "empresa_id", "tipo", "status", "origem", "solicitado_por", "solicitado_em", "observacao_empresa",
                              "agendado_para", "chegada_em", "concluido_em", "setor_nome", "cargo_nome", "cargo_id", "novo_cargo_id", "aso_numero",
                              "aso_data", "aso_entregue_em", "motivo_cancelamento", "autoriza_resultado")}
@@ -300,21 +386,24 @@ def ficha(aid: int) -> dict:
                                 "telefone": t["telefone"], "admissao": t["admissao"], "status": t["status"]},
                 "empresa": {"nome": e["nome_fantasia"] or e["razao_social"], "razao_social": e["razao_social"], "inscricao_fmt": normas.cnpj_fmt(e["inscricao"]),
                             "grau_risco": e["grau_risco"], "medico_pcmso": db.loads(e["medico_pcmso"], {})},
-                "exames": [{**_exame_publico(x, ac["areas_ver"].get(x["area"], False)), "do_pcmso": x["exame"] in pcmso} for x in exames], "acesso": ac,
+                "exames": [{**_exame_publico(x, ac["areas_ver"].get(x["area"], False)), "do_pcmso": x["exame"] in pcmso, "motivos": porque.get(x["exame"], [])}
+                           for x in exames], "acesso": ac, "funcao": db.loads(a["funcao"], {}), "funcao_mudou": funcao_mudou(a) if aberto else [],
                 "falta_para_concluir": falta_para_concluir(a, exames) if a["status"] not in ("concluido", "cancelado") else [],
                 "alertas": alertas_da_ficha(a, e) if a["status"] not in ("concluido", "cancelado") and ac["clinico_ver"] else []})
     if ac["triagem_ver"]:
         out.update({"triagem": db.loads(a["triagem"], {}), "triagem_por": a["triagem_por"], "triagem_em": a["triagem_em"]})
     if ac["clinico_ver"]:
         out.update({"anamnese": db.loads(a["anamnese"], {}), "exame_fisico": db.loads(a["exame_fisico"], {}), "clinico_por": a["clinico_por"],
-                    "clinico_em": a["clinico_em"]})
+                    "clinico_em": a["clinico_em"], "foco": normas.foco_clinico(normas.rotulos_da_funcao(_agentes(riscos), db.loads(a["aptidoes_pedidas"], []))),
+                    "anterior": _clinico_anterior(a) if ac["clinico_editar"] and aberto else None})
     # the earlier audiometries come from closed atendimentos: the physician and the audiology, never the nursing of the open ficha
     if ac["areas_ver"]["fono"] and pode("audiometria", "exame_clinico") and any(x["exame"] == "audiometria" for x in exames):
         out["audiometrias"] = audiometrias_do(a["trabalhador_id"])
     if ac["clinico_ver"] or any(ac["areas_ver"][k] for k in ("fono", "psicologo")):
         _registrar_clinico(a, f"Abriu a ficha do atendimento de {t['nome']}.")
     out["novo_cargo_nome"] = db.value("SELECT nome FROM empresa_cargos WHERE id = ?", a["novo_cargo_id"]) if a["novo_cargo_id"] else ""
-    out["formularios"] = {"anamnese": normas.ANAMNESE_PERGUNTAS, "anamnese_textos": normas.ANAMNESE_TEXTOS, "exame_fisico": normas.EXAME_FISICO,
+    out["formularios"] = {"anamnese": normas.ANAMNESE_PERGUNTAS, "anamnese_grupos": normas.ANAMNESE_GRUPOS, "anamnese_textos": normas.ANAMNESE_TEXTOS,
+                          "epi": normas.EPI_USO, "mao": normas.MAO_DOMINANTE, "exame_fisico": normas.EXAME_FISICO,
                           "parecer_psicossocial": normas.PARECER_PSICOSSOCIAL, "instrumentos": normas.INSTRUMENTOS_PSICOSSOCIAIS}
     return out
 
@@ -593,6 +682,17 @@ def clinico(aid: int, body: dict = Body(...)):
     for k, _ in normas.ANAMNESE_TEXTOS:
         if an.get(k):
             anamnese[k] = texto_longo(an[k], 3000)
+    if an.get("epi_uso") in normas.EPI_USO:
+        anamnese["epi_uso"] = an["epi_uso"]
+    if an.get("mao_dominante") in normas.MAO_DOMINANTE:
+        anamnese["mao_dominante"] = an["mao_dominante"]
+    for k in ("epi_quais", "outro_trabalho"):
+        if an.get(k):
+            anamnese[k] = txt(an[k], 300)
+    empregos = [{k: txt(x.get(k), 160) for k in ("empresa", "funcao", "tempo", "exposicao")} for x in (an.get("empregos") if isinstance(an.get("empregos"), list) else [])[:12]
+                if isinstance(x, dict)]
+    if empregos := [x for x in empregos if any(x.values())]:
+        anamnese["empregos"] = empregos
     ef = body.get("exame_fisico") if isinstance(body.get("exame_fisico"), dict) else {}
     exame_fisico = {}
     for k, _ in normas.EXAME_FISICO:
@@ -648,14 +748,16 @@ def alertas_da_ficha(a: dict, e: dict) -> list[str]:
         out.append("A empresa não tem médico responsável pelo PCMSO cadastrado: o ASO sai com \"Não há\" nesse campo.")
     if not a["cargo_nome"]:
         out.append("O colaborador está sem função: o ASO pede a função (NR-7, 7.5.19.1).")
+    if not db.value("SELECT cpf FROM trabalhadores WHERE id = ?", a["trabalhador_id"]):
+        out.append("O colaborador está sem CPF: o ASO pede o CPF (NR-7, 7.5.19.1).")
     return out
 
 
-def exames_do_pcmso(a: dict) -> set[str]:
+def exames_do_pcmso(a: dict, cargo_id: int | None = None) -> set[str]:
     """The exams the company's PCMSO asks for this kind of exam (the ones only the physician removes)."""
     t = trabalhador_row(a["trabalhador_id"])
     quando = normas.data(a["agendado_para"]) or db.now().date()
-    return set(exames_planejados(t, a["tipo"], a["novo_cargo_id"] if a["tipo"] == "mudanca" and a["novo_cargo_id"] else a["cargo_id"], quando))
+    return set(exames_planejados(t, a["tipo"], cargo_id or a["novo_cargo_id"] if a["tipo"] == "mudanca" and a["novo_cargo_id"] else a["cargo_id"], quando))
 
 
 def concluir(aid: int, body: dict) -> dict:
@@ -776,52 +878,76 @@ def link_verificacao(base: str, codigo: str) -> str:
     return f"{base.rstrip('/')}/c/{auth.slug_atual()}/aso/{codigo}"
 
 
-def aso_html(aid: int, aviso: str | None = None, base: str | None = None):
+RISCO_NAO_INFORMADO = "Riscos ocupacionais não informados no PGR da empresa para esta função."
+RISCO_AUSENTE = "Ausência de perigos ou fatores de risco que necessitem de controle médico previsto no PCMSO."
+
+
+def _riscos_do_aso(riscos: list[dict]) -> str:
+    """Each group of risk and its hazards, one line per group. Nothing assessed is not the same as "no risk" (NR-7, 7.5.19.1 c)."""
+    if not riscos:
+        return f"<div>{RISCO_NAO_INFORMADO}</div>"
+    por_tipo: dict[str, list] = {}
+    for r in riscos:
+        if r["tipo"] != "ausencia" and r["agente"] not in por_tipo.setdefault(r["tipo"], []):
+            por_tipo[r["tipo"]].append(r["agente"])
+    if not any(por_tipo.values()):
+        return f"<div>{RISCO_AUSENTE}</div>"
+    return folhas.tabela(["Tipo de risco", "Perigos ou fatores de risco"],
+                         [[normas.TIPOS_RISCO.get(k, (k,))[0], "; ".join(por_tipo[k])] for k in normas.TIPOS_RISCO if por_tipo.get(k)])
+
+
+def aso_html(aid: int, aviso: str | None = None, base: str | None = None, previa: dict | None = None):
     """The ASO to print. `base` (the address the clinic is opened at): the QR code and the address that check the
-    ASO is authentic, as the market's systems print it."""
+    ASO is authentic, as the market's systems print it. `previa`: the conclusion as it is being filled (conclusao,
+    aptidoes, observacoes_aso, medico, data), to look at the sheet before issuing it."""
     a = atendimento_row(aid)
-    if a["status"] != "concluido":
+    if previa is not None:
+        medico = {**_medico_padrao(), **{k: txt(v, 80) for k, v in (previa.get("medico") or {}).items() if k in ("nome", "crm", "uf") and v}}
+        pedidas = db.loads(a["aptidoes_pedidas"], [])
+        a = {**a, "conclusao": previa.get("conclusao") if previa.get("conclusao") in normas.CONCLUSOES else None, "aso_numero": a["aso_numero"] or "a gerar",
+             "aso_data": (normas.data(previa.get("data")) or db.now().date()).isoformat(), "observacoes_aso": txt(previa.get("observacoes_aso"), 600),
+             "medico": db.dumps(medico), "medico_pcmso": "{}",
+             "aptidoes": db.dumps({k: v for k, v in (previa.get("aptidoes") if isinstance(previa.get("aptidoes"), dict) else {}).items() if k in pedidas})}
+        base = None
+    elif a["status"] != "concluido":
         erro("O ASO sai quando o exame é concluído.", 409)
     t = trabalhador_row(a["trabalhador_id"])
     e = empresa_row(a["empresa_id"])
     e_ = folhas.e
-    exames = db.rows("SELECT nome, data, status FROM atendimento_exames WHERE atendimento_id = ? AND status = 'realizado' ORDER BY data, id", aid)
+    exames = db.rows("SELECT exame, nome, data, status FROM atendimento_exames WHERE atendimento_id = ? AND status = 'realizado' ORDER BY data, id", aid)
     riscos = db.loads(a["riscos"], [])
     medico = db.loads(a["medico"], {})
     pcmso = db.loads(a["medico_pcmso"], {}) or db.loads(e["medico_pcmso"], {})
     aptidoes = db.loads(a["aptidoes"], {})
+    funcao = db.loads(a["funcao"], {})
     tipos = "".join(f'<span style="margin-right:14px;white-space:nowrap"><span class="x">{"X" if k == a["tipo"] else "&nbsp;"}</span>{e_(v[0])}</span>'
                     for k, v in normas.TIPOS_EXAME.items())
-    if not riscos:  # nothing assessed is not the same as "no risk" (NR-7, 7.5.19.1 c)
-        riscos_html = "<div>Riscos ocupacionais não informados no PGR da empresa para esta função.</div>"
-    elif any(r["tipo"] != "ausencia" for r in riscos):
-        por_tipo: dict[str, list] = {}
-        for r in riscos:
-            if r["tipo"] != "ausencia":
-                por_tipo.setdefault(normas.TIPOS_RISCO.get(r["tipo"], (r["tipo"],))[0], []).append(r["agente"])
-        riscos_html = "".join(f"<div><b>{e_(k)}:</b> {e_(', '.join(v))}</div>" for k, v in por_tipo.items())
-    else:
-        riscos_html = "<div>Ausência de perigos ou fatores de risco que necessitem de controle médico previsto no PCMSO.</div>"
-    linhas_ex = [["Exame clínico ocupacional", folhas.dmy(a["aso_data"])]] + [[x["nome"], folhas.dmy(x["data"])] for x in exames]
+    porque = normas.motivos_dos_exames(_agentes(riscos), db.loads(a["aptidoes_pedidas"], []))
+    linhas_ex = ([["Exame clínico ocupacional", folhas.dmy(a["aso_data"]), "Todos os exames ocupacionais"]]
+                 + [[x["nome"], folhas.dmy(x["data"]), "; ".join(porque.get(x["exame"], [])) or "PCMSO da empresa"] for x in exames])
     apt_html = ""
     if aptidoes:
-        apt_html = "<h2>Aptidão para atividades específicas</h2>" + folhas.tabela(
-            ["Atividade", "Resultado"], [[normas.APTIDOES.get(k, k), folhas.Html(f'<b class="{"ok" if v == "apto" else "bad"}">{"Apto" if v == "apto" else "Inapto"}</b>')]
-                                         for k, v in aptidoes.items()])
+        apt_html = "<h2>Aptidão para atividades específicas</h2><div class=\"grade\">" + "".join(
+            f'<div class="linha-apt"><span>{e_(normas.APTIDOES.get(k, k))}</span><b class="{"ok" if v == "apto" else "bad"}">{"Apto" if v == "apto" else "Inapto"}</b></div>'
+            for k, v in aptidoes.items()) + "</div>"
     conclusao = (f'<div class="conclusao"><span class="x">{"X" if a["conclusao"] == "apto" else "&nbsp;"}</span><b>APTO</b> para a função'
                  f'<span style="margin-left:40px"><span class="x">{"X" if a["conclusao"] == "inapto" else "&nbsp;"}</span><b>INAPTO</b> para a função</span></div>')
+    nasc = f"{folhas.dmy(t['nascimento'])} ({normas.idade(t['nascimento'], normas.data(a['aso_data']))} anos)" if normas.data(t["nascimento"]) else ""
     corpo = (folhas.cabecalho(f"ASO nº {a['aso_numero']}<br>{folhas.dmy(a['aso_data'])}")
              + "<h1>ATESTADO DE SAÚDE OCUPACIONAL (ASO)</h1><div class=\"sub\">NR-7, item 7.5.19</div>"
              + "<h2>Empresa</h2><div class=\"grade\">" + folhas.campo("Razão social", e["razao_social"])
              + folhas.campo({"cnpj": "CNPJ", "cpf": "CPF", "caepf": "CAEPF", "cno": "CNO"}.get(e["tipo_inscricao"], "Inscrição"), normas.cnpj_fmt(e["inscricao"])) + "</div>"
-             + "<h2>Colaborador(a)</h2><div class=\"grade\">" + folhas.campo("Nome completo", t["nome"]) + folhas.campo("CPF", normas.cpf_fmt(t["cpf"]))
-             + folhas.campo("Função", a["cargo_nome"]) + folhas.campo("Setor", a["setor_nome"]) + "</div>"
+             + "<h2>Colaborador(a) e função</h2><div class=\"grade tres\">" + folhas.campo("Nome completo", t["nome"]) + folhas.campo("CPF", normas.cpf_fmt(t["cpf"]))
+             + folhas.campo("Nascimento", nasc)
+             + folhas.campo("Função" if a["tipo"] != "mudanca" else "Nova função", a["cargo_nome"] + (f" (CBO {funcao['cbo']})" if funcao.get("cbo") else ""))
+             + folhas.campo("Setor", a["setor_nome"]) + folhas.campo("Matrícula", t["matricula"]) + (folhas.campo("Função anterior", funcao["anterior"]) if funcao.get("anterior") else "") + "</div>"
+             + (f'<div class="pequeno"><b>Atividades:</b> {e_(_resumo(funcao["descricao"], 400))}</div>' if funcao.get("descricao") else "")
              + f"<h2>Tipo de exame</h2><div>{tipos}</div>"
-             + f"<h2>Perigos ou fatores de risco (PGR) com controle médico</h2>{riscos_html}"
-             + "<h2>Exames realizados</h2>" + folhas.tabela(["Exame", "Data"], linhas_ex)
+             + f"<h2>Perigos ou fatores de risco (PGR) com controle médico</h2>{_riscos_do_aso(riscos)}"
+             + "<h2>Exames realizados</h2>" + folhas.tabela(["Exame", "Data", "Relacionado a"], linhas_ex)
              + apt_html + "<h2>Conclusão</h2>" + conclusao
              + (f"<div><b>Observações:</b> {e_(a['observacoes_aso'])}</div>" if a["observacoes_aso"] else "")
-             + "<h2>Médicos</h2><div class=\"grade\">"
+             + "<div class=\"grade\" style=\"margin-top:12px\">"
              + folhas.campo("Médico(a) responsável pelo PCMSO", f"{pcmso.get('nome', '')} {_crm(pcmso)}" if pcmso.get("nome") else "Não há")
              + folhas.campo("Médico(a) examinador(a)", f"{medico.get('nome', '')} {_crm(medico)}") + "</div>"
              + f'<div class="assinaturas"><div>{e_(medico.get("nome", ""))}<br>{e_(_crm(medico))} · {folhas.dmy(a["aso_data"])}</div>'
@@ -829,7 +955,135 @@ def aso_html(aid: int, aviso: str | None = None, base: str | None = None):
              + (_bloco_autenticidade(link_verificacao(base, codigo_do_aso(aid)), codigo_do_aso(aid)) if base else "")
              + "<footer>O ASO não traz diagnóstico: o resultado dos exames fica no prontuário, sob sigilo médico (LGPD, dados de saúde). "
              + "A empresa guarda este atestado; o prontuário fica guardado por 20 anos depois do desligamento (NR-7).</footer>")
+    if previa is not None:
+        aviso = "Prévia do ASO, sem valor: ainda não foi emitido. Confira a função, os riscos e os exames antes de concluir."
     return folhas.pagina(f"ASO {a['aso_numero']} {t['nome']}", corpo, **({"aviso": aviso} if aviso is not None else {}))
+
+
+def _resumo(t: str, n: int) -> str:
+    t = " ".join((t or "").split())
+    return t if len(t) <= n else t[:n].rsplit(" ", 1)[0] + "..."
+
+
+_previas: dict[str, tuple[float, str | None, int, dict]] = {}   # {chave: (quando, clínica, atendimento, conclusão)}: minutos, só na memória
+
+
+@router.post("/oc/atendimentos/{aid}/aso/previa")
+def previa_do_aso(aid: int, body: dict = Body(default={})):
+    """The ASO as it would come out now, with the conclusion being filled (the physician's screen, before issuing).
+    Answers the address of the sheet, good for a few minutes: what is being written never goes in the address."""
+    exigir("exame_clinico")
+    atendimento_row(aid)
+    agora = time.monotonic()
+    for k in [k for k, v in list(_previas.items()) if agora - v[0] > 600] + list(_previas)[:-200]:
+        _previas.pop(k, None)
+    chave = secrets.token_urlsafe(16)
+    _previas[chave] = (agora, auth.slug_atual(), aid, {k: body.get(k) for k in ("conclusao", "aptidoes", "observacoes_aso", "medico", "data")})
+    return {"caminho": f"/oc/atendimentos/{aid}/aso/previa/{chave}"}
+
+
+@router.get("/oc/atendimentos/{aid}/aso/previa/{chave}")
+def abrir_previa(aid: int, chave: str):
+    exigir("exame_clinico")
+    p = _previas.get(chave)
+    if not p or p[1:3] != (auth.slug_atual(), aid) or time.monotonic() - p[0] > 600:
+        erro("Esta prévia venceu. Peça outra na ficha do atendimento.", 404)
+    return aso_html(aid, previa=p[3])
+
+
+# ------------------------------------------------------------------ a ficha impressa
+def _opcoes(opcoes: list[tuple[str, bool]]) -> str:
+    return "".join(f'<span><span class="x">{"X" if marcada else "&nbsp;"}</span>{folhas.e(rotulo)}</span>' for rotulo, marcada in opcoes)
+
+
+def _tabela_ficha(cab: tuple[str, str, str], grupos: list[tuple[str, list[tuple[str, str, str]]]]) -> str:
+    """Uma linha por pergunta (o texto, as opções marcadas e o espaço do detalhe), com o assunto como uma linha da mesma
+    tabela: as colunas ficam alinhadas e cabe mais em cada página."""
+    x = folhas.e
+    linhas = "".join((f'<tr class="g"><td colspan="3">{x(g)}</td></tr>' if g else "")
+                     + "".join(f'<tr><td>{x(q)}</td><td class="o">{op}</td><td>{x(d)}</td></tr>' for q, op, d in itens) for g, itens in grupos if itens)
+    return (f'<table class="form"><colgroup><col style="width:42%"><col style="width:{"26" if len(cab[1]) > 8 else "17"}%"><col></colgroup>'
+            f'<thead><tr>{"".join(f"<th>{x(c)}</th>" for c in cab)}</tr></thead><tbody>{linhas}</tbody></table>')
+
+
+def _vazio(altura: int = 18) -> folhas.Html:
+    return folhas.Html(f'<span style="display:inline-block;height:{altura}px"></span>')
+
+
+@router.get("/oc/atendimentos/{aid}/ficha")
+def ficha_impressa(aid: int, branco: int = 0):
+    """A ficha clínica para imprimir: preenchida (só o médico, faz parte do prontuário) ou em branco, com os dados do
+    colaborador, da função e dos riscos, para preencher à mão."""
+    a = atendimento_row(aid)
+    if branco:
+        exigir("atend_ver", "atend_editar", "exame_clinico", "triagem")
+    elif not pode("exame_clinico"):
+        erro("A ficha preenchida faz parte do prontuário: só o(a) médico(a) abre.", 403)
+    t = trabalhador_row(a["trabalhador_id"])
+    emp = empresa_row(a["empresa_id"])
+    x = folhas.e
+    if not branco:
+        _registrar_clinico(a, f"Abriu a ficha clínica de {t['nome']} para imprimir.")
+    tr = {} if branco else db.loads(a["triagem"], {})
+    an = {} if branco else db.loads(a["anamnese"], {})
+    ef = {} if branco else db.loads(a["exame_fisico"], {})
+    funcao = db.loads(a["funcao"], {})
+    dia = a["aso_data"] or (a["chegada_em"] or a["agendado_para"] or "")[:10]
+    linha = lambda v: v if v not in (None, "") else (_vazio() if branco else "—")  # noqa: E731
+    num = lambda v: f"{v:g}".replace(".", ",") if isinstance(v, (int, float)) else ""  # noqa: E731
+    respostas, detalhes = an.get("respostas") or {}, an.get("detalhes") or {}
+    rotulos = dict(normas.ANAMNESE_PERGUNTAS)
+    perguntas = _tabela_ficha(("Pergunta", "Resposta", "Detalhe"), [
+        (g, [(rotulos[k], _opcoes([("Sim", respostas.get(k) is True), ("Não", respostas.get(k) is False)]), detalhes.get(k) or "") for k in ks])
+        for g, ks in normas.ANAMNESE_GRUPOS])
+    escolha = lambda k, opcoes: folhas.Html(f'<span class="opcoes">{_opcoes([(v, False) for v in opcoes.values()])}</span>') if branco else opcoes.get(an.get(k), "")  # noqa: E731
+    empregos = [[j.get(k) or "—" for k in ("empresa", "funcao", "tempo", "exposicao")] for j in an.get("empregos") or []] or ([[_vazio()] * 4] * 3 if branco else [])
+    textos = {**dict(normas.ANAMNESE_TEXTOS), "historia_ocupacional": "Outras exposições e observações do trabalho"}
+
+    def bloco(k):
+        if an.get(k):
+            return f'<div class="todo"><h3>{x(textos[k])}</h3><p style="white-space:pre-line">{x(an[k])}</p></div>'
+        return f'<div><h3>{x(textos[k])}</h3><div class="escrever"{' style="height:96px"' if k in ("avaliacao", "conduta") else ""}></div></div>' if branco else ""
+    blocos = lambda *ks: f'<div class="blocos">{"".join(bloco(k) for k in ks)}</div>'  # noqa: E731
+    fisico = []
+    for k, nome in normas.EXAME_FISICO:
+        v = ef.get(k) or {}
+        if branco or v:
+            normal = bool(v) and v.get("normal", True)
+            fisico.append((nome, _opcoes([("Sem alterações", normal), ("Alterado", bool(v) and not normal)]), v.get("texto") or ""))
+    exames = db.rows("SELECT nome, status, data, resultado FROM atendimento_exames WHERE atendimento_id = ? ORDER BY id", aid)
+    med = db.loads(a["medico"], {}) or ({} if branco else {"nome": a["clinico_por"]})
+    pa = f"{num(tr.get('pa_sistolica'))}/{num(tr.get('pa_diastolica'))} mmHg" if tr.get("pa_sistolica") else ""
+    corpo = (folhas.cabecalho(folhas.dmy(dia)) + "<h1>FICHA CLÍNICA OCUPACIONAL</h1>"
+             + f'<div class="sub">{x(normas.TIPOS_EXAME[a["tipo"]][0])} · documento sigiloso, parte do prontuário médico</div>'
+             + "<h2>Identificação</h2><div class=\"grade\">" + folhas.campo("Nome", t["nome"]) + folhas.campo("CPF", normas.cpf_fmt(t["cpf"]))
+             + folhas.campo("Nascimento", f"{folhas.dmy(t['nascimento'])} ({normas.idade(t['nascimento'], normas.data(dia) or db.now().date())} anos)" if normas.data(t["nascimento"]) else "")
+             + folhas.campo("Empresa", emp["razao_social"]) + folhas.campo("Função", a["cargo_nome"] + (f" (CBO {funcao['cbo']})" if funcao.get("cbo") else ""))
+             + folhas.campo("Setor", a["setor_nome"]) + folhas.campo("Admissão", folhas.dmy(t["admissao"])) + folhas.campo("Telefone", normas.telefone_fmt(t["telefone"])) + "</div>"
+             + (f'<div class="pequeno"><b>Atividades:</b> {x(_resumo(funcao["descricao"], 400))}</div>' if funcao.get("descricao") else "")
+             + "<h2>Riscos da função</h2>" + _riscos_do_aso(db.loads(a["riscos"], []))
+             + "<h2>Triagem</h2>" + folhas.tabela(["Pressão", "FC (bpm)", "FR (irpm)", "Temp. (°C)", "SpO₂ (%)", "Peso (kg)"],
+                                                  [[linha(pa), linha(num(tr.get("fc"))), linha(num(tr.get("fr"))), linha(num(tr.get("temperatura"))), linha(num(tr.get("spo2"))), linha(num(tr.get("peso")))]])
+             + folhas.tabela(["Altura (cm)", "IMC", "Cintura (cm)", "Glicemia", "Acuidade OD", "Acuidade OE"],
+                             [[linha(num(tr.get("altura"))), linha(num(tr.get("imc"))), linha(num(tr.get("cintura"))), linha(num(tr.get("glicemia"))), linha(tr.get("acuidade_od")), linha(tr.get("acuidade_oe"))]])
+             + "".join(f"<div><b>{r}:</b> {x(tr[k])}</div>" for k, r in (("queixa", "Queixa"), ("alergias", "Alergias"), ("medicamentos", "Remédios"), ("observacoes", "Observações")) if tr.get(k))
+             + "<h2>História ocupacional</h2>" + folhas.tabela(["Empresa", "Função", "Tempo", "Exposição"], empregos)
+             + "<div class=\"grade\">" + folhas.campo("Uso de EPI", escolha("epi_uso", normas.EPI_USO) if branco else " · ".join(v for v in (escolha("epi_uso", normas.EPI_USO), an.get("epi_quais")) if v))
+             + folhas.campo("Mão dominante", escolha("mao_dominante", normas.MAO_DOMINANTE))
+             + folhas.campo("Quais EPI", " ") * bool(branco) + folhas.campo("Outro trabalho atual", an.get("outro_trabalho") or (" " if branco else "")) + "</div>"
+             + blocos("historia_ocupacional", "queixa")
+             + "<h2>Perguntas</h2>" + perguntas
+             + blocos("antecedentes_pessoais", "antecedentes_familiares", "habitos", "vacinas", *(() if branco else ("observacoes",)))
+             + "<h2>Exame físico</h2>" + _tabela_ficha(("Sistema", "Resultado", "Descrição"), [("", fisico)])
+             + (f"<div><b>Observações:</b> {x(ef['observacoes'])}</div>" if ef.get("observacoes") else "")
+             + "<h2>Exames complementares</h2>" + folhas.tabela(["Exame", "Data", "Resultado"], [[q["nome"], linha(folhas.dmy(q["data"])), linha(
+                 "" if branco else "Dispensado" if q["status"] == "dispensado" else {"normal": "Normal", "alterado": "Alterado"}.get(q["resultado"], "Pendente"))] for q in exames])
+             + blocos("avaliacao", "conduta")
+             + (f'<h2>Conclusão</h2><div class="conclusao"><b>{x(normas.CONCLUSOES[a["conclusao"]].upper())}</b> para a função</div>'
+                if not branco and a["status"] == "concluido" and a["conclusao"] else "")
+             + '<p class="pequeno">Declaro que as informações que dei sobre a minha saúde e o meu histórico são verdadeiras.</p>'
+             + f'<div class="assinaturas"><div>{x(t["nome"])}</div><div>{x(med.get("nome") or "Médico(a) examinador(a)")}<br>{x(_crm(med))}</div></div>')
+    return folhas.pagina(f"Ficha clínica {t['nome']}", corpo)
 
 
 def _crm(m: dict) -> str:

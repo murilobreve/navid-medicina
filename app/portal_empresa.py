@@ -14,7 +14,7 @@ from datetime import timedelta
 
 from fastapi import APIRouter, Body, HTTPException, Request, Response
 
-from . import atendimentos, auth, central, db, faturamento, normas, ocupacional, sst
+from . import atendimentos, auth, central, db, faturamento, normas, ocupacional, sst, sst_arquivos
 from .db import iso
 from .ocupacional import empresa_row, erro, exigir, registrar, txt
 
@@ -611,9 +611,39 @@ def documentos():
     a = eu_portal("documentos_ver")
     docs = [sst.documento_publico(d) for d in db.rows("SELECT * FROM sst_documentos WHERE empresa_id = ? AND visivel_empresa = 1 ORDER BY COALESCE(validade, '9999')",
                                                        a["empresa_id"])]
-    return {"documentos": [{k: d[k] for k in ("id", "tipo", "tipo_nome", "titulo", "responsavel", "registro", "emitido_em", "validade", "situacao", "observacao")}
+    arquivos = sst_arquivos.por_documento([d["id"] for d in docs if _baixa(d)])
+    return {"documentos": [{**{k: d[k] for k in ("id", "tipo", "tipo_nome", "titulo", "responsavel", "registro", "emitido_em", "validade", "situacao", "observacao")},
+                            "folha": _baixa(d) and d["tem_folha"],
+                            "arquivos": [{k: x[k] for k in ("id", "nome", "tipo", "bytes", "paginas", "assinado", "assinado_por", "assinado_em")}
+                                         for x in arquivos.get(d["id"], [])]}
                            for d in docs],
             "tem_pgr": bool(_liberado(a["empresa_id"], "pgr")), "tem_pcmso": bool(_liberado(a["empresa_id"], "pcmso"))}
+
+
+def _baixa(d: dict) -> bool:
+    """The files of a released document go to the company once it left the drafting (a draft's files are the clinic's)
+    and unless it is about one person (sst_arquivos.SENSIVEIS)."""
+    return bool(d["visivel_empresa"]) and d["status"] != "elaboracao" and d["tipo"] not in sst_arquivos.SENSIVEIS
+
+
+def _documento_do_portal(did: int) -> dict:
+    a = eu_portal("documentos_ver")
+    d = db.row("SELECT * FROM sst_documentos WHERE id = ? AND empresa_id = ?", did, a["empresa_id"])
+    if not d or not _baixa(d):
+        erro("Esse documento ainda não foi liberado pela clínica.", 404)
+    return d
+
+
+@router.get("/portal/documentos/{did}/folha")
+def folha_do_documento(did: int):
+    """A document written and issued in Navid, as it was issued."""
+    from . import elaborar
+    return elaborar.folha_emitida(_documento_do_portal(did))
+
+
+@router.get("/portal/documentos/{did}/arquivos/{fid}")
+def arquivo_do_documento(did: int, fid: int, baixar: int = 0):
+    return sst_arquivos.responder(fid, _documento_do_portal(did)["id"], bool(baixar))
 
 
 def _liberado(eid: int, tipo: str):
@@ -625,9 +655,9 @@ def _liberado(eid: int, tipo: str):
 def documento(qual: str):
     a = eu_portal("documentos_ver")
     if qual == "pgr" and _liberado(a["empresa_id"], "pgr"):
-        return sst.pgr_html(a["empresa_id"])
+        return sst.pgr_html(a["empresa_id"], so_visivel=True)
     if qual == "pcmso" and _liberado(a["empresa_id"], "pcmso"):
-        return sst.pcmso_html(a["empresa_id"])
+        return sst.pcmso_html(a["empresa_id"], so_visivel=True)
     erro("Esse documento ainda não foi liberado pela clínica.", 404)
 
 

@@ -22,6 +22,7 @@ import {
   type StatusAtendimento, type TipoExame, type Tom, type TrabalhadorLinha,
 } from "../../lib/oc";
 import type { AcessoEmpresa, PermissaoPortal, User } from "../../lib/types";
+import { ListaArquivos } from "./ArquivosSst";
 import "./portal.css";
 
 /** The client company's portal (papel "empresa", app/portal_empresa.py). The company that hires the clinic registers and
@@ -49,7 +50,7 @@ const link = (aba: Aba, extra?: Record<string, string>) => { const href = urlAba
 
 /* ---------------------------------------------------------------- what the portal's routes answer */
 type DocResumo = Pick<DocumentoSst, "id" | "tipo" | "tipo_nome" | "titulo" | "emitido_em" | "validade" | "situacao">;
-type DocPortal = DocResumo & Pick<DocumentoSst, "responsavel" | "registro" | "observacao">;
+type DocPortal = DocResumo & Pick<DocumentoSst, "responsavel" | "registro" | "observacao" | "arquivos"> & { folha?: boolean };
 interface InicioPortal {
   empresa: { nome: string; razao_social: string; inscricao_fmt: string; grau_risco: number | null; contato_nome: string };
   acesso: AcessoEmpresa; termo: string; agora: string;
@@ -1779,6 +1780,10 @@ function Documentos() {
                       x.responsavel ? `por ${x.responsavel}${x.registro ? ` (${x.registro})` : ""}` : ""].filter(Boolean).join(" · ")}
                   </span>
                   {x.observacao && <span className="tiny faint pe-texto">{x.observacao}</span>}
+                  {!!x.arquivos?.length && <ListaArquivos arquivos={x.arquivos} base={`/portal/documentos/${x.id}/arquivos`} />}
+                  {x.folha && !x.arquivos?.some((a) => a.assinado) && (
+                    <span><button type="button" className="btn sm" onClick={() => void abrirSeLiberado(`/portal/documentos/${x.id}/folha`, (m) => toast(m, true))}><FileText size={14} aria-hidden />Abrir o documento</button></span>
+                  )}
                 </div>
                 <DocChip s={x.situacao} />
               </li>
@@ -1786,7 +1791,7 @@ function Documentos() {
           </ul>
         </section>
       )}
-      <p className="tiny muted">O PGR e o PCMSO abrem numa aba nova, prontos para imprimir ou salvar em PDF, depois que a clínica libera a versão em vigor. Precisa de uma cópia de um laudo? Peça à clínica.</p>
+      <p className="tiny muted">O PGR e o PCMSO abrem numa aba nova, prontos para imprimir ou salvar em PDF, depois que a clínica libera a versão em vigor. As cópias assinadas aparecem em cada documento, para baixar.</p>
     </>
   );
 }

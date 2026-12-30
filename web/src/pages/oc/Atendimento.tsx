@@ -9,16 +9,16 @@
  *  dados vieram (a triagem, a anamnese, o resultado de cada exame), e `acesso` diz o que ela pode lançar. Enquanto o
  *  atendimento está em aberto, a ficha se atualiza a cada 20 segundos; o que está sendo digitado não se perde. */
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { CalendarClock, CalendarPlus, Check, Megaphone, PackageCheck, Plus, Printer, RotateCcw, UserCheck, UserX, X } from "lucide-react";
+import { CalendarClock, CalendarPlus, Check, FileText, History, Megaphone, PackageCheck, Plus, Printer, RotateCcw, UserCheck, UserX, X } from "lucide-react";
 import { useAcesso, useApp } from "../../App";
-import { api } from "../../lib/api";
+import { abrirPrevia, api } from "../../lib/api";
 import { first, isoMin, plural } from "../../lib/format";
 import { onLink } from "../../lib/router";
 import { Chip, ErrorBox, Field, Hint, Loading, useAction, useAvisoAoSair, useConfirmar, useData, useToast } from "../../components/ui";
 import { Audiograma, ConclusaoChip, Dado, EtapaChip, RiscoChip, useCatalogoOc } from "../../components/Ocupacional";
 import {
   TIPO_NOME, abrirFolha, dataBr, dataHoraBr,
-  type AudiometriaHistorico, type CatalogoOc, type ExameFicha, type Ficha, type Orelha, type StatusAtendimento, type Tom, type Triagem,
+  type Anamnese, type AudiometriaHistorico, type CatalogoOc, type Emprego, type ExameFicha, type Ficha, type Orelha, type StatusAtendimento, type Tom, type Triagem,
   type ValoresAudiometria,
 } from "../../lib/oc";
 import { BotaoChamar, BotaoGuia, MarcarDrawer, agruparExames, chamadaDe, podeGuia, useCancelar, useChamadas, useRecepcao } from "./Atendimentos";
@@ -47,7 +47,7 @@ const umDosDois = (ev?: string | null) => ev === "desencadeamento" || ev === "ag
 type Avisos = { alertas?: string[]; falta_para_concluir?: string[] };
 const avisos = (f: Ficha) => f as Ficha & Avisos;
 /** An exam the company's PCMSO asks for in this kind of exam: the physician dispenses it, nobody takes it out. */
-const doPcmso = (e: ExameFicha) => !!(e as ExameFicha & { do_pcmso?: boolean }).do_pcmso;
+const doPcmso = (e: ExameFicha) => !!e.do_pcmso;
 
 /** JSON with the keys in order: the same answers given in another order read as the same. */
 const json = (v: unknown) => JSON.stringify(v, (_k, x: unknown) => (x && typeof x === "object" && !Array.isArray(x)
@@ -257,6 +257,9 @@ function Cabecalho({ f, hoje }: { f: Ficha; hoje: string }) {
           {ag && antes && <button type="button" className="btn" onClick={() => setMarcar(true)}><CalendarClock size={16} />{f.agendado_para ? "Remarcar" : "Agendar"}</button>}
           {rec.fila && podeGuia(f.status) && <BotaoGuia a={{ id: f.id, nome }} grande />}
           {ag && (antes || f.status === "aguardando") && <button type="button" className="btn danger" onClick={() => void cancelar({ id: f.id, nome })}>Cancelar</button>}
+          {f.status !== "cancelado" && !concluido && (pode("atend_editar") || pode("atend_ver") || pode("exame_clinico") || pode("triagem")) && (
+            <button type="button" className="btn" title="Para preencher à mão" onClick={() => abrirFolha(`/oc/atendimentos/${f.id}/ficha?branco=1`)}><Printer size={16} />Ficha em branco</button>
+          )}
           {f.acesso.reabrir && <button type="button" className="btn" onClick={() => void reabrir()}><RotateCcw size={16} />Reabrir</button>}
           {concluido && f.acesso.aso && <button type="button" className="btn" onClick={() => abrirFolha(`/oc/atendimentos/${f.id}/aso`)}><Printer size={16} />Imprimir ASO</button>}
           {concluido && f.acesso.aso && !f.aso_entregue_em && (
@@ -345,7 +348,11 @@ function Dados({ f, cat }: { f: Ficha; cat: CatalogoOc }) {
         <Dado rotulo="Idade">{t.idade !== null && t.idade !== undefined ? `${t.idade} anos` : ""}</Dado>
         <Dado rotulo="Sexo">{SEXO[t.sexo] ?? t.sexo}</Dado>
         <Dado rotulo="Matrícula">{t.matricula}</Dado>
-        <Dado rotulo="Função">{f.cargo_nome}</Dado>
+        <Dado rotulo={f.tipo === "mudanca" ? "Nova função" : "Função"}>
+          {f.cargo_nome}
+          {f.funcao?.cbo && <span className="tiny muted at-sublinha">CBO {f.funcao.cbo}</span>}
+          {f.funcao?.anterior && <span className="tiny muted at-sublinha">antes, {f.funcao.anterior}</span>}
+        </Dado>
         <Dado rotulo="Setor">{f.setor_nome}</Dado>
         <Dado rotulo="Admissão">{dataBr(t.admissao)}</Dado>
         <Dado rotulo="Empresa">
@@ -354,9 +361,12 @@ function Dados({ f, cat }: { f: Ficha; cat: CatalogoOc }) {
         </Dado>
         <Dado rotulo="Médico(a) responsável pelo PCMSO">{medicoTxt(f.empresa.medico_pcmso)}</Dado>
       </div>
+      {f.funcao?.descricao && <div className="at-bloco"><h3 className="at-sub">O que faz</h3><p className="small at-texto">{f.funcao.descricao}</p></div>}
+      <FuncaoMudou f={f} />
       <div className="at-bloco">
         <h3 className="at-sub">Riscos com controle médico</h3>
-        {riscos.length === 0 ? <p className="small muted">Ausência de riscos com controle médico.</p> : (
+        {f.riscos.length === 0 ? <p className="small at-ruim">Os riscos desta função ainda não foram informados. O ASO sai dizendo isso, não que não há risco.</p>
+          : riscos.length === 0 ? <p className="small muted">Ausência de riscos com controle médico.</p> : (
           <div className="row wrap at-riscos">{riscos.map((r, i) => <RiscoChip key={i} tipo={r.tipo}>{nomeRisco(r.tipo)}: {r.agente}</RiscoChip>)}</div>
         )}
       </div>
@@ -383,6 +393,40 @@ function Dados({ f, cat }: { f: Ficha; cat: CatalogoOc }) {
         <p className="tiny muted">Sem a autorização, o S-2220 leva só as datas e os códigos dos exames, sem dizer se o resultado foi normal ou alterado (sigilo médico).</p>
       </div>
     </section>
+  );
+}
+
+/** The function was completed or changed after this exam was opened, or the worker has none: what the ASO would print is
+ *  brought up to date from here. No exam leaves the list. */
+function FuncaoMudou({ f }: { f: Ficha }) {
+  const act = useAction();
+  const { pode } = useAcesso();
+  const edita = EM_ABERTO.includes(f.status) && (pode("atend_editar") || pode("exame_clinico"));
+  const sem = edita && !f.cargo_id && !f.cargo_nome;
+  const { data: emp } = useData<{ cargos: { id: number; nome: string }[] }>(sem ? `/oc/empresas/${f.empresa_id}` : null);
+  const [cargo, setCargo] = useState("");
+  const atualizar = (corpo: object, msg: string) => void act(() => api.post<Ficha>(`/oc/atendimentos/${f.id}/atualizar-funcao`, corpo), msg, ["/oc/"]);
+  if (sem) return (
+    <div className="note at-bloco" role="status">
+      <span className="small"><b>Sem função.</b> O ASO precisa dela, e é dela que vêm os riscos e os exames.</span>
+      {emp && emp.cargos.length === 0 ? <span className="small">A empresa ainda não tem funções cadastradas.</span> : (
+        <span className="row wrap" style={{ gap: 8 }}>
+          <select className="input at-escolhe" aria-label="Função do colaborador" value={cargo} onChange={(e) => setCargo(e.target.value)}>
+            <option value="">Escolha a função</option>
+            {emp?.cargos.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+          </select>
+          <button type="button" className="btn" disabled={!cargo} onClick={() => atualizar({ cargo_id: Number(cargo) }, "Função definida, com os riscos e os exames dela.")}>Usar esta função</button>
+        </span>
+      )}
+    </div>
+  );
+  if (!f.funcao_mudou?.length) return null;
+  return (
+    <div className="note at-bloco" role="status">
+      <span className="small"><b>A função mudou depois que este atendimento foi aberto.</b></span>
+      <ul className="at-lista small">{f.funcao_mudou.map((x) => <li key={x}>{x}</li>)}</ul>
+      {edita && <span><button type="button" className="btn sm" onClick={() => atualizar({}, "Atendimento atualizado pelos dados da função.")}>Atualizar este atendimento</button></span>}
+    </div>
   );
 }
 
@@ -631,6 +675,7 @@ function LinhaExame({ e, f, cat, hoje }: { e: ExameFicha; f: Ficha; cat: Catalog
         <span className="col grow" style={{ gap: 2 }}>
           <b>{e.nome}</b>
           {meta.length > 0 && <span className="tiny muted">{meta.join(" · ")}</span>}
+          {!!e.motivos?.length && <span className="tiny muted">Por causa de: {e.motivos.join(", ")}</span>}
         </span>
         <span className="row wrap" style={{ gap: 6 }}>
           <Chip tone={tom}>{st}</Chip>
@@ -1041,7 +1086,15 @@ function FormGenerico({ e, hoje, onFechar }: { e: ExameFicha; hoje: string; onFe
 
 /* ---------------------------------------------------------------- exame clínico (the physician) */
 /** `fisico[k].normal`: null while the system was not examined (never "sem alterações" by default). */
-interface FormClinico { respostas: Record<string, boolean>; detalhes: Record<string, string>; textos: Record<string, string>; fisico: Record<string, Fisico>; observacoes: string }
+interface FormClinico {
+  respostas: Record<string, boolean>; detalhes: Record<string, string>; textos: Record<string, string>; fisico: Record<string, Fisico>; observacoes: string;
+  empregos: Emprego[]; soltos: Record<Solto, string>;
+}
+type Solto = "epi_uso" | "epi_quais" | "outro_trabalho" | "mao_dominante";
+const SOLTOS: Solto[] = ["epi_uso", "epi_quais", "outro_trabalho", "mao_dominante"];
+/** The texts written after the physical exam: the physician's own assessment. */
+const DEPOIS_DO_FISICO = ["avaliacao", "conduta"];
+const soltosDe = (an: Anamnese) => Object.fromEntries(SOLTOS.map((k) => [k, typeof an[k] === "string" ? an[k] : ""])) as Record<Solto, string>;
 type Fisico = { normal: boolean | null; texto: string };
 const SEM_RESPOSTA: Fisico = { normal: null, texto: "" };
 
@@ -1055,15 +1108,20 @@ function deClinico(f: Ficha): FormClinico {
     const x = ef[k];
     fisico[k] = x && typeof x === "object" ? { normal: x.normal !== false, texto: x.texto ?? "" } : SEM_RESPOSTA;
   }
-  return { respostas: { ...(an.respostas ?? {}) }, detalhes: { ...(an.detalhes ?? {}) }, textos, fisico, observacoes: typeof ef.observacoes === "string" ? ef.observacoes : "" };
+  return { respostas: { ...(an.respostas ?? {}) }, detalhes: { ...(an.detalhes ?? {}) }, textos, fisico, observacoes: typeof ef.observacoes === "string" ? ef.observacoes : "",
+    empregos: Array.isArray(an.empregos) ? an.empregos : [], soltos: soltosDe(an) };
 }
 
 function ExameClinico({ f }: { f: Ficha }) {
+  const { pode } = useAcesso();
   return (
     <section className="card at-secao" id="at-clinico" aria-labelledby="at-cli-t">
       <div className="card-h">
         <h2 className="h3" id="at-cli-t">Exame clínico</h2>
-        {f.clinico_em && <span className="small muted">Lançado por {f.clinico_por || "o(a) médico(a)"} em {dataHoraBr(f.clinico_em)}.</span>}
+        <span className="row wrap" style={{ gap: 10 }}>
+          {f.clinico_em && <span className="small muted">Lançado por {f.clinico_por || "o(a) médico(a)"} em {dataHoraBr(f.clinico_em)}.</span>}
+          {f.clinico_em && pode("exame_clinico") && <button type="button" className="btn sm" onClick={() => abrirFolha(`/oc/atendimentos/${f.id}/ficha`)}><Printer size={14} />Imprimir a ficha</button>}
+        </span>
       </div>
       {f.acesso.clinico_editar ? <FormClinicoSecao f={f} /> : f.clinico_em ? <ClinicoLeitura f={f} />
         : <p className="small muted">O exame clínico ainda não foi lançado pelo(a) médico(a).</p>}
@@ -1082,12 +1140,47 @@ function SimNao({ valor, rotuloId, onChange }: { valor: boolean | undefined; rot
   );
 }
 
+/** Why a question or a system asks for more attention: the risks of the function behind it. */
+function Foco({ por }: { por?: string[] }) {
+  return por?.length ? <span className="at-foco" title={por.join(", ")}>{por.slice(0, 2).join(", ")}{por.length > 2 ? ` e mais ${por.length - 2}` : ""}</span> : null;
+}
+
 function FormClinicoSecao({ f }: { f: Ficha }) {
   const act = useAction();
   const [form, setForm, sujo] = useFormulario(deClinico(f));
   useAvisoAoSair(sujo);
   const perguntas = f.formularios.anamnese;
   const faltam = perguntas.filter(([k]) => form.respostas[k] === undefined).length;
+  const grupos = (() => {
+    const nome = new Map(perguntas);
+    const vistas = new Set(f.formularios.anamnese_grupos.flatMap(([, ks]) => ks));
+    const outras = perguntas.filter(([k]) => !vistas.has(k)).map(([k]) => k);
+    return [...f.formularios.anamnese_grupos, ...(outras.length ? [["Outras", outras] as [string, string[]]] : [])]
+      .map(([g, ks]) => [g, ks.filter((k) => nome.has(k)).map((k) => [k, nome.get(k)!] as const)] as const);
+  })();
+  const foco = f.foco ?? { perguntas: {}, sistemas: {} };
+  const ant = f.anterior;
+  const emBranco = Object.keys(form.respostas).length === 0 && !form.empregos.length && Object.values(form.textos).every((v) => !v.trim());
+  /** The history of the last exam, to correct instead of asking everything again. The complaint of the day, the physical
+   *  exam, the assessment and what changes from one exam to the next (pregnancy) start blank. */
+  const trazer = () => {
+    if (!ant) return;
+    const an = ant.anamnese;
+    const respostas = Object.fromEntries(Object.entries(an.respostas ?? {}).filter(([k]) => k !== "gestacao"));
+    setForm((x) => ({ ...x, respostas: { ...respostas, ...x.respostas }, detalhes: { ...(an.detalhes ?? {}), ...x.detalhes }, empregos: x.empregos.length ? x.empregos : an.empregos ?? [],
+      soltos: Object.fromEntries(SOLTOS.map((k) => [k, x.soltos[k] || soltosDe(an)[k]])) as Record<Solto, string>,
+      textos: Object.fromEntries(Object.entries(x.textos).map(([k, v]) => [k, v || (k !== "queixa" && !DEPOIS_DO_FISICO.includes(k) && typeof an[k] === "string" ? an[k] as string : "")])) }));
+  };
+  const tr = f.triagem;
+  const daTriagem = [tr?.alergias && !form.detalhes.alergia ? ["alergia", tr.alergias] : null, tr?.medicamentos && !form.detalhes.medicamentos ? ["medicamentos", tr.medicamentos] : null].filter(Boolean) as [string, string][];
+  const usarTriagem = () => setForm((x) => ({ ...x, respostas: { ...x.respostas, ...Object.fromEntries(daTriagem.map(([k]) => [k, true])) }, detalhes: { ...x.detalhes, ...Object.fromEntries(daTriagem) } }));
+  const setSolto = (k: Solto, v: string) => setForm((x) => ({ ...x, soltos: { ...x.soltos, [k]: v } }));
+  const setEmprego = (i: number, m: Partial<Emprego>) => setForm((x) => ({ ...x, empregos: x.empregos.map((e, j) => (j === i ? { ...e, ...m } : e)) }));
+  const textoDe = ([k, rotulo]: [string, string]) => (
+    <Field key={k} label={rotulo}>
+      <textarea className="input" rows={3} maxLength={3000} value={form.textos[k] ?? ""} onChange={(ev) => setForm((x) => ({ ...x, textos: { ...x.textos, [k]: ev.target.value } }))} />
+    </Field>
+  );
   const responder = (k: string, v: boolean | undefined) => setForm((x) => {
     const r = { ...x.respostas };
     if (v === undefined) delete r[k]; else r[k] = v;
@@ -1108,6 +1201,8 @@ function FormClinicoSecao({ f }: { f: Ficha }) {
       respostas: form.respostas,
       detalhes: Object.fromEntries(Object.entries(form.detalhes).filter(([k, v]) => form.respostas[k] && v.trim()).map(([k, v]) => [k, v.trim()])),
       ...Object.fromEntries(Object.entries(form.textos).map(([k, v]) => [k, v.trim()])),
+      ...Object.fromEntries(SOLTOS.map((k) => [k, form.soltos[k].trim()])),
+      empregos: form.empregos.filter((e) => Object.values(e).some((v) => v?.trim())),
     };
     // only the systems examined go: one left unanswered is not "sem alterações"
     const exame_fisico = {
@@ -1123,27 +1218,63 @@ function FormClinicoSecao({ f }: { f: Ficha }) {
         <h3 className="at-sub">Anamnese ocupacional</h3>
         {faltam > 0 && <button type="button" className="btn sm ghost" onClick={naoAsQueFaltam}>Responder “não” às {faltam} que faltam</button>}
       </div>
-      <div className="at-perguntas">
-        {perguntas.map(([k, rotulo]) => (
-          <div key={k} className="at-pergunta">
-            <div className="at-pergunta-l">
-              <span className="small" id={`at-p-${k}`}>{rotulo}</span>
-              <SimNao valor={form.respostas[k]} rotuloId={`at-p-${k}`} onChange={(v) => responder(k, v)} />
-            </div>
-            {form.respostas[k] && (
-              <input className="input" aria-label={`Detalhe: ${rotulo}`} placeholder="Detalhe: desde quando, tratamento, controle" maxLength={500}
-                value={form.detalhes[k] ?? ""} onChange={(ev) => setForm((x) => ({ ...x, detalhes: { ...x.detalhes, [k]: ev.target.value } }))} />
-            )}
+      {ant && emBranco && (
+        <div className="at-traz">
+          <History size={18} aria-hidden />
+          <span className="small">Há a anamnese do exame de {dataBr(ant.data)} ({ant.tipo_nome.toLowerCase()}).</span>
+          <button type="button" className="btn sm" onClick={trazer}>Trazer e conferir</button>
+        </div>
+      )}
+      {daTriagem.length > 0 && (
+        <div className="at-traz">
+          <span className="small">Na triagem: {daTriagem.map(([k, v]) => `${k === "alergia" ? "alergia" : "remédios"}: ${v}`).join("; ")}.</span>
+          <button type="button" className="btn sm" onClick={usarTriagem}>Usar na anamnese</button>
+        </div>
+      )}
+      <fieldset className="at-grupo at-ocup">
+        <legend>História ocupacional</legend>
+        {form.empregos.length > 0 && (
+          <ul className="at-empregos">
+            {form.empregos.map((e, i) => (
+              <li key={i}>
+                {([["empresa", "Empresa anterior"], ["funcao", "Função"], ["tempo", "Tempo"], ["exposicao", "Exposição"]] as const).map(([k, l]) => (
+                  <input key={k} className="input" aria-label={`${l} ${i + 1}`} placeholder={l} maxLength={160} value={e[k] ?? ""} onChange={(ev) => setEmprego(i, { [k]: ev.target.value })} />
+                ))}
+                <button type="button" className="icon-btn" aria-label={`Tirar o trabalho ${i + 1}`} onClick={() => setForm((x) => ({ ...x, empregos: x.empregos.filter((_, j) => j !== i) }))}><X size={16} /></button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <span><button type="button" className="btn sm" disabled={form.empregos.length >= 12} onClick={() => setForm((x) => ({ ...x, empregos: [...x.empregos, { empresa: "", funcao: "", tempo: "", exposicao: "" }] }))}><Plus size={14} />Trabalho anterior</button></span>
+        <div className="at-campos">
+          <Field label="Uso de EPI"><select className="input" value={form.soltos.epi_uso} onChange={(ev) => setSolto("epi_uso", ev.target.value)}><option value="">Não perguntado</option>{Object.entries(f.formularios.epi).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+          <Field label="Quais EPI"><input className="input" maxLength={300} value={form.soltos.epi_quais} onChange={(ev) => setSolto("epi_quais", ev.target.value)} /></Field>
+          <Field label="Outro trabalho hoje"><input className="input" maxLength={300} value={form.soltos.outro_trabalho} onChange={(ev) => setSolto("outro_trabalho", ev.target.value)} /></Field>
+          <Field label="Mão dominante"><select className="input" value={form.soltos.mao_dominante} onChange={(ev) => setSolto("mao_dominante", ev.target.value)}><option value="">Não perguntado</option>{Object.entries(f.formularios.mao).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+        </div>
+        {f.formularios.anamnese_textos.filter(([k]) => k === "historia_ocupacional").map(([k]) => textoDe([k, "Outras exposições e observações do trabalho"]))}
+      </fieldset>
+      {Object.keys(foco.perguntas).length > 0 && <p className="small muted">As marcadas com <span className="at-foco">risco da função</span> pedem mais atenção pelos riscos e atividades deste colaborador.</p>}
+      {grupos.map(([g, itens]) => (
+        <div key={g} className="at-grupo-p">
+          <h4>{g}</h4>
+          <div className="at-perguntas">
+            {itens.map(([k, rotulo]) => (
+              <div key={k} className="at-pergunta">
+                <div className="at-pergunta-l">
+                  <span className="col" style={{ gap: 2 }}><span className="small" id={`at-p-${k}`}>{rotulo}</span><Foco por={foco.perguntas[k]} /></span>
+                  <SimNao valor={form.respostas[k]} rotuloId={`at-p-${k}`} onChange={(v) => responder(k, v)} />
+                </div>
+                {form.respostas[k] && (
+                  <input className="input" aria-label={`Detalhe: ${rotulo}`} placeholder="Detalhe: desde quando, tratamento, controle" maxLength={500}
+                    value={form.detalhes[k] ?? ""} onChange={(ev) => setForm((x) => ({ ...x, detalhes: { ...x.detalhes, [k]: ev.target.value } }))} />
+                )}
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
-      <div className="at-textos">
-        {f.formularios.anamnese_textos.map(([k, rotulo]) => (
-          <Field key={k} label={rotulo}>
-            <textarea className="input" rows={3} maxLength={3000} value={form.textos[k] ?? ""} onChange={(ev) => setForm((x) => ({ ...x, textos: { ...x.textos, [k]: ev.target.value } }))} />
-          </Field>
-        ))}
-      </div>
+        </div>
+      ))}
+      <div className="at-textos">{f.formularios.anamnese_textos.filter(([k]) => k !== "historia_ocupacional" && !DEPOIS_DO_FISICO.includes(k)).map(textoDe)}</div>
       <div className="row wrap" style={{ justifyContent: "space-between" }}>
         <h3 className="at-sub">Exame físico</h3>
         {semExame > 0 && (
@@ -1157,7 +1288,7 @@ function FormClinicoSecao({ f }: { f: Ficha }) {
           const x = form.fisico[k] ?? SEM_RESPOSTA;
           return (
             <div key={k} className="at-fis">
-              <span className="small at-fis-l" id={`at-f-${k}`}>{rotulo}</span>
+              <span className="col at-fis-l" style={{ gap: 2 }}><span className="small" id={`at-f-${k}`}>{rotulo}</span><Foco por={foco.sistemas[k]} /></span>
               <div className="toggle-row at-simnao" role="radiogroup" aria-labelledby={`at-f-${k}`}>
                 {([[true, "Sem alterações"], [false, "Alterado"]] as const).map(([v, l]) => (
                   <button key={l} type="button" role="radio" aria-checked={x.normal === v} className={`opt ${x.normal === v ? "on" : ""}`}
@@ -1175,6 +1306,9 @@ function FormClinicoSecao({ f }: { f: Ficha }) {
       <Field label="Observações do exame físico">
         <textarea className="input" rows={3} maxLength={2000} value={form.observacoes} onChange={(ev) => setForm((x) => ({ ...x, observacoes: ev.target.value }))} />
       </Field>
+      <h3 className="at-sub">Avaliação do(a) médico(a)</h3>
+      <p className="tiny muted at-nota">Fica no prontuário. Nada daqui vai para o ASO nem para a empresa.</p>
+      <div className="at-textos">{f.formularios.anamnese_textos.filter(([k]) => DEPOIS_DO_FISICO.includes(k)).map(textoDe)}</div>
       <div className={`row wrap cad-salvar ${sujo ? "sujo" : ""}`}>
         <button type="submit" className="btn primary" disabled={!sujo}>Salvar o exame clínico</button>
         {sujo && <span className="tiny muted">Há mudanças não salvas.</span>}
@@ -1188,6 +1322,8 @@ function ClinicoLeitura({ f }: { f: Ficha }) {
   const sim = f.formularios.anamnese.filter(([k]) => c.respostas[k] === true);
   const nao = f.formularios.anamnese.filter(([k]) => c.respostas[k] === false);
   const textos = f.formularios.anamnese_textos.filter(([k]) => c.textos[k]);
+  const ocup = [["Uso de EPI", [f.formularios.epi[c.soltos.epi_uso], c.soltos.epi_quais].filter(Boolean).join(": ")], ["Outro trabalho hoje", c.soltos.outro_trabalho],
+    ["Mão dominante", f.formularios.mao[c.soltos.mao_dominante] ?? ""]].filter(([, v]) => v);
   // only what was recorded: an item never examined is not "sem alterações"
   const ef = f.exame_fisico ?? {};
   const registrado = f.formularios.exame_fisico.filter(([k]) => typeof ef[k] === "object" && ef[k] !== null);
@@ -1203,6 +1339,13 @@ function ClinicoLeitura({ f }: { f: Ficha }) {
         ) : <p className="small muted">Nenhuma resposta “sim”.</p>}
         {nao.length > 0 && <p className="tiny muted">Respondeu “não”: {nao.map(([, l]) => l).join("; ")}.</p>}
       </div>
+      {(c.empregos.length > 0 || ocup.length > 0) && (
+        <div className="col" style={{ gap: 6 }}>
+          <h3 className="at-sub">História ocupacional</h3>
+          {c.empregos.length > 0 && <ul className="at-lista">{c.empregos.map((e, i) => <li key={i} className="small">{[e.empresa, e.funcao, e.tempo, e.exposicao].filter(Boolean).join(" · ")}</li>)}</ul>}
+          {ocup.length > 0 && <div className="at-dados">{ocup.map(([l, v]) => <Dado key={l} rotulo={l}>{v}</Dado>)}</div>}
+        </div>
+      )}
       {textos.length > 0 && <div className="at-dados at-dados-largos">{textos.map(([k, l]) => <Dado key={k} rotulo={l}><span className="at-texto">{c.textos[k]}</span></Dado>)}</div>}
       {comFisico && (
         <div className="col" style={{ gap: 6 }}>
@@ -1242,10 +1385,16 @@ function Conclusao({ f, cat, hoje, onConcluido }: { f: Ficha; cat: CatalogoOc; h
   const travado = !!doServidor?.length;
   // an aptitude not marked follows the conclusion, as the server does
   const apt = (k: string) => form.aptidoes[k] ?? (form.conclusao === "inapto" ? "inapto" : "apto");
+  const medicoDoForm = () => Object.fromEntries(([["nome", form.nome], ["crm", form.crm], ["uf", form.uf]] as const).filter(([, v]) => v.trim()).map(([k, v]) => [k, v.trim()]));
+  const previa = () => act(() => abrirPrevia(`/oc/atendimentos/${f.id}/aso/previa`, {
+    conclusao: form.conclusao, aptidoes: form.conclusao ? Object.fromEntries(f.aptidoes_pedidas.map((k) => [k, apt(k)])) : {}, observacoes_aso: form.observacoes_aso.trim(), medico: medicoDoForm(), data: form.data,
+  }));
+  const riscos = f.riscos.filter((r) => r.tipo !== "ausencia");
+  const noAso = f.exames.filter((e) => e.status === "realizado");
   const concluir = async (ev: FormEvent) => {
     ev.preventDefault();
     if (!form.conclusao || travado) return;
-    const medico = Object.fromEntries(([["nome", form.nome], ["crm", form.crm], ["uf", form.uf]] as const).filter(([, v]) => v.trim()).map(([k, v]) => [k, v.trim()]));
+    const medico = medicoDoForm();
     const r = await act(() => api.post<Ficha>(`/oc/atendimentos/${f.id}/concluir`, {
       conclusao: form.conclusao, aptidoes: Object.fromEntries(f.aptidoes_pedidas.map((k) => [k, apt(k)])), observacoes_aso: form.observacoes_aso.trim(),
       proximo_meses: form.proximo_meses ? Number(form.proximo_meses) : undefined, medico, data: form.data,
@@ -1256,6 +1405,12 @@ function Conclusao({ f, cat, hoje, onConcluido }: { f: Ficha; cat: CatalogoOc; h
     <section className="card at-secao" id="at-conclusao" aria-labelledby="at-conc-t">
       <div className="card-h"><h2 className="h3" id="at-conc-t">Conclusão e ASO</h2></div>
       <form className="form" onSubmit={concluir}>
+        <dl className="at-resumo">
+          <dt>Função</dt><dd>{f.cargo_nome ? `${f.cargo_nome}${f.funcao?.cbo ? ` (CBO ${f.funcao.cbo})` : ""}${f.setor_nome ? `, ${f.setor_nome}` : ""}` : <span className="at-ruim">Não informada</span>}</dd>
+          <dt>Riscos</dt><dd>{f.riscos.length === 0 ? <span className="at-ruim">Não informados</span> : riscos.length === 0 ? "Ausência de riscos com controle médico"
+            : cat.tipos_risco.filter((t) => riscos.some((r) => r.tipo === t.chave)).map((t) => <span key={t.chave} className="at-resumo-l"><b>{t.nome}:</b> {riscos.filter((r) => r.tipo === t.chave).map((r) => r.agente).join("; ")}</span>)}</dd>
+          <dt>Exames no ASO</dt><dd><span className="at-resumo-l">Exame clínico</span>{noAso.map((e) => <span key={e.id} className="at-resumo-l">{e.nome}, {dataBr(e.data)}{e.motivos?.length ? <span className="muted"> ({e.motivos.join(", ")})</span> : null}</span>)}</dd>
+        </dl>
         {falta.length > 0 && (
           <div className="note small" role="status">
             <b>Para concluir, falta:</b>
@@ -1312,6 +1467,7 @@ function Conclusao({ f, cat, hoje, onConcluido }: { f: Ficha; cat: CatalogoOc; h
         </fieldset>
         <div className={`row wrap cad-salvar ${sujo ? "sujo" : ""}`}>
           <button type="submit" className="btn primary" disabled={!form.conclusao || travado}>Concluir e emitir o ASO</button>
+          <button type="button" className="btn" onClick={() => void previa()}><FileText size={16} />Ver a prévia do ASO</button>
           {travado ? <span className="tiny muted">Resolva o que falta, acima, para concluir.</span> : !form.conclusao && <span className="tiny muted">Escolha apto ou inapto.</span>}
         </div>
       </form>

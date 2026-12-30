@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useId, useState } from "react";
-import { ArrowRight, ChevronLeft, ChevronRight, FileText, Plus, Printer, Search, ShieldCheck, Stethoscope, Workflow } from "lucide-react";
+import { ArrowRight, ChevronLeft, ChevronRight, FileText, Paperclip, PenLine, Plus, Printer, Search, ShieldCheck, Stethoscope, Workflow } from "lucide-react";
 import { useAcesso, useApp } from "../../App";
 import { api } from "../../lib/api";
 import { isoDate, MESES_LONGOS, plural } from "../../lib/format";
@@ -10,22 +10,25 @@ import { Abas, Dado, EmpresaSelect, RiscoChip, useCatalogoOc } from "../../compo
 import {
   abrirFolha, dataBr, type AcaoPgr, type CatalogoOc, type DocumentoSst, type Pgr, type RiscoPgr, type TipoRisco, type Tom, type TrabalhadorLinha,
 } from "../../lib/oc";
+import { ArquivosDocumento, FilaArquivos, enviarFila, type ArquivoAEnviar } from "./ArquivosSst";
+import { ElaborarAba } from "./Elaborar";
 import "./sst.css";
 
 /** Saúde e segurança do trabalho (/sst): each company's SST documents with their due dates, the PGR (inventory of risks
  *  and action plan, NR-1), the PCMSO (the document, the year's plan and the analytic report, NR-7) and the CATs. The tab
- *  and the company live in the address (?aba=documentos|pgr|pcmso|cat&empresa=3). (app/sst.py) */
+ *  and the company live in the address (?aba=documentos|elaborar|pgr|pcmso|cat&empresa=3). (app/sst.py) */
 
-type Aba = "documentos" | "pgr" | "psicossocial" | "pcmso" | "cat";
+type Aba = "documentos" | "elaborar" | "pgr" | "psicossocial" | "pcmso" | "cat";
 type Pode = (p: Permissao) => boolean;
 
-const ABAS: readonly (readonly [Aba, string])[] = [["documentos", "Documentos e vencimentos"], ["pgr", "PGR"], ["psicossocial", "Psicossocial (NR-1)"], ["pcmso", "PCMSO"], ["cat", "CAT"]];
+const ABAS: readonly (readonly [Aba, string])[] = [["documentos", "Documentos e vencimentos"], ["elaborar", "Elaborar"], ["pgr", "PGR"], ["psicossocial", "Psicossocial (NR-1)"], ["pcmso", "PCMSO"], ["cat", "CAT"]];
 // the NR-1's anonymous psychosocial survey (app/psicossocial.py), loaded when its tab first opens
 const PsicossocialOc = lazy(() => import("./PsicossocialOc"));
 
 /** The tabs a person may open: what the server lets them read (app/sst.py, each route's exigir). */
 function podeAba(k: Aba, pode: Pode): boolean {
   if (k === "documentos") return pode("documentos_sst") || pode("pgr") || pode("pcmso") || pode("empresas_ver") || pode("esocial");
+  if (k === "elaborar") return pode("pgr") || pode("pcmso") || pode("documentos_sst");
   if (k === "pgr") return pode("pgr") || pode("pcmso") || pode("documentos_sst") || pode("empresas_ver");
   if (k === "pcmso") return pode("pcmso");
   if (k === "psicossocial") return pode("pgr") || pode("psicossocial") || pode("documentos_sst") || pode("empresas_ver");
@@ -69,6 +72,7 @@ export default function Sst() {
   // the tab and the company stay in the address: a link opens them (the overview's pending items), a reload keeps them
   const mudar = (m: { aba?: Aba; empresa?: string }) => {
     const q = new URLSearchParams(loc.search);
+    q.delete("passo");  // a step of the drafting space is of one company
     if (m.aba) q.set("aba", m.aba);
     if (m.empresa !== undefined) { if (m.empresa) q.set("empresa", m.empresa); else q.delete("empresa"); }
     const s = q.toString();
@@ -77,7 +81,7 @@ export default function Sst() {
   const setEmpresa = (v: string) => mudar({ empresa: v });
   return (
     <>
-      <PageHead title="Saúde e segurança do trabalho" sub="PGR, PCMSO, documentos com vencimento e CAT de cada empresa." />
+      <PageHead title="Saúde e segurança do trabalho" sub="Os documentos de cada empresa: guardar o assinado, escrever um novo, acompanhar vencimentos, PGR, PCMSO e CAT." />
       {!aba ? (
         <div className="card">
           <Vazio cena="pgr-pcmso" titulo="Seu acesso não inclui esta área">Peça ao(à) responsável pela clínica para liberar os documentos de SST, o PGR, o PCMSO ou a CAT.</Vazio>
@@ -87,6 +91,7 @@ export default function Sst() {
           <Abas abas={lista} aba={aba} setAba={(k) => mudar({ aba: k })} rotulo="Partes de saúde e segurança do trabalho" />
           <div className="sst-painel" role="tabpanel" aria-label={lista.find(([k]) => k === aba)?.[1]}>
             {aba === "documentos" ? <Documentos empresa={empresa} setEmpresa={setEmpresa} hoje={hoje} />
+              : aba === "elaborar" ? <ElaborarAba empresa={empresa} setEmpresa={setEmpresa} hoje={hoje} />
               : aba === "pgr" ? <PgrAba empresa={empresa} setEmpresa={setEmpresa} />
                 : aba === "psicossocial" ? <Suspense fallback={<Loading />}><PsicossocialOc empresa={empresa} setEmpresa={setEmpresa} /></Suspense>
                 : aba === "pcmso" ? <PcmsoAba empresa={empresa} setEmpresa={setEmpresa} hoje={hoje} />
@@ -124,6 +129,18 @@ function SituacaoDoc({ d, hoje, status }: { d: DocumentoSst; hoje: string; statu
   return <Chip tone="outline">{status[d.situacao] ?? d.situacao}</Chip>;
 }
 
+/** How many files, and whether a signed copy is among them. */
+function ArquivosCelula({ d }: { d: DocumentoSst }) {
+  const n = d.arquivos?.length ?? 0;
+  if (!n && !d.tem_folha) return <span className="faint">—</span>;
+  return (
+    <span className="sst-chips">
+      {n > 0 && <span className="sst-junto small"><Paperclip size={13} aria-hidden /> {n}<span className="sr-only"> {n === 1 ? "arquivo" : "arquivos"}</span></span>}
+      {d.arquivos?.some((a) => a.assinado) ? <Chip tone="ok">Assinado</Chip> : d.tem_folha ? <Chip tone="warn">Falta o assinado</Chip> : null}
+    </span>
+  );
+}
+
 function Documentos({ empresa, setEmpresa, hoje }: PropsAba & { hoje: string }) {
   const { pode } = useAcesso();
   const caminho = `/oc/sst/documentos${empresa ? `?empresa_id=${empresa}` : ""}`;
@@ -159,14 +176,14 @@ function Documentos({ empresa, setEmpresa, hoje }: PropsAba & { hoje: string }) 
         </div>
         {docs.length === 0 ? (
           <Vazio compacto cena="pgr-pcmso" titulo={empresa ? "Nenhum documento desta empresa" : "Nenhum documento registrado"} acao={novo}>
-            Registre o PGR, o PCMSO, o LTCAT, os laudos e os treinamentos com a validade: o Navid avisa 60 dias antes de vencer e mostra à empresa os que você liberar.
+            Suba o PDF assinado do PGR, do PCMSO, do LTCAT e dos laudos, com a validade: o Navid avisa 60 dias antes de vencer e mostra à empresa os que você liberar.
           </Vazio>
         ) : lista.length === 0 ? (
           <Vazio compacto cena="tudo-em-dia" titulo={NADA_NO_FILTRO[filtro] ?? "Nada nesta situação"}>Escolha outra situação para ver os demais documentos.</Vazio>
         ) : (
           <div className="table-scroll">
             <table className="t sst-t sst-cartoes">
-              <thead><tr>{!empresa && <th>Empresa</th>}<th>Documento</th><th>Responsável</th><th>Emitido</th><th>Validade</th><th>Situação</th></tr></thead>
+              <thead><tr>{!empresa && <th>Empresa</th>}<th>Documento</th><th>Responsável</th><th>Emitido</th><th>Validade</th><th>Situação</th><th>Arquivos</th></tr></thead>
               <tbody>
                 {lista.map((d) => (
                   <tr key={d.id} className="click" onClick={() => setAberto(d)}>
@@ -179,6 +196,7 @@ function Documentos({ empresa, setEmpresa, hoje }: PropsAba & { hoje: string }) 
                     <td className="num" data-rotulo="Emitido">{dataBr(d.emitido_em) || <span className="faint">—</span>}</td>
                     <td className="num" data-rotulo="Validade">{dataBr(d.validade) || <span className="faint">sem prazo</span>}</td>
                     <td data-rotulo="Situação"><span className="sst-chips"><SituacaoDoc d={d} hoje={hoje} status={data.status} />{d.visivel_empresa && <Chip>Na empresa</Chip>}</span></td>
+                    <td data-rotulo="Arquivos"><ArquivosCelula d={d} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -186,13 +204,15 @@ function Documentos({ empresa, setEmpresa, hoje }: PropsAba & { hoje: string }) 
           </div>
         )}
       </section>
-      {aberto && <DocumentoDrawer doc={aberto === "novo" ? null : aberto} empresa={empresa} tipos={data.tipos} status={data.status} onClose={() => setAberto(null)} />}
+      {aberto && <DocumentoDrawer doc={aberto === "novo" ? null : docs.find((d) => d.id === aberto.id) ?? aberto} empresa={empresa} tipos={data.tipos} status={data.status} hoje={hoje} onClose={() => setAberto(null)} />}
     </>
   );
 }
 
 /** A new SST document, or one to change or delete. Without the validity, the server puts the type's usual one. */
-function DocumentoDrawer({ doc, empresa, tipos, status, onClose }: { doc: DocumentoSst | null; empresa: string; tipos: TipoDoc[]; status: Record<string, string>; onClose: () => void }) {
+function DocumentoDrawer({ doc, empresa, tipos, status, hoje, onClose }: {
+  doc: DocumentoSst | null; empresa: string; tipos: TipoDoc[]; status: Record<string, string>; hoje: string; onClose: () => void;
+}) {
   const { pode } = useAcesso();
   const act = useAction();
   const confirmar = useConfirmar();
@@ -202,6 +222,9 @@ function DocumentoDrawer({ doc, empresa, tipos, status, onClose }: { doc: Docume
     observacao: doc?.observacao ?? "", visivel_empresa: doc ? doc.visivel_empresa : true,
   }));
   const [f, setF] = useState(inicial);
+  const [fila, setFila] = useState<ArquivoAEnviar[]>([]);  // a new document's files, sent once it exists
+  const [pendentes, setPendentes] = useState(0);  // chosen in an existing document and not sent yet
+  const toast = useToast();
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   // the type's usual validity from the issue date (what the server puts when the field is empty)
   const usual = (t: string, emitido: string) => {
@@ -218,8 +241,8 @@ function DocumentoDrawer({ doc, empresa, tipos, status, onClose }: { doc: Docume
   const edita = !doc || podeDoc(doc.tipo, pode);
   const opcoes = tipos.filter((t) => podeDoc(t.chave, pode) || t.chave === doc?.tipo);
   const tipo = tipos.find((t) => t.chave === f.tipo);
-  const sujo = edita && JSON.stringify(f) !== JSON.stringify(inicial);
-  const falta = !f.empresa ? "Escolha a empresa." : !f.tipo ? "Escolha o tipo do documento."
+  const sujo = edita && (JSON.stringify(f) !== JSON.stringify(inicial) || fila.length > 0 || pendentes > 0);
+  const falta = pendentes ? "Envie ou tire o arquivo escolhido." : !f.empresa ? "Escolha a empresa." : !f.tipo ? "Escolha o tipo do documento."
     : f.emitido_em && f.validade && f.validade < f.emitido_em ? "A validade vem depois da emissão." : "";
   const salvar = async () => {
     const corpo = {
@@ -227,7 +250,13 @@ function DocumentoDrawer({ doc, empresa, tipos, status, onClose }: { doc: Docume
       validade: f.validade || null, status: f.status, observacao: f.observacao.trim(), visivel_empresa: f.visivel_empresa,
     };
     const r = doc ? await act(() => api.patch(`/oc/sst/documentos/${doc.id}`, corpo), "Documento atualizado.")
-      : await act(() => api.post("/oc/sst/documentos", { ...corpo, empresa_id: Number(f.empresa) }), "Documento registrado.");
+      : await act(async () => {
+        const novo = await api.post<{ id: number }>("/oc/sst/documentos", { ...corpo, empresa_id: Number(f.empresa) });
+        // the document exists from here on: a file that fails says so, and is sent again from the document
+        try { await enviarFila(novo.id, fila); toast(fila.length ? "Documento registrado, com o arquivo." : "Documento registrado."); }
+        catch (e) { toast(`O documento foi registrado, mas o arquivo não subiu: ${(e as Error).message} Abra o documento e envie de novo.`, true); }
+        return novo;
+      });
     if (r !== null) onClose();
   };
   const apagar = async () => {
@@ -247,6 +276,20 @@ function DocumentoDrawer({ doc, empresa, tipos, status, onClose }: { doc: Docume
         <button type="button" className="btn primary" disabled={!!falta} onClick={salvar}>{doc ? "Salvar" : "Registrar documento"}</button>
       </> : <button type="button" className="btn" onClick={onClose}>Fechar</button>}>
       {!edita && <p className="note small" style={{ margin: 0 }}>Seu acesso deixa ver este documento, não mudar.</p>}
+      {doc?.elaborado && (
+        <div className="sst-origem">
+          <span className="small">{doc.tem_folha ? "Escrito e emitido no Navid." : "Está sendo escrito no Navid."}</span>
+          <span className="row wrap" style={{ gap: 6 }}>
+            {doc.tem_folha && <button type="button" className="btn sm" onClick={() => abrirFolha(`/oc/elaborar/${doc.id}/folha`)}><Printer size={14} />Abrir a folha</button>}
+            {edita && <a className="btn sm" href={`/sst/elaborar/${doc.id}`} onClick={onLink(`/sst/elaborar/${doc.id}`)}><PenLine size={14} />{doc.tem_folha ? "Ver o texto" : "Continuar escrevendo"}</a>}
+          </span>
+        </div>
+      )}
+      <section className="sst-bloco" aria-labelledby="doc-arq-h">
+        <h3 id="doc-arq-h">{doc ? "Arquivos" : "Arquivo assinado"}</h3>
+        {doc ? <ArquivosDocumento did={doc.id} arquivos={doc.arquivos ?? []} edita={edita} responsavel={f.responsavel} hoje={hoje} setPendente={setPendentes} />
+          : <FilaArquivos fila={fila} setFila={setFila} responsavel={f.responsavel} hoje={hoje} />}
+      </section>
       <fieldset className="form sst-form" disabled={!edita}>
         {doc ? <Dado rotulo="Empresa">{doc.empresa}</Dado> : (
           <Field label="Empresa" obrigatorio><EmpresaSelect value={f.empresa} onChange={(v) => set("empresa", v)} /></Field>
@@ -281,7 +324,7 @@ function DocumentoDrawer({ doc, empresa, tipos, status, onClose }: { doc: Docume
         </Field>
         <label className="sst-interruptor">
           <input type="checkbox" role="switch" className="switch" checked={f.visivel_empresa} onChange={(e) => set("visivel_empresa", e.target.checked)} />
-          <span className="col"><span>A empresa vê no portal</span><span className="tiny muted">O documento aparece com a validade no portal da empresa.</span></span>
+          <span className="col"><span>A empresa vê no portal</span><span className="tiny muted">O documento aparece com a validade no portal, e a empresa baixa os arquivos.</span></span>
         </label>
       </fieldset>
       {doc && edita && (
@@ -687,7 +730,10 @@ function PcmsoAba({ empresa, setEmpresa, hoje }: PropsAba & { hoje: string }) {
         <div className="sst-titulo">
           <div className="col"><h2 className="h3" id="pcmso-doc-h">Documento do PCMSO</h2>
             <span className="small muted">Os riscos e os exames de cada função, a periodicidade, o planejamento do ano e o médico responsável, pronto para imprimir.</span></div>
-          <button type="button" className="btn primary" onClick={() => abrirFolha(`/oc/empresas/${empresa}/pcmso/documento`)}><FileText size={16} />Abrir o documento do PCMSO</button>
+          <div className="row wrap" style={{ gap: 8 }}>
+            <a className="btn" href={`/sst?aba=elaborar&empresa=${empresa}`} onClick={onLink(`/sst?aba=elaborar&empresa=${empresa}`)}><PenLine size={16} />Elaborar e emitir</a>
+            <button type="button" className="btn primary" onClick={() => abrirFolha(`/oc/empresas/${empresa}/pcmso/documento`)}><FileText size={16} />Abrir o documento do PCMSO</button>
+          </div>
         </div>
         <a className="small" href={matriz} onClick={onLink(matriz)}>A matriz de exames de cada função fica na empresa, aba PCMSO <ArrowRight size={13} aria-hidden /></a>
       </section>

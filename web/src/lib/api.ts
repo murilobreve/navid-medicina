@@ -102,6 +102,20 @@ export async function baixar(path: string, nome: string): Promise<void> {
   window.setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
 }
 
+/** Sends what is on the screen and opens the sheet the server makes of it, in a new tab (the ASO before it is issued). */
+export async function abrirPrevia(path: string, corpo: unknown): Promise<void> {
+  const aba = window.open("", "_blank");  // inside the click, or the browser blocks it
+  try {
+    const r = await api.post<{ caminho: string }>(path, corpo);
+    if (!aba) throw new ApiError("O navegador bloqueou a aba da prévia. Libere as janelas deste site e tente de novo.");
+    aba.opener = null;
+    aba.location.replace(`/api${r.caminho}`);
+  } catch (e) {
+    aba?.close();
+    throw e;
+  }
+}
+
 export const api = {
   get: <T>(p: string) => call<T>("GET", p),
   post: <T>(p: string, b: unknown = {}) => call<T>("POST", p, b),

@@ -39,8 +39,14 @@ def _situacao_doc(d: dict) -> str:
 
 
 def documento_publico(d: dict) -> dict:
+    """The document's own facts. The text written in Navid (dados.secoes, elaborar.py) goes only to the editor's page:
+    here, just whether there is one (`elaborado`)."""
     info = normas.DOCUMENTOS_SST.get(d["tipo"], normas.DOCUMENTOS_SST["outro"])
-    return {**d, "dados": db.loads(d.get("dados"), {}), "tipo_nome": info[0], "situacao": _situacao_doc(d), "visivel_empresa": bool(d["visivel_empresa"])}
+    dados = db.loads(d.get("dados"), {})
+    d = {**d, "tem_folha": bool(d.get("folha_emitida"))}
+    d.pop("folha_emitida", None)
+    return {**d, "dados": {k: v for k, v in dados.items() if k != "secoes"}, "elaborado": bool(dados.get("secoes")), "tipo_nome": info[0],
+            "situacao": _situacao_doc(d), "visivel_empresa": bool(d["visivel_empresa"])}
 
 
 def _perm_doc(tipo: str) -> tuple[str, ...]:
@@ -58,6 +64,10 @@ def documentos(empresa_id: int | None = None, situacao: str = ""):
     out = [documento_publico(d) for d in db.rows(sql + " ORDER BY COALESCE(d.validade, '9999'), d.id DESC", *args)]
     if situacao:
         out = [d for d in out if d["situacao"] == situacao]
+    from . import sst_arquivos
+    arquivos = sst_arquivos.por_documento([d["id"] for d in out])
+    for d in out:
+        d["arquivos"] = arquivos.get(d["id"], [])
     return {"documentos": out, "tipos": [{"chave": k, "nome": v[0], "meses": v[1], "nota": v[3]} for k, v in normas.DOCUMENTOS_SST.items()],
             "status": normas.STATUS_DOC}
 
@@ -73,10 +83,12 @@ def _dados_doc(body: dict, atual: dict | None = None) -> dict:
         validade = normas.data(normas.validade_doc(tipo, emitido))
     status = base.get("status") if base.get("status") in normas.STATUS_DOC else ("vigente" if emitido else "elaboracao")
     dados = base.get("dados") if isinstance(base.get("dados"), dict) else db.loads(base.get("dados"), {})
+    # the text written in Navid changes only through elaborar.py: this form never carries it, and never erases it
+    escrito = {k: v for k, v in db.loads((atual or {}).get("dados"), {}).items() if k == "secoes"}
     return {"tipo": tipo, "titulo": txt(base.get("titulo"), 160) or normas.DOCUMENTOS_SST[tipo][0], "responsavel": txt(base.get("responsavel"), 120),
             "registro": txt(base.get("registro"), 60), "emitido_em": emitido.isoformat() if emitido else None,
             "validade": validade.isoformat() if validade else None, "status": status, "observacao": texto_longo(base.get("observacao"), 2000),
-            "dados": db.dumps(dados), "visivel_empresa": int(bool(base.get("visivel_empresa", True)))}
+            "dados": db.dumps({**{k: v for k, v in dados.items() if k != "secoes"}, **escrito}), "visivel_empresa": int(bool(base.get("visivel_empresa", True)))}
 
 
 @router.post("/oc/sst/documentos")
@@ -265,36 +277,59 @@ def apagar_acao(acid: int):
     return {"ok": True}
 
 
+def levar_riscos(c, eid: int, so: set[int] | None = None, manter: bool = False) -> dict:
+    """Os riscos do inventário que pedem controle médico, nas funções expostas (cargo_riscos: a base do PCMSO e do ASO).
+    `so`: só estas funções. `manter` (a leitura de um PGR pronto): o que alguém escreveu à mão na função continua, e uma
+    função sem nenhum risco no inventário fica como estava, em vez de ganhar "ausência de risco" que ninguém avaliou."""
+    por_cargo: dict[int, list] = {}
+    avaliados: set[int] = set()
+    for r in [dict(r) for r in c.execute("SELECT * FROM pgr_riscos WHERE empresa_id = ? ORDER BY id", (eid,))]:
+        alvos = db.loads(r["cargos"], [])
+        if not alvos and r["setor_id"]:
+            alvos = [k[0] for k in c.execute("SELECT id FROM empresa_cargos WHERE empresa_id = ? AND setor_id = ?", (eid, r["setor_id"]))]
+        avaliados |= set(alvos)
+        for cid in alvos:
+            if r["controle_medico"] and r["tipo"] != "ausencia":
+                por_cargo.setdefault(cid, []).append(r)
+    cargos = [k[0] for k in c.execute("SELECT id FROM empresa_cargos WHERE empresa_id = ?", (eid,)) if so is None or k[0] in so]
+    for cid in cargos:
+        lista = por_cargo.get(cid) or []
+        extras = []
+        if manter:
+            if cid not in avaliados:
+                continue
+            tem = {(r["tipo"], normas.sem_acento(r["agente"])) for r in lista}
+            extras = [dict(r) for r in c.execute("SELECT * FROM cargo_riscos WHERE cargo_id = ? AND tipo != 'ausencia' AND pgr_risco_id IS NULL", (cid,))
+                      if (r["tipo"], normas.sem_acento(r["agente"])) not in tem]
+        c.execute("DELETE FROM cargo_riscos WHERE cargo_id = ?", (cid,))
+        if not lista and not extras:
+            c.execute("INSERT INTO cargo_riscos (cargo_id, tipo, agente, tabela24) VALUES (?, 'ausencia', ?, ?)",
+                      (cid, normas.TIPOS_RISCO["ausencia"][0], normas.AUSENCIA_AGENTE))
+        for r in lista:
+            c.execute("INSERT INTO cargo_riscos (cargo_id, tipo, agente, fonte, intensidade, tabela24, pgr_risco_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                      (cid, r["tipo"], r["agente"], r["fonte"], r["medicao"], r["tabela24"], r["id"]))
+        for r in extras:
+            c.execute("INSERT INTO cargo_riscos (cargo_id, tipo, agente, fonte, intensidade, tabela24) VALUES (?, ?, ?, ?, ?, ?)",
+                      (cid, r["tipo"], r["agente"], r["fonte"], r["intensidade"], r["tabela24"]))
+    return {"funcoes": len(cargos), "com_risco": sum(1 for cid in cargos if por_cargo.get(cid))}
+
+
+def s2240_da_empresa(eid: int) -> None:
+    for t in db.rows("SELECT id FROM trabalhadores WHERE empresa_id = ? AND status != 'desligado'", eid):
+        evento_s2240(t["id"])
+
+
 @router.post("/oc/empresas/{eid}/pgr/aplicar")
 def aplicar_pgr(eid: int):
     """Os riscos do inventário que pedem controle médico vão para as funções expostas (a base do PCMSO e do ASO);
     uma função sem nenhum fica com "ausência de risco"."""
     exigir("pgr", "pcmso")
     empresa_row(eid)
-    riscos = db.rows("SELECT * FROM pgr_riscos WHERE empresa_id = ?", eid)
-    por_cargo: dict[int, list] = {}
-    for r in riscos:
-        alvos = db.loads(r["cargos"], [])
-        if not alvos and r["setor_id"]:
-            alvos = [c["id"] for c in db.rows("SELECT id FROM empresa_cargos WHERE empresa_id = ? AND setor_id = ?", eid, r["setor_id"])]
-        for cid in alvos:
-            if r["controle_medico"] and r["tipo"] != "ausencia":
-                por_cargo.setdefault(cid, []).append(r)
-    cargos = db.rows("SELECT id FROM empresa_cargos WHERE empresa_id = ?", eid)
     with db.tx() as c:
-        for k in cargos:
-            c.execute("DELETE FROM cargo_riscos WHERE cargo_id = ?", (k["id"],))
-            lista = por_cargo.get(k["id"]) or []
-            if not lista:
-                c.execute("INSERT INTO cargo_riscos (cargo_id, tipo, agente, tabela24) VALUES (?, 'ausencia', ?, ?)",
-                          (k["id"], normas.TIPOS_RISCO["ausencia"][0], normas.AUSENCIA_AGENTE))
-            for r in lista:
-                c.execute("INSERT INTO cargo_riscos (cargo_id, tipo, agente, fonte, intensidade, tabela24, pgr_risco_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                          (k["id"], r["tipo"], r["agente"], r["fonte"], r["medicao"], r["tabela24"], r["id"]))
-        registrar(c, f"Levou os riscos do PGR para as {len(cargos)} funções da empresa.")
-    for t in db.rows("SELECT id FROM trabalhadores WHERE empresa_id = ? AND status != 'desligado'", eid):
-        evento_s2240(t["id"])
-    return {"ok": True, "funcoes": len(cargos), "com_risco": len(por_cargo)}
+        r = levar_riscos(c, eid)
+        registrar(c, f"Levou os riscos do PGR para as {r['funcoes']} funções da empresa.")
+    s2240_da_empresa(eid)
+    return {"ok": True, **r}
 
 
 def _cab_empresa(e: dict) -> str:
@@ -312,36 +347,60 @@ def documento_pgr(eid: int):
     return pgr_html(eid)
 
 
-def pgr_html(eid: int):
+# the parts of the PGR and the PCMSO the system writes from what is registered: the ready-made sheets below and the
+# documents written in the drafting space (elaborar.py) use the same ones
+def bloco_criterio() -> str:
+    return ("<p>O nível de risco é o produto da probabilidade (1 a 5) pela severidade (1 a 5), critério que a "
+            "organização escolhe e registra (NR-1, 1.5.4.4.2).</p>"
+            + folhas.tabela(["Nota", "Probabilidade", "Severidade"], [[k, normas.PROBABILIDADE[k], normas.SEVERIDADE[k]] for k in range(1, 6)], (0,))
+            + folhas.tabela(["Pontos (P × S)", "Nível", "O que fazer"], [[f"até {t}", n, a] for t, n, _, a in normas.NIVEIS]))
+
+
+def bloco_inventario(p: dict) -> str:
+    linhas = [[r["setor"] or "—", r["tipo_nome"], r["agente"], r["fonte"], r["lesoes"], ", ".join(r["cargos_nomes"]) or "—",
+               normas.EXPOSICAO.get(r["exposicao"], ""), r["medicao"] + (f" (LT {r['limite']})" if r["limite"] else ""), r["medidas"],
+               f"{r['probabilidade'] or '—'} × {r['severidade'] or '—'}", r["nivel"]["nivel"]] for r in p["riscos"]]
+    return folhas.tabela(["Setor", "Tipo", "Perigo / fator de risco", "Fonte", "Possíveis lesões", "Funções", "Exposição", "Avaliação",
+                          "Medidas existentes", "P × S", "Nível"], linhas, (9,))
+
+
+def bloco_acoes(p: dict) -> str:
+    return folhas.tabela(["Medida", "Hierarquia de controle", "Risco", "Responsável", "Prazo", "Situação"],
+                         [[a["medida"], a["hierarquia_nome"], a.get("agente") or "—", a["responsavel"], folhas.dmy(a["prazo"]),
+                           normas.STATUS_ACAO.get(a["status"], "")] for a in p["acoes"]])
+
+
+def _emitida(eid: int, tipo: str, so_visivel: bool = False) -> str:
+    """The sheet of the company's current document of this kind, when it was written and issued in the drafting space."""
+    return db.value("SELECT folha_emitida FROM sst_documentos WHERE empresa_id = ? AND tipo = ? AND status = 'vigente' AND folha_emitida != '' "
+                    f"{'AND visivel_empresa = 1 ' if so_visivel else ''}ORDER BY COALESCE(emitido_em, '0000') DESC, id DESC LIMIT 1", eid, tipo) or ""
+
+
+def pgr_html(eid: int, so_visivel: bool = False):
+    if feita := _emitida(eid, "pgr", so_visivel):
+        return folhas.HTMLResponse(feita, headers={"Cache-Control": "no-store"})
     e = empresa_publica(empresa_row(eid))
     p = pgr(eid)
     resp = e["responsavel_pgr"]
     x = folhas.e
-    criterio = folhas.tabela(["Pontos (P × S)", "Nível", "O que fazer"], [[f"até {t}", n, a] for t, n, _, a in normas.NIVEIS])
-    linhas = [[r["setor"] or "—", r["tipo_nome"], r["agente"], r["fonte"], r["lesoes"], ", ".join(r["cargos_nomes"]) or "—",
-               normas.EXPOSICAO.get(r["exposicao"], ""), r["medicao"] + (f" (LT {r['limite']})" if r["limite"] else ""), r["medidas"],
-               f"{r['probabilidade'] or '—'} × {r['severidade'] or '—'}", r["nivel"]["nivel"]] for r in p["riscos"]]
-    acoes = [[a["medida"], a["hierarquia_nome"], a.get("agente") or "—", a["responsavel"], folhas.dmy(a["prazo"]), normas.STATUS_ACAO.get(a["status"], "")]
-             for a in p["acoes"]]
     doc = p["documento"] or {}
     corpo = (folhas.cabecalho(f"Emitido em {folhas.dmy(doc.get('emitido_em')) or folhas.dmy(hoje())}")
              + "<h1>PROGRAMA DE GERENCIAMENTO DE RISCOS (PGR)</h1><div class=\"sub\">NR-1, capítulo 1.5: inventário de riscos e plano de ação</div>"
              + _cab_empresa(e)
              + "<h2>Responsável técnico</h2><div class=\"grade\">" + folhas.campo("Nome", resp.get("nome")) + folhas.campo("Registro", " ".join(
                  x_ for x_ in (resp.get("conselho"), resp.get("registro")) if x_)) + folhas.campo("Vigência até", folhas.dmy(doc.get("validade"))) + "</div>"
-             + "<h2>Critério de avaliação</h2><p>O nível de risco é o produto da probabilidade (1 a 5) pela severidade (1 a 5), critério que a "
-             + "organização escolhe e registra (NR-1, 1.5.4.4.2).</p>"
-             + folhas.tabela(["Nota", "Probabilidade", "Severidade"], [[k, normas.PROBABILIDADE[k], normas.SEVERIDADE[k]] for k in range(1, 6)], (0,))
-             + criterio
-             + "<h2>Inventário de riscos</h2>" + folhas.tabela(["Setor", "Tipo", "Perigo / fator de risco", "Fonte", "Possíveis lesões", "Funções",
-                                                                "Exposição", "Avaliação", "Medidas existentes", "P × S", "Nível"], linhas, (9,))
-             + "<h2>Plano de ação</h2>" + folhas.tabela(["Medida", "Hierarquia de controle", "Risco", "Responsável", "Prazo", "Situação"], acoes)
-             + "<h2>Revisão</h2><p>A avaliação de riscos é contínua e é revista a cada 2 anos (3 anos com sistema de gestão de SST certificado, "
-             + "NR-1, 1.5.4.4.6.1) e quando houver mudança de processo ou organização, medidas inadequadas, acidente ou doença do trabalho, "
-             + "mudança na legislação ou pedido justificado dos trabalhadores ou da CIPA.</p>"
+             + "<h2>Critério de avaliação</h2>" + bloco_criterio()
+             + "<h2>Inventário de riscos</h2>" + bloco_inventario(p)
+             + "<h2>Plano de ação</h2>" + bloco_acoes(p)
+             + "<h2>Revisão</h2><p>" + TEXTO_REVISAO_PGR + "</p>"
              + f'<div class="assinaturas"><div>{x(resp.get("nome", ""))}<br>{x(resp.get("conselho", ""))} {x(resp.get("registro", ""))}</div>'
              + f'<div>{x(e["razao_social"])}<br>Responsável pela organização</div></div>')
     return folhas.pagina(f"PGR {e['razao_social']}", corpo)
+
+
+TEXTO_REVISAO_PGR = ("A avaliação de riscos é contínua e é revista a cada 2 anos (3 anos com sistema de gestão de SST certificado, "
+                     "NR-1, 1.5.4.4.6.1) e quando houver mudança de processo ou organização, medidas inadequadas, acidente ou doença do trabalho, "
+                     "mudança na legislação ou pedido justificado dos trabalhadores ou da CIPA.")
 
 
 # ------------------------------------------------------------------ PCMSO: documento, planejamento e relatório analítico
@@ -359,6 +418,25 @@ def planejamento(eid: int, ano: int) -> dict:
             if d.year == ano:
                 meses[d.month][i["nome"]] += 1
     return {"ano": ano, "meses": [{"mes": m, "exames": dict(c), "total": sum(c.values())} for m, c in meses.items()]}
+
+
+def proximos_meses(eid: int, quantos: int = 12) -> list[tuple[str, Counter]]:
+    """Os exames previstos do mês de hoje em diante, com cada repetição no período: o planejamento que vai no PCMSO.
+    O que já venceu entra no primeiro mês."""
+    from .ocupacional import situacoes
+    primeiro = hoje().replace(day=1)
+    meses = [normas.mais_meses(primeiro, n) for n in range(quantos)]
+    conta = {d: Counter() for d in meses}
+    for s in situacoes("t.empresa_id = ? AND t.status != 'desligado'", (eid,)).values():
+        for i in s["itens"]:
+            d = normas.data(i["vence_em"])
+            if not d:
+                continue
+            d = max(d, hoje())
+            while (mes := d.replace(day=1)) <= meses[-1]:
+                conta[mes][i["nome"]] += 1
+                d = normas.mais_meses(d, max(1, int(i.get("meses") or 12)))
+    return [(f"{d.month:02d}/{d.year}", c) for d, c in conta.items()]
 
 
 @router.get("/oc/empresas/{eid}/pcmso/planejamento")
@@ -447,12 +525,9 @@ def documento_pcmso(eid: int):
     return pcmso_html(eid)
 
 
-def pcmso_html(eid: int):
-    e = empresa_publica(empresa_row(eid))
-    est = estrutura(eid)
-    med = e["medico_pcmso"]
+def bloco_riscos_exames(est: dict) -> str:
+    """Função por função: os riscos com controle médico, as aptidões e a matriz de exames."""
     x = folhas.e
-    doc = db.row("SELECT * FROM sst_documentos WHERE empresa_id = ? AND tipo = 'pcmso' ORDER BY COALESCE(emitido_em, '0000') DESC, id DESC LIMIT 1", eid) or {}
     setores = {s["id"]: s["nome"] for s in est["setores"]}
     funcoes = ""
     for k in est["cargos"]:
@@ -468,21 +543,40 @@ def pcmso_html(eid: int):
                     + (f"<p class=\"pequeno\">{x(k['descricao'])}</p>" if k["descricao"] else "")
                     + f"<div><b>Riscos com controle médico:</b> {x(riscos)}</div>" + (f"<div><b>Aptidões no ASO:</b> {x(apt)}</div>" if apt else "")
                     + folhas.tabela(["Exame", "Admissional", "Periódico", "Retorno", "Mudança de riscos", "Demissional"], linhas))
-    plano = planejamento(eid, hoje().year)
-    corpo = (folhas.cabecalho(f"Vigência: {folhas.dmy(doc.get('emitido_em'))} a {folhas.dmy(doc.get('validade'))}" if doc else "")
+    return funcoes or "<p>Nenhuma função cadastrada.</p>"
+
+
+def bloco_planejamento(eid: int) -> str:
+    return folhas.tabela(["Mês", "Exames previstos", "Total"],
+                         [[m, "; ".join(f"{nome} ({n})" for nome, n in sorted(c.items())) or "—", sum(c.values())] for m, c in proximos_meses(eid)], (2,))
+
+
+TEXTO_PCMSO_OBJETIVO = ("Proteger e preservar a saúde dos empregados em relação aos riscos ocupacionais identificados e classificados "
+                        "no PGR da organização, com o rastreamento e o diagnóstico precoce dos agravos relacionados ao trabalho (NR-7).")
+TEXTO_PCMSO_EXAMES = ("Admissional (antes de assumir as atividades); periódico (anual para expostos a riscos com controle médico "
+                      "e portadores de doença crônica que aumente a suscetibilidade, bienal para os demais); retorno ao trabalho (antes de reassumir, depois "
+                      "de 30 dias ou mais de afastamento por doença ou acidente); mudança de riscos ocupacionais (antes da mudança); demissional (em até 10 "
+                      "dias do fim do contrato, dispensável se o último exame clínico foi há menos de 135 dias nos graus de risco 1 e 2 e de 90 dias nos "
+                      "graus 3 e 4). Audiometria (Anexo II): na admissão, anual e na demissão.")
+TEXTO_PCMSO_PRONTUARIO = ("Os exames ficam no prontuário individual sob responsabilidade do médico, guardado por no mínimo 20 anos "
+                          "depois do desligamento (NR-7, 7.6.1.1). A empresa recebe só o ASO, com a conclusão apto ou inapto.")
+
+
+def pcmso_html(eid: int, so_visivel: bool = False):
+    if feita := _emitida(eid, "pcmso", so_visivel):
+        return folhas.HTMLResponse(feita, headers={"Cache-Control": "no-store"})
+    e = empresa_publica(empresa_row(eid))
+    med = e["medico_pcmso"]
+    x = folhas.e
+    doc = db.row("SELECT * FROM sst_documentos WHERE empresa_id = ? AND tipo = 'pcmso' ORDER BY COALESCE(emitido_em, '0000') DESC, id DESC LIMIT 1", eid) or {}
+    corpo = (folhas.cabecalho(f"Vigência: {folhas.dmy(doc.get('emitido_em'))} a {folhas.dmy(doc.get('validade'))}" if doc.get("emitido_em") else "")
              + "<h1>PROGRAMA DE CONTROLE MÉDICO DE SAÚDE OCUPACIONAL (PCMSO)</h1><div class=\"sub\">NR-7</div>" + _cab_empresa(e)
              + "<h2>Médico(a) responsável</h2><div class=\"grade\">" + folhas.campo("Nome", med.get("nome")) + folhas.campo("CRM", f"{med.get('crm', '')}/{med.get('uf', '')}") + "</div>"
-             + "<h2>Objetivo e base</h2><p>Proteger e preservar a saúde dos empregados em relação aos riscos ocupacionais identificados e classificados "
-             + "no PGR da organização, com o rastreamento e o diagnóstico precoce dos agravos relacionados ao trabalho (NR-7).</p>"
-             + "<h2>Exames ocupacionais</h2><p>Admissional (antes de assumir as atividades); periódico (anual para expostos a riscos com controle médico "
-             + "e portadores de doença crônica que aumente a suscetibilidade, bienal para os demais); retorno ao trabalho (antes de reassumir, depois "
-             + "de 30 dias ou mais de afastamento por doença ou acidente); mudança de riscos ocupacionais (antes da mudança); demissional (em até 10 "
-             + "dias do fim do contrato, dispensável se o último exame clínico foi há menos de 135 dias nos graus de risco 1 e 2 e de 90 dias nos "
-             + "graus 3 e 4). Audiometria (Anexo II): na admissão, anual e na demissão.</p>"
-             + "<h2>Riscos e exames por função</h2>" + (funcoes or "<p>Nenhuma função cadastrada.</p>")
-             + "<h2>Planejamento do ano</h2>" + folhas.tabela(["Mês", "Exames previstos"], [[f"{m['mes']:02d}/{plano['ano']}", m["total"]] for m in plano["meses"]], (1,))
-             + "<h2>Prontuário e sigilo</h2><p>Os exames ficam no prontuário individual sob responsabilidade do médico, guardado por no mínimo 20 anos "
-             + "depois do desligamento (NR-7, 7.6.1.1). A empresa recebe só o ASO, com a conclusão apto ou inapto.</p>"
+             + f"<h2>Objetivo e base</h2><p>{TEXTO_PCMSO_OBJETIVO}</p>"
+             + f"<h2>Exames ocupacionais</h2><p>{TEXTO_PCMSO_EXAMES}</p>"
+             + "<h2>Riscos e exames por função</h2>" + bloco_riscos_exames(estrutura(eid))
+             + "<h2>Planejamento do ano</h2>" + bloco_planejamento(eid)
+             + f"<h2>Prontuário e sigilo</h2><p>{TEXTO_PCMSO_PRONTUARIO}</p>"
              + f'<div class="assinaturas"><div>{x(med.get("nome", ""))}<br>CRM {x(med.get("crm", ""))}/{x(med.get("uf", ""))}</div>'
              + f'<div>{x(e["razao_social"])}<br>Responsável pela organização</div></div>')
     return folhas.pagina(f"PCMSO {e['razao_social']}", corpo)

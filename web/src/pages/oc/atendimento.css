@@ -227,7 +227,7 @@
 /* a phone: one strip that scrolls sideways */
 @media (max-width: 860px) {
   .at-indice { margin-inline: -16px; padding-inline: 16px; }
-  .at-indice ol { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; scroll-padding-inline: 16px; }
+  .at-indice ol { position: relative; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; scroll-padding-inline: 16px; }
   .at-indice ol::-webkit-scrollbar { display: none; }
   .at-indice li { flex: none; }
 }
@@ -237,3 +237,22 @@
 .at-acuidade-aviso { margin: -2px 0 0; padding: 8px 12px; border-left: 3px solid var(--warn); border-radius: 0 8px 8px 0; background: var(--surface-2); color: var(--ink); }
 .at-acuidade-aviso.cobrar { border-left-color: var(--bad); }
 .at-acuidade-res.cobrar .input { border-color: var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 22%, transparent); }
+
+/* ---------------------------------------------------------------- the anamnesis by group, and what the function's risks ask */
+.at-grupo-p { display: flex; flex-direction: column; gap: 2px; }
+.at-grupo-p > h4 { margin: 0; font: 600 13.5px/1.4 var(--font-body); color: var(--muted); }
+.at-foco { align-self: flex-start; padding: 1px 7px; border-radius: 4px; background: var(--warn-soft); color: var(--ink); font-size: 11.5px; line-height: 1.5; }
+.at-traz { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+.at-traz > .small { flex: 1 1 240px; }
+.at-ocup { display: flex; flex-direction: column; gap: 10px; }
+.at-empregos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.at-empregos li { display: grid; grid-template-columns: 1.4fr 1.2fr .8fr 1.2fr auto; gap: 8px; align-items: center; }
+@media (max-width: 720px) { .at-empregos li { grid-template-columns: 1fr 1fr; padding-bottom: 8px; border-bottom: 1px solid var(--line-soft); } }
+.note.at-bloco { display: flex; flex-direction: column; gap: 8px; }
+.at-escolhe { width: auto; max-width: 320px; }
+/* what goes in the ASO, read before signing it */
+.at-resumo { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 20px; margin: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; }
+.at-resumo dt { color: var(--muted); }
+.at-resumo dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.at-resumo-l { display: block; }
+@media (max-width: 520px) { .at-resumo { grid-template-columns: minmax(0, 1fr); gap: 2px; } .at-resumo dd { margin-bottom: 8px; } }

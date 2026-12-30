@@ -654,6 +654,8 @@ RECURSOS_IA: dict[str, dict] = {
     # each message to the AI secretary (app/secretaria.py) is one request, whatever it looked up to answer it
     "secretaria": {"nome": "Secretária", "para": "para a secretária", "periodo": "mes", "gratis": 300, "env": "NAVID_IA_SECRETARIA_MES",
                    "custo": 0.003},
+    # a ready PGR read into the company's structure, and the text of an SST document drafted (app/elaborar.py)
+    "sst": {"nome": "Documentos de SST", "para": "para documentos de SST", "periodo": "mes", "gratis": 20, "env": "NAVID_IA_SST_MES", "custo": 0.25},
 }
 OUTROS_IA = {"periodo": "mes", "gratis": 10, "custo": 0.05}
 SEM_COTA_IA = {"migracao_extra"}  # helper calls of a request that already counted: only their cost, in the admin area

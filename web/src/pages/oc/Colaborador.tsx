@@ -454,7 +454,8 @@ function Psicossociais({ lista }: { lista: NonNullable<Prontuario["psicossociais
 const ANAMNESE: Record<string, string> = {
   hipertensao: "Pressão alta", diabetes: "Diabetes", cardiaca: "Doença do coração, dor no peito ou palpitações", epilepsia: "Epilepsia, convulsões ou desmaios",
   tontura: "Tonturas, labirintite ou vertigem", respiratoria: "Asma, bronquite ou outra doença pulmonar", coluna: "Dor ou problema de coluna",
-  ler_dort: "LER/DORT", audicao: "Perda de audição ou zumbido", visao: "Problema de visão", pele: "Doença de pele ou alergia de contato",
+  ler_dort: "LER/DORT", renal: "Doença dos rins ou do fígado", infecciosa: "Hepatite, tuberculose ou outra doença infecciosa", hernia: "Hérnia ou varizes",
+  atividade_fisica: "Pratica atividade física", audicao: "Perda de audição ou zumbido", visao: "Problema de visão", pele: "Doença de pele ou alergia de contato",
   cirurgia: "Cirurgias ou internações", fratura: "Fraturas ou acidentes graves", medicamentos: "Remédio de uso contínuo", alergia: "Alergia a medicamentos",
   tabagismo: "Fuma", alcool: "Bebe álcool com frequência", substancias: "Usa outras substâncias", altura_medo: "Medo de altura ou de lugares fechados",
   sono: "Problemas de sono ou sonolência", saude_mental: "Acompanhamento de saúde mental", inss: "Já foi afastado pelo INSS",
@@ -463,6 +464,7 @@ const ANAMNESE: Record<string, string> = {
 const ANAMNESE_TEXTOS: [string, string][] = [
   ["queixa", "Queixas atuais"], ["historia_ocupacional", "História ocupacional"], ["antecedentes_pessoais", "Antecedentes pessoais"],
   ["antecedentes_familiares", "Antecedentes familiares"], ["habitos", "Hábitos de vida"], ["vacinas", "Vacinas"], ["observacoes", "Outras observações"],
+  ["epi_quais", "EPI que usa"], ["outro_trabalho", "Outro trabalho na época"], ["avaliacao", "Avaliação"], ["conduta", "Conduta"],
 ];
 const EXAME_FISICO: Record<string, string> = {
   estado_geral: "Estado geral", pele: "Pele e mucosas", cabeca_pescoco: "Cabeça e pescoço", olhos: "Olhos", ouvidos: "Ouvidos", respiratorio: "Aparelho respiratório",
@@ -491,6 +493,7 @@ function VisitaClinica({ h }: { h: Visita }) {
   const an = h.anamnese ?? {};
   const sim = Object.entries(an.respostas ?? {}).filter(([, v]) => v).map(([k]) => `${ANAMNESE[k] ?? bonito(k)}${an.detalhes?.[k] ? ` (${an.detalhes[k]})` : ""}`);
   const textos = ANAMNESE_TEXTOS.filter(([k]) => typeof an[k] === "string" && an[k]).map(([k, l]) => [l, String(an[k])] as const);
+  const empregos = (an.empregos ?? []).map((e) => [e.empresa, e.funcao, e.tempo, e.exposicao].filter(Boolean).join(", ")).filter(Boolean);
   const ef = h.exame_fisico ?? {};
   const alterados = Object.entries(ef).flatMap(([k, v]) => (typeof v === "object" && v && !v.normal ? [`${EXAME_FISICO[k] ?? bonito(k)}: ${v.texto || "alterado"}`] : []));
   const obsFisico = typeof ef.observacoes === "string" ? ef.observacoes : "";
@@ -511,6 +514,7 @@ function VisitaClinica({ h }: { h: Visita }) {
           <><dt>Alergias e remédios</dt><dd>{[h.triagem.alergias && `Alergias: ${h.triagem.alergias}`, h.triagem.medicamentos && `Remédios: ${h.triagem.medicamentos}`].filter(Boolean).join(". ")}</dd></>
         )}
         {(Object.keys(an.respostas ?? {}).length > 0 || textos.length > 0) && <><dt>Anamnese</dt><dd>{sim.length ? `Respondeu sim: ${sim.join("; ")}.` : "Nada a apontar nas perguntas."}</dd></>}
+        {empregos.length > 0 && <><dt>Trabalhos anteriores</dt><dd>{empregos.join("; ")}</dd></>}
         {textos.map(([l, t]) => <Fragment key={l}><dt>{l}</dt><dd style={{ whiteSpace: "pre-line" }}>{t}</dd></Fragment>)}
         {temFisico && <><dt>Exame físico</dt><dd>{alterados.length ? `${alterados.join("; ").replace(/[.;\s]*$/, "")}.` : "Sem alterações."}{obsFisico ? ` ${obsFisico}` : ""}</dd></>}
         {exames.length > 0 && (

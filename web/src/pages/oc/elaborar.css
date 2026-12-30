@@ -1,0 +1,92 @@
+/* O espaço de elaboração dos documentos de SST (Elaborar.tsx). Classes el-; as cores são as do tema, claro e escuro. */
+
+/* the three steps, in order: a line ties each one to the next */
+.el-passos { list-style: none; counter-reset: passo; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
+.el-passos > li { counter-increment: passo; position: relative; display: flex; flex-direction: column; gap: 14px; padding-left: 68px; }
+.el-passos > li::before { content: counter(passo); position: absolute; left: 20px; top: 20px; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%;
+  background: var(--ink); color: var(--surface); font: 600 15px/1 var(--font-body); }
+.el-passos > li:not(:last-child)::after { content: ""; position: absolute; left: 35px; top: 60px; bottom: -18px; width: 2px; background: var(--line); }
+.el-passo-t { display: flex; flex-direction: column; gap: 4px; max-width: 70ch; }
+.el-fatos { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: 14px; }
+.el-alerta b, .el-alerta-t { color: var(--warn); }
+.el-andando, .el-pronto { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+.el-andando > .col, .el-pronto > .col { gap: 2px; flex: 1 1 240px; min-width: 0; }
+.el-pronto { justify-content: space-between; border-color: color-mix(in srgb, var(--brand) 45%, var(--line)); }
+.el-gira { animation: el-gira 1s linear infinite; color: var(--brand); flex: none; }
+@keyframes el-gira { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .el-gira { animation-duration: 6s; } }
+.el-guardado { display: flex; gap: 8px; flex: 1 1 260px; max-width: 440px; min-width: 0; }
+.el-guardado .input { flex: 1; min-width: 0; }
+.el-novo { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.el-novo .field { flex: 0 1 380px; }
+.el-docs { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line-soft); border-radius: 10px; overflow: hidden; }
+.el-docs li + li { border-top: 1px solid var(--line-soft); }
+.el-doc { display: flex; align-items: center; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; padding: 12px 14px; color: inherit; text-decoration: none; }
+.el-doc .col { gap: 2px; min-width: 0; }
+.el-doc:hover { background: var(--surface-2); }
+.el-doc:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.el-lista { margin: 4px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
+@media (max-width: 640px) {
+  .el-passos > li { padding-left: 16px; }
+  .el-passos > li .el-passo-t { padding-left: 42px; }
+  .el-passos > li::before { left: 14px; top: 14px; width: 28px; height: 28px; font-size: 14px; }
+  .el-passos > li:not(:last-child)::after { display: none; }
+}
+
+/* checking the reading, and the exams */
+.el-conf { display: flex; flex-direction: column; gap: 16px; }
+.el-conf-h { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 76ch; }
+.el-linhas { list-style: none; margin: 0; padding: 0; }
+.el-linhas > li { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 14px 16px; }
+.el-linhas > li + li { border-top: 1px solid var(--line-soft); }
+.el-linhas > li > input[type="checkbox"] { width: 18px; height: 18px; margin-top: 10px; accent-color: var(--brand); }
+.el-linhas > li.fora .el-linha-c { opacity: .5; }
+.el-linha-c { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.el-par { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 8px; }
+.el-par-risco { grid-template-columns: minmax(130px, 170px) minmax(0, 1fr); }
+.el-tira { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 99px; padding: 3px 10px; font: 500 12.5px/1.4 var(--font-body); cursor: pointer; }
+.el-tira:hover { border-color: var(--faint); }
+.el-detalhe { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 14px; padding: 14px; border-radius: 10px; background: var(--surface-2); }
+.el-barra { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; gap: 10px 18px; flex-wrap: wrap; padding: 12px 16px; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 12px; box-shadow: 0 -6px 18px rgba(0, 0, 0, .06); }
+.el-barra-a { display: flex; align-items: center; gap: 12px; }
+.el-barra.sujo { border-color: var(--brand); }
+.el-funcao { display: flex; flex-direction: column; gap: 12px; }
+.el-funcao-h { display: flex; align-items: baseline; gap: 4px 14px; flex-wrap: wrap; justify-content: space-between; }
+.el-exames { list-style: none; margin: 0; padding: 0; }
+.el-exames > li { display: flex; align-items: center; justify-content: space-between; gap: 8px 20px; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--line-soft); }
+.el-exames > li > .sst-check { flex: 1 1 320px; min-width: 0; }
+.el-exames > li.fora .el-quando { opacity: .5; }
+.el-quando { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.el-meses { display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; }
+.el-meses .input { width: 68px; min-height: 34px; padding-block: 5px; }
+.el-mais { width: auto; max-width: 320px; }
+
+/* writing: the document on the left, what is missing and the AI on the right */
+.el-editor { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
+.el-folha { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.el-secao { display: flex; flex-direction: column; gap: 8px; padding: 16px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+.el-secao-h { display: flex; align-items: center; gap: 8px; }
+.el-titulo { flex: 1; min-width: 0; border: 1px solid transparent; background: none; border-radius: 6px; margin: -4px -7px; padding: 4px 6px; color: var(--ink); font: 600 16px/1.35 var(--font-body); }
+.el-titulo:hover { border-color: var(--line); }
+.el-titulo:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+.el-secao-a { display: inline-flex; gap: 2px; }
+.el-secao-a .icon-btn:disabled { opacity: .3; }
+.el-bloco { margin: 0; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); }
+.el-area { field-sizing: content; min-height: 92px; max-height: 70vh; line-height: 1.6; resize: vertical; }
+.el-area.falta { border-color: color-mix(in srgb, var(--warn) 60%, var(--line)); }
+.el-secao-p { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.el-secao-p > .linkish { margin-left: auto; }
+.el-proposta { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid color-mix(in srgb, var(--brand) 45%, var(--line)); border-radius: 10px; background: var(--surface-2); }
+.el-texto { margin: 0; white-space: pre-line; max-width: 72ch; line-height: 1.6; overflow-wrap: anywhere; }
+.el-lido { gap: 22px; }
+.el-lado { position: sticky; top: 76px; display: flex; flex-direction: column; gap: 16px; }
+.el-ok { display: flex; align-items: center; gap: 6px; color: var(--ok); }
+.el-atencao { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.el-atencao li { display: flex; gap: 8px; }
+.el-atencao svg { flex: none; margin-top: 3px; color: var(--warn); }
+/* a phone: over the bottom menu, and clear of Íris's button; the title of a section gets the whole line */
+@media (max-width: 860px) { .el-barra { bottom: calc(57px + env(safe-area-inset-bottom, 0px)); padding-right: 78px; } }
+@media (max-width: 560px) { .el-secao-h { flex-wrap: wrap; } .el-titulo { flex: 1 1 100%; } .el-secao-a { margin-left: auto; } }
+@media (max-width: 1080px) { .el-editor { grid-template-columns: minmax(0, 1fr); } .el-lado { position: static; order: -1; } }
+@media (max-width: 560px) { .el-par, .el-par-risco { grid-template-columns: minmax(0, 1fr); } .el-meses { margin-left: 0; } .el-secao { padding: 14px; } }

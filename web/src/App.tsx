@@ -72,6 +72,7 @@ const ColaboradorPage = lazy(() => import("./pages/oc/Colaborador"));
 const Atendimentos = lazy(() => import("./pages/oc/Atendimentos"));
 const AtendimentoPage = lazy(() => import("./pages/oc/Atendimento"));
 const Sst = lazy(() => import("./pages/oc/Sst"));
+const ElaborarPage = lazy(() => import("./pages/oc/Elaborar"));
 const Esocial = lazy(() => import("./pages/oc/Esocial"));
 const Guia = lazy(() => import("./pages/oc/Guia"));
 const ImportarOc = lazy(() => import("./pages/oc/Importar"));
@@ -407,6 +408,7 @@ function Shell({ user, logout, inicial, admin, assinatura }: { user: User; logou
   else if (seg[0] === "colaboradores" && !seg[1]) page = <Colaboradores />;
   else if (seg[0] === "atendimentos" && numero(seg[1])) page = <AtendimentoPage key={seg[1]} id={Number(seg[1])} />;
   else if (seg[0] === "atendimentos" && !seg[1]) page = <Atendimentos />;
+  else if (seg[0] === "sst" && seg[1] === "elaborar" && numero(seg[2])) page = <ElaborarPage key={seg[2]} id={Number(seg[2])} />;
   else if (seg[0] === "sst") page = <Sst />;
   else if (seg[0] === "esocial") page = <Esocial />;
   else if (seg[0] === "guia") page = <Guia />;
